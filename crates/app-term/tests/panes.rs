@@ -198,3 +198,34 @@ fn ctrl_x_in_a_subagents_chat_asks_before_stopping_it() {
     });
     assert_eq!(term.here.asked_of(&parent), [stop]);
 }
+
+#[test]
+fn files_search_takes_typing_and_esc_closes_it_cleanly() {
+    use app_core::FieldId;
+    use app_core::files::{Finder, Listing};
+    let mut term = crate::support::at_home();
+    term.here.write("relay/README.md", "# relay\n");
+    term.here.write("relay/src/link.rs", "fn dial() {}\n");
+    let agent = term.here.agent_in("fix-login", "~/relay");
+    term.w.settle();
+    term.open(&agent);
+    term.chord('f');
+    assert_eq!(term.keys(), &Keys::Tool(term.chat_of(&agent), Tool::Files));
+    term.press('/');
+    let expected = FieldId::FindFiles(
+        FilesOf::Agent(term.chat_of(&agent)),
+        Finder::In(Listing::Tree),
+    );
+    assert_eq!(term.typing(), Some(expected.clone()));
+    term.type_words("link");
+    assert_eq!(term.written(&expected), "link");
+    term.code(Code::Esc);
+    assert_eq!(
+        term.keys(),
+        &Keys::Tool(term.chat_of(&agent), Tool::Files),
+        "Esc closes search without closing the Files tool"
+    );
+    term.code(Code::Esc);
+    assert_eq!(term.chat_at().tool, None);
+    assert_eq!(term.typing(), Some(term.message()));
+}

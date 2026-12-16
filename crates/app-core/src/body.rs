@@ -20,7 +20,7 @@ use crate::files::{AroundFiles, FileContent, Files, FilesAct, FilesNews, FilesOf
 use crate::fleet::{AgentRows, Fleet, FleetAct};
 use crate::kit::{
     self, App, Broken, ChatId, Cx, Depth, Effect, Follow, Have, HostFacts, Input, Interest,
-    Keyboard, KeysTarget, Kit, Ms, Output, Parts, ProfileId, Seed, Told,
+    Keyboard, KeysTarget, Kit, Ms, Output, Parts, PaywallFrom, ProfileId, Seed, Told,
 };
 use crate::message::MessageAct;
 use crate::network::Network;
@@ -525,7 +525,8 @@ impl Body {
         // as that needs it.
         self.notifications.settle(&self.accounts.leaving(), cx);
         let holds = |profile: &ProfileId| self.notifications.holds(profile);
-        self.news.extend(self.accounts.settle(&holds, cx));
+        self.news
+            .extend(self.accounts.settle(&holds, self.holder, cx));
         let current = self.accounts.current();
         let shown = pages.contains(&Page::Settings);
         let hosted = self.holder == Holder::App;
@@ -533,7 +534,15 @@ impl Body {
         self.crashes.settle(current, cx);
         self.reports.settle(current, cx);
         self.network.settle(current, cx);
-        self.buying.settle(pages.contains(&Page::Pro), current, cx);
+        let from = if pages.contains(&Page::Settings) {
+            PaywallFrom::You
+        } else if pages.contains(&Page::Devices) {
+            PaywallFrom::Hosts
+        } else {
+            PaywallFrom::Agents
+        };
+        self.buying
+            .settle(pages.contains(&Page::Pro), from, current, cx);
         self.settle_profiles(pages, cx);
         self.settle_seen_in_front(cx);
         self.settle_chats(cx);

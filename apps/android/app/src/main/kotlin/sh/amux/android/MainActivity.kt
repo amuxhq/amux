@@ -18,6 +18,9 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.core.content.ContextCompat
 import java.util.UUID
@@ -51,6 +54,7 @@ import sh.amux.shell.PhoneLocal
 import sh.amux.shell.PhoneShell
 import sh.amux.shell.ShellPlatform
 import sh.amux.uistate.AgentKey
+import sh.amux.wire.ByteKey
 
 /**
  * The phone app's one window: the screen its core keeps, and the system
@@ -61,11 +65,11 @@ class MainActivity : ComponentActivity(), PhoneScreen {
     private val host: PhoneHost
         get() = (application as AmuxApplication).phone
 
-    /** A link that came before the core was there to take it. */
-    private var waitingLink: String? = null
+    /** A link that came before the core and an active profile were ready to take it. */
+    private var waitingLink: String? by mutableStateOf(null)
 
-    /** A tapped push notification that came before the core was there to take it. */
-    private var waitingPush: Triple<String, String, String?>? = null
+    /** A tapped push notification that came before the core and an active profile were ready to take it. */
+    private var waitingPush: Triple<String, String, String?>? by mutableStateOf(null)
 
     private var picked: ((List<Picked>) -> Unit)? = null
     private val pickPhotos = registerForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { uris -> hand(uris) }
@@ -131,7 +135,8 @@ class MainActivity : ComponentActivity(), PhoneScreen {
                             PhoneHost.State.Starting -> AmuxGround(Modifier.fillMaxSize()) {}
                             is PhoneHost.State.Failed -> StoreFailureScreen(message = state.why, onRelaunch = { host.start() })
                             is PhoneHost.State.Running -> {
-                                LaunchedEffect(state.core) {
+                                val profile = activeProfile(state.core)
+                                LaunchedEffect(state.core, profile, waitingLink, waitingPush) {
                                     waitingLink?.let { link -> pair(state.core, link) }
                                     waitingPush?.let { (h, a, t) -> openPush(state.core, h, a, t) }
                                 }
@@ -246,39 +251,39 @@ class MainActivity : ComponentActivity(), PhoneScreen {
             intent.removeExtra(PushNotificationDelivery.EXTRA_PUSH_AGENT)
             intent.removeExtra(PushNotificationDelivery.EXTRA_PUSH_TERMINAL)
             if (hostId != null && agentId != null) {
-                val core = running()
-                if (core == null) {
-                    waitingPush = Triple(hostId, agentId, terminal)
-                } else {
-                    openPush(core, hostId, agentId, terminal)
-                }
+                waitingPush = Triple(hostId, agentId, terminal)
+                running()?.let { openPush(it, hostId, agentId, terminal) }
             }
             return
         }
         val uri = intent.data ?: return
         if (host.platform.oauth.handleCallbackUri(uri)) return
-        val core = running()
-        if (core == null) waitingLink = uri.toString() else pair(core, uri.toString())
+        val link = uri.toString()
+        waitingLink = link
+        running()?.let { pair(it, link) }
     }
 
-    private fun openPush(core: PhoneCore, hostStr: String, agentStr: String, terminal: String?) {
-        waitingPush = null
-        val hostId = HostId.parse(hostStr) ?: return
-        val agentUuid = runCatching { UUID.fromString(agentStr.trim()) }.getOrNull() ?: return
-        val profile = core.mirror.shared.pages.account.value?.account?.profile
+    private fun activeProfile(core: PhoneCore): ByteKey? =
+        core.mirror.shared.pages.account.value?.account?.profile
             ?: core.mirror.shared.pages.fleet.value?.profile
             ?: core.mirror.shared.pages.devices.value?.profile
-            ?: return
+
+    private fun openPush(core: PhoneCore, hostStr: String, agentStr: String, terminal: String?) {
+        val hostId = HostId.parse(hostStr)
+        val agentUuid = runCatching { UUID.fromString(agentStr.trim()) }.getOrNull()
+        if (hostId == null || agentUuid == null) {
+            waitingPush = null
+            return
+        }
+        val profile = activeProfile(core) ?: return
+        waitingPush = null
         val key = AgentKey(host = hostId.bytes, agent = HostId(agentUuid).bytes)
         core.send(PhoneIntent.Act(Act.Fleet(profile, FleetAct.Notice(agent = key, terminal = terminal))))
     }
 
     private fun pair(core: PhoneCore, link: String) {
+        val profile = activeProfile(core) ?: return
         waitingLink = null
-        val profile = core.mirror.shared.pages.account.value?.account?.profile
-            ?: core.mirror.shared.pages.fleet.value?.profile
-            ?: core.mirror.shared.pages.devices.value?.profile
-            ?: return
         core.send(PhoneIntent.Act(Act.Devices(profile, DevicesAct.PairByLink(link))))
     }
 

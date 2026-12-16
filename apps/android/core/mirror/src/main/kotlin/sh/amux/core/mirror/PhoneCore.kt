@@ -26,12 +26,14 @@ class PhoneCore(
     private val app: PhoneAppInterface,
     private val post: (() -> Unit) -> Unit,
     private val run: (Effect) -> Unit,
+    private val onShow: (PhoneMirror) -> Unit = {},
 ) {
     val mirror: PhoneMirror
 
     init {
         val first = app.take()
         mirror = PhoneMirror(first)
+        onShow(mirror)
         first.effects.forEach(run)
         follow()
     }
@@ -60,6 +62,7 @@ class PhoneCore(
     /** The screen first, so what the platform does finds it as the core has it. */
     private fun show(changes: PhoneChanges) {
         mirror.apply(changes)
+        onShow(mirror)
         changes.effects.forEach(run)
     }
 

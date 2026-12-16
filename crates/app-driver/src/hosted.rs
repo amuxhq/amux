@@ -5,7 +5,7 @@
 //! never holds one.
 
 use app_core::accounts::DeletionWent;
-use app_core::kit::{CloudWent, ProfileId, PushDevice, SignedPurchase};
+use app_core::kit::{CloudWent, ProfileId, PushDevice, SignedPurchase, UsageEvent};
 use futures_util::future::BoxFuture;
 
 /// The installation an app hosts, and the account service as it reaches it.
@@ -30,6 +30,9 @@ pub trait Hosted: Send + Sync + 'static {
     /// Asks the service now what the profile's account buys, over its relay
     /// link.
     fn refresh_entitlement(&self, profile: &ProfileId) -> BoxFuture<'static, CloudWent>;
+
+    /// Records what only the app sees, for product analytics.
+    fn record(&self, profile: Option<&ProfileId>, event: UsageEvent);
 }
 
 /// A sign-in at an account service.

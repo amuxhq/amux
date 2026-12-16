@@ -572,7 +572,7 @@ impl Inside {
                             call.writing.push_back(request);
                         }
                     }
-                    Output::Wake(_) | Output::Effect(_) => {
+                    Output::Wake(_) | Output::Effect(_) | Output::Record { .. } => {
                         unreachable!("the test app keeps these itself")
                     }
                 }

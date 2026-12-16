@@ -12,7 +12,7 @@ use wire::{AnswerSignInOfferResponse, ByteKey, OfferSignInResponse, Profile, Sig
 
 use super::view::{Standing, offer as ready};
 use super::{AccountsAct, Holder};
-use crate::kit::{Cx, Failure, Follow, NotSent, Outcome, ProfileId, Told};
+use crate::kit::{Cx, Failure, Follow, NotSent, OfferRole, Outcome, ProfileId, Told, UsageEvent};
 use crate::{NotTaken, Offer, Why};
 
 #[derive(Debug, Default)]
@@ -23,6 +23,8 @@ pub(super) struct Offers {
     failed: Option<(Vec<u8>, OfferFailure)>,
     making: Vec<(String, Option<Outcome<OfferSignInResponse>>)>,
     not_made: Option<(String, NotTaken)>,
+    /// The offer currently shown on a phone, so showing it is counted once.
+    shown: Option<(Vec<u8>, OfferRole)>,
 }
 
 #[derive(Debug)]
@@ -113,7 +115,13 @@ impl Offers {
         (self.failed, self.not_made) = (None, None);
     }
 
-    pub fn settle(&mut self, profile: &ProfileId, cx: &mut Cx<'_>) {
+    pub fn settle(
+        &mut self,
+        profile: &ProfileId,
+        account: Option<&Profile>,
+        holder: Holder,
+        cx: &mut Cx<'_>,
+    ) {
         cx.follow(Follow::SignInOffers(profile.clone()));
         if let Some(answering) = &mut self.answering
             && let Some(landed) = cx.landed(&mut answering.call)
@@ -143,6 +151,26 @@ impl Offers {
         if let Some(told) = cx.told().sign_in_offers(profile).newest() {
             let stands = |device: &[u8]| told.offers.iter().any(|one| one.host_id == device);
             self.failed.take_if(|(device, _)| !stands(device));
+        }
+        if holder == Holder::App {
+            let shown = self
+                .received(profile, cx.told())
+                .or_else(|| {
+                    account.and_then(|account| self.may_make(profile, account, holder, cx.told()))
+                })
+                .map(|offer| match offer {
+                    SignInOfferView::Received { device, .. } => (device.0, OfferRole::Receiver),
+                    SignInOfferView::MayMake { device, .. } => (device.0, OfferRole::Offerer),
+                });
+            if shown != self.shown {
+                if let Some((_, role)) = &shown {
+                    cx.record(
+                        Some(profile.clone()),
+                        UsageEvent::SignInOfferShown { role: *role },
+                    );
+                }
+                self.shown = shown;
+            }
         }
     }
 

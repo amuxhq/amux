@@ -204,7 +204,7 @@ panel, repository tiles, rows, tabs, chips, cards).
   ([PROTOCOL.md](PROTOCOL.md#over-ssh)). Add… opens a sheet with who it
   connects as, its name and what it is given; nothing is contacted before
   Add. The steps then take the page, worded once for every client
-  (`ui_view::Adding`), with what `ssh` asks answered in a field beneath them,
+  (`app_core::Adding`), with what `ssh` asks answered in a field beneath them,
   and Stop. A step that failed says why beside Try Again. Once added, the
   machine's own page opens, with the one command to run there when amux
   cannot start by itself after a restart. A device asked to pair with nobody
@@ -437,7 +437,7 @@ panel, repository tiles, rows, tabs, chips, cards).
 repository's name is the last segment of its origin remote (else the
 folder's name), its mark the first and last letters of that name, its
 tint one of twelve picked by a hash of the remote, and its colour that
-tint's entry in `REPOSITORY_COLOURS` (`crates/ui-view/src/repository.rs`),
+tint's entry in `REPOSITORY_COLOURS` (`crates/app-core/src/fleet/repository.rs`),
 so every client draws a repository in the same colour from one table.
 Checkouts of one
 repository — worktrees, and the same repository on another machine — share
@@ -662,7 +662,7 @@ phone starts here opens with "Started from <phone>".
 
 Opened after a crash, the window asks whether to send a report of it: Send,
 Always Send, which also turns automatic reports on, or Don't Send
-(`CrashStore`, `crashQuestion`). It does not ask when automatic reports are on,
+(`app-core`'s crashes feature and `crashQuestion`). It does not ask when automatic reports are on,
 since the report has gone ([reading a crash](DEBUGGING.md#reading-a-crash)).
 
 ## Settings

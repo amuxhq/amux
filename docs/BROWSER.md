@@ -85,7 +85,7 @@ host is `amux internal browser`: the extension sends five high-level JSON
 operations (`listProfiles`, `subscribeFleet`, `createAgent`, `putBlob`, and
 `sendPrompt`, plus `cancel`), and `amux internal browser` makes the typed
 `amux.v1` client calls (`client::Client` with `Surface::Browser`) and runs
-`ui-state` / `ui-view`'s fleet projection directly in Rust. The extension
+`ui-state` / `app-core`'s fleet projection directly in Rust. The extension
 ships pure JavaScript/TypeScript with zero WebAssembly.
 
 **Addressing a host.** Every operation on an agent (`putBlob`, `sendPrompt`)

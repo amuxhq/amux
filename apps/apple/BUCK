@@ -76,6 +76,7 @@ apple_binary(
         "root//build/constraints:release": ["-Xlinker", "-no_exported_symbols"],
     }),
     default_target_platform = SIMULATOR,
+    visibility = ["//apps/apple/..."],
 )
 
 _APP_RESOURCES = {
@@ -192,8 +193,13 @@ apple_bundle(
     values = ios_versions(),
     resources = _APP_RESOURCES | _DRIVING_RESOURCES,
     app_icon = "AppIcon",
-    plugins = [":AmuxNotifications", ":AmuxAppTests-bundle"],
+    plugins = [
+        ":AmuxNotifications",
+        ":AmuxAppTests-bundle",
+        _PACKAGES + "AmuxShell:AmuxShellTests-bundle",
+    ],
     default_target_platform = SIMULATOR,
+    visibility = ["//apps/apple/..."],
 )
 
 apple_xctest(

@@ -164,7 +164,7 @@ fun PhoneShell(
         AmuxSheet(onDismissRequest = { go(sheet.putAway) }) {
             when (sheet.kind) {
                 SheetKind.NEW_AGENT -> pages.newAgent.value?.let { page ->
-                    NewAgentPage(page = page, press = press, act = act, back = { go(sheet.putAway) })
+                    NewAgentPage(page = page, press = press, act = act, back = { go(sheet.putAway) }, blob = blob, platform = composer)
                 }
                 SheetKind.SETTINGS -> Settings(mirror, local, press, back = { go(sheet.putAway) }, onLocal)
                 SheetKind.ACCOUNTS -> pages.accounts.value?.let { accounts ->
@@ -296,7 +296,7 @@ private fun PhonePages(
             }
             PhonePage.Settled -> SettledPage(rows = mirror.shared.agents, press = press, back = goBack)
             PhonePage.NewAgent -> mirror.shared.pages.newAgent.value?.let { page ->
-                NewAgentPage(page = page, press = press, act = act, back = goBack)
+                NewAgentPage(page = page, press = press, act = act, back = goBack, blob = blob, platform = composer)
             }
             PhonePage.Settings -> Settings(mirror, local, press, back = goBack, onLocal)
             PhonePage.Usage -> mirror.shared.pages.usage.value?.let { page ->
@@ -369,6 +369,7 @@ private fun FilesPage(
 ) {
     val files = mirror.shared.files[of]
     when (tool) {
+        Tool.Files -> CoreFolder(files, of, "", device, send, back)
         is Tool.Folder -> CoreFolder(files, of, tool.v1, device, send, back)
         is Tool.File -> CoreFile(files, of, tool.v1, device, send, back, file)
         else -> Unit

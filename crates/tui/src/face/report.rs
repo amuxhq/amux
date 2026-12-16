@@ -221,6 +221,8 @@ fn open(doc: &mut Doc, face: &ReportFace, report: &OpenReport, fields: &Fields<'
             .put("Throw away what you wrote? ", theme.text())
             .offer("throw away", &question.yes)
             .offer("go on writing", &question.no);
+        doc.line()
+            .put("y/enter throw away   n/esc go on writing", theme.muted());
         return;
     }
     doc.blank();

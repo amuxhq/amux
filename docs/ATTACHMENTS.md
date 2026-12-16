@@ -39,8 +39,8 @@ Text that carries attachments marks each one's position with U+FFFC, the
 object replacement character, and lists the attachments in order beside it.
 `PromptInput`, `QueuedInput` and `Item` all have this shape: `text` with one
 placeholder per attachment, and `attachments`. A client splits the text at its
-placeholders (`ui_view::segments`) and draws each attachment from its
-reference alone (`ui_view::AttachmentView`): the name, type and size of an
+placeholders (`ui_format::segments`) and draws each attachment from its
+reference alone (`ui_format::AttachmentView`): the name, type and size of an
 image or file, the line count of pasted text, and the comment count of a
 sent review or a page review. No bytes are needed to draw a row.
 
@@ -167,13 +167,15 @@ directory and returns the `BlobRef`. The client puts the reference in its
 draft at the cursor, and the prompt goes out through `SendInput` with the
 reference in its attachments. The terminal attaches a clipboard image or a
 copied file path with Ctrl+V, and both clients turn a paste of eight lines or
-1000 characters into a `text` attachment (`ui_view::pastes_as_attachment`);
-the phone stores bytes with `AmuxChat::put_blob`. The Mac, iPhone and Android
-apps draw the draft's attachments among its words, at the caret, so they name a
-file by its own hash and show it at once while `PutBlob` runs behind; sending
-waits for it. A first message written on an app's or the terminal's New
-Agent page holds its files on the client until the agent exists, and goes
-with the start (`ui_runtime::Fleet::start`): words alone ride in the
+1000 characters into a `text` attachment (`ui_format::pastes_as_attachment`);
+the apps read picked files off the main thread via `DeskApp::file_read` /
+`PhoneApp::file_read`, and `app-core` / `app-driver` stores bytes with `PutBlob`.
+The Mac, iPhone and Android apps draw the draft's attachments among its words,
+at the caret, so they name a file by its own hash and show it at once while
+`PutBlob` runs behind; sending waits for it. A first message written on an
+app's or the terminal's New Agent page holds its files on the client until the
+agent exists, and goes with the start (`app-core`'s new-agent flow): words
+alone ride in the
 `CreateAgent` as its first prompt, so nothing can come between the agent and
 them; with files, the agent is created, the files stored and then the message
 sent. The agent's chat is open meanwhile, drawing the message's pictures from
@@ -249,14 +251,14 @@ reader. The client's call is never passed on. So a blob behaves like an item: wr
 readable once the reference reaches a client, and the agent can keep
 attaching while its daemon is away.
 
-**Clients.** A chat asks for bytes only when it draws them. In the client
-runtime, `ui_runtime::Session::blob(hash)` answers with the bytes if this open
-chat has fetched them, and otherwise starts a `GetBlob` and answers nothing;
-the rows that show the attachment draw a placeholder from the reference and
-change when the fetch lands. Fetched bytes are held in memory for as long as
-the chat is open. The phone reads them through `AmuxChat::blob`.
+**Clients.** A chat asks for bytes only when it draws them. In `app-core`, a
+blob request checks whether the open chat has fetched `hash`, and otherwise
+asks `app-driver` to run `GetBlob`; the rows that show the attachment draw a
+placeholder from the reference and update when the fetch lands. Fetched bytes
+are held in memory for as long as the chat is open. The Mac and phone apps read
+them through `DeskApp::blob` / `PhoneApp::blob`.
 
-An image at or under `ui_view::THUMBNAIL_SIZE_LIMIT` is fetched when it is drawn
+An image at or under `ui_format::THUMBNAIL_SIZE_LIMIT` is fetched when it is drawn
 and shown in a box of a fixed size, the same before and after it lands, because
 a reference does not carry an image's shape. The Mac, iPhone and Android apps
 give a picture that stands alone its own shape once its bytes are here, the feed holding the
@@ -334,7 +336,7 @@ reaches the agent only when the
 person sends it ([reviews](REVIEWS.md)). While the review holds drafts the
 composer shows a review chip, and a send with it reads the review from the
 host again and adds the attachment `attachments::sent_review::attachment(summary,
-comments)` builds (re-exported as `ui_view::sent_review`) from that answer's
+comments)` builds (re-exported as `ui_format::sent_review`) from that answer's
 drafts; the person's message is the summary beside it. The client builds it
 because a host never rewrites a message: what the agent reads is what the
 person sent.

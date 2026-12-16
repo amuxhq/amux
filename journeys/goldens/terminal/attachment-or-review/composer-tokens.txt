@@ -11,8 +11,8 @@
                                                             3 + rsync --delete build/ prod:/srv
                                                                 ▎ Draft
                                                                 ▎ Why --delete here?
+                                                                ▎ [edit] [delete]
                                                             4 + echo done
-
 
  Nothing here yet. Write to the agent below to start.
 

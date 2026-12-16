@@ -23,8 +23,8 @@ use std::fmt::Debug;
 use std::rc::Rc;
 
 use app_core::kit::{
-    App, Control, Effect, Given, Handed, HostNews, Input, KeysTarget, Ms, Offer, Output, Seed,
-    Shared, Tally, Words, without_memos,
+    App, Control, Effect, Given, Handed, HostNews, Input, KeysTarget, Ms, Offer, Output, ProfileId,
+    Seed, Shared, Tally, UsageEvent, Words, without_memos,
 };
 use app_core::{Act, FieldId};
 use kept::Kept;
@@ -60,6 +60,7 @@ struct Inside<A: App> {
     /// What the core asked for and nobody has carried yet.
     asked: Rc<Vec<Output>>,
     effects: Vec<Effect>,
+    recorded: Vec<(Option<ProfileId>, UsageEvent)>,
     /// What the app keeps on this device between its runs.
     disk: Disk,
     /// What has the keyboard, as a platform would say.
@@ -133,6 +134,7 @@ where
                 fields: BTreeMap::new(),
                 asked: Rc::default(),
                 effects: Vec::new(),
+                recorded: Vec::new(),
                 disk,
                 keys: None,
                 obeyed: 0,
@@ -353,6 +355,11 @@ where
         std::mem::take(&mut self.inside().effects)
     }
 
+    /// Usage events the app recorded since this was last read.
+    pub fn recorded(&mut self) -> Vec<(Option<ProfileId>, UsageEvent)> {
+        std::mem::take(&mut self.inside().recorded)
+    }
+
     /// The calls nobody has carried yet, oldest first.
     pub fn asked(&self) -> &[Output] {
         self.calls.keep(&self.inside.borrow().asked)
@@ -379,6 +386,7 @@ where
         for output in out {
             match output {
                 Output::Wake(at) => self.wake = at,
+                Output::Record { profile, event } => self.recorded.push((profile, event)),
                 Output::Effect(Effect::Keep { name, bytes }) => {
                     match bytes {
                         Some(bytes) => self.disk.insert(name, bytes),

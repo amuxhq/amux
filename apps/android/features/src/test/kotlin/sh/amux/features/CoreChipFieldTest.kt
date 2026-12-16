@@ -1,9 +1,12 @@
 package sh.amux.features
 
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.text.TextRange
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -59,5 +62,46 @@ class CoreChipFieldTest {
         compose.waitForIdle()
         assertEquals(1, field.state.text.length)
         assertTrue(field.isMark(field.state.text[0]))
+    }
+
+    @Test
+    fun composingSendsToCoreWhileDeferringCoreUpdatesUntilCommit() {
+        val typed = mutableListOf<Pair<Words, ULong>>()
+        var given by mutableStateOf(GivenView(rev = 1uL, words = Words(text = "", files = emptyList())))
+        var composition by mutableStateOf<TextRange?>(null)
+        lateinit var field: CoreChipField
+        compose.setContent {
+            field = remember {
+                CoreChipField(
+                    given = { given },
+                    chips = { emptyList() },
+                    typed = { words, rev -> typed += words to rev },
+                    pasted = { _, _ -> },
+                    composing = { composition },
+                ).also { it.level() }
+            }
+            LaunchedEffect(field) { field.hand() }
+            LaunchedEffect(given.rev) { field.level() }
+        }
+        compose.waitForIdle()
+
+        // While composing, edits still reach the core.
+        compose.runOnIdle {
+            composition = TextRange(0, 3)
+            field.state.edit { append("hel") }
+        }
+        compose.waitForIdle()
+        assertEquals(listOf(Words(text = "hel", files = emptyList()) to 1uL), typed)
+
+        // Core updates do not clobber the active composition.
+        given = GivenView(rev = 2uL, words = Words(text = "other", files = emptyList()))
+        compose.waitForIdle()
+        assertEquals("hel", field.state.text.toString())
+
+        // Once composition finishes, the deferred core update applies without resending typed.
+        composition = null
+        compose.waitForIdle()
+        assertEquals("other", field.state.text.toString())
+        assertEquals(listOf(Words(text = "hel", files = emptyList()) to 1uL), typed)
     }
 }

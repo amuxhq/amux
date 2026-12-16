@@ -399,12 +399,13 @@ level. It keeps no host id between runs.
 **In this repository, committed and public.** None of it is a secret, and all
 of it is visible in any copy of the app anyway:
 
-- The App Store product identifiers, `amux_pro_monthly` and
-  `amux_pro_yearly`, in `apps/apple/Packages/AmuxCore/Sources/AmuxCore/Store.swift`.
-- The base URL, in `CloudEndpoint.production` (`AmuxCloud.swift`) and
-  `CloudEndpoint.Production` (`AmuxCloudService.kt`). The phone's client kind
-  `mobile`, the scheme `amux` its sign-in comes back on, and the subscription
-  pages of the two stores, in
+- The App Store and Play product identifiers, `amux_pro_monthly` and
+  `amux_pro_yearly`, in `apps/apple/Packages/AmuxCore/Sources/AmuxCore/AppStoreFront.swift`
+  and `apps/android/app/src/main/kotlin/sh/amux/android/PhoneStore.kt`.
+- The base URL, in `PhoneHost.productionCloud` (`apps/apple/Amux/Sources/PhoneHost.swift`)
+  and `PhoneHost.CLOUD_PRODUCTION` (`apps/android/app/src/main/kotlin/sh/amux/android/PhoneHost.kt`).
+  The phone's client kind `mobile`, the scheme `amux` its sign-in comes back on,
+  and the subscription pages of the two stores, in
   [`crates/app-bridge/src/account.rs`](../crates/app-bridge/src/account.rs).
 - No entitlement identifier. What an account may do is `pro`, and nothing in
   the app is matched against a constant to decide it.

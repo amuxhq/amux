@@ -40,6 +40,8 @@ const PAGE: u32 = 24;
 const LONGEST_PAGE: u32 = 500;
 /// How many of a turn's items one read of opening it asks for.
 const TURN_PAGE: u32 = 200;
+/// Maximum in-memory attachment bytes kept per open chat.
+const BLOB_CACHE_BYTES: usize = 64 * 1024 * 1024;
 
 /// Prefixes the reason of a report a transcript that failed its own check
 /// asks for, and names that check.
@@ -94,6 +96,24 @@ impl Blob {
     }
 }
 
+struct CachedBlob {
+    blob: Blob,
+    /// Kept directly for an attachment in the composer before any transcript
+    /// row names it.
+    kept: bool,
+    /// Monotonic insertion order for evicting oldest bytes under the cap.
+    seq: u64,
+}
+
+impl CachedBlob {
+    fn len(&self) -> usize {
+        match &self.blob {
+            Blob::Ready(bytes) => bytes.len(),
+            Blob::Fetching | Blob::Failed(_) => 0,
+        }
+    }
+}
+
 struct Page {
     asked: Asked<wire::ListEntriesResponse>,
     epoch: u64,
@@ -133,7 +153,8 @@ pub struct SessionFollow {
     older: Older,
     /// The turns being read because the reader opened them.
     reading: BTreeMap<u64, Option<(Asked<wire::ListItemsResponse>, u64)>>,
-    blobs: BTreeMap<Vec<u8>, Blob>,
+    blobs: BTreeMap<Vec<u8>, CachedBlob>,
+    blob_seq: u64,
     fetching: BTreeMap<Vec<u8>, Asked<wire::GetBlobResponse>>,
     catalogue: Catalogue,
     /// What this app sent and has not heard of.
@@ -166,6 +187,7 @@ impl SessionFollow {
             older: Older::Idle,
             reading: BTreeMap::new(),
             blobs: BTreeMap::new(),
+            blob_seq: 0,
             fetching: BTreeMap::new(),
             catalogue: Catalogue::default(),
             sending: Vec::new(),
@@ -188,13 +210,13 @@ impl SessionFollow {
     }
 
     pub fn blob(&self, hash: &[u8]) -> Option<&Blob> {
-        self.blobs.get(hash)
+        self.blobs.get(hash).map(|entry| &entry.blob)
     }
 
     /// Each attachment whose bytes were asked for, and how they stand.
     pub fn blobs(&self) -> impl Iterator<Item = (&[u8], BlobStatus)> {
         let blobs = self.blobs.iter();
-        blobs.map(|(hash, blob)| (hash.as_slice(), blob.status()))
+        blobs.map(|(hash, entry)| (hash.as_slice(), entry.blob.status()))
     }
 
     /// Why the daemon will not serve it any more: the agent is gone.
@@ -281,11 +303,13 @@ impl SessionFollow {
             return;
         }
         if was.depth == Depth::Wide && want.depth < Depth::Wide {
-            // Where the reader was and which turns were open go with what
-            // they were reading.
+            // Where the reader was, which turns were open, and the
+            // attachment bytes fetched for reading go when they leave.
             self.reading.clear();
             self.page = None;
             self.older = Older::Idle;
+            self.blobs.clear();
+            self.fetching.clear();
             self.apply(now, flight, Msg::Following(true));
             self.apply(now, flight, Msg::Left);
         }
@@ -348,6 +372,7 @@ impl SessionFollow {
         }
         self.hear_page(now, flight);
         self.hear_turns(now, flight);
+        self.prune_unreferenced_blobs(now, flight);
         self.hear_blobs(now, flight);
         self.hear_catalogue(now, flight, catalogues);
     }
@@ -580,6 +605,7 @@ impl SessionFollow {
     pub(super) fn close_turn(&mut self, now: Ms, flight: &mut Flight, turn: u64) {
         self.reading.remove(&turn);
         self.apply(now, flight, Msg::TurnClosed { turn });
+        self.prune_unreferenced_blobs(now, flight);
     }
 
     fn read_turns(&mut self, now: Ms, flight: &mut Flight) {
@@ -660,7 +686,7 @@ impl SessionFollow {
 
     /// Reads an attachment's bytes, unless they are here or on their way.
     pub(super) fn fetch(&mut self, now: Ms, flight: &mut Flight, hash: &[u8]) {
-        if matches!(self.blobs.get(hash), Some(Blob::Fetching | Blob::Ready(_))) {
+        if matches!(self.blob(hash), Some(Blob::Fetching | Blob::Ready(_))) {
             return;
         }
         let request = wire::GetBlobRequest {
@@ -669,20 +695,97 @@ impl SessionFollow {
         };
         let asked = self.ask(flight, request);
         self.fetching.insert(hash.to_vec(), asked);
-        self.set_blob(now, flight, hash.to_vec(), Blob::Fetching);
+        self.set_blob(now, flight, hash.to_vec(), Blob::Fetching, false);
     }
 
     /// Holds bytes this app already has: a picture just attached is drawn
     /// from here rather than read back from the host it went to.
     pub(super) fn keep(&mut self, now: Ms, flight: &mut Flight, hash: Vec<u8>, bytes: Arc<[u8]>) {
         self.fetching.remove(&hash);
-        self.set_blob(now, flight, hash, Blob::Ready(bytes));
+        self.set_blob(now, flight, hash, Blob::Ready(bytes), true);
     }
 
-    fn set_blob(&mut self, now: Ms, flight: &mut Flight, hash: Vec<u8>, blob: Blob) {
+    fn set_blob(&mut self, now: Ms, flight: &mut Flight, hash: Vec<u8>, blob: Blob, kept: bool) {
         let status = blob.status();
-        self.blobs.insert(hash.clone(), blob);
-        self.apply(now, flight, Msg::Blob { hash, status });
+        let is_ready = matches!(blob, Blob::Ready(_));
+        self.blob_seq += 1;
+        let seq = self.blob_seq;
+        self.blobs
+            .insert(hash.clone(), CachedBlob { blob, kept, seq });
+        self.apply(
+            now,
+            flight,
+            Msg::Blob {
+                hash: hash.clone(),
+                status,
+            },
+        );
+        if is_ready {
+            self.enforce_blob_cap(now, flight, &hash);
+        }
+    }
+
+    fn evict_blob(&mut self, now: Ms, flight: &mut Flight, hash: Vec<u8>) {
+        self.blobs.remove(&hash);
+        self.apply(
+            now,
+            flight,
+            Msg::Blob {
+                hash,
+                status: BlobStatus::Missing,
+            },
+        );
+    }
+
+    /// Drops cached blobs whose rows have aged out of the window, leaving
+    /// in-flight fetches and composer attachments untouched until their rows
+    /// land and age out.
+    fn prune_unreferenced_blobs(&mut self, now: Ms, flight: &mut Flight) {
+        if self.blobs.is_empty() {
+            return;
+        }
+        for (hash, entry) in &mut self.blobs {
+            if entry.kept && self.state.transcript_references_blob(hash) {
+                entry.kept = false;
+            }
+        }
+        let drop: Vec<Vec<u8>> = self
+            .blobs
+            .iter()
+            .filter(|(hash, entry)| {
+                !entry.kept
+                    && !matches!(entry.blob, Blob::Fetching)
+                    && !self.state.references_blob(hash)
+            })
+            .map(|(hash, _)| hash.clone())
+            .collect();
+        for hash in drop {
+            self.evict_blob(now, flight, hash);
+        }
+    }
+
+    /// Evicts oldest cached bytes when total ready bytes exceed the per-chat
+    /// cap, never evicting `protect` or in-flight fetches and preferring
+    /// non-composer blobs first.
+    fn enforce_blob_cap(&mut self, now: Ms, flight: &mut Flight, protect: &[u8]) {
+        let mut total: usize = self.blobs.values().map(CachedBlob::len).sum();
+        while total > BLOB_CACHE_BYTES {
+            let victim = self
+                .blobs
+                .iter()
+                .filter(|(hash, entry)| {
+                    hash.as_slice() != protect
+                        && !matches!(entry.blob, Blob::Fetching)
+                        && entry.len() > 0
+                })
+                .min_by_key(|(_, entry)| (entry.kept, entry.seq))
+                .map(|(hash, entry)| (hash.clone(), entry.len()));
+            let Some((hash, bytes)) = victim else {
+                break;
+            };
+            total = total.saturating_sub(bytes);
+            self.evict_blob(now, flight, hash);
+        }
     }
 
     fn hear_blobs(&mut self, now: Ms, flight: &mut Flight) {
@@ -699,7 +802,7 @@ impl SessionFollow {
                 Ok(blob) => Blob::Ready(blob.bytes.into()),
                 Err(why) => Blob::Failed(why.to_string()),
             };
-            self.set_blob(now, flight, hash, blob);
+            self.set_blob(now, flight, hash, blob, false);
         }
     }
 
@@ -841,5 +944,192 @@ fn history(agent_id: &[u8], (start, events): History) -> ClientSessionHistory {
         start: Some(start.to_wire()),
         events: Some(ClientSessionEvents { traced }),
         structure_only: false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::kit::app::Output;
+    use crate::kit::calls::Response;
+
+    fn test_session() -> SessionFollow {
+        let chat = ChatId {
+            profile: vec![1; 16],
+            agent: ui_state::AgentKey {
+                host: vec![2; 16],
+                agent: vec![3; 16],
+            },
+        };
+        let agent = Agent {
+            agent_id: vec![3; 16],
+            host_id: vec![2; 16],
+            kind: wire::Kind::Claude as i32,
+            ..Default::default()
+        };
+        SessionFollow::new(chat, agent)
+    }
+
+    fn wide() -> SessionWant {
+        SessionWant {
+            depth: Depth::Wide,
+            open: true,
+        }
+    }
+
+    fn narrow() -> SessionWant {
+        SessionWant {
+            depth: Depth::Narrow,
+            open: false,
+        }
+    }
+
+    fn item_with_blob(order: u64, hash: Vec<u8>) -> wire::Item {
+        wire::Item {
+            key: format!("k{order}"),
+            order,
+            revision: 1,
+            turn: 1,
+            from_person: true,
+            text: "look".into(),
+            attachments: vec![wire::Attachment {
+                of: Some(wire::attachment::Of::Image(wire::BlobRef {
+                    hash,
+                    name: "shot.png".into(),
+                    mime: "image/png".into(),
+                    size: 4,
+                })),
+                ..Default::default()
+            }],
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn wide_to_narrow_clears_blobs_and_cancels_in_flight_fetches() {
+        let mut session = test_session();
+        let mut flight = Flight::default();
+        session.set_want(1, &mut flight, wide());
+
+        let ready_hash = vec![1; 32];
+        let fetching_hash = vec![2; 32];
+        session.keep(2, &mut flight, ready_hash.clone(), vec![9u8; 8].into());
+        session.fetch(3, &mut flight, &fetching_hash);
+        let _ = flight.drain().collect::<Vec<_>>();
+
+        assert!(matches!(session.blob(&ready_hash), Some(Blob::Ready(_))));
+        assert!(matches!(session.blob(&fetching_hash), Some(Blob::Fetching)));
+        assert_eq!(session.state().blob(&ready_hash), BlobStatus::Ready);
+
+        session.set_want(4, &mut flight, narrow());
+        flight.sweep();
+        let cancelled = flight
+            .drain()
+            .any(|output| matches!(output, Output::Cancel { .. }));
+
+        assert!(cancelled, "in-flight blob fetch should be cancelled");
+        assert!(session.blob(&ready_hash).is_none());
+        assert!(session.blob(&fetching_hash).is_none());
+        assert_eq!(session.state().blob(&ready_hash), BlobStatus::Missing);
+        assert_eq!(session.state().blob(&fetching_hash), BlobStatus::Missing);
+    }
+
+    #[test]
+    fn unreferenced_blobs_are_pruned_while_composer_and_in_flight_blobs_stay() {
+        let mut session = test_session();
+        let mut flight = Flight::default();
+        let mut catalogues = Catalogues::new();
+        session.set_want(1, &mut flight, wide());
+
+        let old_hash = vec![10; 32];
+        let kept_hash = vec![11; 32];
+        let inflight_hash = vec![12; 32];
+
+        // Put a row with old_hash in the window, fetch it, and land its bytes.
+        session.event(
+            2,
+            &mut flight,
+            SessionEvent {
+                of: Some(session_event::Of::Item(item_with_blob(1, old_hash.clone()))),
+            },
+        );
+        session.fetch(3, &mut flight, &old_hash);
+        let call = flight
+            .drain()
+            .find_map(|output| match output {
+                Output::Call { call, .. } => Some(call),
+                _ => None,
+            })
+            .expect("GetBlob call");
+        flight.answered(
+            call,
+            Ok(Response::GetBlob(Box::new(wire::GetBlobResponse {
+                bytes: vec![7u8; 16],
+            }))),
+        );
+        session.hear(4, &mut flight, &mut catalogues);
+        assert!(matches!(session.blob(&old_hash), Some(Blob::Ready(_))));
+
+        // Keep an unsent composer blob and start an in-flight fetch.
+        session.keep(5, &mut flight, kept_hash.clone(), vec![8u8; 16].into());
+        session.fetch(6, &mut flight, &inflight_hash);
+        let _ = flight.drain().collect::<Vec<_>>();
+
+        // Reset the transcript so order 1 ages out completely.
+        session.event(
+            7,
+            &mut flight,
+            SessionEvent {
+                of: Some(session_event::Of::Reset(wire::Reset { generation: 2 })),
+            },
+        );
+        session.event(
+            8,
+            &mut flight,
+            SessionEvent {
+                of: Some(session_event::Of::CaughtUp(wire::CaughtUp { revision: 0 })),
+            },
+        );
+        session.hear(9, &mut flight, &mut catalogues);
+
+        assert!(session.blob(&old_hash).is_none());
+        assert_eq!(session.state().blob(&old_hash), BlobStatus::Missing);
+        assert!(
+            matches!(session.blob(&kept_hash), Some(Blob::Ready(_))),
+            "unsent composer blob stays until reflected and aged out"
+        );
+        assert!(
+            matches!(session.blob(&inflight_hash), Some(Blob::Fetching)),
+            "in-flight blob fetch stays"
+        );
+    }
+
+    #[test]
+    fn blob_cache_evicts_oldest_ready_bytes_past_cap() {
+        let mut session = test_session();
+        let mut flight = Flight::default();
+        session.set_want(1, &mut flight, wide());
+
+        let chunk = BLOB_CACHE_BYTES / 2 + 1;
+        let first = vec![20; 32];
+        let second = vec![21; 32];
+        session.set_blob(
+            2,
+            &mut flight,
+            first.clone(),
+            Blob::Ready(vec![1u8; chunk].into()),
+            false,
+        );
+        session.set_blob(
+            3,
+            &mut flight,
+            second.clone(),
+            Blob::Ready(vec![2u8; chunk].into()),
+            false,
+        );
+
+        assert!(session.blob(&first).is_none());
+        assert_eq!(session.state().blob(&first), BlobStatus::Missing);
+        assert!(matches!(session.blob(&second), Some(Blob::Ready(_))));
     }
 }

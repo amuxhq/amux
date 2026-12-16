@@ -39,6 +39,7 @@ internal class CoreChipField(
     private val chips: () -> List<Chip>,
     private val typed: (Words, ULong) -> Unit,
     private val pasted: (text: String, at: UInt) -> Unit,
+    private val composing: (TextFieldState) -> TextRange? = { it.composition },
 ) : ChipField {
     override val state = TextFieldState()
 
@@ -74,22 +75,23 @@ internal class CoreChipField(
         }
     }
 
-    /** Hands each edit the field makes to the core. */
+    /** Hands each edit the field makes to the core, syncing deferred core updates once IME composition ends. */
     suspend fun hand() {
-        snapshotFlow { state.text }.collect { text ->
+        snapshotFlow { state.text.toString() to composing(state) }.collect { (text, composition) ->
             val rev = rev ?: return@collect
-            val words = core(text.toString())
-            if (words.text == said) return@collect
-            said = words.text
-            typed(words, rev)
-            level()
+            val words = core(text)
+            if (words.text != said) {
+                said = words.text
+                typed(words, rev)
+            }
+            if (composition == null) level()
         }
     }
 
     /** Takes the core's words if they are others than the field was given. */
     fun level() {
         val given = given() ?: return
-        if (given.rev == rev) return
+        if (composing(state) != null || given.rev == rev) return
         rev = given.rev
         said = given.words.text
         val shown = shown(given.words)

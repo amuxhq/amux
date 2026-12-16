@@ -86,6 +86,8 @@ pub struct ChatAt {
     pub waiting_picked: Option<usize>,
     /// What Shift+Tab steps, where it steps anything.
     pub steps: Option<Steps>,
+    /// A non-line review row (a gap or comment) walked to with the keyboard.
+    pub review_row: Option<String>,
 }
 
 /// What Shift+Tab steps in a chat, as the agent's own key does: through

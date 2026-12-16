@@ -1,8 +1,8 @@
 # Prose
 
 How every client sets the markdown an agent writes, a person sends and a file
-holds. The structure is shared: `ui-view`'s parser
-(`crates/ui-view/src/markdown.rs`) reads the text once into blocks
+holds. The structure is shared: `ui-format`'s parser
+(`crates/ui-format/src/markdown.rs`) reads the text once into blocks
 (`ProseBlock`) and styled runs (`InlineRun`), and every client draws those. The
 measurements are each client's to apply with its own text engine, from the one
 set of proportions below, so the Mac, the iPhone and Android read as one design
@@ -67,7 +67,7 @@ hairlines.
 
 ## The gallery
 
-`crates/ui-view/src/markdown/gallery.rs` lists the gallery: every form a
+`crates/ui-format/src/markdown/gallery.rs` lists the gallery: every form a
 reply or a file can take. `cargo run -p ios-tools -- markdown-fixtures` parses
 it into `markdown-fixtures.json` for clients that draw without the bridge. Each client draws it:
 

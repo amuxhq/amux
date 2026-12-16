@@ -40,6 +40,7 @@ import sh.amux.shell.AndroidSpeechDictation
 import sh.amux.shell.NotificationChannels
 import sh.amux.shell.OAuthBrowser
 import sh.amux.shell.PageWebs
+import sh.amux.uistate.AgentKey
 
 /**
  * The phone app for the life of the process: its core started over the
@@ -66,6 +67,7 @@ class PhoneHost(
 
     private var app: PhoneApp? = null
     private var lifecycleObserver: DefaultLifecycleObserver? = null
+    @Volatile
     private var closed = false
     private val discovery = if (discovers) AndroidLocalDiscovery(context, handOver = { found -> app?.discovered(found) }) else null
 
@@ -83,7 +85,11 @@ class PhoneHost(
 
     /** Calls into the installation that block until it has carried them out, in order. */
     private val feeding = Executors.newSingleThreadExecutor { Thread(it, "amux-lifecycle") }
+    @Volatile
     private var foreground = false
+    /** The chat currently before the person's eyes, mirrored off the main thread for FCM delivery. */
+    @Volatile
+    private var readingChat: AgentKey? = null
     private val scope = MainScope()
     private val network = AndroidNetworkWatch(context, scope)
 
@@ -130,7 +136,12 @@ class PhoneHost(
         }
         this.app = app
         platform.app = app
-        val core = PhoneCore(app, post = { main.post(it) }, run = platform::run)
+        val core = PhoneCore(
+            app,
+            post = { main.post(it) },
+            run = platform::run,
+            onShow = { mirror -> readingChat = mirror.shared.pages.agents.value?.notices?.reading?.agent },
+        )
         platform.core = core
         state = State.Running(core)
         core.host(HostNews.Version(version))
@@ -154,6 +165,7 @@ class PhoneHost(
     /** Stops the core and its background watchers; called when replaced by a fresh launch in tests. */
     fun close() {
         closed = true
+        readingChat = null
         lifecycleObserver?.let {
             runCatching { ProcessLifecycleOwner.get().lifecycle.removeObserver(it) }
             lifecycleObserver = null
@@ -169,13 +181,12 @@ class PhoneHost(
         feeding.shutdown()
     }
 
-    /** Whether the person currently has [host]/[agent]'s chat before their eyes. */
+    /** Whether the person currently has [host]/[agent]'s chat before their eyes. Safe from any thread. */
     fun isViewingChat(host: String, agent: String): Boolean {
-        val core = (state as? State.Running)?.core ?: return false
-        val reading = core.mirror.shared.pages.agents.value?.notices?.reading ?: return false
+        val reading = readingChat ?: return false
         val expectedHost = HostId.parse(host)?.bytes ?: return false
         val expectedAgent = runCatching { HostId(UUID.fromString(agent.trim())).bytes }.getOrNull() ?: return false
-        return reading.agent.host == expectedHost && reading.agent.agent == expectedAgent
+        return reading.host == expectedHost && reading.agent == expectedAgent
     }
 
     /** Where the push service reaches the phone now, as it tells the app. */

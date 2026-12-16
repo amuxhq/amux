@@ -155,6 +155,19 @@ final class CoreFieldTests: XCTestCase {
         XCTAssertEqual(heard.count, 1)
     }
 
+    /// On iOS, `UITextView.unmarkText()` does not invoke `textViewDidChange`;
+    /// `finish()` must still flush the committed text exactly once.
+    func testFinishFlushesCommittedTextWithoutDelegateCallback() {
+        compose("にほん")
+        view.delegate = nil
+        field.finish()
+        XCTAssertEqual(heard.map(\.text), ["にほん"])
+        XCTAssertEqual(heard.map(\.rev), [1])
+        XCTAssertEqual(text, "にほん")
+        field.finish()
+        XCTAssertEqual(heard.count, 1)
+    }
+
     #if canImport(AppKit)
     func testWhatTheCorePutInIsUndoneByItself() {
         let undo = UndoManager()

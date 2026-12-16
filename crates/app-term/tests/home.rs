@@ -89,3 +89,32 @@ fn a_search_stays_in_sight_until_esc() {
     term.code(Code::Esc);
     assert_eq!(term.names().len(), 2);
 }
+
+#[test]
+fn a_delete_modal_takes_keys_over_home_search() {
+    let mut term = at_home();
+    let agent = term.agent("fix-login");
+    term.fleet(FleetAct::Highlight(Some(agent.clone())));
+    term.press('x');
+    term.unfold_settled();
+    term.press('/');
+    assert!(matches!(
+        term.keys(),
+        app_term::Keys::Field(app_core::FieldId::AgentSearch(_))
+    ));
+    let delete = term
+        .rows()
+        .into_iter()
+        .find(|row| row.row.card.agent == agent)
+        .and_then(|row| row.menu.delete.ready().cloned())
+        .expect("settled agent offers delete");
+    term.act(delete);
+    assert!(matches!(
+        term.question(),
+        Some(AgentQuestion::Delete { .. })
+    ));
+    assert_eq!(term.keys(), &app_term::Keys::Question);
+    assert_eq!(term.typing(), None);
+    term.code(Code::Esc);
+    assert!(term.question().is_none());
+}

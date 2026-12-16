@@ -31,8 +31,9 @@ pub use app::{
 pub use calls::{Kind, Request, Response};
 pub use cx::{AtAgent, AtPlace, Cx, Declared, HostFacts, Interest, Kit};
 pub use device::{
-    CloudCall, CloudWent, LocalNetwork, NotificationKey, Notifying, PushDevice, PushTransport,
-    SignedPurchase, StoreNews, StorePlan, SystemPage,
+    BillingInterval, CloudCall, CloudWent, LocalNetwork, NotificationKey, Notifying, OfferRole,
+    PaywallFrom, PushDevice, PushTransport, SignedPurchase, StoreNews, StorePlan, SystemPage,
+    UsageEvent,
 };
 pub use failure::{Failure, NotSent};
 pub use field::{FILE, Field, FileId, Given, Words, making};

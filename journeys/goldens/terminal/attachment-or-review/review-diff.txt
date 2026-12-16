@@ -31,4 +31,4 @@
   │ › Please check [pasted-1 · 12 lines] against                                                           │
   ╰─────────────────────────────────────────────────────────────────────────────── claude-fake-1 (Medium) ─╯
 
-  ctrl+j newline   shift+tab permission   ctrl+a more
+  ctrl+a more

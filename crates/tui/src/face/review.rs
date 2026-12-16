@@ -37,6 +37,8 @@ pub(crate) struct ReviewFace {
     top: usize,
     /// The last place the core sent the review to.
     jumped: u64,
+    /// The last non-line row walked to with the keyboard.
+    last_focus: Option<String>,
     told: Option<(Option<ReviewSpot>, Vec<String>)>,
 }
 
@@ -145,6 +147,10 @@ pub(super) fn draw(
     let editor = face.editor(&comment).map(|editor| editor.text().to_owned());
     let caret = face.editor(&comment).map(|editor| editor.cursor_chars());
     let writing = face.screen.frame.field.as_ref() == Some(&comment);
+    let focus = match &face.screen.frame.at {
+        app_term::At::Chat(at) => at.review_row.clone(),
+        _ => None,
+    };
     let head = laid.lines.len();
     let mut starts: HashMap<String, usize> = HashMap::new();
     let mut cursor = None;
@@ -170,7 +176,8 @@ pub(super) fn draw(
             {
                 inside = true;
             }
-            let drawn = draw.row(at, row, inside);
+            let focused = focus.as_deref() == Some(row.key.as_str());
+            let drawn = draw.row(at, row, inside || focused);
             starts.insert(row.key.clone(), laid.lines.len());
             let code = matches!(row.of, ReviewRowOf::Line(_));
             gutter = draw.gutter;
@@ -193,6 +200,22 @@ pub(super) fn draw(
                     read: !file.read,
                 };
                 laid.click(end.saturating_sub(3), end, Act::Review(chat.clone(), read));
+            }
+            if let ReviewRowOf::Comment(comment) = &row.of
+                && comment.state == ReviewCommentState::Draft
+                && !comment.folded
+                && let Some(offers) = shown
+                    .page
+                    .as_ref()
+                    .and_then(|page| page.comments.iter().find(|one| one.id == comment.id))
+                && offers.edit != Offer::Hidden
+            {
+                let mut line = Line::from(draw.bar(inside || focused));
+                line.spans.push(Span::raw(" ".repeat(draw.gutter - 2)));
+                push(&mut line, "▎ ", theme.attention(), width);
+                laid.push(line);
+                laid.offer("edit", &offers.edit, width, theme);
+                laid.offer("delete", &offers.delete, width, theme);
             }
             if let Some(picked) = picked
                 && row.key == picked.last
@@ -225,6 +248,13 @@ pub(super) fn draw(
         review.top = (start - head.min(*start)).saturating_sub(jump.below.max(0) as usize);
     }
     let body = height.saturating_sub(head);
+    if focus != review.last_focus {
+        review.last_focus = focus.clone();
+        if let Some(start) = focus.as_deref().and_then(|key| starts.get(key)).copied() {
+            let line = start.saturating_sub(head);
+            review.top = review.top.min(line).max((line + 2).saturating_sub(body));
+        }
+    }
     let furthest = laid.lines.len().saturating_sub(head + body);
     review.top = review.top.min(furthest);
     // What is on screen, for the core to keep the reader's place and mark

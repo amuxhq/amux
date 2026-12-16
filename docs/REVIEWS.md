@@ -465,7 +465,7 @@ one round. So:
 
 A client finds the round a sent review closed by the input it was sent in:
 the chat's chip names the id of the item that holds it, and the round is
-the one recorded with that input (`ui_runtime::review::round_of`). Not by
+the one recorded with that input (`app_core::review::round`). Not by
 its comments: two sends queued at once can carry the same comment, the
 first closing a round with it and the second another without it. A message
 whose comments were all sent or edited before the agent took it closed
@@ -556,20 +556,17 @@ was started over meanwhile, each worth trying again.
 The page is composed once, in the view layer, and drawn by the terminal, the
 Mac and the iPhone exactly as the rows are placed:
 
-- **`ui_runtime::review::Review`** makes the calls and keeps what they
-  fetched. Every read names commits, whose content never changes, so it is
-  kept by request in a process-wide cache (32 MiB of encoded answers) and,
-  apart from that, by the open page for as long as it shows it, so eviction
-  never blanks a page. When opening or switching views, any files already in
-  the process-wide cache are hydrated synchronously before the first render
-  so warm reopens need no round trip. A review already loaded
-  reads with its host asleep; only edits need the host. **The page never
-  changes under its reader**: a summary read again because the review changed
-  is taken only while it describes the snapshot the page shows; one that
-  moved on leaves the page where it is, marked stale, until the person
-  refreshes or opens it again. The page then stays as it was until the files
-  it had loaded are loaded of the new snapshot, and changes in one go.
-- **`ui_view::review_page`** turns the summary, the fetched bodies, the
+- **`app_core::review`** (`crates/app-core/src/review/`) owns the review state
+  machine and asks `app-driver` to make the daemon calls. Every read names
+  commits, whose content never changes, so fetched bodies are cached in memory
+  and hydrated synchronously on warm reopens without a round trip. A review
+  already loaded reads with its host asleep; only edits need the host. **The
+  page never changes under its reader**: a summary read again because the
+  review changed is taken only while it describes the snapshot the page shows;
+  one that moved on leaves the page where it is, marked stale, until the person
+  refreshes or opens it again. The page then stays as it was until the files it
+  had loaded are loaded of the new snapshot, and changes in one go.
+- **`app_core::review_page`** turns the summary, the fetched bodies, the
   extra lines and the person's own choices (the view, folded files, the lines
   asked for, notices)
   into a header, banners and rows: file heads with their flags, outline and
@@ -581,26 +578,24 @@ Mac and the iPhone exactly as the rows are placed:
   the reader while others come and go above it.
   `ReviewPageComposer` caches each file's composed rows and emits incremental
   per-file `ReviewPagePatch` updates when batches land, files fold/unfold, or
-  comments change. It lists the files still to fetch, which a client asks for
+  comments change. It lists the files still to fetch, which the core asks for
   in batches. Generated files, lock files, vendored code and large changes
   start folded, as do files marked read, except on a past round's page, which
   opens every file.
   `anchor` turns a selection of rows into the commit and lines a comment is
-  on. **Changed words** within an edited line are worked out here
+  on. **Changed words** within an edited line are worked out in `ui-format`
   (`changed_words`): each removed line is paired with the added line most
   like it, at least half alike by bytes of shared words, and the words that
   differ are marked, by an in-house longest common subsequence over words,
-  since every client builds the view layer.
-- **The apps** hold an `app_runtime::ReviewSession` per open page, reached
-  through the review cases of the chat's requests and acts on the bridge.
-  The runtime hands a whole `ReviewPage` on open or view switch and
-  incremental `ReviewPagePatch` deltas on batches, folds, and edits; clients
-  can also call `prioritize_review_files` to preempt background fetching for
-  files currently visible in the viewport.
-  - Search in a review (`ReviewSession::find`) looks through the change's file
-    names, the functions and types it touches and its changed lines, among the
-    files fetched, without asking the host.
-  - **Mac** keeps the session open for as long as the review has its tab, and
+  since every client builds the formatting layer.
+- **The apps** mirror the review page through `DeskApp` / `PhoneApp` and
+  `AmuxMirror` (`ChatMirror.review`) / `:core:mirror` (`CoreReview.kt`).
+  `app-core` emits incremental updates on batches, folds and edits, and accepts
+  viewport-prioritized file requests (`ReviewAct`).
+  - Search in a review (`app_core::find_in_change`) looks through the change's
+    file names, the functions and types it touches and its changed lines, among
+    the files fetched, without asking the host.
+  - **Mac** keeps the review open for as long as the review has its tab, and
     opens it again each time it comes on screen, except under a comment
     being written. It (`ReviewScrollView.swift`, `ReviewFiles.swift`) uses virtualized
     AppKit `NSScrollView`s with O(log F) per-file layout, viewport-sized 8-bit
@@ -615,7 +610,7 @@ Mac and the iPhone exactly as the rows are placed:
     `CALayer` strips 128 points tall that stay where they are in the document,
     so a scroll draws only the strips it uncovers; with `UIHostingController` only for visible `above`
     content, breaks, and comments, plus viewport-prioritized fetching.
-  - **Android** (`ReviewScreen.kt`, `ReviewRows.kt`, `ReviewSession.kt`) uses
+  - **Android** (`ReviewScreen.kt`, `ReviewRows.kt`, `CoreReview.kt`) uses
     an O(F) `ReviewSectionIndex` driving sectioned Compose `LazyColumn`
     `stickyHeader` + `items(count = ...)` intervals (~F intervals instead of N
     per-row `item` calls), decoupled selection observation, single-`BasicText`

@@ -224,7 +224,12 @@ fn account(doc: &mut Doc, view: &AccountView) {
         .put("  ", theme.muted())
         .offer("sign in", &line.sign_in)
         .offer("sign out", &line.sign_out)
-        .offer("get Pro", &line.get_pro);
+        .offer("get Pro", &line.get_pro)
+        .press(
+            "[accounts]",
+            theme.attention(),
+            TermIntent::Go(Go::Page(app_core::Page::Accounts)),
+        );
     if let Some(signing) = &view.signing_in {
         match &signing.code {
             Some(code) => {

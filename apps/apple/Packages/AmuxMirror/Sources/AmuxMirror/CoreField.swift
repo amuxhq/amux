@@ -41,6 +41,10 @@ public final class CoreField {
     /// The number of the words the view was last given.
     private var rev: UInt64?
     private var putting = false
+    /// Counts edits forwarded to `typed`, so `finish()` can flush uncommitted
+    /// text when `view.commit()` does not fire the toolkit's change delegate
+    /// (as on iOS `UITextView.unmarkText()`) without double-sending on macOS.
+    private var editCount = 0
 
     /// The view tells it of every change to its text with ``edited()``.
     public init(
@@ -59,6 +63,7 @@ public final class CoreField {
     /// The view's text changed, or an input method has done with it.
     public func edited() {
         guard !view.composing, !putting, let rev else { return }
+        editCount &+= 1
         typed(words, rev)
         level()
     }
@@ -67,7 +72,10 @@ public final class CoreField {
     /// field does. Done before anything else of the same turn, so a message
     /// sent has its last word.
     public func finish() {
-        if view.composing { view.commit() }
+        guard view.composing else { return }
+        let before = editCount
+        view.commit()
+        if editCount == before { edited() }
     }
 
     /// Takes the core's words if they are others than the view was given.

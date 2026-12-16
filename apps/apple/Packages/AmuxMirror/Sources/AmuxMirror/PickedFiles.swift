@@ -22,6 +22,8 @@ public final class PickedFiles: Sendable {
 
     /// A file on disk, not read yet.
     public func file(_ url: URL) -> Picked {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         let size = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
         let mime = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType ?? "application/octet-stream"
         return Picked(source: hold(.file(url)), name: url.lastPathComponent, mime: mime, size: UInt64(size))
@@ -32,12 +34,25 @@ public final class PickedFiles: Sendable {
         Picked(source: hold(.bytes(data)), name: name, mime: mime, size: UInt64(data.count))
     }
 
+    /// Allocates a source number without storing bytes here.
+    public func reserve() -> UInt64 {
+        state.withLock {
+            $0.last += 1
+            return $0.last
+        }
+    }
+
     /// Reads one the core asked for, once. Off the main thread.
     public func read(_ source: UInt64) -> Result<Data, any Error> {
         switch state.withLock({ $0.held.removeValue(forKey: source) }) {
-        case .file(let url): Result { try Data(contentsOf: url) }
-        case .bytes(let data): .success(data)
-        case nil: .failure(CocoaError(.fileNoSuchFile))
+        case .file(let url):
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            return Result { try Data(contentsOf: url) }
+        case .bytes(let data):
+            return .success(data)
+        case nil:
+            return .failure(CocoaError(.fileNoSuchFile))
         }
     }
 

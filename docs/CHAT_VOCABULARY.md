@@ -28,10 +28,10 @@ future client.
 
 | Place | The question | What it is in the system | How clients read it |
 |---|---|---|---|
-| **Chat row** | Would you scroll back to find it? | An item in the agent's journal: a reply, an edit, a command, a decision. It stays in history. | `ui_view::feed`, one row per item that draws |
-| **Activity line** | Does it only matter while it is happening? | Derived from the newest items and the snapshot's phase by `SessionState::activity`, timed by the renderer against item timestamps. Replaced as the agent moves on; never a row. | `ui_view::composer(state).activity` |
-| **Ask** | Does it need your decision? | An entry in the snapshot's ask list, opened and closed only by provider facts. It takes over the composer; once settled it leaves a decision in the chat. | `ui_view::ask_card` |
-| **Session fact** | Does it describe the session rather than an event? | The snapshot's fields: what every kind says the same way in its envelope (model, effort, permission, mode, sign-in, background processes, context, tool servers) and the rest in its per-kind body (tasks, usage). Always the latest value. | `ui_view::overview`, `ui_view::context`, `ui_view::sign_in`, `ui_view::settings` |
+| **Chat row** | Would you scroll back to find it? | An item in the agent's journal: a reply, an edit, a command, a decision. It stays in history. | `app_core::feed`, one row per item that draws |
+| **Activity line** | Does it only matter while it is happening? | Derived from the newest items and the snapshot's phase by `SessionState::activity`, timed by the renderer against item timestamps. Replaced as the agent moves on; never a row. | `app_core::composer(state).activity` |
+| **Ask** | Does it need your decision? | An entry in the snapshot's ask list, opened and closed only by provider facts. It takes over the composer; once settled it leaves a decision in the chat. | `app_core::ask_card` |
+| **Session fact** | Does it describe the session rather than an event? | The snapshot's fields: what every kind says the same way in its envelope (model, effort, permission, mode, sign-in, background processes, context, tool servers) and the rest in its per-kind body (tasks, usage). Always the latest value. | `app_core::overview`, `app_core::sign_in`, `app_core::settings` |
 | **Hidden** | None of the above? | Plumbing, kept in the interpreter's facts ring for debug reports, or a journal record no client draws. An item that belongs to the overview or the activity line maps to `RowKind::Hidden`. A failure can promote a fact to a notice row. | never drawn |
 
 Placement is decided once, by the interpreter inside each agent process, and stored: the item kind, the
@@ -89,7 +89,7 @@ call that started it opens: Claude's call row names it (`ClaudeToolCall.child_ag
 found in the fleet like any other: its `Child` row says which agent was started or stopped, from the call's
 `AmuxSubagentCall` (the name, host and provider the interpreter read from the call's arguments and answer), and
 opens nothing. Every row that opens an agent carries it in `Row.opens`, reads how that
-agent stands from the fleet (`ui_view::opened_agent`, `group_state`), and is not a step: it ends a run rather than
+agent stands from the fleet (`app_core::opened_agent`, `group_state`), and is not a step: it ends a run rather than
 folding into one. Codex's calls on children that start none (wait, close, interrupt, list) draw nothing.
 
 In a provider subagent's own chat everything is drawn as in any chat: its prompt, thinking, text, tool calls,
@@ -135,7 +135,7 @@ one of:
 | `Compacting` | Until the compaction row lands. |
 | `Retrying { attempt, max_attempts, retry_at_ms }` | The provider failed a request and says it will try again. |
 
-`ui_view::composer` and each fleet row read it through the view, which names a step still running in the turn
+`app_core::composer` and each fleet row read it through the view, which names a step still running in the turn
 when the newest item says only `Working` (Codex writes reasoning while a command runs). The line is empty unless
 the phase is working. The `Activity` carries only when things began: `since_ms`, when what it names began (its
 item, or the turn), and `turn_since_ms`, when the turn began. Each client counts the elapsed time from those with

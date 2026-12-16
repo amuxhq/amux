@@ -24,8 +24,10 @@ const val FILE_PLACE: Char = '￼'
  * number of the words it was made to. The core hands words back only under a
  * new number, and only then do they replace what the field holds.
  *
- * Nothing crosses in either direction while the keyboard composes: half a
- * word is nobody's words yet, and replacing the text would throw it away.
+ * Edits go to the core as they are typed, even while the keyboard composes,
+ * so single-word searches and submits see the word in progress. Core words
+ * wait until composition ends so replacing the text never clobbers an active
+ * IME composition.
  */
 @Stable
 class CoreField internal constructor(
@@ -49,9 +51,10 @@ class CoreField internal constructor(
         files = filesAfter(value.text, now.text, files)
         value = now
         val rev = rev ?: return
-        if (now.composition != null || now.text == said) return
-        said = now.text
-        typed(Words(text = now.text, files = files), rev)
+        if (now.text != said) {
+            said = now.text
+            typed(Words(text = now.text, files = files), rev)
+        }
         level()
     }
 

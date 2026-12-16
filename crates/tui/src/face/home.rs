@@ -114,6 +114,10 @@ enum Item<'a> {
     Card(&'a app_core::setup::SetupCard),
     /// The first agent came from a paired device while amux ran.
     Started(&'a app_core::setup::SetupStarted),
+    /// A device asking to pair.
+    PairAsk(&'a app_core::devices::AskView),
+    /// A pairing answer that did not pair.
+    PairFailed(&'a app_core::devices::AskFailed),
 }
 
 pub(super) fn draw(
@@ -233,6 +237,60 @@ pub(super) fn draw(
                 let words = format!("Your first agent was started from {}", started.device);
                 push(&mut line, words, theme.muted(), width);
                 rows.push(Laid::plain(line));
+            }
+            Item::PairAsk(ask) => {
+                let mut line = control_lead(false, theme);
+                pad_to(&mut line, HEAD_COL);
+                push(&mut line, "●", theme.attention(), width);
+                pad_to(&mut line, MARK_COL);
+                let to = ask
+                    .other_profile
+                    .as_ref()
+                    .map_or_else(String::new, |profile| format!(" with {profile}"));
+                let words = if ask.waiting {
+                    format!("Waiting for {}…", ask.name)
+                } else {
+                    format!("{} asks to pair{to} ({})", ask.name, ask.number)
+                };
+                let text_from = text::line_width(&line);
+                push(&mut line, words, theme.text(), width);
+                let text_to = text::line_width(&line);
+                let mut spots = vec![(Some((text_from, text_to)), Face::go(Go::Devices))];
+                for (label, offer) in [
+                    ("pair", &ask.yes),
+                    ("not now", &ask.no),
+                    ("ignore", &ask.ignore),
+                ] {
+                    if let Some(act) = offer.ready() {
+                        push(&mut line, "  ", theme.muted(), width);
+                        let from = text::line_width(&line);
+                        push(&mut line, format!("[{label}]"), theme.attention(), width);
+                        let to = text::line_width(&line);
+                        spots.push((Some((from, to)), Click::Do(act.clone().into())));
+                    }
+                }
+                rows.push(Laid { line, spots });
+            }
+            Item::PairFailed(failed) => {
+                let mut line = control_lead(false, theme);
+                pad_to(&mut line, HEAD_COL);
+                push(&mut line, "●", theme.warning(), width);
+                pad_to(&mut line, MARK_COL);
+                push(
+                    &mut line,
+                    failed.why.words(&failed.name),
+                    theme.warning(),
+                    width,
+                );
+                let mut spots = Vec::new();
+                if let Some(act) = failed.put_away.ready() {
+                    push(&mut line, "  ", theme.muted(), width);
+                    let from = text::line_width(&line);
+                    push(&mut line, "[ok]", theme.attention(), width);
+                    let to = text::line_width(&line);
+                    spots.push((Some((from, to)), Click::Do(act.clone().into())));
+                }
+                rows.push(Laid { line, spots });
             }
             Item::Gap => blank(&mut rows),
             Item::Note(words) => {
@@ -374,6 +432,9 @@ fn setup_line(
 /// The list's blocks: New Agent, then each section's heading and rows.
 fn items(screen: &TermScreen) -> Vec<Item<'_>> {
     let mut items = vec![Item::New];
+    let around = &screen.pages.devices_around;
+    items.extend(around.asks.iter().map(Item::PairAsk));
+    items.extend(around.failed.iter().map(Item::PairFailed));
     if let Some(setup) = &screen.pages.setup {
         let home = &setup.home;
         items.extend(home.finish.iter().map(Item::Finish));
@@ -451,6 +512,9 @@ fn top_line(face: &Face, width: usize, theme: Theme) -> (Laid, Option<usize>) {
             format!("amux {} running · restart to update", update.version),
             theme.warning(),
         ));
+    }
+    if screen.pages.devices_around.new {
+        parts.push(("new device".to_owned(), theme.attention()));
     }
     if let Some(list) = list {
         if list.working > 0 {

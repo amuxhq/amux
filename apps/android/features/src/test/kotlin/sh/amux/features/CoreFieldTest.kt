@@ -19,14 +19,32 @@ class CoreFieldTest {
     }
 
     @Test
-    fun nothingCrossesWhileTheKeyboardComposes() {
+    fun composingSendsToCoreWhileDeferringCoreUpdatesUntilCommit() {
         field.edited(TextFieldValue("hel", TextRange(3), composition = TextRange(0, 3)))
+        assertEquals(listOf(Words("hel", emptyList()) to 1uL), typed)
         given = GivenView(rev = 2u, words = Words(text = "other", files = emptyList()))
         field.level()
-        assertEquals(emptyList<Pair<Words, ULong>>(), typed)
         assertEquals("hel", field.value.text)
+        assertEquals(TextRange(0, 3), field.value.composition)
+        // Ending composition without changing the text does not resend typed,
+        // and lets the deferred core update apply.
+        field.edited(TextFieldValue("hel", TextRange(3)))
+        assertEquals(listOf(Words("hel", emptyList()) to 1uL), typed)
+        assertEquals("other", field.value.text)
+    }
+
+    @Test
+    fun composingCommitWithChangedTextSendsUpdatedWords() {
+        field.edited(TextFieldValue("hel", TextRange(3), composition = TextRange(0, 3)))
         field.edited(TextFieldValue("help", TextRange(4)))
-        assertEquals(listOf(Words("help", emptyList()) to 1uL), typed)
+        assertEquals(
+            listOf(
+                Words("hel", emptyList()) to 1uL,
+                Words("help", emptyList()) to 1uL,
+            ),
+            typed,
+        )
+        assertEquals("help", field.value.text)
     }
 
     @Test

@@ -706,7 +706,7 @@ row are written together. [The protocol](PROTOCOL.md#the-family-rule) gives
 the rule's exact terms.
 
 **In the clients.** The fleet lists each family's head only, among those that
-need the person when any member does (`ui_view::fleet_view`); its children are reached from the
+need the person when any member does (`app_core::fleet_view`); its children are reached from the
 head's chat, which shows its family in a header. `amux ls` lists
 children beneath their parents. A child's question to its person is answered
 in the child's own chat.

@@ -3,10 +3,12 @@
 //! each a click (or the arrows and Enter) away.
 
 use app_core::devices::{
-    AddEnd, AddFailed, AddStep, AskView, CodeView, DeviceRow, DevicesView, Others, PairingStage,
+    AddChoices, AddEnd, AddFailed, AddStep, AddTick, AskView, CodeView, DeviceRow, DevicesAround,
+    DevicesView, Others, PairingStage,
 };
 use app_core::{AddStepState, DeviceLine, DevicePlace, FieldId};
 use app_term::TermIntent;
+use wire::ByteKey;
 
 use super::doc::{Doc, MARGIN};
 
@@ -47,12 +49,38 @@ fn line_words(row: &DeviceRow, now_ms: i64) -> String {
     }
 }
 
-pub(super) fn draw(doc: &mut Doc, view: &DevicesView, fields: &super::Fields<'_>, now_ms: i64) {
+pub(super) fn draw(
+    doc: &mut Doc,
+    view: &DevicesView,
+    around: &DevicesAround,
+    fields: &super::Fields<'_>,
+    now_ms: i64,
+) {
     let theme = doc.theme;
     doc.blank().line().put("Devices", theme.emphasis());
     if view.loading {
         doc.blank()
             .para("Reading the devices…", MARGIN, theme.faint());
+    }
+    let shown_ask = match view.pairing.as_ref().map(|pairing| &pairing.stage) {
+        Some(PairingStage::Asked(ask)) => Some(&ask.token),
+        _ => None,
+    };
+    let incoming: Vec<&AskView> = around
+        .asks
+        .iter()
+        .filter(|ask| Some(&ask.token) != shown_ask)
+        .collect();
+    if !incoming.is_empty() {
+        doc.heading("Asking to pair");
+        for ask in incoming {
+            self::ask(doc, ask);
+        }
+    }
+    for failed in &around.failed {
+        doc.blank()
+            .para(&failed.why.words(&failed.name), MARGIN, theme.warning());
+        doc.line().offer("ok", &failed.put_away);
     }
     let column = view
         .rows
@@ -74,25 +102,34 @@ pub(super) fn draw(doc: &mut Doc, view: &DevicesView, fields: &super::Fields<'_>
             device(doc, row, column, now_ms);
         }
     }
-    if !view.ssh.is_empty() {
-        doc.heading("Add over SSH");
-        for one in &view.ssh {
-            let machine = wire::SshMachine {
-                target: one.target.clone(),
-                name: one.name.clone(),
-                user: one.user.clone(),
-                platform: one.platform.into(),
-                on_tailnet: one.on_tailnet,
-                ..Default::default()
-            };
-            doc.line()
-                .put(&one.name, theme.text())
-                .pad_to(column)
-                .put(app_core::ssh_words(&machine), theme.muted())
-                .put("  ", theme.muted())
-                .offer("add", &one.add);
-        }
+    doc.heading("Add over SSH");
+    for one in &view.ssh {
+        let machine = wire::SshMachine {
+            target: one.target.clone(),
+            name: one.name.clone(),
+            user: one.user.clone(),
+            platform: one.platform.into(),
+            on_tailnet: one.on_tailnet,
+            ..Default::default()
+        };
+        doc.line()
+            .put(&one.name, theme.text())
+            .pad_to(column)
+            .put(app_core::ssh_words(&machine), theme.muted())
+            .put("  ", theme.muted())
+            .offer("add", &one.add);
     }
+    doc.line()
+        .put("Other machine", theme.muted())
+        .put("  ", theme.muted());
+    let add_typed = view.add_typed.ready().cloned().map(TermIntent::Act);
+    fields.put(
+        doc,
+        FieldId::SshTarget(view.profile.clone()),
+        "user@host",
+        add_typed,
+    );
+    doc.put("  ", theme.muted()).offer("add", &view.add_typed);
     if placed(DevicePlace::Ignored).next().is_some() {
         doc.heading("Ignored");
         for row in placed(DevicePlace::Ignored) {
@@ -162,6 +199,9 @@ pub(super) fn draw(doc: &mut Doc, view: &DevicesView, fields: &super::Fields<'_>
     }
     if let Some(code) = &view.code {
         self::code(doc, code);
+    }
+    if let Some(choices) = &view.choosing {
+        add_choices(doc, &view.profile, choices, fields);
     }
     if let Some(adding) = &view.adding {
         doc.heading(&format!("Adding {}", adding.name));
@@ -264,6 +304,69 @@ fn device(doc: &mut Doc, row: &DeviceRow, column: usize, now_ms: i64) {
         .offer("restore", &row.restore)
         .offer("unpair", &row.unpair)
         .offer("remove", &row.remove);
+}
+
+fn add_choices(doc: &mut Doc, profile: &ByteKey, choices: &AddChoices, fields: &super::Fields<'_>) {
+    let theme = doc.theme;
+    doc.heading(&format!("Add {} over SSH", choices.target));
+    let confirm = choices.add.ready().cloned().map(TermIntent::Act);
+    doc.line()
+        .put("Connect as", theme.muted())
+        .pad_to(MARGIN + 14);
+    fields.put(
+        doc,
+        FieldId::SshConnectsAs(profile.clone()),
+        "user@host",
+        confirm.clone(),
+    );
+    doc.line().put("Name", theme.muted()).pad_to(MARGIN + 14);
+    fields.put(
+        doc,
+        FieldId::SshName(profile.clone()),
+        "machine's own name",
+        confirm,
+    );
+    if let Some(sign_in) = &choices.sign_in {
+        let words = match choices
+            .account
+            .as_deref()
+            .filter(|account| !account.is_empty())
+        {
+            Some(account) => format!("Sign in to {account}"),
+            None => "Sign in to your account".to_owned(),
+        };
+        add_tick(doc, sign_in, &words);
+    }
+    if let Some(introduce) = &choices.introduce {
+        let words = format!("Pair it with {} too", choices.others.join(", "));
+        add_tick(doc, introduce, &words);
+    }
+    add_tick(
+        doc,
+        &choices.start_at_boot,
+        "Start amux when the machine restarts",
+    );
+    doc.line()
+        .offer("add device", &choices.add)
+        .offer("cancel", &choices.cancel);
+}
+
+fn add_tick(doc: &mut Doc, tick: &AddTick, words: &str) {
+    let theme = doc.theme;
+    let mark = if tick.on { "[x] " } else { "[ ] " };
+    doc.line();
+    match tick.turn.ready() {
+        Some(act) => {
+            doc.press(
+                &format!("{mark}{words}"),
+                theme.text(),
+                TermIntent::Act(act.clone()),
+            );
+        }
+        None => {
+            doc.put(format!("{mark}{words}"), theme.faint());
+        }
+    }
 }
 
 fn step_words(step: AddStep) -> &'static str {

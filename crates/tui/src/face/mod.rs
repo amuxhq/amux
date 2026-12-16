@@ -493,6 +493,72 @@ impl Face {
                 if let Some(out) = self.edit(id, event, key) {
                     return out;
                 }
+                if !key.ctrl && !key.alt {
+                    match id {
+                        FieldId::FindFiles(of, finder) => {
+                            let tool = match finder {
+                                app_core::files::Finder::In(app_core::files::Listing::Folder(
+                                    path,
+                                )) => app_core::Tool::Folder(path.clone()),
+                                _ => app_core::Tool::Files,
+                            };
+                            match key.code {
+                                Code::Down => {
+                                    self.files.walk(of, &tool, true);
+                                    return Vec::new();
+                                }
+                                Code::Up => {
+                                    self.files.walk(of, &tool, false);
+                                    return Vec::new();
+                                }
+                                Code::Enter => {
+                                    if let Some(intent) = self.files.activate(of, &tool, true) {
+                                        return vec![intent.into()];
+                                    }
+                                }
+                                _ => {}
+                            }
+                        }
+                        FieldId::FileSearch(of, file_id) if key.code == Code::Enter => {
+                            self.files.next_file_match(of, *file_id);
+                            return Vec::new();
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            Keys::Tool(chat, tool) if !key.ctrl && !key.alt => {
+                let of = app_core::files::FilesOf::Agent(chat.clone());
+                match tool {
+                    app_core::Tool::Files | app_core::Tool::Folder(_) => match key.code {
+                        Code::Down | Code::Char('j') => {
+                            self.files.walk(&of, tool, true);
+                            return Vec::new();
+                        }
+                        Code::Up | Code::Char('k') => {
+                            self.files.walk(&of, tool, false);
+                            return Vec::new();
+                        }
+                        Code::Enter => {
+                            if let Some(intent) = self.files.activate(&of, tool, false) {
+                                return vec![intent.into()];
+                            }
+                        }
+                        _ => {}
+                    },
+                    app_core::Tool::File(_) => match key.code {
+                        Code::Down | Code::Char('j') => {
+                            self.files.scroll(&of, tool, 1);
+                            return Vec::new();
+                        }
+                        Code::Up | Code::Char('k') => {
+                            self.files.scroll(&of, tool, -1);
+                            return Vec::new();
+                        }
+                        _ => {}
+                    },
+                    _ => {}
+                }
             }
             Keys::Page(_) | Keys::Devices | Keys::Setup => {
                 if let Some(out) = self.page_key(event, key) {
@@ -543,13 +609,21 @@ impl Face {
         {
             return Some(out);
         }
+        let commands = match id {
+            FieldId::Message(chat) => self
+                .screen
+                .chats
+                .get(chat)
+                .is_some_and(|pane| !pane.composer.commands.is_empty()),
+            _ => false,
+        };
         let held = self.fields.get_mut(id)?;
         let editor = &mut held.editor;
         let takes = match key.code {
             Code::Enter => event.modifiers.contains(KeyModifiers::SHIFT),
             Code::Esc | Code::Tab | Code::BackTab | Code::PageUp | Code::PageDown => false,
-            Code::Up => !editor.on_first_line(),
-            Code::Down => !editor.on_last_line(),
+            Code::Up => !commands && !editor.on_first_line(),
+            Code::Down => !commands && !editor.on_last_line(),
             Code::Char(c) if key.ctrl => "jbfpnewukdy".contains(c),
             Code::Char(_) => !key.alt,
             // Ctrl+Home and Ctrl+End move the chat, not the caret.
@@ -758,6 +832,58 @@ impl Face {
     /// Enter sends it. While a mark's note is written, Enter and Esc are
     /// done with it. Esc is otherwise the core's.
     fn report_key(&mut self, event: KeyEvent, key: Key) -> Vec<Out> {
+        use app_core::reports::ReportView;
+        match &self.screen.pages.report {
+            Some(ReportView::Offered { take, no }) => {
+                if key == Key::ctrl('c') {
+                    return vec![TermIntent::Key(key).into()];
+                }
+                if key.ctrl || key.alt {
+                    return Vec::new();
+                }
+                let offer = match key.code {
+                    Code::Enter | Code::Char('y') | Code::Char('Y') => Some(take),
+                    Code::Esc | Code::Char('n') | Code::Char('N') => Some(no),
+                    _ => None,
+                };
+                return offer
+                    .and_then(|offer| offer.ready().cloned())
+                    .into_iter()
+                    .map(Out::from)
+                    .collect();
+            }
+            Some(ReportView::Open(open)) if open.question.is_some() => {
+                if key == Key::ctrl('c') {
+                    return vec![TermIntent::Key(key).into()];
+                }
+                if key.ctrl || key.alt {
+                    return Vec::new();
+                }
+                let Some(question) = &open.question else {
+                    return Vec::new();
+                };
+                let offer = match key.code {
+                    Code::Enter | Code::Char('y') | Code::Char('Y') => Some(&question.yes),
+                    Code::Esc | Code::Char('n') | Code::Char('N') => Some(&question.no),
+                    _ => None,
+                };
+                return offer
+                    .and_then(|offer| offer.ready().cloned())
+                    .into_iter()
+                    .map(Out::from)
+                    .collect();
+            }
+            _ => {}
+        }
+        if key == Key::ctrl('c') {
+            let id = self.report.field();
+            if let Some(held) = self.fields.get_mut(&id)
+                && held.editor.kill_all()
+            {
+                return vec![Out::typed(&id, held.editor.words(), held.rev)];
+            }
+            return vec![TermIntent::Key(key).into()];
+        }
         let marking = self.report.marking.is_some();
         match key.code {
             Code::Esc if marking => {
@@ -770,7 +896,7 @@ impl Face {
                     return Vec::new();
                 }
                 let open = match &self.screen.pages.report {
-                    Some(app_core::reports::ReportView::Open(open)) => Some(open),
+                    Some(ReportView::Open(open)) => Some(open),
                     _ => None,
                 };
                 match open.and_then(|open| open.send.ready()) {
@@ -784,11 +910,7 @@ impl Face {
                 let Some(held) = self.fields.get_mut(&id) else {
                     return Vec::new();
                 };
-                let changed = match key.code {
-                    Code::Char('c') if key.ctrl => held.editor.kill_all(),
-                    _ if key.alt => false,
-                    _ => held.editor.key(event),
-                };
+                let changed = !key.alt && held.editor.key(event);
                 match changed {
                     true => vec![Out::typed(&id, held.editor.words(), held.rev)],
                     false => Vec::new(),
@@ -852,7 +974,14 @@ impl Face {
         let field = match &frame.keys {
             Keys::Field(id) if frame.leader == Leader::Off => Some(id.clone()),
             Keys::Page(_) | Keys::Devices | Keys::Setup | Keys::Ask(_) => self.walked_field(),
-            Keys::Report => Some(self.report.field()),
+            Keys::Report
+                if matches!(
+                    &self.screen.pages.report,
+                    Some(app_core::reports::ReportView::Open(open)) if open.question.is_none()
+                ) =>
+            {
+                Some(self.report.field())
+            }
             _ => None,
         };
         let Some(id) = field else {
@@ -1235,9 +1364,15 @@ impl Face {
         if let Some(view) = &self.screen.pages.report
             && (self.report.frozen.is_some() || self.screen.frame.freeze == self.frozen_at)
         {
+            let walked = match view {
+                app_core::reports::ReportView::Open(open) if open.question.is_none() => {
+                    Some(self.report.field())
+                }
+                _ => None,
+            };
             let fields = Fields {
                 held: &self.fields,
-                walked: Some(self.report.field()),
+                walked,
             };
             let drawn = report::draw(&self.report, view, &fields, paint, area, theme);
             self.spots.extend(drawn);
@@ -1326,7 +1461,7 @@ impl Face {
         match &of {
             PageOf::Devices => {
                 if let Some(view) = &pages.devices {
-                    devices::draw(&mut doc, view, &fields, now_ms);
+                    devices::draw(&mut doc, view, &pages.devices_around, &fields, now_ms);
                 }
             }
             PageOf::Page(app_core::Page::Settings) => {

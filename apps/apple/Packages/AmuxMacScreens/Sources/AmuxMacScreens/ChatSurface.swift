@@ -22,6 +22,9 @@ public protocol ChatSurface: AnyObject {
     /// again; one never drawn has none.
     var revision: Int { get }
     func revision(of id: String) -> Int
+    /// Moves when any picture's or file's bytes arrive, so rows showing
+    /// attachments draw them.
+    var attachmentRevision: Int { get }
     func attachmentRevision(of id: String) -> Int
     /// An attachment's bytes, once they are here.
     func bytes(of blob: BlobRef) -> Data?
@@ -36,6 +39,10 @@ public protocol ChatSurface: AnyObject {
     func opened(by row: Row) -> OpenedAgent?
     /// What a group's agents come to, by the fleet.
     func state(of group: SubagentGroup) -> GroupState?
+    /// The agents opened by rows in this feed, keyed by agent bytes.
+    var openedAgents: [[UInt8]: OpenedAgent] { get }
+    /// Each subagent group's standing, keyed by its head row id.
+    var groupStates: [String: GroupState] { get }
     /// How the agents the rows open that are still at work or waiting on
     /// the person stand, by the fleet: what the activity line says while
     /// one of them waits on the person.

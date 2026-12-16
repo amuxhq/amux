@@ -105,6 +105,8 @@ struct Panes {
     /// The message waiting under the feed that the arrows moved to, by its
     /// place among them, oldest first.
     tray: Option<usize>,
+    /// A review gap or comment row walked to with the keyboard.
+    review_row: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -177,7 +179,10 @@ impl Place {
     }
 
     fn page(&mut self, page: Page) {
-        let back = self.chat().cloned();
+        let back = match &self.at {
+            At::Page(_, back) => back.clone(),
+            _ => self.chat().cloned(),
+        };
         self.at = At::Page(page, back);
         self.help = None;
     }
@@ -298,6 +303,7 @@ impl Place {
         };
         panes.tool = None;
         panes.keys = Pane::Composer;
+        panes.review_row = None;
         self.full = false;
     }
 
@@ -353,9 +359,15 @@ impl Place {
             return;
         }
         self.quit_at = None;
-        if Self::reporting(body) {
+        if let Some(view) = body.reports.view(body.accounts.current()) {
             if key.is(Code::Esc) {
-                body.act(Act::Reports(ReportsAct::Close), cx);
+                match view {
+                    app_core::reports::ReportView::Open(open) => match open.question {
+                        Some(question) => press(body, &question.no, cx),
+                        None => body.act(Act::Reports(ReportsAct::Close), cx),
+                    },
+                    app_core::reports::ReportView::Offered { no, .. } => press(body, &no, cx),
+                }
             }
             return;
         }
@@ -543,7 +555,18 @@ impl Place {
             At::Home(HomeAt::List) => self.home_key(body, key, cx),
             At::Home(HomeAt::Search) => self.search_key(body, key, cx),
             At::Home(HomeAt::Devices) => {
-                if key.is(Code::Esc) || key.bare() == Some('q') {
+                if key.is(Code::Esc)
+                    && let Some(profile) = Self::profile_of(body)
+                    && body
+                        .profiles
+                        .get(&profile)
+                        .is_some_and(|at| at.devices.choosing())
+                {
+                    body.act(
+                        Act::Devices(profile.into(), app_core::devices::DevicesAct::CancelAdd),
+                        cx,
+                    );
+                } else if key.is(Code::Esc) || key.bare() == Some('q') {
                     self.at = At::Home(HomeAt::List);
                 }
             }
@@ -775,7 +798,15 @@ impl Place {
         let panes = self.panes.entry(chat.clone()).or_default().clone();
         match (panes.tool, panes.keys) {
             (Some(tool), Pane::Tool) => {
-                if tool == Tool::Review && crate::review::key(body, &chat, key, cx) {
+                if tool == Tool::Review {
+                    let mut focus = panes.review_row;
+                    let handled = crate::review::key(body, &chat, &mut focus, key, cx);
+                    self.panes.entry(chat.clone()).or_default().review_row = focus;
+                    if handled {
+                        return;
+                    }
+                }
+                if self.files_key(body, &chat, &tool, key, cx) {
                     return;
                 }
                 return self.tool_key(key);
@@ -859,6 +890,93 @@ impl Place {
         }
     }
 
+    fn files_pane(
+        body: &Body,
+        chat: &ChatId,
+        tool: &Tool,
+        told: &Told,
+    ) -> Option<app_core::files::FilesPane> {
+        let at = body.chats.get(chat)?;
+        let tools = std::collections::BTreeSet::from([tool.clone()]);
+        let around = app_core::files::AroundFiles {
+            takes_words: body
+                .pane(chat, told)
+                .is_some_and(|pane| pane.composer.field.is_some()),
+            of_another: told
+                .session(chat)
+                .is_some_and(|session| session.state().native()),
+        };
+        let of = app_core::files::FilesOf::Agent(chat.clone());
+        at.files.pane(&of, &tools, around, told)
+    }
+
+    fn files_key(
+        &mut self,
+        body: &mut Body,
+        chat: &ChatId,
+        tool: &Tool,
+        key: Key,
+        cx: &mut Cx<'_>,
+    ) -> bool {
+        use app_core::files::{FileAct, FileFind, FilesAct, FilesOf, FindAct, Finder, Listing};
+        if key.ctrl || key.alt {
+            return false;
+        }
+        let of = FilesOf::Agent(chat.clone());
+        let Some(files) = Self::files_pane(body, chat, tool, cx.told()) else {
+            return false;
+        };
+        match tool {
+            Tool::Files | Tool::Folder(_) => {
+                let listing = match tool {
+                    Tool::Folder(path) => Listing::Folder(path.clone()),
+                    _ => Listing::Tree,
+                };
+                let finder = Finder::In(listing);
+                let searching = files.finds.iter().any(|find| find.at == finder);
+                if searching {
+                    if key.is(Code::Esc) {
+                        body.act(Act::Files(of, FilesAct::Find(finder, FindAct::Close)), cx);
+                    }
+                    return true;
+                }
+                match key.code {
+                    Code::Char('/') => {
+                        body.act(Act::Files(of, FilesAct::Find(finder, FindAct::Open)), cx);
+                        true
+                    }
+                    Code::Char('r') => {
+                        body.act(Act::Files(of, FilesAct::Refresh), cx);
+                        true
+                    }
+                    _ => false,
+                }
+            }
+            Tool::File(id) => {
+                let Some(open) = files.open.iter().find(|file| file.id == *id) else {
+                    return false;
+                };
+                if open.search.is_some() {
+                    if key.is(Code::Esc) {
+                        body.act(
+                            Act::Files(of, FilesAct::File(*id, FileAct::Find(FileFind::Close))),
+                            cx,
+                        );
+                    }
+                    return true;
+                }
+                match key.code {
+                    Code::Char('/') => {
+                        press(body, &open.find, cx);
+                        true
+                    }
+                    _ => false,
+                }
+            }
+            _ => false,
+        }
+    }
+
     fn tool_key(&mut self, key: Key) {
         match key.code {
             Code::Esc if !key.ctrl => {
@@ -883,6 +1001,31 @@ impl Place {
         cx: &mut Cx<'_>,
     ) {
         let composer = &pane.composer;
+        if !composer.commands.is_empty() && !key.ctrl && !key.alt {
+            match key.code {
+                Code::Up => {
+                    press(body, &composer.keys.up, cx);
+                    self.selection = None;
+                    return;
+                }
+                Code::Down => {
+                    press(body, &composer.keys.down, cx);
+                    self.selection = None;
+                    return;
+                }
+                Code::Tab => {
+                    press(body, &composer.keys.tab, cx);
+                    self.selection = None;
+                    return;
+                }
+                Code::Enter => {
+                    press(body, &composer.keys.enter, cx);
+                    self.selection = None;
+                    return;
+                }
+                _ => {}
+            }
+        }
         match key.code {
             Code::Char('s') if key.ctrl && !key.alt => self.armed = true,
             Code::Enter if !key.ctrl && !key.alt => {
@@ -947,6 +1090,9 @@ impl Place {
                 && let Some(panes) = self.panes.get_mut(&chat)
             {
                 panes.tray = None;
+                if matches!(act, Act::Review(..)) {
+                    panes.review_row = None;
+                }
             }
             // A choice clicked in a list picks it, which closes the list.
             if self
@@ -1149,6 +1295,13 @@ impl Place {
             At::Page(page, _) => crate::At::Page(*page),
             At::Chat(chat) => {
                 let panes = self.panes.get(chat).cloned().unwrap_or_default();
+                let review_row = (panes.tool == Some(Tool::Review))
+                    .then_some(panes.review_row)
+                    .flatten()
+                    .filter(|key| {
+                        body.pane(chat, told)
+                            .is_some_and(|pane| pane.review.iter().any(|row| row.key == *key))
+                    });
                 crate::At::Chat(ChatAt {
                     chat: chat.clone(),
                     overview: panes.tool.is_none() && body.card_open(chat),
@@ -1163,6 +1316,7 @@ impl Place {
                             _ => Some(Steps::Permission),
                         },
                     ),
+                    review_row,
                 })
             }
         };
@@ -1217,13 +1371,21 @@ impl Place {
 
     /// The field that takes what is typed, once nothing stands in the way.
     fn field(&self, body: &Body, told: &Told) -> Option<FieldId> {
+        if Self::reporting(body) {
+            return None;
+        }
         let profile = body.accounts.current()?;
-        if let Some(AgentQuestion::Rename { card, .. }) = Self::question(body, told) {
-            let chat = ChatId {
-                profile: profile.clone(),
-                agent: card.agent,
+        if let Some(question) = Self::question(body, told) {
+            return match question {
+                AgentQuestion::Rename { card, .. } => {
+                    let chat = ChatId {
+                        profile: profile.clone(),
+                        agent: card.agent,
+                    };
+                    Some(FieldId::AgentName(chat))
+                }
+                AgentQuestion::Settle { .. } | AgentQuestion::Delete { .. } => None,
             };
-            return Some(FieldId::AgentName(chat));
         }
         if let Some(flyover) = self.flyover_here(body, told) {
             return flyover.field;
@@ -1234,12 +1396,42 @@ impl Place {
             At::Chat(chat) => {
                 let panes = self.panes.get(chat).cloned().unwrap_or_default();
                 let pane = body.pane(chat, told)?;
-                // A comment being written in the review takes what is typed
-                // while the review has the keys.
-                if panes.keys == Pane::Tool && panes.tool == Some(Tool::Review) {
-                    let review = pane.parts.review.as_ref()?.page.as_ref()?;
-                    review.writing.as_ref()?;
-                    return Some(FieldId::ReviewComment(chat.clone()));
+                // A tool's own text field takes what is typed while that tool
+                // has the keys.
+                if panes.keys == Pane::Tool {
+                    return match &panes.tool {
+                        Some(Tool::Review) => {
+                            let review = pane.parts.review.as_ref()?.page.as_ref()?;
+                            review.writing.as_ref()?;
+                            Some(FieldId::ReviewComment(chat.clone()))
+                        }
+                        Some(tool @ (Tool::Files | Tool::Folder(_))) => {
+                            let listing = match tool {
+                                Tool::Folder(path) => {
+                                    app_core::files::Listing::Folder(path.clone())
+                                }
+                                _ => app_core::files::Listing::Tree,
+                            };
+                            let finder = app_core::files::Finder::In(listing);
+                            let files = Self::files_pane(body, chat, tool, told)?;
+                            files.finds.iter().any(|find| find.at == finder).then(|| {
+                                FieldId::FindFiles(
+                                    app_core::files::FilesOf::Agent(chat.clone()),
+                                    finder,
+                                )
+                            })
+                        }
+                        Some(tool @ Tool::File(id)) => {
+                            let files = Self::files_pane(body, chat, tool, told)?;
+                            let open = files.open.iter().find(|file| file.id == *id)?;
+                            open.search.as_ref()?;
+                            Some(FieldId::FileSearch(
+                                app_core::files::FilesOf::Agent(chat.clone()),
+                                *id,
+                            ))
+                        }
+                        _ => None,
+                    };
                 }
                 if panes.keys != Pane::Composer || self.tray(body, told).is_some() {
                     return None;

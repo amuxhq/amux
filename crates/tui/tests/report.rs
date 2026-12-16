@@ -59,3 +59,46 @@ fn the_note_and_the_frozen_screen_are_sent() {
         sent[0].header()
     );
 }
+
+#[test]
+fn the_discard_prompt_handles_cancel_confirm_and_ctrl_c() {
+    let mut seen = reporting();
+    seen.typed("half written");
+    seen.code(KeyCode::Esc);
+    assert!(seen.shows("Throw away what you wrote?"), "{}", seen.text());
+    // Pressing 'n' returns to writing without modifying the note or sending.
+    seen.press('n');
+    assert!(!seen.shows("Throw away what you wrote?"), "{}", seen.text());
+    assert_eq!(
+        seen.app.written(&app_core::FieldId::ReportNote).text,
+        "half written"
+    );
+    assert!(seen.w.sent_reports().is_empty());
+
+    // Pressing Esc again re-opens the prompt, and Esc cancels back to editing.
+    seen.code(KeyCode::Esc);
+    assert!(seen.shows("Throw away what you wrote?"), "{}", seen.text());
+    seen.code(KeyCode::Esc);
+    assert!(!seen.shows("Throw away what you wrote?"), "{}", seen.text());
+    assert_eq!(
+        seen.app.written(&app_core::FieldId::ReportNote).text,
+        "half written"
+    );
+
+    // Pressing 'y' discards the report without submitting it.
+    seen.code(KeyCode::Esc);
+    assert!(seen.shows("Throw away what you wrote?"), "{}", seen.text());
+    seen.press('y');
+    assert!(seen.app.screen().pages.report.is_none());
+    assert!(seen.w.sent_reports().is_empty());
+
+    // Double Ctrl+C during the discard prompt quits instead of being swallowed.
+    let mut seen = reporting();
+    seen.typed("half written");
+    seen.code(KeyCode::Esc);
+    assert!(seen.shows("Throw away what you wrote?"), "{}", seen.text());
+    seen.ctrl('c');
+    assert!(seen.frame().quitting);
+    seen.ctrl('c');
+    assert!(seen.frame().ended);
+}

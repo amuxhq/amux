@@ -18,7 +18,12 @@ struct DeskWindow: View {
     }
 
     private func launch(_ state: LaunchState) -> some View {
-        LaunchScreen(state: state, updateReady: false, retry: { Task { await app.start() } }, restartToUpdate: {})
+        LaunchScreen(
+            state: state,
+            updateReady: app.updateReady,
+            retry: { Task { await app.start() } },
+            restartToUpdate: { MacApp.restart(quietly: false) }
+        )
     }
 }
 

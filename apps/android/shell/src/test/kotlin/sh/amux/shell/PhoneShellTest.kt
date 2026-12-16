@@ -13,8 +13,11 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import sh.amux.appphone.PhoneChanges
 import sh.amux.appphone.PhoneIntent
 import sh.amux.appphone.PhonePage
+import sh.amux.appphone.PhonePart
+import sh.amux.appphone.StackPage
 import sh.amux.appcore.Act
 import sh.amux.appcore.CardAct
 import sh.amux.appcore.AskField
@@ -49,10 +52,13 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import sh.amux.appcore.ActivityRange
 import sh.amux.appcore.PairingStage
+import sh.amux.appcore.Picked
 import sh.amux.appcore.ReportView
 import sh.amux.appphone.PhoneOfferView
 import sh.amux.core.mirror.PhoneMirror
 import sh.amux.design.AmuxTheme
+import sh.amux.features.AttachChoice
+import sh.amux.features.ComposerPlatform
 import sh.amux.features.HostPageTags
 import sh.amux.features.ReportTags
 import sh.amux.features.TestTags
@@ -70,7 +76,11 @@ class PhoneShellTest {
 
     private val sent = mutableListOf<PhoneIntent>()
 
-    private fun draw(mirror: PhoneMirror, picture: (ULong) -> ByteArray? = { null }): PhoneMirror {
+    private fun draw(
+        mirror: PhoneMirror,
+        picture: (ULong) -> ByteArray? = { null },
+        composer: ComposerPlatform = ComposerPlatform(),
+    ): PhoneMirror {
         compose.setContent {
             AmuxTheme {
                 PhoneShell(
@@ -78,6 +88,7 @@ class PhoneShellTest {
                     send = { sent += it },
                     blob = { null },
                     file = { null },
+                    composer = composer,
                     picture = picture,
                 )
             }
@@ -211,6 +222,28 @@ class PhoneShellTest {
     }
 
     @Test
+    fun filesToolOnTopDrawsTheRootFolder() {
+        val mirror = VISIT.at { m ->
+            val top = m.frame.stack.value.lastOrNull()?.page as? PhonePage.Tool
+            top != null && m.shared.files[FilesOf.Agent(top.v1)] != null
+        }
+        val top = mirror.frame.stack.value.last()
+        val id = (top.page as PhonePage.Tool).v1
+        mirror.apply(
+            PhoneChanges(
+                opened = null,
+                frame = listOf(PhonePart.Stack(mirror.frame.stack.value.dropLast(1) + StackPage(top.id, PhonePage.Tool(id, Tool.Files)))),
+                shared = emptyList(),
+                effects = emptyList(),
+            ),
+        )
+        draw(mirror)
+        compose.onNodeWithTag(FilesTags.FOLDER).assertIsDisplayed()
+        compose.onNodeWithTag(FilesTags.BACK).performClick()
+        assertEquals(listOf(mirror.frame.back.value.intent), sent)
+    }
+
+    @Test
     fun theReviewDrawsTheCoresRowsAndPicksALineTapped() {
         val mirror = draw(VISIT.at { m ->
             val top = m.frame.stack.value.lastOrNull()?.page as? PhonePage.Tool
@@ -278,6 +311,30 @@ class PhoneShellTest {
         compose.onNodeWithTag(NewAgentTags.MESSAGE_FIELD).performTextInput("hi")
         val written = sent.filterIsInstance<PhoneIntent.Act>().map { it.v1 }.filterIsInstance<Act.NewAgent>().last().v2
         assertEquals("hi", ((written as NewAgentAct.Write).v1 as MessageAct.Typed).words.text)
+    }
+
+    @Test
+    fun theNewAgentPageAttachesPickedFilesAtTheCaret() {
+        val picked = Picked(source = 7uL, name = "spec.pdf", mime = "application/pdf", size = 42uL)
+        var pickedChoice: AttachChoice? = null
+        val mirror = draw(
+            VISIT.at { m ->
+                m.frame.stack.value.lastOrNull()?.page == PhonePage.NewAgent && m.shared.pages.newAgent.value != null
+            },
+            composer = ComposerPlatform(
+                pick = { choice, then ->
+                    pickedChoice = choice
+                    then(listOf(picked))
+                },
+            ),
+        )
+        compose.onNodeWithTag(NewAgentTags.MESSAGE_ATTACH).performClick()
+        compose.onNodeWithTag(NewAgentTags.MESSAGE_ATTACH_FILE).performClick()
+        assertEquals(AttachChoice.File, pickedChoice)
+        val written = sent.filterIsInstance<PhoneIntent.Act>().map { it.v1 }.filterIsInstance<Act.NewAgent>().last().v2
+        val attach = (written as NewAgentAct.Write).v1 as MessageAct.Attach
+        assertEquals(listOf(picked), attach.files)
+        assertEquals(mirror.shared.pages.newAgent.value!!.field.words.text.length.toUInt(), attach.at)
     }
 
     @Test

@@ -56,10 +56,10 @@ async fn attach_opens_the_agents_chat() {
 }
 
 /// A newer amux installed under a terminal client: once the daemon runs it
-/// and the client has gone untouched, the client starts the new binary in
-/// its place, open on the chat it had, the unsent draft still in the
-/// composer. Home then says nothing about restarting to update, which the
-/// old client went on saying until it was restarted.
+/// and the client has gone untouched with nothing half written in the
+/// composer, the client starts the new binary in its place, open on the
+/// chat it had. Home then says nothing about restarting to update, which
+/// the old client went on saying until it was restarted.
 #[tokio::test]
 async fn an_idle_terminal_restarts_into_a_newer_amux_on_the_same_chat() {
     let desk = Desk::new(

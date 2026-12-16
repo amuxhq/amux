@@ -388,6 +388,14 @@ private fun ChatFeed(
     val id = chat.id
     val rows = chat.rows
     val feed = chat.feed.value
+    val readyBytes = chat.bytes.value
+    val imageBytes: (BlobRef) -> ByteArray? = remember(blob, readyBytes) {
+        // Fresh lookup object per bytes snapshot so rememberDecodedImage
+        // (keyed on revision = imageBytes) retries pending blobs once they land.
+        object : (BlobRef) -> ByteArray? {
+            override fun invoke(ref: BlobRef): ByteArray? = blob(ref.hash)
+        }
+    }
     val tell by rememberUpdatedState(act)
     val agents = remember(feed.agents) { feed.agents.agents.associateBy { it.agent.agent } }
     val groups = remember(feed.agents) { feed.agents.groups.associate { it.first to it.state } }
@@ -526,7 +534,7 @@ private fun ChatFeed(
                     host = host,
                     openedAgents = agents,
                     groupState = row.group?.let { groups[it.first] },
-                    imageBytes = { ref: BlobRef -> blob(ref.hash) },
+                    imageBytes = imageBytes,
                     callbacks = callbacks,
                     roomAbove = roomAbove,
                 )

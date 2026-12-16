@@ -29,7 +29,7 @@
   <rect x="20" y="90" width="170" height="120" class="box2"/><text x="105" y="120" text-anchor="middle" class="t">SessionState</text>
   <text x="105" y="142" text-anchor="middle" class="s">AgentState + Transcript + Inputs</text>
   <text x="105" y="158" text-anchor="middle" class="s">pure values</text>
-  <rect x="260" y="30" width="230" height="240" class="ghost"/><text x="270" y="50" class="s">ui-view: pure functions</text>
+  <rect x="260" y="30" width="230" height="240" class="ghost"/><text x="270" y="50" class="s">app-core: pure views</text>
   <rect x="280" y="62" width="190" height="26" class="box"/><text x="375" y="79" text-anchor="middle">fleet_card(fleet, agent)</text>
   <rect x="280" y="94" width="190" height="26" class="box"/><text x="375" y="111" text-anchor="middle">fleet_view(fleet, …)</text>
   <rect x="280" y="126" width="190" height="26" class="box"/><text x="375" y="143" text-anchor="middle">feed(state, fold)</text>

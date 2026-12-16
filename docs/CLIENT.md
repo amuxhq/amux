@@ -346,12 +346,12 @@ record, what opened and steered it, and its newest items; `tail` and `cap` count
 | `send(input)`, `send_prompt(text, attachments)` | Send under a fresh input id; returns `Sent { id, outcome }`. |
 | `resume_with(draft)` | ResumeAgent with the draft as the next incarnation's first prompt; on failure the draft is discarded from the state and handed back to the composer. |
 | `withdraw(queued)`, `send_now(queued)` | Take a queued prompt back, or steer it into the running turn; send-now is refused at once for an agent whose capabilities say it does not take a prompt into a running turn. |
-| `answer(input)` | Answer an ask with the input `ui_view::answer_input` built. Any open ask can be answered. |
+| `answer(input)` | Answer an ask with the input `app_core::answer_input` built. Any open ask can be answered. |
 | `interrupt()` | Interrupt the turn; the agent stays live and idle. |
 | `rename(name)` | amux's rename: an unreachable host fails it at once with its reason. |
 | `discard(id)` | Forget an input that was not confirmed. |
 | `blob(hash)`, `fetch_blob(hash)`, `put_blob(name, mime, bytes)` | Attachment bytes; see [attachments](#attachments). |
-| `reviews()` | The agent's review (`ui_runtime::review::Review`), for its review page: `open` (a person's look, which may begin the review or take a snapshot), `read` (read-only, what following the row and sending use), file bodies of one `Comparison` (from, snapshot, view, and for since-last the base each side was shown against, so one comparison always answers the same) fetched 16 at first (`FIRST_FILES`) and then 64 at a time (`BATCH_FILES`), a comparison's file list, more lines of a file, edits all or none, read marks shown at once and put back if the host refuses, a sent review's `round` (its whole diff, every file open and fetched, found by the comments the message sent at the revisions the agent took them), and `follow(row)`, handed each row whose `RowMark` (review id, counter, moved) changed: a new review or counter reads the review again read-only, a tree that only moved marks the page stale. What it fetched is kept by request in a process-wide cache (`ReviewCache`, 32 MiB), so a review already loaded reads with the host asleep, and apart from it for as long as the open page shows it, so the page never loses what it draws. |
+| `reviews()` | The agent's review (`app_core::review`), for its review page: `open` (a person's look, which may begin the review or take a snapshot), `read` (read-only, what following the row and sending use), file bodies of one `Comparison` (from, snapshot, view, and for since-last the base each side was shown against, so one comparison always answers the same) fetched 16 at first (`FIRST_FILES`) and then 64 at a time (`BATCH_FILES`), a comparison's file list, more lines of a file, edits all or none, read marks shown at once and put back if the host refuses, a sent review's `round` (its whole diff, every file open and fetched, found by the comments the message sent at the revisions the agent took them), and `follow(row)`, handed each row whose `RowMark` (review id, counter, moved) changed: a new review or counter reads the review again read-only, a tree that only moved marks the page stale. What it fetched is kept by request in a bounded cache, so a review already loaded reads with the host asleep, and apart from it for as long as the open page shows it, so the page never loses what it draws. |
 | `ended()` | Set when the runtime refuses to serve the chat again, as when the agent was deleted. |
 | `suspended()` | Whether the stream is dropped because the phone left the foreground. |
 | `trace()`, `history()`, `record()` | The bounded trace, the same as wire values, and that with nothing anybody wrote: the form a report carries it in. |
@@ -561,7 +561,7 @@ splices `feed_changes` finds between two of them.
 ### Opening a chat
 
 `Fleet::open` widens the agent's session to a tail of outline entries, 24 on every client
-(`OPEN_TAIL_ENTRIES` in `ui-runtime`), a finished turn being one entry. A live agent's session is
+(`OPEN_TAIL_ENTRIES` in `app-core`), a finished turn being one entry. A live agent's session is
 already open with its few rows, and the rest of the tail pages in below them from the local runtime; an exited
 agent's opens with the whole tail. Either way the Snapshot and the newest rows come from the runtime's own rows,
 so the first render is correct at once. CaughtUp ends the opening for an agent of the runtime's own host; for
@@ -590,7 +590,7 @@ catching up. Live events follow.
 
 ### Starting an agent
 
-Every client starts an agent through `Fleet::start` (`AppRuntime::start_agent` for the apps), which chooses the
+Every client starts an agent through `app-core`'s new-agent flow, which chooses the
 agent's id, asks its host to make it and answers its key at once. The client opens the chat on that key like any
 other, so the person is in it at the press.
 
@@ -621,7 +621,7 @@ other, so the person is in it at the press.
 
 ### Sending
 
-`send_prompt` puts the text and attachments in the kind's prompt input (`ui_view::act_input`), refuses it at
+`send_prompt` puts the text and attachments in the kind's prompt input (`app_core::act_input`), refuses it at
 once when it carries an attachment the agent does not take (recorded as a refused prompt, so its words and
 attachments go back to the composer like any refusal's), gives it a fresh input id, applies `Msg::Send` so the optimistic row exists at once, and calls `SendInput`. The reply is the
 interpreter's verdict: accepted (possibly `queued`), or rejected with a reason. A prompt sent while a turn runs
@@ -881,8 +881,8 @@ qualification commits go through it; a report's records carry no text to mask.
 | Where | What it holds | Run |
 |---|---|---|
 | `crates/ui-state/tests/spec/` | The session and fleet model: window rules, runs against `RunIndex::rebuild`, inputs and uncertainty, asks before CaughtUp, the activity line, opening, snapshots, the fleet, and properties: arrival-order independence, and catch-up plus live equal to uninterrupted delivery at every cut. | `just test //crates/ui-state:` |
-| `crates/ui-view/tests/` | View goldens replayed from every interpreter fixture of all three kinds (`goldens.rs`), authored goldens, row invariants over random windows (`views.rs`), and the interpreter accepting each card's answers (`answers.rs`). Rewrite goldens with `UI_VIEW_UPDATE_GOLDENS=1` and review the diff. | `just test-crate ui-view` |
-| `crates/ui-runtime/tests/` | The drivers against an in-memory runtime whose every answer and clock tick the test controls (opening, reconnect and re-tail, uncertain inputs, paging, blobs, traces and dump parts), and against a real daemon in process running an agent on a fake provider, through both clients. | `just test-crate ui-runtime` |
+| `crates/app-core/tests/` | View goldens replayed from every interpreter fixture of all three kinds (`goldens.rs`), authored goldens, row invariants over random windows (`views.rs`), review goldens (`reviews.rs`), and the interpreter accepting each card's answers (`answers.rs`). Rewrite goldens with `just goldens //crates/app-core:integration` and review the diff. | `just test-crate app-core` |
+| `crates/app-driver/tests/`, `crates/app-desk/tests/`, `crates/app-phone/tests/`, `crates/app-term/tests/` | The app cores stepped deterministically against `app-world` (opening, reconnect and re-tail, uncertain inputs, paging, blobs, reviews, files, previews, terminals, devices, traces and reports), and `app-driver` against real daemons in process. | `just test-crate app-driver` / `app-desk` / `app-phone` / `app-term` |
 | `crates/client/tests/seam.rs` | Both `Client` implementations answer alike against one real daemon. | `just test-crate client` |
 | `crates/replay-support/tests/` | Reports a test net writes, replayed through the core and session stages and printed by the dump printer. | `just test-crate replay-support` |
 

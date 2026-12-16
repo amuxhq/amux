@@ -137,7 +137,7 @@ open is pushed to the person's phones, sealed like any other push
 
 ## Clients
 
-`crates/app-runtime/src/terminal/` is the shared model: it applies frames,
+`crates/app-core/src/terminals/` is the shared client model: it applies frames,
 keeps the scrollback pages read so far, finds links and paths, works out a
 selection's text and the arrow keys a tap needs, and holds the phone's key
 row. The apps draw what it hands over.

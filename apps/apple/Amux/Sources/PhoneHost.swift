@@ -35,6 +35,9 @@ final class PhoneHost {
     @ObservationIgnored private var crashes: PhoneCrashes?
     @ObservationIgnored private var closed = false
     @ObservationIgnored private var foreground = false
+    @ObservationIgnored private var pendingLifecycle: Lifecycle?
+    @ObservationIgnored private var startTask: Task<Void, Never>?
+    @ObservationIgnored private var hadReport = false
     @ObservationIgnored private var markedReconciled = false
     var isForeground: Bool { foreground }
     @ObservationIgnored private var waitingLink: URL?
@@ -122,23 +125,22 @@ final class PhoneHost {
             autoReports: false
         )
         let shape = PhoneConfig(newAgent: .sheet, settings: .sheet, systemBack: false)
-        lifecycleQueue.async { [weak self] in
-            let result = Result { try phoneStart(config: config, phone: shape) }
-            DispatchQueue.main.async {
-                guard let self else {
-                    if case .success(let app) = result { app.stop() }
-                    return
+        let queue = lifecycleQueue
+        startTask = Task { @MainActor [weak self] in
+            let result = await withCheckedContinuation { (done: CheckedContinuation<Result<PhoneApp, any Error>, Never>) in
+                queue.async {
+                    done.resume(returning: Result { try phoneStart(config: config, phone: shape) })
                 }
-                guard !self.closed else {
-                    if case .success(let app) = result { app.stop() }
-                    return
-                }
-                switch result {
-                case .success(let app):
-                    self.running(app)
-                case .failure(let error):
-                    self.phase = .failed(error.localizedDescription)
-                }
+            }
+            guard let self, !self.closed else {
+                if case .success(let app) = result { app.stop() }
+                return
+            }
+            switch result {
+            case .success(let app):
+                self.running(app)
+            case .failure(let error):
+                self.phase = .failed(error.localizedDescription)
             }
         }
     }
@@ -176,6 +178,13 @@ final class PhoneHost {
         phone.host(.foreground(UIApplication.shared.applicationState != .background))
         platform.refreshNotifications()
         platform.startStoreWatch()
+        followReport(phone.mirror)
+        if let pending = pendingLifecycle {
+            pendingLifecycle = nil
+            feed(pending)
+        } else if foreground {
+            feed(.foreground)
+        }
 
         crashes = PhoneCrashes { [weak phone] payload in phone?.host(.crashed(payload)) }
         deliverPendingCrashes(to: phone)
@@ -199,6 +208,17 @@ final class PhoneHost {
         flushPending()
 
         Signposts.emit(.compositionBuilt)
+    }
+
+    private func followReport(_ mirror: PhoneMirror) {
+        guard !closed else { return }
+        let hasReport = withObservationTracking { mirror.shared.pages.report != nil } onChange: { [weak self] in
+            Task { @MainActor [weak self] in self?.followReport(mirror) }
+        }
+        if hadReport, !hasReport {
+            platform.clearPictures()
+        }
+        hadReport = hasReport
     }
 
     /// Delivers any deep-link or notification tap that arrived before the
@@ -244,6 +264,7 @@ final class PhoneHost {
             try? await Task.sleep(for: .milliseconds(250))
             if foreground { return }
         }
+        if phone == nil { await startTask?.value }
         if foreground { return }
         let running = phone
         await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
@@ -255,13 +276,17 @@ final class PhoneHost {
     }
 
     func feed(_ input: Lifecycle) {
-        let running = phone
+        guard let running = phone else {
+            pendingLifecycle = input
+            return
+        }
         lifecycleQueue.async {
-            try? running?.lifecycle(input)
+            try? running.lifecycle(input)
         }
     }
 
     func warmForPush(agent: AgentKey, inBackground: Bool) async -> UIBackgroundFetchResult {
+        if phone == nil { await startTask?.value }
         guard let running = phone, let host = agent.hostId else { return .noData }
         let caughtUp = await withCheckedContinuation { (done: CheckedContinuation<Bool, Never>) in
             lifecycleQueue.async {
@@ -345,7 +370,7 @@ final class PhoneHost {
     func beginReport(offer: Bool = false) {
         guard let phone else { return }
         guard let window = Self.foregroundWindow, let shot = Self.photograph(window) else { return }
-        let source = platform.holdPicture(shot.png)
+        let source = platform.holdPicture(shot.png, scale: shot.scale)
         let frozen = Frozen(
             size: .points(width: shot.points.width, height: shot.points.height, scale: UInt32(max(1, Int(shot.scale.rounded())))),
             pictures: [Picture(name: "frame.png", source: source)],

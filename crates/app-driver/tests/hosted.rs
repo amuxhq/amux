@@ -6,7 +6,8 @@ use std::sync::{Arc, Mutex, mpsc};
 
 use app_core::accounts::{AccountNews, DeletionWent};
 use app_core::kit::{
-    CloudCall, CloudWent, Effect, HostNews, Input, Output, ProfileId, PushDevice, PushTransport,
+    BillingInterval, CloudCall, CloudWent, Effect, HostNews, Input, OfferRole, Output, PaywallFrom,
+    ProfileId, PushDevice, PushTransport, UsageEvent,
 };
 use app_driver::{AccountCall, Hosted, Session};
 use futures_util::future::BoxFuture;
@@ -71,6 +72,10 @@ impl Hosted for Told {
     fn refresh_entitlement(&self, _: &ProfileId) -> BoxFuture<'static, CloudWent> {
         self.say("refresh".to_owned());
         Box::pin(async { CloudWent::Done })
+    }
+
+    fn record(&self, profile: Option<&ProfileId>, event: UsageEvent) {
+        self.say(format!("record {:?} {event:?}", profile.is_some()));
     }
 }
 
@@ -167,4 +172,43 @@ fn what_only_the_platform_does_goes_to_it() {
     let outside = Outside::hosting(signed_in());
     let share = Effect::ShareText("https://amux.sh/get".to_owned());
     assert_eq!(outside.driver.carry(effect(share.clone())), Some(share));
+}
+
+#[test]
+fn usage_events_reach_the_hosted_installation_and_never_the_platform() {
+    let told = signed_in();
+    let outside = Outside::hosting(told.clone());
+    for (profile, event) in [
+        (
+            Some(PROFILE.to_vec()),
+            UsageEvent::PaywallViewed {
+                from: PaywallFrom::Hosts,
+            },
+        ),
+        (
+            Some(PROFILE.to_vec()),
+            UsageEvent::PurchaseStarted {
+                interval: BillingInterval::Yearly,
+            },
+        ),
+        (
+            None,
+            UsageEvent::SignInOfferShown {
+                role: OfferRole::Receiver,
+            },
+        ),
+    ] {
+        assert_eq!(
+            outside.driver.carry(Output::Record { profile, event }),
+            None
+        );
+    }
+    assert_eq!(
+        told.said(),
+        [
+            "record true PaywallViewed { from: Hosts }",
+            "record true PurchaseStarted { interval: Yearly }",
+            "record false SignInOfferShown { role: Receiver }",
+        ]
+    );
 }

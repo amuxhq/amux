@@ -354,7 +354,12 @@ impl Accounts {
     /// Says whether another profile came in front.
     /// `holds` says whether what needs an account's sign-in is still being
     /// done, which signing it out waits for.
-    pub fn settle(&mut self, holds: &dyn Fn(&ProfileId) -> bool, cx: &mut Cx<'_>) -> Option<News> {
+    pub fn settle(
+        &mut self,
+        holds: &dyn Fn(&ProfileId) -> bool,
+        holder: Holder,
+        cx: &mut Cx<'_>,
+    ) -> Option<News> {
         cx.follow(Follow::Profiles);
         self.read(cx);
         if let Some((_, call)) = &mut self.page
@@ -402,9 +407,12 @@ impl Accounts {
             })
         });
         self.place(&listed);
-        let offers = self.offers_in_front();
-        if let Some((profile, offers)) = offers {
-            offers.settle(profile, cx);
+        let account = self
+            .current
+            .as_ref()
+            .and_then(|id| listed.iter().find(|one| one.id == *id));
+        if let Some((profile, offers)) = self.offers_in_front() {
+            offers.settle(profile, account, holder, cx);
         }
         self.moved()
     }

@@ -1229,6 +1229,7 @@ private final class CoreComposerTextView: UITextView, UITextViewDelegate {
     func bind(_ next: ChatMirror) {
         if chat !== next {
             let switched = chat.id != next.id
+            coreField.finish()
             chat = next
             if switched { undos.removeAllActions() }
             lastRev = nil

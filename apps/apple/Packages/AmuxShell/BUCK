@@ -23,6 +23,8 @@ package_tests(
     name = "AmuxShellTests",
     package = "AmuxShell",
     srcs = glob(["Tests/AmuxShellTests/**/*.swift"]),
+    bundle_loader = "//apps/apple:Amux-binary",
+    host = "//apps/apple:AmuxAppTests-host",
     deps = [
         ":AmuxShell",
         "//apps/apple/Packages/AmuxCore:AmuxAppCore",

@@ -2429,6 +2429,7 @@ final class MacGridCell: MacFeedCell {
     private var lastHighlighting = CodeHighlighting.plain
     private var lastAttachmentRevision = -1
     private weak var currentChat: (any ChatSurface)?
+    private var currentOpenAgent: (@MainActor (AgentKey) -> Void)?
 
     init() { super.init(kind: .grid) }
 
@@ -2444,6 +2445,7 @@ final class MacGridCell: MacFeedCell {
         lastRow = nil
         lastAttachmentRevision = -1
         currentChat = nil
+        currentOpenAgent = nil
     }
 
     private func clearInlines() {
@@ -2477,8 +2479,9 @@ final class MacGridCell: MacFeedCell {
         }
     }
 
-    func rebind(chat: any ChatSurface) {
+    func rebind(chat: any ChatSurface, openAgent: @escaping @MainActor (AgentKey) -> Void) {
         currentChat = chat
+        currentOpenAgent = openAgent
     }
 
     func configure(
@@ -2487,6 +2490,7 @@ final class MacGridCell: MacFeedCell {
         links: MessageLinks
     ) {
         currentChat = chat
+        currentOpenAgent = openAgent
         let rail = RailJoin.of(row, next: chat.row(below: row.id))
         let expanded = chat.isExpanded(row.id)
         let opened = chat.opened(by: row)
@@ -2531,7 +2535,7 @@ final class MacGridCell: MacFeedCell {
             if group.open {
                 appendKind(
                     row: row, chat: chat, rail: rail, expanded: expanded, opened: opened, live: live,
-                    host: host, highlighting: highlighting, openAgent: openAgent,
+                    host: host, highlighting: highlighting,
                     links: links, into: &specs)
             }
         } else {
@@ -2539,7 +2543,7 @@ final class MacGridCell: MacFeedCell {
             case .own, .kept:
                 appendKind(
                     row: row, chat: chat, rail: rail, expanded: expanded, opened: opened, live: live,
-                    host: host, highlighting: highlighting, openAgent: openAgent,
+                    host: host, highlighting: highlighting,
                     links: links, into: &specs)
             case .under(let counts, let clauses, let open):
                 let words = Self.runWords(row: row, counts: counts, clauses: clauses)
@@ -2549,7 +2553,7 @@ final class MacGridCell: MacFeedCell {
                     toggle: { [weak self] in if let run = row.run { self?.currentChat?.toggleRun(run) } }))
                 appendKind(
                     row: row, chat: chat, rail: rail, expanded: expanded, opened: opened, live: live,
-                    host: host, highlighting: highlighting, openAgent: openAgent,
+                    host: host, highlighting: highlighting,
                     links: links, into: &specs)
             case .folded(let counts, let clauses, let kept):
                 let words = Self.runWords(row: row, counts: counts, clauses: clauses)
@@ -2560,7 +2564,7 @@ final class MacGridCell: MacFeedCell {
                 if kept {
                     appendKind(
                         row: row, chat: chat, rail: rail, expanded: expanded, opened: opened, live: live,
-                        host: host, highlighting: highlighting, openAgent: openAgent,
+                        host: host, highlighting: highlighting,
                         links: links, into: &specs)
                 }
             }
@@ -2611,7 +2615,6 @@ final class MacGridCell: MacFeedCell {
     private func appendKind(
         row: Row, chat: any ChatSurface, rail: RailJoin, expanded: Bool, opened: OpenedAgent?,
         live: Activity?, host: String, highlighting: CodeHighlighting,
-        openAgent: @escaping @MainActor (AgentKey) -> Void,
         links: MessageLinks,
         into specs: inout [MacGridLineSpec]
     ) {
@@ -2706,7 +2709,7 @@ final class MacGridCell: MacFeedCell {
                         .font: MacFeedTypography.stepFont, .foregroundColor: Self.standingInk(standing),
                     ]),
                     quote: denial, live: live, opens: true, onward: true,
-                    toggle: { openAgent(opened.agent) }))
+                    toggle: { [weak self] in self?.currentOpenAgent?(opened.agent) }))
             } else {
                 specs.append(MacGridLineSpec(
                     glyph: glyph(state, action == .stop ? .userMinus : .userPlus),
@@ -2783,7 +2786,7 @@ final class MacGridCell: MacFeedCell {
                     ]),
                     detail: standing.live || answer.isEmpty ? nil : answer, proseDetail: true, detailLines: 2,
                     live: live, opens: opened != nil, onward: true,
-                    toggle: { if let opened { openAgent(opened.agent) } }))
+                    toggle: { [weak self] in if let opened { self?.currentOpenAgent?(opened.agent) } }))
             } else {
                 specs.append(MacGridLineSpec(
                     glyph: .agent, failed: standing == .failed, rail: rail, verb: verb,

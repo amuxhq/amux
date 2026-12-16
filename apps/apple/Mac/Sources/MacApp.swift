@@ -38,7 +38,7 @@ final class MacApp {
     /// The system notifications for the asks the core lists.
     @ObservationIgnored let notices = AskNotices()
     @ObservationIgnored private var crashes: MacCrashes?
-    @ObservationIgnored private var update: AppUpdate?
+    private var update: AppUpdate?
     @ObservationIgnored private var checking: Task<Void, Never>?
     @ObservationIgnored private var touched = ContinuousClock.now
     @ObservationIgnored private var watching = false
@@ -57,6 +57,9 @@ final class MacApp {
     }
 
     var mirror: DeskMirror? { desk?.mirror }
+
+    /// Whether a newer app is staged and ready to replace this one on restart.
+    var updateReady: Bool { update != nil }
 
     /// What the window's views tell the core through.
     var doing: DeskDoing {

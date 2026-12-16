@@ -1229,7 +1229,7 @@ fn decide_plan_codex(journey: &mut TerminalJourney) -> Proved {
     journey.type_text(&pane, ROTATE_NOTE)?;
     journey.wait_terms(&pane, &[ROTATE_NOTE])?;
     journey.keys(&pane, &["Enter"])?;
-    journey.wait_terms(
+    journey.read_ask(
         &pane,
         &[
             "sent back",

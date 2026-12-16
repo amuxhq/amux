@@ -29,9 +29,9 @@ pub use app_values::{ProfileView, StartConfig, UsageEvent};
 use client::{Client, Clock, Installation, Surface};
 use node::{
     CloudOptions, Daemon, DiscoveryFactory, EdgeOptions, LanOptions, ProfileRefusal,
-    ProfileRuntime, Registry, SourcePolicy, StartError, StartOptions,
+    ProfileRuntime, Registry, StartError, StartOptions,
 };
-pub use node::{Cores, ProfileId};
+pub use node::{Cores, ProfileId, SourcePolicy};
 pub use phone::Phone;
 use wire::installation_service_server::InstallationServiceServer;
 
@@ -454,6 +454,14 @@ impl EmbeddedRuntime {
         }
     }
 
+    /// Sets the source policy for every hosted profile: `Listed` while the
+    /// app is in front, `OnDemand` when woken in the background for a push.
+    pub fn set_source_policy(&self, policy: SourcePolicy) {
+        for runtime in self.hosted() {
+            runtime.set_source_policy(policy);
+        }
+    }
+
     pub fn source_policy(&self, profile: ProfileId) -> Result<SourcePolicy, EmbeddedError> {
         Ok(self.runtime(profile)?.source_policy())
     }
@@ -552,10 +560,17 @@ impl EmbeddedRuntime {
     /// Stops serving and flushes the store; the installation is marked
     /// clean.
     pub async fn shutdown(self) -> io::Result<()> {
+        self.stop().await
+    }
+
+    /// Stops serving and flushes the store, callable through a shared hold
+    /// and idempotent if already stopped.
+    pub async fn stop(&self) -> io::Result<()> {
         let daemon = self
             .daemon
-            .into_inner()
-            .unwrap_or_else(|poison| poison.into_inner());
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner())
+            .take();
         match daemon {
             Some(daemon) => daemon.shutdown().await,
             None => Ok(()),

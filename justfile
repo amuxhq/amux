@@ -320,7 +320,8 @@ hooks:
     scripts/hooks/install
 
 # The bridge's Rust (app-bridge and every crate it is built from: node,
-# client, ui-state, ui-runtime, app-runtime, app-embedded), type-checked
+# client, ui-state, ui-format, app-core, app-desk, app-phone, app-driver,
+# app-values, app-embedded), type-checked
 # for an iPhone and for the simulator through Buck2: a `[check]` of a crate
 # checks each crate beneath it as it goes. Nothing is fetched back. `just
 # ios verify` runs it.

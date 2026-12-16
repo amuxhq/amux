@@ -56,8 +56,12 @@ public final class CoreChat: ChatSurface {
 
     /// Moves when any picture's or file's bytes arrive, so the rows that
     /// show one draw it.
-    public func attachmentRevision(of id: String) -> Int {
+    public var attachmentRevision: Int {
         chat.parts.bytes.count { $0.status == .ready }
+    }
+
+    public func attachmentRevision(of id: String) -> Int {
+        attachmentRevision
     }
 
     public func bytes(of blob: BlobRef) -> Data? { desk.blob(blob.hash) }
@@ -81,6 +85,18 @@ public final class CoreChat: ChatSurface {
 
     public func state(of group: SubagentGroup) -> GroupState? {
         feed.agents.groups.first { $0.first == group.first }?.state
+    }
+
+    public var openedAgents: [[UInt8]: OpenedAgent] {
+        let agents = feed.agents.agents
+        guard !agents.isEmpty else { return [:] }
+        return Dictionary(agents.map { ($0.agent.agent, $0) }, uniquingKeysWith: { _, last in last })
+    }
+
+    public var groupStates: [String: GroupState] {
+        let groups = feed.agents.groups
+        guard !groups.isEmpty else { return [:] }
+        return Dictionary(groups.map { ($0.first, $0.state) }, uniquingKeysWith: { _, last in last })
     }
 
     public var liveSubagents: GroupState { feed.agents.live }

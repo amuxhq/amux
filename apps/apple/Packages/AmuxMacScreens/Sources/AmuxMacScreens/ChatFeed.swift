@@ -87,6 +87,11 @@ public final class ChatFeedView: NSScrollView, MacFileOpening {
     private var reader = ReaderMotion()
     /// The chat's row revision when the feed last looked.
     private var revision: Int?
+    /// The chat's attachment revision when the feed last looked.
+    private var attachmentRevision: Int?
+    /// The subagents and group states when the feed last looked.
+    private var openedAgents: [[UInt8]: OpenedAgent] = [:]
+    private var groupStates: [String: GroupState] = [:]
     /// The rail join each row was measured with.
     private var joins: [String: RailJoin] = [:]
     /// What the items around the rows drew when they were measured.
@@ -173,17 +178,20 @@ public final class ChatFeedView: NSScrollView, MacFileOpening {
             self.chat = chat
             self.context = context
             ruler.chat = chat
+            attachmentRevision = chat.attachmentRevision
+            openedAgents = chat.openedAgents
+            groupStates = chat.groupStates
             jumped = chat.jump?.number
             leftAt = chat.leftAt
             observe()
             update()
             return
         }
+        self.context.actions = context.actions
         if let was = self.chat, was !== chat {
             again(chat, was: was)
         }
         guard context != self.context else {
-            self.context.actions = context.actions
             return
         }
         self.context = context
@@ -202,9 +210,15 @@ public final class ChatFeedView: NSScrollView, MacFileOpening {
     private func again(_ chat: any ChatSurface, was: any ChatSurface) {
         var changed: Set<FeedItem> = []
         for case .row(let id) in stack.items {
-            if was.row(id) != chat.row(id)
+            let oldRow = was.row(id)
+            let newRow = chat.row(id)
+            let openedChanged = newRow.map { was.opened(by: $0) != chat.opened(by: $0) } ?? false
+            let groupChanged = newRow?.group.map { was.state(of: $0) != chat.state(of: $0) } ?? false
+            if oldRow != newRow
                 || was.isExpanded(id) != chat.isExpanded(id)
                 || was.attachmentRevision(of: id) != chat.attachmentRevision(of: id)
+                || openedChanged
+                || groupChanged
             {
                 stack.forget(.row(id))
                 changed.insert(.row(id))
@@ -213,12 +227,15 @@ public final class ChatFeedView: NSScrollView, MacFileOpening {
         self.chat = chat
         ruler.chat = chat
         revision = chat.revision
+        attachmentRevision = chat.attachmentRevision
+        openedAgents = chat.openedAgents
+        groupStates = chat.groupStates
         jumped = chat.jump?.number
         for (item, cell) in Array(cells) {
             if changed.contains(item) || !item.isRow {
                 reconfigureCell(for: item, chat: chat)
             } else if let grid = cell as? MacGridCell {
-                grid.rebind(chat: chat)
+                grid.rebind(chat: chat, openAgent: context.actions.openAgent)
             }
         }
         observe()
@@ -235,7 +252,13 @@ public final class ChatFeedView: NSScrollView, MacFileOpening {
         withObservationTracking {
             _ = chat.ids
             _ = chat.revision
+            _ = chat.attachmentRevision
+            _ = chat.openedAgents
+            _ = chat.groupStates
+            _ = chat.live
+            _ = chat.liveSubagents
             _ = chat.activity
+            _ = chat.backgroundJobs
             _ = chat.ask
             _ = chat.landing
             _ = chat.olderNotice
@@ -294,6 +317,41 @@ public final class ChatFeedView: NSScrollView, MacFileOpening {
             }
         }
         revision = now
+        let nowAttachments = chat.attachmentRevision
+        if let lastAttachments = attachmentRevision, lastAttachments != nowAttachments {
+            for item in items {
+                switch item {
+                case .row(let id):
+                    if let row = chat.row(id), Self.rowHasAttachments(row) {
+                        stack.forget(item)
+                        redrawn.insert(item)
+                    }
+                case .landing:
+                    stack.forget(item)
+                    redrawn.insert(item)
+                default:
+                    break
+                }
+            }
+        }
+        attachmentRevision = nowAttachments
+        let nowOpened = chat.openedAgents
+        let nowGroups = chat.groupStates
+        if nowOpened != openedAgents || nowGroups != groupStates {
+            let oldOpened = openedAgents
+            let oldGroups = groupStates
+            openedAgents = nowOpened
+            groupStates = nowGroups
+            for case .row(let id) in items {
+                guard let row = chat.row(id) else { continue }
+                let agentChanged = row.opens.map { oldOpened[$0] != nowOpened[$0] } ?? false
+                let groupChanged = row.group.map { oldGroups[$0.first] != nowGroups[$0.first] } ?? false
+                if agentChanged || groupChanged {
+                    stack.forget(.row(id))
+                    redrawn.insert(.row(id))
+                }
+            }
+        }
         if chat.olderNotice != older {
             older = chat.olderNotice
             stack.forget(.older)
@@ -357,6 +415,17 @@ public final class ChatFeedView: NSScrollView, MacFileOpening {
         backToWhereLeft()
         goIfAsked()
         showRuler()
+    }
+
+    private static func rowHasAttachments(_ row: Row) -> Bool {
+        switch row.kind {
+        case .prose(let parts, _, _), .prompt(let parts, _):
+            return parts.contains { if case .attachment = $0 { true } else { false } }
+        case .image(let image, _, _):
+            return image != nil
+        default:
+            return false
+        }
     }
 
     /// Incremental join check when no existing row was removed or reordered:
@@ -655,6 +724,7 @@ public final class ChatFeedView: NSScrollView, MacFileOpening {
                 steered: false,
                 underway: ChatWords.underway(prompt.underway, host: context.host),
                 highlighting: context.highlighting,
+                attachments: chat.attachmentRevision,
                 links: links())
         case .row(let id):
             guard let row = chat.row(id) else { return }
@@ -1089,8 +1159,6 @@ private struct HostedFeed: NSViewRepresentable {
 
     /// How many feeds stay in the window.
     static let staged = 6
-    /// How far past the stage's edge the feeds not shown stand.
-    static let aside: CGFloat = 20_000
 
     final class Holder {
         /// The feed made for a chat the app keeps none for.

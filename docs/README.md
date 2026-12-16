@@ -90,7 +90,7 @@ paths to the `.md` files, so they work both here and on the site.
 - [Icons](ICONS.md) — the apps' one icon set: amux's own drawn icons, the Lucide ones borrowed, the style and the check.
 - [Browser extension](BROWSER.md) — commenting on web pages for an agent: the overlay and its hosts, the native
   messaging bridge and its registration, the page review attachment, and WebAssembly as a convenience.
-- [Embedding](EMBEDDED.md) — app-values, app-runtime, app-embedded, app-bridge, UniFFI Swift and Kotlin bindings and the seams.
+- [Embedding](EMBEDDED.md) — app-values, app-embedded, app-driver, app-bridge, `DeskApp` / `PhoneApp`, UniFFI Swift and Kotlin bindings and the seams.
 - [iPhone copy](IOS_COPY.md) — the rules the app's words follow and the lint that holds them.
 - [Cloud](CLOUD.md) — what the app and daemon ask of amux.sh.
 

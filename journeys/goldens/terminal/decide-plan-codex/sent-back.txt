@@ -31,4 +31,4 @@
   │   2. No, keep planning  esc                                                                            │
   ╰──────────────────────────────────────────────────────────────────── gpt-fake (Medium) · custom · plan ─╯
 
-  ctrl+a more
+  enter choose   esc back   ctrl+a more

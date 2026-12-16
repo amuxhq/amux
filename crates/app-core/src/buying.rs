@@ -12,7 +12,8 @@
 
 use crate::accounts::Standing;
 use crate::kit::{
-    CloudCall, CloudWent, Cx, Effect, ProfileId, SignedPurchase, StoreNews, StorePlan,
+    BillingInterval, CloudCall, CloudWent, Cx, Effect, PaywallFrom, ProfileId, SignedPurchase,
+    StoreNews, StorePlan, UsageEvent,
 };
 use crate::{Act, Offer, Why};
 
@@ -86,6 +87,10 @@ pub enum Unconfirmed {
 pub struct Buying {
     plans: Option<Vec<StorePlan>>,
     asked_plans: bool,
+    /// Whether the Pro page was on screen on the previous step.
+    shown: bool,
+    /// Which tab or page the person was on before opening Pro.
+    from: Option<PaywallFrom>,
     monthly: bool,
     stage: Stage,
     /// Bought, and not yet taken by the service, oldest first.
@@ -118,6 +123,11 @@ impl Buying {
             }
             BuyingAct::Buy => {
                 if let Some(plan) = self.plan().filter(|_| !self.working()) {
+                    let interval = match plan.yearly {
+                        true => BillingInterval::Yearly,
+                        false => BillingInterval::Monthly,
+                    };
+                    cx.record(front.cloned(), UsageEvent::PurchaseStarted { interval });
                     cx.effect(Effect::Buy {
                         product: plan.product.clone(),
                     });
@@ -165,13 +175,33 @@ impl Buying {
         self.refreshing = Some(profile);
     }
 
-    /// `shown` is whether the page is on screen; purchases are recorded for
-    /// `front`, the account in front.
-    pub fn settle(&mut self, shown: bool, front: Option<&ProfileId>, cx: &mut Cx<'_>) {
-        if shown && !self.asked_plans {
-            cx.effect(Effect::StorePlans);
-            self.asked_plans = true;
+    /// `shown` is whether the page is on screen; `from_now` is where the app
+    /// stands right now; purchases are recorded for `front`, the account in
+    /// front.
+    pub fn settle(
+        &mut self,
+        shown: bool,
+        from_now: PaywallFrom,
+        front: Option<&ProfileId>,
+        cx: &mut Cx<'_>,
+    ) {
+        if shown {
+            if !self.shown {
+                let from = if from_now == PaywallFrom::You {
+                    PaywallFrom::You
+                } else {
+                    self.from.unwrap_or(from_now)
+                };
+                cx.record(front.cloned(), UsageEvent::PaywallViewed { from });
+            }
+            if !self.asked_plans {
+                cx.effect(Effect::StorePlans);
+                self.asked_plans = true;
+            }
+        } else {
+            self.from = Some(from_now);
         }
+        self.shown = shown;
         for news in cx.store_news() {
             match news {
                 StoreNews::Plans(plans) => self.plans = Some(plans),
@@ -300,5 +330,101 @@ fn unconfirmed(went: CloudWent) -> Unconfirmed {
         CloudWent::Done | CloudWent::SignedOut | CloudWent::Unreached(_) => {
             Unconfirmed::Unreachable
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::kit::{HostNews, Input, Kit, Output};
+
+    fn drain_records(kit: &mut Kit) -> Vec<(Option<ProfileId>, UsageEvent)> {
+        let mut out = Vec::new();
+        kit.finish(1, &mut out);
+        out.into_iter()
+            .filter_map(|output| match output {
+                Output::Record { profile, event } => Some((profile, event)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn paywall_viewed_and_purchase_started_are_recorded() {
+        let mut kit = Kit::new([1; 32]);
+        let mut buying = Buying::default();
+        let profile = vec![7u8; 16];
+
+        // Viewing Settings (e.g. an iOS sheet) before opening Pro remembers `You`
+        // even when the sheet closes on the step Pro opens.
+        buying.settle(false, PaywallFrom::You, Some(&profile), &mut kit.cx(1));
+        assert!(drain_records(&mut kit).is_empty());
+
+        buying.settle(true, PaywallFrom::Agents, Some(&profile), &mut kit.cx(2));
+        assert_eq!(
+            drain_records(&mut kit),
+            [(
+                Some(profile.clone()),
+                UsageEvent::PaywallViewed {
+                    from: PaywallFrom::You,
+                },
+            )]
+        );
+
+        // Staying on Pro does not double-count.
+        buying.settle(true, PaywallFrom::Agents, Some(&profile), &mut kit.cx(3));
+        assert!(drain_records(&mut kit).is_empty());
+
+        // Receive plans and start a monthly purchase.
+        let plans = vec![
+            StorePlan {
+                product: "pro_yearly".into(),
+                yearly: true,
+                price: "$99".into(),
+                saving: None,
+            },
+            StorePlan {
+                product: "pro_monthly".into(),
+                yearly: false,
+                price: "$10".into(),
+                saving: None,
+            },
+        ];
+        kit.hear(
+            4,
+            Input::<()>::Host(HostNews::Store(StoreNews::Plans(plans))),
+        );
+        buying.settle(true, PaywallFrom::Agents, Some(&profile), &mut kit.cx(4));
+        let _ = drain_records(&mut kit);
+
+        buying.act(
+            BuyingAct::Choose { yearly: false },
+            Some(&profile),
+            &mut kit.cx(5),
+        );
+        buying.act(BuyingAct::Buy, Some(&profile), &mut kit.cx(6));
+        assert_eq!(
+            drain_records(&mut kit),
+            [(
+                Some(profile.clone()),
+                UsageEvent::PurchaseStarted {
+                    interval: BillingInterval::Monthly,
+                },
+            )]
+        );
+
+        // Leaving Pro and reopening from Devices records `Hosts`.
+        buying.settle(false, PaywallFrom::Hosts, Some(&profile), &mut kit.cx(7));
+        assert!(drain_records(&mut kit).is_empty());
+        buying.settle(true, PaywallFrom::Hosts, Some(&profile), &mut kit.cx(8));
+        assert_eq!(
+            drain_records(&mut kit),
+            [(
+                Some(profile),
+                UsageEvent::PaywallViewed {
+                    from: PaywallFrom::Hosts,
+                },
+            )]
+        );
     }
 }

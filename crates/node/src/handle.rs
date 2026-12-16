@@ -52,8 +52,8 @@ pub trait Host {
     fn new_id(&self) -> Uuid;
 
     /// Asks this host's core and waits for the one answer. None when the
-    /// call ended without one, as a delete's does and as every call's does
-    /// once the core has stopped.
+    /// call ended cleanly without one, as a delete's does; an error once
+    /// the core has stopped.
     fn ask(
         &self,
         request: ClientRequest,
@@ -149,7 +149,12 @@ impl Host for ProfileRuntime {
         let answer = match answers.next().await {
             Some(Delivered::Answer(answer)) => answer,
             Some(Delivered::End(Status::Failed(error))) => return Err(error),
-            Some(Delivered::End(Status::Ok)) | None => return Ok(None),
+            Some(Delivered::End(Status::Ok)) => return Ok(None),
+            None => {
+                return Err(CallError::Store(
+                    "the profile is no longer running".to_owned(),
+                ));
+            }
         };
         // Its end follows its answer at once; taken, so letting the call go
         // tells the core nothing.

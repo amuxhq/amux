@@ -221,7 +221,7 @@ mod phone {
     use app_core::ScreenMoved;
     use app_core::kit::HostNews;
     use app_driver::{Changes, Driver, Runner, Wake, Woken};
-    use app_embedded::{Phone, StartConfig};
+    use app_embedded::{Phone, SourcePolicy, StartConfig};
     use app_phone::{PhoneChanges, PhoneConfig, PhoneCore, PhoneFrame, PhoneIntent, PhonePart};
     use app_values::{BridgeError, Found, Lifecycle};
     use client::SystemClock;
@@ -242,9 +242,6 @@ mod phone {
         /// The thread the installation's own cores step on: nothing native has
         /// to see them.
         cores: Mutex<Option<JoinHandle<()>>>,
-        /// Profiles switched to on-demand sources during a background push
-        /// wake, restored to listed sources when the app returns to the front.
-        warmed_profile: Mutex<Option<node::ProfileId>>,
     }
 
     impl Drop for PhoneApp {
@@ -302,7 +299,6 @@ mod phone {
             phone: Mutex::new(Some(phone)),
             latch,
             cores: Mutex::new(Some(cores)),
-            warmed_profile: Mutex::new(None),
         })
     }
 
@@ -352,15 +348,9 @@ mod phone {
         pub fn lifecycle(&self, input: Lifecycle) -> Result<(), BridgeError> {
             let phone = self.phone.lock().unwrap_or_else(|p| p.into_inner()).clone();
             let phone = phone.ok_or_else(|| BridgeError::from(crate::STOPPED))?;
-            if input == Lifecycle::Foreground
-                && let Some(profile) = self
-                    .warmed_profile
-                    .lock()
-                    .unwrap_or_else(|p| p.into_inner())
-                    .take()
-            {
+            if input == Lifecycle::Foreground {
                 let _entered = phone.handle().enter();
-                phone.embedded().list_sources(Some(profile));
+                phone.embedded().set_source_policy(SourcePolicy::Listed);
             }
             crate::feed(&phone, input)
         }
@@ -389,12 +379,8 @@ mod phone {
             if in_background {
                 {
                     let _entered = phone.handle().enter();
-                    embedded.list_sources(None);
+                    embedded.set_source_policy(SourcePolicy::OnDemand);
                 }
-                *self
-                    .warmed_profile
-                    .lock()
-                    .unwrap_or_else(|p| p.into_inner()) = Some(profile);
                 if crate::feed(&phone, Lifecycle::Woken).is_err() {
                     return false;
                 }
@@ -468,7 +454,7 @@ mod phone {
                 let _ = cores.join();
             }
             let phone = self.phone.lock().unwrap_or_else(|p| p.into_inner()).take();
-            if let Some(phone) = phone.and_then(Arc::into_inner) {
+            if let Some(phone) = phone {
                 phone.stop();
             }
         }

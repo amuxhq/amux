@@ -147,10 +147,10 @@ code and schema languages (data and markup languages report
 
 ## Where it runs
 
-- **The view layer (`crates/ui-code`, `crates/ui-view` & `crates/app-values`):**
+- **The formatting layer (`crates/ui-code`, `crates/ui-format` & `crates/app-values`):**
   Pure synchronous `highlight_block(code, info)`, `highlight_patch(path, hunks)`,
   and `highlight_file(path, text)` pack directly from `highlight_with` /
-  `highlight_line` into `ui_view::HighlightedCode` (packed `(start, end, tag)`
+  `highlight_line` into `ui_format::HighlightedCode` (packed `(start, end, tag)`
   `u32` triples + 31-bit FNV-1a line hashes) with zero per-token `String`
   allocations. Each hunk of a patch is coloured independently, and old/new
   sides within a hunk are lexed separately with `highlight_line`. The UniFFI

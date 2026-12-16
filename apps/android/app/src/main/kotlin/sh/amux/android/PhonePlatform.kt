@@ -419,15 +419,15 @@ class PhonePlatform(
         else -> "The account service answered something this app does not read."
     }
 
-    private companion object {
-        const val TAG = "amux-platform"
-        const val ASKED_TO_NOTIFY = "asked-to-notify"
+    internal companion object {
+        private const val TAG = "amux-platform"
+        private const val ASKED_TO_NOTIFY = "asked-to-notify"
 
         /** A host as the keys for its notifications are filed, and as its pushes name it. */
-        fun hostName(host: ByteArray): String = ByteBuffer.wrap(host).let { UUID(it.long, it.long) }.toString()
+        private fun hostName(host: ByteArray): String = ByteBuffer.wrap(host).let { UUID(it.long, it.long) }.toString()
 
         /** A picture with the parts the person hid painted over, in the frame's own unit scaled to its pixels. */
-        fun blackedOut(png: ByteArray, hidden: List<Area>): ByteArray {
+        internal fun blackedOut(png: ByteArray, hidden: List<Area>): ByteArray {
             if (hidden.isEmpty()) return png
             val decoded = BitmapFactory.decodeByteArray(png, 0, png.size) ?: error("the picture could not be read")
             val bitmap = decoded.copy(Bitmap.Config.ARGB_8888, true).also { decoded.recycle() }

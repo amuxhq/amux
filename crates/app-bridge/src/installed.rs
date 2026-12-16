@@ -5,12 +5,12 @@
 use std::sync::{Arc, Weak};
 
 use app_core::accounts::{DeletionWent, Seller};
-use app_core::kit::{CloudWent, ProfileId, PushDevice, SignedPurchase};
+use app_core::kit::{CloudWent, ProfileId, PushDevice, SignedPurchase, UsageEvent};
 use app_driver::{AccountCall, Hosted, Session};
 use app_embedded::EmbeddedRuntime;
 use app_values::{
-    AccountFailure, AccountReply, AccountRequest, DeletionAnswer, PurchaseSource, PushEnvironment,
-    PushRegistration, PushTransport, StorePurchase,
+    AccountFailure, AccountReply, AccountRequest, BillingInterval, DeletionAnswer, OfferRole,
+    PaywallFrom, PurchaseSource, PushEnvironment, PushRegistration, PushTransport, StorePurchase,
 };
 use futures_util::FutureExt as _;
 use futures_util::future::BoxFuture;
@@ -142,6 +142,12 @@ impl Hosted for Installed {
             })
             .boxed()
     }
+
+    fn record(&self, profile: Option<&ProfileId>, event: UsageEvent) {
+        if let Some(embedded) = self.embedded() {
+            embedded.record(profile.and_then(profile_id), usage_event(event));
+        }
+    }
 }
 
 /// A host as the account service's device routes name it.
@@ -181,6 +187,30 @@ fn seller(source: PurchaseSource) -> Seller {
         PurchaseSource::AppStore => Seller::AppStore,
         PurchaseSource::PlayStore => Seller::GooglePlay,
         PurchaseSource::Web => Seller::Web,
+    }
+}
+
+fn usage_event(event: UsageEvent) -> app_values::UsageEvent {
+    match event {
+        UsageEvent::PaywallViewed { from } => app_values::UsageEvent::PaywallViewed {
+            from: match from {
+                app_core::kit::PaywallFrom::Agents => PaywallFrom::Agents,
+                app_core::kit::PaywallFrom::Hosts => PaywallFrom::Hosts,
+                app_core::kit::PaywallFrom::You => PaywallFrom::You,
+            },
+        },
+        UsageEvent::PurchaseStarted { interval } => app_values::UsageEvent::PurchaseStarted {
+            interval: match interval {
+                app_core::kit::BillingInterval::Monthly => BillingInterval::Monthly,
+                app_core::kit::BillingInterval::Yearly => BillingInterval::Yearly,
+            },
+        },
+        UsageEvent::SignInOfferShown { role } => app_values::UsageEvent::SignInOfferShown {
+            role: match role {
+                app_core::kit::OfferRole::Offerer => OfferRole::Offerer,
+                app_core::kit::OfferRole::Receiver => OfferRole::Receiver,
+            },
+        },
     }
 }
 

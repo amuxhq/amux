@@ -9,7 +9,7 @@ use super::ProfileId;
 use super::calls::{Request, Response};
 use super::device::{
     CloudCall, CloudWent, LocalNetwork, NotificationKey, Notifying, PushDevice, SignedPurchase,
-    StoreNews, SystemPage,
+    StoreNews, SystemPage, UsageEvent,
 };
 use super::failure::Failure;
 use super::flight::{Address, CallId};
@@ -126,6 +126,13 @@ pub enum Output {
     /// Step with [`Input::Due`] at this time, in place of the time named
     /// before; none clears it.
     Wake(Option<Ms>),
+    /// Something only this app sees, recorded for product analytics on
+    /// `profile` (or every profile when none is named) when the app hosts
+    /// its own installation.
+    Record {
+        profile: Option<ProfileId>,
+        event: UsageEvent,
+    },
     /// Something only the platform can do.
     Effect(Effect),
 }

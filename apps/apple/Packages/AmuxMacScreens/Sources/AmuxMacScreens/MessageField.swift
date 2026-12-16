@@ -88,6 +88,7 @@ final class MessageFieldView: MessageTextView {
     func bind(_ next: ChatMirror) {
         if chat !== next {
             let switched = chat.id != next.id
+            field.finish()
             chat = next
             if switched { undoManager?.removeAllActions() }
             field.reset()

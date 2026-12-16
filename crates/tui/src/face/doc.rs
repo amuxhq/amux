@@ -301,7 +301,7 @@ impl Doc {
     pub(crate) fn paint(self, paint: &mut Paint<'_>, area: Rect, top: usize) -> Vec<Spot> {
         let height = usize::from(area.height);
         let shown = top..top + height;
-        let spots = self
+        let mut spots: Vec<Spot> = self
             .spots
             .into_iter()
             .filter(|(row, _, _)| shown.contains(row))
@@ -315,6 +315,9 @@ impl Doc {
                 click,
             })
             .collect();
+        // A button placed after a field on the same line is found before
+        // the field's full-width hit area.
+        spots.sort_by_key(|spot| matches!(spot.click, Click::Field(_)));
         if let Some((row, column)) = self.caret.filter(|(row, _)| shown.contains(row)) {
             paint.set_cursor_position(Position::new(
                 area.x + column.min(usize::from(area.width).saturating_sub(1)) as u16,

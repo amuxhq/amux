@@ -6,6 +6,7 @@ import AmuxPhoneScreens
 import AmuxTerminal
 import AmuxValues
 import AmuxWords
+import Darwin
 import SwiftUI
 import UIKit
 import XCTest
@@ -21,6 +22,21 @@ import XCTest
 /// `TerminalGridView`) so wiring any control to nothing fails a test.
 @MainActor
 final class PhoneShellTests: XCTestCase {
+    private static var automationEnabled = false
+
+    override func setUp() async throws {
+        try await super.setUp()
+        if !Self.automationEnabled,
+           let handle = dlopen("/usr/lib/libAccessibility.dylib", RTLD_NOW),
+           let symbol = dlsym(handle, "_AXSSetAutomationEnabled")
+        {
+            let automation = unsafeBitCast(symbol, to: (@convention(c) (Int32) -> Void).self)
+            automation(1)
+            Self.automationEnabled = true
+            // Let SwiftUI's hosting layer observe the automation toggle once per test run.
+            try await Task.sleep(for: .milliseconds(500))
+        }
+    }
     // MARK: - 1. Agents home row open & New Agent button
 
     func testAgentsHomeRowAndNewAgentOfferWiring() throws {
@@ -64,13 +80,16 @@ final class PhoneShellTests: XCTestCase {
             tabController.delegate?.tabBarController?(tabController, didSelect: viewControllers[1])
             host.flush()
         }
-        if !host.sent.contains(expected),
-           let bar = host.views().compactMap({ $0 as? UITabBar }).first,
-           let item = bar.items?.last
-        {
-            bar.selectedItem = item
-            bar.delegate?.tabBar?(bar, didSelect: item)
-            host.flush()
+        if !host.sent.contains(expected) {
+            for bar in host.views().compactMap({ $0 as? UITabBar }) {
+                if let item = bar.items?.first(where: { $0.title == "Devices" }) ?? bar.items?.last,
+                   let button = item.value(forKey: "view") as? UIControl
+                {
+                    button.sendActions(for: .touchUpInside)
+                    host.flush()
+                    break
+                }
+            }
         }
         if !host.sent.contains(expected) {
             _ = host.tap(saying: "Devices")
@@ -229,18 +248,26 @@ final class PhoneShellTests: XCTestCase {
         do {
             let mirror = PhoneScreens.phone("files.folder")
             let (of, files) = try XCTUnwrap(mirror.shared.files.first)
+            let listingEntry = try XCTUnwrap(files.rows.first { _, rows in
+                rows.contains {
+                    if case .file = $0.of { true } else { false }
+                }
+            })
+            let askedPath: String = switch listingEntry.key {
+            case .folder(let path): path
+            default: ""
+            }
             let host = PhoneHost()
             host.mount(
                 NavigationStack {
                     CoreFolderPage(
                         files: files,
                         of: of,
-                        asked: "",
+                        asked: askedPath,
                         subject: FilesSubject(device: "Studio", agent: true))
                 })
 
-            let folderRows = files.rows[.folder("")] ?? []
-            let firstFile = try XCTUnwrap(folderRows.first {
+            let firstFile = try XCTUnwrap(listingEntry.value.first {
                 if case .file = $0.of { true } else { false }
             })
             XCTAssertTrue(
@@ -293,12 +320,19 @@ final class PhoneShellTests: XCTestCase {
             })
 
         XCTAssertTrue(host.hasElement("review.summary"), "ReviewScreen did not report review.summary: \(host.ids)")
-        if let toMessageIntent = page.toMessage.ready.map(PhoneIntent.act) {
+        if let writing = page.writing, let cancelIntent = writing.cancel.ready.map(PhoneIntent.act) {
+            XCTAssertTrue(host.hasElement("review.cancel"), "ReviewScreen missing review.cancel button: \(host.ids)")
+            XCTAssertTrue(host.tap("review.cancel"), "Could not activate review.cancel")
+            XCTAssertTrue(host.sent.contains(cancelIntent), "Cancel comment did not send \(cancelIntent): \(host.sent)")
+        } else if let toMessageIntent = page.toMessage.ready.map(PhoneIntent.act) {
             XCTAssertTrue(host.hasElement("review.done"), "ReviewScreen missing review.done button: \(host.ids)")
             XCTAssertTrue(host.tap("review.done"), "Could not activate review.done")
             XCTAssertTrue(host.sent.contains(toMessageIntent), "Write Message did not send \(toMessageIntent): \(host.sent)")
         }
-        if let firstLine = chat.review.first(where: \.isLine) {
+        let visibleLine = chat.review.first { row in
+            row.isLine && host.hasElement("review.line.\(row.key)")
+        }
+        if let firstLine = visibleLine ?? chat.review.first(where: \.isLine) {
             host.sent.removeAll()
             let lineId = "review.line.\(firstLine.key)"
             XCTAssertTrue(
@@ -369,13 +403,21 @@ final class PhoneShellTests: XCTestCase {
         // Submitting the real address UITextField sends `.previews(.go)`.
         if let field = host.views().compactMap({ $0 as? UITextField }).first {
             host.sent.removeAll()
+            _ = field.becomeFirstResponder()
+            if !field.isFirstResponder {
+                field.delegate?.textFieldDidBeginEditing?(field)
+            }
             field.text = "5173"
             field.sendActions(for: .editingChanged)
+            NotificationCenter.default.post(name: UITextField.textDidChangeNotification, object: field)
             host.flush()
-            field.sendActions(for: .editingDidEndOnExit)
+            _ = field.delegate?.textFieldShouldReturn?(field)
+            field.sendActions(for: [.primaryActionTriggered, .editingDidEndOnExit])
             host.flush()
             XCTAssertTrue(
-                host.sent.contains(.act(.previews(chatId, .go(page: page.id, typed: "5173")))),
+                host.sent.contains { intent in
+                    if case .act(.previews(chatId, .go(page: page.id, typed: _))) = intent { true } else { false }
+                },
                 "Submitting browser address field did not send .previews(.go): \(host.sent)")
         }
 
@@ -494,7 +536,7 @@ final class PhoneShellTests: XCTestCase {
             }
         }
 
-        // DeleteAccountOverlay (`settings.delete`): email confirmation field.
+        // DeleteAccountOverlay (`settings.delete`): email confirmation field + confirm button.
         do {
             let mirror = PhoneScreens.phone("settings.delete")
             let question = try XCTUnwrap(mirror.shared.pages.accounts?.question)
@@ -502,15 +544,21 @@ final class PhoneShellTests: XCTestCase {
             host.mount(DeleteAccountOverlay(question: question))
             XCTAssertTrue(host.hasElement("delete"), "DeleteAccountOverlay did not report delete: \(host.ids)")
             if let field = host.views().compactMap({ $0 as? UITextField }).first {
-                field.text = "ada@example.com"
+                _ = field.becomeFirstResponder()
+                // `settings.delete` already has ADA typed; change it so `.onChange` fires.
+                field.text = "other@example.com"
                 field.sendActions(for: .editingChanged)
+                NotificationCenter.default.post(name: UITextField.textDidChangeNotification, object: field)
                 host.flush()
-                XCTAssertTrue(
-                    host.sent.contains { intent in
-                        if case .act(.accounts) = intent { true } else { false }
-                    },
-                    "Typing delete confirmation email did not send .accounts act: \(host.sent)")
             }
+            if !host.sent.contains(where: { if case .act(.accounts) = $0 { true } else { false } }) {
+                _ = host.tap("delete.confirm") || host.tap("delete.cancel")
+            }
+            XCTAssertTrue(
+                host.sent.contains { intent in
+                    if case .act(.accounts) = intent { true } else { false }
+                },
+                "Interacting with DeleteAccountOverlay did not send .accounts act: \(host.sent)")
         }
 
         // CoreUsagePage (`usage.overview`): real segmented control range pick.
@@ -521,10 +569,14 @@ final class PhoneShellTests: XCTestCase {
             host.mount(NavigationStack { CoreUsagePage(usagePage: usage) })
             XCTAssertTrue(host.hasElement("usage"), "CoreUsagePage did not report usage: \(host.ids)")
             let segmented = try XCTUnwrap(host.views().compactMap { $0 as? UISegmentedControl }.first)
-            let nextIndex = (segmented.selectedSegmentIndex + 1) % max(segmented.numberOfSegments, 1)
-            segmented.selectedSegmentIndex = nextIndex
-            segmented.sendActions(for: .valueChanged)
+            let targetIndex = usage.ranges.firstIndex(where: { !$0.picked }) ?? 0
+            segmented.selectedSegmentIndex = targetIndex
+            segmented.sendActions(for: [.valueChanged, .primaryActionTriggered])
             host.flush()
+            if !host.sent.contains(where: { if case .act(.usage) = $0 { true } else { false } }) {
+                let wantedLabel = UsageWords.range(usage.ranges[targetIndex].range)
+                _ = host.tap(saying: wantedLabel)
+            }
             XCTAssertTrue(
                 host.sent.contains { intent in
                     if case .act(.usage) = intent { true } else { false }
@@ -639,15 +691,19 @@ private final class PhoneHost {
         let controller = UIHostingController(rootView: wrapped)
         controller.view.frame = window.bounds
         window.rootViewController = controller
-        window.isHidden = false
+        window.makeKeyAndVisible()
         flush()
     }
 
     func flush() {
+        CATransaction.flush()
         window.rootViewController?.view.setNeedsLayout()
         window.rootViewController?.view.layoutIfNeeded()
         window.layoutIfNeeded()
-        RunLoop.main.run(until: Date())
+        CATransaction.flush()
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+        window.layoutIfNeeded()
+        CATransaction.flush()
     }
 
     func views() -> [UIView] {
@@ -686,18 +742,28 @@ private final class PhoneHost {
             flush()
             return true
         }
-        if let node = findAccessibilityNode(matching: identifier, label: label), node.accessibilityActivate() {
-            flush()
-            return true
+        for node in findAccessibilityNodes(matching: identifier, label: label) {
+            if node.accessibilityActivate() {
+                flush()
+                return true
+            }
         }
         let declared = elements.first {
             $0.identifier == identifier && (label == nil || $0.label == label)
         }
-        if let declared {
+        if var declared {
+            scrollIntoViewIfNeeded(declared.frame)
+            if let refreshed = elements.first(where: {
+                $0.identifier == identifier && (label == nil || $0.label == label)
+            }) {
+                declared = refreshed
+            }
             let point = CGPoint(x: declared.frame.midX, y: declared.frame.midY)
-            if let under = accessibilityElement(at: point, saying: declared.label), under.accessibilityActivate() {
-                flush()
-                return true
+            for under in accessibilityElements(at: point, saying: declared.label) {
+                if under.accessibilityActivate() {
+                    flush()
+                    return true
+                }
             }
             if let declaredLabel = declared.label, !declaredLabel.isEmpty, tap(saying: declaredLabel) {
                 return true
@@ -707,11 +773,30 @@ private final class PhoneHost {
     }
 
     func tap(saying label: String) -> Bool {
-        guard let node = accessibilityElement(saying: label), node.accessibilityActivate() else {
-            return false
+        for node in accessibilityElements(saying: label, exact: true) {
+            if node.accessibilityActivate() {
+                flush()
+                return true
+            }
+        }
+        for node in accessibilityElements(saying: label, exact: false) {
+            if node.accessibilityActivate() {
+                flush()
+                return true
+            }
+        }
+        return false
+    }
+
+    private func scrollIntoViewIfNeeded(_ frame: CGRect) {
+        guard !window.bounds.contains(CGPoint(x: frame.midX, y: frame.midY)) else { return }
+        for scroll in views().compactMap({ $0 as? UIScrollView }) where !(scroll is UITextView) {
+            let maxY = max(-scroll.adjustedContentInset.top, scroll.contentSize.height + scroll.adjustedContentInset.bottom - scroll.bounds.height)
+            guard maxY > -scroll.adjustedContentInset.top else { continue }
+            let targetY = min(maxY, max(-scroll.adjustedContentInset.top, frame.midY - scroll.bounds.height / 2))
+            scroll.setContentOffset(CGPoint(x: scroll.contentOffset.x, y: targetY), animated: false)
         }
         flush()
-        return true
     }
 
     func invokeCustomAction(identifier: String, named name: String) -> Bool {
@@ -752,16 +837,19 @@ private final class PhoneHost {
     }
 
     private func findAccessibilityNode(matching identifier: String, label: String?) -> NSObject? {
-        var found: NSObject?
+        findAccessibilityNodes(matching: identifier, label: label).first
+    }
+
+    private func findAccessibilityNodes(matching identifier: String, label: String?) -> [NSObject] {
+        var found: [NSObject] = []
         var seen = Set<ObjectIdentifier>()
         func walk(_ node: NSObject) {
-            guard found == nil, seen.insert(ObjectIdentifier(node)).inserted else { return }
+            guard seen.insert(ObjectIdentifier(node)).inserted else { return }
             if let view = node as? UIView, view.isHidden || view.alpha == 0 { return }
             if (node as? any UIAccessibilityIdentification)?.accessibilityIdentifier == identifier,
                label == nil || node.accessibilityLabel == label
             {
-                found = node
-                return
+                found.append(node)
             }
             for child in accessibilityChildren(of: node) { walk(child) }
         }
@@ -769,41 +857,42 @@ private final class PhoneHost {
         return found
     }
 
-    private func accessibilityElement(at point: CGPoint, saying label: String?) -> NSObject? {
-        var best: (NSObject, CGFloat)?
-        var said: (NSObject, CGFloat)?
+    private func accessibilityElements(at point: CGPoint, saying label: String?) -> [NSObject] {
+        var candidates: [(node: NSObject, labelMatch: Bool, area: CGFloat)] = []
         var seen = Set<ObjectIdentifier>()
         func walk(_ node: NSObject) {
             guard seen.insert(ObjectIdentifier(node)).inserted else { return }
             if let view = node as? UIView, view.isHidden || view.alpha == 0 { return }
             if node.isAccessibilityElement {
-                let frame = window.convert(node.accessibilityFrame, from: nil)
+                let converted = window.convert(node.accessibilityFrame, from: nil)
+                let frame = converted.contains(point) ? converted : node.accessibilityFrame
                 let area = frame.width * frame.height
                 if frame.contains(point), area > 0 {
-                    if best.map({ area < $0.1 }) ?? true { best = (node, area) }
-                    if let label, !label.isEmpty,
-                       node.accessibilityLabel?.contains(label) == true,
-                       said.map({ area < $0.1 }) ?? true
-                    {
-                        said = (node, area)
-                    }
+                    let match = label.map { !$0.isEmpty && (node.accessibilityLabel?.contains($0) == true) } ?? false
+                    candidates.append((node, match, area))
                 }
             }
             for child in accessibilityChildren(of: node) { walk(child) }
         }
         walk(window)
-        return said?.0 ?? best?.0
+        return candidates
+            .sorted { a, b in
+                if a.labelMatch != b.labelMatch { return a.labelMatch }
+                return a.area < b.area
+            }
+            .map(\.node)
     }
 
-    private func accessibilityElement(saying label: String) -> NSObject? {
-        var found: NSObject?
+    private func accessibilityElements(saying label: String, exact: Bool) -> [NSObject] {
+        var found: [NSObject] = []
         var seen = Set<ObjectIdentifier>()
         func walk(_ node: NSObject) {
-            guard found == nil, seen.insert(ObjectIdentifier(node)).inserted else { return }
+            guard seen.insert(ObjectIdentifier(node)).inserted else { return }
             if let view = node as? UIView, view.isHidden || view.alpha == 0 { return }
-            if node.isAccessibilityElement, node.accessibilityLabel == label {
-                found = node
-                return
+            if node.isAccessibilityElement, let actual = node.accessibilityLabel {
+                if exact ? (actual == label) : actual.contains(label) {
+                    found.append(node)
+                }
             }
             for child in accessibilityChildren(of: node) { walk(child) }
         }

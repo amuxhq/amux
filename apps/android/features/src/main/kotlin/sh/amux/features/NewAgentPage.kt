@@ -2,21 +2,27 @@ package sh.amux.features
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -25,11 +31,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import sh.amux.appcore.Act
 import sh.amux.appcore.FolderGroupOf
@@ -43,10 +51,14 @@ import sh.amux.appcore.Offered
 import sh.amux.appcore.PlaceRow
 import sh.amux.appcore.WhyNot
 import sh.amux.design.AmuxGround
+import sh.amux.design.AmuxIcon
 import sh.amux.design.AmuxTheme
+import sh.amux.design.Icon
+import sh.amux.design.IconSize
 import sh.amux.design.Space
 import sh.amux.appcore.NewAgentPick
 import sh.amux.appcore.Reach
+import sh.amux.wire.ByteKey
 import sh.amux.words.ChatWords
 import sh.amux.words.FilesWords
 import sh.amux.words.PlaceNames
@@ -67,6 +79,8 @@ fun NewAgentPage(
     act: (Act) -> Unit,
     back: (() -> Unit)?,
     modifier: Modifier = Modifier,
+    blob: (ByteKey) -> ByteArray? = { null },
+    platform: ComposerPlatform = ComposerPlatform(),
 ) {
     val folders = page.folders
     if (folders != null) {
@@ -78,10 +92,16 @@ fun NewAgentPage(
     val scroll = rememberScrollState()
     var picker by remember { mutableStateOf<NewAgentPicker?>(null) }
     val newAgent = { it: NewAgentAct -> act(Act.NewAgent(page.profile, it)) }
+    val write = { it: MessageAct -> newAgent(NewAgentAct.Write(it)) }
     val device = page.devices.firstOrNull { it.chosen }
     val agent = page.agents.firstOrNull { it.chosen }
     val deviceName = device?.name ?: stringResource(R.string.new_agent_host_fallback)
-    val message = rememberCoreField(given = { page.field }) { words, rev -> newAgent(NewAgentAct.Write(MessageAct.Typed(words, rev))) }
+    val message = rememberCoreChipField(
+        given = { page.field },
+        chips = { page.chips },
+        typed = { words, rev -> write(MessageAct.Typed(words, rev)) },
+        pasted = { text, at -> write(MessageAct.AttachText(text, at)) },
+    )
     val name = rememberCoreField(given = { page.name }) { words, rev -> newAgent(NewAgentAct.Name(words, rev)) }
 
     AmuxGround(modifier = modifier.testTag(NewAgentTags.SCREEN)) {
@@ -116,18 +136,86 @@ fun NewAgentPage(
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(Space.s)) {
                     AmuxSectionHeader(title = stringResource(R.string.new_agent_section_message))
-                    AmuxField(
-                        value = message.value,
-                        onValueChange = message::edited,
-                        singleLine = false,
-                        minLines = 3,
-                        placeholder = stringResource(R.string.new_agent_message_placeholder),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = Space.margin)
-                            .testTag(NewAgentTags.MESSAGE_FIELD),
-                    )
-                    page.unattached?.let { Note(notAttached(it.name, it.why), error = true) }
+                    var attachMenuOpen by remember { mutableStateOf(false) }
+                    AmuxRowCard(modifier = Modifier.padding(horizontal = Space.margin)) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            val placeholder = stringResource(R.string.new_agent_message_placeholder)
+                            DraftTextField(
+                                field = message,
+                                images = blob,
+                                placeholder = placeholder,
+                                style = AmuxTheme.typography.body.copy(color = colors.ink),
+                                outputTransformation = null,
+                                minLines = 3,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = Space.l, end = Space.l, top = Space.m)
+                                    .semantics { contentDescription = placeholder }
+                                    .testTag(NewAgentTags.MESSAGE_FIELD),
+                            )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = Space.xs, end = Space.l, bottom = Space.xxs),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(Space.s),
+                            ) {
+                                Box {
+                                    val attachLabel = stringResource(R.string.chat_composer_attach)
+                                    IconButton(
+                                        onClick = { attachMenuOpen = true },
+                                        modifier = Modifier
+                                            .semantics { contentDescription = attachLabel }
+                                            .testTag(NewAgentTags.MESSAGE_ATTACH),
+                                    ) {
+                                        Icon(
+                                            icon = AmuxIcon.Plus,
+                                            contentDescription = null,
+                                            tint = colors.ink,
+                                            modifier = Modifier.size(IconSize.Control),
+                                        )
+                                    }
+                                    DropdownMenu(expanded = attachMenuOpen, onDismissRequest = { attachMenuOpen = false }) {
+                                        DropdownMenuItem(
+                                            text = { Text(text = stringResource(R.string.chat_composer_attach_photo)) },
+                                            leadingIcon = { Icon(icon = AmuxIcon.Image, contentDescription = null, tint = colors.ink) },
+                                            onClick = {
+                                                attachMenuOpen = false
+                                                val at = message.state.selection.max.toUInt()
+                                                platform.pick(AttachChoice.Photo) { files ->
+                                                    if (files.isNotEmpty()) write(MessageAct.Attach(files, at))
+                                                }
+                                            },
+                                            modifier = Modifier.testTag(NewAgentTags.MESSAGE_ATTACH_PHOTO),
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text(text = stringResource(R.string.chat_composer_attach_file)) },
+                                            leadingIcon = { Icon(icon = AmuxIcon.FileText, contentDescription = null, tint = colors.ink) },
+                                            onClick = {
+                                                attachMenuOpen = false
+                                                val at = message.state.selection.max.toUInt()
+                                                platform.pick(AttachChoice.File) { files ->
+                                                    if (files.isNotEmpty()) write(MessageAct.Attach(files, at))
+                                                }
+                                            },
+                                            modifier = Modifier.testTag(NewAgentTags.MESSAGE_ATTACH_FILE),
+                                        )
+                                    }
+                                }
+                                if (page.chips.any { it.attaching }) {
+                                    Text(
+                                        text = stringResource(R.string.chat_composer_attaching),
+                                        style = AmuxTheme.typography.caption,
+                                        color = colors.inkFaint,
+                                        modifier = Modifier.testTag(ChatComposerTags.ATTACHING),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    page.unattached?.let {
+                        Note(notAttached(it.name, it.why), Modifier.testTag(NewAgentTags.MESSAGE_REFUSAL), error = true)
+                    }
                 }
 
                 Column(verticalArrangement = Arrangement.spacedBy(Space.s)) {

@@ -202,3 +202,106 @@ fn a_long_paste_becomes_one_file_in_the_message() {
     let written = seen.app.written(&app_core::FieldId::Message(chat));
     assert_eq!(written.files.len(), 1, "{written:?}");
 }
+
+#[test]
+fn typing_into_files_search_filters_and_opens_a_file() {
+    let mut seen = Seen::at_home();
+    seen.here.write("relay/README.md", "# relay\n");
+    seen.here.write("relay/src/link.rs", "fn dial() {}\n");
+    let agent = seen.here.agent_in("fix-login", "~/relay");
+    seen.w.settle();
+    seen.open(&agent);
+    seen.chord('f');
+    seen.press('/');
+    seen.typed("README");
+    let text = seen.text();
+    assert!(text.contains("README.md"), "{text}");
+    seen.code(KeyCode::Enter);
+    let opened = seen.text();
+    assert!(opened.contains("# relay"), "{opened}");
+    assert!(opened.contains("[refer]"), "{opened}");
+    seen.code(KeyCode::Esc);
+    assert!(seen.frame().at != app_term::At::Home);
+}
+
+#[test]
+fn arrows_and_tab_select_a_slash_command() {
+    let (mut seen, agent) = Seen::in_a_chat();
+    let command = |name: &str, description: &str| wire::OfferedCommand {
+        name: name.to_owned(),
+        argument_hint: String::new(),
+        description: description.to_owned(),
+        source: String::new(),
+    };
+    seen.here.agent_offers(
+        &agent,
+        &wire::Catalogue {
+            commands: vec![
+                command("clear", "Clear the conversation"),
+                command("compact", "Summarise the conversation"),
+                command("cost", "Show session cost"),
+            ],
+            ..Default::default()
+        },
+    );
+    seen.w.settle();
+    seen.typed("/c");
+    let first = seen.text();
+    assert!(first.contains("› /clear"), "{first}");
+    seen.code(KeyCode::Down);
+    let second = seen.text();
+    assert!(second.contains("› /compact"), "{second}");
+    seen.code(KeyCode::Tab);
+    let chat = seen.chat_of(&agent);
+    assert_eq!(
+        seen.app.written(&app_core::FieldId::Message(chat)).text,
+        "/compact "
+    );
+}
+
+#[test]
+fn tool_and_overview_focus_hide_composer_footer_hints() {
+    let (mut seen, agent) = Seen::in_a_chat();
+    let perm = |value: &str, name: &str| wire::OfferedPermission {
+        value: value.to_owned(),
+        display_name: name.to_owned(),
+        normal: value == "default",
+        never_asks: false,
+        ..Default::default()
+    };
+    seen.here.agent_offers(
+        &agent,
+        &wire::Catalogue {
+            permissions: vec![
+                perm("default", "Ask before edits"),
+                perm("acceptEdits", "Accept edits"),
+            ],
+            ..Default::default()
+        },
+    );
+    seen.w.settle();
+    let with_composer = seen.text();
+    let footer = |text: &str| {
+        text.lines()
+            .rev()
+            .find(|line| !line.trim().is_empty())
+            .unwrap_or_default()
+            .to_owned()
+    };
+    assert!(
+        footer(&with_composer).contains("shift+tab"),
+        "{with_composer}"
+    );
+    seen.chord('f');
+    let with_tool = seen.text();
+    assert!(
+        !footer(&with_tool).contains("ctrl+j") && !footer(&with_tool).contains("shift+tab"),
+        "tool footer must not show composer hints:\n{with_tool}"
+    );
+    seen.ctrl('o');
+    let with_overview = seen.text();
+    assert!(
+        !footer(&with_overview).contains("ctrl+j") && !footer(&with_overview).contains("shift+tab"),
+        "overview footer must not show composer hints:\n{with_overview}"
+    );
+}

@@ -580,8 +580,6 @@ private struct CoreChatHost: View {
         .photosPicker(isPresented: $pickingPhotos, selection: $photoItem, matching: .images)
         .fileImporter(isPresented: $pickingFiles, allowedContentTypes: [.item]) { result in
             guard case .success(let url) = result else { return }
-            let scoped = url.startAccessingSecurityScopedResource()
-            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
             let picked = phone.picked.file(url)
             phone.act(.composer(id, .write(.attach(files: [picked], at: nil))))
         }

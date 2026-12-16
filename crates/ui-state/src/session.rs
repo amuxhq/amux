@@ -505,6 +505,32 @@ impl SessionState {
         self.blobs.get(hash).cloned().unwrap_or_default()
     }
 
+    /// Whether any held row in the transcript (or its pending/arrival
+    /// buffers) references `hash`.
+    pub fn transcript_references_blob(&self, hash: &[u8]) -> bool {
+        self.transcript
+            .iter()
+            .chain(self.arrivals.rows.values())
+            .chain(self.pending.iter().flat_map(Transcript::iter))
+            .any(|held| references(&held.item, hash))
+    }
+
+    /// Whether any held row or unsettled client input references `hash`.
+    pub fn references_blob(&self, hash: &[u8]) -> bool {
+        self.transcript_references_blob(hash)
+            || self.inputs.iter().any(|sent| {
+                matches!(
+                    sent.state,
+                    InputState::Sent | InputState::Queued | InputState::Uncertain
+                ) && match &sent.what {
+                    InputWhat::Prompt { attachments, .. } => {
+                        attachments_reference(attachments, hash)
+                    }
+                    _ => false,
+                }
+            })
+    }
+
     pub fn input_state(&self, id: &[u8]) -> Option<InputState> {
         self.inputs.get(id).map(|sent| sent.state.clone())
     }
@@ -841,7 +867,10 @@ impl SessionState {
                 }
             }
             Msg::TurnClosed { turn } => self.transcript.close(turn, &mut changed),
-            Msg::Left => self.transcript.close_all(&mut changed),
+            Msg::Left => {
+                self.transcript.close_all(&mut changed);
+                self.blobs.clear();
+            }
             Msg::Connection(connection) => {
                 self.connection = connection;
                 if connection == Connection::Reconnecting {
@@ -887,7 +916,11 @@ impl SessionState {
                             changed.key(&held.item.key);
                         }
                     }
-                    self.blobs.insert(hash, status);
+                    if status == BlobStatus::Missing {
+                        self.blobs.remove(&hash);
+                    } else {
+                        self.blobs.insert(hash, status);
+                    }
                 }
             }
             Msg::Following(following) => self.follow(following, &mut changed, &mut outcome),
@@ -1446,16 +1479,18 @@ impl SessionState {
 }
 
 fn references(item: &Item, hash: &[u8]) -> bool {
+    attachments_reference(&item.attachments, hash)
+}
+
+fn attachments_reference(attachments: &[wire::Attachment], hash: &[u8]) -> bool {
     use wire::attachment::Of;
-    item.attachments
-        .iter()
-        .any(|attachment| match &attachment.of {
-            Some(Of::Image(blob) | Of::File(blob)) => blob.hash == hash,
-            Some(Of::Page(page)) => page
-                .comments
-                .iter()
-                .filter_map(|comment| comment.image.as_ref())
-                .any(|image| image.hash == hash),
-            Some(Of::Text(_)) | None => false,
-        })
+    attachments.iter().any(|attachment| match &attachment.of {
+        Some(Of::Image(blob) | Of::File(blob)) => blob.hash == hash,
+        Some(Of::Page(page)) => page
+            .comments
+            .iter()
+            .filter_map(|comment| comment.image.as_ref())
+            .any(|image| image.hash == hash),
+        Some(Of::Text(_)) | None => false,
+    })
 }

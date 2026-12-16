@@ -132,3 +132,39 @@ pub enum CloudWent {
     /// The service would not, in its words.
     Refused(String),
 }
+
+/// What only the app sees, which a hosted installation records for product
+/// analytics on a profile's behalf.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UsageEvent {
+    /// The subscription page opened, from one of the app's tabs.
+    PaywallViewed { from: PaywallFrom },
+    /// A purchase began with the platform's store.
+    PurchaseStarted { interval: BillingInterval },
+    /// A one-tap sign-in offer was put in front of the person.
+    SignInOfferShown { role: OfferRole },
+}
+
+/// Which side of a one-tap sign-in this device is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OfferRole {
+    /// Signed in, offering a paired device its account.
+    Offerer,
+    /// Signed out, offered a paired device's account.
+    Receiver,
+}
+
+/// The tab or page the subscription page was opened from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PaywallFrom {
+    Agents,
+    Hosts,
+    You,
+}
+
+/// How often a subscription bills.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BillingInterval {
+    Monthly,
+    Yearly,
+}

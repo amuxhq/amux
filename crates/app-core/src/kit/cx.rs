@@ -582,6 +582,10 @@ impl Cx<'_> {
         self.kit.flight.push(Output::Effect(effect));
     }
 
+    pub fn record(&mut self, profile: Option<ProfileId>, event: super::UsageEvent) {
+        self.kit.flight.push(Output::Record { profile, event });
+    }
+
     /// Sixteen bytes nobody else has, in the form of a random UUID.
     pub fn new_id(&mut self) -> Vec<u8> {
         self.kit.ids += 1;

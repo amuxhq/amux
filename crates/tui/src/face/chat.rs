@@ -203,8 +203,21 @@ fn feed_act(chat: &ChatId, hit: &FeedHit) -> Option<TermIntent> {
             let open = app_core::fleet::FleetAct::Open(agent.clone());
             return Some(TermIntent::Act(Act::Fleet(profile, open)));
         }
-        // The terminal opens no files of the agent's.
-        FeedHit::File(_) | FeedHit::Round { .. } => return None,
+        FeedHit::File(link) => {
+            let of = app_core::files::FilesOf::Agent(chat.clone());
+            let open = app_core::files::FilesAct::Open {
+                link: link.clone(),
+                aside: true,
+            };
+            return Some(TermIntent::Act(Act::Files(of, open)));
+        }
+        FeedHit::Round { review, text } => {
+            let open = app_core::review::ReviewAct::OpenRound {
+                sent: review.clone(),
+                text: text.clone(),
+            };
+            return Some(TermIntent::Act(Act::Review(chat.clone(), open)));
+        }
     };
     Some(TermIntent::Act(Act::Feed(chat.clone(), act)))
 }
@@ -405,6 +418,7 @@ pub(super) fn draw(
     let mut top = Lines::default();
     top.push(Line::default());
     header(&mut top, &pane, &name, width, theme);
+    pairing_banner(&mut top, &face.screen.pages.devices_around, width, theme);
     top.push(Line::default());
 
     // The bottom, from the top down; its height decides the feed's.
@@ -636,7 +650,8 @@ pub(super) fn draw(
         }
         hint = match (&keys, waiting_hint) {
             (Keys::Waiting(_), Some(pairs)) => more(pairs, leader),
-            _ => composer_hint(composer, &mode, editor.is_empty(), &pane, steps, leader),
+            _ if focused => composer_hint(composer, &mode, editor.is_empty(), &pane, steps, leader),
+            _ => more(&[], leader),
         };
     }
     // A blank line lets the box breathe above the keys.
@@ -1072,6 +1087,72 @@ fn header(top: &mut Lines, pane: &ChatPane, name: &str, width: usize, theme: The
     }
 }
 
+/// Incoming pairing asks or failed pairing answers, shown under the chat's
+/// header while any wait.
+fn pairing_banner(
+    top: &mut Lines,
+    around: &app_core::devices::DevicesAround,
+    width: usize,
+    theme: Theme,
+) {
+    for ask in &around.asks {
+        let mut line = Line::from(Span::raw(" ".repeat(MARGIN)));
+        push(&mut line, "● ", theme.attention(), width);
+        let to = ask
+            .other_profile
+            .as_ref()
+            .map_or_else(String::new, |profile| format!(" with {profile}"));
+        let words = if ask.waiting {
+            format!("Waiting for {}…", ask.name)
+        } else {
+            format!("{} asks to pair{to} ({})", ask.name, ask.number)
+        };
+        let text_from = text::line_width(&line);
+        push(&mut line, words, theme.text(), width);
+        let text_to = text::line_width(&line);
+        let mut spots = vec![((text_from, text_to), Face::go(Go::Devices))];
+        for (label, offer) in [
+            ("pair", &ask.yes),
+            ("not now", &ask.no),
+            ("ignore", &ask.ignore),
+        ] {
+            if let Some(act) = offer.ready() {
+                push(&mut line, "  ", theme.muted(), width);
+                let from = text::line_width(&line);
+                push(&mut line, format!("[{label}]"), theme.attention(), width);
+                let to = text::line_width(&line);
+                spots.push(((from, to), Click::Do(TermIntent::Act(act.clone()))));
+            }
+        }
+        top.push(line);
+        for (columns, click) in spots {
+            top.spot(Some(columns), click);
+        }
+    }
+    for failed in &around.failed {
+        let mut line = Line::from(Span::raw(" ".repeat(MARGIN)));
+        push(&mut line, "● ", theme.warning(), width);
+        push(
+            &mut line,
+            failed.why.words(&failed.name),
+            theme.warning(),
+            width,
+        );
+        let mut spot = None;
+        if let Some(act) = failed.put_away.ready() {
+            push(&mut line, "  ", theme.muted(), width);
+            let from = text::line_width(&line);
+            push(&mut line, "[ok]", theme.attention(), width);
+            let to = text::line_width(&line);
+            spot = Some(((from, to), Click::Do(TermIntent::Act(act.clone()))));
+        }
+        top.push(line);
+        if let Some((columns, click)) = spot {
+            top.spot(Some(columns), click);
+        }
+    }
+}
+
 /// The running turn's live end, scrolled with the rows: a message on its
 /// way while the agent was idle, and how an exited agent ended.
 fn tail(pane: &ChatPane, host: &str, width: usize, theme: Theme) -> Vec<Line<'static>> {
@@ -1200,19 +1281,33 @@ fn queue(
 }
 
 /// The agent's commands that match what is being written, each a line to
-/// click.
+/// click or walk to with the arrows.
 fn commands(bottom: &mut Lines, composer: &ComposerView, width: usize, theme: Theme) {
     for offer in composer.commands.iter() {
         let command = &offer.command;
-        let mut line = Line::from(Span::raw(" ".repeat(MARGIN + 2)));
-        push(&mut line, format!("/{}", command.name), theme.text(), width);
+        let mut line = Line::from(Span::raw(" ".repeat(MARGIN)));
+        let (mark, mark_ink, name_ink, desc_ink) = match offer.lit {
+            true => ("› ", theme.attention(), theme.emphasis(), theme.muted()),
+            false => ("  ", theme.faint(), theme.text(), theme.faint()),
+        };
+        push(&mut line, mark, mark_ink, width);
+        let sigil = match command.sigil.is_empty() {
+            true => "/",
+            false => command.sigil.as_str(),
+        };
+        push(
+            &mut line,
+            format!("{sigil}{}", command.name),
+            name_ink,
+            width,
+        );
         if !command.description.is_empty() {
             push(&mut line, "  ", theme.faint(), width);
             let room = width.saturating_sub(text::line_width(&line) + MARGIN);
             push(
                 &mut line,
                 text::ellipsize(text::first_line(&command.description), room),
-                theme.faint(),
+                desc_ink,
                 width,
             );
         }

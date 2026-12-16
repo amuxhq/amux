@@ -156,6 +156,11 @@ impl<I: Send + 'static> Driver<I> {
                     before.abort();
                 }
             }
+            Output::Record { profile, event } => {
+                if let Some(hosted) = self.inner.hosted.as_ref() {
+                    hosted.record(profile.as_ref(), event);
+                }
+            }
             Output::Effect(Effect::OpenProxy {
                 proxy,
                 profile,

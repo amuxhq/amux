@@ -1,5 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 400" role="img">
-  <title>Crate graph in layers: apps (tui, the Apple app) over the bridge (app-bridge, app-runtime, app-embedded) over the UI lib (ui-view, ui-state, ui-runtime, client) over shared crates (wire, attachments) beside the daemon side (node, store) and the agent side (the agent binary with its Claude and Codex hosts, interpret, claude-protocol, codex-protocol). Nothing in the UI lib depends on node, store, interpret or a provider crate.</title>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 470" role="img">
+  <title>Crate graph in layers: apps (tui, apps/apple, apps/android) over the bridge (app-bridge, app-embedded, app-values) and app cores (app-term, app-desk, app-phone, app-driver) over the UI lib (app-core, ui-format, ui-state, client) over shared crates (wire, attachments, terminal-core) beside the daemon side (node, store) and the agent side (the agent binary with its Claude and Codex hosts, interpret, claude-protocol, codex-protocol), plus app-world for deterministic testing. Nothing in the UI lib or app cores depends on node, store, interpret or a provider crate.</title>
   <style>
     svg { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; }
     .box { fill: #6e7681; fill-opacity: 0.06; stroke: #6e7681; stroke-width: 1.2; }
@@ -26,6 +26,115 @@
     <marker id="ahf" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#3b82f6"/></marker>
   </defs>
 
+  <!-- Row 1: apps -->
+  <text class="t" x="20" y="39">apps</text>
+  <rect class="box" x="120" y="16" width="135" height="36" rx="4"/>
+  <text class="t" x="187" y="39" text-anchor="middle">tui</text>
+  <rect class="box" x="275" y="16" width="210" height="36" rx="4"/>
+  <text class="t" x="380" y="39" text-anchor="middle">apps/apple (Mac · iOS)</text>
+  <rect class="box" x="505" y="16" width="215" height="36" rx="4"/>
+  <text class="t" x="612" y="39" text-anchor="middle">apps/android (Kotlin)</text>
 
-<text class="t" x="20" y="34">apps</text><rect class="box" x="120" y="16" width="150" height="36" rx="4"/><text class="t" x="195" y="39" text-anchor="middle">tui</text><rect class="box" x="290" y="16" width="200" height="36" rx="4"/><text class="t" x="390" y="39" text-anchor="middle">apps/apple (Swift)</text><text class="t" x="20" y="90">bridge</text><rect class="box" x="290" y="72" width="300" height="36" rx="4"/><text class="t" x="440" y="95" text-anchor="middle">app-bridge · app-runtime · app-embedded</text><text class="t" x="20" y="146">UI lib</text><rect class="box2" x="120" y="128" width="130" height="40" rx="4"/><text class="t" x="185" y="150" text-anchor="middle">ui-view</text><text class="s" x="185" y="166" text-anchor="middle">views · rows</text><rect class="box2" x="265" y="128" width="165" height="40" rx="4"/><text class="t" x="347" y="150" text-anchor="middle">ui-state</text><text class="s" x="347" y="166" text-anchor="middle">SessionState · values</text><rect class="box2" x="445" y="128" width="130" height="40" rx="4"/><text class="t" x="510" y="150" text-anchor="middle">ui-runtime</text><text class="s" x="510" y="166" text-anchor="middle">Session driver</text><rect class="box2" x="590" y="128" width="135" height="40" rx="4"/><text class="t" x="657" y="150" text-anchor="middle">client</text><text class="s" x="657" y="166" text-anchor="middle">gRPC · in-process</text><text class="t" x="20" y="212">shared</text><rect class="box" x="120" y="194" width="240" height="40" rx="4"/><text class="t" x="240" y="216" text-anchor="middle">wire</text><text class="s" x="240" y="232" text-anchor="middle">items · inputs · snapshots · spec</text><rect class="box" x="375" y="194" width="150" height="40" rx="4"/><text class="t" x="450" y="216" text-anchor="middle">attachments</text><text class="s" x="450" y="232" text-anchor="middle">element syntax</text><text class="t" x="20" y="288">daemon</text><rect class="box2" x="120" y="270" width="245" height="40" rx="4"/><text class="t" x="242" y="292" text-anchor="middle">node</text><text class="s" x="242" y="308" text-anchor="middle">registry · ingest · fan-out · edges</text><rect class="box2" x="380" y="270" width="215" height="40" rx="4"/><text class="t" x="487" y="292" text-anchor="middle">store</text><text class="s" x="487" y="308" text-anchor="middle">schema · migrations · retention</text><text class="t" x="20" y="354">agent</text><rect class="box2" x="120" y="336" width="180" height="40" rx="4"/><text class="t" x="210" y="358" text-anchor="middle">agent (binary)</text><text class="s" x="210" y="374" text-anchor="middle">lock · journal · hosts</text><rect class="box2" x="315" y="336" width="230" height="40" rx="4"/><text class="t" x="430" y="358" text-anchor="middle">interpret</text><text class="s" x="430" y="374" text-anchor="middle">claude · codex · acp</text><rect class="box" x="560" y="336" width="140" height="40" rx="4"/><text class="t" x="630" y="358" text-anchor="middle">claude-protocol</text><text class="s" x="630" y="374" text-anchor="middle">message types</text><rect class="box" x="715" y="336" width="140" height="40" rx="4"/><text class="t" x="785" y="358" text-anchor="middle">codex-protocol</text><text class="s" x="785" y="374" text-anchor="middle">message types</text><path class="arrow" d="M195,52 L195,126" marker-end="url(#ah)"/><path class="arrow" d="M390,52 L390,70" marker-end="url(#ah)"/><path class="arrow" d="M440,108 L440,126" marker-end="url(#ah)"/><path class="arrow" d="M185,168 L185,192" marker-end="url(#ah)"/><path class="arrow" d="M347,168 L347,192" marker-end="url(#ah)"/><path class="arrow" d="M510,168 L510,192" marker-end="url(#ah)"/><path class="arrow" d="M242,310 L242,236" marker-end="url(#ah)"/><path class="arrow" d="M487,310 L487,236" marker-end="url(#ah)"/><path class="arrow" d="M210,336 L210,312" marker-end="url(#ah)"/><path class="arrow" d="M430,336 L430,236" marker-end="url(#ah)"/><text class="s" x="745" y="150">ui-view → ui-state → wire.</text><text class="s" x="745" y="166">nothing in the UI lib depends on</text><text class="s" x="745" y="182">node, store, interpret or a provider.</text><text class="s" x="745" y="214">blobs are files; no crate owns them.</text>
+  <!-- Row 2: bridge -->
+  <text class="t" x="20" y="95">bridge</text>
+  <rect class="box" x="275" y="72" width="445" height="38" rx="4"/>
+  <text class="t" x="497" y="91" text-anchor="middle">app-bridge · app-embedded · app-values</text>
+  <text class="s" x="497" y="105" text-anchor="middle">DeskApp · PhoneApp · ReadFile · UniFFI</text>
+
+  <!-- Row 3: app cores & driver -->
+  <text class="t" x="20" y="154">app cores</text>
+  <rect class="box2" x="120" y="132" width="135" height="40" rx="4"/>
+  <text class="t" x="187" y="152" text-anchor="middle">app-term</text>
+  <text class="s" x="187" y="167" text-anchor="middle">terminal core</text>
+  <rect class="box2" x="270" y="132" width="135" height="40" rx="4"/>
+  <text class="t" x="337" y="152" text-anchor="middle">app-desk</text>
+  <text class="s" x="337" y="167" text-anchor="middle">Mac core</text>
+  <rect class="box2" x="420" y="132" width="140" height="40" rx="4"/>
+  <text class="t" x="490" y="152" text-anchor="middle">app-phone</text>
+  <text class="s" x="490" y="167" text-anchor="middle">iOS · Android core</text>
+  <rect class="box2" x="575" y="132" width="145" height="40" rx="4"/>
+  <text class="t" x="647" y="152" text-anchor="middle">app-driver</text>
+  <text class="s" x="647" y="167" text-anchor="middle">Driver · Runner</text>
+
+  <!-- Row 4: UI lib -->
+  <text class="t" x="20" y="216">UI lib</text>
+  <rect class="box2" x="120" y="194" width="150" height="40" rx="4"/>
+  <text class="t" x="195" y="214" text-anchor="middle">app-core</text>
+  <text class="s" x="195" y="229" text-anchor="middle">shared app state</text>
+  <rect class="box2" x="285" y="194" width="135" height="40" rx="4"/>
+  <text class="t" x="352" y="214" text-anchor="middle">ui-format</text>
+  <text class="s" x="352" y="229" text-anchor="middle">prose · code · links</text>
+  <rect class="box2" x="435" y="194" width="140" height="40" rx="4"/>
+  <text class="t" x="505" y="214" text-anchor="middle">ui-state</text>
+  <text class="s" x="505" y="229" text-anchor="middle">SessionState · values</text>
+  <rect class="box2" x="590" y="194" width="130" height="40" rx="4"/>
+  <text class="t" x="655" y="214" text-anchor="middle">client</text>
+  <text class="s" x="655" y="229" text-anchor="middle">gRPC · in-process</text>
+
+  <!-- Row 5: shared -->
+  <text class="t" x="20" y="282">shared</text>
+  <rect class="box" x="120" y="260" width="235" height="40" rx="4"/>
+  <text class="t" x="237" y="280" text-anchor="middle">wire</text>
+  <text class="s" x="237" y="295" text-anchor="middle">items · inputs · snapshots · spec</text>
+  <rect class="box" x="370" y="260" width="145" height="40" rx="4"/>
+  <text class="t" x="442" y="280" text-anchor="middle">attachments</text>
+  <text class="s" x="442" y="295" text-anchor="middle">element syntax</text>
+  <rect class="box" x="530" y="260" width="190" height="40" rx="4"/>
+  <text class="t" x="625" y="280" text-anchor="middle">terminal-core</text>
+  <text class="s" x="625" y="295" text-anchor="middle">emulator · frames · marks</text>
+
+  <!-- Row 6: daemon -->
+  <text class="t" x="20" y="356">daemon</text>
+  <rect class="box2" x="120" y="334" width="245" height="40" rx="4"/>
+  <text class="t" x="242" y="354" text-anchor="middle">node</text>
+  <text class="s" x="242" y="369" text-anchor="middle">registry · ingest · fan-out · edges</text>
+  <rect class="box2" x="380" y="334" width="215" height="40" rx="4"/>
+  <text class="t" x="487" y="354" text-anchor="middle">store</text>
+  <text class="s" x="487" y="369" text-anchor="middle">schema · migrations · retention</text>
+
+  <!-- Row 7: agent -->
+  <text class="t" x="20" y="422">agent</text>
+  <rect class="box2" x="120" y="400" width="180" height="40" rx="4"/>
+  <text class="t" x="210" y="420" text-anchor="middle">agent (binary)</text>
+  <text class="s" x="210" y="435" text-anchor="middle">lock · journal · hosts</text>
+  <rect class="box2" x="315" y="400" width="230" height="40" rx="4"/>
+  <text class="t" x="430" y="420" text-anchor="middle">interpret</text>
+  <text class="s" x="430" y="435" text-anchor="middle">claude · codex · acp</text>
+  <rect class="box" x="560" y="400" width="140" height="40" rx="4"/>
+  <text class="t" x="630" y="420" text-anchor="middle">claude-protocol</text>
+  <text class="s" x="630" y="435" text-anchor="middle">message types</text>
+  <rect class="box" x="715" y="400" width="140" height="40" rx="4"/>
+  <text class="t" x="785" y="420" text-anchor="middle">codex-protocol</text>
+  <text class="s" x="785" y="435" text-anchor="middle">message types</text>
+
+  <!-- Test world note box on the right -->
+  <rect class="ghost" x="745" y="132" width="230" height="40" rx="4"/>
+  <text class="t" x="860" y="152" text-anchor="middle">app-world (tests)</text>
+  <text class="s" x="860" y="167" text-anchor="middle">in-memory devices · seeded runs</text>
+
+  <!-- Arrows -->
+  <path class="arrow" d="M187,52 L187,130" marker-end="url(#ah)"/>
+  <path class="arrow" d="M380,52 L380,70" marker-end="url(#ah)"/>
+  <path class="arrow" d="M612,52 L612,70" marker-end="url(#ah)"/>
+  <path class="arrow" d="M337,110 L337,130" marker-end="url(#ah)"/>
+  <path class="arrow" d="M490,110 L490,130" marker-end="url(#ah)"/>
+  <path class="arrow" d="M647,110 L647,130" marker-end="url(#ah)"/>
+  <path class="arrow" d="M187,172 L187,192" marker-end="url(#ah)"/>
+  <path class="arrow" d="M337,172 L235,192" marker-end="url(#ah)"/>
+  <path class="arrow" d="M490,172 L260,192" marker-end="url(#ah)"/>
+  <path class="arrow" d="M647,172 L647,192" marker-end="url(#ah)"/>
+  <path class="arrow" d="M195,234 L195,258" marker-end="url(#ah)"/>
+  <path class="arrow" d="M352,234 L352,258" marker-end="url(#ah)"/>
+  <path class="arrow" d="M505,234 L505,258" marker-end="url(#ah)"/>
+  <path class="arrow" d="M242,334 L242,302" marker-end="url(#ah)"/>
+  <path class="arrow" d="M487,334 L487,302" marker-end="url(#ah)"/>
+  <path class="arrow" d="M210,400 L210,376" marker-end="url(#ah)"/>
+  <path class="arrow" d="M430,400 L430,302" marker-end="url(#ah)"/>
+
+  <!-- Right-side annotations -->
+  <text class="s" x="745" y="208">app-core → ui-format, ui-state → wire.</text>
+  <text class="s" x="745" y="224">nothing in the UI lib or app cores</text>
+  <text class="s" x="745" y="240">depends on node, store, interpret</text>
+  <text class="s" x="745" y="256">or a provider.</text>
+  <text class="s" x="745" y="286">blobs are files; no crate owns them.</text>
 </svg>

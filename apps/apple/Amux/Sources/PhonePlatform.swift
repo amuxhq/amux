@@ -27,16 +27,25 @@ final class PhonePlatformImpl: PhonePlatform {
     var signInOverride: (@MainActor (String?) async -> SignInWent)?
     /// Frozen screenshots held by source number so ReportScreen can display
     /// them and ReadPicture can black out hidden areas before sending.
-    private var pictures: [UInt64: Data] = [:]
+    private struct HeldPicture: Sendable {
+        let png: Data
+        let scale: CGFloat
+    }
+    private var pictures: [UInt64: HeldPicture] = [:]
 
-    func holdPicture(_ png: Data) -> UInt64 {
-        let source = picked.bytes(png, name: "screenshot.png", mime: "image/png").source
-        pictures[source] = png
+    func holdPicture(_ png: Data, scale: CGFloat = 1) -> UInt64 {
+        pictures.removeAll()
+        let source = picked.reserve()
+        pictures[source] = HeldPicture(png: png, scale: max(1, scale))
         return source
     }
 
     func picture(_ source: UInt64) -> Data? {
-        pictures[source]
+        pictures[source]?.png
+    }
+
+    func clearPictures() {
+        pictures.removeAll()
     }
 
     private let kept: URL
@@ -79,6 +88,7 @@ final class PhonePlatformImpl: PhonePlatform {
         approvalsTask?.cancel()
         approvalsTask = nil
         dictation.stop()
+        pictures.removeAll()
     }
 
     func receivedPushToken(_ token: Data) {
@@ -117,9 +127,9 @@ final class PhonePlatformImpl: PhonePlatform {
         case .readFile(let source):
             read(source) { $0 }
         case .readPicture(let source, let hidden):
-            if let png = pictures.removeValue(forKey: source) {
+            if let held = pictures[source] {
                 reading.async { [weak phone] in
-                    let result = Result { try Self.blackedOut(png, hidden) }
+                    let result = Result { try Self.blackedOut(held.png, hidden, scale: held.scale) }
                     phone?.fileRead(source, result)
                 }
             } else {
@@ -274,11 +284,12 @@ final class PhonePlatformImpl: PhonePlatform {
         }
     }
 
-    private nonisolated static func blackedOut(_ png: Data, _ hidden: [Area]) throws -> Data {
+    nonisolated static func blackedOut(_ png: Data, _ hidden: [Area], scale: CGFloat = 1) throws -> Data {
         guard !hidden.isEmpty else { return png }
         guard let image = UIImage(data: png), let cg = image.cgImage else {
             throw CocoaError(.fileReadCorruptFile)
         }
+        let factor = scale > 0 ? scale : 1
         let height = CGFloat(cg.height)
         guard let context = CGContext(
             data: nil, width: cg.width, height: cg.height, bitsPerComponent: 8, bytesPerRow: 0,
@@ -287,7 +298,12 @@ final class PhonePlatformImpl: PhonePlatform {
         context.draw(cg, in: CGRect(x: 0, y: 0, width: cg.width, height: cg.height))
         context.setFillColor(UIColor.black.cgColor)
         for area in hidden {
-            context.fill(CGRect(x: area.x, y: height - area.y - area.height, width: area.width, height: area.height))
+            context.fill(CGRect(
+                x: area.x * factor,
+                y: height - (area.y + area.height) * factor,
+                width: area.width * factor,
+                height: area.height * factor
+            ))
         }
         guard let painted = context.makeImage(), let data = UIImage(cgImage: painted).pngData() else {
             throw CocoaError(.fileWriteUnknown)

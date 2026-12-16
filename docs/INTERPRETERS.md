@@ -526,7 +526,7 @@ ended (Claude's task notification or a list without it; Codex's item
 completing); a refusal (Claude's error, Codex's error or `terminated:
 false`) clears `stopping` and sets `stop_error` in the provider's words,
 and the job can be stopped again. A key no running job has is refused
-unsupported. `ui_view` offers the stop on Claude and Codex agents.
+unsupported. `app-core` offers the stop on Claude and Codex agents.
 
 ## The catalogue
 

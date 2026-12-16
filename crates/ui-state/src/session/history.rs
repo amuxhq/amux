@@ -139,9 +139,9 @@ impl SessionState {
             blobs: session
                 .blobs
                 .into_iter()
-                .map(|blob| {
+                .filter_map(|blob| {
                     let status = blob_status(&blob);
-                    (blob.hash, status)
+                    (status != BlobStatus::Missing).then_some((blob.hash, status))
                 })
                 .collect::<BTreeMap<_, _>>(),
             cap: usize::try_from(session.cap).unwrap_or(usize::MAX).max(1),

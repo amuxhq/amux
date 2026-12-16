@@ -3,10 +3,10 @@
 
   laptop     this device
 
+  Add over SSH ─────────────────────────────────────────────────────────────────────────────────────────────
+  Other machine  ▎ user@host  [add]
+
   [add another device]
-
-
-
 
 
 

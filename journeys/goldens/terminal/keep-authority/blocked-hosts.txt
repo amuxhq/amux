@@ -4,10 +4,10 @@
   laptop     this device
   desk       offline · this device is signed out  [unpair]
 
+  Add over SSH ─────────────────────────────────────────────────────────────────────────────────────────────
+  Other machine  ▎ user@host  [add]
+
   [add another device]
-
-
-
 
 
 

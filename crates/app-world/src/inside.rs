@@ -825,7 +825,12 @@ impl Inside {
                 format!("{:?}", device.shell.id.0),
                 device.shell.name.clone(),
             ));
-            names.push((device.shell.home().display().to_string(), "~".to_owned()));
+            let home = device.shell.home().display().to_string();
+            let escaped = home.replace('\\', "\\\\");
+            if escaped != home {
+                names.push((escaped, "~".to_owned()));
+            }
+            names.push((home, "~".to_owned()));
             let rows = self
                 .net
                 .read_held(at, |store| store.agents().unwrap_or_default());

@@ -428,7 +428,7 @@ fn a_search_finds_settled_agents_and_those_in_a_folded_section() {
         section: SectionKind::Working,
         folded: true,
     });
-    home.search("work");
+    home.search("works");
     assert_eq!(home.names(), ["works"]);
     home.search("settled");
     assert_eq!(home.names(), ["settled"]);

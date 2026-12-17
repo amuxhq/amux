@@ -198,7 +198,7 @@ struct Fixture {
 
 fn fixture() -> Fixture {
     let root = tempfile::tempdir().expect("a temporary directory");
-    let place = root.path().canonicalize().expect("the folder is there");
+    let place = os::fs::canonical(root.path()).expect("the folder is there");
     let work = place.join("work");
     std::fs::create_dir_all(work.join("src")).unwrap();
     git(&work, &["init", "-q", "-b", "main"]);

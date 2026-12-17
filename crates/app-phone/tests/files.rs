@@ -1,7 +1,5 @@
 //! A chat's files and a device's own, a page for each folder and file.
 
-use std::fs;
-
 use app_core::files::{FileAct, FilesAct, FilesOf, FilesPane, Listing};
 use app_core::{Act, Tool};
 use app_phone::{PhoneIntent, PhonePage, SheetKind, Tab};
@@ -65,8 +63,11 @@ impl ChatFiles {
 impl Pocket {
     /// Where a path under the studio's home is.
     fn at(&self, path: &str) -> String {
-        let home = fs::canonicalize(self.studio.home()).expect("the studio has a home");
-        home.join(path).to_str().expect("it is text").to_owned()
+        let mut out = self.studio.home();
+        for part in path.split('/').filter(|part| !part.is_empty()) {
+            out.push(part);
+        }
+        out.to_str().expect("it is text").to_owned()
     }
 
     fn files(&mut self, of: &FilesOf, act: FilesAct) {
@@ -215,8 +216,7 @@ fn a_devices_own_files_open_on_devices_stay_there_and_start_an_agent_in_a_folder
 
         // The crumb of home, by its whole path, is the page they started on.
         let ids = p.ids();
-        let home = fs::canonicalize(p.studio.home()).expect("the studio has a home");
-        let home = home.to_str().expect("it is text").to_owned();
+        let home = p.studio.home().to_str().expect("it is text").to_owned();
         p.files(&of, FilesAct::Folder(home));
         assert_eq!(p.ids(), ids[..1]);
         p.tap_folder(&of, "code");

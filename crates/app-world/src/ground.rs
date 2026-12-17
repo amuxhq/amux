@@ -2,7 +2,7 @@
 //! real in the world's folder.
 
 use std::ops::Range;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::{fs, io};
 
@@ -18,12 +18,13 @@ use uuid::Uuid;
 use crate::shell::{Shell, Shells};
 
 pub(crate) struct Files {
+    root: PathBuf,
     shells: Shells,
 }
 
 impl Files {
-    pub(crate) fn new(shells: Shells) -> Self {
-        Self { shells }
+    pub(crate) fn new(root: PathBuf, shells: Shells) -> Self {
+        Self { root, shells }
     }
 
     fn shell_of(&self, host: HostId) -> Rc<Shell> {
@@ -101,9 +102,13 @@ impl Ground for Files {
 
     fn read_git(&mut self, spec: &wire::AgentSpec) -> Option<wire::Git> {
         // Asking git costs more than the rest of a test, and most agents in
-        // one work in a plain folder.
+        // one work in a plain folder. Never climb out of the world into an
+        // enclosing checkout when TMPDIR lives inside a build tree.
         let folder = Path::new(&spec.folder);
-        git_facts::working_tree(folder)?;
+        let (root, _) = git_facts::working_tree(folder)?;
+        if !root.starts_with(&self.root) {
+            return None;
+        }
         done_here(agent::git::read(folder, spec.base_branch.as_deref()))
     }
 

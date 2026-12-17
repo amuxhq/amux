@@ -55,6 +55,8 @@ class PhoneHost(
     cloud: String = CLOUD_PRODUCTION,
     /** Whether the phone looks round its local network itself; a test tells it what is there instead. */
     private val discovers: Boolean = true,
+    /** Whether the phone registers with Firebase push; journeys turn this off so goldens stay independent of local google-services.json. */
+    private val notifies: Boolean = true,
 ) {
     sealed interface State {
         data object Starting : State
@@ -147,7 +149,7 @@ class PhoneHost(
         core.host(HostNews.Version(version))
         core.host(HostNews.Zone(TimeZone.getDefault().id))
         crashes().forEach { core.host(HostNews.Crashed(it)) }
-        if (FirebasePushBridge.isAvailable(context)) {
+        if (notifies && FirebasePushBridge.isAvailable(context)) {
             core.host(HostNews.Notifying(platform.notifying()))
         }
         if (discovery == null) {
@@ -200,7 +202,7 @@ class PhoneHost(
             foreground = true
             core.host(HostNews.Foreground(true))
             // The person may have changed it in the system's settings while away.
-            if (FirebasePushBridge.isAvailable(context)) {
+            if (notifies && FirebasePushBridge.isAvailable(context)) {
                 core.host(HostNews.Notifying(platform.notifying()))
             }
             feed(Lifecycle.FOREGROUND)

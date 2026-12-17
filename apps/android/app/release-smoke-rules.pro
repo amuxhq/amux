@@ -16,9 +16,18 @@
 -keep class sh.amux.bridge.PhoneApp {
     public *;
 }
+-keep class sh.amux.bridge.Woken {
+    public *;
+}
 -keep class sh.amux.bridge.Amux_bridgeKt {
     public static java.lang.String version();
     public static sh.amux.bridge.PhoneApp phoneStart(...);
+}
+-keep class sh.amux.appcore.HostNews {
+    public *;
+}
+-keep class sh.amux.appcore.HostNews$Version {
+    public *;
 }
 -keep class sh.amux.appphone.PhoneConfig {
     public <init>(...);
@@ -33,6 +42,9 @@
     public *;
 }
 -keep class sh.amux.appcore.Pages {
+    public *;
+}
+-keep class sh.amux.appcore.AgentListView {
     public *;
 }
 -keep class sh.amux.appvalues.StartConfig {

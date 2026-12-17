@@ -103,12 +103,23 @@ final class LiveDesk {
 
     /// Every step of setting up put off, or gone on from where it cannot be.
     private func pastSetup() async throws {
-        try await until("setting up, or none", within: 60) { pages.setup != nil }
+        // `pages.setup` appears as soon as profiles load, with `step == nil`
+        // until the daemon delivers onboarding; wait for the first step so we
+        // do not exit before setup opens and blocks New Agent.
+        try await until("setting up begins", within: 60) { pages.setup?.step != nil }
         let deadline = Date().addingTimeInterval(60)
         while let step = pages.setup?.step {
             guard Date() < deadline else { throw NeverSaw("setting up done; it stands at \(step.step)") }
-            if let act = step.later.ready ?? step.next.ready { doing.act(act) }
-            try await until("the next step", within: 30) { pages.setup?.step != step }
+            if let act = step.later.ready ?? step.next.ready {
+                doing.act(act)
+                try await until("the next step", within: 30) { pages.setup?.step != step }
+            } else {
+                try await until("an offer on \(step.step)", within: 30) {
+                    pages.setup?.step != step
+                        || pages.setup?.step?.later.ready != nil
+                        || pages.setup?.step?.next.ready != nil
+                }
+            }
         }
     }
 

@@ -219,6 +219,7 @@ internal object DoorHost {
             deviceName = config.deviceName ?: PhoneHost.defaultDeviceName(),
             cloud = cloudUrl ?: PhoneHost.CLOUD_PRODUCTION,
             discovers = config.useSystemDiscovery,
+            notifies = rawObj?.optionalBoolean("notifications_dismissed") != true,
         )
         if (scripted != null) {
             host.platform.signInOverride = { hint ->

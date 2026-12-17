@@ -150,8 +150,11 @@ impl Desk {
 
     /// Where a path under the studio's home is.
     fn at(&self, path: &str) -> String {
-        let home = fs::canonicalize(self.studio.home()).expect("the studio has a home");
-        home.join(path).to_str().expect("it is text").to_owned()
+        let mut out = self.studio.home();
+        for part in path.split('/').filter(|part| !part.is_empty()) {
+            out.push(part);
+        }
+        out.to_str().expect("it is text").to_owned()
     }
 
     fn press_folder(&mut self, path: &str) {

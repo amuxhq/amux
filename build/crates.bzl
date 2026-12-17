@@ -404,6 +404,7 @@ CRATES = {
             "//crates/interpret:interpret",
             "//crates/models:models",
             "//crates/node:node",
+            "//crates/os:os",
             "//crates/settings:settings",
             "//crates/store:store",
             "//crates/terminal-core:terminal-core",

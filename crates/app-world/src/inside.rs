@@ -3,7 +3,7 @@
 use std::any::Any;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Debug;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use app_core::kit::{App, Handed, Input, Ms, Output, Seed};
@@ -159,13 +159,27 @@ pub(crate) struct Inside {
     _files: tempfile::TempDir,
 }
 
+fn world_dir() -> tempfile::TempDir {
+    // Buck2 local genrules point TMPDIR into buck-out inside this repository's
+    // checkout, which would make `git_facts::working_tree` treat every plain
+    // folder in a world as inside a git repository.
+    let default = std::env::temp_dir();
+    if git_facts::working_tree(&default).is_some() {
+        let tmp = Path::new("/tmp");
+        if tmp.is_dir() && git_facts::working_tree(tmp).is_none() {
+            return tempfile::tempdir_in(tmp).expect("a folder for the world");
+        }
+    }
+    tempfile::tempdir().expect("a folder for the world")
+}
+
 impl Inside {
     pub(crate) fn new(seed: u64) -> Self {
-        let files = tempfile::tempdir().expect("a folder for the world");
+        let files = world_dir();
         // One spelling of every path, as a host gives its own.
-        let root = files.path().canonicalize().expect("the folder is there");
+        let root = os::fs::canonical(files.path()).expect("the folder is there");
         let shells = Shells::default();
-        let files_of = Files::new(shells.clone());
+        let files_of = Files::new(root.clone(), shells.clone());
         let mut net = Net::of(Alive::new(root.clone(), files_of), true);
         // The apps' clock and the daemons' are one.
         net.advance(START as u64 - START_MS);

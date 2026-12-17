@@ -573,7 +573,10 @@ fn line_added_above_reviewed_line() {
             worker.id.as_bytes(),
         );
         window.send(DeskIntent::OpenChat(chat.clone()));
-        window.until_pane("chat opens", |pane| pane.composer.field.is_some());
+        window.until_pane("chat opens", |pane| {
+            pane.composer.field.is_some()
+                && pane.composer.send == Offer::Disabled(Why::NothingWritten)
+        });
 
         window.send(Act::Review(chat.clone(), ReviewAct::Open(None)));
         window.until_pane("review loads +TWO line", |pane| {
@@ -1352,7 +1355,10 @@ fn blob_write_failing() {
             worker.id.as_bytes(),
         );
         window.send(DeskIntent::OpenChat(chat.clone()));
-        window.until_pane("chat opens", |pane| pane.composer.field.is_some());
+        window.until_pane("chat opens", |pane| {
+            pane.composer.field.is_some()
+                && pane.composer.send == Offer::Disabled(Why::NothingWritten)
+        });
 
         window.send(Act::Composer(
             chat,

@@ -350,8 +350,11 @@ fn lines(path: &str, first: u32, last: u32) -> FileLink {
 
 /// Where a path under the studio's home is, as its device says it.
 fn at(desk: &Desk, path: &str) -> String {
-    let home = fs::canonicalize(desk.studio.home()).expect("the studio has a home");
-    home.join(path).to_str().expect("it is text").to_owned()
+    let mut out = desk.studio.home();
+    for part in path.split('/').filter(|part| !part.is_empty()) {
+        out.push(part);
+    }
+    out.to_str().expect("it is text").to_owned()
 }
 
 fn front(desk: &Desk) -> Shows {

@@ -2,16 +2,17 @@ package sh.amux.android
 
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
-import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import sh.amux.appcore.HostNews
 import sh.amux.appphone.PhoneConfig
 import sh.amux.appphone.Showing
 import sh.amux.appvalues.StartConfig
 import sh.amux.bridge.PhoneApp
+import sh.amux.bridge.Woken
 import sh.amux.bridge.phoneStart
 import sh.amux.bridge.version as bridgeVersion
 
@@ -55,19 +56,23 @@ class ReleaseLaunchTest {
             PhoneConfig(newAgent = Showing.PAGE, settings = Showing.PAGE, systemBack = true),
         )
         try {
-            val opened = CompletableFuture<Boolean>()
             val first = app.take()
-            if (first.opened?.pages?.fleet != null) {
-                opened.complete(true)
-            } else {
-                app.watch {
-                    val next = app.take()
-                    if (next.opened?.pages?.fleet != null || next.shared.isNotEmpty()) {
-                        opened.complete(true)
-                    }
+            assertNotNull("the phone core starts with its whole screen", first.opened)
+            app.kept("accounts", null)
+            var delivered = first.opened?.pages?.fleet != null
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30)
+            while (!delivered && System.nanoTime() < deadline) {
+                val remainingMs = TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime()).coerceAtLeast(1)
+                if (app.waitWake(remainingMs.toInt()) == Woken.STOPPED) break
+                if (!app.pump()) continue
+                val next = app.take()
+                if (next.opened?.pages?.fleet != null || next.shared.isNotEmpty()) {
+                    delivered = true
                 }
             }
-            assertTrue("the phone core delivered its first screen", opened.get(30, TimeUnit.SECONDS))
+            assertTrue("the phone core delivered its first screen", delivered)
+            assertNotNull(app.host(HostNews.Version("0.0.0-smoke")))
+            assertNotNull(app.waitWake(10))
             assertNotNull(app.take())
         } finally {
             app.stop()

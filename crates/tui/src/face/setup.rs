@@ -18,6 +18,21 @@ use super::words::not_taken;
 
 const SAFE: &str = "The relay carries encrypted traffic. It can't read your chats or code.";
 
+/// Whether the step is showing an ask waiting for an answer (a pairing
+/// request, a sign-in offer, or a problem), so Enter should answer it
+/// rather than going on.
+pub(super) fn asking(step: &SetupStepView) -> bool {
+    step.problem.is_some()
+        || matches!(
+            &step.screen,
+            SetupScreen::PairPhone(pairing) if pairing.ask.is_some()
+        )
+        || matches!(
+            &step.screen,
+            SetupScreen::SignIn(sign_in) if sign_in.offer.is_some()
+        )
+}
+
 pub(super) fn draw(
     doc: &mut Doc,
     profile: &ByteKey,

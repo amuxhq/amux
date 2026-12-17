@@ -1,5 +1,6 @@
 //! Setting up, drawn over home on a first run.
 
+use app_core::kit::Handed as _;
 use app_world::World;
 use crossterm::event::KeyCode;
 use shot::seen::Seen;
@@ -72,4 +73,72 @@ fn the_qr_code_fits_the_window_or_it_says_how_to_make_room() {
     let small = seen.text();
     assert_eq!(code_rows(&small), 0, "{small}");
     assert!(small.contains("Make this window at least"), "{small}");
+}
+
+#[test]
+fn repositories_arriving_later_keep_enter_on_continue() {
+    let mut w = World::new(1);
+    let here = w.machine("studio");
+    here.first_run();
+    here.write("code/app/README.md", "hello");
+    here.used_outside("code/app");
+    let mut seen = Seen::start(w, here);
+    // Walk past Welcome, Phone, and Account to Repositories.
+    seen.code(KeyCode::Esc);
+    seen.code(KeyCode::Esc);
+    seen.code(KeyCode::Esc);
+    assert!(seen.shows("Where should agents work?"), "{}", seen.text());
+
+    // Simulate Repositories opening before the daemon has sent its scanned
+    // repositories, then the repositories arriving on the next frame.
+    let mut empty = seen.app.screen().clone();
+    if let Some(setup) = empty.pages.setup.as_mut()
+        && let Some(step) = setup.step.as_mut()
+        && let app_core::setup::SetupScreen::Repositories(repos) = &mut step.screen
+    {
+        repos.rows.clear();
+        repos.bring_in = None;
+    }
+    let mut face = tui::face::Face::new(seen.face.theme(), seen.face.leader(), None);
+    let mut terminal = ratatui::Terminal::new(ratatui::backend::TestBackend::new(100, 30))
+        .expect("a test terminal");
+    let now = seen.app.now();
+    face.level(empty.since(None));
+    terminal
+        .draw(|frame| {
+            face.draw(frame, now);
+        })
+        .expect("empty repositories frame");
+    let populated = seen.app.screen().clone();
+    face.level(populated.since(Some(&empty)));
+    terminal
+        .draw(|frame| {
+            face.draw(frame, now);
+        })
+        .expect("populated repositories frame");
+
+    // Pressing Enter must continue (forwarded as Key(Enter) to the core),
+    // rather than unticking a newly arrived repository.
+    let outs = face.input(crossterm::event::Event::Key(
+        crossterm::event::KeyEvent::new(KeyCode::Enter, crossterm::event::KeyModifiers::NONE),
+    ));
+    assert_eq!(
+        outs.len(),
+        1,
+        "expected one intent from Enter, got {outs:?}"
+    );
+    let tui::face::Out::Do(intent) = outs.into_iter().next().unwrap() else {
+        panic!("expected Out::Do from Enter");
+    };
+    assert!(
+        matches!(intent, app_term::TermIntent::Key(_)),
+        "expected Enter to pass through to continue rather than toggling a tickbox: {intent:?}"
+    );
+    seen.send(intent);
+    assert!(
+        !seen.shows("Where should agents work?"),
+        "expected Enter to leave Repositories:\n{}",
+        seen.text()
+    );
+    assert_eq!(seen.here.settings().repositories.len(), 1);
 }

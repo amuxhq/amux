@@ -777,7 +777,11 @@ fn found(s: &Setting, folder: &str) {
 }
 
 fn path(s: &Setting, folder: &str) -> String {
-    s.laptop.home().join(folder).to_string_lossy().into_owned()
+    let mut out = s.laptop.home();
+    for part in folder.split('/').filter(|part| !part.is_empty()) {
+        out.push(part);
+    }
+    out.to_string_lossy().into_owned()
 }
 
 fn rows(s: &Setting) -> Vec<(String, bool)> {

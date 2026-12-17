@@ -1458,6 +1458,7 @@ impl Face {
         };
         let mut doc = doc::Doc::new(width, theme);
         let pages = &self.screen.pages;
+        let mut setup_ask = false;
         match &of {
             PageOf::Devices => {
                 if let Some(view) = &pages.devices {
@@ -1486,6 +1487,7 @@ impl Face {
                 if let Some((setup, step)) =
                     setup.and_then(|setup| Some((setup, setup.step.as_ref()?)))
                 {
+                    setup_ask = setup::asking(step);
                     // The rows the page has, under nothing but the keys.
                     let rows = usize::from(area.height).saturating_sub(2);
                     setup::draw(
@@ -1511,13 +1513,16 @@ impl Face {
         let setup = matches!(of, PageOf::Setup(_));
         if setup && fresh {
             // Setting up starts in its first field, the device's name, as
-            // a form does.
-            if let Some(doc::Stop::Field(..)) = stops.first() {
-                page.walk = Some(0);
+            // a form does, or on an ask already waiting for an answer.
+            if matches!(stops.first(), Some(doc::Stop::Field(..))) || setup_ask {
+                page.walk = (!stops.is_empty()).then_some(0);
             }
-        } else if setup && page.walk.is_none() {
-            // A step that grows something to press, as an ask to pair, is
-            // walked to it, so Enter answers it rather than going on.
+        } else if setup && setup_ask && page.walk.is_none() {
+            // A step that grows an ask to answer (pairing, sign-in offer,
+            // or a problem) is walked to it, so Enter answers it rather than
+            // going on. Lists that fill in asynchronously (such as
+            // repositories and recent chats) stay unwalked so Enter still
+            // continues.
             page.walk = stops.iter().position(|stop| !page.stops.contains(stop));
         }
         page.stops = stops;

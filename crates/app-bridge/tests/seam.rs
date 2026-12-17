@@ -575,6 +575,7 @@ fn line_added_above_reviewed_line() {
         window.send(DeskIntent::OpenChat(chat.clone()));
         window.until_pane("chat opens", |pane| {
             pane.composer.field.is_some()
+                && !pane.rows.is_empty()
                 && pane.composer.send == Offer::Disabled(Why::NothingWritten)
         });
 
@@ -1357,6 +1358,7 @@ fn blob_write_failing() {
         window.send(DeskIntent::OpenChat(chat.clone()));
         window.until_pane("chat opens", |pane| {
             pane.composer.field.is_some()
+                && !pane.rows.is_empty()
                 && pane.composer.send == Offer::Disabled(Why::NothingWritten)
         });
 

@@ -928,7 +928,7 @@ fn a_path_is_completed_as_it_is_typed_and_only_a_folder_that_is_there_is_taken()
     desk.press(&take.take);
     assert_eq!(desk.folder(), Some("amux"));
     desk.start("fix the login");
-    let amux = desk.laptop.home().join("work/amux");
+    let amux = desk.laptop.home().join("work").join("amux");
     assert_eq!(desk.row_of(&desk.only()).folder, amux.to_str().unwrap());
 }
 

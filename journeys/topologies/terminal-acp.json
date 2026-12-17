@@ -36,6 +36,7 @@
               {"text": {"chunks": ["The long job finished."]}},
               "turn_end",
               {"text": {"chunks": ["Ready again."]}},
+              {"pause": {"ms": 10}},
               "turn_end"
             ]
           }
@@ -49,6 +50,7 @@
               {"text": {"chunks": ["\n\nThe soak finished."]}},
               "turn_end",
               {"text": {"chunks": ["Logged the peak."]}},
+              {"pause": {"ms": 10}},
               "turn_end"
             ]
           }
@@ -59,6 +61,7 @@
             "acp": {"load": false, "resume": false},
             "steps": [
               {"text": {"chunks": ["Done, once."]}},
+              {"pause": {"ms": 10}},
               "turn_end",
               {"exit": {"code": 0}}
             ]
@@ -70,6 +73,7 @@
             "acp": {"signed_in_at": "locked-signed-in"},
             "steps": [
               {"text": {"chunks": ["Signed in and ready."]}},
+              {"pause": {"ms": 10}},
               "turn_end",
               {"text": {"chunks": ["Read the second message too."]}},
               {"pause": {"ms": 10}},

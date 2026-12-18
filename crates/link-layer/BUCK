@@ -17,6 +17,7 @@ amux_rust_library(
     deps = DEPS,
     features = FEATURES,
     test_deps = TEST_DEPS,
+    test_labels = ["platform"],
     test_srcs = native.glob(["tests/fixtures/discovery/**"]),
     # The SSH dial's test starts the stand-in program.
     binaries = "fakes",

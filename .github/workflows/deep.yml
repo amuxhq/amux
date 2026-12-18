@@ -1,0 +1,101 @@
+name: Deep checks
+
+# Long-running daily verification on main (dispatched at 01:00 UTC by nova's
+# systemd timer, or on demand): protocol models, AddressSanitizer,
+# ThreadSanitizer, fuzz smoke, and quarantined test probe. Runs directly on the
+# `nova` self-hosted runner at low CPU/IO priority (`nice -n 15 ionice -c 3`)
+# so interactive builds and `land_queue` always preempt it, with no 6-hour
+# hosted job limit and zero Tailscale setup (docs/CI.md, "Deep checks").
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  models-list:
+    name: List the models
+    runs-on: [self-hosted, linux, nova]
+    timeout-minutes: 5
+    outputs:
+      models: ${{ steps.list.outputs.models }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: list
+        run: |
+          models=$(sed -n 's/^mod \([a-z_]*\);$/\1/p' crates/models/tests/integration.rs | jq -Rnc '[inputs]')
+          echo "models=$models" | tee -a "$GITHUB_OUTPUT"
+
+  models:
+    name: Model (${{ matrix.model }})
+    needs: models-list
+    runs-on: [self-hosted, linux, nova]
+    timeout-minutes: 480
+    strategy:
+      fail-fast: false
+      matrix:
+        model: ${{ fromJSON(needs.models-list.outputs.models) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check the model
+        run: nice -n 15 ionice -c 3 nix develop --command scripts/py scripts/nightly.py models ${{ matrix.model }}
+
+  sanitizers:
+    name: ${{ matrix.name }}
+    runs-on: [self-hosted, linux, nova]
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Address sanitizer
+            kind: address
+          - name: Thread sanitizer
+            kind: thread
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Run ${{ matrix.kind }}
+        run: nice -n 15 ionice -c 3 nix develop --command scripts/py scripts/nightly.py ${{ matrix.kind }}
+
+  fuzz:
+    name: Fuzz smoke
+    runs-on: [self-hosted, linux, nova]
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Ensure cargo-fuzz is installed
+        run: |
+          nix develop --command sh -eu -c '
+            if ! command -v cargo-fuzz >/dev/null 2>&1; then
+              cargo install --locked cargo-fuzz@0.13.2
+            fi
+          '
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+      - name: Run fuzz smoke
+        run: nice -n 15 ionice -c 3 nix develop --command scripts/py scripts/nightly.py fuzz
+      - name: Upload fuzz crash artifacts
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fuzz-artifacts
+          path: target/fuzz/artifacts
+          if-no-files-found: ignore
+
+  quarantine:
+    name: Quarantine probe
+    runs-on: [self-hosted, linux, nova]
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Realize the toolchain the tests run under
+        run: nix build .#actions --no-link
+      - name: Probe quarantined tests
+        run: nice -n 15 ionice -c 3 nix develop --command scripts/py scripts/nightly.py quarantine

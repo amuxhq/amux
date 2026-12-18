@@ -17,6 +17,7 @@ members = [
     "crates/app-values",
     "crates/agent-dir",
     "crates/amux",
+    "crates/forge",
     "crates/attachments",
     "crates/preview",
     "crates/claude-protocol",

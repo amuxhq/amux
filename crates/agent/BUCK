@@ -27,6 +27,7 @@ amux_rust_binary(
 amux_rust_test(
     name = "integration",
     deps = DEPS + TEST_DEPS,
+    labels = ["platform"],
     resources = ["//crates/interpret:fixtures"],
     binaries = "agent",
 )

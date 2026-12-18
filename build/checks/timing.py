@@ -9,9 +9,8 @@ premerge` prints this at its end, so a landing's log says the same about
 the build host as a run on the Mac says about the Mac, without access to
 the host's buck-out. Only actions and tests that ran count; what came from
 the cache costs nothing here. Each kind is counted apart by where it ran:
-`remote` on a NativeLink worker (the Mac's own, or the build host's),
-`local` in Buck2 itself, as every build action does on CI's macOS runners
-(AMUX_BUILD_HERE=1). A "link" is rustc building a binary, which compiles the
+`remote` on an forge worker (the host's own, or `nova`'s),
+`local` in Buck2 itself (local-only actions). A "link" is rustc building a binary, which compiles the
 binary's own crate (all of a library's code again, for its unit tests)
 before the linker runs; "metadata" is rustc writing a crate's .rmeta, which
 the crates after it compile against; "clippy" is a crate's lints.
@@ -162,7 +161,7 @@ def main() -> int:
     by_kind: dict[tuple[str, str], list[tuple[float, str]]] = defaultdict(list)
     for kind, name, t in runs:
         by_kind[(kind, t["where"])].append((t["exec"], name))
-    print("timing: what ran afresh, by time running (remote: on a NativeLink worker; local: in Buck2 itself)")
+    print("timing: what ran afresh, by time running (remote: on an forge worker; local: in Buck2 itself)")
     for kind in KINDS:
         for where in WHERE:
             rows = sorted(by_kind.get((kind, where), []), reverse=True)

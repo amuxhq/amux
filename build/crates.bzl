@@ -594,6 +594,39 @@ CRATES = {
         "optional": {},
         "dev": []
     },
+    "forge": {
+        "version": "0.1.0",
+        "deps": [
+            "//crates/os:os",
+            "//crates/tls:tls",
+            "//third-party/rust:anyhow",
+            "//third-party/rust:aws-lc-rs",
+            "//third-party/rust:bytes",
+            "//third-party/rust:clap",
+            "//third-party/rust:futures-util",
+            "//third-party/rust:jiff",
+            "//third-party/rust:prost",
+            "//third-party/rust:prost-types",
+            "//third-party/rust:reqwest",
+            "//third-party/rust:serde_json",
+            "//third-party/rust:sha2",
+            "//third-party/rust:tokio",
+            "//third-party/rust:tonic",
+            "//third-party/rust:tonic-prost",
+            "//third-party/rust:tracing",
+            "//third-party/rust:tracing-subscriber",
+            "//third-party/rust:uuid",
+            "//third-party/rust:zstd"
+        ],
+        "when": {},
+        "optional": {},
+        "dev": [
+            "//third-party/rust:http-body-util",
+            "//third-party/rust:hyper",
+            "//third-party/rust:hyper-util",
+            "//third-party/rust:tempfile"
+        ]
+    },
     "ghostty-vt": {
         "version": "0.1.0",
         "deps": [],

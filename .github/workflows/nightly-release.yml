@@ -1,0 +1,250 @@
+name: Nightly release
+
+# Builds and publishes `nightly-v<version>` from main (dispatched twice daily
+# at 04:00 and 16:00 UTC by nova's systemd timer, or on demand): gated only by
+# the Linux gate (`just premerge`) on `nova` plus macOS compilation/signing/
+# smoke check on Blacksmith (backed by Hetzner Object Storage). Full macOS/
+# Windows/iPhone platform test suites run daily in `verify.yml` and gate stable
+# releases (docs/RELEASE.md, "Nightly builds").
+on:
+  workflow_dispatch:
+    inputs:
+      scheduled:
+        description: "Treat this run as a scheduled run (skip if HEAD already published, use Blacksmith flex scheduling)"
+        type: boolean
+        default: false
+      version:
+        description: "Explicit nightly version (MAJOR.MINOR.PATCH); empty picks the next patch after the highest tag"
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  plan:
+    name: Plan nightly
+    runs-on: [self-hosted, linux, nova]
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      run: ${{ steps.plan.outputs.run }}
+      version: ${{ steps.plan.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          filter: blob:none
+      - name: Plan nightly
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_SCHEDULED: ${{ inputs.scheduled }}
+          INPUT_VERSION: ${{ inputs.version }}
+        run: nix develop .#ci --command scripts/py scripts/ci_green.py plan-nightly
+
+  linux:
+    name: Linux gate
+    needs: plan
+    if: needs.plan.outputs.run == 'true'
+    runs-on: [self-hosted, linux, nova]
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          filter: blob:none
+      - name: Refuse fixture update flags
+        run: scripts/no-update-flags.sh
+      - name: Run the gate (just premerge)
+        run: nix develop .#ci --command just premerge
+      - name: Stop Buck2
+        if: always()
+        run: nix develop .#ci --command scripts/bounded 15 scripts/buck2 kill || true
+
+  nightly-nova:
+    name: Nightly build (Linux and Windows)
+    needs: [plan, linux]
+    if: needs.plan.outputs.run == 'true' && needs.linux.result == 'success'
+    runs-on: [self-hosted, linux, nova]
+    timeout-minutes: 60
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+      - name: Build Linux and Windows
+        run: |
+          nix develop .#ci --command sh -eu -c '
+            xtask=$(scripts/built //crates/xtask:xtask)
+            "$xtask" release build-nova "$VERSION" --out "$RUNNER_TEMP/nightly"
+          '
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: nightly-nova
+          path: ${{ runner.temp }}/nightly
+          retention-days: 7
+          if-no-files-found: error
+      - name: Stop Buck2
+        if: always()
+        run: nix develop .#ci --command scripts/bounded 15 scripts/buck2 kill || true
+
+  nightly-macos:
+    name: Nightly build (macOS)
+    needs: [plan, linux]
+    if: needs.plan.outputs.run == 'true' && needs.linux.result == 'success'
+    runs-on: ${{ format('{0}{1}', vars.MACOS_RUNNER || 'blacksmith-6vcpu-macos-27', inputs.scheduled == true && startsWith(vars.MACOS_RUNNER || 'blacksmith-6vcpu-macos-27', 'blacksmith-') && ';scheduling=flex' || '') }}
+    timeout-minutes: 120
+    environment: nightly
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+      FORGE_S3_ENDPOINT: ${{ vars.S3_CACHE_ENDPOINT }}
+      FORGE_S3_BUCKET: ${{ vars.S3_CACHE_BUCKET }}
+      FORGE_S3_REGION: ${{ vars.S3_CACHE_REGION || 'fsn1' }}
+      FORGE_S3_ACCESS_KEY: ${{ secrets.S3_CACHE_ACCESS_KEY }}
+      FORGE_S3_SECRET_KEY: ${{ secrets.S3_CACHE_SECRET_KEY }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+      - name: Turn Spotlight off
+        run: sudo mdutil -a -i off || true
+      - name: Select Xcode 27.2
+        run: |
+          for candidate in /Applications/Xcode_27.2.app /Applications/Xcode-27.2.app /Applications/Xcode.app; do
+            if [ -d "$candidate/Contents/Developer" ]; then
+              sudo xcode-select -s "$candidate/Contents/Developer"
+              if xcodebuild -version | grep -Fx 'Xcode 27.2'; then
+                exit 0
+              fi
+            fi
+          done
+          echo "::error::Xcode 27.2 not found on runner"
+          xcodebuild -version || true
+          exit 1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+      - uses: ./.github/actions/setup-rust
+        with:
+          cache: "false"
+      - uses: ./.github/actions/setup-forge
+      - name: Start forge (Hetzner S3 cache)
+        run: |
+          nohup scripts/py scripts/forge.py ci-macos "$RUNNER_TEMP/forge" --binary "$FORGE_BIN" \
+            > "$RUNNER_TEMP/forge.log" 2>&1 &
+          for _ in $(seq 60); do nc -z 127.0.0.1 50051 && exit 0; sleep 1; done
+          cat "$RUNNER_TEMP/forge.log"; exit 1
+      # Build every target (including xtask) before importing the Developer ID
+      # certificate so no build action or build script runs beside an unlocked
+      # signing keychain.
+      - name: Build xtask, amux, and AmuxMac
+        timeout-minutes: 90
+        run: |
+          xtask=$(scripts/built //crates/xtask:xtask)
+          echo "XTASK_BIN=$xtask" >> "$GITHUB_ENV"
+          scripts/buck2 build --target-platforms root//build/platforms:macos-shipping-release \
+            --prefer-local //crates/amux:amux-macos-release
+          scripts/buck2 build --target-platforms root//build/platforms:macos-shipping-release \
+            //apps/apple:AmuxMac '//apps/apple:AmuxMac[dsyms]'
+      - name: Import the Developer ID certificate
+        env:
+          CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE_P12 }}
+          CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+        run: |
+          keychain="$RUNNER_TEMP/nightly.keychain-db"
+          password=$(openssl rand -hex 24)
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          printf '%s' "$CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/certificate.p12"
+          security import "$RUNNER_TEMP/certificate.p12" -k "$keychain" -P "$CERTIFICATE_PASSWORD" \
+            -f pkcs12 -T /usr/bin/codesign
+          rm "$RUNNER_TEMP/certificate.p12"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" > /dev/null
+          existing=$(security list-keychains -d user | tr -d '"' | xargs)
+          # shellcheck disable=SC2086 # one word per keychain
+          security list-keychains -d user -s "$keychain" $existing
+      - name: Package, sign, and smoke-check macOS binaries
+        run: |
+          "$XTASK_BIN" release build-macos "$VERSION" --out "$RUNNER_TEMP/nightly"
+          codesign --verify --strict --verbose=2 "$RUNNER_TEMP/nightly/amux-macos-arm64"
+          "$RUNNER_TEMP/nightly/amux-macos-arm64" --help > /dev/null
+      - name: Delete the keychain
+        if: always()
+        run: security delete-keychain "$RUNNER_TEMP/nightly.keychain-db" || true
+      - name: Say what Buck2 ran and what came from the cache
+        if: always()
+        run: |
+          for log in buck-out/v2/log/*_build_*.pb.zst; do
+            [ -e "$log" ] || continue
+            scripts/buck2 log summary "$log" | grep -E '^Showing|^- (Local|Remote|Cached|Other) actions' || true
+          done
+      - name: Show forge log
+        if: failure()
+        run: tail -n 200 "$RUNNER_TEMP/forge.log" || true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: nightly-macos
+          path: ${{ runner.temp }}/nightly
+          retention-days: 7
+          if-no-files-found: error
+      - name: Stop forge and Buck2
+        if: always()
+        run: |
+          pkill -f "$FORGE_BIN" || true
+          scripts/bounded 15 "$(scripts/py scripts/buck-tools.py path buck2)" kill || true
+          pkill -9 -x buck2 || true
+
+  publish-nightly:
+    name: Publish the nightly
+    needs: [plan, nightly-nova, nightly-macos]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: nightly
+    concurrency:
+      group: publish-nightly
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          filter: blob:none
+      - uses: ./.github/actions/setup-rust
+        with:
+          shared-key: xtask
+      - name: Build xtask
+        run: cargo build --locked -q -p xtask
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: nightly-nova
+          path: ${{ runner.temp }}/nova
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: nightly-macos
+          path: ${{ runner.temp }}/macos
+      - name: Publish
+        env:
+          AMUX_NIGHTLY_SEED: ${{ secrets.NIGHTLY_SEED }}
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          target/debug/xtask release publish-nightly "$VERSION" --commit "$GITHUB_SHA"
+          --from "$RUNNER_TEMP/nova" --from "$RUNNER_TEMP/macos"

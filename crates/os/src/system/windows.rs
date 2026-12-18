@@ -186,3 +186,15 @@ pub(super) fn machine_model() -> io::Result<String> {
         "no Windows machine model is read",
     ))
 }
+
+pub(super) fn total_memory_bytes() -> io::Result<u64> {
+    use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+
+    let mut status: MEMORYSTATUSEX = unsafe { std::mem::zeroed() };
+    status.dwLength = size_of::<MEMORYSTATUSEX>() as u32;
+    // SAFETY: `status` is initialized with its exact byte length and outlives the call.
+    if unsafe { GlobalMemoryStatusEx(&mut status) } == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(status.ullTotalPhys)
+}

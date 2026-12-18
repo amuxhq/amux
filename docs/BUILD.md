@@ -50,7 +50,7 @@ On a machine with [Nix](https://nixos.org/download/) and flakes enabled,
 the Android SDK:
 the toolchain `rust-toolchain.toml` pins, the formatting nightly, `just`,
 `tmux`, Python, `git`, `gitleaks`, JDK 21 and `cargo-ndk`, the dependency checkers `just deny` and
-`just shear` run, the pinned `buck2`, `reindeer` and `nativelink`
+`just shear` run, the pinned `buck2`, `reindeer` and `cargo-nextest`
 (`build/tools.json`) and, on Linux, a C compiler. `nix develop -c just test`
 runs one recipe in it; on Linux, where there is no rustup, that is how
 Buck2 finds the pinned Rust. [`nix/toolchain.nix`](../nix/toolchain.nix) is the
@@ -94,7 +94,7 @@ run through Buck2 on the build host ([CI](CI.md#the-linux-gate)).
 | `just upgrade-fixture` | Runs one ignored test once, at a release's tag, to write its fixture into the checkout, where no Buck2 test's sandbox reaches |
 | `just full-debug` | A debugger reads the binary's debug information from Cargo's `target/` (a dSYM on Apple targets); a Buck2 build made on a worker leaves its objects in the cache, not on this machine |
 | `just perf`, `just perf-profile`, `just relay-curve` | The desktop baselines in `perf/baselines` were measured on Cargo's release build, and Instruments reads its symbols from `target/release`; building them another way moves the numbers, so it waits for a new baseline |
-| `just ios tools`, `just test-store-ios`, `just env`, `just qa` | testnet and the binaries its nets start are built into `target/debug`, where testnet's phone driver and the scripts behind `env` and `qa` look for them; `test-store-ios` cross-compiles the store's test binaries for the simulator and runs them on the leased device, which no NativeLink worker has |
+| `just ios tools`, `just test-store-ios`, `just env`, `just qa` | testnet and the binaries its nets start are built into `target/debug`, where testnet's phone driver and the scripts behind `env` and `qa` look for them; `test-store-ios` cross-compiles the store's test binaries for the simulator and runs them on the leased device |
 | `just amux release`, `just amux deploy`, `just amux release-key`, `just amux pull-nightly` | They run xtask, the release tool, with `cargo run`. A Buck2 build of a tool is a testing build by default, with the test features on, and xtask links the `release` crate, whose `test-key` feature makes a binary trust a test key a release tool must never carry; Cargo builds it with none |
 
 `just fmt` runs rustfmt over the checkout in place, which builds nothing.
@@ -239,37 +239,31 @@ configuration.
 ### The build cache
 
 Buck2 sends every compile, link and test to
-[NativeLink](https://github.com/TraceMachina/nativelink), which keeps each
-result keyed by its inputs, so a result is computed once and every
-worktree on the machine reuses it. On a Mac it runs as a login agent on
-`127.0.0.1:50051` with a worker that leaves three cores to the rest of the
-machine:
+[`forge`](../crates/forge), our lightweight REAPI v2 daemon, which keeps
+each result keyed by its inputs so a result is computed once and every
+worktree on the machine reuses it. On a Mac it runs as a login agent
+(`forge proxy`) on `127.0.0.1:50051` with APFS `clonefile` staging and a
+worker that leaves three cores to the rest of the machine:
 
 ```sh
-scripts/nativelink.py install      # once, and after its version changes
-scripts/nativelink.py status
+scripts/py scripts/forge.py install --upstream http://nova:50051
+scripts/py scripts/forge.py status
 ```
 
-Its cache holds at most 80 GiB on a Mac. On a disk with less room to spare,
-give it less with `scripts/nativelink.py install --cas-gib 40`: once the disk
-is full NativeLink fails its writes, and builds with them, before it evicts
-anything. The size is remembered, so a later `install` keeps it until it is
-given again.
+Its local CAS holds at most 80 GiB on a Mac (40 GiB on Windows) with coherent
+LRU eviction that never serves an action-cache entry whose blobs were evicted.
+Adjust the cap with `--cas-gib 40`; `scripts/forge.py` remembers both
+`--upstream` and `--cas-gib` in `~/Library/Caches/amux/forge/settings.json`.
 
-Two macOS settings make it usable, both once per machine and again after an
-upgrade to NativeLink changes its binary:
+Two macOS settings keep it smooth after first install or an `forge` binary
+update:
 
-- **Developer Tools.** Gatekeeper scans every newly linked binary before it
-  first runs, which turns each test binary's first start into seconds and,
-  under a full build, makes NativeLink's own uploads time out. Add the
-  `nativelink` binary (`~/.cache/amux/tools/nativelink/<version>/`) under
-  System Settings → Privacy & Security → Developer Tools, then run
-  `scripts/nativelink.py install` again so the running process gets the
-  exemption. What it starts inherits it.
-- **Local Network.** The first test that opens a local socket other than
-  loopback makes macOS ask whether `nativelink` may find devices on the
-  local network, since the tests run as its children. Allow it: the
-  discovery and pairing tests need it.
+- **Developer Tools.** Gatekeeper scans newly linked binaries on first run; add
+  `~/Library/Caches/amux/forge/bin/forge` under System Settings → Privacy &
+  Security → Developer Tools and re-run `scripts/py scripts/forge.py install`
+  so the agent and its children inherit the exemption.
+- **Local Network.** Allow `forge` to access the local network when macOS
+  prompts on the first discovery/pairing test.
 
 A test result is cached too: a passing test is not run again until
 something it reads changes. Each test runs in a process of its own under
@@ -363,8 +357,8 @@ Rejected, measured on this repository:
 
 ### Linux builds and the build host
 
-Linux targets build and run on a Linux worker: a build host's NativeLink,
-or the one on a Linux machine itself. Their toolchain is
+Linux targets build and run on a Linux worker: `forge server` on the build
+host (`nova`), or on a Linux machine itself. Their toolchain is
 `packages.actions` in [`flake.nix`](../flake.nix), the same list as the dev
 shell less the build tools, and an action on the Linux worker realizes it
 (`//:nix-linux`, [`build/toolchains/nix.bzl`](../build/toolchains/nix.bzl)):
@@ -373,72 +367,34 @@ change to the flake changes every Linux key, and a branch that changes the
 toolchain gets it built on the worker from whichever machine sent it. A Mac
 needs no Nix for this.
 
-A Mac sends its Linux actions to the build host through its own
-NativeLink, once set up with the host's address and the Mac's address on
-the tailnet, where the host's worker registers:
+A Mac sends its Linux actions outbound to `nova` through its local
+`forge proxy`, with zero inbound ports on the Mac and zero per-client config
+on `nova`:
 
 ```sh
-scripts/nativelink.py install --remote grpc://<host>:50051 --workers <this Mac's tailnet address>:50062
+scripts/py scripts/forge.py install --upstream http://nova:50051
 ```
 
-The build host's own setup names both. The Mac's cache then sits in front
-of the host's: what Buck2 uploads reaches the host too, and a result the
-host already has is a hit on the Mac, so a branch tested on the host is
-cache hits for the same configuration on the Mac and the other way round.
-macOS results stay on the Mac.
+`forge proxy` runs `OSFamily == macos` actions locally and forwards
+`OSFamily == linux` actions to `nova:50051` as a standard outbound gRPC client
+(checking `FindMissingBlobs` on `nova` and pushing any missing local-only
+inputs before forwarding). macOS results stay on the Mac; Linux results are
+cached on `nova` and shared across every developer machine, the landing queue,
+and CI's Linux gate.
 
-An output built on the host stays there until the Mac needs it, so a Linux
-test sent from the Mac brings back only its result. `buck2 build` is
-different: it fetches every output it was asked for into `buck-out`. A
-Linux test binary is 150–240 MB, and the tailnet carries about 10 MB/s, so
-building the Linux test binaries above `daemon-core` from the Mac fetched
-2.5–2.7 GiB and took 365–414 s, where the build itself took 124–186 s;
-while the download ran, every other call to the host queued behind it.
-With `--materializations none`, which `just check-windows` passes for the
-same reason, the same build took 128 s and fetched 2 MiB. The host builds it
-in 85 s. Pass it whenever the Mac won't run what it builds.
+An output built on `nova` stays there until the Mac asks to materialize it, so
+a Linux test sent from the Mac brings back only its result; pass
+`--materializations none` (as `just check-windows` does) whenever the Mac will
+not execute the built Linux/Windows binaries locally.
 
-Asked whether it holds a blob, the Mac's cache asks the host, then its own
-layer for what the host lacks. Buck2 asks before it uploads an action's
-inputs, and again as an output it refers to nears the end of the three
-hours it assumes one lives; answered by the host alone, the outputs the
-Mac's own worker built were called gone, and a daemon up for hours failed
-the next action that needed one ("an artifact that has expired in the RE
-CAS"). Counting the Mac's layer means Buck2 never uploads a blob only the
-Mac holds: an output built on the Mac, one the host has evicted while the
-Mac kept it, one uploaded while the host was out of reach. So the host's
-worker reads such a blob from the Mac when an action of the Mac's needs
-it, over the port it registers at, and writes it into the host's cache as
-it passes (the build host's worker configuration does this, one store per
-Mac it serves). A Linux target can take an output built on the Mac.
+If `nova` or the tailnet drops out, `forge proxy` keeps running without
+restarting or killing Buck2: local macOS builds and tests keep working
+normally, and only Linux actions fail fast. Set `FORGE_OFFLINE=1` to skip
+`linux-only` tests cleanly when working offline.
 
-NativeLink has no store that copies a blob to the host when it is asked
-whether it holds one, so the copy happens when the host's worker reads it
-instead. Uploading everything the Mac builds to the host as well would
-also close the gap for the Mac's own outputs, but not for what the host
-evicts, and at the price of sending every Mac build over the tailnet.
-
-When the host hasn't answered for 30 seconds (or the tailnet has been down
-that long), `scripts/buck2` says so, restarts NativeLink without it and
-turns Linux off for the tree:
-Linux actions fail at once rather than wait, and tests marked `linux_only`
-(the model checks' integration target, which takes every core for ten
-minutes) are skipped, which `just test` names at the end. When the host
-answers again it switches back. Each switch restarts NativeLink, which
-interrupts any build another tree has running at that moment, which is why
-it waits that long. A build rides out a shorter drop by itself: what needs
-the host waits, and a Linux action the host was running starts again. A
-command an agent runs in a macOS sandbox, which may refuse every connection
-off the Mac, doesn't ask the host: it goes by what NativeLink found as it
-started. `just premerge` asks once, before it starts its recipes side by
-side, and tells them the answer (`AMUX_BUCK_MODE`), so none of them switches
-under the others. What the Mac's layer gained in between never reached the host; the
-host's worker reads it from the Mac when a Linux action needs it.
-
-A Linux machine sends its actions to the NativeLink on its own loopback,
-as the build host's trees do, or to the one `AMUX_NATIVELINK` names
-(`grpc://<host>:50051`): that is how CI's Linux gate reaches the build
-host over the tailnet.
+A Linux machine sends its actions to `forge` on its own loopback
+(`127.0.0.1:50051`), or to `FORGE_ENDPOINT` (`grpc://<host>:<port>`) when an
+ephemeral port or alternate endpoint is needed.
 
 ### Windows builds
 
@@ -487,12 +443,10 @@ resource compiler runs.
 
 ### A Windows development machine
 
-A Windows machine you develop on is set up like a Mac in front of a build
-host: its own checkout, and its own NativeLink, whose cache fronts the build
-host's and whose worker runs the Windows tests. The build host's worker
-registers with it too and runs the Linux actions, which on Windows means
-every compile and link, so nothing builds on the Windows machine itself.
-It needs:
+A Windows machine you develop on runs `forge proxy` locally in front of
+`nova`: its local worker executes Windows tests, while all Linux actions
+(every compile and link) forward outbound to `nova:50051` with zero inbound
+ports required on the Windows host. It needs:
 
 - Git for Windows, with its `bin` directory on `PATH`: the recipes run under
   its `sh` (the justfile's `windows-shell`).
@@ -503,39 +457,24 @@ It needs:
 - Developer Mode (symbolic links without elevation), long paths, and
   `git config core.autocrlf false`, so a checkout's goldens and fixtures
   keep main's bytes.
-- The build host's NativeLink in reach, and this machine reachable from the
-  build host's worker on the port it registers at.
+- `nova`'s `forge server` reachable over the tailnet.
 
 ```sh
-python scripts/nativelink.py install --remote grpc://<host>:50051 --workers <this machine's address>:50062
+python scripts/forge.py install --upstream http://nova:50051
 just test-windows
 ```
 
-`install` runs NativeLink as a scheduled task of yours that starts at boot,
-signed in or not, and starts it again a minute after it stops; at boot the
-address the build host's worker registers at may not be up yet, and
-NativeLink exits until it is. Its cache and log are under
-`C:\amux\nativelink`, near the drive's root because an action's directory
-is under it, and from the profile's `AppData` a test's git objects passed
-the 260 characters git on Windows allows a path. The worker offers every core, and never
-fewer than the six a Windows test that takes the whole worker asks for
-(`build/toolchains/BUCK`). Unlike a Mac's, it doesn't fall back to building
-alone when the build host is out of reach: a Windows machine can't compile
-anything itself, so Linux actions wait for it instead.
+`install` registers `forge proxy` as a scheduled task (`amux Forge`) that starts
+at boot. Its cache and log live under `C:\amux\forge`, near the drive's root so
+action directories stay under Windows' 260-character path limit for git objects.
 
-What needs an elevated shell is the task's, because it runs as you without
-your signing in (an S4U task), which Windows lets only an administrator set
-up, and its `nativelink.exe` belongs to it:
+What needs an elevated shell is managing the S4U scheduled task:
 
-- `python scripts/nativelink.py install`, which registers the task, stops
-  the NativeLink it ran before and starts it again;
-- `python scripts/nativelink.py uninstall`, which stops it and removes the
-  task;
-- stopping a running NativeLink by hand: `Stop-Process -Name nativelink
-  -Force` in an elevated PowerShell (`Stop-ScheduledTask` alone ends the
-  `cmd.exe` the task started and leaves NativeLink serving).
+- `python scripts/forge.py install` — registers/restarts the task;
+- `python scripts/forge.py uninstall` — stops and removes the task;
+- stopping by hand: `Stop-Process -Name forge -Force`.
 
-Everything else, the recipes and `status` included, runs unelevated.
+Everything else (`status` and all `just` recipes) runs unelevated.
 
 When a build goes wrong on a Windows machine:
 
@@ -568,8 +507,8 @@ check-windows` and `just test-windows` build and run Arm64 binaries, natively;
 emulation, which matches what CI tests but is slower. The worker says it is
 Arm (its `cpu` property), and an Arm64 test asks for that
 (`exec-windows-arm64`), so it never reaches CI's x64 runner; an x64 test asks
-for no `cpu` and may run on either. Buck2 and NativeLink themselves are their
-x64 builds, under emulation: the pins name no Arm build for Windows. So
+for no `cpu` and may run on either. Buck2 itself is its
+x64 build, under emulation: the pins name no Arm build for Windows. So
 Buck2's own `host_info()` says x64 there, and the machine's platform comes
 from `scripts/buck-config.py` instead, which writes it as `amux.host`; every
 target that defaults to this machine's platform (the Rust tests, so `just
@@ -665,8 +604,8 @@ targets read is written before either starts.
 At the end, [`build/checks/timing.py`](../build/checks/timing.py) says
 where the test run's time went: how many compiles, metadata (`.rmeta`)
 builds, links, clippy runs and tests ran rather than came from the cache,
-each counted apart by whether it ran on a NativeLink worker (`remote`) or
-in Buck2 itself (`local`, as build actions do on CI's macOS runners), the
+each counted apart by whether it ran on an `forge` worker (`remote`) or
+in Buck2 itself (`local`, local-only actions), the
 time each took and the longest of each, how many ran at once in each
 place, and the critical path. A landing's log carries the same lines from the build host.
 `scripts/py build/checks/timing.py <event log>` says it for any Buck2
@@ -860,8 +799,8 @@ test task. [`.wt.toml`](../.wt.toml) holds the tree's side:
   under `~/.cache/amux/land`, one landing at a time per machine; that is
   the way to land while the landing host is down. Either
   way the landing runs `just premerge` and nothing else: the protocol
-  models, the C ABI's pointer checks and the sanitizers run in the nightly
-  ([CI](CI.md#nightlies)).
+  models and the sanitizers run in the deep checks workflow
+  ([CI](CI.md#deep-checks)).
 - A landing host runs the queue from a checkout of main, as an account that
   may push to the repository: `python3 scripts/land_queue.py serve --inbox
   <inbox> --tree <tree> --nix --self-update`, where the inbox is a bare

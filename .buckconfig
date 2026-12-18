@@ -48,9 +48,9 @@
   # with any such setting so running daemons pick the change up.
   daemon_buster = 2
 
-# Every action goes to NativeLink (scripts/nativelink.py): on a Mac, the one
-# on this machine. Buck2 records only remotely executed results in the
-# action cache, so this is what makes results shareable between worktrees.
+# Every action goes to forge (scripts/forge.py): on a Mac or Linux host,
+# the local daemon on loopback. Buck2 records only remotely executed results in
+# the action cache, so this is what makes results shareable between worktrees.
 [buck2_re_client]
   engine_address = grpc://127.0.0.1:50051
   action_cache_address = grpc://127.0.0.1:50051
@@ -58,5 +58,5 @@
   tls = false
   instance_name = main
 
-# A machine's own settings (another NativeLink endpoint, for instance) go in
+# A machine's own settings (another forge endpoint, for instance) go in
 # .buckconfig.local, which is not committed.

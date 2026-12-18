@@ -1,26 +1,27 @@
 #!/usr/bin/env python3
-"""Whether CI passed a commit, and what CI's full run does.
+"""Whether CI passed a commit, and what a nightly release run does.
 
-    ci_green.py covered REV JOB...   exit 0 when one CI run at REV's commit
-                                     passed every JOB (linux, windows,
-                                     macos-tests, macos-journeys, mac-app,
-                                     iphone); otherwise say why and exit 1
-    ci_green.py plan                 in CI's `plan` job: which jobs the full
-                                     run runs, whether it publishes a
-                                     nightly and at which version, as
-                                     `key=value` lines in GITHUB_OUTPUT
+    ci_green.py covered REV JOB...   exit 0 when completed runs of the owning
+                                     workflows at REV's commit passed every JOB
+                                     (linux, mac, windows, iphone); otherwise
+                                     say why and exit 1
+    ci_green.py plan-nightly         in `nightly-release.yml`'s `plan` job:
+                                     whether to build and publish a nightly and
+                                     at which version, as `key=value` lines in
+                                     GITHUB_OUTPUT
 
-A push or pull request runs only the Linux gate; the other jobs run in the
-full run, every six hours and when started by hand (docs/CI.md). So a
-release asks for a run in which every job it relies on passed. Passed is
-`success`: a job that was skipped, cancelled or never got a runner judged
-nothing.
+A push or pull request runs the Linux gate (`ci.yml`); daily and on-demand
+platform verification runs in `verify.yml` (`mac`, `windows`, `iphone`). A
+stable release asks for every job it relies on to have concluded `success` on
+its owning workflow at the commit (or an ancestor separated only by mobile
+version-number bumps). Skipped, cancelled or failed jobs judge nothing.
 
-A scheduled run whose commit already has a full run that passed every job
-runs nothing, so main judged once is not judged again every six hours. A
-run started with the `scheduled` input is one: the build host's timer starts
-them so.
+A scheduled nightly run (`nightly-release.yml`) whose commit already has a
+release tag (`v*` / `nightly-v*`) or a completed nightly publish run does
+nothing, so an unchanged main does not spin up macOS runners twice a day.
 """
+
+from __future__ import annotations
 
 import json
 import os
@@ -28,25 +29,14 @@ import re
 import subprocess
 import sys
 
-# Each job by the key a release and the `jobs` input name it by, and by its
-# name in .github/workflows/ci.yml, which is what GitHub's API answers.
-JOBS = {
-    "linux": "Linux gate",
-    "windows": "Windows",
-    "macos-tests": "macOS tests",
-    "macos-journeys": "macOS journeys",
-    "mac-app": "Mac app",
-    "iphone": "iPhone app",
+# Each job key mapped to (workflow filename, job display name in that workflow).
+JOBS: dict[str, tuple[str, str]] = {
+    "linux": ("ci.yml", "Linux gate"),
+    "mac": ("verify.yml", "macOS"),
+    "windows": ("verify.yml", "Windows"),
+    "iphone": ("verify.yml", "iPhone"),
 }
-# What a nightly is published from: every job but the iPhone app's, which
-# tests nothing a nightly ships.
-PUBLISH_NEEDS = ["linux", "windows", "macos-tests", "macos-journeys", "mac-app"]
-# What starts a full run, the build host's timer or a person.
-FULL_EVENT = "workflow_dispatch"
-# The job that publishes a nightly, or finds nothing changed: a commit is
-# judged only once it has passed, so a full run that published nothing (one
-# started by hand without publishing, or whose nightly failed) leaves the
-# commit for the next scheduled run.
+NIGHTLY_WORKFLOW = "nightly-release.yml"
 PUBLISHED = "Publish the nightly"
 TAG_PATTERNS = ["v[0-9]*", "nightly-v[0-9]*"]
 # What the phone apps' releases commit, their version numbers alone: a run
@@ -69,10 +59,12 @@ def gh_json(path: str) -> list:
     return json.loads(out)
 
 
-def runs_at(sha: str) -> list[tuple[str, dict[str, str]]]:
-    """Every completed CI run at `sha`: its event and each job's conclusion
-    by name, in the run's latest attempt."""
-    pages = gh_json(f"repos/{{owner}}/{{repo}}/actions/workflows/ci.yml/runs?head_sha={sha}&status=completed&per_page=100")
+def runs_at(sha: str, workflow: str) -> list[tuple[str, dict[str, str]]]:
+    """Every completed run of `workflow` at `sha`: its event and each job's
+    conclusion by name, in the run's latest attempt."""
+    pages = gh_json(
+        f"repos/{{owner}}/{{repo}}/actions/workflows/{workflow}/runs?head_sha={sha}&status=completed&per_page=100"
+    )
     runs = []
     for page in pages:
         for run in page.get("workflow_runs", []):
@@ -84,29 +76,40 @@ def runs_at(sha: str) -> list[tuple[str, dict[str, str]]]:
     return runs
 
 
-def green(runs: list[tuple[str, dict[str, str]]], wanted: list[str]) -> bool:
-    """Whether one of `runs` passed every job in `wanted`."""
-    names = [JOBS[key] for key in wanted]
-    return any(all(jobs.get(name) == "success" for name in names) for _, jobs in runs)
+def job_passed(runs: list[tuple[str, dict[str, str]]], job_name: str) -> bool:
+    """Whether any completed run in `runs` passed `job_name`."""
+    return any(jobs.get(job_name) == "success" for _, jobs in runs)
 
 
-def judged(runs: list[tuple[str, dict[str, str]]]) -> bool:
-    """Whether one full run passed every job and published its nightly."""
-    return any(
-        event == FULL_EVENT
-        and jobs.get(PUBLISHED) == "success"
-        and all(jobs.get(name) == "success" for name in JOBS.values())
-        for event, jobs in runs
-    )
+def green(runs_by_workflow: dict[str, list[tuple[str, dict[str, str]]]], wanted: list[str]) -> bool:
+    """Whether every job in `wanted` passed on its owning workflow."""
+    for key in wanted:
+        workflow, name = JOBS[key]
+        if not job_passed(runs_by_workflow.get(workflow, []), name):
+            return False
+    return True
 
 
-def shortfall(runs: list[tuple[str, dict[str, str]]], wanted: list[str]) -> str:
-    """What the nearest run lacked, as a person reads it."""
-    if not runs:
+def published(runs: list[tuple[str, dict[str, str]]]) -> bool:
+    """Whether a completed nightly-release run at this commit already passed
+    its publish job."""
+    return job_passed(runs, PUBLISHED)
+
+
+def shortfall(runs_by_workflow: dict[str, list[tuple[str, dict[str, str]]]], wanted: list[str]) -> str:
+    """What is missing at this commit, as a person reads it."""
+    missing = []
+    for key in wanted:
+        workflow, name = JOBS[key]
+        wf_runs = runs_by_workflow.get(workflow, [])
+        if job_passed(wf_runs, name):
+            continue
+        conclusions = [jobs.get(name) for _, jobs in wf_runs if jobs.get(name)]
+        status = conclusions[0] if conclusions else "not run"
+        missing.append(f"{name} ({status})")
+    if not any(runs_by_workflow.get(JOBS[key][0]) for key in wanted):
         return "CI has no completed run at it"
-    best = max(runs, key=lambda run: sum(run[1].get(JOBS[key]) == "success" for key in wanted))
-    missing = [f"{JOBS[key]} ({best[1].get(JOBS[key]) or 'not run'})" for key in wanted if best[1].get(JOBS[key]) != "success"]
-    return "its nearest run did not pass " + ", ".join(missing)
+    return "missing passing " + ", ".join(missing)
 
 
 def only_versions(changed: list[str]) -> bool:
@@ -117,13 +120,13 @@ def vouching(sha: str) -> list[str]:
     """`sha` and the commits behind it, first parents first, for as long as
     every change since is a version number."""
     commits = git("rev-list", "--first-parent", f"--max-count={ANCESTORS}", sha).split()
-    vouching = []
+    out = []
     for commit in commits:
         changed = git("diff", "--name-only", commit, sha).split()
         if not only_versions(changed):
             break
-        vouching.append(commit)
-    return vouching
+        out.append(commit)
+    return out
 
 
 def covered(rev: str, wanted: list[str]) -> int:
@@ -132,22 +135,28 @@ def covered(rev: str, wanted: list[str]) -> int:
         print(f"ci_green: name the jobs among {', '.join(JOBS)}", file=sys.stderr)
         return 2
     sha = git("rev-parse", f"{rev}^{{commit}}").strip()
-    names = ", ".join(JOBS[key] for key in wanted)
-    how = "Run CI's full run on main (`gh workflow run ci.yml --ref main`), wait for it to pass, and try again."
-    runs: list[tuple[str, dict[str, str]]] = []
+    workflows = list(dict.fromkeys(JOBS[key][0] for key in wanted))
+    names = ", ".join(JOBS[key][1] for key in wanted)
+    verify_jobs = [key for key in wanted if JOBS[key][0] == "verify.yml"]
+    how = (
+        f"Run `gh workflow run verify.yml --ref main -f jobs={','.join(verify_jobs)}` (and wait for `ci.yml`), then try again."
+        if verify_jobs
+        else "Wait for `ci.yml` on main to pass, then try again."
+    )
+    head_runs: dict[str, list[tuple[str, dict[str, str]]]] = {}
     for commit in vouching(sha):
         try:
-            at = runs_at(commit)
+            at = {wf: runs_at(commit, wf) for wf in workflows}
         except (subprocess.CalledProcessError, OSError, ValueError) as error:
             print(f"ci_green: could not ask GitHub about CI's runs at {commit[:12]} ({error}). {how}", file=sys.stderr)
             return 1
         if green(at, wanted):
             since = "" if commit == sha else f", and only version numbers changed since, up to {sha[:12]}"
-            print(f"ci_green: one CI run at {commit[:12]} passed {names}{since}")
+            print(f"ci_green: CI at {commit[:12]} passed {names}{since}")
             return 0
         if commit == sha:
-            runs = at
-    print(f"ci_green: no CI run at {sha[:12]} passed every one of {names}: {shortfall(runs, wanted)}. {how}", file=sys.stderr)
+            head_runs = at
+    print(f"ci_green: CI at {sha[:12]} did not pass {names}: {shortfall(head_runs, wanted)}. {how}", file=sys.stderr)
     return 1
 
 
@@ -163,64 +172,51 @@ def next_version(tags: list[str]) -> str:
     return f"{major}.{minor}.{patch + 1}"
 
 
-def plan(scheduled: bool, inputs: dict[str, str], already_green: bool, tags: list[str]) -> tuple[dict[str, str], str]:
-    """The jobs a full run runs, whether it publishes and at which version,
-    and why, from whether it is a scheduled one, its inputs and whether its
-    commit has passed a full run already."""
-    run: list[str]
-    if scheduled:
-        if already_green:
-            run, why = [], "this commit has passed a full run already, so this one runs nothing"
-        else:
-            run, why = list(JOBS), "a scheduled full run of a commit no full run has passed"
-        publish = bool(run)
-    else:
-        asked = inputs.get("jobs", "").strip() or "all"
-        run = list(JOBS) if asked == "all" else [key.strip() for key in asked.split(",") if key.strip()]
-        unknown = [key for key in run if key not in JOBS]
-        if unknown:
-            raise SystemExit(f"ci_green plan: no job {', '.join(unknown)}; the jobs are {', '.join(JOBS)}, or all")
-        publish = inputs.get("publish_nightly") == "true"
-        if publish and not set(PUBLISH_NEEDS) <= set(run):
-            raise SystemExit(f"ci_green plan: a nightly is published only from a run of {', '.join(PUBLISH_NEEDS)}")
-        why = f"started by hand: {asked}"
-    version = inputs.get("version", "").strip().removeprefix("v") or next_version(tags)
-    if publish and not version_of(f"v{version}"):
-        raise SystemExit(f"ci_green plan: {version!r} is not a plain version (MAJOR.MINOR.PATCH)")
-    outputs = {key: "true" if key in run else "false" for key in JOBS}
-    outputs["publish"] = "true" if publish else "false"
-    outputs["version"] = version
-    return outputs, why
+def plan_nightly(
+    scheduled: bool,
+    version_input: str,
+    already_published: bool,
+    tags: list[str],
+) -> tuple[dict[str, str], str]:
+    """Whether `nightly-release.yml` builds and publishes, and at which version."""
+    if scheduled and already_published:
+        return (
+            {"run": "false", "version": ""},
+            "this commit already has a nightly or release, so this scheduled run does nothing",
+        )
+    version = version_input.strip().removeprefix("v") or next_version(tags)
+    if not version_of(f"v{version}"):
+        raise SystemExit(f"ci_green plan-nightly: {version!r} is not a plain version (MAJOR.MINOR.PATCH)")
+    why = "scheduled nightly build of a commit not yet published" if scheduled else f"manual nightly build ({version})"
+    return ({"run": "true", "version": version}, why)
 
 
-def plan_in_ci() -> int:
-    scheduled = os.environ.get("INPUT_SCHEDULED") == "true"
-    inputs = {
-        "jobs": os.environ.get("INPUT_JOBS", ""),
-        "publish_nightly": os.environ.get("INPUT_PUBLISH_NIGHTLY", ""),
-        "version": os.environ.get("INPUT_VERSION", ""),
-    }
+def plan_nightly_in_ci() -> int:
+    scheduled = (
+        os.environ.get("GITHUB_EVENT_NAME") == "schedule"
+        or os.environ.get("INPUT_SCHEDULED") == "true"
+    )
+    version_input = os.environ.get("INPUT_VERSION", "")
     sha = git("rev-parse", "HEAD").strip()
-    already = scheduled and judged(runs_at(sha))
+    already = False
+    if scheduled:
+        tagged = bool(git("tag", "--points-at", sha, *TAG_PATTERNS).split())
+        already = tagged or published(runs_at(sha, NIGHTLY_WORKFLOW))
     tags = git("tag", "--list", *TAG_PATTERNS).split()
-    outputs, why = plan(scheduled, inputs, already, tags)
-    # Only main's commits are published, whatever a run by hand asks.
-    if outputs["publish"] == "true" and os.environ.get("GITHUB_REF") != "refs/heads/main":
-        raise SystemExit("ci_green plan: a nightly is published only from main")
-    # Step outputs are read as `needs.plan.outputs.macos_tests`.
-    lines = [f"{key.replace('-', '_')}={value}" for key, value in outputs.items()]
+    outputs, why = plan_nightly(scheduled, version_input, already, tags)
+    if outputs["run"] == "true" and os.environ.get("GITHUB_REF") != "refs/heads/main":
+        raise SystemExit("ci_green plan-nightly: a nightly is published only from main")
+    lines = [f"{key}={value}" for key, value in outputs.items()]
     if os.environ.get("GITHUB_OUTPUT"):
         with open(os.environ["GITHUB_OUTPUT"], "a") as out:
             out.write("\n".join(lines) + "\n")
     if os.environ.get("GITHUB_STEP_SUMMARY"):
-        ran = [JOBS[key] for key in JOBS if outputs[key] == "true"]
         summary = [
-            "### What this full run does",
+            "### Nightly release plan",
             "",
             why + ".",
             "",
-            f"Runs: {', '.join(ran) or 'nothing'}.",
-            f"Publishes a nightly: {'yes, as ' + outputs['version'] if outputs['publish'] == 'true' else 'no'}.",
+            f"Run: `{outputs['run']}`" + (f", version: `{outputs['version']}`" if outputs["version"] else ""),
         ]
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as out:
             out.write("\n".join(summary) + "\n")
@@ -233,8 +229,8 @@ def main(argv: list[str]) -> int:
     match argv:
         case ["covered", rev, *jobs]:
             return covered(rev, jobs)
-        case ["plan"]:
-            return plan_in_ci()
+        case ["plan-nightly"]:
+            return plan_nightly_in_ci()
     print(__doc__, file=sys.stderr)
     return 2
 

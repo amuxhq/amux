@@ -7,13 +7,14 @@ mod signing;
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     match std::env::args().nth(1).as_deref() {
         Some("codegen") => codegen(&std::env::args().skip(2).collect::<Vec<_>>()),
+        Some("codegen-forge") => codegen_re(&std::env::args().skip(2).collect::<Vec<_>>()),
         Some("platform-check") => {
             platform_check::main(&std::env::args().skip(2).collect::<Vec<_>>())
         }
         Some("release") => release::main(&std::env::args().skip(2).collect::<Vec<_>>()),
         _ => {
             eprintln!(
-                "usage: xtask <codegen [--contract DIR] [--internal DIR] [--out DIR]|platform-check [--list] [--root DIR] [--tracked FILE]|release <key generate --file PATH|cut VERSION [--rehearse] [--no-notarize]|deploy VERSION [--channel C] [--rollout N] [--key-file PATH]|build-nova VERSION --out DIR|build-macos VERSION --out DIR|publish-nightly VERSION --commit SHA --from DIR...|pull-nightly --to FILE>>"
+                "usage: xtask <codegen [--contract DIR] [--internal DIR] [--out DIR]|codegen-forge [--out DIR]|platform-check [--list] [--root DIR] [--tracked FILE]|release <key generate --file PATH|cut VERSION [--rehearse] [--no-notarize]|deploy VERSION [--channel C] [--rollout N] [--key-file PATH]|build-nova VERSION --out DIR|build-macos VERSION --out DIR|publish-nightly VERSION --commit SHA --from DIR...|pull-nightly --to FILE>>"
             );
             std::process::exit(2);
         }
@@ -265,5 +266,65 @@ fn codegen(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
             // well-known types the googleapis files import.
             &[contract_dir, internal_dir, include],
         )?;
+    Ok(())
+}
+
+/// Regenerates the committed REAPI v2 protobuf bindings under
+/// `crates/forge/src/proto/`.
+fn codegen_re(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
+    let xtask_dir = source_tree::crate_dir!();
+    let crates = xtask_dir.parent().expect("xtask lives under crates/");
+    let root = crates.parent().expect("crates/ lives in the repository");
+    let contract_dir = root.join("proto");
+    let re_proto_dir = crates.join("forge/proto");
+    let mut out_dir = crates.join("forge/src/proto");
+    let mut args = args.iter();
+    while let Some(flag) = args.next() {
+        let value = args
+            .next()
+            .map(std::path::PathBuf::from)
+            .ok_or(format!("{flag} needs a directory"))?;
+        match flag.as_str() {
+            "--out" => out_dir = value,
+            _ => return Err(format!("codegen-forge: unknown option {flag}").into()),
+        }
+    }
+    std::fs::create_dir_all(&out_dir)?;
+
+    let (protoc, include) = match std::env::var_os("AMUX_PROTOC") {
+        Some(protoc) => {
+            let protoc = std::path::PathBuf::from(protoc);
+            let include = protoc
+                .parent()
+                .and_then(std::path::Path::parent)
+                .ok_or("AMUX_PROTOC names a protoc under a release's bin/")?
+                .join("include");
+            (protoc, include)
+        }
+        None => (
+            protoc_bin_vendored::protoc_bin_path()?,
+            protoc_bin_vendored::include_path()?,
+        ),
+    };
+    // SAFETY: set before any codegen work and never mutated again; xtask is a
+    // short-lived single-threaded process.
+    unsafe {
+        std::env::set_var("PROTOC", protoc);
+    }
+
+    let mut config = tonic_prost_build::Config::new();
+    config.enable_type_names();
+    config.type_name_domain(["."], "type.googleapis.com");
+    let files = [
+        re_proto_dir.join("build/bazel/semver/semver.proto"),
+        re_proto_dir.join("google/longrunning/operations.proto"),
+        re_proto_dir.join("google/bytestream/bytestream.proto"),
+        re_proto_dir.join("build/bazel/remote/execution/v2/remote_execution.proto"),
+        contract_dir.join("google/rpc/status.proto"),
+    ];
+    tonic_prost_build::configure()
+        .build_transport(true)
+        .out_dir(&out_dir)
+        .compile_with_config(config, &files, &[re_proto_dir, contract_dir, include])?;
     Ok(())
 }

@@ -280,6 +280,14 @@ async fn a_folder_outside_a_repository_or_a_taken_branch_fails_the_create() {
     daemon.shutdown().await.unwrap();
 }
 
+// quarantine:
+//   since: 2026-12-18
+//   main: d1a24a5046
+//   platforms: macos
+//   rate: 1/3 under --load (reproduced via flake-verify)
+//   repro: just flaky --load --ignored //crates/node:integration worktree::an_agent_created_from_another_host_gets_its_worktree_on_its_own_host 20
+//   symptom: spec.1 not yet present when spec(&desk, &agent) reads after made() returns
+#[ignore = "quarantine: spec.1 not yet present when spec(&desk, &agent) reads after made() returns"]
 #[tokio::test(flavor = "multi_thread")]
 async fn an_agent_created_from_another_host_gets_its_worktree_on_its_own_host() {
     let desk = Install::new();

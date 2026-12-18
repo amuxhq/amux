@@ -80,6 +80,8 @@ apps/android/app/google-services.json
 # Buck2 output
 buck-out/
 .buckconfig.local
+# Optional LF prelude unpacked on Windows CI so action digests match Linux/macOS.
+/prelude/
 # The files Watchman writes to know it has caught up, which it removes as
 # soon as it sees them (.watchmanconfig, docs/BUILD.md).
 .watchman-cookie-*

@@ -120,19 +120,6 @@ pub const SUSPENSION: Experiment = Experiment {
     in_effect: suspension::in_effect,
 };
 
-/// A person's clients open TCP connections to this device's own loopback
-/// through the link, so a page an agent serves here can be previewed from
-/// any of their devices. A preview is offered for an agent in a workspace,
-/// so previews also need the workspaces experiment on the agent's device;
-/// `amux tunnel` and `amux forward` need only this one.
-pub const TUNNELS: Experiment = Experiment {
-    name: "tunnels",
-    version: wire::experimental::TUNNELS.version(),
-    description: "Open pages served on this device from your other devices. Previews of an agent's pages also need Workspaces.",
-    keys: &[],
-    in_effect: |_| Vec::new(),
-};
-
 /// Shells in an agent's workspace, run on its host and opened from any
 /// client, with their commands sent to the chat.
 pub const TERMINALS: Experiment = Experiment {
@@ -145,7 +132,7 @@ pub const TERMINALS: Experiment = Experiment {
 
 /// Every experiment this build implements, in the order settings screens
 /// list them.
-pub const EXPERIMENTS: &[&Experiment] = &[&WORKSPACES, &SUSPENSION, &TUNNELS, &TERMINALS];
+pub const EXPERIMENTS: &[&Experiment] = &[&WORKSPACES, &SUSPENSION, &TERMINALS];
 
 /// The experiment this build implements under `name`.
 pub fn named(name: &str) -> Option<&'static Experiment> {

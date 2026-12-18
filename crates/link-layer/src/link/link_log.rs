@@ -243,7 +243,7 @@ impl CarriedCall {
     pub fn write(&self, host: HostId) {
         // A tunnel is a call per TCP connection, and a page opens dozens: a
         // line each would bury every other carried call.
-        if self.method.starts_with(wire::experimental::TUNNELS1_PATH) {
+        if self.method.starts_with(wire::TUNNEL_SERVICE_PATH) {
             tracing::debug!(
                 target: TARGET,
                 %host,

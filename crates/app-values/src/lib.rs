@@ -1113,8 +1113,6 @@ pub enum PreviewProblemKind {
     Unreachable,
     /// Only the relay reaches the device, and the plan lapsed.
     PlanLapsed,
-    /// The device does not answer tunnels: the experiment is off there.
-    TunnelsOff,
     /// The page asked for a name that is not the device.
     NotTheDevice,
     /// Anything else, as the device or transport said it.

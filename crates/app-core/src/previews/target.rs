@@ -30,8 +30,10 @@ pub struct PreviewTarget {
 }
 
 /// The agent's preview target, when it has one: its row (or, for a
-/// provider's subagent, its parent's) carries a workspace with an id, and
-/// the device it lives on says it answers tunnels.
+/// provider's subagent, its parent's) has a folder on a device that runs
+/// agents. The workspace id is derived deterministically from `(host_id,
+/// folder)` so previews need no server-side workspace entry and monorepo
+/// subdirectories stay isolated.
 pub fn preview_target(fleet: &FleetState, agent: &wire::Agent) -> Option<PreviewTarget> {
     let row = match &agent.native {
         // A provider's subagent works in its parent's workspace.
@@ -46,20 +48,20 @@ pub fn preview_target(fleet: &FleetState, agent: &wire::Agent) -> Option<Preview
             .unwrap_or(agent),
         None => agent,
     };
-    let workspace = wire::experimental::WORKSPACE.get(&row.experimental)?;
-    if workspace.id.is_empty() || workspace.creating {
+    if row.folder.is_empty() {
         return None;
     }
     let host = fleet.host(&row.host_id)?;
-    if !host.answers_tunnels() {
+    if host.platform().is_phone() {
         return None;
     }
+    let workspace_id = wire::workspace_id(&row.host_id, &row.folder).to_string();
     Some(PreviewTarget {
         host_id: ByteKey(row.host_id.clone()),
         device: host.name().to_owned(),
-        name: preview_name(&workspace.root, &workspace.id),
-        label: folder_of(&workspace.root).to_owned(),
-        workspace_id: workspace.id,
+        name: preview_name(&row.folder, &workspace_id),
+        label: folder_of(&row.folder).to_owned(),
+        workspace_id,
     })
 }
 
@@ -70,9 +72,8 @@ pub fn preview_target(fleet: &FleetState, agent: &wire::Agent) -> Option<Preview
 pub fn preview_workspaces(fleet: &FleetState) -> Vec<String> {
     let mut ids: Vec<String> = fleet
         .agents()
-        .filter_map(|row| wire::experimental::WORKSPACE.get(&row.experimental))
-        .map(|workspace| workspace.id)
-        .filter(|id| !id.is_empty())
+        .filter(|row| !row.folder.is_empty())
+        .map(|row| wire::workspace_id(&row.host_id, &row.folder).to_string())
         .collect();
     ids.sort();
     ids.dedup();
@@ -394,5 +395,55 @@ mod tests {
             shown_address("https://site-7c2e.localhost/", name),
             "https://localhost"
         );
+    }
+
+    #[test]
+    fn preview_targets_derive_from_host_and_folder_without_experiments() {
+        let host_id = vec![0x11; 16];
+        let phone_id = vec![0x22; 16];
+        let mut fleet = FleetState::default();
+        let mut desk = wire::HostEntry::trusted_host(
+            host_id.clone(),
+            "desk",
+            wire::trusted::Reach::Here(wire::Here {}),
+        );
+        desk.host.as_mut().unwrap().set_platform(wire::Platform::Macos);
+        let mut phone = wire::HostEntry::trusted_host(
+            phone_id.clone(),
+            "phone",
+            wire::trusted::Reach::Here(wire::Here {}),
+        );
+        phone.host.as_mut().unwrap().set_platform(wire::Platform::Ios);
+        fleet.update(ui_state::FleetMsg::Event(Box::new(wire::InventoryEvent {
+            of: Some(wire::inventory_event::Of::Host(desk)),
+        })));
+        fleet.update(ui_state::FleetMsg::Event(Box::new(wire::InventoryEvent {
+            of: Some(wire::inventory_event::Of::Host(phone)),
+        })));
+
+        let agent = |id: u8, host: &[u8], folder: &str| wire::Agent {
+            agent_id: vec![id; 16],
+            host_id: host.to_vec(),
+            folder: folder.to_owned(),
+            ..Default::default()
+        };
+        let web_a = agent(1, &host_id, "/src/mono/packages/web");
+        let web_b = agent(2, &host_id, "/src/mono/packages/web");
+        let api = agent(3, &host_id, "/src/mono/packages/api");
+        let empty = agent(4, &host_id, "");
+        let on_phone = agent(5, &phone_id, "/tmp");
+
+        let target_a = preview_target(&fleet, &web_a).unwrap();
+        let target_b = preview_target(&fleet, &web_b).unwrap();
+        let target_api = preview_target(&fleet, &api).unwrap();
+        assert_eq!(target_a.workspace_id, target_b.workspace_id);
+        assert_ne!(
+            target_a.workspace_id, target_api.workspace_id,
+            "monorepo subdirectories keep distinct workspace ids"
+        );
+        assert_eq!(target_a.label, "web");
+        assert_eq!(target_api.label, "api");
+        assert!(preview_target(&fleet, &empty).is_none());
+        assert!(preview_target(&fleet, &on_phone).is_none());
     }
 }

@@ -133,8 +133,6 @@ pub enum PageProblem {
     PlanLapsed,
     /// The address is not the device's own.
     NotTheDevice { address: String },
-    /// The device has the Tunnels experiment off.
-    TunnelsOff,
     /// The device cannot be reached; the page loads by itself once it is.
     Unreachable,
     /// The device refused, in its own words.

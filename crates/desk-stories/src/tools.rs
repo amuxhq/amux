@@ -19,13 +19,9 @@ use wire::{ErrorCode, ErrorReason};
 
 use crate::desk::{Desk, Screens};
 
-/// What the agent's device runs in every story but one: its workspaces'
-/// pages can be previewed, and it runs terminals.
-const EVERYTHING: [&Experiment; 3] = [
-    &experiments::WORKSPACES,
-    &experiments::TUNNELS,
-    &experiments::TERMINALS,
-];
+/// What the agent's device runs in every story but one: workspaces and
+/// terminals.
+const EVERYTHING: [&Experiment; 2] = [&experiments::WORKSPACES, &experiments::TERMINALS];
 
 /// The port the proxy on the person's Mac listens on.
 const PROXY_PORT: u16 = 49152;
@@ -385,12 +381,6 @@ fn browser(screens: &Screens) {
     failed_page(screens, "browser.plan-lapsed", Some(lapsed), |_| {
         PageProblem::PlanLapsed
     });
-    failed_page(
-        screens,
-        "browser.tunnels-off",
-        refused(ErrorCode::Unimplemented, "tunnels are off"),
-        |_| PageProblem::TunnelsOff,
-    );
     failed_page(
         screens,
         "browser.not-the-device",

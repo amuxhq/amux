@@ -12,7 +12,7 @@ use app_core::previews::{
     NotLoaded, PageKind, PageProblem, PageTo, PageView, PreviewsAct, PreviewsView, page_may_go,
 };
 use app_core::terminals::{TerminalLink, TerminalLinkKind, TerminalsAct};
-use app_core::{Act, FilesProblem, Why};
+use app_core::{Act, FilesProblem};
 use app_desk::{DeskIntent, Shows, ToolsAct};
 use app_world::{Experiment, Machine, World, experiments};
 use ui_format::FileLink;
@@ -48,17 +48,12 @@ fn browsing(running: &[&'static Experiment], far: bool) -> Desk {
 /// A chat open on another device than its agent's, whose pages it can
 /// preview.
 fn far_away() -> Desk {
-    browsing(&[&experiments::WORKSPACES, &experiments::TUNNELS], true)
+    browsing(&[], true)
 }
 
 /// The same, on the agent's own device.
 fn at_the_desk() -> Desk {
-    browsing(&[&experiments::WORKSPACES, &experiments::TUNNELS], false)
-}
-
-/// From another device, with Tunnels off on the agent's.
-fn no_preview() -> Desk {
-    browsing(&[&experiments::WORKSPACES], true)
+    browsing(&[], false)
 }
 
 impl Desk {
@@ -294,23 +289,8 @@ fn any_other_web_or_mail_link_opens_in_the_systems_browser() {
 }
 
 #[test]
-fn a_localhost_link_with_no_preview_to_open_it_in_opens_in_the_systems_browser() {
-    let mut desk = no_preview();
-    desk.follow("http://localhost:5173/");
-    assert_eq!(desk.opened(), ["http://localhost:5173/"]);
-    assert_eq!(desk.page_tabs(), 0);
-}
-
-#[test]
 fn an_address_a_shell_printed_opens_as_the_same_link_in_the_chat_does() {
-    let mut desk = browsing(
-        &[
-            &experiments::WORKSPACES,
-            &experiments::TUNNELS,
-            &experiments::TERMINALS,
-        ],
-        true,
-    );
+    let mut desk = browsing(&[&experiments::TERMINALS], true);
     let chat = desk.chat.clone();
     desk.app
         .press_stale(Act::Terminals(chat.clone(), TerminalsAct::Open));
@@ -353,7 +333,7 @@ fn open_as_preview_opens_the_link_as_written_and_sends_its_host_to_the_device() 
 }
 
 #[test]
-fn pages_are_offered_only_where_the_agent_can_be_previewed() {
+fn pages_are_offered_for_an_agent_with_a_folder() {
     let mut desk = far_away();
     assert_eq!(desk.previews().device.as_deref(), Some("studio"));
     desk.app
@@ -361,30 +341,13 @@ fn pages_are_offered_only_where_the_agent_can_be_previewed() {
     desk.w.settle();
     let tools = desk.app.screen().frame.tools.as_ref().unwrap();
     assert!(matches!(tools.previews, kit::Offer::Ready(_)));
-
-    let mut desk = no_preview();
-    assert_eq!(desk.pane().previews, None, "nothing offers Open as Preview");
-    desk.app
-        .press_stale(DeskIntent::Tools(desk.chat.clone(), ToolsAct::NewTab));
-    desk.w.settle();
-    let tools = desk.app.screen().frame.tools.as_ref().unwrap();
-    assert!(
-        matches!(tools.previews, kit::Offer::Disabled(Why::NoPreview)),
-        "the tools say why"
-    );
-    desk.web(PreviewsAct::AsPreview {
-        url: "http://myapp.test/".to_owned(),
-    });
-    assert_eq!(desk.page_tabs(), 0);
 }
 
 #[test]
 fn a_providers_own_subagent_opens_pages_in_its_parents_workspace() {
     let mut desk = far_away();
     let row = desk.studio.row_of(&desk.agent);
-    let workspace = wire::experimental::WORKSPACE
-        .get(&row.experimental)
-        .unwrap();
+    let expected = wire::workspace_id(&row.host_id, &row.folder).to_string();
     let inside = desk.studio.starts_inside(&desk.agent, "look-around");
     let chat = desk.here.chat(&inside);
     desk.open(&chat);
@@ -393,7 +356,7 @@ fn a_providers_own_subagent_opens_pages_in_its_parents_workspace() {
     let PageKind::Preview { workspace_id, .. } = &desk.page().kind else {
         panic!("{:?}", desk.page().kind);
     };
-    assert_eq!(*workspace_id, workspace.id);
+    assert_eq!(*workspace_id, expected);
 }
 
 #[test]
@@ -577,9 +540,8 @@ fn a_page_with_nothing_running_on_its_port_says_so() {
 }
 
 #[test]
-fn tunnels_off_a_lapsed_plan_and_another_devices_address_are_each_said() {
+fn a_lapsed_plan_and_another_devices_address_are_each_said() {
     for (code, reason, problem) in [
-        (ErrorCode::Unimplemented, None, PageProblem::TunnelsOff),
         (
             ErrorCode::PermissionDenied,
             Some(ErrorReason::PaymentRequired),
@@ -907,8 +869,7 @@ fn settling_the_agent_closes_its_pages_once_it_is_off_the_screen() {
 #[test]
 fn web_data_is_kept_for_the_workspaces_the_fleet_has_settled_ones_too() {
     let mut w = World::new(1);
-    let running = [&experiments::WORKSPACES, &experiments::TUNNELS];
-    let studio = w.machine_running("studio", &running);
+    let studio = w.machine("studio");
     let laptop = w.machine("laptop");
     w.pair(studio, laptop);
     let agent = agent_in_a_workspace(studio);
@@ -922,10 +883,8 @@ fn web_data_is_kept_for_the_workspaces_the_fleet_has_settled_ones_too() {
         kept.collect::<Vec<_>>()
     };
     let row = studio.row_of(&agent);
-    let workspace = wire::experimental::WORKSPACE
-        .get(&row.experimental)
-        .unwrap();
-    assert_eq!(kept(&mut desk), [vec![workspace.id]]);
+    let expected = wire::workspace_id(&row.host_id, &row.folder).to_string();
+    assert_eq!(kept(&mut desk), [vec![expected]]);
     let profile = wire::ByteKey(laptop.profile());
     desk.app
         .press_stale(Act::Fleet(profile, FleetAct::Settle(agent.clone())));
@@ -944,7 +903,7 @@ fn web_data_is_kept_for_the_workspaces_the_fleet_has_settled_ones_too() {
 
 #[test]
 fn an_html_file_opens_as_a_page_whose_files_are_read_beside_it() {
-    let mut desk = no_preview();
+    let mut desk = far_away();
     let path = desk.open_page_file("report.html", "<link href=style.css>");
     std::fs::write(desk.folder().join("style.css"), "p {}").unwrap();
     assert_eq!(desk.page().address, "report.html");
@@ -971,7 +930,7 @@ fn an_html_file_opens_as_a_page_whose_files_are_read_beside_it() {
 
 #[test]
 fn a_file_an_html_page_asks_for_that_cannot_be_read_says_why() {
-    let mut desk = no_preview();
+    let mut desk = far_away();
     let path = desk.open_page_file("report.html", "<img src=gone.png>");
     let page = desk.page().id;
     let gone = path.replace("report.html", "gone.png");
@@ -1002,16 +961,6 @@ fn an_address_typed_into_an_html_page_opens_the_agents_preview_and_a_port_never_
     assert_eq!(desk.page_tabs(), 2);
     desk.listening();
     assert!(desk.going_to().ends_with(".localhost:5173/"));
-
-    let mut desk = no_preview();
-    desk.open_page_file("report.html", "<p>hi</p>");
-    let page = desk.page().id;
-    desk.app.effects();
-    desk.web(PreviewsAct::Go {
-        page,
-        typed: "5173".to_owned(),
-    });
-    assert_eq!(desk.opened(), [""; 0]);
     desk.web(PreviewsAct::Go {
         page,
         typed: "https://example.com".to_owned(),
@@ -1027,19 +976,8 @@ fn a_localhost_link_in_an_html_page_goes_where_the_same_link_in_the_chat_goes() 
     let url = "http://localhost:3000/".to_owned();
     desk.web(PreviewsAct::Went {
         page,
-        url: url.clone(),
+        url,
         post: false,
     });
     assert_eq!(desk.page_tabs(), 2);
-
-    let mut desk = no_preview();
-    desk.open_page_file("report.html", "<a href=http://localhost:3000/>");
-    let page = desk.page().id;
-    desk.app.effects();
-    desk.web(PreviewsAct::Went {
-        page,
-        url: url.clone(),
-        post: false,
-    });
-    assert_eq!(desk.opened(), [url]);
 }

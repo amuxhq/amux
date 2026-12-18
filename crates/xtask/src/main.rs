@@ -101,6 +101,7 @@ const PROTO_FILES: &[&str] = &[
     "amux/v1/review.proto",
     "amux/v1/review_service.proto",
     "amux/v1/file_service.proto",
+    "amux/v1/tunnel_service.proto",
     "amux/v1/peer_service.proto",
     "amux/v1/installation_service.proto",
     "amux/v1/profile_admin_service.proto",
@@ -122,7 +123,6 @@ const INTERNAL_PROTO_FILES: &[&str] = &[
     "amux/dump/session.proto",
     "amux/experimental/suspension.proto",
     "amux/experimental/terminals.proto",
-    "amux/experimental/tunnels.proto",
     "amux/experimental/workspaces.proto",
 ];
 

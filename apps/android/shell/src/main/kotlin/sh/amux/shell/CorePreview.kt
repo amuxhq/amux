@@ -397,10 +397,6 @@ private fun problem(why: PageProblem, device: String): BrowserProblem = when (wh
         stringResource(R.string.shell_page_not_the_device, why.address, device),
         stringResource(R.string.shell_page_not_the_device_detail, device),
     )
-    PageProblem.TunnelsOff -> BrowserProblem(
-        stringResource(R.string.shell_page_tunnels_off, device),
-        stringResource(R.string.shell_page_tunnels_off_detail, device),
-    )
     PageProblem.Unreachable -> BrowserProblem(
         stringResource(R.string.shell_page_unreachable, device),
         stringResource(R.string.shell_page_unreachable_detail, device),

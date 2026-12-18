@@ -32,8 +32,6 @@
     <string name="shell_page_plan_lapsed_detail">Previews through the relay need a subscription. On the same network as %1$s, they connect directly.</string>
     <string name="shell_page_not_the_device">%1$s isn’t on %2$s</string>
     <string name="shell_page_not_the_device_detail">A preview reaches only %1$s’s own localhost and names under .localhost.</string>
-    <string name="shell_page_tunnels_off">Previews are off on %1$s</string>
-    <string name="shell_page_tunnels_off_detail">Switch on the Tunnels experiment in %1$s’s settings to preview its pages.</string>
     <string name="shell_page_unreachable">%1$s can’t be reached</string>
     <string name="shell_page_unreachable_detail">The preview loads again once %1$s is back online.</string>
     <string name="shell_page_refused">%1$s didn’t load</string>

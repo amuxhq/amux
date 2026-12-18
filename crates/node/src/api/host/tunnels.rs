@@ -1,9 +1,8 @@
-//! The tunnels experiment's service, Tunnels1: a person's TCP connection
-//! to a port on this device's own loopback, through the link.
+//! `TunnelService`: a person's TCP connection to a port on this device's own
+//! loopback, through the link.
 //!
-//! Mounted only while this device runs the experiment and runs agents (a
-//! phone serves no pages), so any other answers "unimplemented", which a
-//! client reads as tunnels being off there. Never mounted on an agent's
+//! Mounted on devices that run agents (a phone serves no pages), so any
+//! agentless device answers "unimplemented". Never mounted on an agent's
 //! tools socket, and an agent's call that arrives another way (carried
 //! from a paired device) is refused: tunnels are opened by people. An
 //! agent running `amux tunnel` in its own shell is a person at the profile
@@ -30,12 +29,11 @@ use tokio::net::TcpStream;
 use tokio::sync::mpsc;
 use tonic::service::RoutesBuilder;
 use tonic::{Request, Response, Status, Streaming};
-use wire::ErrorCode;
-use wire::experimental::tunnel_connect_request::Of as Asked;
-use wire::experimental::tunnel_connect_response::Of as Answered;
-use wire::experimental::tunnels1_server::Tunnels1;
-use wire::experimental::{
-    TunnelConnectRequest, TunnelConnectResponse, TunnelConnected, TunnelFinished, TunnelOpen,
+use wire::connect_request::Of as Asked;
+use wire::connect_response::Of as Answered;
+use wire::tunnel_service_server::TunnelService;
+use wire::{
+    ConnectRequest, ConnectResponse, ErrorCode, TunnelConnected, TunnelFinished, TunnelOpen,
 };
 
 use crate::api::Entry;
@@ -52,9 +50,8 @@ const CONNECT_PATIENCE: Duration = Duration::from_secs(5);
 /// The most bytes one message carries, either way.
 const PIECE: usize = 64 * 1024;
 
-/// Mounts Tunnels1 for `entry`: a person's entries and links, while this
-/// device runs the experiment and runs agents. Whether it does is fixed
-/// when the daemon starts, before any entry is served.
+/// Mounts `TunnelService` for `entry`: a person's entries and links, while this
+/// device runs agents.
 pub(in crate::api) fn mount(
     routes: &mut RoutesBuilder,
     runtime: &Weak<ProfileRuntime>,
@@ -66,35 +63,24 @@ pub(in crate::api) fn mount(
     }
     if runtime
         .upgrade()
-        .is_some_and(|runtime| runtime.answers_tunnels())
+        .is_some_and(|runtime| runtime.runs_agents())
     {
-        routes.add_service(for_a_caller(wire::experimental::tunnels1_server(Tunnels)));
-    }
-}
-
-impl ProfileRuntime {
-    /// Whether this device answers Tunnels1, as its inventory entry says.
-    pub(crate) fn answers_tunnels(&self) -> bool {
-        self.runs_agents()
-            && self
-                .launch()
-                .experiments
-                .is_on(&settings::experiments::TUNNELS)
+        routes.add_service(for_a_caller(wire::tunnel_service_server(Tunnels)));
     }
 }
 
 #[derive(Clone)]
 struct Tunnels;
 
-type Answers = Pin<Box<dyn Stream<Item = Result<TunnelConnectResponse, Status>> + Send>>;
+type Answers = Pin<Box<dyn Stream<Item = Result<ConnectResponse, Status>> + Send>>;
 
 #[tonic::async_trait]
-impl Tunnels1 for Tunnels {
+impl TunnelService for Tunnels {
     type ConnectStream = Answers;
 
     async fn connect(
         &self,
-        request: Request<Streaming<TunnelConnectRequest>>,
+        request: Request<Streaming<ConnectRequest>>,
     ) -> Result<Response<Self::ConnectStream>, Status> {
         if let Caller::Agent { .. } = Caller::of(&request)? {
             return Err(status(wire_error(
@@ -112,7 +98,7 @@ impl Tunnels1 for Tunnels {
         }
         let mut asked = request.into_inner();
         let open = match asked.message().await? {
-            Some(TunnelConnectRequest {
+            Some(ConnectRequest {
                 of: Some(Asked::Open(open)),
             }) => open,
             _ => {
@@ -255,10 +241,10 @@ impl Side {
 /// sides have finished, or either resets.
 async fn pump(
     stream: TcpStream,
-    mut asked: Streaming<TunnelConnectRequest>,
-    answers: mpsc::Sender<Result<TunnelConnectResponse, Status>>,
+    mut asked: Streaming<ConnectRequest>,
+    answers: mpsc::Sender<Result<ConnectResponse, Status>>,
 ) {
-    let answer = |of| Ok(TunnelConnectResponse { of: Some(of) });
+    let answer = |of| Ok(ConnectResponse { of: Some(of) });
     if answers
         .send(answer(Answered::Connected(TunnelConnected {})))
         .await
@@ -273,7 +259,7 @@ async fn pump(
         let inbound = async {
             loop {
                 match asked.message().await {
-                    Ok(Some(TunnelConnectRequest {
+                    Ok(Some(ConnectRequest {
                         of: Some(Asked::Data(data)),
                     })) => {
                         match to_target.write_all(&data).await {
@@ -361,7 +347,7 @@ async fn pump(
 }
 
 /// The answers of a call, as tonic serves them.
-fn answering(answers: mpsc::Receiver<Result<TunnelConnectResponse, Status>>) -> Answers {
+fn answering(answers: mpsc::Receiver<Result<ConnectResponse, Status>>) -> Answers {
     Box::pin(futures_util::stream::unfold(
         answers,
         |mut answers| async move { answers.recv().await.map(|answer| (answer, answers)) },

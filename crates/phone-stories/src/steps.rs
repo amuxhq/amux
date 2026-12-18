@@ -231,11 +231,7 @@ struct VisitPocket {
 impl VisitPocket {
     fn new(config: PhoneConfig) -> Self {
         let mut w = World::new(1);
-        let running = [
-            &experiments::TERMINALS,
-            &experiments::WORKSPACES,
-            &experiments::TUNNELS,
-        ];
+        let running = [&experiments::TERMINALS, &experiments::WORKSPACES];
         let studio = w.machine_running("Studio", &running);
         let phone = w.phone("Phone");
         w.pair(phone, studio);

@@ -36,12 +36,12 @@ fn spec(one_shot: bool, prompt: Option<&str>) -> AgentSpec {
         }),
         bootstrap: prompt.map(|text| Bootstrap {
             of: Some(bootstrap::Of::Prompt(PromptSubmission {
-                experimental: Default::default(),
                 input_id: b"first".to_vec(),
                 prompt: Some(PromptInput {
                     text: text.to_owned(),
                     ..Default::default()
                 }),
+                ..Default::default()
             })),
             ..Default::default()
         }),
@@ -719,10 +719,7 @@ const AFTER_MS: u64 = 600_000;
 /// An agent without a parent whose spec carries the suspension delay.
 fn suspending_spec(one_shot: bool) -> AgentSpec {
     let mut spec = spec(one_shot, None);
-    wire::experimental::SUSPENSION.put(
-        &mut spec.experimental,
-        &wire::experimental::SuspensionSpec { after_ms: AFTER_MS },
-    );
+    spec.suspend_after_ms = AFTER_MS;
     spec
 }
 
@@ -1178,10 +1175,7 @@ mod codex {
         /// thread of `tokens` and has just ended.
         fn after_a_turn(after_ms: u64, tokens: u64) -> Self {
             let mut spec = spec(false, None);
-            wire::experimental::SUSPENSION.put(
-                &mut spec.experimental,
-                &wire::experimental::SuspensionSpec { after_ms },
-            );
+            spec.suspend_after_ms = after_ms;
             let mut out = Vec::new();
             let agent = Agent::<Codex>::start(&spec, None, 1_000, &mut out);
             let mut codex = Self {
@@ -1390,10 +1384,7 @@ mod claude {
         /// daemon connected.
         fn suspending(after_ms: u64) -> Self {
             let mut spec = spec(false, Some("go"));
-            wire::experimental::SUSPENSION.put(
-                &mut spec.experimental,
-                &wire::experimental::SuspensionSpec { after_ms },
-            );
+            spec.suspend_after_ms = after_ms;
             let mut out = Vec::new();
             let agent = Agent::<interpret::claude::Claude>::start(&spec, None, 1_000, &mut out);
             let mut claude = Self {
@@ -1974,10 +1965,7 @@ mod hosting {
     #[test]
     fn a_running_provider_subagent_holds_its_hosts_suspension() {
         let mut spec = spec(false, None);
-        wire::experimental::SUSPENSION.put(
-            &mut spec.experimental,
-            &wire::experimental::SuspensionSpec { after_ms: AFTER_MS },
-        );
+        spec.suspend_after_ms = AFTER_MS;
         let mut out = Vec::new();
         let agent = Agent::<Hosting>::start(&spec, None, 1_000, &mut out);
         let mut host = Host {

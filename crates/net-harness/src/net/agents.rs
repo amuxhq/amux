@@ -261,12 +261,12 @@ impl Net {
             .join("scripts")
             .join(format!("{name}.json"));
         let submission = text.map(|text| wire::PromptSubmission {
-            experimental: Default::default(),
             input_id: Uuid::new_v4().as_bytes().to_vec(),
             prompt: Some(PromptInput {
                 text: text.to_owned(),
                 attachments: Vec::new(),
             }),
+            ..Default::default()
         });
         let person = self.person(&agent.host).await?;
         let launching = self.launching(&host, Some((agent.kind, &script, agent.provider)))?;

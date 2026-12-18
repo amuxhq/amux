@@ -1,6 +1,5 @@
 //! `amux tunnel` and `amux forward`: TCP connections to ports on a paired
-//! device's loopback, from this machine, under the tunnels experiment on
-//! that device.
+//! device's loopback, from this machine.
 //!
 //! Each is a front end on the client's tunnels: stdin and stdout joined to
 //! one connection, a local port forwarded to one port there, or a SOCKS5
@@ -38,11 +37,7 @@ async fn tunnels_to(client: &client::Client, device: &str) -> Result<(Tunnels, S
 /// What a refused connection says, in words a developer can act on.
 fn refusal(error: &client::RpcError, device: &str) -> String {
     match error.code() {
-        Some(wire::ErrorCode::Unimplemented) => format!(
-            "{device} does not answer tunnels: switch the tunnels experiment on there, in \
-             Settings or with amux config set experiments.enabled '[\"tunnels\"]' (listing any \
-             others it runs)"
-        ),
+        Some(wire::ErrorCode::Unimplemented) => format!("{device} does not answer tunnels"),
         _ => error.to_string(),
     }
 }

@@ -199,23 +199,6 @@ pub fn settings_signed_out(theme: Theme) -> Shown {
     seen.into()
 }
 
-pub fn settings_applying(theme: Theme) -> Shown {
-    let mut seen = signed_in(theme);
-    settings(&mut seen);
-    let page = seen.app.screen().pages.settings.clone();
-    let lines = page.and_then(|page| page.settings);
-    let experiments = lines.map(|lines| lines.experiments).unwrap_or_default();
-    if let Some(line) = experiments.iter().find(|line| line.name == "suspension") {
-        let flip = line.switch.flip.clone();
-        if let Some(act) = flip.ready() {
-            let act = act.clone();
-            seen.app.press_stale(act);
-        }
-    }
-    seen.draw();
-    seen.into()
-}
-
 pub fn settings_nightly(theme: Theme) -> Shown {
     let mut seen = signed_in(theme);
     seen.here.change_settings(&wire::UpdateSettingsRequest {

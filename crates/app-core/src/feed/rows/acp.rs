@@ -24,9 +24,7 @@ pub(super) fn kind_of(
     use acp_item::Kind as Acp;
     let plain = |kind| (kind, None, false);
     match kind {
-        Acp::Prompt(prompt) if wire::experimental::continued(&prompt.experimental) => {
-            plain(continued())
-        }
+        Acp::Prompt(prompt) if prompt.continuation => plain(continued()),
         Acp::Prompt(_) => plain(RowKind::Prompt {
             text: chat_text(held, false),
             steered: false,

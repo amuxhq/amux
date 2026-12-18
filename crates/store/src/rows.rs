@@ -15,7 +15,6 @@ use std::collections::BTreeMap;
 use prost::Message as _;
 use rusqlite::{Connection, OptionalExtension, Row, params};
 
-use crate::experiments::SUSPENSION_1_RUNS;
 use crate::{
     AgentKey, AgentRow, Delivery, Introduction, Item, KnownDevice, Notification, RecentDirectories,
     Snapshot, StoreError, TrustedHost, Turn, decode_attachments, decode_keys, encode_attachments,
@@ -446,9 +445,6 @@ fn signed(value: u64) -> i64 {
 pub(crate) struct Rows<'a> {
     pub(crate) conn: &'a Connection,
     pub(crate) own_host: &'a [u8],
-    /// The `suspension/1` experiment's table is there: a row removed takes
-    /// its run with it.
-    pub(crate) suspension_1: bool,
 }
 
 impl Rows<'_> {
@@ -613,6 +609,31 @@ impl Rows<'_> {
                 "UPDATE agents SET experimental = ?3 WHERE origin_host = ?1 AND agent_id = ?2",
             )?
             .execute(params![agent.host, agent.agent, encode_experimental(map)])?;
+        Ok(changed > 0)
+    }
+
+    /// Whether an own row's workspace is still being made; false when absent.
+    pub(crate) fn is_creating(&self, agent: &AgentKey) -> Result<bool, StoreError> {
+        let creating: Option<i64> = self
+            .conn
+            .prepare_cached("SELECT creating FROM agents WHERE origin_host = ?1 AND agent_id = ?2")?
+            .query_row(params![agent.host, agent.agent], |row| row.get(0))
+            .optional()?;
+        Ok(creating.unwrap_or(0) != 0)
+    }
+
+    /// Targeted single-column update of `creating`; false when absent.
+    pub(crate) fn set_creating(
+        &self,
+        agent: &AgentKey,
+        creating: bool,
+    ) -> Result<bool, StoreError> {
+        let changed = self
+            .conn
+            .prepare_cached(
+                "UPDATE agents SET creating = ?3 WHERE origin_host = ?1 AND agent_id = ?2",
+            )?
+            .execute(params![agent.host, agent.agent, i64::from(creating)])?;
         Ok(changed > 0)
     }
 
@@ -804,48 +825,37 @@ impl Rows<'_> {
         self.conn
             .prepare_cached("DELETE FROM deliveries WHERE child_id = ?1")?
             .execute(params![agent.agent])?;
-        if self.suspension_1 && self.is_own(agent) {
-            self.put_run_start(&agent.agent, None)?;
-        }
         if self.is_own(agent) {
             crate::reviews::remove_agent(self, &agent.agent)?;
         }
         self.remove_notifications(&agent.agent)
     }
 
-    /// The incarnation an own agent's current run began at, from the
-    /// `suspension/1` table.
+    /// The incarnation an own agent's current run began at.
     pub(crate) fn run_start(&self, agent: &[u8]) -> Result<Option<u32>, StoreError> {
         Ok(self
             .conn
-            .prepare_cached(&format!(
-                "SELECT incarnation FROM {SUSPENSION_1_RUNS} WHERE agent_id = ?1"
-            ))?
-            .query_row(params![agent], |row| row.get::<_, u32>(0))
-            .optional()?)
+            .prepare_cached(
+                "SELECT run_incarnation FROM agents WHERE origin_host = ?1 AND agent_id = ?2",
+            )?
+            .query_row(params![self.own_host, agent], |row| {
+                row.get::<_, Option<u32>>(0)
+            })
+            .optional()?
+            .flatten())
     }
 
-    /// Writes an own agent's `suspension/1` run, or removes it.
+    /// Records the incarnation an own agent's current run began at, or clears it.
     pub(crate) fn put_run_start(
         &self,
         agent: &[u8],
         incarnation: Option<u32>,
     ) -> Result<(), StoreError> {
-        match incarnation {
-            Some(incarnation) => self
-                .conn
-                .prepare_cached(&format!(
-                    "INSERT INTO {SUSPENSION_1_RUNS} (agent_id, incarnation) VALUES (?1, ?2) \
-                     ON CONFLICT (agent_id) DO UPDATE SET incarnation = excluded.incarnation"
-                ))?
-                .execute(params![agent, incarnation])?,
-            None => self
-                .conn
-                .prepare_cached(&format!(
-                    "DELETE FROM {SUSPENSION_1_RUNS} WHERE agent_id = ?1"
-                ))?
-                .execute(params![agent])?,
-        };
+        self.conn
+            .prepare_cached(
+                "UPDATE agents SET run_incarnation = ?3 WHERE origin_host = ?1 AND agent_id = ?2",
+            )?
+            .execute(params![self.own_host, agent, incarnation])?;
         Ok(())
     }
 

@@ -179,10 +179,7 @@ fn a_childs_report_is_not_a_persons() {
 fn the_continuation_after_a_restart_is_nobodys() {
     let mut prompt = first_prompt(None);
     if let Some(bootstrap::Of::Prompt(submission)) = &mut prompt.of {
-        wire::experimental::CONTINUATION.put(
-            &mut submission.experimental,
-            &wire::experimental::SuspensionContinuation {},
-        );
+        submission.continuation = true;
     }
     assert!(!sent_by_a_person(Some(&prompt), None));
 }

@@ -1,18 +1,14 @@
-//! Starting an agent in a new workspace from another host, under the
-//! `workspaces/1` experiment and without it, across real daemons on a
-//! loopback link with real agents on the fakes. The desk holds a
-//! repository; the laptop asks for agents there. With the experiment the
-//! desk answers with the row at its final folder and makes the workspace
-//! after: a wt tree where wt is configured for the repository, a git
-//! worktree otherwise, and the laptop's replica carries the workspace.
-//! Without it a new workspace is the plain worktree it always was.
+//! Starting an agent in a new workspace from another host, across real
+//! daemons on a loopback link with real agents on the fakes. The desk holds a
+//! repository; the laptop asks for agents there. The desk answers with the
+//! row at its final folder and makes the workspace after: a wt tree where wt
+//! is configured for the repository, a git worktree otherwise.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use net_harness::{HostDecl, Net, NetOptions, PATIENCE, Topology, until};
 use node::Launch;
-use wire::experimental::{AgentWorkspace, WorkspaceKind};
 use wire::inventory_event;
 
 /// A `.wt.toml` with an environment and a start hook that records itself
@@ -46,15 +42,10 @@ fn topology(wt: bool) -> Topology {
         .link("desk", "laptop")
 }
 
-/// Every host runs the experiment when `on`, and each has a wt home of
-/// its own under `homes`.
-fn options(on: bool, homes: PathBuf) -> NetOptions {
+/// Each host has a wt home of its own under `homes`.
+fn options(homes: PathBuf) -> NetOptions {
     NetOptions {
         launch: Some(Arc::new(move |host: &str, launch: &mut Launch| {
-            if on {
-                launch.experiments =
-                    settings::experiments::Enabled::of(&[&settings::experiments::WORKSPACES]);
-            }
             launch.wt_home = Some(homes.join(host));
         })),
         ..NetOptions::default()
@@ -81,10 +72,6 @@ async fn create(net: &Net, name: &str) -> wire::Agent {
         })
         .await
         .unwrap()
-}
-
-fn entry(agent: &wire::Agent) -> Option<AgentWorkspace> {
-    wire::experimental::WORKSPACE.get(&agent.experimental)
 }
 
 /// The agent's row as `host`'s inventory lists it, once `done` holds for
@@ -120,28 +107,47 @@ async fn row_on(
         if done(&row) {
             Ok(row)
         } else {
-            Err(format!("{:?}", entry(&row)))
+            Err(format!("folder {} not ready", row.folder))
         }
     })
     .await
     .unwrap()
 }
 
-fn made(entry: Option<AgentWorkspace>) -> bool {
-    entry.is_some_and(|entry| !entry.creating)
+async fn made_on(net: &Net, host: &str, agent: &wire::Agent) -> wire::Agent {
+    let runtime = net.runtime(host).unwrap();
+    let key = store::AgentKey {
+        host: agent.host_id.clone(),
+        agent: agent.agent_id.clone(),
+    };
+    until("the worktree made", || {
+        let runtime = runtime.clone();
+        let key = key.clone();
+        async move {
+            let creating = runtime
+                .read_store(move |store| store.is_creating(&key).unwrap())
+                .await
+                .map_err(|error| error.to_string())?;
+            if creating {
+                Err("still creating".to_owned())
+            } else {
+                Ok(())
+            }
+        }
+    })
+    .await
+    .unwrap();
+    row_on(net, host, agent, "the worktree row", |_| true).await
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_new_worktree_from_another_host_is_answered_first_and_replicated_with_its_workspace() {
+async fn a_new_worktree_from_another_host_is_answered_first_and_replicated() {
     let homes = tempfile::tempdir().unwrap();
-    let net = Net::start_with(topology(false), options(true, homes.path().to_owned()))
+    let net = Net::start_with(topology(false), options(homes.path().to_owned()))
         .await
         .unwrap();
 
     let agent = create(&net, "fix-header").await;
-    let answered = entry(&agent).expect("the answer carries the workspace");
-    assert_eq!(answered.kind(), WorkspaceKind::Git);
-    assert!(answered.made_by_amux);
     let worktree = net
         .host("desk")
         .unwrap()
@@ -149,10 +155,7 @@ async fn a_new_worktree_from_another_host_is_answered_first_and_replicated_with_
         .join(node::WORKTREES)
         .join("site")
         .join("fix-header");
-    let on_desk = row_on(&net, "desk", &agent, "the worktree made", |row| {
-        made(entry(row))
-    })
-    .await;
+    let on_desk = made_on(&net, "desk", &agent).await;
     assert_eq!(
         Path::new(&agent.folder),
         // Canonical in its plain form, as amux writes a folder (on Windows
@@ -161,58 +164,8 @@ async fn a_new_worktree_from_another_host_is_answered_first_and_replicated_with_
         "answered at its final folder"
     );
     assert!(worktree.join("README.md").is_file());
-    let on_laptop = row_on(&net, "laptop", &agent, "the replica's workspace", |row| {
-        made(entry(row))
-    })
-    .await;
-    assert_eq!(entry(&on_laptop), entry(&on_desk));
-    println!(
-        "{} in {}: {:?}",
-        agent.name,
-        agent.folder,
-        entry(&on_laptop)
-    );
-
-    net.shutdown().await.unwrap();
-}
-
-/// The desk runs the experiment and the laptop does not: the laptop still
-/// keeps and serves the workspace the desk's row says, and a client of the
-/// laptop asking the desk what a delete takes is told the worktree goes.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_host_without_the_experiment_keeps_a_replicas_workspace_for_its_clients() {
-    let homes = tempfile::tempdir().unwrap();
-    let homes = homes.path().to_owned();
-    let options = NetOptions {
-        launch: Some(Arc::new(move |host: &str, launch: &mut Launch| {
-            if host == "desk" {
-                launch.experiments =
-                    settings::experiments::Enabled::of(&[&settings::experiments::WORKSPACES]);
-            }
-            launch.wt_home = Some(homes.join(host));
-        })),
-        ..NetOptions::default()
-    };
-    let net = Net::start_with(topology(false), options).await.unwrap();
-    assert!(
-        !net.runtime("laptop")
-            .unwrap()
-            .launch()
-            .experiments
-            .is_on(&settings::experiments::WORKSPACES)
-    );
-
-    let agent = create(&net, "fix-sidebar").await;
-    let on_desk = row_on(&net, "desk", &agent, "the worktree made", |row| {
-        made(entry(row))
-    })
-    .await;
-    let on_laptop = row_on(&net, "laptop", &agent, "the replica's workspace", |row| {
-        made(entry(row))
-    })
-    .await;
-    assert_eq!(on_laptop.experimental, on_desk.experimental);
-    assert_eq!(entry(&on_laptop).unwrap().kind(), WorkspaceKind::Git);
+    let on_laptop = row_on(&net, "laptop", &agent, "the replica", |_| true).await;
+    assert_eq!(on_laptop.folder, on_desk.folder);
 
     let preview = net
         .person("laptop")
@@ -225,7 +178,7 @@ async fn a_host_without_the_experiment_keeps_a_replicas_workspace_for_its_client
         .preview_delete()
         .await
         .expect("the desk previews the delete for the laptop's client")
-        .expect("the laptop runs the workspaces experiment");
+        .expect("preview_delete is implemented");
     assert!(
         preview.removes_workspace,
         "the laptop's client is told the worktree goes: {preview:?}"
@@ -240,13 +193,11 @@ async fn a_new_wt_tree_from_another_host_runs_its_agent_and_starts_the_tree() {
     use prost::Message as _;
 
     let homes = tempfile::tempdir().unwrap();
-    let net = Net::start_with(topology(true), options(true, homes.path().to_owned()))
+    let net = Net::start_with(topology(true), options(homes.path().to_owned()))
         .await
         .unwrap();
 
     let agent = create(&net, "fix-footer").await;
-    let answered = entry(&agent).expect("the answer carries the workspace");
-    assert_eq!(answered.kind(), WorkspaceKind::Wt);
     let tree = homes
         .path()
         .canonicalize()
@@ -256,11 +207,8 @@ async fn a_new_wt_tree_from_another_host_runs_its_agent_and_starts_the_tree() {
         .join("site")
         .join("fix-footer");
     assert_eq!(Path::new(&agent.folder), tree);
-    let on_laptop = row_on(&net, "laptop", &agent, "the tree made", |row| {
-        made(entry(row))
-    })
-    .await;
-    assert_eq!(entry(&on_laptop).unwrap().kind(), WorkspaceKind::Wt);
+    let on_laptop = row_on(&net, "laptop", &agent, "the tree replicated", |_| true).await;
+    assert_eq!(Path::new(&on_laptop.folder), tree);
     until("the start hook to run", || async {
         let ran = std::fs::read_to_string(tree.join(".wt/ran")).unwrap_or_default();
         if ran.contains("started") {
@@ -291,33 +239,6 @@ async fn a_new_wt_tree_from_another_host_runs_its_agent_and_starts_the_tree() {
     net.shutdown().await.unwrap();
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn without_the_experiment_a_new_workspace_from_another_host_is_a_plain_worktree() {
-    let homes = tempfile::tempdir().unwrap();
-    let net = Net::start_with(topology(true), options(false, homes.path().to_owned()))
-        .await
-        .unwrap();
-
-    let agent = create(&net, "fix-nav").await;
-    assert_eq!(entry(&agent), None);
-    let worktree = net
-        .host("desk")
-        .unwrap()
-        .data_dir
-        .join(node::WORKTREES)
-        .join("site")
-        .join("fix-nav");
-    assert_eq!(
-        Path::new(&agent.folder).canonicalize().unwrap(),
-        worktree.canonicalize().unwrap()
-    );
-    assert!(!homes.path().join("desk").join("trees").exists());
-    let on_laptop = row_on(&net, "laptop", &agent, "the replica", |_| true).await;
-    assert_eq!(entry(&on_laptop), None);
-
-    net.shutdown().await.unwrap();
-}
-
 /// The laptop deletes an agent on the desk whose worktree has work nobody
 /// committed, saying `discard`.
 async fn delete_from_laptop(net: &Net, agent: &wire::Agent, discard: bool) {
@@ -333,16 +254,13 @@ async fn delete_from_laptop(net: &Net, agent: &wire::Agent, discard: bool) {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_delete_from_another_host_discards_a_worktrees_changes_only_when_it_says_so() {
     let homes = tempfile::tempdir().unwrap();
-    let net = Net::start_with(topology(false), options(true, homes.path().to_owned()))
+    let net = Net::start_with(topology(false), options(homes.path().to_owned()))
         .await
         .unwrap();
     let mut agents = Vec::new();
     for name in ["keep-draft", "lose-draft"] {
         let agent = create(&net, name).await;
-        row_on(&net, "desk", &agent, "the worktree made", |row| {
-            made(entry(row))
-        })
-        .await;
+        made_on(&net, "desk", &agent).await;
         std::fs::write(Path::new(&agent.folder).join("draft.txt"), "draft\n").unwrap();
         agents.push(agent);
     }

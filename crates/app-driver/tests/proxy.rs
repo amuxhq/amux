@@ -19,12 +19,8 @@ use tokio::net::{TcpListener, TcpStream};
 
 fn options() -> NetOptions {
     NetOptions {
-        launch: Some(Arc::new(|host: &str, launch: &mut Launch| {
-            let mut enabled = vec![&settings::experiments::WORKSPACES];
-            if host == "desk" {
-                enabled.push(&settings::experiments::TUNNELS);
-            }
-            launch.experiments = settings::experiments::Enabled::of(&enabled);
+        launch: Some(Arc::new(|_host: &str, launch: &mut Launch| {
+            launch.experiments = settings::experiments::Enabled::of(&[]);
         })),
         ..NetOptions::default()
     }

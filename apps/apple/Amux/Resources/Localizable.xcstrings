@@ -8723,29 +8723,6 @@
         }
       }
     },
-    "Previews are turned off on %@": {
-      "comment": "English app copy. Used in apps/apple/Packages/AmuxShell/Sources/AmuxShell/CorePreview.swift.",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Previews are turned off on %@"
-          }
-        }
-      }
-    },
-    "Previews need Workspaces and Tunnels switched on in the device’s experiments.": {
-      "comment": "English app copy. Used in apps/apple/Packages/AmuxShell/Sources/AmuxShell/Shell.swift.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Previews need Workspaces and Tunnels switched on in the device’s experiments."
-          }
-        }
-      }
-    },
     "Previews only reach addresses on %@.": {
       "comment": "English app copy. Used in apps/apple/Packages/AmuxShell/Sources/AmuxShell/CorePreview.swift.",
       "localizations": {

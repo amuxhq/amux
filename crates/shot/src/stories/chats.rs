@@ -523,7 +523,7 @@ pub fn exited(theme: Theme) -> Shown {
     seen.here.say(&agent, "That's all, thanks.");
     seen.here
         .agent_does(&agent, &[text("You're welcome."), Step::Exit { code: 0 }]);
-    seen.w.settle();
+    seen.w.advance(5_000);
     seen.into()
 }
 

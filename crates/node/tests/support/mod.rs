@@ -308,12 +308,12 @@ pub fn copy_files(from: &Path, to: &Path) {
 /// A first prompt for a create or a resume.
 pub fn submission(id: &[u8], text: &str) -> PromptSubmission {
     PromptSubmission {
-        experimental: Default::default(),
         input_id: id.to_vec(),
         prompt: Some(PromptInput {
             text: text.to_owned(),
             attachments: Vec::new(),
         }),
+        ..Default::default()
     }
 }
 

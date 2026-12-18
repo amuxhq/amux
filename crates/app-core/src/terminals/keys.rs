@@ -1,7 +1,7 @@
 //! Keys as a view sends them: what the app's keyboard and the phone's key
 //! row type, with the key row's ⌃ armed for one key or locked.
 
-use wire::experimental::{TerminalInput, TerminalKey, TerminalKeyCode, terminal_input};
+use wire::{TerminalInput, TerminalKey, TerminalKeyCode, terminal_input};
 
 use super::{TerminalControlKey, TerminalKeyPress, TerminalNamedKey, TerminalRowKey};
 

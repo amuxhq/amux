@@ -73,11 +73,15 @@ message AgentSpec {
   // than guessing from the folder's name. Absent outside a repository and
   // after the first incarnation, whose facts the agent carries on.
   optional Checkout checkout = 18;
+  // How long an agent without a parent must have nothing to do, without a
+  // break, before it stops its provider process; the next message resumes it.
+  // Zero never suspends.
+  uint64 suspend_after_ms = 19;
   // What experiments tell the agent process, each entry keyed by an
-  // experiment's version (e.g. "suspension/1") and holding an encoded
-  // amux.experimental message. A process reads only the entries of the
-  // versions it implements and ignores every other key. The map is
-  // promised; its entries are not. Empty outside experiments.
+  // experiment's version and holding an encoded amux.experimental message.
+  // A process reads only the entries of the versions it implements and
+  // ignores every other key. The map is promised; its entries are not.
+  // Empty outside experiments.
   map<string, bytes> experimental = 1000;
 }
 

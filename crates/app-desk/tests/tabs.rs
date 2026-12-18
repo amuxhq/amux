@@ -7,7 +7,7 @@ use app_core::kit::{KeysTarget, Kind, Offer};
 use app_core::terminals::TerminalsAct;
 use app_core::{Act, FieldId, Page, Why};
 use app_desk::{DeskIntent, Shows, ToolsAct, ToolsView};
-use app_world::{World, experiments};
+use app_world::World;
 use ui_format::FileLink;
 use ui_state::AgentKey;
 use wire::ByteKey;
@@ -376,10 +376,10 @@ fn an_agent_that_asks_while_its_tools_have_the_window_brings_its_chat_back() {
     assert!(home.tools().wide, "the person may cover it again");
 }
 
-/// Somebody at the device the agents run on, which runs terminals.
+/// Somebody at the device the agents run on.
 fn with_terminals() -> Home {
     let mut w = World::new(1);
-    let studio = w.machine_running("studio", &[&experiments::TERMINALS]);
+    let studio = w.machine("studio");
     Home::start(w, studio, studio)
 }
 

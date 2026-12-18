@@ -209,6 +209,18 @@ impl AgentService for Agents {
         Ok(Response::new(resumed))
     }
 
+    async fn preview_delete(
+        &self,
+        request: Request<wire::PreviewDeleteRequest>,
+    ) -> Result<Response<wire::PreviewDeleteResponse>, Status> {
+        let caller = Caller::of(&request)?;
+        let runtime = self.runtime()?;
+        crate::changes::preview_delete(&*runtime, &caller, request.into_inner())
+            .await
+            .map(Response::new)
+            .map_err(status)
+    }
+
     async fn delete_agent(
         &self,
         request: Request<DeleteAgentRequest>,

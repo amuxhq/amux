@@ -23,7 +23,7 @@ use app_core::{
 };
 use app_desk::{DeskChanges, DeskConfig, DeskCore, DeskIntent, DeskScreen};
 use app_driver::Woken;
-use app_world::{Machine, World, experiments};
+use app_world::{Machine, World};
 use net_harness::{AgentDecl, FakeKind, HostDecl, Net, PATIENCE, Relay, Topology};
 use provider_fakes::script::Step;
 use ui_format::LineKind;
@@ -719,7 +719,7 @@ struct TerminalCloseOutcome {
 fn last_view_closed_at_prompt_and_during_job() {
     let world = {
         let mut w = World::new(1);
-        let studio = w.machine_running("studio", &[&experiments::TERMINALS]);
+        let studio = w.machine("studio");
         let agent = studio.agent("worker");
         let chat = studio.chat(&agent);
 
@@ -834,7 +834,6 @@ fn last_view_closed_at_prompt_and_during_job() {
         let topology = Topology::new()
             .host_decl(HostDecl {
                 name: "desk".to_owned(),
-                experiments: vec!["terminals".to_owned()],
                 ..HostDecl::default()
             })
             .agent(

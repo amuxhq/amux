@@ -190,7 +190,7 @@ pub struct AgentRow {
     /// The registry owns it; a replica copies its origin's.
     pub native: Option<wire::NativeChild>,
     /// What the row says to everyone under each experiment, by version
-    /// (`workspaces/1`), as the wire's `Agent.experimental` carries it. The
+    /// (`sample/1`), as the wire's `Agent.experimental` carries it. The
     /// store never decodes an entry. A replica's is its origin's, replaced
     /// whole by [`Sqlite::put_agent`] whatever this host runs; an own row's
     /// is written by the experiments this host runs, with

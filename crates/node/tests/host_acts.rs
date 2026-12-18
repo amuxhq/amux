@@ -166,15 +166,6 @@ impl Host {
         wire::file_service_client(served_as(&self.runtime, served, calling))
     }
 
-    /// The workspaces experiment's service as `who` reaches it.
-    pub fn workspaces(
-        &self,
-        who: Who,
-    ) -> wire::experimental::workspaces1_client::Workspaces1Client<InMemory> {
-        let (served, calling) = self.reached_by(who);
-        wire::experimental::workspaces1_client(served_as(&self.runtime, served, calling))
-    }
-
     /// Where `who` reaches this host, and as whom.
     fn reached_by(&self, who: Who) -> (Served, Calling) {
         let here = self.runtime.host();
@@ -982,17 +973,12 @@ async fn a_delete_preview_is_answered_to_whoever_may_delete() {
         mine.push(setup.agent(&format!("{who:?}").to_lowercase(), parent, false));
     }
     let stranger = setup.agent("stranger", None, false);
-    let host = setup
-        .start_with(|options| {
-            options.launch.experiments =
-                ::settings::experiments::Enabled::of(&[&::settings::experiments::WORKSPACES]);
-        })
-        .await;
+    let host = setup.start().await;
     let preview = |who: Who, agent: uuid::Uuid| {
-        let mut workspaces = host.workspaces(who);
+        let mut agents = host.agents(who);
         async move {
-            workspaces
-                .preview_delete(wire::experimental::WorkspacesPreviewDeleteRequest {
+            agents
+                .preview_delete(wire::PreviewDeleteRequest {
                     agent_id: agent.as_bytes().to_vec(),
                 })
                 .await
@@ -1000,11 +986,6 @@ async fn a_delete_preview_is_answered_to_whoever_may_delete() {
         }
     };
     for (who, agent) in EVERYONE.into_iter().zip(mine) {
-        if who == Who::AgentHere {
-            let refused = preview(who, agent).await.unwrap_err();
-            assert_eq!(refused.code(), Code::Unimplemented, "{refused:?}");
-            continue;
-        }
         let answer = preview(who, agent)
             .await
             .unwrap_or_else(|status| panic!("{who:?}: {status:?}"));

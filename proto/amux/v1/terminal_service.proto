@@ -1,82 +1,89 @@
 syntax = "proto3";
 
-package amux.experimental;
+package amux.v1;
 
 import "amux/v1/records.proto";
+import "amux/v1/terminal.proto";
 
-// The terminals experiment, at version terminals/1: shells a person runs in
-// an agent's workspace, emulated on the workspace's device and drawn by any
-// client as a grid of styled cells.
+// Shells a person runs in a folder on a host, emulated on that host and drawn
+// by any client as a grid of styled cells.
 //
-// Like every amux.experimental file, it keeps none of amux.v1's promises;
-// see workspaces.proto. Every message and enum here is named for the
-// experiment, since the package is shared by every experiment.
-//
-// A terminal belongs to one workspace. Clients name the workspace by an
-// agent in it; the host resolves a provider subagent without a workspace of
-// its own to its parent's. Each terminal runs in a process of its own on the
-// host (`amux internal terminal <dir>`), which owns the shell, the emulator
-// and everything it shows, and outlives a daemon restart. The daemon pipes a
-// client's Attach call to that process's socket unread: the frames below
-// are the same messages on the socket and on the call.
+// A terminal belongs to one folder (workspace) on its host. Clients address
+// calls by `folder` (tilde expanded; empty addresses the host's home
+// directory). Each terminal runs in a process of its own on the host
+// (`amux internal terminal <dir>`), which owns the shell, the emulator and
+// everything it shows, and outlives a daemon restart. The daemon pipes a
+// client's AttachTerminal call to that process's socket unread: the frames
+// below are the same messages on the socket and on the call.
 
-// A host service, answered by the workspace's device, only for persons, and
-// only while the host runs the experiment; anything else is answered
-// UNIMPLEMENTED or refused (PERMISSION_DENIED for an agent caller).
-service Terminals1 {
-  // The terminals of the agent's workspace, each with what a list shows:
-  // the whole list first, then the whole list again on every change.
-  rpc FollowTerminals(TerminalFollowRequest) returns (stream TerminalList);
-  // Starts a terminal in the workspace's root, in the person's shell.
-  rpc CreateTerminal(TerminalCreateRequest) returns (TerminalSummary);
+// A host service, answered by hosts that run agents, only for persons; an
+// agent caller is refused with PERMISSION_DENIED and an agentless host does
+// not mount the service.
+service TerminalService {
+  // The terminals of `folder`, each with what a list shows: the whole list
+  // first, then the whole list again on every change.
+  rpc FollowTerminals(FollowTerminalsRequest) returns (stream FollowTerminalsResponse);
+  // Starts a terminal in `folder`, in the person's shell.
+  rpc CreateTerminal(CreateTerminalRequest) returns (CreateTerminalResponse);
   // Ends a terminal, killing what runs in it.
-  rpc EndTerminal(TerminalRequest) returns (TerminalEndResponse);
+  rpc EndTerminal(EndTerminalRequest) returns (EndTerminalResponse);
   // Closes a terminal the caller has no view of, as closing its last view on
   // purpose does: it ends if its shell waits at its prompt and no view is
   // attached, both looked at as it ends, and is left alone otherwise. Every
   // answer is a success. A caller that hears none must not ask again: the
   // shell may be at work by then.
-  rpc CloseTerminal(TerminalCloseRequest) returns (TerminalCloseResponse);
+  rpc CloseTerminal(CloseTerminalRequest) returns (CloseTerminalResponse);
   // Names a terminal; an empty name goes back to the derived one.
-  rpc RenameTerminal(TerminalRenameRequest) returns (TerminalSummary);
+  rpc RenameTerminal(RenameTerminalRequest) returns (RenameTerminalResponse);
   // A view: the first message is `open`; the host answers with frames until
   // either side ends the call. Ending the call is leaving the view.
-  rpc AttachTerminal(stream TerminalClientMessage) returns (stream TerminalHostMessage);
+  rpc AttachTerminal(stream AttachTerminalRequest) returns (stream AttachTerminalResponse);
   // Captures a command's output, rows or the screen as an attachment the
   // agent can read, written on the agent's host for the person to send.
-  rpc CaptureTerminal(TerminalCaptureRequest) returns (TerminalCaptureResponse);
+  rpc CaptureTerminal(CaptureTerminalRequest) returns (CaptureTerminalResponse);
 }
 
-message TerminalFollowRequest {
-  bytes agent_id = 1;
+message FollowTerminalsRequest {
+  // The folder whose terminals to follow, as a path on this host (tilde
+  // expanded); empty addresses the host's home directory.
+  string folder = 1;
 }
 
-message TerminalList {
+message FollowTerminalsResponse {
   // Oldest first, so a terminal keeps its place in a list.
   repeated TerminalSummary terminals = 1;
 }
 
-message TerminalCreateRequest {
-  bytes agent_id = 1;
+message CreateTerminalRequest {
+  // The folder to start the terminal in (tilde expanded); empty addresses the
+  // host's home directory.
+  string folder = 1;
   // The size of the view that will open it first.
   TerminalSize size = 2;
+  // Optional own agent this terminal was opened from, recorded as opener
+  // metadata for push notifications. Absent for standalone device terminals.
+  optional bytes agent_id = 3;
 }
 
-message TerminalRequest {
-  bytes agent_id = 1;
+message CreateTerminalResponse {
+  TerminalSummary terminal = 1;
+}
+
+message EndTerminalRequest {
+  string folder = 1;
   string terminal_id = 2;
 }
 
-message TerminalEndResponse {
+message EndTerminalResponse {
   bool ended = 1;
 }
 
-message TerminalCloseRequest {
-  bytes agent_id = 1;
+message CloseTerminalRequest {
+  string folder = 1;
   string terminal_id = 2;
 }
 
-message TerminalCloseResponse {
+message CloseTerminalResponse {
   TerminalClosed closed = 1;
 }
 
@@ -87,15 +94,19 @@ enum TerminalClosed {
   TERMINAL_CLOSED_ENDED = 1;
   // It runs a command or a view of it is open, so it lives on.
   TERMINAL_CLOSED_KEPT = 2;
-  // It had ended, or was ending, before the call: the workspace has no such
+  // It had ended, or was ending, before the call: the folder has no such
   // terminal.
   TERMINAL_CLOSED_GONE = 3;
 }
 
-message TerminalRenameRequest {
-  bytes agent_id = 1;
+message RenameTerminalRequest {
+  string folder = 1;
   string terminal_id = 2;
   string name = 3;
+}
+
+message RenameTerminalResponse {
+  TerminalSummary terminal = 1;
 }
 
 message TerminalSize {
@@ -148,7 +159,7 @@ enum TerminalState {
 
 // A view's messages. The first is `open`; any other first message ends the
 // call with INVALID_ARGUMENT.
-message TerminalClientMessage {
+message AttachTerminalRequest {
   oneof of {
     TerminalOpen open = 1;
     // The frame (or rows) the view has applied: the host sends the next
@@ -176,9 +187,9 @@ message TerminalClientMessage {
 }
 
 message TerminalOpen {
-  // The agent the view was opened from; the daemon checks the terminal is
-  // in its workspace.
-  bytes agent_id = 1;
+  // The folder the terminal belongs to (tilde expanded); empty addresses the
+  // host's home directory.
+  string folder = 1;
   string terminal_id = 2;
   TerminalSize size = 3;
   TerminalAppearance appearance = 4;
@@ -188,6 +199,9 @@ message TerminalOpen {
   // than being opened by the person: it goes in below the views there, so
   // it takes the size from nobody.
   bool again = 6;
+  // Optional own agent this view was opened from, recorded as opener metadata
+  // for push notifications.
+  optional bytes agent_id = 7;
 }
 
 enum TerminalAppearance {
@@ -254,7 +268,7 @@ enum TerminalKeyCode {
 
 // Modifier bits of TerminalKey.mods and TerminalMouse.mods.
 enum TerminalMod {
-  TERMINAL_MOD_NONE = 0;
+  TERMINAL_MOD_UNSPECIFIED = 0;
   TERMINAL_MOD_SHIFT = 1;
   TERMINAL_MOD_CTRL = 2;
   TERMINAL_MOD_ALT = 4;
@@ -279,7 +293,7 @@ enum TerminalMouseAction {
 }
 
 enum TerminalMouseButton {
-  TERMINAL_MOUSE_BUTTON_NONE = 0;
+  TERMINAL_MOUSE_BUTTON_UNSPECIFIED = 0;
   TERMINAL_MOUSE_BUTTON_LEFT = 1;
   TERMINAL_MOUSE_BUTTON_MIDDLE = 2;
   TERMINAL_MOUSE_BUTTON_RIGHT = 3;
@@ -295,7 +309,7 @@ message TerminalFetchRows {
   uint32 count = 3;
 }
 
-message TerminalHostMessage {
+message AttachTerminalResponse {
   oneof of {
     TerminalFrame frame = 1;
     TerminalRows rows = 2;
@@ -341,80 +355,6 @@ message TerminalFrame {
   TerminalSummary summary = 14;
 }
 
-message TerminalRow {
-  // The row on the screen, from the top; for TerminalRows, the row of the
-  // history.
-  uint64 y = 1;
-  // The row's cells from the left; cells after the last run are blank in
-  // the default style.
-  repeated TerminalRun runs = 2;
-  // The row continues on the next: the two are one line soft-wrapped.
-  bool wrapped = 3;
-  // The row starts a command's prompt.
-  optional TerminalCommandMark mark = 4;
-}
-
-// Cells in a row, one style.
-message TerminalRun {
-  string text = 1;
-  uint32 style = 2;
-  TerminalRunKind kind = 3;
-}
-
-enum TerminalRunKind {
-  // Each Unicode scalar of the text is one cell.
-  TERMINAL_RUN_KIND_NARROW = 0;
-  // The text is one character of several scalars, in one cell.
-  TERMINAL_RUN_KIND_CLUSTER = 1;
-  // The text is one character two cells wide.
-  TERMINAL_RUN_KIND_WIDE = 2;
-  // One blank cell at a soft-wrapped row's end, left because the wide
-  // character after it did not fit: it holds no character, so the line's
-  // text and the cursor's moves skip it.
-  TERMINAL_RUN_KIND_SPACER = 3;
-}
-
-message TerminalStyle {
-  uint32 id = 1;
-  // Absent: the terminal's default colour.
-  TerminalColor fg = 2;
-  TerminalColor bg = 3;
-  TerminalColor underline_color = 4;
-  // TERMINAL_STYLE_FLAG_* bits.
-  uint32 flags = 5;
-  TerminalUnderline underline = 6;
-}
-
-message TerminalColor {
-  oneof of {
-    // An index into the 256-colour palette: 0–15 are the ANSI colours,
-    // which each view draws in its own theme.
-    uint32 palette = 1;
-    // 0xRRGGBB.
-    uint32 rgb = 2;
-  }
-}
-
-enum TerminalStyleFlag {
-  TERMINAL_STYLE_FLAG_NONE = 0;
-  TERMINAL_STYLE_FLAG_BOLD = 1;
-  TERMINAL_STYLE_FLAG_ITALIC = 2;
-  TERMINAL_STYLE_FLAG_FAINT = 4;
-  TERMINAL_STYLE_FLAG_BLINK = 8;
-  TERMINAL_STYLE_FLAG_INVERSE = 16;
-  TERMINAL_STYLE_FLAG_INVISIBLE = 32;
-  TERMINAL_STYLE_FLAG_STRIKETHROUGH = 64;
-}
-
-enum TerminalUnderline {
-  TERMINAL_UNDERLINE_NONE = 0;
-  TERMINAL_UNDERLINE_SINGLE = 1;
-  TERMINAL_UNDERLINE_DOUBLE = 2;
-  TERMINAL_UNDERLINE_CURLY = 3;
-  TERMINAL_UNDERLINE_DOTTED = 4;
-  TERMINAL_UNDERLINE_DASHED = 5;
-}
-
 message TerminalCursor {
   uint32 x = 1;
   uint32 y = 2;
@@ -423,9 +363,10 @@ message TerminalCursor {
 }
 
 enum TerminalCursorShape {
-  TERMINAL_CURSOR_SHAPE_BLOCK = 0;
-  TERMINAL_CURSOR_SHAPE_BAR = 1;
-  TERMINAL_CURSOR_SHAPE_UNDERLINE = 2;
+  TERMINAL_CURSOR_SHAPE_UNSPECIFIED = 0;
+  TERMINAL_CURSOR_SHAPE_BLOCK = 1;
+  TERMINAL_CURSOR_SHAPE_BAR = 2;
+  TERMINAL_CURSOR_SHAPE_UNDERLINE = 3;
 }
 
 message TerminalPoint {
@@ -455,16 +396,6 @@ message TerminalViewState {
   uint32 views = 3;
 }
 
-// A command, on the row its prompt starts.
-message TerminalCommandMark {
-  // The command line, when the shell reported it.
-  string command = 1;
-  // Absent while it runs, or when the shell did not say.
-  optional int32 exit_code = 2;
-  // Absent while it runs.
-  optional uint64 duration_ms = 3;
-}
-
 message TerminalRows {
   uint64 generation = 1;
   // Rows beyond the history's end are left out.
@@ -487,17 +418,19 @@ message TerminalExited {
   optional int32 exit_code = 1;
 }
 
-message TerminalCaptureRequest {
-  bytes agent_id = 1;
+message CaptureTerminalRequest {
+  string folder = 1;
   string terminal_id = 2;
+  // The own agent to write the captured attachment/blob for.
+  bytes agent_id = 3;
   oneof what {
     // The command whose mark is on this history row: its command line and
     // its output.
-    uint64 command_row = 3;
+    uint64 command_row = 4;
     // History rows, first to last inclusive.
-    TerminalRowRange rows = 4;
+    TerminalRowRange rows = 5;
     // What the screen shows.
-    bool screen = 5;
+    bool screen = 6;
   }
 }
 
@@ -506,29 +439,16 @@ message TerminalRowRange {
   uint64 last = 2;
 }
 
-message TerminalCaptureResponse {
-  // Text for the agent to read, or a file when it is long; it carries a
-  // TerminalCapture under `experimental["terminals/1"]`.
-  amux.v1.Attachment attachment = 1;
-}
-
-// What a captured attachment says it is, as
-// `Attachment.experimental["terminals/1"]` carries it, so a client can draw
-// it as a terminal card.
-message TerminalCapture {
-  string command = 1;
-  optional int32 exit_code = 2;
-  optional uint64 duration_ms = 3;
-  string cwd = 4;
-  // The last rows of the output, in their styles, for the card.
-  repeated TerminalRow tail = 5;
-  repeated TerminalStyle styles = 6;
+message CaptureTerminalResponse {
+  // Text for the agent to read, or a file when it is long; carries
+  // `terminal_capture` so clients draw it as a terminal card.
+  Attachment attachment = 1;
 }
 
 // The terminal process's side of its directory: what the daemon writes to
 // start it (`<dir>/spec`).
 message TerminalSpec {
-  // The workspace's root, where the shell starts.
+  // The folder where the shell starts.
   string root = 1;
   // The shell to run; empty for the person's login shell.
   string shell = 2;
@@ -558,7 +478,7 @@ message TerminalControlRequest {
     // Ends the terminal.
     bool end = 2;
     string rename = 3;
-    TerminalCaptureRequest capture = 4;
+    CaptureTerminalRequest capture = 4;
     // Ends the terminal if it waits at its prompt with no view.
     bool close = 5;
   }

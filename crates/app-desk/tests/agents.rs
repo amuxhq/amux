@@ -7,7 +7,7 @@ use app_core::fleet::{AgentQuestion, Change, FleetAct, NotDone};
 use app_core::kit::{Effect, Kind, Words};
 use app_core::{Act, FieldId, Offer, RowState, SectionKind, SettleTurn, Why};
 use app_desk::DeskIntent;
-use app_world::{Held, World, experiments};
+use app_world::{Held, World};
 use ui_state::{AgentKey, DeleteWarning};
 use wire::{AgentNameProblem, ByteKey, Filing};
 
@@ -627,8 +627,7 @@ fn rename_in_a_message_with_no_name_asks_for_one() {
 /// not committed.
 fn settled_in_a_workspace(left: Option<&str>) -> (Home, AgentKey, PathBuf) {
     let mut w = World::new(1);
-    let running = [&experiments::WORKSPACES];
-    let studio = w.machine_running("studio", &running);
+    let studio = w.machine("studio");
     let laptop = w.machine("laptop");
     w.pair(studio, laptop);
     studio.repo("shop");

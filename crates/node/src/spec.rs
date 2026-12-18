@@ -336,25 +336,15 @@ pub fn build(launch: &Launch, at: Incarnation<'_>) -> Result<AgentSpec, Registry
         fork: at.fork,
         // The create reads it, off the async workers.
         checkout: None,
-        experimental: experimental(launch, parentless),
+        // A child already ends itself after its work, so only parentless
+        // agents suspend when idle.
+        suspend_after_ms: if parentless {
+            launch.agent.suspend_after.after_ms()
+        } else {
+            0
+        },
+        experimental: BTreeMap::new(),
     })
-}
-
-/// What experiments tell the agent process, each under its version, while
-/// it is on: for suspension, how long an agent without a parent waits with
-/// nothing to do before it suspends. A child already ends itself after its
-/// work, so it is told nothing.
-fn experimental(launch: &Launch, parentless: bool) -> BTreeMap<String, Vec<u8>> {
-    let mut map = BTreeMap::new();
-    if parentless && launch.experiments.is_on(&settings::experiments::SUSPENSION) {
-        wire::experimental::SUSPENSION.put(
-            &mut map,
-            &wire::experimental::SuspensionSpec {
-                after_ms: launch.suspension.after_ms(),
-            },
-        );
-    }
-    map
 }
 
 fn millis(secs: u64) -> u32 {
@@ -477,12 +467,12 @@ mod tests {
     }
 
     /// Only an agent without a parent is told when to suspend, and only
-    /// while the experiment is on: off, the spec is what it always was.
+    /// An agent without a parent gets `[agent] suspend_after` (0 when off);
+    /// a child never suspends.
     #[test]
-    fn an_agent_without_a_parent_is_told_when_to_suspend_while_the_experiment_is_on() {
+    fn an_agent_without_a_parent_is_told_when_to_suspend() {
         use std::time::Duration;
 
-        use settings::experiments::{Enabled, SUSPENSION};
         let resolved = resolve(Kind::Claude, "claude", &AgentSettings::NONE, &[]);
         let spec = |launch: &Launch, parent: Option<AgentRef>| {
             build(
@@ -503,23 +493,13 @@ mod tests {
             )
             .unwrap()
         };
-        let mut launch = Launch {
-            experiments: Enabled::of(&[&SUSPENSION]),
-            ..Launch::default()
-        };
-        launch.suspension.after = Duration::from_secs(300);
+        let mut launch = Launch::default();
+        launch.agent.suspend_after = settings::SuspendAfter(Duration::from_secs(300));
         let parentless = spec(&launch, None);
-        assert_eq!(
-            wire::experimental::SUSPENSION.get(&parentless.experimental),
-            Some(wire::experimental::SuspensionSpec { after_ms: 300_000 })
-        );
-        assert!(
-            spec(&launch, Some(AgentRef::default()))
-                .experimental
-                .is_empty()
-        );
-        launch.experiments = Enabled::none();
-        assert!(spec(&launch, None).experimental.is_empty());
+        assert_eq!(parentless.suspend_after_ms, 300_000);
+        assert_eq!(spec(&launch, Some(AgentRef::default())).suspend_after_ms, 0);
+        launch.agent.suspend_after = settings::SuspendAfter::OFF;
+        assert_eq!(spec(&launch, None).suspend_after_ms, 0);
     }
 
     /// A launch that knows one ACP agent, `mine`, whose program is in a

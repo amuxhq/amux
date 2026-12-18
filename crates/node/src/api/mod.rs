@@ -10,6 +10,7 @@ mod caller;
 mod entry;
 mod host {
     pub(super) mod agents;
+    #[cfg(test)]
     pub(super) mod changes;
     pub(super) mod files;
     pub(super) mod offers;
@@ -42,7 +43,6 @@ pub(crate) fn routes(runtime: &Weak<ProfileRuntime>, entry: Entry) -> RoutesBuil
     }
     host::agents::mount(&mut routes, runtime, entry);
     host::offers::mount(&mut routes, runtime, entry);
-    host::changes::mount(&mut routes, runtime, entry);
     host::files::mount(&mut routes, runtime);
     host::reviews::mount(&mut routes, runtime);
     host::terminals::mount(&mut routes, runtime, entry);

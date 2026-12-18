@@ -4,6 +4,7 @@ pub mod experiments;
 
 use std::fmt;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -176,6 +177,124 @@ pub struct DiscoverySettings {
     pub scope: String,
 }
 
+/// How long an idle parentless agent waits before stopping its provider
+/// process; the next message resumes it. Zero (`"0"` or `"off"`) disables
+/// suspension.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SuspendAfter(pub Duration);
+
+impl SuspendAfter {
+    /// The delay when the config gives none (30 minutes).
+    pub const DEFAULT: Self = Self(Duration::from_secs(30 * 60));
+
+    /// Never suspend idle agents.
+    pub const OFF: Self = Self(Duration::ZERO);
+
+    /// Parses `"off"`, `"0"`, or a human duration such as `"30m"`, `"1h 30m"`,
+    /// `"90s"`, or `"1500ms"`.
+    pub fn parse(text: &str) -> Result<Self, String> {
+        let trimmed = text.trim();
+        if trimmed.eq_ignore_ascii_case("off") || trimmed == "0" {
+            return Ok(Self::OFF);
+        }
+        parse_duration(trimmed).map(Self)
+    }
+
+    /// The delay in milliseconds, as `AgentSpec.suspend_after_ms` carries it
+    /// (`0` never suspends).
+    pub fn after_ms(self) -> u64 {
+        u64::try_from(self.0.as_millis()).unwrap_or(u64::MAX)
+    }
+}
+
+impl Default for SuspendAfter {
+    fn default() -> Self {
+        Self::DEFAULT
+    }
+}
+
+impl fmt::Display for SuspendAfter {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if self.0.is_zero() {
+            return f.write_str("off");
+        }
+        if self.0.subsec_nanos() != 0 {
+            return write!(f, "{}ms", self.0.as_millis());
+        }
+        let secs = self.0.as_secs();
+        if secs.is_multiple_of(3600) {
+            write!(f, "{}h", secs / 3600)
+        } else if secs.is_multiple_of(60) {
+            write!(f, "{}m", secs / 60)
+        } else {
+            write!(f, "{secs}s")
+        }
+    }
+}
+
+impl Serialize for SuspendAfter {
+    fn serialize<S: serde::Serializer>(
+        &self,
+        serializer: S,
+    ) -> std::result::Result<S::Ok, S::Error> {
+        serializer.serialize_str(&self.to_string())
+    }
+}
+
+impl<'de> Deserialize<'de> for SuspendAfter {
+    fn deserialize<D: serde::Deserializer<'de>>(
+        deserializer: D,
+    ) -> std::result::Result<Self, D::Error> {
+        let text = String::deserialize(deserializer)?;
+        SuspendAfter::parse(&text).map_err(serde::de::Error::custom)
+    }
+}
+
+fn parse_duration(text: &str) -> Result<Duration, String> {
+    let mut total = Duration::ZERO;
+    let mut rest = text.trim();
+    if rest.is_empty() {
+        return Err("it is empty".to_owned());
+    }
+    while !rest.is_empty() {
+        let digits = rest
+            .find(|c: char| !c.is_ascii_digit())
+            .unwrap_or(rest.len());
+        if digits == 0 {
+            return Err(format!("{text:?} does not start each part with a number"));
+        }
+        let number: u64 = rest[..digits]
+            .parse()
+            .map_err(|_| format!("{text:?} has a number too large"))?;
+        rest = rest[digits..].trim_start();
+        let letters = rest
+            .find(|c: char| !c.is_ascii_alphabetic())
+            .unwrap_or(rest.len());
+        let unit = match &rest[..letters] {
+            "ms" | "msec" | "millis" => Duration::from_millis(1),
+            "s" | "sec" | "secs" | "second" | "seconds" => Duration::from_secs(1),
+            "m" | "min" | "mins" | "minute" | "minutes" => Duration::from_secs(60),
+            "h" | "hr" | "hrs" | "hour" | "hours" => Duration::from_secs(60 * 60),
+            "d" | "day" | "days" => Duration::from_secs(24 * 60 * 60),
+            "" => return Err(format!("{text:?} gives a number without its unit")),
+            unit => {
+                return Err(format!(
+                    "{text:?} has a unit this build does not know: {unit}"
+                ));
+            }
+        };
+        let part = u32::try_from(number)
+            .ok()
+            .and_then(|number| unit.checked_mul(number))
+            .ok_or_else(|| format!("{text:?} is too long"))?;
+        total = total
+            .checked_add(part)
+            .ok_or_else(|| format!("{text:?} is too long"))?;
+        rest = rest[letters..].trim_start();
+    }
+    Ok(total)
+}
+
 /// What each agent process is started with, copied into its spec at spawn.
 /// A change affects the next spawn or resume, never a running agent.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -192,6 +311,10 @@ pub struct AgentSettings {
     /// segments it keeps. Basis: 2–4 MB, enough to replay recent history
     /// into a dump without keeping a second transcript.
     pub facts_ring_mib: u64,
+    /// How long an idle parentless agent waits before stopping its provider
+    /// process; the next message resumes it. `"0"` or `"off"` disables
+    /// suspension.
+    pub suspend_after: SuspendAfter,
 }
 
 impl Default for AgentSettings {
@@ -200,6 +323,7 @@ impl Default for AgentSettings {
             grace_secs: 300,
             drain_secs: 300,
             facts_ring_mib: 4,
+            suspend_after: SuspendAfter::DEFAULT,
         }
     }
 }
@@ -1059,10 +1183,12 @@ mod tests {
         assert_eq!(defaults.agent, AgentSettings::default());
         assert_eq!(defaults.agent.grace_secs, 300);
         assert_eq!(defaults.agent.drain_secs, 300);
+        assert_eq!(defaults.agent.suspend_after, SuspendAfter::DEFAULT);
+        assert_eq!(defaults.agent.suspend_after.after_ms(), 30 * 60 * 1000);
 
         let set = installation(
             "[discovery]\nscope = \"rearchitect\"\n\
-             [agent]\ngrace_secs = 60\ndrain_secs = 30\nfacts_ring_mib = 2\n",
+             [agent]\ngrace_secs = 60\ndrain_secs = 30\nfacts_ring_mib = 2\nsuspend_after = \"5m\"\n",
         )
         .unwrap();
         assert_eq!(set.discovery.scope, "rearchitect");
@@ -1072,8 +1198,35 @@ mod tests {
                 grace_secs: 60,
                 drain_secs: 30,
                 facts_ring_mib: 2,
+                suspend_after: SuspendAfter(Duration::from_secs(300)),
             }
         );
+
+        let off = installation("[agent]\nsuspend_after = \"off\"\n").unwrap();
+        assert_eq!(off.agent.suspend_after.after_ms(), 0);
+        let zero = installation("[agent]\nsuspend_after = \"0\"\n").unwrap();
+        assert_eq!(zero.agent.suspend_after.after_ms(), 0);
+        for (text, secs) in [
+            ("30m", 30 * 60),
+            ("90s", 90),
+            ("1h30m", 90 * 60),
+            ("1h 30m", 90 * 60),
+            ("2 hours", 2 * 3600),
+            ("1d", 86_400),
+        ] {
+            assert_eq!(
+                SuspendAfter::parse(text),
+                Ok(SuspendAfter(Duration::from_secs(secs))),
+                "{text}"
+            );
+        }
+        assert_eq!(
+            SuspendAfter::parse("1500ms"),
+            Ok(SuspendAfter(Duration::from_millis(1500)))
+        );
+        for bad in ["", "soon", "m", "30", "30 fortnights", "-5m", "1.5h"] {
+            assert!(SuspendAfter::parse(bad).is_err(), "{bad:?} reads");
+        }
     }
 
     #[test]

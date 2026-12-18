@@ -17,7 +17,7 @@ use std::io;
 use std::path::Path;
 
 use prost::Message;
-use wire::experimental::TerminalSpec;
+use wire::TerminalSpec;
 
 /// The spec the daemon writes before starting the process.
 pub const SPEC: &str = "spec";

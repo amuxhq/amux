@@ -1,4 +1,4 @@
-use wire::experimental::{TerminalState as Running, TerminalSummary};
+use wire::{TerminalState as Running, TerminalSummary};
 
 use super::keys::KeyRow;
 use super::rules::offered;

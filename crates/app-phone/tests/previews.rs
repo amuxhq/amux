@@ -6,7 +6,7 @@ use app_core::kit::{Effect, Input, ProxySaid};
 use app_core::previews::{PageTo, PreviewsAct};
 use app_core::{Act, Tool};
 use app_phone::{PhoneConfig, PhoneCore, PhonePage};
-use app_world::{World, experiments};
+use app_world::World;
 
 use crate::support::Pocket;
 
@@ -14,8 +14,7 @@ use crate::support::Pocket;
 /// chat of one of them open.
 fn browsing(config: PhoneConfig) -> (Pocket, ui_state::AgentKey) {
     let mut w = World::new(1);
-    let running = [&experiments::WORKSPACES, &experiments::TUNNELS];
-    let studio = w.machine_running("studio", &running);
+    let studio = w.machine("studio");
     let phone = w.phone("phone");
     w.pair(phone, studio);
     let app = w.attach_with::<PhoneCore>(phone, config.clone());

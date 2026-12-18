@@ -596,12 +596,12 @@ pub fn prompt(kind: Kind, id: &[u8], text: &str) -> Input {
 pub fn bootstrap(id: &[u8], text: &str) -> wire::Bootstrap {
     wire::Bootstrap {
         of: Some(wire::bootstrap::Of::Prompt(wire::PromptSubmission {
-            experimental: Default::default(),
             input_id: id.to_vec(),
             prompt: Some(PromptInput {
                 text: text.to_owned(),
                 ..Default::default()
             }),
+            ..Default::default()
         })),
         ..Default::default()
     }

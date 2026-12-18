@@ -220,7 +220,6 @@ fn problem_of(failed: &Failed) -> PageProblem {
             PageProblem::PlanLapsed
         }
         (ErrorCode::PermissionDenied, None) => PageProblem::NotTheDevice { address },
-        (ErrorCode::Unimplemented, _) => PageProblem::TunnelsOff,
         (ErrorCode::FailedPrecondition | ErrorCode::Unavailable, Some(_))
         | (ErrorCode::Unavailable | ErrorCode::Unauthenticated, None) => PageProblem::Unreachable,
         _ => PageProblem::Refused {

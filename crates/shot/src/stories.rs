@@ -269,7 +269,6 @@ pub fn all() -> Vec<Story> {
         // Settings.
         story("settings.machine", pages::settings_machine),
         story("settings.machine-signed-out", pages::settings_signed_out),
-        story("settings.experiment-applying", pages::settings_applying),
         story("settings.nightly", pages::settings_nightly),
         // Reporting a problem.
         story("report.ready", pages::report_ready),

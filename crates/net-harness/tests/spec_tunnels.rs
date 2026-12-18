@@ -1,38 +1,21 @@
-//! Tunnels across devices, under the `tunnels/1` experiment, with real
-//! daemons on a loopback link. A person on the laptop opens TCP connections
-//! to ports on the desk's loopback through the link; the desk decides what
-//! means itself, refuses agents, and says it answers on its own inventory
-//! entry. Test hosts share this machine's loopback, so a server here is
-//! reachable from both; each test reads what the desk was asked to open.
+//! Tunnels across devices, with real daemons on a loopback link. A person
+//! on the laptop opens TCP connections to ports on the desk's loopback
+//! through the link; the desk decides what means itself and refuses agents.
+//! Test hosts share this machine's loopback, so a server here is reachable
+//! from both; each test reads what the desk was asked to open.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 use client::tunnels::{Connection, PumpError, Tunnels};
 use net_harness::{AgentDecl, HostDecl, Net, NetOptions, Topology, until};
-use node::Launch;
 use node::harness::LiveRoute;
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::TcpListener;
 use wire::ErrorCode;
 
 use crate::support::*;
-
-/// The desk runs the experiment while `on` holds, read at each start; the
-/// laptop never does. Workspaces run on both.
-fn options(on: Arc<AtomicBool>) -> NetOptions {
-    NetOptions {
-        launch: Some(Arc::new(move |host: &str, launch: &mut Launch| {
-            let mut enabled = vec![&settings::experiments::WORKSPACES];
-            if host == "desk" && on.load(Ordering::SeqCst) {
-                enabled.push(&settings::experiments::TUNNELS);
-            }
-            launch.experiments = settings::experiments::Enabled::of(&enabled);
-        })),
-        ..NetOptions::default()
-    }
-}
 
 fn linked() -> Topology {
     Topology::new()
@@ -46,9 +29,9 @@ fn linked() -> Topology {
         .link("desk", "laptop")
 }
 
-/// The desk and the laptop, linked directly, the desk running tunnels.
+/// The desk and the laptop, linked directly.
 async fn start() -> Net {
-    let net = Net::start_with(linked(), options(Arc::new(AtomicBool::new(true))))
+    let net = Net::start_with(linked(), NetOptions::default())
         .await
         .unwrap();
     until_via(&net, "laptop", "desk", LiveRoute::Direct).await;
@@ -279,7 +262,7 @@ async fn agents_are_refused_wherever_they_call_from() {
                 provider_fakes::script::Step::TurnEnd,
             ]),
     );
-    let net = Net::start_with(topology, options(Arc::new(AtomicBool::new(true))))
+    let net = Net::start_with(topology, NetOptions::default())
         .await
         .unwrap();
     until_via(&net, "laptop", "desk", LiveRoute::Direct).await;
@@ -298,62 +281,6 @@ async fn agents_are_refused_wherever_they_call_from() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn the_entry_says_tunnels_while_the_switch_is_on_and_off_says_unimplemented() {
-    let on = Arc::new(AtomicBool::new(true));
-    let mut net = Net::start_with(linked(), options(on.clone()))
-        .await
-        .unwrap();
-    until_via(&net, "laptop", "desk", LiveRoute::Direct).await;
-    let desk = host_id(&net, "desk");
-    let says = |net: &Net| {
-        net.runtime("laptop")
-            .unwrap()
-            .host_entry_of(node::HostId::from_bytes(*desk.as_bytes()))
-            .is_some_and(|entry| entry.answers_tunnels())
-    };
-    until("the laptop to read the desk's tunnels entry", || async {
-        if says(&net) {
-            Ok(())
-        } else {
-            Err("not yet".to_owned())
-        }
-    })
-    .await
-    .unwrap();
-    assert!(
-        !net.runtime("laptop")
-            .unwrap()
-            .host_entry()
-            .answers_tunnels(),
-        "the laptop does not run the experiment"
-    );
-
-    on.store(false, Ordering::SeqCst);
-    net.stop_daemon("desk").await.unwrap();
-    net.restart_daemon("desk").await.unwrap();
-    until_via(&net, "laptop", "desk", LiveRoute::Direct).await;
-    until("the laptop to read the entry cleared", || async {
-        if says(&net) {
-            Err("still there".to_owned())
-        } else {
-            Ok(())
-        }
-    })
-    .await
-    .unwrap();
-    let tunnels = tunnels(&net, "laptop", "desk").await;
-    let asked = Instant::now();
-    let off = refused(&tunnels, "localhost", closed_port()).await;
-    assert!(
-        asked.elapsed() < Duration::from_secs(5),
-        "answered at once, not timed out"
-    );
-    assert_eq!(off.code(), Some(ErrorCode::Unimplemented), "{off}");
-    drop(tunnels);
-    net.shutdown().await.unwrap();
-}
-
-#[tokio::test(flavor = "multi_thread")]
 async fn a_tunnel_through_the_relay_needs_a_paid_plan() {
     let relay_host = |name: &str| HostDecl {
         name: name.to_owned(),
@@ -365,7 +292,7 @@ async fn a_tunnel_through_the_relay_needs_a_paid_plan() {
         .relay(&["ada"])
         .host_decl(relay_host("desk"))
         .host_decl(relay_host("laptop"));
-    let mut net = Net::start_with(topology, options(Arc::new(AtomicBool::new(true))))
+    let mut net = Net::start_with(topology, NetOptions::default())
         .await
         .unwrap();
     net.trust("laptop", "desk").await.unwrap();
@@ -592,7 +519,7 @@ async fn under_loss_a_bulk_transfer_slows_a_small_request_at_most_threefold() {
             .host_decl(lan_host("laptop", "home")),
         NetOptions {
             gated_lan: true,
-            ..options(Arc::new(AtomicBool::new(true)))
+            ..NetOptions::default()
         },
     )
     .await
@@ -708,9 +635,10 @@ async fn a_workspace_id_is_shared_in_one_checkout_and_survives_a_restart() {
                     .ok_or_else(|| "the inventory ended".to_owned())?;
                 match &event.of {
                     Some(wire::inventory_event::Of::Agent(row)) if ids.contains(&row.agent_id) => {
-                        if let Some(entry) = wire::experimental::WORKSPACE.get(&row.experimental) {
-                            found.insert(row.agent_id.clone(), entry.id);
-                        }
+                        found.insert(
+                            row.agent_id.clone(),
+                            wire::workspace_id(&row.host_id, &row.folder).to_string(),
+                        );
                     }
                     Some(wire::inventory_event::Of::CaughtUp(_)) => break,
                     _ => {}

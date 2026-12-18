@@ -345,14 +345,11 @@ impl Machine {
     /// committed with it.
     pub fn delete(&self, agent: &AgentKey) {
         let here = self.here();
-        let mut request = wire::DeleteAgentRequest {
+        let request = wire::DeleteAgentRequest {
             agent_id: agent.agent.clone(),
+            discard_changes: true,
             ..wire::DeleteAgentRequest::default()
         };
-        let discard = wire::experimental::WorkspacesDeleteConsent {
-            discard_changes: true,
-        };
-        wire::experimental::DELETE_CONSENT.put(&mut request.experimental, &discard);
         let gone = self
             .place
             .finish(own_agents::delete(&here, &person(), request));

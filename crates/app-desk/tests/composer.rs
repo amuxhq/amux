@@ -5,7 +5,7 @@ use app_core::fleet::{AgentQuestion, FleetAct};
 use app_core::kit::{Effect, FileBytes, FileId, Hearing, HostNews, Input, Kind, Offer, Words};
 use app_core::message::{MessageAct, NotAttached, NotAttachedWhy};
 use app_core::{Act, Gone, RowKind, Why};
-use app_world::{Step, World, experiments};
+use app_world::{Step, World};
 use serde_json::json;
 use ui_state::{Composer as Mode, Waiting};
 use wire::{
@@ -790,7 +790,7 @@ fn a_start_that_never_arrived_offers_its_message_again() {
 #[test]
 fn a_message_wakes_a_suspended_agent_which_never_reads_as_stopped() {
     let mut w = World::new(1);
-    let studio = w.machine_running("studio", &[&experiments::SUSPENSION]);
+    let studio = w.machine("studio");
     let mut desk = Desk::start(w, studio, studio);
     desk.say("hello");
     desk.agent_says("hi");

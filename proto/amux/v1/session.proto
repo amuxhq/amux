@@ -136,6 +136,11 @@ message Input {
 message PromptSubmission {
   bytes input_id = 1;
   PromptInput prompt = 2;
+  // True when amux resumed the agent with this prompt to carry on a turn its
+  // machine's restart cut short: nobody sent it, and a client draws it as
+  // that, not as a person's words. Only a daemon writes it, on a resume's
+  // bootstrap.
+  bool continuation = 3;
   // What experiments say about the prompt, each entry keyed by an experiment's
   // version and holding an encoded amux.experimental message. A build reads
   // only the entries of the versions it implements and ignores every other

@@ -51,11 +51,10 @@ async fn made(host: &Host, agent: uuid::Uuid) -> PathBuf {
             .agent(agent)
             .await
             .map_err(|error| error.to_string())?;
-        match wire::experimental::WORKSPACE.get(&row.experimental) {
-            Some(entry) if !entry.creating && Path::new(&row.folder).is_dir() => {
-                Ok(PathBuf::from(row.folder))
-            }
-            other => Err(format!("{other:?}")),
+        if Path::new(&row.folder).is_dir() && row.lifecycle == wire::Lifecycle::Live as i32 {
+            Ok(PathBuf::from(row.folder))
+        } else {
+            Err(format!("folder {} not ready yet", row.folder))
         }
     })
     .await
@@ -71,8 +70,6 @@ async fn a_delete_takes_uncommitted_work_only_with_consent() {
     let setup = Setup::new();
     let repo = repository(&setup.install);
     let mut launch = setup.install.launch("idle", vec![]);
-    launch.experiments =
-        ::settings::experiments::Enabled::of(&[&::settings::experiments::WORKSPACES]);
     let wt_home = setup.install.path("wt-home");
     std::fs::create_dir_all(&wt_home).unwrap();
     launch.wt_home = Some(wt_home);
@@ -103,16 +100,11 @@ async fn a_delete_takes_uncommitted_work_only_with_consent() {
             std::fs::write(tree.join("draft.txt"), "work nobody committed\n").unwrap();
             host.runtime.kill_agent(id).await.unwrap();
 
-            let mut delete = wire::DeleteAgentRequest {
+            let delete = wire::DeleteAgentRequest {
                 agent_id: id.as_bytes().to_vec(),
+                discard_changes: consent,
                 ..Default::default()
             };
-            wire::experimental::DELETE_CONSENT.put(
-                &mut delete.experimental,
-                &wire::experimental::WorkspacesDeleteConsent {
-                    discard_changes: consent,
-                },
-            );
             host.agents(who)
                 .delete_agent(delete)
                 .await

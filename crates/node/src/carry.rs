@@ -8,7 +8,7 @@
 //! this node keeps to that host, and the response back as it arrives:
 //! unary calls and streams alike, each message as it is sent, a caller's
 //! drop cancelling the call at the owner. It reads no body and knows one
-//! service by its path, Tunnels1, whose calls ride a channel of their own
+//! service by its path, TunnelService, whose calls ride a channel of their own
 //! (`ChannelClass::Tunnels`) so a tunnel's bytes never share a link stream
 //! with calls or chat; every other call rides the calls channel, so a
 //! service this build has never heard of is carried too, and the far host
@@ -188,7 +188,7 @@ impl Carrier {
 
 /// The channel a call to `method` rides.
 fn class_of(method: &str) -> ChannelClass {
-    if method.starts_with(wire::experimental::TUNNELS1_PATH) {
+    if method.starts_with(wire::TUNNEL_SERVICE_PATH) {
         ChannelClass::Tunnels
     } else {
         ChannelClass::Calls

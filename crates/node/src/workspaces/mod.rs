@@ -135,11 +135,6 @@ impl Workspaces {
         }
     }
 
-    /// The old path's worktree maker, used with the experiment off.
-    pub fn worktrees(&self) -> &git::GitBackend {
-        &self.git
-    }
-
     fn maker(&self, kind: Kind) -> Option<&dyn Maker> {
         // out of scope on Windows: wt
         #[cfg(all(unix, not(any(target_os = "ios", target_os = "android"))))]

@@ -81,14 +81,6 @@ pub(crate) fn log_to_stderr() {
 fn launch(config: &InstallationConfig) -> Result<Launch> {
     let install_path = std::env::current_exe().context("finding the amux binary")?;
     let experiments = config.experiments.enabled();
-    let (suspension, warnings) = settings::experiments::suspension::Suspension::read(
-        config.experiments.table(&settings::experiments::SUSPENSION),
-    );
-    if experiments.is_on(&settings::experiments::SUSPENSION) {
-        for warning in warnings {
-            tracing::warn!("{warning}");
-        }
-    }
     let (agents, warnings) = node::agents::configured(config);
     for warning in warnings {
         tracing::warn!("{warning}");
@@ -100,7 +92,6 @@ fn launch(config: &InstallationConfig) -> Result<Launch> {
         new_agent: config.new_agent.clone(),
         agents,
         experiments,
-        suspension,
         ask_providers_at_start: true,
         ..Launch::default()
     })
@@ -772,18 +763,13 @@ mod tests {
         drop(lock);
     }
 
-    /// The daemon runs the experiments the file switches on when it
-    /// starts, and only those this build implements.
+    /// The daemon runs only the experiments this build implements, ignoring
+    /// unknown names left in the file.
     #[test]
     fn a_daemon_starts_the_experiments_switched_on() {
-        let config = InstallationConfig::from_toml(
-            "[experiments]\nenabled = [\"teleport\", \"workspaces\"]\n",
-        )
-        .unwrap();
-        assert_eq!(
-            launch(&config).unwrap().experiments.versions(),
-            ["workspaces/1"]
-        );
+        let config =
+            InstallationConfig::from_toml("[experiments]\nenabled = [\"teleport\"]\n").unwrap();
+        assert!(launch(&config).unwrap().experiments.versions().is_empty());
         assert!(
             launch(&InstallationConfig::default())
                 .unwrap()

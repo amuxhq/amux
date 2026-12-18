@@ -1922,19 +1922,14 @@ mod tests {
     #[test]
     fn a_peers_experiment_entries_ride_on_its_replica_rows_whatever_this_host_runs() {
         let mut daemon = daemon();
-        assert!(!daemon.workspaces_on());
         let inventory = following(&mut daemon);
-        let workspace = wire::experimental::AgentWorkspace {
-            kind: wire::experimental::WorkspaceKind::Git as i32,
-            root: "/src/app-fix".into(),
-            made_by_amux: true,
-            ..Default::default()
-        };
         let mut with_entries = Agent {
             name: "coder".into(),
             ..listed(wire::Lifecycle::Live)
         };
-        wire::experimental::WORKSPACE.put(&mut with_entries.experimental, &workspace);
+        with_entries
+            .experimental
+            .insert("sample/1".into(), b"payload".to_vec());
         with_entries
             .experimental
             .insert("teleport/3".into(), vec![0xff]);
@@ -1952,15 +1947,11 @@ mod tests {
         assert_eq!(held.experimental, with_entries.experimental);
         let served = crate::serve::to_wire(&held);
         assert_eq!(served.experimental, with_entries.experimental);
-        assert_eq!(
-            wire::experimental::WORKSPACE.get(&served.experimental),
-            Some(workspace)
-        );
         assert_eq!(served.name, "coder");
 
         // The peer's next row says only the entry it does not know.
         let mut changed = with_entries.clone();
-        wire::experimental::WORKSPACE.clear(&mut changed.experimental);
+        changed.experimental.remove("sample/1");
         step(
             &mut daemon,
             inventory_event(inventory, inventory_event::Of::Agent(changed.clone())),
@@ -2172,11 +2163,11 @@ mod tests {
             .find_map(|output| match output {
                 Output::Job {
                     id,
-                    op: crate::Job::MakeWorktree { .. },
+                    op: crate::Job::Workspace(crate::workspaces::WorkspaceJob::Plan { .. }),
                 } => Some(*id),
                 _ => None,
             })
-            .unwrap_or_else(|| panic!("the worktree is asked for first: {asked:?}"));
+            .unwrap_or_else(|| panic!("the workspace plan is asked for first: {asked:?}"));
         step(
             &mut daemon,
             inventory_event(
@@ -2188,10 +2179,21 @@ mod tests {
             &mut daemon,
             Input::JobDone {
                 job,
-                result: crate::payload::JobResult::Worktree {
-                    path: "/src/.worktrees/child".into(),
-                    base_branch: "main".into(),
-                },
+                result: crate::payload::JobResult::Workspace(
+                    crate::workspaces::WorkspaceDone::Planned(Ok(crate::workspaces::Planned {
+                        workspace: crate::workspaces::Key {
+                            kind: crate::workspaces::Kind::Git,
+                            id: "/src/.worktrees/child".into(),
+                        },
+                        plan: crate::workspaces::Plan {
+                            repository: "/src".into(),
+                            name: "child".into(),
+                            branch: "child".into(),
+                            from: None,
+                        },
+                        base_branch: Some("main".into()),
+                    })),
+                ),
             },
         );
         let refused = made.iter().find_map(|output| match output {

@@ -150,70 +150,32 @@ fn experiment_tables(install: &Install) -> Vec<String> {
         .unwrap()
 }
 
-/// A daemon runs the experiments switched on when it started: their store
-/// tables are made as it opens a profile, and a switch while it runs is
-/// written and served but changes nothing until the next start, which
-/// drops the tables of an experiment switched off.
+/// With no registered experiments, a daemon starts with no experiment tables,
+/// serves an empty experiments list, and refuses unknown names on update.
 #[tokio::test(flavor = "multi_thread")]
-async fn an_experiment_switched_takes_effect_at_the_next_start() {
+async fn unknown_experiments_are_refused_and_no_tables_are_created() {
     let desk = Install::new();
-    let file = desk.path("config.toml");
-    std::fs::write(&file, "[experiments]\nenabled = [\"suspension\"]\n").unwrap();
-    let start = |boot: &'static str| {
-        let config = settings::InstallationConfig::from_file(&file).unwrap();
-        // As the amux binary starts its daemon: the switch, read once.
-        let launch = node::Launch {
-            experiments: config.experiments.enabled(),
-            ..quiet_launch()
-        };
-        let mut options = desk.options(boot, launch);
-        options.settings = node::SettingsOptions {
-            file: Some(file.clone()),
-            initial: config,
-            login: None,
-            home: options.settings.home.take(),
-        };
-        async move { node::start(options, None).await.unwrap() }
-    };
-
-    let daemon = start("boot-1").await;
-    assert_eq!(experiment_tables(&desk), ["exp_suspension_1_runs"]);
+    let (daemon, _file) = desk_with_file(&desk, "").await;
+    assert!(experiment_tables(&desk).is_empty());
     let door = daemon.front_door();
-    let changed = door
-        .update_settings(Request::new(UpdateSettingsRequest {
-            experiments: Some(wire::ExperimentList {
-                names: vec!["workspaces".into()],
-            }),
-            ..UpdateSettingsRequest::default()
-        }))
+    let current = door
+        .get_settings(Request::new(wire::GetSettingsRequest {}))
         .await
         .unwrap()
         .into_inner()
         .settings
         .unwrap();
-    let on: Vec<_> = changed
-        .experiments
-        .iter()
-        .filter(|experiment| experiment.enabled)
-        .map(|experiment| experiment.version.as_str())
-        .collect();
-    assert_eq!(on, ["workspaces/1"], "the settings answer the switch");
-    assert_eq!(
-        runtime(&daemon, &desk).launch().experiments.versions(),
-        ["suspension/1"],
-        "what runs waits for the next start"
-    );
-    assert_eq!(experiment_tables(&desk), ["exp_suspension_1_runs"]);
-    daemon.shutdown().await.unwrap();
-
-    let daemon = start("boot-1").await;
-    // Workspaces keeps nothing in tables of its own: its entries ride on
-    // the rows.
-    assert!(experiment_tables(&desk).is_empty());
-    assert_eq!(
-        runtime(&daemon, &desk).launch().experiments.versions(),
-        ["workspaces/1"]
-    );
+    assert!(current.experiments.is_empty());
+    let refused = door
+        .update_settings(Request::new(UpdateSettingsRequest {
+            experiments: Some(wire::ExperimentList {
+                names: vec!["teleport".into()],
+            }),
+            ..UpdateSettingsRequest::default()
+        }))
+        .await
+        .unwrap_err();
+    assert_eq!(refused.code(), tonic::Code::InvalidArgument, "{refused:?}");
     daemon.shutdown().await.unwrap();
 }
 
@@ -489,105 +451,14 @@ fn pinned_app(
     }
 }
 
-/// Switches the experiments to `names` through the front door, answering
-/// the settings the daemon now serves.
-async fn switch(daemon: &node::Daemon, names: &[&str]) -> wire::Settings {
-    daemon
-        .front_door()
-        .update_settings(Request::new(UpdateSettingsRequest {
-            experiments: Some(wire::ExperimentList {
-                names: names.iter().map(|name| (*name).to_owned()).collect(),
-            }),
-            ..UpdateSettingsRequest::default()
-        }))
-        .await
-        .unwrap()
-        .into_inner()
-        .settings
-        .unwrap()
-}
-
-/// Each experiment's name, whether the settings switch it on and whether
-/// it is being applied.
-fn experiments(settings: &wire::Settings) -> Vec<(&str, bool, bool)> {
-    settings
-        .experiments
-        .iter()
-        .map(|experiment| {
-            (
-                experiment.name.as_str(),
-                experiment.enabled,
-                experiment.applying,
-            )
-        })
-        .collect()
-}
-
-/// Several switches in a row are one restart: the daemon wants it only once
-/// the switch has stayed put for the debounce, for the set switched on last,
-/// and says meanwhile that each switch that moved is being applied.
+/// A hand edit that only names an experiment this build does not have
+/// changes nothing the daemon runs: no restart is wanted.
 #[tokio::test(flavor = "multi_thread")]
-async fn several_switches_in_a_row_want_one_restart_once_they_stay_put() {
-    let desk = Install::new();
-    let (daemon, _file) = desk_with_file(&desk, "").await;
-    let mut restart = Box::pin(daemon.restart_wanted(|| true));
-
-    switch(&daemon, &["suspension"]).await;
-    switch(&daemon, &[]).await;
-    switch(&daemon, &["workspaces"]).await;
-    let last = std::time::Instant::now();
-    let settings = switch(&daemon, &["workspaces", "suspension"]).await;
-    assert_eq!(
-        experiments(&settings),
-        [
-            ("workspaces", true, true),
-            ("suspension", true, true),
-            ("tunnels", false, false),
-            ("terminals", false, false),
-        ]
-    );
-
-    let wanted = tokio::time::timeout(PATIENCE, &mut restart)
-        .await
-        .expect("a restart is wanted");
-    assert!(
-        last.elapsed() >= node::RESTART_DEBOUNCE,
-        "wanted {:?} after the last switch",
-        last.elapsed()
-    );
-    assert_eq!(
-        wanted,
-        node::RestartWanted {
-            running: vec![],
-            wanted: vec!["workspaces/1", "suspension/1"],
-            settings: vec!["suspension.after = 30m".to_owned()],
-            settled: true,
-        }
-    );
-    drop(restart);
-    daemon.shutdown().await.unwrap();
-}
-
-/// A switch flipped back before the debounce is up, and a hand edit that
-/// only names an experiment this build does not have, change nothing the
-/// daemon runs: no restart is wanted, and nothing reads as being applied.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_switch_flipped_back_or_an_unknown_name_wants_no_restart() {
+async fn an_unknown_experiment_name_wants_no_restart() {
     let desk = Install::new();
     let (daemon, file) = desk_with_file(&desk, "").await;
     let mut restart = Box::pin(daemon.restart_wanted(|| true));
 
-    switch(&daemon, &["suspension"]).await;
-    let settings = switch(&daemon, &[]).await;
-    assert_eq!(
-        experiments(&settings),
-        [
-            ("workspaces", false, false),
-            ("suspension", false, false),
-            ("tunnels", false, false),
-            ("terminals", false, false),
-        ]
-    );
     // A name another build has, as `amux config set` or an editor writes it;
     // the daemon reads the file again within its poll.
     std::fs::write(&file, "[experiments]\nenabled = [\"teleport\"]\n").unwrap();
@@ -605,101 +476,67 @@ async fn a_switch_flipped_back_or_an_unknown_name_wants_no_restart() {
         .into_inner()
         .settings
         .unwrap();
-    assert_eq!(
-        experiments(&settings),
-        [
-            ("workspaces", false, false),
-            ("suspension", false, false),
-            ("tunnels", false, false),
-            ("terminals", false, false),
-        ]
-    );
+    assert!(settings.experiments.is_empty());
 
-    // A hand edit that does switch one on is noticed like a client's switch.
-    std::fs::write(
-        &file,
-        "[experiments]\nenabled = [\"teleport\", \"suspension\"]\n",
-    )
-    .unwrap();
-    let wanted = tokio::time::timeout(PATIENCE, &mut restart)
-        .await
-        .expect("a restart is wanted");
-    assert_eq!(wanted.wanted, ["suspension/1"]);
     drop(restart);
     daemon.shutdown().await.unwrap();
 }
 
-/// An experiment's own settings restart the daemon as its switch does, as
-/// its module reads them: a new delay for suspension while it runs wants
-/// one restart, with the new delay, and says suspension is being applied;
-/// a value the module cannot use, a key it does not read, and the delay of
-/// an experiment that is off change nothing it runs and restart nothing.
+/// Changing `[agent] suspend_after` in the config file takes effect on a
+/// running daemon (and on profiles opened afterwards) without a restart.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_running_experiments_own_settings_want_a_restart_as_its_module_reads_them() {
-    let on = "[experiments]\nenabled = [\"suspension\"]\n";
+async fn agent_suspend_after_reloads_on_running_daemon() {
     let desk = Install::new();
-    let (daemon, file) = desk_with_file(&desk, on).await;
-    let mut restart = Box::pin(daemon.restart_wanted(|| true));
-    let quiet = node::RESTART_DEBOUNCE + std::time::Duration::from_secs(4);
+    let (daemon, file) = desk_with_file(&desk, "").await;
+    let runtime = runtime(&daemon, &desk);
 
-    // As written by hand; the daemon reads the file again within its poll.
-    std::fs::write(
-        &file,
-        format!("{on}[experiments.suspension]\nafter = \"soon\"\nbefore = \"1h\"\n"),
-    )
-    .unwrap();
-    let held = tokio::time::timeout(quiet, &mut restart).await;
-    assert!(held.is_err(), "nothing it runs changed: {held:?}");
+    assert_eq!(
+        runtime.launch().agent.suspend_after,
+        settings::SuspendAfter::default()
+    );
 
-    std::fs::write(
-        &file,
-        format!("{on}[experiments.suspension]\nafter = \"45m\"\n"),
-    )
-    .unwrap();
-    until("suspension is being applied", || async {
-        let settings = daemon
-            .front_door()
-            .get_settings(Request::new(wire::GetSettingsRequest {}))
-            .await
-            .unwrap()
-            .into_inner()
-            .settings
-            .unwrap();
-        let listed = experiments(&settings);
-        (listed
-            == [
-                ("workspaces", false, false),
-                ("suspension", true, true),
-                ("tunnels", false, false),
-                ("terminals", false, false),
-            ])
-        .then_some(())
-        .ok_or(format!("{listed:?}"))
+    std::fs::write(&file, "[agent]\nsuspend_after = \"5m\"\n").unwrap();
+    let five_min = settings::SuspendAfter(std::time::Duration::from_secs(300));
+    until("the running daemon to reload agent.suspend_after", || {
+        let got = runtime.launch().agent.suspend_after;
+        async move {
+            (got == five_min)
+                .then_some(())
+                .ok_or_else(|| format!("suspend_after: {got:?}"))
+        }
     })
     .await
     .unwrap();
-    let wanted = tokio::time::timeout(PATIENCE, &mut restart)
-        .await
-        .expect("a restart is wanted");
-    assert_eq!(
-        wanted,
-        node::RestartWanted {
-            running: vec!["suspension/1"],
-            wanted: vec!["suspension/1"],
-            settings: vec!["suspension.after = 45m".to_owned()],
-            settled: true,
-        }
-    );
-    drop(restart);
-    daemon.shutdown().await.unwrap();
 
-    // Off, its delay changes nothing the daemon runs.
-    let desk = Install::new();
-    let (daemon, file) = desk_with_file(&desk, "").await;
-    let mut restart = Box::pin(daemon.restart_wanted(|| true));
-    std::fs::write(&file, "[experiments.suspension]\nafter = \"45m\"\n").unwrap();
-    let held = tokio::time::timeout(quiet, &mut restart).await;
-    assert!(held.is_err(), "suspension is off: {held:?}");
-    drop(restart);
+    // A profile opened after the reload starts with the updated setting too.
+    let created = daemon
+        .front_door()
+        .create_profile(Request::new(wire::CreateProfileRequest {
+            label: Some("spare".to_owned()),
+        }))
+        .await
+        .unwrap()
+        .into_inner()
+        .profile
+        .unwrap();
+    let spare = daemon
+        .profile(uuid::Uuid::from_slice(&created.id).unwrap())
+        .expect("the new profile runs");
+    assert_eq!(spare.launch().agent.suspend_after, five_min);
+
+    std::fs::write(&file, "[agent]\nsuspend_after = \"off\"\n").unwrap();
+    until("the running daemon to disable agent.suspend_after", || {
+        let got = runtime.launch().agent.suspend_after;
+        async move {
+            (got == settings::SuspendAfter::OFF)
+                .then_some(())
+                .ok_or_else(|| format!("suspend_after: {got:?}"))
+        }
+    })
+    .await
+    .unwrap();
+
+    drop(spare);
+    drop(runtime);
     daemon.shutdown().await.unwrap();
 }

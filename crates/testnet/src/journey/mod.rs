@@ -59,8 +59,12 @@ enum Suite {
     Phone {
         /// The phone's own stories: those the manifest declares for the
         /// phone and no other client.
-        #[arg(long, conflicts_with = "stories")]
+        #[arg(long, conflicts_with_all = ["stories", "smoke"])]
         native: bool,
+        /// The curated fast smoke subset covering core native iOS wires
+        /// (pairing, live chat + decision, local-network, push-wake, resume).
+        #[arg(long, conflicts_with_all = ["stories", "native"])]
+        smoke: bool,
         /// Tell them on the phone plugged into this Mac, over its USB link,
         /// with the debug app built for it (`ios-build.py --device`).
         #[arg(long)]
@@ -166,9 +170,10 @@ pub fn main(arguments: Vec<String>) -> ExitCode {
         Suite::Terminal { story, .. } => terminal_stories::run(&story),
         Suite::Phone {
             native,
+            smoke,
             device,
             stories,
-        } => phone_stories::run(native, device, stories),
+        } => phone_stories::run(native, smoke, device, stories),
         Suite::Android { stories } => android::run(stories),
         Suite::AndroidBench { runs, out } => android_bench::run(runs, out),
         Suite::Accessibility => accessibility::run(),

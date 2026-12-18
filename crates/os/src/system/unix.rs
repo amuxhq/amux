@@ -319,3 +319,47 @@ pub(super) fn thread_time() -> std::io::Result<std::time::Duration> {
         ran.tv_nsec as u32,
     ))
 }
+
+#[cfg(target_os = "macos")]
+pub(super) fn total_memory_bytes() -> std::io::Result<u64> {
+    let mut mem: u64 = 0;
+    let mut len = size_of::<u64>();
+    // SAFETY: `mem` and `len` describe a writable `u64` that outlives the call.
+    let rc = unsafe {
+        libc::sysctlbyname(
+            c"hw.memsize".as_ptr(),
+            (&raw mut mem).cast(),
+            &mut len,
+            std::ptr::null_mut(),
+            0,
+        )
+    };
+    if rc != 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok(mem)
+}
+
+#[cfg(target_os = "linux")]
+pub(super) fn total_memory_bytes() -> std::io::Result<u64> {
+    let content = std::fs::read_to_string("/proc/meminfo")?;
+    for line in content.lines() {
+        if let Some(rest) = line.strip_prefix("MemTotal:") {
+            let kb: u64 = rest
+                .split_whitespace()
+                .next()
+                .and_then(|v| v.parse().ok())
+                .ok_or_else(|| std::io::Error::other("malformed MemTotal in /proc/meminfo"))?;
+            return Ok(kb.saturating_mul(1024));
+        }
+    }
+    Err(std::io::Error::other("MemTotal not found in /proc/meminfo"))
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+pub(super) fn total_memory_bytes() -> std::io::Result<u64> {
+    Err(std::io::Error::new(
+        std::io::ErrorKind::Unsupported,
+        "total memory is not supported on this platform",
+    ))
+}

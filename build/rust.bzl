@@ -265,7 +265,7 @@ def _test_impl(ctx: AnalysisContext) -> list[Provider]:
             executor_overrides = executors.executor_overrides,
             run_from_project_root = True,
             use_project_relative_paths = True,
-            # A passing result is kept in NativeLink's action cache, so the
+            # A passing result is kept in forge's action cache, so the
             # same test on the same inputs isn't run again, in this tree or
             # another. Failures aren't kept. The live lanes check the world
             # outside the repository, which no input describes, so they
@@ -507,6 +507,7 @@ def amux_rust_library(
         test_include = {},
         test_env = {},
         test_run_env = {},
+        test_labels = [],
         test_resources = [],
         binaries = False,
         unit_tests = True,
@@ -562,7 +563,7 @@ def amux_rust_library(
             name = "unit",
             env = _env(crate, version, env | test_env),
             run_env = test_run_env | _binaries_env(binaries),
-            labels = [],
+            labels = test_labels,
             timeouts = {},
             srcs_filegroup = _tree("unit.test", files + test_srcs, include | test_include),
             deps = deps + test_deps,
@@ -650,6 +651,7 @@ def amux_rust_binary(
         link_library = True,
         unit_tests = False,
         test_deps = [],
+        test_labels = [],
         test_resources = [],
         binaries = False,
         windows_resource = False,
@@ -706,8 +708,8 @@ def amux_rust_binary(
             name = name + "-unit",
             env = _env(crate, version, env),
             run_env = _binaries_env(binaries),
-            labels = [],
-                timeouts = {},
+            labels = test_labels,
+            timeouts = {},
             crate = name.replace("-", "_"),
             crate_root = package + "/" + crate_root,
             srcs_filegroup = _tree(name + ".unit", srcs, include),

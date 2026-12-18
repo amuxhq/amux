@@ -15,20 +15,33 @@ env:
 jobs:
   captures:
     name: iOS captures
-    runs-on: xcode-27
+    runs-on: ${{ vars.MACOS_RUNNER || 'blacksmith-6vcpu-macos-27' }}
     # The capture suites drive the app on the golden device through served
     # networks. Leave room for the uploads.
     timeout-minutes: 270
     env:
-      # Build actions in Buck2 itself, tests on the runner's worker, as in
-      # CI's macOS jobs (docs/CI.md, "The macOS jobs").
-      AMUX_BUILD_HERE: "1"
+      FORGE_S3_ENDPOINT: ${{ vars.S3_CACHE_ENDPOINT }}
+      FORGE_S3_BUCKET: ${{ vars.S3_CACHE_BUCKET }}
+      FORGE_S3_REGION: ${{ vars.S3_CACHE_REGION || 'fsn1' }}
+      FORGE_S3_ACCESS_KEY: ${{ secrets.S3_CACHE_ACCESS_KEY }}
+      FORGE_S3_SECRET_KEY: ${{ secrets.S3_CACHE_SECRET_KEY }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Turn Spotlight off
+        run: sudo mdutil -a -i off || true
       - name: Select Xcode 27.2
         run: |
-          sudo xcode-select -s /Applications/Xcode_27.2.app/Contents/Developer
-          xcodebuild -version | grep -Fx 'Xcode 27.2'
+          for candidate in /Applications/Xcode_27.2.app /Applications/Xcode-27.2.app /Applications/Xcode.app; do
+            if [ -d "$candidate/Contents/Developer" ]; then
+              sudo xcode-select -s "$candidate/Contents/Developer"
+              if xcodebuild -version | grep -Fx 'Xcode 27.2'; then
+                exit 0
+              fi
+            fi
+          done
+          echo "::error::Xcode 27.2 not found on runner"
+          xcodebuild -version || true
+          exit 1
       - name: Assert simulator runtime and device type
         run: |
           xcrun simctl list runtimes --json | jq -e '.runtimes[] | select(.identifier == "com.apple.CoreSimulator.SimRuntime.iOS-27-2" and .isAvailable == true)'
@@ -43,29 +56,21 @@ jobs:
           shared-key: ios-captures
       - name: Install tmux
         run: brew install tmux
-      # The iPhone app job's store, read-only, so the app and the UI tests
-      # it already built are hits.
-      - name: Restore the iPhone app job's store
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ${{ runner.temp }}/nativelink/cas
-            ${{ runner.temp }}/nativelink/cas.exec
-            ${{ runner.temp }}/nativelink/ac
-            ${{ runner.temp }}/nativelink/ac.exec
-          key: macos-iphone-store-${{ github.sha }}-
-          restore-keys: macos-iphone-store-
-      - name: Start a NativeLink on the runner
+      - uses: ./.github/actions/setup-forge
+      - name: Start forge (Hetzner S3 cache)
         run: |
-          nohup scripts/py scripts/nativelink.py macos "$RUNNER_TEMP/nativelink" > "$RUNNER_TEMP/nativelink.log" 2>&1 &
+          nohup scripts/py scripts/forge.py ci-macos "$RUNNER_TEMP/forge" --binary "$FORGE_BIN" \
+            > "$RUNNER_TEMP/forge.log" 2>&1 &
           for _ in $(seq 60); do nc -z 127.0.0.1 50051 && exit 0; sleep 1; done
-          cat "$RUNNER_TEMP/nativelink.log"; exit 1
+          cat "$RUNNER_TEMP/forge.log"; exit 1
       # Every suite here drives the golden device; the small one is not used.
       - name: Boot the golden simulator
-        run: just ios simulator golden
+        run: |
+          just ios simulator golden
+          udid=$(scripts/py apps/apple/Tools/ios_simulators.py udid golden)
+          echo "AMUX_SIMULATOR_UDID=$udid" >> "$GITHUB_ENV"
+          scripts/py scripts/forge.py set-env "$RUNNER_TEMP/forge" "AMUX_SIMULATOR_UDID=$udid"
       - name: Run the capture suites
-        env:
-          AMUX_NATIVELINK: grpc://127.0.0.1:50051
         run: just ios captures
       - name: Upload journeys and the audit
         if: always()
@@ -77,3 +82,10 @@ jobs:
             target/ios/accessibility
           if-no-files-found: warn
           retention-days: 7
+      - name: Stop forge, Buck2, and simulator
+        if: always()
+        run: |
+          pkill -f "$FORGE_BIN" || true
+          scripts/bounded 15 "$(scripts/py scripts/buck-tools.py path buck2)" kill || true
+          pkill -9 -x buck2 || true
+          scripts/bounded 60 xcrun simctl shutdown all || true

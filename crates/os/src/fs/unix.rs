@@ -237,6 +237,106 @@ pub(super) fn has_execute_bit(meta: &Metadata) -> bool {
     meta.permissions().mode() & 0o111 != 0
 }
 
+#[cfg(target_os = "macos")]
+pub(super) fn stage_file(
+    src: &Path,
+    _exec_cache: Option<&Path>,
+    dst: &Path,
+    executable: bool,
+) -> io::Result<()> {
+    use std::ffi::CString;
+    use std::os::unix::ffi::OsStrExt as _;
+
+    let cloned = match (
+        CString::new(src.as_os_str().as_bytes()),
+        CString::new(dst.as_os_str().as_bytes()),
+    ) {
+        (Ok(s), Ok(d)) => {
+            // SAFETY: both paths are NUL-terminated C strings that outlive the call.
+            unsafe { libc::clonefile(s.as_ptr(), d.as_ptr(), 0) == 0 }
+        }
+        _ => false,
+    };
+    if !cloned {
+        fs::copy(src, dst)?;
+    }
+    let mode = if executable { 0o755 } else { 0o644 };
+    fs::set_permissions(dst, Permissions::from_mode(mode))
+}
+
+#[cfg(not(target_os = "macos"))]
+pub(super) fn stage_file(
+    src: &Path,
+    exec_cache: Option<&Path>,
+    dst: &Path,
+    executable: bool,
+) -> io::Result<()> {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static NEXT_TMP: AtomicU64 = AtomicU64::new(0);
+
+    let meta = fs::metadata(src)?;
+    if has_execute_bit(&meta) == executable && fs::hard_link(src, dst).is_ok() {
+        return Ok(());
+    }
+    if executable && let Some(cached) = exec_cache {
+        if !cached.exists() {
+            let seq = NEXT_TMP.fetch_add(1, Ordering::Relaxed);
+            let tmp = cached.with_extension(format!("x.tmp.{}.{seq}", std::process::id()));
+            if fs::copy(src, &tmp).is_ok() {
+                let _ = fs::set_permissions(&tmp, Permissions::from_mode(0o555));
+                // Publish atomically without ever clobbering a concurrent winner.
+                let _ = fs::hard_link(&tmp, cached);
+                let _ = fs::remove_file(&tmp);
+            } else {
+                let _ = fs::remove_file(&tmp);
+            }
+        }
+        if fs::hard_link(cached, dst).is_ok() {
+            return Ok(());
+        }
+    }
+    fs::copy(src, dst)?;
+    let mode = if executable { 0o555 } else { 0o444 };
+    fs::set_permissions(dst, Permissions::from_mode(mode))
+}
+
+pub(super) fn set_readonly_mode(path: &Path, executable: bool) -> io::Result<()> {
+    let mode = if executable { 0o555 } else { 0o444 };
+    fs::set_permissions(path, Permissions::from_mode(mode))
+}
+
+pub(super) fn create_symlink(target: &Path, link: &Path) -> io::Result<()> {
+    std::os::unix::fs::symlink(target, link)
+}
+
+pub(super) fn remove_work_dir(dir: &Path) -> io::Result<()> {
+    if !dir.exists() {
+        return Ok(());
+    }
+    make_tree_writable(dir);
+    fs::remove_dir_all(dir)
+}
+
+fn make_tree_writable(path: &Path) {
+    let Ok(meta) = fs::symlink_metadata(path) else {
+        return;
+    };
+    if meta.file_type().is_symlink() {
+        return;
+    }
+    if meta.is_dir() {
+        let mode = meta.permissions().mode();
+        if mode & 0o700 != 0o700 {
+            let _ = fs::set_permissions(path, Permissions::from_mode(mode | 0o700));
+        }
+        if let Ok(entries) = fs::read_dir(path) {
+            for entry in entries.flatten() {
+                make_tree_writable(&entry.path());
+            }
+        }
+    }
+}
+
 pub(super) fn volume_supports_root(_path: &Path) -> io::Result<VolumeCheck> {
     Ok(VolumeCheck::Suitable)
 }

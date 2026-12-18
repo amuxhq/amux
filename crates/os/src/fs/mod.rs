@@ -492,6 +492,43 @@ pub fn has_execute_bit(meta: &Metadata) -> bool {
     imp::has_execute_bit(meta)
 }
 
+/// Stages an immutable cached file from `src` to `dst` for an action's
+/// input tree, setting whether it is executable.
+///
+/// macOS: APFS copy-on-write `clonefile` (independent inode, zero data
+/// copies), falling back to a plain copy, then setting mode `0o755`/`0o644`.
+/// Other Unix: hard link when `src`'s execute bit matches `executable`;
+/// when `executable` is true and `exec_cache` is given, caches a `0o555`
+/// copy there once and hard-links subsequent stages from it.
+/// Windows: hard link, falling back to a plain copy across volumes.
+pub fn stage_file(
+    src: &Path,
+    exec_cache: Option<&Path>,
+    dst: &Path,
+    executable: bool,
+) -> io::Result<()> {
+    imp::stage_file(src, exec_cache, dst, executable)
+}
+
+/// Marks a cached blob read-only on Unix (`0o555` if `executable`, else
+/// `0o444`). Windows: no-op, so cached and staged trees can be removed
+/// without clearing read-only attributes.
+pub fn set_readonly_mode(path: &Path, executable: bool) -> io::Result<()> {
+    imp::set_readonly_mode(path, executable)
+}
+
+/// Creates a symbolic link at `link` pointing to `target`.
+pub fn create_symlink(target: &Path, link: &Path) -> io::Result<()> {
+    imp::create_symlink(target, link)
+}
+
+/// Removes an action's work directory, restoring owner write permissions on
+/// any read-only subdirectories or files first so cleanup never fails with
+/// `PermissionDenied`.
+pub fn remove_work_dir(dir: &Path) -> io::Result<()> {
+    imp::remove_work_dir(dir)
+}
+
 // The root's volume ----------------------------------------------------------------
 
 /// Whether the volume holding `path` (or, for a path not yet created, its

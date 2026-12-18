@@ -97,6 +97,18 @@ journey *ARGS: tools
     if [ -n "$device" ]; then {{bounded}} 2400 target/debug/testnet journey phone "$@"; \
     else scripts/with iphone -- {{bounded}} 2400 target/debug/testnet journey phone "$@"; fi
 
+# Fast iPhone smoke journeys for the daily `iphone` platform gate: uses
+# Buck2-built testnet & fake-provider binaries (cached in RE) rather than
+# running Cargo.
+smoke:
+    #!/usr/bin/env sh
+    set -eu
+    TESTNET_BINARIES=$({{bounded}} 1800 scripts/built //crates/provider-fakes:binaries --target-platforms=root//build/platforms:macos-testing-dev)
+    testnet=$({{bounded}} 1800 scripts/built //crates/testnet:testnet-bin --target-platforms=root//build/platforms:macos-testing-dev)
+    export TESTNET_BINARIES
+    {{bounded}} 3600 {{python}} -B apps/apple/Tools/ios-build.py
+    exec scripts/with iphone -- {{bounded}} 1800 "$testnet" journey phone --smoke
+
 # Sweep every state this build draws and require each control on it to have a
 # name VoiceOver can read and at least 44 pt to hit. A UI test, because that is
 # the only accessibility client an app cannot be for itself.

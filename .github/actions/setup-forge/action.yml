@@ -1,0 +1,40 @@
+# Builds (or restores from actions/cache) the lightweight `forge` binary for
+# CI runners that do not receive it from `nova` (Blacksmith macOS runners).
+# Only the ~12 MB compiled binary is cached, keyed on `forge`'s own crate
+# sources and `Cargo.lock`.
+name: Set up forge
+description: Restore or build the forge binary for CI runners.
+outputs:
+  binary:
+    description: Path to the forge binary.
+    value: ${{ steps.path.outputs.binary }}
+
+runs:
+  using: composite
+  steps:
+    - id: path
+      shell: bash
+      run: |
+        dir="$RUNNER_TEMP/forge-bin"
+        mkdir -p "$dir"
+        bin="$dir/forge"
+        echo "dir=$dir" >> "$GITHUB_OUTPUT"
+        echo "binary=$bin" >> "$GITHUB_OUTPUT"
+        echo "FORGE_BIN=$bin" >> "$GITHUB_ENV"
+
+    - id: cache
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.path.outputs.dir }}
+        key: forge-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('crates/forge/**', 'crates/os/**', 'crates/tls/**', 'Cargo.lock') }}
+
+    - name: Build forge
+      if: steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      env:
+        CARGO_TARGET_DIR: ${{ runner.temp }}/forge-target
+      run: |
+        cargo build --locked --release -p forge --bin forge
+        cp "$CARGO_TARGET_DIR/release/forge" "${{ steps.path.outputs.binary }}"
+        chmod +x "${{ steps.path.outputs.binary }}"
+        rm -rf "$CARGO_TARGET_DIR"

@@ -61,6 +61,7 @@ pub fn dmg_name(version: &str) -> String {
 /// the app as Buck2 built it, before its version was written into it and
 /// it was signed.
 pub fn pack(
+    root: &Path,
     out: &Path,
     version: &str,
     identity: &str,
@@ -68,10 +69,10 @@ pub fn pack(
     notarize: bool,
 ) -> Result<String, Box<dyn std::error::Error>> {
     let connect = if notarize { Some(connect_key()?) } else { None };
-    let root = repository_root();
-    let (built, symbols) = build(&root)?;
+    let (built, symbols) = build(root)?;
     let unstamped = tree_digest(&built)?;
     pack_symbols(
+        root,
         &built.join("Contents/MacOS/Amux"),
         &symbols.join("Amux.dSYM"),
         &out.join(symbols_name(version)),
@@ -80,12 +81,12 @@ pub fn pack(
     let image = out.join("image");
     let _ = std::fs::remove_dir_all(&image);
     let app = image.join(BUNDLE);
-    copy_bundle(&built, &app)?;
+    copy_bundle(root, &built, &app)?;
     stamp_version(&app, version)?;
     crate::signing::sign(&app, identity, None)?;
     let zip = out.join(zip_name(version));
     run(
-        &root,
+        root,
         "ditto",
         &[
             "-c",
@@ -103,7 +104,7 @@ pub fn pack(
     // The disk image: the same app beside a link to /Applications to drag
     // it onto.
     run(
-        &root,
+        root,
         "ln",
         &[
             "-s",
@@ -113,7 +114,7 @@ pub fn pack(
     )?;
     let image_file = out.join(dmg_name(version));
     run(
-        &root,
+        root,
         "hdiutil",
         &[
             "create",
@@ -134,7 +135,7 @@ pub fn pack(
         Some(key) => {
             notarize_file(&image_file, key)?;
             run(
-                &root,
+                root,
                 "xcrun",
                 &["stapler", "staple", &image_file.to_string_lossy()],
             )?;
@@ -169,10 +170,10 @@ fn build(root: &Path) -> Result<(PathBuf, PathBuf), Box<dyn std::error::Error>> 
     Ok((app.to_owned(), symbols.to_owned()))
 }
 
-fn copy_bundle(from: &Path, to: &Path) -> Result<(), Box<dyn std::error::Error>> {
+fn copy_bundle(root: &Path, from: &Path, to: &Path) -> Result<(), Box<dyn std::error::Error>> {
     std::fs::create_dir_all(to.parent().unwrap())?;
     run(
-        &repository_root(),
+        root,
         "ditto",
         &[&from.to_string_lossy(), &to.to_string_lossy()],
     )?;

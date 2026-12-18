@@ -1,0 +1,389 @@
+name: Platform verify
+
+# Daily platform verification on main (dispatched at 02:00 UTC by nova's
+# systemd timer, or on demand before cutting a stable release): macOS OS-seam
+# Rust tests + AmuxMac app & tests, iPhone app & tests + fast smoke journeys,
+# and Windows cross-build (pushed one-way from nova to Hetzner S3) + Windows
+# OS-seam test execution on windows-latest with zero Tailscale and zero local
+# Windows compiles (docs/CI.md, "Platform verify").
+on:
+  workflow_dispatch:
+    inputs:
+      scheduled:
+        description: "Treat this run as scheduled (use Blacksmith flex scheduling)"
+        type: boolean
+        default: false
+      jobs:
+        description: "Lanes to run: all, or comma-separated subset of mac, iphone, windows"
+        type: string
+        default: all
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ inputs.scheduled == true && 'scheduled' || github.run_id }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  mac:
+    name: macOS
+    if: >-
+      inputs.jobs == 'all'
+      || contains(format(',{0},', replace(inputs.jobs, ' ', '')), ',mac,')
+    runs-on: ${{ format('{0}{1}', vars.MACOS_RUNNER || 'blacksmith-6vcpu-macos-27', inputs.scheduled == true && startsWith(vars.MACOS_RUNNER || 'blacksmith-6vcpu-macos-27', 'blacksmith-') && ';scheduling=flex' || '') }}
+    timeout-minutes: 90
+    env:
+      AMUX_TEST_THREADS: "1"
+      FORGE_S3_ENDPOINT: ${{ vars.S3_CACHE_ENDPOINT }}
+      FORGE_S3_BUCKET: ${{ vars.S3_CACHE_BUCKET }}
+      FORGE_S3_REGION: ${{ vars.S3_CACHE_REGION || 'fsn1' }}
+      FORGE_S3_ACCESS_KEY: ${{ secrets.S3_CACHE_ACCESS_KEY }}
+      FORGE_S3_SECRET_KEY: ${{ secrets.S3_CACHE_SECRET_KEY }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+      - name: Refuse fixture update flags
+        run: scripts/no-update-flags.sh
+      - name: Turn Spotlight off
+        run: sudo mdutil -a -i off || true
+      - name: Select Xcode 27.2
+        run: |
+          for candidate in /Applications/Xcode_27.2.app /Applications/Xcode-27.2.app /Applications/Xcode.app; do
+            if [ -d "$candidate/Contents/Developer" ]; then
+              sudo xcode-select -s "$candidate/Contents/Developer"
+              if xcodebuild -version | grep -Fx 'Xcode 27.2'; then
+                exit 0
+              fi
+            fi
+          done
+          echo "::error::Xcode 27.2 not found on runner"
+          xcodebuild -version || true
+          exit 1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+      - uses: ./.github/actions/setup-rust
+        with:
+          cache: "false"
+      - name: Install tmux
+        run: brew install tmux
+      - uses: ./.github/actions/setup-forge
+      - name: Start forge (Hetzner S3 cache)
+        run: |
+          nohup scripts/py scripts/forge.py ci-macos "$RUNNER_TEMP/forge" --binary "$FORGE_BIN" \
+            > "$RUNNER_TEMP/forge.log" 2>&1 &
+          for _ in $(seq 60); do nc -z 127.0.0.1 50051 && exit 0; sleep 1; done
+          cat "$RUNNER_TEMP/forge.log"; exit 1
+      - name: Run macOS platform Rust tests
+        timeout-minutes: 45
+        run: just test //crates/... --include platform
+      - name: Build and test AmuxMac
+        timeout-minutes: 45
+        run: |
+          scripts/buck2 test --build-default-info --target-platforms root//build/platforms:macos-testing-dev \
+            $(scripts/buck2 uquery "attrregexfilter(default_target_platform, macos, //apps/apple/...)")
+      - name: Say what Buck2 ran and what came from the cache
+        if: always()
+        run: |
+          for log in buck-out/v2/log/*_build_*.pb.zst buck-out/v2/log/*_test_*.pb.zst; do
+            [ -e "$log" ] || continue
+            scripts/buck2 log summary "$log" | grep -E '^Showing|^- (Local|Remote|Cached|Other) actions' || true
+          done
+      - name: Show forge log
+        if: failure()
+        run: tail -n 300 "$RUNNER_TEMP/forge.log" || true
+      - name: Upload Buck2 and forge logs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: buck2-logs-mac
+          path: |
+            buck-out/v2/log/*_build_*.pb.zst
+            buck-out/v2/log/*_test_*.pb.zst
+            ${{ runner.temp }}/forge.log
+          retention-days: 7
+          if-no-files-found: ignore
+      - name: Stop forge and Buck2
+        if: always()
+        run: |
+          pkill -f "$FORGE_BIN" || true
+          scripts/bounded 15 "$(scripts/py scripts/buck-tools.py path buck2)" kill || true
+          pkill -9 -x buck2 || true
+
+  iphone:
+    name: iPhone
+    if: >-
+      inputs.jobs == 'all'
+      || contains(format(',{0},', replace(inputs.jobs, ' ', '')), ',iphone,')
+    runs-on: ${{ format('{0}{1}', vars.MACOS_RUNNER || 'blacksmith-6vcpu-macos-27', inputs.scheduled == true && startsWith(vars.MACOS_RUNNER || 'blacksmith-6vcpu-macos-27', 'blacksmith-') && ';scheduling=flex' || '') }}
+    timeout-minutes: 100
+    env:
+      FORGE_S3_ENDPOINT: ${{ vars.S3_CACHE_ENDPOINT }}
+      FORGE_S3_BUCKET: ${{ vars.S3_CACHE_BUCKET }}
+      FORGE_S3_REGION: ${{ vars.S3_CACHE_REGION || 'fsn1' }}
+      FORGE_S3_ACCESS_KEY: ${{ secrets.S3_CACHE_ACCESS_KEY }}
+      FORGE_S3_SECRET_KEY: ${{ secrets.S3_CACHE_SECRET_KEY }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+      - name: Refuse fixture update flags
+        run: scripts/no-update-flags.sh
+      - name: Turn Spotlight off
+        run: sudo mdutil -a -i off || true
+      - name: Select Xcode 27.2
+        run: |
+          for candidate in /Applications/Xcode_27.2.app /Applications/Xcode-27.2.app /Applications/Xcode.app; do
+            if [ -d "$candidate/Contents/Developer" ]; then
+              sudo xcode-select -s "$candidate/Contents/Developer"
+              if xcodebuild -version | grep -Fx 'Xcode 27.2'; then
+                exit 0
+              fi
+            fi
+          done
+          echo "::error::Xcode 27.2 not found on runner"
+          xcodebuild -version || true
+          exit 1
+      - name: Assert simulator runtime and device type
+        run: |
+          xcrun simctl list runtimes --json | jq -e '.runtimes[] | select(.identifier == "com.apple.CoreSimulator.SimRuntime.iOS-27-2" and .isAvailable == true)'
+          xcrun simctl list devicetypes --json | jq -e '.devicetypes[] | select(.identifier == "com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro")'
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+      - uses: ./.github/actions/setup-rust
+        with:
+          targets: aarch64-apple-ios,aarch64-apple-ios-sim
+          cache: "false"
+      - name: Install tmux
+        run: brew install tmux
+      - uses: ./.github/actions/setup-forge
+      - name: Start forge (Hetzner S3 cache)
+        run: |
+          nohup scripts/py scripts/forge.py ci-macos "$RUNNER_TEMP/forge" --binary "$FORGE_BIN" \
+            > "$RUNNER_TEMP/forge.log" 2>&1 &
+          for _ in $(seq 60); do nc -z 127.0.0.1 50051 && exit 0; sleep 1; done
+          cat "$RUNNER_TEMP/forge.log"; exit 1
+      # Build all iOS simulator targets and smoke-journey tools before booting
+      # the simulator so compilation does not contend with CoreSimulator.
+      - name: Build iPhone app, suites, and smoke tools
+        timeout-minutes: 50
+        run: |
+          scripts/buck2 build --materializations none --target-platforms root//build/platforms:ios-sim-shipping-dev \
+            $(scripts/buck2 uquery "attrregexfilter(default_target_platform, ios-sim, //apps/apple/...)")
+          scripts/buck2 build --materializations none --target-platforms root//build/platforms:macos-testing-dev \
+            //crates/provider-fakes:binaries //crates/testnet:testnet-bin
+      # Boot the golden simulator and publish AMUX_SIMULATOR_UDID dynamically
+      # into forge's runtime-env file without restarting forge or Buck2.
+      - name: Boot the golden simulator
+        run: |
+          just ios simulator golden
+          udid=$(scripts/py apps/apple/Tools/ios_simulators.py udid golden)
+          echo "AMUX_SIMULATOR_UDID=$udid" >> "$GITHUB_ENV"
+          scripts/py scripts/forge.py set-env "$RUNNER_TEMP/forge" "AMUX_SIMULATOR_UDID=$udid"
+      - name: Run iPhone unit and app suites
+        timeout-minutes: 30
+        run: |
+          scripts/buck2 test --build-default-info --target-platforms root//build/platforms:ios-sim-shipping-dev \
+            $(scripts/buck2 uquery "attrregexfilter(default_target_platform, ios-sim, //apps/apple/...)") \
+            --exclude mac
+      - name: Run iPhone smoke journeys
+        timeout-minutes: 30
+        run: just ios smoke
+      - name: Say what Buck2 ran and what came from the cache
+        if: always()
+        run: |
+          for log in buck-out/v2/log/*_build_*.pb.zst buck-out/v2/log/*_test_*.pb.zst; do
+            [ -e "$log" ] || continue
+            scripts/buck2 log summary "$log" | grep -E '^Showing|^- (Local|Remote|Cached|Other) actions' || true
+          done
+      - name: Show forge log
+        if: failure()
+        run: tail -n 300 "$RUNNER_TEMP/forge.log" || true
+      - name: Upload Buck2 and forge logs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: buck2-logs-iphone
+          path: |
+            buck-out/v2/log/*_build_*.pb.zst
+            buck-out/v2/log/*_test_*.pb.zst
+            ${{ runner.temp }}/forge.log
+          retention-days: 7
+          if-no-files-found: ignore
+      - name: Stop forge, Buck2, and simulator
+        if: always()
+        run: |
+          pkill -f "$FORGE_BIN" || true
+          scripts/bounded 15 "$(scripts/py scripts/buck-tools.py path buck2)" kill || true
+          pkill -9 -x buck2 || true
+          scripts/bounded 60 xcrun simctl shutdown all || true
+
+  windows-build:
+    name: Windows (build)
+    if: >-
+      inputs.jobs == 'all'
+      || contains(format(',{0},', replace(inputs.jobs, ' ', '')), ',windows,')
+    runs-on: [self-hosted, linux, nova]
+    timeout-minutes: 45
+    env:
+      FORGE_S3_ENDPOINT: ${{ vars.S3_CACHE_ENDPOINT }}
+      FORGE_S3_BUCKET: ${{ vars.S3_CACHE_BUCKET }}
+      FORGE_S3_REGION: ${{ vars.S3_CACHE_REGION || 'fsn1' }}
+      FORGE_S3_ACCESS_KEY: ${{ secrets.S3_PUSH_ACCESS_KEY }}
+      FORGE_S3_SECRET_KEY: ${{ secrets.S3_PUSH_SECRET_KEY }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+      - name: Refuse fixture update flags
+        run: scripts/no-update-flags.sh
+      # Verify full Windows linking across the workspace, then touch the exact
+      # platform test closure (plus every runtime helper binary those tests
+      # spawn) with a fresh Buck2 daemon so every required AC entry in nova's
+      # forge store has mtime >= T0 for one-way S3 push.
+      - name: Cross-compile Windows targets and push platform closure to S3
+        run: |
+          nix develop .#ci --command sh -eu -c '
+            just check-windows
+            forge=/usr/local/bin/forge
+            if [ ! -x "$forge" ]; then
+              forge=$(scripts/built //crates/forge:forge-bin)
+            fi
+            T0=$(date +%s)
+            scripts/buck2 kill
+            targets=$(scripts/buck2 uquery "attrfilter(labels, platform, //crates/...)")
+            runtime_deps=$(scripts/py -c "
+import json, re, subprocess
+raw = subprocess.check_output([
+    \"scripts/buck2\", \"uquery\", \"--output-attribute=^env\$\",
+    \"attrfilter(labels, platform, //crates/...)\",
+], text=True)
+locs = sorted(set(re.findall(r\"\\$\\(location ([^)]+)\\)\", raw)))
+out = []
+if locs:
+    expr = \"set(\" + \" \".join(locs) + \")\"
+    bins_map = json.loads(subprocess.check_output([
+        \"scripts/buck2\", \"uquery\", \"--output-attribute=^binaries\$\", expr,
+    ], text=True))
+    for t in locs:
+        entry = bins_map.get(t, {})
+        if \"binaries\" in entry:
+            out.extend(entry[\"binaries\"].values())
+        else:
+            out.append(t)
+print(\"\\n\".join(sorted(set(out))))
+")
+            # shellcheck disable=SC2086
+            scripts/buck2 build --materializations none \
+              --target-platforms root//build/platforms:windows-testing-dev \
+              --skip-incompatible-targets \
+              $targets $runtime_deps
+            "$forge" push-s3 \
+              --data-dir "${FORGE_DATA_DIR:-/var/lib/forge/store}" \
+              --since "$T0"
+          '
+      # Cross-compile forge.exe for windows-test so windows-latest needs zero
+      # Rust toolchain setup.
+      - name: Build forge.exe for Windows runner
+        run: |
+          nix develop .#ci --command sh -eu -c '
+            mkdir -p "$RUNNER_TEMP/forge-win"
+            scripts/buck2 build --target-platforms root//build/platforms:windows-shipping-release \
+              //crates/forge:forge-bin --out "$RUNNER_TEMP/forge-win/forge.exe"
+          '
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: forge-windows
+          path: ${{ runner.temp }}/forge-win/forge.exe
+          retention-days: 1
+          if-no-files-found: error
+      - name: Stop Buck2
+        if: always()
+        run: nix develop .#ci --command scripts/bounded 15 scripts/buck2 kill || true
+
+  windows-test:
+    name: Windows
+    needs: windows-build
+    if: needs.windows-build.result == 'success'
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    env:
+      AMUX_TEST_THREADS: "1"
+      FORGE_S3_ENDPOINT: ${{ vars.S3_CACHE_ENDPOINT }}
+      FORGE_S3_BUCKET: ${{ vars.S3_CACHE_BUCKET }}
+      FORGE_S3_REGION: ${{ vars.S3_CACHE_REGION || 'fsn1' }}
+      FORGE_S3_ACCESS_KEY: ${{ secrets.S3_CACHE_ACCESS_KEY }}
+      FORGE_S3_SECRET_KEY: ${{ secrets.S3_CACHE_SECRET_KEY }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+      - name: Refuse fixture update flags
+        run: scripts/no-update-flags.sh
+      - name: Exclude checkout and temp dir from Windows Defender
+        shell: pwsh
+        run: Add-MpPreference -ExclusionPath "$env:GITHUB_WORKSPACE", "$env:RUNNER_TEMP"
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+      - name: Name the runner's Python python3 too
+        run: |
+          dir=$(dirname "$(command -v python)")
+          [ -e "$dir/python3.exe" ] || cp "$dir/python.exe" "$dir/python3.exe"
+          python3 --version
+      - uses: ./.github/actions/setup-just
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: forge-windows
+          path: ${{ runner.temp }}/forge-win
+      - name: Run Windows platform tests via forge (Hetzner S3 cache)
+        run: |
+          rm -f "$RUNNER_TEMP/forge/port"
+          scripts/py scripts/forge.py ci-windows "$RUNNER_TEMP/forge" \
+            --binary "$RUNNER_TEMP/forge-win/forge.exe" \
+            > "$RUNNER_TEMP/forge.log" 2>&1 &
+          port=$(scripts/py -c 'import pathlib, socket, sys, time
+          port = pathlib.Path(sys.argv[1])
+          for _ in range(60):
+              try:
+                  number = int(port.read_text().strip())
+                  socket.create_connection(("127.0.0.1", number), 1).close()
+                  print(number); sys.exit(0)
+              except (OSError, ValueError):
+                  time.sleep(1)
+          sys.exit("forge did not start")' "$RUNNER_TEMP/forge/port") || { cat "$RUNNER_TEMP/forge.log"; exit 1; }
+          FORGE_ENDPOINT="grpc://127.0.0.1:$port" just test-windows --include platform
+      - name: Say what Buck2 ran and what came from the cache
+        if: always()
+        run: |
+          for log in buck-out/v2/log/*_build_*.pb.zst buck-out/v2/log/*_test_*.pb.zst; do
+            [ -e "$log" ] || continue
+            scripts/buck2 log summary "$log" | grep -E '^Showing|^- (Local|Remote|Cached|Other) actions' || true
+          done
+      - name: Show forge log
+        if: failure()
+        run: tail -n 300 "$RUNNER_TEMP/forge.log" || true
+      - name: Upload Buck2 and forge logs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: buck2-logs-windows
+          path: |
+            buck-out/v2/log/*_build_*.pb.zst
+            buck-out/v2/log/*_test_*.pb.zst
+            ${{ runner.temp }}/forge.log
+          retention-days: 7
+          if-no-files-found: ignore
+      - name: Stop forge
+        if: always()
+        run: taskkill //IM forge.exe //F || true

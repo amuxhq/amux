@@ -258,7 +258,12 @@ pub(super) fn stage_file(
         _ => false,
     };
     if !cloned {
-        fs::copy(src, dst)?;
+        if executable {
+            let _guard = crate::process::exec_write_guard();
+            fs::copy(src, dst)?;
+        } else {
+            fs::copy(src, dst)?;
+        }
     }
     let mode = if executable { 0o755 } else { 0o644 };
     fs::set_permissions(dst, Permissions::from_mode(mode))
@@ -282,7 +287,11 @@ pub(super) fn stage_file(
         if !cached.exists() {
             let seq = NEXT_TMP.fetch_add(1, Ordering::Relaxed);
             let tmp = cached.with_extension(format!("x.tmp.{}.{seq}", std::process::id()));
-            if fs::copy(src, &tmp).is_ok() {
+            let copied = {
+                let _guard = crate::process::exec_write_guard();
+                fs::copy(src, &tmp)
+            };
+            if copied.is_ok() {
                 let _ = fs::set_permissions(&tmp, Permissions::from_mode(0o555));
                 // Publish atomically without ever clobbering a concurrent winner.
                 let _ = fs::hard_link(&tmp, cached);
@@ -295,7 +304,12 @@ pub(super) fn stage_file(
             return Ok(());
         }
     }
-    fs::copy(src, dst)?;
+    if executable {
+        let _guard = crate::process::exec_write_guard();
+        fs::copy(src, dst)?;
+    } else {
+        fs::copy(src, dst)?;
+    }
     let mode = if executable { 0o555 } else { 0o444 };
     fs::set_permissions(dst, Permissions::from_mode(mode))
 }
@@ -459,5 +473,63 @@ mod tests {
         super::super::clear_quarantine(&path).unwrap();
         assert_eq!(get(), -1);
         assert_eq!(fs::read(&path).unwrap(), b"x");
+    }
+
+    /// Staging fresh executables concurrently with `Tree::spawn` must never
+    /// fail with `ETXTBSY` from a forked child inheriting a writable FD.
+    #[cfg(feature = "async")]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn staging_executables_concurrent_with_spawn_never_hits_etxtbsy() {
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        let dir = tempfile::tempdir().unwrap();
+        let src = dir.path().join("script.src");
+        // Pad the script so `fs::copy` stays open long enough to overlap forks.
+        let mut content = b"#!/bin/sh\nexit 0\n".to_vec();
+        content.extend(std::iter::repeat_n(b'#', 256 * 1024));
+        content.push(b'\n');
+        fs::write(&src, &content).unwrap();
+        fs::set_permissions(&src, Permissions::from_mode(0o444)).unwrap();
+
+        let stop = Arc::new(AtomicBool::new(false));
+        let mut spawners = Vec::new();
+        for _ in 0..4 {
+            let stop = Arc::clone(&stop);
+            spawners.push(tokio::spawn(async move {
+                while !stop.load(Ordering::Relaxed) {
+                    let mut cmd = tokio::process::Command::new("/bin/sh");
+                    cmd.args(["-c", "exit 0"]);
+                    let (mut child, _tree) = crate::process::Tree::spawn(&mut cmd).unwrap();
+                    let status = child.wait().await.unwrap();
+                    assert!(status.success());
+                }
+            }));
+        }
+
+        for i in 0..40 {
+            let exec_cache = dir.path().join(format!("blob-{i}.x"));
+            let dst = dir.path().join(format!("run-{i}.sh"));
+            let src_c = src.clone();
+            let cache_c = exec_cache.clone();
+            let dst_c = dst.clone();
+            tokio::task::spawn_blocking(move || {
+                super::super::stage_file(&src_c, Some(&cache_c), &dst_c, true)
+            })
+            .await
+            .unwrap()
+            .unwrap();
+
+            let mut cmd = tokio::process::Command::new(&dst);
+            let (mut child, _tree) = crate::process::Tree::spawn(&mut cmd)
+                .unwrap_or_else(|e| panic!("iter {i} spawn failed: {e}"));
+            let status = child.wait().await.unwrap();
+            assert!(status.success(), "iter {i} exited with {status}");
+        }
+
+        stop.store(true, Ordering::Relaxed);
+        for task in spawners {
+            task.await.unwrap();
+        }
     }
 }

@@ -128,16 +128,6 @@ pub struct StartOptions {
     pub replicas: PathBuf,
     /// How long one step may take before it is reported with a dump.
     pub budget: StepBudget,
-    /// The daemon runs the workspaces experiment (`workspaces/1`), switched
-    /// on as it started: each own agent is a member of the workspace its
-    /// folder is in, and a create in a new workspace writes its row first.
-    pub workspaces: bool,
-    /// The daemon runs the suspension experiment (`suspension/1`): an own
-    /// agent's run is kept across the resumes that continue it, an end its
-    /// journal gives no cause for is recorded only after a grace, and after
-    /// a restart of the machine each agent found gone is suspended or
-    /// continued. Rows already suspended are handled with it off too.
-    pub suspension: bool,
     /// The machine has booted since the daemon before this one started: an
     /// agent this start finds gone ended with the machine, not by a fault.
     pub rebooted: bool,

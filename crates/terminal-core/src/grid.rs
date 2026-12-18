@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 
 use ghostty_vt::{Color, Row, Style, Underline, Width};
-use wire::experimental::{
+use wire::{
     TerminalColor, TerminalCommandMark, TerminalRow, TerminalRun, TerminalRunKind, TerminalStyle,
     TerminalUnderline, terminal_color,
 };
@@ -143,7 +143,7 @@ fn encode_style(id: u32, style: &Style) -> TerminalStyle {
         }
     }
     let underline = match style.underline {
-        Underline::None => TerminalUnderline::None,
+        Underline::None => TerminalUnderline::Unspecified,
         Underline::Single => TerminalUnderline::Single,
         Underline::Double => TerminalUnderline::Double,
         Underline::Curly => TerminalUnderline::Curly,

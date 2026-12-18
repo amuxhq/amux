@@ -29,9 +29,9 @@ pub use view::{
     CursorRoom, EndAsk, PasteAsk, TerminalItem, TerminalRunState, TerminalScreenView,
     TerminalSized, TerminalState, TerminalTab, TerminalsView,
 };
-use wire::experimental::{
-    TerminalCaptureRequest, TerminalClientMessage, TerminalCloseRequest, TerminalCreateRequest,
-    TerminalInput, TerminalOutputRows, TerminalRenameRequest, TerminalRequest, TerminalSize,
+use wire::{
+    AttachTerminalRequest, CaptureTerminalRequest, CloseTerminalRequest, CreateTerminalRequest,
+    EndTerminalRequest, RenameTerminalRequest, TerminalInput, TerminalOutputRows, TerminalSize,
 };
 
 use crate::kit::calls::Carried;
@@ -172,7 +172,7 @@ pub enum TerminalsNews {
     /// A view went: closed, or its shell ended.
     Gone(u64),
     /// Output for the chat's message box.
-    Captured(wire::Attachment),
+    Captured(Box<wire::Attachment>),
     /// A path the shell printed, to read where files are read.
     OpenFile { path: String, line: Option<u32> },
     /// An address the shell printed, to open as one in the chat does.
@@ -405,7 +405,7 @@ pub struct Terminals {
     doing: Vec<Doing>,
     /// Views closed through their own connection, held until the device
     /// has heard it.
-    leaving: Vec<Talking<TerminalClientMessage>>,
+    leaving: Vec<Talking<AttachTerminalRequest>>,
     problem: Option<TerminalsProblem>,
 }
 
@@ -418,6 +418,7 @@ impl Terminals {
         for (id, view) in &self.views {
             let reachable = view.shown
                 && view.size.is_some()
+                && view.folder.is_some()
                 && view.failed.is_none()
                 && !view.gone
                 && view.exited.is_none();
@@ -435,6 +436,10 @@ impl Terminals {
 #[derive(Debug, Default)]
 struct View {
     terminal: Option<String>,
+    /// The canonical folder on the chat's host once the fleet has reported it,
+    /// kept so closing/ending a view after the agent leaves the fleet still
+    /// names the right folder (and never falls back to `""` / `$HOME`).
+    folder: Option<String>,
     size: Option<TerminalSize>,
     dark: bool,
     screen: Screen,
@@ -486,9 +491,9 @@ struct View {
 enum Link {
     #[default]
     Idle,
-    Making(Patient<TerminalCreateRequest>),
+    Making(Patient<CreateTerminalRequest>),
     Attached {
-        stream: Talking<TerminalClientMessage>,
+        stream: Talking<AttachTerminalRequest>,
         /// The device answered on it.
         open: bool,
     },
@@ -511,10 +516,10 @@ struct Copying {
 
 #[derive(Debug)]
 enum Doing {
-    Close(Patient<TerminalCloseRequest>),
-    End(Patient<TerminalRequest>),
-    Rename(Patient<TerminalRenameRequest>),
-    Send(Patient<TerminalCaptureRequest>),
+    Close(Patient<CloseTerminalRequest>),
+    End(Patient<EndTerminalRequest>),
+    Rename(Patient<RenameTerminalRequest>),
+    Send(Patient<CaptureTerminalRequest>),
 }
 
 /// A change asked again while its device cannot be reached, for as long as

@@ -11,7 +11,7 @@ use app_core::kit::{Input, Kind, ProxySaid};
 use app_core::terminals::TerminalsAct;
 use app_core::{Act, ActivityNotice, ChatPane, ChatProblem, FieldId, Offer, RowKind, Tool};
 use app_phone::{PhoneConfig, PhoneIntent, PhonePage};
-use app_world::{Step, World, experiments};
+use app_world::{Step, World};
 use ui_format::FileLink;
 use wire::{
     AgentCapabilities, AgentSettings, BackgroundJob, BackgroundJobs, BackgroundKind, Catalogue,
@@ -479,6 +479,7 @@ fn away_and_exited(screens: &Screens) {
     // chat.exited: agent exited cleanly, ready to resume
     let mut cp = relay_conversation();
     cp.agent_does(&[Step::Exit { code: 0 }]);
+    cp.p.w.advance(5_000);
     assert!(matches!(
         pane(&cp).feed.problem,
         Some(ChatProblem::Exited(_))
@@ -605,12 +606,7 @@ fn settings_delete_rename(screens: &Screens) {
 
 fn tools_extras(screens: &Screens) {
     let mut w = World::new(1);
-    let running = [
-        &experiments::TERMINALS,
-        &experiments::WORKSPACES,
-        &experiments::TUNNELS,
-    ];
-    let studio = w.machine_running("Studio", &running);
+    let studio = w.machine("Studio");
     let phone = w.phone(PHONE);
     w.pair(phone, studio);
     studio.write("code/README.md", "# Code\n\nRelay handshake helpers.\n");

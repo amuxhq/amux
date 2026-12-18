@@ -7,25 +7,25 @@ use app_core::terminals::{
     TerminalCopyOf, TerminalKeyPress, TerminalProblem, TerminalRowKey, TerminalScreenView,
     TerminalSized, TerminalState, TerminalsAct, TerminalsDid, TerminalsProblem, TerminalsView,
 };
-use app_core::{Act, FieldId, Offer, Page, Why};
+use app_core::{Act, FieldId, Offer, Page};
 use app_desk::{DeskCore, DeskIntent, Shows, ToolsAct};
 use app_test::TestApp;
-use app_world::{Terminal, World, experiments};
+use app_world::{Terminal, World};
 use wire::ByteKey;
 
 use crate::support::Desk;
 
-/// A chat open on the device its agent runs on, which runs terminals.
+/// A chat open on the device its agent runs on.
 fn at_the_desk() -> Desk {
     let mut w = World::new(1);
-    let studio = w.machine_running("studio", &[&experiments::TERMINALS]);
+    let studio = w.machine("studio");
     Desk::start(w, studio, studio)
 }
 
 /// The same, from another device.
 fn far_away() -> Desk {
     let mut w = World::new(1);
-    let studio = w.machine_running("studio", &[&experiments::TERMINALS]);
+    let studio = w.machine("studio");
     let laptop = w.machine("laptop");
     w.pair(studio, laptop);
     Desk::start(w, studio, laptop)
@@ -140,12 +140,6 @@ impl Desk {
 fn terminals_are_offered_only_once_the_agents_device_says_it_runs_them() {
     let mut w = World::new(1);
     let studio = w.machine("studio");
-    let desk = Desk::start(w, studio, studio);
-    let open = &desk.terminals().open;
-    assert_eq!(*open, Offer::Disabled(Why::NoTerminals));
-
-    let mut w = World::new(1);
-    let studio = w.machine_running("studio", &[&experiments::TERMINALS]);
     let mut desk = Desk::start(w, studio, studio);
     desk.leave();
     let held = desk.hold_reply(Kind::Terminals);
@@ -160,7 +154,7 @@ fn terminals_are_offered_only_once_the_agents_device_says_it_runs_them() {
 #[test]
 fn an_agent_just_started_opens_a_terminal_once_its_device_lists_it() {
     let mut w = World::new(1);
-    let studio = w.machine_running("studio", &[&experiments::TERMINALS]);
+    let studio = w.machine("studio");
     studio.write("web/.git/HEAD", "ref: refs/heads/main\n");
     let first = studio.agent_in("web-first", "~/web");
     let mut app = w.attach::<DeskCore>(studio);
@@ -1100,4 +1094,47 @@ fn sized(view: u64) -> TerminalsAct {
         cols: 80,
         rows: 24,
     }
+}
+
+#[test]
+fn a_view_shown_before_fleet_arrives_waits_for_its_folder() {
+    let mut desk = far_away();
+    desk.studio.write("app/.git/HEAD", "ref: refs/heads/main\n");
+    let other_agent = desk.studio.agent_in("other-work", "~/app");
+    let shell_id = desk.studio.starts_terminal(&other_agent).id();
+    desk.w.settle();
+
+    // A fresh app on laptop opens the chat and terminal view (e.g. from a
+    // cold-start notification tap) BEFORE Inventory has arrived to populate
+    // the agent's folder. It must wait instead of attaching with folder=""
+    // ($HOME), which would get NotFound on studio and permanently end the view.
+    let mut other = desk.w.attach::<DeskCore>(desk.here);
+    let other_chat = desk.here.chat(&other_agent);
+    other.press_stale(DeskIntent::OpenChat(other_chat.clone()));
+    other.press_stale(Act::Terminals(
+        other_chat.clone(),
+        TerminalsAct::Show {
+            terminal: shell_id.clone(),
+        },
+    ));
+    other.press_stale(Act::Terminals(other_chat.clone(), sized(1)));
+
+    // Now let Inventory and the terminal attachment settle.
+    desk.w.settle();
+    desk.w.advance(200);
+    let state = other
+        .screen()
+        .chats
+        .get(&other_chat)
+        .and_then(|pane| pane.terminals.as_ref())
+        .and_then(|terminals| terminals.screen.as_ref())
+        .expect("view live")
+        .state
+        .clone();
+    assert_eq!(state, TerminalState::Live);
+    assert_eq!(
+        desk.studio.terminals().len(),
+        1,
+        "no stray shell was created in home"
+    );
 }

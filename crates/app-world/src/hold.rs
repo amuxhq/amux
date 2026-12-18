@@ -52,20 +52,34 @@ pub(crate) struct Hold {
 
 impl Hold {
     /// Whether this is the call it waits for, which goes to `to`.
-    pub(crate) fn catches(&self, key: Key, request: &Request, to: usize) -> bool {
+    pub(crate) fn catches(
+        &self,
+        key: Key,
+        request: &Request,
+        to: usize,
+        folder_of_agent: impl Fn(&AgentKey) -> Option<String>,
+    ) -> bool {
         self.caught.is_none()
             && self.app == key.app
             && self.kind == request.kind()
             && match &self.at {
                 At::Machine(at) => *at == to,
-                At::Agent(agent) => agent_of(request) == Some(&agent.agent[..]),
+                At::Agent(agent) => {
+                    if let Some(id) = agent_of(request) {
+                        id == &agent.agent[..]
+                    } else if let Some(folder) = folder_of(request) {
+                        folder_of_agent(agent).as_deref() == Some(folder)
+                    } else {
+                        false
+                    }
+                }
             }
     }
 }
 
 /// The agent a request names.
 fn agent_of(request: &Request) -> Option<&[u8]> {
-    use wire::experimental::terminal_client_message::Of;
+    use wire::attach_terminal_request::Of;
     Some(match request {
         Request::Session(of) => &of.agent_id,
         Request::ListEntries(of) => &of.agent_id,
@@ -88,14 +102,27 @@ fn agent_of(request: &Request) -> Option<&[u8]> {
         Request::GetReviewFiles(of) => &of.agent_id,
         Request::GetChanges(of) => &of.agent_id,
         Request::PreviewDelete(of) => &of.agent_id,
-        Request::Terminals(of) => &of.agent_id,
-        Request::CreateTerminal(of) => &of.agent_id,
-        Request::EndTerminal(of) => &of.agent_id,
-        Request::CloseTerminal(of) => &of.agent_id,
-        Request::RenameTerminal(of) => &of.agent_id,
+        Request::CreateTerminal(of) => of.agent_id.as_deref()?,
         Request::CaptureTerminal(of) => &of.agent_id,
         Request::AttachTerminal(of) => match &of.of {
-            Some(Of::Open(open)) => &open.agent_id,
+            Some(Of::Open(open)) => open.agent_id.as_deref()?,
+            _ => return None,
+        },
+        _ => return None,
+    })
+}
+
+/// The folder a folder-addressed request names.
+fn folder_of(request: &Request) -> Option<&str> {
+    Some(match request {
+        Request::Terminals(of) => &of.folder,
+        Request::CreateTerminal(of) => &of.folder,
+        Request::EndTerminal(of) => &of.folder,
+        Request::CloseTerminal(of) => &of.folder,
+        Request::RenameTerminal(of) => &of.folder,
+        Request::CaptureTerminal(of) => &of.folder,
+        Request::AttachTerminal(of) => match &of.of {
+            Some(wire::attach_terminal_request::Of::Open(open)) => &open.folder,
             _ => return None,
         },
         _ => return None,

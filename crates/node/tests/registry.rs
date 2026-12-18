@@ -840,12 +840,12 @@ async fn resume_writes_the_next_spec_and_waits_for_a_dying_process() {
                     id,
                     Some(wire::Bootstrap {
                         of: Some(wire::bootstrap::Of::Prompt(wire::PromptSubmission {
-                            experimental: Default::default(),
                             input_id: b"p1".to_vec(),
                             prompt: Some(wire::PromptInput {
                                 text: "carry on".into(),
                                 ..Default::default()
                             }),
+                            ..Default::default()
                         })),
                         ..Default::default()
                     }),

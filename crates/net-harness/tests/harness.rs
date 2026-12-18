@@ -322,8 +322,12 @@ async fn a_rewound_host_loses_what_the_drive_never_got_under_a_new_generation() 
         .unwrap();
     assert_eq!(
         agent.lifecycle,
-        wire::Lifecycle::Exited as i32,
-        "the power took the agent too"
+        wire::Lifecycle::Live as i32,
+        "an idle agent stays live (suspended) across a power loss"
+    );
+    assert_eq!(
+        agent.exit.as_ref().map(|exit| exit.cause()),
+        Some(wire::ExitCause::Suspended),
     );
     net.shutdown().await.unwrap();
 }

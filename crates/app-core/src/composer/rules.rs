@@ -340,7 +340,7 @@ impl Composer {
             PromptSubmission {
                 input_id: first.id.clone(),
                 prompt: Some(first.prompt.clone()),
-                experimental: Default::default(),
+                ..Default::default()
             }
         });
         let id = with.as_ref().map(|first| first.id.clone());

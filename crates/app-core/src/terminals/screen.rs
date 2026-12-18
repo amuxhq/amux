@@ -14,7 +14,7 @@
 use std::collections::{BTreeMap, HashMap};
 
 use ui_format::terminal::{Cell, CellKind, Row, spans};
-use wire::experimental::{
+use wire::{
     TerminalCursor, TerminalFrame, TerminalModes, TerminalPoint as WirePoint, TerminalRows,
     TerminalStyle, TerminalSummary, TerminalViewState, terminal_color,
 };
@@ -199,9 +199,9 @@ impl Screen {
         self.cursor.as_ref().map(|cursor| TerminalCursorView {
             column: cursor.x,
             line: cursor.y,
-            shape: match cursor.shape {
-                1 => TerminalCursorShape::Bar,
-                2 => TerminalCursorShape::Underline,
+            shape: match wire::TerminalCursorShape::try_from(cursor.shape) {
+                Ok(wire::TerminalCursorShape::Bar) => TerminalCursorShape::Bar,
+                Ok(wire::TerminalCursorShape::Underline) => TerminalCursorShape::Underline,
                 _ => TerminalCursorShape::Block,
             },
             blinking: cursor.blinking,

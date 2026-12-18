@@ -143,10 +143,10 @@ where
     /// app on the first.
     fn new(seed: u64, phone: bool, config: A::Config) -> Self {
         let mut w = World::new(seed);
-        let far = w.machine_running("far", &[&crate::experiments::TERMINALS]);
+        let far = w.machine("far");
         let here = match phone {
             true => w.phone("phone"),
-            false => w.machine_running("here", &[&crate::experiments::TERMINALS]),
+            false => w.machine("here"),
         };
         w.pair(here, far);
         far.agent("far-away");

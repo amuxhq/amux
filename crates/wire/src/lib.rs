@@ -129,6 +129,24 @@ pub mod amux {
             FileService
         );
         sized_service!(
+            generic terminal_service_client,
+            terminal_service_server,
+            terminal_service_client,
+            TerminalServiceClient,
+            terminal_service_server,
+            TerminalServiceServer,
+            TerminalService
+        );
+        sized_service!(
+            generic tunnel_service_client,
+            tunnel_service_server,
+            tunnel_service_client,
+            TunnelServiceClient,
+            tunnel_service_server,
+            TunnelServiceServer,
+            TunnelService
+        );
+        sized_service!(
             generic peer_service_client,
             peer_service_server,
             peer_service_client,
@@ -150,89 +168,30 @@ pub mod amux {
     /// maps of amux.v1 messages; outside the protocol's compatibility
     /// promises, so they change freely.
     pub mod experimental {
-        #![allow(dead_code, clippy::enum_variant_names, clippy::large_enum_variant)]
-        include!("generated/amux.experimental.rs");
-
         pub use crate::experimental_entry::{Entry, Map};
-
-        /// The workspaces experiment's entry on an agent's row:
-        /// `Agent.experimental["workspaces/1"]`.
-        pub const WORKSPACE: Entry<AgentWorkspace> = Entry::new("workspaces/1");
-
-        /// The suspension experiment's entry in an agent's spec:
-        /// `AgentSpec.experimental["suspension/1"]`.
-        pub const SUSPENSION: Entry<SuspensionSpec> = Entry::new("suspension/1");
-
-        /// The terminals experiment's entry on a captured command's
-        /// attachment: `Attachment.experimental["terminals/1"]`, what a
-        /// chat draws the terminal card from.
-        pub const TERMINAL_CAPTURE: Entry<TerminalCapture> = Entry::new("terminals/1");
-
-        /// The tunnels experiment's entry on a device's own inventory entry:
-        /// `HostEntry.experimental["tunnels/1"]`, there while the device
-        /// answers Tunnels1.
-        pub const TUNNELS: Entry<TunnelHostEntry> = Entry::new("tunnels/1");
-
-        /// The service path prefix of every Tunnels1 call, which the link
-        /// carries on a channel of its own.
-        pub const TUNNELS1_PATH: &str = "/amux.experimental.Tunnels1/";
-
-        /// The HTTP/2 window every connection on a channel carrying
-        /// tunnels shares, each way: far more than its streams' windows add
-        /// up to in practice, so a connection whose reader stopped holds
-        /// back only its own bytes. What a stalled connection buffers is
-        /// bounded by its stream window, not this.
-        pub const TUNNEL_CONNECTION_WINDOW: u32 = 1 << 30;
-
-        /// The HTTP/2 window of one tunnelled connection, each way: what a
-        /// reader that stopped reading leaves buffered, and enough in
-        /// flight to keep a download moving over a slow route (1 MiB a
-        /// round trip).
-        pub const TUNNEL_STREAM_WINDOW: u32 = 1 << 20;
-
-        /// The workspaces experiment's entry on a delete:
-        /// `DeleteAgentRequest.experimental["workspaces/1"]`.
-        pub const DELETE_CONSENT: Entry<WorkspacesDeleteConsent> = Entry::new("workspaces/1");
-
-        /// The suspension experiment's mark on the prompt that carries an
-        /// agent on after its machine restarted under its turn:
-        /// `PromptSubmission`, `Prompt` and `QueuedInput`'s
-        /// `experimental["suspension/1"]`.
-        pub const CONTINUATION: Entry<SuspensionContinuation> = Entry::new("suspension/1");
-
-        /// Whether `map` marks its prompt as a continuation.
-        pub fn continued(map: &Map) -> bool {
-            map.contains_key(CONTINUATION.version())
-        }
-
-        sized_service!(
-            generic terminals1_client,
-            terminals1_server,
-            terminals1_client,
-            Terminals1Client,
-            terminals1_server,
-            Terminals1Server,
-            Terminals1
-        );
-        sized_service!(
-            generic workspaces1_client,
-            workspaces1_server,
-            workspaces1_client,
-            Workspaces1Client,
-            workspaces1_server,
-            Workspaces1Server,
-            Workspaces1
-        );
-        sized_service!(
-            generic tunnels1_client,
-            tunnels1_server,
-            tunnels1_client,
-            Tunnels1Client,
-            tunnels1_server,
-            Tunnels1Server,
-            Tunnels1
-        );
     }
+}
+
+/// The service path prefix of every `TunnelService` call, which the link
+/// carries on a channel of its own.
+pub const TUNNEL_SERVICE_PATH: &str = "/amux.v1.TunnelService/";
+
+/// The HTTP/2 window every connection on a channel carrying tunnels shares,
+/// each way: far more than its streams' windows add up to in practice, so a
+/// connection whose reader stopped holds back only its own bytes. What a
+/// stalled connection buffers is bounded by its stream window, not this.
+pub const TUNNEL_CONNECTION_WINDOW: u32 = 1 << 30;
+
+/// The HTTP/2 window of one tunnelled connection, each way: what a reader
+/// that stopped reading leaves buffered, and enough in flight to keep a
+/// download moving over a slow route (1 MiB a round trip).
+pub const TUNNEL_STREAM_WINDOW: u32 = 1 << 20;
+
+/// The opaque workspace identifier for `(host_id, folder)`: a deterministic
+/// UUID v5 keyed by the host id as namespace and the folder path as name.
+pub fn workspace_id(host: &[u8], folder: &str) -> uuid::Uuid {
+    let namespace = uuid::Uuid::from_slice(host).unwrap_or(uuid::Uuid::nil());
+    uuid::Uuid::new_v5(&namespace, folder.as_bytes())
 }
 
 pub use amux::{dump, experimental};
@@ -361,6 +320,17 @@ impl From<CodexInput> for KindInput {
 impl From<AcpInput> for KindInput {
     fn from(input: AcpInput) -> Self {
         Self::Acp(input)
+    }
+}
+
+impl TerminalCapture {
+    pub fn encode_bytes(&self) -> Vec<u8> {
+        use prost::Message as _;
+        self.encode_to_vec()
+    }
+
+    pub fn decode_bytes(bytes: &[u8]) -> Option<Self> {
+        <Self as prost::Message>::decode(bytes).ok()
     }
 }
 
@@ -710,12 +680,6 @@ impl HostEntry {
 }
 
 impl HostEntry {
-    /// Whether the host answers the tunnels experiment's Tunnels1, as its
-    /// own entry says: what decides, without a call, whether a page
-    /// served there can be previewed.
-    pub fn answers_tunnels(&self) -> bool {
-        experimental::TUNNELS.get(&self.experimental).is_some()
-    }
     /// What the host says of the provider with this id, when it runs it.
     pub fn provider(&self, id: &str) -> Option<&ProviderOnHost> {
         self.providers
@@ -924,6 +888,15 @@ mod tests {
         "AcpInput",
         "AcpSnapshot",
         "TurnBody",
+        // What a daemon writes to start a terminal's process, and the frames
+        // on that process's socket.
+        "TerminalSpec",
+        "TerminalConnect",
+        "TerminalControlRequest",
+        "TerminalControlEvent",
+        // Named, not encoded: the bits of a number.
+        "TerminalMod",
+        "TerminalStyleFlag",
     ];
 
     /// Every message, nested ones included, and every enum, by full name.
@@ -993,28 +966,8 @@ mod tests {
             )
             // A client encodes its session history into DumpRequest.sessions.
             .chain([".amux.dump.ClientSessionHistory".to_owned()])
-            // Each experiment's values are encoded into an `experimental`
-            // map entry, and a carried call's caller into its header.
-            .chain(
-                [
-                    ".amux.experimental.AgentWorkspace",
-                    ".amux.experimental.SuspensionSpec",
-                    ".amux.experimental.SuspensionContinuation",
-                    ".amux.experimental.WorkspacesDeleteConsent",
-                    ".amux.experimental.TunnelHostEntry",
-                    ".amux.v1.Caller",
-                    // What a daemon writes to start a terminal's process, and
-                    // the frames on that process's socket.
-                    ".amux.experimental.TerminalSpec",
-                    ".amux.experimental.TerminalConnect",
-                    ".amux.experimental.TerminalControlRequest",
-                    ".amux.experimental.TerminalControlEvent",
-                    // Named, not encoded: the bits of a number.
-                    ".amux.experimental.TerminalMod",
-                    ".amux.experimental.TerminalStyleFlag",
-                ]
-                .map(str::to_owned),
-            )
+            // A carried call's caller is encoded into its header.
+            .chain([".amux.v1.Caller".to_owned()])
             .collect::<Vec<_>>();
         let mut reached = BTreeSet::new();
         while let Some(name) = pending.pop() {
@@ -1056,30 +1009,30 @@ mod tests {
     /// bytes under a key it never asks for.
     #[test]
     fn a_build_without_the_experimental_maps_reads_past_them() {
-        let workspace = experimental::AgentWorkspace {
-            kind: experimental::WorkspaceKind::Wt as i32,
-            id: "/src/app".into(),
-            made_by_amux: true,
-            ..Default::default()
+        #[derive(Clone, PartialEq, prost::Message)]
+        struct Sample {
+            #[prost(string, tag = "1")]
+            label: String,
+        }
+        const SAMPLE: experimental::Entry<Sample> = experimental::Entry::new("sample/1");
+        let sample = Sample {
+            label: "hello".into(),
         };
         let mut agent = Agent {
             agent_id: b"agent".to_vec(),
             name: "coder".into(),
             ..Default::default()
         };
-        experimental::WORKSPACE.put(&mut agent.experimental, &workspace);
+        SAMPLE.put(&mut agent.experimental, &sample);
         agent
             .experimental
-            .insert("workspaces/2".into(), b"another shape".to_vec());
+            .insert("sample/2".into(), b"another shape".to_vec());
         let mut spec = AgentSpec {
             agent_id: b"agent".to_vec(),
             name: "coder".into(),
             ..Default::default()
         };
-        experimental::SUSPENSION.put(
-            &mut spec.experimental,
-            &experimental::SuspensionSpec { after_ms: 5 },
-        );
+        SAMPLE.put(&mut spec.experimental, &sample);
         for bytes in [agent.encode_to_vec(), spec.encode_to_vec()] {
             assert_eq!(
                 Before::decode(bytes.as_slice()).unwrap(),
@@ -1089,10 +1042,7 @@ mod tests {
             );
         }
         let read = Agent::decode(agent.encode_to_vec().as_slice()).unwrap();
-        assert_eq!(
-            experimental::WORKSPACE.get(&read.experimental),
-            Some(workspace)
-        );
+        assert_eq!(SAMPLE.get(&read.experimental), Some(sample));
         // The map encodes in key order, so a row encodes the same each time.
         assert_eq!(read.encode_to_vec(), agent.encode_to_vec());
     }

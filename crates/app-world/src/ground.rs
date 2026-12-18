@@ -67,10 +67,6 @@ impl Ground for Files {
                 let snapshot = snapshot.as_deref();
                 create::respecify(&shell.launch(), &shell.roots, agent, bootstrap, snapshot)
             }
-            Job::MakeWorktree { repo, name } => {
-                let workspaces = self.shell_of(host).workspaces.clone();
-                done_here(create::make_worktree(&workspaces, &repo, &name))
-            }
             Job::Workspace(job) => {
                 let shell = self.shell_of(host);
                 if let WorkspaceJob::Delete { workspace, .. } = &job {
@@ -119,8 +115,12 @@ impl Ground for Files {
     }
 
     fn shell(&mut self, host: HostId, work: ShellWork) {
-        if let ShellWork::RecentDirectory = work {
-            self.shell_of(host).folders_moved();
+        match work {
+            ShellWork::RecentDirectory => self.shell_of(host).folders_moved(),
+            ShellWork::FolderEmptied { folder } => {
+                self.shell_of(host).emptied.borrow_mut().push(folder);
+            }
+            _ => {}
         }
     }
 }

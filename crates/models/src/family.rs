@@ -365,8 +365,6 @@ pub struct State {
     outbox: BTreeSet<Vec<u8>>,
     used: Used,
     seen: Seen,
-    /// Both cores run the suspension experiment: the model's, fixed.
-    suspension: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -540,9 +538,8 @@ impl Machine for FamilyDeliveries {
     fn init(&self) -> State {
         crate::share_sqlite_across_threads();
         let host = |index: usize| {
-            let mut store = Sqlite::open_in_memory(HOSTS[index].0).expect("a store opens");
-            settle(&mut store, self.suspension);
-            let daemon = Daemon::new(store, options(self.suspension, false));
+            let store = Sqlite::open_in_memory(HOSTS[index].0).expect("a store opens");
+            let daemon = Daemon::new(store, options(false));
             let print = daemon.fingerprint();
             let (held, _) = Held::of(daemon);
             HostState {
@@ -568,7 +565,6 @@ impl Machine for FamilyDeliveries {
             outbox: BTreeSet::new(),
             used: Used::default(),
             seen: Seen::default(),
-            suspension: self.suspension,
         };
         with_scratch(|scratch| {
             let mut t = Transition::new(scratch, &mut s);
@@ -962,27 +958,13 @@ impl State {
 /// function of its actions alone and no step may ask for a dump because
 /// the machine ran slowly; the suspension experiment as the model runs it,
 /// and whether the machine booted since the daemon before.
-fn options(suspension: bool, rebooted: bool) -> StartOptions {
+fn options(rebooted: bool) -> StartOptions {
     StartOptions {
         generation: 1,
         budget: StepBudget::UNLIMITED,
-        suspension,
         rebooted,
         ..StartOptions::default()
     }
-}
-
-/// The experiments' tables a store opened by its daemon has: the
-/// suspension experiment's, when the model runs it.
-fn settle(store: &mut Sqlite, suspension: bool) {
-    let on: &[&str] = if suspension {
-        &[wire::experimental::SUSPENSION.version()]
-    } else {
-        &[]
-    };
-    store
-        .settle_experiments(on)
-        .expect("the experiments' tables are made");
 }
 
 fn create(agent: AgentId, name: &str, parent: Option<(HostId, AgentId, u32)>) -> Create {
@@ -1235,9 +1217,7 @@ impl<'a> Transition<'a> {
                             }
                             self.next.written.push((envelope.id, u8::MAX));
                         }
-                        Some(wire::bootstrap::Of::Prompt(prompt))
-                            if wire::experimental::continued(&prompt.experimental) =>
-                        {
+                        Some(wire::bootstrap::Of::Prompt(prompt)) if prompt.continuation => {
                             self.next.seen.continued = true;
                         }
                         _ => {}
@@ -2010,7 +1990,6 @@ impl<'a> Transition<'a> {
     /// its start's sweep finds, then the sweep's end; `rebooted` when the
     /// machine booted since the daemon before.
     fn start(&mut self, host: usize, rebooted: bool) {
-        let suspension = self.next.suspension;
         let state = &mut self.next.hosts[host];
         state.run += 1;
         state.timers.clear();
@@ -2025,8 +2004,7 @@ impl<'a> Transition<'a> {
                     &mut store,
                 );
             }
-            settle(&mut store, suspension);
-            let daemon = Daemon::new(store, options(suspension, rebooted));
+            let daemon = Daemon::new(store, options(rebooted));
             print = Some(daemon.fingerprint());
             daemon
         });

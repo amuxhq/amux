@@ -94,9 +94,8 @@ enum Command {
         cwd: Option<PathBuf>,
         /// Start it in a new worktree of the directory's repository, on a
         /// new branch named after it, so it works without touching your
-        /// checkout. With the workspaces experiment on, a repository that
-        /// uses wt gets a wt tree, and the worktree goes when its last
-        /// agent is deleted.
+        /// checkout. A repository that uses wt gets a wt tree, and the
+        /// worktree goes when its last agent is deleted.
         #[arg(long)]
         worktree: bool,
         /// Its model; the device's default otherwise.
@@ -195,8 +194,7 @@ enum Command {
     /// ones.
     Devices,
     /// Join stdin and stdout to a TCP port on a paired device's loopback,
-    /// for `ssh -o ProxyCommand='amux tunnel desk 22' desk`. Needs the
-    /// tunnels experiment on that device.
+    /// for `ssh -o ProxyCommand='amux tunnel desk 22' desk`.
     Tunnel {
         /// The device, by name or id.
         device: String,
@@ -205,7 +203,7 @@ enum Command {
     },
     /// Forward a port on this machine to a port on a paired device's
     /// loopback, or with --socks, run a SOCKS5 proxy that reaches every
-    /// port there. Needs the tunnels experiment on that device.
+    /// port there.
     Forward {
         /// The device, by name or id.
         device: String,

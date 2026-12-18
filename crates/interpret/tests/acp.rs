@@ -3040,7 +3040,7 @@ fn outside_spec(prompt: Option<&str>) -> wire::AgentSpec {
                     text: text.into(),
                     ..Default::default()
                 }),
-                experimental: Default::default(),
+                ..Default::default()
             })),
             ..Default::default()
         }),

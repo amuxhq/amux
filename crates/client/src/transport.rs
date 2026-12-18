@@ -162,8 +162,8 @@ impl Socket {
             .entry(host)
             .or_insert_with(|| {
                 endpoint(Address::Host(host))
-                    .initial_connection_window_size(wire::experimental::TUNNEL_CONNECTION_WINDOW)
-                    .initial_stream_window_size(wire::experimental::TUNNEL_STREAM_WINDOW)
+                    .initial_connection_window_size(wire::TUNNEL_CONNECTION_WINDOW)
+                    .initial_stream_window_size(wire::TUNNEL_STREAM_WINDOW)
                     .connect_with_connector_lazy(connector(&self.path))
             })
             .clone()

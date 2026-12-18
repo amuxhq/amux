@@ -88,6 +88,7 @@ const PROTO_FILES: &[&str] = &[
     "amux/v1/error.proto",
     "amux/v1/link.proto",
     "amux/v1/usage.proto",
+    "amux/v1/terminal.proto",
     "amux/v1/records.proto",
     "amux/v1/chat.proto",
     "amux/v1/inventory.proto",
@@ -102,6 +103,8 @@ const PROTO_FILES: &[&str] = &[
     "amux/v1/review.proto",
     "amux/v1/review_service.proto",
     "amux/v1/file_service.proto",
+    "amux/v1/terminal_service.proto",
+    "amux/v1/tunnel_service.proto",
     "amux/v1/peer_service.proto",
     "amux/v1/installation_service.proto",
     "amux/v1/profile_admin_service.proto",
@@ -119,13 +122,7 @@ const PROTO_FILES: &[&str] = &[
 /// `crates/wire/proto/`: what a client writes into a dump, read only by the
 /// build that wrote it, and the shapes of experiments, which may change in
 /// any release.
-const INTERNAL_PROTO_FILES: &[&str] = &[
-    "amux/dump/session.proto",
-    "amux/experimental/suspension.proto",
-    "amux/experimental/terminals.proto",
-    "amux/experimental/tunnels.proto",
-    "amux/experimental/workspaces.proto",
-];
+const INTERNAL_PROTO_FILES: &[&str] = &["amux/dump/session.proto"];
 
 /// Regenerates the committed protobuf code under
 /// `crates/wire/src/generated/` from `proto/` and `crates/wire/proto/`.

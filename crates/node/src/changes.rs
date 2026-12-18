@@ -10,15 +10,13 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::io::{self, Read as _};
 use std::path::{Path, PathBuf};
 
+use daemon_core::workspaces::{Kind, Resolved};
 use git_facts::{Base, GitError};
 use highlight::Language;
 use store::{AgentKey, AgentRow, StoreError};
-use wire::experimental::{
-    WorkspaceKind, WorkspacesPreviewDeleteRequest, WorkspacesPreviewDeleteResponse,
-};
 use wire::{
     ChangedFile, ErrorCode, FileFlag, FileStatus, GetChangesRequest, GetChangesResponse,
-    get_changes_request,
+    PreviewDeleteRequest, PreviewDeleteResponse, get_changes_request,
 };
 
 use crate::api::Caller;
@@ -132,20 +130,20 @@ impl ProfileRuntime {
     pub async fn preview_delete(
         &self,
         agent: AgentId,
-    ) -> Result<WorkspacesPreviewDeleteResponse, ChangesError> {
+    ) -> Result<PreviewDeleteResponse, ChangesError> {
         let row = own_row(self, agent).await?;
         preview_delete_of(self, &row).await
     }
 }
 
-/// Workspaces1.PreviewDelete: what deleting the agent now would take with
+/// AgentService.PreviewDelete: what deleting the agent now would take with
 /// it. Whoever may delete the agent may ask, by the same rule as
 /// DeleteAgent's, so a warning is shown exactly to those who could act on it.
 pub async fn preview_delete(
     host: &impl Starts,
     caller: &Caller,
-    request: WorkspacesPreviewDeleteRequest,
-) -> Result<WorkspacesPreviewDeleteResponse, wire::Error> {
+    request: PreviewDeleteRequest,
+) -> Result<PreviewDeleteResponse, wire::Error> {
     let row = own_agent(host, &request.agent_id).await?;
     caller.person_or_parent(&row, "an agent deletes only its own children")?;
     preview_delete_of(host, &row)
@@ -156,17 +154,15 @@ pub async fn preview_delete(
 async fn preview_delete_of(
     host: &impl Starts,
     row: &AgentRow,
-) -> Result<WorkspacesPreviewDeleteResponse, ChangesError> {
-    // Without the experiment this host removes no workspace with its
-    // agents, whatever entries rows written while it ran still carry.
-    let removes_workspace = host
-        .launch()
-        .experiments
-        .is_on(&settings::experiments::WORKSPACES)
-        && {
-            let rows = host.read(|store| store.agents()).await?;
-            removes_workspace(&rows, &row.agent)
-        };
+) -> Result<PreviewDeleteResponse, ChangesError> {
+    let rows = host.read(|store| store.agents()).await?;
+    let backends = host.workspaces().clone();
+    let agent = row.agent.clone();
+    let removes_workspace = os::task::aside(move || {
+        removes_workspace(&rows, &agent, |folder| backends.resolve(folder))
+    })
+    .await
+    .expect("resolving workspaces does not panic");
     let folder = Path::new(&row.folder);
     // A folder that is gone has nothing left to lose.
     let facts = match folder.is_dir() {
@@ -177,7 +173,7 @@ async fn preview_delete_of(
         Some(facts) => (facts.branch, facts.own_commits, facts.uncommitted),
         None => (None, None, git_facts::ChangeTotals::default()),
     };
-    Ok(WorkspacesPreviewDeleteResponse {
+    Ok(PreviewDeleteResponse {
         removes_workspace,
         branch,
         own_commits,
@@ -259,27 +255,46 @@ fn recorded_base_branch(host: &impl Host, row: &AgentRow) -> Result<Option<Strin
 }
 
 /// Whether deleting `agent` removes its workspace, from the rows this host
-/// holds: the workspace goes with its last member when this host made it.
-/// The agent's descendants go with it, so a member among them does not
-/// keep the workspace; any other agent of this host working in it does.
-/// The host checks again when it removes the workspace.
-fn removes_workspace(rows: &[AgentRow], agent: &AgentKey) -> bool {
-    let Some(entry) = rows
+/// holds and the workspaces on disk: the workspace goes with its last member
+/// when this host made it. The agent's descendants go with it, so a member
+/// among them does not keep the workspace; any other agent of this host
+/// working in it does. The host checks again when it removes the workspace.
+fn removes_workspace(
+    rows: &[AgentRow],
+    agent: &AgentKey,
+    resolve: impl Fn(&str) -> Resolved,
+) -> bool {
+    let Some(target) = rows
         .iter()
-        .find(|row| row.agent == *agent)
-        .and_then(daemon_core::workspaces::entry_of)
+        .find(|row| row.agent == *agent && row.native.is_none())
     else {
         return false;
     };
-    if !entry.made_by_amux || entry.kind() == WorkspaceKind::Folder {
+    let resolved = resolve(&target.folder);
+    if !resolved.made_here || resolved.workspace.kind == Kind::Folder {
         return false;
     }
     let going = family(rows, agent);
+    let root = Path::new(&resolved.workspace.id);
+    let mut checked = BTreeSet::new();
     !rows.iter().any(|other| {
-        other.agent.host == agent.host
-            && !going.contains(&other.agent)
-            && daemon_core::workspaces::entry_of(other)
-                .is_some_and(|theirs| theirs.kind == entry.kind && theirs.id == entry.id)
+        if other.agent.host != agent.host || other.native.is_some() || going.contains(&other.agent)
+        {
+            return false;
+        }
+        if other.folder == target.folder {
+            return true;
+        }
+        // Worktree workspace ids are the canonical root path of the worktree,
+        // so an agent outside that tree cannot share it. Deduplicate distinct
+        // subfolders inside the tree so each is resolved at most once.
+        if !Path::new(&other.folder).starts_with(root) {
+            return false;
+        }
+        if !checked.insert(other.folder.as_str()) {
+            return false;
+        }
+        resolve(&other.folder).workspace == resolved.workspace
     })
 }
 
@@ -433,34 +448,36 @@ mod tests {
         AgentKey::new(vec![host; 16], vec![agent; 16])
     }
 
-    /// A row of `host`'s in a workspace made by `host`, or by hand.
-    fn member(agent: AgentKey, parent: Option<AgentKey>, workspace: &str, made: bool) -> AgentRow {
+    fn member(agent: AgentKey, parent: Option<AgentKey>, workspace: &str) -> AgentRow {
         let mut row = AgentRow::new(agent, wire::Kind::Claude, workspace);
         row.parent = parent;
-        let entry = wire::experimental::AgentWorkspace {
-            kind: WorkspaceKind::Git as i32,
-            root: workspace.to_owned(),
-            made_by_amux: made,
-            ..Default::default()
-        };
-        wire::experimental::WORKSPACE.put(&mut row.experimental, &entry);
         row
+    }
+
+    fn resolved(kind: Kind, made_here: bool) -> impl Fn(&str) -> Resolved {
+        move |folder| Resolved {
+            workspace: daemon_core::workspaces::Key {
+                kind,
+                id: folder.to_owned(),
+            },
+            made_here,
+        }
     }
 
     #[test]
     fn a_workspace_goes_with_its_last_member_and_its_family() {
         let (parent, child, grandchild) = (key(1, 1), key(1, 2), key(2, 3));
         let rows = vec![
-            member(parent.clone(), None, "/w/fix", true),
-            member(child.clone(), Some(parent.clone()), "/w/fix", true),
+            member(parent.clone(), None, "/w/fix"),
+            member(child.clone(), Some(parent.clone()), "/w/fix"),
             // A child the child made on a paired host, and its own child
             // back here: both go with the family.
-            member(grandchild.clone(), Some(child.clone()), "/p/fix", true),
-            member(key(1, 4), Some(grandchild), "/w/fix", true),
+            member(grandchild.clone(), Some(child.clone()), "/p/fix"),
+            member(key(1, 4), Some(grandchild), "/w/fix"),
         ];
-        assert!(removes_workspace(&rows, &parent));
+        assert!(removes_workspace(&rows, &parent, resolved(Kind::Git, true)));
         assert!(
-            !removes_workspace(&rows, &child),
+            !removes_workspace(&rows, &child, resolved(Kind::Git, true)),
             "its parent outside the child's family still works there"
         );
     }
@@ -469,38 +486,78 @@ mod tests {
     fn a_workspace_another_agent_works_in_stays() {
         let (agent, other) = (key(1, 1), key(1, 2));
         let shared = vec![
-            member(agent.clone(), None, "/w/fix", true),
-            member(other, None, "/w/fix", true),
+            member(agent.clone(), None, "/w/fix"),
+            member(other, None, "/w/fix"),
         ];
-        assert!(!removes_workspace(&shared, &agent));
+        assert!(!removes_workspace(
+            &shared,
+            &agent,
+            resolved(Kind::Git, true)
+        ));
 
         // The same folder on another host is another workspace.
         let elsewhere = vec![
-            member(agent.clone(), None, "/w/fix", true),
-            member(key(2, 2), None, "/w/fix", true),
+            member(agent.clone(), None, "/w/fix"),
+            member(key(2, 2), None, "/w/fix"),
         ];
-        assert!(removes_workspace(&elsewhere, &agent));
+        assert!(removes_workspace(
+            &elsewhere,
+            &agent,
+            resolved(Kind::Git, true)
+        ));
     }
 
     #[test]
     fn a_workspace_this_host_did_not_make_or_a_plain_folder_stays() {
         let agent = key(1, 1);
         assert!(!removes_workspace(
-            &[member(agent.clone(), None, "/w/fix", false)],
-            &agent
+            &[member(agent.clone(), None, "/w/fix")],
+            &agent,
+            resolved(Kind::Git, false)
         ));
-        let mut folder = member(agent.clone(), None, "/w/fix", true);
-        let mut entry = daemon_core::workspaces::entry_of(&folder).unwrap();
-        entry.kind = WorkspaceKind::Folder as i32;
-        wire::experimental::WORKSPACE.put(&mut folder.experimental, &entry);
-        assert!(!removes_workspace(&[folder], &agent));
-        let mut bare = AgentRow::new(agent.clone(), wire::Kind::Claude, "/w/fix");
-        bare.parent = None;
-        assert!(
-            !removes_workspace(&[bare], &agent),
-            "no entry, no workspace"
+        assert!(!removes_workspace(
+            &[member(agent.clone(), None, "/w/fix")],
+            &agent,
+            resolved(Kind::Folder, true)
+        ));
+        assert!(!removes_workspace(&[], &agent, resolved(Kind::Git, true)));
+    }
+
+    #[test]
+    fn removes_workspace_skips_unrelated_folders_and_checks_subfolders_once() {
+        use std::cell::RefCell;
+
+        let (agent, sibling_sub, sibling_sub_2, unrelated) =
+            (key(1, 1), key(1, 2), key(1, 3), key(1, 4));
+        let rows = vec![
+            member(agent.clone(), None, "/w/fix"),
+            member(unrelated, None, "/w/other"),
+            member(key(1, 5), None, "/w/fix2"),
+            member(sibling_sub, None, "/w/fix/packages/a"),
+            member(sibling_sub_2, None, "/w/fix/packages/a"),
+        ];
+        let seen = RefCell::new(Vec::new());
+        let stays = !removes_workspace(&rows, &agent, |folder| {
+            seen.borrow_mut().push(folder.to_owned());
+            let id = if folder.starts_with("/w/fix/packages") {
+                "/w/fix"
+            } else {
+                folder
+            };
+            Resolved {
+                workspace: daemon_core::workspaces::Key {
+                    kind: Kind::Git,
+                    id: id.to_owned(),
+                },
+                made_here: true,
+            }
+        });
+        assert!(stays, "a sibling in a subfolder keeps the worktree");
+        assert_eq!(
+            *seen.borrow(),
+            vec!["/w/fix".to_owned(), "/w/fix/packages/a".to_owned()],
+            "unrelated folders are skipped and duplicate subfolders resolved once"
         );
-        assert!(!removes_workspace(&[], &agent));
     }
 
     #[test]

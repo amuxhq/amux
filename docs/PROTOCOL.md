@@ -1117,11 +1117,10 @@ unread over the link, unary calls and streams alike, and passes back what the
 owner answered untouched (`crates/node/src/carry.rs`). The router in front of
 a client's entry (the profile socket, an agent's tools socket, the phone's
 entry) makes that choice on the authority alone: another host's id goes to
-the carrier, and anything else is answered here. The carrier knows one
-service by its path, and only to choose a channel: a call to the tunnels
-experiment's `Tunnels1` rides the `Tunnels` class, every other call `Calls`
-([channel authority and classes](#channel-authority-and-classes)), so a
-call this build has never heard of is carried too. The only
+the carrier, and anything else is answered here. The carrier knows one service by its path, and only to choose a channel: a
+call to `amux.v1.TunnelService` rides the `Tunnels` class, every other call
+`Calls` ([channel authority and classes](#channel-authority-and-classes)), so
+a call this build has never heard of is carried too. The only
 thing the carrying node adds is who the call is for, in the `amux-caller-bin`
 header, from the caller its entry settled; a client cannot say who it is.
 Each carried call writes one line to the link log when it ends (the host,
@@ -1166,34 +1165,22 @@ ignoring case; no match is `NOT_FOUND` listing the known names, and several
 are `FAILED_PRECONDITION` saying how many answer. Whether the host runs the
 kind asked for is its own word, checked there.
 
-`CreateAgent` with `new_workspace` starts the agent in a new git worktree, made by the
-agent's host before the agent exists (`crates/node/src/workspaces/git.rs`).
-The client says only yes: the host puts the worktree under its installation
-folder, `worktrees/<repository>/<agent name>`, on a new branch named after the
-agent, made from whatever the chosen folder has checked out, and records that
-branch in the agent's spec as the base its git facts measure against. A
-folder outside a repository or with no branch checked out is
-`FAILED_PRECONDITION`, and a name a branch already has is `ALREADY_EXISTS`;
-the name needs no translating, since every agent name is valid as a branch
-and a folder (lowercase letters, digits and hyphens, `wire::agent_name_problem`,
-and never a name Windows reads as a device's, `con`, `nul`, `aux`, `prn`,
-`com0`–`com9` or `lpt0`–`lpt9`, which every host refuses `INVALID_ARGUMENT`);
-either way no agent is made. Renaming the agent leaves its branch alone, and
-amux never removes a worktree or its branch.
-
 #### New workspaces
 
-Under the `workspaces/1` experiment a new workspace is a wt tree where wt is
-configured for the repository, and a git worktree otherwise, made after the
-agent's row rather than before it:
+`CreateAgent` with `new_workspace` starts the agent in a new workspace: a wt
+tree where wt is configured for the repository, and a git worktree otherwise
+(`worktrees/<repository>/<agent name>`), made after the agent's row rather
+than before it:
 
 - The host checks the name first, cheaply and without making anything: a
   name whose branch or folder is taken gets the next free suffix, as a name
-  another agent holds does, and a folder outside a repository, or one wt
-  refuses, fails the call with no agent made.
-- It writes the row at the workspace's final folder and answers with it.
-  Its `Agent.experimental["workspaces/1"]` says `creating` until the
-  workspace is made.
+  another agent holds does, and a folder outside a repository, with an unborn
+  `HEAD`, or one wt refuses, fails the call with no agent made. Every agent
+  name is valid as a branch and a folder (lowercase letters, digits and
+  hyphens, `wire::agent_name_problem`, and never a Windows device name such as
+  `con`, `nul`, `aux`, `prn`, `com0`–`com9` or `lpt0`–`lpt9`).
+- It writes the row at the workspace's final folder (marking `agents.creating`
+  in the local store while the make is in flight) and answers with it.
 - It makes the workspace in the background, then launches the process.
   Messages wait in the agent's lane meanwhile, as do a stop and a delete.
   A workspace that cannot be made ends the agent as
@@ -1207,22 +1194,21 @@ A git worktree made this way carries this host's id in
 `<repository>/.git/worktrees/<name>/amux-owner`, and a wt tree records the
 owner `amux:<host id>`. Each goes with its last agent: a clean one is
 removed, with its branch when that has no commits of its own. One with
-changes stays and stops being amux's, unless a delete agreed to lose them:
-the workspaces experiment's consent on the delete
-(`DeleteAgentRequest.experimental["workspaces/1"]`), which a client sends
-only after warning the person. A delete's consent covers its own agent and the
-descendants that follow it, so it counts only when every other agent left
-in the workspace descends from it, which is when a client warns of the
-loss. It then holds until the workspace goes or gains an agent, so a parent
+changes stays and stops being amux's, unless a delete agreed to lose them via
+`DeleteAgentRequest.discard_changes`, which a client sends only after warning
+the person (`AgentService.PreviewDelete`). A delete's consent covers its own
+agent and the descendants that follow it, so it counts only when every other
+agent left in the workspace descends from it, which is when a client warns of
+the loss. It then holds until the workspace goes or gains an agent, so a parent
 deleted with consent still discards when its child, sharing the folder,
 follows by the family rule without it; a delete with other agents still
 working there agrees to lose none of their work. The removal waits for a
 stop of the workspace still running, whose hook holds it. Retention and the
-family rule never discard. The host checks for changes itself when it removes the workspace,
-whatever the rows said. A wt tree is claimed while one of its
-agents runs, started as the first launches (the launch does not wait for
-its start hook), and stopped once nothing holds it. A tree a person made
-with wt is only held and run in; amux never starts, stops or removes it.
+family rule never discard. The host checks for changes itself when it removes
+the workspace, whatever the rows said. A wt tree is claimed while one of its
+agents runs, started as the first launches (the launch does not wait for its
+start hook), and stopped once nothing holds it. A tree a person made with wt
+is only held and run in; amux never starts, stops or removes it.
 Every launch in a wt tree runs the provider in the tree's environment. One
 whose environment does not load launches without it and says so in the
 entry's `problem`. [Workspaces](WORKSPACES.md) has the lifecycle in full.

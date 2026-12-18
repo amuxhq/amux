@@ -2952,7 +2952,7 @@ fn first_prompt_spec() -> wire::AgentSpec {
                     text: "Review the parser.".into(),
                     ..Default::default()
                 }),
-                experimental: Default::default(),
+                ..Default::default()
             })),
             ..Default::default()
         }),

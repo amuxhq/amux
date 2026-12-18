@@ -3,7 +3,6 @@
 //! so every call it makes names its host.
 
 use wire::agent_service_client::AgentServiceClient;
-use wire::experimental::workspaces1_client::Workspaces1Client;
 use wire::host_service_client::HostServiceClient;
 use wire::review_service_client::ReviewServiceClient;
 use wire::{
@@ -40,6 +39,12 @@ impl Host {
     /// This host's files.
     pub fn files(&self) -> HostFiles {
         HostFiles::new(self.to.clone())
+    }
+
+    /// The terminals of `folder` on this host (empty for the host's home
+    /// directory).
+    pub fn terminals(&self, folder: impl Into<String>) -> crate::terminals::FolderTerminals {
+        crate::terminals::FolderTerminals::new(self.to.clone(), folder.into(), None)
     }
 
     /// What the provider `provider` names by its id ("claude", "codex",
@@ -161,10 +166,14 @@ impl Agent {
         crate::reviews::AgentReviews::new(self.to.clone(), self.id_owned())
     }
 
-    /// The terminals of the agent's workspace, under the terminals
-    /// experiment.
-    pub fn terminals(&self) -> crate::terminals::AgentTerminals {
-        crate::terminals::AgentTerminals::new(self.to.clone(), self.id_owned())
+    /// The terminals of `folder` on the agent's host, naming this agent as
+    /// opener / capture target.
+    pub fn terminals(&self, folder: impl Into<String>) -> crate::terminals::FolderTerminals {
+        crate::terminals::FolderTerminals::new(
+            self.to.clone(),
+            folder.into(),
+            Some(self.id_owned()),
+        )
     }
 
     /// Input for the agent's interpreter, answered with its verdict.
@@ -240,17 +249,12 @@ impl Agent {
         )
     }
 
-    /// What deleting the agent now would take with it, under the
-    /// workspaces experiment. Changes nothing. None from a host that does
-    /// not run the experiment, which removes no workspace with its agents.
-    pub async fn preview_delete(
-        &self,
-    ) -> Result<Option<wire::experimental::WorkspacesPreviewDeleteResponse>, RpcError> {
-        let request = wire::experimental::WorkspacesPreviewDeleteRequest {
+    /// What deleting the agent now would take with it. Changes nothing.
+    pub async fn preview_delete(&self) -> Result<Option<wire::PreviewDeleteResponse>, RpcError> {
+        let request = wire::PreviewDeleteRequest {
             agent_id: self.id_owned(),
         };
-        let mut workspaces = stub!(Workspaces1Client<Conn>, self.to.conn()?);
-        match workspaces.preview_delete(request).await {
+        match self.agents()?.preview_delete(request).await {
             Ok(answer) => Ok(Some(answer.into_inner())),
             Err(status) => match RpcError::from(status) {
                 refused if refused.code() == Some(wire::ErrorCode::Unimplemented) => Ok(None),
@@ -262,18 +266,11 @@ impl Agent {
     /// Removes the agent for good. `discard_workspace_changes` is the
     /// person's consent to lose the uncommitted changes the preview named.
     pub async fn delete(&self, discard_workspace_changes: bool) -> Result<(), RpcError> {
-        let mut request = wire::DeleteAgentRequest {
+        let request = wire::DeleteAgentRequest {
             agent_id: self.id_owned(),
+            discard_changes: discard_workspace_changes,
             ..Default::default()
         };
-        if discard_workspace_changes {
-            wire::experimental::DELETE_CONSENT.put(
-                &mut request.experimental,
-                &wire::experimental::WorkspacesDeleteConsent {
-                    discard_changes: true,
-                },
-            );
-        }
         self.agents()?.delete_agent(request).await?;
         Ok(())
     }

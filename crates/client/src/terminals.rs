@@ -1,69 +1,79 @@
-//! The terminals experiment's calls on the workspace an agent works in, at
-//! the agent's host: `amux.experimental.Terminals1`. A host that does not
-//! run the experiment answers each one with an [`RpcError`] whose code is
-//! `Unimplemented`, which is how a client knows not to offer terminals
-//! there.
+//! Calls on `amux.v1.TerminalService`: terminals in a folder on a host (or
+//! its home directory when `folder` is empty), with optional `agent_id` for
+//! push opener metadata and required `agent_id` for capture.
 
 use tokio::sync::mpsc;
-use wire::experimental::terminals1_client::Terminals1Client;
-use wire::experimental::{
-    TerminalCaptureRequest, TerminalClientMessage, TerminalCloseRequest, TerminalClosed,
-    TerminalCreateRequest, TerminalFollowRequest, TerminalHostMessage, TerminalList, TerminalOpen,
-    TerminalRenameRequest, TerminalRequest, TerminalSize, TerminalSummary,
-    terminal_capture_request, terminal_client_message,
+use wire::terminal_service_client::TerminalServiceClient;
+use wire::{
+    AttachTerminalRequest, AttachTerminalResponse, CaptureTerminalRequest, CloseTerminalRequest,
+    CreateTerminalRequest, EndTerminalRequest, FollowTerminalsRequest, FollowTerminalsResponse,
+    RenameTerminalRequest, TerminalClosed, TerminalOpen, TerminalSize, TerminalSummary,
+    attach_terminal_request, capture_terminal_request,
 };
 
 use crate::{Addressed, Conn, EventStream, RpcError, events, held, stub};
 
-/// The terminals of one agent's workspace, each call addressed to the
-/// agent's host and naming the agent by the id held there.
+/// The terminals of one folder on a host, optionally associated with an agent
+/// for push opener metadata and output capture.
 #[derive(Clone)]
-pub struct AgentTerminals {
+pub struct FolderTerminals {
     to: Addressed,
-    agent_id: Vec<u8>,
+    folder: String,
+    agent_id: Option<Vec<u8>>,
 }
 
 /// An open view of a terminal: what is sent to it, and what it sends.
 /// Dropping the sender ends the view, which the terminal hears as the view
 /// leaving.
 pub struct Attached {
-    pub to_host: mpsc::UnboundedSender<TerminalClientMessage>,
-    pub from_host: EventStream<TerminalHostMessage>,
+    pub to_host: mpsc::UnboundedSender<AttachTerminalRequest>,
+    pub from_host: EventStream<AttachTerminalResponse>,
 }
 
-impl AgentTerminals {
-    pub(crate) fn new(to: Addressed, agent_id: Vec<u8>) -> Self {
-        Self { to, agent_id }
+impl FolderTerminals {
+    pub(crate) fn new(to: Addressed, folder: String, agent_id: Option<Vec<u8>>) -> Self {
+        Self {
+            to,
+            folder,
+            agent_id,
+        }
     }
 
-    fn stub(&self) -> Result<Terminals1Client<Conn>, RpcError> {
-        Ok(stub!(Terminals1Client<Conn>, self.to.conn()?))
+    fn stub(&self) -> Result<TerminalServiceClient<Conn>, RpcError> {
+        Ok(stub!(TerminalServiceClient<Conn>, self.to.conn()?))
     }
 
-    /// The workspace's terminals, now and as they change.
-    pub async fn follow(&self) -> Result<EventStream<TerminalList>, RpcError> {
-        let request = TerminalFollowRequest {
-            agent_id: self.agent_id.clone(),
+    /// The folder's terminals, now and as they change.
+    pub async fn follow(&self) -> Result<EventStream<FollowTerminalsResponse>, RpcError> {
+        let request = FollowTerminalsRequest {
+            folder: self.folder.clone(),
         };
         Ok(events(
             self.stub()?.follow_terminals(request).await?.into_inner(),
         ))
     }
 
-    /// Starts a terminal in the workspace, at the size of the view that
-    /// will open it.
+    /// Starts a terminal in the folder, at the size of the view that will
+    /// open it.
     pub async fn create(&self, size: Option<TerminalSize>) -> Result<TerminalSummary, RpcError> {
-        let request = TerminalCreateRequest {
-            agent_id: self.agent_id.clone(),
+        let request = CreateTerminalRequest {
+            folder: self.folder.clone(),
             size,
+            agent_id: self.agent_id.clone(),
         };
-        Ok(self.stub()?.create_terminal(request).await?.into_inner())
+        held(
+            self.stub()?
+                .create_terminal(request)
+                .await?
+                .into_inner()
+                .terminal,
+        )
     }
 
     /// Ends a terminal: its shell is hung up on, and killed if it lingers.
     pub async fn end(&self, terminal_id: &str) -> Result<bool, RpcError> {
-        let request = TerminalRequest {
-            agent_id: self.agent_id.clone(),
+        let request = EndTerminalRequest {
+            folder: self.folder.clone(),
             terminal_id: terminal_id.to_owned(),
         };
         Ok(self.stub()?.end_terminal(request).await?.into_inner().ended)
@@ -75,8 +85,8 @@ impl AgentTerminals {
     /// error: the shell may be at work by then, and one left running is
     /// better than one ended by mistake.
     pub async fn close(&self, terminal_id: &str) -> Result<TerminalClosed, RpcError> {
-        let request = TerminalCloseRequest {
-            agent_id: self.agent_id.clone(),
+        let request = CloseTerminalRequest {
+            folder: self.folder.clone(),
             terminal_id: terminal_id.to_owned(),
         };
         let response = self.stub()?.close_terminal(request).await?.into_inner();
@@ -86,24 +96,31 @@ impl AgentTerminals {
     /// Names a terminal; an empty name gives it back the name of what it
     /// runs.
     pub async fn rename(&self, terminal_id: &str, name: &str) -> Result<TerminalSummary, RpcError> {
-        let request = TerminalRenameRequest {
-            agent_id: self.agent_id.clone(),
+        let request = RenameTerminalRequest {
+            folder: self.folder.clone(),
             terminal_id: terminal_id.to_owned(),
             name: name.to_owned(),
         };
-        Ok(self.stub()?.rename_terminal(request).await?.into_inner())
+        held(
+            self.stub()?
+                .rename_terminal(request)
+                .await?
+                .into_inner()
+                .terminal,
+        )
     }
 
     /// Captures a command, rows or the screen as an attachment for this
-    /// agent: written on its host, referenced here.
+    /// handle's agent: written on its host, referenced here.
     pub async fn capture(
         &self,
         terminal_id: &str,
-        what: terminal_capture_request::What,
+        what: capture_terminal_request::What,
     ) -> Result<wire::Attachment, RpcError> {
-        let request = TerminalCaptureRequest {
-            agent_id: self.agent_id.clone(),
+        let request = CaptureTerminalRequest {
+            folder: self.folder.clone(),
             terminal_id: terminal_id.to_owned(),
+            agent_id: self.agent_id.clone().unwrap_or_default(),
             what: Some(what),
         };
         held(
@@ -115,12 +132,16 @@ impl AgentTerminals {
         )
     }
 
-    /// Opens a view of a terminal with `open` (its agent filled in here).
+    /// Opens a view of a terminal with `open` (its folder and optional agent
+    /// filled in here).
     pub async fn attach(&self, mut open: TerminalOpen) -> Result<Attached, RpcError> {
-        open.agent_id = self.agent_id.clone();
+        open.folder = self.folder.clone();
+        if open.agent_id.is_none() {
+            open.agent_id = self.agent_id.clone();
+        }
         let (to_host, outbound) = mpsc::unbounded_channel();
-        let _ = to_host.send(TerminalClientMessage {
-            of: Some(terminal_client_message::Of::Open(open)),
+        let _ = to_host.send(AttachTerminalRequest {
+            of: Some(attach_terminal_request::Of::Open(open)),
         });
         let requests = futures_util::stream::unfold(outbound, |mut outbound| async move {
             outbound.recv().await.map(|message| (message, outbound))

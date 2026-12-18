@@ -3,9 +3,9 @@
 use app_core::kit::calls::Carried;
 use app_core::kit::{Address, CallId, Failure, Kind};
 use app_test::TestApp;
-use app_world::{Machine, Step, World, experiments};
+use app_world::{Machine, Step, World};
 use ui_state::AgentKey;
-use wire::experimental::WorkspacesPreviewDeleteRequest;
+use wire::PreviewDeleteRequest;
 
 use crate::probe::{Probe, ask, events, follow, host};
 
@@ -139,7 +139,7 @@ fn an_agent_whose_provider_exits_starts_again_with_what_is_said_to_it() {
     let mut two = two();
     let agent = two.studio.agent("fix-login");
     two.studio.agent_does(&agent, &[Step::Exit { code: 0 }]);
-    two.w.settle();
+    two.w.advance(5_000);
     assert_eq!(two.row(&agent).lifecycle(), wire::Lifecycle::Exited);
 
     let resume = wire::ResumeAgentRequest {
@@ -288,32 +288,23 @@ fn a_host_says_what_its_agents_used() {
 }
 
 #[test]
-fn only_a_host_that_removes_workspaces_says_what_a_delete_would_take() {
+fn preview_delete_reports_workspace_removal_and_uncommitted_files() {
     let mut w = World::new(1);
-    let plain = w.machine("plain");
-    let studio = w.machine_running("studio", &[&experiments::WORKSPACES]);
-    let mut previews = |on: Machine| {
-        on.write("app/main.rs", "fn main() {}\n");
-        on.repo("app");
-        let agent = on.start_agent(wire::CreateAgentRequest {
-            new_workspace: true,
-            folder: "~/app".to_owned(),
-            ..create("fix-login", None)
-        });
-        let folder = on.store(|store| store.agents().unwrap()[0].folder.clone());
-        std::fs::write(std::path::Path::new(&folder).join("new.rs"), "new\n").unwrap();
-        let mut app = w.attach::<Probe>(on);
-        let preview = WorkspacesPreviewDeleteRequest {
-            agent_id: agent.agent.clone(),
-        };
-        let previewed = ask(&mut w, &mut app, host(on, &agent), preview);
-        (previewed, agent, folder)
+    let studio = w.machine("studio");
+    studio.write("app/main.rs", "fn main() {}\n");
+    studio.repo("app");
+    let agent = studio.start_agent(wire::CreateAgentRequest {
+        new_workspace: true,
+        folder: "~/app".to_owned(),
+        ..create("fix-login", None)
+    });
+    let folder = studio.store(|store| store.agents().unwrap()[0].folder.clone());
+    std::fs::write(std::path::Path::new(&folder).join("new.rs"), "new\n").unwrap();
+    let mut app = w.attach::<Probe>(studio);
+    let preview = PreviewDeleteRequest {
+        agent_id: agent.agent.clone(),
     };
-    let (none, ..) = previews(plain);
-    assert_eq!(refused(none).code(), wire::ErrorCode::Unimplemented);
-
-    let (warned, agent, folder) = previews(studio);
-    let warned = warned.unwrap();
+    let warned = ask(&mut w, &mut app, host(studio, &agent), preview).unwrap();
     assert!(warned.removes_workspace);
     assert_eq!(warned.uncommitted.unwrap().files, 1);
     studio.delete(&agent);

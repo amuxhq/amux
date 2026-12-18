@@ -496,6 +496,7 @@ fn one_that_waits_on_the_person_comes_first_and_one_that_is_over_is_put_aside() 
     desk.studio.asks_inside(&desk.agent, "three", "leave");
     desk.studio.agent_does(&one, &[Step::Exit { code: 0 }]);
     desk.w.settle();
+    desk.w.advance(5_000);
     let names = |lines: &[app_core::card::RelatedAgent]| -> Vec<String> {
         lines.iter().map(|line| line.card.name.clone()).collect()
     };

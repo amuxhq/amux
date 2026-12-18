@@ -1,66 +1,12 @@
-//! Under the workspaces experiment, what deleting one of this host's
-//! agents would take with it: Workspaces1.
-//!
-//! It is asked of the agent's own host and reads only its own rows, so the
-//! rule about who may ask is checked against the authoritative row: a
-//! person always, an agent only about its own children.
+//! Tests for `GetChanges` and `AgentService.PreviewDelete` authorization.
 
-use std::sync::Weak;
+use tonic::Status;
+use wire::{PreviewDeleteRequest, PreviewDeleteResponse};
 
-use tonic::service::RoutesBuilder;
-use tonic::{Request, Response, Status};
-use wire::experimental::workspaces1_server::Workspaces1;
-use wire::experimental::{WorkspacesPreviewDeleteRequest, WorkspacesPreviewDeleteResponse};
-
-use crate::api::Entry;
-use crate::api::caller::{Caller, for_a_caller};
+use crate::api::caller::Caller;
 use crate::changes;
-use crate::grpc::{status, upgrade};
+use crate::grpc::status;
 use crate::runtime::ProfileRuntime;
-
-/// Mounts Workspaces1 for `entry` while this host runs the experiment: a
-/// person's entries and links, never an agent's tools socket, as for every
-/// experimental service. Whether it runs the experiment is fixed when the
-/// daemon starts, before any entry is served.
-pub(in crate::api) fn mount(
-    routes: &mut RoutesBuilder,
-    runtime: &Weak<ProfileRuntime>,
-    entry: Entry,
-) {
-    if let Entry::Tools(_) = entry {
-        return;
-    }
-    if runtime
-        .upgrade()
-        .is_some_and(|runtime| runtime.workspaces_on())
-    {
-        routes.add_service(for_a_caller(wire::experimental::workspaces1_server(
-            Workspaces {
-                runtime: runtime.clone(),
-            },
-        )));
-    }
-}
-
-#[derive(Clone)]
-struct Workspaces {
-    runtime: Weak<ProfileRuntime>,
-}
-
-#[tonic::async_trait]
-impl Workspaces1 for Workspaces {
-    async fn preview_delete(
-        &self,
-        request: Request<WorkspacesPreviewDeleteRequest>,
-    ) -> Result<Response<WorkspacesPreviewDeleteResponse>, Status> {
-        let caller = Caller::of(&request)?;
-        let runtime = upgrade(&self.runtime)?;
-        changes::preview_delete(&*runtime, &caller, request.into_inner())
-            .await
-            .map(Response::new)
-            .map_err(status)
-    }
-}
 
 #[cfg(test)]
 mod tests {
@@ -256,8 +202,8 @@ mod tests {
             &self,
             agent: AgentId,
             caller: &Caller,
-        ) -> Result<WorkspacesPreviewDeleteResponse, Status> {
-            let request = WorkspacesPreviewDeleteRequest {
+        ) -> Result<PreviewDeleteResponse, Status> {
+            let request = PreviewDeleteRequest {
                 agent_id: agent.as_bytes().to_vec(),
             };
             changes::preview_delete(&*self.runtime, caller, request)
@@ -408,7 +354,7 @@ mod tests {
                 Err(tonic::Code::NotFound)
             );
         }
-        let short = WorkspacesPreviewDeleteRequest {
+        let short = PreviewDeleteRequest {
             agent_id: vec![1; 4],
         };
         let caller = Caller::person_here(Surface::Terminal);

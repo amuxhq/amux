@@ -2,14 +2,12 @@
 
 use app_core::accounts::AccountsAct;
 use app_core::kit::Kind;
-use app_core::settings::{
-    ExperimentLine, Setting, SettingLines, SettingsAct, SettingsPage, Switch,
-};
+use app_core::settings::{Setting, SettingLines, SettingsAct, SettingsPage, Switch};
 use app_core::{Act, FieldId, NotTaken, Offer, Page, Why};
 use app_desk::{DeskCore, DeskIntent, WindowAct};
 use app_test::TestApp;
 use app_world::{Machine, World};
-use wire::{ByteKey, ExperimentList, UpdateSettingsRequest};
+use wire::{ByteKey, UpdateSettingsRequest};
 
 /// How often an open page looks again, and a little more.
 const A_LOOK: i64 = 1_100;
@@ -75,11 +73,6 @@ impl Person {
     fn problem(&self) -> Option<(Setting, NotTaken)> {
         let problem = self.page().problem.clone()?;
         Some((problem.setting, problem.why))
-    }
-
-    fn experiment(&self, name: &str) -> &ExperimentLine {
-        let mut all = self.lines().experiments.iter();
-        all.find(|one| one.name == name).expect("it is offered")
     }
 
     fn repositories(&self) -> Vec<&str> {
@@ -368,33 +361,9 @@ fn removing_a_repository_takes_that_one_whatever_was_added_since() {
 // --- experiments --------------------------------------------------------
 
 #[test]
-fn an_experiment_is_being_applied_until_amux_runs_it() {
-    let mut p = at_the_settings();
-    let flip = p.experiment("workspaces").switch.flip.clone();
-    p.press(&flip);
-    let line = p.experiment("workspaces");
-    assert!(line.switch.on && line.applying);
-    let flip = line.switch.flip.clone();
-    p.press(&flip);
-    let line = p.experiment("workspaces");
-    assert!(!line.switch.on && !line.applying, "as it runs now");
-}
-
-#[test]
-fn switching_one_experiment_leaves_one_switched_elsewhere() {
-    let mut p = at_the_settings();
-    let flip = p.experiment("workspaces").switch.flip.clone();
-    p.laptop.change_settings(&elsewhere(|change| {
-        change.experiments = Some(ExperimentList {
-            names: vec!["terminals".to_owned()],
-        });
-    }));
-    p.press(&flip);
-    let now = p.laptop.settings().experiments;
-    let on: Vec<&str> = (now.iter().filter(|one| one.enabled))
-        .map(|one| one.name.as_str())
-        .collect();
-    assert_eq!(on, ["workspaces", "terminals"]);
+fn no_experiments_are_listed_when_none_are_registered() {
+    let p = at_the_settings();
+    assert!(p.lines().experiments.is_empty());
 }
 
 // --- nightly builds -----------------------------------------------------

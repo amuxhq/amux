@@ -153,13 +153,13 @@ impl Sqlite {
     pub fn load(&mut self, dump: &Dump) -> Result<(), StoreError> {
         // The experiments' tables the dump holds, made here first, as the
         // daemon that took it had them.
-        let held = |version: &str| {
-            let prefix = crate::experiments::prefix(version);
-            dump.tables
-                .iter()
-                .any(|table| table.name.starts_with(&prefix))
-        };
-        if held(crate::experiments::SUSPENSION_1.version) != self.suspension_1 {
+        if !crate::experiments::EXPERIMENT_TABLES.is_empty() {
+            let held = |version: &str| {
+                let prefix = crate::experiments::prefix(version);
+                dump.tables
+                    .iter()
+                    .any(|table| table.name.starts_with(&prefix))
+            };
             let on: Vec<&str> = crate::experiments::EXPERIMENT_TABLES
                 .iter()
                 .map(|tables| tables.version)

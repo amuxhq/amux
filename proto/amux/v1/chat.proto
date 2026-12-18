@@ -15,6 +15,10 @@ import "amux/v1/records.proto";
 // A person's prompt as the provider reflected it. Text and attachments are
 // in the envelope.
 message Prompt {
+  // True when amux resumed the agent with this prompt to carry on a turn its
+  // machine's restart cut short: nobody sent it, and a client draws it as
+  // that, not as a person's words.
+  bool continuation = 1;
   // What experiments say about the prompt, as its submission's
   // `experimental` said it. The map is promised; its entries are not.
   // Empty outside experiments.

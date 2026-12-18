@@ -13,7 +13,7 @@ use node::handle::Roots;
 use node::host_settings::HostSettings;
 use node::{Account, Launch, Offers, SignInOffers, Workspaces};
 use prost::Message as _;
-use settings::experiments::{Enabled, Experiment, InEffect};
+use settings::experiments::{Enabled, InEffect};
 use uuid::Uuid;
 
 use crate::install::Install;
@@ -103,10 +103,6 @@ impl Shell {
             folders: RefCell::default(),
             no_review_counter: Cell::new(false),
         }
-    }
-
-    pub(crate) fn runs(&self, experiment: &Experiment) -> bool {
-        self.install.experiments.is_on(experiment)
     }
 
     /// Where a person's own files are.
@@ -208,17 +204,11 @@ impl Shell {
         host.account_signed_in = self.install.cloud.standing(&self.account).signed_in();
         host.version = env!("CARGO_PKG_VERSION").to_owned();
         host.set_platform(self.install.platform());
-        // As the daemon says on its own entry that it answers tunnels.
-        let mut experimental = wire::experimental::Map::new();
-        if self.runs(&settings::experiments::TUNNELS) {
-            let tunnels = wire::experimental::TunnelHostEntry {};
-            wire::experimental::TUNNELS.put(&mut experimental, &tunnels);
-        }
         wire::HostEntry {
             generation,
             providers: self.providers(&launch),
             folders: self.folders(&launch.repositories, recent),
-            experimental,
+            experimental: wire::experimental::Map::new(),
             ..entry
         }
     }

@@ -10,14 +10,14 @@ use futures_util::stream::poll_fn as stream_of;
 use node::Caller;
 use node::handle::Host as _;
 use node::terminals::{self, Asked};
-use settings::experiments;
 use terminal_core::{ConnId, In, Now, Out, TerminalCore, Timing};
 use ui_state::AgentKey;
-use wire::experimental::{
-    TerminalClientMessage, TerminalClosed, TerminalControlAnswer, TerminalControlRequest,
-    TerminalCreateRequest, TerminalHostMessage, TerminalOpen, TerminalSize, TerminalSpec,
-    TerminalState, TerminalSummary, terminal_client_message, terminal_control_event,
-    terminal_control_request,
+use wire::{
+    AttachTerminalRequest, AttachTerminalResponse, CaptureTerminalResponse, CloseTerminalResponse,
+    CreateTerminalRequest, CreateTerminalResponse, EndTerminalResponse, FollowTerminalsResponse,
+    RenameTerminalResponse, TerminalClosed, TerminalControlAnswer, TerminalControlRequest,
+    TerminalOpen, TerminalSize, TerminalSpec, TerminalState, TerminalSummary,
+    attach_terminal_request, terminal_control_event, terminal_control_request,
 };
 
 use crate::carry::{Answering, Written};
@@ -63,7 +63,7 @@ struct Running {
 
 struct View {
     device: String,
-    said: VecDeque<TerminalHostMessage>,
+    said: VecDeque<AttachTerminalResponse>,
     open: bool,
 }
 
@@ -284,18 +284,21 @@ async fn says(here: &Here, nth: usize, is: impl Fn(&TerminalSummary) -> bool) ->
 async fn create(
     here: &Here,
     who: &Caller,
-    request: TerminalCreateRequest,
-) -> Result<TerminalSummary, wire::Error> {
-    let asked = terminals::asked(here, who, &request.agent_id).await?;
+    request: CreateTerminalRequest,
+) -> Result<CreateTerminalResponse, wire::Error> {
+    let asked = terminals::asked(here, who, &request.folder, request.agent_id.as_deref()).await?;
     let made = here.act(|inside| inside.start_shell(here.at, &asked.root, request.size));
     let nth = made.map_err(|why| {
         let why = format!("starting a terminal: {why}");
         wire::Error::new(wire::ErrorCode::Unavailable, why)
     })?;
-    Ok(says(here, nth, |summary| {
+    let terminal = says(here, nth, |summary| {
         summary.state() != TerminalState::Unspecified
     })
-    .await)
+    .await;
+    Ok(CreateTerminalResponse {
+        terminal: Some(terminal),
+    })
 }
 
 async fn changed(here: &Here, who: &Caller, request: Request) -> Result<Response, wire::Error> {
@@ -305,54 +308,56 @@ async fn changed(here: &Here, who: &Caller, request: Request) -> Result<Response
             Response::CreateTerminal(Box::new(create(here, who, *of).await?))
         }
         Request::EndTerminal(of) => {
-            let asked = terminals::asked(here, who, &of.agent_id).await?;
+            let asked = terminals::asked(here, who, &of.folder, None).await?;
             let nth = named(here, &asked, &of.terminal_id)?;
             let ended = control(here, nth, Of::End(true)).ended;
-            let ended = wire::experimental::TerminalEndResponse { ended };
+            let ended = EndTerminalResponse { ended };
             Response::EndTerminal(Box::new(ended))
         }
         Request::CloseTerminal(of) => {
-            let asked = terminals::asked(here, who, &of.agent_id).await?;
+            let asked = terminals::asked(here, who, &of.folder, None).await?;
             let closed = match named(here, &asked, &of.terminal_id) {
                 Ok(nth) => control(here, nth, Of::Close(true)).closed(),
                 Err(_) => TerminalClosed::Gone,
             };
-            let closed = wire::experimental::TerminalCloseResponse {
+            let closed = CloseTerminalResponse {
                 closed: closed as i32,
             };
             Response::CloseTerminal(Box::new(closed))
         }
         Request::RenameTerminal(of) => {
-            let asked = terminals::asked(here, who, &of.agent_id).await?;
+            let asked = terminals::asked(here, who, &of.folder, None).await?;
             let nth = named(here, &asked, &of.terminal_id)?;
             control(here, nth, Of::Rename(of.name.clone()));
-            let renamed = says(here, nth, |summary| terminals::renamed(summary, &of.name));
-            Response::RenameTerminal(Box::new(renamed.await))
+            let renamed = says(here, nth, |summary| terminals::renamed(summary, &of.name)).await;
+            Response::RenameTerminal(Box::new(RenameTerminalResponse {
+                terminal: Some(renamed),
+            }))
         }
         Request::CaptureTerminal(of) => {
-            let asked = terminals::asked(here, who, &of.agent_id).await?;
+            let asked = terminals::asked(here, who, &of.folder, Some(&of.agent_id)).await?;
             let nth = named(here, &asked, &of.terminal_id)?;
             let answer = control(here, nth, Of::Capture(*of));
             let attachment = Some(terminals::captured(here, &asked, answer).await?);
-            let captured = wire::experimental::TerminalCaptureResponse { attachment };
+            let captured = CaptureTerminalResponse { attachment };
             Response::CaptureTerminal(Box::new(captured))
         }
         other => unreachable!("{:?} is not about a terminal", other.kind()),
     })
 }
 
-/// Every terminal of the workspace `agent` works in, whenever one moves.
+/// Every terminal of `folder`, whenever one moves.
 async fn follow(
     here: Here,
     who: Caller,
-    agent: Vec<u8>,
+    folder: String,
 ) -> Result<impl futures_util::Stream<Item = Result<Response, wire::Error>>, wire::Error> {
-    let asked = terminals::asked(&here, &who, &agent).await?;
+    let asked = terminals::asked(&here, &who, &folder, None).await?;
     let mut last = None;
     Ok(stream_of(move |_| {
         let now = here.look(|inside| {
             let of = inside.terminals.of(here.at, &asked.root);
-            wire::experimental::TerminalList {
+            FollowTerminalsResponse {
                 terminals: of.map(|(_, shell)| shell.summary.clone()).collect(),
             }
         });
@@ -381,7 +386,7 @@ impl Looking {
     }
 
     /// What the terminal says next, or that it has no more to say.
-    fn hears(&self) -> Poll<Option<TerminalHostMessage>> {
+    fn hears(&self) -> Poll<Option<AttachTerminalResponse>> {
         self.place.with(|inside| {
             let view = inside.terminals.all[self.nth].view(self.connection);
             match view.said.pop_front() {
@@ -401,13 +406,13 @@ impl Drop for Looking {
 async fn attach(
     here: Here,
     who: Caller,
-    first: TerminalClientMessage,
+    first: AttachTerminalRequest,
     written: Written,
 ) -> Result<impl futures_util::Stream<Item = Result<Response, wire::Error>>, wire::Error> {
-    let Some(terminal_client_message::Of::Open(mut open)) = first.of else {
+    let Some(attach_terminal_request::Of::Open(mut open)) = first.of else {
         unreachable!("an app opens a view with an open");
     };
-    let asked = terminals::asked(&here, &who, &open.agent_id).await?;
+    let asked = terminals::asked(&here, &who, &open.folder, open.agent_id.as_deref()).await?;
     let nth = named(&here, &asked, &open.terminal_id)?;
     if open.device.is_empty() {
         open.device = asked.device();
@@ -451,18 +456,18 @@ impl Running {
     }
 }
 
-/// Answers a call about terminals, where the device runs them.
+/// Answers a call about terminals, where the device runs agents.
 pub(crate) fn answer(
     here: Here,
     who: Caller,
     request: Request,
     written: Written,
 ) -> Option<Answering> {
-    if !here.shell.runs(&experiments::TERMINALS) {
+    if !here.runs_agents() {
         return None;
     }
     Some(match request {
-        Request::Terminals(of) => Box::pin(follow(here, who, of.agent_id).try_flatten_stream()),
+        Request::Terminals(of) => Box::pin(follow(here, who, of.folder).try_flatten_stream()),
         Request::AttachTerminal(first) => {
             Box::pin(attach(here, who, *first, written).try_flatten_stream())
         }
@@ -496,14 +501,37 @@ impl Machine {
     /// Somebody at this device starts a terminal where the agent works, with
     /// no app open.
     pub fn starts_terminal(&self, agent: &AgentKey) -> Terminal {
+        let key = store::AgentKey {
+            host: agent.host.clone(),
+            agent: agent.agent.clone(),
+        };
+        let folder =
+            self.store(|store| store.agent(&key).unwrap().expect("the agent exists").folder);
         let here = Here::new(self.place, self.at);
-        let request = TerminalCreateRequest {
-            agent_id: agent.agent.clone(),
+        let request = CreateTerminalRequest {
+            folder,
             size: None,
+            agent_id: Some(agent.agent.clone()),
         };
         let made = self.place.finish(create(&here, &person(), request));
         made.unwrap_or_else(|error| panic!("the terminal starts: {}", error.message));
-        // Whoever follows the workspace's terminals hears of the new one.
+        // Whoever follows the folder's terminals hears of the new one.
+        self.place.work();
+        let terminals = self.terminals();
+        *terminals.last().expect("it runs")
+    }
+
+    /// Somebody at this device starts a standalone terminal in `folder`
+    /// (empty for `$HOME`), with no agent.
+    pub fn starts_terminal_in(&self, folder: &str) -> Terminal {
+        let here = Here::new(self.place, self.at);
+        let request = CreateTerminalRequest {
+            folder: folder.to_owned(),
+            size: None,
+            agent_id: None,
+        };
+        let made = self.place.finish(create(&here, &person(), request));
+        made.unwrap_or_else(|error| panic!("the terminal starts: {}", error.message));
         self.place.work();
         let terminals = self.terminals();
         *terminals.last().expect("it runs")

@@ -1,9 +1,6 @@
 # Terminals
 
-Shells in an agent's workspace, run on the workspace's device and opened from
-any client. An experiment (`terminals`, wire version `terminals/1`): its
-service, messages and files may change in any release
-([experiments](WIRE.md#experiments)).
+Shells in a folder on a device, run on that device and opened from any client.
 
 The device emulates the terminal and clients draw a grid of styled cells.
 The device needs an emulator anyway, since a phone that comes back needs the
@@ -65,20 +62,14 @@ leaves it running.
   socket, so a close is its own message.
 - A person closes one they have no view of, such as a tab that was not
   showing, and nobody views it and it waits at its prompt.
-- A person ends it, or its workspace is deleted.
+- A person ends it, its worktree is deleted, or the last non-native agent
+  in its folder is deleted (`ShellWork::FolderEmptied`).
 
 Whether a shell is at its prompt and who views it are looked at in the step
 that ends it, so a close that crosses with another device opening the
 terminal, or with a command the shell has said it started, leaves it running.
-
-Two things leave a shell running out of reach, until the device restarts:
-
-- The experiment is switched off. The daemon looks for terminals only while
-  it is on, so it does not end a deleted workspace's either. Switched on
-  again, it finds those still running.
-- No agent is left in a folder that is not a workspace amux made. Every call
-  names an agent, and such a folder is never deleted. An agent opened there
-  later finds them.
+Standalone terminals in folders with no agents are unaffected when agents in
+other folders are deleted.
 
 ### Views and size
 
@@ -98,22 +89,24 @@ typed was not sent, until something typed is sent again.
 
 ## The service
 
-`amux.experimental.Terminals1`, on the device that holds the workspace, for
-people only: an agent is answered `PERMISSION_DENIED`. Every call names an
-agent, and the device finds its workspace; a provider subagent's is the agent's
-that started it. The device keeps its terminals by the workspace's root, which
-is what names a workspace on its own device (other devices know it by
-[its id](WORKSPACES.md#its-id)), so they work for an agent with the workspaces
-experiment off too.
+`amux.v1.TerminalService`, mounted on every device that runs agents, for
+people only: an agent is answered `PERMISSION_DENIED`, and the service is
+never mounted on an agent's tools socket. Every call addresses a folder by
+`(host_id, folder)` (an empty `folder` addresses the host's home directory,
+and subdirectories of a git repository keep separate terminal lists rather
+than collapsing to the repository root). `CreateTerminal` and `TerminalOpen`
+accept an optional `agent_id` for opener push metadata, and `CaptureTerminal`
+requires `agent_id` to store large captures in that agent's blobs. Standalone
+device-level terminals work with no agent at all (`client::Host::terminals`).
 
 | Call | |
 | --- | --- |
-| `FollowTerminals` | The workspace's terminals, then each change |
+| `FollowTerminals` | The folder's terminals, then each change |
 | `CreateTerminal`, `RenameTerminal` | |
 | `EndTerminal` | Ends it, with whatever it runs and whoever views it |
 | `CloseTerminal` | Ends it if it waits at its prompt with no view, and says whether it ended, was kept or had already gone |
 | `AttachTerminal` | One view: frames one way, keys, pastes, acknowledgements, size and focus the other |
-| `CaptureTerminal` | A command, rows or the screen as an attachment for the agent |
+| `CaptureTerminal` | A command, rows or the screen as an attachment for an agent |
 
 **Frames.** A frame carries the rows that changed since the last one the view
 acknowledged, as runs of text with a style index, and the cursor, size, modes
@@ -128,8 +121,8 @@ was scrolled past.
 **Captures.** The device writes the attachment into the agent's own blobs:
 text up to 8 KB travels in the message, the rest as a file. Either is plain
 text an agent reads, headed with the command, its folder, exit status and
-time, and carries a `TerminalCapture` under `experimental["terminals/1"]` for
-a client that draws it as a card.
+time, and carries a `TerminalCapture` in `Attachment.terminal_capture` for a
+client that draws it as a card.
 
 **Push.** A command that ran for 30 seconds or more and ended with no view
 open is pushed to the person's phones, sealed like any other push

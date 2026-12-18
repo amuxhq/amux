@@ -5,10 +5,10 @@ use app_core::kit::{Address, CallId, Failure, Input, NotSent, Output, Request, R
 use app_core::with_calls;
 use client::RpcError;
 use tonic::Status;
-use wire::experimental::{
-    TerminalClientMessage, TerminalInput, terminal_client_message, terminal_input,
+use wire::{
+    AttachTerminalRequest, ErrorCode, ErrorReason, TerminalInput, attach_terminal_request,
+    terminal_input,
 };
-use wire::{ErrorCode, ErrorReason};
 
 use crate::daemon::{HOST, Outside, PROFILE, START};
 
@@ -129,10 +129,10 @@ fn a_stream_is_heard_in_order_and_its_end_last() {
     assert_eq!(outside.came(), Input::Ended { call, why });
 }
 
-fn typed(byte: u8) -> TerminalClientMessage {
+fn typed(byte: u8) -> AttachTerminalRequest {
     let of = Some(terminal_input::Of::Text(byte.to_string()));
-    TerminalClientMessage {
-        of: Some(terminal_client_message::Of::Input(TerminalInput { of })),
+    AttachTerminalRequest {
+        of: Some(attach_terminal_request::Of::Input(TerminalInput { of })),
     }
 }
 
@@ -155,7 +155,7 @@ fn what_is_written_before_a_stream_opens_goes_behind_its_first_request_in_order(
     let mut arrived = outside.arrived();
     let wait = outside.runtime.handle();
     for byte in 0..10 {
-        let heard = wait.block_on(arrived.heard::<TerminalClientMessage>());
+        let heard = wait.block_on(arrived.heard::<AttachTerminalRequest>());
         assert_eq!(heard, typed(byte));
     }
     let mut line = arrived.open();
@@ -166,7 +166,7 @@ fn what_is_written_before_a_stream_opens_goes_behind_its_first_request_in_order(
         });
     }
     for byte in 10..20 {
-        let heard = wait.block_on(line.heard::<TerminalClientMessage>());
+        let heard = wait.block_on(line.heard::<AttachTerminalRequest>());
         assert_eq!(heard, typed(byte));
     }
 }

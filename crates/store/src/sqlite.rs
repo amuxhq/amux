@@ -43,9 +43,6 @@ pub struct Sqlite {
     pub(crate) conn: Connection,
     pub(crate) own_host: Vec<u8>,
     pub(crate) markers: HashMap<AgentKey, Marker>,
-    /// The `suspension/1` experiment's table is there: each own agent's
-    /// run is kept in it.
-    pub(crate) suspension_1: bool,
     /// How many resets each replica row has absorbed since the store
     /// opened: what a replica that was told to forget its block went
     /// through, for the checks that judge it.
@@ -75,7 +72,7 @@ impl Sqlite {
 
     /// Opens or creates the profile store at `path` as [`Sqlite::open`]
     /// does, for a daemon running the experiment versions in `experiments`
-    /// (`workspaces/1`): their tables are made, and every other
+    /// (`sample/1`): their tables are made, and every other
     /// experiment's dropped, with its data (see [`crate::experiments`]),
     /// and this host's own rows keep only those versions' experimental
     /// entries. Only the store's owner opens it so; a tool that opens a
@@ -98,7 +95,6 @@ impl Sqlite {
     /// entries are its origin's, kept whatever this host runs.
     pub fn settle_experiments(&mut self, experiments: &[&str]) -> Result<(), OpenError> {
         crate::experiments::settle(&mut self.conn, &self.own_host, experiments)?;
-        self.suspension_1 = experiments.contains(&crate::experiments::SUSPENSION_1.version);
         Ok(())
     }
 
@@ -116,25 +112,30 @@ impl Sqlite {
         self.write(|rows| rows.set_experimental(agent, map))
     }
 
-    /// The incarnation the own agent's current run began at, under the
-    /// `suspension/1` experiment; none without an entry or the table.
-    pub fn run_start(&self, agent: &[u8]) -> Result<Option<u32>, StoreError> {
-        if !self.suspension_1 {
-            return Ok(None);
+    /// Whether an own row's workspace is still being made; false when absent.
+    pub fn is_creating(&self, agent: &AgentKey) -> Result<bool, StoreError> {
+        self.read(|rows| rows.is_creating(agent))
+    }
+
+    /// Marks whether an own row's workspace is still being made; false when absent.
+    pub fn set_creating(&mut self, agent: &AgentKey, creating: bool) -> Result<bool, StoreError> {
+        if !self.is_own(agent) {
+            return Err(StoreError::NotOwn);
         }
+        self.write(|rows| rows.set_creating(agent, creating))
+    }
+
+    /// The incarnation the own agent's current run began at; none when absent.
+    pub fn run_start(&self, agent: &[u8]) -> Result<Option<u32>, StoreError> {
         self.read(|rows| rows.run_start(agent))
     }
 
-    /// Records the incarnation the own agent's current run began at, or
-    /// forgets it. Does nothing without the experiment's table.
+    /// Records the incarnation the own agent's current run began at, or clears it.
     pub fn put_run_start(
         &mut self,
         agent: &[u8],
         incarnation: Option<u32>,
     ) -> Result<(), StoreError> {
-        if !self.suspension_1 {
-            return Ok(());
-        }
         self.write(|rows| rows.put_run_start(agent, incarnation))
     }
 
@@ -177,7 +178,6 @@ impl Sqlite {
             conn,
             own_host,
             markers: HashMap::new(),
-            suspension_1: false,
             #[cfg(feature = "explore")]
             resets: HashMap::new(),
         })
@@ -579,7 +579,6 @@ impl Sqlite {
         let result = f(&Rows {
             conn: &tx,
             own_host: &self.own_host,
-            suspension_1: self.suspension_1,
         });
         tx.finish()?;
         result
@@ -597,7 +596,6 @@ impl Sqlite {
         let result = f(&Rows {
             conn: &tx,
             own_host: &self.own_host,
-            suspension_1: self.suspension_1,
         })?;
         tx.commit()?;
         Ok(result)
@@ -1060,7 +1058,6 @@ impl Sqlite {
         let rows = Rows {
             conn: &tx,
             own_host: &self.own_host,
-            suspension_1: self.suspension_1,
         };
         let committed = commit(&rows, agent, frames, clock)?;
         let then = then(&committed, &crate::reviews::ReviewWriter::new(&rows, agent))?;

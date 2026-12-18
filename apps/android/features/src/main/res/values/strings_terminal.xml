@@ -8,7 +8,7 @@
     <string name="terminal_reconnecting">Reconnecting…</string>
     <string name="terminal_unsent">What you typed wasn’t sent</string>
     <string name="terminal_gone">This terminal has ended.</string>
-    <string name="terminal_not_offered">Terminals are off on this agent’s device. They are an experiment in its amux settings.</string>
+    <string name="terminal_not_offered">This device doesn’t offer terminals.</string>
     <string name="terminal_try_again">Try Again</string>
     <string name="terminal_exited">The shell exited.</string>
     <string name="terminal_exited_with">The shell exited with status %1$d.</string>

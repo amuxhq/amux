@@ -298,6 +298,7 @@ fn attachment(held: Attachment, hashes: &mut Hashes) -> Attachment {
                 .collect(),
             ..review
         }),
+        terminal_capture: None,
         experimental: Default::default(),
     }
 }
@@ -368,6 +369,7 @@ fn queued(queued: QueuedInput) -> QueuedInput {
         attachments: Vec::new(),
         steer: queued.steer,
         sender: None,
+        continuation: queued.continuation,
         experimental: queued.experimental,
     }
 }

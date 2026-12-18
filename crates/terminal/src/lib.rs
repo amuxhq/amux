@@ -11,7 +11,7 @@
 //! terminal is gone when its process is.
 //!
 //! Each connection to the socket says first what it is
-//! ([`wire::experimental::TerminalConnect`]): the daemon's control
+//! ([`wire::TerminalConnect`]): the daemon's control
 //! connection, or a view (an attach the daemon pipes through unread).
 
 #[macro_use(eprintln)]

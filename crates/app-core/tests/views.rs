@@ -5003,7 +5003,7 @@ fn a_job_offers_its_own_stop_by_its_key() {
 
 #[test]
 fn a_terminals_output_is_a_card_with_its_last_rows_in_colour() {
-    use wire::experimental::{
+    use wire::{
         TerminalCapture, TerminalColor, TerminalRow, TerminalRun, TerminalStyle, terminal_color,
     };
     let capture = TerminalCapture {
@@ -5043,7 +5043,7 @@ fn a_terminals_output_is_a_card_with_its_last_rows_in_colour() {
     let plain = AttachmentView::of(&attachment, &[]);
     assert!(matches!(plain, AttachmentView::Text { .. }), "{plain:?}");
 
-    wire::experimental::TERMINAL_CAPTURE.put(&mut attachment.experimental, &capture);
+    attachment.terminal_capture = Some(capture);
     let AttachmentView::Terminal(card) = AttachmentView::of(&attachment, &[]) else {
         panic!("not a card");
     };

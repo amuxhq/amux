@@ -71,7 +71,7 @@ call reads the same either way. What it offers is sorted by who answers:
   folder, making an agent there) and `agent(row)` (every act on one agent, addressed to its host with its id
   taken from the same row). There is no other way to build a host service's stub, so no call is made without
   saying which host. The node passes a call addressed to another host on to it unread.
-- **Tunnels**, the tunnels experiment's TCP connections to a device's own loopback: `tunnels(host_id)` gives
+- **Tunnels**, TCP connections to a device's own loopback: `tunnels(host_id)` gives
   that device's [`client::tunnels::Tunnels`](../crates/client/src/tunnels.rs), whose `connect` opens one
   connection and whose `Connection::pump` carries it, and the module's `forward` and `socks` listeners serve
   every front end, `amux tunnel`, `amux forward` and the apps' preview proxy alike. On a socket, a device's

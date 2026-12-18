@@ -213,7 +213,6 @@ impl Sqlite {
         let rows = Rows {
             conn: &tx,
             own_host: &self.own_host,
-            suspension_1: self.suspension_1,
         };
         let value = write(&ReviewWriter::new(&rows, agent))?;
         tx.commit().map_err(StoreError::from)?;

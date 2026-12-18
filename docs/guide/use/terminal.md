@@ -358,47 +358,13 @@ Press `,` on home for settings:
 - whether selecting text copies it; turned off, press **C** to copy
 - usage counts and automatic reports ([What amux sends](../understand/what-amux-sends.md))
 - your account: who's signed in, and on which plan
-- experiments: features still taking shape, which you can try before they
-  settle. Each is on or off for the whole device. When you switch one, amux
-  restarts itself to apply it, a few seconds later, or once it has finished
-  making a worktree or running a worktree's hook; the switch says
-  `applying…` until then. Your agents keep running, as they do whenever
+- experiments (when a build has any): features still taking shape, which you
+  can try before they settle. Each is on or off for the whole device. When you
+  switch one, amux restarts itself to apply it, a few seconds later, or once
+  it has finished making a worktree or running a worktree's hook; the switch
+  says `applying…` until then. Your agents keep running, as they do whenever
   amux restarts. An experiment may change or go in any release, and what it
   keeps may be lost when amux updates.
-
-  With `workspaces` on, a new worktree is a [wt](https://github.com/jordanwebster/wt)
-  tree when the repository uses wt, and its agent runs in the tree's
-  environment. The agent appears at once and starts when its worktree is
-  ready. A name the repository's branches already have gets a suffix
-  (`fix-2`) instead of failing. When you delete a worktree's last agent,
-  amux removes the worktree. The confirmation lists its uncommitted changes,
-  which confirming discards; otherwise a worktree with changes stays on disk
-  ([Settling and deleting](agents-working-together.md#settling-and-deleting)).
-
-  With `suspension` on, an agent you started yourself that has sat idle
-  for 30 minutes closes its Claude or Codex to free the device. It still
-  shows as idle, and starts again on its own when a message reaches it: one
-  you send it, or a report from an agent it started. Opening its chat
-  doesn't wake it, and leaving the chat open doesn't keep it awake. It
-  doesn't suspend while it's working, waiting for agents it started,
-  running something in the background, or holding a wake-up it scheduled
-  or a permission you gave it for the session (a change of permission mode,
-  approving a plan included, doesn't count: it wakes up in the mode it was
-  in). A long conversation is first compacted while
-  the provider still has it cached, so it isn't read again in full when you
-  come back: with the 30-minute delay, a Codex agent compacts after 25
-  minutes and still suspends at 30, and a Claude agent compacts
-  after 55 minutes and suspends right after. After the device restarts, agents that were idle
-  stay that way until something reaches them, and one that was working
-  carries on where it left off; its chat marks where with "Resumed · after
-  the device restarted".
-
-  With `reviews` on, you can review an agent's changes, comment on its lines
-  and send the comments back round by round
-  ([Reviewing changes](reviews.md)).
-
-  With `terminals` on, you can open a shell in an agent's workspace from the
-  Mac app or your phone ([Terminals](terminals.md)).
 
 These settings belong to the device, so your phone and every other terminal
 see a change at once. Copying when you select is the exception: it applies to
@@ -411,26 +377,36 @@ A few more live only in the config file, `~/.config/amux/config.toml`.
 [ui]
 theme = "terminal"    # terminal (your terminal's own colours), dark or light
 
-[experiments]
-enabled = ["workspaces"]   # the experiments switched on, by name
-
-[experiments.suspension]
-after = "1h"               # how long an agent sits idle before it suspends
+[agent]
+suspend_after = "30m" # how long an idle top-level agent waits before suspending ("off" disables)
 ```
+
+An agent you started yourself that sits idle for `agent.suspend_after`
+(30 minutes by default; set to `off` or `0` to disable) closes its Claude or
+Codex process to free the device. It still shows as idle and starts again on
+its own when a message reaches it: one you send it, or a report from an agent
+it started. Opening its chat doesn't wake it, and leaving the chat open
+doesn't keep it awake. It doesn't suspend while it's working, waiting for
+agents it started, running something in the background, or holding a wake-up
+it scheduled or a permission you gave it for the session (a change of
+permission mode, approving a plan included, doesn't count: it wakes up in the
+mode it was in). A long conversation is first compacted while the provider
+still has it cached, so it isn't read again in full when you come back: with
+the 30-minute delay, a Codex agent compacts after 25 minutes and still
+suspends at 30, and a Claude agent compacts after 55 minutes and suspends
+right after. After the device restarts, agents that were idle stay that way
+until something reaches them, and one that was working carries on where it
+left off; its chat marks where with "Resumed · after the device restarted".
 
 Agents other than Claude and Codex, the ones amux knows and ones you add,
 are set up in the same file under `[agents.<id>]`; see
 [Other agents](other-agents.md).
 
-Switching experiments with `amux config set experiments.enabled
-'["workspaces"]'`, or by editing the file, restarts amux the same way.
-`amux config` reads and changes an experiment's settings by the same names:
-`amux config set experiments.suspension.after 1h`, then
-`amux config get experiments.suspension.after`. A name amux doesn't have is
-refused with the ones it does. While the experiment is on, a change to its
-settings restarts amux the same way, and its switch says `applying…` until
-then; a value it can't use is ignored with a warning, so it keeps its
-default and nothing restarts.
+`amux config` reads and changes config-file settings too, such as
+`amux config set agent.suspend_after 1h` and
+`amux config get agent.suspend_after`. When a build carries experiments,
+switching them with `amux config set experiments.enabled '[...]'` or editing
+the file restarts amux in place to apply them.
 
 To go back to following Claude or Codex after picking in amux, forget the
 remembered value: `amux config unset new_agent.claude.model`, and likewise

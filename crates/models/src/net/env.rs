@@ -240,8 +240,6 @@ struct HostPlan {
     trusted: Vec<HostId>,
     /// What its daemon is configured with at every start.
     settings: Settings,
-    /// Whether its daemon runs the workspaces experiment.
-    workspaces: bool,
 }
 
 /// One host: its core while it runs and its store, its agents' journals,
@@ -824,7 +822,6 @@ impl<C: Cores> Net<C> {
             id,
             trusted,
             settings: Settings::default(),
-            workspaces: false,
         });
         let held = self.cores.added(id);
         self.w.hosts.push(HostState {
@@ -847,12 +844,6 @@ impl<C: Cores> Net<C> {
     /// on, where a story needs other than the product's.
     pub fn configure(&mut self, h: usize, settings: Settings) {
         Arc::make_mut(&mut self.plan).hosts[h].settings = settings;
-    }
-
-    /// Has the host's daemon run the workspaces experiment from its next
-    /// start on. Its work is done by the net's ground.
-    pub fn run_workspaces(&mut self, h: usize) {
-        Arc::make_mut(&mut self.plan).hosts[h].workspaces = true;
     }
 
     /// Adds a link between two hosts, down until both ends run.
@@ -1736,7 +1727,6 @@ impl<C: Cores> Transition<'_, C> {
             generation,
             replicas: home.join("replicas"),
             budget: StepBudget::UNLIMITED,
-            workspaces: plan.workspaces,
             ..StartOptions::default()
         };
         let entry = wire::HostEntry {
@@ -2543,9 +2533,64 @@ impl<C: Cores> Transition<'_, C> {
                     ..spec.clone()
                 })
             })),
-            Job::MakeWorktree { .. } => JobResult::Failed("no repository here".to_owned()),
-            // The net's hosts run no experiment.
-            Job::Workspace(_) => return None,
+            Job::Workspace(job) => {
+                use daemon_core::workspaces::{
+                    Key, Kind, PlanRefusal, Removal, Resolved, WorkspaceDone, WorkspaceJob,
+                };
+                match job {
+                    WorkspaceJob::Owned => JobResult::Workspace(WorkspaceDone::Owned(Vec::new())),
+                    WorkspaceJob::Resolve { folder } => {
+                        JobResult::Workspace(WorkspaceDone::Resolved {
+                            resolved: Resolved {
+                                workspace: Key {
+                                    kind: Kind::Folder,
+                                    id: folder.clone(),
+                                },
+                                made_here: false,
+                            },
+                            folder,
+                        })
+                    }
+                    WorkspaceJob::Plan { .. } => JobResult::Workspace(WorkspaceDone::Planned(Err(
+                        PlanRefusal::Refused(wire::Error {
+                            code: wire::ErrorCode::FailedPrecondition as i32,
+                            message: "no repository here".to_owned(),
+                            details: Vec::new(),
+                        }),
+                    ))),
+                    WorkspaceJob::TakeClaim { workspace } => {
+                        JobResult::Workspace(WorkspaceDone::Claimed {
+                            workspace,
+                            result: Ok(()),
+                        })
+                    }
+                    WorkspaceJob::ReleaseClaim { .. } => return None,
+                    WorkspaceJob::Make { workspace, .. } => {
+                        JobResult::Workspace(WorkspaceDone::Made {
+                            workspace,
+                            result: Ok(()),
+                        })
+                    }
+                    WorkspaceJob::Start { workspace } => {
+                        JobResult::Workspace(WorkspaceDone::Started {
+                            workspace,
+                            result: Ok(()),
+                        })
+                    }
+                    WorkspaceJob::StopWhenUnheld { workspace } => {
+                        JobResult::Workspace(WorkspaceDone::Stopped {
+                            workspace,
+                            result: Ok(()),
+                        })
+                    }
+                    WorkspaceJob::Delete { workspace, .. } => {
+                        JobResult::Workspace(WorkspaceDone::Deleted {
+                            workspace,
+                            removal: Removal::Removed,
+                        })
+                    }
+                }
+            }
             Job::Review(daemon_core::reviews::Job::Moved {
                 agent, snapshot, ..
             }) => JobResult::Review(daemon_core::reviews::Done::Moved {
@@ -3187,7 +3232,6 @@ fn job_kind(job: &Job) -> &'static str {
         Job::KillAgent { .. } => "KillAgent",
         Job::AwaitUnlocked { .. } => "AwaitUnlocked",
         Job::RemoveDir { .. } => "RemoveDir",
-        Job::MakeWorktree { .. } => "MakeWorktree",
         Job::Workspace(_) => "Workspace",
         Job::Review(_) => "Review",
     }

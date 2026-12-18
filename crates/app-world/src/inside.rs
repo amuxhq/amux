@@ -14,7 +14,7 @@ use daemon_core::{AgentId, CallId, HostId};
 use models::net::{Alive, Lane, Net, START_MS};
 use models::rng::Rng;
 use node::{ProfileId, profiles};
-use settings::experiments::{self, Experiment};
+use settings::experiments::Experiment;
 use store::Sqlite;
 use uuid::Uuid;
 
@@ -276,9 +276,6 @@ impl Inside {
         let at = self.net.add_host(&name, id, Vec::new());
         let own = self.root.join(interpret::to_hex(&id.0));
         let shell = Rc::new(Shell::new(&name, id, &own, install.clone()));
-        if shell.runs(&experiments::WORKSPACES) {
-            self.net.run_workspaces(at);
-        }
         self.shells.borrow_mut().insert(id, shell.clone());
         self.devices.push(Device { shell });
         self.start(at);
@@ -597,7 +594,17 @@ impl Inside {
 
     fn sets_off(&mut self, key: Key, call: Call) {
         if let Stage::Leaving(request) = &call.stage {
-            let caught = |hold: &&mut Hold| hold.catches(key, request, call.to);
+            let net = &self.net;
+            let folder_of_agent = |agent: &app_core::AgentKey| {
+                let key = store::AgentKey {
+                    host: agent.host.clone(),
+                    agent: agent.agent.clone(),
+                };
+                net.read_held(call.to, |store| {
+                    store.agent(&key).ok().flatten().map(|row| row.folder)
+                })
+            };
+            let caught = |hold: &&mut Hold| hold.catches(key, request, call.to, folder_of_agent);
             if let Some(hold) = self.holds.values_mut().find(caught) {
                 hold.caught = Some(key);
             }
@@ -830,16 +837,22 @@ impl Inside {
             if escaped != home {
                 names.push((escaped, "~".to_owned()));
             }
-            names.push((home, "~".to_owned()));
             let rows = self
                 .net
                 .read_held(at, |store| store.agents().unwrap_or_default());
             for row in rows {
+                let workspace = wire::workspace_id(&device.shell.id.0, &row.folder).to_string();
+                let folder = row.folder.replace(&home, "~");
+                names.push((
+                    workspace,
+                    format!("workspace({}:{folder})", device.shell.name),
+                ));
                 // The net writes the start of an agent's id.
                 let short = interpret::to_hex(&row.agent.agent[..4]);
                 names.push((short, row.name.clone()));
                 names.push((format!("{:?}", row.agent.agent), row.name));
             }
+            names.push((home, "~".to_owned()));
         }
         names
     }

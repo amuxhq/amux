@@ -216,7 +216,6 @@ struct PreviewFailureView: View {
         case .nothingListening: .server
         case .unreachable: .offline
         case .planLapsed: .cloud
-        case .tunnelsOff: .settings
         case .notTheDevice: .shieldAlert
         case .refused, .notLoaded, .stopped, .noProxy: .triangleAlert
         }
@@ -244,11 +243,6 @@ struct PreviewFailureView: View {
             (
                 String(localized: "\(address) isn’t on \(device)"),
                 String(localized: "A preview reaches only \(device)’s own localhost and names under .localhost.")
-            )
-        case .tunnelsOff:
-            (
-                String(localized: "Previews are off on \(device)"),
-                String(localized: "Switch on the Tunnels experiment in \(device)’s settings to preview its pages.")
             )
         case .unreachable:
             (

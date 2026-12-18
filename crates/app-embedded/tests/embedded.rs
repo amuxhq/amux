@@ -722,7 +722,7 @@ async fn a_phone_links_to_its_desk_again_once_its_browser_finds_the_desk_back() 
 /// its rows: the phone's fleet holds it, and deleting the agent warns that
 /// its worktree goes.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_phone_keeps_the_workspace_a_desks_row_says() {
+async fn a_phone_asks_a_desk_what_deleting_a_workspace_agent_would_take() {
     let net = Net::start_with(
         Topology::new().host_decl(HostDecl {
             name: "desk".into(),
@@ -731,13 +731,7 @@ async fn a_phone_keeps_the_workspace_a_desks_row_says() {
             files: [("site/README.md".to_owned(), "# The site\n".to_owned())].into(),
             ..HostDecl::default()
         }),
-        net_harness::NetOptions {
-            launch: Some(Arc::new(|_: &str, launch: &mut node::Launch| {
-                launch.experiments =
-                    settings::experiments::Enabled::of(&[&settings::experiments::WORKSPACES]);
-            })),
-            ..net_harness::NetOptions::default()
-        },
+        net_harness::NetOptions::default(),
     )
     .await
     .unwrap();
@@ -774,18 +768,11 @@ async fn a_phone_keeps_the_workspace_a_desks_row_says() {
         .await
         .unwrap();
     let agent = ui_state::agent_key(&created);
-    let made = |app: &App| {
-        app.agent_row(&agent)
-            .and_then(|row| wire::experimental::WORKSPACE.get(&row.experimental))
-            .filter(|workspace| !workspace.creating)
-    };
+    let worktree = std::path::PathBuf::from(&created.folder);
     app.eventually("the desk's workspace on the phone's row", |app| {
-        made(app).is_some()
+        app.agent_row(&agent).is_some() && worktree.exists()
     })
     .await;
-    let workspace = made(&app).unwrap();
-    assert_eq!(workspace.kind(), wire::experimental::WorkspaceKind::Git);
-    assert!(workspace.made_by_amux);
     let warning = app.delete_warning(&agent).await;
     assert!(
         matches!(warning, Some(ui_state::DeleteWarning::Goes(_))),

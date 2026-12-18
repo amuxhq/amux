@@ -652,7 +652,8 @@ async fn a_rewound_origin_resets_a_settled_replica_too() {
         "a row the origin lost never returns: {held:#?}"
     );
     assert_eq!(row.source_generation, generation + 1);
-    assert_eq!(row.lifecycle, wire::Lifecycle::Exited as i32);
+    assert_eq!(row.lifecycle, wire::Lifecycle::Live as i32);
+    assert_eq!(row.exit().cause(), wire::ExitCause::Suspended);
     drop(laptop);
     net.shutdown().await.unwrap();
 }

@@ -112,11 +112,8 @@ mod tests {
                 .unwrap_or_else(|| panic!("{key} was set under a value"))
                 .to_string()
         };
-        let why = refused(
-            "[experiments]\nsuspension = 7\n",
-            "experiments.suspension.after",
-        );
-        assert!(why.contains("experiments.suspension"), "{why}");
+        let why = refused("[experiments]\nsample = 7\n", "experiments.sample.after");
+        assert!(why.contains("experiments.sample"), "{why}");
         assert!(why.contains('7'), "{why}");
         let why = refused("ui = 3\n", "ui.theme");
         assert!(why.starts_with("ui "), "{why}");

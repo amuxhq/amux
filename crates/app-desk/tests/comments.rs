@@ -21,7 +21,7 @@ enum Commented {}
 #[derive(Clone, Debug)]
 enum Did {
     Desk(DeskIntent),
-    Comments(ChatId, Option<Comments>),
+    Comments(ChatId, Box<Option<Comments>>),
 }
 
 impl From<Act> for Did {
@@ -56,7 +56,7 @@ impl Shape for Commented {
         match did {
             Did::Desk(intent) => App::go(place, body, intent, cx),
             Did::Comments(chat, waiting) => {
-                body.chats.get_mut(&chat).unwrap().review.waiting = waiting;
+                body.chats.get_mut(&chat).unwrap().review.waiting = *waiting;
             }
         }
     }
@@ -133,7 +133,7 @@ impl Desk {
     /// The review says this waits.
     fn waiting(&mut self, comments: Option<Comments>) {
         self.app
-            .press_stale(Did::Comments(self.chat.clone(), comments));
+            .press_stale(Did::Comments(self.chat.clone(), Box::new(comments)));
         self.w.settle();
     }
 
@@ -169,6 +169,12 @@ impl Desk {
     fn agent_does(&mut self, steps: &[Step]) {
         self.studio.agent_does(&self.agent, steps);
         self.w.settle();
+        if steps
+            .iter()
+            .any(|step| matches!(step, Step::Exit { code: 0 }))
+        {
+            self.w.advance(5_000);
+        }
     }
 
     fn heard(&self) -> Vec<String> {

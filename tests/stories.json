@@ -1196,12 +1196,6 @@
       "why": "The terminal has no web view. The phone's browser is a screen of its own, drawn as component examples."
     },
     {
-      "name": "browser.tunnels-off",
-      "shows": "A page that did not load because the device has previews switched off, saying what to switch on.",
-      "clients": ["mac"],
-      "why": "The terminal has no web view. The phone's browser is a screen of its own, drawn as component examples."
-    },
-    {
       "name": "browser.not-the-device",
       "shows": "A page that asked for a name that is not the agent's device, which a preview never reaches.",
       "clients": ["mac"],
@@ -1222,12 +1216,6 @@
     {
       "name": "tools.page",
       "shows": "The tool window with no tabs: the agent's tools, each to open in a tab.",
-      "clients": ["mac"],
-      "why": "Only the Mac has a tool window of tabs beside the chat."
-    },
-    {
-      "name": "tools.page-no-browser",
-      "shows": "The tools where the agent's device can't be previewed: Browser says what it needs.",
       "clients": ["mac"],
       "why": "Only the Mac has a tool window of tabs beside the chat."
     },
@@ -1354,12 +1342,6 @@
     {
       "name": "settings.machine-signed-out",
       "shows": "A machine's settings with the account not signed in; on the terminal the account row is chosen.",
-      "clients": ["terminal", "mac"],
-      "why": "The phone does not change a machine's settings; it has settings of its own."
-    },
-    {
-      "name": "settings.experiment-applying",
-      "shows": "A machine's experiments just after Suspension was switched on: amux restarts to run it, so its row says it is applying the change rather than on or off.",
       "clients": ["terminal", "mac"],
       "why": "The phone does not change a machine's settings; it has settings of its own."
     },

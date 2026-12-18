@@ -4,17 +4,17 @@
 use app_core::settings::{SettingLines, SettingsAct};
 use app_core::{Act, Offer, Page, Why};
 use app_desk::DeskIntent;
-use app_world::{World, experiments};
-use wire::{ExperimentList, UpdateSettingsRequest};
+use app_world::World;
+use wire::UpdateSettingsRequest;
 
 use crate::desk::Screens;
 use crate::fleet::{MAC, Window, repositories};
 
-/// The Mac's settings open in their window: usage counts sent, two
-/// repositories kept, and terminals on; its profile signed in as `email`.
+/// The Mac's settings open in their window: usage counts sent and two
+/// repositories kept; its profile signed in as `email`.
 fn settings(email: Option<&str>, nightly: bool) -> Window {
     let mut w = World::new(1);
-    let mac = w.machine_running(MAC, &[&experiments::TERMINALS]);
+    let mac = w.machine(MAC);
     if let Some(email) = email {
         mac.sign_in(email);
     }
@@ -22,9 +22,6 @@ fn settings(email: Option<&str>, nightly: bool) -> Window {
         telemetry: Some(true),
         auto_reports: nightly.then_some(true),
         nightly: nightly.then_some(true),
-        experiments: Some(ExperimentList {
-            names: vec!["terminals".to_owned()],
-        }),
         ..Default::default()
     });
     let folders = ["src/amux", "src/website"];
@@ -46,27 +43,13 @@ fn lines(window: &Window) -> &SettingLines {
 }
 
 pub fn write(screens: &Screens) {
-    let mut window = settings(Some("ada@example.com"), false);
+    let window = settings(Some("ada@example.com"), false);
     let account = window.app.screen().pages.account.as_ref();
     assert_eq!(
         account.expect("there is a profile").account.email,
         "ada@example.com"
     );
     window.write(screens, "settings.machine");
-
-    let mut experiments = lines(&window).experiments.iter();
-    let suspension = experiments.find(|one| one.name == "suspension");
-    let flip = suspension
-        .expect("suspension is offered")
-        .switch
-        .flip
-        .clone();
-    window.press(&flip);
-    let mut experiments = lines(&window).experiments.iter();
-    let suspension = experiments.find(|one| one.name == "suspension");
-    let suspension = suspension.expect("suspension is offered");
-    assert!(suspension.switch.on && suspension.applying);
-    window.write(screens, "settings.experiment-applying");
 
     let window = settings(None, false);
     let account = window.app.screen().pages.account.as_ref();

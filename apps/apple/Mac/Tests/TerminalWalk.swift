@@ -25,7 +25,7 @@ final class TerminalWalk: XCTestCase {
 
     func testATerminalIsOpenedTypedInAndStoppedFromTheKeyboard() async throws {
         let desk = try await LiveDesk(
-            steps: #"{"text": {"chunks": ["The folder is ready."]}}, "turn_end""#, experiments: ["terminals"])
+            steps: #"{"text": {"chunks": ["The folder is ready."]}}, "turn_end""#)
         self.desk = desk
         try #"printf 'case one \033[32mok\033[0m\ncase two \033[31mFAILED\033[0m\n'; exit 3"#
             .write(to: desk.folder.appending(path: "check.sh"), atomically: true, encoding: .utf8)

@@ -493,7 +493,7 @@ fn stamp(path: &Path) -> Option<(SystemTime, u64)> {
 
 #[cfg(test)]
 mod tests {
-    use settings::experiments::{Enabled, InEffect};
+    use settings::experiments::InEffect;
 
     use super::*;
 
@@ -796,18 +796,16 @@ mod tests {
         assert!(settings.update(&refused).is_err(), "{refused:?}");
     }
 
-    /// Switching an experiment writes `experiments.enabled` and keeps the
-    /// rest of the file, comments, another build's experiment and an
-    /// experiment's own table among it. The daemon runs what the file said
-    /// when it started, so the settings answer the switch and say it is
-    /// being applied while it differs from what runs.
+    /// Switching experiments writes `experiments.enabled` while keeping the
+    /// rest of the file, comments, another build's experiment and its own
+    /// table intact, and refuses names this build does not register.
     #[test]
     fn switching_an_experiment_writes_the_names_and_keeps_the_file() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("config.toml");
         let text = "# mine\ntelemetry = false\n\n\
                     [experiments]\n# what I try\nenabled = [\"teleport\"]\n\n\
-                    [experiments.terminals]\nflag = true # quick\n";
+                    [experiments.teleport]\nflag = true # quick\n";
         std::fs::write(&path, text).unwrap();
         let settings = HostSettings::new(SettingsOptions {
             file: Some(path.clone()),
@@ -816,19 +814,7 @@ mod tests {
             home: None,
         });
         let wire = to_wire(&settings.current(), "desk", false, &InEffect::default());
-        let listed: Vec<(&str, &str, bool)> = wire
-            .experiments
-            .iter()
-            .map(|experiment| {
-                (
-                    experiment.name.as_str(),
-                    experiment.version.as_str(),
-                    experiment.enabled,
-                )
-            })
-            .collect();
-        assert_eq!(listed, [("terminals", "terminals/1", false)]);
-        assert!(wire.experiments.iter().all(|e| !e.description.is_empty()));
+        assert!(wire.experiments.is_empty());
 
         let switch = |names: &[&str]| UpdateSettingsRequest {
             experiments: Some(wire::ExperimentList {
@@ -836,7 +822,7 @@ mod tests {
             }),
             ..request()
         };
-        let config = settings.update(&switch(&["terminals", "terminals"])).unwrap();
+        let config = settings.update(&switch(&[])).unwrap();
         let written = std::fs::read_to_string(&path).unwrap();
         assert!(
             written.starts_with("# mine\ntelemetry = false\n"),
@@ -844,50 +830,12 @@ mod tests {
         );
         assert!(written.contains("# what I try\n"), "{written}");
         assert!(written.contains("flag = true # quick"), "{written}");
-        assert!(
-            written.contains("enabled = [\"terminals\", \"teleport\"]"),
-            "{written}"
-        );
+        assert!(written.contains("enabled = [\"teleport\"]"), "{written}");
+        assert_eq!(config.experiments.enabled, ["teleport"]);
         let read = InstallationConfig::from_file(&path).unwrap();
         assert_eq!(read.experiments, config.experiments);
-        assert_eq!(read.experiments.enabled().versions(), ["terminals/1"]);
-        let applying = |running: &[&'static settings::experiments::Experiment]| {
-            to_wire(
-                &config,
-                "desk",
-                false,
-                &InEffect::of(&Enabled::of(running), &config.experiments),
-            )
-            .experiments
-            .iter()
-            .map(|experiment| (experiment.enabled, experiment.applying))
-            .collect::<Vec<_>>()
-        };
-        // Started without it, it is being applied; started with it, it is not.
-        assert_eq!(applying(&[]), [(true, true)]);
-        assert_eq!(
-            applying(&[&settings::experiments::TERMINALS]),
-            [(true, false)]
-        );
+        assert!(read.experiments.enabled().versions().is_empty());
 
-        // Off again; the name this build does not know stays.
-        let config = settings.update(&switch(&[])).unwrap();
-        assert_eq!(config.experiments.enabled, ["teleport"]);
-        assert!(
-            to_wire(
-                &config,
-                "desk",
-                false,
-                &InEffect::of(
-                    &Enabled::of(settings::experiments::EXPERIMENTS),
-                    &config.experiments
-                )
-            )
-            .experiments
-            .iter()
-            .all(|experiment| !experiment.enabled && experiment.applying),
-            "switched off while running: being applied"
-        );
         // Absent leaves the list alone.
         let config = settings
             .update(&UpdateSettingsRequest {
@@ -921,17 +869,15 @@ mod tests {
         std::fs::write(&path, "[experiments]\nenabled = [\"warp\"]\n").unwrap();
         let config = settings
             .update(&UpdateSettingsRequest {
-                experiments: Some(wire::ExperimentList {
-                    names: vec!["terminals".to_owned()],
-                }),
+                experiments: Some(wire::ExperimentList { names: Vec::new() }),
                 ..request()
             })
             .unwrap();
-        assert_eq!(config.experiments.enabled, ["terminals", "warp"]);
+        assert_eq!(config.experiments.enabled, ["warp"]);
         assert!(
             std::fs::read_to_string(&path)
                 .unwrap()
-                .contains("enabled = [\"terminals\", \"warp\"]")
+                .contains("enabled = [\"warp\"]")
         );
     }
 

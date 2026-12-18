@@ -1,6 +1,6 @@
 //! The screen model on frames made by hand.
 
-use wire::experimental::{
+use wire::{
     TerminalColor, TerminalCommandMark, TerminalCursor, TerminalFrame, TerminalModes,
     TerminalPoint as WirePoint, TerminalRow, TerminalRun, TerminalRunKind, TerminalSize,
     TerminalStyle, terminal_color,

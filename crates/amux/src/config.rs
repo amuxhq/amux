@@ -308,15 +308,13 @@ mod tests {
         (dir, path)
     }
 
-    /// A running amux restarts for an experiment's own setting only while
-    /// the experiment is on, and says so.
+    /// A running amux notes when an experiment setting or list applies.
     #[test]
     fn an_experiments_setting_says_it_applies_while_the_experiment_is_on() {
-        let on = "[experiments]\nenabled = [\"terminals\"]\n";
-        assert_eq!(note(on, "experiments.terminals.flag"), Some(APPLYING));
+        let on = "[experiments]\nenabled = [\"teleport\"]\n";
         assert_eq!(note(on, "experiments.enabled"), Some(APPLYING));
         assert_eq!(
-            note("", "experiments.terminals.flag"),
+            note("", "experiments.teleport.flag"),
             Some("The experiment is off, so this applies once it is switched on.")
         );
     }
@@ -470,15 +468,7 @@ mod tests {
         let error = value(&path, "experiments.teleport.range")
             .unwrap_err()
             .to_string();
-        assert!(
-            error.contains("no experiment named \"teleport\""),
-            "{error}"
-        );
-        assert!(error.contains("terminals"), "{error}");
-        let error = value(&path, "experiments.terminals.where")
-            .unwrap_err()
-            .to_string();
-        assert!(error.contains("has no settings of its own"), "{error}");
+        assert!(error.contains("this amux has no experiments"), "{error}");
         assert!(std::fs::read_to_string(&path).unwrap().is_empty());
     }
 

@@ -5,7 +5,7 @@
 use std::collections::VecDeque;
 
 use ghostty_vt::{MarkId, Prompt, Terminal};
-use wire::experimental::TerminalCommandMark;
+use wire::TerminalCommandMark;
 
 /// Commands kept, oldest dropped first: their marks are what lets a view
 /// show a command's status and a capture find its output.

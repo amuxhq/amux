@@ -10,10 +10,10 @@ mod support;
 use std::time::Duration;
 
 use support::{Shell, Term};
-use wire::experimental::{
-    TerminalAppearance, TerminalCaptureRequest, TerminalKey, TerminalKeyCode, TerminalState,
-    terminal_capture_request, terminal_client_message, terminal_color, terminal_control_request,
-    terminal_input,
+use wire::{
+    CaptureTerminalRequest, TerminalAppearance, TerminalKey, TerminalKeyCode, TerminalSize,
+    TerminalState, attach_terminal_request, capture_terminal_request, terminal_color,
+    terminal_control_request, terminal_input,
 };
 
 const CTRL: u32 = 2;
@@ -89,8 +89,8 @@ async fn a_persons_bash_hook_still_works() {
     })
     .await;
     assert!(!view.text().contains("syntax error"), "{}", view.text());
-    view.send(terminal_client_message::Of::Resize(
-        wire::experimental::TerminalSize { cols: 60, rows: 20 },
+    view.send(attach_terminal_request::Of::Resize(
+        TerminalSize { cols: 60, rows: 20 },
     ))
     .await;
     view.until("the new size", |v| v.size() == (60, 20)).await;
@@ -156,8 +156,8 @@ async fn a_last_line_without_a_break_is_captured() {
         let row = view.marked_row(|m| m.command == line).unwrap();
         let answer = control
             .request(terminal_control_request::Of::Capture(
-                TerminalCaptureRequest {
-                    what: Some(terminal_capture_request::What::CommandRow(row)),
+                CaptureTerminalRequest {
+                    what: Some(capture_terminal_request::What::CommandRow(row)),
                     ..Default::default()
                 },
             ))
@@ -187,8 +187,8 @@ async fn history_cleared_after_a_full_screen_program_is_noticed() {
         v.last().modes.is_some_and(|m| m.alt_screen)
     })
     .await;
-    view.send(terminal_client_message::Of::Resize(
-        wire::experimental::TerminalSize { cols: 70, rows: 20 },
+    view.send(attach_terminal_request::Of::Resize(
+        TerminalSize { cols: 70, rows: 20 },
     ))
     .await;
     view.until("the new size", |v| v.size() == (70, 20)).await;
@@ -376,7 +376,7 @@ async fn the_top_view_sizes_the_terminal() {
     })
     .await;
     // Raising the phone takes it again; the phone leaving gives it back.
-    phone.send(terminal_client_message::Of::Raise(true)).await;
+    phone.send(attach_terminal_request::Of::Raise(true)).await;
     mac.until("the phone's size again", |v| v.size() == (40, 30))
         .await;
     // Leaving the Mac's terminal for the composer beside it takes nothing.
@@ -412,8 +412,8 @@ async fn resizing_the_top_view_resizes_the_program() {
     })
     .await;
     let generation = view.last().generation;
-    view.send(terminal_client_message::Of::Resize(
-        wire::experimental::TerminalSize {
+    view.send(attach_terminal_request::Of::Resize(
+        TerminalSize {
             cols: 100,
             rows: 20,
         },
@@ -443,7 +443,7 @@ async fn closing_ends_a_terminal_only_at_its_prompt() {
     .await;
     view.type_text(&format!("{}\r", says.job)).await;
     view.until("the job to start", started).await;
-    view.send(terminal_client_message::Of::Close(true)).await;
+    view.send(attach_terminal_request::Of::Close(true)).await;
     view.until_closed().await;
     assert!(
         !term.finished(),
@@ -461,7 +461,7 @@ async fn closing_ends_a_terminal_only_at_its_prompt() {
             v.summary().state == TerminalState::Prompt as i32
         })
         .await;
-    again.send(terminal_client_message::Of::Close(true)).await;
+    again.send(attach_terminal_request::Of::Close(true)).await;
     again.until_exited().await;
     term.wait().await;
 }
@@ -536,8 +536,8 @@ async fn a_command_is_captured_with_its_output() {
         .expect("the command's row is marked");
     let answer = control
         .request(terminal_control_request::Of::Capture(
-            TerminalCaptureRequest {
-                what: Some(terminal_capture_request::What::CommandRow(row)),
+            CaptureTerminalRequest {
+                what: Some(capture_terminal_request::What::CommandRow(row)),
                 ..Default::default()
             },
         ))
@@ -564,8 +564,8 @@ async fn a_command_is_captured_with_its_output() {
     // A row no command starts on says so.
     let answer = control
         .request(terminal_control_request::Of::Capture(
-            TerminalCaptureRequest {
-                what: Some(terminal_capture_request::What::CommandRow(row + 1)),
+            CaptureTerminalRequest {
+                what: Some(capture_terminal_request::What::CommandRow(row + 1)),
                 ..Default::default()
             },
         ))

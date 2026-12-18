@@ -763,18 +763,15 @@ mod tests {
         drop(lock);
     }
 
-    /// The daemon runs the experiments the file switches on when it
-    /// starts, and only those this build implements.
+    /// The daemon runs only the experiments this build implements, ignoring
+    /// unknown names left in the file.
     #[test]
     fn a_daemon_starts_the_experiments_switched_on() {
         let config = InstallationConfig::from_toml(
-            "[experiments]\nenabled = [\"teleport\", \"terminals\"]\n",
+            "[experiments]\nenabled = [\"teleport\"]\n",
         )
         .unwrap();
-        assert_eq!(
-            launch(&config).unwrap().experiments.versions(),
-            ["terminals/1"]
-        );
+        assert!(launch(&config).unwrap().experiments.versions().is_empty());
         assert!(
             launch(&InstallationConfig::default())
                 .unwrap()

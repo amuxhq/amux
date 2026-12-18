@@ -41,6 +41,12 @@ impl Host {
         HostFiles::new(self.to.clone())
     }
 
+    /// The terminals of `folder` on this host (empty for the host's home
+    /// directory).
+    pub fn terminals(&self, folder: impl Into<String>) -> crate::terminals::FolderTerminals {
+        crate::terminals::FolderTerminals::new(self.to.clone(), folder.into(), None)
+    }
+
     /// What the provider `provider` names by its id ("claude", "codex",
     /// or an ACP agent's) offers on this host with no agent running.
     pub async fn catalogue(&self, provider: &str) -> Result<wire::GetCatalogueResponse, RpcError> {
@@ -160,10 +166,14 @@ impl Agent {
         crate::reviews::AgentReviews::new(self.to.clone(), self.id_owned())
     }
 
-    /// The terminals of the agent's workspace, under the terminals
-    /// experiment.
-    pub fn terminals(&self) -> crate::terminals::AgentTerminals {
-        crate::terminals::AgentTerminals::new(self.to.clone(), self.id_owned())
+    /// The terminals of `folder` on the agent's host, naming this agent as
+    /// opener / capture target.
+    pub fn terminals(&self, folder: impl Into<String>) -> crate::terminals::FolderTerminals {
+        crate::terminals::FolderTerminals::new(
+            self.to.clone(),
+            folder.into(),
+            Some(self.id_owned()),
+        )
     }
 
     /// Input for the agent's interpreter, answered with its verdict.

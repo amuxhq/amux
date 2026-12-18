@@ -129,6 +129,15 @@ pub mod amux {
             FileService
         );
         sized_service!(
+            generic terminal_service_client,
+            terminal_service_server,
+            terminal_service_client,
+            TerminalServiceClient,
+            terminal_service_server,
+            TerminalServiceServer,
+            TerminalService
+        );
+        sized_service!(
             generic tunnel_service_client,
             tunnel_service_server,
             tunnel_service_client,
@@ -159,25 +168,7 @@ pub mod amux {
     /// maps of amux.v1 messages; outside the protocol's compatibility
     /// promises, so they change freely.
     pub mod experimental {
-        #![allow(dead_code, clippy::enum_variant_names, clippy::large_enum_variant)]
-        include!("generated/amux.experimental.rs");
-
         pub use crate::experimental_entry::{Entry, Map};
-
-        /// The terminals experiment's entry on a captured command's
-        /// attachment: `Attachment.experimental["terminals/1"]`, what a
-        /// chat draws the terminal card from.
-        pub const TERMINAL_CAPTURE: Entry<TerminalCapture> = Entry::new("terminals/1");
-
-        sized_service!(
-            generic terminals1_client,
-            terminals1_server,
-            terminals1_client,
-            Terminals1Client,
-            terminals1_server,
-            Terminals1Server,
-            Terminals1
-        );
     }
 }
 
@@ -329,6 +320,18 @@ impl From<CodexInput> for KindInput {
 impl From<AcpInput> for KindInput {
     fn from(input: AcpInput) -> Self {
         Self::Acp(input)
+    }
+}
+
+impl TerminalCapture {
+    pub fn encode_bytes(&self) -> Vec<u8> {
+        use prost::Message as _;
+        self.encode_to_vec()
+    }
+
+    pub fn decode_bytes(bytes: &[u8]) -> Option<Self> {
+        use prost::Message as _;
+        <Self as prost::Message>::decode(bytes).ok()
     }
 }
 
@@ -886,6 +889,15 @@ mod tests {
         "AcpInput",
         "AcpSnapshot",
         "TurnBody",
+        // What a daemon writes to start a terminal's process, and the frames
+        // on that process's socket.
+        "TerminalSpec",
+        "TerminalConnect",
+        "TerminalControlRequest",
+        "TerminalControlEvent",
+        // Named, not encoded: the bits of a number.
+        "TerminalMod",
+        "TerminalStyleFlag",
     ];
 
     /// Every message, nested ones included, and every enum, by full name.
@@ -955,23 +967,8 @@ mod tests {
             )
             // A client encodes its session history into DumpRequest.sessions.
             .chain([".amux.dump.ClientSessionHistory".to_owned()])
-            // Each experiment's values are encoded into an `experimental`
-            // map entry, and a carried call's caller into its header.
-            .chain(
-                [
-                    ".amux.v1.Caller",
-                    // What a daemon writes to start a terminal's process, and
-                    // the frames on that process's socket.
-                    ".amux.experimental.TerminalSpec",
-                    ".amux.experimental.TerminalConnect",
-                    ".amux.experimental.TerminalControlRequest",
-                    ".amux.experimental.TerminalControlEvent",
-                    // Named, not encoded: the bits of a number.
-                    ".amux.experimental.TerminalMod",
-                    ".amux.experimental.TerminalStyleFlag",
-                ]
-                .map(str::to_owned),
-            )
+            // A carried call's caller is encoded into its header.
+            .chain([".amux.v1.Caller".to_owned()])
             .collect::<Vec<_>>();
         let mut reached = BTreeSet::new();
         while let Some(name) = pending.pop() {

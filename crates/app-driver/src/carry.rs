@@ -25,7 +25,7 @@ macro_rules! service {
     (AgentService) => { wire::agent_service_client::AgentServiceClient<Conn> };
     (FileService) => { wire::file_service_client::FileServiceClient<Conn> };
     (ReviewService) => { wire::review_service_client::ReviewServiceClient<Conn> };
-    (Terminals1) => { wire::experimental::terminals1_client::Terminals1Client<Conn> };
+    (TerminalService) => { wire::terminal_service_client::TerminalServiceClient<Conn> };
 }
 
 /// How each kind of call travels.

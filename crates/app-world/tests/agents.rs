@@ -3,7 +3,7 @@
 use app_core::kit::calls::Carried;
 use app_core::kit::{Address, CallId, Failure, Kind};
 use app_test::TestApp;
-use app_world::{Machine, Step, World, experiments};
+use app_world::{Machine, Step, World};
 use ui_state::AgentKey;
 use wire::PreviewDeleteRequest;
 
@@ -139,7 +139,7 @@ fn an_agent_whose_provider_exits_starts_again_with_what_is_said_to_it() {
     let mut two = two();
     let agent = two.studio.agent("fix-login");
     two.studio.agent_does(&agent, &[Step::Exit { code: 0 }]);
-    two.w.settle();
+    two.w.advance(5_000);
     assert_eq!(two.row(&agent).lifecycle(), wire::Lifecycle::Exited);
 
     let resume = wire::ResumeAgentRequest {

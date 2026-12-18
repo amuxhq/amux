@@ -20,7 +20,7 @@ struct World {
     core: TerminalCore,
     ms: u64,
     /// What is sent to each view still connected, and to the daemon.
-    views: BTreeMap<ConnId, Vec<TerminalHostMessage>>,
+    views: BTreeMap<ConnId, Vec<AttachTerminalResponse>>,
     daemon: Vec<terminal_control_event::Of>,
     closed: Vec<ConnId>,
     /// What was typed into the shell and how it was sized, in order.
@@ -120,14 +120,14 @@ impl World {
         ));
     }
 
-    fn says(&mut self, id: ConnId, of: terminal_client_message::Of) {
-        self.step(In::FromView(id, TerminalClientMessage { of: Some(of) }));
+    fn says(&mut self, id: ConnId, of: attach_terminal_request::Of) {
+        self.step(In::FromView(id, AttachTerminalRequest { of: Some(of) }));
     }
 
     fn types(&mut self, id: ConnId, text: &str) {
         self.says(
             id,
-            terminal_client_message::Of::Input(TerminalInput {
+            attach_terminal_request::Of::Input(TerminalInput {
                 of: Some(terminal_input::Of::Text(text.into())),
             }),
         );
@@ -156,7 +156,7 @@ impl World {
         self.views[&id]
             .iter()
             .filter_map(|message| match &message.of {
-                Some(terminal_host_message::Of::Frame(frame)) => Some(frame),
+                Some(attach_terminal_response::Of::Frame(frame)) => Some(frame),
                 _ => None,
             })
             .collect()
@@ -164,7 +164,7 @@ impl World {
 
     fn acks(&mut self, id: ConnId) {
         let number = self.frames(id).last().expect("a frame").number;
-        self.says(id, terminal_client_message::Of::Ack(number));
+        self.says(id, attach_terminal_request::Of::Ack(number));
     }
 
     /// Lets `ms` pass with `id` acking every frame.
@@ -186,7 +186,7 @@ fn text_of(frame: &TerminalFrame) -> Vec<String> {
     frame.rows.iter().map(grid::row_text).collect()
 }
 
-const CLOSE: terminal_client_message::Of = terminal_client_message::Of::Close(true);
+const CLOSE: attach_terminal_request::Of = attach_terminal_request::Of::Close(true);
 
 // ---- closing ---------------------------------------------------------------
 
@@ -203,7 +203,7 @@ fn the_last_view_closed_ends_a_shell_at_its_prompt() {
     world.wait(0);
     assert_eq!(
         world.views[&MAC].last().unwrap().of,
-        Some(terminal_host_message::Of::Exited(TerminalExited {
+        Some(attach_terminal_response::Of::Exited(TerminalExited {
             exit_code: None
         }))
     );
@@ -371,7 +371,7 @@ fn the_top_view_has_the_size() {
     // A lower view that resizes changes nothing until it is on top.
     world.says(
         PHONE,
-        terminal_client_message::Of::Resize(size(30, 20).unwrap()),
+        attach_terminal_request::Of::Resize(size(30, 20).unwrap()),
     );
     world.wait(1_000);
     assert_eq!(world.core.size(), (80, 24));
@@ -387,7 +387,7 @@ fn a_view_resized_as_it_is_dragged_resizes_the_program_once() {
     for cols in 81..=90 {
         world.says(
             MAC,
-            terminal_client_message::Of::Resize(size(cols, 24).unwrap()),
+            attach_terminal_request::Of::Resize(size(cols, 24).unwrap()),
         );
         world.wait(10);
     }
@@ -406,7 +406,7 @@ fn a_view_has_one_frame_unacked_and_misses_nothing() {
     }
     assert_eq!(world.frames(MAC).len(), 1);
     // An ack of some other frame is none.
-    world.says(MAC, terminal_client_message::Of::Ack(99));
+    world.says(MAC, attach_terminal_request::Of::Ack(99));
     world.wait(100);
     assert_eq!(world.frames(MAC).len(), 1);
     world.acks(MAC);
@@ -451,13 +451,13 @@ fn a_view_that_comes_back_has_the_screen_and_its_scrollback() {
     let first = frame.scrollback - 3;
     world.says(
         MAC,
-        terminal_client_message::Of::Fetch(TerminalFetchRows {
+        attach_terminal_request::Of::Fetch(TerminalFetchRows {
             generation: frame.generation,
             first,
             count: 3,
         }),
     );
-    let Some(terminal_host_message::Of::Rows(rows)) = &world.views[&MAC].last().unwrap().of else {
+    let Some(attach_terminal_response::Of::Rows(rows)) = &world.views[&MAC].last().unwrap().of else {
         panic!("no rows came");
     };
     assert_eq!(rows.generation, frame.generation);

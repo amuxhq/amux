@@ -734,6 +734,9 @@ pub enum ShellWork {
     /// The replica is gone from the store: its directory and blob files
     /// go with it.
     ReplicaDropped { agent: AgentKey },
+    /// The last own agent in `folder` was deleted: any terminals running in
+    /// that folder end with it.
+    FolderEmptied { folder: String },
     /// The trust store as the core serves it now, for the handshakes to
     /// read, and the change that made it, once that change is on the
     /// drive: what follows it on the connections is the shell's.

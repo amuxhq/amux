@@ -10,22 +10,22 @@ use app_core::terminals::{
 use app_core::{Act, FieldId, Offer, Page, Why};
 use app_desk::{DeskCore, DeskIntent, Shows, ToolsAct};
 use app_test::TestApp;
-use app_world::{Terminal, World, experiments};
+use app_world::{Terminal, World};
 use wire::ByteKey;
 
 use crate::support::Desk;
 
-/// A chat open on the device its agent runs on, which runs terminals.
+/// A chat open on the device its agent runs on.
 fn at_the_desk() -> Desk {
     let mut w = World::new(1);
-    let studio = w.machine_running("studio", &[&experiments::TERMINALS]);
+    let studio = w.machine("studio");
     Desk::start(w, studio, studio)
 }
 
 /// The same, from another device.
 fn far_away() -> Desk {
     let mut w = World::new(1);
-    let studio = w.machine_running("studio", &[&experiments::TERMINALS]);
+    let studio = w.machine("studio");
     let laptop = w.machine("laptop");
     w.pair(studio, laptop);
     Desk::start(w, studio, laptop)
@@ -140,12 +140,6 @@ impl Desk {
 fn terminals_are_offered_only_once_the_agents_device_says_it_runs_them() {
     let mut w = World::new(1);
     let studio = w.machine("studio");
-    let desk = Desk::start(w, studio, studio);
-    let open = &desk.terminals().open;
-    assert_eq!(*open, Offer::Disabled(Why::NoTerminals));
-
-    let mut w = World::new(1);
-    let studio = w.machine_running("studio", &[&experiments::TERMINALS]);
     let mut desk = Desk::start(w, studio, studio);
     desk.leave();
     let held = desk.hold_reply(Kind::Terminals);
@@ -160,7 +154,7 @@ fn terminals_are_offered_only_once_the_agents_device_says_it_runs_them() {
 #[test]
 fn an_agent_just_started_opens_a_terminal_once_its_device_lists_it() {
     let mut w = World::new(1);
-    let studio = w.machine_running("studio", &[&experiments::TERMINALS]);
+    let studio = w.machine("studio");
     studio.write("web/.git/HEAD", "ref: refs/heads/main\n");
     let first = studio.agent_in("web-first", "~/web");
     let mut app = w.attach::<DeskCore>(studio);

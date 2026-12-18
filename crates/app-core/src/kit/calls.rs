@@ -92,13 +92,13 @@ macro_rules! with_calls {
 
             Ask Host AgentService preview_delete PreviewDelete(wire::PreviewDeleteRequest) -> wire::PreviewDeleteResponse;
 
-            Listen Host Terminals1 follow_terminals Terminals(wire::experimental::TerminalFollowRequest) -> wire::experimental::TerminalList;
-            Change Host Terminals1 create_terminal CreateTerminal(wire::experimental::TerminalCreateRequest) -> wire::experimental::TerminalSummary;
-            Change Host Terminals1 end_terminal EndTerminal(wire::experimental::TerminalRequest) -> wire::experimental::TerminalEndResponse;
-            Change Host Terminals1 close_terminal CloseTerminal(wire::experimental::TerminalCloseRequest) -> wire::experimental::TerminalCloseResponse;
-            Change Host Terminals1 rename_terminal RenameTerminal(wire::experimental::TerminalRenameRequest) -> wire::experimental::TerminalSummary;
-            Change Host Terminals1 capture_terminal CaptureTerminal(wire::experimental::TerminalCaptureRequest) -> wire::experimental::TerminalCaptureResponse;
-            Converse Host Terminals1 attach_terminal AttachTerminal(wire::experimental::TerminalClientMessage) -> wire::experimental::TerminalHostMessage;
+            Listen Host TerminalService follow_terminals Terminals(wire::FollowTerminalsRequest) -> wire::FollowTerminalsResponse;
+            Change Host TerminalService create_terminal CreateTerminal(wire::CreateTerminalRequest) -> wire::CreateTerminalResponse;
+            Change Host TerminalService end_terminal EndTerminal(wire::EndTerminalRequest) -> wire::EndTerminalResponse;
+            Change Host TerminalService close_terminal CloseTerminal(wire::CloseTerminalRequest) -> wire::CloseTerminalResponse;
+            Change Host TerminalService rename_terminal RenameTerminal(wire::RenameTerminalRequest) -> wire::RenameTerminalResponse;
+            Change Host TerminalService capture_terminal CaptureTerminal(wire::CaptureTerminalRequest) -> wire::CaptureTerminalResponse;
+            Converse Host TerminalService attach_terminal AttachTerminal(wire::AttachTerminalRequest) -> wire::AttachTerminalResponse;
         }
     };
 }
@@ -210,19 +210,5 @@ of_agent!(
     wire::GetReviewFilesRequest,
     wire::GetChangesRequest,
     wire::PreviewDeleteRequest,
-    wire::experimental::TerminalFollowRequest,
-    wire::experimental::TerminalCreateRequest,
-    wire::experimental::TerminalRequest,
-    wire::experimental::TerminalCloseRequest,
-    wire::experimental::TerminalRenameRequest,
-    wire::experimental::TerminalCaptureRequest,
+    wire::CaptureTerminalRequest,
 );
-
-impl OfAgent for wire::experimental::TerminalClientMessage {
-    fn of_agent(&mut self, agent_id: Vec<u8>) {
-        use wire::experimental::terminal_client_message::Of;
-        if let Some(Of::Open(open)) = &mut self.of {
-            open.agent_id = agent_id;
-        }
-    }
-}

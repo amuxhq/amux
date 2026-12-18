@@ -303,14 +303,31 @@ impl Daemon {
     ) -> Result<Option<Doing>, Refusal> {
         let key = self.own_key(agent);
         let mut native = false;
+        let mut deleted_folder = None;
         let removed = (|| {
             let row = self.store.agent(&key)?;
             native = row.as_ref().is_some_and(|row| row.native.is_some());
+            if !native {
+                deleted_folder = row
+                    .as_ref()
+                    .map(|row| row.folder.clone())
+                    .filter(|folder| !folder.is_empty());
+            }
             let parent = row.and_then(|row| row.parent);
             // Rows first: a crash between the two leaves a directory with
             // no row, which the next sweep removes.
             self.store.delete_agent(&key)?;
             self.member_removed(agent, discard, out);
+            if let Some(folder) = deleted_folder {
+                let remaining = self.store.agents()?.into_iter().any(|other| {
+                    other.agent.host == key.host
+                        && other.native.is_none()
+                        && other.folder == folder
+                });
+                if !remaining {
+                    out.push(Output::Shell(crate::ShellWork::FolderEmptied { folder }));
+                }
+            }
             let removed = AgentRemoved {
                 host_id: key.host.clone(),
                 agent_id: key.agent.clone(),

@@ -290,7 +290,7 @@ fn any_other_web_or_mail_link_opens_in_the_systems_browser() {
 
 #[test]
 fn an_address_a_shell_printed_opens_as_the_same_link_in_the_chat_does() {
-    let mut desk = browsing(&[&experiments::TERMINALS], true);
+    let mut desk = browsing(&[], true);
     let chat = desk.chat.clone();
     desk.app
         .press_stale(Act::Terminals(chat.clone(), TerminalsAct::Open));

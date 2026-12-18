@@ -14,7 +14,7 @@ use daemon_core::{AgentId, CallId, HostId};
 use models::net::{Alive, Lane, Net, START_MS};
 use models::rng::Rng;
 use node::{ProfileId, profiles};
-use settings::experiments::{self, Experiment};
+use settings::experiments::Experiment;
 use store::Sqlite;
 use uuid::Uuid;
 
@@ -594,7 +594,21 @@ impl Inside {
 
     fn sets_off(&mut self, key: Key, call: Call) {
         if let Stage::Leaving(request) = &call.stage {
-            let caught = |hold: &&mut Hold| hold.catches(key, request, call.to);
+            let net = &self.net;
+            let folder_of_agent = |agent: &app_core::AgentKey| {
+                let key = store::AgentKey {
+                    host: agent.host.clone(),
+                    agent: agent.agent.clone(),
+                };
+                net.read_held(call.to, |store| {
+                    store
+                        .agent(&key)
+                        .ok()
+                        .flatten()
+                        .map(|row| row.folder)
+                })
+            };
+            let caught = |hold: &&mut Hold| hold.catches(key, request, call.to, &folder_of_agent);
             if let Some(hold) = self.holds.values_mut().find(caught) {
                 hold.caught = Some(key);
             }

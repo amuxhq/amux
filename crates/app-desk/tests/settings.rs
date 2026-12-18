@@ -368,33 +368,9 @@ fn removing_a_repository_takes_that_one_whatever_was_added_since() {
 // --- experiments --------------------------------------------------------
 
 #[test]
-fn an_experiment_is_being_applied_until_amux_runs_it() {
-    let mut p = at_the_settings();
-    let flip = p.experiment("terminals").switch.flip.clone();
-    p.press(&flip);
-    let line = p.experiment("terminals");
-    assert!(line.switch.on && line.applying);
-    let flip = line.switch.flip.clone();
-    p.press(&flip);
-    let line = p.experiment("terminals");
-    assert!(!line.switch.on && !line.applying, "as it runs now");
-}
-
-#[test]
-fn switching_one_experiment_leaves_one_switched_elsewhere() {
-    let mut p = at_the_settings();
-    let flip = p.experiment("terminals").switch.flip.clone();
-    p.laptop.change_settings(&elsewhere(|change| {
-        change.experiments = Some(ExperimentList {
-            names: vec!["terminals".to_owned()],
-        });
-    }));
-    p.press(&flip);
-    let now = p.laptop.settings().experiments;
-    let on: Vec<&str> = (now.iter().filter(|one| one.enabled))
-        .map(|one| one.name.as_str())
-        .collect();
-    assert_eq!(on, ["terminals"]);
+fn no_experiments_are_listed_when_none_are_registered() {
+    let p = at_the_settings();
+    assert!(p.lines().experiments.is_empty());
 }
 
 // --- nightly builds -----------------------------------------------------

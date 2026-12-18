@@ -20,8 +20,8 @@ use terminal_core::{ConnId, In, Now, Out, TerminalCore, Timing};
 use tokio::io::{ReadHalf, WriteHalf};
 use tokio::sync::mpsc;
 use tokio::time::Instant;
-use wire::experimental::{
-    TerminalConnect, TerminalControlEvent, TerminalHostMessage, TerminalOpen, TerminalSpec,
+use wire::{
+    AttachTerminalResponse, TerminalConnect, TerminalControlEvent, TerminalOpen, TerminalSpec,
     terminal_connect,
 };
 
@@ -42,7 +42,7 @@ enum Heard {
     View(
         ConnId,
         TerminalOpen,
-        mpsc::UnboundedSender<TerminalHostMessage>,
+        mpsc::UnboundedSender<AttachTerminalResponse>,
     ),
     Daemon(ConnId, mpsc::UnboundedSender<TerminalControlEvent>),
     In(In),
@@ -53,7 +53,7 @@ struct Host {
     core: TerminalCore,
     started: Instant,
     pty: Pty,
-    views: HashMap<ConnId, mpsc::UnboundedSender<TerminalHostMessage>>,
+    views: HashMap<ConnId, mpsc::UnboundedSender<AttachTerminalResponse>>,
     daemons: HashMap<ConnId, mpsc::UnboundedSender<TerminalControlEvent>>,
     out: Vec<Out>,
     ended: Option<ExitCode>,

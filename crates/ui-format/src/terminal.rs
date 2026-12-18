@@ -5,9 +5,8 @@
 use std::collections::HashMap;
 
 use serde::Serialize;
-use wire::BlobRef;
-use wire::experimental::{
-    TerminalCapture, TerminalColor, TerminalCommandMark, TerminalRow, TerminalRunKind,
+use wire::{
+    BlobRef, TerminalCapture, TerminalColor, TerminalCommandMark, TerminalRow, TerminalRunKind,
     TerminalStyle, terminal_color,
 };
 
@@ -161,11 +160,13 @@ impl Row {
         let mut cells = Vec::new();
         for run in &row.runs {
             match TerminalRunKind::try_from(run.kind).unwrap_or(TerminalRunKind::Narrow) {
-                TerminalRunKind::Narrow => cells.extend(run.text.chars().map(|c| Cell {
-                    text: c.to_string(),
-                    style: run.style,
-                    kind: CellKind::Char,
-                })),
+                TerminalRunKind::Unspecified | TerminalRunKind::Narrow => {
+                    cells.extend(run.text.chars().map(|c| Cell {
+                        text: c.to_string(),
+                        style: run.style,
+                        kind: CellKind::Char,
+                    }))
+                }
                 TerminalRunKind::Cluster => cells.push(Cell {
                     text: run.text.clone(),
                     style: run.style,

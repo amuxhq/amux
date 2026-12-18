@@ -98,19 +98,9 @@ impl Experiment {
     }
 }
 
-/// Shells in an agent's workspace, run on its host and opened from any
-/// client, with their commands sent to the chat.
-pub const TERMINALS: Experiment = Experiment {
-    name: "terminals",
-    version: wire::experimental::TERMINAL_CAPTURE.version(),
-    description: "Open terminals in an agent's workspace from any device, and send a command's output to the chat.",
-    keys: &[],
-    in_effect: |_| Vec::new(),
-};
-
 /// Every experiment this build implements, in the order settings screens
 /// list them.
-pub const EXPERIMENTS: &[&Experiment] = &[&TERMINALS];
+pub const EXPERIMENTS: &[&Experiment] = &[];
 
 /// The experiment this build implements under `name`.
 pub fn named(name: &str) -> Option<&'static Experiment> {
@@ -125,6 +115,9 @@ pub fn named(name: &str) -> Option<&'static Experiment> {
 /// is instead.
 pub fn key(name: &str, key: &str) -> Result<(&'static Experiment, &'static ExperimentKey), String> {
     let Some(experiment) = named(name) else {
+        if EXPERIMENTS.is_empty() {
+            return Err("this amux has no experiments".to_owned());
+        }
         let names: Vec<&str> = EXPERIMENTS
             .iter()
             .map(|experiment| experiment.name)
@@ -414,8 +407,14 @@ mod tests {
             assert!(!experiment.description.is_empty());
             assert!(!experiment.description.contains('\n'));
         }
-        assert_eq!(TERMINALS.table_prefix(), "exp_terminals_1_");
-        assert_eq!(TERMINALS.version, "terminals/1");
+        const SAMPLE: Experiment = Experiment {
+            name: "sample",
+            version: "sample/1",
+            description: "Synthetic experiment.",
+            keys: &[],
+            in_effect: |_| Vec::new(),
+        };
+        assert_eq!(SAMPLE.table_prefix(), "exp_sample_1_");
         for experiment in EXPERIMENTS {
             for (index, known) in experiment.keys.iter().enumerate() {
                 assert!(
@@ -431,22 +430,29 @@ mod tests {
 
     #[test]
     fn the_switch_reads_names_and_hands_each_experiment_its_own_table() {
+        const SAMPLE: Experiment = Experiment {
+            name: "sample",
+            version: "sample/1",
+            description: "Synthetic experiment.",
+            keys: &[],
+            in_effect: |_| Vec::new(),
+        };
         let config = InstallationConfig::from_toml(
-            "[experiments]\nenabled = [\"terminals\", \"teleport\", \"teleport\"]\n\
-             [experiments.terminals]\nflag = true\n\
+            "[experiments]\nenabled = [\"sample\", \"teleport\", \"teleport\"]\n\
+             [experiments.sample]\nflag = true\n\
              [experiments.teleport]\nrange = 3\n",
         )
         .unwrap();
         let experiments = &config.experiments;
-        assert!(experiments.is_on(&TERMINALS));
-        assert_eq!(experiments.enabled().versions(), ["terminals/1"]);
-        assert_eq!(experiments.unknown_names(), ["teleport"]);
+        assert!(experiments.is_on(&SAMPLE));
+        assert!(experiments.enabled().versions().is_empty());
+        assert_eq!(experiments.unknown_names(), ["sample", "teleport"]);
         assert_eq!(
-            experiments.table(&TERMINALS).unwrap()["flag"].as_bool(),
+            experiments.table(&SAMPLE).unwrap()["flag"].as_bool(),
             Some(true)
         );
-        // Another build's experiment's table is a key this build ignores.
-        assert_eq!(config.ignored, ["experiments.teleport"]);
+        // Unknown experiments' tables are keys this build ignores.
+        assert_eq!(config.ignored, ["experiments.sample", "experiments.teleport"]);
 
         let none = InstallationConfig::from_toml("").unwrap();
         assert_eq!(none.experiments.enabled(), Enabled::none());

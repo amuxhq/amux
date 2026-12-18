@@ -29,9 +29,9 @@ pub use view::{
     CursorRoom, EndAsk, PasteAsk, TerminalItem, TerminalRunState, TerminalScreenView,
     TerminalSized, TerminalState, TerminalTab, TerminalsView,
 };
-use wire::experimental::{
-    TerminalCaptureRequest, TerminalClientMessage, TerminalCloseRequest, TerminalCreateRequest,
-    TerminalInput, TerminalOutputRows, TerminalRenameRequest, TerminalRequest, TerminalSize,
+use wire::{
+    AttachTerminalRequest, CaptureTerminalRequest, CloseTerminalRequest, CreateTerminalRequest,
+    EndTerminalRequest, RenameTerminalRequest, TerminalInput, TerminalOutputRows, TerminalSize,
 };
 
 use crate::kit::calls::Carried;
@@ -405,7 +405,7 @@ pub struct Terminals {
     doing: Vec<Doing>,
     /// Views closed through their own connection, held until the device
     /// has heard it.
-    leaving: Vec<Talking<TerminalClientMessage>>,
+    leaving: Vec<Talking<AttachTerminalRequest>>,
     problem: Option<TerminalsProblem>,
 }
 
@@ -486,9 +486,9 @@ struct View {
 enum Link {
     #[default]
     Idle,
-    Making(Patient<TerminalCreateRequest>),
+    Making(Patient<CreateTerminalRequest>),
     Attached {
-        stream: Talking<TerminalClientMessage>,
+        stream: Talking<AttachTerminalRequest>,
         /// The device answered on it.
         open: bool,
     },
@@ -511,10 +511,10 @@ struct Copying {
 
 #[derive(Debug)]
 enum Doing {
-    Close(Patient<TerminalCloseRequest>),
-    End(Patient<TerminalRequest>),
-    Rename(Patient<TerminalRenameRequest>),
-    Send(Patient<TerminalCaptureRequest>),
+    Close(Patient<CloseTerminalRequest>),
+    End(Patient<EndTerminalRequest>),
+    Rename(Patient<RenameTerminalRequest>),
+    Send(Patient<CaptureTerminalRequest>),
 }
 
 /// A change asked again while its device cannot be reached, for as long as

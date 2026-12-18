@@ -335,15 +335,10 @@ impl DraftAttachment {
                         text: text.clone().unwrap_or_default(),
                     }),
                 };
-                let mut experimental = std::collections::BTreeMap::new();
-                experimental.insert(
-                    wire::experimental::TERMINAL_CAPTURE.version().to_owned(),
-                    terminal.card.clone(),
-                );
                 return wire::Attachment {
                     of: Some(of),
-                    experimental,
-                    review: None,
+                    terminal_capture: wire::TerminalCapture::decode_bytes(&terminal.card),
+                    ..Default::default()
                 };
             }
         };
@@ -357,7 +352,7 @@ impl DraftAttachment {
     /// with nothing in it.
     pub fn from_wire(attachment: &wire::Attachment) -> Option<DraftAttachment> {
         use wire::attachment::Of;
-        if let Some(capture) = wire::experimental::TERMINAL_CAPTURE.get(&attachment.experimental) {
+        if let Some(capture) = &attachment.terminal_capture {
             let (name, text, file) = match attachment.of.as_ref()? {
                 Of::Text(inline) => (inline.name.clone(), Some(inline.text.clone()), None),
                 Of::File(blob) => (blob.name.clone(), None, Some(blob.clone())),
@@ -365,12 +360,11 @@ impl DraftAttachment {
             };
             return Some(DraftAttachment::Terminal(TerminalAttachment {
                 name,
-                command: capture.command,
+                command: capture.command.clone(),
                 exit_code: capture.exit_code,
                 text,
                 file,
-                card: attachment.experimental[wire::experimental::TERMINAL_CAPTURE.version()]
-                    .clone(),
+                card: capture.encode_bytes(),
             }));
         }
         Some(match attachment.of.as_ref()? {

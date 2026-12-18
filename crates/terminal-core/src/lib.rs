@@ -31,16 +31,16 @@ use std::time::Duration;
 use ghostty_vt::{
     Event, Key, KeyPress, MarkId, Mods, MouseAction, MouseButton, MouseEvent, Screen, Terminal,
 };
-use wire::experimental::{
-    TerminalCapture, TerminalCaptureRequest, TerminalClientMessage, TerminalClosed,
+use wire::{
+    TerminalCapture, CaptureTerminalRequest, AttachTerminalRequest, TerminalClosed,
     TerminalCommandMark, TerminalControlAnswer, TerminalControlEvent, TerminalControlRequest,
     TerminalCursor, TerminalCursorShape, TerminalExited, TerminalFetchRows, TerminalFrame,
-    TerminalHostMessage, TerminalInput, TerminalKey, TerminalKeyCode, TerminalModes, TerminalMouse,
+    AttachTerminalResponse, TerminalInput, TerminalKey, TerminalKeyCode, TerminalModes, TerminalMouse,
     TerminalMouseAction, TerminalMouseButton, TerminalOpen, TerminalOutputRows, TerminalPoint,
     TerminalRow, TerminalRowRange, TerminalRows, TerminalSize, TerminalSpec, TerminalState,
-    TerminalStyle, TerminalSummary, TerminalViewState, terminal_capture_request,
-    terminal_client_message, terminal_control_event, terminal_control_request,
-    terminal_host_message, terminal_input,
+    TerminalStyle, TerminalSummary, TerminalViewState, capture_terminal_request,
+    attach_terminal_request, terminal_control_event, terminal_control_request,
+    attach_terminal_response, terminal_input,
 };
 
 use crate::commands::Commands;
@@ -104,7 +104,7 @@ pub type ExitCode = Option<i32>;
 #[derive(Debug, Clone, PartialEq)]
 pub enum In {
     ViewOpened(ConnId, TerminalOpen),
-    FromView(ConnId, TerminalClientMessage),
+    FromView(ConnId, AttachTerminalRequest),
     /// A view's connection closed. Says nothing of why: a view closed on
     /// purpose says so first, in a message.
     ViewGone(ConnId),
@@ -130,7 +130,7 @@ pub enum In {
 /// Everything a terminal wants done, in order.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Out {
-    ToView(ConnId, TerminalHostMessage),
+    ToView(ConnId, AttachTerminalResponse),
     ToDaemon(ConnId, TerminalControlEvent),
     /// Close this connection once what was sent on it is delivered; the core
     /// has let go of it.
@@ -405,7 +405,7 @@ impl TerminalCore {
 
     fn open_view(&mut self, id: ConnId, open: TerminalOpen, out: &mut Vec<Out>) {
         let size = size_of(open.size).unwrap_or(self.size);
-        let dark = open.appearance != wire::experimental::TerminalAppearance::Light as i32;
+        let dark = open.appearance != wire::TerminalAppearance::Light as i32;
         tracing::info!(id = id.0, device = %open.device, ?size, "a view opened");
         // Only a person's opening, focusing or typing moves the size: a
         // view back from a broken connection goes in under the others.
@@ -526,8 +526,8 @@ impl TerminalCore {
         self.summary_dirty = true;
     }
 
-    fn view_message(&mut self, id: ConnId, message: TerminalClientMessage, out: &mut Vec<Out>) {
-        use terminal_client_message::Of;
+    fn view_message(&mut self, id: ConnId, message: AttachTerminalRequest, out: &mut Vec<Out>) {
+        use attach_terminal_request::Of;
         let Some(of) = message.of else { return };
         match of {
             Of::Open(_) => {}
@@ -567,7 +567,7 @@ impl TerminalCore {
                 }
             }
             Of::Appearance(appearance) => {
-                let dark = appearance != wire::experimental::TerminalAppearance::Light as i32;
+                let dark = appearance != wire::TerminalAppearance::Light as i32;
                 let top = self.views.last().is_some_and(|v| v.id == id);
                 if let Some(view) = self.view(id) {
                     view.dark = dark;
@@ -716,12 +716,12 @@ impl TerminalCore {
                 &mut sent,
             ));
         }
-        let message = terminal_host_message::Of::Rows(TerminalRows {
+        let message = attach_terminal_response::Of::Rows(TerminalRows {
             generation,
             rows,
             styles: sent,
         });
-        out.push(Out::ToView(id, TerminalHostMessage { of: Some(message) }));
+        out.push(Out::ToView(id, AttachTerminalResponse { of: Some(message) }));
     }
 
     fn output_rows(&mut self, id: ConnId, row: u64, out: &mut Vec<Out>) {
@@ -738,12 +738,12 @@ impl TerminalCore {
         if self.view(id).is_none() {
             return;
         }
-        let message = terminal_host_message::Of::Output(TerminalOutputRows {
+        let message = attach_terminal_response::Of::Output(TerminalOutputRows {
             generation,
             row,
             rows,
         });
-        out.push(Out::ToView(id, TerminalHostMessage { of: Some(message) }));
+        out.push(Out::ToView(id, AttachTerminalResponse { of: Some(message) }));
     }
 
     fn last_row(&self) -> u32 {
@@ -862,9 +862,9 @@ impl TerminalCore {
 
     fn capture(
         &mut self,
-        request: &TerminalCaptureRequest,
+        request: &CaptureTerminalRequest,
     ) -> Result<(String, TerminalCapture), String> {
-        use terminal_capture_request::What;
+        use capture_terminal_request::What;
         let scrollback = self.term.scrollback_rows() as u32;
         let last_row = self.last_row();
         let cwd = self.cwd();
@@ -1321,8 +1321,8 @@ impl TerminalCore {
         };
         out.push(Out::ToView(
             view.id,
-            TerminalHostMessage {
-                of: Some(terminal_host_message::Of::Frame(frame)),
+            AttachTerminalResponse {
+                of: Some(attach_terminal_response::Of::Frame(frame)),
             },
         ));
     }
@@ -1338,8 +1338,8 @@ impl TerminalCore {
         }
         let exited = TerminalExited { exit_code: code };
         for view in self.views.drain(..) {
-            let message = TerminalHostMessage {
-                of: Some(terminal_host_message::Of::Exited(exited)),
+            let message = AttachTerminalResponse {
+                of: Some(attach_terminal_response::Of::Exited(exited)),
             };
             out.push(Out::ToView(view.id, message));
             out.push(Out::Close(view.id));

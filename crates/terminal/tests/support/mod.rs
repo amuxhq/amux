@@ -11,12 +11,12 @@ use tempfile::TempDir;
 use terminal::{Options, Timing};
 use tokio::io::{ReadHalf, WriteHalf};
 use tokio::task::JoinHandle;
-use wire::experimental::{
-    TerminalAppearance, TerminalClientMessage, TerminalCommandMark, TerminalConnect,
+use wire::{
+    TerminalAppearance, AttachTerminalRequest, TerminalCommandMark, TerminalConnect,
     TerminalControlAnswer, TerminalControlEvent, TerminalControlHello, TerminalControlRequest,
-    TerminalFetchRows, TerminalFrame, TerminalHostMessage, TerminalInput, TerminalOpen,
-    TerminalRow, TerminalSize, TerminalSpec, TerminalSummary, terminal_client_message,
-    terminal_connect, terminal_control_event, terminal_control_request, terminal_host_message,
+    TerminalFetchRows, TerminalFrame, AttachTerminalResponse, TerminalInput, TerminalOpen,
+    TerminalRow, TerminalSize, TerminalSpec, TerminalSummary, attach_terminal_request,
+    terminal_connect, terminal_control_event, terminal_control_request, attach_terminal_response,
     terminal_input,
 };
 
@@ -342,14 +342,14 @@ pub struct View {
 }
 
 impl View {
-    pub async fn send(&mut self, of: terminal_client_message::Of) {
-        write_message(&mut self.write, &TerminalClientMessage { of: Some(of) })
+    pub async fn send(&mut self, of: attach_terminal_request::Of) {
+        write_message(&mut self.write, &AttachTerminalRequest { of: Some(of) })
             .await
             .expect("writing to the terminal");
     }
 
     pub async fn input(&mut self, of: terminal_input::Of) {
-        self.send(terminal_client_message::Of::Input(TerminalInput {
+        self.send(attach_terminal_request::Of::Input(TerminalInput {
             of: Some(of),
         }))
         .await;
@@ -361,19 +361,19 @@ impl View {
 
     /// Acks a frame; the terminal may have closed the view since.
     pub async fn ack(&mut self, number: u64) {
-        let message = TerminalClientMessage {
-            of: Some(terminal_client_message::Of::Ack(number)),
+        let message = AttachTerminalRequest {
+            of: Some(attach_terminal_request::Of::Ack(number)),
         };
         let _ = write_message(&mut self.write, &message).await;
     }
 
-    async fn receive(&mut self, within: Duration) -> Option<TerminalHostMessage> {
+    async fn receive(&mut self, within: Duration) -> Option<AttachTerminalResponse> {
         if self.closed {
             return None;
         }
         match tokio::time::timeout(
             within,
-            read_message::<_, TerminalHostMessage>(&mut self.read),
+            read_message::<_, AttachTerminalResponse>(&mut self.read),
         )
         .await
         {
@@ -392,15 +392,15 @@ impl View {
             return false;
         };
         match message.of {
-            Some(terminal_host_message::Of::Frame(frame)) => {
+            Some(attach_terminal_response::Of::Frame(frame)) => {
                 let number = frame.number;
                 self.apply(frame);
                 if self.auto_ack {
                     self.ack(number).await;
                 }
             }
-            Some(terminal_host_message::Of::Exited(exited)) => self.exited = Some(exited.exit_code),
-            Some(terminal_host_message::Of::Rows(_) | terminal_host_message::Of::Output(_))
+            Some(attach_terminal_response::Of::Exited(exited)) => self.exited = Some(exited.exit_code),
+            Some(attach_terminal_response::Of::Rows(_) | attach_terminal_response::Of::Output(_))
             | None => {}
         }
         true
@@ -484,7 +484,7 @@ impl View {
 
     pub async fn fetch(&mut self, first: u64, count: u32) -> Vec<TerminalRow> {
         let generation = self.last().generation;
-        self.send(terminal_client_message::Of::Fetch(TerminalFetchRows {
+        self.send(attach_terminal_request::Of::Fetch(TerminalFetchRows {
             generation,
             first,
             count,
@@ -493,8 +493,8 @@ impl View {
         loop {
             let message = self.receive(PATIENCE).await.expect("the rows");
             match message.of {
-                Some(terminal_host_message::Of::Rows(rows)) => return rows.rows,
-                Some(terminal_host_message::Of::Frame(frame)) => {
+                Some(attach_terminal_response::Of::Rows(rows)) => return rows.rows,
+                Some(attach_terminal_response::Of::Frame(frame)) => {
                     let number = frame.number;
                     self.apply(frame);
                     self.ack(number).await;

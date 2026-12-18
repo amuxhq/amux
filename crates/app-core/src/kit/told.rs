@@ -55,9 +55,7 @@ impl Follow {
             ),
             Follow::Terminals(chat) => (
                 Address::Host(chat.profile.clone(), chat.agent.host.clone()),
-                Request::Terminals(Box::new(wire::experimental::TerminalFollowRequest {
-                    agent_id: chat.agent.agent.clone(),
-                })),
+                Request::Terminals(Box::new(wire::FollowTerminalsRequest::default())),
             ),
         }
     }
@@ -235,8 +233,8 @@ impl Told {
         Follow::SignInOffers(profile.clone()), SignInOffers
     );
     whole!(
-        /// The terminals of an agent's workspace.
-        terminals(chat: &ChatId) -> wire::experimental::TerminalList,
+        /// The terminals of an agent's folder.
+        terminals(chat: &ChatId) -> wire::FollowTerminalsResponse,
         Follow::Terminals(chat.clone()), Terminals
     );
 
@@ -256,6 +254,22 @@ impl Told {
     /// The profiles whose fleets are followed.
     pub fn fleets(&self) -> impl Iterator<Item = &ProfileId> {
         self.fleets.keys()
+    }
+
+    /// The folder whose terminals `chat` shows: its own row's folder, or its
+    /// parent's folder for a provider subagent without one of its own.
+    pub fn terminal_folder(&self, chat: &ChatId) -> Option<String> {
+        let fleet = &self.fleets.get(&chat.profile)?.state;
+        let row = fleet.agent(&chat.agent)?;
+        if !row.folder.is_empty() {
+            return Some(row.folder.clone());
+        }
+        let parent = row.parent.as_ref()?;
+        let parent_row = fleet.agent(&AgentKey {
+            host: parent.host_id.clone(),
+            agent: parent.agent_id.clone(),
+        })?;
+        (!parent_row.folder.is_empty()).then(|| parent_row.folder.clone())
     }
 
     pub fn fleet(&self, profile: &ProfileId) -> Have<&FleetState> {
@@ -430,18 +444,24 @@ impl Told {
                 }));
                 flight.owned_by(was);
             } else {
-                // An agent being started has no terminals to follow until
-                // the daemon lists it; asked sooner, the daemon says there
-                // is no such agent, and that answer is final.
-                if let Follow::Terminals(chat) = follow
-                    && !self.whole.contains_key(follow)
-                    && !self
-                        .fleets
-                        .get(&chat.profile)
-                        .is_some_and(|fleet| fleet.state.listed(&chat.agent).is_some())
-                {
-                    continue;
-                }
+                // An agent being started has no folder to follow until the
+                // daemon lists it; once listed, follow its folder (or its
+                // parent's folder for a provider subagent).
+                let (to, request) = if let Follow::Terminals(chat) = follow {
+                    let folder = self.terminal_folder(chat);
+                    if !self.whole.contains_key(follow) && folder.is_none() {
+                        continue;
+                    }
+                    let Some(folder) = folder else {
+                        continue;
+                    };
+                    (
+                        Address::Host(chat.profile.clone(), chat.agent.host.clone()),
+                        Request::Terminals(Box::new(wire::FollowTerminalsRequest { folder })),
+                    )
+                } else {
+                    (to, request)
+                };
                 let owner = match follow {
                     Follow::Terminals(chat) => Owner::Chat(chat.clone()),
                     _ => Owner::Anybody,

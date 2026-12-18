@@ -298,6 +298,7 @@ fn attachment(held: Attachment, hashes: &mut Hashes) -> Attachment {
                 .collect(),
             ..review
         }),
+        terminal_capture: None,
         experimental: Default::default(),
     }
 }

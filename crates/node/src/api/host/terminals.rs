@@ -1,33 +1,32 @@
-//! The terminals experiment's service, Terminals1: the shells of a
-//! workspace on this host, for a person.
+//! `amux.v1.TerminalService`: the shells of a folder on this host, for a
+//! person.
 //!
-//! Mounted only while this host runs the experiment, so a host without it
-//! answers every call "unimplemented", which a client reads as terminals
-//! not being offered there. Never mounted on an agent's tools socket, and
-//! an agent's call that arrives another way is refused: agents do not
-//! drive terminals. Every call names one of this host's own agents, and is
-//! answered for the workspace that agent works in: every agent of a
-//! workspace (a provider's subagent among them, which works in its
-//! parent's folder) sees the same terminals.
+//! Mounted on hosts that run agents (`runtime.runs_agents()`); never mounted
+//! on an agent's tools socket, and an agent's call that arrives another way
+//! is refused with `PERMISSION_DENIED`. Calls address terminals by `folder`
+//! (empty addresses the host's home directory), with an optional `agent_id`
+//! for opener push metadata (and required `agent_id` on capture).
 
+use std::path::Path;
 use std::sync::{Arc, Weak};
 
 use agent_dir::local_socket::LocalStream;
 use futures_util::{Stream, StreamExt as _};
 use tonic::service::RoutesBuilder;
 use tonic::{Request, Response, Status, Streaming};
-use wire::ErrorCode;
-use wire::experimental::terminals1_server::Terminals1;
-use wire::experimental::{
-    TerminalCaptureRequest, TerminalCaptureResponse, TerminalClientMessage, TerminalCloseRequest,
-    TerminalCloseResponse, TerminalClosed, TerminalCreateRequest, TerminalEndResponse,
-    TerminalFollowRequest, TerminalHostMessage, TerminalList, TerminalRenameRequest,
-    TerminalRequest, TerminalSummary, terminal_client_message, terminal_control_request,
+use wire::terminal_service_server::TerminalService;
+use wire::{
+    AttachTerminalRequest, AttachTerminalResponse, CaptureTerminalRequest, CaptureTerminalResponse,
+    CloseTerminalRequest, CloseTerminalResponse, CreateTerminalRequest, CreateTerminalResponse,
+    EndTerminalRequest, EndTerminalResponse, ErrorCode, FollowTerminalsRequest,
+    FollowTerminalsResponse, RenameTerminalRequest, RenameTerminalResponse, TerminalClosed,
+    attach_terminal_request, terminal_control_request,
 };
 
 use crate::api::Entry;
 use crate::api::caller::{Caller, for_a_caller};
 use crate::grpc::{EventStream, status, upgrade, wire_error};
+use crate::handle::Host as _;
 use crate::runtime::ProfileRuntime;
 use crate::terminals::{self, Terminal, Terminals};
 
@@ -40,25 +39,18 @@ pub(in crate::api) fn mount(
         Entry::Profile | Entry::Phone | Entry::Link => {}
         Entry::Tools(_) => return,
     }
-    let Some(on) = runtime.upgrade().filter(|runtime| {
-        runtime
-            .launch()
-            .experiments
-            .is_on(&settings::experiments::TERMINALS)
-    }) else {
+    let Some(on) = runtime.upgrade().filter(|runtime| runtime.runs_agents()) else {
         return;
     };
     // The terminals a daemon before this one started are dialled now, not
     // on the first call: what they say of themselves is wanted from the
     // start.
     on.terminals();
-    {
-        routes.add_service(for_a_caller(wire::experimental::terminals1_server(
-            TerminalsService {
-                runtime: runtime.clone(),
-            },
-        )));
-    }
+    routes.add_service(for_a_caller(wire::terminal_service_server(
+        TerminalsService {
+            runtime: runtime.clone(),
+        },
+    )));
 }
 
 #[derive(Clone)]
@@ -78,9 +70,14 @@ fn refused(code: ErrorCode, message: impl Into<String>) -> Status {
 }
 
 impl TerminalsService {
-    async fn asked(&self, caller: Caller, agent: &[u8]) -> Result<Asked, Status> {
+    async fn asked(
+        &self,
+        caller: Caller,
+        folder: &str,
+        agent: Option<&[u8]>,
+    ) -> Result<Asked, Status> {
         let runtime = upgrade(&self.runtime)?;
-        let of = terminals::asked(&*runtime, &caller, agent)
+        let of = terminals::asked(&*runtime, &caller, folder, agent)
             .await
             .map_err(status)?;
         Ok(Asked {
@@ -96,39 +93,39 @@ impl TerminalsService {
     }
 }
 
-/// The agent the call names, as a push about the terminal names it.
-fn opener(asked: &Asked) -> terminals::Opener {
-    let row = &asked.of.row;
-    terminals::Opener {
+/// The agent the call names, if any, as a push about the terminal names it.
+fn opener(asked: &Asked) -> Option<terminals::Opener> {
+    let row = asked.of.row.as_ref()?;
+    Some(terminals::Opener {
         host_id: row.agent.host.clone(),
         agent_id: row.agent.agent.clone(),
         name: row.name.clone(),
-    }
+    })
 }
 
-fn list(terminals: &Terminals, root: &str) -> TerminalList {
-    TerminalList {
+fn list(terminals: &Terminals, root: &str) -> FollowTerminalsResponse {
+    FollowTerminalsResponse {
         terminals: terminals.of(root).iter().map(|t| t.summary()).collect(),
     }
 }
 
 #[tonic::async_trait]
-impl Terminals1 for TerminalsService {
-    type FollowTerminalsStream = EventStream<TerminalList>;
-    type AttachTerminalStream = EventStream<TerminalHostMessage>;
+impl TerminalService for TerminalsService {
+    type FollowTerminalsStream = EventStream<FollowTerminalsResponse>;
+    type AttachTerminalStream = EventStream<AttachTerminalResponse>;
 
     async fn follow_terminals(
         &self,
-        request: Request<TerminalFollowRequest>,
+        request: Request<FollowTerminalsRequest>,
     ) -> Result<Response<Self::FollowTerminalsStream>, Status> {
         let caller = Caller::of(&request)?;
-        let asked = self.asked(caller, &request.get_ref().agent_id).await?;
+        let asked = self.asked(caller, &request.get_ref().folder, None).await?;
         let changes = asked.terminals.changes();
         let state = (
             asked.terminals,
             asked.of.root,
             changes,
-            None::<TerminalList>,
+            None::<FollowTerminalsResponse>,
         );
         let stream = futures_util::stream::unfold(
             state,
@@ -147,18 +144,28 @@ impl Terminals1 for TerminalsService {
 
     async fn create_terminal(
         &self,
-        request: Request<TerminalCreateRequest>,
-    ) -> Result<Response<TerminalSummary>, Status> {
+        request: Request<CreateTerminalRequest>,
+    ) -> Result<Response<CreateTerminalResponse>, Status> {
         let caller = Caller::of(&request)?;
         let request = request.into_inner();
-        let asked = self.asked(caller, &request.agent_id).await?;
+        let asked = self
+            .asked(caller, &request.folder, request.agent_id.as_deref())
+            .await?;
+        if !Path::new(&asked.of.root).is_dir() {
+            return Err(refused(
+                ErrorCode::FailedPrecondition,
+                format!("{} is not a folder on this device", asked.of.root),
+            ));
+        }
         // On a task of its own: a client that goes away while the shell
         // starts drops this call, and the shell would run with no terminal
         // known for it.
         let made = tokio::spawn(async move {
             let summary = asked.terminals.create(&asked.of.root, request.size).await?;
-            if let Some(terminal) = asked.terminals.get(&asked.of.root, &summary.id) {
-                terminal.opened_by(opener(&asked));
+            if let Some(who) = opener(&asked)
+                && let Some(terminal) = asked.terminals.get(&asked.of.root, &summary.id)
+            {
+                terminal.opened_by(who);
             }
             Ok(summary)
         });
@@ -171,31 +178,33 @@ impl Terminals1 for TerminalsService {
                     format!("starting a terminal: {error}"),
                 )
             })?;
-        Ok(Response::new(summary))
+        Ok(Response::new(CreateTerminalResponse {
+            terminal: Some(summary),
+        }))
     }
 
     async fn end_terminal(
         &self,
-        request: Request<TerminalRequest>,
-    ) -> Result<Response<TerminalEndResponse>, Status> {
+        request: Request<EndTerminalRequest>,
+    ) -> Result<Response<EndTerminalResponse>, Status> {
         let caller = Caller::of(&request)?;
         let request = request.into_inner();
-        let asked = self.asked(caller, &request.agent_id).await?;
+        let asked = self.asked(caller, &request.folder, None).await?;
         let terminal = Self::terminal(&asked, &request.terminal_id)?;
         let ended = terminal
             .ask(terminal_control_request::Of::End(true))
             .await
             .is_none_or(|answer| answer.ended);
-        Ok(Response::new(TerminalEndResponse { ended }))
+        Ok(Response::new(EndTerminalResponse { ended }))
     }
 
     async fn close_terminal(
         &self,
-        request: Request<TerminalCloseRequest>,
-    ) -> Result<Response<TerminalCloseResponse>, Status> {
+        request: Request<CloseTerminalRequest>,
+    ) -> Result<Response<CloseTerminalResponse>, Status> {
         let caller = Caller::of(&request)?;
         let request = request.into_inner();
-        let asked = self.asked(caller, &request.agent_id).await?;
+        let asked = self.asked(caller, &request.folder, None).await?;
         let closed = match asked.terminals.get(&asked.of.root, &request.terminal_id) {
             Some(terminal) => terminal.close().await.ok_or_else(|| {
                 refused(
@@ -205,18 +214,18 @@ impl Terminals1 for TerminalsService {
             })?,
             None => TerminalClosed::Gone,
         };
-        Ok(Response::new(TerminalCloseResponse {
+        Ok(Response::new(CloseTerminalResponse {
             closed: closed as i32,
         }))
     }
 
     async fn rename_terminal(
         &self,
-        request: Request<TerminalRenameRequest>,
-    ) -> Result<Response<TerminalSummary>, Status> {
+        request: Request<RenameTerminalRequest>,
+    ) -> Result<Response<RenameTerminalResponse>, Status> {
         let caller = Caller::of(&request)?;
         let request = request.into_inner();
-        let asked = self.asked(caller, &request.agent_id).await?;
+        let asked = self.asked(caller, &request.folder, None).await?;
         let terminal = Self::terminal(&asked, &request.terminal_id)?;
         let mut changes = asked.terminals.changes();
         terminal
@@ -232,12 +241,14 @@ impl Terminals1 for TerminalsService {
             }
         })
         .await;
-        Ok(Response::new(terminal.summary()))
+        Ok(Response::new(RenameTerminalResponse {
+            terminal: Some(terminal.summary()),
+        }))
     }
 
     async fn attach_terminal(
         &self,
-        request: Request<Streaming<TerminalClientMessage>>,
+        request: Request<Streaming<AttachTerminalRequest>>,
     ) -> Result<Response<Self::AttachTerminalStream>, Status> {
         let caller = Caller::of(&request)?;
         let mut inbound = request.into_inner();
@@ -245,15 +256,19 @@ impl Terminals1 for TerminalsService {
             .message()
             .await?
             .ok_or_else(|| refused(ErrorCode::InvalidArgument, "an attach starts with an open"))?;
-        let Some(terminal_client_message::Of::Open(mut open)) = first.of else {
+        let Some(attach_terminal_request::Of::Open(mut open)) = first.of else {
             return Err(refused(
                 ErrorCode::InvalidArgument,
                 "an attach starts with an open",
             ));
         };
-        let asked = self.asked(caller, &open.agent_id).await?;
+        let asked = self
+            .asked(caller, &open.folder, open.agent_id.as_deref())
+            .await?;
         let terminal = Self::terminal(&asked, &open.terminal_id)?;
-        terminal.opened_by(opener(&asked));
+        if let Some(who) = opener(&asked) {
+            terminal.opened_by(who);
+        }
         if open.device.is_empty() {
             open.device = asked.of.device();
         }
@@ -268,11 +283,19 @@ impl Terminals1 for TerminalsService {
 
     async fn capture_terminal(
         &self,
-        request: Request<TerminalCaptureRequest>,
-    ) -> Result<Response<TerminalCaptureResponse>, Status> {
+        request: Request<CaptureTerminalRequest>,
+    ) -> Result<Response<CaptureTerminalResponse>, Status> {
         let caller = Caller::of(&request)?;
         let request = request.into_inner();
-        let asked = self.asked(caller, &request.agent_id).await?;
+        if request.agent_id.is_empty() {
+            return Err(refused(
+                ErrorCode::InvalidArgument,
+                "capturing terminal output requires an agent",
+            ));
+        }
+        let asked = self
+            .asked(caller, &request.folder, Some(&request.agent_id))
+            .await?;
         let terminal = Self::terminal(&asked, &request.terminal_id)?;
         let answer = terminal
             .ask(terminal_control_request::Of::Capture(request.clone()))
@@ -281,7 +304,7 @@ impl Terminals1 for TerminalsService {
         let attachment = terminals::captured(&*asked.runtime, &asked.of, answer)
             .await
             .map_err(status)?;
-        Ok(Response::new(TerminalCaptureResponse {
+        Ok(Response::new(CaptureTerminalResponse {
             attachment: Some(attachment),
         }))
     }
@@ -292,8 +315,8 @@ impl Terminals1 for TerminalsService {
 /// terminal says until it has no more.
 fn carry(
     terminal: LocalStream,
-    mut client: impl Stream<Item = Result<TerminalClientMessage, Status>> + Send + Unpin + 'static,
-) -> impl Stream<Item = Result<TerminalHostMessage, Status>> + Send {
+    mut client: impl Stream<Item = Result<AttachTerminalRequest, Status>> + Send + Unpin + 'static,
+) -> impl Stream<Item = Result<AttachTerminalResponse, Status>> + Send {
     let closer = terminal.closer();
     let (read, mut write) = tokio::io::split(terminal);
     tokio::spawn(async move {
@@ -313,7 +336,7 @@ fn carry(
         closer.close();
     });
     futures_util::stream::unfold(read, |mut read| async move {
-        let message = agent_dir::read_message::<_, TerminalHostMessage>(&mut read)
+        let message = agent_dir::read_message::<_, AttachTerminalResponse>(&mut read)
             .await
             .ok()??;
         Some((Ok(message), read))
@@ -326,7 +349,7 @@ mod tests {
 
     use agent_dir::local_socket::{LocalListener, connect};
     use tokio::sync::mpsc;
-    use wire::experimental::{TerminalExited, terminal_host_message};
+    use wire::{TerminalExited, attach_terminal_response};
 
     use super::*;
 
@@ -340,8 +363,8 @@ mod tests {
         let (view, terminal) = tokio::join!(connect(&path), listener.accept());
         let (view, mut terminal) = (view.unwrap(), terminal.unwrap());
 
-        let exited = TerminalHostMessage {
-            of: Some(terminal_host_message::Of::Exited(TerminalExited {
+        let exited = AttachTerminalResponse {
+            of: Some(attach_terminal_response::Of::Exited(TerminalExited {
                 exit_code: Some(1),
             })),
         };
@@ -359,8 +382,8 @@ mod tests {
         // Until a message fails to reach the terminal. The first may not:
         // Windows still takes a write to a pipe whose other end is only
         // just closing.
-        let acknowledged = TerminalClientMessage {
-            of: Some(terminal_client_message::Of::Close(false)),
+        let acknowledged = AttachTerminalRequest {
+            of: Some(attach_terminal_request::Of::Close(false)),
         };
         while client.send(acknowledged.clone()).is_ok() {
             tokio::time::sleep(Duration::from_millis(1)).await;

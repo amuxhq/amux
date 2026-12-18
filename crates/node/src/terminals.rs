@@ -27,13 +27,12 @@ use agent_dir::{read_message, write_message};
 use store::AgentRow;
 use tokio::io::{ReadHalf, WriteHalf};
 use tokio::sync::{mpsc, oneshot, watch};
-use wire::experimental::{
-    TERMINAL_CAPTURE, TerminalClosed, TerminalConnect, TerminalControlAnswer, TerminalControlEvent,
-    TerminalControlHello, TerminalControlRequest, TerminalOpen, TerminalSize, TerminalSpec,
-    TerminalState, TerminalSummary, terminal_connect, terminal_control_event,
-    terminal_control_request,
+use wire::{
+    Attachment, ErrorCode, InlineText, PutBlobRequest, TerminalClosed, TerminalConnect,
+    TerminalControlAnswer, TerminalControlEvent, TerminalControlHello, TerminalControlRequest,
+    TerminalOpen, TerminalSize, TerminalSpec, TerminalState, TerminalSummary, attachment,
+    terminal_connect, terminal_control_event, terminal_control_request,
 };
-use wire::{Attachment, ErrorCode, InlineText, PutBlobRequest, attachment};
 
 use crate::api::Caller;
 use crate::changes::own_agent;
@@ -59,22 +58,59 @@ const PUSH_TRIES: u32 = 3;
 /// Output up to this long goes into the chat as text; longer, as a file.
 const INLINE_TEXT: usize = 8 * 1024;
 
-/// A person's call about the terminals of the workspace an own agent works
-/// in.
+/// A person's call about the terminals of a folder on this host.
 pub struct Asked {
-    pub row: AgentRow,
-    /// The workspace's root.
+    /// The canonical folder path on this host.
     pub root: String,
+    /// The own agent named by the call, when one was supplied (for push
+    /// opener metadata or capture target).
+    pub row: Option<AgentRow>,
     surface: analytics::Client,
 }
 
-/// What `caller`'s call naming `agent` is answered for. Every agent of a
-/// workspace (a provider's subagent among them, which works in its parent's
-/// folder) is answered for the same terminals.
+/// Resolves `folder` on `host`: empty or `"~"` expands to the host's home
+/// directory, `"~/..."` expands relative to home, and existing paths are
+/// canonicalized in plain form.
+fn resolve_folder(home: Option<&Path>, folder: &str) -> Result<String, wire::Error> {
+    let trimmed = folder.trim();
+    let expanded = if trimmed.is_empty() || trimmed == "~" {
+        home.map(Path::to_path_buf)
+            .or_else(os::paths::home_dir)
+            .ok_or_else(|| {
+                wire_error(
+                    ErrorCode::FailedPrecondition,
+                    "this host has no home folder for a terminal",
+                )
+            })?
+    } else if let Some(rest) = trimmed
+        .strip_prefix("~/")
+        .or_else(|| trimmed.strip_prefix("~\\"))
+    {
+        let base = home
+            .map(Path::to_path_buf)
+            .or_else(os::paths::home_dir)
+            .ok_or_else(|| {
+                wire_error(
+                    ErrorCode::FailedPrecondition,
+                    "this host has no home folder for a terminal",
+                )
+            })?;
+        base.join(rest)
+    } else {
+        PathBuf::from(trimmed)
+    };
+    let resolved = crate::plain_paths::canonical(&expanded).unwrap_or(expanded);
+    Ok(resolved.to_string_lossy().into_owned())
+}
+
+/// What `caller`'s call naming `folder` (and optional `agent_id`) is answered
+/// for. Terminals are keyed directly by canonical `folder` (monorepo
+/// subdirectories keep distinct terminal lists).
 pub async fn asked(
     host: &impl Starts,
     caller: &Caller,
-    agent: &[u8],
+    folder: &str,
+    agent: Option<&[u8]>,
 ) -> Result<Asked, wire::Error> {
     let Caller::Person { surface, .. } = caller else {
         return Err(wire_error(
@@ -82,15 +118,24 @@ pub async fn asked(
             "terminals are a person's: agents do not drive them",
         ));
     };
-    let row = own_agent(host, agent).await?;
-    let backends = host.workspaces().clone();
-    let folder = row.folder.clone();
-    let resolved = os::task::aside(move || backends.resolve(&folder))
+    if !host.runs_agents() {
+        return Err(wire_error(
+            ErrorCode::FailedPrecondition,
+            "this device runs no agents, and runs no terminals",
+        ));
+    }
+    let home = host.roots().home.clone();
+    let folder = folder.to_owned();
+    let root = os::task::aside(move || resolve_folder(home.as_deref(), &folder))
         .await
-        .map_err(|error| wire_error(ErrorCode::Internal, error.to_string()))?;
+        .map_err(|error| wire_error(ErrorCode::Internal, error.to_string()))??;
+    let row = match agent.filter(|bytes| !bytes.is_empty()) {
+        Some(agent) => Some(own_agent(host, agent).await?),
+        None => None,
+    };
     Ok(Asked {
+        root,
         row,
-        root: resolved.workspace.id,
         surface: *surface,
     })
 }
@@ -112,11 +157,11 @@ impl Asked {
     }
 }
 
-/// The refusal of a call naming a terminal its workspace does not have.
+/// The refusal of a call naming a terminal this folder does not have.
 pub fn not_there() -> wire::Error {
     wire_error(
         ErrorCode::NotFound,
-        "no such terminal in this agent's workspace: it may have ended",
+        "no such terminal in this folder: it may have ended",
     )
 }
 
@@ -135,6 +180,12 @@ pub async fn captured(
     asked: &Asked,
     answer: TerminalControlAnswer,
 ) -> Result<Attachment, wire::Error> {
+    let row = asked.row.as_ref().ok_or_else(|| {
+        wire_error(
+            ErrorCode::InvalidArgument,
+            "capturing terminal output requires an agent",
+        )
+    })?;
     if !answer.error.is_empty() {
         return Err(wire_error(ErrorCode::InvalidArgument, answer.error));
     }
@@ -155,7 +206,7 @@ pub async fn captured(
             text.drain(..cut);
         }
         let file = PutBlobRequest {
-            agent_id: asked.row.agent.agent.clone(),
+            agent_id: row.agent.agent.clone(),
             name,
             mime: "text/plain".into(),
             bytes: text.into_bytes(),
@@ -163,12 +214,11 @@ pub async fn captured(
         let blob = crate::blobs::write(host, file).await;
         attachment::Of::File(blob.map_err(|error| error.to_wire())?)
     };
-    let mut attachment = Attachment {
+    Ok(Attachment {
         of: Some(of),
+        terminal_capture: Some(card),
         ..Default::default()
-    };
-    TERMINAL_CAPTURE.put(&mut attachment.experimental, &card);
-    Ok(attachment)
+    })
 }
 
 /// A capture's file name: its command's first word, else "terminal".
@@ -539,10 +589,26 @@ impl Terminals {
         Ok(stream)
     }
 
-    /// Ends every terminal of the workspace at `root` and waits, blocking,
-    /// for their processes to go: the workspace is about to be removed.
+    /// Ends every terminal in the exact folder `root` and waits, blocking, for
+    /// their processes to go.
     pub(crate) fn end_workspace_blocking(&self, root: &str) {
         Self::end_blocking(self.of(root));
+    }
+
+    /// Ends every terminal in `root` or any subdirectory under it and waits,
+    /// blocking, for their processes to go: the workspace directory is about
+    /// to be removed.
+    pub(crate) fn end_under_blocking(&self, root: &str) {
+        let base = Path::new(root);
+        let matching: Vec<_> = self
+            .terminals
+            .lock()
+            .unwrap()
+            .values()
+            .filter(|t| t.root == root || Path::new(&t.root).starts_with(base))
+            .cloned()
+            .collect();
+        Self::end_blocking(matching);
     }
 
     /// Ends every terminal of the profile, as

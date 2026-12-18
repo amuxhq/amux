@@ -1,7 +1,8 @@
 //! Terminals through the daemon: a person follows, creates, opens, types
-//! into, captures and ends the shells of an agent's workspace, here and
-//! from a paired host; the terminal outlives the daemon; agents and hosts
-//! without the experiment are answered as the service says.
+//! into, captures and ends the shells of a folder, here and from a paired
+//! host; the terminal outlives the daemon; standalone terminals work without
+//! an agent; monorepo subdirectories stay separate; deleting the last agent
+//! in a folder ends its terminals; agents are refused.
 
 use std::sync::Arc;
 
@@ -11,23 +12,22 @@ use support::synthetic::*;
 use support::*;
 use tokio::sync::mpsc;
 use tonic::Code;
-use wire::experimental::{
-    TERMINAL_CAPTURE, TerminalAppearance, TerminalCaptureRequest, TerminalClientMessage,
-    TerminalCloseRequest, TerminalClosed, TerminalCreateRequest, TerminalFollowRequest,
-    TerminalFrame, TerminalHostMessage, TerminalInput, TerminalList, TerminalOpen,
-    TerminalRenameRequest, TerminalRequest, TerminalSize, TerminalState, terminal_capture_request,
-    terminal_client_message, terminal_host_message, terminal_input, terminals1_client,
+use wire::{
+    AttachTerminalRequest, AttachTerminalResponse, CaptureTerminalRequest, CloseTerminalRequest,
+    CreateTerminalRequest, EndTerminalRequest, FollowTerminalsRequest, FollowTerminalsResponse,
+    RenameTerminalRequest, TerminalAppearance, TerminalClosed, TerminalFrame, TerminalInput,
+    TerminalOpen, TerminalRowRange, TerminalSize, TerminalState, attach_terminal_request,
+    attach_terminal_response, capture_terminal_request, terminal_input, terminal_service_client,
 };
 
 use crate::support;
 
 const SEGMENTS: u64 = 1 << 20;
 
-/// A daemon running the terminals experiment, able to start terminals.
+/// A daemon able to start terminals.
 fn launch() -> node::Launch {
     let mut launch = quiet_launch();
     launch.install_path = support::amux_binary();
-    launch.experiments = settings::experiments::Enabled::of(&[&settings::experiments::TERMINALS]);
     launch
 }
 
@@ -45,20 +45,27 @@ fn agent_in(install: &Install, name: &str, folder: &std::path::Path) -> Syntheti
     agent
 }
 
-type Client = wire::experimental::terminals1_client::Terminals1Client<node::harness::InMemory>;
+fn folder_str(path: &std::path::Path) -> String {
+    os::fs::canonical(path)
+        .unwrap()
+        .to_string_lossy()
+        .into_owned()
+}
+
+type Client = wire::terminal_service_client::TerminalServiceClient<node::harness::InMemory>;
 
 fn person(runtime: &Arc<ProfileRuntime>, surface: analytics::Client) -> Client {
-    terminals1_client(served_as(
+    terminal_service_client(served_as(
         runtime,
         Served::Profile,
         Calling::PersonHere(surface),
     ))
 }
 
-/// One open view, through the daemon's Attach.
+/// One open view, through the daemon's AttachTerminal.
 struct View {
-    tx: mpsc::Sender<TerminalClientMessage>,
-    rx: tonic::Streaming<TerminalHostMessage>,
+    tx: mpsc::Sender<AttachTerminalRequest>,
+    rx: tonic::Streaming<AttachTerminalResponse>,
     screen: Vec<String>,
     last: Option<TerminalFrame>,
     first_full: Option<bool>,
@@ -66,8 +73,9 @@ struct View {
 
 impl View {
     async fn open<T>(
-        client: &mut wire::experimental::terminals1_client::Terminals1Client<T>,
-        agent: &[u8],
+        client: &mut wire::terminal_service_client::TerminalServiceClient<T>,
+        folder: &str,
+        agent: Option<&[u8]>,
         terminal: &str,
         size: (u32, u32),
         device: &str,
@@ -79,9 +87,10 @@ impl View {
         <T::ResponseBody as tonic::codegen::Body>::Error: Into<tonic::codegen::StdError> + Send,
     {
         let (tx, rx) = mpsc::channel(64);
-        tx.send(TerminalClientMessage {
-            of: Some(terminal_client_message::Of::Open(TerminalOpen {
-                agent_id: agent.to_vec(),
+        tx.send(AttachTerminalRequest {
+            of: Some(attach_terminal_request::Of::Open(TerminalOpen {
+                folder: folder.to_owned(),
+                agent_id: agent.map(|id| id.to_vec()),
                 terminal_id: terminal.into(),
                 size: Some(TerminalSize {
                     cols: size.0,
@@ -113,15 +122,15 @@ impl View {
         }
     }
 
-    async fn send(&self, of: terminal_client_message::Of) {
+    async fn send(&self, of: attach_terminal_request::Of) {
         self.tx
-            .send(TerminalClientMessage { of: Some(of) })
+            .send(AttachTerminalRequest { of: Some(of) })
             .await
             .unwrap();
     }
 
     async fn type_text(&self, text: &str) {
-        self.send(terminal_client_message::Of::Input(TerminalInput {
+        self.send(attach_terminal_request::Of::Input(TerminalInput {
             of: Some(terminal_input::Of::Text(text.into())),
         }))
         .await;
@@ -137,7 +146,7 @@ impl View {
                     .await
                     .expect("the stream")
                     .expect("a message");
-                if let Some(terminal_host_message::Of::Frame(frame)) = message.of {
+                if let Some(attach_terminal_response::Of::Frame(frame)) = message.of {
                     self.first_full.get_or_insert(frame.full);
                     let rows = frame.size.map_or(0, |s| s.rows as usize);
                     if frame.full || self.screen.len() != rows {
@@ -154,7 +163,7 @@ impl View {
                                 .to_owned();
                         }
                     }
-                    self.send(terminal_client_message::Of::Ack(frame.number))
+                    self.send(attach_terminal_request::Of::Ack(frame.number))
                         .await;
                     self.last = Some(frame);
                 }
@@ -174,9 +183,9 @@ impl View {
 }
 
 async fn next_list(
-    stream: &mut tonic::Streaming<TerminalList>,
-    done: impl Fn(&TerminalList) -> bool,
-) -> TerminalList {
+    stream: &mut tonic::Streaming<FollowTerminalsResponse>,
+    done: impl Fn(&FollowTerminalsResponse) -> bool,
+) -> FollowTerminalsResponse {
     tokio::time::timeout(PATIENCE, async {
         loop {
             let list = stream.message().await.unwrap().expect("the list");
@@ -243,32 +252,43 @@ impl Host {
 async fn a_person_runs_a_command_in_a_workspace_terminal() {
     let install = Install::new();
     let agent = agent_in(&install, "coder", &install.path("code"));
+    let code = folder_str(&install.path("code"));
     let host = Host::start(install, launch()).await;
     let mut client = person(&host.runtime, analytics::Client::Mac);
     let mut follow = client
-        .follow_terminals(TerminalFollowRequest {
-            agent_id: agent.id.as_bytes().to_vec(),
+        .follow_terminals(FollowTerminalsRequest {
+            folder: code.clone(),
         })
         .await
         .unwrap()
         .into_inner();
     next_list(&mut follow, |list| list.terminals.is_empty()).await;
     let created = client
-        .create_terminal(TerminalCreateRequest {
-            agent_id: agent.id.as_bytes().to_vec(),
+        .create_terminal(CreateTerminalRequest {
+            folder: code.clone(),
+            agent_id: Some(agent.id.as_bytes().to_vec()),
             size: Some(TerminalSize { cols: 80, rows: 24 }),
         })
         .await
         .unwrap()
-        .into_inner();
+        .into_inner()
+        .terminal
+        .unwrap();
     assert!(!created.id.is_empty());
-    let code = os::fs::canonical(&host.install.path("code")).unwrap();
-    assert_eq!(created.cwd, code.to_string_lossy());
+    assert_eq!(created.cwd, code);
     next_list(&mut follow, |list| {
         list.terminals.iter().any(|t| t.id == created.id)
     })
     .await;
-    let mut view = View::open(&mut client, agent.id.as_bytes(), &created.id, (80, 24), "").await;
+    let mut view = View::open(
+        &mut client,
+        &code,
+        Some(agent.id.as_bytes()),
+        &created.id,
+        (80, 24),
+        "",
+    )
+    .await;
     view.type_text("echo h''i\r").await;
     view.until("echo's output", |v| v.shows("hi")).await;
     assert_eq!(view.last.as_ref().unwrap().view.as_ref().unwrap().views, 1);
@@ -279,22 +299,24 @@ async fn a_person_runs_a_command_in_a_workspace_terminal() {
     .await;
     // Renamed, the list says so.
     let renamed = client
-        .rename_terminal(TerminalRenameRequest {
-            agent_id: agent.id.as_bytes().to_vec(),
+        .rename_terminal(RenameTerminalRequest {
+            folder: code.clone(),
             terminal_id: created.id.clone(),
             name: "server".into(),
         })
         .await
         .unwrap()
-        .into_inner();
+        .into_inner()
+        .terminal
+        .unwrap();
     assert_eq!(renamed.name, "server");
     next_list(&mut follow, |list| {
         list.terminals.iter().any(|t| t.name == "server" && t.named)
     })
     .await;
     let ended = client
-        .end_terminal(TerminalRequest {
-            agent_id: agent.id.as_bytes().to_vec(),
+        .end_terminal(EndTerminalRequest {
+            folder: code.clone(),
             terminal_id: created.id.clone(),
         })
         .await
@@ -316,66 +338,188 @@ async fn a_person_runs_a_command_in_a_workspace_terminal() {
     .unwrap();
 }
 
-/// Every agent of a workspace sees its terminals; an agent elsewhere sees
-/// none, and cannot name them.
+/// Every caller naming a folder sees its terminals; a different folder sees
+/// none, and cannot name them. Subdirectories of a git repo stay separate.
 #[tokio::test]
-async fn terminals_belong_to_a_workspace() {
+async fn terminals_belong_to_a_folder() {
     let install = Install::new();
-    let coder = agent_in(&install, "coder", &install.path("code"));
-    let helper = agent_in(&install, "helper", &install.path("code"));
-    let other = agent_in(&install, "other", &install.path("elsewhere"));
-    // A provider's subagent: it works in its parent's folder.
-    let native = agent_in(&install, "native", &install.path("code"));
-    let mut row = native.row(&install);
-    row.folder = os::fs::canonical(&install.path("code"))
-        .unwrap()
-        .to_string_lossy()
-        .into_owned();
-    row.parent = Some(coder.row(&install).agent);
-    row.native = Some(wire::NativeChild {
-        provider_child_id: "task-1".into(),
-    });
-    install.store().put_agent(&row).unwrap();
+    let mono = install.path("mono");
+    std::fs::create_dir_all(mono.join(".git")).unwrap();
+    let app_dir = mono.join("app");
+    let web_dir = mono.join("web");
+    let coder = agent_in(&install, "coder", &app_dir);
+    let _other = agent_in(&install, "other", &web_dir);
+    let app = folder_str(&app_dir);
+    let web = folder_str(&web_dir);
     let host = Host::start(install, launch()).await;
     let mut client = person(&host.runtime, analytics::Client::Mac);
     let created = client
-        .create_terminal(TerminalCreateRequest {
-            agent_id: coder.id.as_bytes().to_vec(),
+        .create_terminal(CreateTerminalRequest {
+            folder: app.clone(),
+            agent_id: Some(coder.id.as_bytes().to_vec()),
             size: None,
         })
         .await
         .unwrap()
-        .into_inner();
-    let list = |agent: &SyntheticAgent| {
+        .into_inner()
+        .terminal
+        .unwrap();
+    let list = |folder: &str| {
         let mut client = client.clone();
-        let agent_id = agent.id.as_bytes().to_vec();
+        let folder = folder.to_owned();
         async move {
             let mut follow = client
-                .follow_terminals(TerminalFollowRequest { agent_id })
+                .follow_terminals(FollowTerminalsRequest { folder })
                 .await
                 .unwrap()
                 .into_inner();
             follow.message().await.unwrap().unwrap()
         }
     };
-    assert_eq!(list(&helper).await.terminals.len(), 1);
-    assert_eq!(list(&native).await.terminals.len(), 1);
-    assert!(list(&other).await.terminals.is_empty());
+    assert_eq!(list(&app).await.terminals.len(), 1);
+    assert!(
+        list(&web).await.terminals.is_empty(),
+        "sibling subdirectory in the same repo keeps its own terminal list"
+    );
     let refused = client
-        .end_terminal(TerminalRequest {
-            agent_id: other.id.as_bytes().to_vec(),
+        .end_terminal(EndTerminalRequest {
+            folder: web.clone(),
             terminal_id: created.id.clone(),
         })
         .await
         .unwrap_err();
     assert_eq!(refused.code(), Code::NotFound);
     client
-        .end_terminal(TerminalRequest {
-            agent_id: helper.id.as_bytes().to_vec(),
+        .end_terminal(EndTerminalRequest {
+            folder: app,
             terminal_id: created.id,
         })
         .await
         .unwrap();
+}
+
+/// Standalone device-level terminals work with no agent: an empty folder
+/// addresses the host's home directory, and any existing folder on disk
+/// works directly.
+#[tokio::test]
+async fn standalone_device_terminals_work_without_an_agent() {
+    let install = Install::new();
+    std::fs::create_dir_all(install.path("home")).unwrap();
+    let host = Host::start(install, launch()).await;
+    let mut client = person(&host.runtime, analytics::Client::Mac);
+    let mut follow = client
+        .follow_terminals(FollowTerminalsRequest {
+            folder: String::new(),
+        })
+        .await
+        .unwrap()
+        .into_inner();
+    next_list(&mut follow, |list| list.terminals.is_empty()).await;
+    let created = client
+        .create_terminal(CreateTerminalRequest {
+            folder: String::new(),
+            agent_id: None,
+            size: Some(TerminalSize { cols: 80, rows: 24 }),
+        })
+        .await
+        .unwrap()
+        .into_inner()
+        .terminal
+        .unwrap();
+    let home = os::fs::canonical(&host.install.path("home")).unwrap();
+    assert_eq!(created.cwd, home.to_string_lossy());
+    next_list(&mut follow, |list| {
+        list.terminals.iter().any(|t| t.id == created.id)
+    })
+    .await;
+    let mut view = View::open(&mut client, "", None, &created.id, (80, 24), "").await;
+    view.type_text("echo st''andalone\r").await;
+    view.until("echo's output", |v| v.shows("standalone")).await;
+    drop(view);
+    let ended = client
+        .end_terminal(EndTerminalRequest {
+            folder: String::new(),
+            terminal_id: created.id,
+        })
+        .await
+        .unwrap()
+        .into_inner();
+    assert!(ended.ended);
+    next_list(&mut follow, |list| list.terminals.is_empty()).await;
+}
+
+/// Deleting the last agent in a plain folder ends that folder's terminals
+/// without touching standalone terminals in another folder.
+#[tokio::test(flavor = "multi_thread")]
+async fn deleting_the_last_agent_in_a_plain_folder_ends_its_terminals() {
+    let install = Install::new();
+    let code_dir = install.path("code");
+    let scratch_dir = install.path("scratch");
+    std::fs::create_dir_all(&scratch_dir).unwrap();
+    let agent = agent_in(&install, "coder", &code_dir);
+    let code = folder_str(&code_dir);
+    let scratch = folder_str(&scratch_dir);
+    let mut host = Host::start(install, launch()).await;
+    let mut client = person(&host.runtime, analytics::Client::Mac);
+    let mut code_follow = client
+        .follow_terminals(FollowTerminalsRequest {
+            folder: code.clone(),
+        })
+        .await
+        .unwrap()
+        .into_inner();
+    let code_term = client
+        .create_terminal(CreateTerminalRequest {
+            folder: code.clone(),
+            agent_id: Some(agent.id.as_bytes().to_vec()),
+            size: None,
+        })
+        .await
+        .unwrap()
+        .into_inner()
+        .terminal
+        .unwrap();
+    let scratch_term = client
+        .create_terminal(CreateTerminalRequest {
+            folder: scratch.clone(),
+            agent_id: None,
+            size: None,
+        })
+        .await
+        .unwrap()
+        .into_inner()
+        .terminal
+        .unwrap();
+    next_list(&mut code_follow, |list| {
+        list.terminals.iter().any(|t| t.id == code_term.id)
+    })
+    .await;
+
+    host.runtime.delete(agent.id).await.unwrap();
+    next_list(&mut code_follow, |list| list.terminals.is_empty()).await;
+
+    let mut scratch_follow = client
+        .follow_terminals(FollowTerminalsRequest {
+            folder: scratch.clone(),
+        })
+        .await
+        .unwrap()
+        .into_inner();
+    next_list(&mut scratch_follow, |list| {
+        list.terminals.iter().any(|t| t.id == scratch_term.id)
+    })
+    .await;
+    client
+        .end_terminal(EndTerminalRequest {
+            folder: scratch,
+            terminal_id: scratch_term.id,
+        })
+        .await
+        .unwrap();
+    drop(code_follow);
+    drop(scratch_follow);
+    drop(client);
+    host.stop().await;
 }
 
 /// Agents do not drive terminals: refused on the profile's entry, and the
@@ -384,6 +528,7 @@ async fn terminals_belong_to_a_workspace() {
 async fn an_agent_is_refused() {
     let install = Install::new();
     let agent = agent_in(&install, "coder", &install.path("code"));
+    let code = folder_str(&install.path("code"));
     let host = Host::start(install, launch()).await;
     let calling = Calling::Agent {
         host: host.runtime.host(),
@@ -394,41 +539,26 @@ async fn an_agent_is_refused() {
         permission: None,
     };
     let mut as_agent =
-        terminals1_client(served_as(&host.runtime, Served::Profile, calling.clone()));
+        terminal_service_client(served_as(&host.runtime, Served::Profile, calling.clone()));
     let refused = as_agent
-        .create_terminal(TerminalCreateRequest {
-            agent_id: agent.id.as_bytes().to_vec(),
+        .create_terminal(CreateTerminalRequest {
+            folder: code.clone(),
+            agent_id: Some(agent.id.as_bytes().to_vec()),
             size: None,
         })
         .await
         .unwrap_err();
     assert_eq!(refused.code(), Code::PermissionDenied, "{refused:?}");
-    let mut tools = terminals1_client(served_as(&host.runtime, Served::Tools(agent.id), calling));
+    let mut tools = terminal_service_client(served_as(&host.runtime, Served::Tools(agent.id), calling));
     let unserved = tools
-        .create_terminal(TerminalCreateRequest {
-            agent_id: agent.id.as_bytes().to_vec(),
+        .create_terminal(CreateTerminalRequest {
+            folder: code,
+            agent_id: Some(agent.id.as_bytes().to_vec()),
             size: None,
         })
         .await
         .unwrap_err();
     assert_eq!(unserved.code(), Code::Unimplemented);
-}
-
-/// Without the experiment, the service is not there.
-#[tokio::test]
-async fn without_the_experiment_terminals_are_unimplemented() {
-    let install = Install::new();
-    let agent = agent_in(&install, "coder", &install.path("code"));
-    let mut plain = quiet_launch();
-    plain.install_path = support::amux_binary();
-    let host = Host::start(install, plain).await;
-    let refused = person(&host.runtime, analytics::Client::Mac)
-        .follow_terminals(TerminalFollowRequest {
-            agent_id: agent.id.as_bytes().to_vec(),
-        })
-        .await
-        .unwrap_err();
-    assert_eq!(refused.code(), Code::Unimplemented);
 }
 
 /// A view that drops and comes back gets the whole screen in its first
@@ -437,29 +567,41 @@ async fn without_the_experiment_terminals_are_unimplemented() {
 async fn views_come_and_go() {
     let install = Install::new();
     let agent = agent_in(&install, "coder", &install.path("code"));
+    let code = folder_str(&install.path("code"));
     let host = Host::start(install, launch()).await;
     let mut mac = person(&host.runtime, analytics::Client::Mac);
     let id = mac
-        .create_terminal(TerminalCreateRequest {
-            agent_id: agent.id.as_bytes().to_vec(),
+        .create_terminal(CreateTerminalRequest {
+            folder: code.clone(),
+            agent_id: Some(agent.id.as_bytes().to_vec()),
             size: None,
         })
         .await
         .unwrap()
         .into_inner()
+        .terminal
+        .unwrap()
         .id;
-    let mut view = View::open(&mut mac, agent.id.as_bytes(), &id, (80, 24), "").await;
+    let mut view = View::open(&mut mac, &code, Some(agent.id.as_bytes()), &id, (80, 24), "").await;
     view.type_text("echo h''i\r").await;
     view.until("echo", |v| v.shows("hi")).await;
     drop(view);
-    let mut again = View::open(&mut mac, agent.id.as_bytes(), &id, (80, 24), "").await;
+    let mut again = View::open(&mut mac, &code, Some(agent.id.as_bytes()), &id, (80, 24), "").await;
     again.until("the screen", |v| v.shows("hi")).await;
     assert_eq!(again.first_full, Some(true));
     // A phone opens it: the terminal takes the phone's size, and the Mac's
     // view says whose size it shows. The client's name is the daemon's
     // when the client gives none.
     let mut phone_client = person(&host.runtime, analytics::Client::Ios);
-    let mut phone = View::open(&mut phone_client, agent.id.as_bytes(), &id, (40, 30), "").await;
+    let mut phone = View::open(
+        &mut phone_client,
+        &code,
+        Some(agent.id.as_bytes()),
+        &id,
+        (40, 30),
+        "",
+    )
+    .await;
     phone
         .until("the phone's size", |v| {
             v.last.as_ref().unwrap().size == Some(TerminalSize { cols: 40, rows: 30 })
@@ -488,29 +630,41 @@ async fn views_come_and_go() {
 async fn closing_ends_a_terminal_nobody_uses() {
     let install = Install::new();
     let agent = agent_in(&install, "coder", &install.path("code"));
+    let code = folder_str(&install.path("code"));
     let host = Host::start(install, launch()).await;
     let mut client = person(&host.runtime, analytics::Client::Mac);
     let mut follow = client
-        .follow_terminals(TerminalFollowRequest {
-            agent_id: agent.id.as_bytes().to_vec(),
+        .follow_terminals(FollowTerminalsRequest {
+            folder: code.clone(),
         })
         .await
         .unwrap()
         .into_inner();
     let id = client
-        .create_terminal(TerminalCreateRequest {
-            agent_id: agent.id.as_bytes().to_vec(),
+        .create_terminal(CreateTerminalRequest {
+            folder: code.clone(),
+            agent_id: Some(agent.id.as_bytes().to_vec()),
             size: None,
         })
         .await
         .unwrap()
         .into_inner()
+        .terminal
+        .unwrap()
         .id;
-    let close = TerminalCloseRequest {
-        agent_id: agent.id.as_bytes().to_vec(),
+    let close = CloseTerminalRequest {
+        folder: code.clone(),
         terminal_id: id.clone(),
     };
-    let mut view = View::open(&mut client, agent.id.as_bytes(), &id, (80, 24), "").await;
+    let mut view = View::open(
+        &mut client,
+        &code,
+        Some(agent.id.as_bytes()),
+        &id,
+        (80, 24),
+        "",
+    )
+    .await;
     view.until("the prompt", |v| {
         v.last.as_ref().unwrap().summary.as_ref().unwrap().state() == TerminalState::Prompt
     })
@@ -536,16 +690,18 @@ async fn closing_ends_a_terminal_nobody_uses() {
 }
 
 /// A capture is an attachment: short output as text, long output as a
-/// file the agent's host serves, each with the card's entry.
+/// file the agent's host serves, each with `terminal_capture`.
 #[tokio::test]
 async fn a_capture_is_an_attachment() {
     let install = Install::new();
     let agent = agent_in(&install, "coder", &install.path("code"));
+    let code = folder_str(&install.path("code"));
     let host = Host::start(install, launch()).await;
     let mut client = person(&host.runtime, analytics::Client::Mac);
     let id = client
-        .create_terminal(TerminalCreateRequest {
-            agent_id: agent.id.as_bytes().to_vec(),
+        .create_terminal(CreateTerminalRequest {
+            folder: code.clone(),
+            agent_id: Some(agent.id.as_bytes().to_vec()),
             size: Some(TerminalSize {
                 cols: 100,
                 rows: 40,
@@ -554,34 +710,43 @@ async fn a_capture_is_an_attachment() {
         .await
         .unwrap()
         .into_inner()
+        .terminal
+        .unwrap()
         .id;
-    let mut view = View::open(&mut client, agent.id.as_bytes(), &id, (100, 40), "").await;
+    let mut view = View::open(
+        &mut client,
+        &code,
+        Some(agent.id.as_bytes()),
+        &id,
+        (100, 40),
+        "",
+    )
+    .await;
     view.type_text("echo sh''ort\r").await;
     view.until("echo", |v| v.shows("short")).await;
-    let capture =
-        |rows: Option<(u64, u64)>| {
-            let mut client = client.clone();
-            let request =
-                TerminalCaptureRequest {
-                    agent_id: agent.id.as_bytes().to_vec(),
-                    terminal_id: id.clone(),
-                    what: Some(match rows {
-                        None => terminal_capture_request::What::Screen(true),
-                        Some((first, last)) => terminal_capture_request::What::Rows(
-                            wire::experimental::TerminalRowRange { first, last },
-                        ),
-                    }),
-                };
-            async move {
-                client
-                    .capture_terminal(request)
-                    .await
-                    .unwrap()
-                    .into_inner()
-                    .attachment
-                    .unwrap()
-            }
+    let capture = |rows: Option<(u64, u64)>| {
+        let mut client = client.clone();
+        let request = CaptureTerminalRequest {
+            folder: code.clone(),
+            agent_id: agent.id.as_bytes().to_vec(),
+            terminal_id: id.clone(),
+            what: Some(match rows {
+                None => capture_terminal_request::What::Screen(true),
+                Some((first, last)) => {
+                    capture_terminal_request::What::Rows(TerminalRowRange { first, last })
+                }
+            }),
         };
+        async move {
+            client
+                .capture_terminal(request)
+                .await
+                .unwrap()
+                .into_inner()
+                .attachment
+                .unwrap()
+        }
+    };
     let short = capture(None).await;
     let Some(wire::attachment::Of::Text(text)) = &short.of else {
         panic!("short output is text: {short:?}")
@@ -591,7 +756,7 @@ async fn a_capture_is_an_attachment() {
         "{}",
         text.text
     );
-    assert!(TERMINAL_CAPTURE.get(&short.experimental).is_some());
+    assert!(short.terminal_capture.is_some());
     // 120 rows of 100 digits, over the 8 KB a text attachment holds, make
     // a file.
     let rows: String = (1..=120).map(|row| format!("{row:0100}\n")).collect();
@@ -624,23 +789,25 @@ async fn a_capture_is_an_attachment() {
 async fn a_workspaces_terminals_are_listed_in_the_order_they_were_made() {
     let install = Install::new();
     let agent = agent_in(&install, "coder", &install.path("code"));
+    let code = folder_str(&install.path("code"));
     let mut host = Host::start(install, launch()).await;
     let mut client = person(&host.runtime, analytics::Client::Mac);
     let mut made = Vec::new();
     for _ in 0..4 {
         let created = client
-            .create_terminal(TerminalCreateRequest {
-                agent_id: agent.id.as_bytes().to_vec(),
+            .create_terminal(CreateTerminalRequest {
+                folder: code.clone(),
+                agent_id: Some(agent.id.as_bytes().to_vec()),
                 size: Some(TerminalSize { cols: 80, rows: 24 }),
             })
             .await
             .unwrap()
-            .into_inner();
+            .into_inner()
+            .terminal
+            .unwrap();
         made.push(created.id);
     }
-    let follow = TerminalFollowRequest {
-        agent_id: agent.id.as_bytes().to_vec(),
-    };
+    let follow = FollowTerminalsRequest { folder: code };
     for boot in ["boot-1", "boot-2"] {
         if boot != "boot-1" {
             drop(client);
@@ -668,18 +835,30 @@ async fn a_workspaces_terminals_are_listed_in_the_order_they_were_made() {
 async fn a_terminal_outlives_a_daemon_restart() {
     let install = Install::new();
     let agent = agent_in(&install, "coder", &install.path("code"));
+    let code = folder_str(&install.path("code"));
     let mut host = Host::start(install, launch()).await;
     let mut client = person(&host.runtime, analytics::Client::Mac);
     let id = client
-        .create_terminal(TerminalCreateRequest {
-            agent_id: agent.id.as_bytes().to_vec(),
+        .create_terminal(CreateTerminalRequest {
+            folder: code.clone(),
+            agent_id: Some(agent.id.as_bytes().to_vec()),
             size: None,
         })
         .await
         .unwrap()
         .into_inner()
+        .terminal
+        .unwrap()
         .id;
-    let mut view = View::open(&mut client, agent.id.as_bytes(), &id, (80, 24), "").await;
+    let mut view = View::open(
+        &mut client,
+        &code,
+        Some(agent.id.as_bytes()),
+        &id,
+        (80, 24),
+        "",
+    )
+    .await;
     view.type_text("echo be''fore\r").await;
     view.until("echo", |v| v.shows("before")).await;
     drop(view);
@@ -694,8 +873,8 @@ async fn a_terminal_outlives_a_daemon_restart() {
     let runtime = runtime(&daemon, &install);
     let mut client = person(&runtime, analytics::Client::Mac);
     let mut follow = client
-        .follow_terminals(TerminalFollowRequest {
-            agent_id: agent.id.as_bytes().to_vec(),
+        .follow_terminals(FollowTerminalsRequest {
+            folder: code.clone(),
         })
         .await
         .unwrap()
@@ -704,12 +883,20 @@ async fn a_terminal_outlives_a_daemon_restart() {
         list.terminals.iter().any(|t| t.id == id)
     })
     .await;
-    let mut view = View::open(&mut client, agent.id.as_bytes(), &id, (80, 24), "").await;
+    let mut view = View::open(
+        &mut client,
+        &code,
+        Some(agent.id.as_bytes()),
+        &id,
+        (80, 24),
+        "",
+    )
+    .await;
     view.until("the screen from before", |v| v.shows("before"))
         .await;
     client
-        .end_terminal(TerminalRequest {
-            agent_id: agent.id.as_bytes().to_vec(),
+        .end_terminal(EndTerminalRequest {
+            folder: code,
             terminal_id: id,
         })
         .await
@@ -726,6 +913,7 @@ async fn a_terminal_outlives_a_daemon_restart() {
 async fn a_terminal_opens_from_a_paired_host() {
     let desk = Install::new();
     let agent = agent_in(&desk, "coder", &desk.path("code"));
+    let code = folder_str(&desk.path("code"));
     let reaper = Reaper(desk.profile_dir());
     let desk_daemon = node::start(desk.serving("boot-1", launch()), None)
         .await
@@ -742,18 +930,22 @@ async fn a_terminal_opens_from_a_paired_host() {
     let _link = laptop_edge.link_in_process(&desk_edge).unwrap();
     assert!(wait_for_route(&laptop_edge, desk_runtime.host(), PATIENCE).await);
     let channel = addressed(&laptop_runtime, &wire::authority(&desk_runtime.host())).await;
-    let mut client = terminals1_client(channel);
+    let mut client = terminal_service_client(channel);
     let created = client
-        .create_terminal(TerminalCreateRequest {
-            agent_id: agent.id.as_bytes().to_vec(),
+        .create_terminal(CreateTerminalRequest {
+            folder: code.clone(),
+            agent_id: Some(agent.id.as_bytes().to_vec()),
             size: None,
         })
         .await
         .unwrap()
-        .into_inner();
+        .into_inner()
+        .terminal
+        .unwrap();
     let mut view = View::open(
         &mut client,
-        agent.id.as_bytes(),
+        &code,
+        Some(agent.id.as_bytes()),
         &created.id,
         (90, 30),
         "Laptop",
@@ -768,8 +960,8 @@ async fn a_terminal_opens_from_a_paired_host() {
     );
     drop(view);
     client
-        .end_terminal(TerminalRequest {
-            agent_id: agent.id.as_bytes().to_vec(),
+        .end_terminal(EndTerminalRequest {
+            folder: code,
             terminal_id: created.id,
         })
         .await
@@ -805,19 +997,18 @@ impl Pushes {
 /// (or, `watched`, once it has ended), and gives the push a moment.
 async fn run_and_leave(
     client: &mut Client,
-    agent: &[u8],
+    folder: &str,
+    agent: Option<&[u8]>,
     terminal: &str,
     command: &str,
     watched: bool,
 ) {
-    let mut view = View::open(client, agent, terminal, (80, 24), "Mac").await;
+    let mut view = View::open(client, folder, agent, terminal, (80, 24), "Mac").await;
     let at_prompt = |view: &View| {
         view.last
             .as_ref()
             .and_then(|frame| frame.summary.as_ref())
-            .is_some_and(|summary| {
-                summary.state == wire::experimental::TerminalState::Prompt as i32
-            })
+            .is_some_and(|summary| summary.state == TerminalState::Prompt as i32)
     };
     view.until("the prompt", at_prompt).await;
     view.type_text(&format!("{command}\r")).await;
@@ -825,9 +1016,7 @@ async fn run_and_leave(
         view.last
             .as_ref()
             .and_then(|frame| frame.summary.as_ref())
-            .is_some_and(|summary| {
-                summary.state == wire::experimental::TerminalState::Running as i32
-            })
+            .is_some_and(|summary| summary.state == TerminalState::Running as i32)
     })
     .await;
     if watched {
@@ -864,6 +1053,7 @@ async fn a_long_command_nobody_watched_is_pushed() {
         })
         .unwrap();
     let agent = agent_in(&install, "builder", &install.path("code"));
+    let code = folder_str(&install.path("code"));
     let pushes = Arc::new(Pushes::default());
     let mut launch = launch();
     launch.terminal_push_after_ms = 2_000;
@@ -877,17 +1067,21 @@ async fn a_long_command_nobody_watched_is_pushed() {
     let mut client = person(&runtime, analytics::Client::Ios);
     let agent_id = agent.id.as_bytes().to_vec();
     let terminal = client
-        .create_terminal(TerminalCreateRequest {
-            agent_id: agent_id.clone(),
+        .create_terminal(CreateTerminalRequest {
+            folder: code.clone(),
+            agent_id: Some(agent_id.clone()),
             size: Some(TerminalSize { cols: 80, rows: 24 }),
         })
         .await
         .unwrap()
-        .into_inner();
+        .into_inner()
+        .terminal
+        .unwrap();
 
     run_and_leave(
         &mut client,
-        &agent_id,
+        &code,
+        Some(&agent_id),
         &terminal.id,
         "sleep 3; false",
         false,
@@ -917,8 +1111,24 @@ async fn a_long_command_nobody_watched_is_pushed() {
         finished.duration_ms
     );
 
-    run_and_leave(&mut client, &agent_id, &terminal.id, "sleep 0.5", false).await;
-    run_and_leave(&mut client, &agent_id, &terminal.id, "sleep 3", true).await;
+    run_and_leave(
+        &mut client,
+        &code,
+        Some(&agent_id),
+        &terminal.id,
+        "sleep 0.5",
+        false,
+    )
+    .await;
+    run_and_leave(
+        &mut client,
+        &code,
+        Some(&agent_id),
+        &terminal.id,
+        "sleep 3",
+        true,
+    )
+    .await;
     tokio::time::sleep(std::time::Duration::from_secs(2)).await;
     assert_eq!(
         pushes.sent().len(),
@@ -927,11 +1137,19 @@ async fn a_long_command_nobody_watched_is_pushed() {
     );
 
     // One ended by the person did not finish.
-    run_and_leave(&mut client, &agent_id, &terminal.id, "sleep 100", false).await;
+    run_and_leave(
+        &mut client,
+        &code,
+        Some(&agent_id),
+        &terminal.id,
+        "sleep 100",
+        false,
+    )
+    .await;
     tokio::time::sleep(std::time::Duration::from_millis(2_500)).await;
     client
-        .end_terminal(TerminalRequest {
-            agent_id: agent_id.clone(),
+        .end_terminal(EndTerminalRequest {
+            folder: code,
             terminal_id: terminal.id.clone(),
         })
         .await
@@ -955,19 +1173,23 @@ async fn a_deleted_profiles_terminals_end() {
     use wire::installation_service_server::InstallationService as _;
     let install = Install::new();
     let agent = agent_in(&install, "coder", &install.path("code"));
+    let code = folder_str(&install.path("code"));
     let _reaper = Reaper(install.profile_dir());
     let daemon = install.start("boot-1", launch()).await;
     let terminal = {
         let runtime = runtime(&daemon, &install);
         let mut client = person(&runtime, analytics::Client::Mac);
         client
-            .create_terminal(TerminalCreateRequest {
-                agent_id: agent.id.as_bytes().to_vec(),
+            .create_terminal(CreateTerminalRequest {
+                folder: code,
+                agent_id: Some(agent.id.as_bytes().to_vec()),
                 size: None,
             })
             .await
             .unwrap()
             .into_inner()
+            .terminal
+            .unwrap()
     };
     let dir = install.profile_dir().join("terminals").join(&terminal.id);
     let pid: u32 = std::fs::read_to_string(dir.join("lock"))

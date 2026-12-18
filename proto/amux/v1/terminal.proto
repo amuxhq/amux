@@ -1,0 +1,104 @@
+syntax = "proto3";
+
+package amux.v1;
+
+// Terminal grid cells, styles, command marks and captured output carried on
+// attachments (`records.proto`) and terminal streams (`terminal_service.proto`).
+
+message TerminalRow {
+  // The row on the screen, from the top; for TerminalRows, the row of the
+  // history.
+  uint64 y = 1;
+  // The row's cells from the left; cells after the last run are blank in
+  // the default style.
+  repeated TerminalRun runs = 2;
+  // The row continues on the next: the two are one line soft-wrapped.
+  bool wrapped = 3;
+  // The row starts a command's prompt.
+  optional TerminalCommandMark mark = 4;
+}
+
+// Cells in a row, one style.
+message TerminalRun {
+  string text = 1;
+  uint32 style = 2;
+  TerminalRunKind kind = 3;
+}
+
+enum TerminalRunKind {
+  // Unspecified reads as narrow.
+  TERMINAL_RUN_KIND_UNSPECIFIED = 0;
+  // Each Unicode scalar of the text is one cell.
+  TERMINAL_RUN_KIND_NARROW = 1;
+  // The text is one character of several scalars, in one cell.
+  TERMINAL_RUN_KIND_CLUSTER = 2;
+  // The text is one character two cells wide.
+  TERMINAL_RUN_KIND_WIDE = 3;
+  // One blank cell at a soft-wrapped row's end, left because the wide
+  // character after it did not fit: it holds no character, so the line's
+  // text and the cursor's moves skip it.
+  TERMINAL_RUN_KIND_SPACER = 4;
+}
+
+message TerminalStyle {
+  uint32 id = 1;
+  // Absent: the terminal's default colour.
+  TerminalColor fg = 2;
+  TerminalColor bg = 3;
+  TerminalColor underline_color = 4;
+  // TERMINAL_STYLE_FLAG_* bits.
+  uint32 flags = 5;
+  TerminalUnderline underline = 6;
+}
+
+message TerminalColor {
+  oneof of {
+    // An index into the 256-colour palette: 0–15 are the ANSI colours,
+    // which each view draws in its own theme.
+    uint32 palette = 1;
+    // 0xRRGGBB.
+    uint32 rgb = 2;
+  }
+}
+
+enum TerminalStyleFlag {
+  TERMINAL_STYLE_FLAG_UNSPECIFIED = 0;
+  TERMINAL_STYLE_FLAG_BOLD = 1;
+  TERMINAL_STYLE_FLAG_ITALIC = 2;
+  TERMINAL_STYLE_FLAG_FAINT = 4;
+  TERMINAL_STYLE_FLAG_BLINK = 8;
+  TERMINAL_STYLE_FLAG_INVERSE = 16;
+  TERMINAL_STYLE_FLAG_INVISIBLE = 32;
+  TERMINAL_STYLE_FLAG_STRIKETHROUGH = 64;
+}
+
+enum TerminalUnderline {
+  TERMINAL_UNDERLINE_UNSPECIFIED = 0;
+  TERMINAL_UNDERLINE_SINGLE = 1;
+  TERMINAL_UNDERLINE_DOUBLE = 2;
+  TERMINAL_UNDERLINE_CURLY = 3;
+  TERMINAL_UNDERLINE_DOTTED = 4;
+  TERMINAL_UNDERLINE_DASHED = 5;
+}
+
+// A command, on the row its prompt starts.
+message TerminalCommandMark {
+  // The command line, when the shell reported it.
+  string command = 1;
+  // Absent while it runs, or when the shell did not say.
+  optional int32 exit_code = 2;
+  // Absent while it runs.
+  optional uint64 duration_ms = 3;
+}
+
+// What a captured terminal attachment says it is, so a client can draw it as
+// a terminal card.
+message TerminalCapture {
+  string command = 1;
+  optional int32 exit_code = 2;
+  optional uint64 duration_ms = 3;
+  string cwd = 4;
+  // The last rows of the output, in their styles, for the card.
+  repeated TerminalRow tail = 5;
+  repeated TerminalStyle styles = 6;
+}

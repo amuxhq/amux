@@ -1560,7 +1560,7 @@ impl CoreThread {
             .name("amux-workspace".into())
             .spawn(move || {
                 if let Some((terminals, root)) = terminals {
-                    terminals.end_workspace_blocking(&root);
+                    terminals.end_under_blocking(&root);
                 }
                 let finished = crate::workspaces::run(&backends, job);
                 if let Some(inputs) = inputs.upgrade() {
@@ -1579,6 +1579,13 @@ impl CoreThread {
             ShellWork::Sourcing { agent, open } => runtime.sourcing(agent, open),
             ShellWork::Hosts { entries } => runtime.hosts_published(entries),
             ShellWork::ReplicaDropped { agent } => runtime.replica_dropped(&agent),
+            ShellWork::FolderEmptied { folder } => {
+                if let Some(terminals) = runtime.terminals_started() {
+                    let _ = std::thread::Builder::new()
+                        .name("amux-terminals-end".into())
+                        .spawn(move || terminals.end_workspace_blocking(&folder));
+                }
+            }
             ShellWork::Trust { store, .. } => *self.trust.write().unwrap() = *store,
             ShellWork::PairingStatus(status) => {
                 self.asks.send_replace(status);

@@ -172,8 +172,40 @@ def third_party_rust_library(name, visibility = None, **kwargs):
 def third_party_http_archive(**kwargs):
     native.http_archive(exec_compatible_with = EXEC_LIKE_TARGET, **kwargs)
 
+def _remote_git_fetch_impl(ctx: AnalysisContext) -> list[Provider]:
+    git_dir = ctx.actions.declare_output(".git", dir = True, has_content_based_path = False)
+    short_path = ctx.attrs.name.removesuffix(".git") or "work-tree"
+    work_tree = ctx.actions.declare_output(short_path, dir = True, has_content_based_path = False)
+    cmd = [
+        ctx.attrs._git_fetch_tool[RunInfo],
+        cmd_args("--git-dir=", git_dir.as_output(), delimiter = ""),
+        cmd_args("--work-tree=", work_tree.as_output(), delimiter = ""),
+        cmd_args("--repo=", ctx.attrs.repo, delimiter = ""),
+        cmd_args("--rev=", ctx.attrs.rev, delimiter = ""),
+    ]
+    # Run remotely (not `local_only = True`) on the target's build worker so
+    # git dependencies are cached in forge / S3 and cross-compiled Windows
+    # builds on windows-latest get 100% cache hits without Windows NTFS mode
+    # or symlink drift.
+    ctx.actions.run(cmd, category = "git_fetch")
+    return [
+        DefaultInfo(
+            default_output = work_tree,
+            sub_targets = {".git": [DefaultInfo(default_output = git_dir)]},
+        ),
+    ]
+
+_remote_git_fetch = rule(
+    impl = _remote_git_fetch_impl,
+    attrs = {
+        "repo": attrs.string(),
+        "rev": attrs.string(),
+        "_git_fetch_tool": attrs.default_only(attrs.exec_dep(providers = [RunInfo], default = "prelude//git/tools:git_fetch")),
+    },
+)
+
 def third_party_git_fetch(**kwargs):
-    native.git_fetch(exec_compatible_with = EXEC_LIKE_TARGET, **kwargs)
+    _remote_git_fetch(exec_compatible_with = EXEC_LIKE_TARGET, **kwargs)
 
 # A crate's C and assembly (reindeer.toml, `cxx_library`, from a crate's
 # fixups: ring's, zstd-sys's, blake3's). Where Buck2 runs actions itself

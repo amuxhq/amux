@@ -103,12 +103,22 @@ def fetch(name: str) -> Path:
     else:
         contents = data
     target.parent.mkdir(parents=True, exist_ok=True)
-    # Written beside the target and renamed into place, so two worktrees
-    # fetching at once never see a half-written binary.
+    # Written beside the target and linked without clobbering, so concurrent
+    # invocations (e.g. parallel premerge steps on a fresh runner) never
+    # unlink an inode a running buck2 daemon already started from.
     with tempfile.NamedTemporaryFile(dir=target.parent, delete=False) as out:
         out.write(contents)
     os.chmod(out.name, 0o755)
-    os.replace(out.name, target)
+    try:
+        try:
+            os.link(out.name, target)
+        except FileExistsError:
+            pass
+        except OSError:
+            os.replace(out.name, target)
+    finally:
+        if os.path.exists(out.name):
+            os.unlink(out.name)
     return target
 
 

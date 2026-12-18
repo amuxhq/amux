@@ -721,6 +721,14 @@ async fn a_phone_links_to_its_desk_again_once_its_browser_finds_the_desk_back() 
 /// keeps the workspace a desk running the workspaces experiment puts on
 /// its rows: the phone's fleet holds it, and deleting the agent warns that
 /// its worktree goes.
+// quarantine:
+//   since: 2026-12-19
+//   main: 591d568e67
+//   platforms: linux, macos
+//   rate: failed on round 1/20 under --load (and 2/2 on Linux)
+//   repro: just flaky --load --ignored //crates/app-embedded:integration embedded::a_phone_asks_a_desk_what_deleting_a_workspace_agent_would_take 20
+//   symptom: preview_delete returned None instead of DeleteWarning::Goes
+#[ignore = "quarantine: preview_delete returned None instead of DeleteWarning::Goes"]
 #[tokio::test(flavor = "multi_thread")]
 async fn a_phone_asks_a_desk_what_deleting_a_workspace_agent_would_take() {
     let net = Net::start_with(

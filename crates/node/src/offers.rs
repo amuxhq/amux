@@ -432,13 +432,17 @@ fn copy_path(profile_dir: &Path, provider: &str) -> PathBuf {
 /// hash of exactly those bytes, so what is served is what is named.
 fn host_catalogue(offer: ProviderOffer, remembered: &settings::NewAgentDefaults) -> HostCatalogue {
     let mut catalogue = offer.catalogue.unwrap_or_default();
-    if remembered.model.is_some() || remembered.effort.is_some() {
+    if remembered.model.is_some() || remembered.effort.is_some() || remembered.permission.is_some()
+    {
         let starting = catalogue.new_agent.get_or_insert_default();
         if remembered.model.is_some() {
             starting.model.clone_from(&remembered.model);
         }
         if remembered.effort.is_some() {
             starting.effort.clone_from(&remembered.effort);
+        }
+        if remembered.permission.is_some() {
+            starting.permission.clone_from(&remembered.permission);
         }
     }
     let bytes = catalogue.encode_to_vec();

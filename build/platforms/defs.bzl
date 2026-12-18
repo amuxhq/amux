@@ -95,44 +95,11 @@ target_platform = rule(
 
 def _execution_platform_impl(ctx):
     configuration = _merged_configuration(ctx.attrs.constraints)
-    if ctx.attrs.build_here:
-        # CI's macOS runners (scripts/buck-config.py's builds_here): Buck2
-        # runs the action itself, after looking it up in the cache, and
-        # uploads what it made. A worker stages each action's inputs into a
-        # directory of its own first: 0.37 s an action from a Mac's local
-        # CAS, about 4 s from the build host's across the internet, against
-        # well under a second of compiling for most actions; Buck2 runs it
-        # in buck-out with no staging. Tests still run on the worker (their
-        # executor is the test toolchain's), so their results are cached as
-        # before.
-        #
-        # An action run here is keyed apart from the same action run on a
-        # worker (`built_in`, part of every action's key, not a property a
-        # worker matches): here it sees all of buck-out, not only its
-        # declared inputs, and that can change what it makes. A Rust crate's
-        # hash depends on whether its dependencies' sources are on disk
-        # (rust-lang/rust#153898, build/third_party.bzl), which in buck-out
-        # they can be, and a C compile can find a header it never declared.
-        # So a result made here never answers for a Mac's worker, or the
-        # other way round, should the two ever share a cache.
-        return [DefaultInfo(), ExecutionPlatformInfo(
-            label = ctx.label.raw_target(),
-            configuration = configuration,
-            executor_config = CommandExecutorConfig(
-                local_enabled = True,
-                remote_enabled = False,
-                remote_cache_enabled = True,
-                allow_cache_uploads = True,
-                remote_execution_properties = ctx.attrs.properties | {"built_in": "buck2"},
-                remote_execution_use_case = "buck2-default",
-                remote_output_paths = "output_paths",
-            ),
-        )]
     platform = ExecutionPlatformInfo(
         label = ctx.label.raw_target(),
         configuration = configuration,
         executor_config = CommandExecutorConfig(
-            # Every action goes to NativeLink, so its result is cached and it
+            # Every action goes to forge, so its result is cached and it
             # sees only its declared inputs. Limited hybrid runs locally only
             # what must (a `local_only` action such as fetching a git
             # dependency); nothing falls back to local when remote fails.
@@ -145,18 +112,17 @@ def _execution_platform_impl(ctx):
             remote_execution_use_case = "buck2-default",
             remote_output_paths = "output_paths",
             # A Windows action names its paths as Windows does; it runs on
-            # Windows, on CI's Windows worker or in a release build there.
+            # Windows, on CI's Windows worker or a Windows development machine.
             use_windows_path_separators = ctx.attrs.windows,
         ),
     )
     return [DefaultInfo(), platform]
 
 # One place an action can run: the constraints it satisfies and the
-# properties NativeLink's scheduler matches a worker by.
+# properties forge matches a worker by.
 execution_platform = rule(
     impl = _execution_platform_impl,
     attrs = {
-        "build_here": attrs.bool(default = False),
         "constraints": attrs.list(attrs.dep(providers = [ConfigurationInfo])),
         "properties": attrs.dict(attrs.string(), attrs.string()),
         "windows": attrs.bool(default = False),

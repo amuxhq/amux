@@ -159,13 +159,7 @@ pub async fn delete(
 ) -> Result<DeleteAgentResponse, wire::Error> {
     let refusal = "an agent deletes only its own children";
     let id = acting_on(host, caller, &request.agent_id, refusal).await?;
-    // The consent covers only the uncommitted changes of a workspace the
-    // delete removes; the host looks for them itself as it does. It is the
-    // workspaces experiment's, read whether or not the experiment is on:
-    // without it no workspace is removed.
-    let discard = wire::experimental::DELETE_CONSENT
-        .get(&request.experimental)
-        .is_some_and(|consent| consent.discard_changes);
+    let discard = request.discard_changes;
     let agent = core_agent(id);
     ask(host, id, ClientRequest::DeleteAgent { agent, discard })
         .await

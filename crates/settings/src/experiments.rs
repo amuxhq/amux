@@ -10,7 +10,7 @@
 //! promised like everything else.
 //!
 //! A person switches an experiment by its name (`workspaces`). A build
-//! implements at most one version of each (`workspaces/1`), and the version
+//! implements at most one version of each (`sample/1`), and the version
 //! moves whenever the experiment's wire or stored shape changes
 //! incompatibly. Everything stored or sent is keyed by the version, so
 //! builds running different versions, or none, never read each other's
@@ -18,8 +18,6 @@
 //!
 //! The switch is read when the daemon starts, and the daemon restarts
 //! itself to apply a change (`node::Daemon::restart_wanted`).
-
-pub mod suspension;
 
 use std::collections::BTreeMap;
 
@@ -94,58 +92,15 @@ impl std::hash::Hash for ExperimentKey {
 
 impl Experiment {
     /// The prefix every store table of this version carries:
-    /// `exp_workspaces_1_` for `workspaces/1`.
+    /// `exp_sample_1_` for `sample/1`.
     pub fn table_prefix(&self) -> String {
         format!("exp_{}_", self.version.replace('/', "_"))
     }
 }
 
-/// Every agent runs in a workspace: a plain folder, a git worktree or a wt
-/// tree, made, started and stopped with its agents.
-pub const WORKSPACES: Experiment = Experiment {
-    name: "workspaces",
-    version: wire::experimental::WORKSPACE.version(),
-    description: "Run each agent in a workspace that amux makes, starts and stops with its agents.",
-    keys: &[],
-    in_effect: |_| Vec::new(),
-};
-
-/// Idle agents without a parent stop their provider and resume on the next
-/// message, and a machine restart leaves agents as they were.
-pub const SUSPENSION: Experiment = Experiment {
-    name: "suspension",
-    version: wire::experimental::SUSPENSION.version(),
-    description: "Suspend idle agents and resume them when a message arrives.",
-    keys: suspension::KEYS,
-    in_effect: suspension::in_effect,
-};
-
-/// A person's clients open TCP connections to this device's own loopback
-/// through the link, so a page an agent serves here can be previewed from
-/// any of their devices. A preview is offered for an agent in a workspace,
-/// so previews also need the workspaces experiment on the agent's device;
-/// `amux tunnel` and `amux forward` need only this one.
-pub const TUNNELS: Experiment = Experiment {
-    name: "tunnels",
-    version: wire::experimental::TUNNELS.version(),
-    description: "Open pages served on this device from your other devices. Previews of an agent's pages also need Workspaces.",
-    keys: &[],
-    in_effect: |_| Vec::new(),
-};
-
-/// Shells in an agent's workspace, run on its host and opened from any
-/// client, with their commands sent to the chat.
-pub const TERMINALS: Experiment = Experiment {
-    name: "terminals",
-    version: wire::experimental::TERMINAL_CAPTURE.version(),
-    description: "Open terminals in an agent's workspace from any device, and send a command's output to the chat.",
-    keys: &[],
-    in_effect: |_| Vec::new(),
-};
-
 /// Every experiment this build implements, in the order settings screens
 /// list them.
-pub const EXPERIMENTS: &[&Experiment] = &[&WORKSPACES, &SUSPENSION, &TUNNELS, &TERMINALS];
+pub const EXPERIMENTS: &[&Experiment] = &[];
 
 /// The experiment this build implements under `name`.
 pub fn named(name: &str) -> Option<&'static Experiment> {
@@ -160,6 +115,9 @@ pub fn named(name: &str) -> Option<&'static Experiment> {
 /// is instead.
 pub fn key(name: &str, key: &str) -> Result<(&'static Experiment, &'static ExperimentKey), String> {
     let Some(experiment) = named(name) else {
+        if EXPERIMENTS.is_empty() {
+            return Err("this amux has no experiments".to_owned());
+        }
         let names: Vec<&str> = EXPERIMENTS
             .iter()
             .map(|experiment| experiment.name)
@@ -350,54 +308,74 @@ mod tests {
     use super::*;
     use crate::InstallationConfig;
 
-    /// What a daemon runs is what each module reads: the same delay written
-    /// another way, a value the module cannot use and a key it does not
-    /// read change nothing, and an experiment that is off runs with nothing.
+    /// What a daemon runs is what each module reads: a setting written another
+    /// way, a value the module cannot use and a key it does not read change
+    /// nothing, and an experiment that is off runs with nothing.
     #[test]
     fn what_runs_is_what_each_module_reads() {
-        let in_effect = |text: &str| {
-            InstallationConfig::from_toml(text)
-                .unwrap()
-                .experiments
-                .in_effect()
+        const SAMPLE: Experiment = Experiment {
+            name: "sample",
+            version: "sample/1",
+            description: "Synthetic experiment for plumbing tests.",
+            keys: &[ExperimentKey {
+                name: "count",
+                value: |table| {
+                    let n = table
+                        .and_then(|t| t.get("count"))
+                        .and_then(toml::Value::as_integer)
+                        .filter(|&n| n > 0)
+                        .unwrap_or(5);
+                    toml::Value::Integer(n)
+                },
+                parse: |raw| {
+                    let n: i64 = raw.trim().parse().map_err(|_| "not a number".to_owned())?;
+                    if n <= 0 {
+                        return Err("must be positive".to_owned());
+                    }
+                    Ok(toml::Value::Integer(n))
+                },
+            }],
+            in_effect: |table| {
+                let n = table
+                    .and_then(|t| t.get("count"))
+                    .and_then(toml::Value::as_integer)
+                    .filter(|&n| n > 0)
+                    .unwrap_or(5);
+                vec![("count", n.to_string())]
+            },
         };
-        let on = "[experiments]\nenabled = [\"suspension\"]\n";
+        let in_effect = |text: &str| {
+            let config = InstallationConfig::from_toml(text).unwrap();
+            let on = if config.experiments.is_on(&SAMPLE) {
+                Enabled::of(&[&SAMPLE])
+            } else {
+                Enabled::none()
+            };
+            InEffect::of(&on, &config.experiments)
+        };
+        let on = "[experiments]\nenabled = [\"sample\"]\n";
         let default = in_effect(on);
-        assert_eq!(default.describe(), ["suspension.after = 30m"]);
+        assert_eq!(default.describe(), ["sample.count = 5"]);
         assert_eq!(
-            in_effect(&format!("{on}[experiments.suspension]\nafter = \"30m\"\n")),
+            in_effect(&format!("{on}[experiments.sample]\ncount = 5\n")),
             default
         );
         assert_eq!(
-            in_effect(&format!(
-                "{on}[experiments.suspension]\nafter = \"1800s\"\n"
-            )),
-            default,
-            "the same delay"
-        );
-        assert_eq!(
-            in_effect(&format!("{on}[experiments.suspension]\nafter = \"soon\"\n")),
+            in_effect(&format!("{on}[experiments.sample]\ncount = -1\n")),
             default,
             "unusable: the default"
         );
         assert_eq!(
-            in_effect(&format!("{on}[experiments.suspension]\nbefore = \"1h\"\n")),
+            in_effect(&format!("{on}[experiments.sample]\nother = 9\n")),
             default,
             "a key it does not read"
         );
-        let longer = in_effect(&format!("{on}[experiments.suspension]\nafter = \"45m\"\n"));
-        assert_ne!(longer, default);
-        assert_eq!(longer.describe(), ["suspension.after = 45m"]);
-        assert_eq!(
-            in_effect(&format!(
-                "{on}[experiments.suspension]\nafter = \"1500ms\"\n"
-            ))
-            .describe(),
-            ["suspension.after = 1500ms"]
-        );
-        let off = in_effect("[experiments.suspension]\nafter = \"45m\"\n");
+        let more = in_effect(&format!("{on}[experiments.sample]\ncount = 10\n"));
+        assert_ne!(more, default);
+        assert_eq!(more.describe(), ["sample.count = 10"]);
+        let off = in_effect("[experiments.sample]\ncount = 10\n");
         assert_eq!(off, in_effect(""), "off runs with nothing");
-        assert_eq!(off.of_experiment(&SUSPENSION), None);
+        assert_eq!(off.of_experiment(&SAMPLE), None);
     }
 
     #[test]
@@ -429,8 +407,14 @@ mod tests {
             assert!(!experiment.description.is_empty());
             assert!(!experiment.description.contains('\n'));
         }
-        assert_eq!(WORKSPACES.table_prefix(), "exp_workspaces_1_");
-        assert_eq!(TERMINALS.version, "terminals/1");
+        const SAMPLE: Experiment = Experiment {
+            name: "sample",
+            version: "sample/1",
+            description: "Synthetic experiment.",
+            keys: &[],
+            in_effect: |_| Vec::new(),
+        };
+        assert_eq!(SAMPLE.table_prefix(), "exp_sample_1_");
         for experiment in EXPERIMENTS {
             for (index, known) in experiment.keys.iter().enumerate() {
                 assert!(
@@ -446,24 +430,32 @@ mod tests {
 
     #[test]
     fn the_switch_reads_names_and_hands_each_experiment_its_own_table() {
+        const SAMPLE: Experiment = Experiment {
+            name: "sample",
+            version: "sample/1",
+            description: "Synthetic experiment.",
+            keys: &[],
+            in_effect: |_| Vec::new(),
+        };
         let config = InstallationConfig::from_toml(
-            "[experiments]\nenabled = [\"suspension\", \"teleport\", \"teleport\"]\n\
-             [experiments.suspension]\nafter = \"30m\"\n\
+            "[experiments]\nenabled = [\"sample\", \"teleport\", \"teleport\"]\n\
+             [experiments.sample]\nflag = true\n\
              [experiments.teleport]\nrange = 3\n",
         )
         .unwrap();
         let experiments = &config.experiments;
-        assert!(experiments.is_on(&SUSPENSION));
-        assert!(!experiments.is_on(&WORKSPACES));
-        assert_eq!(experiments.enabled().versions(), ["suspension/1"]);
-        assert_eq!(experiments.unknown_names(), ["teleport"]);
+        assert!(experiments.is_on(&SAMPLE));
+        assert!(experiments.enabled().versions().is_empty());
+        assert_eq!(experiments.unknown_names(), ["sample", "teleport"]);
         assert_eq!(
-            experiments.table(&SUSPENSION).unwrap()["after"].as_str(),
-            Some("30m")
+            experiments.table(&SAMPLE).unwrap()["flag"].as_bool(),
+            Some(true)
         );
-        assert_eq!(experiments.table(&WORKSPACES), None);
-        // Another build's experiment's table is a key this build ignores.
-        assert_eq!(config.ignored, ["experiments.teleport"]);
+        // Unknown experiments' tables are keys this build ignores.
+        assert_eq!(
+            config.ignored,
+            ["experiments.sample", "experiments.teleport"]
+        );
 
         let none = InstallationConfig::from_toml("").unwrap();
         assert_eq!(none.experiments.enabled(), Enabled::none());

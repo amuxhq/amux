@@ -155,18 +155,27 @@ fn a_worktree_is_planned_made_and_known_as_this_hosts_by_its_marker() {
     assert!(path.exists());
 }
 
-#[tokio::test]
-async fn only_the_workspaces_amux_made_count_as_its_own() {
+#[test]
+fn only_the_workspaces_amux_made_count_as_its_own() {
     let place = Place::new();
     let backends = place.backends(HOST);
     let planned = backends.plan(&place.repo(), "marked").unwrap();
     backends.make(&planned.workspace, &planned.plan).unwrap();
-    // The old path's worktree carries no marker: where it is says whose.
-    let unmarked = backends
-        .worktrees()
-        .make_for(&place.repo(), "unmarked")
-        .await
-        .unwrap();
+    // An unmarked worktree under the installation's worktrees folder still
+    // counts as amux's: nothing else puts a checkout there.
+    let unmarked = place.worktrees().join("shop").join("unmarked");
+    std::fs::create_dir_all(unmarked.parent().unwrap()).unwrap();
+    run_git(
+        &place.repo(),
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "-b",
+            "unmarked",
+            &unmarked.to_string_lossy(),
+        ],
+    );
     // A worktree the person made themselves, beside the repository.
     let own = place.root.join("shop-own");
     run_git(
@@ -176,7 +185,7 @@ async fn only_the_workspaces_amux_made_count_as_its_own() {
 
     let canonical = |path: &Path| crate::plain_paths::canonical(path).unwrap();
     assert!(backends.made_by_amux(&canonical(&place.worktrees().join("shop").join("marked"))));
-    assert!(backends.made_by_amux(&canonical(&unmarked.path)));
+    assert!(backends.made_by_amux(&canonical(&unmarked)));
     assert!(!backends.made_by_amux(&place.repo()));
     assert!(!backends.made_by_amux(&canonical(&own)));
 }

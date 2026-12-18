@@ -276,6 +276,16 @@ impl HostSettings {
                 Some(effort.clone().into()),
             ));
         }
+        if let Some(permission) = picked
+            .permission
+            .as_ref()
+            .filter(|permission| Some(*permission) != held.permission.as_ref())
+        {
+            changes.push((
+                format!("new_agent.{}.permission", picked.provider),
+                Some(permission.clone().into()),
+            ));
+        }
         if changes.is_empty() {
             return Ok(None);
         }
@@ -493,7 +503,7 @@ fn stamp(path: &Path) -> Option<(SystemTime, u64)> {
 
 #[cfg(test)]
 mod tests {
-    use settings::experiments::{Enabled, InEffect};
+    use settings::experiments::InEffect;
 
     use super::*;
 
@@ -796,18 +806,16 @@ mod tests {
         assert!(settings.update(&refused).is_err(), "{refused:?}");
     }
 
-    /// Switching an experiment writes `experiments.enabled` and keeps the
-    /// rest of the file, comments, another build's experiment and an
-    /// experiment's own table among it. The daemon runs what the file said
-    /// when it started, so the settings answer the switch and say it is
-    /// being applied while it differs from what runs.
+    /// Switching experiments writes `experiments.enabled` while keeping the
+    /// rest of the file, comments, another build's experiment and its own
+    /// table intact, and refuses names this build does not register.
     #[test]
     fn switching_an_experiment_writes_the_names_and_keeps_the_file() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("config.toml");
         let text = "# mine\ntelemetry = false\n\n\
                     [experiments]\n# what I try\nenabled = [\"teleport\"]\n\n\
-                    [experiments.suspension]\nafter = \"5m\" # quick\n";
+                    [experiments.teleport]\nflag = true # quick\n";
         std::fs::write(&path, text).unwrap();
         let settings = HostSettings::new(SettingsOptions {
             file: Some(path.clone()),
@@ -816,27 +824,7 @@ mod tests {
             home: None,
         });
         let wire = to_wire(&settings.current(), "desk", false, &InEffect::default());
-        let listed: Vec<(&str, &str, bool)> = wire
-            .experiments
-            .iter()
-            .map(|experiment| {
-                (
-                    experiment.name.as_str(),
-                    experiment.version.as_str(),
-                    experiment.enabled,
-                )
-            })
-            .collect();
-        assert_eq!(
-            listed,
-            [
-                ("workspaces", "workspaces/1", false),
-                ("suspension", "suspension/1", false),
-                ("tunnels", "tunnels/1", false),
-                ("terminals", "terminals/1", false)
-            ]
-        );
-        assert!(wire.experiments.iter().all(|e| !e.description.is_empty()));
+        assert!(wire.experiments.is_empty());
 
         let switch = |names: &[&str]| UpdateSettingsRequest {
             experiments: Some(wire::ExperimentList {
@@ -844,75 +832,20 @@ mod tests {
             }),
             ..request()
         };
-        let config = settings
-            .update(&switch(&["suspension", "workspaces", "suspension"]))
-            .unwrap();
+        let config = settings.update(&switch(&[])).unwrap();
         let written = std::fs::read_to_string(&path).unwrap();
         assert!(
             written.starts_with("# mine\ntelemetry = false\n"),
             "{written}"
         );
         assert!(written.contains("# what I try\n"), "{written}");
-        assert!(written.contains("after = \"5m\" # quick"), "{written}");
-        assert!(
-            written.contains("enabled = [\"suspension\", \"workspaces\", \"teleport\"]"),
-            "{written}"
-        );
+        assert!(written.contains("flag = true # quick"), "{written}");
+        assert!(written.contains("enabled = [\"teleport\"]"), "{written}");
+        assert_eq!(config.experiments.enabled, ["teleport"]);
         let read = InstallationConfig::from_file(&path).unwrap();
         assert_eq!(read.experiments, config.experiments);
-        assert_eq!(
-            read.experiments.enabled().versions(),
-            ["workspaces/1", "suspension/1"]
-        );
-        let applying = |running: &[&'static settings::experiments::Experiment]| {
-            to_wire(
-                &config,
-                "desk",
-                false,
-                &InEffect::of(&Enabled::of(running), &config.experiments),
-            )
-            .experiments
-            .iter()
-            .map(|experiment| (experiment.enabled, experiment.applying))
-            .collect::<Vec<_>>()
-        };
-        // Started with neither, both are being applied; with one, the other.
-        // The one left off and not running is not being applied.
-        assert_eq!(
-            applying(&[]),
-            [(true, true), (true, true), (false, false), (false, false),]
-        );
-        assert_eq!(
-            applying(&[&settings::experiments::SUSPENSION]),
-            [(true, true), (true, false), (false, false), (false, false),]
-        );
-        let both = [
-            &settings::experiments::WORKSPACES,
-            &settings::experiments::SUSPENSION,
-        ];
-        assert_eq!(
-            applying(&both),
-            [(true, false), (true, false), (false, false), (false, false),]
-        );
+        assert!(read.experiments.enabled().versions().is_empty());
 
-        // Off again; the name this build does not know stays.
-        let config = settings.update(&switch(&[])).unwrap();
-        assert_eq!(config.experiments.enabled, ["teleport"]);
-        assert!(
-            to_wire(
-                &config,
-                "desk",
-                false,
-                &InEffect::of(
-                    &Enabled::of(settings::experiments::EXPERIMENTS),
-                    &config.experiments
-                )
-            )
-            .experiments
-            .iter()
-            .all(|experiment| !experiment.enabled && experiment.applying),
-            "switched off while running: being applied"
-        );
         // Absent leaves the list alone.
         let config = settings
             .update(&UpdateSettingsRequest {
@@ -946,17 +879,15 @@ mod tests {
         std::fs::write(&path, "[experiments]\nenabled = [\"warp\"]\n").unwrap();
         let config = settings
             .update(&UpdateSettingsRequest {
-                experiments: Some(wire::ExperimentList {
-                    names: vec!["suspension".to_owned()],
-                }),
+                experiments: Some(wire::ExperimentList { names: Vec::new() }),
                 ..request()
             })
             .unwrap();
-        assert_eq!(config.experiments.enabled, ["suspension", "warp"]);
+        assert_eq!(config.experiments.enabled, ["warp"]);
         assert!(
             std::fs::read_to_string(&path)
                 .unwrap()
-                .contains("enabled = [\"suspension\", \"warp\"]")
+                .contains("enabled = [\"warp\"]")
         );
     }
 
@@ -1018,6 +949,7 @@ mod tests {
             .to_owned(),
             model: model.map(str::to_owned),
             effort: effort.map(str::to_owned),
+            permission: None,
         }
     }
 
@@ -1055,6 +987,7 @@ mod tests {
             provider: "opencode".into(),
             model: Some("anthropic/sonnet".into()),
             effort: None,
+            permission: Some("yolo".into()),
         };
         let kept = settings.remember(&acp).unwrap().expect("a change");
         assert_eq!(

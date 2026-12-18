@@ -158,7 +158,10 @@ fn create(
     journey.keys(pane, &["Enter"])?;
     journey.wait(
         pane,
-        |frame| frame.contains(&format!("│ {name} │")) && !frame.contains("╭─ Agent"),
+        |frame| {
+            (frame.contains(&format!("│ {name} │")) || frame.contains(&format!("│ {name} ·")))
+                && !frame.contains("╭─ Agent")
+        },
         &format!("{name} chosen"),
     )?;
     // Named, so home's columns, which fit the longest name, stay put.

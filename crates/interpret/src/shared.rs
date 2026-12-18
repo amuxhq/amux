@@ -679,6 +679,11 @@ impl Emit {
         self.step.picked.get_or_insert_default().effort = Some(effort);
     }
 
+    /// Says the agent's program took a permission a person picked.
+    pub fn picked_permission(&mut self, permission: String) {
+        self.step.picked.get_or_insert_default().permission = Some(permission);
+    }
+
     /// Makes this step the incarnation's last, saying why it ended: the
     /// daemon reads the cause from the journal and puts it on the row.
     pub fn end_incarnation(&mut self, end: wire::IncarnationEnd) {
@@ -1219,7 +1224,7 @@ impl<A: OpenAsk> Shared<A> {
             prompt_from,
         }) = &spec.bootstrap
         {
-            if wire::experimental::continued(&submission.experimental) {
+            if submission.continuation {
                 self.continued = Some(submission.input_id.clone());
             }
             if prompt_from.is_some() && !is_person(prompt_from.as_ref()) {
@@ -1253,14 +1258,10 @@ impl<A: OpenAsk> Shared<A> {
     /// The item body of the prompt `input_id` names: a continuation when it
     /// is the one this incarnation was resumed with, which nobody sent.
     pub fn prompt(&self, input_id: &[u8]) -> wire::Prompt {
-        let mut prompt = wire::Prompt::default();
-        if self.continued.as_deref() == Some(input_id) {
-            wire::experimental::CONTINUATION.put(
-                &mut prompt.experimental,
-                &wire::experimental::SuspensionContinuation {},
-            );
+        wire::Prompt {
+            continuation: self.continued.as_deref() == Some(input_id),
+            ..Default::default()
         }
-        prompt
     }
 
     /// Whether a person sent `entry` to this agent, so its row is one of
@@ -1929,6 +1930,7 @@ impl<A: OpenAsk> Shared<A> {
             attachments: prompt.attachments,
             steer: false,
             sender: Some(sender),
+            continuation: false,
             experimental: Default::default(),
         };
         if self.ready() && self.queue.is_empty() {
@@ -2030,9 +2032,11 @@ impl<A: OpenAsk> Shared<A> {
     /// the queue.
     pub fn withdraw(&mut self, emit: &mut Emit, input_id: &[u8], target: &[u8]) {
         // amux's own continuation is nobody's to take back.
-        let continued = self.queue.entries().iter().any(|entry| {
-            wire::experimental::continued(&entry.experimental) && entry.input_id == target
-        });
+        let continued = self
+            .queue
+            .entries()
+            .iter()
+            .any(|entry| entry.continuation && entry.input_id == target);
         if continued {
             self.reject(emit, input_id, Refusal::Unsupported);
         } else if self.queue.withdraw(target) {
@@ -2064,10 +2068,7 @@ impl<A: OpenAsk> Shared<A> {
             self.reject(emit, input_id, Refusal::NotQueued);
             return None;
         };
-        if !running
-            || !is_person(waiting.sender.as_ref())
-            || wire::experimental::continued(&waiting.experimental)
-        {
+        if !running || !is_person(waiting.sender.as_ref()) || waiting.continuation {
             self.reject(emit, input_id, Refusal::Unsupported);
             return None;
         }
@@ -3074,6 +3075,7 @@ fn queued_from_bootstrap(bootstrap: &Bootstrap) -> Option<QueuedInput> {
             attachments: attachments(envelope).to_vec(),
             steer: false,
             sender: envelope.from.clone(),
+            continuation: false,
             experimental: Default::default(),
         },
         bootstrap::Of::Prompt(submission) => {
@@ -3084,6 +3086,7 @@ fn queued_from_bootstrap(bootstrap: &Bootstrap) -> Option<QueuedInput> {
                 attachments: prompt.attachments.clone(),
                 steer: false,
                 sender: Some(person()),
+                continuation: submission.continuation,
                 experimental: submission.experimental.clone(),
             }
         }
@@ -3490,7 +3493,7 @@ mod tests {
                         text: "Review the parser".into(),
                         ..Default::default()
                     }),
-                    experimental: Default::default(),
+                    ..Default::default()
                 })),
                 ..Default::default()
             }),
@@ -4003,7 +4006,7 @@ mod tests {
                         text: "Run the first thing".into(),
                         ..Default::default()
                     }),
-                    experimental: Default::default(),
+                    ..Default::default()
                 })),
                 ..Default::default()
             }),

@@ -46,5 +46,6 @@ amux_rust_test(
     include = {"//crates/link-layer:test_signing_key": "crates/link-layer/src/auth/test_signing_key.rs"},
     # install.ps1, which windows_install runs as a person's `irm | iex` does.
     resources = ["//:install-scripts"],
+    labels = ["platform"],
     binaries = True,
 )

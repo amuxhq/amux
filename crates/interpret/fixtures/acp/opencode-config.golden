@@ -7,40 +7,40 @@ snapshot capabilities resumable images passes_unknown_commands forks
 snapshot STARTING queue=[] working_on=- at=592 conversation=? model_name=? sign_in=? background=? asks=[] context=? plan=?
 ## 4 recorded 3: fact Rpc "{\"id\":\"agent-session\",\"jsonrpc\":\"2.0\",\"result\":{\"configOptions\":[{\…
 effect session "ses_e059d6076ffe3L6mwI2EULdC1G"
-effect catalogue 3236c767 models=[opencode/beam-free,*opencode/big-pickle,opencode/deepseek-v4.1-flash-free,opencode/flint-40b-free,opencode/hy4-flash-free,opencode/iceman-free,opencode/longcat-2.5-free,opencode/mimo-v2.6-flash-free,opencode/nemotron-3.5-lightning-free,opencode/nemotron-3.5-super-vl-free,opencode/tidepool-alpha-free] commands=0 permissions=[] modes=[build,plan{plans else=build}]
+effect catalogue 1f069902 models=[opencode/beam-free,*opencode/big-pickle,opencode/deepseek-v4.1-flash-free,opencode/flint-40b-free,opencode/hy4-flash-free,opencode/iceman-free,opencode/longcat-2.5-free,opencode/mimo-v2.6-flash-free,opencode/nemotron-3.5-lightning-free,opencode/nemotron-3.5-super-vl-free,opencode/tidepool-alpha-free] commands=0 permissions=[default,yolo] modes=[build,plan{plans else=build}]
 item boundary:1 boundary final at=1042 text="" BOUNDARY_KIND_STARTED
-snapshot catalogue 3236c767
-snapshot settings model=opencode/big-pickle effort=? permission=? mode=build
+snapshot catalogue 1f069902
+snapshot settings model=opencode/big-pickle effort=? permission=default mode=build
 snapshot IDLE queue=[] working_on=- at=1042 conversation=ses_e059d6076ffe3L6mwI2EULdC1G model_name="OpenCode/Big Pickle" sign_in=SIGNED_IN - background=? asks=[] context=? plan=?
 ## 6 recorded 5: input p1-1
 effect write "{\"id\":\"amux-set-1\",\"jsonrpc\":\"2.0\",\"method\":\"session/set_config_option\",\"params\":{\"configId\":\"model\",\"sessionId\":\"ses_e059d6076ffe3L6mwI2EULdC1G\",\"value\":\"opencode/deepseek-v4.1-flash-free\"}}"
 effect reply p1-1 accepted
 ## 7 recorded 6: fact Rpc method=session/update
-effect catalogue 6ed739d0 models=[opencode/beam-free,*opencode/big-pickle,opencode/deepseek-v4.1-flash-free,opencode/flint-40b-free,opencode/hy4-flash-free,opencode/iceman-free,opencode/longcat-2.5-free,opencode/mimo-v2.6-flash-free,opencode/nemotron-3.5-lightning-free,opencode/nemotron-3.5-super-vl-free,opencode/tidepool-alpha-free] commands=23 permissions=[] modes=[build,plan{plans else=build}]
-snapshot catalogue 6ed739d0
+effect catalogue 9972db70 models=[opencode/beam-free,*opencode/big-pickle,opencode/deepseek-v4.1-flash-free,opencode/flint-40b-free,opencode/hy4-flash-free,opencode/iceman-free,opencode/longcat-2.5-free,opencode/mimo-v2.6-flash-free,opencode/nemotron-3.5-lightning-free,opencode/nemotron-3.5-super-vl-free,opencode/tidepool-alpha-free] commands=23 permissions=[default,yolo] modes=[build,plan{plans else=build}]
+snapshot catalogue 9972db70
 snapshot IDLE queue=[] working_on=- at=1043 conversation=ses_e059d6076ffe3L6mwI2EULdC1G model_name="OpenCode/Big Pickle" sign_in=SIGNED_IN - background=? asks=[] context=? plan=?
 ## 11 recorded 10: fact Rpc "{\"id\":\"amux-set-1\",\"jsonrpc\":\"2.0\",\"result\":{\"configOptions\":[{\"ca…
-effect catalogue e5cb54d0 models=[opencode/beam-free{low/high/max/default},*opencode/big-pickle{low/high/max/default},opencode/deepseek-v4.1-flash-free{low/high/max/default},opencode/flint-40b-free{low/high/max/default},opencode/hy4-flash-free{low/high/max/default},opencode/iceman-free{low/high/max/default},opencode/longcat-2.5-free{low/high/max/default},opencode/mimo-v2.6-flash-free{low/high/max/default},opencode/nemotron-3.5-lightning-free{low/high/max/default},opencode/nemotron-3.5-super-vl-free{low/high/max/default},opencode/tidepool-alpha-free{low/high/max/default}] commands=23 permissions=[] modes=[build,plan{plans else=build}]
-snapshot catalogue e5cb54d0
-snapshot settings model=opencode/deepseek-v4.1-flash-free effort=low permission=? mode=build
+effect catalogue 122c1adf models=[opencode/beam-free{low/high/max},*opencode/big-pickle{low/high/max},opencode/deepseek-v4.1-flash-free{low/high/max},opencode/flint-40b-free{low/high/max},opencode/hy4-flash-free{low/high/max},opencode/iceman-free{low/high/max},opencode/longcat-2.5-free{low/high/max},opencode/mimo-v2.6-flash-free{low/high/max},opencode/nemotron-3.5-lightning-free{low/high/max},opencode/nemotron-3.5-super-vl-free{low/high/max},opencode/tidepool-alpha-free{low/high/max}] commands=23 permissions=[default,yolo] modes=[build,plan{plans else=build}]
+snapshot catalogue 122c1adf
+snapshot settings model=opencode/deepseek-v4.1-flash-free effort=low permission=default mode=build
 snapshot IDLE queue=[] working_on=- at=1048 conversation=ses_e059d6076ffe3L6mwI2EULdC1G model_name="OpenCode/DeepSeek V4.1 Flash Free" sign_in=SIGNED_IN - background=? asks=[] context=? plan=?
 ## 13 recorded 12: input p1-2
 effect write "{\"id\":\"amux-set-2\",\"jsonrpc\":\"2.0\",\"method\":\"session/set_config_option\",\"params\":{\"configId\":\"effort\",\"sessionId\":\"ses_e059d6076ffe3L6mwI2EULdC1G\",\"value\":\"high\"}}"
 effect reply p1-2 accepted
 ## 14 recorded 13: fact Rpc "{\"id\":\"amux-set-2\",\"jsonrpc\":\"2.0\",\"result\":{\"configOptions\":[{\"ca…
-snapshot settings model=opencode/deepseek-v4.1-flash-free effort=high permission=? mode=build
+snapshot settings model=opencode/deepseek-v4.1-flash-free effort=high permission=default mode=build
 snapshot IDLE queue=[] working_on=- at=1052 conversation=ses_e059d6076ffe3L6mwI2EULdC1G model_name="OpenCode/DeepSeek V4.1 Flash Free" sign_in=SIGNED_IN - background=? asks=[] context=? plan=?
 ## 16 recorded 15: input p1-3
 effect write "{\"id\":\"amux-set-3\",\"jsonrpc\":\"2.0\",\"method\":\"session/set_config_option\",\"params\":{\"configId\":\"mode\",\"sessionId\":\"ses_e059d6076ffe3L6mwI2EULdC1G\",\"value\":\"plan\"}}"
 effect reply p1-3 accepted
 ## 17 recorded 16: fact Rpc "{\"id\":\"amux-set-3\",\"jsonrpc\":\"2.0\",\"result\":{\"configOptions\":[{\"ca…
-snapshot settings model=opencode/deepseek-v4.1-flash-free effort=high permission=? mode=plan
+snapshot settings model=opencode/deepseek-v4.1-flash-free effort=high permission=default mode=plan
 snapshot IDLE queue=[] working_on=- at=1859 conversation=ses_e059d6076ffe3L6mwI2EULdC1G model_name="OpenCode/DeepSeek V4.1 Flash Free" sign_in=SIGNED_IN - background=? asks=[] context=? plan=?
 ## 19 recorded 18: input p1-4
 effect write "{\"id\":\"amux-set-4\",\"jsonrpc\":\"2.0\",\"method\":\"session/set_config_option\",\"params\":{\"configId\":\"mode\",\"sessionId\":\"ses_e059d6076ffe3L6mwI2EULdC1G\",\"value\":\"build\"}}"
 effect reply p1-4 accepted
 ## 21 recorded 20: fact Rpc "{\"id\":\"amux-set-4\",\"jsonrpc\":\"2.0\",\"result\":{}}"
-snapshot settings model=opencode/deepseek-v4.1-flash-free effort=high permission=? mode=build
+snapshot settings model=opencode/deepseek-v4.1-flash-free effort=high permission=default mode=build
 snapshot IDLE queue=[] working_on=- at=2663 conversation=ses_e059d6076ffe3L6mwI2EULdC1G model_name="OpenCode/DeepSeek V4.1 Flash Free" sign_in=SIGNED_IN - background=? asks=[] context=? plan=?
 ## 23 recorded 22: input p1-5
 effect reply p1-5 accepted

@@ -293,11 +293,11 @@ public struct NewAgent: View {
 
     private func modelPicker(_ agentId: String, _ view: SettingsView) -> some View {
         let current = view.models.first(where: \.current)?.displayName ?? unnamed
-        // The newest of each line, the provider's default said under it;
-        // the older versions it still serves in a submenu of their own.
+        // The newest of each line; the older versions it still serves in a
+        // submenu of their own.
         let item = { (offered: ModelChoice) in
             MenuItem(
-                title: offered.displayName, subtitle: offered.default ? String(localized: "Default") : nil,
+                title: offered.displayName,
                 chosen: offered.current
             ) {
                 act(.pick(agent: agentId, pick: .model(offered.value)))
@@ -336,24 +336,16 @@ public struct NewAgent: View {
             String(localized: "Permission"), id: "new-agent.permission", current: current, items: items)
     }
 
-    /// With none marked in force, as for an agent whose modes name no
-    /// normal one, nothing is picked and the agent starts in the mode its
-    /// own settings name.
     private func modePicker(_ agentId: String, _ view: SettingsView) -> some View {
-        var items = view.modes.filter { !$0.unlisted || $0.current }.map { mode in
+        let items = view.modes.filter { !$0.unlisted || $0.current }.map { mode in
             MenuItem(title: ChatWords.mode(mode), chosen: mode.current, disabled: mode.unlisted) {
                 act(.pick(agent: agentId, pick: .mode(mode.value)))
             }
         }
-        if !view.modes.contains(where: \.normal) {
-            items.insert(
-                MenuItem(title: ChatWords.agentsOwnMode, chosen: !view.modes.contains(where: \.current)) {
-                    act(.pick(agent: agentId, pick: .mode(nil)))
-                }, at: 0)
-        }
         return picker(
             String(localized: "Mode"), id: "new-agent.mode",
-            current: view.modes.first(where: \.current).map(ChatWords.mode) ?? ChatWords.agentsOwnMode,
+            current: view.modes.first(where: \.current).map(ChatWords.mode)
+                ?? view.modes.first.map(ChatWords.mode) ?? unnamed,
             items: items)
     }
 

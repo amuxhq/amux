@@ -15,11 +15,9 @@ use crate::support;
 
 const SEGMENTS: u64 = 1 << 20;
 
-/// What daemons here start with: nothing spawned, the experiment on.
+/// What daemons here start with: nothing spawned.
 fn suspending() -> Launch {
-    let mut launch = quiet_launch();
-    launch.experiments = settings::experiments::Enabled::of(&[&settings::experiments::SUSPENSION]);
-    launch
+    quiet_launch()
 }
 
 /// The agent's row, read beside the daemon.
@@ -311,14 +309,13 @@ async fn a_persons_input_met_by_a_suspension_wakes_the_agent_with_it() {
     napper.write_spec();
     napper.go_live();
     napper.answer_with(Answer::Reject(wire::Refusal::Exiting));
-    let mut launch = install.launch(
+    let launch = install.launch(
         "resumed",
         vec![
             support::text("awake"),
             provider_fakes::script::Step::TurnEnd,
         ],
     );
-    launch.experiments = settings::experiments::Enabled::of(&[&settings::experiments::SUSPENSION]);
     let daemon = install.start("boot-1", launch).await;
     let runtime = runtime(&daemon, &install);
     until_connected(&napper).await;
@@ -360,14 +357,13 @@ async fn a_persons_input_to_a_row_just_suspended_waits_for_the_process_to_go() {
     napper.go_live();
     // A closing process reads what it is sent and answers none of it.
     napper.freeze();
-    let mut launch = install.launch(
+    let launch = install.launch(
         "resumed",
         vec![
             support::text("awake"),
             provider_fakes::script::Step::TurnEnd,
         ],
     );
-    launch.experiments = settings::experiments::Enabled::of(&[&settings::experiments::SUSPENSION]);
     let daemon = install.start("boot-1", launch).await;
     let runtime = runtime(&daemon, &install);
     until_connected(&napper).await;
@@ -554,8 +550,7 @@ fn acp_program(install: &Install, id: &str, resumes: bool) -> node::agents::Agen
 async fn an_acp_agent_that_cannot_reopen_its_conversation_never_suspends() {
     let install = Install::new();
     let mut launch = install.launch("unused", Vec::new());
-    launch.experiments = settings::experiments::Enabled::of(&[&settings::experiments::SUSPENSION]);
-    launch.suspension.after = Duration::from_millis(300);
+    launch.agent.suspend_after = settings::SuspendAfter(Duration::from_millis(300));
     launch.agents = vec![
         acp_program(&install, "keeper", true),
         acp_program(&install, "forgetter", false),

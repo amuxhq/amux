@@ -364,7 +364,7 @@ fn marked_history() -> ClientSessionHistory {
         }],
         steer: false,
         sender: None,
-        experimental: Default::default(),
+        ..Default::default()
     };
     let snapshot = wire::Snapshot {
         revision: 5,

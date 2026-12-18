@@ -158,9 +158,10 @@ impl Installation {
     }
 
     /// Puts what changed in the settings into force: every profile's
-    /// repositories, remembered picks, name and the ACP agents it knows. Only
-    /// what changed since they were last applied moves, so what an embedder
-    /// gave a host at start stands until the person changes that setting.
+    /// repositories, remembered picks, name, agent lifecycle settings and the
+    /// ACP agents it knows. Only what changed since they were last applied
+    /// moves, so what an embedder gave a host at start stands until the person
+    /// changes that setting.
     ///
     /// The settings are read here, with `applied` held to the end, and not
     /// given by the caller: a caller that read them before another's change
@@ -168,7 +169,7 @@ impl Installation {
     pub(crate) fn apply(&self) {
         let mut last = self.applied.lock().unwrap();
         let config = &self.settings.current();
-        let (repositories, renamed, new_agent, agents) = {
+        let (repositories, renamed, new_agent, agents, agent) = {
             let new_agent = (last.new_agent != config.new_agent).then(|| config.new_agent.clone());
             // The next spawn or resume starts an agent's program as the
             // config says it now; a running one keeps the one it started.
@@ -179,6 +180,7 @@ impl Installation {
                 }
                 agents
             });
+            let agent = (last.agent != config.agent).then_some(config.agent);
             let repositories =
                 (last.repositories != config.repositories).then(|| config.repositories());
             let renamed = (last.host_name != config.host_name).then(|| {
@@ -187,7 +189,7 @@ impl Installation {
                 name
             });
             *last = config.clone();
-            (repositories, renamed, new_agent, agents)
+            (repositories, renamed, new_agent, agents, agent)
         };
         self.awake.keep_awake(config.keep_awake);
         let wanted = config.experiments.in_effect();
@@ -196,7 +198,12 @@ impl Installation {
             *was = wanted;
             moved
         });
-        if repositories.is_none() && renamed.is_none() && new_agent.is_none() && agents.is_none() {
+        if repositories.is_none()
+            && renamed.is_none()
+            && new_agent.is_none()
+            && agents.is_none()
+            && agent.is_none()
+        {
             return;
         }
         {
@@ -209,6 +216,9 @@ impl Installation {
             }
             if let Some(agents) = &agents {
                 launch.agents.clone_from(agents);
+            }
+            if let Some(agent) = agent {
+                launch.agent = agent;
             }
         }
         let runtimes: Vec<Arc<ProfileRuntime>> = self
@@ -228,6 +238,9 @@ impl Installation {
             }
             if let Some(agents) = &agents {
                 launch.agents.clone_from(agents);
+            }
+            if let Some(agent) = agent {
+                launch.agent = agent;
             }
             if new_agent.is_some() {
                 runtime.offers().remembered_changed(&launch);

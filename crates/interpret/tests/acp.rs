@@ -883,7 +883,7 @@ fn a_built_in_agents_known_modes_are_its_permissions() {
         .iter()
         .map(|permission| permission.value.as_str())
         .collect();
-    assert_eq!(permissions, ["default", "accept-edits"]);
+    assert_eq!(permissions, ["default", "accept-edits", "yolo"]);
     let modes: Vec<&str> = catalogue
         .modes
         .iter()
@@ -979,7 +979,12 @@ fn opencode_created_planning_starts_in_plan() {
         ),
     );
     let catalogue = published_catalogue(&opened.effects).expect("a catalogue");
-    assert!(catalogue.permissions.is_empty());
+    let permissions: Vec<&str> = catalogue
+        .permissions
+        .iter()
+        .map(|permission| permission.value.as_str())
+        .collect();
+    assert_eq!(permissions, ["default", "yolo"]);
     let modes: Vec<&str> = catalogue
         .modes
         .iter()
@@ -994,7 +999,7 @@ fn opencode_created_planning_starts_in_plan() {
             "result": {"configOptions": options("plan")}}),
         ),
     );
-    assert_eq!(said_settings(&planning), (None, Some("plan".into())));
+    assert_eq!(said_settings(&planning), some("default", "plan"));
 }
 
 /// Antigravity holds plan in the one ACP mode that holds its permission.
@@ -1037,7 +1042,7 @@ fn antigravity_goes_back_to_the_permission_it_planned_under() {
         .iter()
         .map(|permission| permission.value.as_str())
         .collect();
-    assert_eq!(permissions, ["default", "accept-edits", "auto"]);
+    assert_eq!(permissions, ["default", "accept-edits", "auto", "yolo"]);
     let modes: Vec<(&str, &str, bool)> = catalogue
         .modes
         .iter()
@@ -1701,7 +1706,7 @@ fn agy_models_output_lists_antigravitys_models() {
         .collect();
     assert_eq!(
         modes,
-        [("default", "Normal", false), ("plan", "Plan", false)]
+        [("default", "Normal", true), ("plan", "Plan", false)]
     );
     let permissions: Vec<(&str, bool)> = copy
         .permissions
@@ -1710,7 +1715,12 @@ fn agy_models_output_lists_antigravitys_models() {
         .collect();
     assert_eq!(
         permissions,
-        [("default", false), ("accept-edits", false), ("auto", false),]
+        [
+            ("default", true),
+            ("accept-edits", false),
+            ("auto", false),
+            ("yolo", false),
+        ]
     );
 }
 
@@ -1731,19 +1741,30 @@ fn opencode_models_output_lists_its_models() {
         ]
     );
     assert!(copy.models.iter().all(|model| model.efforts.is_empty()));
-    // OpenCode's modes are whether it plans: build or plan, neither a
-    // permission.
-    assert!(copy.permissions.is_empty());
+    let permissions: Vec<(&str, bool)> = copy
+        .permissions
+        .iter()
+        .map(|permission| (permission.value.as_str(), permission.normal))
+        .collect();
+    assert_eq!(permissions, [("default", true), ("yolo", false)]);
     let modes: Vec<(&str, &str, bool)> = copy
         .modes
         .iter()
         .map(|mode| (mode.value.as_str(), mode.display_name.as_str(), mode.normal))
         .collect();
-    assert_eq!(modes, [("build", "Normal", false), ("plan", "Plan", false)]);
+    assert_eq!(modes, [("build", "Normal", true), ("plan", "Plan", false)]);
     assert!(copy.commands.is_empty());
-    // An agent amux knows no modes of lists its models alone.
+    // An agent amux knows no modes of lists its models alongside explicit Ask/Yolo permissions.
     let added = interpret::acp::listed_catalogue("my-agent", "m1\n");
-    assert!(added.modes.is_empty() && added.permissions.is_empty());
+    assert!(added.modes.is_empty());
+    assert_eq!(
+        added
+            .permissions
+            .iter()
+            .map(|p| p.value.as_str())
+            .collect::<Vec<_>>(),
+        ["default", "yolo"]
+    );
 }
 
 /// Each built-in lists its models without a conversation its own way, and
@@ -3019,7 +3040,7 @@ fn outside_spec(prompt: Option<&str>) -> wire::AgentSpec {
                     text: text.into(),
                     ..Default::default()
                 }),
-                experimental: Default::default(),
+                ..Default::default()
             })),
             ..Default::default()
         }),
@@ -3249,4 +3270,176 @@ fn an_agent_that_cannot_copy_and_show_a_chat_continues_none() {
         );
         assert!(session_asks(&stepped.effects).is_empty());
     }
+}
+
+/// ACP Yolo adds native dangerous launch flags/env where supported, and
+/// live switching into Yolo auto-approves permission requests and records
+/// the permission pick.
+#[test]
+fn acp_yolo_launch_and_live_auto_approve() {
+    let yolo_spec = |provider: &str| {
+        let mut s = spec(provider);
+        s.config = Some(wire::EffectiveConfig {
+            settings: Some(wire::AgentSettings {
+                permission: Some("yolo".into()),
+                ..Default::default()
+            }),
+            ..Default::default()
+        });
+        s
+    };
+    assert!(
+        interpret::acp::launch_args(&yolo_spec("antigravity"))
+            .iter()
+            .any(|arg| arg == "--dangerously-skip-permissions")
+    );
+    assert_eq!(
+        interpret::acp::launch_env(&yolo_spec("opencode")),
+        vec![("OPENCODE_PERMISSION", r#"{"*":"allow"}"#)]
+    );
+
+    let (mut state, _) = Acp::initial(&spec("opencode"));
+    Acp::step(
+        &mut state,
+        rpc(serde_json::json!({
+            "jsonrpc": "2.0",
+            "id": interpret::acp::NEW_SESSION_REQUEST,
+            "result": {"sessionId": "s1", "configOptions": []}
+        })),
+    );
+    let enabled = Acp::step(
+        &mut state,
+        set(
+            "y1",
+            wire::acp_input::Of::Permission(wire::SetPermission {
+                value: "yolo".into(),
+            }),
+        ),
+    );
+    assert_eq!(
+        enabled
+            .step
+            .picked
+            .as_ref()
+            .and_then(|p| p.permission.as_deref()),
+        Some("yolo")
+    );
+    let asked = Acp::step(
+        &mut state,
+        rpc(serde_json::json!({
+            "jsonrpc": "2.0",
+            "id": "perm-1",
+            "method": "session/request_permission",
+            "params": {
+                "sessionId": "s1",
+                "toolCall": {"toolCallId": "c1", "title": "run bash"},
+                "options": [
+                    {"optionId": "allow-once", "name": "Allow once", "kind": "allow_once"},
+                    {"optionId": "reject-once", "name": "Deny", "kind": "reject_once"}
+                ]
+            }
+        })),
+    );
+    let written = writes(&asked.effects);
+    assert_eq!(
+        written.len(),
+        1,
+        "Yolo auto-approved the permission request"
+    );
+    assert_eq!(written[0]["id"], "perm-1");
+    assert_eq!(written[0]["result"]["outcome"]["optionId"], "allow-once");
+
+    // Launching OpenCode/Antigravity in Yolo injects a process-wide dangerous
+    // flag/env that cannot be downgraded mid-process: offer only Yolo and
+    // refuse downgrade attempts.
+    let (mut locked, _) = Acp::initial(&yolo_spec("opencode"));
+    let opened = Acp::step(
+        &mut locked,
+        rpc(serde_json::json!({
+            "jsonrpc": "2.0",
+            "id": interpret::acp::NEW_SESSION_REQUEST,
+            "result": {"sessionId": "s2", "configOptions": []}
+        })),
+    );
+    let perms: Vec<String> = published_catalogue(&opened.effects)
+        .expect("catalogue")
+        .permissions
+        .into_iter()
+        .map(|p| p.value)
+        .collect();
+    assert_eq!(perms, vec!["yolo"]);
+    let downgrade = Acp::step(
+        &mut locked,
+        set(
+            "d1",
+            wire::acp_input::Of::Permission(wire::SetPermission {
+                value: "default".into(),
+            }),
+        ),
+    );
+    assert!(refused(&downgrade.effects, "d1"));
+}
+
+/// Leaving plan mode on Antigravity restores its prior permission without
+/// overwriting the person's remembered permission preference.
+#[test]
+fn leaving_plan_mode_does_not_overwrite_remembered_permission() {
+    let (mut state, _) = Acp::initial(&spec("antigravity"));
+    Acp::step(
+        &mut state,
+        rpc(serde_json::json!({
+            "jsonrpc": "2.0",
+            "id": interpret::acp::NEW_SESSION_REQUEST,
+            "result": {
+                "sessionId": "s1",
+                "modes": {
+                    "currentModeId": "default",
+                    "availableModes": [
+                        {"id": "default", "name": "Default"},
+                        {"id": "accept-edits", "name": "Accept Edits"},
+                        {"id": "plan", "name": "Plan"}
+                    ]
+                }
+            }
+        })),
+    );
+    // Enter plan mode.
+    let enter = Acp::step(
+        &mut state,
+        set(
+            "m1",
+            wire::acp_input::Of::Mode(wire::SetMode {
+                value: "plan".into(),
+            }),
+        ),
+    );
+    let enter_id = writes(&enter.effects)[0]["id"].as_str().unwrap().to_owned();
+    Acp::step(
+        &mut state,
+        rpc(serde_json::json!({"jsonrpc": "2.0", "id": enter_id, "result": {}})),
+    );
+    // Leave plan mode -> should restore "default" WITHOUT emitting picked_permission.
+    let leave = Acp::step(
+        &mut state,
+        set(
+            "m2",
+            wire::acp_input::Of::Mode(wire::SetMode {
+                value: "default".into(),
+            }),
+        ),
+    );
+    let leave_id = writes(&leave.effects)[0]["id"].as_str().unwrap().to_owned();
+    let answered = Acp::step(
+        &mut state,
+        rpc(serde_json::json!({"jsonrpc": "2.0", "id": leave_id, "result": {}})),
+    );
+    assert!(
+        answered
+            .step
+            .picked
+            .as_ref()
+            .and_then(|p| p.permission.as_deref())
+            .is_none(),
+        "leaving plan mode must not emit picked_permission"
+    );
 }

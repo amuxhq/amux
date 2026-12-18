@@ -2,9 +2,7 @@
 //! repository then name, each on a branch named after it, made from what
 //! the creating folder has checked out.
 //!
-//! Without the workspaces experiment a worktree is made before its agent's
-//! row and never removed ([`GitBackend::make_for`]). With it, each worktree
-//! carries `amux-owner` in its private git directory
+//! Each worktree carries `amux-owner` in its private git directory
 //! (`<repository>/.git/worktrees/<name>/amux-owner`), holding the id of the
 //! host that made it: git removes the marker with the worktree, it is never
 //! part of the working tree, and it tells this host's worktrees apart from
@@ -15,7 +13,6 @@
 use std::path::{Path, PathBuf};
 
 use daemon_core::workspaces::{Key, Kind, Plan, PlanRefusal, Planned, Removal, Resolved};
-use git_facts::{Worktree, WorktreeError};
 use uuid::Uuid;
 
 use super::{Environment, Holder, Maker, canonical_beyond, delete_if_empty, git, refused};
@@ -43,21 +40,6 @@ impl GitBackend {
             host: host.to_string(),
             root: crate::plain_paths::plain(root),
         }
-    }
-
-    /// A new worktree of the repository `repository` is in, on a branch for
-    /// `agent_name`, made from what `repository` has checked out: what a
-    /// create in a new worktree does without the workspaces experiment,
-    /// before the agent exists. It carries no owner marker.
-    pub async fn make_for(
-        &self,
-        repository: &Path,
-        agent_name: &str,
-    ) -> Result<Worktree, WorktreeError> {
-        let main = git_facts::repository(repository)
-            .await?
-            .ok_or_else(|| WorktreeError::NotARepository(repository.to_owned()))?;
-        git_facts::add_worktree(repository, &self.destination(&main, agent_name), agent_name).await
     }
 
     /// Whether `path` (canonical) is under the folder these worktrees are
@@ -114,6 +96,15 @@ impl Maker for GitBackend {
                     ),
                 )
             })?;
+        if git(folder, &["rev-parse", "--verify", "--quiet", "HEAD"]).is_err() {
+            return Err(refused(
+                wire::ErrorCode::FailedPrecondition,
+                format!(
+                    "{} has no commits yet to start a new workspace from",
+                    folder.display()
+                ),
+            ));
+        }
         if git(folder, &["check-ref-format", "--branch", name]).is_err() {
             return Err(refused(
                 wire::ErrorCode::FailedPrecondition,

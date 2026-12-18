@@ -898,10 +898,13 @@ mod tests {
             ends(SUB_TWO, ExitCause::Finished),
         ]);
         // The journal stops without saying why: the daemon's cause is the
-        // host's and its live subagent's.
+        // host's and its live subagent's, recorded once the causeless grace passes.
         rig.step(Input::ControlClosed {
             agent: HOST,
             ended: Ended::Exited,
+        });
+        rig.step(Input::Timer {
+            id: crate::TimerId::Grace(HOST),
         });
         let host = rig.row(HOST).unwrap();
         let sub = rig.row(SUB).unwrap();
@@ -953,6 +956,9 @@ mod tests {
         rig.step(Input::ControlClosed {
             agent: HOST,
             ended: Ended::Exited,
+        });
+        rig.step(Input::Timer {
+            id: crate::TimerId::Grace(HOST),
         });
         assert_eq!(rig.row(SUB).unwrap().lifecycle, Lifecycle::Exited as i32);
 

@@ -690,11 +690,6 @@ struct CorePageView: View {
                 kind: .notTheDevice,
                 title: String(localized: "\(address) isn’t on \(device)"),
                 detail: String(localized: "Previews only reach addresses on \(device)."))
-        case .tunnelsOff:
-            PreviewFailure(
-                kind: .tunnelsOff,
-                title: String(localized: "Previews are turned off on \(device)"),
-                detail: String(localized: "Enable tunnels in amux on \(device) to open previews."))
         case .unreachable:
             PreviewFailure(
                 kind: .unreachable,
@@ -719,7 +714,6 @@ struct CorePageView: View {
         case .nothingListening: .server
         case .unreachable: .offline
         case .planLapsed: .cloud
-        case .tunnelsOff: .settings
         case .notTheDevice: .shieldAlert
         case .failed: .triangleAlert
         }

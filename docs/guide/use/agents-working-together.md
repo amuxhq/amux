@@ -88,9 +88,9 @@ Grok or one you added yourself, can only start subagents of its own kind,
 with its own permission. An agent with no permission settings amux knows,
 such as OpenCode or Grok, can only be started as a subagent by an agent that
 may do anything without asking, such as Claude in `bypassPermissions`. You
-can still change a subagent's permission yourself afterwards. The model and
-effort an agent picks for a subagent apply to that subagent only, and never
-change the defaults you've chosen.
+can still change a subagent's permission yourself afterwards. The model,
+effort and permission an agent picks for a subagent apply to that subagent
+only, and never change the defaults you've chosen.
 
 An agent can also start a subagent from a copy of its own conversation, so
 the subagent knows everything the agent knew so far. That works for a Claude
@@ -132,16 +132,15 @@ Settling or deleting an agent does the same to its subagents, and to their
 subagents in turn, on every device. A subagent on a device that's offline
 follows as soon as that device is back.
 
-With the `workspaces` experiment on, deleting the last agent in a worktree
-amux made removes the worktree too. Before you confirm, the terminal and the
-iPhone and Mac apps ask the agent's device what the delete takes with it,
-and say they're checking until it answers. When the worktree goes, they say
-so, with how many files have uncommitted changes and what becomes of its
-branch: it keeps its commits, or, when it has none that another branch
-doesn't hold, it goes too, so a branch you've merged elsewhere goes.
-Confirming discards the changes they named. If the device can't be asked,
-they say so, and a worktree with changes stays. A
-worktree whose changes weren't shown to you stays on disk, no longer amux's,
-and so does one you delete from an older app or with `amux rm` without
-`--discard-changes`. A worktree that other agents still use stays until the
-last of them goes; its subagents count as going with it.
+Deleting the last agent in a worktree amux made removes the worktree too.
+Before you confirm, the terminal and the iPhone and Mac apps ask the agent's
+device what the delete takes with it, and say they're checking until it
+answers. When the worktree goes, they say so, with how many files have
+uncommitted changes and what becomes of its branch: it keeps its commits,
+or, when it has none that another branch doesn't hold, it goes too, so a
+branch you've merged elsewhere goes. Confirming discards the changes they
+named. If the device can't be asked, they say so, and a worktree with
+changes stays. A worktree whose changes weren't shown to you stays on disk,
+no longer amux's, and so does one you delete from an older app or with
+`amux rm` without `--discard-changes`. A worktree that other agents still
+use stays until the last of them goes; its subagents count as going with it.

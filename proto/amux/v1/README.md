@@ -117,7 +117,7 @@ The shapes of experiments, features shipped while their shape still moves,
 are `amux.experimental` (`crates/wire/proto/amux/experimental/`), outside
 these promises too. They travel as bytes in the `experimental` maps that
 amux.v1 messages carry at field 1000, each entry keyed by the experiment's
-version (`workspaces/1`); the maps are promised, their entries are not. An
+version (e.g. `sample/1`); the maps are promised, their entries are not. An
 experiment's service is a host service in `amux.experimental` with the
 experiment's version in its name, served only by a host that runs the
 experiment. See [the wire](../../../docs/WIRE.md#experiments).

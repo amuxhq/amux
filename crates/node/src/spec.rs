@@ -97,8 +97,8 @@ pub fn resolve(kind: Kind, provider: &str, settings: &AgentSettings, args: &[Str
     }
 }
 
-/// A person's model or effort pick, for the host to start later agents of
-/// its program on. None leaves that setting as it was.
+/// A person's model, effort or permission pick, for the host to start later
+/// agents of its program on. None leaves that setting as it was.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Picked {
     pub kind: Kind,
@@ -106,15 +106,16 @@ pub struct Picked {
     pub provider: String,
     pub model: Option<String>,
     pub effort: Option<String>,
+    pub permission: Option<String>,
 }
 
 impl Picked {
-    /// A pick worth keeping: a model or effort of an agent with a kind and
-    /// a provider. An ACP agent's are kept by its id; never its mode, whose
-    /// default is the agent's own.
+    /// A pick worth keeping: a model, effort or permission of an agent with a
+    /// kind and a provider. An ACP agent's are kept by its id; never its mode.
     fn worth_keeping(self) -> Option<Self> {
         let kept = self.kind != Kind::Unspecified && !self.provider.is_empty();
-        (kept && (self.model.is_some() || self.effort.is_some())).then_some(self)
+        (kept && (self.model.is_some() || self.effort.is_some() || self.permission.is_some()))
+            .then_some(self)
     }
 
     /// The pick an agent's program took, as its journal says, if it is one
@@ -127,25 +128,29 @@ impl Picked {
             provider: provider.to_owned(),
             model: taken.model.clone(),
             effort: taken.effort.clone(),
+            permission: taken.permission.clone(),
         }
         .worth_keeping()
     }
 }
 
 /// The pick a creation asks the host to keep, if it asks: its model with
-/// `remember_model`, its effort with `remember_effort`.
+/// `remember_model`, its effort with `remember_effort`, its permission with
+/// `remember_permission`.
 pub fn picked_at_creation(
     kind: Kind,
     provider: &str,
     settings: &AgentSettings,
     remember_model: bool,
     remember_effort: bool,
+    remember_permission: bool,
 ) -> Option<Picked> {
     Picked {
         kind,
         provider: provider.to_owned(),
         model: settings.model.clone().filter(|_| remember_model),
         effort: settings.effort.clone().filter(|_| remember_effort),
+        permission: settings.permission.clone().filter(|_| remember_permission),
     }
     .worth_keeping()
 }
@@ -191,11 +196,11 @@ pub fn with_remembered(
     if filled.model.is_none() && !named("--model") {
         filled.model.clone_from(&defaults.model);
     }
+    let starting = filled
+        .model
+        .clone()
+        .or_else(|| offered.and_then(|catalogue| catalogue.new_agent.as_ref()?.model.clone()));
     if filled.effort.is_none() && !named("--effort") {
-        let starting = filled
-            .model
-            .clone()
-            .or_else(|| offered.and_then(|catalogue| catalogue.new_agent.as_ref()?.model.clone()));
         let entry = starting.as_deref().and_then(|starting| {
             offered?
                 .models
@@ -206,6 +211,26 @@ pub fn with_remembered(
             entry.is_none_or(|entry| entry.efforts.is_empty() || entry.efforts.contains(value))
         };
         filled.effort = defaults.effort.clone().filter(taken);
+    }
+    if filled.permission.is_none()
+        && !named("--permission-mode")
+        && !args
+            .iter()
+            .any(|arg| arg == "--dangerously-skip-permissions")
+    {
+        let taken = |value: &String| {
+            offered.is_none_or(|catalogue| {
+                catalogue.permissions.is_empty()
+                    || catalogue.permissions.iter().any(|perm| {
+                        perm.value == *value
+                            && (perm.models.is_empty()
+                                || starting
+                                    .as_deref()
+                                    .is_none_or(|model| perm.models.iter().any(|m| m == model)))
+                    })
+            })
+        };
+        filled.permission = defaults.permission.clone().filter(taken);
     }
     filled
 }
@@ -311,25 +336,15 @@ pub fn build(launch: &Launch, at: Incarnation<'_>) -> Result<AgentSpec, Registry
         fork: at.fork,
         // The create reads it, off the async workers.
         checkout: None,
-        experimental: experimental(launch, parentless),
+        // A child already ends itself after its work, so only parentless
+        // agents suspend when idle.
+        suspend_after_ms: if parentless {
+            launch.agent.suspend_after.after_ms()
+        } else {
+            0
+        },
+        experimental: BTreeMap::new(),
     })
-}
-
-/// What experiments tell the agent process, each under its version, while
-/// it is on: for suspension, how long an agent without a parent waits with
-/// nothing to do before it suspends. A child already ends itself after its
-/// work, so it is told nothing.
-fn experimental(launch: &Launch, parentless: bool) -> BTreeMap<String, Vec<u8>> {
-    let mut map = BTreeMap::new();
-    if parentless && launch.experiments.is_on(&settings::experiments::SUSPENSION) {
-        wire::experimental::SUSPENSION.put(
-            &mut map,
-            &wire::experimental::SuspensionSpec {
-                after_ms: launch.suspension.after_ms(),
-            },
-        );
-    }
-    map
 }
 
 fn millis(secs: u64) -> u32 {
@@ -452,12 +467,12 @@ mod tests {
     }
 
     /// Only an agent without a parent is told when to suspend, and only
-    /// while the experiment is on: off, the spec is what it always was.
+    /// An agent without a parent gets `[agent] suspend_after` (0 when off);
+    /// a child never suspends.
     #[test]
-    fn an_agent_without_a_parent_is_told_when_to_suspend_while_the_experiment_is_on() {
+    fn an_agent_without_a_parent_is_told_when_to_suspend() {
         use std::time::Duration;
 
-        use settings::experiments::{Enabled, SUSPENSION};
         let resolved = resolve(Kind::Claude, "claude", &AgentSettings::NONE, &[]);
         let spec = |launch: &Launch, parent: Option<AgentRef>| {
             build(
@@ -478,23 +493,13 @@ mod tests {
             )
             .unwrap()
         };
-        let mut launch = Launch {
-            experiments: Enabled::of(&[&SUSPENSION]),
-            ..Launch::default()
-        };
-        launch.suspension.after = Duration::from_secs(300);
+        let mut launch = Launch::default();
+        launch.agent.suspend_after = settings::SuspendAfter(Duration::from_secs(300));
         let parentless = spec(&launch, None);
-        assert_eq!(
-            wire::experimental::SUSPENSION.get(&parentless.experimental),
-            Some(wire::experimental::SuspensionSpec { after_ms: 300_000 })
-        );
-        assert!(
-            spec(&launch, Some(AgentRef::default()))
-                .experimental
-                .is_empty()
-        );
-        launch.experiments = Enabled::none();
-        assert!(spec(&launch, None).experimental.is_empty());
+        assert_eq!(parentless.suspend_after_ms, 300_000);
+        assert_eq!(spec(&launch, Some(AgentRef::default())).suspend_after_ms, 0);
+        launch.agent.suspend_after = settings::SuspendAfter::OFF;
+        assert_eq!(spec(&launch, None).suspend_after_ms, 0);
     }
 
     /// A launch that knows one ACP agent, `mine`, whose program is in a
@@ -631,6 +636,7 @@ mod tests {
             settings::NewAgentDefaults {
                 model: Some("sonnet".into()),
                 effort: Some("xhigh".into()),
+                permission: Some("auto".into()),
             },
         );
         remembered.set(
@@ -638,6 +644,7 @@ mod tests {
             settings::NewAgentDefaults {
                 model: Some("anthropic/sonnet".into()),
                 effort: Some("high".into()),
+                permission: Some("yolo".into()),
             },
         );
         remembered
@@ -700,20 +707,32 @@ mod tests {
 
     #[test]
     fn only_a_marked_creation_keeps_its_picks() {
-        let chosen = settings(Some("sonnet"), Some("high"), None, None);
-        let picked =
-            |kind, model, effort| picked_at_creation(kind, "claude", &chosen, model, effort);
-        assert_eq!(picked(Kind::Claude, false, false), None);
+        let chosen = settings(Some("sonnet"), Some("high"), Some("auto"), None);
+        let picked = |kind, model, effort, permission| {
+            picked_at_creation(kind, "claude", &chosen, model, effort, permission)
+        };
+        assert_eq!(picked(Kind::Claude, false, false, false), None);
         assert_eq!(
-            picked(Kind::Claude, true, false),
+            picked(Kind::Claude, true, false, false),
             Some(Picked {
                 kind: Kind::Claude,
                 provider: "claude".into(),
                 model: Some("sonnet".into()),
                 effort: None,
+                permission: None,
             })
         );
-        assert_eq!(picked(Kind::Unspecified, true, true), None);
+        assert_eq!(
+            picked(Kind::Claude, false, false, true),
+            Some(Picked {
+                kind: Kind::Claude,
+                provider: "claude".into(),
+                model: None,
+                effort: None,
+                permission: Some("auto".into()),
+            })
+        );
+        assert_eq!(picked(Kind::Unspecified, true, true, true), None);
     }
 
     #[test]
@@ -727,14 +746,15 @@ mod tests {
         let other = with_remembered("gemini", &AgentSettings::NONE, &[], &remembered(), None);
         assert!(other.is_none());
 
-        let chosen = settings(Some("anthropic/opus"), None, None, Some("plan"));
+        let chosen = settings(Some("anthropic/opus"), None, Some("yolo"), Some("plan"));
         assert_eq!(
-            picked_at_creation(Kind::Acp, "opencode", &chosen, true, true),
+            picked_at_creation(Kind::Acp, "opencode", &chosen, true, true, true),
             Some(Picked {
                 kind: Kind::Acp,
                 provider: "opencode".into(),
                 model: Some("anthropic/opus".into()),
                 effort: None,
+                permission: Some("yolo".into()),
             })
         );
     }

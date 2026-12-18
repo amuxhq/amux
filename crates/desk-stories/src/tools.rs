@@ -12,20 +12,12 @@ use app_core::terminals::{
 };
 use app_desk::{DeskCore, DeskIntent, Shows, ToolsAct, ToolsView};
 use app_test::TestApp;
-use app_world::{Ask, Experiment, Step, Terminal, Tool, ToolClass, World, experiments};
+use app_world::{Ask, Step, Terminal, Tool, ToolClass, World};
 use serde_json::json;
 use ui_format::FileLink;
 use wire::{ErrorCode, ErrorReason};
 
 use crate::desk::{Desk, Screens};
-
-/// What the agent's device runs in every story but one: its workspaces'
-/// pages can be previewed, and it runs terminals.
-const EVERYTHING: [&Experiment; 3] = [
-    &experiments::WORKSPACES,
-    &experiments::TUNNELS,
-    &experiments::TERMINALS,
-];
 
 /// The port the proxy on the person's Mac listens on.
 const PROXY_PORT: u16 = 49152;
@@ -39,12 +31,12 @@ pub fn write(screens: &Screens) {
 // --- the world ---------------------------------------------------------------
 
 /// The person at their Mac, with the chat open of an agent that runs on
-/// build-box, which runs `running`, and works in `folder` there, with these
-/// files in it. build-box's shells show nothing until a story prints their
-/// prompt, so each draws a prompt of its own.
-fn at_the_mac(running: &[&'static Experiment], name: &str, folder: &Folder) -> Desk {
+/// build-box and works in `folder` there, with these files in it.
+/// build-box's shells show nothing until a story prints their prompt, so
+/// each draws a prompt of its own.
+fn at_the_mac(name: &str, folder: &Folder) -> Desk {
     let mut w = World::new(1);
-    let build_box = w.machine_running("build-box", running);
+    let build_box = w.machine("build-box");
     let mac = w.machine("Ada's MacBook Pro");
     w.pair(build_box, mac);
     let at = folder.name;
@@ -142,14 +134,14 @@ async fn reconnect_after_cut() {
 
 /// The agent that found why the relay test fails now and then, after the
 /// turn in which it changed the test.
-fn relay_flake(running: &[&'static Experiment]) -> Desk {
+fn relay_flake() -> Desk {
     let test = "crates/relay/tests/reconnect.rs";
     let amux = Folder {
         name: "amux",
         files: &[(test, RECONNECT_BEFORE)],
         branch: Some("relay-flake"),
     };
-    let mut desk = at_the_mac(running, "relay-flake", &amux);
+    let mut desk = at_the_mac("relay-flake", &amux);
     desk.say("The relay test fails about one run in twenty on CI. Can you find out why?");
     desk.studio.write(&format!("amux/{test}"), RECONNECT_AFTER);
     desk.agent_does(&[
@@ -201,7 +193,7 @@ const LOGO: &str = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" heigh
 
 /// The agent that fixed the orders page, its dev server running on
 /// build-box, which serves its pages.
-fn orders(running: &[&'static Experiment]) -> Desk {
+fn orders() -> Desk {
     let site = Folder {
         name: "site",
         files: &[
@@ -212,7 +204,7 @@ fn orders(running: &[&'static Experiment]) -> Desk {
         ],
         branch: None,
     };
-    let mut desk = at_the_mac(running, "fix-orders", &site);
+    let mut desk = at_the_mac("fix-orders", &site);
     desk.say("The orders page shows last week's totals. Can you find out why?");
     desk.agent_does(&[
         text("I'll start the dev server and look at the page."),
@@ -300,7 +292,7 @@ fn failed_page(
     refused: Option<wire::Error>,
     problem: fn(&str) -> PageProblem,
 ) {
-    let mut desk = orders(&EVERYTHING);
+    let mut desk = orders();
     follow(&mut desk, "http://localhost:5173/orders");
     let proxy = listening(&mut desk);
     let url = going_to(&desk);
@@ -336,7 +328,7 @@ fn refused(code: ErrorCode, said: &str) -> Option<wire::Error> {
 }
 
 fn browser(screens: &Screens) {
-    let mut desk = orders(&EVERYTHING);
+    let mut desk = orders();
     on_a_page(&mut desk, "/orders");
     assert_eq!(page(&desk).address, "localhost:5173/orders");
     let kind = &page(&desk).kind;
@@ -364,7 +356,7 @@ fn browser(screens: &Screens) {
     assert_eq!(page(&desk).notice.as_deref(), Some("127.0.0.1:8000"));
     desk.write(screens, "browser.notice");
 
-    let mut desk = orders(&EVERYTHING);
+    let mut desk = orders();
     let link = FileLink::whole("report.html");
     let open = FilesAct::Open { link, aside: false };
     desk.go(Act::Files(FilesOf::Agent(desk.chat.clone()), open));
@@ -387,12 +379,6 @@ fn browser(screens: &Screens) {
     });
     failed_page(
         screens,
-        "browser.tunnels-off",
-        refused(ErrorCode::Unimplemented, "tunnels are off"),
-        |_| PageProblem::TunnelsOff,
-    );
-    failed_page(
-        screens,
         "browser.not-the-device",
         refused(ErrorCode::PermissionDenied, "not this device"),
         |host| PageProblem::NotTheDevice {
@@ -409,7 +395,7 @@ fn browser(screens: &Screens) {
         },
     );
 
-    let mut desk = orders(&EVERYTHING);
+    let mut desk = orders();
     tool(&mut desk, ToolsAct::Browser);
     assert_eq!(page(&desk).go, None);
     assert_eq!(page(&desk).address, "");
@@ -426,19 +412,13 @@ fn started_there(desk: &mut Desk, command: &str) {
 }
 
 fn tools(screens: &Screens) {
-    let mut desk = relay_flake(&EVERYTHING);
+    let mut desk = relay_flake();
     tool(&mut desk, ToolsAct::Toggle);
     assert_eq!(tabs(&desk), [Shows::Choosing]);
     assert!(matches!(tools_view(&desk).previews, Offer::Ready(_)));
     desk.write(screens, "tools.page");
 
-    let mut desk = relay_flake(&[&experiments::WORKSPACES, &experiments::TERMINALS]);
-    tool(&mut desk, ToolsAct::Toggle);
-    assert_eq!(tabs(&desk), [Shows::Choosing]);
-    assert!(matches!(tools_view(&desk).previews, Offer::Disabled(_)));
-    desk.write(screens, "tools.page-no-browser");
-
-    let mut desk = relay_flake(&EVERYTHING);
+    let mut desk = relay_flake();
     started_there(&mut desk, "npm run dev");
     started_there(&mut desk, "cargo watch -x check");
     tool(&mut desk, ToolsAct::Open(Shows::Review));
@@ -447,7 +427,7 @@ fn tools(screens: &Screens) {
     assert_eq!(terminals(&desk).shells.len(), 2);
     desk.write(screens, "tools.new-tab");
 
-    let mut desk = orders(&EVERYTHING);
+    let mut desk = orders();
     tool(&mut desk, ToolsAct::Open(Shows::Files));
     on_a_page(&mut desk, "/");
     let paths = [
@@ -472,7 +452,7 @@ fn tools(screens: &Screens) {
 
     // The tools have the window when the agent asks: its question brings
     // the chat back, and the person gives the tools the window again.
-    let mut desk = relay_flake(&EVERYTHING);
+    let mut desk = relay_flake();
     let (_, shell) = open_terminal(&mut desk);
     shell.prints(PROMPT);
     drawn(&mut desk);
@@ -854,12 +834,12 @@ fn sized_there(desk: &mut Desk) -> TestApp<DeskCore> {
 }
 
 fn terminal_stories(screens: &Screens) {
-    let mut desk = relay_flake(&EVERYTHING);
+    let mut desk = relay_flake();
     idle(&mut desk);
     assert_eq!(terminal_screen(&desk).state, TerminalState::Live);
     desk.write(screens, "terminal.idle");
 
-    let mut desk = relay_flake(&EVERYTHING);
+    let mut desk = relay_flake();
     running(&mut desk);
     assert_eq!(terminals(&desk).shells[0].command, "cargo test --workspace");
     desk.write(screens, "terminal.running");
@@ -870,7 +850,7 @@ fn terminal_stories(screens: &Screens) {
     assert!(matches!(take, Offer::Ready(_)));
     desk.write(screens, "terminal.sized-elsewhere");
 
-    let mut desk = relay_flake(&EVERYTHING);
+    let mut desk = relay_flake();
     let view = failed(&mut desk);
     assert_eq!(terminals(&desk).shells[0].exit_code, Some(101));
     desk.write(screens, "terminal.failed");
@@ -901,7 +881,7 @@ fn terminal_stories(screens: &Screens) {
     assert_eq!(chips(&desk), 0, "it was sent");
     desk.write(screens, "terminal.sent");
 
-    let mut desk = relay_flake(&EVERYTHING);
+    let mut desk = relay_flake();
     failed(&mut desk);
     let (studio, here) = (desk.studio, desk.here);
     desk.w.cut(studio, here);
@@ -912,7 +892,7 @@ fn terminal_stories(screens: &Screens) {
     // A shell that nothing marks a prompt of, told to exit: as it never
     // stood at a prompt the app knew of, its tab stays, with its last
     // screen.
-    let mut desk = relay_flake(&EVERYTHING);
+    let mut desk = relay_flake();
     let (_, shell) = open_terminal(&mut desk);
     shell.prints("\x1b[1;34mamux\x1b[0m \x1b[35mmellow-trout\x1b[0m \x1b[32m❯\x1b[0m exit\r\n");
     shell.exits(0);
@@ -922,22 +902,22 @@ fn terminal_stories(screens: &Screens) {
     assert!(matches!(screen.new, Offer::Ready(_)));
     desk.write(screens, "terminal.exited");
 
-    let mut desk = relay_flake(&EVERYTHING);
+    let mut desk = relay_flake();
     full_screen(&mut desk);
     assert!(terminal_screen(&desk).alt_screen);
     desk.write(screens, "terminal.full-screen");
 
-    let mut desk = relay_flake(&EVERYTHING);
+    let mut desk = relay_flake();
     powerline(&mut desk);
     assert_eq!(terminals(&desk).shells[0].exit_code, Some(0));
     desk.write(screens, "terminal.powerline");
 
-    let mut desk = relay_flake(&EVERYTHING);
+    let mut desk = relay_flake();
     palette(&mut desk);
     assert_eq!(terminals(&desk).shells[0].command, "./colours");
     desk.write(screens, "terminal.palette");
 
-    let mut desk = relay_flake(&EVERYTHING);
+    let mut desk = relay_flake();
     let cannot = Some("no such file /bin/fish");
     desk.studio.fails_to_start_terminals(cannot);
     open_view(&mut desk);

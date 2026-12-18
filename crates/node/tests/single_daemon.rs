@@ -1531,6 +1531,9 @@ async fn retention_sweep() {
     // The synthetic agent ignores Stop, and a stop's deadline runs on the
     // test's clock: it goes first, on its own.
     big.die().await;
+    let grace = daemon_core::CAUSELESS_GRACE_MS as i64;
+    clock.armed(agent_dir::Clock::now_ms(&clock) + grace).await;
+    clock.advance(grace);
     until("big's exit", || async {
         let live = runtime.live();
         (!live.contains(&big.id))

@@ -687,6 +687,71 @@ pub(super) fn has_execute_bit(_meta: &Metadata) -> bool {
     false
 }
 
+pub(super) fn stage_file(
+    src: &Path,
+    _exec_cache: Option<&Path>,
+    dst: &Path,
+    _executable: bool,
+) -> io::Result<()> {
+    if fs::hard_link(src, dst).is_ok() {
+        return Ok(());
+    }
+    fs::copy(src, dst)?;
+    Ok(())
+}
+
+pub(super) fn set_readonly_mode(_path: &Path, _executable: bool) -> io::Result<()> {
+    Ok(())
+}
+
+pub(super) fn create_symlink(target: &Path, link: &Path) -> io::Result<()> {
+    // REAPI symlinks use forward slashes; Windows resolves native separators.
+    let target_str = target.to_string_lossy();
+    let normalized = if target_str.contains('/') {
+        PathBuf::from(target_str.replace('/', "\\"))
+    } else {
+        target.to_owned()
+    };
+    let resolved = link
+        .parent()
+        .map(|parent| parent.join(&normalized))
+        .unwrap_or_else(|| normalized.clone());
+    if resolved.is_dir() {
+        std::os::windows::fs::symlink_dir(&normalized, link)
+    } else {
+        std::os::windows::fs::symlink_file(&normalized, link)
+    }
+}
+
+pub(super) fn remove_work_dir(dir: &Path) -> io::Result<()> {
+    if !dir.exists() {
+        return Ok(());
+    }
+    clear_readonly_tree(dir);
+    remove_dir_all(dir)
+}
+
+fn clear_readonly_tree(path: &Path) {
+    let Ok(meta) = fs::symlink_metadata(path) else {
+        return;
+    };
+    if meta.file_type().is_symlink() {
+        return;
+    }
+    let mut perms = meta.permissions();
+    if perms.readonly() {
+        perms.set_readonly(false);
+        let _ = fs::set_permissions(path, perms);
+    }
+    if meta.is_dir() {
+        if let Ok(entries) = fs::read_dir(path) {
+            for entry in entries.flatten() {
+                clear_readonly_tree(&entry.path());
+            }
+        }
+    }
+}
+
 // The root's volume ----------------------------------------------------------------
 
 pub(super) fn volume_supports_root(path: &Path) -> io::Result<VolumeCheck> {

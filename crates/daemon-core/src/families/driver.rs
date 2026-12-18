@@ -210,12 +210,9 @@ impl Daemon {
         self.record_exit(row, stopped, out)
     }
 
-    /// The daemon has been asked to stop: under the suspension experiment
-    /// it records no more exits from here on.
+    /// The daemon has been asked to stop: it records no more exits from here on.
     pub(crate) fn daemon_stopping(&mut self) {
-        if self.options.suspension {
-            self.families.stopping = true;
-        }
+        self.families.stopping = true;
     }
 
     /// Whether the agent's causeless end waits out its grace first; arms it
@@ -228,7 +225,6 @@ impl Daemon {
         out: &mut Vec<Output>,
     ) -> bool {
         let starting = self.doing(agent) == Some(&Doing::Starting);
-        let suspension = self.options.suspension;
         let Some(process) = self.families.processes.get_mut(&agent) else {
             return false;
         };
@@ -242,12 +238,7 @@ impl Daemon {
             row.is_some_and(|row| row.lifecycle == Lifecycle::Live as i32 && shutdown_like(row));
         // A stop the daemon asked for, or a start that failed, is no news
         // a shutdown could get ahead of.
-        if !suspension
-            || *ended != Ended::Exited
-            || process.stopping.is_some()
-            || starting
-            || !causeless
-        {
+        if *ended != Ended::Exited || process.stopping.is_some() || starting || !causeless {
             return false;
         }
         process.grace = Some(false);
@@ -262,7 +253,7 @@ impl Daemon {
     /// it is continued.
     pub(super) fn gone(&self, ended: &Ended, process: &Process, row: Option<&AgentRow>) -> Gone {
         let live = row.filter(|row| row.lifecycle == Lifecycle::Live as i32);
-        let restarted = *ended == Ended::Away && self.options.suspension && self.options.rebooted;
+        let restarted = *ended == Ended::Away && self.options.rebooted;
         // One the person closed was on its way out; it has no turn to carry
         // on and nothing may wake it: a restart that came between the close
         // and the end of a suspension it met leaves it so.
@@ -375,8 +366,7 @@ impl Daemon {
                 }
             }
             Some(
-                Doing::Worktree { .. }
-                | Doing::Planning { .. }
+                Doing::Planning { .. }
                 | Doing::Making { .. }
                 | Doing::AwaitLaunch { .. }
                 | Doing::AwaitUnlock { .. }
@@ -468,8 +458,7 @@ impl Daemon {
         let Some((agent, doing)) = self.families.lanes.iter().find_map(|(agent, lane)| {
             let doing = &lane.current.as_ref()?.doing;
             let waits = match doing {
-                Doing::Worktree { job: waiting, .. }
-                | Doing::Planning { job: waiting, .. }
+                Doing::Planning { job: waiting, .. }
                 | Doing::AwaitUnlock { job: waiting, .. }
                 | Doing::AwaitSpec { job: waiting, .. }
                 | Doing::Removing { job: waiting } => *waiting == job,
@@ -484,9 +473,6 @@ impl Daemon {
             return false;
         };
         match doing {
-            Doing::Worktree { create, name, .. } => {
-                self.worktree_made(agent, create, name, result, out)
-            }
             Doing::Planning {
                 create,
                 name,

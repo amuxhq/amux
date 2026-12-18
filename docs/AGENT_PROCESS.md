@@ -295,10 +295,9 @@ that arrives while such an agent is exiting is answered `REFUSAL_EXITING`,
 and the daemon then treats it as exited and resumes it if the sender is its
 parent. See [agent tools](AGENT_TOOLS.md) for families.
 
-An agent without a parent ends itself only under the `suspension`
-experiment, whose daemon writes a delay into its spec
-(`AgentSpec.experimental["suspension/1"]`, from `[experiments.suspension]
-after`, 30 minutes unless set). The delay counts from the start of the
+An agent without a parent ends itself after the delay its daemon writes into
+its spec (`AgentSpec.suspend_after_ms`, from `agent.suspend_after`, 30 minutes
+unless set; `0` / `off` disables). The delay counts from the start of the
 agent's **idle stretch**. Idle is `Running` with no turn, nothing queued or
 pending, every child's last report taken, no provider subagent running
 (Claude's or Codex's own, which would die with the provider), and
@@ -347,18 +346,16 @@ When the timer fires the exit is the ordinary graceful one with cause
 `SUSPENDED`: there is no turn to cut short and nothing running in the
 background. A message arriving as it exits is refused `REFUSAL_EXITING`, as
 for a one-shot agent. An agent setup brings in suspends the same way at its
-first idle, whether or not the experiment is on
-([a chat from outside amux](#a-chat-from-outside-amux)). A provider subagent has no process or spec of its
-own, so it never suspends; its parent suspends only once none runs.
+first idle ([a chat from outside amux](#a-chat-from-outside-amux)). A provider
+subagent has no process or spec of its own, so it never suspends; its parent
+suspends only once none runs.
 
 ### A suspended agent on its host
 
 The daemon leaves a suspended agent's row **live**, phase idle, with
 `SUSPENDED` on it, so a paired host or client of any build sees an idle agent:
 none stops its children, and none holds its reports as owed to an exited
-parent. Only the agent's own host knows it has no process, and handles it so
-whether or not the experiment is on, since switching it off stops only new
-suspensions:
+parent. Only the agent's own host knows it has no process, and handles it so:
 
 - the start's sweep leaves such a row as it is;
 - any message resumes it, with the message as the new incarnation's first
@@ -389,22 +386,21 @@ suspensions:
 - it is no awake member of its workspace while it has no process, and a
   resume takes the workspace's claim before it launches;
 
-A child's report is for one incarnation of its parent. Under the experiment
-the parent's host keeps, in `exp_suspension_1_runs`, the incarnation each of
-its agents' current run began at: a resume of a suspended agent continues
-the run, any other resume starts a new one, and a report for the run's first
-incarnation or a later one counts. Without an entry only the current
-incarnation's report counts. The child's host drops a report itself only
-when the parent's host is no longer paired; whatever its copy of the parent
-says, the report goes to the parent's host, which alone knows whether the
-parent was suspended or stopped, and which answers that the incarnation is
-gone when its run is, or when the parent has exited.
+A child's report is for one incarnation of its parent. The parent's host keeps,
+in `agents.run_incarnation`, the incarnation each of its agents' current run
+began at: a resume of a suspended agent continues the run, any other resume
+starts a new one, and a report for the run's first incarnation or a later one
+counts. The child's host drops a report itself only when the parent's host is
+no longer paired; whatever its copy of the parent says, the report goes to the
+parent's host, which alone knows whether the parent was suspended or stopped,
+and which answers that the incarnation is gone when its run is, or when the
+parent has exited.
 
 ### A restart of the machine
 
 Nothing is written at shutdown, so a clean shutdown, a power cut and a crash
-are the same; the next start decides, from each agent's journal, under the
-experiment. When its sweep finds an agent's process gone, its journal giving
+are the same; the next start decides, from each agent's journal. When its sweep
+finds an agent's process gone, its journal giving
 no cause, and the machine booted since the daemon before (the boot id in
 `<data_dir>/generation`), it decides as below. A shutdown can end the
 provider before the agent process, and then the journal does give a cause,
@@ -930,7 +926,7 @@ holds its pipe. `amux agent` exits 0 whatever the cause; 1 means it could not st
 |---|---|---|
 | Grace after the daemon leaves | 5 minutes | `agent.grace_secs` in settings, copied into the spec's `grace_ms`; 5 minutes if the spec leaves it unset |
 | Drain deadline for an orphaned ask | 5 minutes | `agent.drain_secs`, copied into `drain_ms`; the same 5 minutes if the spec leaves it unset |
-| Idle before an agent without a parent suspends, counted from its idle stretch's start and never before its idle compaction settles | 30 minutes, while the `suspension` experiment is on | `[experiments.suspension] after`, copied into the spec's `experimental["suspension/1"]`; never without that entry |
+| Idle before an agent without a parent suspends, counted from its idle stretch's start and never before its idle compaction settles | 30 minutes (`off` / `0` disables) | `agent.suspend_after`, copied into `AgentSpec.suspend_after_ms` |
 | Facts ring size, across its two segments | 4 MiB | `agent.facts_ring_mib`, copied into `facts_ring_bytes` |
 | A step of the agent's core, before it asks for a dump | 10 ms | the spec's `step_budget_micros` (`Launch.agent_step_budget_micros`, not a configuration key); `StepBudget::AGENT` in `agent-core` if the spec leaves it zero |
 | Journal segment size | 1 MiB | `JOURNAL_SEGMENT_BYTES` in `lib.rs` |

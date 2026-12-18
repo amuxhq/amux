@@ -14,7 +14,7 @@ use app_core::terminals::TerminalsAct;
 use app_core::{Act, FieldId, Tool};
 use app_phone::{PhoneChanges, PhoneConfig, PhoneCore, PhoneIntent, PhonePage, PhoneScreen, Tab};
 use app_test::TestApp;
-use app_world::{Ask, Machine, Step, Tool as Run, ToolClass, World, experiments};
+use app_world::{Ask, Machine, Step, Tool as Run, ToolClass, World};
 use ui_format::FileLink;
 use wire::ByteKey;
 
@@ -231,12 +231,7 @@ struct VisitPocket {
 impl VisitPocket {
     fn new(config: PhoneConfig) -> Self {
         let mut w = World::new(1);
-        let running = [
-            &experiments::TERMINALS,
-            &experiments::WORKSPACES,
-            &experiments::TUNNELS,
-        ];
-        let studio = w.machine_running("Studio", &running);
+        let studio = w.machine("Studio");
         let phone = w.phone("Phone");
         w.pair(phone, studio);
         let app = w.attach_with::<PhoneCore>(phone, config);

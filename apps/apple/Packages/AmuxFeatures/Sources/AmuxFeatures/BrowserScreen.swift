@@ -230,7 +230,6 @@ public struct BrowserScreen: View {
         case .nothingListening: .server
         case .unreachable: .offline
         case .planLapsed: .cloud
-        case .tunnelsOff: .settings
         case .notTheDevice: .shieldAlert
         case .failed: .triangleAlert
         }

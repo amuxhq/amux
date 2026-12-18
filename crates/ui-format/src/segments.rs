@@ -96,7 +96,7 @@ impl AttachmentView {
             name: without_direction_controls(&blob.name),
             ..blob.clone()
         };
-        let capture = || wire::experimental::TERMINAL_CAPTURE.get(&attachment.experimental);
+        let capture = || attachment.terminal_capture.clone();
         match &attachment.of {
             Some(Of::File(blob)) if let Some(capture) = capture() => AttachmentView::Terminal(
                 TerminalCard::of(capture, &blob.name, None, Some(named(blob))),

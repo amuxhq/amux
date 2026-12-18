@@ -18,7 +18,6 @@ use node::{
     Caller, CatalogueError, ServeError, blobs, changes, crashes, create, drafts, files, own_agents,
     pairing, relay, reviews, usage,
 };
-use settings::experiments;
 
 use crate::carry::{Answering, Written};
 use crate::here::Here;
@@ -159,9 +158,6 @@ pub(crate) fn answer(here: Here, who: Caller, request: Request, written: Written
         }
         Request::PutBlob(request) => carried!(PutBlob, blobs::put(&here, &who, *request)),
         Request::PreviewDelete(request) => {
-            if !here.shell.runs(&experiments::WORKSPACES) {
-                return one(async { Err(no_such_service()) });
-            }
             carried!(
                 PreviewDelete,
                 changes::preview_delete(&here, &who, *request)

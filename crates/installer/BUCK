@@ -16,5 +16,6 @@ amux_rust_library(
 amux_rust_test(
     name = "install",
     deps = DEPS + TEST_DEPS,
+    labels = ["platform"],
     binaries = True,
 )

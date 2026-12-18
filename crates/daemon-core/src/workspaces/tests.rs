@@ -4,9 +4,9 @@
 
 use std::collections::BTreeSet;
 
-use prost::Message as _;
 use store::{AgentKey, AgentRow, Sqlite};
 use wire::{AgentSpec, Envelope, ExitCause, Lifecycle};
+use workspace_core::View;
 
 use super::*;
 use crate::families::{Create, Ended};
@@ -26,32 +26,27 @@ struct Rig {
 }
 
 fn store() -> Sqlite {
-    let mut store = Sqlite::open_in_memory(OWN).expect("a store opens");
-    store
-        .settle_experiments(&[VERSION])
-        .expect("the experiments settle");
-    store
+    Sqlite::open_in_memory(OWN).expect("a store opens")
 }
 
-fn daemon(store: Sqlite, on: bool, dir: &tempfile::TempDir) -> Daemon {
+fn daemon(store: Sqlite, dir: &tempfile::TempDir) -> Daemon {
     Daemon::new(
         store,
         StartOptions {
             generation: 1,
             agents: dir.path().to_path_buf(),
-            workspaces: on,
             budget: crate::StepBudget::UNLIMITED,
             ..StartOptions::default()
         },
     )
 }
 
-/// A daemon running the experiment over `store`, its start done with no
-/// workspace this host made left over.
+/// A daemon over `store`, its start done with no workspace this host made
+/// left over.
 fn rig_over(store: Sqlite) -> Rig {
     let dir = tempfile::tempdir().expect("a temporary directory");
     let mut rig = Rig {
-        daemon: daemon(store, true, &dir),
+        daemon: daemon(store, &dir),
         next_call: 0,
         _dir: dir,
     };
@@ -153,8 +148,12 @@ impl Rig {
             .unwrap()
     }
 
-    fn entry(&self, agent: AgentId) -> wire::experimental::AgentWorkspace {
-        entry_of(&self.row(agent).expect("its row")).expect("its workspace on the row")
+    fn view(&self, agent: AgentId) -> View {
+        self.daemon
+            .workspaces()
+            .core()
+            .view_of(member(agent))
+            .expect("its workspace in the core")
     }
 
     /// Creates `agent` in a new wt tree at `path`, made and claimed, its
@@ -243,11 +242,19 @@ fn a_create_in_a_new_workspace_answers_with_its_row_and_starts_once_made_and_cla
     let answered = answer_of(&out, call).expect("answered once the row is written");
     assert_eq!(answered.folder, path, "its final folder");
     assert_eq!(answered.name, "fix-2");
-    let entry = wire::experimental::WORKSPACE
-        .get(&answered.experimental)
-        .expect("the answer carries the workspace");
-    assert!(entry.creating && entry.made_by_amux, "{entry:?}");
-    assert_eq!(entry.root, path);
+    assert!(
+        answered.experimental.is_empty(),
+        "no experimental workspace entry on the wire"
+    );
+    let view = rig.view(LEAD);
+    assert!(view.creating && view.made_here, "{view:?}");
+    assert_eq!(view.workspace.id, path);
+    assert!(
+        rig.daemon
+            .store
+            .is_creating(&AgentKey::new(OWN, LEAD.0))
+            .unwrap()
+    );
     assert!(
         spawned(&out, LEAD).is_none(),
         "nothing starts before it is made"
@@ -293,7 +300,13 @@ fn a_create_in_a_new_workspace_answers_with_its_row_and_starts_once_made_and_cla
             result: Ok(()),
         },
     );
-    assert!(!rig.entry(LEAD).creating);
+    assert!(!rig.view(LEAD).creating);
+    assert!(
+        !rig.daemon
+            .store
+            .is_creating(&AgentKey::new(OWN, LEAD.0))
+            .unwrap()
+    );
     assert!(spawned(&out, LEAD).is_none(), "it waits for its claim");
     let (claim, _) = rig.job(&out, |job| matches!(job, WorkspaceJob::TakeClaim { .. }));
 
@@ -327,9 +340,12 @@ fn a_create_in_a_new_workspace_answers_with_its_row_and_starts_once_made_and_cla
 
     // Its last awake member gone, the claim goes; the stop waits for the
     // start it follows, then is asked for once nothing else holds the tree.
-    let out = rig.step(Input::ControlClosed {
+    rig.step(Input::ControlClosed {
         agent: LEAD,
         ended: Ended::Exited,
+    });
+    let out = rig.step(Input::Timer {
+        id: crate::TimerId::Grace(LEAD),
     });
     assert_eq!(
         workspace_jobs(&out),
@@ -434,10 +450,7 @@ fn an_agent_in_an_existing_folder_launches_at_once_and_deleting_the_last_member_
     let (_, out) = rig.call(request);
     let (_, workspace) = spawned(&out, MATE).expect("a worktree needs no claim");
     assert_eq!(workspace, Some(git.clone()));
-    assert_eq!(
-        rig.entry(MATE).kind,
-        wire::experimental::WorkspaceKind::Git as i32
-    );
+    assert_eq!(rig.view(MATE).workspace.kind, Kind::Git);
     assert!(
         workspace_jobs(&out).is_empty(),
         "a worktree has no hooks: {out:#?}"
@@ -446,6 +459,9 @@ fn an_agent_in_an_existing_folder_launches_at_once_and_deleting_the_last_member_
     rig.step(Input::ControlClosed {
         agent: MATE,
         ended: Ended::Exited,
+    });
+    rig.step(Input::Timer {
+        id: crate::TimerId::Grace(MATE),
     });
 
     let (_, out) = rig.call(ClientRequest::DeleteAgent {
@@ -506,6 +522,9 @@ fn two_members(rig: &mut Rig) -> Key {
         rig.step(Input::ControlClosed {
             agent,
             ended: Ended::Exited,
+        });
+        rig.step(Input::Timer {
+            id: crate::TimerId::Grace(agent),
         });
     }
     git
@@ -615,7 +634,7 @@ fn a_restarted_daemon_resolves_its_agents_running_first_then_sweeps_what_it_made
         store.put_agent(&row).unwrap();
     }
     let mut rig = Rig {
-        daemon: daemon(store, true, &dir),
+        daemon: daemon(store, &dir),
         next_call: 0,
         _dir: dir,
     };
@@ -671,7 +690,7 @@ fn a_restarted_daemon_resolves_its_agents_running_first_then_sweeps_what_it_made
     assert!(workspace_jobs(&out).contains(&WorkspaceJob::Start {
         workspace: tree.clone()
     }));
-    assert_eq!(rig.entry(MATE).root, tree.id);
+    assert_eq!(rig.view(MATE).workspace.id, tree.id);
 
     rig.done(
         ids[1],
@@ -698,10 +717,7 @@ fn a_restarted_daemon_resolves_its_agents_running_first_then_sweeps_what_it_made
             discard: false
         }]
     );
-    assert_eq!(
-        rig.entry(IDLE).kind,
-        wire::experimental::WorkspaceKind::Folder as i32
-    );
+    assert_eq!(rig.view(IDLE).workspace.kind, Kind::Folder);
 }
 
 #[test]
@@ -715,21 +731,10 @@ fn a_daemon_restarted_while_it_made_a_workspace_ends_that_agent_as_could_not_sta
             "/trees/shop/fix",
         ))
         .unwrap();
-    let creating = to_entry(
-        &View {
-            workspace: wt_tree("/trees/shop/fix"),
-            made_here: true,
-            creating: true,
-            problem: None,
-        },
-        &OWN,
-    );
-    let mut map = wire::experimental::Map::new();
-    wire::experimental::WORKSPACE.put(&mut map, &creating);
-    assert!(store.set_experimental(&key, &map).unwrap());
+    assert!(store.set_creating(&key, true).unwrap());
     let dir = tempfile::tempdir().unwrap();
     let mut rig = Rig {
-        daemon: daemon(store, true, &dir),
+        daemon: daemon(store, &dir),
         next_call: 0,
         _dir: dir,
     };
@@ -743,7 +748,7 @@ fn a_daemon_restarted_while_it_made_a_workspace_ends_that_agent_as_could_not_sta
 }
 
 #[test]
-fn a_hook_that_fails_or_an_environment_that_does_not_load_is_shown_on_the_agent() {
+fn a_hook_that_fails_or_an_environment_that_does_not_load_is_tracked_on_the_workspace() {
     let mut rig = rig();
     let path = "/trees/shop/lead";
     rig.launched_in_new_tree(LEAD, "lead", path);
@@ -752,7 +757,7 @@ fn a_hook_that_fails_or_an_environment_that_does_not_load_is_shown_on_the_agent(
         problem: Some("its environment did not load: .wt.toml: bad".into()),
     });
     assert!(
-        rig.entry(LEAD)
+        rig.view(LEAD)
             .problem
             .is_some_and(|problem| problem.contains("did not load")),
         "{out:#?}"
@@ -761,78 +766,33 @@ fn a_hook_that_fails_or_an_environment_that_does_not_load_is_shown_on_the_agent(
         agent: LEAD,
         problem: None,
     });
-    assert_eq!(rig.entry(LEAD).problem, None, "a later load clears it");
+    assert_eq!(rig.view(LEAD).problem, None, "a later load clears it");
 }
 
 #[test]
-fn without_the_experiment_a_new_worktree_is_made_before_the_row_as_before() {
+fn a_replica_row_carries_its_origins_experimental_entries() {
     let dir = tempfile::tempdir().unwrap();
-    let mut rig = Rig {
-        daemon: daemon(store(), false, &dir),
-        next_call: 0,
-        _dir: dir,
+    let mut daemon = daemon(store(), &dir);
+    let agent = wire::Agent {
+        host_id: b"far-host-0000000".to_vec(),
+        agent_id: b"theirs".to_vec(),
+        name: "far".into(),
+        lifecycle: Lifecycle::Live as i32,
+        experimental: [("sample/1".to_owned(), b"opaque".to_vec())].into(),
+        ..wire::Agent::default()
     };
-    rig.step(Input::Swept);
-    let (_, out) = rig.call(create(LEAD, Some("fix"), true, "/src/shop"));
-    assert!(
-        out.iter().any(|output| matches!(
-            output,
-            Output::Job {
-                op: Job::MakeWorktree { .. },
-                ..
-            }
-        )),
-        "{out:#?}"
-    );
-    assert!(workspace_jobs(&out).is_empty());
-    assert!(rig.row(LEAD).is_none());
-    // An agent in an existing folder starts at once, in no workspace.
-    let (_, out) = rig.call(create(MATE, Some("mate"), false, "/src/shop"));
-    assert_eq!(spawned(&out, MATE).unwrap().1, None);
-    assert!(rig.row(MATE).unwrap().experimental.is_empty());
-}
-
-#[test]
-fn a_replica_row_carries_its_origins_entry_whether_or_not_the_experiment_runs() {
-    let entry = to_entry(
-        &View {
-            workspace: wt_tree("/trees/shop/far"),
-            made_here: true,
-            creating: false,
-            problem: None,
-        },
-        &OWN,
-    )
-    .encode_to_vec();
-    for on in [true, false] {
-        let dir = tempfile::tempdir().unwrap();
-        let store = if on {
-            store()
-        } else {
-            Sqlite::open_in_memory(OWN).expect("a store opens")
-        };
-        let mut daemon = daemon(store, on, &dir);
-        let agent = wire::Agent {
-            host_id: b"far-host-0000000".to_vec(),
-            agent_id: b"theirs".to_vec(),
-            name: "far".into(),
-            lifecycle: Lifecycle::Live as i32,
-            experimental: [(VERSION.to_owned(), entry.clone())].into(),
-            ..wire::Agent::default()
-        };
-        let mut out = Vec::new();
-        daemon.put_replica_row(&agent, &mut out).unwrap();
-        let held = daemon
-            .store
-            .agent(&AgentKey::new(
-                agent.host_id.clone(),
-                agent.agent_id.clone(),
-            ))
-            .unwrap()
-            .unwrap();
-        let served = crate::serve::to_wire(&held);
-        assert_eq!(served.experimental[VERSION], entry, "running it: {on}");
-    }
+    let mut out = Vec::new();
+    daemon.put_replica_row(&agent, &mut out).unwrap();
+    let held = daemon
+        .store
+        .agent(&AgentKey::new(
+            agent.host_id.clone(),
+            agent.agent_id.clone(),
+        ))
+        .unwrap()
+        .unwrap();
+    let served = crate::serve::to_wire(&held);
+    assert_eq!(served.experimental["sample/1"], b"opaque");
 }
 
 #[test]
@@ -869,7 +829,7 @@ fn a_restarted_daemon_makes_no_provider_subagent_a_member_of_its_parents_workspa
     });
     store.put_agents(&[lead, sub]).unwrap();
     let mut rig = Rig {
-        daemon: daemon(store, true, &dir),
+        daemon: daemon(store, &dir),
         next_call: 0,
         _dir: dir,
     };
@@ -887,11 +847,17 @@ fn a_restarted_daemon_makes_no_provider_subagent_a_member_of_its_parents_workspa
         },
     );
 
-    assert_eq!(rig.entry(LEAD).root, tree.id);
+    assert_eq!(rig.view(LEAD).workspace.id, tree.id);
     assert_eq!(
         rig.daemon.workspaces().core().members(&tree),
         vec![member(LEAD)],
         "the subagent is no member"
     );
-    assert_eq!(entry_of(&rig.row(SUB).unwrap()), None);
+    assert!(
+        rig.daemon
+            .workspaces()
+            .core()
+            .view_of(member(SUB))
+            .is_none()
+    );
 }

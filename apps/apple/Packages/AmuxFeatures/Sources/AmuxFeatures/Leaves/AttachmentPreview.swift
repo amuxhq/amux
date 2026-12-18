@@ -20,7 +20,7 @@ extension View {
     /// player, where the preview embedded in a page of ours stays blank; any
     /// other file keeps the system's preview under a bar of ours, which
     /// takes the pull.
-    func attachmentPreview(_ url: Binding<URL?>) -> some View {
+    public func attachmentPreview(_ url: Binding<URL?>) -> some View {
         background(AttachmentPresenter(url: url))
     }
 }
@@ -38,18 +38,36 @@ private struct AttachmentPresenter: UIViewControllerRepresentable {
         return host
     }
 
+    private static func topmostPresenter(from host: UIViewController) -> UIViewController {
+        var top = host.view.window?.rootViewController ?? host
+        while let presented = top.presentedViewController,
+            !(presented is AttachmentViewer),
+            !presented.isBeingDismissed
+        {
+            top = presented
+        }
+        return top
+    }
+
     func updateUIViewController(_ host: UIViewController, context: Context) {
-        let shown = host.presentedViewController as? AttachmentViewer
+        let presenter = Self.topmostPresenter(from: host)
+        let shown = presenter.presentedViewController as? AttachmentViewer
         switch (url, shown) {
         case (let url?, nil):
+            guard presenter.presentedViewController == nil else {
+                let binding = $url
+                DispatchQueue.main.async { binding.wrappedValue = nil }
+                return
+            }
             let viewer = AttachmentViewer(url: url, design: design, size: dynamicTypeSize)
             viewer.closed = { [binding = $url] in binding.wrappedValue = nil }
-            host.present(viewer, animated: true)
+            presenter.present(viewer, animated: true)
         case (let url?, let viewer?) where url != viewer.url:
-            viewer.dismiss(animated: false)
             let next = AttachmentViewer(url: url, design: design, size: dynamicTypeSize)
             next.closed = { [binding = $url] in binding.wrappedValue = nil }
-            host.present(next, animated: false)
+            viewer.dismiss(animated: false) {
+                presenter.present(next, animated: false)
+            }
         case (nil, let viewer?) where !viewer.isBeingDismissed:
             viewer.dismiss(animated: true)
         default:
@@ -60,7 +78,9 @@ private struct AttachmentPresenter: UIViewControllerRepresentable {
     /// The view that held the binding went, so nothing can put the viewer
     /// away any more: it goes with it.
     static func dismantleUIViewController(_ host: UIViewController, coordinator: ()) {
-        host.presentedViewController?.dismiss(animated: false)
+        if let viewer = topmostPresenter(from: host).presentedViewController as? AttachmentViewer {
+            viewer.dismiss(animated: false)
+        }
     }
 }
 

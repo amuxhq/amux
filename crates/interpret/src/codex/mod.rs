@@ -1378,6 +1378,7 @@ impl State {
                 self.approval = Some(named.approval_policy.to_owned());
                 self.sandbox = Some(named.sandbox.to_owned());
                 self.reviewer = Some(named.approvals_reviewer.to_owned());
+                emit.picked_permission(set.value.clone());
                 self.overrides.permission = Some(set.value);
                 self.shared.accept(emit, &id, false);
             }

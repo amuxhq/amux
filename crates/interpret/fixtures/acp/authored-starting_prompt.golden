@@ -11,8 +11,9 @@ effect write "{\"id\":\"agent-session\",\"jsonrpc\":\"2.0\",\"method\":\"session
 ## 4 fact {"channel":"rpc","json":{"id":"agent-session","jsonrpc":"2.0","result":{"sessionId":"s1"}}}
 effect session "s1"
 effect write "{\"id\":\"amux-prompt-696e697469616c\",\"jsonrpc\":\"2.0\",\"method\":\"session/prompt\",\"params\":{\"prompt\":[{\"text\":\"Review the parser.\",\"type\":\"text\"}],\"sessionId\":\"s1\"}}"
-effect catalogue e3b0c442 models=[] commands=0 permissions=[] modes=[]
-snapshot catalogue e3b0c442
+effect catalogue 15d3cf8d models=[] commands=0 permissions=[default,yolo] modes=[]
+snapshot catalogue 15d3cf8d
+snapshot settings model=? effort=? permission=default mode=?
 snapshot WORKING queue=[] working_on=- at=1800000002000 conversation=s1 model_name=? sign_in=SIGNED_IN - background=? asks=[] context=? plan=?
 ## 5 tick 1800000003000
 ## 6 fact {"channel":"rpc","json":{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s1","update":{"content":{"text":"The parser looks right.","type":"text"},"sessionUpdate":"agent_message_chunk"}}}}

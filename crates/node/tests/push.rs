@@ -255,6 +255,8 @@ async fn a_push_is_sent_once_due_to_who_wants_it_and_an_answer_or_delete_cancels
     let asked = rig.rows().await;
     assert_eq!(asked.len(), 1);
     agent.die().await;
+    let grace = daemon_core::CAUSELESS_GRACE_MS as i64;
+    rig.advance_to(3 * DELAY + grace).await;
     until("the death to replace the row", || async {
         let rows = rig.rows().await;
         (rows.len() == 1 && rows != asked)
@@ -264,7 +266,7 @@ async fn a_push_is_sent_once_due_to_who_wants_it_and_an_answer_or_delete_cancels
     .await
     .unwrap();
     rig.note(format!("the agent dies: outbox {:?}", rig.rows().await));
-    rig.advance_to(4 * DELAY).await;
+    rig.advance_to(4 * DELAY + grace).await;
     until("news of the death", || async {
         let sent = rig.pushes.sent().len();
         (sent == 2)

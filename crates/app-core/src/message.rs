@@ -267,6 +267,21 @@ impl Message {
         })
     }
 
+    /// Bytes of a file currently held in this draft (e.g. a New Agent image
+    /// attachment before any chat session exists), by content hash.
+    pub fn blob(&self, hash: &[u8]) -> Option<std::sync::Arc<[u8]>> {
+        self.files
+            .values()
+            .find_map(|attached| match &attached.state {
+                State::Here(file) | State::Storing(_, file) | State::Unstored(file)
+                    if file.hash.as_slice() == hash =>
+                {
+                    Some(file.bytes.clone())
+                }
+                _ => None,
+            })
+    }
+
     /// Stores what was read with the agent, and hears how that went. With no
     /// agent yet, files wait here.
     pub fn store(&mut self, with: Option<&ChatId>, cx: &mut Cx<'_>) -> Option<NotAttached> {

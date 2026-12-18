@@ -84,11 +84,24 @@ fn stories() -> Vec<(&'static str, Tell<PhoneJourney>)> {
     stories
 }
 
-/// Runs the named stories, the phone's own with `native`, or every story
-/// written here, one after another on the leased golden simulator, or with
-/// `device` on the phone plugged into this Mac.
-pub(crate) fn run(native: bool, device: bool, named: Vec<String>) -> ExitCode {
-    let wanted = match selected(native, named) {
+/// Curated fast iPhone smoke subset for the daily `iphone` platform gate:
+/// covers LAN pairing, live chat + permission decision, Local Network
+/// permission + URL link handoff, APNs background wake, and QUIC/TLS 0-RTT
+/// session resumption.
+pub(crate) const SMOKE: [&str; 5] = [
+    "reach-host",
+    "conversation-decision-claude",
+    "local-network",
+    "push-wake",
+    "resume",
+];
+
+/// Runs the named stories, the phone's own with `native`, the fast smoke
+/// subset with `smoke`, or every story written here, one after another on
+/// the leased golden simulator, or with `device` on the phone plugged into
+/// this Mac.
+pub(crate) fn run(native: bool, smoke: bool, device: bool, named: Vec<String>) -> ExitCode {
+    let wanted = match selected(native, smoke, named) {
         Ok(wanted) => wanted,
         Err(error) => {
             eprintln!("{error}");
@@ -153,9 +166,9 @@ pub(crate) fn run(native: bool, device: bool, named: Vec<String>) -> ExitCode {
 }
 
 /// The stories a run tells: the phone's own with `native` (those the
-/// manifest declares for the phone and no other client), else those named,
-/// else every story written here.
-fn selected(native: bool, named: Vec<String>) -> Result<Vec<String>, String> {
+/// manifest declares for the phone and no other client), the fast smoke
+/// subset with `smoke`, else those named, else every story written here.
+fn selected(native: bool, smoke: bool, named: Vec<String>) -> Result<Vec<String>, String> {
     let include_quarantined = super::run_quarantined();
     let quarantined: std::collections::HashSet<String> = if include_quarantined || !named.is_empty()
     {
@@ -173,6 +186,8 @@ fn selected(native: bool, named: Vec<String>) -> Result<Vec<String>, String> {
             .filter(|story| story.clients == ["phone"])
             .map(|story| story.id)
             .collect()
+    } else if smoke {
+        SMOKE.iter().map(|id| (*id).to_owned()).collect()
     } else if named.is_empty() {
         stories().iter().map(|(id, _)| (*id).to_owned()).collect()
     } else {
@@ -1815,11 +1830,6 @@ fn desk_away(drawn: &Drawn) -> bool {
     drawn.label("chat.header") == "desk · away" && drawn.value("chat.header") == "detached"
 }
 
-/// The open chat's last line says its agent ended while amux was stopped.
-fn stopped_with_amux(drawn: &Drawn) -> bool {
-    drawn.label("chat.exited") == "Ended while amux was stopped"
-}
-
 /// The story reads the chat's own rows (`replies`) and head, never any
 /// label on screen: the fleet under the chat still reports its elements,
 /// and its row for the agent shows the agent's last words.
@@ -1968,16 +1978,16 @@ fn leave_and_recover<D: Driver>(journey: &mut D) -> Proved {
         },
         None,
     )?;
-    // A restored drive has no running processes, so the rebuilt chat reads
-    // the agent stopped: it swaps in under the rows on screen, which never
-    // leave in between.
+    // A restored drive has no running processes: an idle agent stays live
+    // (suspended) across the reboot while the rebuilt chat swaps in under
+    // the rows on screen, which never leave in between.
     let deadline = Instant::now() + Duration::from_secs(60);
     loop {
         let drawn = journey.elements()?;
         if replies(&drawn, FIRST) == 0 || replies(&drawn, THIRD) == 0 {
             return Err("rows left the screen during the Reset".to_owned());
         }
-        if stopped_with_amux(&drawn) {
+        if current(&drawn) && drawn.enabled("chat.field") {
             break;
         }
         if Instant::now() > deadline {
@@ -1990,7 +2000,7 @@ fn leave_and_recover<D: Driver>(journey: &mut D) -> Proved {
         .actions
         .push("the rows stayed on screen until the rebuilt chat swapped in".to_owned());
     reopen(journey, &keeper, |drawn| {
-        replies(drawn, THIRD) > 0 && stopped_with_amux(drawn)
+        replies(drawn, THIRD) > 0 && current(drawn)
     })?;
     journey.screen("after-reset", &["chat.row.turn-line"])?;
     Ok(vec![
@@ -4331,22 +4341,30 @@ mod tests {
     #[test]
     fn native_runs_exactly_the_stories_declared_for_the_phone_alone() {
         assert_eq!(
-            selected(true, Vec::new()),
+            selected(true, false, Vec::new()),
             Ok(NATIVE.map(str::to_owned).to_vec())
+        );
+    }
+
+    #[test]
+    fn smoke_runs_the_curated_native_smoke_subset() {
+        assert_eq!(
+            selected(false, true, Vec::new()),
+            Ok(SMOKE.map(str::to_owned).to_vec())
         );
     }
 
     #[test]
     fn names_run_those_and_nothing_runs_every_story() {
         assert_eq!(
-            selected(false, vec!["reach-host".to_owned()]),
+            selected(false, false, vec!["reach-host".to_owned()]),
             Ok(vec!["reach-host".to_owned()])
         );
         assert_eq!(
-            selected(false, Vec::new()),
+            selected(false, false, Vec::new()),
             Ok(stories().iter().map(|(id, _)| (*id).to_owned()).collect())
         );
-        assert!(selected(false, vec!["no-such-story".to_owned()]).is_err());
+        assert!(selected(false, false, vec!["no-such-story".to_owned()]).is_err());
     }
 
     #[test]

@@ -320,8 +320,9 @@ fun NewAgentPage(
                                 AmuxInsetHairline()
                                 NewAgentFieldRow(
                                     label = stringResource(R.string.new_agent_mode_label),
-                                    value = settings.modes.firstOrNull { it.current }?.let(ChatWords::mode)
-                                        ?: stringResource(R.string.new_agent_own_mode),
+                                    value = (settings.modes.firstOrNull { it.current }
+                                        ?: settings.modes.firstOrNull())?.let(ChatWords::mode)
+                                        ?: unnamed,
                                     monoValue = false,
                                     isLargeText = largeText,
                                     showChevron = true,
@@ -428,7 +429,6 @@ fun NewAgentPage(
                     )
                 }
                 NewAgentPicker.Model -> {
-                    val defaultModel = stringResource(R.string.chat_settings_default_model)
                     ChoicePickerSheetContent(
                         title = stringResource(R.string.new_agent_model_label),
                         options = settings?.models.orEmpty().map {
@@ -439,7 +439,7 @@ fun NewAgentPage(
                                 current = it.current,
                                 warn = false,
                                 enabled = true,
-                                badge = if (it.default) defaultModel else null,
+                                badge = null,
                                 older = it.older,
                             )
                         },
@@ -448,14 +448,13 @@ fun NewAgentPage(
                     )
                 }
                 NewAgentPicker.Effort -> {
-                    val defaultLabel = stringResource(R.string.new_agent_effort_default)
                     ChoicePickerSheetContent(
                         title = stringResource(R.string.new_agent_effort_label),
                         options = settings?.efforts.orEmpty().map {
                             PickerOptionUi(
                                 value = it.value,
                                 title = ChatWords.effort(it.value),
-                                detail = if (it.default) defaultLabel else "",
+                                detail = "",
                                 current = it.current,
                                 warn = false,
                                 enabled = true,

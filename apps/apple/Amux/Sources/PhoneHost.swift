@@ -28,6 +28,8 @@ final class PhoneHost {
 
     private(set) var phase: Phase = .starting
     private(set) var failedMessage: String?
+    /// File currently presented in the full-screen attachment preview viewer.
+    var previewURL: URL?
 
     @ObservationIgnored let mirror: PhoneMirror = .starting()
     @ObservationIgnored let platform: PhonePlatformImpl
@@ -81,6 +83,7 @@ final class PhoneHost {
             store: options.store ?? AppStoreFront()
         )
         self.platform.signInOverride = options.signInOverride
+        self.platform.onPreview = { [weak self] url in self?.previewURL = url }
         start()
     }
 

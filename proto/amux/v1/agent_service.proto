@@ -44,6 +44,10 @@ service AgentService {
   rpc MarkSeen(MarkSeenRequest) returns (MarkSeenResponse);
   // Spawns the agent's directory again, filed open when it was closed.
   rpc ResumeAgent(ResumeAgentRequest) returns (ResumeAgentResponse);
+  // What deleting the agent now would take with it (whether its workspace
+  // would be removed, its branch, unmerged commits and uncommitted totals).
+  // Changes nothing.
+  rpc PreviewDelete(PreviewDeleteRequest) returns (PreviewDeleteResponse);
   // Removes the agent for good, stopping it first when it is live. Its
   // children, on any host, follow on their own hosts by the family rule.
   rpc DeleteAgent(DeleteAgentRequest) returns (DeleteAgentResponse);
@@ -97,15 +101,15 @@ message CreateAgentRequest {
   // named after the agent, made from whatever folder has checked out. The
   // host chooses where the workspace lives; the agent's folder is
   // the workspace. Fails the call, making no agent, when folder is not in a
-  // repository. The name is valid as a branch, so it is the branch as
-  // given, unless the host runs the workspaces experiment, which gives a
-  // name whose branch or folder is taken the next free suffix, answers as
-  // soon as the agent's row is written and makes the workspace after.
+  // repository. A name whose branch or folder is taken gets the next free
+  // suffix; the call answers as soon as the agent's row is written and makes
+  // the workspace in the background.
   bool new_workspace = 8;
-  // The settings' model and effort are a person's picks, so the host
-  // starts its later agents of this provider on them too.
+  // The settings' model, effort and permission are a person's picks, so the
+  // host starts its later agents of this provider on them too.
   bool remember_model = 9;
   bool remember_effort = 10;
+  bool remember_permission = 15;
   // Start the agent from a copy of the calling agent's conversation, with
   // initial_prompt as its next prompt. Refused with INVALID_ARGUMENT from
   // a person, who has no conversation to copy; refused for a calling agent
@@ -184,8 +188,31 @@ message ResumeAgentResponse {
   Agent agent = 1;
 }
 
+message PreviewDeleteRequest {
+  bytes agent_id = 1;
+}
+
+message PreviewDeleteResponse {
+  // Whether this delete removes the agent's workspace: this host made it and
+  // no agent outside this one's family still works in it.
+  bool removes_workspace = 1;
+  // The branch checked out there; absent on a detached head.
+  optional string branch = 2;
+  // Commits on that branch no other branch, tag or remote-tracking ref
+  // holds, its own upstream aside: zero is when the branch goes with the
+  // workspace, by the same rule the removal applies. Absent when it could
+  // not be counted.
+  optional uint32 own_commits = 3;
+  // The working tree against HEAD, untracked files included.
+  ChangeTotals uncommitted = 4;
+}
+
 message DeleteAgentRequest {
   bytes agent_id = 1;
+  // The person agreed to lose the uncommitted changes in the agent's
+  // workspace when the delete removes it. Without this, a workspace with
+  // changes stays on disk and stops being amux's, so nothing is lost.
+  bool discard_changes = 2;
   // What experiments say about the delete, each entry keyed by an experiment's
   // version and holding an encoded amux.experimental message. A build reads
   // only the entries of the versions it implements and ignores every other

@@ -1560,7 +1560,7 @@ impl CoreThread {
             .name("amux-workspace".into())
             .spawn(move || {
                 if let Some((terminals, root)) = terminals {
-                    terminals.end_workspace_blocking(&root);
+                    terminals.end_under_blocking(&root);
                 }
                 let finished = crate::workspaces::run(&backends, job);
                 if let Some(inputs) = inputs.upgrade() {
@@ -1579,6 +1579,13 @@ impl CoreThread {
             ShellWork::Sourcing { agent, open } => runtime.sourcing(agent, open),
             ShellWork::Hosts { entries } => runtime.hosts_published(entries),
             ShellWork::ReplicaDropped { agent } => runtime.replica_dropped(&agent),
+            ShellWork::FolderEmptied { folder } => {
+                if let Some(terminals) = runtime.terminals_started() {
+                    let _ = std::thread::Builder::new()
+                        .name("amux-terminals-end".into())
+                        .spawn(move || terminals.end_workspace_blocking(&folder));
+                }
+            }
             ShellWork::Trust { store, .. } => *self.trust.write().unwrap() = *store,
             ShellWork::PairingStatus(status) => {
                 self.asks.send_replace(status);
@@ -1619,7 +1626,6 @@ fn holds_a_restart(op: &Job) -> bool {
     match op {
         Job::Workspace(WorkspaceJob::ReleaseClaim { .. }) => false,
         Job::Workspace(_)
-        | Job::MakeWorktree { .. }
         | Job::NextSpec { .. }
         | Job::AwaitUnlocked { .. }
         | Job::RemoveDir { .. } => true,
@@ -1714,12 +1720,6 @@ async fn run_job(runtime: Weak<ProfileRuntime>, job: JobId, op: Job, inputs: Wea
                 Ok(())
             })
             .await
-        }
-        Job::MakeWorktree { repo, name } => {
-            let Some(runtime) = runtime.upgrade() else {
-                return;
-            };
-            crate::create::make_worktree(runtime.workspaces(), &repo, &name).await
         }
         // Carried out by the driver itself, between the core's outputs.
         Job::Workspace(_) => return,

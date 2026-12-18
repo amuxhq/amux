@@ -5,9 +5,10 @@ snapshot STARTING queue=[] working_on=- at=1800000000000 conversation=? model_na
 effect write "{\"id\":\"agent-session\",\"jsonrpc\":\"2.0\",\"method\":\"session/new\",\"params\":{\"cwd\":\"\",\"mcpServers\":[]}}"
 ## 2 fact {"channel":"rpc","json":{"id":"agent-session","jsonrpc":"2.0","result":{"sessionId":"s1"}}}
 effect session "s1"
-effect catalogue e3b0c442 models=[] commands=0 permissions=[] modes=[]
+effect catalogue 15d3cf8d models=[] commands=0 permissions=[default,yolo] modes=[]
 item boundary:1 boundary final at=1800000000000 text="" BOUNDARY_KIND_STARTED
-snapshot catalogue e3b0c442
+snapshot catalogue 15d3cf8d
+snapshot settings model=? effort=? permission=default mode=?
 snapshot IDLE queue=[] working_on=- at=1800000000000 conversation=s1 model_name=? sign_in=SIGNED_IN - background=? asks=[] context=? plan=?
 ## 3 input {"id":"p1","prompt":{"text":"Show me the chart and the notes."}}
 effect reply p1 accepted

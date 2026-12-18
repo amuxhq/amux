@@ -13,6 +13,8 @@
 == overview Overview { tasks: None, jobs: [], failed_servers: [], limit_reached: None }
 == sign-in None
 == settings
-  changes: none
+  permission* "default" "Ask" normal
+  permission  "yolo" "Yolo" never_asks
+  changes: permission
   command /rename source="" hint="<name>" "Rename the agent"
   controls: model=None effort=None permission=None mode=None

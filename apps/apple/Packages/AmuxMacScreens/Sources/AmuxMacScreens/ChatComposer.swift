@@ -50,9 +50,9 @@ public struct ChatComposer: View {
             if let signIn = composer.signIn {
                 SignInNotice(signIn: signIn, host: agent.card?.host ?? "")
             }
-            let lost = composer.underway.filter { $0.discard.shown }
-            if !lost.isEmpty {
-                LostList(lost: lost)
+            let underway = composer.underway.filter { $0.prompt.lands == .queue || $0.discard.shown }
+            if !underway.isEmpty {
+                LostList(lost: underway, host: agent.card?.host ?? "")
             }
             if !composer.queue.isEmpty {
                 QueueList(queue: composer.queue.map { ($0.row, press($0.sendNow), press($0.withdraw)) })
@@ -159,7 +159,7 @@ private struct ComposerRunsOn: View {
 
     var body: some View {
         if let card = chat.parts.card {
-            RunsOnChip(card: card, provider: chat.parts.agent.card?.provider ?? "")
+            RunsOnChip(chatId: chat.id, card: card, provider: chat.parts.agent.card?.provider ?? "")
         }
     }
 }

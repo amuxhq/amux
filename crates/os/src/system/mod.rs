@@ -70,6 +70,12 @@ pub fn machine_model() -> io::Result<String> {
     imp::machine_model()
 }
 
+/// The machine's total physical memory in bytes. Returns `Unsupported` on
+/// platforms that do not expose it.
+pub fn total_memory_bytes() -> io::Result<u64> {
+    imp::total_memory_bytes()
+}
+
 /// The operating system's version: the product version on macOS and iOS
 /// (`15.1`), the Android release (`14`), the kernel release on Linux and
 /// every other Unix, and on Windows `major.minor.build.revision`

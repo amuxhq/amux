@@ -1,5 +1,7 @@
 
-  keeper │ /tmp/journey/aj-xxxxxxxx/net/desk/work · desk               ended while amux was stopped │ [Home]
+  keeper │ /tmp/journey/aj-xxxxxxxx/net/desk/work · desk                                              [Home]
+
+
 
 
     Remember this recovery turn.                                                                     hh:mm
@@ -25,10 +27,8 @@
 
     Back after the restart.
 
-  ended while amux was stopped ─────────────────────────────────────────────────────────────────────────────
-
-  ╭─ Enter resumes ────────────────────────────────────────────────────────────────────────────────────────╮
+  ╭────────────────────────────────────────────────────────────────────────────────────────────────────────╮
   │ › Message keeper                                                                                       │
   ╰─────────────────────────────────────────────────────────────────────────────── claude-fake-1 (Medium) ─╯
 
-  enter resume   ctrl+a more
+  shift+tab permission   ctrl+a more

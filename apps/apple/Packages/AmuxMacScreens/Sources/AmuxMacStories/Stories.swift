@@ -234,12 +234,10 @@ public enum Stories {
         desk("browser.nothing-listening"),
         desk("browser.unreachable"),
         desk("browser.plan-lapsed"),
-        desk("browser.tunnels-off"),
         desk("browser.not-the-device"),
         desk("browser.failed"),
         desk("browser.blank"),
         desk("tools.page"),
-        desk("tools.page-no-browser"),
         desk("tools.new-tab"),
         desk("tools.tabs-crowded"),
         desk("tools.wide-needs-you"),
@@ -256,7 +254,6 @@ public enum Stories {
         desk("terminal.unavailable"),
         desk("settings.machine", window: .settings),
         desk("settings.machine-signed-out", window: .settings),
-        desk("settings.experiment-applying", window: .settings),
         desk("settings.nightly", window: .settings),
     ]
 

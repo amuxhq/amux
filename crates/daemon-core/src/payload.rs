@@ -528,9 +528,6 @@ pub enum JobResult {
     Done,
     /// It could not, in the driver's words.
     Failed(String),
-    /// The worktree a create asked for is made at `path`, branched from
-    /// `base_branch`.
-    Worktree { path: String, base_branch: String },
     /// It was refused, as the driver said it to the caller.
     Refused(#[serde(with = "codec::message")] wire::Error),
     /// The next spec a resume starts from; none when the agent has none.

@@ -1,12 +1,9 @@
-"""When a Mac's tree calls the build host out of reach (scripts/buck-config.py):
-only after it misses twice in a row, or for half a minute while NativeLink
-runs in front of it, and never while `just premerge` has decided for it. A
-listener stands in for the build host's NativeLink, and a directory of the
-test's own for the answer the trees share."""
+"""Tests for scripts/buck-config.py: mode selection from forge settings and
+env overrides, Watchman watcher config, and Xcode version staleness."""
 
 import importlib.util
+import json
 import os
-import socket
 import tempfile
 import unittest
 from pathlib import Path
@@ -25,139 +22,61 @@ def load(name: str):
 buck_config = load("buck-config")
 
 
-class AnswersTest(unittest.TestCase):
+class ModeTest(unittest.TestCase):
     def setUp(self):
         cache = tempfile.TemporaryDirectory(prefix="buck-config-")
         self.addCleanup(cache.cleanup)
-        self.serving = Path(cache.name) / "serving"
-        # The pauses between tries are not waited for: they move a clock of
-        # the test's own.
-        self.sleeps = []
-        for target, name, value in [
-            (buck_config, "REACHABLE", Path(cache.name) / "reachable"),
-            (buck_config, "SERVING", self.serving),
-            (buck_config, "workers_address_is_ours", lambda: True),
-            (buck_config, "sandboxed", lambda: False),
-            (buck_config.time, "sleep", self.sleeps.append),
-            (buck_config.time, "monotonic", lambda: sum(self.sleeps)),
-        ]:
-            patch = mock.patch.object(target, name, value)
-            patch.start()
-            self.addCleanup(patch.stop)
+        self.settings = Path(cache.name) / "settings.json"
+        patch = mock.patch.object(buck_config, "SETTINGS", self.settings)
+        patch.start()
+        self.addCleanup(patch.stop)
 
-    def listener(self) -> str:
-        remote = socket.socket()
-        remote.bind(("127.0.0.1", 0))
-        remote.listen()
-        self.addCleanup(remote.close)
-        return f"grpc://127.0.0.1:{remote.getsockname()[1]}"
-
-    def closed_port(self) -> str:
-        probe = socket.socket()
-        probe.bind(("127.0.0.1", 0))
-        port = probe.getsockname()[1]
-        probe.close()
-        return f"grpc://127.0.0.1:{port}"
-
-    def test_a_remote_that_takes_the_connection_answers(self):
-        self.assertTrue(buck_config.answers(self.listener()))
-        self.assertEqual(self.sleeps, [])
-        self.assertEqual(buck_config.REACHABLE.read_text().split()[1], "yes")
-
-    def test_one_lost_connection_is_not_out_of_reach(self):
-        real = socket.create_connection
-        tries = []
-
-        def drops_the_first(address, timeout):
-            tries.append(address)
-            if len(tries) == 1:
-                raise TimeoutError("timed out")
-            return real(address, timeout=timeout)
-
-        with mock.patch.object(buck_config.socket, "create_connection", drops_the_first):
-            self.assertTrue(buck_config.answers(self.listener()))
-        self.assertEqual(len(tries), 2)
-        self.assertEqual(self.sleeps, [1])
-        self.assertEqual(buck_config.REACHABLE.read_text().split()[1], "yes")
-
-    def test_two_misses_in_a_row_are(self):
-        self.assertFalse(buck_config.answers(self.closed_port()))
-        self.assertEqual(self.sleeps, [1])
-        self.assertEqual(buck_config.REACHABLE.read_text().split()[1], "no")
-
-    def test_a_remote_in_use_may_drop_out_for_some_seconds(self):
-        self.serving.write_text("remote\n")
-        url = self.listener()
-        real = buck_config.connects
-        back = lambda *address: sum(self.sleeps) >= 20 and real(*address)
-        with mock.patch.object(buck_config, "connects", back):
-            self.assertTrue(buck_config.answers(url))
-        self.assertEqual(sum(self.sleeps), 20)
-        self.assertEqual(buck_config.REACHABLE.read_text().split()[1], "yes")
-
-    def test_so_may_the_tailnet(self):
-        self.serving.write_text("remote\n")
-        with mock.patch.object(buck_config, "workers_address_is_ours", lambda: sum(self.sleeps) >= 20):
-            self.assertTrue(buck_config.answers(self.listener()))
-        self.assertEqual(sum(self.sleeps), 20)
-
-    def test_a_remote_in_use_is_given_up_on_after_half_a_minute(self):
-        self.serving.write_text("remote\n")
-        self.assertFalse(buck_config.answers(self.closed_port()))
-        self.assertEqual(sum(self.sleeps), 30)
-        self.assertEqual(buck_config.REACHABLE.read_text().split()[1], "no")
-
-    def test_a_remote_already_given_up_on_is_not_waited_for(self):
-        self.serving.write_text("local\n")
-        self.assertFalse(buck_config.answers(self.closed_port()))
-        self.assertEqual(self.sleeps, [1])
-
-    def test_the_answer_is_remembered_rather_than_asked_again(self):
-        url = self.closed_port()
-        self.assertFalse(buck_config.answers(url))
-        with mock.patch.object(buck_config, "connects", side_effect=AssertionError("asked again")):
-            self.assertFalse(buck_config.answers(url))
-
-    def test_a_sandboxed_command_takes_nativelinks_word(self):
+    def test_pinned_mode_is_used_without_reading_settings(self):
         with (
-            mock.patch.object(buck_config, "sandboxed", lambda: True),
-            mock.patch.object(buck_config, "connects", side_effect=AssertionError("asked the remote")),
-        ):
-            for serving, up in [("remote", True), ("local", False)]:
-                self.serving.write_text(f"{serving}\n")
-                self.assertEqual(buck_config.answers(self.closed_port()), up)
-        self.assertFalse(buck_config.REACHABLE.exists())
-
-
-class PinnedModeTest(unittest.TestCase):
-    def test_a_decided_mode_is_used_without_asking(self):
-        with (
-            mock.patch.dict(os.environ, {"AMUX_BUCK_MODE": "remote"}),
-            mock.patch.object(buck_config, "answers", side_effect=AssertionError("asked the remote")),
-            mock.patch.object(buck_config, "remote", side_effect=AssertionError("read the settings")),
+            mock.patch.dict(os.environ, {"AMUX_BUCK_MODE": "remote"}, clear=True),
+            mock.patch.object(buck_config, "upstream", side_effect=AssertionError("read settings")),
         ):
             self.assertEqual(buck_config.mode(), "remote")
             self.assertTrue(buck_config.linux(buck_config.mode()))
 
-    def test_an_offline_decision_holds_too(self):
-        with mock.patch.dict(os.environ, {"AMUX_BUCK_MODE": "local"}):
-            self.assertEqual(buck_config.mode(), "local")
-            self.assertFalse(buck_config.linux(buck_config.mode()))
+    def test_macos_mode_follows_upstream_and_overrides(self):
+        with mock.patch.object(buck_config.platform, "system", lambda: "Darwin"):
+            with mock.patch.dict(os.environ, {}, clear=True):
+                self.assertEqual(buck_config.mode(), "local")
+                self.assertFalse(buck_config.linux(buck_config.mode()))
+
+            self.settings.write_text(json.dumps({"upstream": "http://nova:50051"}))
+            with mock.patch.dict(os.environ, {}, clear=True):
+                self.assertEqual(buck_config.mode(), "remote")
+                self.assertTrue(buck_config.linux(buck_config.mode()))
+
+            with mock.patch.dict(os.environ, {"FORGE_OFFLINE": "1"}, clear=True):
+                self.assertEqual(buck_config.mode(), "local")
+                self.assertFalse(buck_config.linux(buck_config.mode()))
+
+            with mock.patch.dict(os.environ, {"CI": "true"}, clear=True):
+                self.assertEqual(buck_config.mode(), "local")
+
+            with mock.patch.dict(os.environ, {"FORGE_LINUX": "1"}, clear=True):
+                self.assertEqual(buck_config.mode(), "remote")
+
+    def test_endpoint_override_appends_to_mode(self):
+        with (
+            mock.patch.object(buck_config.platform, "system", lambda: "Windows"),
+            mock.patch.dict(os.environ, {"FORGE_ENDPOINT": "grpc://127.0.0.1:41234"}, clear=True),
+        ):
+            self.assertEqual(buck_config.mode(), "linux grpc://127.0.0.1:41234")
+            self.assertTrue(buck_config.linux(buck_config.mode()))
 
 
 class FileWatcherTest(unittest.TestCase):
-    """Which watcher a tree's daemon learns of edits through, and that a
-    change of it restarts the daemon, which makes its watcher only as it
-    starts."""
-
     def setUp(self):
         directory = tempfile.TemporaryDirectory(prefix="buck-config-")
         self.addCleanup(directory.cleanup)
         self.out = Path(directory.name) / ".buckconfig.local"
         for name, value in {
             "OUT": self.out,
-            "mode": lambda: "solo",
-            "serving": lambda: (None, 0.0),
+            "mode": lambda: "local",
             "stale": lambda: False,
             "write": self.write,
             "kill_daemon": lambda: self.kills.append("kill"),
@@ -196,7 +115,7 @@ class FileWatcherTest(unittest.TestCase):
                 self.assertIsNone(buck_config.file_watcher(), host)
 
     def test_a_tree_that_starts_using_watchman_restarts_its_daemon_once(self):
-        self.out.write_text("# mode: solo\n")
+        self.out.write_text("# mode: local\n")
         system, which = self.on("Darwin", watchman=True)
         with system, which, mock.patch("sys.stderr"):
             buck_config.configure()
@@ -213,7 +132,7 @@ class FileWatcherTest(unittest.TestCase):
 
     def test_an_outdated_watch_is_made_again_before_the_daemon_restarts_once(self):
         self.outdated = True
-        self.out.write_text("# mode: solo\n")
+        self.out.write_text("# mode: local\n")
         system, which = self.on("Darwin", watchman=True)
         with system, which, mock.patch("sys.stderr"):
             buck_config.configure()
@@ -235,9 +154,6 @@ class FileWatcherTest(unittest.TestCase):
 
 
 class WatchOutdatedTest(unittest.TestCase):
-    """Whether Watchman's watch of the checkout holds .watchmanconfig's
-    settings, from what `watchman get-config` answers."""
-
     def setUp(self):
         directory = tempfile.TemporaryDirectory(prefix="buck-config-")
         self.addCleanup(directory.cleanup)
@@ -272,15 +188,7 @@ class WatchOutdatedTest(unittest.TestCase):
                 self.assertFalse(buck_config.watch_outdated())
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class XcodeTest(unittest.TestCase):
-    """An Xcode update rewrites the configuration, whose Xcode line is in
-    every Mac action's key: the update keeps the archive's file times, so
-    only the version itself can say it changed."""
-
     def setUp(self):
         scratch = tempfile.TemporaryDirectory(prefix="buck-config-xcode-")
         self.addCleanup(scratch.cleanup)
@@ -334,13 +242,13 @@ class XcodeTest(unittest.TestCase):
         kills = []
         written = lambda mode: self.out.write_text(
             f"# mode: {mode}\n[apple]\n  xcode = {buck_config.selected_xcode()}\n")
-        for name, value in [("mode", lambda: "solo"), ("serving", lambda: (None, 0.0)),
+        for name, value in [("mode", lambda: "local"),
                             ("file_watcher", lambda: None), ("write", written),
                             ("kill_daemon", lambda: kills.append("kill"))]:
             patch = mock.patch.object(buck_config, name, value)
             patch.start()
             self.addCleanup(patch.stop)
-        self.out.write_text("# mode: solo\n[apple]\n  xcode = Xcode 26.6 Build version 17F113\n")
+        self.out.write_text("# mode: local\n[apple]\n  xcode = Xcode 26.6 Build version 17F113\n")
         self.xcode_select_link_to(self.xcode("27.2", "27B52"))
         with mock.patch("sys.stderr"):
             buck_config.configure()
@@ -355,3 +263,7 @@ class XcodeTest(unittest.TestCase):
         self.addCleanup(patch.stop)
         os.environ.pop("DEVELOPER_DIR", None)
         buck_config.XCODE_SELECT_LINK.symlink_to(developer)
+
+
+if __name__ == "__main__":
+    unittest.main()

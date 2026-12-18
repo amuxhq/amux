@@ -370,11 +370,12 @@ impl Page {
             initial_prompt: first.map(|(message, input_id)| wire::PromptSubmission {
                 input_id,
                 prompt: Some(message.prompt()),
-                experimental: Default::default(),
+                ..Default::default()
             }),
             new_workspace: self.new_workspace && workspaces,
             remember_model: picked(&self.chosen.model, &self.copied.0),
             remember_effort: picked(&self.chosen.effort, &self.copied.1),
+            remember_permission: picked(&self.chosen.permission, &self.copied.2),
             ..crate::create_request(agent, &self.chosen)
         }
     }

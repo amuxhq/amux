@@ -24,5 +24,6 @@ amux_rust_test(
         "CARGO_BIN_EXE_xtask": "$(location :xtask)",
     },
     link_library = False,
+    labels = ["platform"],
     resources = ["//:scripts"],
 )

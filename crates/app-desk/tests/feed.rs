@@ -113,6 +113,30 @@ fn an_empty_chat_says_it_has_nothing_yet_once_it_has_caught_up() {
 }
 
 #[test]
+fn sending_a_first_message_hides_nothing_yet_and_loading_while_underway() {
+    let mut desk = at_the_desk();
+    assert!(desk.pane().feed.nothing_yet);
+    let sending = desk.hold_request(Kind::SendInput);
+    desk.type_words("hello");
+    let send = desk.composer().send.clone();
+    desk.press(&send);
+    assert!(
+        !desk.pane().feed.nothing_yet,
+        "optimistic prompt hides nothing_yet immediately"
+    );
+    assert!(
+        !desk.pane().feed.loading,
+        "optimistic prompt never shows loading interstitial"
+    );
+    desk.w.advance(1_000);
+    assert!(!desk.pane().feed.loading);
+    assert!(!desk.pane().feed.nothing_yet);
+    desk.w.release(sending);
+    desk.w.settle();
+    assert!(!desk.pane().feed.nothing_yet);
+}
+
+#[test]
 fn rows_stay_through_a_dropped_connection_and_the_gap_is_filled_once() {
     let mut desk = far_away();
     desk.say("hello");

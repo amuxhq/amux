@@ -1,14 +1,14 @@
-//! The workspaces experiment (`workspaces/1`): every own agent is a member
-//! of the workspace its folder is in, and the lifecycle of those workspaces
-//! is [`workspace_core`]'s, composed here.
+//! Workspaces: every own agent is a member of the workspace its folder is in,
+//! and the lifecycle of those workspaces is [`workspace_core`]'s, composed
+//! here.
 //!
 //! This module feeds the workspace core what happens to the registry's
 //! agents (one created in a new workspace or an existing one, about to
 //! launch, no longer awake, deleted), turns its outputs into the driver's
 //! jobs, and hands back "this member may launch" to the registry, which
-//! waits for it before it spawns a process. It also writes each member's
-//! workspace onto its row, which carries it to everyone as
-//! `Agent.experimental["workspaces/1"]`.
+//! waits for it before it spawns a process. Whether a workspace is still
+//! being made is kept on the host's own store row (never on the wire) so a
+//! daemon restart ends an interrupted create cleanly.
 //!
 //! As the daemon starts nothing of the workspace core carries over: once
 //! the start's sweep is done, each own agent's folder is resolved to its
@@ -17,14 +17,11 @@
 //! workspaces this host made on disk are swept, each without a member
 //! removed. A launch asked for before its agent is resolved waits for the
 //! resolution.
-//!
-//! With the experiment off none of this runs: the registry spawns at once
-//! and a new worktree is made before the row, as without the experiment.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
-use workspace_core::{Input as Core, MemberId, Output as Wants, View, Workspaces};
+use workspace_core::{Input as Core, MemberId, Output as Wants, Workspaces};
 pub use workspace_core::{Key, Kind, Plan, Removal};
 
 use crate::families::Refusal;
@@ -32,9 +29,6 @@ use crate::ids::{AgentId, JobId};
 use crate::io::{Job, Output};
 use crate::payload::JobResult;
 use crate::{Daemon, codec};
-
-/// The experiment version whose shapes this module reads and writes.
-pub const VERSION: &str = wire::experimental::WORKSPACE.version();
 
 /// A folder's workspace, as the driver resolved it from what is on disk.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -176,45 +170,6 @@ fn member(agent: AgentId) -> MemberId {
     MemberId(agent.0)
 }
 
-/// The wire's shape of a workspace as its members' rows show it, on the
-/// host whose id is `host`.
-pub fn to_entry(view: &View, host: &[u8]) -> wire::experimental::AgentWorkspace {
-    use wire::experimental::WorkspaceKind;
-    wire::experimental::AgentWorkspace {
-        kind: match view.workspace.kind {
-            Kind::Folder => WorkspaceKind::Folder,
-            Kind::Git => WorkspaceKind::Git,
-            Kind::Wt => WorkspaceKind::Wt,
-        } as i32,
-        root: view.workspace.id.clone(),
-        made_by_amux: view.made_here,
-        creating: view.creating,
-        problem: view.problem.clone(),
-        id: workspace_id(host, &view.workspace.id).to_string(),
-    }
-}
-
-/// Which workspace the one rooted at `root` on the host whose id is `host`
-/// is, among every device's.
-///
-/// Hashed rather than stored: a root is unique on its host, so the pair
-/// names the workspace for as long as it lasts, across restarts and store
-/// resets, with nowhere to keep it for folders amux never made and no race
-/// to mint it. The kind adds nothing, a root being one kind at a time.
-/// Every other device and client reads the id from the row and never
-/// derives it (the wire says so), so a later move to stored, random ids is
-/// a plain migration: the table is seeded with these hashes and no id
-/// changes. Nothing outside this module calls it.
-fn workspace_id(host: &[u8], root: &str) -> uuid::Uuid {
-    let namespace = uuid::Uuid::from_slice(host).unwrap_or(uuid::Uuid::nil());
-    uuid::Uuid::new_v5(&namespace, root.as_bytes())
-}
-
-/// The member's workspace as its row carries it, if it carries one.
-pub fn entry_of(row: &store::AgentRow) -> Option<wire::experimental::AgentWorkspace> {
-    wire::experimental::WORKSPACE.get(&row.experimental)
-}
-
 /// Whether an agent about to launch may.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Verdict {
@@ -230,12 +185,7 @@ pub(crate) enum Verdict {
 }
 
 impl Daemon {
-    /// Whether this daemon runs the workspaces experiment.
-    pub(crate) fn workspaces_on(&self) -> bool {
-        self.options.workspaces
-    }
-
-    /// The experiment's state, for reading.
+    /// The workspaces state, for reading.
     pub fn workspaces(&self) -> &WorkspaceState {
         &self.workspaces
     }
@@ -321,39 +271,18 @@ impl Daemon {
             }
             Wants::Publish { view } => {
                 for member in self.workspaces.core.members(&view.workspace) {
-                    self.sync_entry(AgentId(member.0), out);
+                    self.sync_creating(AgentId(member.0), view.creating);
                 }
             }
         }
     }
 
-    /// Writes the member's workspace onto its row as the core now sees it,
-    /// and tells subscribers the row, when that changed.
-    fn sync_entry(&mut self, agent: AgentId, out: &mut Vec<Output>) {
-        let Some(view) = self.workspaces.core.view_of(member(agent)) else {
-            return;
-        };
+    /// Records locally whether the member's workspace is still being made,
+    /// so a restarted daemon ends an interrupted create cleanly.
+    fn sync_creating(&mut self, agent: AgentId, creating: bool) {
         let key = self.own_key(agent);
-        let written = (|| {
-            let Some(row) = self.store.agent(&key)? else {
-                return Ok(false);
-            };
-            let mut map = row.experimental.clone();
-            let entry = to_entry(&view, self.store.own_host());
-            wire::experimental::WORKSPACE.put(&mut map, &entry);
-            if map == row.experimental {
-                return Ok(false);
-            }
-            self.store.set_experimental(&key, &map)
-        })();
-        match written {
-            Ok(true) => {
-                if let Err(error) = self.publish_row(&key, out) {
-                    tracing::warn!(%error, "publishing an agent's workspace failed");
-                }
-            }
-            Ok(false) => {}
-            Err(error) => tracing::warn!(%error, "writing an agent's workspace failed"),
+        if let Err(error) = self.store.set_creating(&key, creating) {
+            tracing::warn!(%error, "writing an agent's creating state failed");
         }
     }
 
@@ -376,7 +305,7 @@ impl Daemon {
             None,
             out,
         );
-        self.sync_entry(agent, out);
+        self.sync_creating(agent, true);
         self.feed(
             Core::Launching {
                 member: member(agent),
@@ -404,22 +333,17 @@ impl Daemon {
             None,
             out,
         );
-        self.sync_entry(agent, out);
     }
 
-    /// The registry is about to launch the agent's process. Always at once
-    /// with the experiment off.
+    /// The registry is about to launch the agent's process.
     pub(crate) fn may_launch(&mut self, agent: AgentId, out: &mut Vec<Output>) -> Verdict {
-        if !self.workspaces_on() {
-            return Verdict::Now;
-        }
         if self.workspaces.core.workspace_of(member(agent)).is_none() {
             if self.workspaces.start != Start::Done {
                 self.workspaces.deferred.insert(agent);
                 return Verdict::Later;
             }
             // Every own agent is a member once the start is done; one that
-            // is not launches as without the experiment.
+            // is not launches at once.
             tracing::warn!(agent = %crate::hex(&agent.0), "launching an agent in no workspace");
             return Verdict::Now;
         }
@@ -434,9 +358,6 @@ impl Daemon {
 
     /// The agent's process is gone, or a launch it waited for was given up.
     pub(crate) fn member_slept(&mut self, agent: AgentId, out: &mut Vec<Output>) {
-        if !self.workspaces_on() {
-            return;
-        }
         self.workspaces.deferred.remove(&agent);
         self.feed(
             Core::Slept {
@@ -451,9 +372,6 @@ impl Daemon {
     /// its workspace's changes, or by its parent's or retention's, which
     /// never do.
     pub(crate) fn member_removed(&mut self, agent: AgentId, discard: bool, out: &mut Vec<Output>) {
-        if !self.workspaces_on() {
-            return;
-        }
         self.workspaces.deferred.remove(&agent);
         let descendants = if discard {
             self.descendants_in_workspace(agent)
@@ -511,9 +429,6 @@ impl Daemon {
         result: Result<(), String>,
         out: &mut Vec<Output>,
     ) {
-        if !self.workspaces_on() {
-            return;
-        }
         let Some(workspace) = self.workspaces.core.workspace_of(member(agent)).cloned() else {
             return;
         };
@@ -522,17 +437,13 @@ impl Daemon {
 
     /// The workspace the agent is in, while the core holds it.
     pub(crate) fn workspace_of(&self, agent: AgentId) -> Option<Key> {
-        if !self.workspaces_on() {
-            return None;
-        }
         self.workspaces.core.workspace_of(member(agent)).cloned()
     }
 
-    /// Whether the agent's row says its workspace is still being made, as
-    /// the row carries it: what a restarted daemon finds of a create it was
-    /// making.
+    /// Whether the agent's row says its workspace is still being made: what
+    /// a restarted daemon finds of a create it was making.
     pub(crate) fn row_was_creating(&self, row: &store::AgentRow) -> bool {
-        self.workspaces_on() && entry_of(row).is_some_and(|entry| entry.creating)
+        self.store.is_creating(&row.agent).unwrap_or(false)
     }
 
     // --- the start ---------------------------------------------------------------
@@ -541,7 +452,7 @@ impl Daemon {
     /// is resolved, those with a running process first, and the workspaces
     /// this host made are listed.
     pub(crate) fn resolve_members(&mut self, out: &mut Vec<Output>) {
-        if !self.workspaces_on() || self.workspaces.start != Start::Before {
+        if self.workspaces.start != Start::Before {
             return;
         }
         let own = self.store.own_host().to_vec();
@@ -610,7 +521,7 @@ impl Daemon {
                 None,
                 out,
             );
-            self.sync_entry(agent, out);
+            self.sync_creating(agent, false);
         }
         self.start_done(out);
     }

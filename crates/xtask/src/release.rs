@@ -113,7 +113,7 @@ pub fn main(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         ["build-macos", version, "--out", out] => build_for_mac(version, Path::new(out)),
         ["publish-nightly", version, rest @ ..] => publish_nightly(version, rest),
         ["pull-nightly", "--to", to] => pull_nightly(Path::new(to)),
-        _ => Err("usage: xtask release <key generate --file PATH|cut VERSION [--rehearse] [--no-notarize]|deploy VERSION [--channel stable|nightly] [--rollout N] [--key-file PATH]|build-nova VERSION --out DIR|build-macos VERSION --out DIR|publish-nightly VERSION --commit SHA --from DIR...|pull-nightly --to FILE>".into()),
+        _ => Err("usage: xtask release <key generate --file PATH|cut VERSION [--from REV] [--rehearse] [--no-notarize]|deploy VERSION [--channel stable|nightly] [--rollout N] [--key-file PATH]|build-nova VERSION --out DIR|build-macos VERSION --out DIR|publish-nightly VERSION --commit SHA --from DIR...|pull-nightly --to FILE>".into()),
     }
 }
 
@@ -214,15 +214,17 @@ pub fn highest_release(tags: &str) -> Option<(String, semver::Version)> {
 }
 
 /// Refuses a release `tag` of `wanted` at `commit` unless the tag is new,
-/// the version is above every release, stable or nightly, and the commit
-/// descends from the newest one: versions only grow along main's history,
-/// so a machine that moves between channels never meets a newer version
-/// that holds less.
-pub(crate) fn may_release(
+/// the version is above every release, stable or nightly, and `commit`
+/// descends from the baseline release (`stable_only = true` when promoting a
+/// baked nightly `--from <nightly-tag>`, so a newer nightly cut in the
+/// meantime does not block promoting an earlier baked nightly; `false` checks
+/// against the newest release of either kind).
+pub(crate) fn may_release_for(
     root: &Path,
     tag: &str,
     wanted: &semver::Version,
     commit: &str,
+    stable_only: bool,
 ) -> Result<(), Box<dyn std::error::Error>> {
     if git(
         root,
@@ -245,14 +247,29 @@ pub(crate) fn may_release(
     if *wanted <= current {
         return Err(format!("{wanted} is not above the newest release, {latest}").into());
     }
-    if !holds(root, commit, &format!("{latest}^{{commit}}"))? {
+    let baseline = if stable_only {
+        highest_release(&git(root, &["tag", "--list", "v[0-9]*"])?).map(|(t, _)| t)
+    } else {
+        Some(latest)
+    };
+    if let Some(base_tag) = baseline
+        && !holds(root, commit, &format!("{base_tag}^{{commit}}"))?
+    {
         return Err(format!(
-            "{commit} does not descend from {latest}, the newest release: a release is cut from \
-             main at or after it"
+            "{commit} does not descend from {base_tag}: a release is cut from main at or after it"
         )
         .into());
     }
     Ok(())
+}
+
+pub(crate) fn may_release(
+    root: &Path,
+    tag: &str,
+    wanted: &semver::Version,
+    commit: &str,
+) -> Result<(), Box<dyn std::error::Error>> {
+    may_release_for(root, tag, wanted, commit, false)
 }
 
 /// Whether `commit`'s history has `older` in it, itself included.
@@ -326,15 +343,24 @@ fn shipped(version: &str, dmg: bool) -> Vec<String> {
 /// Builds every platform and the Mac app, stamps `<version>`, signs what
 /// runs on a Mac with Developer ID, checks SQLite linkage and version
 /// stamps, writes `checksums.txt` and `unstamped.txt`, and unless
-/// `--rehearse`, tags `v<version>` directly on HEAD (recording the
-/// digests), pushes the tag and creates the GitHub Release.
+/// `--rehearse`, tags `v<version>` on `--from REV` (or `HEAD`), pushes the
+/// tag and creates the GitHub Release.
 fn cut(version: &str, rest: &[&str]) -> Result<(), Box<dyn std::error::Error>> {
     let mut rehearse = false;
     let mut notarize = true;
-    for word in rest {
+    let mut from_rev: Option<&str> = None;
+    let mut words = rest.iter();
+    while let Some(word) = words.next() {
         match *word {
             "--rehearse" => rehearse = true,
             "--no-notarize" => notarize = false,
+            "--from" => {
+                from_rev = Some(
+                    *words
+                        .next()
+                        .ok_or("--from needs a git ref or nightly tag (e.g. nightly-v0.10.25)")?,
+                );
+            }
             other => return Err(format!("unknown argument {other}").into()),
         }
     }
@@ -343,35 +369,42 @@ fn cut(version: &str, rest: &[&str]) -> Result<(), Box<dyn std::error::Error>> {
     let version = wanted.to_string();
     let tag = format!("v{wanted}");
     let root = repository_root();
+    let head_sha = git(&root, &["rev-parse", "--verify", "HEAD^{commit}"])?
+        .trim()
+        .to_owned();
+    let target_sha = match from_rev {
+        Some(rev) => git(
+            &root,
+            &["rev-parse", "--verify", &format!("{rev}^{{commit}}")],
+        )?
+        .trim()
+        .to_owned(),
+        None => head_sha.clone(),
+    };
+    let use_worktree = from_rev.is_some() && target_sha != head_sha;
 
-    trusted_keys(&std::fs::read_to_string(root.join(KEYS_FILE))?)?;
+    let keys_source = String::from_utf8(tagged_file(&root, &target_sha, KEYS_FILE)?)?;
+    trusted_keys(&keys_source)?;
     let identity = signing::identity()?;
     if run(&root, "scripts/py", &["scripts/buck-config.py", "linux"]).is_err() {
         return Err(
             "the Linux build host is out of reach; building Linux and Windows release binaries \
-             requires NativeLink connected to the build host (docs/BUILD.md)"
+             requires a connected build host (docs/BUILD.md)"
                 .into(),
         );
     }
 
     if !rehearse {
-        let status = git(&root, &["status", "--porcelain"])?;
-        if !status.trim().is_empty() {
-            return Err(format!(
-                "the tree has uncommitted changes; a release tags HEAD as built:\n{status}"
-            )
-            .into());
+        if !use_worktree {
+            let status = git(&root, &["status", "--porcelain"])?;
+            if !status.trim().is_empty() {
+                return Err(format!(
+                    "the tree has uncommitted changes; a release tags HEAD as built:\n{status}"
+                )
+                .into());
+            }
         }
-        ci_covered(
-            &root,
-            &[
-                "linux",
-                "windows",
-                "macos-tests",
-                "macos-journeys",
-                "mac-app",
-            ],
-        )?;
+        ci_covered(&root, &target_sha, &["linux", "mac", "windows"])?;
         if !credentials::configured() {
             return Err(
                 "this machine has no credential command to hold the release key, so the release \
@@ -379,8 +412,66 @@ fn cut(version: &str, rest: &[&str]) -> Result<(), Box<dyn std::error::Error>> {
                     .into(),
             );
         }
-        may_release(&root, &tag, &wanted, "HEAD")?;
+        may_release_for(&root, &tag, &wanted, &target_sha, from_rev.is_some())?;
     }
+
+    struct TempWorktree {
+        repo: PathBuf,
+        dir: PathBuf,
+    }
+    impl Drop for TempWorktree {
+        fn drop(&mut self) {
+            // Stop any Buck2 daemon rooted in the temporary worktree before removing it.
+            let buck2 = self.dir.join("scripts/buck2");
+            if buck2.exists() {
+                let _ = Command::new(&buck2)
+                    .arg("kill")
+                    .current_dir(&self.dir)
+                    .status();
+            }
+            let _ = Command::new("git")
+                .args(["worktree", "remove", "--force"])
+                .arg(&self.dir)
+                .current_dir(&self.repo)
+                .status();
+            let _ = std::fs::remove_dir_all(&self.dir);
+        }
+    }
+
+    let _worktree_guard;
+    let build_root = if use_worktree {
+        let dir = root
+            .join("target/amux/release-worktree")
+            .join(format!("{tag}-{}", std::process::id()));
+        if let Some(parent) = dir.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+        println!(
+            "checking out {} ({}) into clean release worktree {}...",
+            from_rev.unwrap_or(&target_sha),
+            &target_sha[..12.min(target_sha.len())],
+            dir.display()
+        );
+        git(
+            &root,
+            &[
+                "worktree",
+                "add",
+                "--detach",
+                &dir.to_string_lossy(),
+                &target_sha,
+            ],
+        )?;
+        _worktree_guard = Some(TempWorktree {
+            repo: root.clone(),
+            dir: dir.clone(),
+        });
+        dir
+    } else {
+        _worktree_guard = None;
+        root.clone()
+    };
 
     let out = root.join("target/amux/release").join(&tag);
     let _ = std::fs::remove_dir_all(&out);
@@ -388,20 +479,21 @@ fn cut(version: &str, rest: &[&str]) -> Result<(), Box<dyn std::error::Error>> {
 
     let mut unstamped = Vec::new();
     println!("building Linux release (x86_64-unknown-linux-gnu) via build host...");
-    unstamped.extend(build_linux(&root, &out, &version)?);
+    unstamped.extend(build_linux(&build_root, &out, &version)?);
     println!("building Windows release (x86_64-pc-windows-msvc) via build host...");
-    unstamped.extend(build_windows(&root, &out, &version)?);
+    unstamped.extend(build_windows(&build_root, &out, &version)?);
     println!("building macOS release (aarch64-apple-darwin) locally...");
-    unstamped.extend(build_macos(&root, &out, &version, &identity)?);
+    unstamped.extend(build_macos(&build_root, &out, &version, &identity)?);
     println!("building the Mac app locally...");
-    let packed = mac::pack(&out, &version, &identity, true, notarize)?;
+    let packed = mac::pack(&build_root, &out, &version, &identity, true, notarize)?;
     write_unstamped(&out, &unstamped, &packed)?;
     let digests = write_checksums(&out, &shipped(&version, true))?;
 
     if rehearse {
         println!(
-            "rehearsal: built and verified every platform and the Mac app in {}; nothing was \
-             tagged or uploaded",
+            "rehearsal: built and verified every platform and the Mac app for {} in {}; nothing \
+             was tagged or uploaded",
+            &target_sha[..12.min(target_sha.len())],
             out.display()
         );
         return Ok(());
@@ -410,9 +502,9 @@ fn cut(version: &str, rest: &[&str]) -> Result<(), Box<dyn std::error::Error>> {
     // CI may have tagged a nightly while this built: take its tags and ask
     // again, so no two builds share a version.
     git(&root, &["fetch", "--quiet", "--tags", "origin"])?;
-    may_release(&root, &tag, &wanted, "HEAD")?;
+    may_release_for(&root, &tag, &wanted, &target_sha, from_rev.is_some())?;
     let tag_message = format!("amux {wanted}\n\n{digests}");
-    git(&root, &["tag", "-a", &tag, "-m", &tag_message])?;
+    git(&root, &["tag", "-a", &tag, &target_sha, "-m", &tag_message])?;
     git(&root, &["push", "origin", &tag])?;
     let mut gh_args = vec![
         "release".to_owned(),
@@ -476,7 +568,7 @@ fn build_for_mac(version: &str, out: &Path) -> Result<(), Box<dyn std::error::Er
     std::fs::create_dir_all(out)?;
     let identity = signing::identity()?;
     let unstamped = build_macos(&root, out, &version, &identity)?;
-    let packed = mac::pack(out, &version, &identity, false, false)?;
+    let packed = mac::pack(&root, out, &version, &identity, false, false)?;
     write_unstamped(out, &unstamped, &packed)
 }
 
@@ -1080,7 +1172,12 @@ fn build_macos(
         .into());
     }
 
-    pack_symbols(built, &dsym_src, &out.join("amux-macos-arm64.dSYM.zip"))?;
+    pack_symbols(
+        root,
+        built,
+        &dsym_src,
+        &out.join("amux-macos-arm64.dSYM.zip"),
+    )?;
     Ok(unstamped)
 }
 
@@ -1088,6 +1185,7 @@ fn build_macos(
 /// UUID is found to be `binary`'s: a crash is read back by that UUID, so
 /// symbols of any other build are worth nothing.
 pub(crate) fn pack_symbols(
+    root: &Path,
     binary: &Path,
     symbols: &Path,
     zip: &Path,
@@ -1100,10 +1198,9 @@ pub(crate) fn pack_symbols(
         )
         .into());
     }
-    let root = repository_root();
     let named = zip.with_extension("");
     run(
-        &root,
+        root,
         "cp",
         &[
             "-R",
@@ -1112,7 +1209,7 @@ pub(crate) fn pack_symbols(
         ],
     )?;
     run(
-        &root,
+        root,
         "ditto",
         &[
             "-c",
@@ -1125,7 +1222,7 @@ pub(crate) fn pack_symbols(
         ],
     )?;
     // Buck2's outputs are read-only, and so is the copy.
-    run(&root, "chmod", &["-R", "u+w", &named.to_string_lossy()])?;
+    run(root, "chmod", &["-R", "u+w", &named.to_string_lossy()])?;
     std::fs::remove_dir_all(&named)?;
     Ok(())
 }
@@ -1476,13 +1573,15 @@ pub(crate) fn gh(args: &[&str]) -> Result<String, Box<dyn std::error::Error>> {
     Ok(String::from_utf8(output.stdout)?)
 }
 
-/// Refuses unless one CI run at HEAD passed every job in `jobs`: the full
-/// run's, since a push runs only the Linux gate (scripts/ci_green.py). A
-/// skipped or cancelled job passed nothing.
-pub(crate) fn ci_covered(root: &Path, jobs: &[&str]) -> Result<(), Box<dyn std::error::Error>> {
+/// Refuses unless CI at `rev` passed every job in `jobs` (scripts/ci_green.py).
+pub(crate) fn ci_covered(
+    root: &Path,
+    rev: &str,
+    jobs: &[&str],
+) -> Result<(), Box<dyn std::error::Error>> {
     let output = Command::new(root.join("scripts/py"))
         .arg(root.join("scripts/ci_green.py"))
-        .args(["covered", "HEAD"])
+        .args(["covered", rev])
         .args(jobs)
         .current_dir(root)
         .output()?;
@@ -1675,6 +1774,25 @@ mod tests {
         assert!(!holds(root, "nightly-v1.0.1^{commit}", &head).unwrap());
         git(&["tag", "-a", "v1.0.2", "-m", "amux 1.0.2"]);
         assert!(holds(root, "v1.0.2^{commit}", &head).unwrap());
+
+        // Promoting an earlier baked nightly (`--from nightly-v1.0.3`) is allowed
+        // even after a newer nightly (`nightly-v1.0.4`) was tagged ahead of it,
+        // as long as the promoted commit descends from the latest stable `v*` tag
+        // and the new version is strictly above ALL tags.
+        git(&["commit", "-q", "--allow-empty", "-m", "d"]);
+        let baked = git(&["rev-parse", "HEAD"]);
+        git(&["tag", "-a", "nightly-v1.0.3", "-m", "amux 1.0.3 (nightly)"]);
+        git(&["commit", "-q", "--allow-empty", "-m", "e"]);
+        git(&["tag", "-a", "nightly-v1.0.4", "-m", "amux 1.0.4 (nightly)"]);
+        may_release_for(root, "v1.0.5", &version("1.0.5"), &baked, true).unwrap();
+        assert!(
+            may_release_for(root, "v1.0.4", &version("1.0.4"), &baked, true).is_err(),
+            "promoted version must still exceed every nightly tag"
+        );
+        assert!(
+            may_release_for(root, "v1.0.5", &version("1.0.5"), &side, true).is_err(),
+            "promoted commit must still descend from the latest stable v* tag"
+        );
     }
 
     /// A nightly whose programs are all the newest release's ships nothing;

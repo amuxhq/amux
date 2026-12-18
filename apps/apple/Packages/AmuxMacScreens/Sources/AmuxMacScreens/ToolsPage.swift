@@ -47,7 +47,7 @@ public struct ToolsPage: View {
             ToolRow(
                 symbol: .globe, title: "Browser",
                 detail: tools.previews.why == .noPreview
-                    ? "Needs Workspaces and Tunnels, under Experiments in the settings of the agent’s device"
+                    ? "This device doesn’t show its pages"
                     : "Pages running on \(tools.device)",
                 open: open(tools.previews))
         }
@@ -71,7 +71,7 @@ public struct ToolsPage: View {
 
     static func terminalDetail(_ offer: Offer) -> String {
         switch offer {
-        case .disabled(.noTerminals): "Needs Terminals, under Experiments in the settings of the agent’s device"
+        case .disabled(.noTerminals): "The agent’s device runs no terminals"
         case .disabled(.outOfReach): "The agent’s device can’t be reached"
         default: "A shell in the agent’s folder"
         }

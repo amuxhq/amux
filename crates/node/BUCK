@@ -38,6 +38,7 @@ amux_rust_test(
     name = "integration",
     deps = DEPS + TEST_DEPS + INTEGRATION_TEST_DEPS,
     features = FEATURES,
+    labels = ["platform"],
     binaries = True,
     # Sharded across four parallel Buck2 actions (one shared binary) so the
     # 270+ integration cases finish in ~45 s instead of running as one 160 s tail.

@@ -1,14 +1,13 @@
 use std::collections::BTreeSet;
 
-use wire::ErrorCode;
-use wire::experimental::terminal_client_message::Of as Says;
-use wire::experimental::terminal_host_message::Of as Said;
-use wire::experimental::{
-    TerminalAppearance, TerminalCaptureRequest, TerminalClientMessage, TerminalCloseRequest,
-    TerminalCreateRequest, TerminalFetchRows, TerminalInput, TerminalKeyCode, TerminalList,
-    TerminalMouse, TerminalMouseAction, TerminalMouseButton, TerminalOpen, TerminalRenameRequest,
-    TerminalRequest, TerminalRowRange, TerminalSize, TerminalState as Running, TerminalSummary,
-    terminal_capture_request, terminal_input,
+use wire::attach_terminal_request::Of as Says;
+use wire::attach_terminal_response::Of as Said;
+use wire::{
+    AttachTerminalRequest, CaptureTerminalRequest, CloseTerminalRequest, CreateTerminalRequest,
+    EndTerminalRequest, ErrorCode, FollowTerminalsResponse, RenameTerminalRequest,
+    TerminalAppearance, TerminalFetchRows, TerminalInput, TerminalKeyCode, TerminalMouse,
+    TerminalMouseAction, TerminalMouseButton, TerminalOpen, TerminalRowRange, TerminalSize,
+    TerminalState as Running, TerminalSummary, capture_terminal_request, terminal_input,
 };
 
 use super::keys::key_input;
@@ -18,7 +17,7 @@ use super::{
     TerminalsDid, TerminalsNews, TerminalsProblem, View,
 };
 use crate::Tool;
-use crate::kit::calls::{Change, Host, OfAgent};
+use crate::kit::calls::{Change, Host};
 use crate::kit::{ChatId, Cx, Effect, Failure, Follow, Ms, NotSent, Told};
 
 /// How long what a person asked of a device out of reach waits for it:
@@ -40,13 +39,16 @@ const COPY_MS: Ms = 20_000;
 /// History is fetched in pages of this many rows.
 const PAGE: u64 = 200;
 
-impl<R: Change<Host> + OfAgent + Clone> Patient<R>
+impl<R: Change<Host> + Clone> Patient<R>
 where
     R::Answer: 'static,
 {
     fn start(chat: &ChatId, request: R, cx: &mut Cx<'_>) -> Self {
         Self {
-            call: Some(cx.agent(chat).change(request.clone())),
+            call: Some(
+                cx.host(&chat.profile, &chat.agent.host)
+                    .change(request.clone()),
+            ),
             request,
             again: None,
             until: cx.now + RECONNECT_MS,
@@ -61,7 +63,10 @@ where
                 return None;
             }
             self.again = None;
-            self.call = Some(cx.agent(chat).change(self.request.clone()));
+            self.call = Some(
+                cx.host(&chat.profile, &chat.agent.host)
+                    .change(self.request.clone()),
+            );
         }
         match cx.landed(&mut self.call)? {
             Err(Failure::NotSent(NotSent::Unreachable)) if cx.now + AGAIN_MS <= self.until => {
@@ -82,7 +87,7 @@ where
     }
 }
 
-impl Patient<TerminalCreateRequest> {
+impl Patient<CreateTerminalRequest> {
     /// Its view was closed while the shell was being made: the shell is
     /// closed as the view would have closed it, once it is there. One not
     /// asked for yet is never made.
@@ -91,17 +96,24 @@ impl Patient<TerminalCreateRequest> {
             return;
         };
         let chat = chat.clone();
+        let folder = self.request.folder;
         cx.hand_over(call, move |made, cx| {
-            if let Ok(made) = made {
-                let close = TerminalCloseRequest {
-                    terminal_id: made.id,
-                    ..TerminalCloseRequest::default()
+            if let Ok(made) = made
+                && let Some(terminal) = made.terminal
+            {
+                let close = CloseTerminalRequest {
+                    folder,
+                    terminal_id: terminal.id,
                 };
-                let closing = cx.agent(&chat).change(close);
+                let closing = cx.host(&chat.profile, &chat.agent.host).change(close);
                 cx.let_go(closing);
             }
         });
     }
+}
+
+fn folder_of(cx: &Cx<'_>, chat: &ChatId) -> Option<String> {
+    cx.told().terminal_folder(chat)
 }
 
 impl Terminals {
@@ -144,41 +156,58 @@ impl Terminals {
                     at.ending = true;
                 } else {
                     at.ending = false;
-                    let end = TerminalRequest {
-                        terminal_id: at.terminal.clone().expect("it lives"),
-                        ..TerminalRequest::default()
-                    };
-                    self.doing.push(Doing::End(Patient::start(chat, end, cx)));
+                    let folder = at.folder.clone().or_else(|| folder_of(cx, chat));
+                    let terminal_id = at.terminal.clone().expect("it lives");
+                    if let Some(folder) = folder {
+                        let end = EndTerminalRequest {
+                            folder,
+                            terminal_id,
+                        };
+                        self.doing.push(Doing::End(Patient::start(chat, end, cx)));
+                    }
                 }
             }
             TerminalsAct::Rename { view, name }
                 if self.views.get(&view).is_some_and(View::lives) =>
             {
-                let rename = TerminalRenameRequest {
-                    terminal_id: self.views[&view].terminal.clone().expect("it lives"),
-                    name,
-                    ..TerminalRenameRequest::default()
-                };
-                self.doing
-                    .push(Doing::Rename(Patient::start(chat, rename, cx)));
+                let folder = self.views[&view]
+                    .folder
+                    .clone()
+                    .or_else(|| folder_of(cx, chat));
+                if let Some(folder) = folder {
+                    let rename = RenameTerminalRequest {
+                        folder,
+                        terminal_id: self.views[&view].terminal.clone().expect("it lives"),
+                        name,
+                    };
+                    self.doing
+                        .push(Doing::Rename(Patient::start(chat, rename, cx)));
+                }
             }
             TerminalsAct::Send { view, of } if self.views.get(&view).is_some_and(View::lives) => {
-                let what = match of {
-                    TerminalCaptureOf::Command { row } => {
-                        terminal_capture_request::What::CommandRow(row)
-                    }
-                    TerminalCaptureOf::Rows { first, last } => {
-                        terminal_capture_request::What::Rows(TerminalRowRange { first, last })
-                    }
-                    TerminalCaptureOf::Screen => terminal_capture_request::What::Screen(true),
-                };
-                let capture = TerminalCaptureRequest {
-                    terminal_id: self.views[&view].terminal.clone().expect("it lives"),
-                    what: Some(what),
-                    ..TerminalCaptureRequest::default()
-                };
-                self.doing
-                    .push(Doing::Send(Patient::start(chat, capture, cx)));
+                let folder = self.views[&view]
+                    .folder
+                    .clone()
+                    .or_else(|| folder_of(cx, chat));
+                if let Some(folder) = folder {
+                    let what = match of {
+                        TerminalCaptureOf::Command { row } => {
+                            capture_terminal_request::What::CommandRow(row)
+                        }
+                        TerminalCaptureOf::Rows { first, last } => {
+                            capture_terminal_request::What::Rows(TerminalRowRange { first, last })
+                        }
+                        TerminalCaptureOf::Screen => capture_terminal_request::What::Screen(true),
+                    };
+                    let capture = CaptureTerminalRequest {
+                        folder,
+                        terminal_id: self.views[&view].terminal.clone().expect("it lives"),
+                        agent_id: chat.agent.agent.clone(),
+                        what: Some(what),
+                    };
+                    self.doing
+                        .push(Doing::Send(Patient::start(chat, capture, cx)));
+                }
             }
             act => {
                 if let Some(at) = view_of(&act).and_then(|view| self.views.get_mut(&view)) {
@@ -240,12 +269,14 @@ impl Terminals {
                 self.leaving.push(stream);
             }
             (_, Some(terminal)) => {
-                let close = TerminalCloseRequest {
-                    terminal_id: terminal,
-                    ..TerminalCloseRequest::default()
-                };
-                self.doing
-                    .push(Doing::Close(Patient::start(chat, close, cx)));
+                if let Some(folder) = view.folder.or_else(|| folder_of(cx, chat)) {
+                    let close = CloseTerminalRequest {
+                        folder,
+                        terminal_id: terminal,
+                    };
+                    self.doing
+                        .push(Doing::Close(Patient::start(chat, close, cx)));
+                }
             }
             (_, None) => {}
         }
@@ -309,7 +340,7 @@ impl Terminals {
                 },
             };
             match landed {
-                Ok(captured) => news.extend(captured.map(TerminalsNews::Captured)),
+                Ok(captured) => news.extend(captured.map(Box::new).map(TerminalsNews::Captured)),
                 Err(why) => {
                     let why = problem(&why);
                     self.problem = Some(TerminalsProblem { did, why });
@@ -562,10 +593,13 @@ impl View {
         &mut self,
         chat: &ChatId,
         shown: bool,
-        listed: Option<&TerminalList>,
+        listed: Option<&FollowTerminalsResponse>,
         cx: &mut Cx<'_>,
     ) -> bool {
         let now = cx.now;
+        if let Some(folder) = folder_of(cx, chat) {
+            self.folder = Some(folder);
+        }
         if shown && !self.shown {
             // The person asked for it: the screen it was left with shows
             // at once, and what they type is held for a moment.
@@ -590,8 +624,10 @@ impl View {
                     self.link = Link::Idle;
                     match made {
                         Ok(made) => {
-                            self.terminal = Some(made.id);
-                            self.holding = Some(now + LOST_MS);
+                            if let Some(terminal) = made.terminal {
+                                self.terminal = Some(terminal.id);
+                                self.holding = Some(now + LOST_MS);
+                            }
                         }
                         // Nothing typed under a failure reaches another
                         // shell.
@@ -622,24 +658,30 @@ impl View {
             && !self.gone
             && self.exited.is_none()
             && let Some(size) = self.size
+            && let Some(folder) = self.folder.clone()
         {
             self.link = match &self.terminal {
                 None => {
-                    let make = TerminalCreateRequest {
+                    let make = CreateTerminalRequest {
+                        folder,
                         size: Some(size),
-                        ..TerminalCreateRequest::default()
+                        agent_id: Some(chat.agent.agent.clone()),
                     };
                     Link::Making(Patient::start(chat, make, cx))
                 }
                 Some(terminal) => {
                     let open = TerminalOpen {
+                        folder,
                         terminal_id: terminal.clone(),
                         size: Some(size),
                         appearance: appearance(self.dark) as i32,
                         again: self.again,
+                        agent_id: Some(chat.agent.agent.clone()),
                         ..TerminalOpen::default()
                     };
-                    let stream = cx.agent(chat).converse(says(Says::Open(open)));
+                    let stream = cx
+                        .host(&chat.profile, &chat.agent.host)
+                        .converse(says(Says::Open(open)));
                     Link::Attached {
                         stream,
                         open: false,
@@ -836,7 +878,7 @@ fn view_of(act: &TerminalsAct) -> Option<u64> {
 }
 
 /// The shell "Terminal" opens: the one used last that has not ended.
-fn used_last(list: &TerminalList) -> Option<String> {
+fn used_last(list: &FollowTerminalsResponse) -> Option<String> {
     list.terminals
         .iter()
         .filter(|summary| summary.state != Running::Exited as i32)
@@ -844,8 +886,8 @@ fn used_last(list: &TerminalList) -> Option<String> {
         .map(|summary| summary.id.clone())
 }
 
-fn says(of: Says) -> TerminalClientMessage {
-    TerminalClientMessage { of: Some(of) }
+fn says(of: Says) -> AttachTerminalRequest {
+    AttachTerminalRequest { of: Some(of) }
 }
 
 fn paste(text: String) -> TerminalInput {

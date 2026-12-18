@@ -10,19 +10,6 @@ agent is working in, from whichever device you have in front of you. The
 shell runs on the agent's device, so it has that device's tools and files,
 and it's the same terminal wherever you open it.
 
-## Switch terminals on
-
-Terminals are an [experiment](terminal.md#settings): switch on `terminals` on
-the device the agent runs on.
-
-- **In the terminal app**, press `,` on home and turn on **terminals** under
-  experiments.
-- **In the Mac app**, open **Settings** and turn on **Terminals** under
-  **Experiments**.
-
-amux restarts itself to apply the switch; your agents keep running. As with
-every experiment, how terminals work may change in any release.
-
 You open terminals from the Mac app and from your phone. The terminal app
 doesn't open them: you're in a terminal already.
 
@@ -43,11 +30,8 @@ iPhone, renames it. Agents that share a workspace share its terminals.
 A terminal keeps running when you leave it. Close its tab on the Mac while
 it's waiting at its prompt and it ends; close it while a command runs and the
 command carries on, and the chat's card still lists it. ⌃D at the prompt, or
-`exit`, ends it and closes its tab or page.
-
-End the terminals you're done with before you switch the experiment off, or
-before you delete the last agent working in a folder of your own. Either
-leaves their shells running where you can't open them.
+`exit`, ends it and closes its tab or page. When you delete the last agent
+in a folder, amux ends that folder's terminals too.
 
 ## Use it on another device
 
@@ -98,8 +82,7 @@ You can send a selection the same way, or the whole screen.
 
 - **An address on `localhost`** opens the page from the agent's device, in a
   [preview](previews.md). Start a dev server in the terminal, then follow the
-  address it prints. Without previews switched on, it opens in your browser
-  like any other link.
+  address it prints.
 - **A file** opens in amux, at the line the path names.
 
 ## Hear when a command finishes

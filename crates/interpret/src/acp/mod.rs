@@ -633,16 +633,28 @@ fn choices(
 
 /// The models a session's choices offer, each with the values of its
 /// thought-level option as its efforts; `default`, the model the agent's
-/// first session started on, is its own default.
+/// first session started on, is its own default. Generic `"default"` effort
+/// placeholders (e.g. OpenCode's `default` thought level) are omitted so
+/// every listed effort is explicit.
 fn offered_models(choices: &[Choice], default: Option<&str>) -> Vec<OfferedModel> {
     let choice = |category| choices.iter().find(|choice| choice.category == category);
     let efforts: Vec<String> = choice(Category::Effort)
         .map(|choice| {
-            choice
+            let explicit: Vec<String> = choice
                 .values
                 .iter()
+                .filter(|value| !value.value.eq_ignore_ascii_case("default"))
                 .map(|value| value.value.clone())
-                .collect()
+                .collect();
+            if explicit.is_empty() {
+                choice
+                    .values
+                    .iter()
+                    .map(|value| value.value.clone())
+                    .collect()
+            } else {
+                explicit
+            }
         })
         .unwrap_or_default();
     choice(Category::Model)
@@ -684,18 +696,44 @@ fn session_catalogue(
     let (permissions, modes): (Vec<_>, Vec<_>) = values
         .iter()
         .partition(|value| is_permission(agent, &value.value));
-    Catalogue {
-        models: offered_models(choices, default_model),
-        permissions: permissions
+    let mut offered_permissions: Vec<wire::OfferedPermission> = if permissions.is_empty() {
+        pre_session_permissions(agent)
+    } else {
+        let mut list: Vec<wire::OfferedPermission> = permissions
             .into_iter()
             .map(|value| {
+                let display_name =
+                    wire::permissions::acp_permission_name(agent, &value.value, &value.name);
                 offered_permission(
                     &value.value,
-                    &value.name,
-                    normal == Some(value.value.as_str()),
+                    display_name,
+                    normal == Some(value.value.as_str())
+                        || (normal.is_none() && value.value == "default"),
+                    false,
                 )
             })
-            .collect(),
+            .collect();
+        if !list
+            .iter()
+            .any(|perm| perm.value == wire::permissions::YOLO)
+        {
+            list.push(offered_permission(
+                wire::permissions::YOLO,
+                wire::permissions::YOLO_NAME,
+                false,
+                true,
+            ));
+        }
+        list
+    };
+    if !offered_permissions.iter().any(|perm| perm.normal)
+        && let Some(first) = offered_permissions.first_mut()
+    {
+        first.normal = true;
+    }
+    Catalogue {
+        models: offered_models(choices, default_model),
+        permissions: offered_permissions,
         modes: shared_planning(agent)
             .filter(|_| modes.iter().any(|value| value.value == PLAN))
             .map(|planning| OfferedMode {
@@ -784,18 +822,88 @@ fn is_permission(agent: &str, mode: &str) -> bool {
     wire::permissions::is_acp_permission(agent, mode)
 }
 
-/// One of `agent`'s modes that is a permission, as its catalogue lists it.
-/// It is set through the same ACP call as any mode. None is said to act
-/// without asking: what even the widest does is the person's own agent
-/// config's to say.
-fn offered_permission(value: &str, display_name: &str, normal: bool) -> wire::OfferedPermission {
+/// One of `agent`'s permissions, as its catalogue lists it.
+fn offered_permission(
+    value: &str,
+    display_name: &str,
+    normal: bool,
+    never_asks: bool,
+) -> wire::OfferedPermission {
     wire::OfferedPermission {
         value: value.to_owned(),
         display_name: display_name.to_owned(),
         normal,
-        never_asks: false,
+        never_asks,
         models: Vec::new(),
     }
+}
+
+/// Permissions an ACP agent offers before a session opens (and in-session
+/// when the agent exposes no native ACP permission modes): always explicit
+/// (never `"Default"`) and always including `"Yolo"`.
+pub(crate) fn pre_session_permissions(agent: &str) -> Vec<wire::OfferedPermission> {
+    wire::permissions::acp_permissions(agent)
+        .iter()
+        .map(|known| {
+            offered_permission(
+                known.value,
+                known.display_name,
+                known.value == "default",
+                known.never_asks,
+            )
+        })
+        .collect()
+}
+
+/// Command-line arguments for launching an ACP agent incarnation: the
+/// person's `spec.provider_args`, plus the provider's native dangerous-mode
+/// flag when started in `"yolo"`.
+pub fn launch_args(spec: &AgentSpec) -> Vec<String> {
+    let mut args = spec.provider_args.clone();
+    let yolo = spec
+        .config
+        .as_ref()
+        .and_then(|config| config.settings.as_ref())
+        .and_then(|settings| settings.permission.as_deref())
+        == Some(wire::permissions::YOLO);
+    if yolo
+        && spec.provider == "antigravity"
+        && !args
+            .iter()
+            .any(|arg| arg == "--dangerously-skip-permissions")
+    {
+        args.push("--dangerously-skip-permissions".to_owned());
+    }
+    args
+}
+
+/// Extra environment variables for launching an ACP agent incarnation in
+/// `"yolo"` mode (only where the user has not already set the variable).
+pub fn launch_env(spec: &AgentSpec) -> Vec<(&'static str, &'static str)> {
+    let yolo = spec
+        .config
+        .as_ref()
+        .and_then(|config| config.settings.as_ref())
+        .and_then(|settings| settings.permission.as_deref())
+        == Some(wire::permissions::YOLO);
+    if yolo && spec.provider == "opencode" && !spec.provider_env.contains_key("OPENCODE_PERMISSION")
+    {
+        vec![("OPENCODE_PERMISSION", r#"{"*":"allow"}"#)]
+    } else {
+        Vec::new()
+    }
+}
+
+/// Whether this ACP incarnation is launched with a process-wide dangerous
+/// flag or environment variable that cannot be downgraded mid-process.
+fn launched_yolo(spec: &AgentSpec) -> bool {
+    let yolo = spec
+        .config
+        .as_ref()
+        .and_then(|config| config.settings.as_ref())
+        .and_then(|settings| settings.permission.as_deref())
+        == Some(wire::permissions::YOLO);
+    yolo && matches!(spec.provider.as_str(), "antigravity" | "opencode")
 }
 
 /// A request amux made and has not had answered.
@@ -887,6 +995,15 @@ pub struct State {
     /// it was in, else the one it was created with.
     #[serde(default)]
     back: Option<String>,
+    /// Whether amux is running this ACP agent in `"yolo"` mode (auto-approving
+    /// incoming `session/request_permission` requests in addition to any
+    /// launch-time dangerous flag).
+    #[serde(default)]
+    yolo: bool,
+    /// Whether the provider process itself was launched with a process-wide
+    /// dangerous flag/env that cannot be downgraded mid-process.
+    #[serde(default)]
+    launched_yolo: bool,
     requests: BTreeMap<String, Request>,
     /// The prompt requests unanswered, oldest first.
     prompts: Vec<String>,
@@ -1062,20 +1179,23 @@ impl State {
             .as_ref()
             .and_then(|config| config.settings.clone())
             .unwrap_or_default();
+        let yolo = settings.permission.as_deref() == Some(wire::permissions::YOLO);
+        // Only native ACP mode-permissions (e.g. Antigravity's default/accept-edits/auto)
+        // are sent via `session/set_mode`. `"yolo"` and non-mode `"default"` are
+        // managed by amux's launch flags / interpreter auto-approval.
+        let native_permission = settings
+            .permission
+            .filter(|perm| is_permission(&spec.provider, perm));
         // A permission is one of the agent's modes, so either sets the
         // mode; a permission chosen as well wins, unless the agent is to
         // start planning, when the permission is kept to go back to.
         let (mode, back) = match shared_planning(&spec.provider) {
-            Some(_) if settings.mode.as_deref() == Some(PLAN) => {
-                (settings.mode, settings.permission)
-            }
+            Some(_) if settings.mode.as_deref() == Some(PLAN) => (settings.mode, native_permission),
             Some(planning) => (
-                settings
-                    .permission
-                    .or(settings.mode.filter(|mode| mode != planning.normal)),
+                native_permission.or(settings.mode.filter(|mode| mode != planning.normal)),
                 None,
             ),
-            None => (settings.permission.or(settings.mode), None),
+            None => (native_permission.or(settings.mode), None),
         };
         let wanted = [
             (Category::Model, settings.model),
@@ -1107,6 +1227,8 @@ impl State {
             reopening: false,
             reopen_again: false,
             back,
+            yolo,
+            launched_yolo: launched_yolo(spec),
             requests: BTreeMap::new(),
             prompts: Vec::new(),
             sets: 0,
@@ -1172,14 +1294,23 @@ impl State {
         // ACP names no normal mode. The one the first session started in is
         // the agent's own default, from its own settings, so clients leave
         // it unsaid, as they do Claude's and Codex's normal modes.
+        let mut catalogue = session_catalogue(
+            &self.agent,
+            &self.choices,
+            self.starting.get(&Category::Mode).map(String::as_str),
+            self.starting.get(&Category::Model).map(String::as_str),
+        );
+        if self.launched_yolo {
+            catalogue.permissions = vec![offered_permission(
+                wire::permissions::YOLO,
+                wire::permissions::YOLO_NAME,
+                true,
+                true,
+            )];
+        }
         Catalogue {
             commands: self.commands.clone(),
-            ..session_catalogue(
-                &self.agent,
-                &self.choices,
-                self.starting.get(&Category::Mode).map(String::as_str),
-                self.starting.get(&Category::Model).map(String::as_str),
-            )
+            ..catalogue
         }
     }
 
@@ -1190,11 +1321,20 @@ impl State {
     /// and otherwise that it does not plan.
     fn report(&mut self) {
         let model = self.current(Category::Model);
-        let effort = self.current(Category::Effort);
+        let effort = self
+            .current(Category::Effort)
+            .filter(|effort| !effort.eq_ignore_ascii_case("default"));
         let mode = self.current(Category::Mode);
         let planning = shared_planning(&self.agent);
         let (permission, mode) = match (mode, planning) {
-            (Some(mode), Some(_)) if mode == PLAN => (self.back.clone(), Some(mode)),
+            (Some(mode), Some(_)) if mode == PLAN => (
+                if self.yolo {
+                    Some(wire::permissions::YOLO.to_owned())
+                } else {
+                    self.back.clone()
+                },
+                Some(mode),
+            ),
             (Some(mode), planning) if is_permission(&self.agent, &mode) => {
                 // The mode a session opens in, before amux restores the
                 // one wanted, is not one the agent planned under.
@@ -1202,11 +1342,26 @@ impl State {
                     self.back = Some(mode.clone());
                 }
                 (
-                    Some(mode),
+                    Some(if self.yolo {
+                        wire::permissions::YOLO.to_owned()
+                    } else {
+                        mode
+                    }),
                     planning.map(|planning| planning.normal.to_owned()),
                 )
             }
-            (mode, _) => (None, mode),
+            (mode, _) => (
+                if self.yolo {
+                    Some(wire::permissions::YOLO.to_owned())
+                } else if self.session_id.is_some()
+                    && wire::permissions::acp_modes(&self.agent).is_empty()
+                {
+                    Some("default".to_owned())
+                } else {
+                    None
+                },
+                mode,
+            ),
         };
         let model_name = crate::shared::model_name(
             model.as_deref(),
@@ -1998,13 +2153,13 @@ impl State {
                 let value = set
                     .model
                     .or_else(|| self.starting.get(&Category::Model).cloned());
-                self.setting(emit, &id, Category::Model, value)
+                self.setting(emit, &id, Category::Model, value, true)
             }
             acp_input::Of::Effort(set) => {
                 let value = set
                     .effort
                     .or_else(|| self.starting.get(&Category::Effort).cloned());
-                self.setting(emit, &id, Category::Effort, value)
+                self.setting(emit, &id, Category::Effort, value, true)
             }
             // A permission is one of the agent's modes, set as any other,
             // so choosing one while planning leaves plan for it. Where plan
@@ -2020,10 +2175,41 @@ impl State {
                     }
                     _ => value,
                 };
-                self.setting(emit, &id, Category::Mode, Some(value))
+                self.setting(emit, &id, Category::Mode, Some(value), false)
             }
             acp_input::Of::Permission(wire::SetPermission { value }) => {
-                self.setting(emit, &id, Category::Mode, Some(value))
+                if self.launched_yolo && value != wire::permissions::YOLO {
+                    return self.shared.reject(emit, &id, Refusal::Unsupported);
+                }
+                if value == wire::permissions::YOLO {
+                    self.yolo = true;
+                    emit.picked_permission(value);
+                    // If currently in plan mode on an agent that shares plan
+                    // with permission (Antigravity), leave plan mode too.
+                    if let Some(planning) = shared_planning(&self.agent)
+                        && self.current(Category::Mode).as_deref() == Some(PLAN)
+                    {
+                        let target = self
+                            .back
+                            .clone()
+                            .unwrap_or_else(|| planning.normal.to_owned());
+                        return self.setting(emit, &id, Category::Mode, Some(target), false);
+                    }
+                    self.report();
+                    self.shared.accept(emit, &id, false);
+                } else if is_permission(&self.agent, &value) {
+                    self.yolo = false;
+                    self.report();
+                    self.setting(emit, &id, Category::Mode, Some(value), true);
+                } else if value == "default" && wire::permissions::acp_modes(&self.agent).is_empty()
+                {
+                    self.yolo = false;
+                    emit.picked_permission(value);
+                    self.report();
+                    self.shared.accept(emit, &id, false);
+                } else {
+                    self.setting(emit, &id, Category::Mode, Some(value), false);
+                }
             }
             acp_input::Of::Answer(answer) => self.answer(emit, &id, answer),
         }
@@ -2055,8 +2241,16 @@ impl State {
 
     /// A person's pick of a setting: sent now when the session is open,
     /// else kept for when it opens. A value the session does not offer is
-    /// refused.
-    fn setting(&mut self, emit: &mut Emit, id: &[u8], category: Category, value: Option<String>) {
+    /// refused. `remember` records whether the confirmed change should be
+    /// persisted as the person's preference for future agents.
+    fn setting(
+        &mut self,
+        emit: &mut Emit,
+        id: &[u8],
+        category: Category,
+        value: Option<String>,
+        remember: bool,
+    ) {
         let Some(value) = value else {
             // Nothing to return to yet: the session has not said.
             return self.shared.accept(emit, id, false);
@@ -2069,7 +2263,11 @@ impl State {
                 return self.shared.reject(emit, id, Refusal::Unsupported);
             }
             self.wanted.insert(category, value);
-            self.picking.insert(category);
+            if remember {
+                self.picking.insert(category);
+            } else {
+                self.picking.remove(&category);
+            }
             return self.shared.accept(emit, id, false);
         }
         self.sets += 1;
@@ -2078,7 +2276,11 @@ impl State {
             return self.shared.reject(emit, id, Refusal::Unsupported);
         }
         self.wanted.insert(category, value);
-        self.picking.insert(category);
+        if remember {
+            self.picking.insert(category);
+        } else {
+            self.picking.remove(&category);
+        }
         self.shared.accept(emit, id, false);
     }
 
@@ -2388,6 +2590,7 @@ impl Interpreter for Acp {
     fn reincarnate(mut state: State, spec: &AgentSpec) -> (State, Step) {
         state.shared.reincarnate(spec);
         state.incarnation = spec.incarnation;
+        state.launched_yolo = launched_yolo(spec);
         state.forget_process();
         state.open_with = opening::OpenWith::of(spec);
         state.start = opening::Start::Initializing { since_ms: None };

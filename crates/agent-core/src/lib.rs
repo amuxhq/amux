@@ -348,16 +348,12 @@ impl Params {
             .fork
             .as_ref()
             .is_some_and(|fork| fork.last_used_at_ms.is_some());
-        // The daemon writes the delay only for an agent without a parent
-        // while the experiment is on; an entry that does not decode is
-        // never worth failing over.
+        // The daemon sets `suspend_after_ms` only for an agent without a
+        // parent; zero disables suspension.
         let suspend_after_ms = if brought_in {
             Some(0)
         } else {
-            wire::experimental::SUSPENSION
-                .get(&spec.experimental)
-                .map(|suspension| suspension.after_ms)
-                .filter(|after| *after > 0 && spec.parent.is_none())
+            (spec.suspend_after_ms > 0 && spec.parent.is_none()).then_some(spec.suspend_after_ms)
         };
         Self {
             agent_id: spec.agent_id.clone(),

@@ -4,6 +4,7 @@ pub mod experiments;
 
 use std::fmt;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -176,6 +177,124 @@ pub struct DiscoverySettings {
     pub scope: String,
 }
 
+/// How long an idle parentless agent waits before stopping its provider
+/// process; the next message resumes it. Zero (`"0"` or `"off"`) disables
+/// suspension.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SuspendAfter(pub Duration);
+
+impl SuspendAfter {
+    /// The delay when the config gives none (30 minutes).
+    pub const DEFAULT: Self = Self(Duration::from_secs(30 * 60));
+
+    /// Never suspend idle agents.
+    pub const OFF: Self = Self(Duration::ZERO);
+
+    /// Parses `"off"`, `"0"`, or a human duration such as `"30m"`, `"1h 30m"`,
+    /// `"90s"`, or `"1500ms"`.
+    pub fn parse(text: &str) -> Result<Self, String> {
+        let trimmed = text.trim();
+        if trimmed.eq_ignore_ascii_case("off") || trimmed == "0" {
+            return Ok(Self::OFF);
+        }
+        parse_duration(trimmed).map(Self)
+    }
+
+    /// The delay in milliseconds, as `AgentSpec.suspend_after_ms` carries it
+    /// (`0` never suspends).
+    pub fn after_ms(self) -> u64 {
+        u64::try_from(self.0.as_millis()).unwrap_or(u64::MAX)
+    }
+}
+
+impl Default for SuspendAfter {
+    fn default() -> Self {
+        Self::DEFAULT
+    }
+}
+
+impl fmt::Display for SuspendAfter {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if self.0.is_zero() {
+            return f.write_str("off");
+        }
+        if self.0.subsec_nanos() != 0 {
+            return write!(f, "{}ms", self.0.as_millis());
+        }
+        let secs = self.0.as_secs();
+        if secs.is_multiple_of(3600) {
+            write!(f, "{}h", secs / 3600)
+        } else if secs.is_multiple_of(60) {
+            write!(f, "{}m", secs / 60)
+        } else {
+            write!(f, "{secs}s")
+        }
+    }
+}
+
+impl Serialize for SuspendAfter {
+    fn serialize<S: serde::Serializer>(
+        &self,
+        serializer: S,
+    ) -> std::result::Result<S::Ok, S::Error> {
+        serializer.serialize_str(&self.to_string())
+    }
+}
+
+impl<'de> Deserialize<'de> for SuspendAfter {
+    fn deserialize<D: serde::Deserializer<'de>>(
+        deserializer: D,
+    ) -> std::result::Result<Self, D::Error> {
+        let text = String::deserialize(deserializer)?;
+        SuspendAfter::parse(&text).map_err(serde::de::Error::custom)
+    }
+}
+
+fn parse_duration(text: &str) -> Result<Duration, String> {
+    let mut total = Duration::ZERO;
+    let mut rest = text.trim();
+    if rest.is_empty() {
+        return Err("it is empty".to_owned());
+    }
+    while !rest.is_empty() {
+        let digits = rest
+            .find(|c: char| !c.is_ascii_digit())
+            .unwrap_or(rest.len());
+        if digits == 0 {
+            return Err(format!("{text:?} does not start each part with a number"));
+        }
+        let number: u64 = rest[..digits]
+            .parse()
+            .map_err(|_| format!("{text:?} has a number too large"))?;
+        rest = rest[digits..].trim_start();
+        let letters = rest
+            .find(|c: char| !c.is_ascii_alphabetic())
+            .unwrap_or(rest.len());
+        let unit = match &rest[..letters] {
+            "ms" | "msec" | "millis" => Duration::from_millis(1),
+            "s" | "sec" | "secs" | "second" | "seconds" => Duration::from_secs(1),
+            "m" | "min" | "mins" | "minute" | "minutes" => Duration::from_secs(60),
+            "h" | "hr" | "hrs" | "hour" | "hours" => Duration::from_secs(60 * 60),
+            "d" | "day" | "days" => Duration::from_secs(24 * 60 * 60),
+            "" => return Err(format!("{text:?} gives a number without its unit")),
+            unit => {
+                return Err(format!(
+                    "{text:?} has a unit this build does not know: {unit}"
+                ));
+            }
+        };
+        let part = u32::try_from(number)
+            .ok()
+            .and_then(|number| unit.checked_mul(number))
+            .ok_or_else(|| format!("{text:?} is too long"))?;
+        total = total
+            .checked_add(part)
+            .ok_or_else(|| format!("{text:?} is too long"))?;
+        rest = rest[letters..].trim_start();
+    }
+    Ok(total)
+}
+
 /// What each agent process is started with, copied into its spec at spawn.
 /// A change affects the next spawn or resume, never a running agent.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -192,6 +311,10 @@ pub struct AgentSettings {
     /// segments it keeps. Basis: 2–4 MB, enough to replay recent history
     /// into a dump without keeping a second transcript.
     pub facts_ring_mib: u64,
+    /// How long an idle parentless agent waits before stopping its provider
+    /// process; the next message resumes it. `"0"` or `"off"` disables
+    /// suspension.
+    pub suspend_after: SuspendAfter,
 }
 
 impl Default for AgentSettings {
@@ -200,6 +323,7 @@ impl Default for AgentSettings {
             grace_secs: 300,
             drain_secs: 300,
             facts_ring_mib: 4,
+            suspend_after: SuspendAfter::DEFAULT,
         }
     }
 }
@@ -209,9 +333,8 @@ impl Default for AgentSettings {
 /// chat is kept here, per agent.
 ///
 /// In the file each agent's picks are a table under its provider id:
-/// `[new_agent.claude]`, `[new_agent.codex]`, `[new_agent.opencode]`. Only a
-/// model and an effort are kept, never a permission or a mode, whose default
-/// is the agent's own.
+/// `[new_agent.claude]`, `[new_agent.codex]`, `[new_agent.opencode]`. Model,
+/// effort and permission are kept; mode (e.g. plan) is not.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct NewAgentSettings {
     /// Each agent's remembered picks, by its provider id. An agent with
@@ -288,6 +411,10 @@ impl NewAgentSettings {
                         defaults.effort = Some(effort.clone());
                         true
                     }
+                    ("permission", toml::Value::String(permission)) => {
+                        defaults.permission = Some(permission.clone());
+                        true
+                    }
                     _ => false,
                 };
                 if !read {
@@ -300,10 +427,9 @@ impl NewAgentSettings {
     }
 }
 
-/// One agent's remembered starting model and effort, in the agent's own
-/// words: a Claude alias, a Codex model id or an ACP agent's model value,
-/// and the effort as the agent names it. Permission is left out on purpose: a one-off "never ask" must
-/// not become how every later agent starts.
+/// One agent's remembered starting model, effort and permission, in the
+/// agent's own words: a Claude alias, a Codex model id or an ACP agent's
+/// model value, the effort, and the permission as the agent names them.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct NewAgentDefaults {
@@ -311,6 +437,8 @@ pub struct NewAgentDefaults {
     pub model: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub effort: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub permission: Option<String>,
 }
 
 /// Where the palette comes from: the terminal amux was started in, or a
@@ -626,7 +754,7 @@ pub fn is_new_agent_key(key: &str) -> bool {
         return false;
     };
     match rest.rsplit_once('.') {
-        Some((id, "model" | "effort")) => wire::agents::shape_problem(id).is_none(),
+        Some((id, "model" | "effort" | "permission")) => wire::agents::shape_problem(id).is_none(),
         _ => false,
     }
 }
@@ -655,8 +783,10 @@ pub fn installation_keys() -> Vec<String> {
         "host_name".to_owned(),
         "new_agent.claude.effort".to_owned(),
         "new_agent.claude.model".to_owned(),
+        "new_agent.claude.permission".to_owned(),
         "new_agent.codex.effort".to_owned(),
         "new_agent.codex.model".to_owned(),
+        "new_agent.codex.permission".to_owned(),
         "updates".to_owned(),
     ];
     leaves("", &default, &mut keys);
@@ -851,12 +981,15 @@ mod tests {
         assert_eq!(config.host_name(), "desk");
         assert_eq!(config.new_agent.of("claude").model.as_deref(), Some("opus"));
         assert_eq!(
+            config.new_agent.of("claude").permission.as_deref(),
+            Some("default")
+        );
+        assert_eq!(
             config.ignored,
             [
                 "agent.facts_ring_segments",
                 "new_agent.claude.flavour",
                 "new_agent.claude.kind",
-                "new_agent.claude.permission",
                 "prevent_idle_sleep",
                 "retention",
                 "ui.chat_in",
@@ -1050,10 +1183,12 @@ mod tests {
         assert_eq!(defaults.agent, AgentSettings::default());
         assert_eq!(defaults.agent.grace_secs, 300);
         assert_eq!(defaults.agent.drain_secs, 300);
+        assert_eq!(defaults.agent.suspend_after, SuspendAfter::DEFAULT);
+        assert_eq!(defaults.agent.suspend_after.after_ms(), 30 * 60 * 1000);
 
         let set = installation(
             "[discovery]\nscope = \"rearchitect\"\n\
-             [agent]\ngrace_secs = 60\ndrain_secs = 30\nfacts_ring_mib = 2\n",
+             [agent]\ngrace_secs = 60\ndrain_secs = 30\nfacts_ring_mib = 2\nsuspend_after = \"5m\"\n",
         )
         .unwrap();
         assert_eq!(set.discovery.scope, "rearchitect");
@@ -1063,8 +1198,35 @@ mod tests {
                 grace_secs: 60,
                 drain_secs: 30,
                 facts_ring_mib: 2,
+                suspend_after: SuspendAfter(Duration::from_secs(300)),
             }
         );
+
+        let off = installation("[agent]\nsuspend_after = \"off\"\n").unwrap();
+        assert_eq!(off.agent.suspend_after.after_ms(), 0);
+        let zero = installation("[agent]\nsuspend_after = \"0\"\n").unwrap();
+        assert_eq!(zero.agent.suspend_after.after_ms(), 0);
+        for (text, secs) in [
+            ("30m", 30 * 60),
+            ("90s", 90),
+            ("1h30m", 90 * 60),
+            ("1h 30m", 90 * 60),
+            ("2 hours", 2 * 3600),
+            ("1d", 86_400),
+        ] {
+            assert_eq!(
+                SuspendAfter::parse(text),
+                Ok(SuspendAfter(Duration::from_secs(secs))),
+                "{text}"
+            );
+        }
+        assert_eq!(
+            SuspendAfter::parse("1500ms"),
+            Ok(SuspendAfter(Duration::from_millis(1500)))
+        );
+        for bad in ["", "soon", "m", "30", "30 fortnights", "-5m", "1.5h"] {
+            assert!(SuspendAfter::parse(bad).is_err(), "{bad:?} reads");
+        }
     }
 
     #[test]
@@ -1124,6 +1286,7 @@ mod tests {
             NewAgentDefaults {
                 model: Some("anthropic/sonnet".into()),
                 effort: None,
+                permission: None,
             }
         );
         assert_eq!(set.new_agent.of("grok"), NewAgentDefaults::default());
@@ -1136,6 +1299,7 @@ mod tests {
         assert_eq!(again.new_agent, set.new_agent);
 
         assert!(is_new_agent_key("new_agent.opencode.model"));
+        assert!(is_new_agent_key("new_agent.opencode.permission"));
         assert!(is_new_agent_key("new_agent.my-agent.effort"));
         assert!(is_new_agent_key("new_agent.claude.model"));
         assert!(!is_new_agent_key("new_agent.opencode.mode"));
@@ -1200,6 +1364,10 @@ mod tests {
         )
         .unwrap();
         assert_eq!(set.new_agent.of("claude").model.as_deref(), Some("haiku"));
+        assert_eq!(
+            set.new_agent.of("claude").permission.as_deref(),
+            Some("default")
+        );
         assert_eq!(set.new_agent.of("codex"), NewAgentDefaults::default());
     }
 

@@ -62,6 +62,7 @@ private struct HostedShell: View {
         } else {
             PhoneShell(mirror: host.mirror)
                 .environment(\.phone, host.doing)
+                .attachmentPreview(Binding(get: { host.previewURL }, set: { host.previewURL = $0 }))
         }
     }
 }

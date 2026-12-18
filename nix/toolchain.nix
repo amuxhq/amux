@@ -5,7 +5,7 @@
 #
 # `buildTools = false` leaves out build/tools.json's tools: that is the
 # list Buck2's Linux actions run with (flake.nix's `packages.actions`), and
-# a new buck2 or NativeLink shouldn't change the key of every Linux action.
+# a new buck2 shouldn't change the key of every Linux action.
 { pkgs, buildTools ? true }:
 let
   # The stable toolchain, read from rust-toolchain.toml so that rustup users and
@@ -50,5 +50,5 @@ in
 # and Rust dev/test links). On macOS the iPhone bridge needs Apple's own
 # toolchain from Xcode, and Nix's compiler and SDK variables get in its way.
 ++ pkgs.lib.optionals pkgs.stdenv.isLinux [ pkgs.stdenv.cc pkgs.mold ]
-# build/tools.json's buck2, reindeer, nativelink and cargo-nextest.
+# build/tools.json's buck2, reindeer and cargo-nextest.
 ++ pkgs.lib.optionals buildTools (builtins.attrValues pinned.tools)

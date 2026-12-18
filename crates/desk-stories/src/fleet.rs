@@ -12,7 +12,7 @@ use app_core::settings::SettingsAct;
 use app_core::{Act, FieldId, Offer, Page, RowState, SectionKind};
 use app_desk::{DeskCore, DeskIntent, SidebarAct};
 use app_test::TestApp;
-use app_world::{Ask, Machine, Step, Tool, ToolClass, World, experiments};
+use app_world::{Ask, Machine, Step, Tool, ToolClass, World};
 use serde_json::json;
 use ui_state::{AgentKey, DeleteWarning};
 use wire::ByteKey;

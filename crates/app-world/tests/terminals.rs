@@ -319,7 +319,10 @@ fn a_standalone_device_terminal_runs_without_any_agent_and_subdirectories_stay_s
         .map(|s| s.id.clone())
         .collect();
     assert_eq!(a_ids, [term_a.id]);
-    assert!(b_ids.is_empty(), "subdirectories keep separate terminal lists");
+    assert!(
+        b_ids.is_empty(),
+        "subdirectories keep separate terminal lists"
+    );
 }
 
 #[test]
@@ -341,7 +344,11 @@ fn the_shells_of_a_workspace_end_with_its_last_agent_without_touching_standalone
     studio.delete(&agent);
     w.settle();
     assert_eq!(
-        (shell.is_running(), other.is_running(), standalone.is_running()),
+        (
+            shell.is_running(),
+            other.is_running(),
+            standalone.is_running()
+        ),
         (false, true, true)
     );
     // Deleting the last agent in a plain folder also ends its terminals,

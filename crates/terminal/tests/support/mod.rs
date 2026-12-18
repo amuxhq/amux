@@ -12,11 +12,11 @@ use terminal::{Options, Timing};
 use tokio::io::{ReadHalf, WriteHalf};
 use tokio::task::JoinHandle;
 use wire::{
-    TerminalAppearance, AttachTerminalRequest, TerminalCommandMark, TerminalConnect,
-    TerminalControlAnswer, TerminalControlEvent, TerminalControlHello, TerminalControlRequest,
-    TerminalFetchRows, TerminalFrame, AttachTerminalResponse, TerminalInput, TerminalOpen,
+    AttachTerminalRequest, AttachTerminalResponse, TerminalAppearance, TerminalCommandMark,
+    TerminalConnect, TerminalControlAnswer, TerminalControlEvent, TerminalControlHello,
+    TerminalControlRequest, TerminalFetchRows, TerminalFrame, TerminalInput, TerminalOpen,
     TerminalRow, TerminalSize, TerminalSpec, TerminalSummary, attach_terminal_request,
-    terminal_connect, terminal_control_event, terminal_control_request, attach_terminal_response,
+    attach_terminal_response, terminal_connect, terminal_control_event, terminal_control_request,
     terminal_input,
 };
 
@@ -399,8 +399,12 @@ impl View {
                     self.ack(number).await;
                 }
             }
-            Some(attach_terminal_response::Of::Exited(exited)) => self.exited = Some(exited.exit_code),
-            Some(attach_terminal_response::Of::Rows(_) | attach_terminal_response::Of::Output(_))
+            Some(attach_terminal_response::Of::Exited(exited)) => {
+                self.exited = Some(exited.exit_code)
+            }
+            Some(
+                attach_terminal_response::Of::Rows(_) | attach_terminal_response::Of::Output(_),
+            )
             | None => {}
         }
         true

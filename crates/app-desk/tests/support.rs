@@ -214,7 +214,10 @@ impl Desk {
     pub fn agent_does(&mut self, steps: &[Step]) {
         self.studio.agent_does(&self.agent, steps);
         self.w.settle();
-        if steps.iter().any(|step| matches!(step, Step::Exit { code: 0 })) {
+        if steps
+            .iter()
+            .any(|step| matches!(step, Step::Exit { code: 0 }))
+        {
             self.w.advance(5_000);
         }
     }
@@ -403,7 +406,10 @@ impl Home {
     pub fn does(&mut self, agent: &AgentKey, steps: &[Step]) {
         self.studio.agent_does(agent, steps);
         self.w.settle();
-        if steps.iter().any(|step| matches!(step, Step::Exit { code: 0 })) {
+        if steps
+            .iter()
+            .any(|step| matches!(step, Step::Exit { code: 0 }))
+        {
             self.w.advance(5_000);
         }
     }

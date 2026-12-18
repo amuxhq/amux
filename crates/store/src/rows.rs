@@ -616,9 +616,7 @@ impl Rows<'_> {
     pub(crate) fn is_creating(&self, agent: &AgentKey) -> Result<bool, StoreError> {
         let creating: Option<i64> = self
             .conn
-            .prepare_cached(
-                "SELECT creating FROM agents WHERE origin_host = ?1 AND agent_id = ?2",
-            )?
+            .prepare_cached("SELECT creating FROM agents WHERE origin_host = ?1 AND agent_id = ?2")?
             .query_row(params![agent.host, agent.agent], |row| row.get(0))
             .optional()?;
         Ok(creating.unwrap_or(0) != 0)

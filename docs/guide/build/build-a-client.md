@@ -452,11 +452,11 @@ first snapshot, then the snapshot's own. Which settings it offers, and their
 values, are its catalogue's. Decide what to offer from those, never from
 the kind or the provider's name.
 `SendInput` sends a chat its prompts and answers, and `SetFiling`,
-`ResumeAgent`, `RenameAgent` and `DeleteAgent` act on an agent, each
-addressed to the agent's machine. With the workspaces experiment on there,
-a delete can take the agent's worktree with it; the experiment's own
-`Workspaces1.PreviewDelete` says what it would take: the workspace and
-branch, and any work not committed.
+`ResumeAgent`, `RenameAgent`, `PreviewDelete` and `DeleteAgent` act on an
+agent, each addressed to the agent's machine. A delete can take the agent's
+worktree with it; `AgentService.PreviewDelete` says what it would take: the
+workspace and branch, and any work not committed, and
+`DeleteAgentRequest.discard_changes` confirms discarding those changes.
 
 ### 6. Pairing
 

@@ -8,7 +8,7 @@
 //! after it. The daemon and the supervisor read the file as they need each
 //! setting; what a running one picks up when is the setting's own.
 //!
-//! An experiment's own settings (`experiments.suspension.after`) are its
+//! An experiment's own settings (`experiments.<name>.<key>`) are its
 //! module's: the module says what a key's value in effect is and what may be
 //! written, and an experiment or key this build does not have is refused
 //! with what there is.
@@ -455,7 +455,10 @@ mod tests {
         // A value that does not parse as a duration is refused, the file left alone.
         let before = std::fs::read_to_string(&path).unwrap();
         let error = set(&path, key, "soon").unwrap_err().to_string();
-        assert!(error.contains("agent.suspend_after cannot be soon"), "{error}");
+        assert!(
+            error.contains("agent.suspend_after cannot be soon"),
+            "{error}"
+        );
         assert_eq!(std::fs::read_to_string(&path).unwrap(), before);
 
         unset(&path, key).unwrap();

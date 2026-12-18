@@ -1815,11 +1815,6 @@ fn desk_away(drawn: &Drawn) -> bool {
     drawn.label("chat.header") == "desk · away" && drawn.value("chat.header") == "detached"
 }
 
-/// The open chat's last line says its agent ended while amux was stopped.
-fn stopped_with_amux(drawn: &Drawn) -> bool {
-    drawn.label("chat.exited") == "Ended while amux was stopped"
-}
-
 /// The story reads the chat's own rows (`replies`) and head, never any
 /// label on screen: the fleet under the chat still reports its elements,
 /// and its row for the agent shows the agent's last words.
@@ -1968,16 +1963,16 @@ fn leave_and_recover<D: Driver>(journey: &mut D) -> Proved {
         },
         None,
     )?;
-    // A restored drive has no running processes, so the rebuilt chat reads
-    // the agent stopped: it swaps in under the rows on screen, which never
-    // leave in between.
+    // A restored drive has no running processes: an idle agent stays live
+    // (suspended) across the reboot while the rebuilt chat swaps in under
+    // the rows on screen, which never leave in between.
     let deadline = Instant::now() + Duration::from_secs(60);
     loop {
         let drawn = journey.elements()?;
         if replies(&drawn, FIRST) == 0 || replies(&drawn, THIRD) == 0 {
             return Err("rows left the screen during the Reset".to_owned());
         }
-        if stopped_with_amux(&drawn) {
+        if current(&drawn) && drawn.enabled("chat.field") {
             break;
         }
         if Instant::now() > deadline {
@@ -1990,7 +1985,7 @@ fn leave_and_recover<D: Driver>(journey: &mut D) -> Proved {
         .actions
         .push("the rows stayed on screen until the rebuilt chat swapped in".to_owned());
     reopen(journey, &keeper, |drawn| {
-        replies(drawn, THIRD) > 0 && stopped_with_amux(drawn)
+        replies(drawn, THIRD) > 0 && current(drawn)
     })?;
     journey.screen("after-reset", &["chat.row.turn-line"])?;
     Ok(vec![

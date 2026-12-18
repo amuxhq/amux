@@ -39,15 +39,16 @@ impl Daemon {
         let row = self.new_row(&create, &name, &folder);
         self.put_own_row(&row, out)?;
         self.remember_directory(&create, out);
-        let resolved = create.workspace.clone().unwrap_or_else(|| {
-            crate::workspaces::Resolved {
+        let resolved = create
+            .workspace
+            .clone()
+            .unwrap_or_else(|| crate::workspaces::Resolved {
                 workspace: crate::workspaces::Key {
                     kind: crate::workspaces::Kind::Folder,
                     id: folder.clone(),
                 },
                 made_here: false,
-            }
-        });
+            });
         self.member_added(create.agent, &resolved, out);
         Ok(Began::Waiting(
             self.start_incarnation(create, name, folder, None, out)?,

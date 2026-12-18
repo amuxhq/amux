@@ -365,8 +365,6 @@ pub struct State {
     outbox: BTreeSet<Vec<u8>>,
     used: Used,
     seen: Seen,
-    /// Both cores run the suspension experiment: the model's, fixed.
-    suspension: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -567,7 +565,6 @@ impl Machine for FamilyDeliveries {
             outbox: BTreeSet::new(),
             used: Used::default(),
             seen: Seen::default(),
-            suspension: self.suspension,
         };
         with_scratch(|scratch| {
             let mut t = Transition::new(scratch, &mut s);

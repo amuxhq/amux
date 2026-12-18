@@ -55,7 +55,7 @@ impl Follow {
             ),
             Follow::Terminals(chat) => (
                 Address::Host(chat.profile.clone(), chat.agent.host.clone()),
-                Request::Terminals(Box::new(wire::FollowTerminalsRequest::default())),
+                Request::Terminals(Box::default()),
             ),
         }
     }

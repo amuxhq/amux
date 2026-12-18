@@ -474,7 +474,11 @@ mod tests {
             member(agent.clone(), None, "/w/fix"),
             member(other, None, "/w/fix"),
         ];
-        assert!(!removes_workspace(&shared, &agent, resolved(Kind::Git, true)));
+        assert!(!removes_workspace(
+            &shared,
+            &agent,
+            resolved(Kind::Git, true)
+        ));
 
         // The same folder on another host is another workspace.
         let elsewhere = vec![

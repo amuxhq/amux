@@ -505,13 +505,8 @@ impl Machine {
             host: agent.host.clone(),
             agent: agent.agent.clone(),
         };
-        let folder = self.store(|store| {
-            store
-                .agent(&key)
-                .unwrap()
-                .expect("the agent exists")
-                .folder
-        });
+        let folder =
+            self.store(|store| store.agent(&key).unwrap().expect("the agent exists").folder);
         let here = Here::new(self.place, self.at);
         let request = CreateTerminalRequest {
             folder,

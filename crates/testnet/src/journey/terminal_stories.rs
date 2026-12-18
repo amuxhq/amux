@@ -522,13 +522,14 @@ fn leave_and_recover(journey: &mut TerminalJourney) -> Proved {
         |chat| keys_of(chat) == keys_of(&desk),
         "laptop-after-reset",
     )?;
-    // A restored drive has no running processes: the agent reads exited.
+    // A restored drive has no running processes: an idle agent stays live
+    // (suspended) across the reboot, ready to resume on the next message.
     journey.wait(
         &pane,
         |frame| {
             !frame.contains("not current")
                 && frame.contains(third)
-                && frame.contains("enter resume")
+                && frame.contains("Message keeper")
         },
         "the chat after the Reset",
     )?;

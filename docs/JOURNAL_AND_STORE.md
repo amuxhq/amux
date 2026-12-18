@@ -663,17 +663,14 @@ one is left in place unread.
 An experiment keeps up to three kinds of data, and they live in different places:
 
 - **What a row says to everyone** rides on the row, in the agents table's
-  `experimental` column: the workspace an agent runs in, as
-  `Agent.experimental["workspaces/1"]` carries it. The column is promised
-  like every other; the entries in it are not. Only agents rows carry a map
-  (on the wire `Agent` and `AgentSpec` do, and `Attachment`, whose map
-  travels inside the items and inputs that hold it); a host row gets one
-  when an experiment first needs it.
+  `experimental` column. The column is promised like every other; the entries
+  in it are not. Only agents rows carry a map (on the wire `Agent`,
+  `HostEntry`, `Snapshot`, `AgentSpec`, `QueuedInput`, `PromptSubmission`,
+  `Prompt` and `Attachment` do); a host row gets one when an experiment first
+  needs it.
 - **A host's own working state**, which nobody else reads, lives in tables
-  of the experiment's own:
-  `exp_suspension_1_runs` (one of this host's own agents to the incarnation
-  its current run began at, against which a child's report is judged; see
-  [the agent process](AGENT_PROCESS.md#a-suspended-agent-on-its-host)).
+  of the experiment's own, named with the version's prefix (for example
+  `exp_sample_1_*` for `sample/1`).
 - **Files outside the store**, when an experiment needs them, sit in the
   agent's directory under a name of the experiment's own, and are
   experiment data like its tables: the daemon removes them when it next

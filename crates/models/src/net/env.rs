@@ -2551,15 +2551,13 @@ impl<C: Cores> Transition<'_, C> {
                             folder,
                         })
                     }
-                    WorkspaceJob::Plan { .. } => {
-                        JobResult::Workspace(WorkspaceDone::Planned(Err(PlanRefusal::Refused(
-                            wire::Error {
-                                code: wire::ErrorCode::FailedPrecondition as i32,
-                                message: "no repository here".to_owned(),
-                                details: Vec::new(),
-                            },
-                        ))))
-                    }
+                    WorkspaceJob::Plan { .. } => JobResult::Workspace(WorkspaceDone::Planned(Err(
+                        PlanRefusal::Refused(wire::Error {
+                            code: wire::ErrorCode::FailedPrecondition as i32,
+                            message: "no repository here".to_owned(),
+                            details: Vec::new(),
+                        }),
+                    ))),
                     WorkspaceJob::TakeClaim { workspace } => {
                         JobResult::Workspace(WorkspaceDone::Claimed {
                             workspace,

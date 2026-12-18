@@ -132,16 +132,15 @@ Settling or deleting an agent does the same to its subagents, and to their
 subagents in turn, on every device. A subagent on a device that's offline
 follows as soon as that device is back.
 
-With the `workspaces` experiment on, deleting the last agent in a worktree
-amux made removes the worktree too. Before you confirm, the terminal and the
-iPhone and Mac apps ask the agent's device what the delete takes with it,
-and say they're checking until it answers. When the worktree goes, they say
-so, with how many files have uncommitted changes and what becomes of its
-branch: it keeps its commits, or, when it has none that another branch
-doesn't hold, it goes too, so a branch you've merged elsewhere goes.
-Confirming discards the changes they named. If the device can't be asked,
-they say so, and a worktree with changes stays. A
-worktree whose changes weren't shown to you stays on disk, no longer amux's,
-and so does one you delete from an older app or with `amux rm` without
-`--discard-changes`. A worktree that other agents still use stays until the
-last of them goes; its subagents count as going with it.
+Deleting the last agent in a worktree amux made removes the worktree too.
+Before you confirm, the terminal and the iPhone and Mac apps ask the agent's
+device what the delete takes with it, and say they're checking until it
+answers. When the worktree goes, they say so, with how many files have
+uncommitted changes and what becomes of its branch: it keeps its commits,
+or, when it has none that another branch doesn't hold, it goes too, so a
+branch you've merged elsewhere goes. Confirming discards the changes they
+named. If the device can't be asked, they say so, and a worktree with
+changes stays. A worktree whose changes weren't shown to you stays on disk,
+no longer amux's, and so does one you delete from an older app or with
+`amux rm` without `--discard-changes`. A worktree that other agents still
+use stays until the last of them goes; its subagents count as going with it.

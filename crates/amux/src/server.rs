@@ -767,10 +767,8 @@ mod tests {
     /// unknown names left in the file.
     #[test]
     fn a_daemon_starts_the_experiments_switched_on() {
-        let config = InstallationConfig::from_toml(
-            "[experiments]\nenabled = [\"teleport\"]\n",
-        )
-        .unwrap();
+        let config =
+            InstallationConfig::from_toml("[experiments]\nenabled = [\"teleport\"]\n").unwrap();
         assert!(launch(&config).unwrap().experiments.versions().is_empty());
         assert!(
             launch(&InstallationConfig::default())

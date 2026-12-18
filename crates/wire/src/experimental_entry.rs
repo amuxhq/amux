@@ -45,7 +45,7 @@ impl<M> Entry<M> {
         }
     }
 
-    /// The version it is keyed by: `workspaces/1`.
+    /// The version it is keyed by: `sample/1`.
     pub const fn version(&self) -> &'static str {
         self.version
     }

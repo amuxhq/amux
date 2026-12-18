@@ -1,4 +1,4 @@
-//! Suspension across hosts, under the `suspension/1` experiment, with real
+//! Suspension across hosts, with real
 //! daemons on a loopback link and real agents on the fakes. A parent that
 //! suspends keeps a live row, and a report from its far child wakes it; a
 //! power cut of the parent's machine leaves each agent

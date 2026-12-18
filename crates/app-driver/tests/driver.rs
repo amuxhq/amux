@@ -6,9 +6,9 @@ use app_core::with_calls;
 use client::RpcError;
 use tonic::Status;
 use wire::{
-    AttachTerminalRequest, TerminalInput, attach_terminal_request, terminal_input,
+    AttachTerminalRequest, ErrorCode, ErrorReason, TerminalInput, attach_terminal_request,
+    terminal_input,
 };
-use wire::{ErrorCode, ErrorReason};
 
 use crate::daemon::{HOST, Outside, PROFILE, START};
 

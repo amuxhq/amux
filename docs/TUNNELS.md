@@ -16,10 +16,7 @@ person's devices; tunnels let ordinary TCP use it.
   through a SOCKS5 proxy the app runtime runs on the viewing device's own
   loopback, which opens a tunnel for each connection.
 
-Both are the `tunnels` experiment, version `tunnels/1`
-([experiments](WIRE.md#experiments)): its shapes are `amux.experimental` and
-keep no promise. The user guide's page is
-[Previewing your app](guide/use/previews.md).
+The user guide's page is [Previewing your app](guide/use/previews.md).
 
 "Tunnel" is older in this codebase in two other senses, neither related: the
 relay's relayed link between two hosts, and `TunnelDispatcher` in
@@ -30,10 +27,8 @@ services that answer them.
 
 | Concern | Where |
 | --- | --- |
-| The service and its messages | [`crates/wire/proto/amux/experimental/tunnels.proto`](../crates/wire/proto/amux/experimental/tunnels.proto); the typed entry, the service path and the window sizes in `wire::experimental` ([`crates/wire/src/lib.rs`](../crates/wire/src/lib.rs)) |
-| The experiment | `TUNNELS` in [`crates/settings/src/experiments.rs`](../crates/settings/src/experiments.rs) |
+| The service and its messages | [`proto/amux/v1/tunnel_service.proto`](../proto/amux/v1/tunnel_service.proto); the service path (`TUNNEL_SERVICE_PATH`) and window sizes in [`crates/wire/src/lib.rs`](../crates/wire/src/lib.rs) |
 | The device's side: mounting, the checks, the pump | [`crates/node/src/api/host/tunnels.rs`](../crates/node/src/api/host/tunnels.rs) |
-| The entry on the device's own inventory entry | `experiments_said` in [`crates/node/src/hosts.rs`](../crates/node/src/hosts.rs); peers' entries kept in [`crates/daemon-core/src/host_set.rs`](../crates/daemon-core/src/host_set.rs) |
 | The channel class, its priority and windows | `ChannelClass::Tunnels` in [`crates/link-layer/src/link/channels.rs`](../crates/link-layer/src/link/channels.rs), `LowerPriority` in [`crates/link-layer/src/transport/io.rs`](../crates/link-layer/src/transport/io.rs), the class chosen in [`crates/node/src/carry.rs`](../crates/node/src/carry.rs) |
 | The listener every front end is made of | [`crates/client/src/tunnels.rs`](../crates/client/src/tunnels.rs); the socket's own tunnel channel in [`crates/client/src/transport.rs`](../crates/client/src/transport.rs) |
 | `amux tunnel` and `amux forward` | [`crates/amux/src/tunnels.rs`](../crates/amux/src/tunnels.rs) ([command-line verbs](TERMINAL.md#command-line-verbs)) |
@@ -43,39 +38,17 @@ services that answer them.
 | Android's web view | `CorePreview.kt` and `PreviewRules.kt` in `apps/android/shell/` |
 | The workspace id | [Workspaces](WORKSPACES.md#its-id) |
 
-## The experiment and how a device says it
+## Mounting and availability
 
-A device answers `Tunnels1` while it runs the experiment and runs agents. It
-mounts the service on the profile socket and on links, never on an agent's
-tools socket; the phone, which runs no agents and serves no pages, never
-mounts it. Whether a device answers is fixed when the daemon starts, as
-every experiment's switch is, and the daemon restarts itself to apply a
-switch. A device that does not answer is answered `UNIMPLEMENTED` by the
-router, as for any service it lacks.
-
-A device that answers says so on its own inventory entry:
-`HostEntry.experimental["tunnels/1"]` holds an empty `TunnelHostEntry`,
-absent while it does not answer (`wire::experimental::TUNNELS`,
-`HostEntry::answers_tunnels`). Every node keeps a trusted host's
-`experimental` map as that host said it and passes it on whole, so a client
-reads a desk's entry through any node, the phone's included. This is the
-one experiment entry a host announces on its inventory entry; everything
-else follows the convention of calling and reading `UNIMPLEMENTED`. The
-preview needs the exception because tapping a link must decide, without a
-round trip, whether to open it as a preview or in the system browser. The
-CLI does not read the entry: it calls, and words `UNIMPLEMENTED` as "switch
-the tunnels experiment on there".
-
-Previews also need the workspaces experiment on the agent's device, since a
-preview is keyed by the workspace id that experiment puts on the row. The
-registry has no notion of one experiment requiring another, so a client
-offers a preview when the agent's device answers tunnels **and** the row
-carries a workspace id; tunnels alone gives the CLI. The experiment's
-description in Settings says so.
+Every device that runs agents mounts `amux.v1.TunnelService` on its profile
+socket and on links, never on an agent's tools socket; the phone, which runs
+no agents and serves no pages, never mounts it. Any device that runs agents
+offers previews for any agent with a folder, keying each preview by
+`wire::workspace_id(host_id, folder)` ([workspaces](WORKSPACES.md#its-id)).
 
 ## The call
 
-`amux.experimental.Tunnels1` has one method:
+`amux.v1.TunnelService` has one method:
 
 ```proto
 rpc Connect(stream TunnelConnectRequest) returns (stream TunnelConnectResponse);
@@ -161,7 +134,7 @@ HTTP/2 separates the connections inside it, each a stream of that channel.
 It is compressed like every channel.
 
 The carrier reads no body, and knows one service by name for this alone:
-a call whose path starts `/amux.experimental.Tunnels1/` (`TUNNELS1_PATH`)
+a call whose path starts `/amux.v1.TunnelService/` (`TUNNEL_SERVICE_PATH`)
 rides `Tunnels`, and every other call rides `Calls` (`class_of` in
 `crates/node/src/carry.rs`). The class goes through `Reach::channel`,
 `ProfileRuntime::reach_on` and the edge to the channel pool.
@@ -174,8 +147,9 @@ Tunnel bytes never share a stream with calls or chat, for two reasons:
   the link is busy its bytes give way. The opener lowers its stream as it
   opens it. The acceptor cannot tell classes apart from the stream, so the
   link dispatcher hands every link connection a `LowerPriority` handle in
-  its connect info, and `Tunnels1`'s handler lowers the stream it arrived on
-  as it answers. The new priority applies from the stream's next write.
+  its connect info, and `TunnelService`'s handler lowers the stream it
+  arrived on as it answers. The new priority applies from the stream's next
+  write.
 - **Flow control.** With tonic's default windows, one connection whose
   reader stopped reading (a paused download, a server stopped at a
   breakpoint, a page in a suspended tab) fills the HTTP/2 connection window
@@ -263,7 +237,6 @@ title and a detail):
 | `NothingListening` | `FAILED_PRECONDITION` with no reason | Nothing is running on the port: start the server, or ask the agent to. The commonest, since a workspace's stop hook can stop the dev server when its agent sleeps |
 | `Unreachable` | No code (the transport failed), `HOST_UNREACHABLE`, `UNAVAILABLE`, `UNAUTHENTICATED` | The device can't be reached; the preview loads again once it is back |
 | `PlanLapsed` | `PERMISSION_DENIED`, `PAYMENT_REQUIRED` | The device is reachable only through the relay, which needs a subscription; on the same network it connects directly |
-| `TunnelsOff` | `UNIMPLEMENTED` | Previews are off on the device: switch on the experiment there |
 | `NotTheDevice` | `PERMISSION_DENIED` with no reason | The page asked for a name that is not the device |
 | `Failed` | Anything else (a reset, a bad address) | The device's or transport's own words |
 

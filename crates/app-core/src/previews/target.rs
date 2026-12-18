@@ -407,13 +407,20 @@ mod tests {
             "desk",
             wire::trusted::Reach::Here(wire::Here {}),
         );
-        desk.host.as_mut().unwrap().set_platform(wire::Platform::Macos);
+        desk.host
+            .as_mut()
+            .unwrap()
+            .set_platform(wire::Platform::Macos);
         let mut phone = wire::HostEntry::trusted_host(
             phone_id.clone(),
             "phone",
             wire::trusted::Reach::Here(wire::Here {}),
         );
-        phone.host.as_mut().unwrap().set_platform(wire::Platform::Ios);
+        phone
+            .host
+            .as_mut()
+            .unwrap()
+            .set_platform(wire::Platform::Ios);
         fleet.update(ui_state::FleetMsg::Event(Box::new(wire::InventoryEvent {
             of: Some(wire::inventory_event::Of::Host(desk)),
         })));

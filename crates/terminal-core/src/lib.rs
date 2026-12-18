@@ -32,15 +32,15 @@ use ghostty_vt::{
     Event, Key, KeyPress, MarkId, Mods, MouseAction, MouseButton, MouseEvent, Screen, Terminal,
 };
 use wire::{
-    TerminalCapture, CaptureTerminalRequest, AttachTerminalRequest, TerminalClosed,
-    TerminalCommandMark, TerminalControlAnswer, TerminalControlEvent, TerminalControlRequest,
-    TerminalCursor, TerminalCursorShape, TerminalExited, TerminalFetchRows, TerminalFrame,
-    AttachTerminalResponse, TerminalInput, TerminalKey, TerminalKeyCode, TerminalModes, TerminalMouse,
+    AttachTerminalRequest, AttachTerminalResponse, CaptureTerminalRequest, TerminalCapture,
+    TerminalClosed, TerminalCommandMark, TerminalControlAnswer, TerminalControlEvent,
+    TerminalControlRequest, TerminalCursor, TerminalCursorShape, TerminalExited, TerminalFetchRows,
+    TerminalFrame, TerminalInput, TerminalKey, TerminalKeyCode, TerminalModes, TerminalMouse,
     TerminalMouseAction, TerminalMouseButton, TerminalOpen, TerminalOutputRows, TerminalPoint,
     TerminalRow, TerminalRowRange, TerminalRows, TerminalSize, TerminalSpec, TerminalState,
-    TerminalStyle, TerminalSummary, TerminalViewState, capture_terminal_request,
-    attach_terminal_request, terminal_control_event, terminal_control_request,
-    attach_terminal_response, terminal_input,
+    TerminalStyle, TerminalSummary, TerminalViewState, attach_terminal_request,
+    attach_terminal_response, capture_terminal_request, terminal_control_event,
+    terminal_control_request, terminal_input,
 };
 
 use crate::commands::Commands;
@@ -721,7 +721,10 @@ impl TerminalCore {
             rows,
             styles: sent,
         });
-        out.push(Out::ToView(id, AttachTerminalResponse { of: Some(message) }));
+        out.push(Out::ToView(
+            id,
+            AttachTerminalResponse { of: Some(message) },
+        ));
     }
 
     fn output_rows(&mut self, id: ConnId, row: u64, out: &mut Vec<Out>) {
@@ -743,7 +746,10 @@ impl TerminalCore {
             row,
             rows,
         });
-        out.push(Out::ToView(id, AttachTerminalResponse { of: Some(message) }));
+        out.push(Out::ToView(
+            id,
+            AttachTerminalResponse { of: Some(message) },
+        ));
     }
 
     fn last_row(&self) -> u32 {

@@ -1,10 +1,10 @@
 //! Starting an agent in a new worktree. The create request only says yes;
-//! the agent's host makes the worktree under its own folder, by repository
-//! then agent name, on a branch named after the agent from what the chosen
-//! folder has checked out, and the agent's git facts measure it from there.
-//! A folder that is not a repository, or a name a branch already has, fails
-//! the create with nothing made. Nothing ever removes the worktree or its
-//! branch.
+//! the agent's host plans the worktree, answers with the row at its final
+//! folder, makes the worktree under its own folder by repository then agent
+//! name on a branch named after the agent from what the chosen folder has
+//! checked out, and removes a clean worktree when its last agent is deleted.
+//! A folder that is not a repository fails the create with nothing made; a
+//! taken branch name earns the next free suffix.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -77,6 +77,29 @@ fn same_place(a: &Path, b: &Path) -> bool {
     a.canonicalize().unwrap() == b.canonicalize().unwrap()
 }
 
+async fn made(runtime: &node::ProfileRuntime, agent: &wire::Agent) {
+    let key = store::AgentKey {
+        host: agent.host_id.clone(),
+        agent: agent.agent_id.clone(),
+    };
+    until("the worktree to finish creating", || {
+        let key = key.clone();
+        async move {
+            let creating = runtime
+                .read_store(move |store| store.is_creating(&key).unwrap())
+                .await
+                .unwrap();
+            if creating {
+                Err("still creating".to_owned())
+            } else {
+                Ok(())
+            }
+        }
+    })
+    .await
+    .unwrap();
+}
+
 /// The git facts the agent's snapshot reports once it has read them.
 async fn reported_git(runtime: &node::ProfileRuntime, agent: &wire::Agent) -> wire::Git {
     let mut subscription = until("a subscription to the new agent", || {
@@ -118,6 +141,7 @@ async fn an_agent_starts_in_a_worktree_on_its_own_branch_from_what_was_checked_o
         .spawn(in_worktree(&repo, Some("checkout-fix")), None)
         .await
         .unwrap();
+    made(&runtime, &agent).await;
     let expected = install
         .data_dir
         .join(node::WORKTREES)
@@ -153,6 +177,7 @@ async fn an_agent_starts_in_a_worktree_on_its_own_branch_from_what_was_checked_o
     // An agent created without a name gets a word pair, and its branch is
     // that pair.
     let unnamed = runtime.spawn(in_worktree(&repo, None), None).await.unwrap();
+    made(&runtime, &unnamed).await;
     assert!(node::word_pairs().any(|pair| pair == unnamed.name));
     assert!(branches(&repo).contains(&unnamed.name));
     assert!(same_place(
@@ -177,11 +202,28 @@ async fn an_agent_starts_in_a_worktree_on_its_own_branch_from_what_was_checked_o
         agent.folder
     );
 
-    // Stopping and deleting an agent leaves its worktree and branch.
+    // Stopping and deleting the clean agent removes its worktree and empty branch.
     kill_all(&runtime).await;
     runtime.delete(id_of(&agent)).await.unwrap();
-    assert!(expected.join("feature.txt").is_file());
-    assert!(branches(&repo).contains(&"checkout-fix".to_owned()));
+    until("the clean worktree to go", || async {
+        if expected.exists() {
+            Err("still on disk".to_owned())
+        } else {
+            Ok(())
+        }
+    })
+    .await
+    .unwrap();
+    until("its empty branch to go", || async {
+        let all = branches(&repo);
+        if all.contains(&"checkout-fix".to_owned()) {
+            Err(format!("{all:?}"))
+        } else {
+            Ok(())
+        }
+    })
+    .await
+    .unwrap();
 
     drop(runtime);
     daemon.shutdown().await.unwrap();
@@ -211,17 +253,6 @@ async fn a_folder_outside_a_repository_or_a_taken_branch_fails_the_create() {
     );
     println!("not a repository: {}", refused.message());
 
-    let refused = runtime
-        .spawn(in_worktree(&repo, Some("main")), None)
-        .await
-        .unwrap_err();
-    assert_eq!(refused.code(), tonic::Code::AlreadyExists);
-    assert_eq!(
-        refused.message(),
-        "starting in a new worktree: the repository already has a branch named main"
-    );
-    println!("taken branch: {}", refused.message());
-
     assert!(
         runtime
             .read_store(|store| store.agents().unwrap().is_empty())
@@ -234,6 +265,16 @@ async fn a_folder_outside_a_repository_or_a_taken_branch_fails_the_create() {
         "no worktree is made"
     );
     assert_eq!(branches(&repo), vec!["feature", "main"]);
+
+    // A taken branch name earns the next free suffix rather than failing.
+    let suffixed = runtime
+        .spawn(in_worktree(&repo, Some("main")), None)
+        .await
+        .unwrap();
+    made(&runtime, &suffixed).await;
+    assert_eq!(suffixed.name, "main-2");
+    assert!(branches(&repo).contains(&"main-2".to_owned()));
+    kill_all(&runtime).await;
 
     drop(runtime);
     daemon.shutdown().await.unwrap();
@@ -272,6 +313,7 @@ async fn an_agent_created_from_another_host_gets_its_worktree_on_its_own_host() 
         .into_inner()
         .agent
         .unwrap();
+    made(&desk_runtime, &agent).await;
     let expected = desk
         .data_dir
         .join(node::WORKTREES)
@@ -288,19 +330,21 @@ async fn an_agent_created_from_another_host_gets_its_worktree_on_its_own_host() 
     assert_eq!(reported.branch.as_deref(), Some("from-laptop"));
     assert_eq!(reported.base_branch.as_deref(), Some("feature"));
 
-    // The desk's refusal reaches the laptop as the desk said it. A taken
-    // agent name would only earn a suffix, so the clash is with a branch
-    // the repository already has.
+    // The desk's refusal reaches the laptop as the desk said it.
+    let outside = desk.path("notes");
+    std::fs::create_dir_all(&outside).unwrap();
     let refused = from_laptop
         .clone()
-        .create_agent(tonic::Request::new(on_desk("main")))
+        .create_agent(tonic::Request::new(in_worktree(&outside, Some("tidy"))))
         .await
         .unwrap_err();
-    assert_eq!(refused.code(), tonic::Code::AlreadyExists, "{refused:?}");
+    assert_eq!(
+        refused.code(),
+        tonic::Code::FailedPrecondition,
+        "{refused:?}"
+    );
     assert!(
-        refused
-            .message()
-            .contains("the repository already has a branch named main"),
+        refused.message().contains("is not in a git repository"),
         "{refused:?}"
     );
     println!(

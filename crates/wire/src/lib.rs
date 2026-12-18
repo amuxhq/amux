@@ -330,7 +330,6 @@ impl TerminalCapture {
     }
 
     pub fn decode_bytes(bytes: &[u8]) -> Option<Self> {
-        use prost::Message as _;
         <Self as prost::Message>::decode(bytes).ok()
     }
 }

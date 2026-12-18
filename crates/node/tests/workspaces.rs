@@ -242,7 +242,10 @@ async fn a_new_worktree_is_answered_first_marked_as_this_hosts_and_goes_with_its
     assert_eq!(checkout.main.as_deref().map(canonical), Some(repo.clone()));
     running(&runtime, &agent).await;
     let made_row = made(&runtime, &agent).await;
-    assert_eq!(canonical(&made_row.folder), expected.canonicalize().unwrap());
+    assert_eq!(
+        canonical(&made_row.folder),
+        expected.canonicalize().unwrap()
+    );
     assert!(expected.join("feature.txt").is_file());
     assert_eq!(
         git(&expected, &["branch", "--show-current"]),

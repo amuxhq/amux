@@ -322,7 +322,7 @@ impl Terminals {
                 },
             };
             match landed {
-                Ok(captured) => news.extend(captured.map(TerminalsNews::Captured)),
+                Ok(captured) => news.extend(captured.map(Box::new).map(TerminalsNews::Captured)),
                 Err(why) => {
                     let why = problem(&why);
                     self.problem = Some(TerminalsProblem { did, why });

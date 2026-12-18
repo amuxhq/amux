@@ -320,9 +320,7 @@ impl Daemon {
             self.member_removed(agent, discard, out);
             if let Some(folder) = deleted_folder {
                 let remaining = self.store.agents()?.into_iter().any(|other| {
-                    other.agent.host == key.host
-                        && other.native.is_none()
-                        && other.folder == folder
+                    other.agent.host == key.host && other.native.is_none() && other.folder == folder
                 });
                 if !remaining {
                     out.push(Output::Shell(crate::ShellWork::FolderEmptied { folder }));

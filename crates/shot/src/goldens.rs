@@ -1826,7 +1826,7 @@ fn screens(theme: Theme) -> Vec<(&'static str, &'static str, Box<Seen>)> {
         .say(&agent, "Make the relay retry after a dropped link.");
     seen.here
         .agent_does(&agent, &[app_world::Step::Exit { code: 0 }]);
-    seen.w.settle();
+    seen.w.advance(5_000);
     seen.open(&agent);
     let mut empty = screen(theme);
     let gone = empty.agent("fix-login");
@@ -1836,7 +1836,7 @@ fn screens(theme: Theme) -> Vec<(&'static str, &'static str, Box<Seen>)> {
     empty
         .here
         .agent_does(&gone, &[app_world::Step::Exit { code: 0 }]);
-    empty.w.settle();
+    empty.w.advance(5_000);
     empty.open(&gone);
     seen.typed("Pick up where you left off");
     out.push((

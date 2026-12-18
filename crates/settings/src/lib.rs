@@ -242,7 +242,9 @@ impl Serialize for SuspendAfter {
 }
 
 impl<'de> Deserialize<'de> for SuspendAfter {
-    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> std::result::Result<Self, D::Error> {
+    fn deserialize<D: serde::Deserializer<'de>>(
+        deserializer: D,
+    ) -> std::result::Result<Self, D::Error> {
         let text = String::deserialize(deserializer)?;
         SuspendAfter::parse(&text).map_err(serde::de::Error::custom)
     }

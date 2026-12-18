@@ -23,7 +23,7 @@ use app_core::{
 };
 use app_desk::{DeskChanges, DeskConfig, DeskCore, DeskIntent, DeskScreen};
 use app_driver::Woken;
-use app_world::{Machine, World, experiments};
+use app_world::{Machine, World};
 use net_harness::{AgentDecl, FakeKind, HostDecl, Net, PATIENCE, Relay, Topology};
 use provider_fakes::script::Step;
 use ui_format::LineKind;

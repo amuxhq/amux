@@ -10,7 +10,7 @@
 //! promised like everything else.
 //!
 //! A person switches an experiment by its name (`workspaces`). A build
-//! implements at most one version of each (`workspaces/1`), and the version
+//! implements at most one version of each (`sample/1`), and the version
 //! moves whenever the experiment's wire or stored shape changes
 //! incompatibly. Everything stored or sent is keyed by the version, so
 //! builds running different versions, or none, never read each other's
@@ -92,7 +92,7 @@ impl std::hash::Hash for ExperimentKey {
 
 impl Experiment {
     /// The prefix every store table of this version carries:
-    /// `exp_workspaces_1_` for `workspaces/1`.
+    /// `exp_sample_1_` for `sample/1`.
     pub fn table_prefix(&self) -> String {
         format!("exp_{}_", self.version.replace('/', "_"))
     }
@@ -452,7 +452,10 @@ mod tests {
             Some(true)
         );
         // Unknown experiments' tables are keys this build ignores.
-        assert_eq!(config.ignored, ["experiments.sample", "experiments.teleport"]);
+        assert_eq!(
+            config.ignored,
+            ["experiments.sample", "experiments.teleport"]
+        );
 
         let none = InstallationConfig::from_toml("").unwrap();
         assert_eq!(none.experiments.enabled(), Enabled::none());

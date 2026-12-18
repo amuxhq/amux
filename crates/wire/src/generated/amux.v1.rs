@@ -5552,7 +5552,7 @@ pub struct Agent {
     #[prost(message, optional, tag = "21")]
     pub review: ::core::option::Option<AgentReview>,
     /// What experiments say about the agent, each entry keyed by an
-    /// experiment's version (e.g. "workspaces/1") and holding an encoded
+    /// experiment's version (e.g. "sample/1") and holding an encoded
     /// amux.experimental message. A build reads and writes only the entries of
     /// the versions it implements and has on, and ignores every other key.
     /// The map is promised; its entries are not. Empty outside experiments.
@@ -18095,10 +18095,10 @@ impl ::prost::Name for Settings {
 /// that may change or go in any release. Switched on per installation.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct Experiment {
-    /// What a person switches on, e.g. "workspaces".
+    /// What a person switches on, e.g. "sample".
     #[prost(string, tag = "1")]
     pub name: ::prost::alloc::string::String,
-    /// The shape this build implements, e.g. "workspaces/1": the key of its
+    /// The shape this build implements, e.g. "sample/1": the key of its
     /// entries in `experimental` maps.
     #[prost(string, tag = "2")]
     pub version: ::prost::alloc::string::String,

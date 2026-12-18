@@ -549,7 +549,8 @@ async fn an_agent_is_refused() {
         .await
         .unwrap_err();
     assert_eq!(refused.code(), Code::PermissionDenied, "{refused:?}");
-    let mut tools = terminal_service_client(served_as(&host.runtime, Served::Tools(agent.id), calling));
+    let mut tools =
+        terminal_service_client(served_as(&host.runtime, Served::Tools(agent.id), calling));
     let unserved = tools
         .create_terminal(CreateTerminalRequest {
             folder: code,
@@ -582,11 +583,27 @@ async fn views_come_and_go() {
         .terminal
         .unwrap()
         .id;
-    let mut view = View::open(&mut mac, &code, Some(agent.id.as_bytes()), &id, (80, 24), "").await;
+    let mut view = View::open(
+        &mut mac,
+        &code,
+        Some(agent.id.as_bytes()),
+        &id,
+        (80, 24),
+        "",
+    )
+    .await;
     view.type_text("echo h''i\r").await;
     view.until("echo", |v| v.shows("hi")).await;
     drop(view);
-    let mut again = View::open(&mut mac, &code, Some(agent.id.as_bytes()), &id, (80, 24), "").await;
+    let mut again = View::open(
+        &mut mac,
+        &code,
+        Some(agent.id.as_bytes()),
+        &id,
+        (80, 24),
+        "",
+    )
+    .await;
     again.until("the screen", |v| v.shows("hi")).await;
     assert_eq!(again.first_full, Some(true));
     // A phone opens it: the terminal takes the phone's size, and the Mac's

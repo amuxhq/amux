@@ -2,14 +2,12 @@
 
 use app_core::accounts::AccountsAct;
 use app_core::kit::Kind;
-use app_core::settings::{
-    ExperimentLine, Setting, SettingLines, SettingsAct, SettingsPage, Switch,
-};
+use app_core::settings::{Setting, SettingLines, SettingsAct, SettingsPage, Switch};
 use app_core::{Act, FieldId, NotTaken, Offer, Page, Why};
 use app_desk::{DeskCore, DeskIntent, WindowAct};
 use app_test::TestApp;
 use app_world::{Machine, World};
-use wire::{ByteKey, ExperimentList, UpdateSettingsRequest};
+use wire::{ByteKey, UpdateSettingsRequest};
 
 /// How often an open page looks again, and a little more.
 const A_LOOK: i64 = 1_100;
@@ -75,11 +73,6 @@ impl Person {
     fn problem(&self) -> Option<(Setting, NotTaken)> {
         let problem = self.page().problem.clone()?;
         Some((problem.setting, problem.why))
-    }
-
-    fn experiment(&self, name: &str) -> &ExperimentLine {
-        let mut all = self.lines().experiments.iter();
-        all.find(|one| one.name == name).expect("it is offered")
     }
 
     fn repositories(&self) -> Vec<&str> {

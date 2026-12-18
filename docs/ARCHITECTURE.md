@@ -392,7 +392,7 @@ $TMPDIR/amux-<uid>/<hash>, <hash>.d
   crashes/                    panics of amux's own, at most 10, until the next daemon start makes reports of them
   worktrees/<repository>/<agent name>/
                               the git worktrees amux makes for new agents; removed with
-                              their last agent only under the workspaces experiment
+                              their last agent
   tui/layout.json             the terminal client's folds, comparison and tool modes, shared by every
                               terminal on this installation; the 200 most recently changed chats kept
   profiles/<profile_id>/      one per profile; its id is its host id; built under a dotted name
@@ -816,7 +816,7 @@ typed inputs and outputs, with no runtime, socket or lock in its graph.
 | [`core-ring`](../crates/core-ring/src/lib.rs) | The bounded ring of a core's inputs since its last checkpoint, in segments beside their checkpoints; the agent process's facts ring is one. |
 | [`supervisor-core`](../crates/supervisor-core/README.md) | The supervisor's update decisions: which binary to fetch, start, set aside, go with or roll back to. |
 | [`terminal-core`](../crates/terminal-core/src/lib.rs) | One terminal: the emulator, the commands its shell marks, what each view is sent and who has the size, and when a close ends the shell. See [terminals](TERMINALS.md). |
-| [`workspace-core`](../crates/workspace-core/README.md) | The workspace lifecycle: when a workspace is made, claimed, started, stopped and removed, and when a member may launch. The daemon core composes it under the `workspaces/1` experiment. |
+| [`workspace-core`](../crates/workspace-core/README.md) | The workspace lifecycle: when a workspace is made, claimed, started, stopped and removed, and when a member may launch. Composed into `daemon-core`. |
 
 **The UI library** — reaches the daemon only through `client`.
 

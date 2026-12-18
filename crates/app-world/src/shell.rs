@@ -13,7 +13,7 @@ use node::handle::Roots;
 use node::host_settings::HostSettings;
 use node::{Account, Launch, Offers, SignInOffers, Workspaces};
 use prost::Message as _;
-use settings::experiments::{Enabled, Experiment, InEffect};
+use settings::experiments::{Enabled, InEffect};
 use uuid::Uuid;
 
 use crate::install::Install;
@@ -103,10 +103,6 @@ impl Shell {
             folders: RefCell::default(),
             no_review_counter: Cell::new(false),
         }
-    }
-
-    pub(crate) fn runs(&self, experiment: &Experiment) -> bool {
-        self.install.experiments.is_on(experiment)
     }
 
     /// Where a person's own files are.

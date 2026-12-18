@@ -172,7 +172,7 @@ pub enum TerminalsNews {
     /// A view went: closed, or its shell ended.
     Gone(u64),
     /// Output for the chat's message box.
-    Captured(wire::Attachment),
+    Captured(Box<wire::Attachment>),
     /// A path the shell printed, to read where files are read.
     OpenFile { path: String, line: Option<u32> },
     /// An address the shell printed, to open as one in the chat does.

@@ -457,7 +457,8 @@ fn a_view_that_comes_back_has_the_screen_and_its_scrollback() {
             count: 3,
         }),
     );
-    let Some(attach_terminal_response::Of::Rows(rows)) = &world.views[&MAC].last().unwrap().of else {
+    let Some(attach_terminal_response::Of::Rows(rows)) = &world.views[&MAC].last().unwrap().of
+    else {
         panic!("no rows came");
     };
     assert_eq!(rows.generation, frame.generation);

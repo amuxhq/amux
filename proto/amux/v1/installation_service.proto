@@ -143,9 +143,9 @@ message Settings {
 // `experimental` map entries and in store tables of its own, and any of
 // that may change or go in any release. Switched on per installation.
 message Experiment {
-  // What a person switches on, e.g. "workspaces".
+  // What a person switches on, e.g. "sample".
   string name = 1;
-  // The shape this build implements, e.g. "workspaces/1": the key of its
+  // The shape this build implements, e.g. "sample/1": the key of its
   // entries in `experimental` maps.
   string version = 2;
   // One line a settings screen shows beside the switch.

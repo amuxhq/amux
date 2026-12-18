@@ -364,7 +364,7 @@ impl Body {
                 self.accounts.paired(profile.clone(), host.clone());
             }
             News::Terminals(id, TerminalsNews::Captured(attachment)) => {
-                let attachment = attachment.clone();
+                let attachment = (**attachment).clone();
                 self.in_chat(id, |chat| chat.composer.add(attachment));
             }
             News::Terminals(id, TerminalsNews::Link(url)) => {

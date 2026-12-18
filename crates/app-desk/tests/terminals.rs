@@ -7,7 +7,7 @@ use app_core::terminals::{
     TerminalCopyOf, TerminalKeyPress, TerminalProblem, TerminalRowKey, TerminalScreenView,
     TerminalSized, TerminalState, TerminalsAct, TerminalsDid, TerminalsProblem, TerminalsView,
 };
-use app_core::{Act, FieldId, Offer, Page, Why};
+use app_core::{Act, FieldId, Offer, Page};
 use app_desk::{DeskCore, DeskIntent, Shows, ToolsAct};
 use app_test::TestApp;
 use app_world::{Terminal, World};

@@ -72,7 +72,7 @@ impl Sqlite {
 
     /// Opens or creates the profile store at `path` as [`Sqlite::open`]
     /// does, for a daemon running the experiment versions in `experiments`
-    /// (`workspaces/1`): their tables are made, and every other
+    /// (`sample/1`): their tables are made, and every other
     /// experiment's dropped, with its data (see [`crate::experiments`]),
     /// and this host's own rows keep only those versions' experimental
     /// entries. Only the store's owner opens it so; a tool that opens a

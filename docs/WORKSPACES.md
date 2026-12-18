@@ -2,14 +2,10 @@
 
 *For developers changing where agents run: the folders, git worktrees and wt trees amux makes, holds, starts, stops and removes.*
 
-A **workspace** is where an agent runs. Under the `workspaces/1` experiment
-every agent is a member of exactly one, a workspace lasts while any member
-does, agents run in its environment, and a workspace amux made stops when
-nothing uses it and starts again when a member wakes. With the experiment
-off, a new worktree is made before the agent's row and never removed, as
-[the network protocol](PROTOCOL.md#calls-on-another-hosts-agents) describes, and
-none of the rest runs. The experiment's shapes keep none of amux's promises
-([the wire](WIRE.md#experiments)).
+A **workspace** is where an agent runs. Every agent is a member of one, a
+workspace lasts while any member does, agents run in its environment, and a
+workspace amux made stops when nothing uses it and starts again when a member
+wakes.
 
 ## Kinds
 
@@ -47,17 +43,14 @@ so Windows builds have no wt backend and make git worktrees.
 
 ## Its id
 
-A row's workspace entry carries the workspace's `id`: a UUID, in its
-lowercase hyphenated form, the same for every agent working in the
-workspace and for as long as the workspace lasts. Previews key a
-workspace's web data and name by it ([tunnels](TUNNELS.md#naming)), so
-agents sharing a checkout share one preview, its sign-ins and its storage.
-
-- **Hashed, not stored.** The owning host computes it as a UUID v5 whose
-  namespace is the host's id and whose name is the workspace's root
-  (`workspace_id` in
-  [`crates/daemon-core/src/workspaces.rs`](../crates/daemon-core/src/workspaces.rs)).
-  A root is unique on its host, so the pair names the workspace across
+Clients and previews derive a workspace's `id` from `(host_id, folder)`: a
+UUID v5 whose namespace is the host's id and whose name is the agent's folder
+(`wire::workspace_id` in [`crates/wire/src/lib.rs`](../crates/wire/src/lib.rs)).
+Nothing is stored or sent on `Agent` for it. Previews key a workspace's web
+data and name by it ([tunnels](TUNNELS.md#naming)), and terminals address
+shells by `(host_id, folder)` directly ([terminals](TERMINALS.md)), so agents
+in the same folder share one preview and terminal set while distinct
+subdirectories of a monorepo stay separate.
   restarts and store resets, with nowhere to keep it for folders amux never
   made and no race to mint it. The kind adds nothing, a root being one kind
   at a time. Agents in a repository's own checkout share one `folder`
@@ -237,9 +230,7 @@ disk. A removal does not wait for holders: a tree a person holds with
   removed patiently. Still held after that, the worktree is kept with a
   warning.
 
-Consent is the experiment's entry on the delete,
-`DeleteAgentRequest.experimental["workspaces/1"]` holding a
-`WorkspacesDeleteConsent`; without it, changes are kept.
+Consent is `DeleteAgentRequest.discard_changes`; without it, changes are kept.
 `amux rm --discard-changes` sends it. A delete's consent covers its own agent
 and the members that follow it by [the family rule](PROTOCOL.md#the-family-rule),
 so it counts only when every other member left in the workspace descends
@@ -249,38 +240,35 @@ deleted with consent still discards when its child, sharing the folder,
 follows without it. Retention and the family rule never discard.
 
 Clients warn before they consent, with what the agent's host answers to
-the experiment's own service, `Workspaces1.PreviewDelete`, which a host
-with the experiment off answers `UNIMPLEMENTED`, removing nothing: whether
-this delete removes the workspace (its host made it and no member outside
-the deleted agent's family is left in it), the branch checked out there, how many
-commits only that branch holds (no other branch, tag or remote-tracking ref,
-its own upstream aside), counted by the same function the removal reads so
-zero is exactly when the branch goes, and the uncommitted totals against
-`HEAD`. The host decides because it is the host that removes: a row's totals
-cannot say what the branch holds (a line committed and changed again
-uncommitted gives equal totals over a commit of its own), and a merge made
-anywhere else takes the commits away without the agent's row changing. Every
-client shows that one answer, `ui_state::DeleteWarning`
-([`fleet.rs`](../crates/ui-state/src/fleet.rs)): checking while the host is
-asked, what goes once it answers, and unknown when it could not be asked, in
-which case the delete carries no consent and a workspace with changes stays.
-A confirmation captures what it showed when it opened and sends consent only
-when that warning named changes, so a fleet that changed meanwhile, or a
-check that failed, never discards work the person was not shown.
+`AgentService.PreviewDelete`: whether this delete removes the workspace (its
+host made it and no member outside the deleted agent's family is left in it),
+the branch checked out there, how many commits only that branch holds (no
+other branch, tag or remote-tracking ref, its own upstream aside), counted by
+the same function the removal reads so zero is exactly when the branch goes,
+and the uncommitted totals against `HEAD`. The host decides because it is the
+host that removes: a row's totals cannot say what the branch holds (a line
+committed and changed again uncommitted gives equal totals over a commit of
+its own), and a merge made anywhere else takes the commits away without the
+agent's row changing. Every client shows that one answer,
+`ui_state::DeleteWarning` ([`fleet.rs`](../crates/ui-state/src/fleet.rs)):
+checking while the host is asked, what goes once it answers, and unknown when
+it could not be asked, in which case the delete carries no consent and a
+workspace with changes stays. A confirmation captures what it showed when it
+opened and sends consent only when that warning named changes, so a fleet
+that changed meanwhile, or a check that failed, never discards work the
+person was not shown.
 
 ## Where it lives
 
 | Concern | Where |
 | --- | --- |
 | The lifecycle rules, as one pure step | [`workspace-core`](../crates/workspace-core/README.md) |
-| Feeding it what happens to agents, holding launches until it allows them, resolving members at start, the entry on own rows | [`crates/daemon-core/src/workspaces.rs`](../crates/daemon-core/src/workspaces.rs) |
+| Feeding it what happens to agents, holding launches until it allows them, resolving members at start | [`crates/daemon-core/src/workspaces.rs`](../crates/daemon-core/src/workspaces.rs) |
 | The row-first create and its name suffixing | `begin_create` and `workspace_planned` in [`families.rs`](../crates/daemon-core/src/families.rs) |
 | The backends, each a maker (plan, make, start, delete, list owned) and a holder (resolve, claim, release, stop when unheld, environment) | [`crates/node/src/workspaces/`](../crates/node/src/workspaces/mod.rs) |
 | The model, over the real core | `WorkspaceLifecycle` in [`crates/models/src/workspaces.rs`](../crates/models/src/workspaces.rs) |
-| The experiment's name and version | [`crates/settings/src/experiments.rs`](../crates/settings/src/experiments.rs) |
-| What a row says of its workspace | `amux.experimental.AgentWorkspace` (kind, `root`, `made_by_amux`, `creating`, `problem`, `id`) in `Agent.experimental["workspaces/1"]` |
-| The workspace id | `workspace_id` in [`crates/daemon-core/src/workspaces.rs`](../crates/daemon-core/src/workspaces.rs), its only caller `to_entry` |
-| Where that is kept | On the row, in the store's `experimental` column ([experiment tables](JOURNAL_AND_STORE.md#experiment-tables)). For own agents a cache of what the folder says, republished only when it changes; a replica's as its host wrote it, kept and passed on by every host whether it runs the experiment or not, so the phone shows a desk's workspaces though its node has no switch |
+| Local creation state | `agents.creating` in the local SQLite store (`store::Sqlite::is_creating`) — set while a new worktree is being made so restart recovery marks unfinished creates `COULD_NOT_START` |
+| The workspace id | `wire::workspace_id` in [`crates/wire/src/lib.rs`](../crates/wire/src/lib.rs) |
 | Git worktrees on disk | `<installation>/worktrees/<repository>/<name>` |
 | wt trees on disk | Where wt's configuration places them, under wt's home (`$WT_HOME`, else `~/.wt`), so `wt ls`, `wt shell` and `wt rm` work on them |
 
@@ -288,11 +276,6 @@ wt is a git dependency pinned to a revision until it publishes a release
 with holds, owners and planning. Workspace roots are paths that name the
 person's folders, so a report's redaction aliases them, and a plan's
 repository, as paths ([debugging](DEBUGGING.md)).
-
-Switching the experiment off loses nothing that matters: amux stops making
-wt trees and stops removing workspaces with their last agent, the host
-clears the entry from its own rows when it next opens the store, and the
-workspaces it made keep their owner on disk for when it is on again.
 
 ## Rejected alternatives
 

@@ -238,11 +238,7 @@ impl Daemon {
             row.is_some_and(|row| row.lifecycle == Lifecycle::Live as i32 && shutdown_like(row));
         // A stop the daemon asked for, or a start that failed, is no news
         // a shutdown could get ahead of.
-        if *ended != Ended::Exited
-            || process.stopping.is_some()
-            || starting
-            || !causeless
-        {
+        if *ended != Ended::Exited || process.stopping.is_some() || starting || !causeless {
             return false;
         }
         process.grace = Some(false);

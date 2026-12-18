@@ -96,9 +96,10 @@ The node carries a call addressed elsewhere unread, over its link to that
 host: unary calls and streams alike, each message as it is sent, a caller
 dropping a stream cancelling it at the owner (`crates/node/src/carry.rs`).
 It reads no body, and knows one service by its path only to put it on a
-channel of its own (`Tunnels1`, [tunnels](TUNNELS.md)), so a call this build
-has never heard of is carried too, and the owner answers `UNIMPLEMENTED` if
-it does not have it. A call goes one hop: a link's server has no router, so a call that
+channel of its own (`TunnelService`, [tunnels](TUNNELS.md)), so a call this
+build has never heard of is carried too, and the owner answers `UNIMPLEMENTED`
+if it does not have it. A call goes one hop: a link's server has no router, so
+a call that
 arrived from a paired host is answered there or not at all, and no host
 reaches a third host's agent through another. What a carried call can meet
 on the way is under [errors](#errors).
@@ -227,12 +228,13 @@ it and answers from its copy, so the caller's call is never passed on.
 
 | Call | Answers with | Meaning |
 | --- | --- | --- |
-| `CreateAgent` | `Agent` | Spawn, optionally with a first prompt (see [Creating and resuming](#creating-and-resuming)). Names are unique on a host, counting exited agents: a given name another agent on the host holds gets the next free suffix (`worker-2`), and the returned `Agent` says the name it got. Without a name the daemon gives a word pair (`quiet-otter`) that no other agent on the host and no branch in the folder's repository has. With `new_workspace` the agent's host first makes a worktree on a branch named after the agent, and the agent starts there; under the workspaces experiment it answers with the row first and makes the workspace after ([new workspaces](PROTOCOL.md#new-workspaces)) |
+| `CreateAgent` | `Agent` | Spawn, optionally with a first prompt (see [Creating and resuming](#creating-and-resuming)). Names are unique on a host, counting exited agents: a given name another agent on the host holds gets the next free suffix (`worker-2`), and the returned `Agent` says the name it got. Without a name the daemon gives a word pair (`quiet-otter`) that no other agent on the host and no branch in the folder's repository has. With `new_workspace` the host checks the plan first, answers with the row at its final folder, and makes the worktree or wt tree after ([new workspaces](PROTOCOL.md#new-workspaces)) |
 | `RenameAgent` | `Agent` | A name outside the rule (lowercase letters, digits and hyphens, starting with a letter or digit, at most 64), or one Windows reads as a device's (`con`, `nul`, `aux`, `prn`, `com0`–`com9`, `lpt0`–`lpt9`, refused by every host so a name works on every one), is refused `INVALID_ARGUMENT`, as it is for `CreateAgent`; a name another agent on the host holds, exited ones included, is refused `ALREADY_EXISTS` saying so. The agent's branch keeps the name it was made with |
 | `SetFiling` | `Agent` | Files the agent open, pinned or closed, apart from its lifecycle ([filing](PROTOCOL.md#filing)). Closing ends a live agent now: its running turn is cancelled the provider's own way and it exits, resumable, answered once it has ended. There is no "stop when done". The terminal, the phone and an agent's stop tool all close; the interrupt input is what ends only the turn. Its children follow on their own hosts by [the family rule](PROTOCOL.md#the-family-rule). Pinning is refused for an agent with a parent |
 | `MarkSeen` | nothing | The person has been shown the agent's turns up to the one named, so its row's `unseen_turn` clears unless a later one ended since ([seen turns](PROTOCOL.md#seen-turns)). Refused to an agent |
 | `ResumeAgent` | `Agent` | Start the agent's directory again, optionally with a first prompt |
-| `DeleteAgent` | nothing | Stops the agent if live and removes it for good. Its children follow on their own hosts by [the family rule](PROTOCOL.md#the-family-rule). Under the workspaces experiment, its `experimental["workspaces/1"]` consent agrees to lose the uncommitted changes of a workspace the delete removes ([new workspaces](PROTOCOL.md#new-workspaces)); without it, they are kept |
+| `PreviewDelete` | `PreviewDeleteResponse` | Says what deleting an agent would remove beside its row: whether the workspace goes, its branch, commits only that branch holds, and uncommitted totals against HEAD |
+| `DeleteAgent` | nothing | Stops the agent if live and removes it for good. Its children follow on their own hosts by [the family rule](PROTOCOL.md#the-family-rule). `discard_changes` agrees to lose uncommitted changes in a workspace the delete removes ([new workspaces](PROTOCOL.md#new-workspaces)); without it, they are kept |
 | `SendInput` | a verdict | The interpreter's verdict on one input |
 | `SendMessage` | nothing | Agent messaging: who it is from is the caller, never the request (see [Messages](#messages) and [agent tools](AGENT_TOOLS.md)) |
 | `PutBlob` | `BlobRef` | Bytes into an agent's directory, for a prompt or message to reference |
@@ -1098,16 +1100,14 @@ top folder, so an agent working in a subfolder still sees every change. A
 person may ask about any agent, and an agent about its own direct children.
 Every client's overview of an agent's changes is this answer.
 
-Under the workspaces experiment, `amux.experimental.Workspaces1.PreviewDelete`
-is what a delete warning shows, from the host that would do the removing; a
-host that does not run the experiment answers it `UNIMPLEMENTED`, and removes
-no workspace with its agents. It says whether the delete removes the agent's
+`AgentService.PreviewDelete` is what a delete warning shows, from the host
+that would do the removing. It says whether the delete removes the agent's
 workspace (its host made it, and no agent outside this one's family still
-works in it), the branch
-checked out there, how many commits only that branch holds (no other branch,
-tag or remote-tracking ref, its own upstream aside, by the same function the
-removal reads, so zero is exactly when the branch goes with the workspace),
-and the working tree's totals against HEAD, untracked files included.
+works in it), the branch checked out there, how many commits only that branch
+holds (no other branch, tag or remote-tracking ref, its own upstream aside, by
+the same function the removal reads, so zero is exactly when the branch goes
+with the workspace), and the working tree's totals against HEAD, untracked
+files included.
 
 ### Catalogues
 
@@ -1352,9 +1352,8 @@ whether it is signed in (both absent until then). Its `descriptor` is what a cli
 it: the name people call it, what a person does to sign in, and its
 version. Its `capabilities` are what an agent of it started there now can do,
 which a client reads until the agent's first snapshot (see
-[capabilities](#capabilities)). A paired host's come from that host's own
-entry, and so does its `experimental` map, passed on whole: it holds
-`tunnels/1` while the host answers tunnels ([experiments](#experiments)).
+[capabilities](#capabilities)). A paired host's come from that host's own entry, and so does its
+`experimental` map, passed on whole ([experiments](#experiments)).
 Its `standing` is one of two arms. A pairing candidate is `Candidate`,
 carrying the addresses discovery found it at and `announced_by`, the
 neighbors that announce it, nearest route first, each a `Host` whose
@@ -1554,7 +1553,7 @@ starts; the daemon restarts itself to apply a switch. Its wire shapes keep
 none of the promises above:
 
 - **Its messages are `amux.experimental`**, in
-  [`crates/wire/proto/amux/experimental/`](../crates/wire/proto/amux/experimental/).
+  `crates/wire/proto/amux/experimental/`.
   Like `amux.dump`, the files sit outside the buf module, so buf neither
   lints them nor checks them against a release, and they change freely.
   `crates/xtask` compiles them with the rest (`INTERNAL_PROTO_FILES`), and
@@ -1564,51 +1563,37 @@ none of the promises above:
   experiment extends carries, once and for good, `map<string, bytes>
   experimental = 1000`. `Agent`, `HostEntry`, `Snapshot`, `AgentSpec` and
   `Attachment` do now; `Host` gets one when an experiment first needs it.
-  Each entry is keyed by an experiment's
-  version and holds an encoded amux.experimental message:
-  `Agent.experimental["workspaces/1"]` is an `AgentWorkspace`. Its values
-  are bytes because a file in the buf module cannot import one outside it,
-  and bytes keep buf from seeing the experimental types at all. The map is
-  promised; its entries are not.
+  Each entry is keyed by an experiment's version (for example `sample/1`) and
+  holds an encoded `amux.experimental` message. Its values are bytes because a
+  file in the buf module cannot import one outside it, and bytes keep buf from
+  seeing the experimental types at all. The map is promised; its entries are
+  not.
 - **An experiment may add a service**, a host service in `amux.experimental`
-  with the experiment's version in its name, answered only where the
-  experiment is on ([experimental services](#experimental-services)):
-  `Tunnels1`, the tunnels experiment's ([tunnels](TUNNELS.md)), and
-  `Terminals1`, the terminals experiment's ([terminals](TERMINALS.md)).
-- **Each entry has a typed key** beside the generated types in the wire
-  crate (`wire::experimental::WORKSPACE`, `SUSPENSION`, `TUNNELS`,
-  `TERMINAL_CAPTURE`), whose `get`, `put` and `clear` are the one way code
-  reads and writes it; an entry that does not decode reads as none. Shared types never grow experiment fields: a
-  consumer decodes the entry into a view of its own.
+  with the experiment's version in its name (for example `Sample1`), answered
+  only where the experiment is on ([experimental services](#experimental-services)).
+- **Each entry has a typed key** (`wire::experimental::Entry`) beside the
+  generated types in the wire crate, whose `get`, `put` and `clear` are the one
+  way code reads and writes it; an entry that does not decode reads as none.
+  Shared types never grow experiment fields: a consumer decodes the entry into
+  a view of its own.
 - **What a row says to everyone rides on the row; a host's working state
   stays home.** A host writes entries only on its own rows, specs and
-  inventory entry, and
-  only for the versions it runs, and clears its own rows of every other
-  version's when it opens its store. An attachment's entry is the one that
-  travels in a message: a command captured from a terminal is a text
-  attachment with `Attachment.experimental["terminals/1"]`, which a chat
-  draws its card from. It is journaled with the message like any attachment
-  and never rewritten. A journal is promised and the entry is not, so an
-  attachment whose entry a build cannot read is still the text the agent
-  read. A replica's map is its
-  origin's, stored and passed on whole and undecoded whatever the host in between
-  runs, entries of versions it has never heard of included, and replaced
-  whole by the origin's next row. So a client reads an entry whatever its
-  own node runs: the phone, whose node has no experiment switch, shows a
-  desk's workspaces. A reader that acts on an entry decides for itself
-  whether to (the daemon acts on its own rows' workspace entries only with
-  the experiment on). State only the host reads lives in experiment tables
-  of its own ([the store](JOURNAL_AND_STORE.md#experiment-tables)).
+  inventory entry, and only for the versions it runs, and clears its own rows
+  of every other version's when it opens its store. An attachment's entry is
+  journaled with the message like any attachment and never rewritten: a
+  journal is promised and the entry is not, so an attachment whose entry a
+  build cannot read still carries its text or file. A replica's map is its
+  origin's, stored and passed on whole and undecoded whatever the host in
+  between runs, entries of versions it has never heard of included, and
+  replaced whole by the origin's next row. So a client reads an entry whatever
+  its own node runs. State only the host reads lives in experiment tables of
+  its own ([the store](JOURNAL_AND_STORE.md#experiment-tables)).
 - **Builds meet without knowing what the others run.** A build ignores
   every key it does not read, as an older build ignores field 1000, so
   hosts, clients and agent processes running any mix of versions, or none,
-  meet and nothing is announced. The one exception is a host's own
-  `HostEntry`, which says `experimental["tunnels/1"]` while the host answers
-  the tunnels experiment's service: tapping a link must decide whether to
-  open a preview without a round trip ([tunnels](TUNNELS.md)). Every node
-  keeps a trusted host's `HostEntry.experimental` as that host said it and
-  passes it on whole. Anything else learns whether a host runs an
-  experiment by calling it.
+  meet and nothing is announced. Every node keeps a trusted host's
+  `HostEntry.experimental` as that host said it and passes it on whole;
+  otherwise a caller learns whether a host runs an experiment by calling it.
 - **Enum values cannot be experimental**, since an enum lives in one
   package. An experiment that needs a value on an amux.v1 enum adds it to
   amux.v1 for good, and dropping it later reserves it.
@@ -1621,20 +1606,21 @@ replaces the list of names switched on, keeping any the build does not
 know. A client shows an experiment that is `applying` as neither on nor off,
 and reads the settings again once the daemon is back.
 
-A person switches an experiment by its **name** (`workspaces`: lowercase
-letters only, so a store table's name says whose it is). A build implements
-at most one **version** of each (`workspaces/1`), and everything sent or
-stored is keyed by the version. The registry,
+A person switches an experiment by its **name** (lowercase letters only, so a
+store table's name says whose it is). A build implements at most one
+**version** of each (e.g. `sample/1`), and everything sent or stored is keyed
+by the version. The registry,
 [`crates/settings/src/experiments.rs`](../crates/settings/src/experiments.rs),
-lists each with its description and its own settings. In the config file the
-switch is the `[experiments]` table:
+lists each with its description and its own settings (empty when no
+experiments are active). In the config file the switch is the `[experiments]`
+table:
 
 ```toml
 [experiments]
-enabled = ["workspaces", "suspension"]
+enabled = ["sample"]
 
-[experiments.suspension]
-after = "30m"
+[experiments.sample]
+flag = true
 ```
 
 - **`experiments.enabled` is the one key the config promises.** A name this
@@ -1644,12 +1630,12 @@ after = "30m"
   settings' write lock, not from its last poll, so a hand edit made just
   before is neither undone nor lost.
 - **Each `[experiments.<name>]` table belongs to its experiment.** The config
-  reader keeps it raw and the experiment's module reads it
-  (`settings::experiments::suspension`); a value the module cannot use is a
-  warning and the default, so an experiment's settings never stop amux
-  starting. The module lists its keys (`Experiment.keys`), and `amux config
-  get`, `set` and `unset` reach `experiments.<name>.<key>` through them. The
-  table stops being read when the experiment graduates or goes.
+  reader keeps it raw and the experiment's module reads it; a value the module
+  cannot use is a warning and the default, so an experiment's settings never
+  stop amux starting. The module lists its keys (`Experiment.keys`), and
+  `amux config get`, `set` and `unset` reach `experiments.<name>.<key>`
+  through them. The table stops being read when the experiment graduates or
+  goes.
 - **The switch is per installation,** so an experiment is on for every
   profile: experiments change what the daemon does, and an installation runs
   one daemon. The daemon reads the switch once, as it starts
@@ -1666,13 +1652,13 @@ after = "30m"
   named file that is gone does not, and the quiet starts over once it
   does), and none of its own work a restart would cut off is under way: a
   workspace being planned, made, started, stopped or removed, a hook among
-  them, a worktree being made, a resumed agent's spec being built, an
-  agent's directory being waited on or removed (`holds_a_restart` in
-  `crates/node/src/driver/mod.rs`). The decision is made again whenever any
-  of that moves. Work stops holding it five minutes after the config first
-  asked otherwise (`RESTART_SETTLE_WITHIN`). Under a supervisor it asks
-  the supervisor to restart it, which stops it and starts it again as onto
-  an update; without one it shuts down and execs itself in place
+  them, a resumed agent's spec being built, an agent's directory being waited
+  on or removed (`holds_a_restart` in `crates/node/src/driver/mod.rs`). The
+  decision is made again whenever any of that moves. Work stops holding it
+  five minutes after the config first asked otherwise
+  (`RESTART_SETTLE_WITHIN`). Under a supervisor it asks the supervisor to
+  restart it, which stops it and starts it again as onto an update; without
+  one it shuts down and execs itself in place
   ([the supervisor](SUPERVISOR.md#restarting-to-apply-an-experiment-switch)).
   Agents keep running, as across any restart, and clients reconnect. What
   the config asks is the experiments switched on, each with its settings as
@@ -1693,19 +1679,18 @@ after = "30m"
   place or with the thing it describes, as a workspace's maker is recorded
   on disk ([workspaces](WORKSPACES.md#who-made-it)). A file a release
   promises, such as an agent's spec, carries an experiment's data only as
-  entries in its map (`AgentSpec.experimental["suspension/1"]` holds the
-  suspension delay).
+  entries in its map.
 
 To change an experiment's shape, edit its `.proto` and run `just protobuf`.
 A change a build at the same version could misread moves the experiment to
-its next version (`workspaces/2`, under a key of its own, in the registry
-in `crates/settings/src/experiments.rs`). To graduate one, design the
-settled shape in amux.v1 from first principles, as if the experiment had
-never existed, and delete the experiment's files; its entries simply stop
-being written, and nothing in amux.v1 changes.
+its next version (`sample/2`, under a key of its own, in the registry in
+`crates/settings/src/experiments.rs`). To graduate one, design the settled
+shape in amux.v1 from first principles, as if the experiment had never
+existed, and delete the experiment's files; its entries simply stop being
+written, and nothing in amux.v1 changes.
 
-Rejected: a field number per version (`workspace_experimental = 1000`, then
-`workspace_experimental_2 = 1001`). Every version would edit amux.v1 and
+Rejected: a field number per version (`sample_experimental = 1000`, then
+`sample_experimental_2 = 1001`). Every version would edit amux.v1 and
 leave a reserved number behind at graduation, the trail experiments exist
 to avoid.
 
@@ -1714,19 +1699,17 @@ to avoid.
 An experiment whose clients need calls of their own, not only data on a
 row, adds a service. Nothing between a client and the answering host knows
 it exists, so it needs no code anywhere but its own handler, its client and
-its messages. `Terminals1` is the model:
+its messages:
 
 - **Declared** in a file of its own under
-  [`crates/wire/proto/amux/experimental/`](../crates/wire/proto/amux/experimental/),
-  listed in `INTERNAL_PROTO_FILES` in `crates/xtask/src/main.rs` and
-  generated with `just protobuf`. It is a host service: every request names
-  the agent it acts on by id, and none names a host. Its name ends in its
-  experiment's version (`Terminals1` for `terminals/1`), so a shape a build at
-  the same version could misread is a new version and a new name, and a
-  mismatch anywhere answers `UNIMPLEMENTED` rather than being misread. Its
-  messages and enums carry the experiment's name (`TerminalSummary`,
-  `TerminalSize`), since every experiment shares the package. The wire crate
-  gives it sized client and server constructors (`sized_service!` in
+  `crates/wire/proto/amux/experimental/`, listed in `INTERNAL_PROTO_FILES` in
+  `crates/xtask/src/main.rs` and generated with `just protobuf`. It is a host
+  service whose name ends in its experiment's version (`Sample1` for
+  `sample/1`), so a shape a build at the same version could misread is a new
+  version and a new name, and a mismatch anywhere answers `UNIMPLEMENTED`
+  rather than being misread. Its messages and enums carry the experiment's
+  name, since every experiment shares the package. The wire crate gives it
+  sized client and server constructors (`sized_service!` in
   `wire::experimental`), so its messages may be as large as the channel
   carries.
 - **Registered** in the experiment registry,
@@ -1742,22 +1725,14 @@ its messages. `Terminals1` is the model:
   lacks. The phone's embedded runtime starts with no experiment on, so it
   never answers one. The handler reads the caller with `Caller::of`, as
   every host service does, and applies the service's own rules against the
-  host's own rows: `Terminals1` refuses an agent `PERMISSION_DENIED` and
-  answers only for the host's own agents (`own_row`; a copy of another
-  host's is `NOT_FOUND`, naming that host).
+  host's own rows.
 - **Routed** as any host service is: addressed by the authority of the host
-  that owns the agent, carried there unread by any node in between, the
-  caller header written by the carrier ([the address](#the-address)). The
-  carrier reads no service names, so the phone, whose node runs no
-  experiment, reaches a desk's `Terminals1`. `Workspaces1`, the workspaces
-  experiment's delete preview, follows the same model.
+  that owns the resource, carried there unread by any node in between, the
+  caller header written by the carrier ([the address](#the-address)).
 - **Called** through the client library, only through `Client::host` or
-  `Client::agent`, so no call goes unaddressed: `Agent::terminals()` gives
-  `AgentTerminals` ([`crates/client/src/terminals.rs`](../crates/client/src/terminals.rs)).
-  A client reads `UNIMPLEMENTED` as "not offered on that host" and says so;
-  it never decides from its own node's settings. For `Workspaces1` that
-  answer means the host removes no workspace, so a delete warns of nothing
-  (`Agent::preview_delete` answers `None`).
+  `Client::agent`, so no call goes unaddressed. A client reads `UNIMPLEMENTED`
+  as "not offered on that host" and says so; it never decides from its own
+  node's settings.
 - **Switched on** only at the answering host, by `experiments.enabled`
   there; the daemon restarts itself to apply the switch, as for any
   experiment. What the service keeps follows the experiment's rules: its
@@ -1766,29 +1741,6 @@ its messages. `Terminals1` is the model:
   under a name of its own in an agent's directory it removes itself then
   ([experiment tables](JOURNAL_AND_STORE.md#experiment-tables)). Any of it
   may be lost at an upgrade.
-
-`Tunnels1`, the tunnels experiment's ([tunnels](TUNNELS.md)), is a device
-service rather than an agent's, and departs from the model where that
-requires:
-
-- **It names no agent.** Each call is one TCP connection to a port on the
-  answering device's own loopback, addressed to that device by its id.
-- **It is mounted only where agents run,** so the phone never answers it,
-  and refuses an agent caller `PERMISSION_DENIED` whatever entry the call
-  came through.
-- **The carrier reads its path** (`wire::experimental::TUNNELS1_PATH`) to
-  put its calls on the link's `Tunnels` channel class, at a lower priority
-  and with larger flow-control windows than calls and chat
-  ([channel authority and classes](PROTOCOL.md#channel-authority-and-classes));
-  the client library likewise gives it a channel of its own on the profile
-  socket.
-- **A client may decide without calling,** from the device's own
-  `HostEntry.experimental["tunnels/1"]`, which is there while the device
-  answers. A client that calls anyway reads `UNIMPLEMENTED` as tunnels off
-  there.
-- **It is called through `Client::tunnels(host_id)`**
-  ([`crates/client/src/tunnels.rs`](../crates/client/src/tunnels.rs)),
-  still addressed to a host.
 
 The service's name, methods and messages are not promised. The address, the
 caller header and the statuses a carried call fails with are, as the maps

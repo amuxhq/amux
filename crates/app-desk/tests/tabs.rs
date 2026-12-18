@@ -7,7 +7,7 @@ use app_core::kit::{KeysTarget, Kind, Offer};
 use app_core::terminals::TerminalsAct;
 use app_core::{Act, FieldId, Page, Why};
 use app_desk::{DeskIntent, Shows, ToolsAct, ToolsView};
-use app_world::{World, experiments};
+use app_world::World;
 use ui_format::FileLink;
 use ui_state::AgentKey;
 use wire::ByteKey;

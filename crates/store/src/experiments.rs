@@ -5,7 +5,7 @@
 //! release, and losing it is the price of shipping it early. So each
 //! version of an experiment has tables of its own, declared here rather
 //! than in [`MIGRATIONS`](crate::schema), each named with the prefix its
-//! version gives (`exp_workspaces_1_` for `workspaces/1`). When the daemon
+//! version gives (`exp_sample_1_` for `sample/1`). When the daemon
 //! opens a store it creates the tables of the experiments it runs and drops
 //! every `exp_` table that does not belong to one of them at the version
 //! this build implements. So a new version never reads an old version's
@@ -30,7 +30,7 @@ use rusqlite::{Connection, TransactionBehavior};
 #[derive(Debug)]
 pub struct ExperimentTables {
     /// The version whose tables these are, as the settings' registry names
-    /// it: `workspaces/1`.
+    /// it: `sample/1`.
     pub version: &'static str,
     /// Table and index names declared by `schema`, used to skip DDL and write
     /// transactions on open when every table already exists.

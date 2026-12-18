@@ -7,7 +7,7 @@ use app_core::fleet::{AgentQuestion, Change, FleetAct, NotDone};
 use app_core::kit::{Effect, Kind, Words};
 use app_core::{Act, FieldId, Offer, RowState, SectionKind, SettleTurn, Why};
 use app_desk::DeskIntent;
-use app_world::{Held, World, experiments};
+use app_world::{Held, World};
 use ui_state::{AgentKey, DeleteWarning};
 use wire::{AgentNameProblem, ByteKey, Filing};
 

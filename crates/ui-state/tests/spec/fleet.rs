@@ -374,14 +374,13 @@ fn totals(files: u32, added: u32, removed: u32) -> Option<wire::ChangeTotals> {
 fn a_delete_warning_says_what_the_host_previewed() {
     use ui_state::{DeleteWarning, WorkspaceGoes};
     use wire::PreviewDeleteResponse;
-    let preview = |removes_workspace, branch: Option<&str>, own_commits, uncommitted| {
-        PreviewDeleteResponse {
+    let preview =
+        |removes_workspace, branch: Option<&str>, own_commits, uncommitted| PreviewDeleteResponse {
             removes_workspace,
             branch: branch.map(Into::into),
             own_commits,
             uncommitted,
-        }
-    };
+        };
 
     let dirty = preview(true, Some("fix"), Some(2), totals(3, 42, 7));
     let goes = DeleteWarning::previewed::<()>(Ok(Some(&dirty))).expect("the workspace goes");

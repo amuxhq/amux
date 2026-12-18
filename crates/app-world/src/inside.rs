@@ -601,14 +601,10 @@ impl Inside {
                     agent: agent.agent.clone(),
                 };
                 net.read_held(call.to, |store| {
-                    store
-                        .agent(&key)
-                        .ok()
-                        .flatten()
-                        .map(|row| row.folder)
+                    store.agent(&key).ok().flatten().map(|row| row.folder)
                 })
             };
-            let caught = |hold: &&mut Hold| hold.catches(key, request, call.to, &folder_of_agent);
+            let caught = |hold: &&mut Hold| hold.catches(key, request, call.to, folder_of_agent);
             if let Some(hold) = self.holds.values_mut().find(caught) {
                 hold.caught = Some(key);
             }

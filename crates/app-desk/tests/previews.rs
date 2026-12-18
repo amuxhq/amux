@@ -14,7 +14,7 @@ use app_core::previews::{
 use app_core::terminals::{TerminalLink, TerminalLinkKind, TerminalsAct};
 use app_core::{Act, FilesProblem};
 use app_desk::{DeskIntent, Shows, ToolsAct};
-use app_world::{Experiment, Machine, World, experiments};
+use app_world::{Experiment, Machine, World};
 use ui_format::FileLink;
 use wire::{ErrorCode, ErrorReason};
 

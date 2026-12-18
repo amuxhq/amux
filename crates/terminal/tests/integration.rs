@@ -89,9 +89,10 @@ async fn a_persons_bash_hook_still_works() {
     })
     .await;
     assert!(!view.text().contains("syntax error"), "{}", view.text());
-    view.send(attach_terminal_request::Of::Resize(
-        TerminalSize { cols: 60, rows: 20 },
-    ))
+    view.send(attach_terminal_request::Of::Resize(TerminalSize {
+        cols: 60,
+        rows: 20,
+    }))
     .await;
     view.until("the new size", |v| v.size() == (60, 20)).await;
     tokio::time::sleep(Duration::from_millis(300)).await;
@@ -187,9 +188,10 @@ async fn history_cleared_after_a_full_screen_program_is_noticed() {
         v.last().modes.is_some_and(|m| m.alt_screen)
     })
     .await;
-    view.send(attach_terminal_request::Of::Resize(
-        TerminalSize { cols: 70, rows: 20 },
-    ))
+    view.send(attach_terminal_request::Of::Resize(TerminalSize {
+        cols: 70,
+        rows: 20,
+    }))
     .await;
     view.until("the new size", |v| v.size() == (70, 20)).await;
     view.type_text("printf '\\033[?1049l'\r").await;
@@ -412,12 +414,10 @@ async fn resizing_the_top_view_resizes_the_program() {
     })
     .await;
     let generation = view.last().generation;
-    view.send(attach_terminal_request::Of::Resize(
-        TerminalSize {
-            cols: 100,
-            rows: 20,
-        },
-    ))
+    view.send(attach_terminal_request::Of::Resize(TerminalSize {
+        cols: 100,
+        rows: 20,
+    }))
     .await;
     view.until("the new size", |v| v.size() == (100, 20)).await;
     assert!(view.last().generation > generation);

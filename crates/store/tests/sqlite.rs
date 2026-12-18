@@ -631,7 +631,7 @@ fn a_redacted_copy_carries_no_experiment_tables() {
 /// one this build runs, and one no build of this one knows.
 fn entries(workspace: &[u8]) -> std::collections::BTreeMap<String, Vec<u8>> {
     [
-        ("workspaces/1".to_owned(), workspace.to_vec()),
+        ("sample/1".to_owned(), workspace.to_vec()),
         ("teleport/3".to_owned(), b"another build's shape".to_vec()),
     ]
     .into()
@@ -656,7 +656,7 @@ fn a_redacted_copy_carries_no_experimental_entries() {
     const FOLDER: &[u8] = b"/Users/someone/src/PLANTEDfolder";
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("store.sqlite");
-    let mut store = Sqlite::open_with(&path, OWN, &["workspaces/1"]).unwrap();
+    let mut store = Sqlite::open_with(&path, OWN, &["sample/1"]).unwrap();
     for key in [
         AgentKey::new(OWN, b"agent".to_vec()),
         AgentKey::new(b"far-host".to_vec(), b"theirs".to_vec()),
@@ -710,7 +710,7 @@ fn a_replicas_experimental_entries_are_kept_as_its_origin_wrote_them() {
     );
     drop(store);
 
-    for on in [&[][..], &["workspaces/1"], &["suspension/1"]] {
+    for on in [&[][..], &["sample/1"], &["other/1"]] {
         let store = Sqlite::open_with(&path, OWN, on).unwrap();
         assert_eq!(
             store.agents().unwrap()[0].experimental,
@@ -749,7 +749,7 @@ fn opening_clears_own_rows_of_entries_it_does_not_run_and_never_a_replicas() {
     let path = dir.path().join("store.sqlite");
     let own = AgentKey::new(OWN, b"agent".to_vec());
     let replica = AgentKey::new(b"far-host".to_vec(), b"theirs".to_vec());
-    let mut store = Sqlite::open_with(&path, OWN, &["workspaces/1"]).unwrap();
+    let mut store = Sqlite::open_with(&path, OWN, &["sample/1"]).unwrap();
     for key in [&own, &replica] {
         let mut row = AgentRow::new(key.clone(), wire::Kind::Codex, "/src");
         row.experimental = entries(&[1]);
@@ -757,10 +757,10 @@ fn opening_clears_own_rows_of_entries_it_does_not_run_and_never_a_replicas() {
     }
     drop(store);
 
-    let store = Sqlite::open_with(&path, OWN, &["workspaces/1"]).unwrap();
+    let store = Sqlite::open_with(&path, OWN, &["sample/1"]).unwrap();
     assert_eq!(
         store.agent(&own).unwrap().unwrap().experimental,
-        [("workspaces/1".to_owned(), vec![1])].into(),
+        [("sample/1".to_owned(), vec![1])].into(),
         "an own row keeps only what this host runs"
     );
     assert_eq!(
@@ -790,7 +790,7 @@ fn opening_clears_own_rows_of_entries_it_does_not_run_and_never_a_replicas() {
 fn an_own_rows_entries_are_written_by_its_experiments_alone() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("store.sqlite");
-    let mut store = Sqlite::open_with(&path, OWN, &["workspaces/1"]).unwrap();
+    let mut store = Sqlite::open_with(&path, OWN, &["sample/1"]).unwrap();
     let own = AgentKey::new(OWN, b"agent".to_vec());
     let replica = AgentKey::new(b"far-host".to_vec(), b"theirs".to_vec());
     for key in [&own, &replica] {
@@ -799,7 +799,7 @@ fn an_own_rows_entries_are_written_by_its_experiments_alone() {
             .unwrap();
     }
     let map: std::collections::BTreeMap<String, Vec<u8>> =
-        [("workspaces/1".to_owned(), vec![1, 2, 3])].into();
+        [("sample/1".to_owned(), vec![1, 2, 3])].into();
     assert!(store.set_experimental(&own, &map).unwrap());
     let held = store.agent(&own).unwrap().unwrap();
     assert_eq!(held.experimental, map);

@@ -479,6 +479,7 @@ fn away_and_exited(screens: &Screens) {
     // chat.exited: agent exited cleanly, ready to resume
     let mut cp = relay_conversation();
     cp.agent_does(&[Step::Exit { code: 0 }]);
+    cp.p.w.advance(5_000);
     assert!(matches!(
         pane(&cp).feed.problem,
         Some(ChatProblem::Exited(_))

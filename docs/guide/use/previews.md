@@ -15,24 +15,6 @@ Previews work from the Mac app and from your iPhone or Android phone. Your
 devices don't need to be on the same network. Where they are, the preview
 connects directly; elsewhere it goes through amux's relay.
 
-## Switch previews on
-
-Previews need two [experiments](terminal.md#settings) on the device the
-agent runs on: `workspaces`, which gives each folder an agent works in a
-name of its own, and `tunnels`, which lets your other devices reach the
-pages that device serves.
-
-- **In the terminal app**, press `,` on home and turn on **workspaces** and
-  **tunnels** under experiments.
-- **In the Mac app**, open **Settings** and turn on **Workspaces** and
-  **Tunnels** under **Experiments**.
-- **From the command line**, add both to the experiments you have on:
-  `amux config set experiments.enabled '["workspaces", "tunnels"]'`,
-  listing any others you already use beside them.
-
-Your Mac and phone need no switch of their own. As with every experiment,
-how previews work may change in any release.
-
 ## Open a preview
 
 **Tap a `localhost` link in the chat**, or ⌘-click (tap, on a phone) the
@@ -75,7 +57,7 @@ agent's device, so `<img src="chart.png">` and
 A link that names a line, such as `report.html:12`, opens the source at
 that line instead.
 
-These pages don't need a server or the `tunnels` experiment. Two limits:
+These pages don't need a dev server. Two limits:
 
 - **Links that start with `/`** are read from the top of the device's
   filesystem, not from the page's folder, so `/style.css` won't find
@@ -160,7 +142,6 @@ Instead of the browser's error page, a preview says what went wrong:
 - **The device is reachable only through the relay.** Previews through
   the relay need a subscription. On the same network, they connect
   directly.
-- **Previews are off.** Switch on `tunnels` on the agent's device.
 - **The address isn't on the device.** A preview reaches only the agent's
   device: its `localhost` and the names under `.localhost`.
 
@@ -182,8 +163,7 @@ it opens. A Mac and a phone keep their own.
 A preview reaches every port on the agent's device's loopback, not only
 the one the agent named. On a machine you share with other people, that
 includes servers they run on `localhost`. Only devices you paired can
-open previews, and the device must have `tunnels` switched on, so switch
-it on only where you're comfortable with that.
+open previews.
 
 While a preview is open, the Mac or phone showing it runs a proxy on its
 own `127.0.0.1`. Other apps on that device could reach the agent's device
@@ -213,5 +193,3 @@ The same connection works for ssh, without opening a port on the device:
 ```sh
 ssh -o ProxyCommand='amux tunnel desk 22' desk
 ```
-
-All three need `tunnels` switched on on that device.

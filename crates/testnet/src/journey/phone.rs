@@ -32,6 +32,22 @@ use super::golden::{Goldens, identifier};
 use super::{Record, Story, door, root};
 
 pub(crate) const BUNDLE_ID: &str = "sh.amux.app";
+
+pub(crate) fn device_bundle_id() -> String {
+    std::env::var("AMUX_IOS_BUNDLE_ID")
+        .ok()
+        .map(|s| s.trim().to_owned())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| BUNDLE_ID.to_owned())
+}
+
+pub(crate) fn device_app_name() -> &'static str {
+    if device_bundle_id() != BUNDLE_ID {
+        "AmuxPerf.app"
+    } else {
+        "Amux.app"
+    }
+}
 /// The pinned simulator kind every phone journey runs on.
 const SIMULATOR: &str = "golden";
 /// One fixed place, so every path the phone draws (an agent's working
@@ -999,7 +1015,7 @@ impl Driver for PhoneJourney {
             Some(phone) => {
                 phone.bring(SETTINGS)?;
                 std::thread::sleep(pause);
-                phone.bring(BUNDLE_ID)?;
+                phone.bring(&device_bundle_id())?;
             }
             None => {
                 simctl(&["launch", &self.udid, SETTINGS], Duration::from_secs(60))?;

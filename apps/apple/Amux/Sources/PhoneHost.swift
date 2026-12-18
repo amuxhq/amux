@@ -27,7 +27,9 @@ final class PhoneHost {
     }
 
     private(set) var phase: Phase = .starting
+    private(set) var failedMessage: String?
 
+    @ObservationIgnored let mirror: PhoneMirror = .starting()
     @ObservationIgnored let platform: PhonePlatformImpl
     @ObservationIgnored let discovery: LocalDiscovery?
     @ObservationIgnored private let network = SystemNetworkWatch()
@@ -36,8 +38,9 @@ final class PhoneHost {
     @ObservationIgnored private var closed = false
     @ObservationIgnored private var foreground = false
     @ObservationIgnored private var pendingLifecycle: Lifecycle?
-    @ObservationIgnored private var startTask: Task<Void, Never>?
+    @ObservationIgnored private var startGroup: DispatchGroup?
     @ObservationIgnored private var hadReport = false
+    @ObservationIgnored private var markedStoreRead = false
     @ObservationIgnored private var markedReconciled = false
     var isForeground: Bool { foreground }
     @ObservationIgnored private var waitingLink: URL?
@@ -87,25 +90,23 @@ final class PhoneHost {
         if case .running(let phone) = phase { phone } else { nil }
     }
 
-    var mirror: PhoneMirror? { phone?.mirror }
-
-    /// What the shell and screens tell the core through.
-    var doing: PhoneDoing {
-        guard let phone else { return PhoneDoing() }
-        return PhoneDoing(
-            send: { phone.send($0) },
-            host: { phone.host($0) },
-            blob: { phone.blob($0) },
-            file: { key in phone.file(key).map(FileText.init) },
-            picture: { [weak self] source in self?.platform.picture(source) },
-            picked: platform.picked,
-            copy: { UIPasteboard.general.string = $0 },
-            beginReport: { [weak self] in self?.beginReport() }
-        )
-    }
+    /// What the shell and screens tell the core through. Captures `self` weakly
+    /// so `PhoneShell` can mount while `phoneStart` runs without rebuilding
+    /// when `phase` transitions from `.starting` to `.running`.
+    @ObservationIgnored lazy var doing: PhoneDoing = PhoneDoing(
+        send: { [weak self] in self?.phone?.send($0) },
+        host: { [weak self] in self?.phone?.host($0) },
+        blob: { [weak self] in self?.phone?.blob($0) },
+        file: { [weak self] key in self?.phone?.file(key).map(FileText.init) },
+        picture: { [weak self] source in self?.platform.picture(source) },
+        picked: platform.picked,
+        copy: { UIPasteboard.general.string = $0 },
+        beginReport: { [weak self] in self?.beginReport() }
+    )
 
     func start() {
         phase = .starting
+        failedMessage = nil
         let dir = supportDir
         let opts = startOptions
         let deviceName = UIDevice.current.name
@@ -126,30 +127,43 @@ final class PhoneHost {
         )
         let shape = PhoneConfig(newAgent: .sheet, settings: .sheet, systemBack: false)
         let queue = lifecycleQueue
-        startTask = Task { @MainActor [weak self] in
-            let result = await withCheckedContinuation { (done: CheckedContinuation<Result<PhoneApp, any Error>, Never>) in
-                queue.async {
-                    done.resume(returning: Result { try phoneStart(config: config, phone: shape) })
+        let group = DispatchGroup()
+        group.enter()
+        startGroup = group
+        queue.async { [weak self] in
+            Signposts.emit(.storeReadBegan)
+            let started = Result { try phoneStart(config: config, phone: shape) }
+            Signposts.emit(.nodeStarted)
+            DispatchQueue.main.async {
+                defer { group.leave() }
+                guard let self, !self.closed else {
+                    if case .success(let app) = started { app.stop() }
+                    return
                 }
-            }
-            guard let self, !self.closed else {
-                if case .success(let app) = result { app.stop() }
-                return
-            }
-            switch result {
-            case .success(let app):
-                self.running(app)
-            case .failure(let error):
-                self.phase = .failed(error.localizedDescription)
+                switch started {
+                case .success(let app):
+                    self.running(app)
+                case .failure(let error):
+                    self.phase = .failed(error.localizedDescription)
+                    self.failedMessage = error.localizedDescription
+                }
             }
         }
     }
 
     private func running(_ app: PhoneApp) {
-        let phone = Phone(app, platform: platform)
+        Signposts.emit(.fleetOpenBegan)
+        let phone = Phone(app, mirror: mirror, platform: platform) { [weak self] changes in
+            self?.recordSignposts(changes)
+        }
         discoveryBox.phone = phone
         platform.phone = phone
         phase = .running(phone)
+        if !markedStoreRead, !mirror.shared.agents.isEmpty {
+            markedStoreRead = true
+            Signposts.emit(.storeReadEnded)
+            Signposts.emitWhenPresented(.firstCachedFrame)
+        }
 
         // Wire discovery hand-over and permission changes to the live core.
         if let discovery {
@@ -229,6 +243,20 @@ final class PhoneHost {
         Signposts.emitWhenPresented(.reconciled)
     }
 
+    private func recordSignposts(_ changes: PhoneChanges) {
+        if !markedStoreRead, !mirror.shared.agents.isEmpty {
+            markedStoreRead = true
+            Signposts.emit(.storeReadEnded)
+            Signposts.emitWhenPresented(.firstCachedFrame)
+        }
+        for one in changes.shared {
+            if case .rows(_, let moved) = one,
+               !moved.removed.isEmpty || !moved.inserted.isEmpty || !moved.changed.isEmpty {
+                Signposts.emit(.transcriptCommit)
+            }
+        }
+    }
+
     func flushPending() {
         guard activeProfile != nil else { return }
         if let link = waitingLink {
@@ -258,13 +286,20 @@ final class PhoneHost {
 
     private static let previewGrace = Duration.seconds(25)
 
+    private func waitForStart() async {
+        guard let group = startGroup else { return }
+        await withCheckedContinuation { done in
+            group.notify(queue: .main) { done.resume() }
+        }
+    }
+
     func suspending() async {
         let until = ContinuousClock.now + Self.previewGrace
         while previewsLive(), ContinuousClock.now < until {
             try? await Task.sleep(for: .milliseconds(250))
             if foreground { return }
         }
-        if phone == nil { await startTask?.value }
+        if phone == nil { await waitForStart() }
         if foreground { return }
         let running = phone
         await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
@@ -286,7 +321,7 @@ final class PhoneHost {
     }
 
     func warmForPush(agent: AgentKey, inBackground: Bool) async -> UIBackgroundFetchResult {
-        if phone == nil { await startTask?.value }
+        if phone == nil { await waitForStart() }
         guard let running = phone, let host = agent.hostId else { return .noData }
         let caughtUp = await withCheckedContinuation { (done: CheckedContinuation<Bool, Never>) in
             lifecycleQueue.async {
@@ -321,10 +356,10 @@ final class PhoneHost {
     }
 
     var activeProfile: ByteKey? {
-        mirror?.shared.pages.account?.account.profile
-            ?? mirror?.shared.pages.fleet?.profile
-            ?? mirror?.shared.pages.devices?.profile
-            ?? mirror?.shared.pages.agents?.profile
+        mirror.shared.pages.account?.account.profile
+            ?? mirror.shared.pages.fleet?.profile
+            ?? mirror.shared.pages.devices?.profile
+            ?? mirror.shared.pages.agents?.profile
     }
 
     func open(url: URL) {
@@ -349,13 +384,13 @@ final class PhoneHost {
 
     func isViewingChat(_ subject: PushPayload.Subject) -> Bool {
         guard subject.terminal == nil,
-              let reading = mirror?.shared.pages.agents?.notices.reading
+              let reading = mirror.shared.pages.agents?.notices.reading
         else { return false }
         return reading.agent == subject.agent
     }
 
     func clearSettledNotifications() {
-        guard let answered = mirror?.shared.pages.agents?.notices.answered, !answered.isEmpty else { return }
+        guard let answered = mirror.shared.pages.agents?.notices.answered, !answered.isEmpty else { return }
         let keys = Set(answered)
         UNUserNotificationCenter.current().getDeliveredNotifications { delivered in
             let pairs = delivered.map { ($0.request.identifier, $0.request.content.userInfo) }

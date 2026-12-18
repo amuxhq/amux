@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
-use super::phone::{BUNDLE_ID, run_within};
+use super::phone::{device_app_name, device_bundle_id, run_within};
 
 /// The launch arguments that have the app forget everything it kept before
 /// it reads any of it, as an uninstall would, keeping the permissions.
@@ -243,6 +243,7 @@ impl Phone {
                 .map(|(key, value)| ((*key).to_owned(), Value::from(*value))),
         );
         let environment = Value::Object(environment).to_string();
+        let bundle_id = device_bundle_id();
         let mut args = vec![
             "device",
             "process",
@@ -252,7 +253,7 @@ impl Phone {
             "--terminate-existing",
             "--environment-variables",
             &environment,
-            BUNDLE_ID,
+            &bundle_id,
             // Without it devicectl reads the app's own `-amux-…` arguments
             // as options of its own; the app ignores the separator.
             "--",
@@ -297,6 +298,7 @@ impl Phone {
             &["device", "info", "processes", "--device", &self.identifier],
             Duration::from_secs(60),
         )?;
+        let suffix = format!("/{}/Amux", device_app_name());
         Ok(listed["runningProcesses"]
             .as_array()
             .into_iter()
@@ -304,7 +306,7 @@ impl Phone {
             .find(|process| {
                 process["executable"]
                     .as_str()
-                    .is_some_and(|executable| executable.ends_with("/Amux.app/Amux"))
+                    .is_some_and(|executable| executable.ends_with(&suffix))
             })
             .and_then(|process| process["processIdentifier"].as_u64())
             .and_then(|pid| u32::try_from(pid).ok()))

@@ -209,6 +209,28 @@ public final class SharedMirror {
         self.pages = Parts(pages)
     }
 
+    func adopt(_ next: Pages) {
+        pages.setIfChanged(\.fleet, next.fleet)
+        pages.setIfChanged(\.newAgent, next.newAgent)
+        pages.setIfChanged(\.devices, next.devices)
+        pages.setIfChanged(\.setup, next.setup)
+        pages.setIfChanged(\.usage, next.usage)
+        pages.setIfChanged(\.accounts, next.accounts)
+        pages.setIfChanged(\.settings, next.settings)
+        pages.setIfChanged(\.pro, next.pro)
+        pages.setIfChanged(\.appearance, next.appearance)
+        pages.setIfChanged(\.account, next.account)
+        pages.setIfChanged(\.devicesAround, next.devicesAround)
+        pages.setIfChanged(\.agents, next.agents)
+        pages.setIfChanged(\.crashes, next.crashes)
+        pages.setIfChanged(\.report, next.report)
+        pages.setIfChanged(\.export, next.export)
+        pages.setIfChanged(\.update, next.update)
+        pages.setIfChanged(\.network, next.network)
+        pages.setIfChanged(\.notifications, next.notifications)
+        pages.setIfChanged(\.keys, next.keys)
+    }
+
     func apply(_ moved: [SharedMoved]) {
         for one in moved {
             switch one {

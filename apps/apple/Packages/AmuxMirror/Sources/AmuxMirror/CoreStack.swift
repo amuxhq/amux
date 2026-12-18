@@ -83,9 +83,18 @@ public struct CoreStack<Place: Equatable, Page: Hashable, Root: View, Content: V
         }
 
         func update(to wanted: CoreStack, in stack: UINavigationController) {
+            let previousRoot = self.wanted.root
             self.wanted = wanted
-            root.rootView = wanted.root
-            for controller in settled { controller.hosting.rootView = wanted.content(controller.page) }
+            if !same(previousRoot, wanted.root) {
+                root.rootView = wanted.root
+            }
+            for controller in settled {
+                let next = wanted.content(controller.page)
+                if !same(controller.content, next) {
+                    controller.content = next
+                    controller.hosting.rootView = next
+                }
+            }
             follow(in: stack)
         }
 
@@ -146,6 +155,7 @@ public struct CoreStack<Place: Equatable, Page: Hashable, Root: View, Content: V
 /// One page, with a title bar of its own that moves as part of it.
 final class PageController<Page: Hashable, Content: View>: UIViewController {
     let page: Page
+    var content: Content
     let hosting: UIHostingController<Content>
     private let blank = UIViewController()
 
@@ -157,6 +167,7 @@ final class PageController<Page: Hashable, Content: View>: UIViewController {
 
     init(_ page: Page, _ content: Content) {
         self.page = page
+        self.content = content
         hosting = UIHostingController(rootView: content)
         super.init(nibName: nil, bundle: nil)
     }
@@ -203,5 +214,13 @@ private final class PageBar: UINavigationController {
         _ = popViewController(animated: animated)
         return nil
     }
+}
+
+private func same<T>(_ lhs: T, _ rhs: T) -> Bool {
+    func equals<E: Equatable>(_ a: E, _ b: Any) -> Bool {
+        (b as? E).map { a == $0 } ?? false
+    }
+    guard let eq = lhs as? any Equatable else { return false }
+    return equals(eq, rhs)
 }
 #endif

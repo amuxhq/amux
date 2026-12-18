@@ -23,12 +23,25 @@ public final class Phone {
     public let mirror: PhoneMirror
     public let app: PhoneApp
     private let platform: any PhonePlatform
+    private let onChanges: (@MainActor (PhoneChanges) -> Void)?
 
-    public init(_ app: PhoneApp, platform: any PhonePlatform) {
+    public init(
+        _ app: PhoneApp,
+        mirror: PhoneMirror? = nil,
+        platform: any PhonePlatform,
+        onChanges: (@MainActor (PhoneChanges) -> Void)? = nil
+    ) {
         self.app = app
         self.platform = platform
+        self.onChanges = onChanges
         let first = app.take()
-        mirror = PhoneMirror(first)
+        if let mirror {
+            self.mirror = mirror
+            mirror.adopt(first)
+        } else {
+            self.mirror = PhoneMirror(first)
+        }
+        onChanges?(first)
         first.effects.forEach(platform.run)
         follow()
     }
@@ -82,6 +95,7 @@ public final class Phone {
     /// it.
     private func show(_ changes: PhoneChanges) {
         mirror.apply(changes)
+        onChanges?(changes)
         changes.effects.forEach(platform.run)
     }
 

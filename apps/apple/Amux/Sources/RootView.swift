@@ -42,7 +42,7 @@ struct RootView: View {
     }
 
     private var colorScheme: ColorScheme? {
-        switch host.mirror?.shared.pages.appearance?.wearing {
+        switch host.mirror.shared.pages.appearance?.wearing {
         case .light?: .light
         case .dark?: .dark
         case .system?, nil: nil
@@ -54,16 +54,13 @@ private struct HostedShell: View {
     let host: PhoneHost
 
     var body: some View {
-        switch host.phase {
-        case .starting:
-            Ground()
-        case .failed(let message):
+        if let message = host.failedMessage {
             StoreFailureScreen(message: message) {
                 host.start()
             }
             .surface()
-        case .running(let phone):
-            PhoneShell(mirror: phone.mirror)
+        } else {
+            PhoneShell(mirror: host.mirror)
                 .environment(\.phone, host.doing)
         }
     }
@@ -75,13 +72,13 @@ private struct StaleNotifications: View {
     var body: some View {
         Color.clear
             .accessibilityHidden(true)
-            .onChange(of: host.mirror?.shared.pages.agents?.notices.answered) { _, _ in
+            .onChange(of: host.mirror.shared.pages.agents?.notices.answered) { _, _ in
                 host.clearSettledNotifications()
             }
             .onChange(of: host.activeProfile, initial: true) { _, _ in
                 host.flushPending()
             }
-            .onChange(of: host.mirror?.shared.pages.devicesAround.allCurrent, initial: true) { _, now in
+            .onChange(of: host.mirror.shared.pages.devicesAround.allCurrent, initial: true) { _, now in
                 if now == true { host.markReconciled() }
             }
     }

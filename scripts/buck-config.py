@@ -245,9 +245,13 @@ def stale() -> bool:
     xcode = selected_xcode()
     if xcode is not None and xcode != written_xcode():
         return True
-    has_local_prelude = (ROOT / "prelude").is_dir()
-    wrote_local_prelude = "[external_cells]" in OUT.read_text()
-    return has_local_prelude != wrote_local_prelude
+    text = OUT.read_text()
+    if "[rust]" in text:
+        has_local_prelude = (ROOT / "prelude").is_dir()
+        wrote_bundled_prelude = "prelude = bundled" in text
+        if has_local_prelude == wrote_bundled_prelude:
+            return True
+    return False
 
 
 # xcode-select's choice, when DEVELOPER_DIR doesn't override it.
@@ -316,11 +320,11 @@ def write(current: str) -> None:
         lines += ["[buck2_re_client]"] + [
             f"  {key} = {endpoint}" for key in ("engine_address", "action_cache_address", "cas_address")
         ]
-    if (ROOT / "prelude").is_dir():
-        # A local LF prelude tree (unpacked on Windows CI from nova's Linux
-        # bundled prelude) overrides buck2.exe's CRLF-embedded prelude so
-        # cross-compiled Rust action digests match Linux/macOS 100%.
-        lines += ["[external_cells]", "  prelude ="]
+    if not (ROOT / "prelude").is_dir():
+        # Use buck2's bundled prelude everywhere except when a local LF
+        # `prelude/` tree was unpacked (Windows CI, where buck2.exe embeds
+        # CRLF prelude files that would otherwise diverge from Linux/macOS).
+        lines += ["[external_cells]", "  prelude = bundled"]
     if file_watcher():
         lines += ["[buck2]", f"  file_watcher = {file_watcher()}"]
     lines += [

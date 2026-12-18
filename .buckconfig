@@ -14,8 +14,9 @@
   fbcode_macros = none
   buck = none
 
-[external_cells]
-  prelude = bundled
+# [external_cells] prelude = bundled is written into .buckconfig.local by
+# scripts/buck-config.py unless a local LF `prelude/` directory is present
+# (used by Windows CI so action digests match Linux/macOS).
 
 [kotlin]
   # The prelude's Kotlin compiler (it has a SHA-256 and size for each

@@ -6,27 +6,27 @@ effect write "{\"id\":\"agent-session\",\"jsonrpc\":\"2.0\",\"method\":\"session
 snapshot capabilities resumable images passes_unknown_commands
 snapshot STARTING queue=[] working_on=- at=153 conversation=? model_name=? sign_in=SIGNED_IN - background=? asks=[] context=? plan=?
 ## 19 recorded 18: fact Rpc method=session/update
-effect catalogue daef34d7 models=[] commands=63 permissions=[] modes=[]
-snapshot catalogue daef34d7
+effect catalogue 262ea793 models=[] commands=63 permissions=[default,yolo] modes=[]
+snapshot catalogue 262ea793
 snapshot STARTING queue=[] working_on=- at=275 conversation=? model_name=? sign_in=SIGNED_IN - background=? asks=[] context=? plan=?
 ## 29 recorded 28: fact Rpc "{\"id\":\"agent-session\",\"jsonrpc\":\"2.0\",\"result\":{\"_meta\":{\"codebase…
 effect session "01a1fa61-ad73-72d2-9bfe-35beb62c6069"
-effect catalogue 924b1454 models=[*grok-4.7{xhigh/high/medium/low},grok-4.7-build-fast{xhigh/high/medium/low},grok-4.6{xhigh/high/medium/low},grok-4.5{xhigh/high/medium/low}] commands=63 permissions=[] modes=[]
+effect catalogue cf400ae6 models=[*grok-4.7{xhigh/high/medium/low},grok-4.7-build-fast{xhigh/high/medium/low},grok-4.6{xhigh/high/medium/low},grok-4.5{xhigh/high/medium/low}] commands=63 permissions=[default,yolo] modes=[]
 item boundary:1 boundary final at=295 text="" BOUNDARY_KIND_STARTED
-snapshot catalogue 924b1454
-snapshot settings model=grok-4.7 effort=high permission=? mode=?
+snapshot catalogue cf400ae6
+snapshot settings model=grok-4.7 effort=high permission=default mode=?
 snapshot IDLE queue=[] working_on=- at=295 conversation=01a1fa61-ad73-72d2-9bfe-35beb62c6069 model_name="Grok 4.7" sign_in=SIGNED_IN - background=? asks=[] context=1325/256000 plan=?
 ## 33 recorded 32: input p1-1
 effect write "{\"id\":\"amux-set-1\",\"jsonrpc\":\"2.0\",\"method\":\"session/set_config_option\",\"params\":{\"configId\":\"model\",\"sessionId\":\"01a1fa61-ad73-72d2-9bfe-35beb62c6069\",\"value\":\"grok-4.7-build-fast\"}}"
 effect reply p1-1 accepted
 ## 41 recorded 40: fact Rpc "{\"id\":\"amux-set-1\",\"jsonrpc\":\"2.0\",\"result\":{\"configOptions\":[{\"ca…
-snapshot settings model=grok-4.7-build-fast effort=high permission=? mode=?
+snapshot settings model=grok-4.7-build-fast effort=high permission=default mode=?
 snapshot IDLE queue=[] working_on=- at=354 conversation=01a1fa61-ad73-72d2-9bfe-35beb62c6069 model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=? asks=[] context=1325/256000 plan=?
 ## 42 recorded 41: input p1-2
 effect write "{\"id\":\"amux-set-2\",\"jsonrpc\":\"2.0\",\"method\":\"session/set_config_option\",\"params\":{\"configId\":\"reasoning_effort\",\"sessionId\":\"01a1fa61-ad73-72d2-9bfe-35beb62c6069\",\"value\":\"low\"}}"
 effect reply p1-2 accepted
 ## 43 recorded 42: fact Rpc "{\"id\":\"amux-set-2\",\"jsonrpc\":\"2.0\",\"result\":{\"configOptions\":[{\"ca…
-snapshot settings model=grok-4.7-build-fast effort=low permission=? mode=?
+snapshot settings model=grok-4.7-build-fast effort=low permission=default mode=?
 snapshot IDLE queue=[] working_on=- at=354 conversation=01a1fa61-ad73-72d2-9bfe-35beb62c6069 model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=? asks=[] context=1325/256000 plan=?
 ## 45 recorded 44: input p1-3
 effect reply p1-3 accepted

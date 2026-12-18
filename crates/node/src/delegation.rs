@@ -71,7 +71,9 @@ fn reach(provider: &str, permission: &str) -> Option<Reach> {
         ("claude", "acceptEdits") | ("antigravity", "accept-edits") => Reach::Edits,
         ("codex", "default") => Reach::Sandboxed,
         ("claude", "auto") | ("codex", "auto") | ("antigravity", "auto") => Reach::Unattended,
-        ("claude", "bypassPermissions") | ("codex", "full-access") => Reach::Unrestricted,
+        ("claude", "bypassPermissions")
+        | ("codex", "full-access")
+        | ("antigravity" | "grok" | "opencode", "yolo") => Reach::Unrestricted,
         _ => return None,
     })
 }
@@ -324,10 +326,10 @@ fn not_the_same(
 }
 
 /// Refuses what only the person chooses: the provider's own arguments, a
-/// mode, and keeping the model or effort as the host's pick for later
-/// agents.
+/// mode, and keeping the model, effort or permission as the host's pick for
+/// later agents.
 pub(crate) fn only_picks(request: &CreateAgentRequest) -> Result<(), RegistryError> {
-    if request.remember_model || request.remember_effort {
+    if request.remember_model || request.remember_effort || request.remember_permission {
         return Err(not_yours(
             "an agent's picks for one it starts are never kept as the person's",
         ));
@@ -1022,7 +1024,7 @@ mod tests {
             ),
             (
                 &[("claude", "bypassPermissions"), ("codex", "full-access")],
-                ["bypassPermissions", "full-access", "auto", ""],
+                ["bypassPermissions", "full-access", "auto", "yolo"],
             ),
         ];
         for (parents, children) in rows {
@@ -1042,11 +1044,9 @@ mod tests {
             Some(&Catalogue::default()),
         )
         .unwrap_err();
-        assert!(matches!(refused, RegistryError::NotYours(_)), "{refused}");
         assert!(
             refused.to_string().contains(
-                "opencode on laptop has no permission amux can compare with yours, auto, so \
-                 nothing could hold it to yours: only an agent that may do anything starts it"
+                "opencode on laptop offers no permission that does no more than yours, auto"
             ),
             "{refused}"
         );
@@ -1055,7 +1055,7 @@ mod tests {
             started("claude", None, None, parent("codex", "full-access"), None)
                 .unwrap()
                 .as_deref(),
-            Some("acceptEdits")
+            Some("bypassPermissions")
         );
         assert_eq!(
             started("antigravity", None, None, parent("claude", "default"), None)
@@ -1144,7 +1144,7 @@ mod tests {
                 &planning_beside(Catalogue::default(), "build"),
                 parent("claude", "bypassPermissions")
             ),
-            (None, Some("build".into()))
+            (Some("yolo".into()), Some("build".into()))
         );
         assert_eq!(
             mode("claude", &claude_catalogue(), planning),
@@ -1354,14 +1354,28 @@ mod tests {
         for child in ["grok", "my-agent", "opencode"] {
             for mine in ["default", "acceptEdits", "auto"] {
                 let refused = started(child, None, None, parent("claude", mine), None).unwrap_err();
-                assert!(matches!(refused, RegistryError::NotYours(_)), "{mine}");
-                assert!(
-                    refused.to_string().contains(&format!(
-                        "{child} on laptop has no permission amux can compare with yours, {mine}"
-                    )),
-                    "{refused}"
-                );
+                if child == "my-agent" {
+                    assert!(matches!(refused, RegistryError::NotYours(_)), "{mine}");
+                    assert!(
+                        refused.to_string().contains(&format!(
+                            "{child} on laptop has no permission amux can compare with yours, {mine}"
+                        )),
+                        "{refused}"
+                    );
+                } else {
+                    assert!(
+                        refused.to_string().contains(&format!(
+                            "{child} on laptop offers no permission that does no more than yours, {mine}"
+                        )),
+                        "{refused}"
+                    );
+                }
             }
+            let expected = if child == "my-agent" {
+                None
+            } else {
+                Some("yolo".to_owned())
+            };
             assert_eq!(
                 started(
                     child,
@@ -1371,7 +1385,7 @@ mod tests {
                     None
                 )
                 .unwrap(),
-                None
+                expected
             );
             assert!(
                 started(
@@ -1466,6 +1480,13 @@ mod tests {
     fn every_known_permission_has_a_place() {
         for provider in ["claude", "codex", "antigravity", "opencode"] {
             for known in wire::permissions::known_of(provider) {
+                // Grok and OpenCode's non-yolo "default" defers to the user's
+                // local tool config and is intentionally incomparable so a
+                // restricted parent cannot accidentally delegate past its cap.
+                if matches!(provider, "grok" | "opencode") && known.value == "default" {
+                    assert_eq!(reach(provider, known.value), None);
+                    continue;
+                }
                 assert!(
                     reach(provider, known.value).is_some(),
                     "{provider} {}",

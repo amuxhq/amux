@@ -236,7 +236,11 @@ final class MacPlatform: DeskPlatform {
                 }
             }
         case .held(let key):
-            guard let part = part(copy), let bytes = desk?.blob(key) else { return }
+            guard let bytes = desk?.file(key)?.bytes() else {
+                failed(copy, CocoaError(.fileNoSuchFile))
+                return
+            }
+            guard let part = part(copy) else { return }
             keeping.async { [weak self] in
                 do { try bytes.write(to: part) } catch { Task { @MainActor in self?.failed(copy, error) } }
             }

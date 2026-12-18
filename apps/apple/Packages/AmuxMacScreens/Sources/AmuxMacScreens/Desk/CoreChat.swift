@@ -140,7 +140,11 @@ public final class CoreChat: ChatSurface {
     public func jumpToNewest() { send(.toNewest) }
     public var hasOlder: Bool { feed.hasOlder }
     public func reachedTop() { send(.older) }
-    public var landing: [SentPrompt] { chat.parts.composer.underway.map(\.prompt) }
+    public var landing: [SentPrompt] {
+        chat.parts.composer.underway
+            .filter { $0.prompt.lands == .feed && !$0.discard.shown }
+            .map(\.prompt)
+    }
 
     // MARK: The person's messages
 

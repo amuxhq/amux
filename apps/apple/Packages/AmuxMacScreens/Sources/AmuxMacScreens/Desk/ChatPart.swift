@@ -71,10 +71,11 @@ public struct ChatPart: View {
         actions.openAgent = { agent in
             if let go = chat.parts.feed.goTo.first(where: { $0.agent == agent })?.go { desk.press(go) }
         }
-        actions.openFile = { link in desk.act(.feed(id, .link(link.path))) }
+        actions.openFile = { link in desk.act(.files(.agent(id), .open(link: link, aside: false))) }
         actions.openSentReview = { round in desk.act(.review(id, .openRound(sent: round.sent, text: round.text))) }
         actions.openWeb = { url in desk.act(.feed(id, .link(url.absoluteString))) }
-        actions.openAsPreview = { url in desk.act(.feed(id, .link(url.absoluteString))) }
+        actions.previewDevice = { chat.parts.previews?.device }
+        actions.openAsPreview = { url in desk.act(.previews(id, .asPreview(url: url.absoluteString))) }
         return actions
     }
 }

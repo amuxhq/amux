@@ -979,9 +979,24 @@ pub struct Core<S: Shape> {
 
 impl<S: Shape> Core<S> {
     /// A picture's or a file's bytes, once they are here: too large to be
-    /// on the screen, which names them by their hash.
+    /// on the screen, which names them by their hash. Checks chat session
+    /// blobs as well as unsent attachments in New Agent and Composer drafts.
     pub fn blob(&self, hash: &[u8]) -> Option<Arc<[u8]>> {
-        self.kit.told().blob(hash)
+        self.kit
+            .told()
+            .blob(hash)
+            .or_else(|| {
+                self.body
+                    .profiles
+                    .values()
+                    .find_map(|profile| profile.new_agent.blob(hash))
+            })
+            .or_else(|| {
+                self.body
+                    .chats
+                    .values()
+                    .find_map(|chat| chat.composer.blob(hash))
+            })
     }
 
     /// What was read of a file, as a screen names it.

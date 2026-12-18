@@ -67,7 +67,6 @@ fn words(choice: &Choice) -> (String, String, bool) {
         }
         What::Model(model) => {
             let detail = [
-                model.default.then_some("default"),
                 model.older.then_some("older"),
                 Some(model.description.as_str()),
             ];

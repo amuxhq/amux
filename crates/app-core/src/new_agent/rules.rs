@@ -185,7 +185,11 @@ impl NewAgent {
             mode: settings.mode,
         };
         let chosen = &self.page.chosen;
-        self.page.copied = (chosen.model.clone(), chosen.effort.clone());
+        self.page.copied = (
+            chosen.model.clone(),
+            chosen.effort.clone(),
+            chosen.permission.clone(),
+        );
     }
 
     // --- starting -------------------------------------------------------------
@@ -400,7 +404,7 @@ impl Page {
     /// The agent's settings go back to its device's own.
     fn start_afresh(&mut self) {
         self.chosen = NewAgentChoices::default();
-        self.copied = (None, None);
+        self.copied = (None, None, None);
     }
 
     fn place(&self) -> Place {

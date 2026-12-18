@@ -5,16 +5,16 @@ snapshot STARTING queue=[] working_on=- at=1800000000000 conversation=? model_na
 effect write "{\"id\":\"agent-session\",\"jsonrpc\":\"2.0\",\"method\":\"session/new\",\"params\":{\"cwd\":\"\",\"mcpServers\":[]}}"
 ## 2 fact {"channel":"rpc","json":{"id":"agent-session","jsonrpc":"2.0","result":{"modes":{"availableModes":[{"id":"ask","name":"Ask"},{"id":"code","name":"Code"}],"currentModeId":"ask"},"sessionId":"s1"}}}
 effect session "s1"
-effect catalogue b2573d51 models=[] commands=0 permissions=[] modes=[ask,code]
+effect catalogue ef101d2e models=[] commands=0 permissions=[default,yolo] modes=[ask,code]
 item boundary:1 boundary final at=1800000000000 text="" BOUNDARY_KIND_STARTED
-snapshot catalogue b2573d51
-snapshot settings model=? effort=? permission=? mode=ask
+snapshot catalogue ef101d2e
+snapshot settings model=? effort=? permission=default mode=ask
 snapshot IDLE queue=[] working_on=- at=1800000000000 conversation=s1 model_name=? sign_in=SIGNED_IN - background=? asks=[] context=? plan=?
 ## 3 input {"id":"i1","mode":{"value":"code"}}
 effect write "{\"id\":\"amux-set-1\",\"jsonrpc\":\"2.0\",\"method\":\"session/set_mode\",\"params\":{\"modeId\":\"code\",\"sessionId\":\"s1\"}}"
 effect reply i1 accepted
 ## 4 fact {"channel":"rpc","json":{"id":"amux-set-1","jsonrpc":"2.0","result":{}}}
-snapshot settings model=? effort=? permission=? mode=code
+snapshot settings model=? effort=? permission=default mode=code
 snapshot IDLE queue=[] working_on=- at=1800000000000 conversation=s1 model_name=? sign_in=SIGNED_IN - background=? asks=[] context=? plan=?
 ## 5 agent_message {"envelope":"m1","from":"reviewer","text":"Please check the tests."}
 effect reply m1 accepted

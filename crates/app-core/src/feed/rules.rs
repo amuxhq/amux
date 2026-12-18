@@ -127,7 +127,11 @@ impl Feed {
         if self.fold != before {
             self.folded += 1;
         }
-        let empty = open && !state.has_snapshot() && state.transcript().is_empty();
+        let empty = open
+            && !state.has_snapshot()
+            && state.transcript().is_empty()
+            && crate::prompts_underway(state).is_empty()
+            && state.queue().is_empty();
         for turn in unread {
             cx.open_turn(chat, turn);
         }

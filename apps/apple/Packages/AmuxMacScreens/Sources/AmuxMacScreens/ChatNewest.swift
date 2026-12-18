@@ -66,14 +66,18 @@ struct ToNewest: View {
 /// sent again or put away, as the core offers.
 struct LostList: View {
     let lost: [UnderwayView]
+    var host: String = ""
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             ForEach(Array(lost.enumerated()), id: \.offset) { _, one in
+                let isLost = one.prompt.underway == .mayNotHaveArrived
                 HStack(spacing: 8) {
-                    Icon(.circleAlert, size: 12).foregroundStyle(Palette.failure)
+                    Icon(isLost ? .circleAlert : .clock, size: 12)
+                        .foregroundStyle(isLost ? Palette.failure : Palette.textTertiary)
                     Text(ChatWords.text(of: one.prompt.text)).lineLimit(1)
-                    Text(ChatWords.underway(one.prompt.underway, host: "") ?? "").foregroundStyle(Palette.textTertiary)
+                    Text(ChatWords.underway(one.prompt.underway, host: host) ?? "queued")
+                        .foregroundStyle(Palette.textTertiary)
                     Spacer()
                     ActButton("Send Again", one.resend).buttonStyle(.link)
                     ActButton("Discard", one.discard).buttonStyle(.link)

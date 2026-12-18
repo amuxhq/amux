@@ -64,8 +64,10 @@
 == overview Overview { tasks: Some(TasksView { done: 0, total: 2, current: "Run the tests", entries: [TaskLine { subject: "Run the tests", mark: Current }, TaskLine { subject: "Report", mark: Todo }] }), jobs: [], failed_servers: [], limit_reached: None }
 == sign-in None
 == settings
+  permission* "default" "Ask" normal
+  permission  "yolo" "Yolo" never_asks
   mode  "ask" "Ask" normal
   mode* "code" "Code"
-  changes: mode
+  changes: permission mode
   command /rename source="" hint="<name>" "Rename the agent"
   controls: model=None effort=None permission=None mode=Some("code")

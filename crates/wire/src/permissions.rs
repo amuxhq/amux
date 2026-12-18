@@ -18,61 +18,87 @@ use crate::Catalogue;
 pub struct Known {
     /// The provider's own value.
     pub value: &'static str,
+    /// The explicit name a person reads.
+    pub display_name: &'static str,
     /// How it behaves, in a few words.
     pub does: &'static str,
     /// Offered whatever the model or the person's settings: what amux can
     /// count on with no catalogue to read.
     pub always: bool,
+    /// Under it the agent acts without asking first.
+    pub never_asks: bool,
 }
 
-const fn known(value: &'static str, does: &'static str, always: bool) -> Known {
+const fn known(
+    value: &'static str,
+    display_name: &'static str,
+    does: &'static str,
+    always: bool,
+) -> Known {
     Known {
         value,
+        display_name,
         does,
         always,
+        never_asks: false,
+    }
+}
+
+const fn yolo_known(value: &'static str, does: &'static str, always: bool) -> Known {
+    Known {
+        value,
+        display_name: YOLO_NAME,
+        does,
+        always,
+        never_asks: true,
     }
 }
 
 const CLAUDE: &[Known] = &[
     known(
         "default",
+        ASK_NAME,
         "asks a person before each edit and most commands",
         true,
     ),
     known(
         "acceptEdits",
+        "Accept edits",
         "edits files in its workspace without asking; asks a person before most commands",
         true,
     ),
     // Only some models take auto.
     known(
         "auto",
+        "Auto",
         "works unattended: a safety check, not a person, lets each action through or blocks it",
         false,
     ),
-    // A person's settings may turn it off.
-    known("bypassPermissions", "does anything without asking", false),
+    yolo_known("bypassPermissions", "does anything without asking", true),
 ];
 
 const CODEX: &[Known] = &[
     known(
         "read-only",
+        "Read only",
         "reads in a read-only sandbox; asks a person to do more",
         true,
     ),
     known(
         "default",
+        ASK_NAME,
         "edits and runs commands inside its workspace sandbox without asking; asks a person to go \
          beyond it",
         true,
     ),
     known(
         "auto",
+        "Auto",
         "works unattended in its workspace sandbox; Codex's reviewer, not a person, decides on \
          going beyond it",
         true,
     ),
-    known(
+    yolo_known(
         "full-access",
         "does anything without asking, with no sandbox",
         true,
@@ -82,30 +108,71 @@ const CODEX: &[Known] = &[
 /// The modes of the built-in ACP agents whose modes are permissions. Their
 /// interpreter lists these modes among the agent's permissions, not its
 /// modes. A plan mode is a way of working, not a permission, so it is not
-/// here: a catalogue marks the mode that plans (`OfferedMode.plans`). Grok's modes choose how hard it thinks, not what it
-/// may do, and OpenCode's (build, plan) are agents that run tools as the
-/// person's OpenCode config allows, so neither has a permission amux sets.
+/// here: a catalogue marks the mode that plans (`OfferedMode.plans`).
 const ACP_MODES: &[(&str, &[Known])] = &[(
     "antigravity",
     &[
         known(
             "default",
+            ASK_NAME,
             "asks a person before each edit and command",
             true,
         ),
         known(
             "accept-edits",
+            "Accept edits",
             "edits files in its workspace without asking; asks a person before commands",
             true,
         ),
         known(
             "auto",
+            "Auto",
             "edits and runs safe commands without asking; asks a person before irreversible or \
              high-risk ones",
             true,
         ),
     ],
 )];
+
+const ANTIGRAVITY: &[Known] = &[
+    known(
+        "default",
+        ASK_NAME,
+        "asks a person before each edit and command",
+        true,
+    ),
+    known(
+        "accept-edits",
+        "Accept edits",
+        "edits files in its workspace without asking; asks a person before commands",
+        true,
+    ),
+    known(
+        "auto",
+        "Auto",
+        "edits and runs safe commands without asking; asks a person before irreversible or \
+         high-risk ones",
+        true,
+    ),
+    yolo_known(YOLO, "does anything without asking", true),
+];
+
+const ACP_DEFAULT_AND_YOLO: &[Known] = &[
+    known(
+        "default",
+        ASK_NAME,
+        "asks a person for tool approvals",
+        true,
+    ),
+    yolo_known(YOLO, "does anything without asking", true),
+];
+
+/// What the ordinary asking permission is called.
+pub const ASK_NAME: &str = "Ask";
+/// The permission value for an ACP agent's dangerous/unrestricted mode.
+pub const YOLO: &str = "yolo";
+/// What every provider's dangerous/never-asks permission is called.
+pub const YOLO_NAME: &str = "Yolo";
 
 /// What a not-planning and a planning mode are called, as Codex names its
 /// own.
@@ -129,13 +196,39 @@ pub fn is_acp_permission(agent: &str, mode: &str) -> bool {
     acp_modes(agent).iter().any(|known| known.value == mode)
 }
 
-/// The permissions amux knows `provider` has (for an ACP agent, its modes
-/// that are permissions); empty for a provider it knows none of.
+/// The explicit display name for an ACP permission value, replacing generic
+/// `"Default"` labels with `"Ask"`.
+pub fn acp_permission_name<'a>(agent: &str, value: &str, fallback: &'a str) -> &'a str {
+    if let Some(known) = known_of(agent).iter().find(|known| known.value == value) {
+        return known.display_name;
+    }
+    if value == "default" || fallback.eq_ignore_ascii_case("default") {
+        return ASK_NAME;
+    }
+    if value == YOLO {
+        return YOLO_NAME;
+    }
+    fallback
+}
+
+/// The permissions amux knows `provider` has; empty for a custom provider
+/// amux does not know by name.
 pub fn known_of(provider: &str) -> &'static [Known] {
     match provider {
         crate::agents::CLAUDE => CLAUDE,
         crate::agents::CODEX => CODEX,
-        agent => acp_modes(agent),
+        "antigravity" => ANTIGRAVITY,
+        "grok" | "opencode" => ACP_DEFAULT_AND_YOLO,
+        _ => &[],
+    }
+}
+
+/// The permissions an ACP agent offers before a session opens (and when its
+/// session reports no native permission modes).
+pub fn acp_permissions(agent: &str) -> &'static [Known] {
+    match known_of(agent) {
+        [] => ACP_DEFAULT_AND_YOLO,
+        known => known,
     }
 }
 
@@ -230,14 +323,20 @@ mod tests {
                 .map(|offered| offered.value)
                 .collect()
         };
-        assert_eq!(always("claude"), ["default", "acceptEdits"]);
+        assert_eq!(
+            always("claude"),
+            ["default", "acceptEdits", "bypassPermissions"]
+        );
         assert_eq!(
             always("codex"),
             ["read-only", "default", "auto", "full-access"]
         );
-        assert_eq!(always("antigravity"), ["default", "accept-edits", "auto"]);
-        assert!(always("grok").is_empty());
-        assert!(always("opencode").is_empty());
+        assert_eq!(
+            always("antigravity"),
+            ["default", "accept-edits", "auto", "yolo"]
+        );
+        assert_eq!(always("grok"), ["default", "yolo"]);
+        assert_eq!(always("opencode"), ["default", "yolo"]);
         assert!(always("my-agent").is_empty());
     }
 

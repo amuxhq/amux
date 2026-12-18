@@ -242,10 +242,10 @@ struct NewAgentPage: View {
             settings: settings,
             preview: { id in page.agents.first(where: { $0.agent == id })?.settings },
             chooseProvider: { id in if let choice = page.agents.first(where: { $0.agent == id }) { desk.press(choice.pick) } },
-            chooseModel: { act(.pick(agent: chosen, pick: .model($0))) },
-            chooseEffort: { act(.pick(agent: chosen, pick: .effort($0))) },
-            chooseMode: { act(.pick(agent: chosen, pick: .mode($0))) },
-            chooseOwnMode: { act(.pick(agent: chosen, pick: .mode(nil))) })
+            chooseModel: { target, value in act(.pick(agent: target ?? chosen, pick: .model(value))) },
+            chooseEffort: { target, value in act(.pick(agent: target ?? chosen, pick: .effort(value))) },
+            choosePermission: { target, value in act(.pick(agent: target ?? chosen, pick: .permission(value))) },
+            chooseMode: { target, value in act(.pick(agent: target ?? chosen, pick: .mode(value))) })
     }
 
     /// The provider's glyph, then the model and the effort as the chat's
@@ -268,7 +268,7 @@ struct NewAgentPage: View {
     /// picked.
     @ViewBuilder private var permissionMenu: some View {
         if let settings, let agent, settings.changeable.permission,
-            let current = settings.permissions.first(where: \.current)
+            let current = settings.permissions.first(where: \.current) ?? settings.permissions.first
         {
             Menu {
                 ForEach(settings.permissions.filter(\.settable), id: \.value) { choice in

@@ -31,6 +31,7 @@
   permission* "default" "Ask" normal
   permission  "acceptEdits" "Accept edits"
   permission  "auto" "Auto"
+  permission  "bypassPermissions" "Yolo" never_asks
   mode* "default" "Normal" normal
   mode  "plan" "Plan"
   changes: model effort permission mode

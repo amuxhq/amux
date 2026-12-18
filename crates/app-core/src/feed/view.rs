@@ -126,11 +126,19 @@ impl Feed {
         let newest = crate::newest_row(&rows, asked.as_deref(), landing);
         // As the composer has it: none while the device is out of reach, as
         // the last phase heard may be over.
-        let working = crate::composer(state).activity;
+        let composer = crate::composer(state);
+        let working = composer.activity;
         let live = crate::live_row(working.as_ref(), newest, &agents.live);
+        let queued = !state.queue().is_empty();
         Some(FeedView {
             problem: crate::chat_problem(state, reach, host),
-            nothing_yet: state.caught_up() && rows.is_empty() && live.is_none(),
+            nothing_yet: state.caught_up()
+                && rows.is_empty()
+                && !landing
+                && !queued
+                && working.is_none()
+                && live.is_none()
+                && matches!(composer.mode, ui_state::Composer::Send),
             live,
             activity: activity.map(|activity| crate::activity_notice(&activity, &agents.live)),
             go_to: (agents.agents.iter())

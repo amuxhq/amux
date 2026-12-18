@@ -65,6 +65,7 @@ private struct HostedShell: View {
         case .running(let phone):
             PhoneShell(mirror: phone.mirror)
                 .environment(\.phone, host.doing)
+                .attachmentPreview(Binding(get: { host.previewURL }, set: { host.previewURL = $0 }))
         }
     }
 }

@@ -35,7 +35,9 @@
   effort  high
   effort  medium
   effort* low
-  changes: model effort
+  permission* "default" "Ask" normal
+  permission  "yolo" "Yolo" never_asks
+  changes: model effort permission
   command /model source="" hint="[model]" "Choose the model the agent runs"
   command /effort source="" hint="[effort]" "Choose how hard the model thinks"
   command /rename source="" hint="<name>" "Rename the agent"

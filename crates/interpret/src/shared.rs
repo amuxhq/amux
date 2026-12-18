@@ -679,6 +679,11 @@ impl Emit {
         self.step.picked.get_or_insert_default().effort = Some(effort);
     }
 
+    /// Says the agent's program took a permission a person picked.
+    pub fn picked_permission(&mut self, permission: String) {
+        self.step.picked.get_or_insert_default().permission = Some(permission);
+    }
+
     /// Makes this step the incarnation's last, saying why it ended: the
     /// daemon reads the cause from the journal and puts it on the row.
     pub fn end_incarnation(&mut self, end: wire::IncarnationEnd) {

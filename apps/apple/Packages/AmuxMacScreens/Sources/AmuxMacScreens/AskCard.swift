@@ -123,7 +123,9 @@ struct AskCardView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 8) {
                     if let title { Text(title).font(.ui(.title, weight: .semibold)) }
-                    MacProse(markdown: body, highlighting: highlighting)
+                    MacProse(markdown: body, highlighting: highlighting) { link in
+                        desk.act(.files(.agent(chat), .open(link: link, aside: false)))
+                    }
                 }
                 .padding(.trailing, 8)
             }

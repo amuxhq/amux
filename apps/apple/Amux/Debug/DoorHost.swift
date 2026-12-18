@@ -201,10 +201,13 @@ final class DoorHost {
             guard let seen = Self.permission(permission) else {
                 return .error("no local network permission named \(permission)")
             }
-            host?.discovery?.permissionChanged = nil
             guard case .ack = await until(30, "the account running", { self.phone != nil }),
                   let phone
             else { return .error("nothing is running") }
+            // Detach live discovery callbacks AFTER `PhoneHost` finishes wiring
+            // them up so an initial NWBrowser callback cannot race and overwrite
+            // the simulated permission state.
+            host?.discovery?.permissionChanged = nil
             phone.host(.localNetwork(seen))
             return .ack
         case .awaitAgent(let agent, let seconds):

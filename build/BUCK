@@ -132,6 +132,15 @@ export_file(
     visibility = ["PUBLIC"],
 )
 
+# Remote-executable git fetch for third-party Rust dependencies
+# (build/third_party.bzl); kept mode 0644 so Linux and Windows hash identically.
+export_file(
+    name = "git_fetch.py",
+    src = "git_fetch.py",
+    mode = "reference",
+    visibility = ["PUBLIC"],
+)
+
 http_archive(
     name = "node",
     urls = ["https://nodejs.org/dist/v24.21.0/node-v24.21.0-darwin-arm64.tar.gz"],

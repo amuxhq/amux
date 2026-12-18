@@ -156,47 +156,17 @@ impl ReBackend {
                 }
             }
             RemoteBacking::S3(s3) => {
-                // Collect direct digests + expand output directory trees (pulling Tree from S3 if needed).
-                let mut all = HashSet::new();
-                for d in direct_result_digests(result) {
-                    all.insert(d);
-                }
-                for dir in &result.output_directories {
-                    if let Some(td) = dir.tree_digest.as_ref()
-                        && let Ok(tree_key) = DigestKey::from_proto(td)
-                        && !tree_key.is_empty()
-                    {
-                        if self.ensure_local_blob(&tree_key).await.is_err() {
-                            return false;
-                        }
-                        let Ok(Some(bytes)) = self.cas.get_bytes(&tree_key) else {
-                            return false;
-                        };
-                        let Ok(tree) = re::Tree::decode(bytes.as_ref()) else {
-                            return false;
-                        };
-                        for d in tree.root.iter().chain(tree.children.iter()) {
-                            for f in &d.files {
-                                if let Some(fd) = f.digest.as_ref()
-                                    && let Ok(fk) = DigestKey::from_proto(fd)
-                                    && !fk.is_empty()
-                                {
-                                    all.insert(fk);
-                                }
-                            }
-                            for sub in &d.directories {
-                                if let Some(sd) = sub.digest.as_ref()
-                                    && let Ok(sk) = DigestKey::from_proto(sd)
-                                    && !sk.is_empty()
-                                {
-                                    all.insert(sk);
-                                }
-                            }
-                        }
-                    }
-                }
-                let check_s3: Vec<DigestKey> =
-                    all.into_iter().filter(|d| !self.cas.contains(d)).collect();
+                // Verify direct output digests (files, stdio, and output-directory
+                // Tree roots) without expanding every Tree's leaf files into tens
+                // of thousands of S3 HEADs. Both `store_action_result` and `push-s3`
+                // upload every CAS blob before writing `ac/<hash>`, and the bucket
+                // expires objects uniformly by lifecycle TTL rather than per-blob LRU.
+                let check_s3: Vec<DigestKey> = direct_result_digests(result)
+                    .into_iter()
+                    .filter(|d| !self.cas.contains(d))
+                    .collect::<HashSet<_>>()
+                    .into_iter()
+                    .collect();
                 if check_s3.is_empty() {
                     return true;
                 }
@@ -438,30 +408,14 @@ impl re::content_addressable_storage_server::ContentAddressableStorage for ReSer
             }
         }
 
-        // In `ci` mode, blobs present in S3 are not missing (Buck2 doesn't need to
-        // re-upload them; local worker fetches on demand). In `proxy` mode, we report
-        // against LocalCas (and sync missing inputs on Linux Execute) so offline
-        // macOS builds never wait on `nova`.
-        let final_missing = match &self.backend.remote {
-            RemoteBacking::S3(s3) if !missing_local.is_empty() => {
-                let futs = missing_local.into_iter().map(|key| {
-                    let s3 = Arc::clone(s3);
-                    async move {
-                        let exists = s3.exists(&s3.cas_key(&key.hash)).await.unwrap_or(false);
-                        if exists { None } else { Some(key) }
-                    }
-                });
-                futures_util::future::join_all(futs)
-                    .await
-                    .into_iter()
-                    .flatten()
-                    .collect()
-            }
-            _ => missing_local,
-        };
-
+        // Report strictly against `LocalCas` in all modes (`server`, `proxy`, and
+        // `ci`). In `ci` mode Buck2 runs on loopback right beside `forge ci` and
+        // only calls `FindMissingBlobs` for local inputs it is about to upload:
+        // taking them over loopback takes microseconds, whereas querying S3 HEAD
+        // per input adds minutes of latency and forces the local worker to
+        // download local checkout files back from S3.
         Ok(Response::new(re::FindMissingBlobsResponse {
-            missing_blob_digests: final_missing.iter().map(DigestKey::to_proto).collect(),
+            missing_blob_digests: missing_local.iter().map(DigestKey::to_proto).collect(),
         }))
     }
 

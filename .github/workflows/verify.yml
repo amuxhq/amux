@@ -30,9 +30,53 @@ env:
   CARGO_INCREMENTAL: "0"
 
 jobs:
+  plan:
+    name: Plan verify
+    runs-on: [self-hosted, linux, nova]
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      mac: ${{ steps.plan.outputs.mac }}
+      iphone: ${{ steps.plan.outputs.iphone }}
+      windows: ${{ steps.plan.outputs.windows }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          filter: blob:none
+      - name: Decide which lanes need to run
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_SCHEDULED: ${{ inputs.scheduled }}
+          INPUT_JOBS: ${{ inputs.jobs }}
+        run: |
+          nix develop .#ci --command bash -euo pipefail -c '
+            for lane in mac iphone windows; do
+              requested=false
+              if [ "$INPUT_JOBS" = "all" ] || [[ ",$INPUT_JOBS," == *",$lane,"* ]]; then
+                requested=true
+              fi
+              if [ "$requested" = "false" ]; then
+                echo "$lane=false" >> "$GITHUB_OUTPUT"
+                continue
+              fi
+              if [ "$INPUT_SCHEDULED" = "true" ] && scripts/py scripts/ci_green.py covered "$GITHUB_SHA" "$lane" >/dev/null 2>&1; then
+                echo "Skipping $lane: $GITHUB_SHA is already verified."
+                echo "$lane=false" >> "$GITHUB_OUTPUT"
+              else
+                echo "$lane=true" >> "$GITHUB_OUTPUT"
+              fi
+            done
+          '
+
   mac:
     name: macOS
-    if: inputs.jobs == 'all' || contains(inputs.jobs, 'mac')
+    needs: plan
+    if: needs.plan.outputs.mac == 'true'
     runs-on: ${{ format('{0}{1}', vars.MACOS_RUNNER || 'blacksmith-6vcpu-macos-27', inputs.scheduled == true && startsWith(vars.MACOS_RUNNER || 'blacksmith-6vcpu-macos-27', 'blacksmith-') && ';scheduling=flex' || '') }}
     timeout-minutes: 90
     env:
@@ -116,7 +160,8 @@ jobs:
 
   iphone:
     name: iPhone
-    if: inputs.jobs == 'all' || contains(inputs.jobs, 'iphone')
+    needs: plan
+    if: needs.plan.outputs.iphone == 'true'
     runs-on: ${{ format('{0}{1}', vars.MACOS_RUNNER || 'blacksmith-6vcpu-macos-27', inputs.scheduled == true && startsWith(vars.MACOS_RUNNER || 'blacksmith-6vcpu-macos-27', 'blacksmith-') && ';scheduling=flex' || '') }}
     timeout-minutes: 100
     env:
@@ -225,7 +270,8 @@ jobs:
 
   windows-build:
     name: Windows (build)
-    if: inputs.jobs == 'all' || contains(inputs.jobs, 'windows')
+    needs: plan
+    if: needs.plan.outputs.windows == 'true'
     runs-on: [self-hosted, linux, nova]
     timeout-minutes: 45
     env:

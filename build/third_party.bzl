@@ -177,7 +177,8 @@ def _remote_git_fetch_impl(ctx: AnalysisContext) -> list[Provider]:
     short_path = ctx.attrs.name.removesuffix(".git") or "work-tree"
     work_tree = ctx.actions.declare_output(short_path, dir = True, has_content_based_path = False)
     cmd = [
-        ctx.attrs._git_fetch_tool[RunInfo],
+        "python3",
+        ctx.attrs._script,
         cmd_args("--git-dir=", git_dir.as_output(), delimiter = ""),
         cmd_args("--work-tree=", work_tree.as_output(), delimiter = ""),
         cmd_args("--repo=", ctx.attrs.repo, delimiter = ""),
@@ -200,7 +201,7 @@ _remote_git_fetch = rule(
     attrs = {
         "repo": attrs.string(),
         "rev": attrs.string(),
-        "_git_fetch_tool": attrs.default_only(attrs.exec_dep(providers = [RunInfo], default = "prelude//git/tools:git_fetch")),
+        "_script": attrs.default_only(attrs.source(default = "//build:git_fetch.py")),
     },
 )
 

@@ -1,7 +1,8 @@
 //! S3-compatible object storage backend (Hetzner Object Storage) with AWS SigV4
 //! signing, zstd compression, bounded concurrency, and generous timeouts.
 
-use std::sync::Arc;
+use std::collections::HashSet;
+use std::sync::{Arc, RwLock};
 use std::time::Duration;
 
 use anyhow::{Context as _, Result, bail};
@@ -45,6 +46,9 @@ pub struct S3Store {
     secret_key: String,
     prefix: String,
     sem: Arc<Semaphore>,
+    /// Keys already confirmed present in S3 during this process lifetime
+    /// (via `HEAD 200`, `GET 200`, or `PUT 2xx`) to avoid redundant `HEAD` storms.
+    known_present: RwLock<HashSet<String>>,
 }
 
 impl S3Store {
@@ -67,6 +71,7 @@ impl S3Store {
             secret_key: config.secret_key,
             prefix: config.prefix.trim_matches('/').to_owned(),
             sem: Arc::new(Semaphore::new(config.max_concurrency.max(1))),
+            known_present: RwLock::new(HashSet::new()),
         }))
     }
 
@@ -93,14 +98,34 @@ impl S3Store {
         (url, path)
     }
 
-    /// Checks whether `key` exists in S3 (`HEAD`).
+    fn is_known_present(&self, key: &str) -> bool {
+        self.known_present
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .contains(key)
+    }
+
+    fn mark_present(&self, key: &str) {
+        self.known_present
+            .write()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(key.to_owned());
+    }
+
+    /// Checks whether `key` exists in S3 (`HEAD`), memoizing positive hits.
     pub async fn exists(&self, key: &str) -> Result<bool> {
+        if self.is_known_present(key) {
+            return Ok(true);
+        }
         let _permit = self.sem.acquire().await.expect("s3 semaphore");
         let resp = self
             .send_with_retry(Method::HEAD, key, Bytes::new())
             .await?;
         match resp.status() {
-            StatusCode::OK => Ok(true),
+            StatusCode::OK => {
+                self.mark_present(key);
+                Ok(true)
+            }
             StatusCode::NOT_FOUND => Ok(false),
             status => bail!("S3 HEAD {key} failed with HTTP {status}"),
         }
@@ -117,6 +142,7 @@ impl S3Store {
                     .await
                     .with_context(|| format!("reading S3 body {key}"))?;
                 let decoded = decompress_if_zstd(raw).await?;
+                self.mark_present(key);
                 Ok(Some(decoded))
             }
             StatusCode::NOT_FOUND => Ok(None),
@@ -135,6 +161,7 @@ impl S3Store {
             let body = resp.text().await.unwrap_or_default();
             bail!("S3 PUT {key} failed with HTTP {status}: {body}");
         }
+        self.mark_present(key);
         Ok(compressed_len)
     }
 

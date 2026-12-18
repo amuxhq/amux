@@ -16,7 +16,7 @@ use crate::digest::{DigestKey, EMPTY_SHA256, hex_lower};
 
 const ZSTD_MAGIC: [u8; 4] = [0x28, 0xB5, 0x2F, 0xFD];
 const ZSTD_LEVEL: i32 = 3;
-const MAX_RETRIES: usize = 4;
+const MAX_RETRIES: usize = 8;
 
 /// Configuration for connecting to an S3-compatible bucket.
 #[derive(Clone, Debug)]
@@ -229,7 +229,8 @@ impl S3Store {
                         && attempt < MAX_RETRIES
                     {
                         attempt += 1;
-                        let delay = Duration::from_millis(200 * (1u64 << attempt));
+                        let delay_ms = (200u64 << attempt.min(5)).min(4_000);
+                        let delay = Duration::from_millis(delay_ms);
                         tracing::warn!(
                             "S3 {method} {key} got HTTP {status}; retrying in {delay:?}"
                         );
@@ -240,7 +241,8 @@ impl S3Store {
                 }
                 Err(err) if attempt < MAX_RETRIES => {
                     attempt += 1;
-                    let delay = Duration::from_millis(200 * (1u64 << attempt));
+                    let delay_ms = (200u64 << attempt.min(5)).min(4_000);
+                    let delay = Duration::from_millis(delay_ms);
                     tracing::warn!(
                         "S3 {method} {key} network error ({err}); retrying in {delay:?}"
                     );

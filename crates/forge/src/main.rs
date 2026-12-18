@@ -147,7 +147,7 @@ struct S3Args {
     #[arg(long, env = "FORGE_S3_TIMEOUT_SECS", default_value_t = 300)]
     s3_timeout_secs: u64,
     /// Maximum concurrent S3 HTTP requests.
-    #[arg(long, env = "FORGE_S3_CONCURRENCY", default_value_t = 64)]
+    #[arg(long, env = "FORGE_S3_CONCURRENCY", default_value_t = 16)]
     s3_concurrency: usize,
 }
 

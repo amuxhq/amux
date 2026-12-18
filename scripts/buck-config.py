@@ -243,7 +243,11 @@ def stale() -> bool:
     # Not by time: an update keeps the times the files had in Apple's
     # archive, older than the file written before it.
     xcode = selected_xcode()
-    return xcode is not None and xcode != written_xcode()
+    if xcode is not None and xcode != written_xcode():
+        return True
+    has_local_prelude = (ROOT / "prelude").is_dir()
+    wrote_local_prelude = "[external_cells]" in OUT.read_text()
+    return has_local_prelude != wrote_local_prelude
 
 
 # xcode-select's choice, when DEVELOPER_DIR doesn't override it.
@@ -312,6 +316,11 @@ def write(current: str) -> None:
         lines += ["[buck2_re_client]"] + [
             f"  {key} = {endpoint}" for key in ("engine_address", "action_cache_address", "cas_address")
         ]
+    if (ROOT / "prelude").is_dir():
+        # A local LF prelude tree (unpacked on Windows CI from nova's Linux
+        # bundled prelude) overrides buck2.exe's CRLF-embedded prelude so
+        # cross-compiled Rust action digests match Linux/macOS 100%.
+        lines += ["[external_cells]", "  prelude ="]
     if file_watcher():
         lines += ["[buck2]", f"  file_watcher = {file_watcher()}"]
     lines += [

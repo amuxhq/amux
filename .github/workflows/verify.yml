@@ -173,6 +173,8 @@ jobs:
         run: |
           scripts/buck2 build --materializations none --target-platforms root//build/platforms:ios-sim-shipping-dev \
             $(scripts/buck2 uquery "attrregexfilter(default_target_platform, ios-sim, //apps/apple/...)")
+          scripts/buck2 build --materializations none --target-platforms root//build/platforms:ios-sim-shipping-phone-dev \
+            //apps/apple:Amux
           scripts/buck2 build --materializations none --target-platforms root//build/platforms:macos-testing-dev \
             //crates/provider-fakes:binaries //crates/testnet:testnet-bin
       # Boot the golden simulator and publish AMUX_SIMULATOR_UDID dynamically
@@ -261,21 +263,26 @@ jobs:
               $targets $runtime_deps
             "$forge" push-s3 \
               --data-dir "${FORGE_DATA_DIR:-/var/lib/forge/store}" \
+              --s3-concurrency 16 \
               --since "$T0"
           '
-      # Cross-compile forge.exe for windows-test so windows-latest needs zero
-      # Rust toolchain setup.
-      - name: Build forge.exe for Windows runner
+      # Cross-compile forge.exe and bundle nova's LF Buck2 prelude for
+      # windows-test so windows-latest needs zero Rust setup and computes
+      # byte-identical action digests (buck2.exe's embedded prelude has CRLF).
+      - name: Build forge.exe and pack LF prelude for Windows runner
         run: |
           nix develop .#ci --command sh -eu -c '
             mkdir -p "$RUNNER_TEMP/forge-win"
             scripts/buck2 build --target-platforms root//build/platforms:windows-shipping-release \
               //crates/forge:forge-bin --out "$RUNNER_TEMP/forge-win/forge.exe"
+            tar -C buck-out/v2/external_cells/bundled -czf "$RUNNER_TEMP/forge-win/prelude.tar.gz" prelude
           '
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: forge-windows
-          path: ${{ runner.temp }}/forge-win/forge.exe
+          path: |
+            ${{ runner.temp }}/forge-win/forge.exe
+            ${{ runner.temp }}/forge-win/prelude.tar.gz
           retention-days: 1
           if-no-files-found: error
       - name: Stop Buck2
@@ -320,6 +327,10 @@ jobs:
         with:
           name: forge-windows
           path: ${{ runner.temp }}/forge-win
+      - name: Unpack Linux LF prelude so action digests match nova
+        run: |
+          scripts/py -c 'import sys, tarfile; tarfile.open(sys.argv[1], "r:gz").extractall(".", filter="data")' \
+            "$RUNNER_TEMP/forge-win/prelude.tar.gz"
       - name: Run Windows platform tests via forge (Hetzner S3 cache)
         run: |
           rm -f "$RUNNER_TEMP/forge/port"

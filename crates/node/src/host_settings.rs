@@ -807,7 +807,7 @@ mod tests {
         let path = dir.path().join("config.toml");
         let text = "# mine\ntelemetry = false\n\n\
                     [experiments]\n# what I try\nenabled = [\"teleport\"]\n\n\
-                    [experiments.suspension]\nafter = \"5m\" # quick\n";
+                    [experiments.terminals]\nflag = true # quick\n";
         std::fs::write(&path, text).unwrap();
         let settings = HostSettings::new(SettingsOptions {
             file: Some(path.clone()),
@@ -827,13 +827,7 @@ mod tests {
                 )
             })
             .collect();
-        assert_eq!(
-            listed,
-            [
-                ("suspension", "suspension/1", false),
-                ("terminals", "terminals/1", false)
-            ]
-        );
+        assert_eq!(listed, [("terminals", "terminals/1", false)]);
         assert!(wire.experiments.iter().all(|e| !e.description.is_empty()));
 
         let switch = |names: &[&str]| UpdateSettingsRequest {
@@ -842,26 +836,21 @@ mod tests {
             }),
             ..request()
         };
-        let config = settings
-            .update(&switch(&["suspension", "terminals", "suspension"]))
-            .unwrap();
+        let config = settings.update(&switch(&["terminals", "terminals"])).unwrap();
         let written = std::fs::read_to_string(&path).unwrap();
         assert!(
             written.starts_with("# mine\ntelemetry = false\n"),
             "{written}"
         );
         assert!(written.contains("# what I try\n"), "{written}");
-        assert!(written.contains("after = \"5m\" # quick"), "{written}");
+        assert!(written.contains("flag = true # quick"), "{written}");
         assert!(
-            written.contains("enabled = [\"suspension\", \"terminals\", \"teleport\"]"),
+            written.contains("enabled = [\"terminals\", \"teleport\"]"),
             "{written}"
         );
         let read = InstallationConfig::from_file(&path).unwrap();
         assert_eq!(read.experiments, config.experiments);
-        assert_eq!(
-            read.experiments.enabled().versions(),
-            ["suspension/1", "terminals/1"]
-        );
+        assert_eq!(read.experiments.enabled().versions(), ["terminals/1"]);
         let applying = |running: &[&'static settings::experiments::Experiment]| {
             to_wire(
                 &config,
@@ -874,17 +863,12 @@ mod tests {
             .map(|experiment| (experiment.enabled, experiment.applying))
             .collect::<Vec<_>>()
         };
-        // Started with neither, both are being applied; with one, the other.
-        assert_eq!(applying(&[]), [(true, true), (true, true)]);
+        // Started without it, it is being applied; started with it, it is not.
+        assert_eq!(applying(&[]), [(true, true)]);
         assert_eq!(
-            applying(&[&settings::experiments::SUSPENSION]),
-            [(true, false), (true, true)]
+            applying(&[&settings::experiments::TERMINALS]),
+            [(true, false)]
         );
-        let both = [
-            &settings::experiments::SUSPENSION,
-            &settings::experiments::TERMINALS,
-        ];
-        assert_eq!(applying(&both), [(true, false), (true, false)]);
 
         // Off again; the name this build does not know stays.
         let config = settings.update(&switch(&[])).unwrap();
@@ -938,16 +922,16 @@ mod tests {
         let config = settings
             .update(&UpdateSettingsRequest {
                 experiments: Some(wire::ExperimentList {
-                    names: vec!["suspension".to_owned()],
+                    names: vec!["terminals".to_owned()],
                 }),
                 ..request()
             })
             .unwrap();
-        assert_eq!(config.experiments.enabled, ["suspension", "warp"]);
+        assert_eq!(config.experiments.enabled, ["terminals", "warp"]);
         assert!(
             std::fs::read_to_string(&path)
                 .unwrap()
-                .contains("enabled = [\"suspension\", \"warp\"]")
+                .contains("enabled = [\"terminals\", \"warp\"]")
         );
     }
 

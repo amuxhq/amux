@@ -921,12 +921,12 @@ mod tests {
             agent: AGENT,
             bootstrap: Some(wire::Bootstrap {
                 of: Some(wire::bootstrap::Of::Prompt(wire::PromptSubmission {
-                    experimental: Default::default(),
                     input_id: b"typed".to_vec(),
                     prompt: Some(wire::PromptInput {
                         text: "carry on".into(),
                         attachments: Vec::new(),
                     }),
+                    ..Default::default()
                 })),
                 ..Default::default()
             }),
@@ -1307,11 +1307,17 @@ mod tests {
             .expect("the journal takes a step");
         step(&mut rig.daemon, Input::Nudge { agent: AGENT });
 
-        let out = step(
+        step(
             &mut rig.daemon,
             Input::ControlClosed {
                 agent: AGENT,
                 ended: crate::Ended::Exited,
+            },
+        );
+        let out = step(
+            &mut rig.daemon,
+            Input::Timer {
+                id: crate::TimerId::Grace(AGENT),
             },
         );
         assert_eq!(answered(&out, call), ["turn 1 TURN_OUTCOME_EXITED []"]);
@@ -1370,11 +1376,17 @@ mod tests {
             })
             .expect("the journal takes a step");
         step(&mut rig.daemon, Input::Nudge { agent: AGENT });
-        let out = step(
+        step(
             &mut rig.daemon,
             Input::ControlClosed {
                 agent: AGENT,
                 ended: crate::Ended::Exited,
+            },
+        );
+        let out = step(
+            &mut rig.daemon,
+            Input::Timer {
+                id: crate::TimerId::Grace(AGENT),
             },
         );
         assert_eq!(answered(&out, call), ["turn 1 TURN_OUTCOME_EXITED [p1]"]);

@@ -2189,6 +2189,10 @@ pub struct QueuedInput {
     pub steer: bool,
     #[prost(message, optional, tag = "5")]
     pub sender: ::core::option::Option<Sender>,
+    /// True when amux queued this prompt on a resume bootstrap to carry on a
+    /// turn its machine's restart cut short: nobody's to withdraw or send now.
+    #[prost(bool, tag = "6")]
+    pub continuation: bool,
     /// What experiments say about the input, as its submission's
     /// `experimental` said it. The map is promised; its entries are not.
     /// Empty outside experiments.
@@ -2772,6 +2776,11 @@ impl ToolServerStatus {
 /// in the envelope.
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct Prompt {
+    /// True when amux resumed the agent with this prompt to carry on a turn its
+    /// machine's restart cut short: nobody sent it, and a client draws it as
+    /// that, not as a person's words.
+    #[prost(bool, tag = "1")]
+    pub continuation: bool,
     /// What experiments say about the prompt, as its submission's
     /// `experimental` said it. The map is promised; its entries are not.
     /// Empty outside experiments.
@@ -5975,6 +5984,12 @@ pub struct PromptSubmission {
     pub input_id: ::prost::alloc::vec::Vec<u8>,
     #[prost(message, optional, tag = "2")]
     pub prompt: ::core::option::Option<PromptInput>,
+    /// True when amux resumed the agent with this prompt to carry on a turn its
+    /// machine's restart cut short: nobody sent it, and a client draws it as
+    /// that, not as a person's words. Only a daemon writes it, on a resume's
+    /// bootstrap.
+    #[prost(bool, tag = "3")]
+    pub continuation: bool,
     /// What experiments say about the prompt, each entry keyed by an experiment's
     /// version and holding an encoded amux.experimental message. A build reads
     /// only the entries of the versions it implements and ignores every other
@@ -21650,11 +21665,16 @@ pub struct AgentSpec {
     /// after the first incarnation, whose facts the agent carries on.
     #[prost(message, optional, tag = "18")]
     pub checkout: ::core::option::Option<Checkout>,
+    /// How long an agent without a parent must have nothing to do, without a
+    /// break, before it stops its provider process; the next message resumes it.
+    /// Zero never suspends.
+    #[prost(uint64, tag = "19")]
+    pub suspend_after_ms: u64,
     /// What experiments tell the agent process, each entry keyed by an
-    /// experiment's version (e.g. "suspension/1") and holding an encoded
-    /// amux.experimental message. A process reads only the entries of the
-    /// versions it implements and ignores every other key. The map is
-    /// promised; its entries are not. Empty outside experiments.
+    /// experiment's version and holding an encoded amux.experimental message.
+    /// A process reads only the entries of the versions it implements and
+    /// ignores every other key. The map is promised; its entries are not.
+    /// Empty outside experiments.
     #[prost(btree_map = "string, bytes", tag = "1000")]
     pub experimental: ::prost::alloc::collections::BTreeMap<
         ::prost::alloc::string::String,

@@ -164,25 +164,10 @@ pub mod amux {
 
         pub use crate::experimental_entry::{Entry, Map};
 
-        /// The suspension experiment's entry in an agent's spec:
-        /// `AgentSpec.experimental["suspension/1"]`.
-        pub const SUSPENSION: Entry<SuspensionSpec> = Entry::new("suspension/1");
-
         /// The terminals experiment's entry on a captured command's
         /// attachment: `Attachment.experimental["terminals/1"]`, what a
         /// chat draws the terminal card from.
         pub const TERMINAL_CAPTURE: Entry<TerminalCapture> = Entry::new("terminals/1");
-
-        /// The suspension experiment's mark on the prompt that carries an
-        /// agent on after its machine restarted under its turn:
-        /// `PromptSubmission`, `Prompt` and `QueuedInput`'s
-        /// `experimental["suspension/1"]`.
-        pub const CONTINUATION: Entry<SuspensionContinuation> = Entry::new("suspension/1");
-
-        /// Whether `map` marks its prompt as a continuation.
-        pub fn continued(map: &Map) -> bool {
-            map.contains_key(CONTINUATION.version())
-        }
 
         sized_service!(
             generic terminals1_client,
@@ -974,8 +959,6 @@ mod tests {
             // map entry, and a carried call's caller into its header.
             .chain(
                 [
-                    ".amux.experimental.SuspensionSpec",
-                    ".amux.experimental.SuspensionContinuation",
                     ".amux.v1.Caller",
                     // What a daemon writes to start a terminal's process, and
                     // the frames on that process's socket.

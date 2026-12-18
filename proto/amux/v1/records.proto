@@ -719,6 +719,9 @@ message QueuedInput {
   repeated Attachment attachments = 3;
   bool steer = 4;
   Sender sender = 5;
+  // True when amux queued this prompt on a resume bootstrap to carry on a
+  // turn its machine's restart cut short: nobody's to withdraw or send now.
+  bool continuation = 6;
   // What experiments say about the input, as its submission's
   // `experimental` said it. The map is promised; its entries are not.
   // Empty outside experiments.

@@ -86,12 +86,12 @@ fn wake(agent: AgentId, text: &str) -> ClientRequest {
         agent,
         bootstrap: Some(wire::Bootstrap {
             of: Some(wire::bootstrap::Of::Prompt(wire::PromptSubmission {
-                experimental: Default::default(),
                 input_id: text.as_bytes().to_vec(),
                 prompt: Some(wire::PromptInput {
                     text: text.into(),
                     attachments: Vec::new(),
                 }),
+                ..Default::default()
             })),
             ..Default::default()
         }),
@@ -178,9 +178,12 @@ fn a_wake_waiting_out_an_exit_resumes_a_suspension_and_not_a_stop() {
     rig.live(OTHER, "other", None);
     rig.step(Input::Exiting { agent: OTHER });
     let (call, _) = rig.call(wake(OTHER, "go on"));
-    let gone = rig.step(Input::ControlClosed {
+    rig.step(Input::ControlClosed {
         agent: OTHER,
         ended: Ended::Exited,
+    });
+    let gone = rig.step(Input::Timer {
+        id: TimerId::Grace(OTHER),
     });
     let Some((unlock, Job::AwaitUnlocked { .. })) = job_of(&gone) else {
         panic!("the wake waits for the directory: {gone:?}");
@@ -328,7 +331,7 @@ fn after_a_reboot_an_idle_agent_is_suspended_one_in_a_turn_continued_and_one_end
         let Some(wire::bootstrap::Of::Prompt(prompt)) = bootstrap.of else {
             panic!("a prompt: {bootstrap:?}");
         };
-        assert!(wire::experimental::continued(&prompt.experimental));
+        assert!(prompt.continuation);
         assert_eq!(prompt.prompt.unwrap().text, CONTINUE_AFTER_RESTART);
         let row = rig.row(agent).unwrap();
         assert_eq!(
@@ -530,24 +533,19 @@ fn a_stop_while_a_restart_reads_the_journal_is_not_undone_by_the_continuation() 
 }
 
 #[test]
-fn without_a_reboot_or_the_experiment_an_agent_found_gone_ended_while_away() {
-    let mut quiet = suspension_rig(false);
-    let mut off = rig();
-    off.daemon.families.swept = false;
-    off.daemon.options.rebooted = true;
-    for rig in [&mut quiet, &mut off] {
-        rig.left(PARENT, wire::Phase::Working, ExitCause::Unspecified);
-        let out = rig.step(Input::ControlClosed {
-            agent: PARENT,
-            ended: Ended::Away,
-        });
-        assert!(job_of(&out).is_none(), "nothing resumed: {out:?}");
-        let row = rig.row(PARENT).unwrap();
-        assert_eq!(
-            (row.lifecycle, row.exit_cause),
-            (Lifecycle::Exited as i32, ExitCause::EndedWhileAway as i32)
-        );
-    }
+fn without_a_reboot_an_agent_found_gone_ended_while_away() {
+    let mut rig = suspension_rig(false);
+    rig.left(PARENT, wire::Phase::Working, ExitCause::Unspecified);
+    let out = rig.step(Input::ControlClosed {
+        agent: PARENT,
+        ended: Ended::Away,
+    });
+    assert!(job_of(&out).is_none(), "nothing resumed: {out:?}");
+    let row = rig.row(PARENT).unwrap();
+    assert_eq!(
+        (row.lifecycle, row.exit_cause),
+        (Lifecycle::Exited as i32, ExitCause::EndedWhileAway as i32)
+    );
 }
 
 #[test]

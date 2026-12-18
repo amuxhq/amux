@@ -1883,6 +1883,7 @@ fn a_message_that_came_back_starts_an_exited_agent_only_with_its_file() {
     desk.studio
         .agent_does(&chat.agent, &[Step::Exit { code: 0 }]);
     desk.w.settle();
+    desk.w.advance(5_000);
 
     let written = desk.written_in_chat();
     let stored = desk.w.hold_request(&desk.app, Kind::PutBlob, &chat.agent);

@@ -10,7 +10,7 @@ use std::time::Duration;
 use net_harness::{AgentDecl, Net, NetOptions, Topology, until};
 use node::Launch;
 use provider_fakes::script::Step;
-use settings::experiments::suspension::Suspension;
+use settings::SuspendAfter;
 use store::AgentRow;
 use wire::{ExitCause, Lifecycle, Phase};
 
@@ -48,14 +48,11 @@ fn desk_and_server() -> Topology {
         .agent(lead())
 }
 
-/// Every host runs the experiment, an agent with no parent suspending
-/// after `after` of quiet.
+/// Every host suspends idle agents with no parent after `after` of quiet.
 fn options(after: Duration) -> NetOptions {
     NetOptions {
         launch: Some(Arc::new(move |_host: &str, launch: &mut Launch| {
-            launch.experiments =
-                settings::experiments::Enabled::of(&[&settings::experiments::SUSPENSION]);
-            launch.suspension = Suspension { after };
+            launch.agent.suspend_after = SuspendAfter(after);
         })),
         ..NetOptions::default()
     }
@@ -87,9 +84,9 @@ fn continued(item: &wire::Item) -> bool {
     use prost::Message as _;
     match item.kind() {
         wire::Kind::Codex => wire::CodexItem::decode(item.body.as_slice())
-            .is_ok_and(|body| matches!(body.kind, Some(wire::codex_item::Kind::Prompt(prompt)) if wire::experimental::continued(&prompt.experimental))),
+            .is_ok_and(|body| matches!(body.kind, Some(wire::codex_item::Kind::Prompt(prompt)) if prompt.continuation)),
         _ => wire::ClaudeItem::decode(item.body.as_slice())
-            .is_ok_and(|body| matches!(body.kind, Some(wire::claude_item::Kind::Prompt(prompt)) if wire::experimental::continued(&prompt.experimental))),
+            .is_ok_and(|body| matches!(body.kind, Some(wire::claude_item::Kind::Prompt(prompt)) if prompt.continuation)),
     }
 }
 

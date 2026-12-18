@@ -340,9 +340,12 @@ fn a_create_in_a_new_workspace_answers_with_its_row_and_starts_once_made_and_cla
 
     // Its last awake member gone, the claim goes; the stop waits for the
     // start it follows, then is asked for once nothing else holds the tree.
-    let out = rig.step(Input::ControlClosed {
+    rig.step(Input::ControlClosed {
         agent: LEAD,
         ended: Ended::Exited,
+    });
+    let out = rig.step(Input::Timer {
+        id: crate::TimerId::Grace(LEAD),
     });
     assert_eq!(
         workspace_jobs(&out),
@@ -457,6 +460,9 @@ fn an_agent_in_an_existing_folder_launches_at_once_and_deleting_the_last_member_
         agent: MATE,
         ended: Ended::Exited,
     });
+    rig.step(Input::Timer {
+        id: crate::TimerId::Grace(MATE),
+    });
 
     let (_, out) = rig.call(ClientRequest::DeleteAgent {
         agent: MATE,
@@ -516,6 +522,9 @@ fn two_members(rig: &mut Rig) -> Key {
         rig.step(Input::ControlClosed {
             agent,
             ended: Ended::Exited,
+        });
+        rig.step(Input::Timer {
+            id: crate::TimerId::Grace(agent),
         });
     }
     git

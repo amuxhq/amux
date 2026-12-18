@@ -329,6 +329,13 @@ impl AgentService for Fleet {
         Err(Status::unimplemented("rename"))
     }
 
+    async fn preview_delete(
+        &self,
+        _: Request<wire::PreviewDeleteRequest>,
+    ) -> Result<Response<wire::PreviewDeleteResponse>, Status> {
+        Err(Status::unimplemented("preview_delete"))
+    }
+
     async fn set_filing(
         &self,
         request: Request<SetFilingRequest>,

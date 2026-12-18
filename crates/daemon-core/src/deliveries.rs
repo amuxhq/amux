@@ -1638,19 +1638,14 @@ mod tests {
         assert_eq!(violations(&out), vec![crate::REPORT_HANDED_TWICE]);
     }
 
-    /// A daemon running the suspension experiment, its store holding the
-    /// experiment's table.
+    /// A daemon with a fresh in-memory store.
     fn suspension_daemon(dir: &tempfile::TempDir) -> Daemon {
-        let mut store = Sqlite::open_in_memory(OWN).expect("a store opens");
-        store
-            .settle_experiments(&[wire::experimental::SUSPENSION.version()])
-            .unwrap();
+        let store = Sqlite::open_in_memory(OWN).expect("a store opens");
         Daemon::new(
             store,
             StartOptions {
                 generation: 1,
                 agents: dir.path().to_path_buf(),
-                suspension: true,
                 budget: crate::StepBudget::UNLIMITED,
                 ..StartOptions::default()
             },

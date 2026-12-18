@@ -478,4 +478,9 @@ CREATE TABLE review_read_files (
     r#"
 ALTER TABLE agents ADD COLUMN creating INTEGER NOT NULL DEFAULT 0;
 "#,
+    // 9: own rows record the incarnation their current run began at, so
+    // resuming after a suspension or restart continues the same run.
+    r#"
+ALTER TABLE agents ADD COLUMN run_incarnation INTEGER;
+"#,
 ];

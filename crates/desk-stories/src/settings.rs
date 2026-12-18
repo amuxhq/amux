@@ -11,10 +11,10 @@ use crate::desk::Screens;
 use crate::fleet::{MAC, Window, repositories};
 
 /// The Mac's settings open in their window: usage counts sent, two
-/// repositories kept, and workspaces on; its profile signed in as `email`.
+/// repositories kept, and terminals on; its profile signed in as `email`.
 fn settings(email: Option<&str>, nightly: bool) -> Window {
     let mut w = World::new(1);
-    let mac = w.machine_running(MAC, &[&experiments::SUSPENSION]);
+    let mac = w.machine_running(MAC, &[&experiments::TERMINALS]);
     if let Some(email) = email {
         mac.sign_in(email);
     }
@@ -23,7 +23,7 @@ fn settings(email: Option<&str>, nightly: bool) -> Window {
         auto_reports: nightly.then_some(true),
         nightly: nightly.then_some(true),
         experiments: Some(ExperimentList {
-            names: vec!["suspension".to_owned()],
+            names: vec!["terminals".to_owned()],
         }),
         ..Default::default()
     });

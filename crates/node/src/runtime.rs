@@ -158,11 +158,8 @@ pub struct Launch {
     /// A change to the switch takes effect at the next start, so nothing
     /// changes this while the daemon runs.
     pub experiments: settings::experiments::Enabled,
-    /// The suspension experiment's settings, read while it is off too;
-    /// used only while it is on.
-    pub suspension: settings::experiments::suspension::Suspension,
-    /// wt's home for the workspaces experiment's wt trees; none for wt's own
-    /// default, `$WT_HOME` or else `~/.wt`. Read when a profile opens.
+    /// wt's home for wt trees; none for wt's own default, `$WT_HOME` or else
+    /// `~/.wt`. Read when a profile opens.
     pub wt_home: Option<PathBuf>,
     /// How long a terminal's command must have run for its end, with nobody
     /// watching, to be pushed to the person's phones.
@@ -212,7 +209,6 @@ impl Default for Launch {
             over_budget_dump_interval_ms: core_ring::DumpLimit::OVER_BUDGET_DAILY_MS,
             cores: None,
             experiments: settings::experiments::Enabled::none(),
-            suspension: Default::default(),
             wt_home: None,
             terminal_push_after_ms: crate::terminals::PUSH_AFTER_MS,
         }
@@ -829,7 +825,6 @@ impl ProfileRuntime {
             pins,
         } = profile;
         let offers = crate::offers::Offers::load(&dir, &launch);
-        let suspension = launch.experiments.is_on(&settings::experiments::SUSPENSION);
         let roots = Roots {
             agents: dir.join(AGENTS),
             home: pins.home().map(Path::to_owned),
@@ -839,7 +834,6 @@ impl ProfileRuntime {
             agents: roots.agents.clone(),
             replicas: dir.join(crate::install::REPLICAS),
             budget: launch.step_budget,
-            suspension,
             rebooted,
         };
         let mut core = None;

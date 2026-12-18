@@ -187,17 +187,12 @@ impl AgentLifecycle {
     }
 
     fn spec(&self, incarnation: u32, bootstrap: Option<Bootstrap>) -> AgentSpec {
-        let mut experimental = wire::experimental::Map::new();
-        if self.suspends && !self.one_shot {
-            wire::experimental::SUSPENSION.put(
-                &mut experimental,
-                &wire::experimental::SuspensionSpec {
-                    after_ms: SUSPEND_AFTER_MS,
-                },
-            );
-        }
         AgentSpec {
-            experimental,
+            suspend_after_ms: if self.suspends && !self.one_shot {
+                SUSPEND_AFTER_MS
+            } else {
+                0
+            },
             agent_id: b"agent".to_vec(),
             incarnation,
             parent: self.one_shot.then(AgentRef::default),
@@ -751,12 +746,12 @@ impl Machine for AgentLifecycle {
     fn init(&self) -> State {
         let bootstrap = self.one_shot.then(|| Bootstrap {
             of: Some(wire::bootstrap::Of::Prompt(wire::PromptSubmission {
-                experimental: Default::default(),
                 input_id: SPAWN.to_vec(),
                 prompt: Some(wire::PromptInput {
                     text: "spawn".to_owned(),
                     ..Default::default()
                 }),
+                ..Default::default()
             })),
             ..Default::default()
         });

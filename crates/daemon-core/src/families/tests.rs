@@ -66,21 +66,15 @@ impl Rig {
     }
 }
 
-/// A rig whose daemon runs the suspension experiment, its store holding
-/// the experiment's table, with `rebooted` as the start found it; the
-/// sweep not yet reported.
+/// A rig with `rebooted` as the start found it; the sweep not yet reported.
 fn suspension_rig(rebooted: bool) -> Rig {
     let dir = tempfile::tempdir().expect("a temporary directory");
-    let mut store = Sqlite::open_in_memory(OWN).expect("a store opens");
-    store
-        .settle_experiments(&[wire::experimental::SUSPENSION.version()])
-        .expect("the experiment's tables are made");
+    let store = Sqlite::open_in_memory(OWN).expect("a store opens");
     let daemon = Daemon::new(
         store,
         StartOptions {
             generation: 1,
             agents: dir.path().to_path_buf(),
-            suspension: true,
             rebooted,
             budget: crate::StepBudget::UNLIMITED,
             ..StartOptions::default()
@@ -397,6 +391,16 @@ fn an_agent_that_ended_holds_no_journal_file_open() {
         agent: PARENT,
         ended: Ended::Exited,
     });
+    assert!(out.iter().any(|output| matches!(
+        output,
+        Output::ArmTimer {
+            id: TimerId::Grace(PARENT),
+            ..
+        }
+    )));
+    let out = rig.step(Input::Timer {
+        id: TimerId::Grace(PARENT),
+    });
     assert!(
         out.contains(&Output::CloseJournalReader { agent: PARENT }),
         "an ended agent asks the driver to close its journal reader: {out:?}"
@@ -533,9 +537,12 @@ fn a_parents_exit_stops_its_live_children_here_once_the_sweep_is_done() {
     rig.live(PARENT, "lead", None);
     rig.live(CHILD, "scout", Some(PARENT));
 
-    let gone = rig.step(Input::ControlClosed {
+    rig.step(Input::ControlClosed {
         agent: PARENT,
         ended: Ended::Exited,
+    });
+    let gone = rig.step(Input::Timer {
+        id: TimerId::Grace(PARENT),
     });
     assert!(stops(&gone, CHILD).is_empty(), "no stop before the sweep");
     let swept = rig.step(Input::Swept);

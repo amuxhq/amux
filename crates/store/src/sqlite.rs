@@ -43,9 +43,6 @@ pub struct Sqlite {
     pub(crate) conn: Connection,
     pub(crate) own_host: Vec<u8>,
     pub(crate) markers: HashMap<AgentKey, Marker>,
-    /// The `suspension/1` experiment's table is there: each own agent's
-    /// run is kept in it.
-    pub(crate) suspension_1: bool,
     /// How many resets each replica row has absorbed since the store
     /// opened: what a replica that was told to forget its block went
     /// through, for the checks that judge it.
@@ -98,7 +95,6 @@ impl Sqlite {
     /// entries are its origin's, kept whatever this host runs.
     pub fn settle_experiments(&mut self, experiments: &[&str]) -> Result<(), OpenError> {
         crate::experiments::settle(&mut self.conn, &self.own_host, experiments)?;
-        self.suspension_1 = experiments.contains(&crate::experiments::SUSPENSION_1.version);
         Ok(())
     }
 
@@ -129,25 +125,17 @@ impl Sqlite {
         self.write(|rows| rows.set_creating(agent, creating))
     }
 
-    /// The incarnation the own agent's current run began at, under the
-    /// `suspension/1` experiment; none without an entry or the table.
+    /// The incarnation the own agent's current run began at; none when absent.
     pub fn run_start(&self, agent: &[u8]) -> Result<Option<u32>, StoreError> {
-        if !self.suspension_1 {
-            return Ok(None);
-        }
         self.read(|rows| rows.run_start(agent))
     }
 
-    /// Records the incarnation the own agent's current run began at, or
-    /// forgets it. Does nothing without the experiment's table.
+    /// Records the incarnation the own agent's current run began at, or clears it.
     pub fn put_run_start(
         &mut self,
         agent: &[u8],
         incarnation: Option<u32>,
     ) -> Result<(), StoreError> {
-        if !self.suspension_1 {
-            return Ok(());
-        }
         self.write(|rows| rows.put_run_start(agent, incarnation))
     }
 
@@ -190,7 +178,6 @@ impl Sqlite {
             conn,
             own_host,
             markers: HashMap::new(),
-            suspension_1: false,
             #[cfg(feature = "explore")]
             resets: HashMap::new(),
         })
@@ -592,7 +579,6 @@ impl Sqlite {
         let result = f(&Rows {
             conn: &tx,
             own_host: &self.own_host,
-            suspension_1: self.suspension_1,
         });
         tx.finish()?;
         result
@@ -610,7 +596,6 @@ impl Sqlite {
         let result = f(&Rows {
             conn: &tx,
             own_host: &self.own_host,
-            suspension_1: self.suspension_1,
         })?;
         tx.commit()?;
         Ok(result)
@@ -1073,7 +1058,6 @@ impl Sqlite {
         let rows = Rows {
             conn: &tx,
             own_host: &self.own_host,
-            suspension_1: self.suspension_1,
         };
         let committed = commit(&rows, agent, frames, clock)?;
         let then = then(&committed, &crate::reviews::ReviewWriter::new(&rows, agent))?;

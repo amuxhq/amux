@@ -1147,9 +1147,7 @@ fn reported_kind(state: &SessionState, held: &Held) -> (RowKind, Option<Decision
     let plain = |kind| (kind, None, false);
     match &held.body {
         ItemBody::Claude(kind) => match kind {
-            Claude::Prompt(prompt) if wire::experimental::continued(&prompt.experimental) => {
-                plain(continued())
-            }
+            Claude::Prompt(prompt) if prompt.continuation => plain(continued()),
             Claude::Prompt(_) => plain(RowKind::Prompt {
                 text: text(),
                 steered: false,
@@ -1188,9 +1186,7 @@ fn reported_kind(state: &SessionState, held: &Held) -> (RowKind, Option<Decision
         ItemBody::Codex(kind) => match kind {
             Codex::CommandOutput(s) => plain(slash(held, s)),
             Codex::SafetyCheck(_) => plain(RowKind::Hidden),
-            Codex::Prompt(prompt) if wire::experimental::continued(&prompt.experimental) => {
-                plain(continued())
-            }
+            Codex::Prompt(prompt) if prompt.continuation => plain(continued()),
             Codex::Prompt(_) => plain(RowKind::Prompt {
                 text: text(),
                 steered: false,

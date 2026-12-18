@@ -370,20 +370,20 @@ fn removing_a_repository_takes_that_one_whatever_was_added_since() {
 #[test]
 fn an_experiment_is_being_applied_until_amux_runs_it() {
     let mut p = at_the_settings();
-    let flip = p.experiment("suspension").switch.flip.clone();
+    let flip = p.experiment("terminals").switch.flip.clone();
     p.press(&flip);
-    let line = p.experiment("suspension");
+    let line = p.experiment("terminals");
     assert!(line.switch.on && line.applying);
     let flip = line.switch.flip.clone();
     p.press(&flip);
-    let line = p.experiment("suspension");
+    let line = p.experiment("terminals");
     assert!(!line.switch.on && !line.applying, "as it runs now");
 }
 
 #[test]
 fn switching_one_experiment_leaves_one_switched_elsewhere() {
     let mut p = at_the_settings();
-    let flip = p.experiment("suspension").switch.flip.clone();
+    let flip = p.experiment("terminals").switch.flip.clone();
     p.laptop.change_settings(&elsewhere(|change| {
         change.experiments = Some(ExperimentList {
             names: vec!["terminals".to_owned()],
@@ -394,7 +394,7 @@ fn switching_one_experiment_leaves_one_switched_elsewhere() {
     let on: Vec<&str> = (now.iter().filter(|one| one.enabled))
         .map(|one| one.name.as_str())
         .collect();
-    assert_eq!(on, ["suspension", "terminals"]);
+    assert_eq!(on, ["terminals"]);
 }
 
 // --- nightly builds -----------------------------------------------------

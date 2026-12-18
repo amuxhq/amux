@@ -19,8 +19,6 @@
 //! The switch is read when the daemon starts, and the daemon restarts
 //! itself to apply a change (`node::Daemon::restart_wanted`).
 
-pub mod suspension;
-
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
@@ -100,16 +98,6 @@ impl Experiment {
     }
 }
 
-/// Idle agents without a parent stop their provider and resume on the next
-/// message, and a machine restart leaves agents as they were.
-pub const SUSPENSION: Experiment = Experiment {
-    name: "suspension",
-    version: wire::experimental::SUSPENSION.version(),
-    description: "Suspend idle agents and resume them when a message arrives.",
-    keys: suspension::KEYS,
-    in_effect: suspension::in_effect,
-};
-
 /// Shells in an agent's workspace, run on its host and opened from any
 /// client, with their commands sent to the chat.
 pub const TERMINALS: Experiment = Experiment {
@@ -122,7 +110,7 @@ pub const TERMINALS: Experiment = Experiment {
 
 /// Every experiment this build implements, in the order settings screens
 /// list them.
-pub const EXPERIMENTS: &[&Experiment] = &[&SUSPENSION, &TERMINALS];
+pub const EXPERIMENTS: &[&Experiment] = &[&TERMINALS];
 
 /// The experiment this build implements under `name`.
 pub fn named(name: &str) -> Option<&'static Experiment> {
@@ -327,54 +315,74 @@ mod tests {
     use super::*;
     use crate::InstallationConfig;
 
-    /// What a daemon runs is what each module reads: the same delay written
-    /// another way, a value the module cannot use and a key it does not
-    /// read change nothing, and an experiment that is off runs with nothing.
+    /// What a daemon runs is what each module reads: a setting written another
+    /// way, a value the module cannot use and a key it does not read change
+    /// nothing, and an experiment that is off runs with nothing.
     #[test]
     fn what_runs_is_what_each_module_reads() {
-        let in_effect = |text: &str| {
-            InstallationConfig::from_toml(text)
-                .unwrap()
-                .experiments
-                .in_effect()
+        const SAMPLE: Experiment = Experiment {
+            name: "sample",
+            version: "sample/1",
+            description: "Synthetic experiment for plumbing tests.",
+            keys: &[ExperimentKey {
+                name: "count",
+                value: |table| {
+                    let n = table
+                        .and_then(|t| t.get("count"))
+                        .and_then(toml::Value::as_integer)
+                        .filter(|&n| n > 0)
+                        .unwrap_or(5);
+                    toml::Value::Integer(n)
+                },
+                parse: |raw| {
+                    let n: i64 = raw.trim().parse().map_err(|_| "not a number".to_owned())?;
+                    if n <= 0 {
+                        return Err("must be positive".to_owned());
+                    }
+                    Ok(toml::Value::Integer(n))
+                },
+            }],
+            in_effect: |table| {
+                let n = table
+                    .and_then(|t| t.get("count"))
+                    .and_then(toml::Value::as_integer)
+                    .filter(|&n| n > 0)
+                    .unwrap_or(5);
+                vec![("count", n.to_string())]
+            },
         };
-        let on = "[experiments]\nenabled = [\"suspension\"]\n";
+        let in_effect = |text: &str| {
+            let config = InstallationConfig::from_toml(text).unwrap();
+            let on = if config.experiments.is_on(&SAMPLE) {
+                Enabled::of(&[&SAMPLE])
+            } else {
+                Enabled::none()
+            };
+            InEffect::of(&on, &config.experiments)
+        };
+        let on = "[experiments]\nenabled = [\"sample\"]\n";
         let default = in_effect(on);
-        assert_eq!(default.describe(), ["suspension.after = 30m"]);
+        assert_eq!(default.describe(), ["sample.count = 5"]);
         assert_eq!(
-            in_effect(&format!("{on}[experiments.suspension]\nafter = \"30m\"\n")),
+            in_effect(&format!("{on}[experiments.sample]\ncount = 5\n")),
             default
         );
         assert_eq!(
-            in_effect(&format!(
-                "{on}[experiments.suspension]\nafter = \"1800s\"\n"
-            )),
-            default,
-            "the same delay"
-        );
-        assert_eq!(
-            in_effect(&format!("{on}[experiments.suspension]\nafter = \"soon\"\n")),
+            in_effect(&format!("{on}[experiments.sample]\ncount = -1\n")),
             default,
             "unusable: the default"
         );
         assert_eq!(
-            in_effect(&format!("{on}[experiments.suspension]\nbefore = \"1h\"\n")),
+            in_effect(&format!("{on}[experiments.sample]\nother = 9\n")),
             default,
             "a key it does not read"
         );
-        let longer = in_effect(&format!("{on}[experiments.suspension]\nafter = \"45m\"\n"));
-        assert_ne!(longer, default);
-        assert_eq!(longer.describe(), ["suspension.after = 45m"]);
-        assert_eq!(
-            in_effect(&format!(
-                "{on}[experiments.suspension]\nafter = \"1500ms\"\n"
-            ))
-            .describe(),
-            ["suspension.after = 1500ms"]
-        );
-        let off = in_effect("[experiments.suspension]\nafter = \"45m\"\n");
+        let more = in_effect(&format!("{on}[experiments.sample]\ncount = 10\n"));
+        assert_ne!(more, default);
+        assert_eq!(more.describe(), ["sample.count = 10"]);
+        let off = in_effect("[experiments.sample]\ncount = 10\n");
         assert_eq!(off, in_effect(""), "off runs with nothing");
-        assert_eq!(off.of_experiment(&SUSPENSION), None);
+        assert_eq!(off.of_experiment(&SAMPLE), None);
     }
 
     #[test]
@@ -406,7 +414,7 @@ mod tests {
             assert!(!experiment.description.is_empty());
             assert!(!experiment.description.contains('\n'));
         }
-        assert_eq!(SUSPENSION.table_prefix(), "exp_suspension_1_");
+        assert_eq!(TERMINALS.table_prefix(), "exp_terminals_1_");
         assert_eq!(TERMINALS.version, "terminals/1");
         for experiment in EXPERIMENTS {
             for (index, known) in experiment.keys.iter().enumerate() {
@@ -424,21 +432,19 @@ mod tests {
     #[test]
     fn the_switch_reads_names_and_hands_each_experiment_its_own_table() {
         let config = InstallationConfig::from_toml(
-            "[experiments]\nenabled = [\"suspension\", \"teleport\", \"teleport\"]\n\
-             [experiments.suspension]\nafter = \"30m\"\n\
+            "[experiments]\nenabled = [\"terminals\", \"teleport\", \"teleport\"]\n\
+             [experiments.terminals]\nflag = true\n\
              [experiments.teleport]\nrange = 3\n",
         )
         .unwrap();
         let experiments = &config.experiments;
-        assert!(experiments.is_on(&SUSPENSION));
-        assert!(!experiments.is_on(&TERMINALS));
-        assert_eq!(experiments.enabled().versions(), ["suspension/1"]);
+        assert!(experiments.is_on(&TERMINALS));
+        assert_eq!(experiments.enabled().versions(), ["terminals/1"]);
         assert_eq!(experiments.unknown_names(), ["teleport"]);
         assert_eq!(
-            experiments.table(&SUSPENSION).unwrap()["after"].as_str(),
-            Some("30m")
+            experiments.table(&TERMINALS).unwrap()["flag"].as_bool(),
+            Some(true)
         );
-        assert_eq!(experiments.table(&TERMINALS), None);
         // Another build's experiment's table is a key this build ignores.
         assert_eq!(config.ignored, ["experiments.teleport"]);
 

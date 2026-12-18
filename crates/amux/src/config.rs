@@ -312,11 +312,11 @@ mod tests {
     /// the experiment is on, and says so.
     #[test]
     fn an_experiments_setting_says_it_applies_while_the_experiment_is_on() {
-        let on = "[experiments]\nenabled = [\"suspension\"]\n";
-        assert_eq!(note(on, "experiments.suspension.after"), Some(APPLYING));
+        let on = "[experiments]\nenabled = [\"terminals\"]\n";
+        assert_eq!(note(on, "experiments.terminals.flag"), Some(APPLYING));
         assert_eq!(note(on, "experiments.enabled"), Some(APPLYING));
         assert_eq!(
-            note("", "experiments.suspension.after"),
+            note("", "experiments.terminals.flag"),
             Some("The experiment is off, so this applies once it is switched on.")
         );
     }
@@ -420,40 +420,48 @@ mod tests {
     }
 
     #[test]
-    fn an_experiments_own_setting_is_read_and_written_by_its_module() {
-        use settings::experiments::SUSPENSION;
-        use settings::experiments::suspension::Suspension;
-
-        let (_dir, path) = file("[experiments]\nenabled = [\"suspension\"]\n");
-        let after = "experiments.suspension.after";
-        assert_eq!(value(&path, after).unwrap(), "30m", "unset, the default");
-        set(&path, after, "1h 30m").unwrap();
-        assert_eq!(value(&path, after).unwrap(), "1h 30m");
+    fn agent_suspend_after_reads_writes_disables_and_unsets() {
+        let (_dir, path) = file("");
+        let key = "agent.suspend_after";
+        assert_eq!(value(&path, key).unwrap(), "30m", "unset, the default");
+        set(&path, key, "1h 30m").unwrap();
+        assert_eq!(value(&path, key).unwrap(), "90m");
         let config = InstallationConfig::from_file(&path).unwrap();
         assert_eq!(
-            Suspension::read(config.experiments.table(&SUSPENSION))
-                .0
-                .after,
-            std::time::Duration::from_secs(90 * 60),
+            config.agent.suspend_after.after_ms(),
+            90 * 60 * 1000,
             "the daemon reads what was written"
         );
 
-        // A value the experiment cannot use is refused, the file left alone.
-        let before = std::fs::read_to_string(&path).unwrap();
-        let error = set(&path, after, "soon").unwrap_err().to_string();
-        assert!(
-            error.contains("experiments.suspension.after cannot be soon"),
-            "{error}"
+        set(&path, key, "off").unwrap();
+        assert_eq!(value(&path, key).unwrap(), "off");
+        assert_eq!(
+            InstallationConfig::from_file(&path)
+                .unwrap()
+                .agent
+                .suspend_after
+                .after_ms(),
+            0
         );
+        set(&path, key, "0").unwrap();
+        assert_eq!(value(&path, key).unwrap(), "off");
+        assert_eq!(
+            InstallationConfig::from_file(&path)
+                .unwrap()
+                .agent
+                .suspend_after
+                .after_ms(),
+            0
+        );
+
+        // A value that does not parse as a duration is refused, the file left alone.
+        let before = std::fs::read_to_string(&path).unwrap();
+        let error = set(&path, key, "soon").unwrap_err().to_string();
+        assert!(error.contains("agent.suspend_after cannot be soon"), "{error}");
         assert_eq!(std::fs::read_to_string(&path).unwrap(), before);
 
-        unset(&path, after).unwrap();
-        assert_eq!(value(&path, after).unwrap(), "30m");
-        assert_eq!(
-            value(&path, "experiments.enabled").unwrap(),
-            "[\"suspension\"]",
-            "the switch is still the file's own key"
-        );
+        unset(&path, key).unwrap();
+        assert_eq!(value(&path, key).unwrap(), "30m");
     }
 
     #[test]
@@ -466,19 +474,7 @@ mod tests {
             error.contains("no experiment named \"teleport\""),
             "{error}"
         );
-        assert!(error.contains("suspension, terminals"), "{error}");
-        let error = set(&path, "experiments.suspension.before", "3")
-            .unwrap_err()
-            .to_string();
-        assert!(error.contains("no setting \"before\""), "{error}");
-        assert!(error.contains("experiments.suspension.after"), "{error}");
-        let error = value(&path, "experiments.suspension")
-            .unwrap_err()
-            .to_string();
-        assert!(
-            error.contains("the suspension experiment's settings are experiments.suspension.after"),
-            "{error}"
-        );
+        assert!(error.contains("terminals"), "{error}");
         let error = value(&path, "experiments.terminals.where")
             .unwrap_err()
             .to_string();
@@ -486,17 +482,14 @@ mod tests {
         assert!(std::fs::read_to_string(&path).unwrap().is_empty());
     }
 
-    /// The reader ignores an experiment's table that is not a table, so its
-    /// settings read as their defaults; a set under it is refused, saying
-    /// which key is in the way, with the file left alone.
+    /// A set under a key that is not a table is refused, saying which key is
+    /// in the way, with the file left alone.
     #[test]
     fn a_set_under_a_key_that_is_no_table_says_which_key_is_in_the_way() {
-        let text = "[experiments]\nsuspension = 7\n";
+        let text = "ui = 7\n";
         let (_dir, path) = file(text);
-        let after = "experiments.suspension.after";
-        assert_eq!(value(&path, after).unwrap(), "30m");
-        let error = set(&path, after, "1h").unwrap_err().to_string();
-        assert!(error.contains("experiments.suspension = 7"), "{error}");
+        let error = set(&path, "ui.theme", "dark").unwrap_err().to_string();
+        assert!(error.contains("ui = 7"), "{error}");
         assert!(error.contains("amux config edit"), "{error}");
         assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
     }

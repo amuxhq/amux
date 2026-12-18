@@ -532,19 +532,15 @@ mod tests;
 /// a prompt saying so, marked a continuation for the interpreter to draw as
 /// one rather than as a person's message.
 fn continue_after_restart(row: &AgentRow) -> wire::Bootstrap {
-    let mut submission = wire::PromptSubmission {
+    let submission = wire::PromptSubmission {
         input_id: continued_input_id(&row.agent.agent, row.incarnation + 1),
         prompt: Some(wire::PromptInput {
             text: CONTINUE_AFTER_RESTART.to_owned(),
             ..Default::default()
         }),
+        continuation: true,
         ..Default::default()
     };
-    // Only the suspension experiment continues an agent after a restart.
-    wire::experimental::CONTINUATION.put(
-        &mut submission.experimental,
-        &wire::experimental::SuspensionContinuation {},
-    );
     wire::Bootstrap {
         of: Some(wire::bootstrap::Of::Prompt(submission)),
         ..Default::default()

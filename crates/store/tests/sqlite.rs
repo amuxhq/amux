@@ -464,7 +464,7 @@ fn experiment_tables(path: &std::path::Path) -> Vec<String> {
 fn opening_keeps_the_tables_of_the_experiments_on_and_drops_the_rest() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("store.sqlite");
-    let mut store = Sqlite::open_with(&path, OWN, &["workspaces/1", "suspension/1"]).unwrap();
+    let mut store = Sqlite::open_with(&path, OWN, &[]).unwrap();
     store
         .put_agent(&AgentRow::new(
             AgentKey::new(OWN, b"agent".to_vec()),
@@ -474,19 +474,15 @@ fn opening_keeps_the_tables_of_the_experiments_on_and_drops_the_rest() {
         .unwrap();
     store.put_draft(b"agent", b"draft").unwrap();
     drop(store);
-    assert_eq!(experiment_tables(&path), ["exp_suspension_1_runs"]);
     {
         let conn = Connection::open(&path).unwrap();
-        conn.execute(
-            "INSERT INTO exp_suspension_1_runs (agent_id, incarnation) VALUES (?1, 3)",
-            params![b"agent".to_vec()],
-        )
-        .unwrap();
-        // What an earlier version of workspaces, or another build's
-        // experiment, left behind.
+        // Tables left behind by an active experiment, an older version, or
+        // another build's experiment.
         conn.execute_batch(
-            "CREATE TABLE exp_workspaces_0_members (id INTEGER PRIMARY KEY) STRICT;
-             CREATE INDEX exp_workspaces_0_by_id ON exp_workspaces_0_members (id);
+            "CREATE TABLE exp_sample_1_items (id INTEGER PRIMARY KEY) STRICT;
+             INSERT INTO exp_sample_1_items (id) VALUES (3);
+             CREATE TABLE exp_sample_0_members (id INTEGER PRIMARY KEY) STRICT;
+             CREATE INDEX exp_sample_0_by_id ON exp_sample_0_members (id);
              CREATE TABLE exp_teleport_1_jumps (id INTEGER PRIMARY KEY) STRICT;
              INSERT INTO exp_teleport_1_jumps (id) VALUES (1);",
         )
@@ -504,10 +500,10 @@ fn opening_keeps_the_tables_of_the_experiments_on_and_drops_the_rest() {
         "a plain open drops nothing"
     );
 
-    drop(Sqlite::open_with(&path, OWN, &["suspension/1"]).unwrap());
-    assert_eq!(experiment_tables(&path), ["exp_suspension_1_runs"]);
+    drop(Sqlite::open_with(&path, OWN, &["sample/1"]).unwrap());
+    assert_eq!(experiment_tables(&path), ["exp_sample_1_items"]);
     assert!(
-        tables(&path).contains(&("exp_suspension_1_runs".to_owned(), true)),
+        tables(&path).contains(&("exp_sample_1_items".to_owned(), true)),
         "the rows of an experiment still on stay"
     );
     let after: Vec<_> = tables(&path)
@@ -518,16 +514,9 @@ fn opening_keeps_the_tables_of_the_experiments_on_and_drops_the_rest() {
     assert!(after.contains(&("agents".to_owned(), true)));
     assert!(after.contains(&("drafts".to_owned(), true)));
 
-    // Switched off, then on again: its data went with it.
+    // Switched off: its table and indexes go with it.
     drop(Sqlite::open_with(&path, OWN, &[]).unwrap());
     assert!(experiment_tables(&path).is_empty());
-    drop(Sqlite::open_with(&path, OWN, &["suspension/1"]).unwrap());
-    assert_eq!(
-        tables(&path)
-            .into_iter()
-            .find(|(name, _)| name == "exp_suspension_1_runs"),
-        Some(("exp_suspension_1_runs".to_owned(), false))
-    );
     let conn = Connection::open(&path).unwrap();
     let indexes: i64 = conn
         .query_row(
@@ -539,15 +528,14 @@ fn opening_keeps_the_tables_of_the_experiments_on_and_drops_the_rest() {
     assert_eq!(indexes, 0, "a dropped table's indexes go with it");
 }
 
-/// Under `suspension/1` each own agent's run is kept, rewritten in place
-/// and removed with its row; with the experiment off nothing is held, so
-/// every reader falls back to the incarnation alone.
+/// Each own agent's run start is kept on its row, rewritten in place and
+/// removed with its row.
 #[test]
-fn an_agents_run_is_kept_under_suspension_and_goes_with_its_row() {
+fn an_agents_run_is_kept_and_goes_with_its_row() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("store.sqlite");
     let key = AgentKey::new(OWN, b"agent".to_vec());
-    let mut store = Sqlite::open_with(&path, OWN, &["suspension/1"]).unwrap();
+    let mut store = Sqlite::open(&path, OWN).unwrap();
     store
         .put_agent(&AgentRow::new(key.clone(), wire::Kind::Codex, "/"))
         .unwrap();
@@ -555,13 +543,12 @@ fn an_agents_run_is_kept_under_suspension_and_goes_with_its_row() {
     store.put_run_start(b"agent", Some(2)).unwrap();
     store.put_run_start(b"agent", Some(5)).unwrap();
     assert_eq!(store.run_start(b"agent").unwrap(), Some(5));
+    // Updating the agent row keeps its run start intact.
+    store
+        .put_agent(&AgentRow::new(key.clone(), wire::Kind::Codex, "/"))
+        .unwrap();
+    assert_eq!(store.run_start(b"agent").unwrap(), Some(5));
     store.delete_agent(&key).unwrap();
-    assert_eq!(store.run_start(b"agent").unwrap(), None);
-    store.put_run_start(b"agent", Some(1)).unwrap();
-    drop(store);
-
-    let mut store = Sqlite::open_with(&path, OWN, &[]).unwrap();
-    store.put_run_start(b"agent", Some(3)).unwrap();
     assert_eq!(store.run_start(b"agent").unwrap(), None);
 }
 
@@ -629,8 +616,12 @@ impl store::redact::Redactor for Blank {
 fn a_redacted_copy_carries_no_experiment_tables() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("store.sqlite");
-    drop(Sqlite::open_with(&path, OWN, &["suspension/1"]).unwrap());
-    assert_eq!(experiment_tables(&path), ["exp_suspension_1_runs"]);
+    drop(Sqlite::open(&path, OWN).unwrap());
+    Connection::open(&path)
+        .unwrap()
+        .execute_batch("CREATE TABLE exp_sample_1_items (id INTEGER PRIMARY KEY) STRICT;")
+        .unwrap();
+    assert_eq!(experiment_tables(&path), ["exp_sample_1_items"]);
     store::redact::redact_file(&path, &Blank).unwrap();
     assert!(experiment_tables(&path).is_empty());
     assert!(tables(&path).iter().any(|(name, _)| name == "agents"));

@@ -14,18 +14,17 @@ the same two commands, on its own schedule:
 | --- | --- | --- | --- |
 | The iPhone app | `just ios release`: build, sign, audit, validate, upload to App Store Connect | `just ios deploy <version>`: submit it for review, or give it to TestFlight's external testers | `ios-v<version>-b<build>` |
 | The Android app | `just android release`: audit, build and sign `.aab`, upload to Google Play internal testing | `just android deploy <version>`: promote the build to closed testing, open testing, or production | `android-v<version>-b<build>` |
-| `amux` and the Mac app | `just amux release <version>`: build all three platforms and the Mac app via Buck2 + NativeLink (MacBook + build host), stamp the version, sign what runs on a Mac with Developer ID, notarize the app's disk image, tag and publish to GitHub Release | `just amux deploy <version>`: sign the channel manifest and publish it to amux.sh, with the disk image on stable | `v<version>`; CI's nightlies `nightly-v<version>` ([Nightly builds](#nightly-builds)) |
+| `amux` and the Mac app | `just amux release <version> [--from <nightly-tag>]`: build all three platforms and the Mac app via Buck2 + `forge` (release Mac + `nova`), stamp the version, sign what runs on a Mac with Developer ID, notarize the app's disk image, tag and publish to GitHub Release | `just amux deploy <version>`: sign the channel manifest and publish it to amux.sh, with the disk image on stable | `v<version>`; CI's nightlies `nightly-v<version>` ([Nightly builds](#nightly-builds)) |
 | The browser extension | `just browser release <version>`: raise the manifest's version, build, zip, and keep the zip as the tag's GitHub Release asset | `just browser deploy <version>`: upload that zip to the Chrome Web Store and submit it for review | `browser-v<version>` |
 
-CI runs its macOS and Windows jobs only in its full run, every six hours
-on main ([CI](CI.md#the-full-run)), so `just amux release` and `just ios
-release` first ask for a full run that passed the commit they ship: one in
-which the Linux gate, Windows, the macOS tests, the macOS journeys and the
-Mac app all passed for `amux`, one in which the iPhone app passed for the
-phone. A job that was skipped or cancelled passed nothing. When there is no
-such run, the release refuses and says what the nearest one lacked; `gh
-workflow run ci.yml --ref main` starts one, and once it passes the release
-goes ahead. A rehearsal ships nothing and doesn't ask.
+CI runs the Linux gate on every push (`ci.yml`) and daily platform verification
+on main (`verify.yml`, [CI](CI.md#platform-verify)), so `just amux release` and
+`just ios release` first verify that the commit they ship has passing runs for
+its required lanes: `linux` (`ci.yml`) plus `mac` and `windows` (`verify.yml`)
+for `amux`, and `iphone` (`verify.yml`) for the phone. A job that was skipped
+or cancelled passed nothing. When any lane is missing, the release refuses and
+names the command (`gh workflow run verify.yml --ref main -f jobs=...`) to run
+it. A rehearsal ships nothing and does not check CI.
 
 An extension version can meet an `amux` of any version, and needs nothing of
 it beyond `amux.v1` and the bridge
@@ -857,27 +856,31 @@ newest `v*` or `nightly-v*` tag is what `just store-check` compares against,
 since a machine on nightly has run a nightly's migrations and must keep its
 store through a move to stable or a rollback.
 
-**Cutting** makes the version exist. `just amux release <version>` refuses a
-tree with uncommitted changes, a version not above the newest release, stable
-or nightly, a HEAD that does not descend from that release, a Mac without the
-Developer ID certificate or credential command, or an unreachable Linux build
-host. Versions only grow along main's history, so a machine that moves
-between channels never meets a higher version with less in it. Then it
-builds all three targets and the Mac app through Buck2 + NativeLink under
-the `release` profile (thin LTO, 16 codegen units, line tables on workspace
-crates):
+**Cutting** makes the version exist. The default path promotes a baked nightly
+commit via `just amux release <version> --from <nightly-tag>` (building from a
+clean detached worktree at that tag's commit on the trusted release Mac +
+`nova`), while `just amux release <version>` continues to cut directly from
+`HEAD` on `main` for hotfixes. It refuses an uncommitted tree (when cutting
+`HEAD`), a version not above the highest release tag (stable or nightly), a
+target commit that does not descend from the latest stable `v*` release (or
+latest release of either kind when cutting `HEAD`), a Mac without the Developer
+ID certificate or credential command, or an unreachable Linux build host.
+Versions only grow monotonically, so a machine that moves between channels
+never meets a higher version with less in it. Then it builds all three targets
+and the Mac app through Buck2 + `forge` under the `release` profile (thin
+LTO, 16 codegen units, line tables on workspace crates):
 
 | Target | Built on | Artifacts |
 | --- | --- | --- |
 | `x86_64-unknown-linux-gnu` | Build host (`nix/linux-release.nix`, Zig Clang/LLD targeting glibc 2.31) | `amux-linux-x86_64`, `amux-linux-x86_64.debug` |
 | `x86_64-pc-windows-msvc` | Build host (`nix/windows.nix`, `clang-cl` + `lld-link` + Windows SDK) | `amux-windows-x86_64.exe`, `amux-windows-x86_64.pdb`, `amux-launch-windows-x86_64.exe`, `amux-launch-windows-x86_64.pdb` |
-| `aarch64-apple-darwin` | Release Mac (dependencies cached in NativeLink and shared with the Mac app's bridge, final link local to keep `amux.dSYM`) | `amux-macos-arm64`, `amux-macos-arm64.dSYM.zip` |
+| `aarch64-apple-darwin` | Release Mac (dependencies cached in `forge` and shared with the Mac app's bridge, final link local to keep `amux.dSYM`) | `amux-macos-arm64`, `amux-macos-arm64.dSYM.zip` |
 | The Mac app | Release Mac (`//apps/apple:AmuxMac` for `macos-shipping-release`) | `Amux-<version>.zip`, `Amux-<version>.dmg` (notarized), `Amux-<version>.dSYM.zip` |
 
-The landing queue on the build host (`scripts/land_queue.py`) warms the Linux
-and Windows release targets in NativeLink while idle after each landing, so
-cutting a release downloads cache hits from the build host rather than waiting
-on compiles.
+The landing queue on `nova` (`scripts/land_queue.py`) warms the Linux and
+Windows release targets in `forge` while idle after each landing, so cutting
+a release downloads cache hits from `nova` rather than waiting on compiles.
+Neither `nova` nor the release Mac ever reads from the CI S3 bucket.
 
 Each binary is restamped in place with `<version>`, verified for bundled SQLite
 linkage (`scripts/sqlite_linkage.py`) and reported version (`--version` on
@@ -927,16 +930,16 @@ unchanged.
 
 ## Nightly builds
 
-A nightly is a release CI cuts by itself: the full run every six hours
-([CI](CI.md#nightly-builds)) builds main's newest commit as `just amux
-release` would, once every job a release needs has passed at it, tags it
-`nightly-v<version>` and signs `nightly.json` over it. Machines whose
+A nightly is a release CI cuts by itself: [`nightly-release.yml`](../.github/workflows/nightly-release.yml)
+([CI](CI.md#nightly-builds)) runs twice daily on `main`, gates on the Linux
+gate (`just premerge`) plus macOS build/sign/smoke check, tags
+`nightly-v<version>`, and signs `nightly.json` over it. Machines whose
 installation chose the nightly channel take it; nothing else does.
 
 - **Its version** is the patch after the newest release, stable or nightly
-  (`scripts/ci_green.py plan`), or the one a run started by hand names. A
-  stable release that follows takes a version above it, from a commit that
-  holds it, as every release does.
+  (`scripts/ci_green.py plan-nightly`), or the one a manual dispatch names. A
+  stable release that promotes it takes a higher version via
+  `just amux release <version> --from nightly-v<nightly>`.
 - **Its build** is the stable release's, in two jobs side by side: Linux
   and Windows on the build host, and the Mac's amux and the Mac app on a
   macOS runner, signed with a Developer ID certificate imported into a
@@ -1170,7 +1173,7 @@ from a local server
 ### The release key
 
 The private key is a 32-byte seed, written as 64 hex digits, that the
-operator's credential command holds as `amux/release-key`
+operator's credential command holds as `amux/forgelease-key`
 ([Credentials](#credentials)). It is never in this repository, never on
 GitHub and never on amux.sh. That is the point of
 signing at all: the machines that install a release verify it against a key
@@ -1199,7 +1202,7 @@ gets nothing signed.
 `just amux release-key generate --file PATH` makes a seed from the system's
 randomness in a new file only its owner can read, and prints its
 fingerprint; it refuses a path that exists. Move the seed into the credential
-command as `amux/release-key` and delete the file.
+command as `amux/forgelease-key` and delete the file.
 
 **The backup key.** A second seed, made the same way. It does not stay on
 the Mac: it is moved somewhere offline and

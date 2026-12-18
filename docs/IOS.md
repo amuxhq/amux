@@ -681,7 +681,7 @@ Buck2 builds the app, like the rest of the workspace
 ([building](BUILD.md)): every package, the app, its notification extension
 and every test bundle is a target in `apps/apple/BUCK` and the packages'
 own `BUCK` files, built by the rules in `build/apple.bzl` through this Mac's
-NativeLink worker, so a change rebuilds only what it reaches and another
+`forge` worker, so a change rebuilds only what it reaches and another
 tree's build of the same inputs is a cache hit. There is no Xcode project
 and no `Package.swift`. To debug, attach Xcode to the running app (Debug →
 Attach to Process); Instruments runs through `xcrun xctrace`, as `just ios
@@ -716,9 +716,8 @@ The unit suites are Buck2 tests: `build/apple/xctest.py` writes the
 test-without-building`. A suite that needs the simulator leases one from
 `wt`'s `iphone` pool inside its own action, so two trees never drive one
 device, and a passing result is cached like any other: a second tree's run
-of the same inputs is a hit. On CI, which has no `wt`, the job makes the
-golden simulator before anything builds and every suite runs on it, by the
-udid the runner's NativeLink worker hands it ([The macOS
+of the same inputs is a hit. On CI, which has no `wt`, the job boots the golden simulator after compiling
+and passes its udid dynamically to `forge` via `forge.py set-env` ([The macOS
 jobs](CI.md#the-macos-jobs)).
 
 Recipes name a kind of device, never a device. `golden` is an iPhone 17 Pro

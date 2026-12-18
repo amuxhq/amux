@@ -67,8 +67,7 @@ just models-nightly [machine..]            # both bounds, as the nightly runs th
 ```
 
 A checker's search finds faults rarer than a change should wait on, so the machines are the `nightly` lane: no push,
-landing or `just premerge` runs them, and the Nightly workflow checks each machine at both its bounds in a job of its
-own on a four-core runner ([CI](CI.md#nightlies)). The CI bounds are the small ones, for checking a change to a machine
+landing or `just premerge` runs them, and the Deep checks workflow checks each machine at both its bounds on `nova` ([CI](CI.md#deep-checks)). The CI bounds are the small ones, for checking a change to a machine
 or the code under it by hand; the nightly bounds explore more keys, faults and steps, and must finish well inside a
 hosted job's six hours. The Model boundary owns rules; the other boundaries own what the cores do not
 decide: a driver's sockets and deadlines, a real process, a provider's bytes, what a screen draws. A test that
@@ -342,8 +341,8 @@ sanitizer on a data race. The C itself is not instrumented, so a race inside SQL
 it does not. The thread sanitizer runs
 on Linux only; [`scripts/sanitize.py`](../scripts/sanitize.py) says what it got wrong on macOS, and
 [`scripts/sanitize-thread.supp`](../scripts/sanitize-thread.supp) lists the reports it makes that are not races.
-They run every night in the Nightly workflow, and not on a push or a landing
-([CI](CI.md#nightlies)).
+They run every night in the Deep checks workflow, and not on a push or a landing
+([CI](CI.md#deep-checks)).
 
 Recipes carry outer timeouts; a timeout that fires is a
 hang to diagnose, not a limit to raise. On macOS a freshly built test binary can stall before its first
@@ -354,7 +353,7 @@ instruction while the system assesses it; rerun before diagnosing a first-launch
 A failing test is assumed to be a real bug until proven otherwise. When a single-round Rust test fails in under a
 minute (up to three tests per binary), [`build/test-runner.py`](../build/test-runner.py) reruns that test once to
 classify it: a second failure prints `CONFIRMED FAIL`, while a passing retry prints `FLAKY SIGNAL` and **still exits
-non-zero** so NativeLink never caches a flaky pass. Local `just premerge` and non-interactive `just test` runs append
+non-zero** so `forge` never caches a flaky pass. Local `just premerge` and non-interactive `just test` runs append
 any `FLAKY SIGNAL` / `CONFIRMED FAIL` under a failing target (with host load average and git context) to a per-machine
 ledger (`~/Library/Logs/amux/flakes.jsonl` on macOS; inspect with `just flakes`) so repeat offenders stand out from
 one-off local load hiccups. A landing the queue stops ran its tests on the landing host, so `just land` copies its events
@@ -415,11 +414,10 @@ Two checks enforce the rules ([`scripts/quarantine.py`](../scripts/quarantine.py
    with unrelated code changes or test deletions. Containment lands as a standalone commit off `origin/main`; feature
    branches then run `just merge-main`.
 
-The Nightly workflow probes every quarantined test ten times under load (`scripts/nightly.py quarantine`) to report
+The Deep checks workflow probes every quarantined test ten times under load (`scripts/nightly.py quarantine`) to report
 passing (`10/10`, candidate for 50–100 round verification), flaking, and hard-broken (`0/10`) tests alongside the soft
-budget (`<= 5` tests, `<= 14` days); a hard-broken test fails the job. The probe builds through Buck2 like any test run,
-so it needs the build host: the job joins the tailnet as CI's Linux gate does, with the same repository secrets and
-`BUILD_HOST` variable, and runs each test on the runner in the full dev shell ([CI](CI.md#nightlies)).
+budget (`<= 5` tests, `<= 14` days); a hard-broken test fails the job. It runs directly on `nova` in the full dev shell
+([CI](CI.md#deep-checks)).
 Dedicated triage/fix passes inspect `just quarantine list` and resolve each entry by fixing the root cause (proven with
 50–100 passes of `just flaky --load --ignored`), moving coverage to a deterministic boundary (`DrivenClock`, simulated
 `simnet`, or `crates/models`), or deleting it with boundary-coverage justification.

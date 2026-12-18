@@ -18,10 +18,9 @@ KIND is one of:
 These look for faults rarer than a change should wait on, and take longer:
 the models are exhaustive searches that run for hours. The quarantine probe
 builds through Buck2, so it needs a Linux worker in reach, as `just test`
-does. The nightly workflow
-(.github/workflows/nightly.yml) runs each kind in a job of its own, and the
-models one job per model, since all of them in one would not fit a hosted
-runner's six hours. Run one here with the same command to reproduce a job.
+does. The deep checks workflow
+(.github/workflows/deep.yml) runs each kind on `nova` at low priority, and
+the models one job per model. Run one here with the same command to reproduce a job.
 
 Every step runs whichever failed before it, and the run ends with one line
 naming the kind and the steps that failed, exiting non-zero if any did.

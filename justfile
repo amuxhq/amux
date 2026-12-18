@@ -19,7 +19,7 @@ export PYTHONUTF8 := if os_family() == "windows" { "1" } else { env("PYTHONUTF8"
 
 # Wall-clock bound for every recipe; portable where GNU timeout is absent.
 bounded := "scripts/bounded"
-# The pinned Buck2, which builds and tests through NativeLink (docs/BUILD.md).
+# The pinned Buck2, which builds and tests through forge (docs/BUILD.md).
 buck2 := "scripts/buck2"
 # The pinned nightly's cargo, for formatting and sanitizers. rustup's `+toolchain`
 # selects it; the Nix dev shell has no rustup and provides `cargo-nightly`
@@ -117,15 +117,13 @@ check-windows-types *ARGS:
 # the entire Rust graph a second time for `ios-sim`. Linking, bundling,
 # assets, strings and Info.plist are left to CI's Apple jobs: they break from
 # changes under apps/apple, which those jobs already run for. Off a Mac the
-# Apple targets don't configure. `just premerge` runs it on a Mac. Each build
-# runs once more if the Mac's NativeLink only gave up on a blob, as it does
-# under a machine loaded past its cores (scripts/rerun-on-cache-timeout.sh).
+# Apple targets don't configure. `just premerge` runs it on a Mac.
 apple-build:
     #!/bin/sh
     set -u
     query() { {{buck2}} uquery "kind(_swift_library, attrregexfilter(default_target_platform, $1, //apps/apple/...))"; }
     iphone=$(query ios-sim) && mac=$(query macos) || exit 1
-    build() { scripts/rerun-on-cache-timeout.sh "{{bounded}} 3600 {{buck2}} build --materializations none -c amux.uniffi_swift_host=true --target-platforms root//build/platforms:$1 $2"; }
+    build() { {{bounded}} 3600 {{buck2}} build --materializations none -c amux.uniffi_swift_host=true --target-platforms root//build/platforms:$1 $2; }
     build ios-sim-shipping-dev "$(echo $iphone)" & first=$!
     build macos-testing-dev "$(echo $mac)" & second=$!
     status=0
@@ -140,10 +138,10 @@ apple-build:
 # nightly's), the simulated stories, the linux-only tests and the live lanes.
 # Run the workspace's tests for Windows on a Windows worker.
 test-windows *ARGS:
-    if [ "${1-}" = -- ]; then shift; fi; [ $# -gt 0 ] || set -- //crates/...; prev=""; unsharded="--exclude unsharded"; for a in "$@"; do case "$prev" in --target-platforms|--exclude|--include|-c|--config|--config-file|--flagfile|--isolation-dir) prev=""; continue ;; esac; prev="$a"; case "$a" in -*) ;; *:?*) unsharded="" ;; esac; done; {{bounded}} 3600 {{buck2}} test "$@" --target-platforms root//build/platforms:{{windows_platform}}-testing-dev --exclude live --exclude nightly --exclude linux-only --exclude journey $unsharded --skip-incompatible-targets -- --timeout 3600
+    if [ "${1-}" = -- ]; then shift; fi; prev=""; has_target=0; unsharded="--exclude unsharded"; for a in "$@"; do case "$prev" in --target-platforms|--exclude|--include|-c|--config|--config-file|--flagfile|--isolation-dir) prev=""; continue ;; esac; prev="$a"; case "$a" in -*) ;; *:*) has_target=1; case "$a" in *:?*) unsharded="" ;; esac ;; //*) has_target=1 ;; esac; done; if [ "$has_target" -eq 0 ]; then set -- //crates/... "$@"; fi; {{bounded}} 3600 {{buck2}} test "$@" --target-platforms root//build/platforms:{{windows_platform}}-testing-dev --exclude live --exclude nightly --exclude linux-only --exclude journey $unsharded --skip-incompatible-targets -- --timeout 3600
 
 # Every test runs in a process of its own (build/test-runner.py), and a
-# passing result is cached in NativeLink, so only tests whose inputs changed
+# passing result is cached in forge, so only tests whose inputs changed
 # run. Target patterns narrow the run (`just test //crates/node:`, `just test
 # //: //js:` for the repository's and the JavaScript's checks, which read
 # what build/checks/inputs.py writes first); the live provider lanes are left
@@ -156,7 +154,7 @@ test-windows *ARGS:
 # is skipped even when named (the terminal journeys on Windows).
 # Run the workspace's and the Android app's tests through Buck2.
 test *ARGS:
-    if [ "${1-}" = -- ]; then shift; fi; [ $# -gt 0 ] || set -- //crates/... //apps/android/...; prev=""; unsharded="--exclude unsharded"; for a in "$@"; do case "$prev" in --target-platforms|--exclude|--include|-c|--config|--config-file|--flagfile|--isolation-dir) prev=""; continue ;; esac; prev="$a"; case "$a" in -*) ;; *:?*) unsharded="" ;; esac; done; scripts/py build/checks/inputs.py "$@"; status=0; scripts/py -B scripts/flake_log.py run --source test -- {{bounded}} 3600 {{buck2}} test "$@" --exclude live --exclude nightly --exclude release $unsharded --skip-incompatible-targets -- --timeout 3600 || status=$?; scripts/py scripts/buck-config.py skipped "$@"; exit $status
+    if [ "${1-}" = -- ]; then shift; fi; prev=""; has_target=0; unsharded="--exclude unsharded"; for a in "$@"; do case "$prev" in --target-platforms|--exclude|--include|-c|--config|--config-file|--flagfile|--isolation-dir) prev=""; continue ;; esac; prev="$a"; case "$a" in -*) ;; *:*) has_target=1; case "$a" in *:?*) unsharded="" ;; esac ;; //*) has_target=1 ;; esac; done; if [ "$has_target" -eq 0 ]; then set -- //crates/... //apps/android/... "$@"; fi; scripts/py build/checks/inputs.py "$@"; status=0; scripts/py -B scripts/flake_log.py run --source test -- {{bounded}} 3600 {{buck2}} test "$@" --exclude live --exclude nightly --exclude release $unsharded --skip-incompatible-targets -- --timeout 3600 || status=$?; scripts/py scripts/buck-config.py skipped "$@"; exit $status
 
 # The repository's checks (the root BUCK file, and the apps' script tests and
 # lints beside their scripts) and the JavaScript's (js/BUCK) as Buck2 tests,
@@ -512,7 +510,7 @@ premerge_android := "//apps/android/..."
 
 # The checks a change passes before it reaches main: through Buck2 every
 # test and check in `premerge_tests` and `premerge_android` (only those whose
-# inputs changed run; the rest come from NativeLink's cache, in this tree or
+# inputs changed run; the rest come from forge's cache, in this tree or
 # any other), and beside them the checks that stay scripts, because they read
 # the whole workspace or query the build graph itself (build/checks/premerge.py
 # names them and says why), among them the build of every Windows binary on
@@ -557,11 +555,11 @@ merge-main:
 # Its tests are programs of their own, not libtest's, so each runs here as
 # it is, with the operator's HOME, after Buck2 builds it and the binaries
 # it starts. On Windows each runs as a Buck2 test instead (never cached),
-# in NativeLink's own session, which has the operator's profile and PATH:
+# in forge's own session, which has the operator's profile and PATH:
 # run on the desktop, the daemon and agents it starts would open windows
 # there. Either way it is told this checkout (`--checkout`), where it
 # keeps its recordings (target/live) and joins ACP's corpus: nothing it
-# writes in NativeLink's work folder, on this same machine, comes back,
+# writes in forge's work folder, on this same machine, comes back,
 # and a binary run from buck-out would otherwise keep them beside itself
 # there. Its report shows when it ends, or when the test is stopped at its bound
 # (inside the recipe's, so what it printed is kept).

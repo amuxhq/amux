@@ -6,6 +6,7 @@ amux_rust_binary(
     deps = cargo_deps(),
     link_library = False,
     unit_tests = True,
+    test_labels = ["platform"],
     # Its manifest and version information on Windows, as build.rs links
     # them under Cargo.
     windows_resource = True,

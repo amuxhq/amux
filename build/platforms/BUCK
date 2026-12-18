@@ -48,7 +48,6 @@ TOOL_CONSTRAINTS = [
 execution_platform(
     name = "exec-macos",
     constraints = ["prelude//os:macos", "prelude//cpu:arm64"] + TOOL_CONSTRAINTS,
-    build_here = read_root_config("amux", "build_here", "false") == "true",
     properties = {
         "OSFamily": "macos",
         "cpu_count": "1",
@@ -84,7 +83,7 @@ execution_platform(
 
 # A Windows on Arm worker (a Windows development VM on an Apple Silicon Mac;
 # docs/BUILD.md, "A Windows development machine"), for the Arm64 tests. Its
-# worker says so (`cpu`, scripts/nativelink.py); an x64 test asks for no
+# worker says so (`cpu`, scripts/forge.py); an x64 test asks for no
 # `cpu` and may run there too, under emulation.
 execution_platform(
     name = "exec-windows-arm64",

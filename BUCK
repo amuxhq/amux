@@ -393,10 +393,15 @@ amux_script_tests(
         "client_kind_check": {"deps": _CLIENT_KIND_SOURCES},
         "bootstrap_guard": {"deps": ["toolchains//:bootstrap-guard.py"]},
         "check_inputs": {"deps": ["//build:check-inputs"]},
-        "ci_green": {"srcs": [".github/workflows/ci.yml"]},
+        "ci_green": {
+            "srcs": [
+                ".github/workflows/ci.yml",
+                ".github/workflows/verify.yml",
+                ".github/workflows/nightly-release.yml",
+            ],
+        },
         "env": {"deps": [":environments"]},
         "icon": {"deps": ["//apps/apple:release-files"]},
-        "nativelink": {"deps": ["//build:nativelink"]},
         "qa_sandbox_purchase": {"srcs": [".gitignore"], "deps": ["//apps/apple:release-files"]},
         "release": {"srcs": [".gitignore"], "deps": ["//apps/apple:release-files"]},
         "store_check": {"deps": ["//crates/store:src/schema.rs"]},

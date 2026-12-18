@@ -841,7 +841,8 @@ async fn hosts_lists_trusted_hosts_and_this_one() {
     };
     let codex = permissions("codex", &["read-only", "default", "auto", "full-access"]);
     let claude = json!({ "id": "claude", "forks": false,
-                         "permissions": permissions("claude", &["default", "acceptEdits"]) });
+                         "permissions": permissions("claude", &["default", "acceptEdits", "bypassPermissions"]) });
+    let opencode = permissions("opencode", &["default", "yolo"]);
     assert_eq!(
         listed,
         json!({ "hosts": [
@@ -851,9 +852,7 @@ async fn hosts_lists_trusted_hosts_and_this_one() {
                 { "id": "codex", "forks": false, "permissions": codex,
                   "models": [{ "model": "gpt-6-luna", "efforts": ["low", "high"], "default_effort": "low" }],
                   "default_model": "gpt-6-luna" },
-                // OpenCode's build and plan are modes: it has no permission
-                // a subagent can be started on.
-                { "id": "opencode", "forks": false, "permissions": [] },
+                { "id": "opencode", "forks": false, "permissions": opencode },
               ] },
             { "name": "Studio", "presence": "away",
               "agents": [

@@ -275,6 +275,7 @@ impl Provider {
                 "--include-partial-messages",
                 "--permission-prompt-tool",
                 "stdio",
+                "--allow-dangerously-skip-permissions",
                 "--replay-user-messages",
             ])
             .args(claude_opening(spec, &session, resume, up_to))
@@ -473,13 +474,16 @@ impl Provider {
         let program = crate::program::find(&spec.provider_command, &spec.provider_env);
         let mut command = tokio::process::Command::new(program);
         command
-            .args(&spec.provider_args)
+            .args(interpret::acp::launch_args(spec))
             .current_dir(&spec.folder)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .kill_on_drop(false);
         environment(&mut command, spec);
+        for (key, value) in interpret::acp::launch_env(spec) {
+            command.env(key, value);
+        }
         // Antigravity's macOS sandbox denies reading `/var/db/xcode_select_link`,
         // which breaks every Apple `/usr/bin` shim (`git`, `cc`, `make`, …)
         // unless `DEVELOPER_DIR` is already in the environment. Resolve it

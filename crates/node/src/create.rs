@@ -158,19 +158,25 @@ pub(crate) async fn make(
             &asked,
             request.remember_model,
             request.remember_effort,
+            request.remember_permission,
         ),
     };
     let launch = host.launch();
     // The host's copy of what the provider offers, which says which
     // efforts a remembered model takes.
     let offered = host.offered(&provider);
-    let filled = spec::with_remembered(
+    let mut filled = spec::with_remembered(
         &provider,
         &asked,
         &request.args,
         &launch.new_agent,
         offered.as_ref(),
     );
+    // A subagent's permission is settled by `delegation::fit` against its
+    // parent's reach and must never inherit the person's remembered pick.
+    if delegated.is_some() {
+        filled.permission.clone_from(&asked.permission);
+    }
     let resolved = spec::resolve(kind, &provider, &filled, &request.args);
     let bootstrap = request
         .initial_prompt

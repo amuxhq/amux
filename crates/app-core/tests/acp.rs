@@ -396,7 +396,13 @@ fn a_new_acp_agent_starts_on_its_own_mode_unless_one_is_picked() {
         ..Default::default()
     };
     let view = new_agent_settings(&catalogue, &NewAgentChoices::default());
-    assert!(view.modes.iter().all(|mode| !mode.current));
+    assert_eq!(
+        view.modes
+            .iter()
+            .find(|mode| mode.current)
+            .map(|mode| mode.value.as_str()),
+        Some("build")
+    );
     assert!(view.changeable.mode);
     let picked = new_agent_pick(
         &catalogue,

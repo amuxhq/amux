@@ -186,6 +186,18 @@ pub struct NewAgent {
     keeping: Keeping,
 }
 
+impl NewAgent {
+    /// Bytes of an attachment currently held in the new-agent draft, an
+    /// in-flight start, or a returned draft, by hash.
+    pub fn blob(&self, hash: &[u8]) -> Option<std::sync::Arc<[u8]>> {
+        self.page
+            .message
+            .blob(hash)
+            .or_else(|| self.starts.iter().find_map(|s| s.page.message.blob(hash)))
+            .or_else(|| self.returned.iter().find_map(|p| p.message.blob(hash)))
+    }
+}
+
 /// What the next page keeps of this one.
 #[derive(Clone, Debug)]
 struct Place {
@@ -208,9 +220,9 @@ struct Page {
     gave_way: Option<String>,
     /// What was picked of its settings. The rest is the device's to say.
     chosen: NewAgentChoices,
-    /// The model and the effort that came with another agent's settings:
-    /// nobody picked them, so no later agent starts on them.
-    copied: (Option<String>, Option<String>),
+    /// The model, effort and permission that came with another agent's
+    /// settings: nobody picked them, so no later agent starts on them.
+    copied: (Option<String>, Option<String>, Option<String>),
     new_workspace: bool,
     /// The list of agents and their settings is open.
     picking: bool,

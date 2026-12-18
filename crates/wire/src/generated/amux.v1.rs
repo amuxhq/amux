@@ -8428,12 +8428,14 @@ pub struct CreateAgentRequest {
     /// the workspace in the background.
     #[prost(bool, tag = "8")]
     pub new_workspace: bool,
-    /// The settings' model and effort are a person's picks, so the host
-    /// starts its later agents of this provider on them too.
+    /// The settings' model, effort and permission are a person's picks, so the
+    /// host starts its later agents of this provider on them too.
     #[prost(bool, tag = "9")]
     pub remember_model: bool,
     #[prost(bool, tag = "10")]
     pub remember_effort: bool,
+    #[prost(bool, tag = "15")]
+    pub remember_permission: bool,
     /// Start the agent from a copy of the calling agent's conversation, with
     /// initial_prompt as its next prompt. Refused with INVALID_ARGUMENT from
     /// a person, who has no conversation to copy; refused for a calling agent

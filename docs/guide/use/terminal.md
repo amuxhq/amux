@@ -88,18 +88,19 @@ letter to change one:
 | `n` | The name, which is optional. Leave it and the agent goes by the title the agent gives the conversation. |
 
 The models and permissions on offer are whatever that agent offers on the device
-you picked. The newest version of each model comes first, with the agent's own
-default marked "default"; the older versions it still offers follow, marked
-"older", and typing finds any of them. If an agent isn't signed in there, the picker says so, with what to
-do about it. Another agent starts in its own mode unless you pick one with
-Shift+Tab. See [other agents](other-agents.md) to add one.
+you picked. The newest version of each model comes first; the older versions it
+still offers follow, marked "older", and typing finds any of them. Every agent
+also offers **Yolo**, which runs it without asking for permission. If an agent
+isn't signed in there, the picker says so, with what to do about it. Another
+agent starts in its own mode unless you pick one with Shift+Tab. See
+[other agents](other-agents.md) to add one.
 
 A new agent starts on the model, effort and permission Claude or Codex is
 already set to on that device, so amux and Claude's own terminal app agree until
-you choose otherwise. When you pick a model or effort in amux, for a new agent
-or in a chat, later agents on that device start on it too. Permissions never stick: a
-permission you pick applies to that agent only. An agent you use in Claude's
-own terminal app always follows Claude's settings.
+you choose otherwise. When you pick a model, effort or permission in amux, for a
+new agent or in a chat, later agents of that kind on that device start on it
+too. Planning mode never sticks. An agent you use in Claude's own terminal app
+always follows Claude's settings.
 
 You can also start an agent from the shell, in the current folder:
 

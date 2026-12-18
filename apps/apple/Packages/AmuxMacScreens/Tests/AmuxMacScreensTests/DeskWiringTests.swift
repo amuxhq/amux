@@ -328,6 +328,7 @@ final class DeskWiringTests: XCTestCase {
 
             try host.clickInteractiveViews()
             XCTAssertTrue(host.sent.contains(nextIntent), "Get Started did not send \(nextIntent): \(host.sent)")
+            XCTAssertFalse(host.openedURLs.isEmpty, "Welcome links should route through OpenURLAction, not NSWorkspace")
         }
 
         // Pair step: "Not now".
@@ -395,6 +396,63 @@ final class DeskWiringTests: XCTestCase {
                 "Submitting address field did not send .previews(.go): \(host.sent)")
         }
     }
+
+    // MARK: - 9. Picker Safe-Triangle & Chat Link Wiring
+
+    func testHoverAimTriangleDefersDiagonalMoveAndAllowsVerticalOrLeftMove() {
+        var aim = HoverAim()
+        let targetX: CGFloat = 249
+        let height: CGFloat = 400
+
+        // Diagonal travel toward the right column stays inside the aiming triangle,
+        // including 1pt vertical stairsteps from trackpad sampling.
+        aim.record(CGPoint(x: 100, y: 120), at: 1.00)
+        aim.record(CGPoint(x: 150, y: 145), at: 1.05)
+        XCTAssertTrue(aim.isAimingRight(toward: targetX, height: height))
+        aim.record(CGPoint(x: 150, y: 146), at: 1.06)
+        XCTAssertTrue(aim.isAimingRight(toward: targetX, height: height))
+
+        // Crossing into the target column ends aiming-right.
+        aim.record(CGPoint(x: 260, y: 180), at: 1.10)
+        XCTAssertFalse(aim.isAimingRight(toward: targetX, height: height))
+
+        // Moving left back into the left column highlights immediately.
+        aim.record(CGPoint(x: 200, y: 180), at: 1.15)
+        XCTAssertFalse(aim.isAimingRight(toward: targetX, height: height))
+
+        // Straight vertical travel down the column highlights immediately.
+        aim.reset()
+        aim.record(CGPoint(x: 120, y: 100), at: 2.00)
+        aim.record(CGPoint(x: 120, y: 140), at: 2.05)
+        XCTAssertFalse(aim.isAimingRight(toward: targetX, height: height))
+
+        // Very steep vertical movement outside the triangle highlights immediately.
+        aim.reset()
+        aim.record(CGPoint(x: 100, y: 100), at: 3.00)
+        aim.record(CGPoint(x: 102, y: 200), at: 3.05)
+        XCTAssertFalse(aim.isAimingRight(toward: targetX, height: height))
+    }
+
+    func testChatPartFileAndPreviewLinksSendFilesAndPreviewsIntents() throws {
+        let mirror = DeskScreens.window("files.quick-open")
+        let chat = try XCTUnwrap(mirror.chat)
+        let host = HostWindow(size: CGSize(width: 900, height: 700))
+        host.mount(ChatPart(chat: chat, mirror: mirror))
+        host.flush()
+
+        let feedView = try XCTUnwrap(host.views().compactMap { $0 as? ChatFeedView }.first)
+        let link = FileLink(path: "docs/index.html", line: nil, lastLine: nil)
+        feedView.open(file: link)
+        XCTAssertTrue(
+            host.sent.contains(.act(.files(.agent(chat.id), .open(link: link, aside: false)))),
+            "ChatPart.openFile did not send .files(.open): \(host.sent)")
+
+        let url = try XCTUnwrap(URL(string: "http://localhost:5173"))
+        feedView.openAsPreview(url)
+        XCTAssertTrue(
+            host.sent.contains(.act(.previews(chat.id, .asPreview(url: url.absoluteString)))),
+            "ChatPart.openAsPreview did not send .previews(.asPreview): \(host.sent)")
+    }
 }
 
 // MARK: - Off-display AppKit test host (zero sleeps)
@@ -403,6 +461,7 @@ final class DeskWiringTests: XCTestCase {
 private final class HostWindow {
     let window: NSWindow
     var sent: [DeskIntent] = []
+    var openedURLs: [URL] = []
     private let held: Held?
 
     init(size: CGSize, held: Held? = nil) {
@@ -440,7 +499,11 @@ private final class HostWindow {
         let hosting = NSHostingView(
             rootView: rootView
                 .frame(width: window.frame.width, height: window.frame.height)
-                .environment(\.desk, doing))
+                .environment(\.desk, doing)
+                .environment(\.openURL, OpenURLAction { [weak self] url in
+                    self?.openedURLs.append(url)
+                    return .handled
+                }))
         hosting.frame = CGRect(origin: .zero, size: window.frame.size)
         window.contentView = hosting
         window.orderBack(nil)

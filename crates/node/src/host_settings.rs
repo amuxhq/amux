@@ -276,6 +276,16 @@ impl HostSettings {
                 Some(effort.clone().into()),
             ));
         }
+        if let Some(permission) = picked
+            .permission
+            .as_ref()
+            .filter(|permission| Some(*permission) != held.permission.as_ref())
+        {
+            changes.push((
+                format!("new_agent.{}.permission", picked.provider),
+                Some(permission.clone().into()),
+            ));
+        }
         if changes.is_empty() {
             return Ok(None);
         }
@@ -939,6 +949,7 @@ mod tests {
             .to_owned(),
             model: model.map(str::to_owned),
             effort: effort.map(str::to_owned),
+            permission: None,
         }
     }
 
@@ -976,6 +987,7 @@ mod tests {
             provider: "opencode".into(),
             model: Some("anthropic/sonnet".into()),
             effort: None,
+            permission: Some("yolo".into()),
         };
         let kept = settings.remember(&acp).unwrap().expect("a change");
         assert_eq!(

@@ -838,7 +838,12 @@ fn claude_offers_never_ask_only_when_launched_allowing_it() {
     let listed = |value: &str| (value.to_owned(), Vec::new());
     assert_eq!(
         permissions_launched_with(&[]),
-        [listed("default"), listed("acceptEdits"), auto.clone()]
+        [
+            listed("default"),
+            listed("acceptEdits"),
+            auto.clone(),
+            listed("bypassPermissions"),
+        ]
     );
     for allowing in [
         &["--allow-dangerously-skip-permissions"][..],
@@ -863,7 +868,7 @@ fn a_permission_claude_does_not_offer_is_refused() {
         claude_input(
             b"p1",
             wire::claude_input::Of::Permission(wire::SetPermission {
-                value: "bypassPermissions".into(),
+                value: "bogus".into(),
             }),
         ),
     );
@@ -2730,14 +2735,18 @@ fn a_plan_approval_switches_to_never_ask_where_claude_offers_it() {
     let spec = wire::AgentSpec {
         agent_id: b"agent".to_vec(),
         incarnation: 1,
-        provider_args: vec!["--allow-dangerously-skip-permissions".into()],
+        provider_args: vec![
+            "--allow-dangerously-skip-permissions".into(),
+            "--permission-mode".into(),
+            "bypassPermissions".into(),
+        ],
         ..Default::default()
     };
     let (mut state, _) = Claude::initial(&spec);
     Claude::step(
         &mut state,
         stream(
-            json!({"type": "system", "subtype": "init", "uuid": "i", "session_id": "s", "model": "claude-root"}),
+            json!({"type": "system", "subtype": "init", "uuid": "i", "session_id": "s", "model": "claude-root", "permissionMode": "bypassPermissions"}),
         ),
     );
     let prompt = wire::claude_input::Of::Prompt(wire::PromptInput {

@@ -609,7 +609,7 @@ fn the_agent_picker_stays_open_through_choosing_an_agent_and_closes_on_a_setting
 }
 
 #[test]
-fn a_model_picked_is_the_devices_next_time_from_anywhere_and_a_permission_is_not() {
+fn a_model_and_permission_picked_are_the_devices_next_time_from_anywhere() {
     let mut desk = two_devices();
     desk.on("studio");
     desk.pick(NewAgentPick::Model(Some("sonnet".to_owned())));
@@ -621,7 +621,10 @@ fn a_model_picked_is_the_devices_next_time_from_anywhere_and_a_permission_is_not
     desk.laptop = desk.studio;
     desk.app = desk.w.attach::<DeskCore>(desk.studio);
     desk.open_page();
-    assert_eq!((desk.model(), desk.permission()), ("sonnet", "default"));
+    assert_eq!(
+        (desk.model(), desk.permission()),
+        ("sonnet", "bypassPermissions")
+    );
 }
 
 #[test]
@@ -1398,7 +1401,10 @@ fn the_next_page_is_empty_in_the_same_place() {
     desk.start("fix the login");
     desk.open_page();
     assert_eq!((desk.place(), desk.folder()), (Some("studio"), Some("api")));
-    assert_eq!((&*desk.agent().name, desk.permission()), ("Codex", "auto"));
+    assert_eq!(
+        (&*desk.agent().name, desk.permission()),
+        ("Codex", "full-access")
+    );
     assert_eq!(desk.page().new_workspace, Some(true));
     assert!(desk.page().blank);
     let name = FieldId::NewAgentName(desk.profile());

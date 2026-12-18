@@ -298,12 +298,13 @@ class PhonePlatform(
                 keeping.execute { runCatching { part.appendBytes(step.v1) }.onFailure { failed(copy, it) } }
             }
             is CopyStep.Held -> {
+                val bytes = app?.file(step.v1)?.bytes()
+                    ?: return failed(copy, IllegalStateException("file content unavailable"))
                 val part = part(copy) ?: return
-                val bytes = app?.blob(step.v1) ?: return
                 keeping.execute { runCatching { part.writeBytes(bytes) }.onFailure { failed(copy, it) } }
             }
             is CopyStep.Save -> {
-                val part = copies[copy]?.part ?: return
+                val part = part(copy) ?: return
                 val to = Uri.parse(step.to)
                 keeping.execute {
                     runCatching {
@@ -313,7 +314,7 @@ class PhonePlatform(
                 }
             }
             is CopyStep.Share -> {
-                val part = copies[copy]?.part ?: return
+                val part = part(copy) ?: return
                 val named = File(part.parentFile, step.name)
                 keeping.execute {
                     runCatching { check(part.renameTo(named)) { "could not name ${step.name}" } }.fold(

@@ -333,9 +333,8 @@ impl Default for AgentSettings {
 /// chat is kept here, per agent.
 ///
 /// In the file each agent's picks are a table under its provider id:
-/// `[new_agent.claude]`, `[new_agent.codex]`, `[new_agent.opencode]`. Only a
-/// model and an effort are kept, never a permission or a mode, whose default
-/// is the agent's own.
+/// `[new_agent.claude]`, `[new_agent.codex]`, `[new_agent.opencode]`. Model,
+/// effort and permission are kept; mode (e.g. plan) is not.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct NewAgentSettings {
     /// Each agent's remembered picks, by its provider id. An agent with
@@ -412,6 +411,10 @@ impl NewAgentSettings {
                         defaults.effort = Some(effort.clone());
                         true
                     }
+                    ("permission", toml::Value::String(permission)) => {
+                        defaults.permission = Some(permission.clone());
+                        true
+                    }
                     _ => false,
                 };
                 if !read {
@@ -424,10 +427,9 @@ impl NewAgentSettings {
     }
 }
 
-/// One agent's remembered starting model and effort, in the agent's own
-/// words: a Claude alias, a Codex model id or an ACP agent's model value,
-/// and the effort as the agent names it. Permission is left out on purpose: a one-off "never ask" must
-/// not become how every later agent starts.
+/// One agent's remembered starting model, effort and permission, in the
+/// agent's own words: a Claude alias, a Codex model id or an ACP agent's
+/// model value, the effort, and the permission as the agent names them.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct NewAgentDefaults {
@@ -435,6 +437,8 @@ pub struct NewAgentDefaults {
     pub model: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub effort: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub permission: Option<String>,
 }
 
 /// Where the palette comes from: the terminal amux was started in, or a
@@ -750,7 +754,7 @@ pub fn is_new_agent_key(key: &str) -> bool {
         return false;
     };
     match rest.rsplit_once('.') {
-        Some((id, "model" | "effort")) => wire::agents::shape_problem(id).is_none(),
+        Some((id, "model" | "effort" | "permission")) => wire::agents::shape_problem(id).is_none(),
         _ => false,
     }
 }
@@ -779,8 +783,10 @@ pub fn installation_keys() -> Vec<String> {
         "host_name".to_owned(),
         "new_agent.claude.effort".to_owned(),
         "new_agent.claude.model".to_owned(),
+        "new_agent.claude.permission".to_owned(),
         "new_agent.codex.effort".to_owned(),
         "new_agent.codex.model".to_owned(),
+        "new_agent.codex.permission".to_owned(),
         "updates".to_owned(),
     ];
     leaves("", &default, &mut keys);
@@ -975,12 +981,15 @@ mod tests {
         assert_eq!(config.host_name(), "desk");
         assert_eq!(config.new_agent.of("claude").model.as_deref(), Some("opus"));
         assert_eq!(
+            config.new_agent.of("claude").permission.as_deref(),
+            Some("default")
+        );
+        assert_eq!(
             config.ignored,
             [
                 "agent.facts_ring_segments",
                 "new_agent.claude.flavour",
                 "new_agent.claude.kind",
-                "new_agent.claude.permission",
                 "prevent_idle_sleep",
                 "retention",
                 "ui.chat_in",
@@ -1277,6 +1286,7 @@ mod tests {
             NewAgentDefaults {
                 model: Some("anthropic/sonnet".into()),
                 effort: None,
+                permission: None,
             }
         );
         assert_eq!(set.new_agent.of("grok"), NewAgentDefaults::default());
@@ -1289,6 +1299,7 @@ mod tests {
         assert_eq!(again.new_agent, set.new_agent);
 
         assert!(is_new_agent_key("new_agent.opencode.model"));
+        assert!(is_new_agent_key("new_agent.opencode.permission"));
         assert!(is_new_agent_key("new_agent.my-agent.effort"));
         assert!(is_new_agent_key("new_agent.claude.model"));
         assert!(!is_new_agent_key("new_agent.opencode.mode"));
@@ -1353,6 +1364,10 @@ mod tests {
         )
         .unwrap();
         assert_eq!(set.new_agent.of("claude").model.as_deref(), Some("haiku"));
+        assert_eq!(
+            set.new_agent.of("claude").permission.as_deref(),
+            Some("default")
+        );
         assert_eq!(set.new_agent.of("codex"), NewAgentDefaults::default());
     }
 

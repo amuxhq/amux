@@ -504,8 +504,9 @@ fun NewAgentScreen(
                             }
                             if (settings.changeable.mode && settings.modes.isNotEmpty()) {
                                 if (hasPrecedingRow) AmuxInsetHairline()
-                                val currentMode = settings.modes.firstOrNull { it.current }
-                                    ?.let(ChatWords::mode) ?: stringResource(R.string.new_agent_own_mode)
+                                val currentMode = (settings.modes.firstOrNull { it.current }
+                                    ?: settings.modes.firstOrNull())
+                                    ?.let(ChatWords::mode) ?: unnamed
                                 NewAgentFieldRow(
                                     label = stringResource(R.string.new_agent_mode_label),
                                     value = currentMode,
@@ -683,7 +684,6 @@ fun NewAgentScreen(
                 }
                 ActiveNewAgentPicker.Model -> {
                     val models = state.settings?.models.orEmpty()
-                    val defaultModel = stringResource(R.string.chat_settings_default_model)
                     ChoicePickerSheetContent(
                         title = stringResource(R.string.new_agent_model_label),
                         options = models.map { model ->
@@ -694,7 +694,7 @@ fun NewAgentScreen(
                                 current = model.current,
                                 warn = false,
                                 enabled = true,
-                                badge = if (model.default) defaultModel else null,
+                                badge = null,
                                 older = model.older,
                             )
                         },
@@ -707,14 +707,13 @@ fun NewAgentScreen(
                 }
                 ActiveNewAgentPicker.Effort -> {
                     val efforts = state.settings?.efforts.orEmpty()
-                    val defaultLabel = stringResource(R.string.new_agent_effort_default)
                     ChoicePickerSheetContent(
                         title = stringResource(R.string.new_agent_effort_label),
                         options = efforts.map { effort ->
                             PickerOptionUi(
                                 value = effort.value,
                                 title = ChatWords.effort(effort.value),
-                                detail = if (effort.default) defaultLabel else "",
+                                detail = "",
                                 current = effort.current,
                                 warn = false,
                                 enabled = true,

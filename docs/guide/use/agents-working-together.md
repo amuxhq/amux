@@ -88,9 +88,9 @@ Grok or one you added yourself, can only start subagents of its own kind,
 with its own permission. An agent with no permission settings amux knows,
 such as OpenCode or Grok, can only be started as a subagent by an agent that
 may do anything without asking, such as Claude in `bypassPermissions`. You
-can still change a subagent's permission yourself afterwards. The model and
-effort an agent picks for a subagent apply to that subagent only, and never
-change the defaults you've chosen.
+can still change a subagent's permission yourself afterwards. The model,
+effort and permission an agent picks for a subagent apply to that subagent
+only, and never change the defaults you've chosen.
 
 An agent can also start a subagent from a copy of its own conversation, so
 the subagent knows everything the agent knew so far. That works for a Claude

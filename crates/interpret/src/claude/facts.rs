@@ -1448,8 +1448,11 @@ impl State {
                 {
                     self.shared.plan_written(&plan);
                 }
-                let switch =
-                    super::items::plan_switch(self.offers_auto(), self.never_ask).to_owned();
+                let switch = super::items::plan_switch(
+                    self.offers_auto(),
+                    self.mode.permission.as_deref() == Some(super::items::NEVER_ASK),
+                )
+                .to_owned();
                 (
                     wire::claude_ask::Body::Plan(plan_ask(&switch)),
                     AnswerShape::Plan {
@@ -1557,7 +1560,10 @@ impl State {
                 self.model = model.or(self.model.take());
                 self.ask_settings(emit);
             }
-            Some(Request::Mode(mode)) if ok => {
+            Some(Request::Mode { mode, remember }) if ok => {
+                if remember && mode != super::items::PLAN {
+                    emit.picked_permission(mode.clone());
+                }
                 self.mode.seen(&mode);
             }
             Some(Request::StopJob(task)) if !ok => {

@@ -90,11 +90,13 @@ Tap an agent to open its chat.
   message and changing the text size.
 - **Agent settings:** the model chip under the message box changes the
   agent's model, effort, permission or mode, wherever that agent allows it.
-  The newest version of each model is listed first, with the agent's own
-  default marked **Default**; older versions the agent still offers are under
-  **Older models**. Planning is a mode, beside the permission: for Claude and Antigravity,
-  picking a permission while the agent plans stops planning, and switching
-  planning off goes back to the permission it planned under.
+  The newest version of each model is listed first; older versions the agent
+  still offers are under **Older models**. Every agent also offers **Yolo**,
+  which runs it without asking for permission, and the permission you pick is
+  remembered for later agents of that kind. Planning is a mode, beside the
+  permission: for Claude and Antigravity, picking a permission while the agent
+  plans stops planning, and switching planning off goes back to the permission
+  it planned under.
 - **Code:** code blocks in the agent's replies are coloured as an editor
   colours them when they're in a common language: Rust, Swift, TypeScript,
   JavaScript, Python, Go, C, C++, Java, Kotlin, shell, HTML, CSS, JSON,

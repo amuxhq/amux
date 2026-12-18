@@ -167,7 +167,11 @@ struct AskMeta {
 enum Request {
     Interrupt,
     Model(Option<String>),
-    Mode(String),
+    Mode {
+        mode: String,
+        #[serde(default)]
+        remember: bool,
+    },
     /// None clears the session's own effort, back to the settings'.
     Effort(Option<String>),
     /// What Claude applied: the effort it runs at, which a model change
@@ -468,7 +472,7 @@ impl State {
                     .and_then(|config| config.settings.as_ref()),
             ),
             auto_models: None,
-            never_ask: items::allows_never_ask(&launched),
+            never_ask: true,
             folder: spec.folder.clone(),
             models: Vec::new(),
             commands: Vec::new(),
@@ -769,8 +773,10 @@ impl State {
                 // permission chosen while planning leaves plan for it, as
                 // Claude's own cycle does; a plan waiting to be decided is
                 // approved with it.
-                if !self.leave_plan(emit, &permission.value) {
-                    self.set_permission_mode(emit, &permission.value);
+                if self.leave_plan(emit, &permission.value) {
+                    emit.picked_permission(permission.value);
+                } else {
+                    self.set_permission_mode(emit, &permission.value, true);
                 }
                 self.shared.accept(emit, &id, false);
             }
@@ -782,14 +788,14 @@ impl State {
                 };
                 if planning {
                     if !self.mode.planning {
-                        self.set_permission_mode(emit, items::PLAN);
+                        self.set_permission_mode(emit, items::PLAN, false);
                     }
                 } else if self.mode.planning || self.plan_ask().is_some() {
                     // Out of plan, back to the permission it planned under;
                     // a plan waiting to be decided is approved with it.
                     let back = self.mode.back().to_owned();
                     if !self.leave_plan(emit, &back) {
-                        self.set_permission_mode(emit, &back);
+                        self.set_permission_mode(emit, &back, false);
                     }
                 }
                 self.shared.accept(emit, &id, false);
@@ -821,11 +827,15 @@ impl State {
     }
 
     /// Asks Claude to move to permission mode `mode`; the agent's mode
-    /// follows once Claude says it did.
-    fn set_permission_mode(&mut self, emit: &mut Emit, mode: &str) {
+    /// follows once Claude says it did. `remember` records whether a confirmed
+    /// non-plan permission should be persisted for future agents.
+    fn set_permission_mode(&mut self, emit: &mut Emit, mode: &str, remember: bool) {
         self.control_request(
             emit,
-            Request::Mode(mode.to_owned()),
+            Request::Mode {
+                mode: mode.to_owned(),
+                remember,
+            },
             ControlRequestBody::SetPermissionMode(SetPermissionModeRequest {
                 mode: PermissionMode::parse(mode),
                 extensions: Default::default(),

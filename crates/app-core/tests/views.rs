@@ -2094,12 +2094,14 @@ fn a_new_agent_with_nothing_picked_shows_what_it_will_start_with() {
         Some("medium"),
         "a starting effort this model cannot take gives way to its own"
     );
-    assert!(
+    assert_eq!(
         on_sol
             .permissions
             .iter()
-            .all(|permission| !permission.current),
-        "a starting permission this model cannot take is not marked"
+            .find(|permission| permission.current)
+            .map(|permission| permission.value.as_str()),
+        Some("default"),
+        "a starting permission this model cannot take falls back to the normal permission"
     );
 }
 

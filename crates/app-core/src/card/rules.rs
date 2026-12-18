@@ -96,11 +96,34 @@ impl Card {
             return;
         };
         let state = session.state();
-        if may_set(state, &change)
-            && let Some(input) = setting_input(state.kind(), &change)
-        {
+        let allowed = may_set(state, &change) || self.allows_for_pending_model(state, &change);
+        if allowed && let Some(input) = setting_input(state.kind(), &change) {
             self.ask(chat, AskedOfAgent::Set(change), input, cx);
         }
+    }
+
+    /// When a person hovers another model and picks one of its efforts in one
+    /// click, the model change is already in flight in `self.asked`: accept
+    /// the effort if that pending model offers it.
+    fn allows_for_pending_model(&self, state: &SessionState, change: &SettingChange) -> bool {
+        let SettingChange::Effort(effort) = change else {
+            return false;
+        };
+        if !runs(state) {
+            return false;
+        }
+        let view = crate::settings(state);
+        let pending_model = self.asked.iter().rev().find_map(|(asked, _)| match asked {
+            AskedOfAgent::Set(SettingChange::Model(model)) => Some(model.as_str()),
+            _ => None,
+        });
+        let Some(model) = pending_model else {
+            return false;
+        };
+        view.models
+            .iter()
+            .find(|one| one.value == model)
+            .is_some_and(|one| one.efforts.iter().any(|e| e == effort))
     }
 
     fn ask(&mut self, chat: &ChatId, asked: AskedOfAgent, mut input: Input, cx: &mut Cx<'_>) {

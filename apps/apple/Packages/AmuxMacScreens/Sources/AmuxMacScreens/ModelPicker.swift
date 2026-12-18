@@ -1,21 +1,227 @@
+import AmuxAppCore
 import AmuxValues
 import AmuxWords
+import AppKit
 import SwiftUI
 
-/// The agent's model, effort and mode, picked in one panel rather than a
-/// long menu: the providers down the left when the agent is not started
-/// yet, the provider's models in the middle with what each is for and a
-/// search, and the chosen model's efforts and the agent's modes on the
-/// right. A pick applies at once; whether the panel stays open after it is
-/// the core's to say, as it has the panel open or shut.
+/// Pure safe-triangle ("menu-aim") pointer tracker for multi-column flyovers.
+/// When the pointer moves diagonally from a left column toward the column to
+/// its right, crossing adjacent rows in the left column should not swap out
+/// the right column mid-travel. Moving vertically, moving left, or pausing on
+/// a row switches immediately or after a brief dwell.
+struct HoverAim {
+    struct Sample: Equatable {
+        let point: CGPoint
+        let time: TimeInterval
+    }
+
+    private(set) var samples: [Sample] = []
+    /// How far back to look for the movement's anchor point.
+    var window: TimeInterval = 0.25
+    /// Extra vertical slack (in points) above/below the target column's edge.
+    var verticalSlack: CGFloat = 12
+    /// Minimum rightward travel (in points) before treating movement as aiming right.
+    var minRightwardDelta: CGFloat = 1.5
+
+    mutating func record(_ point: CGPoint, at time: TimeInterval) {
+        samples.append(Sample(point: point, time: time))
+        let cutoff = time - window
+        if let first = samples.firstIndex(where: { $0.time >= cutoff }), first > 0 {
+            samples.removeFirst(first)
+        }
+        if samples.count > 16 {
+            samples.removeFirst(samples.count - 16)
+        }
+    }
+
+    mutating func reset() {
+        samples.removeAll()
+    }
+
+    /// Whether recent pointer movement is heading rightward inside the aiming
+    /// triangle from the movement's anchor to the vertical edge of the column
+    /// at `targetLeftX` spanning `0...height`.
+    func isAimingRight(toward targetLeftX: CGFloat, height: CGFloat) -> Bool {
+        guard samples.count >= 2, let now = samples.last, now.point.x < targetLeftX else { return false }
+        let prev = samples[samples.count - 2]
+        // Moving left is never aiming at the column to the right; allow 0-dx
+        // vertical stairstep ticks during diagonal trackpad sweeps so the
+        // anchor check decides overall rightward progress.
+        guard now.point.x >= prev.point.x else { return false }
+        let cutoff = now.time - window
+        // Walk back to the start of the current rightward travel within `window`.
+        var anchor = prev
+        for sample in samples.dropLast(2).reversed() {
+            guard sample.time >= cutoff, sample.point.x <= anchor.point.x else { break }
+            anchor = sample
+        }
+        let dx = now.point.x - anchor.point.x
+        guard dx >= minRightwardDelta else { return false }
+        let dxToEdge = targetLeftX - anchor.point.x
+        guard dxToEdge > 0 else { return false }
+        let topSlope = (-verticalSlack - anchor.point.y) / dxToEdge
+        let bottomSlope = (height + verticalSlack - anchor.point.y) / dxToEdge
+        let moveSlope = (now.point.y - anchor.point.y) / dx
+        return moveSlope >= topSlope && moveSlope <= bottomSlope
+    }
+}
+
+/// Coordinates safe-triangle hover deferral between the picker's columns.
+@MainActor
+private final class HoverAimController {
+    private var aim = HoverAim()
+    private var pendingProvider: (id: String, commit: (String) -> Void)?
+    private var pendingModel: (id: String, commit: (String) -> Void)?
+    private var providerTimer: Task<Void, Never>?
+    private var modelTimer: Task<Void, Never>?
+    private let dwellNs: UInt64 = 220_000_000
+
+    var modelColumnLeftX: CGFloat = 0
+    var sideColumnLeftX: CGFloat = 0
+    var panelHeight: CGFloat = ModelPicker.height
+
+    func moved(to point: CGPoint, at time: TimeInterval = ProcessInfo.processInfo.systemUptime) {
+        aim.record(point, at: time)
+        if point.x >= modelColumnLeftX {
+            cancelPendingProvider()
+        } else if let pending = pendingProvider,
+            !aim.isAimingRight(toward: modelColumnLeftX, height: panelHeight)
+        {
+            cancelPendingProvider()
+            pending.commit(pending.id)
+        }
+        if point.x >= sideColumnLeftX {
+            cancelPendingModel()
+        } else if let pending = pendingModel,
+            !aim.isAimingRight(toward: sideColumnLeftX, height: panelHeight)
+        {
+            cancelPendingModel()
+            pending.commit(pending.id)
+        }
+    }
+
+    func hoverProvider(_ id: String, apply: @escaping (String) -> Void) {
+        if modelColumnLeftX > 0, aim.isAimingRight(toward: modelColumnLeftX, height: panelHeight) {
+            pendingProvider = (id, apply)
+            providerTimer?.cancel()
+            providerTimer = Task { @MainActor [weak self] in
+                try? await Task.sleep(nanoseconds: self?.dwellNs ?? 220_000_000)
+                guard !Task.isCancelled, let self, let pending = self.pendingProvider, pending.id == id else { return }
+                self.pendingProvider = nil
+                pending.commit(pending.id)
+            }
+        } else {
+            cancelPendingProvider()
+            apply(id)
+        }
+    }
+
+    func hoverModel(_ id: String, apply: @escaping (String) -> Void) {
+        if aim.isAimingRight(toward: sideColumnLeftX, height: panelHeight) {
+            pendingModel = (id, apply)
+            modelTimer?.cancel()
+            modelTimer = Task { @MainActor [weak self] in
+                try? await Task.sleep(nanoseconds: self?.dwellNs ?? 220_000_000)
+                guard !Task.isCancelled, let self, let pending = self.pendingModel, pending.id == id else { return }
+                self.pendingModel = nil
+                pending.commit(pending.id)
+            }
+        } else {
+            cancelPendingModel()
+            apply(id)
+        }
+    }
+
+    func cancelAll() {
+        cancelPendingProvider()
+        cancelPendingModel()
+        aim.reset()
+    }
+
+    private func cancelPendingProvider() {
+        providerTimer?.cancel()
+        providerTimer = nil
+        pendingProvider = nil
+    }
+
+    private func cancelPendingModel() {
+        modelTimer?.cancel()
+        modelTimer = nil
+        pendingModel = nil
+    }
+}
+
+/// Passive background view that reports local mouse-moved positions in top-left
+/// panel coordinates without intercepting clicks or scrolling.
+private struct PointerTrackView: NSViewRepresentable {
+    let onMove: (CGPoint) -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(onMove: onMove) }
+
+    func makeNSView(context: Context) -> TrackNSView {
+        let view = TrackNSView()
+        context.coordinator.attach(to: view)
+        return view
+    }
+
+    func updateNSView(_ nsView: TrackNSView, context: Context) {
+        context.coordinator.onMove = onMove
+    }
+
+    static func dismantleNSView(_ nsView: TrackNSView, coordinator: Coordinator) {
+        coordinator.detach()
+    }
+
+    final class TrackNSView: NSView {
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    }
+
+    @MainActor
+    final class Coordinator {
+        var onMove: (CGPoint) -> Void
+        private weak var view: NSView?
+        private var monitor: Any?
+
+        init(onMove: @escaping (CGPoint) -> Void) {
+            self.onMove = onMove
+        }
+
+        func attach(to view: NSView) {
+            self.view = view
+            detach()
+            monitor = NSEvent.addLocalMonitorForEvents(matching: .mouseMoved) { [weak self] event in
+                self?.handle(event)
+                return event
+            }
+        }
+
+        func detach() {
+            if let monitor {
+                NSEvent.removeMonitor(monitor)
+                self.monitor = nil
+            }
+        }
+
+        private func handle(_ event: NSEvent) {
+            guard let view, let window = view.window, event.window === window else { return }
+            let local = view.convert(event.locationInWindow, from: nil)
+            guard view.bounds.contains(local) else { return }
+            let flipped = CGPoint(x: local.x, y: view.bounds.height - local.y)
+            onMove(flipped)
+        }
+    }
+}
+
+/// The agent's model, effort, permission and mode, picked in one unified
+/// flyover: the providers down the left when creating a new agent, the
+/// provider's models in the middle with search and "Older models", and the
+/// focused model's efforts, permissions and modes on the right.
 ///
-/// The panel keeps one size whatever it lists, and each column scrolls on
-/// its own: a popover that grew and shrank with the agent's list jumped
-/// about under the pointer, and could flip to the chip's other side.
-/// Hovering an agent shows its models without choosing it, so a model of
-/// another agent is one click; hovering a model shows its efforts. The
-/// keys do the same: typing searches, the arrows move up and down a column
-/// and across the columns, Return picks and Escape closes.
+/// The panel keeps one size whatever it lists, and each column scrolls on its
+/// own so the popover never jumps or flips under the pointer. Hovering an
+/// agent previews its models; hovering a model previews its efforts, with
+/// safe-triangle aim tracking so diagonal travel into the right column never
+/// swaps out the list underneath the pointer.
 struct ModelPicker: View {
     /// A provider the agent could be, for a new agent; none once it runs.
     struct ProviderItem: Identifiable {
@@ -24,9 +230,7 @@ struct ModelPicker: View {
         let name: String
         /// Its mark, where the app carries one; else the name stands alone.
         let glyph: Glyph?
-        /// What stands in its way there: "Not signed in on build-box". It
-        /// can still be picked, as on the phone: the page then says how to
-        /// sign in, and a person who signed in elsewhere tries by sending.
+        /// What stands in its way there: "Not signed in on build-box".
         var note: String?
         var id: String { provider }
     }
@@ -34,23 +238,25 @@ struct ModelPicker: View {
     var providers: [ProviderItem] = []
     var provider: String?
     let settings: SettingsView?
-    /// What another provider would offer, shown while it is hovered; nil
-    /// until its host says.
+    /// Which section was specifically asked for (e.g. `/effort`), used to set
+    /// initial keyboard focus when opened.
+    var initialSetting: AgentSetting?
+    /// What another provider would offer, shown while it is hovered; nil until
+    /// its host says.
     var preview: (String) -> SettingsView? = { _ in nil }
     var chooseProvider: (String) -> Void = { _ in }
-    let chooseModel: (String) -> Void
-    let chooseEffort: (String) -> Void
-    let chooseMode: (String) -> Void
-    /// Leaves a new agent's mode unpicked, so it starts in the one its own
-    /// settings name; offered where its modes name no normal one.
-    var chooseOwnMode: (() -> Void)?
+    /// Target provider (nil for a running chat) plus the picked value.
+    let chooseModel: (String?, String) -> Void
+    let chooseEffort: (String?, String) -> Void
+    let choosePermission: (String?, String) -> Void
+    let chooseMode: (String?, String) -> Void
 
-    /// The panel's one height: eight models with a line of description
-    /// each, under the search.
+    /// The panel's one height: eight models with a line of description each,
+    /// under the search.
     static let height: CGFloat = 400
     static let agentWidth: CGFloat = 140
     static let modelWidth: CGFloat = 248
-    static let sideWidth: CGFloat = 140
+    static let sideWidth: CGFloat = 176
 
     private enum Column { case agent, model, side }
 
@@ -67,13 +273,18 @@ struct ModelPicker: View {
     /// The row lit on the right, by its place.
     @State private var litSide: Int?
     @State private var showOlder = false
+    @State private var aim = HoverAimController()
 
     /// The "Older models" row's place among the model rows' ids.
     private static let olderRow = "\u{0}older"
 
+    private var hasProviders: Bool { providers.count > 1 }
+    private var modelColumnLeftX: CGFloat { hasProviders ? Self.agentWidth + 1 : 0 }
+    private var sideColumnLeftX: CGFloat { modelColumnLeftX + Self.modelWidth + 1 }
+
     var body: some View {
         HStack(alignment: .top, spacing: 0) {
-            if providers.count > 1 {
+            if hasProviders {
                 providerColumn
                 Rectangle().fill(Palette.line).frame(width: 1)
             }
@@ -83,11 +294,46 @@ struct ModelPicker: View {
         }
         .font(.ui(.body))
         .frame(height: Self.height)
-        .onAppear { searching = true }
+        .background(
+            PointerTrackView { point in
+                aim.modelColumnLeftX = modelColumnLeftX
+                aim.sideColumnLeftX = sideColumnLeftX
+                aim.panelHeight = Self.height
+                aim.moved(to: point)
+            }
+        )
+        .onAppear {
+            aim.modelColumnLeftX = modelColumnLeftX
+            aim.sideColumnLeftX = sideColumnLeftX
+            aim.panelHeight = Self.height
+            searching = true
+            focusInitialSetting()
+        }
+        .onDisappear { aim.cancelAll() }
         // The right column's rows are the lit model's or agent's: a row lit
         // there by its place would light a row of another list.
         .onChange(of: litModel) { litSide = nil }
         .onChange(of: litAgent) { litSide = nil }
+    }
+
+    private func focusInitialSetting() {
+        guard let initialSetting else { return }
+        switch initialSetting {
+        case .model:
+            column = .model
+        case .effort:
+            column = .side
+            litSide = sideRows.firstIndex { if case .effort(let e) = $0 { return e.current } else { return false } }
+                ?? sideRows.firstIndex { if case .effort = $0 { return true } else { return false } }
+        case .permission:
+            column = .side
+            litSide = sideRows.firstIndex { if case .permission(let p) = $0 { return p.current } else { return false } }
+                ?? sideRows.firstIndex { if case .permission = $0 { return true } else { return false } }
+        case .mode:
+            column = .side
+            litSide = sideRows.firstIndex { if case .mode(let m) = $0 { return m.current } else { return false } }
+                ?? sideRows.firstIndex { if case .mode = $0 { return true } else { return false } }
+        }
     }
 
     // MARK: - What is shown
@@ -111,8 +357,8 @@ struct ModelPicker: View {
     /// models and the "Older models" row.
     private var filtering: Bool { !words.isEmpty }
 
-    /// The model rows in order: with a search, every model that matches
-    /// it; without, the newest of each line and, once opened, the older.
+    /// The model rows in order: with a search, every model that matches it;
+    /// without, the newest of each line and, once opened, the older.
     private var modelRows: [ModelChoice] {
         guard !filtering else {
             let words = words
@@ -124,8 +370,8 @@ struct ModelPicker: View {
         return models.filter { !$0.older } + (showOlder ? older : [])
     }
 
-    /// The rows the keys step through in the middle, the "Older models"
-    /// row among them.
+    /// The rows the keys step through in the middle, the "Older models" row
+    /// among them.
     private var modelIds: [String] {
         let rows = modelRows.map(\.value)
         return !filtering && !older.isEmpty ? rows + [Self.olderRow] : rows
@@ -136,8 +382,8 @@ struct ModelPicker: View {
         models.first { $0.value == litModel } ?? models.first(where: \.current)
     }
 
-    /// The focused model's efforts: as the settings mark them for the
-    /// current model, else as that model lists them.
+    /// The focused model's efforts: as the settings mark them for the current
+    /// model, else as that model lists them.
     private var efforts: [EffortChoice] {
         guard let model = focusedModel else { return view?.efforts ?? [] }
         if model.current { return view?.efforts ?? [] }
@@ -146,53 +392,59 @@ struct ModelPicker: View {
         }
     }
 
+    private var permissions: [PermissionChoice] {
+        (view?.permissions ?? []).filter { $0.settable || $0.current }
+    }
+
     private var modes: [ModeChoice] { (view?.modes ?? []).filter { !$0.unlisted } }
-    private var ownMode: Bool { chooseOwnMode != nil && !modes.isEmpty && !modes.contains(where: \.normal) }
 
     /// The rows on the right, in order.
     private enum SideRow {
         case effort(EffortChoice)
-        case ownMode
+        case permission(PermissionChoice)
         case mode(ModeChoice)
     }
 
     private var sideRows: [SideRow] {
-        efforts.map(SideRow.effort) + (ownMode ? [.ownMode] : []) + modes.map(SideRow.mode)
+        efforts.map(SideRow.effort) + permissions.map(SideRow.permission) + modes.map(SideRow.mode)
     }
 
     // MARK: - Picks
 
-    /// Makes the shown agent the chosen one, if it is not.
-    private func adoptShown() {
+    /// Makes the shown agent the chosen one, if it is not, and returns the
+    /// target provider id to pass to subsequent setting picks.
+    private func adoptShown() -> String? {
+        let target = shownProvider
         if previewing, let litAgent { chooseProvider(litAgent) }
+        return target
     }
 
     private func pick(model: ModelChoice) {
-        adoptShown()
+        let target = adoptShown()
         litAgent = nil
-        chooseModel(model.value)
+        chooseModel(target, model.value)
         litModel = model.value
     }
 
     private func pick(side row: SideRow) {
+        let target = adoptShown()
         switch row {
         case .effort(let effort):
-            adoptShown()
-            if let model = focusedModel, !model.current || previewing { chooseModel(model.value) }
-            chooseEffort(effort.value)
-        case .ownMode:
-            adoptShown()
-            chooseOwnMode?()
+            if let model = focusedModel, !model.current || previewing {
+                chooseModel(target, model.value)
+            }
+            chooseEffort(target, effort.value)
+        case .permission(let permission):
+            choosePermission(target, permission.value)
         case .mode(let mode):
-            adoptShown()
-            chooseMode(mode.value)
+            chooseMode(target, mode.value)
         }
         litAgent = nil
     }
 
     // MARK: - Keys
 
-    private var columns: [Column] { providers.count > 1 ? [.agent, .model, .side] : [.model, .side] }
+    private var columns: [Column] { hasProviders ? [.agent, .model, .side] : [.model, .side] }
 
     private func move(_ step: Int) {
         switch column {
@@ -216,13 +468,14 @@ struct ModelPicker: View {
         }
     }
 
-    /// The place of the current effort, else the current mode, on the right.
+    /// The place of the current effort, else current permission, else current
+    /// mode on the right.
     private var sideCurrent: Int? {
         sideRows.firstIndex {
             switch $0 {
             case .effort(let effort): effort.current
+            case .permission(let permission): permission.current
             case .mode(let mode): mode.current
-            case .ownMode: false
             }
         }
     }
@@ -268,14 +521,16 @@ struct ModelPicker: View {
                             selected: item.provider == provider,
                             lit: item.provider == litAgent,
                             enabled: true,
-                            hover: {
-                                if $0 {
-                                    if litAgent != item.provider { litModel = nil }
-                                    litAgent = item.provider
+                            hover: { inside in
+                                guard inside else { return }
+                                aim.hoverProvider(item.provider) { hovered in
+                                    if litAgent != hovered { litModel = nil }
+                                    litAgent = hovered
                                     column = .agent
                                 }
                             }
                         ) {
+                            aim.cancelAll()
                             chooseProvider(item.provider)
                             litAgent = nil
                         } content: {
@@ -293,8 +548,6 @@ struct ModelPicker: View {
 
     private func providerLabel(_ item: ProviderItem) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
-            // An agent with no mark keeps the mark's room, so every name
-            // starts on one line.
             Group {
                 if let glyph = item.glyph {
                     Icon(glyph, size: 14, brand: true)
@@ -358,9 +611,7 @@ struct ModelPicker: View {
                 .foregroundStyle(Palette.textSecondary)
                 .padding(8)
         } else if models.isEmpty {
-            // Nothing listed yet, as for an agent that names its models
-            // only once a conversation has started: it starts on its own.
-            Text("Starts on its own model")
+            Text("No models listed")
                 .foregroundStyle(Palette.textSecondary)
                 .padding(8)
         }
@@ -369,22 +620,19 @@ struct ModelPicker: View {
                 selected: choice.current && !previewing,
                 lit: choice.value == litModel,
                 enabled: view?.changeable.model == true,
-                hover: {
-                    if $0 {
-                        litModel = choice.value
+                hover: { inside in
+                    guard inside else { return }
+                    aim.hoverModel(choice.value) { hovered in
+                        litModel = hovered
                         column = .model
                     }
                 }
             ) {
+                aim.cancelAll()
                 pick(model: choice)
             } content: {
                 VStack(alignment: .leading, spacing: 1) {
-                    HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Text(choice.displayName).foregroundStyle(Palette.text).lineLimit(1)
-                        if choice.default {
-                            Text("Default").font(.ui(.caption)).foregroundStyle(Palette.textTertiary)
-                        }
-                    }
+                    Text(choice.displayName).foregroundStyle(Palette.text).lineLimit(1)
                     if !choice.description.isEmpty {
                         Text(choice.description)
                             .font(.ui(.meta))
@@ -398,9 +646,10 @@ struct ModelPicker: View {
         if !filtering, !older.isEmpty {
             PickerRow(
                 selected: false, lit: litModel == Self.olderRow, enabled: true, check: false,
-                hover: {
-                    if $0 {
-                        litModel = Self.olderRow
+                hover: { inside in
+                    guard inside else { return }
+                    aim.hoverModel(Self.olderRow) { hovered in
+                        litModel = hovered
                         column = .model
                     }
                 }
@@ -428,23 +677,24 @@ struct ModelPicker: View {
             case .effort:
                 guard let view else { return false }
                 return focusedModel?.current == true && !previewing ? view.changeable.effort : view.changeable.model
-            case .ownMode: return true
-            case .mode: return view?.changeable.mode == true
+            case .permission(let permission):
+                return view?.changeable.permission == true && permission.settable
+            case .mode:
+                return view?.changeable.mode == true
             }
         }
         return ScrollView {
             VStack(alignment: .leading, spacing: 2) {
                 ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
-                    if index == 0, case .effort = row { ColumnHead("Effort") }
-                    if isFirstMode(index, rows) {
-                        ColumnHead("Mode").padding(.top, efforts.isEmpty ? 0 : 6)
+                    if let heading = sectionHeading(at: index, in: rows) {
+                        ColumnHead(heading).padding(.top, index == 0 ? 0 : 6)
                     }
                     PickerRow(
                         selected: sideSelected(row),
                         lit: litSide == index,
                         enabled: pickable(row),
-                        hover: {
-                            if $0 {
+                        hover: { inside in
+                            if inside {
                                 litSide = index
                                 column = .side
                             } else if litSide == index, column != .side {
@@ -452,6 +702,7 @@ struct ModelPicker: View {
                             }
                         }
                     ) {
+                        aim.cancelAll()
                         pick(side: row)
                     } content: {
                         sideLabel(row)
@@ -471,18 +722,28 @@ struct ModelPicker: View {
         .frame(maxHeight: .infinity, alignment: .top)
     }
 
-    private func isFirstMode(_ index: Int, _ rows: [SideRow]) -> Bool {
-        let isMode: (SideRow) -> Bool = {
-            if case .effort = $0 { return false }
-            return true
+    private func sectionKind(_ row: SideRow) -> Int {
+        switch row {
+        case .effort: 0
+        case .permission: 1
+        case .mode: 2
         }
-        return isMode(rows[index]) && (index == 0 || !isMode(rows[index - 1]))
+    }
+
+    private func sectionHeading(at index: Int, in rows: [SideRow]) -> String? {
+        let kind = sectionKind(rows[index])
+        if index > 0 && sectionKind(rows[index - 1]) == kind { return nil }
+        switch rows[index] {
+        case .effort: return "Effort"
+        case .permission: return "Permission"
+        case .mode: return "Mode"
+        }
     }
 
     private func sideSelected(_ row: SideRow) -> Bool {
         switch row {
         case .effort(let effort): effort.current && !previewing
-        case .ownMode: !previewing && !modes.contains(where: \.current)
+        case .permission(let permission): permission.current && !previewing
         case .mode(let mode): mode.current && !previewing
         }
     }
@@ -490,14 +751,25 @@ struct ModelPicker: View {
     @ViewBuilder private func sideLabel(_ row: SideRow) -> some View {
         switch row {
         case .effort(let effort):
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text(ChatWords.effort(effort.value))
-                if effort.default {
-                    Text("Default").font(.ui(.caption)).foregroundStyle(Palette.textTertiary)
+            Text(ChatWords.effort(effort.value))
+        case .permission(let permission):
+            let detail = ChatWords.permissionDetail(permission)
+            VStack(alignment: .leading, spacing: 1) {
+                HStack(spacing: 5) {
+                    if permission.neverAsks {
+                        Icon(.shieldAlert, size: 12).foregroundStyle(Palette.caution)
+                    }
+                    Text(ChatWords.permission(permission))
+                        .foregroundStyle(permission.neverAsks ? Palette.caution : Palette.text)
+                        .lineLimit(1)
+                }
+                if !detail.isEmpty {
+                    Text(detail)
+                        .font(.ui(.caption))
+                        .foregroundStyle(permission.neverAsks ? Palette.caution.opacity(0.8) : Palette.textTertiary)
+                        .lineLimit(2)
                 }
             }
-        case .ownMode:
-            Text(ChatWords.agentsOwnMode)
         case .mode(let mode):
             Text(ChatWords.mode(mode))
         }

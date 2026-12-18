@@ -225,7 +225,7 @@ private fun ModelRow(choice: ModelChoice, onPick: (String) -> Unit) {
     AmuxRadioRow(
         title = choice.displayName,
         detail = detail,
-        badge = if (choice.default) stringResource(R.string.chat_settings_default_model) else null,
+        badge = null,
         selected = choice.current,
         warn = false,
         enabled = true,
@@ -277,16 +277,10 @@ private fun EffortsSection(
 ) {
     val colors = AmuxTheme.colors
     val picksEffort = changeable && efforts.size > 1
-    val defaultEffort = efforts.firstOrNull { it.default }
 
     Column(modifier = Modifier.fillMaxWidth()) {
         AmuxSectionHeader(
             title = stringResource(R.string.chat_settings_section_effort),
-            trailing = if (picksEffort && defaultEffort != null) {
-                stringResource(R.string.chat_settings_default_effort, ChatWords.effort(defaultEffort.value))
-            } else {
-                null
-            },
         )
         if (picksEffort) {
             AmuxSegmentedChoice(

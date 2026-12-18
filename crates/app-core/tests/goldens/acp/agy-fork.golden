@@ -27,9 +27,10 @@
   effort  medium
   effort  high
   effort  xhigh
-  permission* "default" "Default" normal
+  permission* "default" "Ask" normal
   permission  "accept-edits" "Accept edits"
   permission  "auto" "Auto"
+  permission  "yolo" "Yolo" never_asks
   mode* "default" "Normal" normal
   mode  "plan" "Plan"
   changes: model effort permission mode

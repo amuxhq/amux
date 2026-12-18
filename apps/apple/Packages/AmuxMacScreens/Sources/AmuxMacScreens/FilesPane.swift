@@ -630,7 +630,7 @@ private struct FileBody: View {
                     reading
                 }
             case .picture(let content, _):
-                if let bytes = desk.blob(content), let image = NSImage(data: bytes) {
+                if let bytes = desk.file(content)?.bytes(), let image = NSImage(data: bytes) {
                     ScrollView {
                         Image(nsImage: image)
                             .resizable()

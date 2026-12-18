@@ -356,6 +356,7 @@ impl KeptPage {
             copied: Some(wire::AgentSettings {
                 model: page.copied.0.clone(),
                 effort: page.copied.1.clone(),
+                permission: page.copied.2.clone(),
                 ..wire::AgentSettings::default()
             }),
             new_workspace: page.new_workspace,
@@ -393,7 +394,7 @@ impl KeptPage {
                 permission: chosen.permission,
                 mode: chosen.mode,
             },
-            copied: (copied.model, copied.effort),
+            copied: (copied.model, copied.effort, copied.permission),
             new_workspace: self.new_workspace,
             why: self.why.map(|why| match why {
                 KeptWhy::Refused(words) => WhyNot::Refused(words),

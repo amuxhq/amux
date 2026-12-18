@@ -106,11 +106,13 @@ Tap an agent to open its chat.
   Tapping an image or a file opens or shares it, and tapping a video plays it.
 - **Agent settings:** the model chip under the message box changes the
   agent's model, effort, permission or mode, wherever that agent allows it.
-  The newest version of each model is listed first, with the agent's own
-  default marked **Default**; older versions the agent still offers are under
-  **Older models**. Planning is a mode, beside the permission: for Claude and Antigravity,
-  picking a permission while the agent plans stops planning, and switching
-  planning off goes back to the permission it planned under.
+  The newest version of each model is listed first; older versions the agent
+  still offers are under **Older models**. Every agent also offers **Yolo**,
+  which runs it without asking for permission, and the permission you pick is
+  remembered for later agents of that kind. Planning is a mode, beside the
+  permission: for Claude and Antigravity, picking a permission while the agent
+  plans stops planning, and switching planning off goes back to the permission
+  it planned under.
 - **Finished turns:** each finished turn folds to your message, any messages
   you sent while it worked, one line saying how it went and the agent's last
   reply. The line reads **Worked for 1m 31s**, **Stopped after 40s**,

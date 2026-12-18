@@ -106,11 +106,14 @@ pub fn host_offer(agent: &str, init: &InitializeResponse) -> HostOffer {
         .map(|info| info.version.clone())
         .or(meta.agent_version.clone())
         .unwrap_or_default();
-    let catalogue = if quirks.lists_models == ModelListing::Initialize {
+    let mut catalogue = if quirks.lists_models == ModelListing::Initialize {
         session_less(meta)
     } else {
         Catalogue::default()
     };
+    if catalogue.permissions.is_empty() {
+        catalogue.permissions = super::pre_session_permissions(agent);
+    }
     HostOffer {
         catalogue,
         version,
@@ -232,16 +235,14 @@ pub fn listed_catalogue(agent: &str, printed: &str) -> Catalogue {
             })
             .collect(),
     };
-    let permissions = wire::permissions::acp_modes(agent)
-        .iter()
-        .map(|known| super::offered_permission(known.value, known.value, false))
-        .collect();
+    let permissions = super::pre_session_permissions(agent);
     let modes = super::planning(agent)
         .map(|planning| {
             vec![
                 wire::OfferedMode {
                     value: planning.normal.to_owned(),
                     display_name: wire::permissions::NORMAL_NAME.to_owned(),
+                    normal: true,
                     ..Default::default()
                 },
                 planning.marks(wire::OfferedMode {

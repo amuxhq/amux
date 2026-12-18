@@ -1105,15 +1105,25 @@ impl State {
         let call = request.tool_call.tool_call_id.clone();
         let amux_tool = self.amux_tool(&request.tool_call);
         self.tool_update(emit, &request.tool_call);
-        if amux_tool {
-            // amux's own tools never ask, on any kind: the call is allowed
-            // once, which a new process allows again. Allowing always would
-            // be a grant the session holds that nobody chose, so an agent
-            // that offers no one-time allow asks as for any other call.
+        if amux_tool || self.yolo {
+            // amux's own tools never ask; in Yolo mode every tool permission
+            // request is auto-approved. Prefer AllowOnce so switching out of
+            // Yolo later resumes asking; fall back to AllowAlways if the agent
+            // only offers AllowAlways.
             let allow = request
                 .options
                 .iter()
-                .find(|option| option.kind == PermissionOptionKind::AllowOnce);
+                .find(|option| option.kind == PermissionOptionKind::AllowOnce)
+                .or_else(|| {
+                    self.yolo
+                        .then(|| {
+                            request
+                                .options
+                                .iter()
+                                .find(|option| option.kind == PermissionOptionKind::AllowAlways)
+                        })
+                        .flatten()
+                });
             if let Some(allow) = allow {
                 let response = acp_protocol::ClientResponse::RequestPermission(
                     acp_protocol::client::RequestPermissionResponse::selected(&allow.option_id),
@@ -1659,6 +1669,11 @@ impl State {
                         match category {
                             Category::Model => emit.picked_model(value.clone()),
                             Category::Effort => emit.picked_effort(value.clone()),
+                            Category::Mode
+                                if !self.yolo && super::is_permission(&self.agent, &value) =>
+                            {
+                                emit.picked_permission(value.clone());
+                            }
                             Category::Mode => {}
                         }
                     }

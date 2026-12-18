@@ -52,7 +52,7 @@ pub const PERMISSIONS: [NamedPermission; 4] = [
         never_asks: true,
         ..named(
             "full-access",
-            "Full access",
+            crate::permissions::YOLO_NAME,
             "never",
             "danger-full-access",
             "user",

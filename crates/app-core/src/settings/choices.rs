@@ -517,12 +517,28 @@ pub fn new_agent_settings(catalogue: &wire::Catalogue, chosen: &NewAgentChoices)
     );
     let model_value = model.map(|model| model.value.as_str());
     let offered = |permission: &wire::OfferedPermission| takes(&permission.models, model_value);
-    let starting_permission = starting.permission.as_deref().filter(|value| {
-        catalogue
-            .permissions
-            .iter()
-            .any(|permission| permission.value == *value && offered(permission))
-    });
+    let starting_permission = starting
+        .permission
+        .as_deref()
+        .filter(|value| {
+            catalogue
+                .permissions
+                .iter()
+                .any(|permission| permission.value == *value && offered(permission))
+        })
+        .or_else(|| {
+            catalogue
+                .permissions
+                .iter()
+                .find(|permission| permission.normal && offered(permission))
+                .or_else(|| {
+                    catalogue
+                        .permissions
+                        .iter()
+                        .find(|permission| offered(permission))
+                })
+                .map(|permission| permission.value.as_str())
+        });
     let mut permissions = permission_choices(
         catalogue
             .permissions
@@ -545,6 +561,7 @@ pub fn new_agent_settings(catalogue: &wire::Catalogue, chosen: &NewAgentChoices)
             .modes
             .iter()
             .find(|mode| mode.normal)
+            .or_else(|| catalogue.modes.first())
             .map(|mode| mode.value.as_str())
     });
     let modes = mode_choices(catalogue.modes.iter(), mode);

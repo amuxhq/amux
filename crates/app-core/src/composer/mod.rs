@@ -114,6 +114,16 @@ pub enum Notice {
     NotRestarted(String),
 }
 
+impl Composer {
+    /// Bytes of an attachment currently held in the composer draft or in a
+    /// waiting parcel for a starting agent, by hash.
+    pub fn blob(&self, hash: &[u8]) -> Option<std::sync::Arc<[u8]>> {
+        self.message
+            .blob(hash)
+            .or_else(|| self.parcels.iter().find_map(|p| p.message.blob(hash)))
+    }
+}
+
 /// Review comments waiting to go with the next message.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Comments {

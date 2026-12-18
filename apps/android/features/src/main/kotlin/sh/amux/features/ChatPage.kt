@@ -55,6 +55,7 @@ import kotlinx.coroutines.flow.filter
 import sh.amux.appcore.Act
 import sh.amux.appcore.FeedAct
 import sh.amux.appcore.Offer
+import sh.amux.appcore.OfferView
 import sh.amux.appcore.ReviewQuestion
 import sh.amux.appcore.Tool
 import sh.amux.core.mirror.ChatMirror
@@ -441,12 +442,23 @@ private fun ChatFeed(
         )
     }
 
+    val landings by remember(chat) {
+        derivedStateOf {
+            chat.composer.value.underway
+                .filter { it.prompt.lands == Lands.FEED && it.discard is OfferView.Hidden }
+                .map { it.prompt }
+        }
+    }
+
     // Following: each row that comes, or grows, keeps the newest in view,
     // unless the reader has the list in hand.
     LaunchedEffect(listState) {
-        snapshotFlow { rows.size to rows.lastOrNull() }
-            .filter { chat.feed.value.following && rows.isNotEmpty() && !listState.isScrollInProgress }
-            .collect { listState.scrollToItem(rows.lastIndex, Int.MAX_VALUE) }
+        snapshotFlow { Triple(rows.size, rows.lastOrNull(), landings.size) }
+            .filter { chat.feed.value.following && (rows.isNotEmpty() || landings.isNotEmpty()) && !listState.isScrollInProgress }
+            .collect {
+                val last = (rows.size + landings.size - 1).coerceAtLeast(0)
+                listState.scrollToItem(last, Int.MAX_VALUE)
+            }
     }
     // A list made anew opens where the reader left the chat, else at its
     // newest row, which the core is told it now follows.
@@ -497,7 +509,7 @@ private fun ChatFeed(
         if (feed.older == Older.LOADING || feed.loading) {
             item(key = "chat-loading") { FeedNotice(stringResource(R.string.chat_paging_loading), ChatScreenTags.PAGING) }
         }
-        if (rows.isEmpty() && !feed.nothingYet && !feed.loading) {
+        if (rows.isEmpty() && landings.isEmpty() && !feed.nothingYet && !feed.loading) {
             val awayPair: Pair<String, AwayReason>? = when (val problem = feed.problem) {
                 is ChatProblem.HostAway -> (problem.host ?: host) to problem.away
                 is ChatProblem.ExitedAway -> (problem.host ?: host) to problem.away
@@ -510,7 +522,7 @@ private fun ChatFeed(
                 }
             }
         }
-        if (feed.nothingYet && chat.composer.value.underway.none { it.prompt.lands == Lands.FEED }) {
+        if (feed.nothingYet && landings.isEmpty()) {
             item(key = "chat-empty-notice") {
                 TranscriptNoticeRow(text = stringResource(R.string.chat_empty), tag = ChatScreenTags.EMPTY)
             }
@@ -538,6 +550,42 @@ private fun ChatFeed(
                     callbacks = callbacks,
                     roomAbove = roomAbove,
                 )
+            }
+        }
+        itemsIndexed(
+            items = landings,
+            key = { index, prompt -> "landing:$index:${prompt.inputId}" },
+            contentType = { _, _ -> "landing" },
+        ) { index, prompt ->
+            val stateText = remember(prompt.underway, host) {
+                ChatWords.underway(prompt.underway, host = host)
+            }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag(ChatScreenTags.landing(index)),
+                horizontalAlignment = Alignment.End,
+            ) {
+                CompositionLocalProvider(LocalOpenFile provides callbacks.onOpenFile) {
+                    PromptBubbleRow(
+                        parts = prompt.text,
+                        steered = false,
+                        expanded = false,
+                        onToggleExpand = null,
+                        imageBytes = imageBytes,
+                        onOpenAttachment = callbacks.onOpenAttachment,
+                        onOpenLink = callbacks.onOpenLink,
+                        onCopyCode = callbacks.onCopyCode,
+                    )
+                }
+                if (stateText != null) {
+                    Text(
+                        text = stateText,
+                        style = AmuxTheme.typography.caption,
+                        color = AmuxTheme.colors.inkMuted,
+                        modifier = Modifier.padding(top = Space.xs),
+                    )
+                }
             }
         }
         // Anything else the agent is doing, or why it failed, stands at the end.

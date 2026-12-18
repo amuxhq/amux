@@ -1275,17 +1275,6 @@ pub(crate) fn describe_asks(asks: &[ClaudeAsk]) -> String {
 /// allowing it.
 pub(crate) const NEVER_ASK: &str = "bypassPermissions";
 
-/// Whether launch arguments let Claude reach its never-ask permission.
-pub(crate) fn allows_never_ask(args: &[String]) -> bool {
-    args.iter().enumerate().any(|(at, arg)| {
-        arg == "--dangerously-skip-permissions"
-            || arg == "--allow-dangerously-skip-permissions"
-            || arg == "--permission-mode=bypassPermissions"
-            || (arg == "--permission-mode"
-                && args.get(at + 1).is_some_and(|mode| mode == NEVER_ASK))
-    })
-}
-
 /// The value of `--flag value` or `--flag=value` in launch arguments. A
 /// flag given more than once takes its last value, as Claude's command
 /// line does: amux appends the effective model after one the person
@@ -1364,7 +1353,7 @@ pub(crate) fn permissions(
     if never_ask {
         offered.push(OfferedPermission {
             never_asks: true,
-            ..permission(NEVER_ASK, "Never ask")
+            ..permission(NEVER_ASK, wire::permissions::YOLO_NAME)
         });
     }
     offered

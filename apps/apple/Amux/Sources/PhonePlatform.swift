@@ -25,6 +25,8 @@ final class PhonePlatformImpl: PhonePlatform {
     let cloud: String
     /// Optional test hook overriding OAuth sign-in without opening a browser.
     var signInOverride: (@MainActor (String?) async -> SignInWent)?
+    /// Presents a downloaded attachment in the in-app full-screen previewer.
+    var onPreview: (@MainActor (URL) -> Void)?
     /// Frozen screenshots held by source number so ReportScreen can display
     /// them and ReadPicture can black out hidden areas before sending.
     private struct HeldPicture: Sendable {
@@ -318,7 +320,11 @@ final class PhonePlatformImpl: PhonePlatform {
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             try bytes.write(to: file)
-            shareItems([file])
+            if let onPreview {
+                onPreview(file)
+            } else {
+                shareItems([file])
+            }
         } catch {
             Self.log.error("could not show file: \(error.localizedDescription, privacy: .public)")
         }
@@ -344,12 +350,17 @@ final class PhonePlatformImpl: PhonePlatform {
                 }
             }
         case .held(let key):
-            guard let part = partFile(copy), let bytes = phone?.blob(key) else { return }
+            guard let bytes = phone?.file(key)?.bytes() else {
+                copyFailed(copy, CocoaError(.fileNoSuchFile))
+                return
+            }
+            guard let part = partFile(copy) else { return }
             keeping.async { [weak self] in
                 do { try bytes.write(to: part) } catch { Task { @MainActor in self?.copyFailed(copy, error) } }
             }
         case .save(let to):
-            guard let part = copies.removeValue(forKey: copy) else { return }
+            guard let part = partFile(copy) else { return }
+            copies.removeValue(forKey: copy)
             let target = URL(filePath: to)
             keeping.async { [weak self] in
                 do {
@@ -368,7 +379,8 @@ final class PhonePlatformImpl: PhonePlatform {
                 }
             }
         case .share(let name):
-            guard let part = copies.removeValue(forKey: copy) else { return }
+            guard let part = partFile(copy) else { return }
+            copies.removeValue(forKey: copy)
             let named = part.deletingLastPathComponent().appending(path: name)
             keeping.async { [weak self] in
                 do {

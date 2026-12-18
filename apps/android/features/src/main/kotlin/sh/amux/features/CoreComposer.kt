@@ -33,6 +33,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import java.time.Instant
 import sh.amux.appcore.Act
+import sh.amux.appcore.Lands
 import sh.amux.appcore.ComposerAct
 import sh.amux.appcore.ComposerView
 import sh.amux.appcore.Dictation
@@ -162,7 +163,7 @@ internal fun CoreComposer(
 @Composable
 private fun Waiting(composer: ComposerView, host: String, press: (Offer) -> Unit) {
     val queue = composer.queue
-    val underway = composer.underway
+    val underway = composer.underway.filter { it.prompt.lands == Lands.QUEUE || it.discard !is OfferView.Hidden }
     if (queue.isEmpty() && underway.isEmpty()) return
     AmuxChrome(modifier = Modifier.fillMaxWidth().testTag(ChatComposerTags.DOCK)) {
         Column(modifier = Modifier.fillMaxWidth()) {

@@ -102,7 +102,7 @@ struct SettingsCard: View {
         radio(
             id: "chat.settings.model.\(choice.value)",
             title: choice.displayName,
-            badge: choice.default ? String(localized: "Default") : nil,
+            badge: nil,
             detail: choice.unlisted ? String(localized: "Reported by the agent") : choice.description,
             current: choice.current, warn: false
         ) { change(.model(choice.value)) }
@@ -137,15 +137,7 @@ struct SettingsCard: View {
     @ViewBuilder
     private var efforts: some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                heading(String(localized: "EFFORT"))
-                Spacer(minLength: 6)
-                if picksEffort, let fallback = view.efforts.first(where: { $0.default }) {
-                    Text("Default \(ChatWords.effort(fallback.value))")
-                        .designFont(.caption, design)
-                        .foregroundStyle(design.inkFaint.color)
-                }
-            }
+            heading(String(localized: "EFFORT"))
             if picksEffort {
                 EffortAxis(efforts: view.efforts) { change(.effort($0)) }
             } else {

@@ -288,6 +288,7 @@ private struct Welcome: View {
     let welcome: SetupWelcome
     let profile: ByteKey
     @Environment(\.desk) private var desk
+    @Environment(\.openURL) private var openURL
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -312,7 +313,7 @@ private struct Welcome: View {
             HStack(spacing: 4) {
                 Note("amux counts how it’s used, never what you write.")
                 if let page = URL(string: "https://amux.sh/docs/understand/what-amux-sends") {
-                    InlineLink("What amux sends") { NSWorkspace.shared.open(page) }.font(.ui(.meta))
+                    InlineLink("What amux sends") { openURL(page) }.font(.ui(.meta))
                 }
             }
             .padding(.leading, 24)
@@ -324,6 +325,7 @@ private struct Welcome: View {
 /// One agent program, and whether an agent of it can start here.
 private struct ReadyRow: View {
     let agent: SetupReadiness
+    @Environment(\.openURL) private var openURL
 
     var body: some View {
         HStack(spacing: 12) {
@@ -359,7 +361,7 @@ private struct ReadyRow: View {
                 Text("Not installed").foregroundStyle(Palette.textTertiary)
                 if let url = URL(string: url), !url.absoluteString.isEmpty {
                     Text(" · ").foregroundStyle(Palette.textTertiary)
-                    InlineLink("Install…") { NSWorkspace.shared.open(url) }
+                    InlineLink("Install…") { openURL(url) }
                 }
             }
         case .signedOut(let hint):

@@ -328,6 +328,7 @@ final class DeskWiringTests: XCTestCase {
 
             try host.clickInteractiveViews()
             XCTAssertTrue(host.sent.contains(nextIntent), "Get Started did not send \(nextIntent): \(host.sent)")
+            XCTAssertFalse(host.openedURLs.isEmpty, "Welcome links should route through OpenURLAction, not NSWorkspace")
         }
 
         // Pair step: "Not now".
@@ -403,6 +404,7 @@ final class DeskWiringTests: XCTestCase {
 private final class HostWindow {
     let window: NSWindow
     var sent: [DeskIntent] = []
+    var openedURLs: [URL] = []
     private let held: Held?
 
     init(size: CGSize, held: Held? = nil) {
@@ -440,7 +442,11 @@ private final class HostWindow {
         let hosting = NSHostingView(
             rootView: rootView
                 .frame(width: window.frame.width, height: window.frame.height)
-                .environment(\.desk, doing))
+                .environment(\.desk, doing)
+                .environment(\.openURL, OpenURLAction { [weak self] url in
+                    self?.openedURLs.append(url)
+                    return .handled
+                }))
         hosting.frame = CGRect(origin: .zero, size: window.frame.size)
         window.contentView = hosting
         window.orderBack(nil)

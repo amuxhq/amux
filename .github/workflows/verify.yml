@@ -259,27 +259,7 @@ jobs:
             T0=$(date +%s)
             scripts/buck2 kill
             targets=$(scripts/buck2 uquery "attrfilter(labels, platform, //crates/...)")
-            runtime_deps=$(scripts/py -c "
-import json, re, subprocess
-raw = subprocess.check_output([
-    \"scripts/buck2\", \"uquery\", \"--output-attribute=^env\$\",
-    \"attrfilter(labels, platform, //crates/...)\",
-], text=True)
-locs = sorted(set(re.findall(r\"\\$\\(location ([^)]+)\\)\", raw)))
-out = []
-if locs:
-    expr = \"set(\" + \" \".join(locs) + \")\"
-    bins_map = json.loads(subprocess.check_output([
-        \"scripts/buck2\", \"uquery\", \"--output-attribute=^binaries\$\", expr,
-    ], text=True))
-    for t in locs:
-        entry = bins_map.get(t, {})
-        if \"binaries\" in entry:
-            out.extend(entry[\"binaries\"].values())
-        else:
-            out.append(t)
-print(\"\\n\".join(sorted(set(out))))
-")
+            runtime_deps=$(scripts/py scripts/forge.py platform-runtime-deps)
             # shellcheck disable=SC2086
             scripts/buck2 build --materializations none \
               --target-platforms root//build/platforms:windows-testing-dev \

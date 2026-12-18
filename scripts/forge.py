@@ -29,6 +29,7 @@ import argparse
 import json
 import os
 import plistlib
+import re
 import shutil
 import socket
 import subprocess
@@ -386,11 +387,49 @@ WantedBy=multi-user.target
 """
 
 
+def platform_runtime_deps() -> list[str]:
+    """Lists every binary target referenced in `env` by `platform`-labelled tests,
+    expanding `amux_binaries` groups to their underlying cross-compilable binaries."""
+    buck2 = str(ROOT / "scripts/buck2")
+    raw = subprocess.check_output(
+        [buck2, "uquery", "--output-attribute=^env$", "attrfilter(labels, platform, //crates/...)"],
+        text=True,
+    )
+    locs = sorted(set(re.findall(r"\$\(location ([^)]+)\)", raw)))
+    if not locs:
+        return []
+    expr = "set(" + " ".join(locs) + ")"
+    bins_map = json.loads(
+        subprocess.check_output(
+            [buck2, "uquery", "--output-attribute=^binaries$", expr],
+            text=True,
+        )
+    )
+    out: list[str] = []
+    for target in locs:
+        entry = bins_map.get(target, {})
+        if "binaries" in entry:
+            out.extend(entry["binaries"].values())
+        else:
+            out.append(target)
+    return sorted(set(out))
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument(
         "command",
-        choices=["install", "uninstall", "status", "run", "ci-macos", "ci-windows", "set-env", "systemd-unit"],
+        choices=[
+            "install",
+            "uninstall",
+            "status",
+            "run",
+            "ci-macos",
+            "ci-windows",
+            "set-env",
+            "systemd-unit",
+            "platform-runtime-deps",
+        ],
     )
     parser.add_argument("args", nargs="*", help="Command-specific positional arguments (DIR, KEY=VALUE...)")
     parser.add_argument("--binary", type=Path, default=None, help="Path to the forge binary")
@@ -406,6 +445,11 @@ def main() -> None:
         help="systemd-unit: PATH injected into Linux actions",
     )
     ns = parser.parse_args()
+
+    if ns.command == "platform-runtime-deps":
+        for target in platform_runtime_deps():
+            print(target)
+        return
 
     if ns.command == "systemd-unit":
         print(

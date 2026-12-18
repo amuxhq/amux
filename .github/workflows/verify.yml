@@ -32,9 +32,7 @@ env:
 jobs:
   mac:
     name: macOS
-    if: >-
-      inputs.jobs == 'all'
-      || contains(format(',{0},', replace(inputs.jobs, ' ', '')), ',mac,')
+    if: inputs.jobs == 'all' || contains(inputs.jobs, 'mac')
     runs-on: ${{ format('{0}{1}', vars.MACOS_RUNNER || 'blacksmith-6vcpu-macos-27', inputs.scheduled == true && startsWith(vars.MACOS_RUNNER || 'blacksmith-6vcpu-macos-27', 'blacksmith-') && ';scheduling=flex' || '') }}
     timeout-minutes: 90
     env:
@@ -118,9 +116,7 @@ jobs:
 
   iphone:
     name: iPhone
-    if: >-
-      inputs.jobs == 'all'
-      || contains(format(',{0},', replace(inputs.jobs, ' ', '')), ',iphone,')
+    if: inputs.jobs == 'all' || contains(inputs.jobs, 'iphone')
     runs-on: ${{ format('{0}{1}', vars.MACOS_RUNNER || 'blacksmith-6vcpu-macos-27', inputs.scheduled == true && startsWith(vars.MACOS_RUNNER || 'blacksmith-6vcpu-macos-27', 'blacksmith-') && ';scheduling=flex' || '') }}
     timeout-minutes: 100
     env:
@@ -227,9 +223,7 @@ jobs:
 
   windows-build:
     name: Windows (build)
-    if: >-
-      inputs.jobs == 'all'
-      || contains(format(',{0},', replace(inputs.jobs, ' ', '')), ',windows,')
+    if: inputs.jobs == 'all' || contains(inputs.jobs, 'windows')
     runs-on: [self-hosted, linux, nova]
     timeout-minutes: 45
     env:

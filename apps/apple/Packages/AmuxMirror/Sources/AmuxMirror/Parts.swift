@@ -27,4 +27,9 @@ public final class Parts<Whole>: Observable {
             whole[keyPath: part] = now
         }
     }
+
+    func setIfChanged<Part: Equatable>(_ part: WritableKeyPath<Whole, Part>, _ now: Part) {
+        guard whole[keyPath: part] != now else { return }
+        set(part, now)
+    }
 }

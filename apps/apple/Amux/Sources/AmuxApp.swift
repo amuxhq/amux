@@ -18,6 +18,9 @@ struct AmuxApp: App {
         DoorServer.freshStartIfRequested()
         DoorServer.startIfRequested()
         #endif
+        if Self.drawsItsOwnRoot {
+            AppDelegate.prestart()
+        }
     }
 
     var body: some Scene {
@@ -49,10 +52,22 @@ struct AmuxApp: App {
 @MainActor
 final class AppDelegate: NSObject, UIApplicationDelegate, ObservableObject,
     UNUserNotificationCenterDelegate {
-    lazy var host: PhoneHost = makeHost()
+    private static var prestarted: PhoneHost?
+
+    static func prestart() {
+        if prestarted == nil { prestarted = makeHost() }
+    }
+
+    lazy var host: PhoneHost = {
+        if let prestarted = Self.prestarted {
+            Self.prestarted = nil
+            return prestarted
+        }
+        return Self.makeHost()
+    }()
     private var suspendTime = UIBackgroundTaskIdentifier.invalid
 
-    private func makeHost() -> PhoneHost {
+    private static func makeHost() -> PhoneHost {
         #if AMUX_DEBUG_TOOLS
         return PhoneHost(options: DoorHost.shared.launchOptions())
         #else

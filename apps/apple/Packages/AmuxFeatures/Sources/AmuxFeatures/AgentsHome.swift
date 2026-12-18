@@ -35,9 +35,15 @@ public struct AgentsHome: View {
     @State private var searchRev: UInt64?
     @State private var dismissed: Set<String> = []
     @State private var discs = AccountDiscs()
-    /// Rows frozen while a pushed page covers the fleet, so streaming into an
-    /// open chat does not redraw the list underneath it.
-    @State private var coveredRows: [AgentRow]?
+    /// Non-observable cache of fleet rows while a pushed page covers the fleet,
+    /// so `onDisappear` never triggers a SwiftUI invalidation and streaming into
+    /// an open chat does not redraw the list underneath it.
+    private final class FrozenRows {
+        var covered = false
+        var rows: [AgentRow] = []
+    }
+    @State private var frozen = FrozenRows()
+    @State private var resumeTick = 0
 
     public init(mirror: PhoneMirror, scope: HomeScope = .fleet) {
         self.mirror = mirror
@@ -45,9 +51,18 @@ public struct AgentsHome: View {
     }
 
     public var body: some View {
+        let _ = resumeTick
         let pages = mirror.shared.pages
         let list = pages.fleet
-        let rows = coveredRows ?? mirror.shared.agents
+        let rows: [AgentRow] = if frozen.covered {
+            frozen.rows
+        } else {
+            {
+                let live = mirror.shared.agents
+                frozen.rows = live
+                return live
+            }()
+        }
         let accounts = pages.accounts
         let account = pages.account
         let devices = pages.devices
@@ -136,8 +151,11 @@ public struct AgentsHome: View {
         // VoiceOver and for anything driving the app alike.
         .accessibilityElement(children: .contain)
         .identified(scope == .fleet ? "home" : "settled", value: gateValue(account))
-        .onAppear { coveredRows = nil }
-        .onDisappear { coveredRows = mirror.shared.agents }
+        .onAppear {
+            frozen.covered = false
+            if frozen.rows != mirror.shared.agents { resumeTick += 1 }
+        }
+        .onDisappear { frozen.covered = true }
     }
 
     private func gateValue(_ account: AmuxAppCore.AccountView?) -> String {

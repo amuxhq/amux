@@ -68,13 +68,11 @@ public struct PhoneShell: View {
         ZStack {
             CoreStack(
                 place: tab,
-                title: tabTitle(tab),
+                title: Self.tabTitle(tab),
                 path: pathBinding,
-                root: tabs.page()
+                root: PhoneTabs(mirror: mirror)
             ) { item in
-                pageView(for: item)
-                    .tint(design.accentColor)
-                    .page()
+                PhoneStackPage(mirror: mirror, item: item)
             }
             .ignoresSafeArea()
             .surface()
@@ -107,230 +105,10 @@ public struct PhoneShell: View {
         return result
     }
 
-    // MARK: - Tabs
-
-    private var tabs: some View {
-        let selection = Binding<AmuxAppCore.Tab>(
-            get: { frame.tab },
-            set: { next in
-                if let tab = frame.tabs.first(where: { $0.tab == next }) {
-                    phone.press(tab.select)
-                } else {
-                    phone.send(.tab(next))
-                }
-            }
-        )
-        let agentsNeedYou = (pages.fleet?.needYou ?? 0) > 0
-        let devicesNew = pages.devicesAround.new
-
-        return TabView(selection: selection) {
-            SwiftUI.Tab(value: AmuxAppCore.Tab.agents) {
-                NavigationStack {
-                    AgentsHome(mirror: mirror, scope: .fleet)
-                }
-                .tint(design.accentColor)
-            } label: {
-                tabLabel(.agents, dot: agentsNeedYou)
-            }
-            .accessibilityValue(agentsNeedYou ? Text("Needs you") : Text(verbatim: ""))
-
-            SwiftUI.Tab(value: AmuxAppCore.Tab.devices) {
-                NavigationStack {
-                    HostsTab(mirror: mirror)
-                        .navigationDestination(
-                            item: Binding<ByteKey?>(
-                                get: { pages.devices?.open },
-                                set: { next in
-                                    if next == nil, let devices = pages.devices {
-                                        phone.press(devices.addDevice)
-                                    }
-                                }
-                            )
-                        ) { host in
-                            HostPage(mirror: mirror, host: host) {
-                                if let devices = pages.devices {
-                                    phone.press(devices.addDevice)
-                                }
-                            }
-                        }
-                }
-                .tint(design.accentColor)
-            } label: {
-                tabLabel(.devices, dot: devicesNew)
-            }
-            .accessibilityValue(devicesNew ? Text("New") : Text(verbatim: ""))
-        }
-        .overlay {
-            if frame.tab == .agents, frame.offers.newAgent.intent != nil, hasPairedDevice {
-                NewAgentButton { phone.press(frame.offers.newAgent) }
-            }
-        }
-        .tint(design.ink.color)
-    }
-
-    private var hasPairedDevice: Bool {
-        switch pages.fleet?.nothing {
-        case .none(let paired)?: paired
-        case .unknown?: false
-        case .noneFound?, nil: pages.fleet != nil
-        }
-    }
-
-    private func tabTitle(_ tab: AmuxAppCore.Tab) -> String {
+    fileprivate static func tabTitle(_ tab: AmuxAppCore.Tab) -> String {
         switch tab {
         case .agents: String(localized: "Agents")
         case .devices: String(localized: "Devices")
-        }
-    }
-
-    private func tabIcon(_ tab: AmuxAppCore.Tab) -> AmuxIcon {
-        switch tab {
-        case .agents: .home
-        case .devices: .devices
-        }
-    }
-
-    private func tabLabel(_ tab: AmuxAppCore.Tab, dot: Bool) -> some View {
-        let solid = frame.tab == tab
-        let icon = tabIcon(tab)
-        return Label {
-            Text(tabTitle(tab))
-        } icon: {
-            if dot { dotted(icon, solid: solid) } else { icon.image(size: 26, solid: solid) }
-        }
-    }
-
-    private func dotted(_ icon: AmuxIcon, solid: Bool) -> Image {
-        let drawn = icon.image(size: 26, solid: solid)
-            .foregroundStyle(design.ink.color)
-            .padding(.horizontal, 5)
-            .overlay(alignment: .topTrailing) { NeedsYouDot() }
-            .environment(\.design, design)
-            .environment(\.colorScheme, scheme)
-        let renderer = ImageRenderer(content: drawn)
-        renderer.scale = AmuxIcon.pixelsPerPoint
-        return Image(uiImage: (renderer.uiImage ?? UIImage()).withRenderingMode(.alwaysOriginal))
-    }
-
-    // MARK: - Stack pages
-
-    @ViewBuilder
-    private func pageView(for item: StackPage) -> some View {
-        let leave: @MainActor () -> Void = { phone.send(.leave(item.id)) }
-        switch item.page {
-        case .chat(let chatId), .message(let chatId):
-            CoreChatHost(mirror: mirror, id: chatId, back: leave)
-        case .tool(let chatId, let tool):
-            toolPage(chatId: chatId, tool: tool, back: leave)
-        case .deviceFiles(let of, let tool):
-            deviceFilesPage(of: of, tool: tool, back: leave)
-        case .settled:
-            AgentsHome(mirror: mirror, scope: .closed)
-        case .usage:
-            if let usage = pages.usage {
-                CoreUsagePage(usagePage: usage)
-            } else {
-                PagePlaceholder(.waiting(String(localized: "Reading usage")), identifier: "usage")
-            }
-        case .pro:
-            if let pro = pages.pro {
-                Paywall(pro: pro, close: leave)
-            } else {
-                PagePlaceholder(.waiting(String(localized: "Loading Pro")), identifier: "paywall")
-            }
-        case .newAgent:
-            if let page = pages.newAgent {
-                NewAgent(page: page, close: leave)
-            } else {
-                PagePlaceholder(.waiting(String(localized: "Starting agent")), identifier: "new-agent")
-            }
-        case .settings:
-            if let accounts = pages.accounts {
-                YouScreen(
-                    accounts: accounts,
-                    offers: frame.offers,
-                    account: pages.account,
-                    settings: pages.settings,
-                    appearance: pages.appearance,
-                    notifications: pages.notifications,
-                    export: pages.export,
-                    close: leave
-                )
-            } else {
-                PagePlaceholder(.waiting(String(localized: "Loading settings")), identifier: "settings")
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func toolPage(chatId: ChatId, tool: Tool, back: @escaping @MainActor () -> Void) -> some View {
-        let chat = mirror.chat(chatId)
-        let device = chat?.parts.agent.card?.host ?? ""
-        let branch = chat?.parts.agent.card?.branch
-        switch tool {
-        case .card:
-            CoreChatHost(mirror: mirror, id: chatId, back: back)
-        case .review:
-            if let chat {
-                ReviewScreen(chat: chat, id: chatId, back: back)
-            } else {
-                PagePlaceholder(.waiting(String(localized: "Reading changes")), identifier: "review")
-            }
-        case .files:
-            CoreFolderPage(
-                files: mirror.shared.files[.agent(chatId)],
-                of: .agent(chatId),
-                asked: "",
-                subject: FilesSubject(device: device, agent: true, branch: branch)
-            )
-        case .folder(let path):
-            CoreFolderPage(
-                files: mirror.shared.files[.agent(chatId)],
-                of: .agent(chatId),
-                asked: path,
-                subject: FilesSubject(device: device, agent: true, branch: branch)
-            )
-        case .file(let fileId):
-            CoreFilePage(
-                files: mirror.shared.files[.agent(chatId)],
-                of: .agent(chatId),
-                fileId: fileId,
-                subject: FilesSubject(device: device, agent: true, branch: branch)
-            )
-        case .terminal(let viewId):
-            if let chat {
-                CoreTerminalPage(chat: chat, id: chatId, viewId: viewId, toChat: back)
-            } else {
-                PagePlaceholder(.waiting(String(localized: "Opening terminal")), identifier: "terminal")
-            }
-        case .page(let pageId):
-            if let chat {
-                CorePageView(chat: chat, id: chatId, pageId: pageId)
-            } else {
-                PagePlaceholder(.waiting(String(localized: "Opening page")), identifier: "browser")
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func deviceFilesPage(of: FilesOf, tool: Tool, back: @escaping @MainActor () -> Void) -> some View {
-        let deviceName: String = {
-            if case .device(_, let host) = of,
-               let row = pages.devices?.rows.first(where: { $0.host == host }) {
-                return row.name
-            }
-            return ""
-        }()
-        let subject = FilesSubject(device: deviceName, agent: false)
-        switch tool {
-        case .files:
-            CoreFolderPage(files: mirror.shared.files[of], of: of, asked: "", subject: subject)
-        case .folder(let path):
-            CoreFolderPage(files: mirror.shared.files[of], of: of, asked: path, subject: subject)
-        case .file(let fileId):
-            CoreFilePage(files: mirror.shared.files[of], of: of, fileId: fileId, subject: subject)
-        default:
-            PagePlaceholder(.waiting(String(localized: "Reading files")), identifier: "folder")
         }
     }
 
@@ -593,6 +371,260 @@ private struct CoreChatHost: View {
                 let picked = phone.picked.bytes(converted.data, name: converted.name, mime: converted.mime)
                 phone.act(.composer(id, .write(.attach(files: [picked], at: nil))))
             }
+        }
+    }
+}
+
+/// Isolated `Equatable` root view for `CoreStack` so pushing or popping pages
+/// on `frame.stack` does not reassign `root.rootView` or re-diff `AgentsHome`.
+private struct PhoneTabs: View, Equatable {
+    @Environment(\.design) private var design
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.phone) private var phone
+    let mirror: PhoneMirror
+
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.mirror === rhs.mirror
+    }
+
+    private var frame: Parts<PhoneFrame> { mirror.frame }
+    private var pages: Parts<Pages> { mirror.shared.pages }
+
+    var body: some View {
+        let selection = Binding<AmuxAppCore.Tab>(
+            get: { frame.tab },
+            set: { next in
+                if let tab = frame.tabs.first(where: { $0.tab == next }) {
+                    phone.press(tab.select)
+                } else {
+                    phone.send(.tab(next))
+                }
+            }
+        )
+        let agentsNeedYou = (pages.fleet?.needYou ?? 0) > 0
+        let devicesNew = pages.devicesAround.new
+
+        TabView(selection: selection) {
+            SwiftUI.Tab(value: AmuxAppCore.Tab.agents) {
+                NavigationStack {
+                    AgentsHome(mirror: mirror, scope: .fleet)
+                }
+                .tint(design.accentColor)
+            } label: {
+                tabLabel(.agents, dot: agentsNeedYou)
+            }
+            .accessibilityValue(agentsNeedYou ? Text("Needs you") : Text(verbatim: ""))
+
+            SwiftUI.Tab(value: AmuxAppCore.Tab.devices) {
+                NavigationStack {
+                    HostsTab(mirror: mirror)
+                        .navigationDestination(
+                            item: Binding<ByteKey?>(
+                                get: { pages.devices?.open },
+                                set: { next in
+                                    if next == nil, let devices = pages.devices {
+                                        phone.press(devices.addDevice)
+                                    }
+                                }
+                            )
+                        ) { host in
+                            HostPage(mirror: mirror, host: host) {
+                                if let devices = pages.devices {
+                                    phone.press(devices.addDevice)
+                                }
+                            }
+                        }
+                }
+                .tint(design.accentColor)
+            } label: {
+                tabLabel(.devices, dot: devicesNew)
+            }
+            .accessibilityValue(devicesNew ? Text("New") : Text(verbatim: ""))
+        }
+        .overlay {
+            if frame.tab == .agents, frame.offers.newAgent.intent != nil, hasPairedDevice {
+                NewAgentButton { phone.press(frame.offers.newAgent) }
+            }
+        }
+        .tint(design.ink.color)
+        .page()
+    }
+
+    private var hasPairedDevice: Bool {
+        switch pages.fleet?.nothing {
+        case .none(let paired)?: paired
+        case .unknown?: false
+        case .noneFound?, nil: pages.fleet != nil
+        }
+    }
+
+    private func tabIcon(_ tab: AmuxAppCore.Tab) -> AmuxIcon {
+        switch tab {
+        case .agents: .home
+        case .devices: .devices
+        }
+    }
+
+    private func tabLabel(_ tab: AmuxAppCore.Tab, dot: Bool) -> some View {
+        let solid = frame.tab == tab
+        let icon = tabIcon(tab)
+        return Label {
+            Text(PhoneShell.tabTitle(tab))
+        } icon: {
+            if dot { dotted(icon, solid: solid) } else { icon.image(size: 26, solid: solid) }
+        }
+    }
+
+    private func dotted(_ icon: AmuxIcon, solid: Bool) -> Image {
+        let drawn = icon.image(size: 26, solid: solid)
+            .foregroundStyle(design.ink.color)
+            .padding(.horizontal, 5)
+            .overlay(alignment: .topTrailing) { NeedsYouDot() }
+            .environment(\.design, design)
+            .environment(\.colorScheme, scheme)
+        let renderer = ImageRenderer(content: drawn)
+        renderer.scale = AmuxIcon.pixelsPerPoint
+        return Image(uiImage: (renderer.uiImage ?? UIImage()).withRenderingMode(.alwaysOriginal))
+    }
+}
+
+/// Isolated `Equatable` stack page host for `CoreStack` so pages beneath a new
+/// push are not reassigned `hosting.rootView` when the stack changes.
+private struct PhoneStackPage: View, Equatable {
+    @Environment(\.design) private var design
+    @Environment(\.phone) private var phone
+    let mirror: PhoneMirror
+    let item: StackPage
+
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.mirror === rhs.mirror && lhs.item == rhs.item
+    }
+
+    private var frame: Parts<PhoneFrame> { mirror.frame }
+    private var pages: Parts<Pages> { mirror.shared.pages }
+
+    var body: some View {
+        content
+            .tint(design.accentColor)
+            .page()
+    }
+
+    @ViewBuilder private var content: some View {
+        let leave: @MainActor () -> Void = { phone.send(.leave(item.id)) }
+        switch item.page {
+        case .chat(let chatId), .message(let chatId):
+            CoreChatHost(mirror: mirror, id: chatId, back: leave)
+        case .tool(let chatId, let tool):
+            toolPage(chatId: chatId, tool: tool, back: leave)
+        case .deviceFiles(let of, let tool):
+            deviceFilesPage(of: of, tool: tool, back: leave)
+        case .settled:
+            AgentsHome(mirror: mirror, scope: .closed)
+        case .usage:
+            if let usage = pages.usage {
+                CoreUsagePage(usagePage: usage)
+            } else {
+                PagePlaceholder(.waiting(String(localized: "Reading usage")), identifier: "usage")
+            }
+        case .pro:
+            if let pro = pages.pro {
+                Paywall(pro: pro, close: leave)
+            } else {
+                PagePlaceholder(.waiting(String(localized: "Loading Pro")), identifier: "paywall")
+            }
+        case .newAgent:
+            if let page = pages.newAgent {
+                NewAgent(page: page, close: leave)
+            } else {
+                PagePlaceholder(.waiting(String(localized: "Starting agent")), identifier: "new-agent")
+            }
+        case .settings:
+            if let accounts = pages.accounts {
+                YouScreen(
+                    accounts: accounts,
+                    offers: frame.offers,
+                    account: pages.account,
+                    settings: pages.settings,
+                    appearance: pages.appearance,
+                    notifications: pages.notifications,
+                    export: pages.export,
+                    close: leave
+                )
+            } else {
+                PagePlaceholder(.waiting(String(localized: "Loading settings")), identifier: "settings")
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func toolPage(chatId: ChatId, tool: Tool, back: @escaping @MainActor () -> Void) -> some View {
+        let chat = mirror.chat(chatId)
+        let device = chat?.parts.agent.card?.host ?? ""
+        let branch = chat?.parts.agent.card?.branch
+        switch tool {
+        case .card:
+            CoreChatHost(mirror: mirror, id: chatId, back: back)
+        case .review:
+            if let chat {
+                ReviewScreen(chat: chat, id: chatId, back: back)
+            } else {
+                PagePlaceholder(.waiting(String(localized: "Reading changes")), identifier: "review")
+            }
+        case .files:
+            CoreFolderPage(
+                files: mirror.shared.files[.agent(chatId)],
+                of: .agent(chatId),
+                asked: "",
+                subject: FilesSubject(device: device, agent: true, branch: branch)
+            )
+        case .folder(let path):
+            CoreFolderPage(
+                files: mirror.shared.files[.agent(chatId)],
+                of: .agent(chatId),
+                asked: path,
+                subject: FilesSubject(device: device, agent: true, branch: branch)
+            )
+        case .file(let fileId):
+            CoreFilePage(
+                files: mirror.shared.files[.agent(chatId)],
+                of: .agent(chatId),
+                fileId: fileId,
+                subject: FilesSubject(device: device, agent: true, branch: branch)
+            )
+        case .terminal(let viewId):
+            if let chat {
+                CoreTerminalPage(chat: chat, id: chatId, viewId: viewId, toChat: back)
+            } else {
+                PagePlaceholder(.waiting(String(localized: "Opening terminal")), identifier: "terminal")
+            }
+        case .page(let pageId):
+            if let chat {
+                CorePageView(chat: chat, id: chatId, pageId: pageId)
+            } else {
+                PagePlaceholder(.waiting(String(localized: "Opening page")), identifier: "browser")
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func deviceFilesPage(of: FilesOf, tool: Tool, back: @escaping @MainActor () -> Void) -> some View {
+        let deviceName: String = {
+            if case .device(_, let host) = of,
+               let row = pages.devices?.rows.first(where: { $0.host == host }) {
+                return row.name
+            }
+            return ""
+        }()
+        let subject = FilesSubject(device: deviceName, agent: false)
+        switch tool {
+        case .files:
+            CoreFolderPage(files: mirror.shared.files[of], of: of, asked: "", subject: subject)
+        case .folder(let path):
+            CoreFolderPage(files: mirror.shared.files[of], of: of, asked: path, subject: subject)
+        case .file(let fileId):
+            CoreFilePage(files: mirror.shared.files[of], of: of, fileId: fileId, subject: subject)
+        default:
+            PagePlaceholder(.waiting(String(localized: "Reading files")), identifier: "folder")
         }
     }
 }

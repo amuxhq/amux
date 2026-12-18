@@ -448,11 +448,7 @@ impl Told {
                 // daemon lists it; once listed, follow its folder (or its
                 // parent's folder for a provider subagent).
                 let (to, request) = if let Follow::Terminals(chat) = follow {
-                    let folder = self.terminal_folder(chat);
-                    if !self.whole.contains_key(follow) && folder.is_none() {
-                        continue;
-                    }
-                    let Some(folder) = folder else {
+                    let Some(folder) = self.terminal_folder(chat) else {
                         continue;
                     };
                     (

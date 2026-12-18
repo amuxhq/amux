@@ -97,7 +97,7 @@ and subdirectories of a git repository keep separate terminal lists rather
 than collapsing to the repository root). `CreateTerminal` and `TerminalOpen`
 accept an optional `agent_id` for opener push metadata, and `CaptureTerminal`
 requires `agent_id` to store large captures in that agent's blobs. Standalone
-device-level terminals work with no agent at all (`HostHandle::terminals`).
+device-level terminals work with no agent at all (`client::Host::terminals`).
 
 | Call | |
 | --- | --- |

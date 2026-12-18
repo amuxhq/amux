@@ -51,7 +51,7 @@ offers previews for any agent with a folder, keying each preview by
 `amux.v1.TunnelService` has one method:
 
 ```proto
-rpc Connect(stream TunnelConnectRequest) returns (stream TunnelConnectResponse);
+rpc OpenTunnel(stream OpenTunnelRequest) returns (stream OpenTunnelResponse);
 ```
 
 One call is one TCP connection. The caller addresses it to the device by
@@ -87,7 +87,7 @@ What the device answers before `connected`:
 | `FAILED_PRECONDITION` | Nothing listens on the port, or the connect took more than 5 s (`CONNECT_PATIENCE`) |
 | `ABORTED` | Something listened and reset the connection as it opened: the same as a reset once open, not an empty port |
 | `INVALID_ARGUMENT` | The first message is not `open`, or the port is 0 or not a TCP port |
-| `UNIMPLEMENTED` | The device does not run the experiment, or runs no agents |
+| `UNIMPLEMENTED` | The device runs no agents |
 
 A call carried from another device fails as any carried call does
 ([calls on another host's agents](PROTOCOL.md#calls-on-another-hosts-agents)):

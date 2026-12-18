@@ -151,7 +151,11 @@ impl TerminalService for TerminalsService {
         let asked = self
             .asked(caller, &request.folder, request.agent_id.as_deref())
             .await?;
-        if !Path::new(&asked.of.root).is_dir() {
+        let root_check = asked.of.root.clone();
+        let is_dir = os::task::aside(move || Path::new(&root_check).is_dir())
+            .await
+            .map_err(|error| refused(ErrorCode::Internal, error.to_string()))?;
+        if !is_dir {
             return Err(refused(
                 ErrorCode::FailedPrecondition,
                 format!("{} is not a folder on this device", asked.of.root),

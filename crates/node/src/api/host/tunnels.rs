@@ -29,11 +29,11 @@ use tokio::net::TcpStream;
 use tokio::sync::mpsc;
 use tonic::service::RoutesBuilder;
 use tonic::{Request, Response, Status, Streaming};
-use wire::connect_request::Of as Asked;
-use wire::connect_response::Of as Answered;
+use wire::open_tunnel_request::Of as Asked;
+use wire::open_tunnel_response::Of as Answered;
 use wire::tunnel_service_server::TunnelService;
 use wire::{
-    ConnectRequest, ConnectResponse, ErrorCode, TunnelConnected, TunnelFinished, TunnelOpen,
+    ErrorCode, OpenTunnelRequest, OpenTunnelResponse, TunnelConnected, TunnelFinished, TunnelOpen,
 };
 
 use crate::api::Entry;
@@ -72,16 +72,16 @@ pub(in crate::api) fn mount(
 #[derive(Clone)]
 struct Tunnels;
 
-type Answers = Pin<Box<dyn Stream<Item = Result<ConnectResponse, Status>> + Send>>;
+type Answers = Pin<Box<dyn Stream<Item = Result<OpenTunnelResponse, Status>> + Send>>;
 
 #[tonic::async_trait]
 impl TunnelService for Tunnels {
-    type ConnectStream = Answers;
+    type OpenTunnelStream = Answers;
 
-    async fn connect(
+    async fn open_tunnel(
         &self,
-        request: Request<Streaming<ConnectRequest>>,
-    ) -> Result<Response<Self::ConnectStream>, Status> {
+        request: Request<Streaming<OpenTunnelRequest>>,
+    ) -> Result<Response<Self::OpenTunnelStream>, Status> {
         if let Caller::Agent { .. } = Caller::of(&request)? {
             return Err(status(wire_error(
                 ErrorCode::PermissionDenied,
@@ -98,7 +98,7 @@ impl TunnelService for Tunnels {
         }
         let mut asked = request.into_inner();
         let open = match asked.message().await? {
-            Some(ConnectRequest {
+            Some(OpenTunnelRequest {
                 of: Some(Asked::Open(open)),
             }) => open,
             _ => {
@@ -241,10 +241,10 @@ impl Side {
 /// sides have finished, or either resets.
 async fn pump(
     stream: TcpStream,
-    mut asked: Streaming<ConnectRequest>,
-    answers: mpsc::Sender<Result<ConnectResponse, Status>>,
+    mut asked: Streaming<OpenTunnelRequest>,
+    answers: mpsc::Sender<Result<OpenTunnelResponse, Status>>,
 ) {
-    let answer = |of| Ok(ConnectResponse { of: Some(of) });
+    let answer = |of| Ok(OpenTunnelResponse { of: Some(of) });
     if answers
         .send(answer(Answered::Connected(TunnelConnected {})))
         .await
@@ -259,7 +259,7 @@ async fn pump(
         let inbound = async {
             loop {
                 match asked.message().await {
-                    Ok(Some(ConnectRequest {
+                    Ok(Some(OpenTunnelRequest {
                         of: Some(Asked::Data(data)),
                     })) => {
                         match to_target.write_all(&data).await {
@@ -347,7 +347,7 @@ async fn pump(
 }
 
 /// The answers of a call, as tonic serves them.
-fn answering(answers: mpsc::Receiver<Result<ConnectResponse, Status>>) -> Answers {
+fn answering(answers: mpsc::Receiver<Result<OpenTunnelResponse, Status>>) -> Answers {
     Box::pin(futures_util::stream::unfold(
         answers,
         |mut answers| async move { answers.recv().await.map(|answer| (answer, answers)) },

@@ -418,6 +418,7 @@ impl Terminals {
         for (id, view) in &self.views {
             let reachable = view.shown
                 && view.size.is_some()
+                && view.folder.is_some()
                 && view.failed.is_none()
                 && !view.gone
                 && view.exited.is_none();
@@ -435,6 +436,10 @@ impl Terminals {
 #[derive(Debug, Default)]
 struct View {
     terminal: Option<String>,
+    /// The canonical folder on the chat's host once the fleet has reported it,
+    /// kept so closing/ending a view after the agent leaves the fleet still
+    /// names the right folder (and never falls back to `""` / `$HOME`).
+    folder: Option<String>,
     size: Option<TerminalSize>,
     dark: bool,
     screen: Screen,

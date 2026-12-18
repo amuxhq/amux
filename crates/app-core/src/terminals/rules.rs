@@ -112,8 +112,8 @@ impl Patient<CreateTerminalRequest> {
     }
 }
 
-fn folder_of(cx: &Cx<'_>, chat: &ChatId) -> String {
-    cx.told().terminal_folder(chat).unwrap_or_default()
+fn folder_of(cx: &Cx<'_>, chat: &ChatId) -> Option<String> {
+    cx.told().terminal_folder(chat)
 }
 
 impl Terminals {
@@ -156,42 +156,58 @@ impl Terminals {
                     at.ending = true;
                 } else {
                     at.ending = false;
-                    let end = EndTerminalRequest {
-                        folder: folder_of(cx, chat),
-                        terminal_id: at.terminal.clone().expect("it lives"),
-                    };
-                    self.doing.push(Doing::End(Patient::start(chat, end, cx)));
+                    let folder = at.folder.clone().or_else(|| folder_of(cx, chat));
+                    let terminal_id = at.terminal.clone().expect("it lives");
+                    if let Some(folder) = folder {
+                        let end = EndTerminalRequest {
+                            folder,
+                            terminal_id,
+                        };
+                        self.doing.push(Doing::End(Patient::start(chat, end, cx)));
+                    }
                 }
             }
             TerminalsAct::Rename { view, name }
                 if self.views.get(&view).is_some_and(View::lives) =>
             {
-                let rename = RenameTerminalRequest {
-                    folder: folder_of(cx, chat),
-                    terminal_id: self.views[&view].terminal.clone().expect("it lives"),
-                    name,
-                };
-                self.doing
-                    .push(Doing::Rename(Patient::start(chat, rename, cx)));
+                let folder = self.views[&view]
+                    .folder
+                    .clone()
+                    .or_else(|| folder_of(cx, chat));
+                if let Some(folder) = folder {
+                    let rename = RenameTerminalRequest {
+                        folder,
+                        terminal_id: self.views[&view].terminal.clone().expect("it lives"),
+                        name,
+                    };
+                    self.doing
+                        .push(Doing::Rename(Patient::start(chat, rename, cx)));
+                }
             }
             TerminalsAct::Send { view, of } if self.views.get(&view).is_some_and(View::lives) => {
-                let what = match of {
-                    TerminalCaptureOf::Command { row } => {
-                        capture_terminal_request::What::CommandRow(row)
-                    }
-                    TerminalCaptureOf::Rows { first, last } => {
-                        capture_terminal_request::What::Rows(TerminalRowRange { first, last })
-                    }
-                    TerminalCaptureOf::Screen => capture_terminal_request::What::Screen(true),
-                };
-                let capture = CaptureTerminalRequest {
-                    folder: folder_of(cx, chat),
-                    terminal_id: self.views[&view].terminal.clone().expect("it lives"),
-                    agent_id: chat.agent.agent.clone(),
-                    what: Some(what),
-                };
-                self.doing
-                    .push(Doing::Send(Patient::start(chat, capture, cx)));
+                let folder = self.views[&view]
+                    .folder
+                    .clone()
+                    .or_else(|| folder_of(cx, chat));
+                if let Some(folder) = folder {
+                    let what = match of {
+                        TerminalCaptureOf::Command { row } => {
+                            capture_terminal_request::What::CommandRow(row)
+                        }
+                        TerminalCaptureOf::Rows { first, last } => {
+                            capture_terminal_request::What::Rows(TerminalRowRange { first, last })
+                        }
+                        TerminalCaptureOf::Screen => capture_terminal_request::What::Screen(true),
+                    };
+                    let capture = CaptureTerminalRequest {
+                        folder,
+                        terminal_id: self.views[&view].terminal.clone().expect("it lives"),
+                        agent_id: chat.agent.agent.clone(),
+                        what: Some(what),
+                    };
+                    self.doing
+                        .push(Doing::Send(Patient::start(chat, capture, cx)));
+                }
             }
             act => {
                 if let Some(at) = view_of(&act).and_then(|view| self.views.get_mut(&view)) {
@@ -253,12 +269,14 @@ impl Terminals {
                 self.leaving.push(stream);
             }
             (_, Some(terminal)) => {
-                let close = CloseTerminalRequest {
-                    folder: folder_of(cx, chat),
-                    terminal_id: terminal,
-                };
-                self.doing
-                    .push(Doing::Close(Patient::start(chat, close, cx)));
+                if let Some(folder) = view.folder.or_else(|| folder_of(cx, chat)) {
+                    let close = CloseTerminalRequest {
+                        folder,
+                        terminal_id: terminal,
+                    };
+                    self.doing
+                        .push(Doing::Close(Patient::start(chat, close, cx)));
+                }
             }
             (_, None) => {}
         }
@@ -579,6 +597,9 @@ impl View {
         cx: &mut Cx<'_>,
     ) -> bool {
         let now = cx.now;
+        if let Some(folder) = folder_of(cx, chat) {
+            self.folder = Some(folder);
+        }
         if shown && !self.shown {
             // The person asked for it: the screen it was left with shows
             // at once, and what they type is held for a moment.
@@ -637,11 +658,12 @@ impl View {
             && !self.gone
             && self.exited.is_none()
             && let Some(size) = self.size
+            && let Some(folder) = self.folder.clone()
         {
             self.link = match &self.terminal {
                 None => {
                     let make = CreateTerminalRequest {
-                        folder: folder_of(cx, chat),
+                        folder,
                         size: Some(size),
                         agent_id: Some(chat.agent.agent.clone()),
                     };
@@ -649,7 +671,7 @@ impl View {
                 }
                 Some(terminal) => {
                     let open = TerminalOpen {
-                        folder: folder_of(cx, chat),
+                        folder,
                         terminal_id: terminal.clone(),
                         size: Some(size),
                         appearance: appearance(self.dark) as i32,

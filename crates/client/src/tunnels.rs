@@ -18,10 +18,10 @@ use tokio::io::{AsyncRead, AsyncReadExt as _, AsyncWrite, AsyncWriteExt as _};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
-use wire::connect_request::Of as Asked;
-use wire::connect_response::Of as Answered;
+use wire::open_tunnel_request::Of as Asked;
+use wire::open_tunnel_response::Of as Answered;
 use wire::tunnel_service_client::TunnelServiceClient;
-use wire::{ConnectRequest, ConnectResponse, ErrorCode, TunnelOpen};
+use wire::{ErrorCode, OpenTunnelRequest, OpenTunnelResponse, TunnelOpen};
 
 use crate::{Conn, RpcError, stub};
 
@@ -53,9 +53,9 @@ impl Tunnels {
         let origin = self.conn.origin();
         let mut stub = stub!(TunnelServiceClient<Conn>, (self.conn.clone(), origin))
             .max_encoding_message_size(ENCODING_LIMIT);
-        let (sending, outgoing) = mpsc::channel::<ConnectRequest>(4);
+        let (sending, outgoing) = mpsc::channel::<OpenTunnelRequest>(4);
         sending
-            .send(ConnectRequest {
+            .send(OpenTunnelRequest {
                 of: Some(Asked::Open(TunnelOpen {
                     host: host.to_owned(),
                     port: u32::from(port),
@@ -78,7 +78,7 @@ impl Tunnels {
                     Some(asked) => Some((asked, outgoing)),
                     None if ended.load(std::sync::atomic::Ordering::SeqCst) => None,
                     None => Some((
-                        ConnectRequest {
+                        OpenTunnelRequest {
                             of: Some(Asked::Data(vec![0; RESET])),
                         },
                         outgoing,
@@ -86,9 +86,9 @@ impl Tunnels {
                 }
             }
         });
-        let mut answers = stub.connect(outgoing).await?.into_inner();
+        let mut answers = stub.open_tunnel(outgoing).await?.into_inner();
         match answers.message().await? {
-            Some(ConnectResponse {
+            Some(OpenTunnelResponse {
                 of: Some(Answered::Connected(_)),
             }) => Ok(Connection {
                 sending,
@@ -104,8 +104,8 @@ impl Tunnels {
 
 /// One TCP connection on a device, made.
 pub struct Connection {
-    sending: mpsc::Sender<ConnectRequest>,
-    answers: tonic::Streaming<ConnectResponse>,
+    sending: mpsc::Sender<OpenTunnelRequest>,
+    answers: tonic::Streaming<OpenTunnelResponse>,
     /// Set as this side finishes in order, so the request stream ends.
     finished: Arc<std::sync::atomic::AtomicBool>,
 }
@@ -150,7 +150,7 @@ impl Connection {
                     drop(sending);
                     return Ok(());
                 }
-                let data = ConnectRequest {
+                let data = OpenTunnelRequest {
                     of: Some(Asked::Data(buffer[..read].to_vec())),
                 };
                 if sending.send(data).await.is_err() {
@@ -163,7 +163,7 @@ impl Connection {
             let mut whole = false;
             loop {
                 match answers.message().await {
-                    Ok(Some(ConnectResponse {
+                    Ok(Some(OpenTunnelResponse {
                         of: Some(Answered::Data(data)),
                     })) => {
                         // A buffered writer such as stdout holds bytes until
@@ -171,7 +171,7 @@ impl Connection {
                         writing.write_all(&data).await.map_err(PumpError::Local)?;
                         writing.flush().await.map_err(PumpError::Local)?;
                     }
-                    Ok(Some(ConnectResponse {
+                    Ok(Some(OpenTunnelResponse {
                         of: Some(Answered::Finished(_)),
                     })) => {
                         whole = true;

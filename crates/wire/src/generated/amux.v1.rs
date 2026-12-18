@@ -15335,12 +15335,12 @@ pub mod terminal_service_server {
     }
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct ConnectRequest {
-    #[prost(oneof = "connect_request::Of", tags = "1, 2")]
-    pub of: ::core::option::Option<connect_request::Of>,
+pub struct OpenTunnelRequest {
+    #[prost(oneof = "open_tunnel_request::Of", tags = "1, 2")]
+    pub of: ::core::option::Option<open_tunnel_request::Of>,
 }
-/// Nested message and enum types in `ConnectRequest`.
-pub mod connect_request {
+/// Nested message and enum types in `OpenTunnelRequest`.
+pub mod open_tunnel_request {
     #[derive(Clone, PartialEq, Eq, Hash, ::prost::Oneof)]
     pub enum Of {
         /// First, and only once.
@@ -15351,14 +15351,14 @@ pub mod connect_request {
         Data(::prost::alloc::vec::Vec<u8>),
     }
 }
-impl ::prost::Name for ConnectRequest {
-    const NAME: &'static str = "ConnectRequest";
+impl ::prost::Name for OpenTunnelRequest {
+    const NAME: &'static str = "OpenTunnelRequest";
     const PACKAGE: &'static str = "amux.v1";
     fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.ConnectRequest".into()
+        "amux.v1.OpenTunnelRequest".into()
     }
     fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.ConnectRequest".into()
+        "type.googleapis.com/amux.v1.OpenTunnelRequest".into()
     }
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
@@ -15381,12 +15381,12 @@ impl ::prost::Name for TunnelOpen {
     }
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct ConnectResponse {
-    #[prost(oneof = "connect_response::Of", tags = "1, 2, 3")]
-    pub of: ::core::option::Option<connect_response::Of>,
+pub struct OpenTunnelResponse {
+    #[prost(oneof = "open_tunnel_response::Of", tags = "1, 2, 3")]
+    pub of: ::core::option::Option<open_tunnel_response::Of>,
 }
-/// Nested message and enum types in `ConnectResponse`.
-pub mod connect_response {
+/// Nested message and enum types in `OpenTunnelResponse`.
+pub mod open_tunnel_response {
     #[derive(Clone, PartialEq, Eq, Hash, ::prost::Oneof)]
     pub enum Of {
         /// First, and only once.
@@ -15400,14 +15400,14 @@ pub mod connect_response {
         Finished(super::TunnelFinished),
     }
 }
-impl ::prost::Name for ConnectResponse {
-    const NAME: &'static str = "ConnectResponse";
+impl ::prost::Name for OpenTunnelResponse {
+    const NAME: &'static str = "OpenTunnelResponse";
     const PACKAGE: &'static str = "amux.v1";
     fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.ConnectResponse".into()
+        "amux.v1.OpenTunnelResponse".into()
     }
     fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.ConnectResponse".into()
+        "type.googleapis.com/amux.v1.OpenTunnelResponse".into()
     }
 }
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
@@ -15527,11 +15527,11 @@ pub mod tunnel_service_client {
         /// FAILED_PRECONDITION when nothing listens or the connect takes more than
         /// about 5 s, PERMISSION_DENIED for a target that is not this device or a
         /// caller that is an agent.
-        pub async fn connect(
+        pub async fn open_tunnel(
             &mut self,
-            request: impl tonic::IntoStreamingRequest<Message = super::ConnectRequest>,
+            request: impl tonic::IntoStreamingRequest<Message = super::OpenTunnelRequest>,
         ) -> std::result::Result<
-            tonic::Response<tonic::codec::Streaming<super::ConnectResponse>>,
+            tonic::Response<tonic::codec::Streaming<super::OpenTunnelResponse>>,
             tonic::Status,
         > {
             self.inner
@@ -15544,11 +15544,11 @@ pub mod tunnel_service_client {
                 })?;
             let codec = tonic_prost::ProstCodec::default();
             let path = http::uri::PathAndQuery::from_static(
-                "/amux.v1.TunnelService/Connect",
+                "/amux.v1.TunnelService/OpenTunnel",
             );
             let mut req = request.into_streaming_request();
             req.extensions_mut()
-                .insert(GrpcMethod::new("amux.v1.TunnelService", "Connect"));
+                .insert(GrpcMethod::new("amux.v1.TunnelService", "OpenTunnel"));
             self.inner.streaming(req, path, codec).await
         }
     }
@@ -15567,9 +15567,9 @@ pub mod tunnel_service_server {
     /// Generated trait containing gRPC methods that should be implemented for use with TunnelServiceServer.
     #[async_trait]
     pub trait TunnelService: std::marker::Send + std::marker::Sync + 'static {
-        /// Server streaming response type for the Connect method.
-        type ConnectStream: tonic::codegen::tokio_stream::Stream<
-                Item = std::result::Result<super::ConnectResponse, tonic::Status>,
+        /// Server streaming response type for the OpenTunnel method.
+        type OpenTunnelStream: tonic::codegen::tokio_stream::Stream<
+                Item = std::result::Result<super::OpenTunnelResponse, tonic::Status>,
             >
             + std::marker::Send
             + 'static;
@@ -15581,10 +15581,10 @@ pub mod tunnel_service_server {
         /// FAILED_PRECONDITION when nothing listens or the connect takes more than
         /// about 5 s, PERMISSION_DENIED for a target that is not this device or a
         /// caller that is an agent.
-        async fn connect(
+        async fn open_tunnel(
             &self,
-            request: tonic::Request<tonic::Streaming<super::ConnectRequest>>,
-        ) -> std::result::Result<tonic::Response<Self::ConnectStream>, tonic::Status>;
+            request: tonic::Request<tonic::Streaming<super::OpenTunnelRequest>>,
+        ) -> std::result::Result<tonic::Response<Self::OpenTunnelStream>, tonic::Status>;
     }
     /// A byte stream between a person's client and a TCP port on a device's own
     /// loopback, through the link to that device. A host service, answered by the
@@ -15666,15 +15666,15 @@ pub mod tunnel_service_server {
         }
         fn call(&mut self, req: http::Request<B>) -> Self::Future {
             match req.uri().path() {
-                "/amux.v1.TunnelService/Connect" => {
+                "/amux.v1.TunnelService/OpenTunnel" => {
                     #[allow(non_camel_case_types)]
-                    struct ConnectSvc<T: TunnelService>(pub Arc<T>);
+                    struct OpenTunnelSvc<T: TunnelService>(pub Arc<T>);
                     impl<
                         T: TunnelService,
-                    > tonic::server::StreamingService<super::ConnectRequest>
-                    for ConnectSvc<T> {
-                        type Response = super::ConnectResponse;
-                        type ResponseStream = T::ConnectStream;
+                    > tonic::server::StreamingService<super::OpenTunnelRequest>
+                    for OpenTunnelSvc<T> {
+                        type Response = super::OpenTunnelResponse;
+                        type ResponseStream = T::OpenTunnelStream;
                         type Future = BoxFuture<
                             tonic::Response<Self::ResponseStream>,
                             tonic::Status,
@@ -15682,12 +15682,12 @@ pub mod tunnel_service_server {
                         fn call(
                             &mut self,
                             request: tonic::Request<
-                                tonic::Streaming<super::ConnectRequest>,
+                                tonic::Streaming<super::OpenTunnelRequest>,
                             >,
                         ) -> Self::Future {
                             let inner = Arc::clone(&self.0);
                             let fut = async move {
-                                <T as TunnelService>::connect(&inner, request).await
+                                <T as TunnelService>::open_tunnel(&inner, request).await
                             };
                             Box::pin(fut)
                         }
@@ -15698,7 +15698,7 @@ pub mod tunnel_service_server {
                     let max_encoding_message_size = self.max_encoding_message_size;
                     let inner = self.inner.clone();
                     let fut = async move {
-                        let method = ConnectSvc(inner);
+                        let method = OpenTunnelSvc(inner);
                         let codec = tonic_prost::ProstCodec::default();
                         let mut grpc = tonic::server::Grpc::new(codec)
                             .apply_compression_config(

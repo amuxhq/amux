@@ -275,11 +275,26 @@ fn removes_workspace(
         return false;
     }
     let going = family(rows, agent);
+    let root = Path::new(&resolved.workspace.id);
+    let mut checked = BTreeSet::new();
     !rows.iter().any(|other| {
-        other.agent.host == agent.host
-            && other.native.is_none()
-            && !going.contains(&other.agent)
-            && resolve(&other.folder).workspace == resolved.workspace
+        if other.agent.host != agent.host || other.native.is_some() || going.contains(&other.agent)
+        {
+            return false;
+        }
+        if other.folder == target.folder {
+            return true;
+        }
+        // Worktree workspace ids are the canonical root path of the worktree,
+        // so an agent outside that tree cannot share it. Deduplicate distinct
+        // subfolders inside the tree so each is resolved at most once.
+        if !Path::new(&other.folder).starts_with(root) {
+            return false;
+        }
+        if !checked.insert(other.folder.as_str()) {
+            return false;
+        }
+        resolve(&other.folder).workspace == resolved.workspace
     })
 }
 
@@ -506,6 +521,43 @@ mod tests {
             resolved(Kind::Folder, true)
         ));
         assert!(!removes_workspace(&[], &agent, resolved(Kind::Git, true)));
+    }
+
+    #[test]
+    fn removes_workspace_skips_unrelated_folders_and_checks_subfolders_once() {
+        use std::cell::RefCell;
+
+        let (agent, sibling_sub, sibling_sub_2, unrelated) =
+            (key(1, 1), key(1, 2), key(1, 3), key(1, 4));
+        let rows = vec![
+            member(agent.clone(), None, "/w/fix"),
+            member(unrelated, None, "/w/other"),
+            member(key(1, 5), None, "/w/fix2"),
+            member(sibling_sub, None, "/w/fix/packages/a"),
+            member(sibling_sub_2, None, "/w/fix/packages/a"),
+        ];
+        let seen = RefCell::new(Vec::new());
+        let stays = !removes_workspace(&rows, &agent, |folder| {
+            seen.borrow_mut().push(folder.to_owned());
+            let id = if folder.starts_with("/w/fix/packages") {
+                "/w/fix"
+            } else {
+                folder
+            };
+            Resolved {
+                workspace: daemon_core::workspaces::Key {
+                    kind: Kind::Git,
+                    id: id.to_owned(),
+                },
+                made_here: true,
+            }
+        });
+        assert!(stays, "a sibling in a subfolder keeps the worktree");
+        assert_eq!(
+            *seen.borrow(),
+            vec!["/w/fix".to_owned(), "/w/fix/packages/a".to_owned()],
+            "unrelated folders are skipped and duplicate subfolders resolved once"
+        );
     }
 
     #[test]

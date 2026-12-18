@@ -1,6 +1,6 @@
-//! The terminals experiment's host half: the terminals of this host's
-//! workspaces, each an `amux internal terminal` process the daemon starts
-//! and dials, as it does an agent's.
+//! The host half of `TerminalService`: the terminals of this host's folders,
+//! each an `amux internal terminal` process the daemon starts and dials, as it
+//! does an agent's.
 //!
 //! A terminal's process outlives the daemon: a restart, an update or a
 //! crash leaves the shell running, and the next daemon's sweep finds its
@@ -9,8 +9,8 @@
 //! daemon keeps what each one last said of itself in memory, and the
 //! process keeps the rest.
 //!
-//! A terminal belongs to a workspace, named by its root; calls name an
-//! agent, and the terminals answered are those of the agent's workspace.
+//! A terminal belongs to a canonical folder on this host; calls address a
+//! folder directly (with an optional agent for opener metadata or capture).
 //! The daemon is the process's only client: one control connection it keeps
 //! (summaries, ending, renaming, capturing) and one connection per view it
 //! pipes unread.
@@ -69,8 +69,10 @@ pub struct Asked {
 }
 
 /// Resolves `folder` on `host`: empty or `"~"` expands to the host's home
-/// directory, `"~/..."` expands relative to home, and existing paths are
-/// canonicalized in plain form.
+/// directory, `"~/..."` expands relative to home, and other paths must be
+/// absolute. Existing paths are canonicalized in plain form; non-existent
+/// paths are normalized and converted to plain form so trailing slashes and
+/// verbatim prefixes do not split keys.
 fn resolve_folder(home: Option<&Path>, folder: &str) -> Result<String, wire::Error> {
     let trimmed = folder.trim();
     let expanded = if trimmed.is_empty() || trimmed == "~" {
@@ -97,10 +99,38 @@ fn resolve_folder(home: Option<&Path>, folder: &str) -> Result<String, wire::Err
             })?;
         base.join(rest)
     } else {
-        PathBuf::from(trimmed)
+        let path = PathBuf::from(trimmed);
+        if !path.is_absolute() {
+            return Err(wire_error(
+                ErrorCode::InvalidArgument,
+                format!("{trimmed:?} is not an absolute path"),
+            ));
+        }
+        path
     };
-    let resolved = crate::plain_paths::canonical(&expanded).unwrap_or(expanded);
+    let resolved = crate::plain_paths::canonical(&expanded)
+        .unwrap_or_else(|_| crate::plain_paths::plain(normalize_path(&expanded)));
     Ok(resolved.to_string_lossy().into_owned())
+}
+
+/// Lexical normalization for paths that do not exist on disk (so `canonical`
+/// cannot run): collapses `.`, strips trailing separators, and resolves `..`
+/// against preceding normal components.
+fn normalize_path(path: &Path) -> PathBuf {
+    use std::path::Component;
+    let mut out = PathBuf::new();
+    for component in path.components() {
+        match component {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                if matches!(out.components().next_back(), Some(Component::Normal(_))) {
+                    out.pop();
+                }
+            }
+            other => out.push(other.as_os_str()),
+        }
+    }
+    out
 }
 
 /// What `caller`'s call naming `folder` (and optional `agent_id`) is answered
@@ -859,5 +889,40 @@ pub(crate) async fn push_finished(
                 }
             }
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn resolve_folder_rejects_relative_paths() {
+        let home = tempfile::tempdir().unwrap();
+        let error = resolve_folder(Some(home.path()), "relative/path").unwrap_err();
+        assert_eq!(error.code(), ErrorCode::InvalidArgument);
+        let error = resolve_folder(Some(home.path()), "./here").unwrap_err();
+        assert_eq!(error.code(), ErrorCode::InvalidArgument);
+    }
+
+    #[test]
+    fn resolve_folder_expands_home_and_normalizes_missing_paths() {
+        let home = tempfile::tempdir().unwrap();
+        let canonical_home = crate::plain_paths::canonical(home.path()).unwrap();
+
+        assert_eq!(
+            resolve_folder(Some(home.path()), "").unwrap(),
+            canonical_home.to_string_lossy()
+        );
+        assert_eq!(
+            resolve_folder(Some(home.path()), "~").unwrap(),
+            canonical_home.to_string_lossy()
+        );
+
+        let a = resolve_folder(Some(home.path()), "~/missing/sub/").unwrap();
+        let b = resolve_folder(Some(home.path()), "~/missing/sub").unwrap();
+        let c = resolve_folder(Some(home.path()), "~/missing/other/../sub/.").unwrap();
+        assert_eq!(a, b);
+        assert_eq!(b, c);
     }
 }

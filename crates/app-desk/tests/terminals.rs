@@ -1095,3 +1095,46 @@ fn sized(view: u64) -> TerminalsAct {
         rows: 24,
     }
 }
+
+#[test]
+fn a_view_shown_before_fleet_arrives_waits_for_its_folder() {
+    let mut desk = far_away();
+    desk.studio.write("app/.git/HEAD", "ref: refs/heads/main\n");
+    let other_agent = desk.studio.agent_in("other-work", "~/app");
+    let shell_id = desk.studio.starts_terminal(&other_agent).id();
+    desk.w.settle();
+
+    // A fresh app on laptop opens the chat and terminal view (e.g. from a
+    // cold-start notification tap) BEFORE Inventory has arrived to populate
+    // the agent's folder. It must wait instead of attaching with folder=""
+    // ($HOME), which would get NotFound on studio and permanently end the view.
+    let mut other = desk.w.attach::<DeskCore>(desk.here);
+    let other_chat = desk.here.chat(&other_agent);
+    other.press_stale(DeskIntent::OpenChat(other_chat.clone()));
+    other.press_stale(Act::Terminals(
+        other_chat.clone(),
+        TerminalsAct::Show {
+            terminal: shell_id.clone(),
+        },
+    ));
+    other.press_stale(Act::Terminals(other_chat.clone(), sized(1)));
+
+    // Now let Inventory and the terminal attachment settle.
+    desk.w.settle();
+    desk.w.advance(200);
+    let state = other
+        .screen()
+        .chats
+        .get(&other_chat)
+        .and_then(|pane| pane.terminals.as_ref())
+        .and_then(|terminals| terminals.screen.as_ref())
+        .expect("view live")
+        .state
+        .clone();
+    assert_eq!(state, TerminalState::Live);
+    assert_eq!(
+        desk.studio.terminals().len(),
+        1,
+        "no stray shell was created in home"
+    );
+}

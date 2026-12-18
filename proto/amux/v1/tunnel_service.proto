@@ -15,10 +15,10 @@ service TunnelService {
   // FAILED_PRECONDITION when nothing listens or the connect takes more than
   // about 5 s, PERMISSION_DENIED for a target that is not this device or a
   // caller that is an agent.
-  rpc Connect(stream ConnectRequest) returns (stream ConnectResponse);
+  rpc OpenTunnel(stream OpenTunnelRequest) returns (stream OpenTunnelResponse);
 }
 
-message ConnectRequest {
+message OpenTunnelRequest {
   oneof of {
     TunnelOpen open = 1;  // First, and only once.
     bytes data = 2;       // At most 64 KiB.
@@ -32,7 +32,7 @@ message TunnelOpen {
   uint32 port = 2;
 }
 
-message ConnectResponse {
+message OpenTunnelResponse {
   oneof of {
     TunnelConnected connected = 1;  // First, and only once.
     bytes data = 2;                 // At most 64 KiB.

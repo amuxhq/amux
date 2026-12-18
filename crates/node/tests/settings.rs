@@ -481,3 +481,62 @@ async fn an_unknown_experiment_name_wants_no_restart() {
     drop(restart);
     daemon.shutdown().await.unwrap();
 }
+
+/// Changing `[agent] suspend_after` in the config file takes effect on a
+/// running daemon (and on profiles opened afterwards) without a restart.
+#[tokio::test(flavor = "multi_thread")]
+async fn agent_suspend_after_reloads_on_running_daemon() {
+    let desk = Install::new();
+    let (daemon, file) = desk_with_file(&desk, "").await;
+    let runtime = runtime(&daemon, &desk);
+
+    assert_eq!(
+        runtime.launch().agent.suspend_after,
+        settings::SuspendAfter::default()
+    );
+
+    std::fs::write(&file, "[agent]\nsuspend_after = \"5m\"\n").unwrap();
+    let five_min = settings::SuspendAfter(std::time::Duration::from_secs(300));
+    until("the running daemon to reload agent.suspend_after", || {
+        let got = runtime.launch().agent.suspend_after;
+        async move {
+            (got == five_min)
+                .then_some(())
+                .ok_or_else(|| format!("suspend_after: {got:?}"))
+        }
+    })
+    .await
+    .unwrap();
+
+    // A profile opened after the reload starts with the updated setting too.
+    let created = daemon
+        .front_door()
+        .create_profile(Request::new(wire::CreateProfileRequest {
+            label: Some("spare".to_owned()),
+        }))
+        .await
+        .unwrap()
+        .into_inner()
+        .profile
+        .unwrap();
+    let spare = daemon
+        .profile(uuid::Uuid::from_slice(&created.id).unwrap())
+        .expect("the new profile runs");
+    assert_eq!(spare.launch().agent.suspend_after, five_min);
+
+    std::fs::write(&file, "[agent]\nsuspend_after = \"off\"\n").unwrap();
+    until("the running daemon to disable agent.suspend_after", || {
+        let got = runtime.launch().agent.suspend_after;
+        async move {
+            (got == settings::SuspendAfter::OFF)
+                .then_some(())
+                .ok_or_else(|| format!("suspend_after: {got:?}"))
+        }
+    })
+    .await
+    .unwrap();
+
+    drop(spare);
+    drop(runtime);
+    daemon.shutdown().await.unwrap();
+}

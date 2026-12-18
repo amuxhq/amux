@@ -20,7 +20,7 @@ impl Daemon {
         let name = self.choose_name(&create, &BTreeSet::new())?;
         let mut create = create;
         create.spec.created_at_ms = self.timers.now_ms as i64;
-        if create.new_workspace && self.workspaces_on() {
+        if create.new_workspace {
             // The workspace is planned before the row, without touching the
             // network: a folder it cannot be made in fails the create with
             // no agent made, and a name whose folder or branch is taken
@@ -33,32 +33,22 @@ impl Daemon {
                 taken: BTreeSet::new(),
             }));
         }
-        if create.new_workspace {
-            // A worktree is made before the row: a folder it cannot be made
-            // in fails the create with no agent made. Two unnamed creates
-            // at once in one repository could pick the same pair; the
-            // second then finds the branch taken and fails.
-            let job = self.pending.mint();
-            out.push(Output::Job {
-                id: job,
-                op: Job::MakeWorktree {
-                    repo: PathBuf::from(&create.folder),
-                    name: name.clone(),
-                },
-            });
-            return Ok(Began::Waiting(Doing::Worktree { job, create, name }));
-        }
         // The row comes first: a crash after it leaves a row the sweep
         // marks exited, never a directory nothing lists.
         let folder = create.folder.clone();
         let row = self.new_row(&create, &name, &folder);
         self.put_own_row(&row, out)?;
         self.remember_directory(&create, out);
-        if self.workspaces_on()
-            && let Some(resolved) = &create.workspace
-        {
-            self.member_added(create.agent, resolved, out);
-        }
+        let resolved = create.workspace.clone().unwrap_or_else(|| {
+            crate::workspaces::Resolved {
+                workspace: crate::workspaces::Key {
+                    kind: crate::workspaces::Kind::Folder,
+                    id: folder.clone(),
+                },
+                made_here: false,
+            }
+        });
+        self.member_added(create.agent, &resolved, out);
         Ok(Began::Waiting(
             self.start_incarnation(create, name, folder, None, out)?,
         ))
@@ -77,7 +67,7 @@ impl Daemon {
         taken: &BTreeSet<String>,
     ) -> Result<String, StoreError> {
         let names = self.own_names()?;
-        let branches = create.given.is_none() || (create.new_workspace && self.workspaces_on());
+        let branches = create.given.is_none() || create.new_workspace;
         let taken = |candidate: &str| {
             names.contains(candidate)
                 || taken.contains(candidate)
@@ -354,48 +344,6 @@ impl Daemon {
             ..Default::default()
         });
         row
-    }
-
-    /// The worktree a create waited for is made, or could not be.
-    pub(super) fn worktree_made(
-        &mut self,
-        agent: AgentId,
-        create: Box<Create>,
-        name: String,
-        result: JobResult,
-        out: &mut Vec<Output>,
-    ) {
-        let (path, base_branch) = match result {
-            JobResult::Worktree { path, base_branch } => (path, base_branch),
-            JobResult::Refused(error) => {
-                return self.finish(agent, Err(Refusal::Worktree(error)), out);
-            }
-            _ => {
-                let error = wire::Error {
-                    code: wire::ErrorCode::Internal as i32,
-                    message: format!("starting in a new worktree: {result:?}"),
-                    details: Vec::new(),
-                };
-                return self.finish(agent, Err(Refusal::Worktree(error)), out);
-            }
-        };
-        // The worktree took a while: the parent is judged again as the row
-        // is written, since its host may have fallen behind or the parent
-        // ended meanwhile. A refusal leaves the worktree for the caller.
-        if let Err(refusal) = self.parent_gate(&create) {
-            return self.finish(agent, Err(refusal), out);
-        }
-        let row = self.new_row(&create, &name, &path);
-        if let Err(error) = self.put_own_row(&row, out) {
-            return self.finish(agent, Err(error.into()), out);
-        }
-        self.remember_directory(&create, out);
-        let doing = self.spawn_incarnation(create, name, path, Some(base_branch), out);
-        if let Some(lane) = self.families.lanes.get_mut(&agent)
-            && let Some(operation) = lane.current.as_mut()
-        {
-            operation.doing = doing;
-        }
     }
 
     /// Asks the driver for the agent's first process, once its workspace

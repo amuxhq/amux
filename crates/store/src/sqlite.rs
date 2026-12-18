@@ -116,6 +116,19 @@ impl Sqlite {
         self.write(|rows| rows.set_experimental(agent, map))
     }
 
+    /// Whether an own row's workspace is still being made; false when absent.
+    pub fn is_creating(&self, agent: &AgentKey) -> Result<bool, StoreError> {
+        self.read(|rows| rows.is_creating(agent))
+    }
+
+    /// Marks whether an own row's workspace is still being made; false when absent.
+    pub fn set_creating(&mut self, agent: &AgentKey, creating: bool) -> Result<bool, StoreError> {
+        if !self.is_own(agent) {
+            return Err(StoreError::NotOwn);
+        }
+        self.write(|rows| rows.set_creating(agent, creating))
+    }
+
     /// The incarnation the own agent's current run began at, under the
     /// `suspension/1` experiment; none without an entry or the table.
     pub fn run_start(&self, agent: &[u8]) -> Result<Option<u32>, StoreError> {

@@ -375,8 +375,7 @@ impl Daemon {
                 }
             }
             Some(
-                Doing::Worktree { .. }
-                | Doing::Planning { .. }
+                Doing::Planning { .. }
                 | Doing::Making { .. }
                 | Doing::AwaitLaunch { .. }
                 | Doing::AwaitUnlock { .. }
@@ -468,8 +467,7 @@ impl Daemon {
         let Some((agent, doing)) = self.families.lanes.iter().find_map(|(agent, lane)| {
             let doing = &lane.current.as_ref()?.doing;
             let waits = match doing {
-                Doing::Worktree { job: waiting, .. }
-                | Doing::Planning { job: waiting, .. }
+                Doing::Planning { job: waiting, .. }
                 | Doing::AwaitUnlock { job: waiting, .. }
                 | Doing::AwaitSpec { job: waiting, .. }
                 | Doing::Removing { job: waiting } => *waiting == job,
@@ -484,9 +482,6 @@ impl Daemon {
             return false;
         };
         match doing {
-            Doing::Worktree { create, name, .. } => {
-                self.worktree_made(agent, create, name, result, out)
-            }
             Doing::Planning {
                 create,
                 name,

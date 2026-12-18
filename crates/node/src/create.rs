@@ -216,15 +216,14 @@ pub(crate) async fn make(
     if let Some(name) = given.as_deref() {
         name_refusal(name)?;
     }
-    let workspaces = launch.experiments.is_on(&settings::experiments::WORKSPACES);
     // A new workspace's name, given or not, is no branch the repository
-    // has, with the workspaces experiment; the plan checks the rest.
+    // has; the plan checks the rest.
     let branches = match given {
-        Some(_) if !(workspaces && request.new_workspace) => Default::default(),
+        Some(_) if !request.new_workspace => Default::default(),
         _ => crate::names::branch_names(Path::new(&folder)).await,
     };
     // The workspace an agent in an existing folder joins.
-    let workspace = if workspaces && !request.new_workspace {
+    let workspace = if !request.new_workspace {
         let backends = host.workspaces().clone();
         let folder = folder.clone();
         aside(move || backends.resolve(&folder)).await.ok()
@@ -413,18 +412,6 @@ fn this_hosts_folder(typed: &str, home: Option<&Path>) -> Result<String, Registr
 /// The key this host's own agent `id` is kept under.
 fn own_key(host: &impl Host, id: AgentId) -> AgentKey {
     AgentKey::new(host.id().as_bytes().to_vec(), id.as_bytes().to_vec())
-}
-
-/// The job a start in a new worktree begins with: the worktree made, or why
-/// it was not.
-pub async fn make_worktree(workspaces: &Workspaces, repository: &Path, name: &str) -> JobResult {
-    match workspaces.worktrees().make_for(repository, name).await {
-        Ok(made) => JobResult::Worktree {
-            path: made.path.to_string_lossy().into_owned(),
-            base_branch: made.base_branch,
-        },
-        Err(error) => JobResult::Refused(RegistryError::Worktree(error).to_wire()),
-    }
 }
 
 /// The job an exited agent's resume begins with: what its next process

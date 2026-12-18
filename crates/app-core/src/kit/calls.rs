@@ -90,7 +90,7 @@ macro_rules! with_calls {
             Listen Host ReviewService get_review_files GetReviewFiles(wire::GetReviewFilesRequest) -> wire::GetReviewFilesResponse;
             Ask Host ReviewService get_changes GetChanges(wire::GetChangesRequest) -> wire::GetChangesResponse;
 
-            Ask Host Workspaces1 preview_delete PreviewDelete(wire::experimental::WorkspacesPreviewDeleteRequest) -> wire::experimental::WorkspacesPreviewDeleteResponse;
+            Ask Host AgentService preview_delete PreviewDelete(wire::PreviewDeleteRequest) -> wire::PreviewDeleteResponse;
 
             Listen Host Terminals1 follow_terminals Terminals(wire::experimental::TerminalFollowRequest) -> wire::experimental::TerminalList;
             Change Host Terminals1 create_terminal CreateTerminal(wire::experimental::TerminalCreateRequest) -> wire::experimental::TerminalSummary;
@@ -209,7 +209,7 @@ of_agent!(
     wire::EditReviewRequest,
     wire::GetReviewFilesRequest,
     wire::GetChangesRequest,
-    wire::experimental::WorkspacesPreviewDeleteRequest,
+    wire::PreviewDeleteRequest,
     wire::experimental::TerminalFollowRequest,
     wire::experimental::TerminalCreateRequest,
     wire::experimental::TerminalRequest,

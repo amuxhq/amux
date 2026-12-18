@@ -839,7 +839,6 @@ impl ProfileRuntime {
             agents: roots.agents.clone(),
             replicas: dir.join(crate::install::REPLICAS),
             budget: launch.step_budget,
-            workspaces: launch.experiments.is_on(&settings::experiments::WORKSPACES),
             suspension,
             rebooted,
         };
@@ -995,15 +994,6 @@ impl ProfileRuntime {
     /// started, for parts naming no subagent of the agent that wrote them.
     pub fn skipped_subagent_parts(&self) -> u64 {
         self.skipped_subagent_parts.load(Ordering::Relaxed)
-    }
-
-    /// The profile's core, from the shell's side.
-    /// Whether this daemon runs the workspaces experiment: switched on as
-    /// it started.
-    pub(crate) fn workspaces_on(&self) -> bool {
-        self.launch()
-            .experiments
-            .is_on(&settings::experiments::WORKSPACES)
     }
 
     /// The backends of the workspaces agents run in.

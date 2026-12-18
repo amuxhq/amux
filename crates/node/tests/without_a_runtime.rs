@@ -79,16 +79,14 @@ impl Host for InMemory {
         let call = CallId(self.next());
         let mut inputs = VecDeque::from([Input::ClientCall { call, request }]);
         let mut answer = None;
+        let mut ended = None;
         while let Some(input) = inputs.pop_front() {
             let mut out = Vec::new();
             self.core.borrow_mut().step(input, &mut out);
             for output in out {
                 match output {
                     Output::Answer { call: of, response } if of == call => answer = Some(response),
-                    Output::EndCall { call: of, status } if of == call => match status {
-                        Status::Ok => return Ok(answer),
-                        Status::Failed(error) => return Err(error),
-                    },
+                    Output::EndCall { call: of, status } if of == call => ended = Some(status),
                     Output::SpawnAgent { spec, .. } => {
                         let agent = Uuid::from_slice(&spec.agent_id).unwrap();
                         self.started.borrow_mut().push(*spec);
@@ -98,10 +96,13 @@ impl Host for InMemory {
                     }
                     Output::Job {
                         id: job,
-                        op: Job::MakeWorktree { repo, name },
+                        op: Job::Workspace(workspace_job),
                     } => {
-                        let result = create::make_worktree(&self.workspaces, &repo, &name).await;
-                        inputs.push_back(Input::JobDone { job, result });
+                        let done = node::workspaces::run(&self.workspaces, workspace_job);
+                        inputs.push_back(Input::JobDone {
+                            job,
+                            result: daemon_core::payload::JobResult::Workspace(done),
+                        });
                     }
                     Output::Job {
                         id: job,
@@ -118,7 +119,11 @@ impl Host for InMemory {
                 }
             }
         }
-        panic!("nothing is left that could answer the call");
+        match ended {
+            Some(Status::Ok) => Ok(answer),
+            Some(Status::Failed(error)) => Err(error),
+            None => panic!("nothing is left that could answer the call"),
+        }
     }
 
     async fn read<T: Send + 'static>(

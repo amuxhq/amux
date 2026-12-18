@@ -627,8 +627,7 @@ fn rename_in_a_message_with_no_name_asks_for_one() {
 /// not committed.
 fn settled_in_a_workspace(left: Option<&str>) -> (Home, AgentKey, PathBuf) {
     let mut w = World::new(1);
-    let running = [&experiments::WORKSPACES];
-    let studio = w.machine_running("studio", &running);
+    let studio = w.machine("studio");
     let laptop = w.machine("laptop");
     w.pair(studio, laptop);
     studio.repo("shop");

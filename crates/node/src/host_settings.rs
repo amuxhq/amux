@@ -830,9 +830,7 @@ mod tests {
         assert_eq!(
             listed,
             [
-                ("workspaces", "workspaces/1", false),
                 ("suspension", "suspension/1", false),
-                ("tunnels", "tunnels/1", false),
                 ("terminals", "terminals/1", false)
             ]
         );
@@ -845,7 +843,7 @@ mod tests {
             ..request()
         };
         let config = settings
-            .update(&switch(&["suspension", "workspaces", "suspension"]))
+            .update(&switch(&["suspension", "terminals", "suspension"]))
             .unwrap();
         let written = std::fs::read_to_string(&path).unwrap();
         assert!(
@@ -855,14 +853,14 @@ mod tests {
         assert!(written.contains("# what I try\n"), "{written}");
         assert!(written.contains("after = \"5m\" # quick"), "{written}");
         assert!(
-            written.contains("enabled = [\"suspension\", \"workspaces\", \"teleport\"]"),
+            written.contains("enabled = [\"suspension\", \"terminals\", \"teleport\"]"),
             "{written}"
         );
         let read = InstallationConfig::from_file(&path).unwrap();
         assert_eq!(read.experiments, config.experiments);
         assert_eq!(
             read.experiments.enabled().versions(),
-            ["workspaces/1", "suspension/1"]
+            ["suspension/1", "terminals/1"]
         );
         let applying = |running: &[&'static settings::experiments::Experiment]| {
             to_wire(
@@ -877,23 +875,16 @@ mod tests {
             .collect::<Vec<_>>()
         };
         // Started with neither, both are being applied; with one, the other.
-        // The one left off and not running is not being applied.
-        assert_eq!(
-            applying(&[]),
-            [(true, true), (true, true), (false, false), (false, false),]
-        );
+        assert_eq!(applying(&[]), [(true, true), (true, true)]);
         assert_eq!(
             applying(&[&settings::experiments::SUSPENSION]),
-            [(true, true), (true, false), (false, false), (false, false),]
+            [(true, false), (true, true)]
         );
         let both = [
-            &settings::experiments::WORKSPACES,
             &settings::experiments::SUSPENSION,
+            &settings::experiments::TERMINALS,
         ];
-        assert_eq!(
-            applying(&both),
-            [(true, false), (true, false), (false, false), (false, false),]
-        );
+        assert_eq!(applying(&both), [(true, false), (true, false)]);
 
         // Off again; the name this build does not know stays.
         let config = settings.update(&switch(&[])).unwrap();

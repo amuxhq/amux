@@ -472,4 +472,10 @@ CREATE TABLE review_read_files (
   PRIMARY KEY (review_id, path)
 ) STRICT;
 "#,
+    // 8: own rows record whether their workspace is still being made, so a
+    // daemon restart ends an interrupted create cleanly without carrying
+    // workspace state on the wire.
+    r#"
+ALTER TABLE agents ADD COLUMN creating INTEGER NOT NULL DEFAULT 0;
+"#,
 ];

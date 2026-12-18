@@ -456,7 +456,7 @@ fn a_row_growing_above_moves_nothing() {}
 /// own, `fix-scroll` among them in a workspace of the amux repository.
 fn settled_in_a_workspace() -> (Window, AgentKey, String) {
     let mut w = World::new(1);
-    let mac = w.machine_running(MAC, &[&experiments::WORKSPACES]);
+    let mac = w.machine(MAC);
     mac.write("src/amux/src/scroll.rs", SCROLL);
     repositories(mac, &["src/amux", "src/website"]);
     let mut window = Window::at(w, mac);

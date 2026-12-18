@@ -1,20 +1,15 @@
-//! Starting agents in new workspaces under the `workspaces/1` experiment,
-//! against real repositories and wt homes in temporary folders: the row is
-//! the answer and the workspace is made after it, a git worktree carries
-//! this host's marker and a wt tree its owner, a wt tree's environment
-//! reaches the provider and its hooks run with its agents, each workspace
-//! goes with its last agent, and the experiment's entry rides on the rows
-//! to every host, whether it runs the experiment or not. Without the
-//! experiment a new workspace is a plain worktree, as before.
+//! Starting agents in new workspaces, against real repositories and wt
+//! homes in temporary folders: the row is the answer and the workspace is
+//! made after it, a git worktree carries this host's marker and a wt tree
+//! its owner, a wt tree's environment reaches the provider and its hooks run
+//! with its agents, and each workspace goes with its last agent.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use prost::Message as _;
-use support::synthetic::read_inventory_until;
 use support::*;
-use wire::experimental::{AgentWorkspace, WorkspaceKind};
-use wire::{AgentSpec, inventory_event};
+use wire::AgentSpec;
 
 use crate::support;
 
@@ -100,14 +95,9 @@ fn wt_repository_with(install: &Install, config: &str) -> PathBuf {
     repo
 }
 
-/// What an agent launches with: the experiment on or off, and wt's home in
-/// the installation's scratch folder.
-fn launch(install: &Install, on: bool) -> node::Launch {
+/// What an agent launches with: wt's home in the installation's scratch folder.
+fn launch(install: &Install) -> node::Launch {
     let mut launch = install.launch("idle", vec![]);
-    if on {
-        launch.experiments =
-            ::settings::experiments::Enabled::of(&[&::settings::experiments::WORKSPACES]);
-    }
     launch.wt_home = Some(place(install, "wt-home"));
     launch
 }
@@ -119,8 +109,15 @@ fn in_new_workspace(cwd: &Path, name: &str) -> wire::CreateAgentRequest {
     }
 }
 
-fn entry(agent: &wire::Agent) -> Option<AgentWorkspace> {
-    wire::experimental::WORKSPACE.get(&agent.experimental)
+async fn is_creating(runtime: &node::ProfileRuntime, agent: &wire::Agent) -> bool {
+    let key = store::AgentKey::new(
+        runtime.host().as_bytes().to_vec(),
+        id_of(agent).as_bytes().to_vec(),
+    );
+    runtime
+        .read_store(move |store| store.is_creating(&key).unwrap())
+        .await
+        .unwrap()
 }
 
 /// The agent's first spec. The daemon writes it as it launches the
@@ -168,23 +165,16 @@ async fn running(runtime: &node::ProfileRuntime, agent: &wire::Agent) {
     .unwrap();
 }
 
-/// Waits for the agent's row here to satisfy `done`, and returns it.
-async fn row_until(
-    runtime: &node::ProfileRuntime,
-    agent: &wire::Agent,
-    what: &str,
-    done: impl Fn(&wire::Agent) -> bool,
-) -> wire::Agent {
-    until(what, || async {
-        let row = runtime
+/// Waits for `agent`'s workspace to finish being made.
+async fn made(runtime: &node::ProfileRuntime, agent: &wire::Agent) -> wire::Agent {
+    until("the workspace to be made", || async {
+        if is_creating(runtime, agent).await {
+            return Err("still creating".to_owned());
+        }
+        runtime
             .agent(id_of(agent))
             .await
-            .map_err(|error| error.to_string())?;
-        if done(&row) {
-            Ok(row)
-        } else {
-            Err(format!("{:?}", entry(&row)))
-        }
+            .map_err(|error| error.to_string())
     })
     .await
     .unwrap()
@@ -228,7 +218,7 @@ async fn hook_ran(tree: &Path, what: &str, times: usize) {
 async fn a_new_worktree_is_answered_first_marked_as_this_hosts_and_goes_with_its_agent() {
     let install = Install::new();
     let repo = repository(&install);
-    let daemon = install.start("boot-1", launch(&install, true)).await;
+    let daemon = install.start("boot-1", launch(&install)).await;
     let runtime = runtime(&daemon, &install);
 
     let agent = runtime
@@ -241,10 +231,7 @@ async fn a_new_worktree_is_answered_first_marked_as_this_hosts_and_goes_with_its
         .join("shop")
         .join("checkout-fix");
     // The answer is the row, already at its final folder.
-    let answered = entry(&agent).expect("the row carries its workspace");
-    assert_eq!(answered.kind(), WorkspaceKind::Git);
-    assert!(answered.made_by_amux);
-    assert_eq!(Path::new(&agent.folder), Path::new(&answered.root));
+    assert_eq!(Path::new(&agent.folder), expected);
     // The answer already names the repository the workspace was made from,
     // before the agent reads its own git facts: no client guesses it from
     // the folder's name, which is the branch's.
@@ -254,11 +241,8 @@ async fn a_new_worktree_is_answered_first_marked_as_this_hosts_and_goes_with_its
         .expect("the row names its checkout");
     assert_eq!(checkout.main.as_deref().map(canonical), Some(repo.clone()));
     running(&runtime, &agent).await;
-    let made = row_until(&runtime, &agent, "the worktree to be made", |row| {
-        entry(row).is_some_and(|entry| !entry.creating)
-    })
-    .await;
-    assert_eq!(canonical(&made.folder), expected.canonicalize().unwrap());
+    let made_row = made(&runtime, &agent).await;
+    assert_eq!(canonical(&made_row.folder), expected.canonicalize().unwrap());
     assert!(expected.join("feature.txt").is_file());
     assert_eq!(
         git(&expected, &["branch", "--show-current"]),
@@ -282,10 +266,7 @@ async fn a_new_worktree_is_answered_first_marked_as_this_hosts_and_goes_with_its
         .unwrap();
     assert_eq!(clash.name, "main-2");
     running(&runtime, &clash).await;
-    row_until(&runtime, &clash, "the second worktree", |row| {
-        entry(row).is_some_and(|entry| !entry.creating)
-    })
-    .await;
+    made(&runtime, &clash).await;
     assert!(branches(&repo).contains(&"main-2".to_owned()));
     println!(
         "{} in {}, {} in {}",
@@ -316,9 +297,9 @@ async fn a_new_worktree_is_answered_first_marked_as_this_hosts_and_goes_with_its
 async fn a_dirty_worktree_stays_nobodys_without_consent_and_goes_with_it() {
     let install = Install::new();
     let repo = repository(&install);
-    let daemon = install.start("boot-1", launch(&install, true)).await;
+    let daemon = install.start("boot-1", launch(&install)).await;
     let runtime = runtime(&daemon, &install);
-    let made = |name: &'static str| {
+    let make = |name: &'static str| {
         let runtime = runtime.clone();
         let repo = repo.clone();
         async move {
@@ -327,10 +308,7 @@ async fn a_dirty_worktree_stays_nobodys_without_consent_and_goes_with_it() {
                 .await
                 .unwrap();
             running(&runtime, &agent).await;
-            row_until(&runtime, &agent, "the worktree made", |row| {
-                entry(row).is_some_and(|entry| !entry.creating)
-            })
-            .await;
+            made(&runtime, &agent).await;
             // Work nobody committed.
             std::fs::write(Path::new(&agent.folder).join("draft.txt"), "draft\n").unwrap();
             agent
@@ -340,7 +318,7 @@ async fn a_dirty_worktree_stays_nobodys_without_consent_and_goes_with_it() {
     // A delete that says nothing of the changes, as every client before
     // the warning sends: the worktree stays, with its branch, and is no
     // longer amux's.
-    let kept = made("keep-draft").await;
+    let kept = make("keep-draft").await;
     runtime.kill_agent(id_of(&kept)).await.unwrap();
     runtime.delete(id_of(&kept)).await.unwrap();
     let marker = repo.join(".git/worktrees/keep-draft/amux-owner");
@@ -360,7 +338,7 @@ async fn a_dirty_worktree_stays_nobodys_without_consent_and_goes_with_it() {
     assert!(branches(&repo).contains(&"keep-draft".to_owned()));
 
     // With consent the dirty worktree goes, and its empty branch with it.
-    let lost = made("lose-draft").await;
+    let lost = make("lose-draft").await;
     runtime.kill_agent(id_of(&lost)).await.unwrap();
     runtime.delete_discarding(id_of(&lost), true).await.unwrap();
     gone(Path::new(&lost.folder)).await;
@@ -394,7 +372,7 @@ async fn a_new_wt_tree_runs_its_agent_in_its_environment_and_its_hooks_with_its_
     );
     std::fs::write(&slow, program).unwrap();
     os::fs::make_executable(&slow).unwrap();
-    let mut slowly = launch(&install, true);
+    let mut slowly = launch(&install);
     slowly.install_path = slow;
     let daemon = install.start("boot-1", slowly).await;
     let runtime = runtime(&daemon, &install);
@@ -404,10 +382,6 @@ async fn a_new_wt_tree_runs_its_agent_in_its_environment_and_its_hooks_with_its_
         .await
         .unwrap();
     let tree = wt_home.join("trees").join("shop").join("fix-scroll");
-    let answered = entry(&agent).expect("the row carries its workspace");
-    assert_eq!(answered.kind(), WorkspaceKind::Wt);
-    assert!(answered.made_by_amux);
-    assert_eq!(Path::new(&answered.root), tree);
     assert_eq!(Path::new(&agent.folder), tree);
     running(&runtime, &agent).await;
     assert_eq!(
@@ -436,7 +410,7 @@ async fn a_new_wt_tree_runs_its_agent_in_its_environment_and_its_hooks_with_its_
     // still running.
     drop(runtime);
     daemon.shutdown().await.unwrap();
-    let daemon = install.start("boot-2", launch(&install, true)).await;
+    let daemon = install.start("boot-2", launch(&install)).await;
     let runtime = support::runtime(&daemon, &install);
     running(&runtime, &agent).await;
     hook_ran(&tree, "started", 2).await;
@@ -476,11 +450,8 @@ async fn slow_checkouts(install: &Install) -> (PathBuf, PathBuf, node::Daemon) {
     .unwrap();
     // Git for Windows runs a hook with its own sh, executable bit or not.
     os::fs::make_executable(&hook).unwrap();
-    let mut options = install.options("boot-1", launch(install, true));
-    // Started with what its settings switch on, as `amux daemon` is.
-    options.settings.initial =
-        ::settings::InstallationConfig::from_toml("[experiments]\nenabled = [\"workspaces\"]\n")
-            .unwrap();
+    let mut options = install.options("boot-1", launch(install));
+    options.settings.initial = ::settings::InstallationConfig::default();
     let daemon = node::start(options, None).await.unwrap();
     (repo, gate, daemon)
 }
@@ -514,9 +485,9 @@ async fn a_restart_for_an_experiment_switch_waits_for_a_workspace_being_made() {
         .spawn(in_new_workspace(&repo, "slow-checkout"), None)
         .await
         .unwrap();
-    assert!(entry(&agent).is_some_and(|entry| entry.creating));
+    assert!(is_creating(&runtime, &agent).await);
     let mut restart = Box::pin(daemon.restart_wanted(|| true));
-    switch(&daemon, &["workspaces", "suspension"]).await;
+    switch(&daemon, &["suspension"]).await;
 
     let held = tokio::time::timeout(
         node::RESTART_DEBOUNCE + std::time::Duration::from_secs(3),
@@ -524,9 +495,8 @@ async fn a_restart_for_an_experiment_switch_waits_for_a_workspace_being_made() {
     )
     .await;
     assert!(held.is_err(), "wanted while the make runs: {held:?}");
-    let row = runtime.agent(id_of(&agent)).await.unwrap();
     assert!(
-        entry(&row).is_some_and(|entry| entry.creating),
+        is_creating(&runtime, &agent).await,
         "the make is still under way"
     );
 
@@ -537,18 +507,14 @@ async fn a_restart_for_an_experiment_switch_waits_for_a_workspace_being_made() {
     assert_eq!(
         wanted,
         node::RestartWanted {
-            running: vec!["workspaces/1"],
-            wanted: vec!["workspaces/1", "suspension/1"],
+            running: vec![],
+            wanted: vec!["suspension/1"],
             settings: vec!["suspension.after = 30m".to_owned()],
             settled: true,
         }
     );
     let row = runtime.agent(id_of(&agent)).await.unwrap();
-    assert!(
-        entry(&row).is_some_and(|entry| !entry.creating && entry.problem.is_none()),
-        "made before the restart: {:?}",
-        entry(&row)
-    );
+    assert!(!is_creating(&runtime, &agent).await, "made before the restart");
     assert!(Path::new(&row.folder).join("feature.txt").is_file());
     running(&runtime, &agent).await;
 
@@ -574,7 +540,7 @@ async fn a_restart_held_by_an_unreadable_config_still_waits_for_work_begun_meanw
         let reads = reads.clone();
         move || reads.load(Ordering::SeqCst)
     }));
-    switch(&daemon, &["workspaces", "suspension"]).await;
+    switch(&daemon, &["suspension"]).await;
     let quiet = node::RESTART_DEBOUNCE + std::time::Duration::from_secs(2);
     let held = tokio::time::timeout(quiet, &mut restart).await;
     assert!(held.is_err(), "the config does not read: {held:?}");
@@ -583,7 +549,7 @@ async fn a_restart_held_by_an_unreadable_config_still_waits_for_work_begun_meanw
         .spawn(in_new_workspace(&repo, "begun-meanwhile"), None)
         .await
         .unwrap();
-    assert!(entry(&agent).is_some_and(|entry| entry.creating));
+    assert!(is_creating(&runtime, &agent).await);
     reads.store(true, Ordering::SeqCst);
     let held = tokio::time::timeout(std::time::Duration::from_secs(4), &mut restart).await;
     assert!(held.is_err(), "wanted while the make runs: {held:?}");
@@ -593,12 +559,7 @@ async fn a_restart_held_by_an_unreadable_config_still_waits_for_work_begun_meanw
         .await
         .expect("a restart once the make is done");
     assert!(wanted.settled);
-    let row = runtime.agent(id_of(&agent)).await.unwrap();
-    assert!(
-        entry(&row).is_some_and(|entry| !entry.creating),
-        "{:?}",
-        entry(&row)
-    );
+    assert!(!is_creating(&runtime, &agent).await);
 
     drop(restart);
     kill_all(&runtime).await;
@@ -619,7 +580,7 @@ async fn a_switch_made_while_work_settles_restarts_the_quiet() {
         .await
         .unwrap();
     let mut restart = Box::pin(daemon.restart_wanted(|| true));
-    switch(&daemon, &["workspaces", "suspension"]).await;
+    switch(&daemon, &["terminals", "suspension"]).await;
     let held = tokio::time::timeout(
         node::RESTART_DEBOUNCE + std::time::Duration::from_secs(2),
         &mut restart,
@@ -666,7 +627,7 @@ stop = "echo stopping >> .wt/ran; sleep 3; echo stopped >> .wt/ran"
     let install = Install::new();
     let repo = wt_repository_with(&install, SLOW_STOP_CONFIG);
     let wt_home = place(&install, "wt-home");
-    let daemon = install.start("boot-1", launch(&install, true)).await;
+    let daemon = install.start("boot-1", launch(&install)).await;
     let runtime = runtime(&daemon, &install);
 
     let agent = runtime
@@ -703,187 +664,4 @@ stop = "echo stopping >> .wt/ran; sleep 3; echo stopped >> .wt/ran"
 
     drop(runtime);
     daemon.shutdown().await.unwrap();
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn without_the_experiment_a_new_workspace_is_a_plain_worktree() {
-    let install = Install::new();
-    let repo = wt_repository(&install);
-    let wt_home = place(&install, "wt-home");
-    let daemon = install.start("boot-1", launch(&install, false)).await;
-    let runtime = runtime(&daemon, &install);
-
-    let agent = runtime
-        .spawn(in_new_workspace(&repo, "fix-scroll"), None)
-        .await
-        .unwrap();
-    assert!(entry(&agent).is_none());
-    let expected = install
-        .data_dir
-        .join(node::WORKTREES)
-        .join("shop")
-        .join("fix-scroll");
-    assert_eq!(canonical(&agent.folder), expected.canonicalize().unwrap());
-    assert!(
-        !wt_home.join("trees").exists(),
-        "wt made nothing without the experiment"
-    );
-    assert!(
-        !repo.join(".git/worktrees/fix-scroll/amux-owner").exists(),
-        "nor is the worktree marked"
-    );
-    // The answer already names the repository the workspace was made from,
-    // before the agent reads its own git facts: no client guesses it from
-    // the folder's name, which is the branch's.
-    let checkout = agent
-        .git()
-        .and_then(|git| git.checkout.as_deref())
-        .expect("the row names its checkout");
-    assert_eq!(checkout.main.as_deref().map(canonical), Some(repo.clone()));
-    running(&runtime, &agent).await;
-    assert!(
-        !spec(&install, &agent)
-            .provider_env
-            .contains_key("SHOP_MODE")
-    );
-
-    // As before, a delete leaves the worktree.
-    kill_all(&runtime).await;
-    runtime.delete(id_of(&agent)).await.unwrap();
-    assert!(expected.is_dir());
-
-    drop(runtime);
-    daemon.shutdown().await.unwrap();
-}
-
-/// One host of three, each paired with the others.
-struct Host {
-    install: Install,
-    daemon: node::Daemon,
-    runtime: std::sync::Arc<node::ProfileRuntime>,
-    edge: std::sync::Arc<node::Edge>,
-}
-
-impl Host {
-    async fn start(on: bool) -> Self {
-        let install = Install::new();
-        let mut launch = install.launch("idle", vec![]);
-        if on {
-            launch.experiments =
-                ::settings::experiments::Enabled::of(&[&::settings::experiments::WORKSPACES]);
-        }
-        launch.wt_home = Some(place(&install, "wt-home"));
-        let daemon = install.start("boot-1", launch).await;
-        let runtime = runtime(&daemon, &install);
-        let edge = runtime.edge().unwrap();
-        Self {
-            install,
-            daemon,
-            runtime,
-            edge,
-        }
-    }
-
-    /// The agent's row as this host's inventory has it, once it is there.
-    async fn sees(&self, origin: &Host, agent: &wire::Agent) -> wire::Agent {
-        let host = origin.runtime.host().as_bytes().to_vec();
-        until("the row to replicate", || async {
-            let mut inventory = self
-                .runtime
-                .subscribe_inventory()
-                .await
-                .map_err(|error| error.to_string())?;
-            let mut seen = Vec::new();
-            read_inventory_until(&mut inventory, &mut seen, "CaughtUp", |seen| {
-                seen.last()
-                    .is_some_and(|event| matches!(event.of, Some(inventory_event::Of::CaughtUp(_))))
-            })
-            .await;
-            seen.iter()
-                .rev()
-                .find_map(|event| match &event.of {
-                    Some(inventory_event::Of::Agent(row))
-                        if row.agent_id == agent.agent_id && row.host_id == host =>
-                    {
-                        Some(row.clone())
-                    }
-                    _ => None,
-                })
-                .ok_or_else(|| "not yet".to_owned())
-        })
-        .await
-        .unwrap()
-    }
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn the_experiments_entry_rides_on_the_row_to_every_host_whatever_it_runs() {
-    let a = Host::start(true).await;
-    let b = Host::start(false).await;
-    let c = Host::start(true).await;
-    // An agent on B, which does not run the experiment.
-    let b_folder = place(&b.install, "notes");
-    let on_b_own = b
-        .runtime
-        .spawn(create(&b_folder, "reader", None), None)
-        .await
-        .unwrap();
-    assert_eq!(entry(&on_b_own), None);
-    let mut links = Vec::new();
-    for (one, other) in [(&b, &c), (&a, &b), (&a, &c)] {
-        one.edge.trust(&other.edge).await.unwrap();
-        other.edge.trust(&one.edge).await.unwrap();
-        links.push(one.edge.link_in_process(&other.edge).unwrap());
-    }
-    for (one, other) in [(&a, &b), (&a, &c), (&b, &c), (&b, &a), (&c, &a), (&c, &b)] {
-        assert!(wait_for_route(&one.edge, other.runtime.host(), PATIENCE).await);
-    }
-
-    // An agent on A in a folder of its own: its entry is a folder.
-    let folder = place(&a.install, "notes");
-    let on_a = a
-        .runtime
-        .spawn(create(&folder, "scribe", None), None)
-        .await
-        .unwrap();
-    let at_origin = row_until(&a.runtime, &on_a, "A's entry", |row| entry(row).is_some()).await;
-    let expected = entry(&at_origin).unwrap();
-    assert_eq!(expected.kind(), WorkspaceKind::Folder);
-    assert_eq!(canonical(&expected.root), folder);
-
-    let on_c = c.sees(&a, &on_a).await;
-    assert_eq!(
-        entry(&on_c),
-        Some(expected.clone()),
-        "C runs it and keeps it"
-    );
-    let on_b = b.sees(&a, &on_a).await;
-    assert_eq!(
-        entry(&on_b),
-        Some(expected.clone()),
-        "B does not run it, and keeps and serves A's entry all the same"
-    );
-    assert_eq!(on_b.name, on_a.name);
-
-    // B writes no entry on its own agents, to anyone.
-    assert_eq!(entry(&a.sees(&b, &on_b_own).await), None);
-    assert_eq!(entry(&c.sees(&b, &on_b_own).await), None);
-
-    println!("A's entry on C: {expected:?}");
-
-    drop(links);
-    let mut installs = Vec::new();
-    let mut daemons = Vec::new();
-    for host in [a, b, c] {
-        kill_all(&host.runtime).await;
-        drop((host.runtime, host.edge));
-        daemons.push(host.daemon);
-        installs.push(host.install);
-    }
-    let [a, b, c] = <[_; 3]>::try_from(daemons).ok().unwrap();
-    let (a, b, c) = tokio::join!(a.shutdown(), b.shutdown(), c.shutdown());
-    a.unwrap();
-    b.unwrap();
-    c.unwrap();
-    drop(installs);
 }

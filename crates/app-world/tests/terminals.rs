@@ -263,7 +263,7 @@ fn a_device_without_the_experiment_runs_no_terminals() {
 #[test]
 fn the_shells_of_a_workspace_amux_made_end_with_it() {
     let mut w = World::new(6);
-    let running = [&experiments::TERMINALS, &experiments::WORKSPACES];
+    let running = [&experiments::TERMINALS];
     let studio = w.machine_running("studio", &running);
     studio.repo("app");
     let agent = studio.start_agent(wire::CreateAgentRequest {

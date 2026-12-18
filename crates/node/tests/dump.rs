@@ -656,9 +656,7 @@ async fn no_report_carries_a_workspaces_folder_or_its_repository() {
     std::fs::write(repo.join("README"), "first\n").unwrap();
     git(&repo, &["add", "README"]);
     git(&repo, &["commit", "-q", "-m", "first"]);
-    let mut launch = install.launch("idle", vec![]);
-    launch.experiments =
-        ::settings::experiments::Enabled::of(&[&::settings::experiments::WORKSPACES]);
+    let launch = install.launch("idle", vec![]);
     let daemon = install.start("boot-1", launch).await;
     let runtime = runtime(&daemon, &install);
     let agent = runtime
@@ -680,28 +678,10 @@ async fn no_report_carries_a_workspaces_folder_or_its_repository() {
     })
     .await
     .unwrap();
-    // The store a dump carries is the one as of the core's last checkpoint:
-    // one taken once the row holds its workspace entry carries the entry,
-    // so the dump's redaction is what keeps it out.
     let key = store::AgentKey::new(
         runtime.host().as_bytes().to_vec(),
         id_of(&agent).as_bytes().to_vec(),
     );
-    until("the row's workspace entry in the store", || async {
-        let key = key.clone();
-        runtime
-            .read_store(move |store| store.agent(&key).unwrap())
-            .await
-            .unwrap()
-            .filter(|row| {
-                row.experimental
-                    .contains_key(wire::experimental::WORKSPACE.version())
-            })
-            .map(|_| ())
-            .ok_or("not yet")
-    })
-    .await
-    .unwrap();
     runtime.checkpoint().await.unwrap();
 
     let mut bundles = Vec::new();

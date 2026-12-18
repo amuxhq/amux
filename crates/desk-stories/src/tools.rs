@@ -19,9 +19,8 @@ use wire::{ErrorCode, ErrorReason};
 
 use crate::desk::{Desk, Screens};
 
-/// What the agent's device runs in every story but one: workspaces and
-/// terminals.
-const EVERYTHING: [&Experiment; 2] = [&experiments::WORKSPACES, &experiments::TERMINALS];
+/// What the agent's device runs in every story but one: terminals.
+const EVERYTHING: [&Experiment; 1] = [&experiments::TERMINALS];
 
 /// The port the proxy on the person's Mac listens on.
 const PROXY_PORT: u16 = 49152;
@@ -422,7 +421,7 @@ fn tools(screens: &Screens) {
     assert!(matches!(tools_view(&desk).previews, Offer::Ready(_)));
     desk.write(screens, "tools.page");
 
-    let mut desk = relay_flake(&[&experiments::WORKSPACES, &experiments::TERMINALS]);
+    let mut desk = relay_flake(&[&experiments::TERMINALS]);
     tool(&mut desk, ToolsAct::Toggle);
     assert_eq!(tabs(&desk), [Shows::Choosing]);
     assert!(matches!(tools_view(&desk).previews, Offer::Disabled(_)));

@@ -816,11 +816,7 @@ pub enum Job {
     /// Remove the directory and everything in it; one already gone is
     /// removed.
     RemoveDir { path: PathBuf },
-    /// Make a worktree of the repository at `repo` named `name`, answered
-    /// as [`JobResult::Worktree`] or [`JobResult::Refused`].
-    MakeWorktree { repo: PathBuf, name: String },
-    /// The workspaces experiment's work, answered as
-    /// [`JobResult::Workspace`].
+    /// Workspace lifecycle work, answered as [`JobResult::Workspace`].
     Workspace(crate::workspaces::WorkspaceJob),
     /// A review's work, answered as [`JobResult::Review`].
     Review(crate::reviews::Job),
@@ -1057,10 +1053,7 @@ mod tests {
             Input::Swept,
             Input::JobDone {
                 job: JobId(6),
-                result: JobResult::Worktree {
-                    path: "/src/.worktrees/lead".into(),
-                    base_branch: "main".into(),
-                },
+                result: JobResult::Done,
             },
             Input::ClientCall {
                 call: CallId(15),

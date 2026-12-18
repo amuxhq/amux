@@ -804,13 +804,13 @@ impl Daemon {
     }
 
     /// Writes the message to the recipient's process once it is connected.
-    /// With the workspaces experiment a process still to start, its
-    /// workspace being made or claimed, or started and not yet connected,
-    /// is waited for without a patience of its own: its start ends in a
-    /// connection or its exit, either of which moves the message on.
+    /// A process still to start, its workspace being made or claimed, or
+    /// started and not yet connected, is waited for without a patience of its
+    /// own: its start ends in a connection or its exit, either of which moves
+    /// the message on.
     fn offer(&mut self, agent: AgentId, message: &Message, out: &mut Vec<Output>) -> Stage {
         if !self.families.connected(agent) {
-            if !(self.workspaces_on() && self.families.launching(agent)) {
+            if !self.families.launching(agent) {
                 self.arm_after(TimerId::Lane(agent), CONNECT_PATIENCE_MS, out);
             }
             return Stage::Connecting;

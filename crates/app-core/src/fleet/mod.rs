@@ -190,7 +190,7 @@ enum Asking {
         agent: AgentKey,
         /// What goes with it; nothing when its folder stays.
         warning: Option<DeleteWarning>,
-        looking: Option<Asked<wire::experimental::WorkspacesPreviewDeleteResponse>>,
+        looking: Option<Asked<wire::PreviewDeleteResponse>>,
     },
 }
 

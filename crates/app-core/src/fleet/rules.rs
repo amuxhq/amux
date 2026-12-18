@@ -169,7 +169,7 @@ impl Fleet {
             FleetAct::RenameNow(agent) => self.rename(profile, agent, cx),
             FleetAct::Delete(agent) => {
                 if self.may(profile, &agent, Change::Delete, cx.told()) {
-                    let look = wire::experimental::WorkspacesPreviewDeleteRequest::default();
+                    let look = wire::PreviewDeleteRequest::default();
                     let looking = cx.agent(&chat(profile, &agent)).ask(look);
                     self.asking = Some(Asking::Delete {
                         agent,
@@ -258,13 +258,10 @@ impl Fleet {
             return;
         }
         self.asking = None;
-        let mut delete = wire::DeleteAgentRequest::default();
-        if discard {
-            let consent = wire::experimental::WorkspacesDeleteConsent {
-                discard_changes: true,
-            };
-            wire::experimental::DELETE_CONSENT.put(&mut delete.experimental, &consent);
-        }
+        let delete = wire::DeleteAgentRequest {
+            discard_changes: discard,
+            ..Default::default()
+        };
         let outcome = cx.agent(&chat(profile, &agent)).change(delete);
         let sent = Sent::Deleted(outcome);
         self.goes(profile, agent, Change::Delete, sent, cx.told());

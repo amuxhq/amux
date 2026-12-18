@@ -82,39 +82,51 @@ mod tests {
     use prost::Message as _;
 
     use super::*;
-    use crate::experimental::{AgentWorkspace, SUSPENSION, SuspensionSpec, WORKSPACE};
+
+    #[derive(Clone, PartialEq, prost::Message)]
+    struct Alpha {
+        #[prost(string, tag = "1")]
+        root: String,
+        #[prost(bool, tag = "2")]
+        flag: bool,
+    }
+
+    #[derive(Clone, PartialEq, prost::Message)]
+    struct Beta {
+        #[prost(uint64, tag = "1")]
+        after_ms: u64,
+    }
+
+    const ALPHA: Entry<Alpha> = Entry::new("alpha/1");
+    const BETA: Entry<Beta> = Entry::new("beta/1");
 
     /// A key reads and writes only its own version's entry, and an entry
     /// that does not decode reads as none.
     #[test]
     fn a_key_reads_and_writes_only_its_own_entry() {
-        let later: Entry<AgentWorkspace> = Entry::new("workspaces/2");
-        let workspace = AgentWorkspace {
+        let later: Entry<Alpha> = Entry::new("alpha/2");
+        let alpha = Alpha {
             root: "/src/app".into(),
-            made_by_amux: true,
-            ..Default::default()
+            flag: true,
         };
         let mut map = Map::new();
-        assert_eq!(WORKSPACE.get(&map), None);
-        WORKSPACE.put(&mut map, &workspace);
-        later.put(&mut map, &AgentWorkspace::default());
-        SUSPENSION.put(&mut map, &SuspensionSpec { after_ms: 5 });
+        assert_eq!(ALPHA.get(&map), None);
+        ALPHA.put(&mut map, &alpha);
+        later.put(&mut map, &Alpha::default());
+        BETA.put(&mut map, &Beta { after_ms: 5 });
         assert_eq!(
             map.keys().collect::<Vec<_>>(),
-            ["suspension/1", "workspaces/1", "workspaces/2"]
+            ["alpha/1", "alpha/2", "beta/1"]
         );
-        assert_eq!(map["workspaces/1"], workspace.encode_to_vec());
-        assert_eq!(WORKSPACE.get(&map), Some(workspace));
-        assert_eq!(SUSPENSION.get(&map), Some(SuspensionSpec { after_ms: 5 }));
+        assert_eq!(map["alpha/1"], alpha.encode_to_vec());
+        assert_eq!(ALPHA.get(&map), Some(alpha));
+        assert_eq!(BETA.get(&map), Some(Beta { after_ms: 5 }));
         later.clear(&mut map);
-        assert_eq!(
-            map.keys().collect::<Vec<_>>(),
-            ["suspension/1", "workspaces/1"]
-        );
-        map.insert(WORKSPACE.version().to_owned(), vec![0xff]);
-        assert_eq!(WORKSPACE.get(&map), None);
-        assert!(map.contains_key("workspaces/1"), "a read changes nothing");
-        WORKSPACE.clear(&mut map);
-        assert_eq!(map.keys().collect::<Vec<_>>(), ["suspension/1"]);
+        assert_eq!(map.keys().collect::<Vec<_>>(), ["alpha/1", "beta/1"]);
+        map.insert(ALPHA.version().to_owned(), vec![0xff]);
+        assert_eq!(ALPHA.get(&map), None);
+        assert!(map.contains_key("alpha/1"), "a read changes nothing");
+        ALPHA.clear(&mut map);
+        assert_eq!(map.keys().collect::<Vec<_>>(), ["beta/1"]);
     }
 }

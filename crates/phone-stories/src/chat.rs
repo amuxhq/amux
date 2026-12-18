@@ -605,7 +605,7 @@ fn settings_delete_rename(screens: &Screens) {
 
 fn tools_extras(screens: &Screens) {
     let mut w = World::new(1);
-    let running = [&experiments::TERMINALS, &experiments::WORKSPACES];
+    let running = [&experiments::TERMINALS];
     let studio = w.machine_running("Studio", &running);
     let phone = w.phone(PHONE);
     w.pair(phone, studio);

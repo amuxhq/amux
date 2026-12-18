@@ -466,7 +466,7 @@ mod tests {
             error.contains("no experiment named \"teleport\""),
             "{error}"
         );
-        assert!(error.contains("workspaces, suspension"), "{error}");
+        assert!(error.contains("suspension, terminals"), "{error}");
         let error = set(&path, "experiments.suspension.before", "3")
             .unwrap_err()
             .to_string();
@@ -479,7 +479,7 @@ mod tests {
             error.contains("the suspension experiment's settings are experiments.suspension.after"),
             "{error}"
         );
-        let error = value(&path, "experiments.workspaces.where")
+        let error = value(&path, "experiments.terminals.where")
             .unwrap_err()
             .to_string();
         assert!(error.contains("has no settings of its own"), "{error}");

@@ -67,10 +67,6 @@ impl Ground for Files {
                 let snapshot = snapshot.as_deref();
                 create::respecify(&shell.launch(), &shell.roots, agent, bootstrap, snapshot)
             }
-            Job::MakeWorktree { repo, name } => {
-                let workspaces = self.shell_of(host).workspaces.clone();
-                done_here(create::make_worktree(&workspaces, &repo, &name))
-            }
             Job::Workspace(job) => {
                 let shell = self.shell_of(host);
                 if let WorkspaceJob::Delete { workspace, .. } = &job {

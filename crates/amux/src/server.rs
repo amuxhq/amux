@@ -777,12 +777,12 @@ mod tests {
     #[test]
     fn a_daemon_starts_the_experiments_switched_on() {
         let config = InstallationConfig::from_toml(
-            "[experiments]\nenabled = [\"teleport\", \"workspaces\"]\n",
+            "[experiments]\nenabled = [\"teleport\", \"suspension\"]\n",
         )
         .unwrap();
         assert_eq!(
             launch(&config).unwrap().experiments.versions(),
-            ["workspaces/1"]
+            ["suspension/1"]
         );
         assert!(
             launch(&InstallationConfig::default())

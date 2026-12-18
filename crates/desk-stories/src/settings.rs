@@ -14,7 +14,7 @@ use crate::fleet::{MAC, Window, repositories};
 /// repositories kept, and workspaces on; its profile signed in as `email`.
 fn settings(email: Option<&str>, nightly: bool) -> Window {
     let mut w = World::new(1);
-    let mac = w.machine_running(MAC, &[&experiments::WORKSPACES]);
+    let mac = w.machine_running(MAC, &[&experiments::SUSPENSION]);
     if let Some(email) = email {
         mac.sign_in(email);
     }
@@ -23,7 +23,7 @@ fn settings(email: Option<&str>, nightly: bool) -> Window {
         auto_reports: nightly.then_some(true),
         nightly: nightly.then_some(true),
         experiments: Some(ExperimentList {
-            names: vec!["workspaces".to_owned()],
+            names: vec!["suspension".to_owned()],
         }),
         ..Default::default()
     });

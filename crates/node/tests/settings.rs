@@ -182,7 +182,7 @@ async fn an_experiment_switched_takes_effect_at_the_next_start() {
     let changed = door
         .update_settings(Request::new(UpdateSettingsRequest {
             experiments: Some(wire::ExperimentList {
-                names: vec!["workspaces".into()],
+                names: vec!["terminals".into()],
             }),
             ..UpdateSettingsRequest::default()
         }))
@@ -197,7 +197,7 @@ async fn an_experiment_switched_takes_effect_at_the_next_start() {
         .filter(|experiment| experiment.enabled)
         .map(|experiment| experiment.version.as_str())
         .collect();
-    assert_eq!(on, ["workspaces/1"], "the settings answer the switch");
+    assert_eq!(on, ["terminals/1"], "the settings answer the switch");
     assert_eq!(
         runtime(&daemon, &desk).launch().experiments.versions(),
         ["suspension/1"],
@@ -207,12 +207,10 @@ async fn an_experiment_switched_takes_effect_at_the_next_start() {
     daemon.shutdown().await.unwrap();
 
     let daemon = start("boot-1").await;
-    // Workspaces keeps nothing in tables of its own: its entries ride on
-    // the rows.
     assert!(experiment_tables(&desk).is_empty());
     assert_eq!(
         runtime(&daemon, &desk).launch().experiments.versions(),
-        ["workspaces/1"]
+        ["terminals/1"]
     );
     daemon.shutdown().await.unwrap();
 }
@@ -534,17 +532,12 @@ async fn several_switches_in_a_row_want_one_restart_once_they_stay_put() {
 
     switch(&daemon, &["suspension"]).await;
     switch(&daemon, &[]).await;
-    switch(&daemon, &["workspaces"]).await;
+    switch(&daemon, &["terminals"]).await;
     let last = std::time::Instant::now();
-    let settings = switch(&daemon, &["workspaces", "suspension"]).await;
+    let settings = switch(&daemon, &["terminals", "suspension"]).await;
     assert_eq!(
         experiments(&settings),
-        [
-            ("workspaces", true, true),
-            ("suspension", true, true),
-            ("tunnels", false, false),
-            ("terminals", false, false),
-        ]
+        [("suspension", true, true), ("terminals", true, true),]
     );
 
     let wanted = tokio::time::timeout(PATIENCE, &mut restart)
@@ -559,7 +552,7 @@ async fn several_switches_in_a_row_want_one_restart_once_they_stay_put() {
         wanted,
         node::RestartWanted {
             running: vec![],
-            wanted: vec!["workspaces/1", "suspension/1"],
+            wanted: vec!["suspension/1", "terminals/1"],
             settings: vec!["suspension.after = 30m".to_owned()],
             settled: true,
         }
@@ -581,12 +574,7 @@ async fn a_switch_flipped_back_or_an_unknown_name_wants_no_restart() {
     let settings = switch(&daemon, &[]).await;
     assert_eq!(
         experiments(&settings),
-        [
-            ("workspaces", false, false),
-            ("suspension", false, false),
-            ("tunnels", false, false),
-            ("terminals", false, false),
-        ]
+        [("suspension", false, false), ("terminals", false, false),]
     );
     // A name another build has, as `amux config set` or an editor writes it;
     // the daemon reads the file again within its poll.
@@ -607,12 +595,7 @@ async fn a_switch_flipped_back_or_an_unknown_name_wants_no_restart() {
         .unwrap();
     assert_eq!(
         experiments(&settings),
-        [
-            ("workspaces", false, false),
-            ("suspension", false, false),
-            ("tunnels", false, false),
-            ("terminals", false, false),
-        ]
+        [("suspension", false, false), ("terminals", false, false),]
     );
 
     // A hand edit that does switch one on is noticed like a client's switch.
@@ -666,15 +649,9 @@ async fn a_running_experiments_own_settings_want_a_restart_as_its_module_reads_t
             .settings
             .unwrap();
         let listed = experiments(&settings);
-        (listed
-            == [
-                ("workspaces", false, false),
-                ("suspension", true, true),
-                ("tunnels", false, false),
-                ("terminals", false, false),
-            ])
-        .then_some(())
-        .ok_or(format!("{listed:?}"))
+        (listed == [("suspension", true, true), ("terminals", false, false)])
+            .then_some(())
+            .ok_or(format!("{listed:?}"))
     })
     .await
     .unwrap();

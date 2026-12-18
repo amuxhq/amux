@@ -100,16 +100,6 @@ impl Experiment {
     }
 }
 
-/// Every agent runs in a workspace: a plain folder, a git worktree or a wt
-/// tree, made, started and stopped with its agents.
-pub const WORKSPACES: Experiment = Experiment {
-    name: "workspaces",
-    version: wire::experimental::WORKSPACE.version(),
-    description: "Run each agent in a workspace that amux makes, starts and stops with its agents.",
-    keys: &[],
-    in_effect: |_| Vec::new(),
-};
-
 /// Idle agents without a parent stop their provider and resume on the next
 /// message, and a machine restart leaves agents as they were.
 pub const SUSPENSION: Experiment = Experiment {
@@ -132,7 +122,7 @@ pub const TERMINALS: Experiment = Experiment {
 
 /// Every experiment this build implements, in the order settings screens
 /// list them.
-pub const EXPERIMENTS: &[&Experiment] = &[&WORKSPACES, &SUSPENSION, &TERMINALS];
+pub const EXPERIMENTS: &[&Experiment] = &[&SUSPENSION, &TERMINALS];
 
 /// The experiment this build implements under `name`.
 pub fn named(name: &str) -> Option<&'static Experiment> {
@@ -416,7 +406,7 @@ mod tests {
             assert!(!experiment.description.is_empty());
             assert!(!experiment.description.contains('\n'));
         }
-        assert_eq!(WORKSPACES.table_prefix(), "exp_workspaces_1_");
+        assert_eq!(SUSPENSION.table_prefix(), "exp_suspension_1_");
         assert_eq!(TERMINALS.version, "terminals/1");
         for experiment in EXPERIMENTS {
             for (index, known) in experiment.keys.iter().enumerate() {
@@ -441,14 +431,14 @@ mod tests {
         .unwrap();
         let experiments = &config.experiments;
         assert!(experiments.is_on(&SUSPENSION));
-        assert!(!experiments.is_on(&WORKSPACES));
+        assert!(!experiments.is_on(&TERMINALS));
         assert_eq!(experiments.enabled().versions(), ["suspension/1"]);
         assert_eq!(experiments.unknown_names(), ["teleport"]);
         assert_eq!(
             experiments.table(&SUSPENSION).unwrap()["after"].as_str(),
             Some("30m")
         );
-        assert_eq!(experiments.table(&WORKSPACES), None);
+        assert_eq!(experiments.table(&TERMINALS), None);
         // Another build's experiment's table is a key this build ignores.
         assert_eq!(config.ignored, ["experiments.teleport"]);
 

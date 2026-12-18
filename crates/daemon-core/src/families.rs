@@ -86,8 +86,7 @@ impl FamilyState {
         for lane in families.lanes.values_mut() {
             if let Some(operation) = lane.current.as_mut() {
                 match &mut operation.doing {
-                    Doing::Worktree { job, .. }
-                    | Doing::Planning { job, .. }
+                    Doing::Planning { job, .. }
                     | Doing::AwaitUnlock { job, .. }
                     | Doing::AwaitSpec { job, .. }
                     | Doing::Removing { job }
@@ -401,12 +400,6 @@ struct Operation {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub(crate) enum Doing {
-    /// A create waits for its worktree, with the name it chose.
-    Worktree {
-        job: JobId,
-        create: Box<Create>,
-        name: String,
-    },
     /// A create in a new workspace waits for its plan, with the name it
     /// chose and those found taken before it.
     Planning {
@@ -449,8 +442,7 @@ impl Doing {
     /// The job the operation waits on, if it waits on one.
     fn job(&self) -> Option<JobId> {
         match self {
-            Doing::Worktree { job, .. }
-            | Doing::Planning { job, .. }
+            Doing::Planning { job, .. }
             | Doing::AwaitUnlock { job, .. }
             | Doing::AwaitSpec { job, .. }
             | Doing::Removing { job }

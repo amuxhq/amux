@@ -164,10 +164,6 @@ pub mod amux {
 
         pub use crate::experimental_entry::{Entry, Map};
 
-        /// The workspaces experiment's entry on an agent's row:
-        /// `Agent.experimental["workspaces/1"]`.
-        pub const WORKSPACE: Entry<AgentWorkspace> = Entry::new("workspaces/1");
-
         /// The suspension experiment's entry in an agent's spec:
         /// `AgentSpec.experimental["suspension/1"]`.
         pub const SUSPENSION: Entry<SuspensionSpec> = Entry::new("suspension/1");
@@ -176,10 +172,6 @@ pub mod amux {
         /// attachment: `Attachment.experimental["terminals/1"]`, what a
         /// chat draws the terminal card from.
         pub const TERMINAL_CAPTURE: Entry<TerminalCapture> = Entry::new("terminals/1");
-
-        /// The workspaces experiment's entry on a delete:
-        /// `DeleteAgentRequest.experimental["workspaces/1"]`.
-        pub const DELETE_CONSENT: Entry<WorkspacesDeleteConsent> = Entry::new("workspaces/1");
 
         /// The suspension experiment's mark on the prompt that carries an
         /// agent on after its machine restarted under its turn:
@@ -200,15 +192,6 @@ pub mod amux {
             terminals1_server,
             Terminals1Server,
             Terminals1
-        );
-        sized_service!(
-            generic workspaces1_client,
-            workspaces1_server,
-            workspaces1_client,
-            Workspaces1Client,
-            workspaces1_server,
-            Workspaces1Server,
-            Workspaces1
         );
     }
 }
@@ -991,10 +974,8 @@ mod tests {
             // map entry, and a carried call's caller into its header.
             .chain(
                 [
-                    ".amux.experimental.AgentWorkspace",
                     ".amux.experimental.SuspensionSpec",
                     ".amux.experimental.SuspensionContinuation",
-                    ".amux.experimental.WorkspacesDeleteConsent",
                     ".amux.v1.Caller",
                     // What a daemon writes to start a terminal's process, and
                     // the frames on that process's socket.
@@ -1049,30 +1030,30 @@ mod tests {
     /// bytes under a key it never asks for.
     #[test]
     fn a_build_without_the_experimental_maps_reads_past_them() {
-        let workspace = experimental::AgentWorkspace {
-            kind: experimental::WorkspaceKind::Wt as i32,
-            id: "/src/app".into(),
-            made_by_amux: true,
-            ..Default::default()
+        #[derive(Clone, PartialEq, prost::Message)]
+        struct Sample {
+            #[prost(string, tag = "1")]
+            label: String,
+        }
+        const SAMPLE: experimental::Entry<Sample> = experimental::Entry::new("sample/1");
+        let sample = Sample {
+            label: "hello".into(),
         };
         let mut agent = Agent {
             agent_id: b"agent".to_vec(),
             name: "coder".into(),
             ..Default::default()
         };
-        experimental::WORKSPACE.put(&mut agent.experimental, &workspace);
+        SAMPLE.put(&mut agent.experimental, &sample);
         agent
             .experimental
-            .insert("workspaces/2".into(), b"another shape".to_vec());
+            .insert("sample/2".into(), b"another shape".to_vec());
         let mut spec = AgentSpec {
             agent_id: b"agent".to_vec(),
             name: "coder".into(),
             ..Default::default()
         };
-        experimental::SUSPENSION.put(
-            &mut spec.experimental,
-            &experimental::SuspensionSpec { after_ms: 5 },
-        );
+        SAMPLE.put(&mut spec.experimental, &sample);
         for bytes in [agent.encode_to_vec(), spec.encode_to_vec()] {
             assert_eq!(
                 Before::decode(bytes.as_slice()).unwrap(),
@@ -1082,10 +1063,7 @@ mod tests {
             );
         }
         let read = Agent::decode(agent.encode_to_vec().as_slice()).unwrap();
-        assert_eq!(
-            experimental::WORKSPACE.get(&read.experimental),
-            Some(workspace)
-        );
+        assert_eq!(SAMPLE.get(&read.experimental), Some(sample));
         // The map encodes in key order, so a row encodes the same each time.
         assert_eq!(read.encode_to_vec(), agent.encode_to_vec());
     }

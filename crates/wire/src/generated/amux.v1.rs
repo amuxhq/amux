@@ -8129,10 +8129,9 @@ pub struct CreateAgentRequest {
     /// named after the agent, made from whatever folder has checked out. The
     /// host chooses where the workspace lives; the agent's folder is
     /// the workspace. Fails the call, making no agent, when folder is not in a
-    /// repository. The name is valid as a branch, so it is the branch as
-    /// given, unless the host runs the workspaces experiment, which gives a
-    /// name whose branch or folder is taken the next free suffix, answers as
-    /// soon as the agent's row is written and makes the workspace after.
+    /// repository. A name whose branch or folder is taken gets the next free
+    /// suffix; the call answers as soon as the agent's row is written and makes
+    /// the workspace in the background.
     #[prost(bool, tag = "8")]
     pub new_workspace: bool,
     /// The settings' model and effort are a person's picks, so the host
@@ -8345,10 +8344,59 @@ impl ::prost::Name for ResumeAgentResponse {
         "type.googleapis.com/amux.v1.ResumeAgentResponse".into()
     }
 }
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct PreviewDeleteRequest {
+    #[prost(bytes = "vec", tag = "1")]
+    pub agent_id: ::prost::alloc::vec::Vec<u8>,
+}
+impl ::prost::Name for PreviewDeleteRequest {
+    const NAME: &'static str = "PreviewDeleteRequest";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.PreviewDeleteRequest".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.PreviewDeleteRequest".into()
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct PreviewDeleteResponse {
+    /// Whether this delete removes the agent's workspace: this host made it and
+    /// no agent outside this one's family still works in it.
+    #[prost(bool, tag = "1")]
+    pub removes_workspace: bool,
+    /// The branch checked out there; absent on a detached head.
+    #[prost(string, optional, tag = "2")]
+    pub branch: ::core::option::Option<::prost::alloc::string::String>,
+    /// Commits on that branch no other branch, tag or remote-tracking ref
+    /// holds, its own upstream aside: zero is when the branch goes with the
+    /// workspace, by the same rule the removal applies. Absent when it could
+    /// not be counted.
+    #[prost(uint32, optional, tag = "3")]
+    pub own_commits: ::core::option::Option<u32>,
+    /// The working tree against HEAD, untracked files included.
+    #[prost(message, optional, tag = "4")]
+    pub uncommitted: ::core::option::Option<ChangeTotals>,
+}
+impl ::prost::Name for PreviewDeleteResponse {
+    const NAME: &'static str = "PreviewDeleteResponse";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.PreviewDeleteResponse".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.PreviewDeleteResponse".into()
+    }
+}
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct DeleteAgentRequest {
     #[prost(bytes = "vec", tag = "1")]
     pub agent_id: ::prost::alloc::vec::Vec<u8>,
+    /// The person agreed to lose the uncommitted changes in the agent's
+    /// workspace when the delete removes it. Without this, a workspace with
+    /// changes stays on disk and stops being amux's, so nothing is lost.
+    #[prost(bool, tag = "2")]
+    pub discard_changes: bool,
     /// What experiments say about the delete, each entry keyed by an experiment's
     /// version and holding an encoded amux.experimental message. A build reads
     /// only the entries of the versions it implements and ignores every other
@@ -8684,6 +8732,33 @@ pub mod agent_service_client {
                 .insert(GrpcMethod::new("amux.v1.AgentService", "ResumeAgent"));
             self.inner.unary(req, path, codec).await
         }
+        /// What deleting the agent now would take with it (whether its workspace
+        /// would be removed, its branch, unmerged commits and uncommitted totals).
+        /// Changes nothing.
+        pub async fn preview_delete(
+            &mut self,
+            request: impl tonic::IntoRequest<super::PreviewDeleteRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::PreviewDeleteResponse>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/amux.v1.AgentService/PreviewDelete",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(GrpcMethod::new("amux.v1.AgentService", "PreviewDelete"));
+            self.inner.unary(req, path, codec).await
+        }
         /// Removes the agent for good, stopping it first when it is live. Its
         /// children, on any host, follow on their own hosts by the family rule.
         pub async fn delete_agent(
@@ -8843,6 +8918,16 @@ pub mod agent_service_server {
             request: tonic::Request<super::ResumeAgentRequest>,
         ) -> std::result::Result<
             tonic::Response<super::ResumeAgentResponse>,
+            tonic::Status,
+        >;
+        /// What deleting the agent now would take with it (whether its workspace
+        /// would be removed, its branch, unmerged commits and uncommitted totals).
+        /// Changes nothing.
+        async fn preview_delete(
+            &self,
+            request: tonic::Request<super::PreviewDeleteRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::PreviewDeleteResponse>,
             tonic::Status,
         >;
         /// Removes the agent for good, stopping it first when it is live. Its
@@ -9164,6 +9249,51 @@ pub mod agent_service_server {
                     let inner = self.inner.clone();
                     let fut = async move {
                         let method = ResumeAgentSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.unary(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                "/amux.v1.AgentService/PreviewDelete" => {
+                    #[allow(non_camel_case_types)]
+                    struct PreviewDeleteSvc<T: AgentService>(pub Arc<T>);
+                    impl<
+                        T: AgentService,
+                    > tonic::server::UnaryService<super::PreviewDeleteRequest>
+                    for PreviewDeleteSvc<T> {
+                        type Response = super::PreviewDeleteResponse;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::Response>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::PreviewDeleteRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as AgentService>::preview_delete(&inner, request).await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = PreviewDeleteSvc(inner);
                         let codec = tonic_prost::ProstCodec::default();
                         let mut grpc = tonic::server::Grpc::new(codec)
                             .apply_compression_config(

@@ -1619,7 +1619,6 @@ fn holds_a_restart(op: &Job) -> bool {
     match op {
         Job::Workspace(WorkspaceJob::ReleaseClaim { .. }) => false,
         Job::Workspace(_)
-        | Job::MakeWorktree { .. }
         | Job::NextSpec { .. }
         | Job::AwaitUnlocked { .. }
         | Job::RemoveDir { .. } => true,
@@ -1714,12 +1713,6 @@ async fn run_job(runtime: Weak<ProfileRuntime>, job: JobId, op: Job, inputs: Wea
                 Ok(())
             })
             .await
-        }
-        Job::MakeWorktree { repo, name } => {
-            let Some(runtime) = runtime.upgrade() else {
-                return;
-            };
-            crate::create::make_worktree(runtime.workspaces(), &repo, &name).await
         }
         // Carried out by the driver itself, between the core's outputs.
         Job::Workspace(_) => return,

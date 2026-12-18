@@ -15,7 +15,6 @@ use std::time::Duration;
 
 use support::synthetic::*;
 use support::*;
-use wire::experimental::AgentWorkspace;
 use wire::get_changes_request::Base;
 use wire::{ChangedFile, ErrorCode, FileStatus, GetChangesResponse, Lifecycle};
 
@@ -250,46 +249,40 @@ fn shop(install: &Install) -> PathBuf {
     repo
 }
 
-fn launch(install: &Install, workspaces: bool) -> node::Launch {
-    let mut launch = install.launch("idle", vec![]);
-    if workspaces {
-        launch.experiments =
-            ::settings::experiments::Enabled::of(&[&::settings::experiments::WORKSPACES]);
-    }
-    launch
+fn launch(install: &Install) -> node::Launch {
+    install.launch("idle", vec![])
 }
 
-fn entry(agent: &wire::Agent) -> Option<AgentWorkspace> {
-    wire::experimental::WORKSPACE.get(&agent.experimental)
-}
-
-/// Waits for `agent`'s row to say its workspace is made, and returns it.
+/// Waits for `agent`'s workspace to finish being made, and returns its row.
 async fn made(runtime: &node::ProfileRuntime, agent: &wire::Agent) -> wire::Agent {
-    until("the workspace to be made", || async {
-        let row = runtime
-            .agent(id_of(agent))
-            .await
-            .map_err(|error| error.to_string())?;
-        match entry(&row) {
-            Some(entry) if !entry.creating => Ok(row),
-            other => Err(format!("{other:?}")),
+    let key = store::AgentKey {
+        host: agent.host_id.clone(),
+        agent: agent.agent_id.clone(),
+    };
+    until("the workspace to be made", || {
+        let key = key.clone();
+        async move {
+            let creating = runtime
+                .read_store(move |store| store.is_creating(&key).unwrap())
+                .await
+                .map_err(|error| error.to_string())?;
+            if creating {
+                return Err("still creating".to_owned());
+            }
+            runtime
+                .agent(id_of(agent))
+                .await
+                .map_err(|error| error.to_string())
         }
     })
     .await
     .unwrap()
 }
 
-/// Waits for every agent in `agents` to carry its workspace on its row.
-async fn members(runtime: &node::ProfileRuntime, agents: &[&wire::Agent]) {
-    for agent in agents {
-        made(runtime, agent).await;
-    }
-}
-
 async fn preview(
     runtime: &node::ProfileRuntime,
     agent: &wire::Agent,
-) -> wire::experimental::WorkspacesPreviewDeleteResponse {
+) -> wire::PreviewDeleteResponse {
     runtime.preview_delete(id_of(agent)).await.unwrap()
 }
 
@@ -305,7 +298,7 @@ fn totals(files: u32, added: u32, removed: u32) -> Option<wire::ChangeTotals> {
 async fn the_preview_says_what_a_delete_would_take() {
     let install = Install::new();
     let repo = shop(&install);
-    let daemon = install.start("boot-1", launch(&install, true)).await;
+    let daemon = install.start("boot-1", launch(&install)).await;
     let runtime = runtime(&daemon, &install);
 
     let lead = runtime
@@ -322,7 +315,7 @@ async fn the_preview_says_what_a_delete_would_take() {
     let tree = PathBuf::from(&lead.folder);
     assert_eq!(
         preview(&runtime, &lead).await,
-        wire::experimental::WorkspacesPreviewDeleteResponse {
+        wire::PreviewDeleteResponse {
             removes_workspace: true,
             branch: Some("checkout-fix".into()),
             own_commits: Some(0),
@@ -340,7 +333,7 @@ async fn the_preview_says_what_a_delete_would_take() {
     println!("with work: {dirty:?}");
     assert_eq!(
         dirty,
-        wire::experimental::WorkspacesPreviewDeleteResponse {
+        wire::PreviewDeleteResponse {
             removes_workspace: true,
             branch: Some("checkout-fix".into()),
             own_commits: Some(1),
@@ -354,7 +347,7 @@ async fn the_preview_says_what_a_delete_would_take() {
         .spawn(create(&tree, "child", None), Some(id_of(&lead)))
         .await
         .unwrap();
-    members(&runtime, &[&child]).await;
+    made(&runtime, &child).await;
     assert!(preview(&runtime, &lead).await.removes_workspace);
     assert!(!preview(&runtime, &child).await.removes_workspace);
 
@@ -363,7 +356,7 @@ async fn the_preview_says_what_a_delete_would_take() {
         .spawn(create(&tree, "other", None), None)
         .await
         .unwrap();
-    members(&runtime, &[&other]).await;
+    made(&runtime, &other).await;
     let shared = preview(&runtime, &lead).await;
     assert!(!shared.removes_workspace, "{shared:?}");
     assert_eq!(
@@ -377,37 +370,10 @@ async fn the_preview_says_what_a_delete_would_take() {
         .spawn(create(&repo, "plain", None), None)
         .await
         .unwrap();
-    members(&runtime, &[&plain]).await;
+    made(&runtime, &plain).await;
     let plain = preview(&runtime, &plain).await;
     assert!(!plain.removes_workspace);
     assert_eq!(plain.branch.as_deref(), Some("feature"));
-
-    kill_all(&runtime).await;
-    drop(runtime);
-    daemon.shutdown().await.unwrap();
-}
-
-/// Without the experiment a delete leaves a new worktree, so the preview
-/// says it stays.
-#[tokio::test(flavor = "multi_thread")]
-async fn without_the_experiment_no_workspace_goes() {
-    let install = Install::new();
-    let repo = shop(&install);
-    let daemon = install.start("boot-1", launch(&install, false)).await;
-    let runtime = runtime(&daemon, &install);
-    let agent = runtime
-        .spawn(
-            wire::CreateAgentRequest {
-                new_workspace: true,
-                ..create(&repo, "checkout-fix", None)
-            },
-            None,
-        )
-        .await
-        .unwrap();
-    let preview = preview(&runtime, &agent).await;
-    assert!(!preview.removes_workspace, "{preview:?}");
-    assert_eq!(preview.branch.as_deref(), Some("checkout-fix"));
 
     kill_all(&runtime).await;
     drop(runtime);

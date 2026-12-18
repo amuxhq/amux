@@ -616,6 +616,33 @@ impl Rows<'_> {
         Ok(changed > 0)
     }
 
+    /// Whether an own row's workspace is still being made; false when absent.
+    pub(crate) fn is_creating(&self, agent: &AgentKey) -> Result<bool, StoreError> {
+        let creating: Option<i64> = self
+            .conn
+            .prepare_cached(
+                "SELECT creating FROM agents WHERE origin_host = ?1 AND agent_id = ?2",
+            )?
+            .query_row(params![agent.host, agent.agent], |row| row.get(0))
+            .optional()?;
+        Ok(creating.unwrap_or(0) != 0)
+    }
+
+    /// Targeted single-column update of `creating`; false when absent.
+    pub(crate) fn set_creating(
+        &self,
+        agent: &AgentKey,
+        creating: bool,
+    ) -> Result<bool, StoreError> {
+        let changed = self
+            .conn
+            .prepare_cached(
+                "UPDATE agents SET creating = ?3 WHERE origin_host = ?1 AND agent_id = ?2",
+            )?
+            .execute(params![agent.host, agent.agent, i64::from(creating)])?;
+        Ok(changed > 0)
+    }
+
     /// Targeted single-column update of `review`; false when absent.
     pub(crate) fn set_review(
         &self,

@@ -276,9 +276,6 @@ impl Inside {
         let at = self.net.add_host(&name, id, Vec::new());
         let own = self.root.join(interpret::to_hex(&id.0));
         let shell = Rc::new(Shell::new(&name, id, &own, install.clone()));
-        if shell.runs(&experiments::WORKSPACES) {
-            self.net.run_workspaces(at);
-        }
         self.shells.borrow_mut().insert(id, shell.clone());
         self.devices.push(Device { shell });
         self.start(at);
@@ -830,16 +827,22 @@ impl Inside {
             if escaped != home {
                 names.push((escaped, "~".to_owned()));
             }
-            names.push((home, "~".to_owned()));
             let rows = self
                 .net
                 .read_held(at, |store| store.agents().unwrap_or_default());
             for row in rows {
+                let workspace = wire::workspace_id(&device.shell.id.0, &row.folder).to_string();
+                let folder = row.folder.replace(&home, "~");
+                names.push((
+                    workspace,
+                    format!("workspace({}:{folder})", device.shell.name),
+                ));
                 // The net writes the start of an agent's id.
                 let short = interpret::to_hex(&row.agent.agent[..4]);
                 names.push((short, row.name.clone()));
                 names.push((format!("{:?}", row.agent.agent), row.name));
             }
+            names.push((home, "~".to_owned()));
         }
         names
     }

@@ -56,7 +56,7 @@ impl DeleteWarning {
     /// with it, or failed to: none when the workspace stays, or when the
     /// host runs no workspaces and so removes none.
     pub fn previewed<E>(
-        preview: Result<Option<&wire::experimental::WorkspacesPreviewDeleteResponse>, E>,
+        preview: Result<Option<&wire::PreviewDeleteResponse>, E>,
     ) -> Option<DeleteWarning> {
         let Ok(preview) = preview else {
             return Some(DeleteWarning::Unknown);

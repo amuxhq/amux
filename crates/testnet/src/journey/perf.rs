@@ -36,12 +36,12 @@ use serde_json::{Value, json};
 use super::device::{self, Phone};
 use super::driver::{Driver, Tab};
 use super::phone::{
-    BUNDLE_ID, Launch, Launcher, PhoneJourney, SCRATCH_DIR, Setup, Target, ask, golden_device,
+    Launch, Launcher, PhoneJourney, SCRATCH_DIR, Setup, Target, ask, device_app_name,
+    device_bundle_id, golden_device,
 };
 use super::root;
 
 const APP: &str = "target/ios/Measured-iphonesimulator/Amux.app";
-const DEVICE_APP: &str = "target/ios/Measured-iphoneos/Amux.app";
 const TOPOLOGY_TOOL_ENV: &str = "AMUX_PERF_TOPOLOGY";
 const TOPOLOGY_TOOL_FALLBACK: &str = "target/debug/perf-topology";
 const OUTPUT: &str = "target/ios/perf";
@@ -621,8 +621,32 @@ impl Run {
     /// link after it cross the gate.
     fn pair_through_the_gates(&mut self) -> Result<(), String> {
         for host in HOSTS {
-            let (pairing, link) = self.journey.pairing_link(host)?;
-            self.journey.pair(&gated_link(&link, &self.gates[host])?)?;
+            let (mut pairing, link) = self.journey.pairing_link(host)?;
+            let gated = gated_link(&link, &self.gates[host])?;
+            let deadline = Instant::now() + Duration::from_secs(60);
+            let mut warned = false;
+            loop {
+                match self.journey.pair(&gated) {
+                    Ok(_) => break,
+                    Err(super::phone::AppError::Refused(error)) => {
+                        if Instant::now() > deadline {
+                            pairing.kill();
+                            return Err(error);
+                        }
+                        if !warned {
+                            eprintln!(
+                                "waiting for phone to discover {host} over Bonjour (if Local Network prompt is shown, tap Allow)..."
+                            );
+                            warned = true;
+                        }
+                        std::thread::sleep(Duration::from_secs(2));
+                    }
+                    Err(error) => {
+                        pairing.kill();
+                        return Err(error.into());
+                    }
+                }
+            }
             pairing.wait(Duration::from_secs(30))?;
         }
         let agents = (0..FLEET_AGENTS)
@@ -848,7 +872,7 @@ impl Run {
         // Frames only while tapping: the app is measured as it ships.
         self.journey.geometry(true)?;
         self.journey.tab(Tab::Agents)?;
-        self.journey.wait_for(&[&row])?;
+        self.reveal_home_row(&row)?;
         self.journey.tap(&row)?;
         self.journey.wait_for(&["chat.field"])?;
         self.journey.geometry(false)?;
@@ -947,13 +971,46 @@ impl Run {
     /// does. Element frames are reported throughout, since a page only
     /// reports what it was built reporting and the driver needs the chat's
     /// back button; that cost is in every sample alike.
+    fn reveal_home_row(&mut self, row: &str) -> Result<(), String> {
+        let has_id = |drawn: &Value, id: &str| {
+            drawn["elements"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .any(|el| el["identifier"].as_str() == Some(id))
+        };
+        let mut unfolded = false;
+        for _ in 0..25 {
+            let drawn = self.journey.query()?;
+            if has_id(&drawn, row) {
+                return Ok(());
+            }
+            if !unfolded && has_id(&drawn, "home.working") {
+                unfolded = true;
+                let _ = self.journey.tap("home.working");
+                std::thread::sleep(Duration::from_millis(300));
+                if has_id(&self.journey.query()?, row) {
+                    return Ok(());
+                }
+            }
+            let _ = self.journey.app(json!({
+                "kind": "scroll",
+                "direction": "down",
+                "identifier": "home"
+            }));
+            std::thread::sleep(Duration::from_millis(250));
+        }
+        self.journey.wait_for(&[row])?;
+        Ok(())
+    }
+
     fn openings(&mut self) -> Result<(), String> {
         const PRESS_AFTER: f64 = 0.6;
         let row = format!("home.row.{}", self.journey.agent_id(STREAM_AGENT));
         self.journey.geometry(true)?;
         self.journey.tab(Tab::Agents)?;
         for attempt in 0..=SAMPLES {
-            self.journey.wait_for(&[&row])?;
+            self.reveal_home_row(&row)?;
             std::thread::sleep(Duration::from_secs(2));
             if attempt == 0 {
                 self.journey.tap(&row)?;
@@ -1201,8 +1258,9 @@ impl Run {
                 for (key, value) in environment {
                     command.args(["--env", &format!("{key}={value}")]);
                 }
+                let bundle_id = device_bundle_id();
                 let mut child = command
-                    .args(["--launch", "--", BUNDLE_ID])
+                    .args(["--launch", "--", &bundle_id])
                     .args(arguments)
                     .stdout(sink.try_clone().map_err(|error| error.to_string())?)
                     .stderr(sink)
@@ -1399,11 +1457,18 @@ fn gated_link(link: &str, gate: &str) -> Result<String, String> {
     let gate: std::net::SocketAddr = gate
         .parse()
         .map_err(|error| format!("the gate {gate}: {error}"))?;
-    let std::net::IpAddr::V4(ip) = gate.ip() else {
-        return Err(format!("the gate {gate} is not IPv4"));
-    };
-    invitation.port = gate.port();
-    invitation.addrs = vec![ip];
+    match gate.ip() {
+        std::net::IpAddr::V4(ip) => {
+            invitation.port = gate.port();
+            invitation.addrs = vec![ip];
+        }
+        std::net::IpAddr::V6(_) => {
+            // Binary QR links carry IPv4 addresses only; over the USB IPv6
+            // link, FrontAdvert advertises each host's gate over Bonjour.
+            invitation.port = 0;
+            invitation.addrs.clear();
+        }
+    }
     Ok(node::qr_link(page, &invitation))
 }
 
@@ -1733,7 +1798,12 @@ pub(crate) fn run(asked: Asked) -> ExitCode {
         Bench::Simulator { model } => model.clone(),
         Bench::Phone(phone) => phone.model.clone(),
     };
-    let app = root.join(if asked.device { DEVICE_APP } else { APP });
+    let app = if asked.device {
+        root.join("target/ios/Measured-iphoneos")
+            .join(device_app_name())
+    } else {
+        root.join(APP)
+    };
     let baseline_file = root.join(BASELINES).join(format!("{name}.json"));
     if asked.describe {
         println!("measuring on {}, enrolled as {name}", bench.described());

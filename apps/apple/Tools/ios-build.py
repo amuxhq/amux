@@ -21,10 +21,12 @@ signature names a certificate in this Mac's keychain.
 
 from pathlib import Path
 import argparse
+import os
 import plistlib
 import shutil
 import subprocess
 import sys
+import tempfile
 
 sys.path.insert(0, str(Path(__file__).parent))
 import ios_phone
@@ -64,9 +66,17 @@ ENTITLEMENTS = {
 }
 
 
+def custom_bundle_id(device: bool) -> str | None:
+    if not device:
+        return None
+    value = os.environ.get("AMUX_IOS_BUNDLE_ID", "").strip()
+    return value if value and value != "sh.amux.app" else None
+
+
 def application(configuration: str, device: bool = False) -> Path:
     sdk = "iphoneos" if device else "iphonesimulator"
-    return Path("target/ios") / f"{configuration}-{sdk}" / "Amux.app"
+    name = "AmuxPerf.app" if custom_bundle_id(device) else "Amux.app"
+    return Path("target/ios") / f"{configuration}-{sdk}" / name
 
 
 def buck_build(targets: list[str], platform: str) -> list[Path]:
@@ -91,16 +101,49 @@ def revision() -> str:
                           text=True, timeout=60).stdout.strip()
 
 
+def rewrite_bundle_for_override(app: Path, bundle_id: str, team: str) -> None:
+    info_path = app / "Info.plist"
+    info = plistlib.loads(info_path.read_bytes())
+    info["CFBundleIdentifier"] = bundle_id
+    info["CFBundleDisplayName"] = "Amux Perf"
+    if "AmuxPushKeychainGroup" in info:
+        info["AmuxPushKeychainGroup"] = f"{team}.{bundle_id}.push"
+    for url_type in info.get("CFBundleURLTypes", []):
+        if url_type.get("CFBundleURLName") == "sh.amux.app":
+            url_type["CFBundleURLName"] = bundle_id
+            url_type["CFBundleURLSchemes"] = ["amux-perf"]
+    info_path.write_bytes(plistlib.dumps(info))
+    for appex in sorted((app / "PlugIns").glob("*.appex")) if (app / "PlugIns").is_dir() else []:
+        ext_info_path = appex / "Info.plist"
+        ext_info = plistlib.loads(ext_info_path.read_bytes())
+        if ext_info.get("CFBundleIdentifier") == "sh.amux.app.notifications":
+            ext_info["CFBundleIdentifier"] = f"{bundle_id}.notifications"
+        if "AmuxPushKeychainGroup" in ext_info:
+            ext_info["AmuxPushKeychainGroup"] = f"{team}.{bundle_id}.push"
+        ext_info_path.write_bytes(plistlib.dumps(ext_info))
+
+
 def sign_for_development(app: Path) -> None:
+    team = ios_phone.development_team()
+    override = custom_bundle_id(device=True)
     signed = app.parent / "signed"
     command = [sys.executable, "-B", "build/apple/sign.py", str(app), str(signed),
-               "--identity", "Apple Development", "--team", ios_phone.development_team(),
+               "--identity", "Apple Development", "--team", team,
                "--revision", revision()]
-    for bundle, name in DEVELOPMENT_PROFILES.items():
-        command += ["--profile", f"{bundle}={name}"]
-    for bundle, path in ENTITLEMENTS.items():
-        command += ["--entitlements", f"{bundle}={path}"]
-    subprocess.run(command, check=True, timeout=600)
+    with tempfile.TemporaryDirectory() as scratch:
+        if override:
+            rewrite_bundle_for_override(app, override, team)
+            minimal = Path(scratch) / "minimal.entitlements"
+            minimal.write_bytes(plistlib.dumps({}))
+            for bundle in (override, f"{override}.notifications"):
+                command += ["--profile", f"{bundle}=iOS Team Provisioning Profile: *"]
+                command += ["--entitlements", f"{bundle}={minimal}"]
+        else:
+            for bundle, name in DEVELOPMENT_PROFILES.items():
+                command += ["--profile", f"{bundle}={name}"]
+            for bundle, path in ENTITLEMENTS.items():
+                command += ["--entitlements", f"{bundle}={path}"]
+        subprocess.run(command, check=True, timeout=600)
     shutil.rmtree(app)
     (signed / app.name).rename(app)
     shutil.rmtree(signed)

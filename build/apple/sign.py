@@ -107,13 +107,16 @@ def team_of(name: str, sha1: str) -> str | None:
     return None
 
 
-def entitlements(source: Path, team: str, profile: dict) -> dict:
+def entitlements(source: Path, team: str, profile: dict, bundle_id: str | None = None) -> dict:
     text = source.read_text().replace("$(AppIdentifierPrefix)", team + ".") \
         .replace("$(TeamIdentifierPrefix)", team + ".")
     wanted = plistlib.loads(text.encode())
     allowed = profile["Entitlements"]
+    app_id = allowed["application-identifier"]
+    if bundle_id and app_id.endswith(".*"):
+        app_id = f"{team}.{bundle_id}"
     granted = {
-        "application-identifier": allowed["application-identifier"],
+        "application-identifier": app_id,
         "com.apple.developer.team-identifier": allowed.get("com.apple.developer.team-identifier", team),
     }
     for key, value in wanted.items():
@@ -181,7 +184,7 @@ def main() -> None:
         if identifier in wanted_grants:
             grants = out / f"{identifier}.entitlements"
             grants.write_bytes(plistlib.dumps(
-                entitlements(Path(wanted_grants[identifier]), arguments.team, profile)))
+                entitlements(Path(wanted_grants[identifier]), arguments.team, profile, identifier)))
         sign(bundle, certificate, grants)
     run(["codesign", "--verify", "--deep", "--strict", str(app)])
     print(f"signed {app} as {arguments.identity} ({arguments.team})")

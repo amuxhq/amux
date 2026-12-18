@@ -233,6 +233,7 @@ pub fn topology() -> Topology {
         topology = topology.host_decl(HostDecl {
             name: host.to_owned(),
             lan: true,
+            bonjour: true,
             account: Some(ACCOUNT.to_owned()),
             ..HostDecl::default()
         });

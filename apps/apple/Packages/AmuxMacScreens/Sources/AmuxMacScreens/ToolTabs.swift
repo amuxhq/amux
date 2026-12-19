@@ -71,8 +71,8 @@ enum TabRow {
 /// Tabs that no longer fit narrow together, and past their narrowest the
 /// strip scrolls, the + staying in view at its end.
 final class ToolStripView: MacView {
-    private let scrollView = HorizontalStripScrollView()
-    private let tabsDocument = FlippedStripDocumentView()
+    private let scrollView = TabStripClipView()
+    private var tabsDocument: NSView { scrollView.tabs }
     private let plusButton: MacBarButton
     private var endView: NSView?
 
@@ -91,14 +91,6 @@ final class ToolStripView: MacView {
         constrainSize(height: 28)
 
         scrollView.translatesAutoresizingMaskIntoConstraints = true
-        scrollView.drawsBackground = false
-        scrollView.hasHorizontalScroller = false
-        scrollView.hasVerticalScroller = false
-        scrollView.autohidesScrollers = true
-        scrollView.horizontalScrollElasticity = .allowed
-        scrollView.verticalScrollElasticity = .none
-        scrollView.contentView.drawsBackground = false
-        scrollView.documentView = tabsDocument
 
         plusButton.translatesAutoresizingMaskIntoConstraints = true
         plusButton.onClick = { [weak self] in self?.newTabAction() }
@@ -194,7 +186,7 @@ final class ToolStripView: MacView {
         let scrollWidth = scrolls ? room : min(room, contentWidth)
 
         scrollView.frame = CGRect(x: leadingPad, y: ((height - 28) / 2).rounded(), width: scrollWidth, height: 28)
-        tabsDocument.frame = CGRect(x: 0, y: 0, width: max(contentWidth, scrollWidth), height: 28)
+        scrollView.contentWidth = max(contentWidth, scrollWidth)
 
         if !tabs.isEmpty {
             plusButton.frame = CGRect(
@@ -212,10 +204,7 @@ final class ToolStripView: MacView {
             }
         } else {
             lastLayoutRoom = room
-            if scrollView.contentView.bounds.origin.x != 0 {
-                scrollView.contentView.scroll(to: .zero)
-                scrollView.reflectScrolledClipView(scrollView.contentView)
-            }
+            scrollView.offset = 0
         }
     }
 
@@ -224,31 +213,55 @@ final class ToolStripView: MacView {
         guard room > 0, TabRow.least(tabs.count) > room,
             let at = tabs.firstIndex(where: { $0.id == selected })
         else { return }
-        let current = scrollView.contentView.bounds.origin.x
+        let current = scrollView.offset
         let target = TabRow.offset(showing: at, of: tabs.count, in: room, from: current)
-        if abs(target - current) >= 0.5 {
-            scrollView.contentView.scroll(to: NSPoint(x: target, y: 0))
-            scrollView.reflectScrolledClipView(scrollView.contentView)
-        }
+        if abs(target - current) >= 0.5 { scrollView.offset = target }
     }
 }
 
-private final class FlippedStripDocumentView: NSView {
-    nonisolated override var isFlipped: Bool { true }
-}
+/// The tabs, clipped to the room they have and scrolled sideways when they
+/// need more. Not an `NSScrollView`: the strip sits in the window's title
+/// bar, where the system gives a scroll view its title-bar edge treatment and
+/// hides what it holds.
+private final class TabStripClipView: MacView {
+    let tabs = MacView()
 
-private final class HorizontalStripScrollView: NSScrollView {
+    /// How wide the tabs are laid out, past the room when they scroll.
+    var contentWidth: CGFloat = 0 {
+        didSet { place() }
+    }
+
+    /// How far the tabs are scrolled, from the first.
+    var offset: CGFloat = 0 {
+        didSet { place() }
+    }
+
+    override init(frame: NSRect = .zero) {
+        super.init(frame: frame)
+        layer?.masksToBounds = true
+        tabs.translatesAutoresizingMaskIntoConstraints = true
+        addSubview(tabs)
+    }
+
+    override func layout() {
+        super.layout()
+        place()
+    }
+
+    private var furthest: CGFloat { max(0, contentWidth - bounds.width) }
+
+    private func place() {
+        let x = -min(max(0, offset), furthest)
+        let frame = CGRect(x: x, y: 0, width: contentWidth, height: bounds.height)
+        if tabs.frame != frame { tabs.frame = frame }
+    }
+
     override func scrollWheel(with event: NSEvent) {
-        guard let doc = documentView, doc.bounds.width > contentView.bounds.width else {
-            return super.scrollWheel(with: event)
-        }
+        guard furthest > 0 else { return super.scrollWheel(with: event) }
         let delta = abs(event.scrollingDeltaX) >= abs(event.scrollingDeltaY)
             ? event.scrollingDeltaX : event.scrollingDeltaY
         let scale: CGFloat = event.hasPreciseScrollingDeltas ? 1 : 20
-        let maxX = max(0, doc.bounds.width - contentView.bounds.width)
-        let next = min(maxX, max(0, contentView.bounds.origin.x - delta * scale))
-        contentView.scroll(to: NSPoint(x: next, y: 0))
-        reflectScrolledClipView(contentView)
+        offset = min(furthest, max(0, offset - delta * scale))
     }
 }
 
@@ -342,12 +355,18 @@ final class ToolTabView: MacView {
         if spinner != nil || !iconView.isHidden {
             width += 14 + 6
         }
-        let titleWidth = ceil(titleLabel.attributedStringValue.size().width)
-        width += titleWidth + 6
+        // What the labels' cells draw in, padding included; a single-line
+        // label's intrinsic width comes out a few points short of it, and
+        // the title would be cut.
+        width += Self.drawn(titleLabel) + 6
         if !failedLabel.isHidden {
-            width += ceil(failedLabel.attributedStringValue.size().width) + 6
+            width += Self.drawn(failedLabel) + 6
         }
         return width
+    }
+
+    private static func drawn(_ label: NSTextField) -> CGFloat {
+        ceil(label.cell?.cellSize.width ?? label.intrinsicContentSize.width)
     }
 
     override func layout() {
@@ -368,8 +387,8 @@ final class ToolTabView: MacView {
         right -= 18 + 6
 
         if !failedLabel.isHidden {
-            let fw = ceil(failedLabel.attributedStringValue.size().width)
-            let fh = ceil(failedLabel.attributedStringValue.size().height)
+            let fw = Self.drawn(failedLabel)
+            let fh = ceil(failedLabel.intrinsicContentSize.height)
             failedLabel.frame = CGRect(x: right - fw, y: ((h - fh) / 2).rounded(), width: fw, height: fh)
             right -= fw + 6
         }

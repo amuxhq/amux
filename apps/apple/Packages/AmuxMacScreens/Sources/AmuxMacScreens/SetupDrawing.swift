@@ -129,23 +129,8 @@ public final class SetupDrawingView: MacView {
         needsDisplay = true
     }
 
-    /// Evaluates the cubic timing curve `(0.2, 0.8, 0.2, 1.0)` matching SwiftUI's
-    /// `.timingCurve(0.2, 0.8, 0.2, 1, duration: 0.7)`.
-    private static func cubicTiming(_ x: Double) -> CGFloat {
-        guard x > 0 else { return 0 }
-        guard x < 1 else { return 1 }
-        let p1x = 0.2, p1y = 0.8, p2x = 0.2, p2y = 1.0
-        var t = x
-        for _ in 0..<6 {
-            let u = 1 - t
-            let bx = 3 * u * u * t * p1x + 3 * u * t * t * p2x + t * t * t
-            let dbx = 3 * u * u * p1x + 6 * u * t * (p2x - p1x) + 3 * t * t * (1 - p2x)
-            guard abs(dbx) > 1e-6 else { break }
-            t = min(max(t - (bx - x) / dbx, 0), 1)
-        }
-        let u = 1 - t
-        return CGFloat(3 * u * u * t * p1y + 3 * u * t * t * p2y + t * t * t)
-    }
+    /// The drawing's ease: quick to start, long to settle.
+    private static let cubicTiming = TimingCurve(x1: 0.2, y1: 0.8, x2: 0.2, y2: 1)
 
     public override func draw(_ dirtyRect: NSRect) {
         guard let context = NSGraphicsContext.current?.cgContext,

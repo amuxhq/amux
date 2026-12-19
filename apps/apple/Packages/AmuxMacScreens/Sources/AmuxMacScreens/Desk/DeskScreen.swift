@@ -150,6 +150,9 @@ public final class DeskScreenView: MacView {
             chrome = nil
             questions.dismiss()
             questionSheets.dismiss()
+            // A link holds the view it calls: the slide ends where it was
+            // going rather than keep this view alive.
+            if slide != nil { endSlide() }
         }
     }
 
@@ -248,21 +251,26 @@ public final class DeskScreenView: MacView {
         super.layout()
         let size = bounds.size
         guard size.width > 0, size.height > 0 else { return }
+        // The columns as `updateProperties` last took them, not as the core
+        // has them now: a change reaching the core marks this view for
+        // layout before `updateProperties` sees it and asks for a slide.
         let frame = mirror.frame
-        let tools = frame.tools
-        let inspecting = tools?.open == true
+        let shape = self.shape ?? Shape(
+            sidebar: frame.sidebar.on, inspecting: frame.tools?.open == true, wide: frame.tools?.wide == true,
+            chat: mirror.chat?.id)
+        let inspecting = shape.inspecting
         let columns = ColumnLayout(
             width: size.width - Metrics.rail - Metrics.gap,
             sidebar: Self.storedSidebar + 1,
             inspector: inspecting ? Self.storedInspector + 1 : 0,
-            wide: tools?.wide == true)
+            wide: shape.wide)
         if reportedFits != columns.showsSidebar {
             reportedFits = columns.showsSidebar
             let fits = columns.showsSidebar
             let desk = desk
             DispatchQueue.main.async { desk.send(.sidebar(.fits(fits))) }
         }
-        let shows = frame.sidebar.on && columns.showsSidebar
+        let shows = shape.sidebar && columns.showsSidebar
 
         ground.frame = bounds
         titleRow.frame = NSRect(x: 0, y: 0, width: size.width - Metrics.gap, height: Metrics.titleRow)
@@ -309,27 +317,74 @@ public final class DeskScreenView: MacView {
         if animateNextLayout {
             animateNextLayout = false
             for (view, on) in visible where on { view.isHidden = false }
-            let chatPart = detailView as? ChatPartView
-            chatPart?.slidingTo = max(detailWidth, ColumnLayout.centre)
-            NSAnimationContext.runAnimationGroup { context in
-                context.duration = 0.2
-                context.timingFunction = CAMediaTimingFunction(controlPoints: 0.2, 0.9, 0.3, 1)
-                context.allowsImplicitAnimation = true
-                for (view, rect) in frames { view.animator().frame = rect }
-            } completionHandler: { [weak self] in
-                MainActor.assumeIsolated {
-                    guard let self else { return }
-                    chatPart?.slidingTo = nil
-                    let still = self.shape
-                    self.sidebarSlot.isHidden = !(still?.sidebar == true && self.reportedFits == true)
-                    self.detailSlot.isHidden = still?.wide == true && still?.inspecting == true
-                    self.inspectorSlot.isHidden = still?.inspecting != true
-                }
+            (detailView as? ChatPartView)?.slidingTo = max(detailWidth, ColumnLayout.centre)
+            slide = Slide(from: frames.map { $0.0.frame }, to: frames, start: CACurrentMediaTime())
+            // A window on no display is never asked for a frame: there the
+            // columns go straight where they end.
+            if slideLink == nil, self.window?.screen != nil {
+                let link = displayLink(target: self, selector: #selector(slideFrame))
+                link.add(to: .main, forMode: .common)
+                slideLink = link
             }
+            if slideLink == nil { endSlide() }
+            // A sleeping display calls no link: the slide ends on time anyway.
+            let start = slide?.start
+            DispatchQueue.main.asyncAfter(deadline: .now() + Self.slideTime + 0.1) { [weak self] in
+                guard let self, let start, self.slide?.start == start else { return }
+                self.endSlide()
+            }
+        } else if slide != nil {
+            // The columns change again on the way: the slide heads there.
+            slide?.to = frames
         } else {
             for (view, rect) in frames where view.frame != rect { view.frame = rect }
             for (view, on) in visible { view.isHidden = !on }
         }
+    }
+
+    /// The columns on their way from one layout to another.
+    private struct Slide {
+        var from: [NSRect]
+        var to: [(NSView, NSRect)]
+        let start: CFTimeInterval
+    }
+
+    private var slide: Slide?
+    private var slideLink: CADisplayLink?
+    private static let slideTime: CFTimeInterval = 0.2
+    private static let slideCurve = TimingCurve(x1: 0.2, y1: 0.9, x2: 0.3, y2: 1)
+
+    /// One frame of the slide. Each column is laid out at every step, as
+    /// it is drawn; moving only its layer would leave what it holds where
+    /// it ends, with the edges passing over it.
+    @objc private func slideFrame(_ link: CADisplayLink) {
+        guard let slide else { return }
+        let gone = (link.targetTimestamp - slide.start) / Self.slideTime
+        let along = Self.slideCurve(gone)
+        for ((view, to), from) in zip(slide.to, slide.from) {
+            let rect = NSRect(
+                x: (from.minX + (to.minX - from.minX) * along).rounded(),
+                y: from.minY + (to.minY - from.minY) * along,
+                width: (from.width + (to.width - from.width) * along).rounded(),
+                height: from.height + (to.height - from.height) * along)
+            if view.frame != rect { view.frame = rect }
+        }
+        guard gone >= 1 else { return }
+        endSlide()
+    }
+
+    /// The columns where the slide was taking them, and the slots it no
+    /// longer needs hidden.
+    private func endSlide() {
+        slideLink?.invalidate()
+        slideLink = nil
+        slide?.to.forEach { view, rect in if view.frame != rect { view.frame = rect } }
+        slide = nil
+        (detailView as? ChatPartView)?.slidingTo = nil
+        let still = shape
+        sidebarSlot.isHidden = !(still?.sidebar == true && reportedFits == true)
+        detailSlot.isHidden = still?.wide == true && still?.inspecting == true
+        inspectorSlot.isHidden = still?.inspecting != true
     }
 
     // MARK: - Questions about an agent

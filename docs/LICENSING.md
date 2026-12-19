@@ -37,44 +37,15 @@ Email [support@amux.sh](mailto:support@amux.sh) to discuss licensing opportuniti
 
 ## Which licence applies to a file
 
-Every file is under `FSL-1.1-ALv2` — the multiplexer, the daemon, the
-protocols, the transport, the terminal client, the libraries, the tooling and
-the iPhone app alike. The only exception is third-party material vendored
-into the repository, which keeps its own licence (see
-[What this does not cover](#what-this-does-not-cover)).
-
-Older commits carry the grants they were published with, and those grants
-stand: anyone may keep using code from those commits under those terms.
-
-| Commits dated | Licence |
-| --- | --- |
-| Before 2026-09-13 | MIT |
-| 2026-09-13 to 2026-09-21 | MIT or Apache-2.0, at your option, for everything outside the iPhone app's directory; the app under `FSL-1.1-ALv2` |
-| From 2026-09-22 | `FSL-1.1-ALv2` for everything |
+The FSL covers the amux apps, daemon, libraries, protocols and tooling.
+[Third-party material](#what-this-does-not-cover) keeps its own licence.
 
 ## When code becomes Apache-2.0
 
-Two years after it is made available, version by version.
-
-The licence's own words are that the future licence is "effective on the
-second anniversary of the date we make the Software available", and the FSL's
-authors are explicit that publishing includes pushing a commit. This
-repository is public, so **the clock starts when a commit is pushed**, not
-when a release ships.
-
-Three consequences worth being clear about:
-
-- Nothing needs maintaining. There is no change date to nominate, no table to
-  keep, and no renewal. A commit carries its own date, and that date is the
-  whole mechanism.
-- Components with different release schedules cost nothing extra. Each commit
-  dates itself, so no two components need a shared calendar.
-- Holding code back does not delay the clock, and shipping late does not start
-  it. Pushed is published.
-
-To find code you may use under Apache-2.0, check out any commit older than
-two years. Tags are a convenience for finding those points, not part of how
-the licence works.
+Each version we publish under the FSL also becomes available under
+Apache 2.0 two years after we first make it public. For code first published
+in this repository, that period starts when we push the commit, even if
+the next release ships later.
 
 ## Contributing
 

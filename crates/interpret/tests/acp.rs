@@ -324,6 +324,7 @@ fn prompt(id: &str, text: &str) -> Event {
             of: Some(wire::acp_input::Of::Prompt(wire::PromptInput {
                 text: text.into(),
                 attachments: Vec::new(),
+                experimental: Default::default(),
             })),
         },
     ))
@@ -602,7 +603,9 @@ fn answer(id: &str, ask: &str) -> Event {
         wire::AcpInput {
             of: Some(wire::acp_input::Of::Answer(wire::AcpAnswer {
                 ask_key: ask.to_owned(),
-                of: Some(wire::acp_answer::Of::Option("yes".to_owned())),
+                of: Some(wire::acp_answer::Of::Option(wire::AcpOptionAnswer {
+                    option_id: "yes".to_owned(),
+                })),
             })),
         },
     ))
@@ -1340,6 +1343,7 @@ fn image_prompt(id: &str) -> Event {
                     })),
                     ..Default::default()
                 }],
+                experimental: Default::default(),
             })),
         },
     ))
@@ -3031,7 +3035,6 @@ fn outside_spec(prompt: Option<&str>) -> wire::AgentSpec {
             session: "outside".into(),
             outside: true,
             last_used_at_ms: Some(1_234),
-            ..Default::default()
         }),
         bootstrap: prompt.map(|text| wire::Bootstrap {
             of: Some(wire::bootstrap::Of::Prompt(wire::PromptSubmission {

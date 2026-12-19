@@ -1475,6 +1475,7 @@ async fn a_signed_out_acp_agent_waits_for_a_sign_in_and_the_entry_follows() {
                             of: Some(wire::acp_input::Of::Prompt(wire::PromptInput {
                                 text,
                                 attachments: Vec::new(),
+                                experimental: Default::default(),
                             })),
                         },
                     )),

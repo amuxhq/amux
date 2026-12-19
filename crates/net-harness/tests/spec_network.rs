@@ -2582,6 +2582,7 @@ fn claude_prompt(text: &str) -> wire::Input {
             of: Some(wire::claude_input::Of::Prompt(wire::PromptInput {
                 text: text.to_owned(),
                 attachments: Vec::new(),
+                experimental: Default::default(),
             })),
         },
     )

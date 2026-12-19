@@ -11,7 +11,8 @@ import "amux/v1/session.proto";
 import "amux/v1/usage.proto";
 
 // The agent process's contract with its daemon: the immutable spec file each
-// incarnation starts from, and the frames on the agent directory's ctl.sock.
+// incarnation starts from, the helper outputs (`ProviderOffer` and
+// `OutsideChats`), and the frames on the agent directory's ctl.sock.
 // The journal between them frames Step (records.proto). Last, what the
 // agent's tool server asks of the process on private/agent.sock.
 
@@ -91,18 +92,13 @@ message ForkFrom {
   // The provider's id for it: Claude's session, Codex's thread, an ACP
   // agent's session.
   string session = 1;
-  // The folder the conversation ran in, where its provider keeps it.
-  string folder = 2;
   // A chat from outside amux: the agent's chat opens with its history.
-  bool outside = 3;
-  // What that chat is called, which the agent is titled; empty where
-  // nothing says.
-  string title = 4;
+  bool outside = 2;
   // When that chat was last used, for one setup brings in: once its history
   // is drawn the agent has been idle since then, not since now, and its
   // process ends until somebody writes to it. Absent for a chat a person
   // asked to continue, whose agent stays up.
-  optional int64 last_used_at_ms = 5;
+  optional int64 last_used_at_ms = 3;
 }
 
 message Bootstrap {
@@ -130,9 +126,9 @@ message OutsideChat {
   int64 last_used_at_ms = 4;
 }
 
-// What `amux catalogue <provider>` learned by running the provider just
-// long enough to ask. The helper writes it; the daemon keeps it as its copy
-// for the host, stamped with when it was asked.
+// What `amux internal catalogue <provider>` learned by running the provider
+// just long enough to ask. The helper writes it; the daemon keeps it as its
+// copy for the host, stamped with when it was asked.
 message ProviderOffer {
   // Decoded: the daemon encodes it and names the copy by the hash of
   // exactly those bytes.
@@ -324,14 +320,18 @@ message Verdict {
 message AgentAsk {
   oneof of {
     // A child agent: the create the tool server wants, made on the host
-    // host_id names. The tool server resolves a host a model names to its
-    // id before it asks, so a name never reaches here. The agent process
+    // spawn.host_id names. The tool server resolves a host a model names to
+    // its id before it asks, so a name never reaches here. The agent process
     // makes the create, addressed to that host, through its daemon and
     // hands the answer back, so it knows of every child it asked for from
     // before any daemon does.
-    CreateAgentRequest spawn = 1;
+    SpawnAsk spawn = 1;
   }
-  // The host a spawn is made on, by id; empty, the agent's own host.
+}
+
+message SpawnAsk {
+  CreateAgentRequest request = 1;
+  // The host the spawn is made on, by id; empty, the agent's own host.
   bytes host_id = 2;
 }
 
@@ -342,6 +342,10 @@ message AgentAnswer {
     // The ask was not carried out, or nobody can say whether it was: why,
     // in the words the model reads. Also the answer to an ask the agent
     // process does not know: one a later build's tool server added.
-    string refused = 2;
+    AgentRefused refused = 2;
   }
+}
+
+message AgentRefused {
+  string message = 1;
 }

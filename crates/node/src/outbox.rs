@@ -200,7 +200,9 @@ mod tests {
             name: "asker".to_owned(),
             notice: wire::Notice {
                 of: Some(wire::notice::Of::Blocked(wire::BlockedNotice {
-                    why: Some(wire::blocked_notice::Why::Failed("stopped".to_owned())),
+                    why: Some(wire::blocked_notice::Why::Failed(wire::BlockedFailed {
+                        message: "stopped".to_owned(),
+                    })),
                 })),
             }
             .encode_to_vec(),

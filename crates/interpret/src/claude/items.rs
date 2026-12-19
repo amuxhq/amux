@@ -465,8 +465,8 @@ pub(crate) fn describe_tool(tool: &ClaudeToolCall) -> String {
 /// JSON for a tool with no arm of its own.
 fn describe_input(input: &ClaudeToolInput) -> String {
     let arm = match &input.of {
-        Some(claude_tool_input::Of::OtherJson(json)) => {
-            return clip(&String::from_utf8_lossy(json), 60);
+        Some(claude_tool_input::Of::Other(other)) => {
+            return clip(&String::from_utf8_lossy(&other.json), 60);
         }
         Some(claude_tool_input::Of::Shell(_)) => "shell",
         Some(claude_tool_input::Of::Edit(edit)) if edit.write => "write",
@@ -861,7 +861,9 @@ pub fn file_step(name: &str, server: &str, result: &str) -> FileStep {
 /// cell); a call carries none.
 pub fn tool_input(name: &str, server: &str, input: &Value, old_source: &str) -> ClaudeToolInput {
     let of = if !server.is_empty() {
-        claude_tool_input::Of::OtherJson(input.to_string().into_bytes())
+        claude_tool_input::Of::Other(wire::OtherToolInput {
+            json: input.to_string().into_bytes(),
+        })
     } else {
         match name {
             SHELL_TOOL => claude_tool_input::Of::Shell(ShellInput {
@@ -918,7 +920,9 @@ pub fn tool_input(name: &str, server: &str, input: &Value, old_source: &str) -> 
                 claude_tool_input::Of::TaskList(wire::Empty {})
             }
             "WebFetch" | "WebSearch" => claude_tool_input::Of::Web(wire::Empty {}),
-            _ => claude_tool_input::Of::OtherJson(input.to_string().into_bytes()),
+            _ => claude_tool_input::Of::Other(wire::OtherToolInput {
+                json: input.to_string().into_bytes(),
+            }),
         }
     };
     ClaudeToolInput {

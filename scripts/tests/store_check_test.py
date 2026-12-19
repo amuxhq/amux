@@ -30,6 +30,19 @@ class StoreCheckTest(unittest.TestCase):
         self.assertIn("agents", tables)
         self.assertEqual(check.edits(entries, entries), [])
         self.assertEqual(check.losses(tables, tables), [])
+        self.assertEqual(check.object_losses(entries, entries), [])
+
+    def test_a_comment_containing_a_raw_string_is_ignored(self):
+        source = (
+            "pub(crate) const MIGRATIONS: &[&str] = &[\n"
+            '    // example r#"not a migration"#\n'
+            '    r#"CREATE TABLE a (x INTEGER) STRICT;"#,\n'
+            "];\n"
+        )
+        self.assertEqual(
+            check.migrations(source),
+            ["CREATE TABLE a (x INTEGER) STRICT;"],
+        )
 
     def test_every_entry_of_the_list_is_read(self):
         source = (
@@ -140,12 +153,69 @@ class StoreCheckTest(unittest.TestCase):
             ],
         )
 
+    def test_tightening_an_existing_column_to_not_null_is_a_break(self):
+        old = "CREATE TABLE agents (id BLOB PRIMARY KEY, note TEXT) STRICT;"
+        new = "CREATE TABLE agents (id BLOB PRIMARY KEY, note TEXT NOT NULL) STRICT;"
+        self.assertEqual(
+            check.losses(check.tables([old]), check.tables([new])),
+            ["column agents.note was nullable, now NOT NULL"],
+        )
+
+    def test_dropping_an_index_or_trigger_or_adding_non_strict_table_is_a_break(self):
+        old = [
+            "CREATE TABLE a (id BLOB PRIMARY KEY, x INTEGER) STRICT;"
+            "CREATE INDEX a_x ON a (x);"
+            "CREATE TRIGGER a_ins AFTER INSERT ON a BEGIN SELECT 1; END;"
+        ]
+        dropped = [
+            "CREATE TABLE a (id BLOB PRIMARY KEY, x INTEGER) STRICT;"
+            "CREATE TABLE loose (x INTEGER);"
+        ]
+        self.assertEqual(
+            check.object_losses(old, dropped),
+            [
+                "index a_x is gone",
+                "trigger a_ins is gone",
+                "table loose is not STRICT",
+            ],
+        )
+
+    def test_relaxing_not_null_or_redefining_objects_or_adding_unique_index_is_a_break(self):
+        old_table = "CREATE TABLE a (id BLOB PRIMARY KEY, x INTEGER NOT NULL) STRICT;"
+        relaxed = "CREATE TABLE a (id BLOB PRIMARY KEY, x INTEGER) STRICT;"
+        self.assertEqual(
+            check.losses(check.tables([old_table]), check.tables([relaxed])),
+            ["column a.x was NOT NULL, now nullable"],
+        )
+        old = [
+            "CREATE TABLE a (id BLOB PRIMARY KEY, x INTEGER, y INTEGER) STRICT;"
+            "CREATE INDEX a_x ON a (x);"
+            "CREATE TRIGGER a_ins AFTER INSERT ON a BEGIN SELECT 1; END;"
+        ]
+        mutated = [
+            "CREATE TABLE a (id BLOB PRIMARY KEY, x INTEGER, y INTEGER) STRICT;"
+            "CREATE INDEX a_x ON a (y);"
+            "CREATE UNIQUE INDEX a_u ON a (y);"
+            "CREATE TRIGGER a_ins AFTER INSERT ON a BEGIN SELECT 2; END;"
+        ]
+        self.assertEqual(
+            check.object_losses(old, mutated),
+            [
+                "index a_x changed definition",
+                "index a_u adds a UNIQUE constraint to existing table a",
+                "trigger a_ins changed definition",
+            ],
+        )
+
 
 class BaselineTest(unittest.TestCase):
     def test_a_nightly_tag_names_its_version(self):
         self.assertEqual(check.tag_version("nightly-v0.11.2"), (0, 11, 2))
         self.assertEqual(check.tag_version("v0.11.0"), (0, 11, 0))
+        self.assertEqual(check.tag_version("v0.11.0-rc.1"), (0, 11, 0))
         self.assertTrue(check.under_rule("nightly-v0.11.1"))
+        self.assertTrue(check.under_rule("v0.11.0"))
+        self.assertFalse(check.under_rule("v0.11.0-rc.1"))
         self.assertFalse(check.under_rule("nightly-v0.10.9"))
 
     def test_the_newest_release_behind_head_may_be_a_nightly(self):

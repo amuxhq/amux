@@ -192,6 +192,7 @@ impl Term {
             shell: program.display().to_string(),
             size: Some(TerminalSize { cols: 80, rows: 24 }),
             scrollback_lines: 0,
+            id: Vec::new(),
         };
         agent_dir::terminal::write_spec(dir.path(), &spec).expect("the spec");
         let home_text = home_path.display().to_string();
@@ -311,7 +312,9 @@ impl Term {
         let mut control = self.control().await;
         assert!(
             control
-                .request(terminal_control_request::Of::End(true))
+                .request(terminal_control_request::Of::End(
+                    wire::TerminalControlEnd {}
+                ))
                 .await
                 .ended
         );

@@ -57,11 +57,11 @@ impl Two {
         ask(&mut self.w, &mut self.app, to, request)
     }
 
-    fn opens(&mut self, id: &str) -> CallId {
+    fn opens(&mut self, id: &[u8]) -> CallId {
         let of = Says::Open(TerminalOpen {
             folder: self.folder.clone(),
             agent_id: Some(self.agent.agent.clone()),
-            terminal_id: id.to_owned(),
+            terminal_id: id.to_vec(),
             size: size(80, 24),
             device: "laptop".to_owned(),
             ..TerminalOpen::default()
@@ -134,7 +134,7 @@ fn a_shell_is_started_seen_and_typed_into_from_another_device() {
     let [shell] = t.studio.terminals()[..] else {
         panic!("one shell runs");
     };
-    assert_eq!(made.id, shell.id());
+    assert_eq!(wire::format_uuid(&made.id).unwrap(), shell.id());
 
     let view = t.opens(&made.id);
     assert_eq!(t.screen(view), ["$"]);
@@ -304,14 +304,14 @@ fn a_standalone_device_terminal_runs_without_any_agent_and_subdirectories_stay_s
         },
     );
     let term_a = t.asks(create("~/mono/a", None)).unwrap().terminal.unwrap();
-    let a_ids: Vec<String> = events::<FollowTerminalsRequest>(&t.app, list_a)
+    let a_ids: Vec<Vec<u8>> = events::<FollowTerminalsRequest>(&t.app, list_a)
         .last()
         .unwrap()
         .terminals
         .iter()
         .map(|s| s.id.clone())
         .collect();
-    let b_ids: Vec<String> = events::<FollowTerminalsRequest>(&t.app, list_b)
+    let b_ids: Vec<Vec<u8>> = events::<FollowTerminalsRequest>(&t.app, list_b)
         .last()
         .unwrap()
         .terminals

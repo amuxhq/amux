@@ -99,7 +99,6 @@ impl PairEnd {
             Reason::Busy | Reason::Resting => PairEnd::Busy,
             Reason::Timeout => PairEnd::Unanswered,
             Reason::Unreachable | Reason::NotAdmitted | Reason::Crossed => PairEnd::Unreachable,
-            Reason::TooOld => PairEnd::TooOld,
             Reason::NeedsPro => PairEnd::NeedsPro,
             Reason::AlreadyPaired => PairEnd::AlreadyPaired {
                 words: error.detail.clone(),

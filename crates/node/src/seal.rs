@@ -320,7 +320,9 @@ mod tests {
             (
                 "failed",
                 of(blocked_of(blocked_notice::Why::Failed(
-                    "Connection refused".to_owned(),
+                    wire::BlockedFailed {
+                        message: "Connection refused".to_owned(),
+                    },
                 ))),
             ),
             (

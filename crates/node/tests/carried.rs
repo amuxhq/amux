@@ -496,6 +496,7 @@ async fn an_input_no_daemon_knows_is_carried_as_it_was_sent() {
         of: Some(wire::claude_input::Of::Prompt(wire::PromptInput {
             text: "with something new".into(),
             attachments: Vec::new(),
+            experimental: Default::default(),
         })),
     }
     .encode_to_vec();

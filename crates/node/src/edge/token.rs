@@ -55,7 +55,6 @@ impl StoredToken {
 }
 
 #[derive(Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 struct Record {
     token: String,
     expires_at_ms: u64,
@@ -172,5 +171,27 @@ mod tests {
         assert_eq!(presented.fetched_at, fetched);
         assert_eq!(presented.expires_at, kept.expires_at);
         assert_eq!(presented.tier, crate::Tier::Pro);
+    }
+
+    #[test]
+    fn a_stored_token_with_unknown_fields_reads_cleanly() {
+        let dir = tempfile::tempdir().unwrap();
+        let raw = serde_json::json!({
+            "token": "relay-ada-1",
+            "expires_at_ms": 1_700_003_600_000u64,
+            "fetched_at_ms": 1_700_000_000_000u64,
+            "tier": "pro",
+            "host": "relay.example",
+            "port": 4433,
+            "future_field": true
+        });
+        std::fs::write(
+            dir.path().join(RELAY_TOKEN_FILE),
+            serde_json::to_vec(&raw).unwrap(),
+        )
+        .unwrap();
+        let loaded = load_token(dir.path()).unwrap().expect("token reads");
+        assert_eq!(loaded.token, "relay-ada-1");
+        assert_eq!(loaded.port, 4433);
     }
 }

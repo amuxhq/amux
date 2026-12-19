@@ -238,6 +238,7 @@ pub(super) fn read(format: &str, bytes: &[u8]) -> Result<Vec<Event>, String> {
                             acp_input::Of::Prompt(wire::PromptInput {
                                 text: text.join("\n"),
                                 attachments,
+                                experimental: Default::default(),
                             }),
                         ));
                         if !outstanding.is_empty() {
@@ -318,7 +319,9 @@ pub(super) fn read(format: &str, bytes: &[u8]) -> Result<Vec<Event>, String> {
                     (Some(Asked::Permission), ClientResponse::RequestPermission(answer)) => {
                         match answer.outcome {
                             RequestPermissionOutcome::Selected(selected) => {
-                                Some(acp_answer::Of::Option(selected.option_id))
+                                Some(acp_answer::Of::Option(wire::AcpOptionAnswer {
+                                    option_id: selected.option_id,
+                                }))
                             }
                             // Sent by the interpreter itself on a cancel.
                             RequestPermissionOutcome::Cancelled(_)

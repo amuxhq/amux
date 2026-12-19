@@ -1506,9 +1506,9 @@ fn asks(theme: Theme) -> Vec<(&'static str, &'static str, Box<Seen>)> {
         server: "github".to_owned(),
         input: Some(ClaudeToolInput {
             subject: String::new(),
-            of: Some(Of::OtherJson(
-                br#"{"title":"Relay drops links","labels":["bug"]}"#.to_vec(),
-            )),
+            of: Some(Of::Other(wire::OtherToolInput {
+                json: br#"{"title":"Relay drops links","labels":["bug"]}"#.to_vec(),
+            })),
         }),
         ..Default::default()
     };

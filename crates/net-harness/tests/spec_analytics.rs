@@ -90,6 +90,7 @@ async fn pairing_counts_on_both_sides_and_a_prompt_counts_on_the_agents_host() {
                 of: Some(claude_input::Of::Prompt(PromptInput {
                     text: "and the tests?".into(),
                     attachments: Vec::new(),
+                    experimental: Default::default(),
                 })),
             },
         )

@@ -71,7 +71,7 @@ message CreateTerminalResponse {
 
 message EndTerminalRequest {
   string folder = 1;
-  string terminal_id = 2;
+  bytes terminal_id = 2;
 }
 
 message EndTerminalResponse {
@@ -80,7 +80,7 @@ message EndTerminalResponse {
 
 message CloseTerminalRequest {
   string folder = 1;
-  string terminal_id = 2;
+  bytes terminal_id = 2;
 }
 
 message CloseTerminalResponse {
@@ -101,7 +101,7 @@ enum TerminalClosed {
 
 message RenameTerminalRequest {
   string folder = 1;
-  string terminal_id = 2;
+  bytes terminal_id = 2;
   string name = 3;
 }
 
@@ -116,8 +116,8 @@ message TerminalSize {
 
 // What a list shows of one terminal.
 message TerminalSummary {
-  // A UUID, as text.
-  string id = 1;
+  // The terminal's UUID, 16 bytes.
+  bytes id = 1;
   // The name it shows: the one it was given, else the command running, else
   // the folder it is in, else the shell.
   string name = 2;
@@ -139,9 +139,9 @@ message TerminalSummary {
   uint32 views = 10;
   // When a view last opened it, typed into it or focused it, in
   // milliseconds since the Unix epoch.
-  uint64 used_at_ms = 11;
+  int64 used_at_ms = 11;
   // When the running command started, while one runs.
-  uint64 running_since_ms = 12;
+  int64 running_since_ms = 12;
   // The shell's marks (OSC 133) arrive, so `state`, `command` and
   // `exit_code` are known rather than guessed.
   bool integrated = 13;
@@ -172,25 +172,29 @@ message AttachTerminalRequest {
     TerminalAppearance appearance = 5;
     // The view wants the terminal's size again: focused, or "Use this
     // window". Typing does the same.
-    bool raise = 6;
+    TerminalRaise raise = 6;
     // Rows of the history, for scrolling back.
     TerminalFetchRows fetch = 7;
     // The person closed this view on purpose (a tab closed, not a window
     // hidden or a connection lost): the terminal ends if it is at its
     // prompt and no other view is attached. The host then ends the call,
     // with `exited` when the terminal ended.
-    bool close = 8;
+    TerminalClose close = 8;
     // Asks where the output of the command marked on this history row is;
     // answered with `output`.
     uint64 output = 9;
   }
 }
 
+message TerminalRaise {}
+
+message TerminalClose {}
+
 message TerminalOpen {
   // The folder the terminal belongs to (tilde expanded); empty addresses the
   // host's home directory.
   string folder = 1;
-  string terminal_id = 2;
+  bytes terminal_id = 2;
   TerminalSize size = 3;
   TerminalAppearance appearance = 4;
   // The device the view is on, as other views name it ("Sized for iPhone").
@@ -420,7 +424,7 @@ message TerminalExited {
 
 message CaptureTerminalRequest {
   string folder = 1;
-  string terminal_id = 2;
+  bytes terminal_id = 2;
   // The own agent to write the captured attachment/blob for.
   bytes agent_id = 3;
   oneof what {
@@ -430,9 +434,11 @@ message CaptureTerminalRequest {
     // History rows, first to last inclusive.
     TerminalRowRange rows = 5;
     // What the screen shows.
-    bool screen = 6;
+    CaptureScreen screen = 6;
   }
 }
+
+message CaptureScreen {}
 
 message TerminalRowRange {
   uint64 first = 1;
@@ -443,66 +449,4 @@ message CaptureTerminalResponse {
   // Text for the agent to read, or a file when it is long; carries
   // `terminal_capture` so clients draw it as a terminal card.
   Attachment attachment = 1;
-}
-
-// The terminal process's side of its directory: what the daemon writes to
-// start it (`<dir>/spec`).
-message TerminalSpec {
-  // The folder where the shell starts.
-  string root = 1;
-  // The shell to run; empty for the person's login shell.
-  string shell = 2;
-  TerminalSize size = 3;
-  // Lines of scrollback kept.
-  uint32 scrollback_lines = 4;
-}
-
-// The first frame on a connection to the terminal process's socket.
-message TerminalConnect {
-  oneof of {
-    // The daemon's control connection.
-    TerminalControlHello control = 1;
-    // A view, piped from a client's AttachTerminal call; the rest of the
-    // connection is that call's messages.
-    TerminalOpen view = 2;
-  }
-}
-
-message TerminalControlHello {}
-
-// The daemon's requests on its control connection, each answered by a
-// TerminalControlEvent with the same id.
-message TerminalControlRequest {
-  uint64 id = 1;
-  oneof of {
-    // Ends the terminal.
-    bool end = 2;
-    string rename = 3;
-    CaptureTerminalRequest capture = 4;
-    // Ends the terminal if it waits at its prompt with no view.
-    bool close = 5;
-  }
-}
-
-// What the terminal process tells its daemon: its summary on every change,
-// answers to requests, and its end.
-message TerminalControlEvent {
-  oneof of {
-    TerminalSummary summary = 1;
-    TerminalControlAnswer answer = 2;
-    TerminalExited exited = 3;
-  }
-}
-
-message TerminalControlAnswer {
-  uint64 id = 1;
-  // For end: whether the terminal ended.
-  bool ended = 2;
-  // For a capture: the text for the agent, and the card's entry.
-  string text = 3;
-  TerminalCapture capture = 4;
-  // What went wrong, when the request failed.
-  string error = 5;
-  // For close: what it did.
-  TerminalClosed closed = 6;
 }

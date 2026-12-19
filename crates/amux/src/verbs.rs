@@ -270,6 +270,7 @@ fn submission(text: &str) -> PromptSubmission {
         prompt: Some(PromptInput {
             text: text.to_owned(),
             attachments: Vec::new(),
+            experimental: Default::default(),
         }),
         ..Default::default()
     }
@@ -282,6 +283,7 @@ pub fn prompt(kind: i32, text: &str) -> Result<Input> {
     let prompt = PromptInput {
         text: text.to_owned(),
         attachments: Vec::new(),
+        experimental: Default::default(),
     };
     let kind = Kind::try_from(kind).unwrap_or(Kind::Unspecified);
     let of = app_core::act_input(kind, app_core::feed::inputs::Act::Prompt(prompt)).ok_or_else(

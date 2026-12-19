@@ -889,8 +889,10 @@ impl<I: Interpreter> Agent<I> {
             }
             // A person's input to a provider subagent this agent's provider
             // runs: the interpreter answers the provider for it, and the
-            // reply goes back keyed by the input id as any input's does. A
-            // frame that carries nothing to do is dropped.
+            // reply goes back keyed by the input id as any input's does. An
+            // arm a newer daemon added that this agent does not know is
+            // refused as unsupported so the caller does not hang waiting for
+            // a verdict.
             Some(ctl_frame::Of::ChildInput(wire::ChildInput {
                 agent_id,
                 input_id,
@@ -902,6 +904,22 @@ impl<I: Interpreter> Agent<I> {
                     of,
                 };
                 self.take(input_id, event, out);
+            }
+            Some(ctl_frame::Of::ChildInput(wire::ChildInput {
+                input_id, of: None, ..
+            })) => {
+                if !input_id.is_empty() {
+                    self.reply(
+                        input_id,
+                        wire::SendInputResponse {
+                            of: Some(wire::send_input_response::Of::Rejected(wire::Rejected {
+                                refusal: wire::Refusal::Unsupported as i32,
+                                detail: None,
+                            })),
+                        },
+                        out,
+                    );
+                }
             }
             Some(ctl_frame::Of::AgentMessage(envelope)) => {
                 let id = envelope.id.clone();

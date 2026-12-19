@@ -63,7 +63,7 @@ struct Host {
 /// views and the daemon on `listener`. Answers the shell's exit status.
 pub async fn run(
     dir: &Path,
-    id: String,
+    id: Vec<u8>,
     mut spec: TerminalSpec,
     listener: LocalListener,
     options: Options,

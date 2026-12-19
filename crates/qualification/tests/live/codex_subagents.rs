@@ -418,11 +418,11 @@ impl Install {
         };
         self.send(scenario, prompt).await?;
         self.settle(&agent, &follow, "the work to finish", |ask| match ask {
-            OpenAsk::Codex(codex) if matches!(codex.body, Some(codex_ask::Body::McpTool(_))) => {
-                Ok(Answer::Codex(codex_answer::Of::Approve(
-                    wire::CodexDecision::Approve as i32,
-                )))
-            }
+            OpenAsk::Codex(codex) if matches!(codex.body, Some(codex_ask::Body::McpTool(_))) => Ok(
+                Answer::Codex(codex_answer::Of::Approve(wire::CodexApprovalAnswer {
+                    decision: wire::CodexDecision::Approve as i32,
+                })),
+            ),
             _ => self.by_the_way(ask),
         })
         .await?;

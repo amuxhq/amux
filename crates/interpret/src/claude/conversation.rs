@@ -816,7 +816,11 @@ impl Conversation {
 
 /// Writes the own item of an ask that is not a call's (a tool server's
 /// form or link), open or closed, into whichever part `item` lands in.
-pub(crate) fn ask_draft(ask: &ClaudeAsk, closed: Option<AskClosed>) -> Option<ItemDraft> {
+pub(crate) fn ask_draft(
+    ask: &ClaudeAsk,
+    opened_at_ms: Option<i64>,
+    closed: Option<AskClosed>,
+) -> Option<ItemDraft> {
     let asked = match &ask.body {
         Some(wire::claude_ask::Body::Form(form)) => wire::ask_item::Ask::Form(form.clone()),
         Some(wire::claude_ask::Body::Link(link)) => wire::ask_item::Ask::Link(link.clone()),
@@ -833,7 +837,7 @@ pub(crate) fn ask_draft(ask: &ClaudeAsk, closed: Option<AskClosed>) -> Option<It
     Some(ItemDraft {
         key: ask.item_key.clone(),
         body: item_body(claude_item::Kind::Ask(item)),
-        at_ms: Some(ask.opened_at_ms),
+        at_ms: opened_at_ms,
         complete: true,
         ..Default::default()
     })

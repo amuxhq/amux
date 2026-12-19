@@ -1595,7 +1595,7 @@ pub struct NativeStart {
     pub provider_child_id: ::prost::alloc::string::String,
     /// The provider's description of the subagent, which becomes the row's
     /// title; empty when the provider gave none.
-    #[prost(string, tag = "4")]
+    #[prost(string, tag = "2")]
     pub title: ::prost::alloc::string::String,
 }
 impl ::prost::Name for NativeStart {
@@ -1785,8 +1785,8 @@ pub struct Snapshot {
     /// A build reads only the entries of the versions it implements and
     /// ignores every other key. The map is promised; its entries are not.
     /// Empty outside experiments.
-    #[prost(map = "string, bytes", tag = "1000")]
-    pub experimental: ::std::collections::HashMap<
+    #[prost(btree_map = "string, bytes", tag = "1000")]
+    pub experimental: ::prost::alloc::collections::BTreeMap<
         ::prost::alloc::string::String,
         ::prost::alloc::vec::Vec<u8>,
     >,
@@ -2066,12 +2066,12 @@ pub struct AskNotice {
     #[prost(string, tag = "1")]
     pub key: ::prost::alloc::string::String,
     /// The provider's reason, when it gave one.
-    #[prost(string, tag = "8")]
+    #[prost(string, tag = "9")]
     pub why: ::prost::alloc::string::String,
     /// How many other asks are open.
-    #[prost(uint32, tag = "9")]
+    #[prost(uint32, tag = "10")]
     pub more: u32,
-    #[prost(oneof = "ask_notice::Wants", tags = "2, 3, 4, 5, 6, 7, 10")]
+    #[prost(oneof = "ask_notice::Wants", tags = "2, 3, 4, 5, 6, 7, 8")]
     pub wants: ::core::option::Option<ask_notice::Wants>,
 }
 /// Nested message and enum types in `AskNotice`.
@@ -2090,7 +2090,7 @@ pub mod ask_notice {
         Plan(super::PlanWant),
         #[prost(message, tag = "7")]
         Other(super::OtherWant),
-        #[prost(message, tag = "10")]
+        #[prost(message, tag = "8")]
         Access(super::AccessWant),
     }
 }
@@ -2236,9 +2236,8 @@ pub mod blocked_notice {
         SignedOut(super::Empty),
         #[prost(message, tag = "2")]
         Usage(super::UsageBlock),
-        /// The provider's words.
-        #[prost(string, tag = "3")]
-        Failed(::prost::alloc::string::String),
+        #[prost(message, tag = "3")]
+        Failed(super::BlockedFailed),
     }
 }
 impl ::prost::Name for BlockedNotice {
@@ -2249,6 +2248,22 @@ impl ::prost::Name for BlockedNotice {
     }
     fn type_url() -> ::prost::alloc::string::String {
         "type.googleapis.com/amux.v1.BlockedNotice".into()
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct BlockedFailed {
+    /// The provider's words.
+    #[prost(string, tag = "1")]
+    pub message: ::prost::alloc::string::String,
+}
+impl ::prost::Name for BlockedFailed {
+    const NAME: &'static str = "BlockedFailed";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.BlockedFailed".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.BlockedFailed".into()
     }
 }
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
@@ -3150,63 +3165,6 @@ impl ::prost::Name for Thinking {
         "type.googleapis.com/amux.v1.Thinking".into()
     }
 }
-#[derive(Clone, PartialEq, ::prost::Message)]
-pub struct ClaudeToolCall {
-    #[prost(string, tag = "1")]
-    pub name: ::prost::alloc::string::String,
-    #[prost(enumeration = "ToolState", tag = "2")]
-    pub state: i32,
-    #[prost(string, tag = "3")]
-    pub outcome_text: ::prost::alloc::string::String,
-    #[prost(enumeration = "ToolClass", tag = "4")]
-    pub class: i32,
-    /// A permission decision is meta on the tool call's own row.
-    #[prost(message, optional, tag = "5")]
-    pub decision: ::core::option::Option<ToolDecision>,
-    /// Started in the background: a shell or task that outlives the call.
-    #[prost(bool, tag = "6")]
-    pub background: bool,
-    /// The tool server, for a tool-server call.
-    #[prost(string, tag = "7")]
-    pub server: ::prost::alloc::string::String,
-    /// When the call finished, the provider's timestamp where it has one.
-    #[prost(int64, optional, tag = "8")]
-    pub ended_at_ms: ::core::option::Option<i64>,
-    /// A file write that finished: whether it made the file (else it
-    /// replaced one). Claude says which only once the write is done.
-    #[prost(bool, optional, tag = "9")]
-    pub created: ::core::option::Option<bool>,
-    /// A file edit that finished: the line its first change landed on.
-    #[prost(uint32, optional, tag = "10")]
-    pub line: ::core::option::Option<u32>,
-    /// When the call began running, after any approval. Its duration is
-    /// ended_at_ms minus this, else minus the item's at_ms.
-    #[prost(int64, optional, tag = "11")]
-    pub started_at_ms: ::core::option::Option<i64>,
-    #[prost(message, optional, tag = "12")]
-    pub input: ::core::option::Option<ClaudeToolInput>,
-    /// A file edit or write that finished: the hunks Claude says it changed.
-    #[prost(message, repeated, tag = "13")]
-    pub patch: ::prost::alloc::vec::Vec<PatchHunk>,
-    /// The provider subagent this call started or continues, whose chat the
-    /// call's row opens: on Claude's Agent call and on a later SendMessage
-    /// call to the same subagent. Empty on any other call.
-    #[prost(bytes = "vec", tag = "14")]
-    pub child_agent_id: ::prost::alloc::vec::Vec<u8>,
-    /// Set on a call to amux's own tool that starts or stops a subagent.
-    #[prost(message, optional, tag = "15")]
-    pub amux_subagent: ::core::option::Option<AmuxSubagentCall>,
-}
-impl ::prost::Name for ClaudeToolCall {
-    const NAME: &'static str = "ClaudeToolCall";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.ClaudeToolCall".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.ClaudeToolCall".into()
-    }
-}
 /// A call to amux's own tool that starts an agent or stops a subagent, read by the
 /// interpreter from the call's arguments and answer, so that no client
 /// reads either. Every provider's call carries the same message.
@@ -3235,151 +3193,6 @@ impl ::prost::Name for AmuxSubagentCall {
     }
     fn type_url() -> ::prost::alloc::string::String {
         "type.googleapis.com/amux.v1.AmuxSubagentCall".into()
-    }
-}
-/// What a Claude call was asked to do, read once by the interpreter from the
-/// call's input: an arm for each tool the views draw their own way, and the
-/// input as Claude sent it for any other.
-#[derive(Clone, PartialEq, ::prost::Message)]
-pub struct ClaudeToolInput {
-    /// What the call names: the file, pattern, address, query, path, command
-    /// line, description or notebook it is about, else its first string
-    /// argument. A shell call's subject is its command line, a subagent's what
-    /// it was asked to do.
-    #[prost(string, tag = "1")]
-    pub subject: ::prost::alloc::string::String,
-    #[prost(oneof = "claude_tool_input::Of", tags = "2, 3, 4, 5, 6, 7")]
-    pub of: ::core::option::Option<claude_tool_input::Of>,
-}
-/// Nested message and enum types in `ClaudeToolInput`.
-pub mod claude_tool_input {
-    #[derive(Clone, PartialEq, ::prost::Oneof)]
-    pub enum Of {
-        #[prost(message, tag = "2")]
-        Shell(super::ShellInput),
-        #[prost(message, tag = "3")]
-        Edit(super::EditInput),
-        #[prost(message, tag = "4")]
-        Subagent(super::Empty),
-        /// Claude's task-list bookkeeping, drawn by no client: the task list
-        /// shows what it did.
-        #[prost(message, tag = "5")]
-        TaskList(super::Empty),
-        /// A web fetch or search, drawn by its subject.
-        #[prost(message, tag = "6")]
-        Web(super::Empty),
-        /// Any other tool's input as Claude sent it.
-        #[prost(bytes, tag = "7")]
-        OtherJson(::prost::alloc::vec::Vec<u8>),
-    }
-}
-impl ::prost::Name for ClaudeToolInput {
-    const NAME: &'static str = "ClaudeToolInput";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.ClaudeToolInput".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.ClaudeToolInput".into()
-    }
-}
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct ShellInput {
-    /// What Claude says the command is for.
-    #[prost(string, tag = "1")]
-    pub description: ::prost::alloc::string::String,
-}
-impl ::prost::Name for ShellInput {
-    const NAME: &'static str = "ShellInput";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.ShellInput".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.ShellInput".into()
-    }
-}
-/// A file edit, multi-edit, notebook edit or whole-file write.
-#[derive(Clone, PartialEq, ::prost::Message)]
-pub struct EditInput {
-    /// In order, each text replaced and its replacement. A write is one with
-    /// nothing replaced; a notebook cell's old text is known only when its ask
-    /// carried it.
-    #[prost(message, repeated, tag = "1")]
-    pub replacements: ::prost::alloc::vec::Vec<Replacement>,
-    /// A whole-file write rather than an edit.
-    #[prost(bool, tag = "2")]
-    pub write: bool,
-    /// A notebook edit: which cell, and what happens to it.
-    #[prost(message, optional, tag = "3")]
-    pub cell: ::core::option::Option<NotebookCell>,
-}
-impl ::prost::Name for EditInput {
-    const NAME: &'static str = "EditInput";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.EditInput".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.EditInput".into()
-    }
-}
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct Replacement {
-    #[prost(string, tag = "1")]
-    pub old: ::prost::alloc::string::String,
-    #[prost(string, tag = "2")]
-    pub new: ::prost::alloc::string::String,
-}
-impl ::prost::Name for Replacement {
-    const NAME: &'static str = "Replacement";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.Replacement".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.Replacement".into()
-    }
-}
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct NotebookCell {
-    #[prost(string, tag = "1")]
-    pub id: ::prost::alloc::string::String,
-    #[prost(enumeration = "NotebookEditMode", tag = "2")]
-    pub mode: i32,
-    /// "code" or "markdown", as Claude names it; empty for code.
-    #[prost(string, tag = "3")]
-    pub cell_type: ::prost::alloc::string::String,
-}
-impl ::prost::Name for NotebookCell {
-    const NAME: &'static str = "NotebookCell";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.NotebookCell".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.NotebookCell".into()
-    }
-}
-/// One hunk of a finished edit, as Claude reports it: where it starts in the
-/// old and new file, and its lines, each led by '+', '-' or ' '.
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct PatchHunk {
-    #[prost(uint32, tag = "1")]
-    pub old_start: u32,
-    #[prost(uint32, tag = "2")]
-    pub new_start: u32,
-    #[prost(string, repeated, tag = "3")]
-    pub lines: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
-}
-impl ::prost::Name for PatchHunk {
-    const NAME: &'static str = "PatchHunk";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.PatchHunk".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.PatchHunk".into()
     }
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
@@ -3891,79 +3704,6 @@ impl ::prost::Name for OfferedCommand {
         "type.googleapis.com/amux.v1.OfferedCommand".into()
     }
 }
-/// An open ask. Opened and closed only by provider facts.
-#[derive(Clone, PartialEq, ::prost::Message)]
-pub struct ClaudeAsk {
-    /// What an answer names.
-    #[prost(string, tag = "1")]
-    pub key: ::prost::alloc::string::String,
-    /// The item this ask points at: the tool call it would let run, or, for
-    /// an ask that is the work, its own AskItem.
-    #[prost(string, tag = "2")]
-    pub item_key: ::prost::alloc::string::String,
-    #[prost(int64, tag = "8")]
-    pub opened_at_ms: i64,
-    #[prost(oneof = "claude_ask::Body", tags = "3, 4, 5, 6, 7")]
-    pub body: ::core::option::Option<claude_ask::Body>,
-}
-/// Nested message and enum types in `ClaudeAsk`.
-pub mod claude_ask {
-    #[derive(Clone, PartialEq, ::prost::Oneof)]
-    pub enum Body {
-        #[prost(message, tag = "3")]
-        Permission(super::ClaudePermissionAsk),
-        #[prost(message, tag = "4")]
-        Question(super::QuestionAsk),
-        #[prost(message, tag = "5")]
-        Plan(super::PlanAsk),
-        #[prost(message, tag = "6")]
-        Form(super::FormAsk),
-        #[prost(message, tag = "7")]
-        Link(super::LinkAsk),
-    }
-}
-impl ::prost::Name for ClaudeAsk {
-    const NAME: &'static str = "ClaudeAsk";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.ClaudeAsk".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.ClaudeAsk".into()
-    }
-}
-#[derive(Clone, PartialEq, ::prost::Message)]
-pub struct ClaudePermissionAsk {
-    #[prost(string, tag = "1")]
-    pub tool_name: ::prost::alloc::string::String,
-    #[prost(message, optional, tag = "2")]
-    pub input: ::core::option::Option<ClaudeToolInput>,
-    /// Every scope the provider offered, in order; an answer names one by
-    /// its position.
-    #[prost(message, repeated, tag = "3")]
-    pub scopes: ::prost::alloc::vec::Vec<ClaudeGrant>,
-    #[prost(string, tag = "4")]
-    pub reason: ::prost::alloc::string::String,
-    #[prost(string, tag = "5")]
-    pub description: ::prost::alloc::string::String,
-    #[prost(string, tag = "6")]
-    pub server: ::prost::alloc::string::String,
-    /// The ask must not be approved by one stray keystroke: a keyboard view
-    /// opens it on deny and takes no digit shortcut, and nothing pre-selects
-    /// approve.
-    #[prost(bool, tag = "7")]
-    pub default_to_no: bool,
-}
-impl ::prost::Name for ClaudePermissionAsk {
-    const NAME: &'static str = "ClaudePermissionAsk";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.ClaudePermissionAsk".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.ClaudePermissionAsk".into()
-    }
-}
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct QuestionAsk {
     #[prost(message, repeated, tag = "1")]
@@ -4264,9 +4004,16 @@ impl ::prost::Name for TaskListEntry {
 pub struct PromptInput {
     #[prost(string, tag = "1")]
     pub text: ::prost::alloc::string::String,
-    /// Prompts always queue; steering is SendQueuedNow on a queued entry.
     #[prost(message, repeated, tag = "2")]
     pub attachments: ::prost::alloc::vec::Vec<Attachment>,
+    /// Prompts always queue; steering is SendQueuedNow on a queued entry.
+    /// What experiments attach to a live prompt, keyed by experiment version.
+    /// The map is promised; its entries are not. Empty outside experiments.
+    #[prost(btree_map = "string, bytes", tag = "1000")]
+    pub experimental: ::prost::alloc::collections::BTreeMap<
+        ::prost::alloc::string::String,
+        ::prost::alloc::vec::Vec<u8>,
+    >,
 }
 impl ::prost::Name for PromptInput {
     const NAME: &'static str = "PromptInput";
@@ -4585,38 +4332,6 @@ impl AmuxSubagentAction {
             "AMUX_SUBAGENT_ACTION_START" => Some(Self::Start),
             "AMUX_SUBAGENT_ACTION_STOP" => Some(Self::Stop),
             "AMUX_SUBAGENT_ACTION_START_TOP_LEVEL" => Some(Self::StartTopLevel),
-            _ => None,
-        }
-    }
-}
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
-#[repr(i32)]
-pub enum NotebookEditMode {
-    Unspecified = 0,
-    Replace = 1,
-    Insert = 2,
-    Delete = 3,
-}
-impl NotebookEditMode {
-    /// String value of the enum field names used in the ProtoBuf definition.
-    ///
-    /// The values are not transformed in any way and thus are considered stable
-    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
-    pub fn as_str_name(&self) -> &'static str {
-        match self {
-            Self::Unspecified => "NOTEBOOK_EDIT_MODE_UNSPECIFIED",
-            Self::Replace => "NOTEBOOK_EDIT_MODE_REPLACE",
-            Self::Insert => "NOTEBOOK_EDIT_MODE_INSERT",
-            Self::Delete => "NOTEBOOK_EDIT_MODE_DELETE",
-        }
-    }
-    /// Creates an enum from field names used in the ProtoBuf definition.
-    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
-        match value {
-            "NOTEBOOK_EDIT_MODE_UNSPECIFIED" => Some(Self::Unspecified),
-            "NOTEBOOK_EDIT_MODE_REPLACE" => Some(Self::Replace),
-            "NOTEBOOK_EDIT_MODE_INSERT" => Some(Self::Insert),
-            "NOTEBOOK_EDIT_MODE_DELETE" => Some(Self::Delete),
             _ => None,
         }
     }
@@ -5175,12 +4890,12 @@ pub struct Folder {
     #[prost(enumeration = "FolderKind", tag = "3")]
     pub kind: i32,
     /// The working tree the folder is in; absent outside Git.
-    #[prost(message, optional, tag = "5")]
+    #[prost(message, optional, tag = "4")]
     pub checkout: ::core::option::Option<Checkout>,
     /// When an agent was last started there, pinned or not, on the host's
     /// clock: a new agent's setup starts on the folder used last. Absent when
     /// none was, or when its person took the folder off the recent ones since.
-    #[prost(int64, optional, tag = "6")]
+    #[prost(int64, optional, tag = "5")]
     pub last_used_ms: ::core::option::Option<i64>,
 }
 impl ::prost::Name for Folder {
@@ -8434,7 +8149,7 @@ pub struct CreateAgentRequest {
     pub remember_model: bool,
     #[prost(bool, tag = "10")]
     pub remember_effort: bool,
-    #[prost(bool, tag = "15")]
+    #[prost(bool, tag = "11")]
     pub remember_permission: bool,
     /// Start the agent from a copy of the calling agent's conversation, with
     /// initial_prompt as its next prompt. Refused with INVALID_ARGUMENT from
@@ -8442,24 +8157,31 @@ pub struct CreateAgentRequest {
     /// on a host other than its own, of a provider other than its own, and
     /// for a provider that cannot fork
     /// (AgentCapabilities.forks).
-    #[prost(bool, tag = "11")]
+    #[prost(bool, tag = "12")]
     pub fork: bool,
     /// From an agent: make an agent of the person's own, with no parent, rather
     /// than a child. It reports to nobody, and lives on when the caller is
     /// closed or deleted; Agent.started_by says who asked for it. Everything
     /// else a calling agent may ask for, and its permission's limit, is as for
     /// a child. A person's agent is always one, whatever this says.
+    #[prost(bool, tag = "15")]
+    pub top_level: bool,
+    /// What experiments attach to a create request, keyed by experiment version.
+    /// The map is promised; its entries are not. Empty outside experiments.
     ///
     /// No host: the call's address is the host. No parent: an agent that
     /// calls is the parent unless top_level, a person's agent has none, and a
     /// child is refused when the calling agent has exited or gone.
-    #[prost(bool, tag = "14")]
-    pub top_level: bool,
+    #[prost(btree_map = "string, bytes", tag = "1000")]
+    pub experimental: ::prost::alloc::collections::BTreeMap<
+        ::prost::alloc::string::String,
+        ::prost::alloc::vec::Vec<u8>,
+    >,
     /// Start the agent on a copy of a chat a person had outside amux, in the
     /// same provider: amux never writes the chat named here. A person's only;
     /// refused with INVALID_ARGUMENT for a provider that cannot both fork a
     /// chat and show it.
-    #[prost(oneof = "create_agent_request::ContinueFrom", tags = "12, 13")]
+    #[prost(oneof = "create_agent_request::ContinueFrom", tags = "13, 14")]
     pub continue_from: ::core::option::Option<create_agent_request::ContinueFrom>,
 }
 /// Nested message and enum types in `CreateAgentRequest`.
@@ -8471,11 +8193,11 @@ pub mod create_agent_request {
     #[derive(Clone, PartialEq, Eq, Hash, ::prost::Oneof)]
     pub enum ContinueFrom {
         /// The provider's own id for the chat.
-        #[prost(string, tag = "12")]
+        #[prost(string, tag = "13")]
         Session(::prost::alloc::string::String),
         /// The provider's newest chat in `folder` itself, which the host finds;
         /// refused when there is none.
-        #[prost(message, tag = "13")]
+        #[prost(message, tag = "14")]
         NewestSession(super::Empty),
     }
 }
@@ -13359,8 +13081,8 @@ impl ::prost::Name for CreateTerminalResponse {
 pub struct EndTerminalRequest {
     #[prost(string, tag = "1")]
     pub folder: ::prost::alloc::string::String,
-    #[prost(string, tag = "2")]
-    pub terminal_id: ::prost::alloc::string::String,
+    #[prost(bytes = "vec", tag = "2")]
+    pub terminal_id: ::prost::alloc::vec::Vec<u8>,
 }
 impl ::prost::Name for EndTerminalRequest {
     const NAME: &'static str = "EndTerminalRequest";
@@ -13391,8 +13113,8 @@ impl ::prost::Name for EndTerminalResponse {
 pub struct CloseTerminalRequest {
     #[prost(string, tag = "1")]
     pub folder: ::prost::alloc::string::String,
-    #[prost(string, tag = "2")]
-    pub terminal_id: ::prost::alloc::string::String,
+    #[prost(bytes = "vec", tag = "2")]
+    pub terminal_id: ::prost::alloc::vec::Vec<u8>,
 }
 impl ::prost::Name for CloseTerminalRequest {
     const NAME: &'static str = "CloseTerminalRequest";
@@ -13423,8 +13145,8 @@ impl ::prost::Name for CloseTerminalResponse {
 pub struct RenameTerminalRequest {
     #[prost(string, tag = "1")]
     pub folder: ::prost::alloc::string::String,
-    #[prost(string, tag = "2")]
-    pub terminal_id: ::prost::alloc::string::String,
+    #[prost(bytes = "vec", tag = "2")]
+    pub terminal_id: ::prost::alloc::vec::Vec<u8>,
     #[prost(string, tag = "3")]
     pub name: ::prost::alloc::string::String,
 }
@@ -13473,9 +13195,9 @@ impl ::prost::Name for TerminalSize {
 /// What a list shows of one terminal.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct TerminalSummary {
-    /// A UUID, as text.
-    #[prost(string, tag = "1")]
-    pub id: ::prost::alloc::string::String,
+    /// The terminal's UUID, 16 bytes.
+    #[prost(bytes = "vec", tag = "1")]
+    pub id: ::prost::alloc::vec::Vec<u8>,
     /// The name it shows: the one it was given, else the command running, else
     /// the folder it is in, else the shell.
     #[prost(string, tag = "2")]
@@ -13506,11 +13228,11 @@ pub struct TerminalSummary {
     pub views: u32,
     /// When a view last opened it, typed into it or focused it, in
     /// milliseconds since the Unix epoch.
-    #[prost(uint64, tag = "11")]
-    pub used_at_ms: u64,
+    #[prost(int64, tag = "11")]
+    pub used_at_ms: i64,
     /// When the running command started, while one runs.
-    #[prost(uint64, tag = "12")]
-    pub running_since_ms: u64,
+    #[prost(int64, tag = "12")]
+    pub running_since_ms: i64,
     /// The shell's marks (OSC 133) arrive, so `state`, `command` and
     /// `exit_code` are known rather than guessed.
     #[prost(bool, tag = "13")]
@@ -13553,8 +13275,8 @@ pub mod attach_terminal_request {
         Appearance(i32),
         /// The view wants the terminal's size again: focused, or "Use this
         /// window". Typing does the same.
-        #[prost(bool, tag = "6")]
-        Raise(bool),
+        #[prost(message, tag = "6")]
+        Raise(super::TerminalRaise),
         /// Rows of the history, for scrolling back.
         #[prost(message, tag = "7")]
         Fetch(super::TerminalFetchRows),
@@ -13562,8 +13284,8 @@ pub mod attach_terminal_request {
         /// hidden or a connection lost): the terminal ends if it is at its
         /// prompt and no other view is attached. The host then ends the call,
         /// with `exited` when the terminal ended.
-        #[prost(bool, tag = "8")]
-        Close(bool),
+        #[prost(message, tag = "8")]
+        Close(super::TerminalClose),
         /// Asks where the output of the command marked on this history row is;
         /// answered with `output`.
         #[prost(uint64, tag = "9")]
@@ -13580,14 +13302,38 @@ impl ::prost::Name for AttachTerminalRequest {
         "type.googleapis.com/amux.v1.AttachTerminalRequest".into()
     }
 }
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct TerminalRaise {}
+impl ::prost::Name for TerminalRaise {
+    const NAME: &'static str = "TerminalRaise";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.TerminalRaise".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.TerminalRaise".into()
+    }
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct TerminalClose {}
+impl ::prost::Name for TerminalClose {
+    const NAME: &'static str = "TerminalClose";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.TerminalClose".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.TerminalClose".into()
+    }
+}
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct TerminalOpen {
     /// The folder the terminal belongs to (tilde expanded); empty addresses the
     /// host's home directory.
     #[prost(string, tag = "1")]
     pub folder: ::prost::alloc::string::String,
-    #[prost(string, tag = "2")]
-    pub terminal_id: ::prost::alloc::string::String,
+    #[prost(bytes = "vec", tag = "2")]
+    pub terminal_id: ::prost::alloc::vec::Vec<u8>,
     #[prost(message, optional, tag = "3")]
     pub size: ::core::option::Option<TerminalSize>,
     #[prost(enumeration = "TerminalAppearance", tag = "4")]
@@ -13959,8 +13705,8 @@ impl ::prost::Name for TerminalExited {
 pub struct CaptureTerminalRequest {
     #[prost(string, tag = "1")]
     pub folder: ::prost::alloc::string::String,
-    #[prost(string, tag = "2")]
-    pub terminal_id: ::prost::alloc::string::String,
+    #[prost(bytes = "vec", tag = "2")]
+    pub terminal_id: ::prost::alloc::vec::Vec<u8>,
     /// The own agent to write the captured attachment/blob for.
     #[prost(bytes = "vec", tag = "3")]
     pub agent_id: ::prost::alloc::vec::Vec<u8>,
@@ -13979,8 +13725,8 @@ pub mod capture_terminal_request {
         #[prost(message, tag = "5")]
         Rows(super::TerminalRowRange),
         /// What the screen shows.
-        #[prost(bool, tag = "6")]
-        Screen(bool),
+        #[prost(message, tag = "6")]
+        Screen(super::CaptureScreen),
     }
 }
 impl ::prost::Name for CaptureTerminalRequest {
@@ -13991,6 +13737,18 @@ impl ::prost::Name for CaptureTerminalRequest {
     }
     fn type_url() -> ::prost::alloc::string::String {
         "type.googleapis.com/amux.v1.CaptureTerminalRequest".into()
+    }
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct CaptureScreen {}
+impl ::prost::Name for CaptureScreen {
+    const NAME: &'static str = "CaptureScreen";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.CaptureScreen".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.CaptureScreen".into()
     }
 }
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
@@ -14025,166 +13783,6 @@ impl ::prost::Name for CaptureTerminalResponse {
     }
     fn type_url() -> ::prost::alloc::string::String {
         "type.googleapis.com/amux.v1.CaptureTerminalResponse".into()
-    }
-}
-/// The terminal process's side of its directory: what the daemon writes to
-/// start it (`<dir>/spec`).
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct TerminalSpec {
-    /// The folder where the shell starts.
-    #[prost(string, tag = "1")]
-    pub root: ::prost::alloc::string::String,
-    /// The shell to run; empty for the person's login shell.
-    #[prost(string, tag = "2")]
-    pub shell: ::prost::alloc::string::String,
-    #[prost(message, optional, tag = "3")]
-    pub size: ::core::option::Option<TerminalSize>,
-    /// Lines of scrollback kept.
-    #[prost(uint32, tag = "4")]
-    pub scrollback_lines: u32,
-}
-impl ::prost::Name for TerminalSpec {
-    const NAME: &'static str = "TerminalSpec";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.TerminalSpec".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.TerminalSpec".into()
-    }
-}
-/// The first frame on a connection to the terminal process's socket.
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct TerminalConnect {
-    #[prost(oneof = "terminal_connect::Of", tags = "1, 2")]
-    pub of: ::core::option::Option<terminal_connect::Of>,
-}
-/// Nested message and enum types in `TerminalConnect`.
-pub mod terminal_connect {
-    #[derive(Clone, PartialEq, Eq, Hash, ::prost::Oneof)]
-    pub enum Of {
-        /// The daemon's control connection.
-        #[prost(message, tag = "1")]
-        Control(super::TerminalControlHello),
-        /// A view, piped from a client's AttachTerminal call; the rest of the
-        /// connection is that call's messages.
-        #[prost(message, tag = "2")]
-        View(super::TerminalOpen),
-    }
-}
-impl ::prost::Name for TerminalConnect {
-    const NAME: &'static str = "TerminalConnect";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.TerminalConnect".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.TerminalConnect".into()
-    }
-}
-#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct TerminalControlHello {}
-impl ::prost::Name for TerminalControlHello {
-    const NAME: &'static str = "TerminalControlHello";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.TerminalControlHello".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.TerminalControlHello".into()
-    }
-}
-/// The daemon's requests on its control connection, each answered by a
-/// TerminalControlEvent with the same id.
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct TerminalControlRequest {
-    #[prost(uint64, tag = "1")]
-    pub id: u64,
-    #[prost(oneof = "terminal_control_request::Of", tags = "2, 3, 4, 5")]
-    pub of: ::core::option::Option<terminal_control_request::Of>,
-}
-/// Nested message and enum types in `TerminalControlRequest`.
-pub mod terminal_control_request {
-    #[derive(Clone, PartialEq, Eq, Hash, ::prost::Oneof)]
-    pub enum Of {
-        /// Ends the terminal.
-        #[prost(bool, tag = "2")]
-        End(bool),
-        #[prost(string, tag = "3")]
-        Rename(::prost::alloc::string::String),
-        #[prost(message, tag = "4")]
-        Capture(super::CaptureTerminalRequest),
-        /// Ends the terminal if it waits at its prompt with no view.
-        #[prost(bool, tag = "5")]
-        Close(bool),
-    }
-}
-impl ::prost::Name for TerminalControlRequest {
-    const NAME: &'static str = "TerminalControlRequest";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.TerminalControlRequest".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.TerminalControlRequest".into()
-    }
-}
-/// What the terminal process tells its daemon: its summary on every change,
-/// answers to requests, and its end.
-#[derive(Clone, PartialEq, ::prost::Message)]
-pub struct TerminalControlEvent {
-    #[prost(oneof = "terminal_control_event::Of", tags = "1, 2, 3")]
-    pub of: ::core::option::Option<terminal_control_event::Of>,
-}
-/// Nested message and enum types in `TerminalControlEvent`.
-pub mod terminal_control_event {
-    #[derive(Clone, PartialEq, ::prost::Oneof)]
-    pub enum Of {
-        #[prost(message, tag = "1")]
-        Summary(super::TerminalSummary),
-        #[prost(message, tag = "2")]
-        Answer(super::TerminalControlAnswer),
-        #[prost(message, tag = "3")]
-        Exited(super::TerminalExited),
-    }
-}
-impl ::prost::Name for TerminalControlEvent {
-    const NAME: &'static str = "TerminalControlEvent";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.TerminalControlEvent".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.TerminalControlEvent".into()
-    }
-}
-#[derive(Clone, PartialEq, ::prost::Message)]
-pub struct TerminalControlAnswer {
-    #[prost(uint64, tag = "1")]
-    pub id: u64,
-    /// For end: whether the terminal ended.
-    #[prost(bool, tag = "2")]
-    pub ended: bool,
-    /// For a capture: the text for the agent, and the card's entry.
-    #[prost(string, tag = "3")]
-    pub text: ::prost::alloc::string::String,
-    #[prost(message, optional, tag = "4")]
-    pub capture: ::core::option::Option<TerminalCapture>,
-    /// What went wrong, when the request failed.
-    #[prost(string, tag = "5")]
-    pub error: ::prost::alloc::string::String,
-    /// For close: what it did.
-    #[prost(enumeration = "TerminalClosed", tag = "6")]
-    pub closed: i32,
-}
-impl ::prost::Name for TerminalControlAnswer {
-    const NAME: &'static str = "TerminalControlAnswer";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.TerminalControlAnswer".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.TerminalControlAnswer".into()
     }
 }
 /// What closing a terminal did.
@@ -15336,6 +14934,193 @@ pub mod terminal_service_server {
         const NAME: &'static str = SERVICE_NAME;
     }
 }
+/// The terminal process's side of its directory: what the daemon writes to
+/// start it (`<dir>/spec`).
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct TerminalSpec {
+    /// The folder where the shell starts.
+    #[prost(string, tag = "1")]
+    pub root: ::prost::alloc::string::String,
+    /// The shell to run; empty for the person's login shell.
+    #[prost(string, tag = "2")]
+    pub shell: ::prost::alloc::string::String,
+    #[prost(message, optional, tag = "3")]
+    pub size: ::core::option::Option<TerminalSize>,
+    /// Lines of scrollback kept.
+    #[prost(uint32, tag = "4")]
+    pub scrollback_lines: u32,
+    /// The terminal's UUID, 16 bytes.
+    #[prost(bytes = "vec", tag = "5")]
+    pub id: ::prost::alloc::vec::Vec<u8>,
+}
+impl ::prost::Name for TerminalSpec {
+    const NAME: &'static str = "TerminalSpec";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.TerminalSpec".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.TerminalSpec".into()
+    }
+}
+/// The first frame on a connection to the terminal process's socket.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct TerminalConnect {
+    #[prost(oneof = "terminal_connect::Of", tags = "1, 2")]
+    pub of: ::core::option::Option<terminal_connect::Of>,
+}
+/// Nested message and enum types in `TerminalConnect`.
+pub mod terminal_connect {
+    #[derive(Clone, PartialEq, Eq, Hash, ::prost::Oneof)]
+    pub enum Of {
+        /// The daemon's control connection.
+        #[prost(message, tag = "1")]
+        Control(super::TerminalControlHello),
+        /// A view, piped from a client's AttachTerminal call; the rest of the
+        /// connection is that call's messages.
+        #[prost(message, tag = "2")]
+        View(super::TerminalOpen),
+    }
+}
+impl ::prost::Name for TerminalConnect {
+    const NAME: &'static str = "TerminalConnect";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.TerminalConnect".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.TerminalConnect".into()
+    }
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct TerminalControlHello {}
+impl ::prost::Name for TerminalControlHello {
+    const NAME: &'static str = "TerminalControlHello";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.TerminalControlHello".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.TerminalControlHello".into()
+    }
+}
+/// The daemon's requests on its control connection, each answered by a
+/// TerminalControlEvent with the same id.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct TerminalControlRequest {
+    #[prost(uint64, tag = "1")]
+    pub id: u64,
+    #[prost(oneof = "terminal_control_request::Of", tags = "2, 3, 4, 5")]
+    pub of: ::core::option::Option<terminal_control_request::Of>,
+}
+/// Nested message and enum types in `TerminalControlRequest`.
+pub mod terminal_control_request {
+    #[derive(Clone, PartialEq, Eq, Hash, ::prost::Oneof)]
+    pub enum Of {
+        /// Ends the terminal.
+        #[prost(message, tag = "2")]
+        End(super::TerminalControlEnd),
+        #[prost(string, tag = "3")]
+        Rename(::prost::alloc::string::String),
+        #[prost(message, tag = "4")]
+        Capture(super::CaptureTerminalRequest),
+        /// Ends the terminal if it waits at its prompt with no view.
+        #[prost(message, tag = "5")]
+        Close(super::TerminalControlClose),
+    }
+}
+impl ::prost::Name for TerminalControlRequest {
+    const NAME: &'static str = "TerminalControlRequest";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.TerminalControlRequest".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.TerminalControlRequest".into()
+    }
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct TerminalControlEnd {}
+impl ::prost::Name for TerminalControlEnd {
+    const NAME: &'static str = "TerminalControlEnd";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.TerminalControlEnd".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.TerminalControlEnd".into()
+    }
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct TerminalControlClose {}
+impl ::prost::Name for TerminalControlClose {
+    const NAME: &'static str = "TerminalControlClose";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.TerminalControlClose".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.TerminalControlClose".into()
+    }
+}
+/// What the terminal process tells its daemon: its summary on every change,
+/// answers to requests, and its end.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct TerminalControlEvent {
+    #[prost(oneof = "terminal_control_event::Of", tags = "1, 2, 3")]
+    pub of: ::core::option::Option<terminal_control_event::Of>,
+}
+/// Nested message and enum types in `TerminalControlEvent`.
+pub mod terminal_control_event {
+    #[derive(Clone, PartialEq, ::prost::Oneof)]
+    pub enum Of {
+        #[prost(message, tag = "1")]
+        Summary(super::TerminalSummary),
+        #[prost(message, tag = "2")]
+        Answer(super::TerminalControlAnswer),
+        #[prost(message, tag = "3")]
+        Exited(super::TerminalExited),
+    }
+}
+impl ::prost::Name for TerminalControlEvent {
+    const NAME: &'static str = "TerminalControlEvent";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.TerminalControlEvent".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.TerminalControlEvent".into()
+    }
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct TerminalControlAnswer {
+    #[prost(uint64, tag = "1")]
+    pub id: u64,
+    /// For end: whether the terminal ended.
+    #[prost(bool, tag = "2")]
+    pub ended: bool,
+    /// For a capture: the text for the agent, and the card's entry.
+    #[prost(string, tag = "3")]
+    pub text: ::prost::alloc::string::String,
+    #[prost(message, optional, tag = "4")]
+    pub capture: ::core::option::Option<TerminalCapture>,
+    /// What went wrong, when the request failed.
+    #[prost(string, tag = "5")]
+    pub error: ::prost::alloc::string::String,
+    /// For close: what it did.
+    #[prost(enumeration = "TerminalClosed", tag = "6")]
+    pub closed: i32,
+}
+impl ::prost::Name for TerminalControlAnswer {
+    const NAME: &'static str = "TerminalControlAnswer";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.TerminalControlAnswer".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.TerminalControlAnswer".into()
+    }
+}
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct OpenTunnelRequest {
     #[prost(oneof = "open_tunnel_request::Of", tags = "1, 2")]
@@ -16007,8 +15792,6 @@ pub mod pairing_error {
         Unreachable = 12,
         /// Only the relay reaches it, and this account does not pay for that.
         NeedsPro = 13,
-        /// The amux there is too old to be asked.
-        TooOld = 14,
     }
     impl Reason {
         /// String value of the enum field names used in the ProtoBuf definition.
@@ -16031,7 +15814,6 @@ pub mod pairing_error {
                 Self::Withdrawn => "REASON_WITHDRAWN",
                 Self::Unreachable => "REASON_UNREACHABLE",
                 Self::NeedsPro => "REASON_NEEDS_PRO",
-                Self::TooOld => "REASON_TOO_OLD",
             }
         }
         /// Creates an enum from field names used in the ProtoBuf definition.
@@ -16051,7 +15833,6 @@ pub mod pairing_error {
                 "REASON_WITHDRAWN" => Some(Self::Withdrawn),
                 "REASON_UNREACHABLE" => Some(Self::Unreachable),
                 "REASON_NEEDS_PRO" => Some(Self::NeedsPro),
-                "REASON_TOO_OLD" => Some(Self::TooOld),
                 _ => None,
             }
         }
@@ -17931,8 +17712,8 @@ pub struct WaitingAsk {
     #[prost(bool, tag = "5")]
     pub answered: bool,
     /// When it ends by itself, in Unix time.
-    #[prost(uint64, tag = "6")]
-    pub until_ms: u64,
+    #[prost(int64, tag = "6")]
+    pub until_ms: i64,
     /// What PairYes.introduce would do.
     #[prost(message, optional, tag = "7")]
     pub others: ::core::option::Option<PairOthers>,
@@ -21129,11 +20910,9 @@ pub struct SshMachine {
     #[prost(string, tag = "3")]
     pub user: ::prost::alloc::string::String,
     #[prost(bool, tag = "4")]
-    pub in_config: bool,
-    #[prost(bool, tag = "5")]
     pub on_tailnet: bool,
     /// As its tailnet says; one on Windows cannot be added.
-    #[prost(enumeration = "Platform", tag = "6")]
+    #[prost(enumeration = "Platform", tag = "5")]
     pub platform: i32,
 }
 impl ::prost::Name for SshMachine {
@@ -23395,52 +23174,50 @@ pub struct AcpTool {
     pub kind: i32,
     #[prost(enumeration = "ToolState", tag = "3")]
     pub state: i32,
-    #[prost(enumeration = "ToolClass", tag = "4")]
-    pub class: i32,
     /// A permission decision on the call's own row.
-    #[prost(message, optional, tag = "5")]
+    #[prost(message, optional, tag = "4")]
     pub decision: ::core::option::Option<ToolDecision>,
     /// The files it touches.
-    #[prost(message, repeated, tag = "6")]
+    #[prost(message, repeated, tag = "5")]
     pub locations: ::prost::alloc::vec::Vec<AcpLocation>,
     /// The changes it makes, whole file texts as the agent gives them.
-    #[prost(message, repeated, tag = "7")]
+    #[prost(message, repeated, tag = "6")]
     pub diffs: ::prost::alloc::vec::Vec<AcpDiff>,
     /// What the call was given, as the agent wrote it; empty until it says.
-    #[prost(bytes = "vec", tag = "8")]
+    #[prost(bytes = "vec", tag = "7")]
     pub input_json: ::prost::alloc::vec::Vec<u8>,
     /// When the call finished, by amux's clock.
-    #[prost(int64, optional, tag = "9")]
+    #[prost(int64, optional, tag = "8")]
     pub ended_at_ms: ::core::option::Option<i64>,
     /// The key of the ask item drawn for this call, when the call is how the
     /// agent asks (a question tool, whose form or questions name the call):
     /// the ask's row stands for it, so no client draws the call as a step
     /// beside it. Empty for any other call, which is drawn as its own step,
     /// as builds without the field drew every call.
-    #[prost(string, tag = "10")]
+    #[prost(string, tag = "9")]
     pub ask_item_key: ::prost::alloc::string::String,
     /// A command's exit code, from the call's raw output where the agent puts
     /// one there; absent where it does not.
-    #[prost(int32, optional, tag = "11")]
+    #[prost(int32, optional, tag = "10")]
     pub exit_code: ::core::option::Option<i32>,
     /// The agent cut the command's output short before sending it.
-    #[prost(bool, tag = "12")]
+    #[prost(bool, tag = "11")]
     pub output_truncated: bool,
     /// The command an execute call runs, read from its input by the field the
     /// agent writes it in; empty for any other call, and for one whose input
     /// names none, which a client titles by `title` instead.
-    #[prost(string, tag = "13")]
+    #[prost(string, tag = "12")]
     pub command: ::prost::alloc::string::String,
     /// What the agent said the command is for; empty when it said nothing.
-    #[prost(string, tag = "14")]
+    #[prost(string, tag = "13")]
     pub command_description: ::prost::alloc::string::String,
     /// The tool of amux's own server the call runs (`start_subagent`…), by
     /// the agent's way of naming a tool server's tool; empty for any other
     /// call.
-    #[prost(string, tag = "15")]
+    #[prost(string, tag = "14")]
     pub amux_tool: ::prost::alloc::string::String,
     /// Set when that tool starts or stops a subagent.
-    #[prost(message, optional, tag = "16")]
+    #[prost(message, optional, tag = "15")]
     pub amux_subagent: ::core::option::Option<AmuxSubagentCall>,
 }
 impl ::prost::Name for AcpTool {
@@ -23683,9 +23460,8 @@ pub struct AcpAnswer {
 pub mod acp_answer {
     #[derive(Clone, PartialEq, ::prost::Oneof)]
     pub enum Of {
-        /// A permission's option, by its option_id.
-        #[prost(string, tag = "2")]
-        Option(::prost::alloc::string::String),
+        #[prost(message, tag = "2")]
+        Option(super::AcpOptionAnswer),
         #[prost(message, tag = "3")]
         Form(super::FormAnswer),
         #[prost(message, tag = "4")]
@@ -23708,6 +23484,22 @@ impl ::prost::Name for AcpAnswer {
     }
     fn type_url() -> ::prost::alloc::string::String {
         "type.googleapis.com/amux.v1.AcpAnswer".into()
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct AcpOptionAnswer {
+    /// A permission's option, by its option_id.
+    #[prost(string, tag = "1")]
+    pub option_id: ::prost::alloc::string::String,
+}
+impl ::prost::Name for AcpOptionAnswer {
+    const NAME: &'static str = "AcpOptionAnswer";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.AcpOptionAnswer".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.AcpOptionAnswer".into()
     }
 }
 /// What `amux internal catalogue <agent>` read in an ACP agent's `initialize`
@@ -24033,21 +23825,14 @@ pub struct ForkFrom {
     /// agent's session.
     #[prost(string, tag = "1")]
     pub session: ::prost::alloc::string::String,
-    /// The folder the conversation ran in, where its provider keeps it.
-    #[prost(string, tag = "2")]
-    pub folder: ::prost::alloc::string::String,
     /// A chat from outside amux: the agent's chat opens with its history.
-    #[prost(bool, tag = "3")]
+    #[prost(bool, tag = "2")]
     pub outside: bool,
-    /// What that chat is called, which the agent is titled; empty where
-    /// nothing says.
-    #[prost(string, tag = "4")]
-    pub title: ::prost::alloc::string::String,
     /// When that chat was last used, for one setup brings in: once its history
     /// is drawn the agent has been idle since then, not since now, and its
     /// process ends until somebody writes to it. Absent for a chat a person
     /// asked to continue, whose agent stays up.
-    #[prost(int64, optional, tag = "5")]
+    #[prost(int64, optional, tag = "3")]
     pub last_used_at_ms: ::core::option::Option<i64>,
 }
 impl ::prost::Name for ForkFrom {
@@ -24129,9 +23914,9 @@ impl ::prost::Name for OutsideChat {
         "type.googleapis.com/amux.v1.OutsideChat".into()
     }
 }
-/// What `amux catalogue <provider>` learned by running the provider just
-/// long enough to ask. The helper writes it; the daemon keeps it as its copy
-/// for the host, stamped with when it was asked.
+/// What `amux internal catalogue <provider>` learned by running the provider
+/// just long enough to ask. The helper writes it; the daemon keeps it as its
+/// copy for the host, stamped with when it was asked.
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ProviderOffer {
     /// Decoded: the daemon encodes it and names the copy by the hash of
@@ -24521,9 +24306,6 @@ impl ::prost::Name for Verdict {
 /// and its answer, each framed as on ctl.sock.
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct AgentAsk {
-    /// The host a spawn is made on, by id; empty, the agent's own host.
-    #[prost(bytes = "vec", tag = "2")]
-    pub host_id: ::prost::alloc::vec::Vec<u8>,
     #[prost(oneof = "agent_ask::Of", tags = "1")]
     pub of: ::core::option::Option<agent_ask::Of>,
 }
@@ -24532,13 +24314,13 @@ pub mod agent_ask {
     #[derive(Clone, PartialEq, ::prost::Oneof)]
     pub enum Of {
         /// A child agent: the create the tool server wants, made on the host
-        /// host_id names. The tool server resolves a host a model names to its
-        /// id before it asks, so a name never reaches here. The agent process
+        /// spawn.host_id names. The tool server resolves a host a model names to
+        /// its id before it asks, so a name never reaches here. The agent process
         /// makes the create, addressed to that host, through its daemon and
         /// hands the answer back, so it knows of every child it asked for from
         /// before any daemon does.
         #[prost(message, tag = "1")]
-        Spawn(super::CreateAgentRequest),
+        Spawn(super::SpawnAsk),
     }
 }
 impl ::prost::Name for AgentAsk {
@@ -24549,6 +24331,24 @@ impl ::prost::Name for AgentAsk {
     }
     fn type_url() -> ::prost::alloc::string::String {
         "type.googleapis.com/amux.v1.AgentAsk".into()
+    }
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct SpawnAsk {
+    #[prost(message, optional, tag = "1")]
+    pub request: ::core::option::Option<CreateAgentRequest>,
+    /// The host the spawn is made on, by id; empty, the agent's own host.
+    #[prost(bytes = "vec", tag = "2")]
+    pub host_id: ::prost::alloc::vec::Vec<u8>,
+}
+impl ::prost::Name for SpawnAsk {
+    const NAME: &'static str = "SpawnAsk";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.SpawnAsk".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.SpawnAsk".into()
     }
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
@@ -24566,8 +24366,8 @@ pub mod agent_answer {
         /// The ask was not carried out, or nobody can say whether it was: why,
         /// in the words the model reads. Also the answer to an ask the agent
         /// process does not know: one a later build's tool server added.
-        #[prost(string, tag = "2")]
-        Refused(::prost::alloc::string::String),
+        #[prost(message, tag = "2")]
+        Refused(super::AgentRefused),
     }
 }
 impl ::prost::Name for AgentAnswer {
@@ -24578,6 +24378,21 @@ impl ::prost::Name for AgentAnswer {
     }
     fn type_url() -> ::prost::alloc::string::String {
         "type.googleapis.com/amux.v1.AgentAnswer".into()
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct AgentRefused {
+    #[prost(string, tag = "1")]
+    pub message: ::prost::alloc::string::String,
+}
+impl ::prost::Name for AgentRefused {
+    const NAME: &'static str = "AgentRefused";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.AgentRefused".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.AgentRefused".into()
     }
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
@@ -24660,6 +24475,223 @@ impl ::prost::Name for ClaudeTask {
         "type.googleapis.com/amux.v1.ClaudeTask".into()
     }
 }
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct ClaudeToolCall {
+    #[prost(string, tag = "1")]
+    pub name: ::prost::alloc::string::String,
+    #[prost(enumeration = "ToolState", tag = "2")]
+    pub state: i32,
+    #[prost(string, tag = "3")]
+    pub outcome_text: ::prost::alloc::string::String,
+    #[prost(enumeration = "ToolClass", tag = "4")]
+    pub class: i32,
+    /// A permission decision is meta on the tool call's own row.
+    #[prost(message, optional, tag = "5")]
+    pub decision: ::core::option::Option<ToolDecision>,
+    /// Started in the background: a shell or task that outlives the call.
+    #[prost(bool, tag = "6")]
+    pub background: bool,
+    /// The tool server, for a tool-server call.
+    #[prost(string, tag = "7")]
+    pub server: ::prost::alloc::string::String,
+    /// When the call finished, the provider's timestamp where it has one.
+    #[prost(int64, optional, tag = "8")]
+    pub ended_at_ms: ::core::option::Option<i64>,
+    /// A file write that finished: whether it made the file (else it
+    /// replaced one). Claude says which only once the write is done.
+    #[prost(bool, optional, tag = "9")]
+    pub created: ::core::option::Option<bool>,
+    /// A file edit that finished: the line its first change landed on.
+    #[prost(uint32, optional, tag = "10")]
+    pub line: ::core::option::Option<u32>,
+    /// When the call began running, after any approval. Its duration is
+    /// ended_at_ms minus this, else minus the item's at_ms.
+    #[prost(int64, optional, tag = "11")]
+    pub started_at_ms: ::core::option::Option<i64>,
+    #[prost(message, optional, tag = "12")]
+    pub input: ::core::option::Option<ClaudeToolInput>,
+    /// A file edit or write that finished: the hunks Claude says it changed.
+    #[prost(message, repeated, tag = "13")]
+    pub patch: ::prost::alloc::vec::Vec<PatchHunk>,
+    /// The provider subagent this call started or continues, whose chat the
+    /// call's row opens: on Claude's Agent call and on a later SendMessage
+    /// call to the same subagent. Empty on any other call.
+    #[prost(bytes = "vec", tag = "14")]
+    pub child_agent_id: ::prost::alloc::vec::Vec<u8>,
+    /// Set on a call to amux's own tool that starts or stops a subagent.
+    #[prost(message, optional, tag = "15")]
+    pub amux_subagent: ::core::option::Option<AmuxSubagentCall>,
+}
+impl ::prost::Name for ClaudeToolCall {
+    const NAME: &'static str = "ClaudeToolCall";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.ClaudeToolCall".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.ClaudeToolCall".into()
+    }
+}
+/// What a Claude call was asked to do, read once by the interpreter from the
+/// call's input: an arm for each tool the views draw their own way, and the
+/// input as Claude sent it for any other.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct ClaudeToolInput {
+    /// What the call names: the file, pattern, address, query, path, command
+    /// line, description or notebook it is about, else its first string
+    /// argument. A shell call's subject is its command line, a subagent's what
+    /// it was asked to do.
+    #[prost(string, tag = "1")]
+    pub subject: ::prost::alloc::string::String,
+    #[prost(oneof = "claude_tool_input::Of", tags = "2, 3, 4, 5, 6, 7")]
+    pub of: ::core::option::Option<claude_tool_input::Of>,
+}
+/// Nested message and enum types in `ClaudeToolInput`.
+pub mod claude_tool_input {
+    #[derive(Clone, PartialEq, ::prost::Oneof)]
+    pub enum Of {
+        #[prost(message, tag = "2")]
+        Shell(super::ShellInput),
+        #[prost(message, tag = "3")]
+        Edit(super::EditInput),
+        #[prost(message, tag = "4")]
+        Subagent(super::Empty),
+        /// Claude's task-list bookkeeping, drawn by no client: the task list
+        /// shows what it did.
+        #[prost(message, tag = "5")]
+        TaskList(super::Empty),
+        /// A web fetch or search, drawn by its subject.
+        #[prost(message, tag = "6")]
+        Web(super::Empty),
+        /// Any other tool's input as Claude sent it.
+        #[prost(message, tag = "7")]
+        Other(super::OtherToolInput),
+    }
+}
+impl ::prost::Name for ClaudeToolInput {
+    const NAME: &'static str = "ClaudeToolInput";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.ClaudeToolInput".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.ClaudeToolInput".into()
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct OtherToolInput {
+    #[prost(bytes = "vec", tag = "1")]
+    pub json: ::prost::alloc::vec::Vec<u8>,
+}
+impl ::prost::Name for OtherToolInput {
+    const NAME: &'static str = "OtherToolInput";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.OtherToolInput".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.OtherToolInput".into()
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ShellInput {
+    /// What Claude says the command is for.
+    #[prost(string, tag = "1")]
+    pub description: ::prost::alloc::string::String,
+}
+impl ::prost::Name for ShellInput {
+    const NAME: &'static str = "ShellInput";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.ShellInput".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.ShellInput".into()
+    }
+}
+/// A file edit, multi-edit, notebook edit or whole-file write.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct EditInput {
+    /// In order, each text replaced and its replacement. A write is one with
+    /// nothing replaced; a notebook cell's old text is known only when its ask
+    /// carried it.
+    #[prost(message, repeated, tag = "1")]
+    pub replacements: ::prost::alloc::vec::Vec<Replacement>,
+    /// A whole-file write rather than an edit.
+    #[prost(bool, tag = "2")]
+    pub write: bool,
+    /// A notebook edit: which cell, and what happens to it.
+    #[prost(message, optional, tag = "3")]
+    pub cell: ::core::option::Option<NotebookCell>,
+}
+impl ::prost::Name for EditInput {
+    const NAME: &'static str = "EditInput";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.EditInput".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.EditInput".into()
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct Replacement {
+    #[prost(string, tag = "1")]
+    pub old: ::prost::alloc::string::String,
+    #[prost(string, tag = "2")]
+    pub new: ::prost::alloc::string::String,
+}
+impl ::prost::Name for Replacement {
+    const NAME: &'static str = "Replacement";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.Replacement".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.Replacement".into()
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct NotebookCell {
+    #[prost(string, tag = "1")]
+    pub id: ::prost::alloc::string::String,
+    #[prost(enumeration = "NotebookEditMode", tag = "2")]
+    pub mode: i32,
+    /// "code" or "markdown", as Claude names it; empty for code.
+    #[prost(string, tag = "3")]
+    pub cell_type: ::prost::alloc::string::String,
+}
+impl ::prost::Name for NotebookCell {
+    const NAME: &'static str = "NotebookCell";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.NotebookCell".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.NotebookCell".into()
+    }
+}
+/// One hunk of a finished edit, as Claude reports it: where it starts in the
+/// old and new file, and its lines, each led by '+', '-' or ' '.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct PatchHunk {
+    #[prost(uint32, tag = "1")]
+    pub old_start: u32,
+    #[prost(uint32, tag = "2")]
+    pub new_start: u32,
+    #[prost(string, repeated, tag = "3")]
+    pub lines: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+}
+impl ::prost::Name for PatchHunk {
+    const NAME: &'static str = "PatchHunk";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.PatchHunk".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.PatchHunk".into()
+    }
+}
 /// A status Claude reports as an event worth a row; drawn hidden,
 /// read by the activity line until the compaction row lands.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
@@ -24690,7 +24722,7 @@ pub struct ClaudeSnapshot {
     #[prost(message, optional, tag = "2")]
     pub tasks: ::core::option::Option<TaskList>,
     /// The subagents and tasks Claude reports running.
-    #[prost(message, repeated, tag = "4")]
+    #[prost(message, repeated, tag = "3")]
     pub active_tasks: ::prost::alloc::vec::Vec<ClaudeTask>,
 }
 impl ::prost::Name for ClaudeSnapshot {
@@ -24701,6 +24733,77 @@ impl ::prost::Name for ClaudeSnapshot {
     }
     fn type_url() -> ::prost::alloc::string::String {
         "type.googleapis.com/amux.v1.ClaudeSnapshot".into()
+    }
+}
+/// An open ask. Opened and closed only by provider facts.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct ClaudeAsk {
+    /// What an answer names.
+    #[prost(string, tag = "1")]
+    pub key: ::prost::alloc::string::String,
+    /// The item this ask points at: the tool call it would let run, or, for
+    /// an ask that is the work, its own AskItem.
+    #[prost(string, tag = "2")]
+    pub item_key: ::prost::alloc::string::String,
+    #[prost(oneof = "claude_ask::Body", tags = "3, 4, 5, 6, 7")]
+    pub body: ::core::option::Option<claude_ask::Body>,
+}
+/// Nested message and enum types in `ClaudeAsk`.
+pub mod claude_ask {
+    #[derive(Clone, PartialEq, ::prost::Oneof)]
+    pub enum Body {
+        #[prost(message, tag = "3")]
+        Permission(super::ClaudePermissionAsk),
+        #[prost(message, tag = "4")]
+        Question(super::QuestionAsk),
+        #[prost(message, tag = "5")]
+        Plan(super::PlanAsk),
+        #[prost(message, tag = "6")]
+        Form(super::FormAsk),
+        #[prost(message, tag = "7")]
+        Link(super::LinkAsk),
+    }
+}
+impl ::prost::Name for ClaudeAsk {
+    const NAME: &'static str = "ClaudeAsk";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.ClaudeAsk".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.ClaudeAsk".into()
+    }
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct ClaudePermissionAsk {
+    #[prost(string, tag = "1")]
+    pub tool_name: ::prost::alloc::string::String,
+    #[prost(message, optional, tag = "2")]
+    pub input: ::core::option::Option<ClaudeToolInput>,
+    /// Every scope the provider offered, in order; an answer names one by
+    /// its position.
+    #[prost(message, repeated, tag = "3")]
+    pub scopes: ::prost::alloc::vec::Vec<ClaudeGrant>,
+    #[prost(string, tag = "4")]
+    pub reason: ::prost::alloc::string::String,
+    #[prost(string, tag = "5")]
+    pub description: ::prost::alloc::string::String,
+    #[prost(string, tag = "6")]
+    pub server: ::prost::alloc::string::String,
+    /// The ask must not be approved by one stray keystroke: a keyboard view
+    /// opens it on deny and takes no digit shortcut, and nothing pre-selects
+    /// approve.
+    #[prost(bool, tag = "7")]
+    pub default_to_no: bool,
+}
+impl ::prost::Name for ClaudePermissionAsk {
+    const NAME: &'static str = "ClaudePermissionAsk";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.ClaudePermissionAsk".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.ClaudePermissionAsk".into()
     }
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
@@ -24838,6 +24941,38 @@ impl ::prost::Name for PermissionDeny {
     }
     fn type_url() -> ::prost::alloc::string::String {
         "type.googleapis.com/amux.v1.PermissionDeny".into()
+    }
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum NotebookEditMode {
+    Unspecified = 0,
+    Replace = 1,
+    Insert = 2,
+    Delete = 3,
+}
+impl NotebookEditMode {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::Unspecified => "NOTEBOOK_EDIT_MODE_UNSPECIFIED",
+            Self::Replace => "NOTEBOOK_EDIT_MODE_REPLACE",
+            Self::Insert => "NOTEBOOK_EDIT_MODE_INSERT",
+            Self::Delete => "NOTEBOOK_EDIT_MODE_DELETE",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "NOTEBOOK_EDIT_MODE_UNSPECIFIED" => Some(Self::Unspecified),
+            "NOTEBOOK_EDIT_MODE_REPLACE" => Some(Self::Replace),
+            "NOTEBOOK_EDIT_MODE_INSERT" => Some(Self::Insert),
+            "NOTEBOOK_EDIT_MODE_DELETE" => Some(Self::Delete),
+            _ => None,
+        }
     }
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
@@ -25253,7 +25388,7 @@ pub struct CodexSnapshot {
     #[prost(string, optional, tag = "2")]
     pub approval_policy: ::core::option::Option<::prost::alloc::string::String>,
     /// Plan steps with status.
-    #[prost(message, optional, tag = "4")]
+    #[prost(message, optional, tag = "3")]
     pub plan: ::core::option::Option<TaskList>,
 }
 impl ::prost::Name for CodexSnapshot {
@@ -25433,8 +25568,8 @@ pub struct CodexAnswer {
 pub mod codex_answer {
     #[derive(Clone, PartialEq, ::prost::Oneof)]
     pub enum Of {
-        #[prost(enumeration = "super::CodexDecision", tag = "2")]
-        Approve(i32),
+        #[prost(message, tag = "2")]
+        Approve(super::CodexApprovalAnswer),
         #[prost(message, tag = "3")]
         Question(super::QuestionAnswer),
         #[prost(message, tag = "4")]
@@ -25457,6 +25592,21 @@ impl ::prost::Name for CodexAnswer {
     }
     fn type_url() -> ::prost::alloc::string::String {
         "type.googleapis.com/amux.v1.CodexAnswer".into()
+    }
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct CodexApprovalAnswer {
+    #[prost(enumeration = "CodexDecision", tag = "1")]
+    pub decision: i32,
+}
+impl ::prost::Name for CodexApprovalAnswer {
+    const NAME: &'static str = "CodexApprovalAnswer";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.CodexApprovalAnswer".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.CodexApprovalAnswer".into()
     }
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]

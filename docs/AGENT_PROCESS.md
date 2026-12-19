@@ -618,9 +618,9 @@ message, and that may come days later, so each start until then asks for the
 copy up to that message. `--resume-session-at` is what the Agent SDK's
 `resumeSessionAt` passes; `claude --help` does not list it.
 
-An agent setup brings in also carries its chat's title and when it was last
-used (`ForkFrom.title`, `last_used_at_ms`). It reads idle since then, and
-suspends at its first idle. One continued by its id alone has neither: it is
+An agent setup brings in also carries its chat's title (`AgentSpec.title`) and
+when it was last used (`ForkFrom.last_used_at_ms`). It reads idle since then,
+and suspends at its first idle. One continued by its id alone has neither: it is
 called what Codex calls the copy, or the first line the person wrote in it.
 
 Rejected, and why:
@@ -868,9 +868,9 @@ process makes of the daemon. The socket is for whatever a tool server needs
 of its agent process: each connection carries one `AgentAsk` and its
 `AgentAnswer`, framed as control frames are, and each says which kind it
 is, so a later build can add an ask. A process that reads an ask it does
-not know refuses it in words. A spawn's ask is the `CreateAgentRequest` the
-child's host takes, with the child's agent id the tool server chose, in the
-`spawn` arm, and that host's id in `host_id` (empty for the agent's
+not know refuses it in words. A spawn's ask is a `SpawnAsk` in the `spawn` arm holding the
+`CreateAgentRequest` the child's host takes (with the child's agent id the tool
+server chose) and that host's id in `SpawnAsk.host_id` (empty for the agent's
 own host): the tool server resolves a host the model named to its id before
 it asks, so a name never reaches the process. The answer is the host's
 `CreateAgentResponse` or the words of a refusal. For

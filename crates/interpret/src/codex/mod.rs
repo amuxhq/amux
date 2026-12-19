@@ -1841,8 +1841,8 @@ impl State {
                 _ => self.reject(emit, id, Refusal::Unsupported),
             };
         }
-        if let Some(codex_answer::Of::Approve(decision)) = parsed {
-            return self.approve(emit, id, &ask, decision);
+        if let Some(codex_answer::Of::Approve(approve)) = parsed {
+            return self.approve(emit, id, &ask, approve.decision);
         }
         if let (Some(codex_ask::Body::Question(asked)), Some(codex_answer::Of::Reply(reply))) =
             (&ask.body, &parsed)

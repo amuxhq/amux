@@ -96,6 +96,7 @@ pub fn agent_spec(
                 prompt: Some(wire::PromptInput {
                     text: text.to_owned(),
                     attachments: Vec::new(),
+                    experimental: Default::default(),
                 }),
                 ..Default::default()
             })),
@@ -131,6 +132,7 @@ pub fn prompt(input_id: &[u8], text: &str) -> wire::Input {
             of: Some(wire::claude_input::Of::Prompt(wire::PromptInput {
                 text: text.to_owned(),
                 attachments: Vec::new(),
+                experimental: Default::default(),
             })),
         }),
     )

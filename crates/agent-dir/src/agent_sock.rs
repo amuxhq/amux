@@ -25,7 +25,8 @@ use std::path::{Path, PathBuf};
 
 use tokio::io::{AsyncRead, AsyncWrite};
 use wire::{
-    AgentAnswer, AgentAsk, CreateAgentRequest, CreateAgentResponse, agent_answer, agent_ask,
+    AgentAnswer, AgentAsk, AgentRefused, CreateAgentRequest, CreateAgentResponse, SpawnAsk,
+    agent_answer, agent_ask,
 };
 
 use crate::ctl::{read_message, write_message};
@@ -79,7 +80,7 @@ impl From<Spawned> for AgentAnswer {
         Self {
             of: Some(match spawned {
                 Spawned::Created(response) => agent_answer::Of::Spawned(*response),
-                Spawned::Refused(why) => agent_answer::Of::Refused(why),
+                Spawned::Refused(message) => agent_answer::Of::Refused(AgentRefused { message }),
             }),
         }
     }
@@ -94,12 +95,14 @@ pub async fn spawn(
     request: &CreateAgentRequest,
 ) -> Result<Spawned, AskError> {
     let asked = AgentAsk {
-        of: Some(agent_ask::Of::Spawn(request.clone())),
-        host_id: host_id.to_vec(),
+        of: Some(agent_ask::Of::Spawn(SpawnAsk {
+            request: Some(request.clone()),
+            host_id: host_id.to_vec(),
+        })),
     };
     match ask(dir, &asked).await?.of {
         Some(agent_answer::Of::Spawned(response)) => Ok(Spawned::Created(Box::new(response))),
-        Some(agent_answer::Of::Refused(why)) => Ok(Spawned::Refused(why)),
+        Some(agent_answer::Of::Refused(refused)) => Ok(Spawned::Refused(refused.message)),
         None => Err(AskError::Lost(io::Error::new(
             io::ErrorKind::InvalidData,
             "an answer to a spawn of no kind this build knows",
@@ -156,8 +159,10 @@ mod tests {
             assert_eq!(
                 served,
                 Some(AgentAsk {
-                    of: Some(agent_ask::Of::Spawn(request)),
-                    host_id: vec![7; 16],
+                    of: Some(agent_ask::Of::Spawn(SpawnAsk {
+                        request: Some(request),
+                        host_id: vec![7; 16],
+                    })),
                 })
             );
             assert_eq!(asked.unwrap(), answer);

@@ -149,7 +149,8 @@ impl Terminals {
                 let at = self.views.get_mut(&view).expect("it is there");
                 let running = at.screen.summary.state == Running::Running as i32
                     || list.iter().flat_map(|list| &list.terminals).any(|summary| {
-                        Some(&summary.id) == at.terminal.as_ref()
+                        at.terminal.as_deref()
+                            == Some(super::terminal_id_text(&summary.id).as_str())
                             && summary.state == Running::Running as i32
                     });
                 if running && matches!(act, TerminalsAct::End { .. }) {
@@ -157,7 +158,8 @@ impl Terminals {
                 } else {
                     at.ending = false;
                     let folder = at.folder.clone().or_else(|| folder_of(cx, chat));
-                    let terminal_id = at.terminal.clone().expect("it lives");
+                    let terminal_id =
+                        super::terminal_id_bytes(at.terminal.as_deref().expect("it lives"));
                     if let Some(folder) = folder {
                         let end = EndTerminalRequest {
                             folder,
@@ -177,7 +179,9 @@ impl Terminals {
                 if let Some(folder) = folder {
                     let rename = RenameTerminalRequest {
                         folder,
-                        terminal_id: self.views[&view].terminal.clone().expect("it lives"),
+                        terminal_id: super::terminal_id_bytes(
+                            self.views[&view].terminal.as_deref().expect("it lives"),
+                        ),
                         name,
                     };
                     self.doing
@@ -197,11 +201,15 @@ impl Terminals {
                         TerminalCaptureOf::Rows { first, last } => {
                             capture_terminal_request::What::Rows(TerminalRowRange { first, last })
                         }
-                        TerminalCaptureOf::Screen => capture_terminal_request::What::Screen(true),
+                        TerminalCaptureOf::Screen => {
+                            capture_terminal_request::What::Screen(wire::CaptureScreen {})
+                        }
                     };
                     let capture = CaptureTerminalRequest {
                         folder,
-                        terminal_id: self.views[&view].terminal.clone().expect("it lives"),
+                        terminal_id: super::terminal_id_bytes(
+                            self.views[&view].terminal.as_deref().expect("it lives"),
+                        ),
                         agent_id: chat.agent.agent.clone(),
                         what: Some(what),
                     };
@@ -265,14 +273,14 @@ impl Terminals {
                 },
                 Some(_),
             ) => {
-                cx.say(&mut stream, says(Says::Close(true)));
+                cx.say(&mut stream, says(Says::Close(wire::TerminalClose {})));
                 self.leaving.push(stream);
             }
             (_, Some(terminal)) => {
                 if let Some(folder) = view.folder.or_else(|| folder_of(cx, chat)) {
                     let close = CloseTerminalRequest {
                         folder,
-                        terminal_id: terminal,
+                        terminal_id: super::terminal_id_bytes(&terminal),
                     };
                     self.doing
                         .push(Doing::Close(Patient::start(chat, close, cx)));
@@ -506,7 +514,7 @@ impl View {
             }
             TerminalsAct::Raise { .. } => {
                 if let Link::Attached { stream, open: true } = &mut self.link {
-                    cx.say(stream, says(Says::Raise(true)));
+                    cx.say(stream, says(Says::Raise(wire::TerminalRaise {})));
                 }
             }
             TerminalsAct::Read { first, count, .. } => {
@@ -610,7 +618,10 @@ impl View {
         }
         self.shown = shown;
         if let (Some(list), Some(terminal)) = (listed, &self.terminal) {
-            let there = list.terminals.iter().any(|summary| summary.id == *terminal);
+            let there = list
+                .terminals
+                .iter()
+                .any(|summary| super::terminal_id_text(&summary.id) == *terminal);
             // One on screen keeps its last screen, marked ended: something
             // vanishing unexplained is worse.
             if self.listed && !there && !shown {
@@ -625,7 +636,7 @@ impl View {
                     match made {
                         Ok(made) => {
                             if let Some(terminal) = made.terminal {
-                                self.terminal = Some(terminal.id);
+                                self.terminal = Some(super::terminal_id_text(&terminal.id));
                                 self.holding = Some(now + LOST_MS);
                             }
                         }
@@ -672,7 +683,7 @@ impl View {
                 Some(terminal) => {
                     let open = TerminalOpen {
                         folder,
-                        terminal_id: terminal.clone(),
+                        terminal_id: super::terminal_id_bytes(terminal),
                         size: Some(size),
                         appearance: appearance(self.dark) as i32,
                         again: self.again,
@@ -883,7 +894,7 @@ fn used_last(list: &FollowTerminalsResponse) -> Option<String> {
         .iter()
         .filter(|summary| summary.state != Running::Exited as i32)
         .max_by_key(|summary| summary.used_at_ms)
-        .map(|summary| summary.id.clone())
+        .map(|summary| super::terminal_id_text(&summary.id))
 }
 
 fn says(of: Says) -> AttachTerminalRequest {

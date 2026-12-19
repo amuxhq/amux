@@ -119,8 +119,6 @@ message PairingError {
     REASON_UNREACHABLE = 12;
     // Only the relay reaches it, and this account does not pay for that.
     REASON_NEEDS_PRO = 13;
-    // The amux there is too old to be asked.
-    REASON_TOO_OLD = 14;
   }
 
   Reason reason = 1;

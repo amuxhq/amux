@@ -79,6 +79,7 @@ fn prompt(text: &str) -> wire::Input {
     input(acp_input::Of::Prompt(wire::PromptInput {
         text: text.into(),
         attachments: Vec::new(),
+        experimental: Default::default(),
     }))
 }
 
@@ -323,7 +324,9 @@ async fn an_acp_agent_on_one_host_is_driven_from_another() {
         &address,
         input(acp_input::Of::Answer(wire::AcpAnswer {
             ask_key: ask.key.clone(),
-            of: Some(wire::acp_answer::Of::Option(allow.clone())),
+            of: Some(wire::acp_answer::Of::Option(wire::AcpOptionAnswer {
+                option_id: allow.clone(),
+            })),
         })),
     )
     .await;

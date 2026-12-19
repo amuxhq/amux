@@ -75,7 +75,6 @@ const VIEW_VALUES: &[&str] = &[
     "amux.v1.PageElement",
     "amux.v1.PageReview",
     "amux.v1.Platform",
-    "amux.v1.Provider",
     "amux.v1.ReviewStatus",
     "amux.v1.RouteKind",
     "amux.v1.SendState",
@@ -104,6 +103,7 @@ const PROTO_FILES: &[&str] = &[
     "amux/v1/review_service.proto",
     "amux/v1/file_service.proto",
     "amux/v1/terminal_service.proto",
+    "amux/v1/terminal_process.proto",
     "amux/v1/tunnel_service.proto",
     "amux/v1/peer_service.proto",
     "amux/v1/installation_service.proto",
@@ -213,8 +213,7 @@ fn codegen(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     // message small.
     config.boxed(".amux.v1.Snapshot.status");
     config.boxed(".amux.v1.Agent.status");
-    // The same for what the agent can do, which says how each setting is
-    // changed and is the larger part of a snapshot.
+    // Boxed on Snapshot to match Snapshot.status and keep Snapshot compact.
     config.boxed(".amux.v1.Snapshot.capabilities");
     // Every agent row carries its git facts, and the store's records hold
     // rows by value, so the checkout's room is taken only when there is one.
@@ -226,11 +225,14 @@ fn codegen(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         ".amux.v1.AgentSpec.experimental",
         ".amux.v1.AgentSpec.provider_env",
         ".amux.v1.Attachment.experimental",
+        ".amux.v1.CreateAgentRequest.experimental",
         ".amux.v1.DeleteAgentRequest.experimental",
         ".amux.v1.HostEntry.experimental",
         ".amux.v1.Prompt.experimental",
+        ".amux.v1.PromptInput.experimental",
         ".amux.v1.PromptSubmission.experimental",
         ".amux.v1.QueuedInput.experimental",
+        ".amux.v1.Snapshot.experimental",
     ]);
     // prost derives neither for a message with a map, though a BTreeMap of
     // strings and bytes is both; rows are compared and hashed.

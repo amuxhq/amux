@@ -160,6 +160,8 @@ struct AskMeta {
     shape: AnswerShape,
     /// The subagent that asked; None for the main thread.
     agent: Option<String>,
+    #[serde(default)]
+    opened_at_ms: i64,
 }
 
 /// A control request the interpreter sent, awaiting its response.
@@ -1122,11 +1124,12 @@ impl State {
                 Answer::Elicitation(result) => ControlResponse::success(&key, &result),
             },
         )));
+        let opened_at_ms = meta.as_ref().map(|meta| meta.opened_at_ms);
         if let (Some(meta), Some(decided)) = (meta, decision) {
             self.decide_as(emit, who, &meta.tool_use_id, decided);
         }
         if let (Some(ask), Some(closed)) = (ask, closed) {
-            self.emit_ask(emit, who, &ask, Some(closed));
+            self.emit_ask(emit, who, &ask, opened_at_ms, Some(closed));
         }
         self.accept_as(emit, who, id);
     }
@@ -1194,6 +1197,7 @@ impl State {
         emit: &mut Emit,
         who: Option<&str>,
         ask: &ClaudeAsk,
+        opened_at_ms: Option<i64>,
         closed: Option<AskClosed>,
     ) {
         if !matches!(
@@ -1202,7 +1206,7 @@ impl State {
         ) {
             return;
         }
-        let Some(draft) = conversation::ask_draft(ask, closed) else {
+        let Some(draft) = conversation::ask_draft(ask, opened_at_ms, closed) else {
             return;
         };
         match who {
@@ -1244,7 +1248,8 @@ impl State {
     /// flight will never run, so it reads cancelled until Claude says more.
     fn dismissed(&mut self, emit: &mut Emit, who: Option<&str>, ask: &ClaudeAsk) {
         let meta = self.asks.remove(&ask.key);
-        self.emit_ask(emit, who, ask, Some(ask_item::dismissed()));
+        let opened_at_ms = meta.as_ref().map(|meta| meta.opened_at_ms);
+        self.emit_ask(emit, who, ask, opened_at_ms, Some(ask_item::dismissed()));
         let Some(id) = meta.map(|meta| meta.tool_use_id) else {
             return;
         };

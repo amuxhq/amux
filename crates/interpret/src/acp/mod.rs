@@ -1113,26 +1113,6 @@ fn tool_kind(kind: Option<&ToolKind>) -> wire::AcpToolKind {
     }
 }
 
-/// How a call's row groups with others: what only looks is told apart
-/// from what changes something, and an unknown kind is taken to change
-/// something.
-fn tool_class(kind: wire::AcpToolKind) -> wire::ToolClass {
-    use wire::AcpToolKind as Kind;
-    match kind {
-        Kind::Read => wire::ToolClass::Read,
-        Kind::Search => wire::ToolClass::Search,
-        Kind::Fetch => wire::ToolClass::Fetch,
-        Kind::Think => wire::ToolClass::Look,
-        Kind::Edit
-        | Kind::Delete
-        | Kind::Move
-        | Kind::Execute
-        | Kind::SwitchMode
-        | Kind::Other
-        | Kind::Unspecified => wire::ToolClass::Consequential,
-    }
-}
-
 fn permission_kind(kind: &PermissionOptionKind) -> wire::AcpPermissionKind {
     use wire::AcpPermissionKind as Kind;
     match kind {
@@ -2051,6 +2031,7 @@ impl State {
         let prompt = wire::PromptInput {
             text: crate::shared::words(&envelope),
             attachments: crate::shared::attachments(&envelope).to_vec(),
+            experimental: Default::default(),
         };
         let from = envelope.from.clone().unwrap_or_default();
         if let Some(entry) = self.shared.admit_prompt(emit, &id, prompt, from) {
@@ -2297,6 +2278,7 @@ impl State {
         };
         match (&ask.body, of) {
             (Some(acp_ask::Body::Permission(permission)), acp_answer::Of::Option(option)) => {
+                let option = option.option_id;
                 let Some(chosen) = permission
                     .options
                     .iter()
@@ -2393,6 +2375,7 @@ impl State {
                 let prompt = wire::PromptInput {
                     text: reply.text,
                     attachments: Vec::new(),
+                    experimental: Default::default(),
                 };
                 if let Some(entry) =
                     self.shared

@@ -516,9 +516,9 @@ fn permission_body(p: &wire::ClaudePermissionAsk) -> AskBody {
         arguments,
     };
     match of {
-        Some(Of::OtherJson(json)) => {
-            tool(pretty(&serde_json::from_slice(json).unwrap_or(Value::Null)))
-        }
+        Some(Of::Other(other)) => tool(pretty(
+            &serde_json::from_slice(&other.json).unwrap_or(Value::Null),
+        )),
         Some(Of::Shell(shell)) => AskBody::Command {
             command: subject.to_owned(),
             cwd: String::new(),
@@ -805,7 +805,9 @@ fn codex(state: &SessionState, ask: &wire::CodexAsk) -> (AskBody, Vec<Choice>) {
                 Some(choice(
                     outcome,
                     Answer::Codex(CodexAnswer {
-                        of: Some(wire::codex_answer::Of::Approve(*decision as i32)),
+                        of: Some(wire::codex_answer::Of::Approve(wire::CodexApprovalAnswer {
+                            decision: *decision as i32,
+                        })),
                         ..Default::default()
                     }),
                 ))
@@ -988,7 +990,9 @@ fn acp(state: &SessionState, ask: &wire::AcpAsk) -> (AskBody, Vec<Choice>) {
                         takes_note: kind == Kind::RejectOnce,
                         ..choice(
                             outcome,
-                            answer(wire::acp_answer::Of::Option(option.option_id.clone())),
+                            answer(wire::acp_answer::Of::Option(wire::AcpOptionAnswer {
+                                option_id: option.option_id.clone(),
+                            })),
                         )
                     }
                 })

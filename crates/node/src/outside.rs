@@ -298,11 +298,10 @@ impl ProfileRuntime {
                     folder: chat.said.folder.clone(),
                     ..Default::default()
                 };
-                let copied = wire::ForkFrom {
-                    last_used_at_ms: Some(chat.said.last_used_at_ms),
-                    ..copy_of(&chat.said)
-                };
-                let started = crate::create::make(&*self, &person, request, Some(copied)).await;
+                let (mut copied, title) = copy_of(&chat.said);
+                copied.last_used_at_ms = Some(chat.said.last_used_at_ms);
+                let started =
+                    crate::create::make(&*self, &person, request, Some((copied, title))).await;
                 if let Err(error) = started {
                     let session = &chat.said.session;
                     tracing::warn!(%error, session, "bringing in a recent chat");
@@ -312,15 +311,16 @@ impl ProfileRuntime {
     }
 }
 
-/// What an agent that continues `chat` copies.
-pub(crate) fn copy_of(chat: &wire::OutsideChat) -> wire::ForkFrom {
-    wire::ForkFrom {
-        session: chat.session.clone(),
-        folder: chat.folder.clone(),
-        outside: true,
-        title: chat.title.clone(),
-        last_used_at_ms: None,
-    }
+/// What an agent that continues `chat` copies, and its title when it has one.
+pub(crate) fn copy_of(chat: &wire::OutsideChat) -> (wire::ForkFrom, Option<String>) {
+    (
+        wire::ForkFrom {
+            session: chat.session.clone(),
+            outside: true,
+            last_used_at_ms: None,
+        },
+        (!chat.title.is_empty()).then(|| chat.title.clone()),
+    )
 }
 
 impl Chat {

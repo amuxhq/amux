@@ -213,7 +213,9 @@ pub(crate) fn usage_spent(resets_at_ms: Option<i64>) -> BlockedNotice {
 
 pub(crate) fn failed(message: &str) -> BlockedNotice {
     BlockedNotice {
-        why: Some(blocked_notice::Why::Failed(clip(message))),
+        why: Some(blocked_notice::Why::Failed(wire::BlockedFailed {
+            message: clip(message),
+        })),
     }
 }
 
@@ -250,7 +252,9 @@ pub(crate) fn describe(notice: &Notice) -> String {
             Some(blocked_notice::Why::Usage(usage)) => {
                 format!("blocked usage resets={:?}", usage.resets_at_ms)
             }
-            Some(blocked_notice::Why::Failed(message)) => format!("blocked failed {message:?}"),
+            Some(blocked_notice::Why::Failed(failed)) => {
+                format!("blocked failed {:?}", failed.message)
+            }
             None => "blocked".to_owned(),
         },
         Some(notice::Of::Died(died)) => {

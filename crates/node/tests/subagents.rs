@@ -96,6 +96,7 @@ async fn a_persons_input_to_a_subagent_goes_to_its_hosts_process_which_answers_i
     let prompt = claude_input::Of::Prompt(PromptInput {
         text: "hello".into(),
         attachments: Vec::new(),
+        experimental: Default::default(),
     });
     let refused = runtime.send_input(&send(b"i3", prompt)).await.unwrap();
     assert_eq!(

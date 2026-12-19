@@ -32,17 +32,12 @@ impl PairingQuic {
     }
 }
 
-/// What a host from before asks to pair closes a connection with: it took
-/// one only while a person had opened a pairing window there.
-const NO_PAIRING_WINDOW: &[u8] = b"no pairing window is open";
-
 fn refusal(error: &quinn::ConnectionError) -> Option<TransportError> {
     let quinn::ConnectionError::ApplicationClosed(close) = error else {
         return None;
     };
     match close.reason.as_ref() {
         crate::dispatcher::ASKS_NOT_TAKEN_HERE => Some(TransportError::AsksNotTakenHere),
-        NO_PAIRING_WINDOW => Some(TransportError::TooOldToAsk),
         _ => None,
     }
 }

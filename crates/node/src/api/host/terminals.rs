@@ -87,7 +87,7 @@ impl TerminalsService {
         })
     }
 
-    fn terminal(asked: &Asked, id: &str) -> Result<Arc<Terminal>, Status> {
+    fn terminal(asked: &Asked, id: &[u8]) -> Result<Arc<Terminal>, Status> {
         let terminal = asked.terminals.get(&asked.of.root, id);
         terminal.ok_or_else(|| status(terminals::not_there()))
     }
@@ -196,7 +196,9 @@ impl TerminalService for TerminalsService {
         let asked = self.asked(caller, &request.folder, None).await?;
         let terminal = Self::terminal(&asked, &request.terminal_id)?;
         let ended = terminal
-            .ask(terminal_control_request::Of::End(true))
+            .ask(terminal_control_request::Of::End(
+                wire::TerminalControlEnd {},
+            ))
             .await
             .is_none_or(|answer| answer.ended);
         Ok(Response::new(EndTerminalResponse { ended }))
@@ -387,7 +389,7 @@ mod tests {
         // Windows still takes a write to a pipe whose other end is only
         // just closing.
         let acknowledged = AttachTerminalRequest {
-            of: Some(attach_terminal_request::Of::Close(false)),
+            of: Some(attach_terminal_request::Of::Ack(0)),
         };
         while client.send(acknowledged.clone()).is_ok() {
             tokio::time::sleep(Duration::from_millis(1)).await;

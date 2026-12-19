@@ -22,7 +22,7 @@ use wire::{AcpAsk, AcpTool, acp_ask, acp_item};
 use super::history::Presented;
 use super::{
     Category, INITIALIZE_REQUEST, LOAD_REQUEST, NEW_SESSION_REQUEST, RESUME_REQUEST, Request,
-    State, Streamed, choices, finished, grok, item_body, permission_kind, tool_class, tool_kind,
+    State, Streamed, choices, finished, grok, item_body, permission_kind, tool_kind,
 };
 use crate::{Channel, Effect, Emit, Fact, ItemDraft, ask_item, unknown};
 
@@ -917,7 +917,6 @@ impl State {
             title: call.title,
             kind: kind as i32,
             state: state as i32,
-            class: tool_class(kind) as i32,
             decision,
             locations: locations(call.locations.as_deref().unwrap_or_default()),
             diffs,
@@ -969,7 +968,6 @@ impl State {
         let reviewing = self.reviewing.contains(&id);
         let tool = self.tools.entry(id.clone()).or_insert_with(|| AcpTool {
             state: wire::ToolState::Running as i32,
-            class: wire::ToolClass::Consequential as i32,
             ..Default::default()
         });
         if let Some(Some(title)) = &update.title {
@@ -978,7 +976,6 @@ impl State {
         if let Some(kind) = &update.kind {
             let kind = tool_kind(kind.as_ref());
             tool.kind = kind as i32;
-            tool.class = tool_class(kind) as i32;
         }
         if let Some(state) = state {
             tool.state = state as i32;

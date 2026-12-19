@@ -1435,6 +1435,7 @@ mod sent {
                 of: Some(wire::claude_input::Of::Prompt(wire::PromptInput {
                     text: "Have a look \u{fffc}".to_owned(),
                     attachments,
+                    experimental: Default::default(),
                 })),
             }),
         );

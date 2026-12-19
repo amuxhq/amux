@@ -532,6 +532,7 @@ pub fn prompt_input(kind: Kind, id: &[u8], text: &str) -> Input {
     let prompt = wire::PromptInput {
         text: text.into(),
         attachments: vec![],
+        experimental: Default::default(),
     };
     let of = match kind {
         Kind::Claude => Of::Claude(wire::ClaudeInput {
@@ -557,9 +558,9 @@ pub fn answer_input(kind: Kind, id: &[u8], ask_key: &str) -> Input {
         _ => Of::Codex(wire::CodexInput {
             of: Some(wire::codex_input::Of::Answer(wire::CodexAnswer {
                 ask_key: ask_key.into(),
-                of: Some(wire::codex_answer::Of::Approve(
-                    wire::CodexDecision::Approve as i32,
-                )),
+                of: Some(wire::codex_answer::Of::Approve(wire::CodexApprovalAnswer {
+                    decision: wire::CodexDecision::Approve as i32,
+                })),
             })),
         }),
     };

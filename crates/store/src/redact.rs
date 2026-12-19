@@ -128,7 +128,8 @@ fn hosts_drafts_and_directories(
         .collect::<Result<Vec<(Vec<u8>, String, Option<String>)>, _>>()?;
     for (host, name, ssh) in hosts {
         tx.execute(
-            "UPDATE trusted_hosts SET name = ?2, ssh = ?3 WHERE host_id = ?1",
+            "UPDATE trusted_hosts SET name = ?2, ssh = ?3, direct = '[]', listed = '[]' \
+             WHERE host_id = ?1",
             params![
                 host,
                 redactor.text("", "host", &name),
@@ -211,7 +212,25 @@ fn usage(tx: &rusqlite::Transaction<'_>, redactor: &dyn Redactor) -> Result<(), 
             ],
         )?;
     }
+    // A person names their own agent programs; amux's own ids are kept.
+    let listed = own_providers_sql();
+    tx.execute(
+        &format!("UPDATE accounts SET provider = 'custom' WHERE provider NOT IN ({listed})"),
+        [],
+    )?;
+    tx.execute(
+        &format!("UPDATE activity_agents SET provider = 'custom' WHERE provider NOT IN ({listed})"),
+        [],
+    )?;
     Ok(())
+}
+
+fn own_providers_sql() -> String {
+    wire::agents::PROVIDERS
+        .iter()
+        .map(|provider| format!("'{}'", provider.id))
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 fn agents(tx: &rusqlite::Transaction<'_>, redactor: &dyn Redactor) -> Result<(), StoreError> {
@@ -284,15 +303,7 @@ fn agents(tx: &rusqlite::Transaction<'_>, redactor: &dyn Redactor) -> Result<(),
         )?;
     }
     // A person names their own agent programs; amux's own ids are kept.
-    let own: Vec<&str> = wire::agents::PROVIDERS
-        .iter()
-        .map(|provider| provider.id)
-        .collect();
-    let listed = own
-        .iter()
-        .map(|id| format!("'{id}'"))
-        .collect::<Vec<_>>()
-        .join(", ");
+    let listed = own_providers_sql();
     tx.execute(
         &format!("UPDATE agents SET provider = 'custom' WHERE provider NOT IN ({listed})"),
         [],

@@ -315,7 +315,7 @@ pub(crate) fn file(
         .execute(params![
             agent.agent.agent,
             provider,
-            agent.status.title.as_ref().unwrap_or(&agent.name),
+            agent.title.as_ref().unwrap_or(&agent.name),
             repository
         ])?;
     let mut add = rows.conn.prepare_cached(

@@ -41,6 +41,4 @@ pub enum TransportError {
     Config(String),
     #[error("the device takes no asks to pair from this address")]
     AsksNotTakenHere,
-    #[error("the amux there is too old to be asked to pair")]
-    TooOldToAsk,
 }

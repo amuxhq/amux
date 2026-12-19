@@ -86,6 +86,7 @@ fn first(prompt: &str) -> wire::PromptSubmission {
         prompt: Some(wire::PromptInput {
             text: prompt.to_owned(),
             attachments: Vec::new(),
+            ..Default::default()
         }),
         ..wire::PromptSubmission::default()
     }

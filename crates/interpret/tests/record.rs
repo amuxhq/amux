@@ -364,6 +364,7 @@ fn only_the_phrase_of_a_marked_text_is_kept_whatever_follows_it() {
         of: Some(wire::claude_input::Of::Prompt(wire::PromptInput {
             text: format!("user_note: {CARD}"),
             attachments: Vec::new(),
+            experimental: Default::default(),
         })),
     };
     let events = [

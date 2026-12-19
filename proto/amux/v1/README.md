@@ -18,6 +18,10 @@ application channels on separate native streams.
 | `review_service.proto` | `ReviewService`, a host service: what changed in one of a host's agents' working trees, and a person's review of it |
 | `review.proto` | What an agent's row and a sent message say of its review |
 | `file_service.proto` | `FileService`, a host service: the host's folders and files and the text in them, for a person to look through |
+| `terminal.proto` | Terminal summaries, frames, inputs and views |
+| `terminal_service.proto` | `TerminalService`, a host service: listing, creating, attaching to, capturing and ending shells on a host |
+| `terminal_process.proto` | The terminal process's spec and its `sock` IPC frames between daemon and `amux internal terminal` |
+| `tunnel_service.proto` | `TunnelService`, a host service: opening TCP tunnels to ports on a paired host |
 | `peer_service.proto` | `PeerService`, served on links only: what a paired daemon asks for itself to keep its copy of this host, and a child's report |
 | `caller.proto` | `Caller`: who a call carried to another host is for, in the `amux-caller-bin` header |
 | `session.proto` | What a conversation is streamed and driven with: session events, input and its verdict, the composer's draft |

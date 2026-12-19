@@ -1033,3 +1033,118 @@ fn consecutive_appends_coalesce_into_a_single_sqlite_update() {
     let keys: Vec<&str> = picked.iter().map(|i| i.key.as_str()).collect();
     assert_eq!(keys, ["m3", "m1"]);
 }
+
+#[test]
+fn foreign_non_empty_default_header_db_is_rejected_without_mutation() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("other.sqlite");
+    {
+        let conn = rusqlite::Connection::open(&path).unwrap();
+        conn.execute_batch("CREATE TABLE unrelated (id INTEGER PRIMARY KEY);")
+            .unwrap();
+    }
+    assert!(matches!(
+        Sqlite::open(&path, OWN),
+        Err(store::OpenError::Foreign(_))
+    ));
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    let mode: String = conn
+        .query_row("PRAGMA journal_mode", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(
+        mode.to_ascii_lowercase(),
+        "delete",
+        "rejecting a foreign database must not switch its journal mode"
+    );
+}
+
+#[test]
+fn fresh_store_enables_incremental_auto_vacuum() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = open(&dir);
+    let mode: i64 = store
+        .connection()
+        .query_row("PRAGMA auto_vacuum", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(mode, 2, "fresh stores use PRAGMA auto_vacuum = INCREMENTAL");
+}
+
+#[test]
+fn deleting_own_agent_clears_draft_while_replica_keeps_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = open(&dir);
+    let own = AgentKey::new(OWN, b"own".to_vec());
+    let replica = AgentKey::new(vec![2; 16], b"rep".to_vec());
+    for key in [&own, &replica] {
+        store
+            .put_agent(&AgentRow::new(key.clone(), wire::Kind::Codex, "/"))
+            .unwrap();
+        store.put_draft(&key.agent, b"unsent").unwrap();
+    }
+    store.delete_agent(&own).unwrap();
+    store.delete_agent(&replica).unwrap();
+    assert_eq!(store.draft(&own.agent).unwrap(), None);
+    assert_eq!(
+        store.draft(&replica.agent).unwrap().as_deref(),
+        Some(&b"unsent"[..])
+    );
+}
+
+#[test]
+fn redact_clears_trusted_host_addresses_and_custom_provider_ids() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("store.sqlite");
+    let mut store = Sqlite::open(&path, OWN).unwrap();
+    store
+        .put_trusted_host(&store::TrustedHost {
+            host_id: vec![9; 16],
+            pubkey: vec![7; 1952],
+            name: "workstation".into(),
+            on_account: false,
+            signed_in: None,
+            platform: wire::Platform::Macos as i32,
+            ssh: Some("me@workstation.internal".into()),
+            direct: r#"["100.64.0.1:7000"]"#.into(),
+            listed: r#"[{"addr":"192.0.2.5:7000","source":"Listed"}]"#.into(),
+            push_key: None,
+            paired_at_ms: 1,
+            last_seen_ms: None,
+            introduced_by: None,
+            seen: true,
+        })
+        .unwrap();
+    let agent = AgentKey::new(OWN, b"custom-agent".to_vec());
+    let mut row = AgentRow::new(agent.clone(), wire::Kind::Acp, "/secret");
+    row.provider = "corp-internal-bot".into();
+    store.put_agent(&row).unwrap();
+    let step = Step {
+        usage: Some(wire::UsageReport {
+            at_ms: 1_000,
+            account: Some(wire::ProviderAccount {
+                email: "me@corp.example".into(),
+                ..Default::default()
+            }),
+            limits: None,
+            spent: vec![wire::Spent {
+                model: "corp-v1".into(),
+                input_tokens: 10,
+                ..Default::default()
+            }],
+            work_ms: 100,
+        }),
+        ..Default::default()
+    };
+    store.commit(&agent, &[(1, step)], CLOCK).unwrap();
+    store.delete_agent(&agent).unwrap();
+    drop(store);
+
+    store::redact::redact_file(&path, &Blank).unwrap();
+    let store = Sqlite::open(&path, OWN).unwrap();
+    let hosts = store.trusted_hosts().unwrap();
+    assert_eq!(hosts[0].direct, "[]");
+    assert_eq!(hosts[0].listed, "[]");
+    let accounts = store.accounts().unwrap();
+    assert_eq!(accounts[0].provider, "custom");
+    let (_, agents) = store.activity(&[0, 1_000_000]).unwrap();
+    assert_eq!(agents[0].provider, "custom");
+}

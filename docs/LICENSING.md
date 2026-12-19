@@ -1,12 +1,43 @@
 # Licensing
 
-*For anyone deciding whether and how they may use, change or redistribute amux's source.*
+amux is source-available under the [Functional Source License](../LICENSE)
+(`FSL-1.1-ALv2`). Each version becomes available under Apache 2.0 two years
+after publication.
 
-The whole repository is under the Functional Source License 1.1 with an
-Apache 2.0 future licence, written `FSL-1.1-ALv2`. [LICENSE](../LICENSE) holds
-the terms, and every crate's `Cargo.toml` inherits
-`license = "FSL-1.1-ALv2"` from the workspace. This page answers the questions
-the terms raise.
+## Building on amux
+
+You're welcome to [build your own client](guide/build/build-a-client.md)
+and share it for free. You can also use and modify amux at work, including
+building internal tools for your team.
+
+We welcome paid integrations that complement amux. For example, you can sell
+an editor extension that lets developers approve commands from their existing
+amux sessions.
+
+If you redistribute amux code, including modified copies or derivatives,
+keep the copyright notices and include a copy of or a link to the
+[licence terms](../LICENSE).
+
+## Commercial competition
+
+The main restriction is using our software to **compete commercially with us**.
+For example, selling a rebranded build of amux or using our relay code to
+offer a competing paid relay would require a separate licence.
+
+The FSL calls this a *Competing Use*. It applies when you make our software
+available to others in a commercial product or service that meets any of
+these conditions.
+
+- It replaces amux.
+- It replaces another product or service we offered using amux when we
+  published the version you're using.
+- It offers the same or substantially similar functionality as amux.
+
+The FSL explicitly permits internal use, non-commercial education and research,
+and professional services for customers who use amux under its terms.
+
+Planning to sell a product built on amux or unsure where your idea fits?
+Email [support@amux.sh](mailto:support@amux.sh) to discuss licensing opportunities.
 
 ## Which licence applies to a file
 
@@ -24,22 +55,6 @@ stand: anyone may keep using code from those commits under those terms.
 | Before 2026-09-13 | MIT |
 | 2026-09-13 to 2026-09-21 | MIT or Apache-2.0, at your option, for everything outside the iPhone app's directory; the app under `FSL-1.1-ALv2` |
 | From 2026-09-22 | `FSL-1.1-ALv2` for everything |
-
-## What the FSL actually forbids
-
-One thing: a Competing Use. That means making the software available to
-others in a commercial product or service that substitutes for it, substitutes
-for something else we offer using it, or offers substantially the same
-functionality.
-
-Everything else is permitted, and the licence names four cases explicitly:
-internal use and access, non-commercial education, non-commercial research,
-and professional services provided to someone who is themselves using the
-software under these terms.
-
-So you may read the source, build it, change it, run your own build on your
-own machines and phone, and pass your changes on. You may not ship it as a
-competing product.
 
 ## When code becomes Apache-2.0
 

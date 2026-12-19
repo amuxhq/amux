@@ -115,6 +115,14 @@ networks that block direct connections.
 ## License
 
 amux is source-available under the [Functional Source License](LICENSE) (FSL-1.1-ALv2).
-You can read, build, modify and use it for anything except competing with us.
-Each version becomes Apache-2.0 licensed two years after publication.
-See [Licensing](docs/LICENSING.md) for details.
+Each version becomes available under Apache 2.0 two years after publication.
+
+You're welcome to use, modify and share amux, including at work. Build your own
+free client, add amux to your editor or share a dashboard with the community.
+We'd love to see what you make.
+
+The main restriction is using our software to **compete commercially with us**.
+We welcome paid integrations that complement amux, too.
+
+Planning to sell a product built on amux? See the [licensing guide](docs/LICENSING.md)
+or email [support@amux.sh](mailto:support@amux.sh) to discuss licensing opportunities.

@@ -18,7 +18,6 @@ extension MacPillButton {
 /// the sidebar; a list of them here only repeated it.
 public final class HostPageView: MacView {
     private let desk: DeskDoing
-    private let openURL: @MainActor (URL) -> Void
 
     private let scrollView = NSScrollView()
     private let documentView = MacView()
@@ -56,11 +55,9 @@ public final class HostPageView: MacView {
     public init(
         row: DeviceRow,
         now: Date,
-        desk: DeskDoing,
-        openURL: @escaping @MainActor (URL) -> Void = { NSWorkspace.shared.open($0) }
+        desk: DeskDoing
     ) {
         self.desk = desk
-        self.openURL = openURL
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
         setupViews()
@@ -295,8 +292,7 @@ public final class HostPageView: MacView {
         case .notInstalled(let urlString):
             views.append(MacLabel("Not installed", size: .body, color: Palette.nsTextTertiary, lines: 1))
             if let url = URL(string: urlString) {
-                let openURL = self.openURL
-                views.append(MacInlineLink("Install…") { openURL(url) })
+                views.append(MacInlineLink("Install…") { Outside.current.open(url) })
             }
         }
 

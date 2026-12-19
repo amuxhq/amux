@@ -3,7 +3,6 @@ import AmuxMacScreens
 import AmuxMirror
 import AmuxValues
 import AppKit
-import SwiftUI
 import XCTest
 
 /// The way back to the newest row: after the jump the feed stands at the

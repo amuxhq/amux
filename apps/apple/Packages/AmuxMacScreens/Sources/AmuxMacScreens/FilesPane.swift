@@ -1777,7 +1777,7 @@ final class MacProseHostView: NSView, MacFileOpening {
     let prose = MacProseBlockListView()
     var openFile: @MainActor (FileLink) -> Void = { _ in }
     func open(file: FileLink) { openFile(file) }
-    func open(web url: URL) { NSWorkspace.shared.open(url) }
+    func open(web url: URL) { Outside.current.open(url) }
     var previewDevice: String? { nil }
     func openAsPreview(_ url: URL) {}
     nonisolated override var isFlipped: Bool { true }

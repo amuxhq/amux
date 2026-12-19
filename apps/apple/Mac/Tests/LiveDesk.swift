@@ -3,7 +3,6 @@ import AmuxMacScreens
 import AmuxMirror
 import AmuxValues
 import AppKit
-import SwiftUI
 import XCTest
 
 /// The Mac app as it runs, on a daemon of the test's own: its core past
@@ -88,8 +87,7 @@ final class LiveDesk {
         window.appearance = NSAppearance(named: .aqua)
         window.setFrameOrigin(NSPoint(x: -20000, y: -20000))
         XCTAssertEqual(window.frame.origin.x, -20000, "the window stays past the edge of every display")
-        window.contentView = NSHostingView(
-            rootView: DeskWindow(app: app).autocorrectionDisabled().environment(\.desk, app.doing))
+        window.contentView = AppRootView(app: app)
         window.orderBack(nil)
         windows.append(window)
         try await Task.sleep(for: .milliseconds(500))

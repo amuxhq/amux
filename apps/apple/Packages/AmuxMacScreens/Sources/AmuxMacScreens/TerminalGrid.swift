@@ -474,7 +474,7 @@ final class TerminalGridView: NSView, @preconcurrency NSTextInputClient {
     private func point(_ event: NSEvent) -> PaintedPoint {
         let at = convert(event.locationInWindow, from: nil)
         let cols = Int(screen?.cols ?? 1)
-        return TerminalCanvas.point(
+        return TerminalCells.point(
             at: at, top: top, metrics: metrics, gutter: Self.gutter, cols: max(1, cols), rows: visibleRows)
     }
 

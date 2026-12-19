@@ -20,6 +20,11 @@ enum Storybook {
         }
         let differences = Stories.differences(from: listed)
         if let out = value("--capture") {
+            // What captured stories remember is theirs alone: nothing the
+            // viewer was dragged to carries into them.
+            for key in ["sidebarWidth", "inspectorWidth", "filesColumn", "reviewFileColumn"] {
+                UserDefaults.standard.removeObject(forKey: key)
+            }
             guard differences.isEmpty else {
                 differences.forEach { print("FAILED \($0)") }
                 exit(1)

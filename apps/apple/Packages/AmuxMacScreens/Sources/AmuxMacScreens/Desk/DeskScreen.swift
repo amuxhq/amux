@@ -309,6 +309,8 @@ public final class DeskScreenView: MacView {
         if animateNextLayout {
             animateNextLayout = false
             for (view, on) in visible where on { view.isHidden = false }
+            let chatPart = detailView as? ChatPartView
+            chatPart?.slidingTo = max(detailWidth, ColumnLayout.centre)
             NSAnimationContext.runAnimationGroup { context in
                 context.duration = 0.2
                 context.timingFunction = CAMediaTimingFunction(controlPoints: 0.2, 0.9, 0.3, 1)
@@ -317,6 +319,7 @@ public final class DeskScreenView: MacView {
             } completionHandler: { [weak self] in
                 MainActor.assumeIsolated {
                     guard let self else { return }
+                    chatPart?.slidingTo = nil
                     let still = self.shape
                     self.sidebarSlot.isHidden = !(still?.sidebar == true && self.reportedFits == true)
                     self.detailSlot.isHidden = still?.wide == true && still?.inspecting == true
@@ -559,6 +562,13 @@ private final class TitleRowView: MacWindowGroundView {
 private final class TitleNameView: MacView {
     private let mirror: DeskMirror
     private let desk: DeskDoing
+
+    /// The name is as wide as the room between the row's buttons; past its
+    /// words the row is the frame's ground, which moves the window.
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        let hit = super.hitTest(point)
+        return hit === self ? nil : hit
+    }
 
     private let page = MacLabel("", size: .row, weight: .medium, lines: 1)
     private let tile = RepositoryTileView(repository: nil, size: 16)

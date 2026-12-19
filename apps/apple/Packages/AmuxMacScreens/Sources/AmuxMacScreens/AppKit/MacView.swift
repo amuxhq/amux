@@ -23,6 +23,12 @@ open class MacView: NSView {
 
     open override var isFlipped: Bool { true }
 
+    /// A press on a window behind another both brings it forward and does
+    /// what it was aimed at, as in the system's own sidebars and title bars:
+    /// clicking a chat row or a title-row button in the background window
+    /// should not take a second click.
+    open override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
     open override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         if window != nil {

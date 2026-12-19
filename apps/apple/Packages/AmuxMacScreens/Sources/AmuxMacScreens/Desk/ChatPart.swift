@@ -22,11 +22,16 @@ public final class ChatPartView: MacView {
     private let topFade = TopFadeView()
     private let toNewestView: ToNewestView
     private let footerView: ChatFooterView
-    private var footerWidthConstraint: NSLayoutConstraint?
     private let cardPartView: CardPartView
 
     private var activeFeed: ChatFeedView?
     private var activeCoreChat: CoreChat?
+
+    /// The width the chat is sliding to, while the desk animates its
+    /// columns; nil at rest.
+    var slidingTo: CGFloat? {
+        didSet { if slidingTo != oldValue { needsLayout = true } }
+    }
 
     public init(
         chat: ChatMirror,
@@ -60,11 +65,6 @@ public final class ChatPartView: MacView {
         addSubview(toNewestView)
         addSubview(footerView)
         addSubview(cardPartView)
-
-        let widthConstraint = footerView.widthAnchor.constraint(equalToConstant: Metrics.reading)
-        widthConstraint.priority = .required
-        widthConstraint.isActive = true
-        footerWidthConstraint = widthConstraint
 
         toNewestView.onVisibilityChanged = { [weak self] in
             self?.needsLayout = true
@@ -113,16 +113,18 @@ public final class ChatPartView: MacView {
         super.layout()
         guard bounds.width > 0, bounds.height > 0 else { return }
 
-        let column = ChatColumn(room: bounds.width, card: chat.cardWorthShowing)
+        // While the desk slides to another layout the column already has
+        // the width it ends at, so the rows' lines and the reply box break
+        // once, and only its place follows the room on its way there.
+        let room = slidingTo ?? bounds.width
+        let settled = ChatColumn(room: room, card: chat.cardWorthShowing)
+        let column = ChatColumn(
+            x: settled.x + ((bounds.width - room) / 2).rounded(), width: settled.width, showsCard: settled.showsCard)
         let columnWidth = max(1, column.width)
 
         // Measure and place footer at the bottom of the reading column.
-        if let footerWidthConstraint, abs(footerWidthConstraint.constant - columnWidth) > 0.5 {
-            footerWidthConstraint.constant = columnWidth
-        }
         footerView.frame = NSRect(x: column.x, y: 0, width: columnWidth, height: footerView.frame.height)
-        footerView.layoutSubtreeIfNeeded()
-        let footerHeight = ceil(footerView.fittingSize.height)
+        let footerHeight = footerView.height(forWidth: columnWidth)
         let footerBottomInset: CGFloat = 18
         let footerY = max(0, bounds.height - footerBottomInset - footerHeight)
         footerView.frame = NSRect(x: column.x, y: footerY, width: columnWidth, height: footerHeight)
@@ -304,6 +306,15 @@ private final class ChatFooterView: MacView {
 
         updateProperties()
         setNeedsUpdateProperties()
+    }
+
+    /// Its height at `width`. Its frame is the chat's to set, so the width
+    /// is held on the stack inside, to the same value, only while measuring.
+    func height(forWidth width: CGFloat) -> CGFloat {
+        let held = stack.widthAnchor.constraint(equalToConstant: width)
+        held.isActive = true
+        defer { held.isActive = false }
+        return ceil(stack.fittingSize.height)
     }
 
     func update(chat next: ChatMirror) {

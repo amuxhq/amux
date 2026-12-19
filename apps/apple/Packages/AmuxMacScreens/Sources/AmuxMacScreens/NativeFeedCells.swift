@@ -179,7 +179,7 @@ extension NSView {
     }
 }
 
-/// Lightweight TextKit 1 `NSTextView` sized directly via `NSLayoutManager.usedRect`
+/// whose links open through the chat (`MacFileOpening`) or `Outside`.
 /// with zero SwiftUI hosting and link clicking via `NSWorkspace`.
 @MainActor
 final class MacSelectableTextView: PreviewlessTextView, NativeTableCell {
@@ -408,7 +408,7 @@ final class MacSelectableTextView: PreviewlessTextView, NativeTableCell {
         if let url = link as? URL, let file = FileLink(url: url) {
             fileOpening?.open(file: file)
         } else if let url = webLink(link) {
-            if let opening = fileOpening { opening.open(web: url) } else { NSWorkspace.shared.open(url) }
+            if let opening = fileOpening { opening.open(web: url) } else { Outside.current.open(url) }
         } else {
             super.clicked(onLink: link, at: charIndex)
         }

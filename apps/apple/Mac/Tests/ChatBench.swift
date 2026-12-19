@@ -4,7 +4,6 @@ import AmuxMacScreens
 import AmuxMirror
 import AmuxValues
 import AppKit
-import SwiftUI
 import XCTest
 
 /// One run of the Mac's chat benchmarks (docs/PERFORMANCE.md, "The chat
@@ -61,7 +60,7 @@ final class ChatBench: XCTestCase {
         let model = Opened(app: app)
         let visible = environment["AMUX_BENCH_VISIBLE"] == "1"
         let stage = Stage(
-            DeskWindow(app: app).environment(\.desk, app.doing), size: CGSize(width: 1280, height: 860))
+            AppRootView(app: app), size: CGSize(width: 1280, height: 860))
         defer { stage.close() }
         stage.window.appearance = NSAppearance(named: .aqua)
         if visible {

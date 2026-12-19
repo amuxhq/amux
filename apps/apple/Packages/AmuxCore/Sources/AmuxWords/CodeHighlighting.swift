@@ -1,16 +1,14 @@
 import AmuxValues
 import Foundation
 import Observation
-import SwiftUI
 
 /// How an Apple client gets code coloured: a fenced block in an agent's
 /// markdown, and the patch an edit card shows. The colouring is the shared
 /// view's, so a block reads with the same runs here as in the terminal;
 /// each client maps a ``TokenKind`` to its own palette.
 ///
-/// A screen reads it from the environment (`codeHighlighting`), where it is
-/// the shared view's unless something else is put in. Colouring needs no
-/// runtime, so a screen drawn from values alone, such as the Mac's
+/// A screen is handed the shared view's unless something else is put in.
+/// Colouring needs no runtime, so a screen drawn from values alone, such as the Mac's
 /// storybook, is coloured as the app's is.
 ///
 /// Code is highlighted synchronously in pure Rust, so every answer is final
@@ -71,9 +69,8 @@ public struct CodeHighlighting: Sendable, Equatable {
         }
     }
 
-    /// Two are the same when they share their keeping: the environment
-    /// compares them, and a value carried into a hosted cell must compare
-    /// equal to itself.
+    /// Two are the same when they share their keeping: a cell compares the
+    /// one it last drew with to the one it is handed now.
     public static func == (lhs: CodeHighlighting, rhs: CodeHighlighting) -> Bool {
         lhs.kept === rhs.kept
     }
@@ -148,11 +145,6 @@ public struct CodeHighlighting: Sendable, Equatable {
         /// watch the same thing and views reading other code do not.
         private subscript(request: Request) -> HighlightedCode? { held[request] }
     }
-}
-
-extension EnvironmentValues {
-    /// How code on this screen is coloured.
-    @Entry public var codeHighlighting: CodeHighlighting = .shared
 }
 
 extension HighlightedCode {
@@ -263,53 +255,8 @@ extension HighlightedCode {
     }
 }
 
-/// Code's runs as text to draw, each in its kind's colour from the
-/// client's palette. A kind given no colour takes the text's own.
+/// Code as the lines it is drawn in.
 public enum CodeText {
-    public static func attributed(
-        _ runs: [CodeRun], _ colour: (TokenKind) -> Color?
-    ) -> AttributedString {
-        attributed(lines: [runs], colour)
-    }
-
-    /// Lines of runs as one text, a line break between each.
-    public static func attributed(
-        lines: [[CodeRun]], _ colour: (TokenKind) -> Color?
-    ) -> AttributedString {
-        var totalBytes = max(0, lines.count - 1)
-        for line in lines {
-            for run in line { totalBytes += run.text.utf8.count }
-        }
-        var raw = String()
-        raw.reserveCapacity(totalBytes)
-        var spans: [(start: Int, end: Int, color: Color)] = []
-        for (index, line) in lines.enumerated() {
-            if index > 0 { raw.append("\n") }
-            for run in line {
-                let start = raw.utf8.count
-                raw.append(run.text)
-                if let c = colour(run.kind), !run.text.isEmpty {
-                    spans.append((start, raw.utf8.count, c))
-                }
-            }
-        }
-        var text = AttributedString(raw)
-        guard !spans.isEmpty else { return text }
-        var cursor = text.startIndex
-        var offset = 0
-        for span in spans {
-            if span.start > offset {
-                cursor = text.utf8.index(cursor, offsetBy: span.start - offset)
-                offset = span.start
-            }
-            let end = text.utf8.index(cursor, offsetBy: span.end - offset)
-            text[cursor..<end].foregroundColor = span.color
-            cursor = end
-            offset = span.end
-        }
-        return text
-    }
-
     /// A fenced block's code as the lines it is drawn in, one for each line
     /// break and one after the last. The shared view answers no line for an
     /// empty last one, which draws as nothing either way.

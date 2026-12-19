@@ -12,6 +12,9 @@ import AppKit
 enum AmuxMacMain {
     static func main() {
         MainActor.assumeIsolated {
+            // Only the app itself opens pages and files outside; the screens
+            // open nothing when a test or the storybook draws them.
+            Outside.current = .system
             let application = NSApplication.shared
             let delegate = AppDelegate()
             application.delegate = delegate

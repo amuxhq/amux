@@ -1,6 +1,6 @@
 import AmuxValues
 import CoreText
-import SwiftUI
+import Foundation
 
 /// How a terminal's cells are measured and drawn in one font.
 public struct TerminalMetrics: Equatable, @unchecked Sendable {
@@ -101,44 +101,10 @@ public struct TerminalLinkPlace: Equatable, Sendable {
     }
 }
 
-/// Draws a terminal's lines on a grid of cells: every span in its colours,
-/// box drawing as shapes, the selection, the cursor, and the command marks
-/// (a small mark in the margin by each command, red by a failed
-/// one). It only draws; the app around it reads input and scrolls.
-public struct TerminalCanvas: View {
-    let picture: TerminalPicture
-    let metrics: TerminalMetrics
-    let theme: TerminalTheme
-    let gutter: CGFloat
-    let focused: Bool
-
-    public init(
-        picture: TerminalPicture, metrics: TerminalMetrics, theme: TerminalTheme, gutter: CGFloat, focused: Bool
-    ) {
-        self.picture = picture
-        self.metrics = metrics
-        self.theme = theme
-        self.gutter = gutter
-        self.focused = focused
-    }
-
-    public var body: some View {
-        Canvas(rendersAsynchronously: false) { context, size in
-            context.withCGContext { cg in
-                TerminalPainter(
-                    picture: picture, metrics: metrics, theme: theme, gutter: gutter, focused: focused,
-                    on: cg
-                ).draw(size)
-            }
-        }
-        .background(Color(cgColor: theme.background.cgColor))
-        .accessibilityElement()
-        .accessibilityLabel(Text("Terminal"))
-        .accessibilityValue(
-            Text(verbatim: picture.lines.map { $0.spans.map(\.text).joined() }.joined(separator: "\n")))
-    }
-
-    /// The whole-history cell at `point` in a canvas's own coordinates.
+/// Where a point falls on a terminal's grid of cells.
+public enum TerminalCells {
+    /// The whole-history cell at `location`, in the grid view's own
+    /// top-left coordinates.
     public static func point(
         at location: CGPoint, top: UInt64, metrics: TerminalMetrics, gutter: CGFloat, cols: Int, rows: Int
     ) -> TerminalPoint {
@@ -149,9 +115,10 @@ public struct TerminalCanvas: View {
     }
 }
 
-/// The painting itself, in a top-left coordinate space: what the canvas
-/// draws with, and what a view of the platform's own (the Mac's, which also
-/// reads the keyboard) draws with directly.
+/// The painting itself, in a top-left coordinate space: each platform's
+/// grid view draws with it directly. It draws every span in its colours,
+/// box drawing as shapes, the selection, the cursor, and the command marks
+/// (a small mark in the margin by each command, red by a failed one).
 public struct TerminalPainter {
     let picture: TerminalPicture
     let metrics: TerminalMetrics

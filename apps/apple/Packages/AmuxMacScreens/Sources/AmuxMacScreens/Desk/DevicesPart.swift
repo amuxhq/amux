@@ -357,7 +357,6 @@ public final class DevicesPartView: MacView {
 
     private let mirror: DeskMirror
     private let desk: DeskDoing
-    private let openURL: @MainActor (URL) -> Void
 
     private let rootStack = MacVStackView(spacing: 0, alignment: .leading)
     private let problemLine: ProblemLineView
@@ -370,12 +369,10 @@ public final class DevicesPartView: MacView {
 
     public init(
         mirror: DeskMirror,
-        desk: DeskDoing,
-        openURL: @escaping @MainActor (URL) -> Void = { NSWorkspace.shared.open($0) }
+        desk: DeskDoing
     ) {
         self.mirror = mirror
         self.desk = desk
-        self.openURL = openURL
         self.problemLine = ProblemLineView(desk: desk)
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
@@ -459,7 +456,7 @@ public final class DevicesPartView: MacView {
             if currentKind == kind, let hostPage = currentContentView as? HostPageView {
                 hostPage.update(row: row, now: now)
             } else {
-                let hostPage = HostPageView(row: row, now: now, desk: desk, openURL: openURL)
+                let hostPage = HostPageView(row: row, now: now, desk: desk)
                 mountContent(hostPage, kind: kind)
             }
         } else {

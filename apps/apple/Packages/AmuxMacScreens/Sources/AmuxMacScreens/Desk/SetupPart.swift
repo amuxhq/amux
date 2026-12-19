@@ -9,20 +9,17 @@ public final class SetupPartView: MacView {
     private var setup: SetupView
     private let pages: Parts<Pages>
     private let desk: DeskDoing
-    private let openURL: @MainActor (URL) -> Void
 
     private var screenView: SetupScreenView?
 
     public init(
         setup: SetupView,
         pages: Parts<Pages>,
-        desk: DeskDoing,
-        openURL: @escaping @MainActor (URL) -> Void = { NSWorkspace.shared.open($0) }
+        desk: DeskDoing
     ) {
         self.setup = setup
         self.pages = pages
         self.desk = desk
-        self.openURL = openURL
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
         updateProperties()
@@ -48,8 +45,7 @@ public final class SetupPartView: MacView {
                 step: step,
                 profile: currentSetup.profile,
                 account: account,
-                desk: desk,
-                openURL: openURL
+                desk: desk
             )
             screenView = screen
             addPinnedSubview(screen)

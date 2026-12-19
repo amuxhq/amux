@@ -1,7 +1,6 @@
 import AmuxMacScreens
 import AmuxMacStories
 import AppKit
-import SwiftUI
 
 /// The window sizes a story is drawn at: the app's first size, its smallest
 /// and a large one. A story of the Settings window has its one size.
@@ -41,14 +40,22 @@ extension NSWindow {
             case .sheet: [.borderless]
             }
         title = story.window == .settings ? "Settings" : "amux"
-        let host = NSHostingController(rootView: story.view())
-        host.sceneBridgingOptions = [.toolbars, .title]
-        // The main window's least size comes from its content, as the app's
-        // does (it sizes its window by `.contentMinSize`), so the smallest
-        // story is drawn at the size the app can really reach.
-        host.sizingOptions = story.window == .main ? [.minSize] : []
-        contentViewController = host
-        host.view.layoutSubtreeIfNeeded()
+        let view = story.view()
+        view.translatesAutoresizingMaskIntoConstraints = false
+        let root = NSView()
+        root.addSubview(view)
+        NSLayoutConstraint.activate([
+            view.topAnchor.constraint(equalTo: root.topAnchor),
+            view.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+            view.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+            view.bottomAnchor.constraint(equalTo: root.bottomAnchor),
+        ])
+        contentViewController = nil
+        contentView = root
+        // The main window's least size is the app's, so the smallest story
+        // is drawn at the size the app can really reach.
+        contentMinSize = story.window == .main ? MainWindowSize.least(tools: true) : .zero
+        root.layoutSubtreeIfNeeded()
         let content: CGSize =
             switch story.window {
             case .main: story.size ?? CGSize(width: size.points.width, height: story.height ?? size.points.height)

@@ -260,6 +260,15 @@ final class MacButton: MacView {
         updateFill()
     }
 
+    /// A press anywhere on the button is the button's, its icon and label
+    /// included: they are drawing, and a plain view among them would refuse
+    /// the press that brings a background window forward. A control inside
+    /// the button keeps its own presses.
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        guard let hit = super.hitTest(point) else { return nil }
+        return hit is MacButton || hit is NSControl || hit is NSText ? hit : self
+    }
+
     func onClick<Owner: AnyObject>(
         owner: Owner, _ action: @escaping @MainActor (Owner) -> Void
     ) {
@@ -448,6 +457,11 @@ final class MacWindowChrome {
         window.titlebarSeparatorStyle = .none
         window.styleMask.insert(.fullSizeContentView)
         window.toolbar = nil
+        // The title row is drawn up into the title bar, and a movable window
+        // takes every press over its title bar as the start of a move, so the
+        // row's buttons would never see one. The frame's ground view moves
+        // the window itself (`MacWindowGroundView`).
+        window.isMovable = false
 
         let center = NotificationCenter.default
         for (name, on) in [
@@ -503,7 +517,6 @@ final class MacWindowChrome {
 /// Frame backdrop view: drags the window on press and performs the System
 /// Settings double-click title bar action (zoom / minimize / none).
 class MacWindowGroundView: MacView {
-    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     override func mouseDown(with event: NSEvent) {
         guard let window else { return }

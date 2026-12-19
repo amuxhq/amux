@@ -1281,7 +1281,7 @@ private final class AskPlanView: MacView, MacFileOpening {
     private var heightConstraint: NSLayoutConstraint?
 
     func open(file: FileLink) { openFileAction(file) }
-    func open(web url: URL) { NSWorkspace.shared.open(url) }
+    func open(web url: URL) { Outside.current.open(url) }
     var previewDevice: String? { nil }
     func openAsPreview(_ url: URL) {}
 

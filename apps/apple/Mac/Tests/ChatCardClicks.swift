@@ -1,7 +1,6 @@
 import AmuxAppCore
 import AmuxValues
 import AppKit
-import SwiftUI
 import XCTest
 
 @testable import AmuxMacScreens
@@ -27,14 +26,6 @@ final class ChatCardClicks: XCTestCase {
         desk = nil
     }
 
-    /// The card as the core last handed it over, and what folding it asks.
-    @Observable
-    final class Held {
-        var card: CardView
-        var folds = 0
-        init(_ card: CardView) { self.card = card }
-    }
-
     func testAHeadingFoldsItsSectionAtEveryClick() async throws {
         let desk = try await LiveDesk(steps: #"{"text": {"chunks": ["Ready."]}}, "turn_end""#)
         self.desk = desk
@@ -47,24 +38,28 @@ final class ChatCardClicks: XCTestCase {
             entries: [TaskLine(subject: "One", mark: .done), TaskLine(subject: "Two", mark: .todo)])
         let tasks = SectionLine(section: .tasks, count: 1, folded: false, urgent: nil, fold: .ready(fold))
         card.sections = []
-        let held = Held(card)
+        var folds = 0
+        var view: ChatCardView?
         let doing = DeskDoing(send: { intent in
-            guard case .act(fold) = intent else { return }
-            held.folds += 1
-            held.card.sections[0].folded.toggle()
+            guard case .act(fold) = intent, let shown = view else { return }
+            folds += 1
+            card.sections[0].folded.toggle()
+            shown.update(card: card)
         })
-
-        var height: CGFloat = 0
-        let view = Card(held: held)
-            .environment(\.desk, doing)
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
-            .frame(width: 320, height: 500, alignment: .top)
+        let shown = ChatCardView(card: card, desk: doing)
+        view = shown
+        shown.translatesAutoresizingMaskIntoConstraints = true
         let window = OffDisplayWindow(
             contentRect: CGRect(x: 0, y: 0, width: 320, height: 500), styleMask: [.borderless], backing: .buffered,
             defer: false)
         window.isReleasedWhenClosed = false
         window.setFrameOrigin(NSPoint(x: -20000, y: -20000))
-        window.contentView = NSHostingView(rootView: view)
+        let root = NSView(frame: CGRect(x: 0, y: 0, width: 320, height: 500))
+        root.addSubview(shown)
+        var height: CGFloat { shown.preferredHeight(forWidth: 320) }
+        func place() { shown.frame = CGRect(x: 0, y: 500 - height, width: 320, height: height) }
+        place()
+        window.contentView = root
         window.orderBack(nil)
         defer {
             window.contentView = nil
@@ -75,24 +70,21 @@ final class ChatCardClicks: XCTestCase {
         // The card without sections ends where the heading's rule begins:
         // past it, the rule, then half the heading's height.
         let heading = NSPoint(x: 160, y: 500 - (height - 4 + 9 + 13))
-        held.card.sections = [tasks]
+        card.sections = [tasks]
+        shown.update(card: card)
+        place()
         try await Task.sleep(for: .milliseconds(300))
         let open = height
 
         for click in 1...6 {
             try await AmuxMacTests.click(window, at: heading)
-            XCTAssertEqual(held.folds, click, "click \(click) asked to fold")
+            place()
+            XCTAssertEqual(folds, click, "click \(click) asked to fold")
             if click.isMultiple(of: 2) {
                 XCTAssertEqual(height, open, "open after click \(click)")
             } else {
                 XCTAssertLessThan(height, open, "folded after click \(click)")
             }
         }
-    }
-
-    private struct Card: View {
-        let held: Held
-
-        var body: some View { ChatCardView(card: held.card) }
     }
 }

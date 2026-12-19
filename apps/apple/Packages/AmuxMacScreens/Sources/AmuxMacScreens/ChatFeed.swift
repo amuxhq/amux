@@ -1069,7 +1069,7 @@ struct FeedActions {
     var openAgent: @MainActor (AgentKey) -> Void = { _ in }
     var openFile: @MainActor (FileLink) -> Void = { _ in }
     var openSentReview: @MainActor (SentReviewChip.Sent) -> Void = { _ in }
-    var openWeb: @MainActor (URL) -> Void = { NSWorkspace.shared.open($0) }
+    var openWeb: @MainActor (URL) -> Void = { Outside.current.open($0) }
     var openAsPreview: @MainActor (URL) -> Void = { _ in }
     var previewDevice: @MainActor () -> String? = { nil }
 }

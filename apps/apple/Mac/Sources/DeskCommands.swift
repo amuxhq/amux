@@ -166,7 +166,7 @@ final class MenuBar: NSObject, NSMenuItemValidation {
     }
 
     @objc private func openGuide(_ sender: Any?) {
-        if let url = URL(string: "https://amux.sh/docs") { NSWorkspace.shared.open(url) }
+        if let url = URL(string: "https://amux.sh/docs") { Outside.current.open(url) }
     }
 
     private func rebuildAgentMenu() {

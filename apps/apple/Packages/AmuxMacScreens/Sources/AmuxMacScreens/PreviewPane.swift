@@ -386,7 +386,7 @@ final class PreviewNoticeView: MacView {
         self.learnMoreButton = MacButton(label: "Learn more", cornerRadius: Radius.tag, content: learnMoreLabel)
         learnMoreButton.hoverFill = nil
         learnMoreButton.pressedFill = nil
-        learnMoreButton.onClick = { NSWorkspace.shared.open(previewGuide) }
+        learnMoreButton.onClick = { Outside.current.open(previewGuide) }
 
         let closeIcon = MacIconView(.x, size: 12, tint: Palette.nsTextSecondary, optical: false)
         let closeHolder = NSView()

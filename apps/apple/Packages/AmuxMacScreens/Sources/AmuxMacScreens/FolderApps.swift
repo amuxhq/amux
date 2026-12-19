@@ -94,7 +94,7 @@ public struct FolderApps: Equatable {
     }
 
     public static func open(_ path: URL, in app: FolderApp) {
-        NSWorkspace.shared.open([path], withApplicationAt: app.url, configuration: NSWorkspace.OpenConfiguration())
+        Outside.current.openWith([path], app.url)
     }
 }
 

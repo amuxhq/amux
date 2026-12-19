@@ -18,7 +18,6 @@ public enum SetupWindowSize {
 /// the step's action, as on the terminal.
 public final class SetupScreenView: MacView {
     private let desk: DeskDoing
-    private let openURL: @MainActor (URL) -> Void
     private var step: SetupStepView
     private var profile: ByteKey
     private var account: AmuxAppCore.AccountView?
@@ -52,14 +51,12 @@ public final class SetupScreenView: MacView {
         step: SetupStepView,
         profile: ByteKey,
         account: AmuxAppCore.AccountView?,
-        desk: DeskDoing,
-        openURL: @escaping @MainActor (URL) -> Void = { NSWorkspace.shared.open($0) }
+        desk: DeskDoing
     ) {
         self.step = step
         self.profile = profile
         self.account = account
         self.desk = desk
-        self.openURL = openURL
         self.problemView = SetupProblemView(desk: desk)
         self.buttonsBar = SetupButtonsBar(step: step, account: account, desk: desk)
         self.drawingView = SetupDrawingView(scene: SetupScene(step))
@@ -172,7 +169,7 @@ public final class SetupScreenView: MacView {
             if let existing = welcomeView {
                 existing.update(welcome: welcome, profile: profile)
             } else {
-                let view = SetupWelcomeView(welcome: welcome, profile: profile, desk: desk, openURL: openURL)
+                let view = SetupWelcomeView(welcome: welcome, profile: profile, desk: desk)
                 welcomeView = view
                 stepHost.addPinnedSubview(view)
             }
@@ -605,7 +602,6 @@ private func makeChoicesBox(arrangedSubviews: [NSView]) -> MacSurfaceView {
 
 private final class SetupWelcomeView: MacView {
     private let desk: DeskDoing
-    private let openURL: @MainActor (URL) -> Void
     private var welcome: SetupWelcome
 
     private let machineRow: MachineNameRowView
@@ -617,12 +613,10 @@ private final class SetupWelcomeView: MacView {
     init(
         welcome: SetupWelcome,
         profile: ByteKey,
-        desk: DeskDoing,
-        openURL: @escaping @MainActor (URL) -> Void
+        desk: DeskDoing
     ) {
         self.welcome = welcome
         self.desk = desk
-        self.openURL = openURL
         self.machineRow = MachineNameRowView(name: welcome.name, keep: welcome.keepName, profile: profile, desk: desk)
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
@@ -651,7 +645,7 @@ private final class SetupWelcomeView: MacView {
         )
         let noteRow = MacHStackView(spacing: 4, alignment: .centerY, arrangedSubviews: [noteLabel])
         if let page = URL(string: "https://amux.sh/docs/understand/what-amux-sends") {
-            let link = InlineLinkButton("What amux sends", size: .meta) { [openURL] in openURL(page) }
+            let link = InlineLinkButton("What amux sends", size: .meta) { Outside.current.open(page) }
             noteRow.addArrangedSubview(link)
         }
         let noteHolder = NSView()
@@ -695,7 +689,7 @@ private final class SetupWelcomeView: MacView {
             }
             agentRows.removeAll()
             for agent in welcome.agents {
-                let row = ReadyRowView(agent: agent, openURL: openURL)
+                let row = ReadyRowView(agent: agent)
                 agentRows[agent.provider] = row
                 agentsStack.addArrangedSubview(row)
                 row.pinHorizontal(to: agentsStack)
@@ -713,14 +707,12 @@ private final class SetupWelcomeView: MacView {
 }
 
 private final class ReadyRowView: MacView {
-    private let openURL: @MainActor (URL) -> Void
     private let iconView: MacIconView
     private let nameLabel = MacLabel("", size: .body, color: Palette.nsText, lines: 1)
     private let detailLabel = MacLabel("", size: .meta, color: Palette.nsTextSecondary, lines: 1)
     private let stateStack = MacHStackView(spacing: 4, alignment: .centerY)
 
-    init(agent: SetupReadiness, openURL: @escaping @MainActor (URL) -> Void) {
-        self.openURL = openURL
+    init(agent: SetupReadiness) {
         self.iconView = MacIconView(
             ProviderMark.glyph(agent.provider) ?? .icon(.agent),
             size: 18,
@@ -775,7 +767,7 @@ private final class ReadyRowView: MacView {
             stateStack.addArrangedSubview(MacLabel("Not installed", size: .meta, color: Palette.nsTextTertiary, lines: 1))
             if let url = URL(string: urlString), !url.absoluteString.isEmpty {
                 stateStack.addArrangedSubview(MacLabel("·", size: .meta, color: Palette.nsTextTertiary, lines: 1))
-                let installLink = InlineLinkButton("Install…", size: .meta) { [openURL] in openURL(url) }
+                let installLink = InlineLinkButton("Install…", size: .meta) { Outside.current.open(url) }
                 stateStack.addArrangedSubview(installLink)
             }
         case .signedOut(let hint):

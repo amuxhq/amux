@@ -110,23 +110,51 @@ public extension NSView {
 
 /// Vertical `NSStackView` configured for top-to-bottom layout with Auto Layout.
 open class MacVStackView: NSStackView {
+    /// Whether every arranged view is as wide as the stack.
+    private let fills: Bool
+
+    /// `.width` stands each view across the whole stack, inside its insets.
+    /// AppKit's own `.width` only makes the views as wide as one another,
+    /// leaving where they stand and how wide they are both open.
     public init(
         spacing: CGFloat = 0,
         alignment: NSLayoutConstraint.Attribute = .leading,
         insets: NSEdgeInsets = NSEdgeInsetsZero,
         arrangedSubviews: [NSView] = []
     ) {
+        fills = alignment == .width
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
         orientation = .vertical
         self.spacing = spacing
-        self.alignment = alignment
+        self.alignment = fills ? .leading : alignment
         self.edgeInsets = insets
         detachesHiddenViews = true
         for view in arrangedSubviews {
             addArrangedSubview(view)
         }
     }
+
+    /// A hidden view is taken out of the stack and its constraints with it,
+    /// so the width is held again each time a view is put back.
+    open override func didAddSubview(_ subview: NSView) {
+        super.didAddSubview(subview)
+        guard fills else { return }
+        let width = subview.widthAnchor.constraint(equalTo: widthAnchor, constant: -(edgeInsets.left + edgeInsets.right))
+        width.identifier = Self.fill
+        width.isActive = true
+    }
+
+    open override var edgeInsets: NSEdgeInsets {
+        didSet {
+            guard fills else { return }
+            for constraint in constraints where constraint.identifier == Self.fill {
+                constraint.constant = -(edgeInsets.left + edgeInsets.right)
+            }
+        }
+    }
+
+    private static let fill = "MacVStackView.fill"
 
     @available(*, unavailable)
     public required init?(coder: NSCoder) {

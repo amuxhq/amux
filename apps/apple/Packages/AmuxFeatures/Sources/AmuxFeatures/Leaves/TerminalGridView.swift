@@ -353,7 +353,7 @@ final class TerminalGridView: UIScrollView, UIScrollViewDelegate, UIGestureRecog
     /// The cell under a place on the canvas.
     private func point(_ location: CGPoint) -> TerminalPoint {
         let (first, above) = top
-        return TerminalCanvas.point(
+        return TerminalCells.point(
             at: CGPoint(x: location.x + contentOffset.x, y: location.y + above), top: first, metrics: metrics,
             gutter: Self.gutter, cols: Int(screen?.header?.cols ?? 1), rows: rows + 2)
     }

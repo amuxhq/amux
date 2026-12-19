@@ -82,9 +82,11 @@
         # host's worker runs its actions: the runner only drives Buck2, and
         # every check that needs Rust's tools is an action on that worker
         # (build/cargo.bzl). scripts/buck-tools.py fetches the pinned buck2
-        # (build/tools.json), which zstd unpacks.
+        # (build/tools.json), which zstd unpacks. gh is how scheduled runs
+        # ask GitHub whether a commit was already published or verified
+        # (scripts/ci_green.py).
         ci = pkgs.mkShellNoCC {
-          packages = [ pkgs.gitMinimal pkgs.just pkgs.python3 pkgs.zstd ];
+          packages = [ pkgs.gitMinimal pkgs.gh pkgs.just pkgs.python3 pkgs.zstd ];
         };
       });
     };

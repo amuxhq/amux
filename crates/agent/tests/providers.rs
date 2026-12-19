@@ -201,6 +201,7 @@ async fn claude_gets_a_persons_image_as_an_image_block() {
             of: Some(wire::claude_input::Of::Prompt(wire::PromptInput {
                 text: format!("What colour is {} here?", attachments::PLACEHOLDER),
                 attachments: vec![image.clone()],
+                experimental: Default::default(),
             })),
         },
     );
@@ -918,6 +919,7 @@ async fn claude_gets_an_image_block_typed_by_its_bytes_and_anything_else_as_a_fi
             of: Some(wire::claude_input::Of::Prompt(wire::PromptInput {
                 text: format!("{0} and {0}", attachments::PLACEHOLDER),
                 attachments: vec![png, svg],
+                experimental: Default::default(),
             })),
         },
     );

@@ -246,6 +246,7 @@ fn a_prompt_with_attachments_leaves_them_to_the_agent_process() {
                         of: Some(wire::attachment::Of::Image(wire::BlobRef::default())),
                         ..Default::default()
                     }],
+                    experimental: Default::default(),
                 })),
             },
         )),
@@ -523,9 +524,9 @@ fn an_mcp_approval_answered_always_persists_it() {
         wire::CodexInput {
             of: Some(wire::codex_input::Of::Answer(wire::CodexAnswer {
                 ask_key: key,
-                of: Some(wire::codex_answer::Of::Approve(
-                    wire::CodexDecision::ApproveAlways as i32,
-                )),
+                of: Some(wire::codex_answer::Of::Approve(wire::CodexApprovalAnswer {
+                    decision: wire::CodexDecision::ApproveAlways as i32,
+                })),
             })),
         },
     )));
@@ -583,7 +584,9 @@ fn approval_outside_offered_decisions_is_rejected() {
             wire::CodexInput {
                 of: Some(wire::codex_input::Of::Answer(wire::CodexAnswer {
                     ask_key: key.clone(),
-                    of: Some(wire::codex_answer::Of::Approve(decision as i32)),
+                    of: Some(wire::codex_answer::Of::Approve(wire::CodexApprovalAnswer {
+                        decision: decision as i32,
+                    })),
                 })),
             },
         ))
@@ -1698,6 +1701,7 @@ fn a_prompt_with_an_attachment_this_build_cannot_read_is_refused() {
                     of: None,
                     ..Default::default()
                 }],
+                experimental: Default::default(),
             })),
         },
     );
@@ -2949,9 +2953,9 @@ fn a_subagents_approval_is_answered_with_codexs_response() {
         b"a1",
         wire::codex_input::Of::Answer(wire::CodexAnswer {
             ask_key: ask,
-            of: Some(wire::codex_answer::Of::Approve(
-                wire::CodexDecision::Approve as i32,
-            )),
+            of: Some(wire::codex_answer::Of::Approve(wire::CodexApprovalAnswer {
+                decision: wire::CodexDecision::Approve as i32,
+            })),
         }),
     ));
     assert!(answered.broken.is_none(), "{:?}", answered.broken);
@@ -2967,9 +2971,9 @@ fn a_subagents_approval_is_answered_with_codexs_response() {
         b"a2",
         wire::codex_input::Of::Answer(wire::CodexAnswer {
             ask_key: "7".into(),
-            of: Some(wire::codex_answer::Of::Approve(
-                wire::CodexDecision::Approve as i32,
-            )),
+            of: Some(wire::codex_answer::Of::Approve(wire::CodexApprovalAnswer {
+                decision: wire::CodexDecision::Approve as i32,
+            })),
         }),
     ));
     assert_eq!(
@@ -3788,7 +3792,9 @@ fn a_command_accepted_for_the_session_is_held() {
                 wire::CodexInput {
                     of: Some(wire::codex_input::Of::Answer(wire::CodexAnswer {
                         ask_key: ask,
-                        of: Some(wire::codex_answer::Of::Approve(decision as i32)),
+                        of: Some(wire::codex_answer::Of::Approve(wire::CodexApprovalAnswer {
+                            decision: decision as i32,
+                        })),
                     })),
                 },
             )),
@@ -4746,7 +4752,6 @@ fn outside_spec(prompt: Option<&str>) -> wire::AgentSpec {
     let mut spec = codex_spec(1);
     spec.fork = Some(wire::ForkFrom {
         session: "outside-thread".into(),
-        folder: "/work".into(),
         outside: true,
         ..Default::default()
     });

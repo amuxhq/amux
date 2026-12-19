@@ -305,7 +305,12 @@ fn a_permission_offers_exactly_the_agents_options_and_a_reply_instead() {
     for (choice, id) in card.choices.iter().zip(["once", "always", "no", "never"]) {
         let answer = sent(&choice.answer, "");
         assert_eq!(answer.ask_key, "\"7\"");
-        assert_eq!(answer.of, Some(wire::acp_answer::Of::Option(id.into())));
+        assert_eq!(
+            answer.of,
+            Some(wire::acp_answer::Of::Option(wire::AcpOptionAnswer {
+                option_id: id.into(),
+            }))
+        );
     }
     let instead = |of: Option<wire::acp_answer::Of>| match of {
         Some(wire::acp_answer::Of::Reply(reply)) => reply.text,
@@ -444,7 +449,6 @@ fn acp_tool(title: &str, kind: wire::AcpToolKind, asks: &str) -> wire::acp_item:
         title: title.into(),
         kind: kind as i32,
         state: wire::ToolState::Succeeded as i32,
-        class: wire::ToolClass::Read as i32,
         ask_item_key: asks.into(),
         ..Default::default()
     })

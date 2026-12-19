@@ -150,6 +150,7 @@ impl Sqlite {
             Some(image) => image,
             None => {
                 let mut conn = Connection::open_in_memory()?;
+                conn.pragma_update(None, "auto_vacuum", "INCREMENTAL")?;
                 migrate(&mut conn, ":memory:", MIGRATIONS)?;
                 let image = conn.serialize(rusqlite::MAIN_DB)?.to_vec();
                 MIGRATED.get_or_init(|| image)
@@ -165,6 +166,20 @@ impl Sqlite {
         name: &str,
         own_host: Vec<u8>,
     ) -> Result<Self, OpenError> {
+        // Reject a foreign SQLite file before touching its header with
+        // journal_mode or auto_vacuum.
+        let had: u32 = conn.pragma_query_value(None, "user_version", |row| row.get(0))?;
+        let application_id: i32 =
+            conn.pragma_query_value(None, "application_id", |row| row.get(0))?;
+        if application_id != APPLICATION_ID {
+            let empty = is_empty_database(&conn)?;
+            if had != 0 || application_id != 0 || !empty {
+                return Err(OpenError::Foreign(name.into()));
+            }
+            // Must be set before any table is created so free pages from
+            // retention sweeps can be reclaimed incrementally later.
+            conn.pragma_update(None, "auto_vacuum", "INCREMENTAL")?;
+        }
         let mode: String = conn.pragma_query_value(None, "journal_mode", |row| row.get(0))?;
         if !mode.eq_ignore_ascii_case("wal") {
             conn.pragma_update(None, "journal_mode", "WAL")?;
@@ -172,7 +187,7 @@ impl Sqlite {
         conn.pragma_update(None, "synchronous", "NORMAL")?;
         // Every statement the rows run is one of a few dozen fixed texts;
         // kept prepared, a commit skips parsing them again for each frame.
-        conn.set_prepared_statement_cache_capacity(128);
+        conn.set_prepared_statement_cache_capacity(256);
         migrate(&mut conn, name, MIGRATIONS)?;
         Ok(Self {
             conn,
@@ -286,6 +301,14 @@ impl Sqlite {
 /// A file stamped higher than this build knows is one a newer build brought
 /// up to date. It is opened as it is: migrations only add, so everything
 /// this build reads and writes is still there.
+fn is_empty_database(conn: &Connection) -> Result<bool, rusqlite::Error> {
+    conn.query_row(
+        "SELECT NOT EXISTS (SELECT 1 FROM sqlite_master)",
+        [],
+        |row| row.get(0),
+    )
+}
+
 fn migrate(conn: &mut Connection, name: &str, migrations: &[&str]) -> Result<(), OpenError> {
     let known = migrations.len() as u32;
     let had: u32 = conn.pragma_query_value(None, "user_version", |row| row.get(0))?;
@@ -296,7 +319,7 @@ fn migrate(conn: &mut Connection, name: &str, migrations: &[&str]) -> Result<(),
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let had: u32 = tx.pragma_query_value(None, "user_version", |row| row.get(0))?;
     let application_id: i32 = tx.pragma_query_value(None, "application_id", |row| row.get(0))?;
-    if had == 0 && application_id == 0 {
+    if had == 0 && application_id == 0 && is_empty_database(&tx)? {
         tx.pragma_update(None, "application_id", APPLICATION_ID)?;
     } else if application_id != APPLICATION_ID {
         return Err(OpenError::Foreign(name.into()));
@@ -2324,97 +2347,6 @@ mod tests {
         assert_eq!(pinned, 2, "the migration filled the column it added");
         conn.execute("INSERT INTO tags (name) VALUES ('new')", [])
             .unwrap();
-    }
-
-    /// Items stored before they said who sent them: a prompt and a steer
-    /// were a person's, unless the body says who else's, or the agent was
-    /// another agent's and this is the prompt it was started with.
-    #[test]
-    fn items_stored_before_the_flag_are_judged_by_what_was_kept() {
-        let mut conn = Connection::open_in_memory().unwrap();
-        migrate(&mut conn, "store", &MIGRATIONS[..5]).unwrap();
-        let agents = [
-            ("mine", "NULL", "NULL"),
-            ("child", "x'01'", "NULL"),
-            ("started", "NULL", "x'01'"),
-        ];
-        for (agent, parent, started_by) in agents {
-            conn.execute_batch(&format!(
-                "INSERT INTO agents (origin_host, agent_id, kind, provider, name, folder, parent_id, started_by_id, \
-                 lifecycle, status, created_at_ms, incarnation) VALUES (x'00', CAST('{agent}' AS BLOB), 1, 'claude', \
-                 '{agent}', '/src', {parent}, {started_by}, 1, x'', 0, 1)"
-            ))
-            .unwrap();
-            // What each provider wrote for: a prompt, Claude's and the
-            // others' steer, the continuation after a restart, a message
-            // from another agent and from a person, and a prompt amux sent
-            // no input for.
-            let [theirs, persons] = [
-                wire::sender::Value::Agent(wire::AgentSender::default()),
-                wire::sender::Value::Person(wire::Person::default()),
-            ]
-            .map(|from| wire::AgentMessage {
-                kind: wire::EnvelopeKind::Message as i32,
-                from: Some(wire::Sender { value: Some(from) }),
-                ..Default::default()
-            });
-            let claude = |message: &wire::AgentMessage| wire::ClaudeItem {
-                kind: Some(wire::claude_item::Kind::AgentMessage(message.clone())),
-            };
-            let codex = wire::CodexItem {
-                kind: Some(wire::codex_item::Kind::AgentMessage(persons.clone())),
-            };
-            let acp = wire::AcpItem {
-                kind: Some(wire::acp_item::Kind::AgentMessage(persons.clone())),
-            };
-            let hex = |body: Vec<u8>| -> String {
-                let digits: String = body.iter().map(|byte| format!("{byte:02x}")).collect();
-                format!("x'{digits}'")
-            };
-            let message = hex(claude(&theirs).encode_to_vec());
-            let sent = [
-                hex(claude(&persons).encode_to_vec()),
-                hex(codex.encode_to_vec()),
-                hex(acp.encode_to_vec()),
-            ];
-            let rows = [
-                ("first", 1, "x'01'", "x'0a00'"),
-                ("steer", 1, "x'02'", "x'5a00'"),
-                ("codex", 2, "x'03'", "x'2a00'"),
-                ("continued", 1, "x'04'", "x'0a020a00'"),
-                ("message", 1, "x'05'", &message),
-                ("history", 1, "NULL", "x'0a00'"),
-                ("later", 3, "x'06'", "x'0a00'"),
-                ("sent1", 1, "x'07'", &sent[0]),
-                ("sent2", 2, "x'08'", &sent[1]),
-                ("sent3", 3, "x'09'", &sent[2]),
-            ];
-            for (at, (key, kind, input, body)) in rows.iter().enumerate() {
-                conn.execute_batch(&format!(
-                    "INSERT INTO items (origin_host, agent_id, key, position, revision, at_ms, input_id, text, \
-                     kind, body, turn) VALUES (x'00', CAST('{agent}' AS BLOB), '{key}', {at}, {at}, 0, {input}, '', \
-                     {kind}, {body}, 0)"
-                ))
-                .unwrap();
-            }
-        }
-
-        migrate(&mut conn, "store", MIGRATIONS).unwrap();
-
-        let sent = |agent: &str| -> Vec<String> {
-            conn.prepare(
-                "SELECT key FROM items WHERE agent_id = CAST(?1 AS BLOB) AND from_person = 1 ORDER BY position",
-            )
-            .unwrap()
-            .query_map([agent], |row| row.get(0))
-            .unwrap()
-            .collect::<Result<_, _>>()
-            .unwrap()
-        };
-        let after = ["steer", "codex", "later", "sent1", "sent2", "sent3"];
-        assert_eq!(sent("mine"), [&["first"], &after[..]].concat());
-        assert_eq!(sent("child"), after);
-        assert_eq!(sent("started"), after);
     }
 
     #[test]

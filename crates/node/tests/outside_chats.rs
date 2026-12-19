@@ -756,6 +756,7 @@ async fn a_message_sent_while_the_history_loads_lands_below_it() {
         let prompt = wire::PromptInput {
             text: "carry on".to_owned(),
             attachments: Vec::new(),
+            experimental: Default::default(),
         };
         let input = match provider {
             "mine" => wire::Input::new(

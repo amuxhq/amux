@@ -197,10 +197,9 @@ message SshMachine {
   string name = 2;
   // Who ssh would sign in as.
   string user = 3;
-  bool in_config = 4;
-  bool on_tailnet = 5;
+  bool on_tailnet = 4;
   // As its tailnet says; one on Windows cannot be added.
-  Platform platform = 6;
+  Platform platform = 5;
 }
 
 message AddOverSshRequest {

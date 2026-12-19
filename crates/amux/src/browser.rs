@@ -21,7 +21,7 @@
 //! and this command answers with
 //!
 //! ```text
-//! {"hello": {"version": "0.10.3", "framing": 3}}       once, first
+//! {"hello": {"version": "0.11.0", "framing": 3}}       once, first
 //! {"id": 1, "ok": ...}                                 unary answer
 //! {"id": 1, "error": {"code": 14, "message": "..."}}   unary error
 //! {"id": 2, "event": {"caughtUp": true, "localHost": "...", "agents": [...], "folders": [...]}}
@@ -326,7 +326,11 @@ async fn handle_unary(state: &BridgeState, request: Request) -> Result<Value, to
                     ..Default::default()
                 })
                 .collect();
-            let act = app_core::feed::inputs::Act::Prompt(wire::PromptInput { text, attachments });
+            let act = app_core::feed::inputs::Act::Prompt(wire::PromptInput {
+                text,
+                attachments,
+                experimental: Default::default(),
+            });
             let of = app_core::act_input(kind, act).ok_or_else(|| {
                 tonic::Status::failed_precondition("an agent of a kind this build does not know")
             })?;

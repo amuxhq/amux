@@ -362,7 +362,10 @@ their own copies.
 ~/.config/amux/config.toml    the installation config ($XDG_CONFIG_HOME/amux; on Windows %APPDATA%\amux
                               unless XDG_CONFIG_HOME is set; --config or AMUX_CONFIG name another)
 ~/.amux/bin/amux              the installed binary; an update stages amux.staged and keeps amux.prev beside it
-                              (amux.exe.staged and amux.exe.prev on Windows)
+                              (amux.exe.staged and amux.exe.prev on Windows); amux.rejected (amux.exe.rejected
+                              on Windows) records a version rolled back so auto-update does not reinstall it
+~/.amux/bin/amux-browser-host Unix only: tiny wrapper script browsers run as their native messaging host,
+                              exec'ing `amux internal browser`
 ~/.amux/bin/amux-launch.exe   Windows only: the windowless launcher the login item runs, updated with amux
 ~/.amux/bin/amux.exe.old.<n>  Windows only: a build or launcher (amux-launch.exe.old.<n>) moved aside while a
                               process still ran it, each under a name of its own; swept once nothing does
@@ -393,8 +396,8 @@ $TMPDIR/amux-<uid>/<hash>, <hash>.d
   worktrees/<repository>/<agent name>/
                               the git worktrees amux makes for new agents; removed with
                               their last agent
-  tui/layout.json             the terminal client's folds, comparison and tool modes, shared by every
-                              terminal on this installation; the 200 most recently changed chats kept
+  tui/                        per-key files persisted by the terminal client's `Effect::Keep` (appearance,
+                              composer preferences, new-agent state), shared by every terminal on this install
   profiles/<profile_id>/      one per profile; its id is its host id; built under a dotted name
     profile                   what it is called and when it was made
     device.key                this profile's key; it never leaves the machine
@@ -412,6 +415,7 @@ $TMPDIR/amux-<uid>/<hash>, <hash>.d
     checked_in                when this profile last sent its daily usage event
     providers/<provider>      the newest copy of what each provider offers (models, modes)
     agents/<agent_id>/        as above
+    terminals/<id>/           per-terminal directory (`spec`, `lock`, `sock`); terminals outlive the daemon
     replicas/<host_id>/agents/<agent_id>/blobs/<sha256>
                               bytes fetched for a peer's agent, deleted with its rows
 ```

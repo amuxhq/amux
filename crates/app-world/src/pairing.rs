@@ -211,7 +211,6 @@ impl Pairs for Here {
                 target: name.clone(),
                 name,
                 user: "person".to_owned(),
-                in_config: true,
                 ..wire::SshMachine::default()
             })
             .collect()

@@ -516,6 +516,8 @@ The schema is the text in
 | `unseen_turn` | The newest turn the person has not been shown, 0 for none ([seen turns](PROTOCOL.md#seen-turns)). Commit sets it in the write that stores the turn's end, and marking an agent exited sets it for the turn that ends; `mark_seen` clears it. A registry write leaves it alone, and a replica row takes its origin's from the inventory row |
 | `unseen_failed` | That turn failed or was cut short. Written, cleared and copied with it |
 | `descendants` | Live agents below this one. An own row's is counted by its daemon whenever a row below it is written or removed, walking into its own agents and taking each replica's count for what lies below it; a replica row takes its origin's count from the inventory row. A registry write leaves it alone |
+| `filing`, `filed_at_ms` | `amux.v1.Filing` as its wire integer (open, pinned, closed), apart from lifecycle, and when the filing last changed on the origin's clock (pins list in this order) |
+| `name_given` | 1 when a person or parent chose the agent's name rather than the daemon generating one |
 | `snapshot` | The newest snapshot, body opaque; it carries its own revision |
 | `ingest_cursor` | Own rows: the journal offset committed through |
 | `next_revision` | Own rows: the revision the next record takes |
@@ -528,6 +530,9 @@ The schema is the text in
 | `created_at_ms`, `incarnation` | Creation time and the `spec.<n>` it is running |
 | `parent_incarnation` | For an agent with a parent, the newest incarnation of the parent that has spoken to it, as the caller header of the parent's own calls states it: the create, a message, input or a resume. An own row keeps the larger of the stored and the written value, so no write lowers it; a replica takes its origin's. A child's reports are stamped with it, and its parent's exit is weighed against it. 0 for an agent with no parent |
 | `native` | An encoded `amux.v1.NativeChild` on a provider subagent, the provider's id for it; NULL on an agent amux started. Owned by the registry; a replica copies its origin's |
+| `review` | An encoded `amux.v1.AgentReview` summarizing the person's review of this agent's working tree; NULL without one |
+| `creating` | Own rows: 1 while a new workspace is still being created for the agent |
+| `run_incarnation` | Own rows: the incarnation the current run began at; NULL when not running |
 | `experimental` | What the row says to everyone under each experiment: the wire's `Agent.experimental` map, version to encoded message, which the store never decodes. Held as a message whose one field is that map, so the column holds the entries as the wire encodes them; NULL holds none. A replica's is its origin's, replaced whole by each inventory row whatever this host runs, so a host with an experiment off still stores and serves a peer's entries, and those of versions it has never heard of. An own row's is written by the experiments this host runs (`Sqlite::set_experimental`); a registry write leaves it. See [experiment tables](#experiment-tables) |
 
 Kind, lifecycle and exit cause are stored as their wire integers, and the phase inside the encoded status, so a value from
@@ -552,7 +557,8 @@ a newer peer is stored and served rather than refused.
 Three indexes sit on `agents` beside its key, because provider subagents
 multiply its rows: `agents_by_parent` (a family, by `parent_host` and
 `parent_id`), `agents_by_id` (an agent by its id alone, which is unique
-across hosts) and `agents_by_name` (a name on its host).
+across hosts) and `agents_by_name` (`(name, origin_host, agent_id)`, for
+fleet-wide name lookup and prefix queries).
 
 Five indexes sit on `items`: `items_by_position` (unique: one key per order),
 `items_by_revision` (what `after` reads), `items_by_input` (partial, where
@@ -583,9 +589,9 @@ The rest:
 | Table | Rows |
 | --- | --- |
 | `deliveries` | The daemon's outbox to parents: a child's report that a turn ended (`text` is its answer, `outcome` how the turn ended, `last` whether it was the incarnation's last) or, with `exited` set, that the incarnation ended without a last report (`exit_cause`, `exit_detail`, `exit_code` and `exit_signal` say how, as the row's do; always the incarnation's last), so each child incarnation sends exactly one last report. Keyed by child, incarnation, `exited` and turn id; the parent is the one the child's row names, and `parent_incarnation` the incarnation of it the report is for, copied from the child's row in the transaction that writes the report. Holds a copy of the message, because retention may remove the child's transcript while a parent is offline. |
-| `notifications` | The push outbox: one row per turn into `needs_you`, keyed by agent and snapshot revision, with a due time (`due_at_ms`) and the push's `name`, `working_on` and `text`, built from envelope fields only. Deleted unsent if the phase leaves `needs_you` first, and with the agent. |
+| `notifications` | The push outbox: one row per turn into `needs_you`, keyed by agent and snapshot revision, with a due time (`due_at_ms`), the agent's `name`, and `notice` (an encoded `amux.v1.Notice` built from envelope fields only). Deleted unsent if the phase leaves `needs_you` first, and with the agent. |
 | `hosts` | One row per peer host: the generation its inventory last reported, for the host entry this machine publishes. |
-| `trusted_hosts` | One row per paired host: its pinned key, name, when it was paired, whether it is on the account, what it last said of itself (signed in, platform), its SSH target, the addresses it last answered at and the addresses it listed with their sources (both JSON), when a link of its own was last up (`last_seen_ms`, null until the first since it was paired, 0 when nobody kept the time), the paired host that introduced it, and whether a person has looked at the device list since. Pairing, unpairing and a rollback commit synced; the rest are ordinary commits. |
+| `trusted_hosts` | One row per paired host: its pinned key, name, when it was paired, whether it is on the account, what it last said of itself (signed in, platform), its SSH target, the addresses it last answered at and the addresses it listed with their sources (both JSON), when a link of its own was last up (`last_seen_ms`, null until the first since it was paired, 0 when nobody kept the time), the paired host that introduced it, and whether a person has looked at the device list since. Written under normal WAL commits, with unpairing kicking off an immediate off-thread WAL checkpoint so revocation reaches the main file promptly. |
 | `known_devices` | One row per host this profile is not paired with that its person has looked at on the device list or ignores: the name and platform it last gave, and `ignored`. A host with no row is new to the list. |
 | `introductions` | One row per paired host to be told of another: who is told, who it is about, whether to pair with it or forget it, and what it answered while the other half waits ([introductions](PROTOCOL.md#introductions)). Gone once both halves are told, or undone. |
 | `drafts` | This machine's clients' unsent draft per agent, an encoded `amux.v1.Draft`. Deleted when it is emptied and when the agent goes. |
@@ -595,6 +601,7 @@ The rest:
 | `activity` | What this host's own agents used, one row per quarter of an hour, agent, account and model: tokens by how they were read and written, the time their turns worked, and the cost where the provider said one. A quarter of an hour, because every time zone's hours and days start on one. Filed from a step's `usage` in the transaction that commits the step and moves `ingest_cursor`, so whatever stops the daemon, each step counts once. |
 | `activity_agents` | The agents activity is filed under, as they were last known (provider, name, repository). They outlive their rows in `agents`, so what a deleted agent used still has a name. |
 | `host_providers` | What each paired host last said its providers offer, its accounts among them, so a phone that starts while its hosts sleep still shows what is left. Replaced when the host says more, and gone when it is unpaired. |
+| `item_pools` | Running byte totals of `items` and `turns` per `origin_host`, maintained by triggers for retention sweeps (see [Retention](#retention)). |
 
 The schema's own text comments every column.
 
@@ -836,18 +843,14 @@ turn's row goes with the last of its items.
 
 A sweep starts from each pool's bytes, and summing them reads every page of
 `items`, which on a store of tens of megabytes takes about a hundred
-milliseconds cold. So the store keeps them as running totals instead: as it
-opens, it counts each origin host's bytes once into a `TEMP` table and puts
-`TEMP` triggers on `items` and `turns` that add and subtract every row
-written or deleted (`keep_pool_totals` in
-[`crates/store/src/rows.rs`](../crates/store/src/rows.rs)). Being temporary,
-they live on the store's one connection and never reach the file, so no
-migration carries them and every open counts afresh. They hold only while
-that connection is the only one writing `items`, and only while items are
-written by upserts and deletes: an `INSERT OR REPLACE` removes the row it
-replaces without firing the delete trigger. A persisted table of totals was
-rejected: it would be a schema promise, kept by every later build, for a
-number one read at open rebuilds.
+milliseconds cold. So the store keeps them as running totals in a persisted
+`item_pools` table (keyed by `origin_host`) maintained by triggers on `items`
+and `turns` (`crates/store/src/schema.rs`). Keeping `item_pools` persisted
+avoids a cold full-table scan on open on the single daemon-core thread (a
+`TEMP` table rebuilt on every open was rejected for that startup latency). The
+triggers rely on `items` and `turns` being written only via upserts and
+deletes (never `INSERT OR REPLACE`, which removes the replaced row without
+firing `AFTER DELETE` triggers).
 
 **Own rows** (`Sqlite::sweep_own`, in
 [`crates/store/src/retention.rs`](../crates/store/src/retention.rs)), against

@@ -383,6 +383,7 @@ mod tests {
                     ]),
                     page(vec![comment("", true)]),
                 ],
+                experimental: Default::default(),
             })),
         });
         let shape = InputShape::of(&prompt, "").unwrap();
@@ -444,9 +445,9 @@ mod tests {
         let approve = input(wire::CodexInput {
             of: Some(wire::codex_input::Of::Answer(wire::CodexAnswer {
                 ask_key: "k".into(),
-                of: Some(wire::codex_answer::Of::Approve(
-                    wire::CodexDecision::Approve as i32,
-                )),
+                of: Some(wire::codex_answer::Of::Approve(wire::CodexApprovalAnswer {
+                    decision: wire::CodexDecision::Approve as i32,
+                })),
             })),
         });
         assert_eq!(
@@ -477,7 +478,9 @@ mod tests {
         let answer = input(wire::AcpInput {
             of: Some(wire::acp_input::Of::Answer(wire::AcpAnswer {
                 ask_key: "k".into(),
-                of: Some(wire::acp_answer::Of::Option("allow".into())),
+                of: Some(wire::acp_answer::Of::Option(wire::AcpOptionAnswer {
+                    option_id: "allow".into(),
+                })),
             })),
         });
         assert_eq!(

@@ -446,6 +446,7 @@ fn prompt() -> wire::Input {
             of: Some(wire::claude_input::Of::Prompt(wire::PromptInput {
                 text: "and then this".into(),
                 attachments: Vec::new(),
+                experimental: Default::default(),
             })),
         }),
     )

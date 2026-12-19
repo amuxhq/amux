@@ -276,6 +276,7 @@ async fn what_an_agent_used_is_filed_costed_and_outlives_it() {
                     of: Some(wire::codex_input::Of::Prompt(wire::PromptInput {
                         text: "again".into(),
                         attachments: Vec::new(),
+                        ..Default::default()
                     })),
                 },
             ),

@@ -218,6 +218,7 @@ fn prompt(id: &[u8], text: &str) -> wire::Input {
             of: Some(wire::claude_input::Of::Prompt(wire::PromptInput {
                 text: text.to_owned(),
                 attachments: Vec::new(),
+                ..Default::default()
             })),
         },
     )

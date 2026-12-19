@@ -130,9 +130,7 @@ pub(crate) fn error(failure: &PairFailure) -> wire::Error {
         Reason::Busy | Reason::Resting => wire_error(ErrorCode::ResourceExhausted, message),
         Reason::Crossed | Reason::Withdrawn => wire_error(ErrorCode::Aborted, message),
         Reason::Timeout => wire_error(ErrorCode::DeadlineExceeded, message),
-        Reason::AlreadyPaired | Reason::TooOld => {
-            wire_error(ErrorCode::FailedPrecondition, message)
-        }
+        Reason::AlreadyPaired => wire_error(ErrorCode::FailedPrecondition, message),
         Reason::Unspecified => wire_error(ErrorCode::Internal, message),
     };
     error.with_detail(&wire::PairingError {
@@ -204,7 +202,7 @@ pub fn waiting_ask(id: Uuid, ask: WaitingAsk) -> wire::WaitingAsk {
         }),
         number: ask.number,
         answered: ask.answered,
-        until_ms: ask.until_ms,
+        until_ms: ask.until_ms as i64,
         others: Some(wire_others(ask.others)),
     }
 }
@@ -650,7 +648,6 @@ impl Missed {
                 | Reason::Unreachable
                 | Reason::NotAdmitted
                 | Reason::BadInvitation
-                | Reason::TooOld
                 // What only the relay's plan refuses, another host may carry.
                 | Reason::NeedsPro
         )
@@ -664,7 +661,7 @@ impl Missed {
     /// The failure a person can act on, if there is one.
     fn worst(self) -> PairFailure {
         let of = |reason| self.0.iter().find(|failure| failure.reason == reason);
-        let telling = [Reason::BadInvitation, Reason::TooOld, Reason::NeedsPro]
+        let telling = [Reason::BadInvitation, Reason::NeedsPro]
             .into_iter()
             .find_map(of);
         telling.cloned().unwrap_or_else(|| {

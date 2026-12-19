@@ -1738,6 +1738,7 @@ fn made_unheard(desk: &mut Desk) -> UnsureStart {
         prompt: Some(wire::PromptInput {
             text: "fix the login".to_owned(),
             attachments: Vec::new(),
+            ..Default::default()
         }),
         ..wire::PromptSubmission::default()
     };

@@ -273,7 +273,7 @@ fn file_name(command: &str) -> String {
 pub(crate) struct Terminals {
     dir: PathBuf,
     install_path: PathBuf,
-    terminals: Mutex<BTreeMap<String, Arc<Terminal>>>,
+    terminals: Mutex<BTreeMap<uuid::Uuid, Arc<Terminal>>>,
     /// Bumped on every change to any terminal: one appearing, one ending,
     /// a summary moving.
     changed: watch::Sender<u64>,
@@ -332,7 +332,7 @@ pub(crate) struct Finished {
 
 /// One terminal, as the daemon knows it.
 pub(crate) struct Terminal {
-    pub id: String,
+    pub id: uuid::Uuid,
     dir: PathBuf,
     /// The workspace's root: the folder it was started in.
     pub root: String,
@@ -379,7 +379,12 @@ impl Terminal {
     /// its process decides. None when the process lives and its answer was
     /// lost, so nobody knows which it did.
     pub async fn close(&self) -> Option<TerminalClosed> {
-        match self.ask(terminal_control_request::Of::Close(true)).await {
+        match self
+            .ask(terminal_control_request::Of::Close(
+                wire::TerminalControlClose {},
+            ))
+            .await
+        {
             Some(answer) => Some(answer.closed()),
             None => (!agent_dir::locked(&self.dir)).then_some(TerminalClosed::Gone),
         }
@@ -389,7 +394,7 @@ impl Terminal {
         &self,
         of: terminal_control_request::Of,
     ) -> Option<oneshot::Receiver<TerminalControlAnswer>> {
-        if matches!(of, terminal_control_request::Of::End(true)) {
+        if matches!(of, terminal_control_request::Of::End(_)) {
             self.ending.store(true, Ordering::Relaxed);
         }
         let (tx, rx) = oneshot::channel();
@@ -433,21 +438,25 @@ impl Terminals {
         };
         for entry in entries.flatten() {
             let dir = entry.path();
-            let Some(id) = dir.file_name().and_then(|n| n.to_str()).map(str::to_owned) else {
+            let Some(folder) = dir.file_name().and_then(|n| n.to_str()).map(str::to_owned) else {
                 continue;
             };
             if !agent_dir::locked(&dir) {
-                tracing::info!(%id, "removing an ended terminal's folder");
+                tracing::info!(id = %folder, "removing an ended terminal's folder");
                 let _ = std::fs::remove_dir_all(&dir);
                 continue;
             }
             match agent_dir::terminal::read_spec(&dir) {
                 Ok(spec) => {
+                    let Ok(id) = uuid::Uuid::from_slice(&spec.id) else {
+                        tracing::warn!(id = %folder, "a running terminal's spec has no valid id");
+                        continue;
+                    };
                     tracing::info!(%id, "dialling a terminal still running");
                     self.adopt(id, dir, spec.root);
                 }
                 Err(error) => {
-                    tracing::warn!(%id, %error, "a running terminal's spec does not read")
+                    tracing::warn!(id = %folder, %error, "a running terminal's spec does not read")
                 }
             }
         }
@@ -455,17 +464,17 @@ impl Terminals {
 
     /// Takes in the terminal in `dir`, whose process runs: dials it from a
     /// task of its own for as long as it lives.
-    fn adopt(&self, id: String, dir: PathBuf, root: String) -> Arc<Terminal> {
+    fn adopt(&self, id: uuid::Uuid, dir: PathBuf, root: String) -> Arc<Terminal> {
         let (requests, rx) = mpsc::unbounded_channel();
         let terminal = Arc::new(Terminal {
-            id: id.clone(),
+            id,
             dir: dir.clone(),
             root,
             made: std::fs::metadata(dir.join(agent_dir::terminal::SPEC))
                 .and_then(|spec| spec.modified())
                 .unwrap_or(std::time::UNIX_EPOCH),
             summary: Mutex::new(TerminalSummary {
-                id: id.clone(),
+                id: id.as_bytes().to_vec(),
                 ..Default::default()
             }),
             requests,
@@ -483,15 +492,15 @@ impl Terminals {
     fn notice_end(&self, terminal: &Terminal, before: &TerminalSummary, now: &TerminalSummary) {
         let started = before.running_since_ms;
         let ended = before.state == TerminalState::Running as i32
-            && started != 0
+            && started > 0
             && (now.state != TerminalState::Running as i32 || now.running_since_ms != started);
         if !ended || now.views > 0 || terminal.ending.load(Ordering::Relaxed) {
             return;
         }
         let now_ms = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |since| since.as_millis() as u64);
-        let duration_ms = now_ms.saturating_sub(started);
+            .map_or(0, |since| since.as_millis() as i64);
+        let duration_ms = now_ms.saturating_sub(started).max(0) as u64;
         if duration_ms < self.push_after.as_millis() as u64 {
             return;
         }
@@ -508,12 +517,12 @@ impl Terminals {
         let _ = self.finished.send(Finished {
             opener,
             push: daemon_core::payload::TerminalFinished {
-                terminal: terminal.id.clone(),
+                terminal: terminal.id.to_string(),
                 command: before.command.clone(),
                 exit_code,
                 duration_ms,
             },
-            started_at_ms: started,
+            started_at_ms: started as u64,
         });
     }
 
@@ -540,11 +549,12 @@ impl Terminals {
     }
 
     /// The terminal `id` of the workspace at `root`.
-    pub(crate) fn get(&self, root: &str, id: &str) -> Option<Arc<Terminal>> {
+    pub(crate) fn get(&self, root: &str, id: &[u8]) -> Option<Arc<Terminal>> {
+        let id = uuid::Uuid::from_slice(id).ok()?;
         self.terminals
             .lock()
             .unwrap()
-            .get(id)
+            .get(&id)
             .filter(|t| t.root == root)
             .cloned()
     }
@@ -556,8 +566,8 @@ impl Terminals {
         root: &str,
         size: Option<TerminalSize>,
     ) -> io::Result<TerminalSummary> {
-        let id = uuid::Uuid::new_v4().simple().to_string()[..12].to_string();
-        let dir = self.dir.join(&id);
+        let id = uuid::Uuid::new_v4();
+        let dir = self.dir.join(&id.simple().to_string()[..12]);
         os::fs::create_private_dir(&self.dir)?;
         os::fs::create_private_dir(&dir)?;
         let spec = TerminalSpec {
@@ -565,6 +575,7 @@ impl Terminals {
             shell: String::new(),
             size,
             scrollback_lines: 0,
+            id: id.as_bytes().to_vec(),
         };
         agent_dir::terminal::write_spec(&dir, &spec)?;
         let child = match spawn(&self.install_path, &dir) {
@@ -650,7 +661,9 @@ impl Terminals {
 
     fn end_blocking(ending: Vec<Arc<Terminal>>) {
         for terminal in &ending {
-            terminal.request(terminal_control_request::Of::End(true));
+            terminal.request(terminal_control_request::Of::End(
+                wire::TerminalControlEnd {},
+            ));
         }
         let deadline = std::time::Instant::now() + END_PATIENCE;
         for terminal in ending {

@@ -1,0 +1,77 @@
+syntax = "proto3";
+
+package amux.v1;
+
+import "amux/v1/terminal.proto";
+import "amux/v1/terminal_service.proto";
+
+// The terminal process's contract with its daemon: the spec file it starts
+// from (`<dir>/spec`), and the control frames on `<dir>/sock`.
+
+// The terminal process's side of its directory: what the daemon writes to
+// start it (`<dir>/spec`).
+message TerminalSpec {
+  // The folder where the shell starts.
+  string root = 1;
+  // The shell to run; empty for the person's login shell.
+  string shell = 2;
+  TerminalSize size = 3;
+  // Lines of scrollback kept.
+  uint32 scrollback_lines = 4;
+  // The terminal's UUID, 16 bytes.
+  bytes id = 5;
+}
+
+// The first frame on a connection to the terminal process's socket.
+message TerminalConnect {
+  oneof of {
+    // The daemon's control connection.
+    TerminalControlHello control = 1;
+    // A view, piped from a client's AttachTerminal call; the rest of the
+    // connection is that call's messages.
+    TerminalOpen view = 2;
+  }
+}
+
+message TerminalControlHello {}
+
+// The daemon's requests on its control connection, each answered by a
+// TerminalControlEvent with the same id.
+message TerminalControlRequest {
+  uint64 id = 1;
+  oneof of {
+    // Ends the terminal.
+    TerminalControlEnd end = 2;
+    string rename = 3;
+    CaptureTerminalRequest capture = 4;
+    // Ends the terminal if it waits at its prompt with no view.
+    TerminalControlClose close = 5;
+  }
+}
+
+message TerminalControlEnd {}
+
+message TerminalControlClose {}
+
+// What the terminal process tells its daemon: its summary on every change,
+// answers to requests, and its end.
+message TerminalControlEvent {
+  oneof of {
+    TerminalSummary summary = 1;
+    TerminalControlAnswer answer = 2;
+    TerminalExited exited = 3;
+  }
+}
+
+message TerminalControlAnswer {
+  uint64 id = 1;
+  // For end: whether the terminal ended.
+  bool ended = 2;
+  // For a capture: the text for the agent, and the card's entry.
+  string text = 3;
+  TerminalCapture capture = 4;
+  // What went wrong, when the request failed.
+  string error = 5;
+  // For close: what it did.
+  TerminalClosed closed = 6;
+}

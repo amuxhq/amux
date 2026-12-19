@@ -378,7 +378,9 @@ async fn the_top_view_sizes_the_terminal() {
     })
     .await;
     // Raising the phone takes it again; the phone leaving gives it back.
-    phone.send(attach_terminal_request::Of::Raise(true)).await;
+    phone
+        .send(attach_terminal_request::Of::Raise(wire::TerminalRaise {}))
+        .await;
     mac.until("the phone's size again", |v| v.size() == (40, 30))
         .await;
     // Leaving the Mac's terminal for the composer beside it takes nothing.
@@ -443,7 +445,8 @@ async fn closing_ends_a_terminal_only_at_its_prompt() {
     .await;
     view.type_text(&format!("{}\r", says.job)).await;
     view.until("the job to start", started).await;
-    view.send(attach_terminal_request::Of::Close(true)).await;
+    view.send(attach_terminal_request::Of::Close(wire::TerminalClose {}))
+        .await;
     view.until_closed().await;
     assert!(
         !term.finished(),
@@ -461,7 +464,9 @@ async fn closing_ends_a_terminal_only_at_its_prompt() {
             v.summary().state == TerminalState::Prompt as i32
         })
         .await;
-    again.send(attach_terminal_request::Of::Close(true)).await;
+    again
+        .send(attach_terminal_request::Of::Close(wire::TerminalClose {}))
+        .await;
     again.until_exited().await;
     term.wait().await;
 }
@@ -509,7 +514,9 @@ async fn the_terminal_outlives_the_daemons_connection() {
         .until_summary(|s| s.name == "build" && s.named)
         .await;
     let answer = control
-        .request(terminal_control_request::Of::End(true))
+        .request(terminal_control_request::Of::End(
+            wire::TerminalControlEnd {},
+        ))
         .await;
     assert!(answer.ended);
     term.wait().await;

@@ -247,3 +247,22 @@ fn time_worked_says_nothing_of_a_price() {
     assert!(rows.iter().all(|row| row.cost_micros.is_none()));
     assert_eq!(rows.iter().map(|row| row.work_ms).sum::<u64>(), 2_000);
 }
+
+#[test]
+fn deleted_agent_keeps_its_title_in_activity() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = Sqlite::open(&dir.path().join("store.sqlite"), OWN).unwrap();
+    let key = AgentKey::new(OWN, b"titled".to_vec());
+    let mut row = AgentRow::new(key.clone(), wire::Kind::Claude, "/repo");
+    row.name = "slug-name".into();
+    row.title = Some("Fix the login bug".into());
+    store.put_agent(&row).unwrap();
+    store
+        .commit(&key, &[(1, used(T, Some(account("a")), "m", 10))], CLOCK)
+        .unwrap();
+    store.delete_agent(&key).unwrap();
+    let (_, agents) = store.activity(&[T, T + STRETCH_MS]).unwrap();
+    assert_eq!(agents.len(), 1);
+    assert_eq!(agents[0].name, "Fix the login bug");
+    assert!(agents[0].deleted);
+}

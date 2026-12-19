@@ -1136,6 +1136,7 @@ impl Install {
                     of: Some(wire::attachment::Of::Image(blob)),
                     ..Default::default()
                 }],
+                experimental: Default::default(),
             })),
         )
         .await?;
@@ -1212,6 +1213,7 @@ impl Install {
             claude(claude_input::Of::Prompt(PromptInput {
                 text: text.into(),
                 attachments: Vec::new(),
+                experimental: Default::default(),
             }))
         };
         let steered = self
@@ -1487,6 +1489,7 @@ impl Install {
                 attachments::PLACEHOLDER
             ),
             attachments: vec![attachment],
+            experimental: Default::default(),
         }
     }
 

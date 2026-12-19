@@ -50,12 +50,24 @@ pub fn segments(dir: &Path) -> io::Result<Vec<u64>> {
     };
     let mut starts = Vec::new();
     for entry in entries {
-        let name = entry?.file_name();
+        let entry = entry?;
+        let name = entry.file_name();
         let Some(name) = name.to_str() else { continue };
-        if !name.is_empty()
-            && name.bytes().all(|byte| byte.is_ascii_digit())
-            && let Ok(start) = name.parse()
-        {
+        if name.is_empty() || !name.bytes().all(|byte| byte.is_ascii_digit()) {
+            continue;
+        }
+        let is_file = match entry.file_type() {
+            Ok(ft) if ft.is_file() => true,
+            Ok(ft) if ft.is_symlink() => match fs::metadata(entry.path()) {
+                Ok(meta) => meta.is_file(),
+                Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+                Err(error) => return Err(error),
+            },
+            Ok(_) => false,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+            Err(error) => return Err(error),
+        };
+        if is_file && let Ok(start) = name.parse() {
             starts.push(start);
         }
     }
@@ -166,7 +178,7 @@ pub fn decode_frame(bytes: &[u8]) -> Frame {
         let Some(&byte) = bytes.get(prefix) else {
             return Frame::Incomplete;
         };
-        if prefix == 10 {
+        if prefix == 9 && byte > 1 {
             return Frame::Corrupt;
         }
         length |= u64::from(byte & 0x7f) << (7 * prefix);
@@ -246,8 +258,15 @@ impl Writer {
     /// ending at the last whole frame, so a later append that succeeds is
     /// not stuck behind a frame that can never complete.
     pub fn append(&mut self, step: &Step) -> io::Result<u64> {
-        if step.encoded_len() == 0 {
+        let encoded = step.encoded_len();
+        if encoded == 0 {
             return Ok(self.offset);
+        }
+        if encoded as u64 > MAX_FRAME_BYTES {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!("journal step of {encoded} bytes exceeds {MAX_FRAME_BYTES}"),
+            ));
         }
         let frame = encode_frame(step);
         if let Err(error) = self.write_frame_bytes(&frame) {

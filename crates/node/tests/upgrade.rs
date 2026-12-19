@@ -25,13 +25,18 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use futures_util::StreamExt as _;
 use node::{Cloud, LanOptions, ProfileRuntime};
 use prost::Message as _;
 use provider_fakes::script::Step;
 use replay_support::replay::{RESUME_CONTINUES, Verdict, replay_facts};
 use support::synthetic::{SyntheticAgent, item, quiet_launch, snapshot, turn_end};
 use support::*;
-use wire::{AskNotice, Notice, Phase, RunWant, ask_notice, notice};
+use wire::installation_service_server::InstallationService as _;
+use wire::{
+    AskNotice, Notice, OnboardingStepId, Phase, RunWant, StepState, answer_onboarding_request,
+    ask_notice, notice,
+};
 
 use crate::support;
 
@@ -80,56 +85,109 @@ async fn a_profile_a_release_wrote_opens_with_its_agent_and_history() {
         return;
     };
     for release in releases {
-        let release = release.unwrap().path();
-        let install = Install::holding(&release);
-        let profile = install.profile_dir();
-        let device_key = node::harness::device_key_path(&profile);
-        let written = std::fs::read(&device_key).expect("the release's device key");
-        the_store_holds_what_the_release_left(&install);
-        let daemon = install.start("upgraded", quiet_launch()).await;
-        let runtime = runtime(&daemon, &install);
-        let listed = daemon.registry().list().expect("the profiles list");
-        let account = listed[0].account.as_ref().expect("the release's account");
-        assert_eq!(
-            (account.subject.as_str(), account.email.as_deref()),
-            (SUBJECT, Some(EMAIL)),
-            "{}'s account",
-            release.display()
-        );
-        assert_eq!(listed[0].cloud, Cloud::SignedOut);
-        let (agent, items) = runtime
-            .read_store(|store| {
-                let agents = store.agents().unwrap();
-                let row = agents.iter().find(|row| row.name == AGENT);
-                let key = &row.expect("the release's agent is listed").agent;
-                (key.agent.clone(), store.last_n(key, 1_000).unwrap())
-            })
-            .await
-            .unwrap();
-        assert!(
-            items.iter().any(|item| item.text == REPLY),
-            "{} lost what its agent said: {items:?}",
-            release.display()
-        );
-        node::harness::load_or_create_device_identity_in(&profile, runtime.host())
-            .expect("the release's device key reads");
-        assert_eq!(
-            std::fs::read(&device_key).unwrap(),
-            written,
-            "the host keeps the identity its peers know it by"
-        );
-        let agent = uuid::Uuid::from_slice(&agent).unwrap();
-        an_agents_directory_reads(&install.agent_dir(agent), agent);
-        // A later build may make different steps of the same facts, so an
-        // old ring need not replay as it was journaled. It has to read, and
-        // to break none of the interpreter's checks.
-        match replay_facts(&profile.join(node::AGENTS)) {
-            Verdict::Holds(_) => {}
-            Verdict::Fails(failing) if failing.property == RESUME_CONTINUES => {}
-            verdict => panic!("{}'s facts: {verdict:?}", release.display()),
-        }
-        daemon.shutdown().await.unwrap();
+        verify_profile_from(&release.unwrap().path()).await;
     }
+}
+
+/// Exercises the fixture writer and reader together on this build so
+/// `upgrade.rs` cannot silently drift while no prior-release fixture exists.
+#[tokio::test(flavor = "multi_thread")]
+async fn this_builds_profile_reopens_under_itself() {
+    let root = tempfile::tempdir().expect("a temp dir");
+    let out = root.path().join("current");
+    write_profile_to(&out).await;
+    verify_profile_from(&out).await;
+}
+
+async fn verify_profile_from(release: &Path) {
+    let install = Install::holding(release);
+    let profile = install.profile_dir();
+    let device_key = node::harness::device_key_path(&profile);
+    let written = std::fs::read(&device_key).expect("the release's device key");
+    let generation: serde_json::Value = serde_json::from_slice(
+        &std::fs::read(install.data_dir.join(node::GENERATION))
+            .expect("the release's generation file"),
+    )
+    .expect("valid generation JSON");
+    assert_eq!(generation["clean"], true, "clean shutdown: {generation}");
+    assert!(
+        generation["counter"].as_u64().unwrap_or(0) > 0,
+        "positive generation counter: {generation}"
+    );
+    assert!(
+        install.data_dir.join("onboarding.json").exists(),
+        "the release's onboarding.json exists"
+    );
+    the_store_holds_what_the_release_left(&install);
+    let daemon = install.start("upgraded", quiet_launch()).await;
+    let runtime = runtime(&daemon, &install);
+    let listed = daemon.registry().list().expect("the profiles list");
+    let account = listed[0].account.as_ref().expect("the release's account");
+    assert_eq!(
+        (account.subject.as_str(), account.email.as_deref()),
+        (SUBJECT, Some(EMAIL)),
+        "{}'s account",
+        release.display()
+    );
+    assert_eq!(listed[0].cloud, Cloud::SignedOut);
+    let mut onboarding = daemon
+        .front_door()
+        .subscribe_onboarding(tonic::Request::new(wire::SubscribeOnboardingRequest {
+            profile_id: install.profile.as_bytes().to_vec(),
+        }))
+        .await
+        .unwrap()
+        .into_inner();
+    let state = onboarding
+        .next()
+        .await
+        .expect("onboarding snapshot")
+        .unwrap()
+        .onboarding
+        .unwrap();
+    let welcome = state
+        .steps
+        .iter()
+        .find(|step| step.id() == OnboardingStepId::Welcome)
+        .expect("welcome step");
+    assert_eq!(
+        welcome.state(),
+        StepState::Done,
+        "onboarding.json kept Welcome confirmed"
+    );
+    drop(onboarding);
+    let (agent, items) = runtime
+        .read_store(|store| {
+            let agents = store.agents().unwrap();
+            let row = agents.iter().find(|row| row.name == AGENT);
+            let key = &row.expect("the release's agent is listed").agent;
+            (key.agent.clone(), store.last_n(key, 1_000).unwrap())
+        })
+        .await
+        .unwrap();
+    assert!(
+        items.iter().any(|item| item.text == REPLY),
+        "{} lost what its agent said: {items:?}",
+        release.display()
+    );
+    node::harness::load_or_create_device_identity_in(&profile, runtime.host())
+        .expect("the release's device key reads");
+    assert_eq!(
+        std::fs::read(&device_key).unwrap(),
+        written,
+        "the host keeps the identity its peers know it by"
+    );
+    let agent = uuid::Uuid::from_slice(&agent).unwrap();
+    an_agents_directory_reads(&install.agent_dir(agent), agent);
+    // A later build may make different steps of the same facts, so an
+    // old ring need not replay as it was journaled. It has to read, and
+    // to break none of the interpreter's checks.
+    match replay_facts(&profile.join(node::AGENTS)) {
+        Verdict::Holds(_) => {}
+        Verdict::Fails(failing) if failing.property == RESUME_CONTINUES => {}
+        verdict => panic!("{}'s facts: {verdict:?}", release.display()),
+    }
+    daemon.shutdown().await.unwrap();
 }
 
 /// Opens the release's store with this build, which runs the migrations it
@@ -145,7 +203,7 @@ fn the_store_holds_what_the_release_left(install: &Install) {
             .unwrap_or_else(|| panic!("the release's {name} is listed"))
     };
     let (keeper, child, asker, afar) = (named(AGENT), named(CHILD), named(ASKER), named(AFAR));
-    assert_eq!(child.parent.as_ref(), Some(&keeper.agent));
+    assert_eq!(child.parent.as_ref(), Some(&afar.agent));
     // Each row names its program, which is what the inventory says of it.
     for row in [keeper, child, asker, afar] {
         assert!(
@@ -162,7 +220,7 @@ fn the_store_holds_what_the_release_left(install: &Install) {
     let [peer] = hosts.as_slice() else {
         panic!("one paired host, not {hosts:?}");
     };
-    assert_eq!(peer.pubkey.len(), 32);
+    assert_eq!(peer.pubkey.len(), core_ring::trust::PUBKEY_LEN);
     let direct: serde_json::Value = serde_json::from_str(&peer.direct).unwrap();
     assert!(
         direct
@@ -175,13 +233,13 @@ fn the_store_holds_what_the_release_left(install: &Install) {
     assert_ne!(afar.agent.host, own);
     assert!(store.host_generation(&peer.host_id).unwrap().is_some());
 
-    // The child's report, waiting for its exited parent.
+    // The child's report, waiting for its parent on the paired host.
     let deliveries = store.deliveries().unwrap();
     let [delivery] = deliveries.as_slice() else {
         panic!("one report waits, not {deliveries:?}");
     };
     assert_eq!(delivery.child_id, child.agent.agent);
-    assert_eq!(delivery.parent, keeper.agent);
+    assert_eq!(delivery.parent, afar.agent);
     match &delivery.end {
         wire::child_report::End::TurnEnded(ended) => assert_eq!(ended.text, REPORT),
         other => panic!("the report is a finished turn, not {other:?}"),
@@ -210,6 +268,57 @@ fn the_store_holds_what_the_release_left(install: &Install) {
         .unwrap()
         .expect("the release's draft");
     assert_eq!(wire::Draft::decode(draft.as_slice()).unwrap().text, DRAFT);
+
+    let accounts = store.accounts().unwrap();
+    assert!(
+        accounts
+            .iter()
+            .any(|row| row.provider == "claude" && row.account.email == EMAIL),
+        "the release's provider account: {accounts:?}"
+    );
+    let (used, used_by) = store.activity(&[0, 4_102_444_800_000]).unwrap();
+    assert!(
+        used.iter()
+            .any(|row| row.agent == child.agent.agent && row.input_tokens == 1_200),
+        "the release's activity rows: {used:?}"
+    );
+    assert!(
+        used_by.iter().any(|row| row.agent == child.agent.agent),
+        "the release's activity agents: {used_by:?}"
+    );
+    let known = store.known_devices().unwrap();
+    assert!(
+        known
+            .iter()
+            .any(|row| row.name == "old-phone" && row.ignored),
+        "the release's known devices: {known:?}"
+    );
+    let intros = store.introductions().unwrap();
+    assert!(
+        intros.iter().any(|row| row.told == peer.host_id),
+        "the release's introductions: {intros:?}"
+    );
+    let host_providers = store.host_providers().unwrap();
+    assert!(
+        host_providers.contains_key(&peer.host_id),
+        "the release's cached host providers: {host_providers:?}"
+    );
+    let review = store
+        .review(&keeper.agent.agent)
+        .unwrap()
+        .expect("the release's review");
+    assert_eq!(review.base_branch, "main");
+    assert_eq!(review.snapshots.len(), 1);
+    assert_eq!(review.comments.len(), 1);
+    assert_eq!(review.rounds.len(), 1);
+    assert_eq!(
+        review.read_files.get("src/lib.rs").map(String::as_str),
+        Some("deadbeef")
+    );
+    assert!(
+        keeper.review.is_some(),
+        "the release's agent review summary"
+    );
 }
 
 /// What an agent's next incarnation starts from: its spec, the journal it
@@ -264,6 +373,10 @@ async fn write_this_releases_profile() {
         .unwrap_or_else(|| node::version().to_owned());
     let out = fixtures().join(version);
     assert!(!out.exists(), "{} already exists", out.display());
+    write_profile_to(&out).await;
+}
+
+async fn write_profile_to(out: &Path) {
     let install = Install::new();
 
     // An agent runs a turn and is stopped.
@@ -295,25 +408,29 @@ async fn write_this_releases_profile() {
     drop(runtime);
     daemon.shutdown().await.unwrap();
 
-    // While no daemon runs, a child of that agent finishes a turn, and
-    // another agent starts.
-    let mut child = SyntheticAgent::new(&install, CHILD, SEGMENTS);
-    child.parent = Some(keeper.clone());
-    child.register(&install);
-    child.append(&snapshot(Phase::Working, &[], 2_000));
-    child.append(&item("last", REPORT));
-    child.append(&turn_end(1, "last"));
-    let mut asker = SyntheticAgent::new(&install, ASKER, SEGMENTS);
-    asker.register(&install);
-    asker.go_live();
-
     // A second machine, with an agent of its own.
     let peer = Install::new();
-    SyntheticAgent::new(&peer, AFAR, SEGMENTS).register(&peer);
+    let afar = SyntheticAgent::new(&peer, AFAR, SEGMENTS);
+    afar.register(&peer);
     let mut options = peer.options("peer", quiet_launch());
     options.edge = lan();
     let peer_daemon = node::start(options, None).await.unwrap();
     let peer_edge = support::runtime(&peer_daemon, &peer).edge().unwrap();
+    let afar_key = store::AgentKey::new(
+        peer_edge.host_id().as_bytes().to_vec(),
+        afar.id.as_bytes().to_vec(),
+    );
+
+    // While no daemon runs, a child of the peer's agent starts working, and
+    // another agent starts.
+    let mut child = SyntheticAgent::new(&install, CHILD, SEGMENTS);
+    child.parent = Some(afar_key);
+    child.register(&install);
+    child.go_live();
+    child.append(&snapshot(Phase::Working, &[], 2_000));
+    let mut asker = SyntheticAgent::new(&install, ASKER, SEGMENTS);
+    asker.register(&install);
+    asker.go_live();
 
     // The release's daemon again, on the network and slow to notify.
     let mut launch = quiet_launch();
@@ -352,7 +469,31 @@ async fn write_this_releases_profile() {
     })
     .await;
 
-    // The child's report waits: its parent has exited.
+    // Take the peer offline so the child's finished turn stays waiting in the
+    // deliveries outbox for its unreachable parent.
+    drop(peer_edge);
+    peer_daemon.shutdown().await.unwrap();
+    child.append(&item("last", REPORT));
+    let mut finished = turn_end(1, "last");
+    finished.usage = Some(wire::UsageReport {
+        at_ms: agent_dir::Clock::now_ms(&agent_dir::SystemClock),
+        account: Some(wire::ProviderAccount {
+            email: EMAIL.to_owned(),
+            ..Default::default()
+        }),
+        limits: None,
+        spent: vec![wire::Spent {
+            model: "claude-sonnet".to_owned(),
+            input_tokens: 1_200,
+            output_tokens: 300,
+            ..Default::default()
+        }],
+        work_ms: 500,
+    });
+    child.append(&finished);
+    child.nudge().await;
+
+    // The child's report waits: its parent's host is offline.
     until_store(&runtime, "the child's report to wait", |store| {
         store.deliveries().unwrap().len() == 1
     })
@@ -398,11 +539,21 @@ async fn write_this_releases_profile() {
     })
     .await;
 
+    daemon
+        .front_door()
+        .answer_onboarding(tonic::Request::new(wire::AnswerOnboardingRequest {
+            profile_id: install.profile.as_bytes().to_vec(),
+            answer: Some(answer_onboarding_request::Answer::Done(
+                OnboardingStepId::Welcome as i32,
+            )),
+        }))
+        .await
+        .unwrap();
+
     let closing = Arc::downgrade(&runtime);
-    drop((edge, runtime, peer_edge));
+    drop((edge, runtime));
     daemon.shutdown().await.unwrap();
-    peer_daemon.shutdown().await.unwrap();
-    drop(asker);
+    drop((child, asker));
     // The store is closed, and its log folded into its file, once the last
     // task holding the profile has ended.
     until("the release's daemon to let go of its store", || {
@@ -416,11 +567,94 @@ async fn write_this_releases_profile() {
     })
     .await
     .unwrap();
+    // Populate tables that need no live peer choreography (remembered device,
+    // queued introduction, cached peer providers, and a review with its
+    // snapshot, comment and round).
+    {
+        let mut store = install.store();
+        let remembered = vec![0xAA; 16];
+        store
+            .put_known_device(&store::KnownDevice {
+                host_id: remembered.clone(),
+                name: "old-phone".to_owned(),
+                platform: wire::Platform::Ios as i32,
+                ignored: true,
+            })
+            .unwrap();
+        store
+            .put_introduction(&store::Introduction {
+                told: peer_id.clone(),
+                about: remembered,
+                forget: false,
+                stored: None,
+                unpaired_at_ms: None,
+            })
+            .unwrap();
+        store
+            .put_host_providers(&peer_id, &wire::HostEntry::default().encode_to_vec())
+            .unwrap();
+        let review_id = vec![0xBB; 16];
+        store
+            .write_review(&keeper, |review| -> Result<(), store::StoreError> {
+                review.begin(&review_id, "main", "0000000", "/repo/.git", 4_000)?;
+                review.add_snapshot(
+                    &review_id,
+                    &store::reviews::Taken {
+                        commit: "1111111".to_owned(),
+                        base_commit: "0000000".to_owned(),
+                        base_name: "main".to_owned(),
+                        bases: vec!["0000000".to_owned()],
+                        taken_ms: 4_100,
+                        omitted: Vec::new(),
+                        merging: false,
+                    },
+                )?;
+                review.put_comment(
+                    &review_id,
+                    &store::reviews::Comment {
+                        id: vec![0xCC; 16],
+                        anchor: store::reviews::Anchor {
+                            commit: "1111111".to_owned(),
+                            path: "src/lib.rs".to_owned(),
+                            start: 1,
+                            end: 2,
+                        },
+                        text: "Looks good.".to_owned(),
+                        snippet: Vec::new(),
+                        scope: Vec::new(),
+                        round: Some(1),
+                        revision: 1,
+                        sent_revision: Some(1),
+                        updated_ms: 4_200,
+                    },
+                )?;
+                review.add_round(
+                    &review_id,
+                    &store::reviews::Round {
+                        n: 1,
+                        snapshot: "1111111".to_owned(),
+                        base_commit: "0000000".to_owned(),
+                        input_id: b"round-1".to_vec(),
+                        sent_ms: 4_300,
+                    },
+                )?;
+                review.mark_file(&review_id, "src/lib.rs", Some("deadbeef"))?;
+                review.set_row(Some(&wire::AgentReview {
+                    review_id: review_id.clone(),
+                    drafts: 0,
+                    counter: 1,
+                    moved: false,
+                }))?;
+                Ok(())
+            })
+            .unwrap();
+        store.flush_to_drive().unwrap();
+    }
     // Signed in once and signed out since: tied to its account, dialling
     // nothing.
     node::harness::write_signed_out_account(&install.profile_dir(), SERVICE, SUBJECT, EMAIL)
         .unwrap();
-    copy_files(&install.data_dir, &out);
+    copy_files(&install.data_dir, out);
 }
 
 /// Waits until the profile's store answers `holds`.

@@ -395,6 +395,7 @@ impl Message {
         wire::PromptInput {
             attachments: self.attachments(&words),
             text: words.text,
+            experimental: Default::default(),
         }
     }
 

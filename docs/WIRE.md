@@ -20,6 +20,10 @@ different versions talking. Host-to-host links, pairing and the relay are in
 | [`review_service.proto`](../proto/amux/v1/review_service.proto) | `ReviewService`: the files an agent changed against a base, and a person's review of them |
 | [`review.proto`](../proto/amux/v1/review.proto) | What an agent's row and a sent message say of its review |
 | [`file_service.proto`](../proto/amux/v1/file_service.proto) | `FileService`: a host's folders, a repository's files, the text in them and one file whole, for a person to look through |
+| [`terminal.proto`](../proto/amux/v1/terminal.proto) | Terminal summaries, screen frames, inputs and views |
+| [`terminal_service.proto`](../proto/amux/v1/terminal_service.proto) | `TerminalService`: listing, creating, attaching to, capturing and ending shells on a host |
+| [`terminal_process.proto`](../proto/amux/v1/terminal_process.proto) | The terminal process's spec and daemon↔terminal IPC frames |
+| [`tunnel_service.proto`](../proto/amux/v1/tunnel_service.proto) | `TunnelService`: TCP tunnels to ports on a paired host |
 | [`peer_service.proto`](../proto/amux/v1/peer_service.proto) | `PeerService`: what a paired daemon asks for itself, the feeds of its copy and a child's report |
 | [`caller.proto`](../proto/amux/v1/caller.proto) | `Caller`: who a call carried to another host is for |
 | [`session.proto`](../proto/amux/v1/session.proto) | What a conversation is streamed and driven with: `SessionEvent`, `Input` and `SendInputResponse`, the composer's `Draft` |
@@ -48,7 +52,7 @@ to show something, ask your node; to do something, address the owner.
   or not any other host can be reached, so a client never needs to know where
   an agent lives to read it. They are never served on a link.
 - **Host services** (`AgentService`, `HostService`, `ReviewService`,
-  `FileService`) are answered by the host a call is addressed to, for what
+  `FileService`, `TerminalService`, `TunnelService`) are answered by the host a call is addressed to, for what
   that host owns: only an agent's own host acts on it, makes an agent, or
   says what it offers. A call addressed to the node itself goes no further.
 - **The peer service** (`PeerService`) answers a paired daemon asking for
@@ -326,7 +330,14 @@ message CreateAgentRequest {
   bool new_workspace = 8;
   bool remember_model = 9;
   bool remember_effort = 10;
-  bool fork = 11;
+  bool remember_permission = 11;
+  bool fork = 12;
+  oneof continue_from {
+    string session = 13;
+    Empty newest_session = 14;
+  }
+  bool top_level = 15;
+  map<string, bytes> experimental = 1000;
 }
 
 message AgentSettings {
@@ -336,7 +347,12 @@ message AgentSettings {
   optional string mode = 4;
 }
 
-message PromptSubmission { bytes input_id = 1; PromptInput prompt = 2; map<string, bytes> experimental = 1000; }
+message PromptSubmission {
+  bytes input_id = 1;
+  PromptInput prompt = 2;
+  bool continuation = 3;
+  map<string, bytes> experimental = 1000;
+}
 message ResumeAgentRequest { bytes agent_id = 1; optional PromptSubmission initial_prompt = 2; }
 ```
 
@@ -1331,14 +1347,13 @@ its words followed by its own. The `Boundary` that ends an incarnation in the
 journal carries the same `IncarnationEnd`, and so does the `DiedNotice` a
 notification says it with.
 
-An agent the machine restarted under in its turn is resumed, under the
-`suspension` experiment, with a prompt saying so, which nobody sent: its
-`PromptSubmission` carries the experiment's continuation entry in its
-`experimental` map, and the interpreter carries it to the prompt's item
-(`Prompt.experimental`) and its queue entry (`QueuedInput.experimental`). Only
-a daemon writes it, on the resume's bootstrap. A client draws that prompt's item
-as a line saying the agent carried on after the restart, and offers no
-withdraw or send-now for it in the queue.
+An agent the machine restarted under in its turn is resumed with a prompt
+saying so, which nobody sent: its `PromptSubmission` sets `continuation = true`,
+and the interpreter carries it to the prompt's item (`Prompt.continuation`) and
+its queue entry (`QueuedInput.continuation`). Only a daemon writes it, on the
+resume's bootstrap. A client draws that prompt's item as a line saying the
+agent carried on after the restart, and offers no withdraw or send-now for it
+in the queue.
 
 `HostEntry` carries the host's own word (its `Host`: name, version, platform,
 capabilities and whether it is signed in), its `generation`, which changes
@@ -1470,7 +1485,7 @@ the stores, journals and profiles a build before it left.
 `just proto-compat`, which CI runs, lints the schemas with buf's `STANDARD`
 rules and checks them against the newest release tag at or after 0.11.0 (until
 that tag exists there is nothing to check against) with its `PACKAGE` rules, which `buf.yaml` changes in one way: a field or enum value
-may go if its number stays `reserved`. `just proto-compat <ref>` checks against
+may go if both its number and its name stay `reserved`. `just proto-compat <ref>` checks against
 any other ref.
 
 A change that cannot be made this way, or a sweeping clean-up, is the next
@@ -1495,8 +1510,8 @@ To add to the protocol:
    reader saw the field, and the recipient's host builds a message's
    envelope from the request, so a new envelope field is lost at an older
    host; meaning that must survive goes in the per-kind body.
-4. Run `just proto-compat`. To take something away, delete it and leave its
-   number `reserved`; the name is never reused either.
+4. Run `just proto-compat`. To take something away, delete it and leave both
+   its number and its name `reserved`.
 5. Update this page and, when a client would notice,
    [build a client](guide/build/build-a-client.md).
 
@@ -1561,8 +1576,10 @@ none of the promises above:
   `crates/wire/src/lib.rs`.
 - **They travel in an `experimental` map.** An amux.v1 message an
   experiment extends carries, once and for good, `map<string, bytes>
-  experimental = 1000`. `Agent`, `HostEntry`, `Snapshot`, `AgentSpec` and
-  `Attachment` do now; `Host` gets one when an experiment first needs it.
+  experimental = 1000`. `Agent`, `HostEntry`, `Snapshot`, `AgentSpec`,
+  `Attachment`, `CreateAgentRequest`, `DeleteAgentRequest`, `Prompt`,
+  `PromptInput`, `PromptSubmission` and `QueuedInput` do now; `Host` gets one
+  when an experiment first needs it.
   Each entry is keyed by an experiment's version (for example `sample/1`) and
   holds an encoded `amux.experimental` message. Its values are bytes because a
   file in the buf module cannot import one outside it, and bytes keep buf from

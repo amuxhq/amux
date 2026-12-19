@@ -160,6 +160,7 @@ async fn a_persons_prompts_and_answers_count_and_keys_do_not() {
     let prompt = claude(claude_input::Of::Prompt(PromptInput {
         text: "a prompt the analytics never carries".into(),
         attachments: Vec::new(),
+        experimental: Default::default(),
     }));
     person
         .send_input(send(&worker, prompt.clone()))

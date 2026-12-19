@@ -1262,9 +1262,9 @@ async fn an_ask_the_agent_process_does_not_know_is_refused_in_words() {
         let answer = agent_dir::agent_sock::ask(&mcp.dir, &ask).await.unwrap();
         assert_eq!(
             answer.of,
-            Some(wire::agent_answer::Of::Refused(
-                agent_dir::agent_sock::UNKNOWN_ASK.to_owned()
-            ))
+            Some(wire::agent_answer::Of::Refused(wire::AgentRefused {
+                message: agent_dir::agent_sock::UNKNOWN_ASK.to_owned(),
+            }))
         );
     }
     assert!(mcp.spawns.lock().unwrap().is_empty());

@@ -76,7 +76,7 @@ impl View {
         client: &mut wire::terminal_service_client::TerminalServiceClient<T>,
         folder: &str,
         agent: Option<&[u8]>,
-        terminal: &str,
+        terminal: &[u8],
         size: (u32, u32),
         device: &str,
     ) -> View
@@ -91,7 +91,7 @@ impl View {
             of: Some(attach_terminal_request::Of::Open(TerminalOpen {
                 folder: folder.to_owned(),
                 agent_id: agent.map(|id| id.to_vec()),
-                terminal_id: terminal.into(),
+                terminal_id: terminal.to_vec(),
                 size: Some(TerminalSize {
                     cols: size.0,
                     rows: size.1,
@@ -748,7 +748,7 @@ async fn a_capture_is_an_attachment() {
             agent_id: agent.id.as_bytes().to_vec(),
             terminal_id: id.clone(),
             what: Some(match rows {
-                None => capture_terminal_request::What::Screen(true),
+                None => capture_terminal_request::What::Screen(wire::CaptureScreen {}),
                 Some((first, last)) => {
                     capture_terminal_request::What::Rows(TerminalRowRange { first, last })
                 }
@@ -1016,7 +1016,7 @@ async fn run_and_leave(
     client: &mut Client,
     folder: &str,
     agent: Option<&[u8]>,
-    terminal: &str,
+    terminal: &[u8],
     command: &str,
     watched: bool,
 ) {
@@ -1119,7 +1119,7 @@ async fn a_long_command_nobody_watched_is_pushed() {
     assert_eq!(push.recipients.len(), 1);
     assert_eq!(push.recipients[0].host_id, PHONE.to_vec());
     let finished = push.terminal.as_ref().expect("a terminal's push");
-    assert_eq!(finished.terminal, terminal.id);
+    assert_eq!(finished.terminal, wire::format_uuid(&terminal.id).unwrap());
     assert_eq!(finished.command, "sleep 3; false");
     assert_eq!(finished.exit_code, Some(1));
     assert!(
@@ -1208,7 +1208,14 @@ async fn a_deleted_profiles_terminals_end() {
             .terminal
             .unwrap()
     };
-    let dir = install.profile_dir().join("terminals").join(&terminal.id);
+    let dir_name = uuid::Uuid::from_slice(&terminal.id)
+        .unwrap()
+        .simple()
+        .to_string();
+    let dir = install
+        .profile_dir()
+        .join("terminals")
+        .join(&dir_name[..12]);
     let pid: u32 = std::fs::read_to_string(dir.join("lock"))
         .unwrap()
         .trim()

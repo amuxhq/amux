@@ -45,7 +45,7 @@ pub(crate) struct Shells {
 /// One terminal: its core, and what the core's driver would hold.
 struct Running {
     at: usize,
-    id: String,
+    id: Vec<u8>,
     root: String,
     core: TerminalCore,
     /// How many connections it has had.
@@ -192,7 +192,10 @@ impl Shells {
             shell.at == at && !shell.over && root.is_none_or(|root| shell.root == root)
         };
         for shell in self.all.iter_mut().filter(ends) {
-            shell.asked(now, terminal_control_request::Of::End(true));
+            shell.asked(
+                now,
+                terminal_control_request::Of::End(wire::TerminalControlEnd {}),
+            );
         }
     }
 }
@@ -209,12 +212,13 @@ impl Inside {
             return Err(why.clone());
         }
         let now = self.now();
-        let id = interpret::to_hex(&self.rng.bytes::<6>());
+        let id = self.rng.bytes::<16>().to_vec();
         let spec = TerminalSpec {
             root: root.to_owned(),
             shell: "/bin/zsh".to_owned(),
             size,
             scrollback_lines: 0,
+            id: id.clone(),
         };
         let began = Now {
             ms: now as u64,
@@ -250,7 +254,7 @@ impl Inside {
 // --- the calls ----------------------------------------------------------------
 
 /// Which of the world's terminals a call names.
-fn named(here: &Here, asked: &Asked, id: &str) -> Result<usize, wire::Error> {
+fn named(here: &Here, asked: &Asked, id: &[u8]) -> Result<usize, wire::Error> {
     let found = here.look(|inside| {
         let mut of = inside.terminals.of(here.at, &asked.root);
         of.find(|(_, shell)| shell.id == id).map(|(nth, _)| nth)
@@ -310,14 +314,14 @@ async fn changed(here: &Here, who: &Caller, request: Request) -> Result<Response
         Request::EndTerminal(of) => {
             let asked = terminals::asked(here, who, &of.folder, None).await?;
             let nth = named(here, &asked, &of.terminal_id)?;
-            let ended = control(here, nth, Of::End(true)).ended;
+            let ended = control(here, nth, Of::End(wire::TerminalControlEnd {})).ended;
             let ended = EndTerminalResponse { ended };
             Response::EndTerminal(Box::new(ended))
         }
         Request::CloseTerminal(of) => {
             let asked = terminals::asked(here, who, &of.folder, None).await?;
             let closed = match named(here, &asked, &of.terminal_id) {
-                Ok(nth) => control(here, nth, Of::Close(true)).closed(),
+                Ok(nth) => control(here, nth, Of::Close(wire::TerminalControlClose {})).closed(),
                 Err(_) => TerminalClosed::Gone,
             };
             let closed = CloseTerminalResponse {
@@ -566,7 +570,7 @@ impl Terminal {
 
     /// The host's name for it.
     pub fn id(&self) -> String {
-        self.with(|_, shell| shell.id.clone())
+        self.with(|_, shell| wire::format_uuid(&shell.id).unwrap_or_default())
     }
 
     /// Output: what the shell or what it runs prints.

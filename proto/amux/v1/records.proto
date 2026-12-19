@@ -166,6 +166,9 @@ message Step {
   // What the step learned of the agent's provider account and what its work
   // used, its provider subagents' included.
   optional UsageReport usage = 10;
+  // Used as unknown-field padding by `journal::encode_frame_exact` to keep
+  // redacted journal frames at their original offsets.
+  reserved 2047;
 }
 
 // One provider subagent's part of a step, filed under the subagent's own
@@ -199,7 +202,7 @@ message NativeStart {
   string provider_child_id = 1;
   // The provider's description of the subagent, which becomes the row's
   // title; empty when the provider gave none.
-  string title = 4;
+  string title = 2;
 }
 
 message IncarnationEnd {
@@ -482,12 +485,12 @@ message AskNotice {
     QuestionWant question = 5;
     PlanWant plan = 6;
     OtherWant other = 7;
-    AccessWant access = 10;
+    AccessWant access = 8;
   }
   // The provider's reason, when it gave one.
-  string why = 8;
+  string why = 9;
   // How many other asks are open.
-  uint32 more = 9;
+  uint32 more = 10;
 }
 
 message RunWant {
@@ -532,9 +535,13 @@ message BlockedNotice {
   oneof why {
     Empty signed_out = 1;
     UsageBlock usage = 2;
-    // The provider's words.
-    string failed = 3;
+    BlockedFailed failed = 3;
   }
+}
+
+message BlockedFailed {
+  // The provider's words.
+  string message = 1;
 }
 
 message UsageBlock {

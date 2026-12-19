@@ -13,41 +13,25 @@ mod uniffi_bridge;
 pub use uniffi_bridge::{BlobRefView, ByteKey, SaidData, WantsData};
 
 /// A sized client and server constructor for each service that carries
-/// attachments: every message may be as large as the largest attachment.
-/// The generic form builds its client on any service from a request to a
-/// response, so a caller in the same process as its node calls the router
-/// with no socket between them.
+/// large payloads (attachments, dumps, reports): every message may be as
+/// large as [`CHANNEL_MESSAGE_SIZE_LIMIT`]. The client builds on any service
+/// from a request to a response, so a caller in the same process as its node
+/// calls the router with no socket between them.
 macro_rules! sized_service {
     ($client_fn:ident, $server_fn:ident, $client_mod:ident, $client:ident, $server_mod:ident, $server:ident, $service:ident) => {
-        #[cfg(feature = "grpc")]
-        pub fn $client_fn(
-            channel: tonic::transport::Channel,
-        ) -> $client_mod::$client<tonic::transport::Channel> {
-            $client_mod::$client::new(channel)
-                .max_decoding_message_size($crate::CHANNEL_MESSAGE_SIZE_LIMIT)
-                .max_encoding_message_size($crate::CHANNEL_MESSAGE_SIZE_LIMIT)
-        }
-
-        sized_service!(@server $server_fn, $server_mod, $server, $service);
-    };
-    (generic $client_fn:ident, $server_fn:ident, $client_mod:ident, $client:ident, $server_mod:ident, $server:ident, $service:ident) => {
         #[cfg(feature = "grpc")]
         pub fn $client_fn<T>(inner: T) -> $client_mod::$client<T>
         where
             T: tonic::client::GrpcService<tonic::body::Body>,
             T::Error: Into<tonic::codegen::StdError>,
             T::ResponseBody: tonic::codegen::Body<Data = tonic::codegen::Bytes> + Send + 'static,
-            <T::ResponseBody as tonic::codegen::Body>::Error:
-                Into<tonic::codegen::StdError> + Send,
+            <T::ResponseBody as tonic::codegen::Body>::Error: Into<tonic::codegen::StdError> + Send,
         {
             $client_mod::$client::new(inner)
                 .max_decoding_message_size($crate::CHANNEL_MESSAGE_SIZE_LIMIT)
                 .max_encoding_message_size($crate::CHANNEL_MESSAGE_SIZE_LIMIT)
         }
 
-        sized_service!(@server $server_fn, $server_mod, $server, $service);
-    };
-    (@server $server_fn:ident, $server_mod:ident, $server:ident, $service:ident) => {
         #[cfg(feature = "grpc")]
         pub fn $server_fn<T>(service: T) -> $server_mod::$server<T>
         where
@@ -66,7 +50,7 @@ pub mod amux {
         include!("generated/amux.v1.rs");
 
         sized_service!(
-            generic inventory_service_client,
+            inventory_service_client,
             inventory_service_server,
             inventory_service_client,
             InventoryServiceClient,
@@ -75,7 +59,7 @@ pub mod amux {
             InventoryService
         );
         sized_service!(
-            generic session_service_client,
+            session_service_client,
             session_service_server,
             session_service_client,
             SessionServiceClient,
@@ -84,7 +68,7 @@ pub mod amux {
             SessionService
         );
         sized_service!(
-            generic draft_service_client,
+            draft_service_client,
             draft_service_server,
             draft_service_client,
             DraftServiceClient,
@@ -93,7 +77,7 @@ pub mod amux {
             DraftService
         );
         sized_service!(
-            generic agent_service_client,
+            agent_service_client,
             agent_service_server,
             agent_service_client,
             AgentServiceClient,
@@ -102,7 +86,7 @@ pub mod amux {
             AgentService
         );
         sized_service!(
-            generic host_service_client,
+            host_service_client,
             host_service_server,
             host_service_client,
             HostServiceClient,
@@ -111,7 +95,7 @@ pub mod amux {
             HostService
         );
         sized_service!(
-            generic review_service_client,
+            review_service_client,
             review_service_server,
             review_service_client,
             ReviewServiceClient,
@@ -120,7 +104,7 @@ pub mod amux {
             ReviewService
         );
         sized_service!(
-            generic file_service_client,
+            file_service_client,
             file_service_server,
             file_service_client,
             FileServiceClient,
@@ -129,7 +113,7 @@ pub mod amux {
             FileService
         );
         sized_service!(
-            generic terminal_service_client,
+            terminal_service_client,
             terminal_service_server,
             terminal_service_client,
             TerminalServiceClient,
@@ -138,7 +122,7 @@ pub mod amux {
             TerminalService
         );
         sized_service!(
-            generic tunnel_service_client,
+            tunnel_service_client,
             tunnel_service_server,
             tunnel_service_client,
             TunnelServiceClient,
@@ -147,13 +131,22 @@ pub mod amux {
             TunnelService
         );
         sized_service!(
-            generic peer_service_client,
+            peer_service_client,
             peer_service_server,
             peer_service_client,
             PeerServiceClient,
             peer_service_server,
             PeerServiceServer,
             PeerService
+        );
+        sized_service!(
+            profile_admin_service_client,
+            profile_admin_service_server,
+            profile_admin_service_client,
+            ProfileAdminServiceClient,
+            profile_admin_service_server,
+            ProfileAdminServiceServer,
+            ProfileAdminService
         );
     }
 
@@ -220,7 +213,7 @@ mod pinned;
 mod said;
 mod usage;
 pub use amux::v1::*;
-pub use authority::{authority, host_of_authority};
+pub use authority::{authority, format_uuid, host_of_authority, parse_uuid};
 pub use caller_header::CallerHeaderError;
 pub use host_name::{HostName, HostNameError, MAX_HOST_NAME_CHARS};
 /// An error's code, gRPC's own.

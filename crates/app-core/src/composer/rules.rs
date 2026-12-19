@@ -676,7 +676,9 @@ impl Composer {
                 if let Some(first) = with {
                     cx.discard(chat, first.id);
                     if first.typed.is_none() {
-                        let PromptInput { text, attachments } = &first.prompt;
+                        let PromptInput {
+                            text, attachments, ..
+                        } = &first.prompt;
                         self.message.put_back(text, attachments);
                     }
                 }
@@ -971,6 +973,7 @@ fn unconfirmed(chat: &ChatId, id: &[u8], told: &Told) -> Option<PromptInput> {
             Some(PromptInput {
                 text: text.clone(),
                 attachments: attachments.clone(),
+                experimental: Default::default(),
             })
         }
         _ => None,

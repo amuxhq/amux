@@ -38,13 +38,14 @@ impl World {
     fn new() -> World {
         let now = Now { ms: 0, unix_ms: 0 };
         let spec = TerminalSpec {
+            id: b"t".to_vec(),
             root: "/code".into(),
             shell: "/bin/sh".into(),
             size: size(80, 24),
             scrollback_lines: 0,
         };
         World {
-            core: TerminalCore::new(now, "t".into(), spec, Timing::default()).unwrap(),
+            core: TerminalCore::new(now, b"t".to_vec(), spec, Timing::default()).unwrap(),
             ms: 0,
             views: BTreeMap::new(),
             daemon: Vec::new(),
@@ -139,7 +140,9 @@ impl World {
             DAEMON,
             TerminalControlRequest {
                 id,
-                of: Some(terminal_control_request::Of::Close(true)),
+                of: Some(terminal_control_request::Of::Close(
+                    wire::TerminalControlClose {},
+                )),
             },
         ));
     }
@@ -186,7 +189,8 @@ fn text_of(frame: &TerminalFrame) -> Vec<String> {
     frame.rows.iter().map(grid::row_text).collect()
 }
 
-const CLOSE: attach_terminal_request::Of = attach_terminal_request::Of::Close(true);
+const CLOSE: attach_terminal_request::Of =
+    attach_terminal_request::Of::Close(wire::TerminalClose {});
 
 // ---- closing ---------------------------------------------------------------
 

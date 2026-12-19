@@ -811,7 +811,7 @@ impl Rows<'_> {
     }
 
     /// Removes the row, its items and turns, its deliveries and its
-    /// notifications.
+    /// notifications (and, for an own agent, its review and draft).
     pub(crate) fn remove_agent(&self, agent: &AgentKey) -> Result<(), StoreError> {
         self.conn
             .prepare_cached("DELETE FROM items WHERE origin_host = ?1 AND agent_id = ?2")?
@@ -822,13 +822,15 @@ impl Rows<'_> {
         self.conn
             .prepare_cached("DELETE FROM agents WHERE origin_host = ?1 AND agent_id = ?2")?
             .execute(params![agent.host, agent.agent])?;
-        self.conn
-            .prepare_cached("DELETE FROM deliveries WHERE child_id = ?1")?
-            .execute(params![agent.agent])?;
         if self.is_own(agent) {
+            self.conn
+                .prepare_cached("DELETE FROM deliveries WHERE child_id = ?1")?
+                .execute(params![agent.agent])?;
             crate::reviews::remove_agent(self, &agent.agent)?;
+            self.delete_draft(&agent.agent)?;
+            self.remove_notifications(&agent.agent)?;
         }
-        self.remove_notifications(&agent.agent)
+        Ok(())
     }
 
     /// The incarnation an own agent's current run began at.
@@ -913,7 +915,7 @@ impl Rows<'_> {
                 sql.push('?');
             }
             sql.push(')');
-            let mut statement = self.conn.prepare_cached(&sql)?;
+            let mut statement = self.conn.prepare(&sql)?;
             let mut args: Vec<&dyn rusqlite::ToSql> = Vec::with_capacity(2 + chunk.len());
             args.push(&agent.host);
             args.push(&agent.agent);
@@ -1816,8 +1818,11 @@ impl Rows<'_> {
     pub(crate) fn put_introduction(&self, row: &Introduction) -> Result<(), StoreError> {
         self.conn
             .prepare_cached(
-                "INSERT OR REPLACE INTO introductions \
-                 (told, about, forget, stored, unpaired_at_ms) VALUES (?1, ?2, ?3, ?4, ?5)",
+                "INSERT INTO introductions \
+                 (told, about, forget, stored, unpaired_at_ms) VALUES (?1, ?2, ?3, ?4, ?5) \
+                 ON CONFLICT (told, about) DO UPDATE SET \
+                 forget = excluded.forget, stored = excluded.stored, \
+                 unpaired_at_ms = excluded.unpaired_at_ms",
             )?
             .execute(params![
                 row.told,
@@ -1881,7 +1886,9 @@ impl Rows<'_> {
         self.conn
             .prepare_cached(
                 "INSERT INTO known_devices (host_id, name, platform, ignored) \
-                 SELECT host_id, name, platform, 0 FROM trusted_hosts WHERE host_id = ?1",
+                 SELECT host_id, name, platform, 0 FROM trusted_hosts WHERE host_id = ?1 \
+                 ON CONFLICT (host_id) DO UPDATE SET \
+                 name = excluded.name, platform = excluded.platform, ignored = 0",
             )?
             .execute(params![host])?;
         self.conn
@@ -2171,7 +2178,7 @@ impl Rows<'_> {
             for key in keep {
                 args.push(key);
             }
-            let removed = self.conn.prepare_cached(&sql)?.execute(args.as_slice())?;
+            let removed = self.conn.prepare(&sql)?.execute(args.as_slice())?;
             return Ok(removed as u64);
         }
         // Fallback for abnormally huge keep lists: fetch ONLY keys, never blobs.

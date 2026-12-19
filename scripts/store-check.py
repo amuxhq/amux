@@ -7,10 +7,11 @@ migrations in schema.rs, so:
 - A migration the newest release shipped is still there, unchanged, in the
   same place. A store that ran it is never given it again, so an edit would
   reach fresh stores only.
-- The migrations added since only add. A table or column the release had
-  is still there with the same type, and a new column is one an existing
-  file can take, nullable or with a default. A build from before them, which
-  a rollback starts, then still reads and writes the file.
+- The migrations added since only add. A table, column, index or trigger the
+  release had is still there with the same type, primary key and nullability,
+  a new table is STRICT, and a new column is one an existing file can take,
+  nullable or with a default. A build from before them, which a rollback
+  starts, then still reads and writes the file.
 
 The baseline is the newest release tag behind HEAD, stable (`v<version>`)
 or nightly (`nightly-v<version>`), or a ref named on the command line: a
@@ -49,15 +50,28 @@ def migrations(source):
     if found is None:
         raise SystemExit(f"{SCHEMA_FILE} holds no MIGRATIONS list")
     body = found.group(1)
-    entry = re.compile(r'(?<![\w#])r#"(.*?)"#(?!#)', re.S)
-    rest = re.sub(r"//[^\n]*", "", entry.sub("", body))
-    rest = rest.replace(",", "").strip()
-    if rest:
+    # Match line comments and raw strings in one pass so a comment mentioning
+    # r#"..."# is ignored while // inside a SQL raw string is preserved.
+    token = re.compile(r"//[^\n]*|(?<![\w#])r#\"(.*?)\"#(?!#)", re.S)
+    entries = []
+    pos = 0
+    for match in token.finditer(body):
+        gap = body[pos : match.start()].replace(",", "").strip()
+        if gap:
+            raise SystemExit(
+                f'{SCHEMA_FILE}: every MIGRATIONS entry must be a raw string, r#"..."#; '
+                f"this check cannot read {gap.splitlines()[0].strip()[:60]!r}"
+            )
+        if match.group(1) is not None:
+            entries.append(match.group(1))
+        pos = match.end()
+    tail = body[pos:].replace(",", "").strip()
+    if tail:
         raise SystemExit(
             f'{SCHEMA_FILE}: every MIGRATIONS entry must be a raw string, r#"..."#; '
-            f"this check cannot read {rest.splitlines()[0].strip()[:60]!r}"
+            f"this check cannot read {tail.splitlines()[0].strip()[:60]!r}"
         )
-    return entry.findall(body)
+    return entries
 
 
 def edits(old, new):
@@ -74,22 +88,28 @@ def edits(old, new):
     return found
 
 
+def _open_migrated(entries):
+    database = sqlite3.connect(":memory:")
+    for index, sql in enumerate(entries):
+        try:
+            database.executescript(sql)
+        except sqlite3.Error as error:
+            database.close()
+            raise SystemExit(f"migration {index + 1} does not run: {error}")
+    return database
+
+
 def tables(entries):
-    """Each table's columns, name to (type, not null, default), once the
+    """Each table's columns, name to (type, not null, default, pk), once the
     migrations have run in order."""
-    with contextlib.closing(sqlite3.connect(":memory:")) as database:
-        for index, sql in enumerate(entries):
-            try:
-                database.executescript(sql)
-            except sqlite3.Error as error:
-                raise SystemExit(f"migration {index + 1} does not run: {error}")
+    with contextlib.closing(_open_migrated(entries)) as database:
         names = database.execute(
             "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'"
         ).fetchall()
         return {
             table: {
-                column: (kind, bool(required), default)
-                for _, column, kind, required, default, _ in database.execute(
+                column: (kind, bool(required), default, pk)
+                for _, column, kind, required, default, pk in database.execute(
                     f"SELECT * FROM pragma_table_info('{table}')"
                 )
             }
@@ -97,26 +117,105 @@ def tables(entries):
         }
 
 
+def _normalize_sql(sql):
+    return " ".join(sql.split())
+
+
+def schema_objects(entries):
+    """Non-table schema objects and table metadata that must not regress:
+    explicit indexes (with table & definition), triggers (with definition),
+    and whether each table is STRICT."""
+    with contextlib.closing(_open_migrated(entries)) as database:
+        indexes = {
+            name: (tbl_name, _normalize_sql(sql))
+            for name, tbl_name, sql in database.execute(
+                "SELECT name, tbl_name, sql FROM sqlite_master "
+                "WHERE type = 'index' AND sql IS NOT NULL AND name NOT LIKE 'sqlite_%'"
+            )
+        }
+        triggers = {
+            name: _normalize_sql(sql)
+            for name, sql in database.execute(
+                "SELECT name, sql FROM sqlite_master WHERE type = 'trigger' AND sql IS NOT NULL"
+            )
+        }
+        strict = {
+            name: bool(is_strict)
+            for _, name, kind, _, _, is_strict in database.execute(
+                "SELECT * FROM pragma_table_list"
+            )
+            if kind == "table" and not name.startswith("sqlite_")
+        }
+        return indexes, triggers, strict
+
+
 def losses(old, new):
-    """What `new` broke of `old`, each in words."""
+    """What `new` broke of `old`'s tables and columns, each in words."""
     found = []
     for table, columns in old.items():
         if table not in new:
             found.append(f"table {table} is gone")
             continue
-        for column, (kind, _, _) in columns.items():
+        for column, info in columns.items():
+            kind, old_required, old_default, old_pk = info
             if column not in new[table]:
                 found.append(f"column {table}.{column} is gone")
-            elif new[table][column][0] != kind:
+                continue
+            new_kind, new_required, new_default, new_pk = new[table][column]
+            if new_kind != kind:
                 found.append(
-                    f"column {table}.{column} was {kind}, now {new[table][column][0]}"
+                    f"column {table}.{column} was {kind}, now {new_kind}"
                 )
-        for column, (_, required, default) in new[table].items():
+            if not old_required and new_required:
+                found.append(
+                    f"column {table}.{column} was nullable, now NOT NULL"
+                )
+            if old_required and not new_required:
+                found.append(
+                    f"column {table}.{column} was NOT NULL, now nullable"
+                )
+            if old_default is not None and new_default is None and new_required:
+                found.append(
+                    f"column {table}.{column} lost its DEFAULT while NOT NULL"
+                )
+            if old_pk != new_pk:
+                found.append(
+                    f"column {table}.{column} changed primary key position from {old_pk} to {new_pk}"
+                )
+        for column, info in new[table].items():
+            _, required, default, _ = info
             if column not in columns and required and default is None:
                 found.append(
                     f"column {table}.{column} is new, NOT NULL and has no default, "
                     "so an existing file cannot take it"
                 )
+    return found
+
+
+def object_losses(old_entries, new_entries):
+    """What `new_entries` broke of `old_entries`'s indexes, triggers and STRICT tables."""
+    old_indexes, old_triggers, old_strict = schema_objects(old_entries)
+    new_indexes, new_triggers, new_strict = schema_objects(new_entries)
+    found = []
+    for index in sorted(old_indexes.keys() - new_indexes.keys()):
+        found.append(f"index {index} is gone")
+    for index in sorted(old_indexes.keys() & new_indexes.keys()):
+        if old_indexes[index] != new_indexes[index]:
+            found.append(f"index {index} changed definition")
+    for index in sorted(new_indexes.keys() - old_indexes.keys()):
+        tbl_name, sql = new_indexes[index]
+        if tbl_name in old_strict and sql.upper().startswith("CREATE UNIQUE INDEX "):
+            found.append(
+                f"index {index} adds a UNIQUE constraint to existing table {tbl_name}"
+            )
+    for trigger in sorted(old_triggers.keys() - new_triggers.keys()):
+        found.append(f"trigger {trigger} is gone")
+    for trigger in sorted(old_triggers.keys() & new_triggers.keys()):
+        if old_triggers[trigger] != new_triggers[trigger]:
+            found.append(f"trigger {trigger} changed definition")
+    for table, is_strict in sorted(new_strict.items()):
+        if not is_strict and (table not in old_strict or old_strict[table]):
+            found.append(f"table {table} is not STRICT")
     return found
 
 
@@ -127,12 +226,17 @@ def git(*args):
 
 
 def tag_version(tag):
-    """The version a release tag names: `v1.2.3` or `nightly-v1.2.3`."""
-    return tuple(int(part) for part in tag.removeprefix("nightly-").removeprefix("v").split("."))
+    """The version a release tag names: `v1.2.3`, `nightly-v1.2.3`, or `v1.2.3-rc.1`."""
+    raw = tag.removeprefix("nightly-").removeprefix("v")
+    base = raw.split("-", 1)[0]
+    return tuple(int(part) for part in base.split("."))
 
 
 def under_rule(tag):
-    if tag_version(tag) < FROZEN_SINCE:
+    raw = tag.removeprefix("nightly-").removeprefix("v")
+    version = tag_version(tag)
+    prerelease = "-" in raw
+    if version < FROZEN_SINCE or (version == FROZEN_SINCE and prerelease):
         print(f"the newest release, {tag}, predates the rule from 0.11.0; nothing to check against")
         return False
     return True
@@ -166,7 +270,7 @@ def main(args):
     with open(SCHEMA_FILE, encoding="utf-8") as file:
         new = migrations(file.read())
     old = migrations(old_source)
-    found = edits(old, new) + losses(tables(old), tables(new))
+    found = edits(old, new) + losses(tables(old), tables(new)) + object_losses(old, new)
     for loss in found:
         print(loss, file=sys.stderr)
     if found:

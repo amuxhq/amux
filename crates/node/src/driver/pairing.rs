@@ -115,7 +115,6 @@ pub(crate) fn counted_as(reason: Reason) -> analytics::PairingFailure {
         Reason::Withdrawn => Counted::Abandoned,
         Reason::Unreachable | Reason::NotAdmitted => Counted::Unreachable,
         Reason::NeedsPro => Counted::NeedsPro,
-        Reason::TooOld => Counted::TooOld,
         Reason::Unspecified | Reason::ProtocolViolation => Counted::Other,
     }
 }

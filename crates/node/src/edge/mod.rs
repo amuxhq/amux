@@ -3,13 +3,12 @@
 //! discovery, pairing, and the account binding the cloud link signs in with.
 //!
 //! Every link carries the same thing whichever carrier it rides: a control
-//! stream (Hello, HelloAck, NeighborUp/Down, Reauth, LinkClose) and
-//! application streams, each opened with a preface naming the host it is
-//! for. Inside each stream the two hosts run a TLS handshake pinned to the
-//! keys they exchanged when they paired; a trusted caller reaches the
-//! profile's agent and session services with its host id as the caller, and
-//! a caller that presents no trusted key reaches only PairingService, and
-//! only from where asks to pair are taken from.
+//! stream (Hello, HelloAck, NeighborUp/Down, Reauth, LinkClose) and native
+//! application streams. Links are peer-authenticated via TLS/QUIC pinned to
+//! the device keys exchanged during pairing; a trusted caller reaches the
+//! profile's host and peer services with its host id authenticated by the
+//! link, and an unauthenticated pairing stream reaches only PairingService
+//! when pairing is open.
 
 pub(crate) mod account;
 mod admin;

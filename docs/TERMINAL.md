@@ -9,9 +9,9 @@ client library described in [CLIENT.md](CLIENT.md): it reads the local runtime o
 drivers, composes the view values (fleet rows, chat rows, asks, composer tokens) in its own layout, and owns only
 the overview pane, the scroll anchor, opened rows and focus. A chat's unsent draft is the runtime's, kept in the
 profile's store, so it follows the chat to another terminal or the phone. Nothing the client holds outlives the
-process except its layout file, `<root>/tui/layout.json`: what changes are counted against, and each chat's
-overview pane (open or not, and its folds), kept for the 200 chats changed most recently. It is one file for every terminal on the installation,
-written whole through a temporary file and a rename, so two terminals never tear it, though the last to write wins.
+process except its per-key persisted files under `<root>/tui/` (appearance, composer preferences,
+and new-agent state), shared by every terminal on the installation and written atomically via
+temporary file and rename.
 
 The same binary carries the command-line verbs, listed [at the end of this page](#command-line-verbs).
 

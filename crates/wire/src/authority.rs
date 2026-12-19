@@ -12,6 +12,18 @@ pub fn authority(host_id: &Uuid) -> String {
     host_id.hyphenated().to_string()
 }
 
+/// Formats a 16-byte wire UUID as lowercase hyphenated text, or None if not 16 bytes.
+pub fn format_uuid(bytes: &[u8]) -> Option<String> {
+    Uuid::from_slice(bytes)
+        .ok()
+        .map(|id| id.hyphenated().to_string())
+}
+
+/// Parses a UUID string into its 16 wire bytes, or None if not a UUID.
+pub fn parse_uuid(text: &str) -> Option<Vec<u8>> {
+    Uuid::try_parse(text).ok().map(|id| id.as_bytes().to_vec())
+}
+
 /// The host an authority addresses, when it is a host id in its canonical
 /// form. Anything else, `amux.local` or a name included, addresses no
 /// host, and the node the call reached answers it itself.

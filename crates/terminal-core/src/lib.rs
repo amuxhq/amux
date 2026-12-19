@@ -213,7 +213,7 @@ struct Snapshot {
 pub struct TerminalCore {
     /// The time of the step under way.
     now: Now,
-    id: String,
+    id: Vec<u8>,
     root: String,
     shell: String,
     timing: Timing,
@@ -271,7 +271,7 @@ impl TerminalCore {
     /// the shell, on a pseudo-terminal of [`TerminalCore::size`].
     pub fn new(
         now: Now,
-        id: String,
+        id: Vec<u8>,
         spec: TerminalSpec,
         timing: Timing,
     ) -> ghostty_vt::Result<TerminalCore> {
@@ -576,17 +576,15 @@ impl TerminalCore {
                     self.set_dark(dark, out);
                 }
             }
-            Of::Raise(true) => self.raise(id, out),
-            Of::Raise(false) => {}
+            Of::Raise(_) => self.raise(id, out),
             Of::Fetch(fetch) => self.fetch(id, fetch, out),
             Of::Output(row) => self.output_rows(id, row, out),
             // Said again after the view was let go of, it closes nothing.
-            Of::Close(true) => {
+            Of::Close(_) => {
                 if self.view(id).is_some() {
                     self.want_close(Closer::View(id), out);
                 }
             }
-            Of::Close(false) => {}
         }
     }
 
@@ -770,15 +768,17 @@ impl TerminalCore {
             ..Default::default()
         };
         match request.of {
-            Some(Of::End(true)) => {
+            Some(Of::End(_)) => {
                 self.end(out);
                 answer.ended = true;
             }
             // Answered by `close`, which may first have to ask.
-            Some(Of::Close(true)) => {
+            Some(Of::Close(_)) => {
                 return self.want_close(Closer::Daemon(from, request.id), out);
             }
-            Some(Of::End(false) | Of::Close(false)) | None => {}
+            None => {
+                answer.error = "unsupported terminal control request".to_owned();
+            }
             Some(Of::Rename(name)) => {
                 let name = name.trim().to_string();
                 self.name = (!name.is_empty()).then_some(name);
@@ -1056,8 +1056,8 @@ impl TerminalCore {
                 rows: u32::from(self.size.1),
             }),
             views: self.views.len() as u32,
-            used_at_ms: self.used_at_ms,
-            running_since_ms,
+            used_at_ms: self.used_at_ms as i64,
+            running_since_ms: running_since_ms as i64,
             integrated: self.commands.integrated,
         }
     }

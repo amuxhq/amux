@@ -321,6 +321,7 @@ async fn a_spawn_by_host_name_resolves_among_trusted_hosts_and_is_carried_there(
                         of: None,
                         ..Default::default()
                     }],
+                    experimental: Default::default(),
                 }),
                 ..Default::default()
             }),

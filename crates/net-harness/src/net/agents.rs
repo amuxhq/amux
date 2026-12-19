@@ -265,6 +265,7 @@ impl Net {
             prompt: Some(PromptInput {
                 text: text.to_owned(),
                 attachments: Vec::new(),
+                experimental: Default::default(),
             }),
             ..Default::default()
         });

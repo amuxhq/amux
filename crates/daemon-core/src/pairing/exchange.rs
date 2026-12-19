@@ -239,4 +239,14 @@ mod tests {
         let first = entropy.draw().unwrap();
         assert_ne!(entropy.draw().unwrap(), first);
     }
+
+    /// Strings builds of different versions hash together during pairing and
+    /// no protobuf schema holds, so `just proto-compat` cannot see them.
+    #[test]
+    fn the_strings_outside_protobuf_have_not_changed() {
+        assert_eq!(TRANSCRIPT, b"amux-pair-1");
+        assert_eq!(NUMBER, b"number");
+        assert_eq!(ASK_PROOF, b"amux-pair-1 invitation ask");
+        assert_eq!(ANSWER_PROOF, b"amux-pair-1 invitation answer");
+    }
 }

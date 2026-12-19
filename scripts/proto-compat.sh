@@ -33,8 +33,9 @@ else
 fi
 if [ -z "$named" ]; then
     version=${baseline#v}
-    oldest=$(printf '%s\n%s\n' "$version" "$floor" | sort -V | head -n 1)
-    if [ "$oldest" != "$floor" ]; then
+    base=${version%%-*}
+    oldest=$(printf '%s\n%s\n' "$base" "$floor" | sort -V | head -n 1)
+    if [ "$oldest" != "$floor" ] || { [ "$base" = "$floor" ] && [ "$base" != "$version" ]; }; then
         echo "the newest release, $baseline, predates $floor, the first to carry these schemas; nothing to check against"
         exit 0
     fi

@@ -71,10 +71,10 @@ impl FolderTerminals {
     }
 
     /// Ends a terminal: its shell is hung up on, and killed if it lingers.
-    pub async fn end(&self, terminal_id: &str) -> Result<bool, RpcError> {
+    pub async fn end(&self, terminal_id: &[u8]) -> Result<bool, RpcError> {
         let request = EndTerminalRequest {
             folder: self.folder.clone(),
-            terminal_id: terminal_id.to_owned(),
+            terminal_id: terminal_id.to_vec(),
         };
         Ok(self.stub()?.end_terminal(request).await?.into_inner().ended)
     }
@@ -84,10 +84,10 @@ impl FolderTerminals {
     /// view, and the answer says whether it did. Never ask again after an
     /// error: the shell may be at work by then, and one left running is
     /// better than one ended by mistake.
-    pub async fn close(&self, terminal_id: &str) -> Result<TerminalClosed, RpcError> {
+    pub async fn close(&self, terminal_id: &[u8]) -> Result<TerminalClosed, RpcError> {
         let request = CloseTerminalRequest {
             folder: self.folder.clone(),
-            terminal_id: terminal_id.to_owned(),
+            terminal_id: terminal_id.to_vec(),
         };
         let response = self.stub()?.close_terminal(request).await?.into_inner();
         Ok(response.closed())
@@ -95,10 +95,14 @@ impl FolderTerminals {
 
     /// Names a terminal; an empty name gives it back the name of what it
     /// runs.
-    pub async fn rename(&self, terminal_id: &str, name: &str) -> Result<TerminalSummary, RpcError> {
+    pub async fn rename(
+        &self,
+        terminal_id: &[u8],
+        name: &str,
+    ) -> Result<TerminalSummary, RpcError> {
         let request = RenameTerminalRequest {
             folder: self.folder.clone(),
-            terminal_id: terminal_id.to_owned(),
+            terminal_id: terminal_id.to_vec(),
             name: name.to_owned(),
         };
         held(
@@ -114,12 +118,12 @@ impl FolderTerminals {
     /// handle's agent: written on its host, referenced here.
     pub async fn capture(
         &self,
-        terminal_id: &str,
+        terminal_id: &[u8],
         what: capture_terminal_request::What,
     ) -> Result<wire::Attachment, RpcError> {
         let request = CaptureTerminalRequest {
             folder: self.folder.clone(),
-            terminal_id: terminal_id.to_owned(),
+            terminal_id: terminal_id.to_vec(),
             agent_id: self.agent_id.clone().unwrap_or_default(),
             what: Some(what),
         };

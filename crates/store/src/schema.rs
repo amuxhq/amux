@@ -42,6 +42,8 @@ CREATE TABLE agents (
   folder              TEXT    NOT NULL,  -- where the agent was started, a canonical path on its host
   parent_host         BLOB,              -- the parent's host and id, when it has one
   parent_id           BLOB,
+  started_by_host     BLOB,              -- the agent that started this one with no parent, when an agent did
+  started_by_id       BLOB,
   lifecycle           INTEGER NOT NULL,  -- amux.v1.Lifecycle
   exit_cause          INTEGER NOT NULL DEFAULT 0, -- amux.v1.ExitCause; 0 while live or unknown
   exit_detail         TEXT,              -- the cause's own words, when it has any
@@ -56,6 +58,7 @@ CREATE TABLE agents (
   source_generation   INTEGER NOT NULL DEFAULT 0, -- replica rows: the origin generation of the block
   complete_from_order INTEGER,           -- the block runs from here; NULL means all history (own) or no block (replica)
   exhausted           INTEGER NOT NULL DEFAULT 0, -- no older history exists (replica) or retention trimmed it (own)
+  marks               BLOB,              -- replica rows: amux.v1.Marks, every item a person sent; NULL until told
   owes_report         INTEGER NOT NULL DEFAULT 0, -- own rows: the incarnation has not sent its parent its last report
   created_at_ms       INTEGER NOT NULL,  -- when the agent was created, on its origin's clock
   incarnation         INTEGER NOT NULL,  -- the agent's spec.<n>, counting resumes from 1
@@ -69,7 +72,12 @@ CREATE TABLE agents (
   filing              INTEGER NOT NULL DEFAULT 1, -- amux.v1.Filing: how the person filed the agent, apart from its lifecycle
   filed_at_ms         INTEGER NOT NULL DEFAULT 0, -- when the filing last changed, on the origin's clock; pins list in this order
   name_given          INTEGER NOT NULL DEFAULT 0, -- a person or a parent chose the name
+  unseen_turn         INTEGER NOT NULL DEFAULT 0, -- newest finished turn the person has not seen, by turn id; 0 for none
+  unseen_failed       INTEGER NOT NULL DEFAULT 0, -- 1: that turn failed or was cut short
   native              BLOB,              -- amux.v1.NativeChild: set on a provider subagent; NULL on an agent amux started
+  review              BLOB,              -- amux.v1.AgentReview: what the row says of its person's review; NULL without one
+  creating            INTEGER NOT NULL DEFAULT 0, -- own rows: workspace is still being made
+  run_incarnation     INTEGER,           -- own rows: the incarnation the current run began at
   -- What the row says to everyone under each experiment, version to encoded
   -- message, as its origin wrote it: an own row's, written by the
   -- experiments this host runs, and a replica's, replaced whole from its
@@ -79,7 +87,7 @@ CREATE TABLE agents (
 ) STRICT;
 CREATE INDEX agents_by_parent ON agents (parent_host, parent_id);
 CREATE INDEX agents_by_id ON agents (agent_id);
-CREATE INDEX agents_by_name ON agents (origin_host, name);
+CREATE INDEX agents_by_name ON agents (name, origin_host, agent_id);
 
 -- A child's reports owed to its parent, kept until delivered.
 CREATE TABLE deliveries (
@@ -127,7 +135,32 @@ CREATE TABLE trusted_hosts (
   ssh                 TEXT,              -- the SSH destination it paired at, when it paired that way
   direct              TEXT    NOT NULL,  -- JSON: the addresses it last answered at directly
   listed              TEXT    NOT NULL,  -- JSON: every address it last listed, with where each came from
-  push_key            BLOB               -- the public key notifications are sealed to: it wants them
+  push_key            BLOB,              -- the public key notifications are sealed to: it wants them
+  paired_at_ms        INTEGER NOT NULL DEFAULT 0, -- 0: paired before amux kept it
+  last_seen_ms        INTEGER,           -- when a link of its own was last up; NULL: never since it was paired
+  introduced_by       BLOB,              -- the host that introduced it, when one did
+  seen                INTEGER NOT NULL DEFAULT 1 -- a person has looked at the list since it was introduced
+) STRICT;
+
+-- Hosts this profile is not paired with and still knows something of: the
+-- person looked at the list while it was new there, or ignores it.
+CREATE TABLE known_devices (
+  host_id             BLOB    PRIMARY KEY, -- never a paired host
+  name                TEXT    NOT NULL,  -- what it last called itself
+  platform            INTEGER NOT NULL,  -- amux.v1.Platform, last it said one
+  ignored             INTEGER NOT NULL   -- 1: not offered, and its asks are declined
+) STRICT;
+
+-- What this host has still to tell a paired host about another of the
+-- person's: to pair with it, or to forget it. One row for each told and
+-- about, so a newer word replaces an older one.
+CREATE TABLE introductions (
+  told                BLOB    NOT NULL,  -- the paired host to tell
+  about               BLOB    NOT NULL,  -- the host it is told of
+  forget              INTEGER NOT NULL,  -- 0: pair with it; 1: forget it
+  stored              INTEGER,           -- NULL: not told yet. 1: it stored the key on our word; 0: it was paired already. Kept until the other half is told
+  unpaired_at_ms      INTEGER,           -- when the person unpaired the one to forget. NULL: an introduction taken back
+  PRIMARY KEY (told, about)
 ) STRICT;
 
 -- An unsent draft per agent, kept for this machine's clients.
@@ -137,12 +170,58 @@ CREATE TABLE drafts (
 ) STRICT;
 
 -- The directories agents were started in, newest first, outliving the
--- agents that used them.
+-- agents that used them. A folder its person took off the recent ones is
+-- kept, marked, until an agent starts there again: the Claude Code and
+-- Codex sessions the host also offers folders from would otherwise bring
+-- it back. `last_used_ms` is then when it was taken off.
 CREATE TABLE recent_directories (
   path                TEXT    PRIMARY KEY,
-  last_used_ms        INTEGER NOT NULL
+  last_used_ms        INTEGER NOT NULL,
+  removed             INTEGER NOT NULL DEFAULT 0
 ) STRICT;
-CREATE INDEX recent_directories_by_use ON recent_directories (last_used_ms);
+CREATE INDEX recent_directories_by_use ON recent_directories (last_used_ms DESC, path);
+
+-- The provider accounts this host knows: what its providers are signed in
+-- to, and what its agents ran on.
+CREATE TABLE accounts (
+  key                 BLOB    PRIMARY KEY, -- amux.v1.AccountOnHost.key
+  provider            TEXT    NOT NULL,  -- the provider id
+  account             BLOB    NOT NULL,  -- amux.v1.ProviderAccount
+  limits              BLOB,              -- amux.v1.Limits, the newest word on each window; NULL until one is heard
+  current             INTEGER NOT NULL   -- the provider is signed in to it on this host
+) STRICT;
+
+-- What this host's own agents used, by quarter of an hour.
+CREATE TABLE activity (
+  stretch             INTEGER NOT NULL,  -- the quarter of an hour, counted from the epoch
+  agent_id            BLOB    NOT NULL,  -- the own agent, which may be gone from agents
+  account             BLOB    NOT NULL,  -- accounts.key
+  model               TEXT    NOT NULL,  -- the provider's id for the model; empty on the row that holds the time worked
+  input               INTEGER NOT NULL,  -- tokens, neither read from the provider's cache nor written to it
+  cache_read          INTEGER NOT NULL,
+  cache_write         INTEGER NOT NULL,
+  output              INTEGER NOT NULL,  -- reasoning included
+  reasoning           INTEGER NOT NULL,
+  work_ms             INTEGER NOT NULL,  -- how long the turns that ended in it had run
+  cost_micros         INTEGER,           -- the provider's word on what it cost, in millionths of a dollar; NULL where it gave none
+  PRIMARY KEY (stretch, agent_id, account, model)
+) STRICT, WITHOUT ROWID;
+
+-- The agents activity is filed under, as they were last known: they outlive
+-- their rows in agents.
+CREATE TABLE activity_agents (
+  agent_id            BLOB    PRIMARY KEY,
+  provider            TEXT    NOT NULL,
+  name                TEXT    NOT NULL,  -- what a person read it as
+  repository          TEXT    NOT NULL   -- its checkout's remote, else the folder it was started in
+) STRICT;
+
+-- What each paired host last said its providers offer, shown until it says
+-- more.
+CREATE TABLE host_providers (
+  host_id             BLOB    PRIMARY KEY, -- a paired host, never this one
+  providers           BLOB    NOT NULL   -- amux.v1.HostEntry holding providers alone
+) STRICT;
 
 -- Items: full state per key, newest revision only.
 CREATE TABLE items (
@@ -158,12 +237,14 @@ CREATE TABLE items (
   attachments         BLOB,              -- amux.v1.Attachment list, length-delimited
   body                BLOB    NOT NULL,  -- the per-kind item, opaque
   turn                INTEGER NOT NULL DEFAULT 0, -- the turn it was first committed in; 0 between turns
+  from_person         INTEGER NOT NULL DEFAULT 0, -- 1: a person sent these words, kept from the first commit
   PRIMARY KEY (origin_host, agent_id, key)
 ) STRICT;
 CREATE UNIQUE INDEX items_by_position ON items (origin_host, agent_id, position);
 CREATE INDEX items_by_revision ON items (origin_host, agent_id, revision);
 CREATE INDEX items_by_input ON items (origin_host, agent_id, input_id) WHERE input_id IS NOT NULL;
 CREATE INDEX items_by_turn ON items (origin_host, agent_id, turn, position);
+CREATE INDEX items_from_person ON items (origin_host, agent_id, position) WHERE from_person = 1;
 
 -- One row per turn of an agent the store holds, own or replica: one
 -- stretch of the provider's work, as its interpreter stated it. A turn's
@@ -192,9 +273,68 @@ CREATE TABLE turns (
 ) STRICT;
 CREATE INDEX turns_by_position ON turns (origin_host, agent_id, first_position);
 CREATE INDEX turns_by_revision ON turns (origin_host, agent_id, revision);
--- An outline serves the unfinished turn's items as entries of their own:
--- found without reading every turn the agent had.
 CREATE INDEX turns_unfinished ON turns (origin_host, agent_id) WHERE ended_at_ms IS NULL;
+
+-- A person's review of an own agent's changes, at most one for each: round
+-- by round on snapshots of its working tree, commits kept in a git store in
+-- the agent's directory.
+CREATE TABLE reviews (
+  id                  BLOB    PRIMARY KEY, -- made when the review began; a review started over has a new one
+  agent_id            BLOB    NOT NULL UNIQUE, -- one of this host's own agents
+  base_branch         TEXT    NOT NULL,  -- the branch its changes are compared with
+  began_at            TEXT    NOT NULL,  -- the commit HEAD was at when it began; empty before the first commit
+  common_dir          TEXT    NOT NULL,  -- the repository's common git directory
+  created_ms          INTEGER NOT NULL
+) STRICT;
+CREATE TABLE review_snapshots (
+  review_id           BLOB    NOT NULL,
+  snapshot            TEXT    NOT NULL,  -- the snapshot's commit
+  base_commit         TEXT    NOT NULL,  -- the commit its all changes run from, as found when it was taken
+  base_name           TEXT    NOT NULL,  -- the base branch as a summary names it, found with base_commit
+  taken_ms            INTEGER NOT NULL,
+  omitted             BLOB    NOT NULL,  -- the paths left out for their size, each ended by a NUL
+  merging             INTEGER NOT NULL,  -- a merge or rebase was under way when it was taken
+  PRIMARY KEY (review_id, snapshot)
+) STRICT;
+CREATE TABLE review_bases (
+  review_id           BLOB    NOT NULL,
+  snapshot            TEXT    NOT NULL,  -- a snapshot the review keeps
+  base_commit         TEXT    NOT NULL,  -- a commit a summary showed it against, its current base among them
+  PRIMARY KEY (review_id, snapshot, base_commit)
+) STRICT;
+CREATE TABLE review_rounds (
+  review_id           BLOB    NOT NULL,
+  n                   INTEGER NOT NULL,  -- from 1, in the order the agent took them
+  snapshot            TEXT    NOT NULL,  -- the snapshot the sent text was written on
+  base_commit         TEXT    NOT NULL,  -- the commit that snapshot was shown against then
+  input_id            BLOB    NOT NULL,  -- the input the agent took that closed it
+  sent_ms             INTEGER NOT NULL,
+  PRIMARY KEY (review_id, n)
+) STRICT;
+CREATE TABLE review_comments (
+  id                  BLOB    PRIMARY KEY, -- made by the client that wrote it
+  review_id           BLOB    NOT NULL,
+  anchor_commit       TEXT    NOT NULL,  -- the commit that holds the lines
+  path                TEXT    NOT NULL,  -- from the repository's top folder
+  start_line          INTEGER NOT NULL,  -- from 1, both ends included; zero to zero is the whole file
+  end_line            INTEGER NOT NULL,
+  text                TEXT    NOT NULL,
+  snippet             BLOB    NOT NULL,  -- amux.v1.ReviewLine, each length-delimited
+  scope               BLOB    NOT NULL,  -- amux.v1.ReviewDefinition, each length-delimited
+  round               INTEGER,           -- the round it was sent in; NULL while a draft
+  revision            INTEGER NOT NULL,  -- from 1, up by one each time a person puts it
+  sent_revision       INTEGER,           -- the revision the agent took it at; NULL while a draft
+  updated_ms          INTEGER NOT NULL
+) STRICT;
+CREATE INDEX review_comments_by_review ON review_comments (review_id);
+-- The files marked read, as the latest snapshot holds them: a snapshot
+-- holding a file's content changed takes its mark away.
+CREATE TABLE review_read_files (
+  review_id           BLOB    NOT NULL,
+  path                TEXT    NOT NULL,  -- from the repository's top folder
+  content             TEXT    NOT NULL,  -- the object id it was read at; empty when the snapshot holds no such file
+  PRIMARY KEY (review_id, path)
+) STRICT;
 
 -- Running byte totals of held items and turns per origin host, maintained by
 -- triggers on `items` and `turns` so retention reads O(hosts) rows and
@@ -293,194 +433,5 @@ CREATE TRIGGER turn_pools_delete AFTER DELETE ON turns BEGIN
       + IFNULL(length(OLD.answer), 0) + IFNULL(length(OLD.body), 0) + 48
   ) WHERE origin_host = OLD.origin_host;
 END;
-"#,
-    // 2: folders taken off the recent ones, provider accounts, what the
-    // agents used on them, and what each paired host last said its providers
-    // offer.
-    r#"
--- A folder its person took off the recent ones is kept, marked, until an
--- agent starts there again: the Claude Code and Codex sessions the host also
--- offers folders from would otherwise bring it back. `last_used_ms` is then
--- when it was taken off.
-ALTER TABLE recent_directories ADD COLUMN removed INTEGER NOT NULL DEFAULT 0;
-
--- The provider accounts this host knows: what its providers are signed in
--- to, and what its agents ran on.
-CREATE TABLE accounts (
-  key                 BLOB    PRIMARY KEY, -- amux.v1.AccountOnHost.key
-  provider            TEXT    NOT NULL,  -- the provider id
-  account             BLOB    NOT NULL,  -- amux.v1.ProviderAccount
-  limits              BLOB,              -- amux.v1.Limits, the newest word on each window; NULL until one is heard
-  current             INTEGER NOT NULL   -- the provider is signed in to it on this host
-) STRICT;
-
--- What this host's own agents used, by quarter of an hour.
-CREATE TABLE activity (
-  stretch             INTEGER NOT NULL,  -- the quarter of an hour, counted from the epoch
-  agent_id            BLOB    NOT NULL,  -- the own agent, which may be gone from agents
-  account             BLOB    NOT NULL,  -- accounts.key
-  model               TEXT    NOT NULL,  -- the provider's id for the model; empty on the row that holds the time worked
-  input               INTEGER NOT NULL,  -- tokens, neither read from the provider's cache nor written to it
-  cache_read          INTEGER NOT NULL,
-  cache_write         INTEGER NOT NULL,
-  output              INTEGER NOT NULL,  -- reasoning included
-  reasoning           INTEGER NOT NULL,
-  work_ms             INTEGER NOT NULL,  -- how long the turns that ended in it had run
-  cost_micros         INTEGER,           -- the provider's word on what it cost, in millionths of a dollar; NULL where it gave none
-  PRIMARY KEY (stretch, agent_id, account, model)
-) STRICT, WITHOUT ROWID;
-
--- The agents activity is filed under, as they were last known: they outlive
--- their rows in agents.
-CREATE TABLE activity_agents (
-  agent_id            BLOB    PRIMARY KEY,
-  provider            TEXT    NOT NULL,
-  name                TEXT    NOT NULL,  -- what a person read it as
-  repository          TEXT    NOT NULL   -- its checkout's remote, else the folder it was started in
-) STRICT;
-
--- What each paired host last said its providers offer, shown until it says
--- more.
-CREATE TABLE host_providers (
-  host_id             BLOB    PRIMARY KEY, -- a paired host, never this one
-  providers           BLOB    NOT NULL   -- amux.v1.HostEntry holding providers alone
-) STRICT;
-"#,
-    // 3: the agent that started an agent with no parent, when an agent did.
-    r#"
-ALTER TABLE agents ADD COLUMN started_by_host BLOB;
-ALTER TABLE agents ADD COLUMN started_by_id BLOB;
-"#,
-    // 4: when each paired host was paired and last connected, and what this
-    // device remembers of hosts it is not paired with.
-    r#"
-ALTER TABLE trusted_hosts ADD COLUMN paired_at_ms INTEGER NOT NULL DEFAULT 0; -- 0: paired before amux kept it
-ALTER TABLE trusted_hosts ADD COLUMN last_seen_ms INTEGER; -- when a link of its own was last up; NULL: never since it was paired
-ALTER TABLE trusted_hosts ADD COLUMN introduced_by BLOB; -- the host that introduced it, when one did
-ALTER TABLE trusted_hosts ADD COLUMN seen INTEGER NOT NULL DEFAULT 1; -- a person has looked at the list since it was introduced
--- A host paired before this column has connected at a time nobody kept.
-UPDATE trusted_hosts SET last_seen_ms = 0;
-
--- Hosts this profile is not paired with and still knows something of: the
--- person looked at the list while it was new there, or ignores it.
-CREATE TABLE known_devices (
-  host_id             BLOB    PRIMARY KEY, -- never a paired host
-  name                TEXT    NOT NULL,  -- what it last called itself
-  platform            INTEGER NOT NULL,  -- amux.v1.Platform, last it said one
-  ignored             INTEGER NOT NULL   -- 1: not offered, and its asks are declined
-) STRICT;
-
--- What this host has still to tell a paired host about another of the
--- person's: to pair with it, or to forget it. One row for each told and
--- about, so a newer word replaces an older one.
-CREATE TABLE introductions (
-  told                BLOB    NOT NULL,  -- the paired host to tell
-  about               BLOB    NOT NULL,  -- the host it is told of
-  forget              INTEGER NOT NULL,  -- 0: pair with it; 1: forget it
-  stored              INTEGER,           -- NULL: not told yet. 1: it stored the key on our word; 0: it was paired already. Kept until the other half is told
-  unpaired_at_ms      INTEGER,           -- when the person unpaired the one to forget. NULL: an introduction taken back
-  PRIMARY KEY (told, about)
-) STRICT;
-"#,
-    // 5: the newest finished turn the person has not seen.
-    r#"
-ALTER TABLE agents ADD COLUMN unseen_turn INTEGER NOT NULL DEFAULT 0; -- by its turn id; 0 when they have seen them all
-ALTER TABLE agents ADD COLUMN unseen_failed INTEGER NOT NULL DEFAULT 0; -- 1: that turn failed or was cut short
-"#,
-    // 6: which items a person wrote, and where they are in a copy's chat.
-    r#"
-ALTER TABLE items ADD COLUMN from_person INTEGER NOT NULL DEFAULT 0; -- 1: a person sent these words, kept from the first commit
-CREATE INDEX items_from_person ON items (origin_host, agent_id, position) WHERE from_person = 1;
-ALTER TABLE agents ADD COLUMN marks BLOB; -- replica rows: amux.v1.Marks, every such item its origin keeps, held here or not. NULL: never told
-
--- Items stored before the flag, judged as well as what was kept allows: a
--- prompt or a steer whose body says nothing more was the person's, where a
--- continuation says so in its own, and so was a message whose body says a
--- person sent it.
-UPDATE items SET from_person = 1 WHERE input_id IS NOT NULL
-  AND ((kind = 1 AND body IN (x'0a00', x'5a00', x'3206080112021200'))
-    OR (kind = 2 AND body IN (x'0a00', x'2a00', x'3a06080112021200'))
-    OR (kind = 3 AND body IN (x'0a00', x'2a00', x'4206080112021200')));
--- But the first prompt of an agent another agent started is that agent's.
-UPDATE items SET from_person = 0 WHERE body = x'0a00' AND input_id IS NOT NULL
-  AND EXISTS (SELECT 1 FROM agents a WHERE a.origin_host = items.origin_host AND a.agent_id = items.agent_id
-              AND (a.parent_id IS NOT NULL OR a.started_by_id IS NOT NULL))
-  AND position = (SELECT MIN(i.position) FROM items i WHERE i.origin_host = items.origin_host
-                  AND i.agent_id = items.agent_id AND i.input_id IS NOT NULL AND i.body = x'0a00');
-"#,
-    // 7: a person's review of an agent's changes, with the files read in it.
-    r#"
-ALTER TABLE agents ADD COLUMN review BLOB; -- amux.v1.AgentReview: what the row says of its person's review; NULL without one
--- A person's review of an own agent's changes, at most one for each: round
--- by round on snapshots of its working tree, commits kept in a git store in
--- the agent's directory.
-CREATE TABLE reviews (
-  id                  BLOB    PRIMARY KEY, -- made when the review began; a review started over has a new one
-  agent_id            BLOB    NOT NULL UNIQUE, -- one of this host's own agents
-  base_branch         TEXT    NOT NULL,  -- the branch its changes are compared with
-  began_at            TEXT    NOT NULL,  -- the commit HEAD was at when it began; empty before the first commit
-  common_dir          TEXT    NOT NULL,  -- the repository's common git directory
-  created_ms          INTEGER NOT NULL
-) STRICT;
-CREATE TABLE review_snapshots (
-  review_id           BLOB    NOT NULL,
-  snapshot            TEXT    NOT NULL,  -- the snapshot's commit
-  base_commit         TEXT    NOT NULL,  -- the commit its all changes run from, as found when it was taken
-  base_name           TEXT    NOT NULL,  -- the base branch as a summary names it, found with base_commit
-  taken_ms            INTEGER NOT NULL,
-  omitted             BLOB    NOT NULL,  -- the paths left out for their size, each ended by a NUL
-  merging             INTEGER NOT NULL,  -- a merge or rebase was under way when it was taken
-  PRIMARY KEY (review_id, snapshot)
-) STRICT;
-CREATE TABLE review_bases (
-  review_id           BLOB    NOT NULL,
-  snapshot            TEXT    NOT NULL,  -- a snapshot the review keeps
-  base_commit         TEXT    NOT NULL,  -- a commit a summary showed it against, its current base among them
-  PRIMARY KEY (review_id, snapshot, base_commit)
-) STRICT;
-CREATE TABLE review_rounds (
-  review_id           BLOB    NOT NULL,
-  n                   INTEGER NOT NULL,  -- from 1, in the order the agent took them
-  snapshot            TEXT    NOT NULL,  -- the snapshot the sent text was written on
-  base_commit         TEXT    NOT NULL,  -- the commit that snapshot was shown against then
-  input_id            BLOB    NOT NULL,  -- the input the agent took that closed it
-  sent_ms             INTEGER NOT NULL,
-  PRIMARY KEY (review_id, n)
-) STRICT;
-CREATE TABLE review_comments (
-  id                  BLOB    PRIMARY KEY, -- made by the client that wrote it
-  review_id           BLOB    NOT NULL,
-  anchor_commit       TEXT    NOT NULL,  -- the commit that holds the lines
-  path                TEXT    NOT NULL,  -- from the repository's top folder
-  start_line          INTEGER NOT NULL,  -- from 1, both ends included; zero to zero is the whole file
-  end_line            INTEGER NOT NULL,
-  text                TEXT    NOT NULL,
-  snippet             BLOB    NOT NULL,  -- amux.v1.ReviewLine, each length-delimited
-  scope               BLOB    NOT NULL,  -- amux.v1.ReviewDefinition, each length-delimited
-  round               INTEGER,           -- the round it was sent in; NULL while a draft
-  revision            INTEGER NOT NULL,  -- from 1, up by one each time a person puts it
-  sent_revision       INTEGER,           -- the revision the agent took it at; NULL while a draft
-  updated_ms          INTEGER NOT NULL
-) STRICT;
-CREATE INDEX review_comments_by_review ON review_comments (review_id);
--- The files marked read, as the latest snapshot holds them: a snapshot
--- holding a file's content changed takes its mark away.
-CREATE TABLE review_read_files (
-  review_id           BLOB    NOT NULL,
-  path                TEXT    NOT NULL,  -- from the repository's top folder
-  content             TEXT    NOT NULL,  -- the object id it was read at; empty when the snapshot holds no such file
-  PRIMARY KEY (review_id, path)
-) STRICT;
-"#,
-    // 8: own rows record whether their workspace is still being made, so a
-    // daemon restart ends an interrupted create cleanly without carrying
-    // workspace state on the wire.
-    r#"
-ALTER TABLE agents ADD COLUMN creating INTEGER NOT NULL DEFAULT 0;
-"#,
-    // 9: own rows record the incarnation their current run began at, so
-    // resuming after a suspension or restart continues the same run.
-    r#"
-ALTER TABLE agents ADD COLUMN run_incarnation INTEGER;
 "#,
 ];

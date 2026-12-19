@@ -1,158 +1,128 @@
 <p align="center">
-  <img src="images/brand/amux.svg" alt="amux" width="112">
+  <a href="https://amux.sh/"><img src="images/brand/amux.svg" alt="amux" width="80"></a>
 </p>
 
-<h1 align="center">amux</h1>
+<h1 align="center">Your agents, <em>everywhere.</em></h1>
 
 <p align="center">
-  <strong>Your agents, everywhere, all at once.</strong>
+  Run Claude Code on your Mac and Codex on a Linux server.<br>
+  Use <strong>amux</strong> to work with both from your terminal, desktop, phone or
+  <a href="#build-your-own-client">a client you build</a>.
 </p>
 
 <p align="center">
-  amux brings every Claude Code and Codex agent on your devices into one place, in a
-  beautiful terminal app and on your iPhone. See what each one is doing, answer the ones
-  waiting on you, and let them hand work to each other, wherever you are.
-</p>
-
-```sh
-curl -fsSL https://amux.sh/install | sh      # macOS, Linux
-```
-
-<p align="center">
-  <a href="https://apps.apple.com/us/app/amux/id6760197635"><img src="images/readme/app-store.svg" alt="Download on the App Store" height="44"></a>
+  <a href="https://amux.sh/get/"><strong>Get amux free</strong></a> ·
+  <a href="#get-started">Terminal</a> ·
+  <a href="https://amux.sh/docs/">Docs</a> ·
+  <a href="https://amux.sh/">Demos</a>
 </p>
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="images/readme/hero-dark.png">
-    <img src="images/readme/hero-light.png" alt="The amux Mac app showing a Claude agent's chat beside the agents on three machines, with the amux iPhone app in front approving another agent's request to run tests">
+    <img src="images/readme/hero-light.png" alt="Claude redesigns checkout on the Mac while Codex asks for permission to run tests on the build server. The approval is open on an iPhone.">
   </picture>
 </p>
-
-## Every agent, every machine
-
-Agents keep working on the machine you started them on: your desktop, a build server, your
-laptop. amux shows all of them together, grouped by machine, with the agents that need you
-at the top. Start a new agent on any of your machines, with any model, from the same place.
-
-Agents carry on when amux restarts, updates or crashes, and every device catches up when it
-comes back.
-
-## Never leave an agent waiting
-
-An agent that stops to ask for permission, present a plan or ask a question sits idle until
-you answer. With amux every agent waiting on you is at the top of the list on your phone, and
-you can approve the command, accept the plan or answer from wherever you are. The phone is a full
-client, not a remote control: it shows the same agents and chats and can do everything the
-terminal can, down to reading an agent's diff and commenting on its lines.
-
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="images/readme/phone-dark.png">
-    <img src="images/readme/phone-light.png" alt="The iPhone app: every agent on three machines, and a Codex agent's request to run the sync tests waiting for Allow or Deny" width="720">
-  </picture>
-</p>
-
-## One chat for both
-
-amux's chat reads the same for Claude and Codex and takes its colours from your terminal's
-theme.
-
-<p align="center">
-  <img src="images/readme/themes.png" alt="amux's chat in three terminal themes: Gruvbox Dark, Solarized Light and Catppuccin Mocha">
-</p>
-
-## A terminal app worth living in
-
-amux's own terminal app is fast, easy to use, and built to be looked at all day. The whole
-fleet is one key away, and it comes with the tools you reach for between prompts:
-
-- **Code review.** Read the agent's whole diff and comment on lines or files; the comments go
-  back to the agent with your next message.
-- **An overview** of what the agent has in flight: its tasks, background jobs, changed files
-  and how close it is to its usage limits.
-- **Attachments.** Paste a screenshot or a long log and the agent gets it whole.
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="images/readme/review-dark.png">
-  <img src="images/readme/review-light.png" alt="The review page: changed files on the left, the diff with a comment on the right">
-</picture>
-
-## Agents that work together
-
-Every agent can see the others, message them and start subagents of its own, on any machine
-you've paired. Claude can hand a task to Codex, and Codex to Claude: a Claude agent
-redesigning checkout can start a Codex agent on your build server to write the payment tests
-and another Claude to rewrite the error messages, and hears back from each one when it's done.
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="images/readme/chat-dark.png">
-  <img src="images/readme/chat-light.png" alt="A Claude agent's chat: it starts two subagents, then picks up the report its copy-writing subagent sent back">
-</picture>
-
-## Private by design
-
-- **Your code stays on your machines.** Agents run where you started them; amux carries
-  their chats between your devices.
-- **End-to-end encrypted.** Every connection is encrypted between your own devices and
-  checked against keys they exchanged when you paired them, whether it's local, direct, or
-  relayed through amux's relay.
-- **Trust only you grant.** Machines trust each other only once you pair them, with a
-  number both of them show or a QR code on the screen in front of you, and pairing one
-  brings your others along if you say so. No account or server can grant access, and
-  unpairing takes effect at once.
-
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="images/readme/private-dark.svg">
-    <img src="images/readme/private-light.svg" alt="studio and build on your network, connected locally; your phone reaches them through amux's relay; every connection carries a lock and is end-to-end encrypted" width="760">
-  </picture>
-</p>
-
-[How amux works](docs/guide/understand/how-amux-works.md) explains what each device and the account do, and
-[Security and privacy](docs/guide/understand/security-and-privacy.md) what the relay can and cannot see.
-
-## amux in 50 seconds
-
-https://github.com/user-attachments/assets/a3107516-9e6f-4f48-be5e-e22091125002
 
 ## Get started
 
+[Download amux for Mac](https://amux.sh/releases/Amux.dmg), [set up a Windows PC](docs/guide/get-started/install.md)
+or install the terminal app on macOS or Linux with one command.
+
 ```sh
-curl -fsSL https://amux.sh/install | sh   # install
-amux                                      # open the terminal app
-amux pair                                 # pair your phone: scan the code with the camera
-amux pair desk                            # or pair another device: both show one number
+curl -fsSL https://amux.sh/install | sh
 ```
 
-amux keeps itself up to date.
+Open a new terminal and run `amux`. Already working on something? During setup,
+[import a copy of a recent chat](docs/guide/use/continue-a-chat.md) and pick it up on your phone.
 
-## Free, with an optional paid tier
+- **Add a server in one click.** In the Mac app, open **Devices → +** and click **Add**
+  beside a server under [Add over SSH](docs/guide/get-started/add-another-computer.md#over-ssh).
+  amux installs itself on the server and pairs it with your Mac.
+- **Connect your phone.** Choose **Devices → + → Show QR Code** or run `amux pair`.
+  Scan the code with your [iPhone](https://apps.apple.com/app/amux/id6760197635)
+  or [Android phone](https://play.google.com/store/apps/details?id=sh.amux.android).
 
-amux is free. Your machines find each other on the same network, or connect over SSH, with
-no account at all. The paid tier relays connections through amux's relay, so you can reach
-your agents securely when your phone and devices aren't on the same network.
+## Let Claude ask Codex
 
-## Supported
+> Redesign checkout as a single page. Have Codex on the build server write the
+> payment tests while you work.
 
-| | |
-|---|---|
-| **Agents** | Claude Code and Codex, in one amux chat that reads the same for both |
-| **Devices** | macOS, Linux |
-| **Phone** | iPhone |
+Claude on your Mac can [start Codex on your Linux server](docs/guide/use/agents-working-together.md).
+Codex reports back to Claude in the same chat. Already have an agent working on
+the payments API? Claude can message it directly to ask how to charge a saved card.
 
-## Learn more
+<p align="center">
+  <picture>
+    <source media="(max-width: 640px)" srcset="images/readme/chat-narrow.png">
+    <img src="images/readme/chat-dark.png" alt="The amux terminal app shows Claude running checkout tests while it waits for Codex. Two review comments are attached to the next message.">
+  </picture>
+</p>
 
-- [How amux works](docs/guide/understand/how-amux-works.md): devices, accounts, pairing and the relay
-- [Security and privacy](docs/guide/understand/security-and-privacy.md): what pairing protects and what the relay sees
-- [What amux sends](docs/guide/understand/what-amux-sends.md): the usage counts, and how to turn them off
-- [Build an amux client](docs/guide/build/build-a-client.md): write your own client on amux's protocol or crates
-- [The terminal app](docs/TERMINAL.md): screens, keys and commands
-- [All documentation](docs/README.md)
+amux also runs OpenCode, Antigravity and Grok. You can [bring your own agent](docs/guide/use/other-agents.md#add-your-own-agent)
+through the Agent Client Protocol (ACP).
+
+## From your desk to your phone
+
+Your agents [keep working](docs/guide/understand/how-amux-works.md#your-agents-keep-running)
+even when you quit the app or amux updates itself. Open amux on your phone and
+the agents waiting for an answer come first.
+
+- **[Open localhost](docs/guide/use/previews.md).** Tap `localhost:5173` in the chat.
+  amux tunnels the page and its API calls to your phone. Ask Claude to move the
+  Pay button and watch the page reload.
+- **[Keep a remote terminal running](docs/guide/use/terminals.md).** Start the tests
+  on your server from the Mac app. Open the same shell on your phone. If a test
+  fails, tap **Send to Chat** to attach the command and its output.
+- **[Finish a review](docs/guide/use/reviews.md).** Start commenting on the diff in
+  your terminal. On your phone, [open the full file](docs/guide/use/files.md),
+  check the surrounding code and send your comments. Next time, see just what
+  changed since your review.
+
+## Build your own client
+
+Build a menu bar app that counts agents waiting for you, or approve commands
+right in your editor. Connect once to amux on your computer and you can reach agents on
+every paired machine. amux handles networking, authentication and encryption.
+
+The [one-file Rust example](crates/client/examples/fleet.rs) prints a live list
+of your agents. [Build on the same Rust crates as the amux apps](docs/guide/build/build-a-client.md)
+or use the [gRPC API](proto/amux/v1) from your language of choice.
+
+## How amux works
+
+**Fast on every device.** All amux apps are native and share a Rust core.
+Your phone shows the last agent list, then fetches only what changed. On an
+iPhone 14 Pro running iOS 27, the median time from cold launch to the first
+list was [201 ms](https://amux.sh/iphone-14-pro-ios27.json).
+
+**Keep work and personal separate.** [Switch profiles](docs/guide/understand/how-amux-works.md#accounts-and-profiles)
+without disconnecting either one. Each has its own agents, history and paired
+devices. [Usage](docs/guide/use/usage.md) shows how much of each plan you have
+left and when it resets.
+
+**End-to-end encrypted.** Only devices you [pair](docs/guide/understand/security-and-privacy.md)
+can reach your agents. Connections between them use hybrid post-quantum key
+exchange (X25519 and ML-KEM-768). Even the relay can't read your chats or code.
+
+**Free without an account.** Use your existing agent subscriptions and
+connect locally or over SSH. [Pro](https://amux.sh/docs/account/plans-and-billing/)
+adds push notifications, remote pairing and a relay for mobile and corporate
+networks that block direct connections.
+
+[Terminal shortcuts](docs/guide/use/terminal.md) · [What amux sends](docs/guide/understand/what-amux-sends.md) · [Developer documentation](docs/README.md)
 
 ## License
 
-amux is source-available under the [Functional Source License](LICENSE) (FSL-1.1-ALv2):
-free to read, build, modify and use for anything except competing with us, and Apache-2.0
-two years after each version is published. [docs/LICENSING.md](docs/LICENSING.md) explains
-it.
+amux is source-available under the [Functional Source License](LICENSE) (FSL-1.1-ALv2).
+Each version becomes available under Apache 2.0 two years after publication.
+
+You're welcome to use, modify and share amux, including at work. Build your own
+free client, add amux to your editor or share a dashboard with the community.
+We'd love to see what you make.
+
+The main restriction is using our software to **compete commercially with us**.
+We welcome paid integrations that complement amux, too.
+
+Planning to sell a product built on amux? See the [licensing guide](docs/LICENSING.md)
+or email [support@amux.sh](mailto:support@amux.sh) to discuss licensing opportunities.

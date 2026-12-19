@@ -759,16 +759,16 @@ final class DoorHost {
 
     private func back() -> DoorReply {
         guard let window = DoorWindow.current else { return .error("no window on screen") }
-        guard let button = VisibleTree.find("BackButton", in: window) else {
-            return .error("no back button on screen")
-        }
-        if let control = sequence(first: button as? UIView, next: { $0?.superview }).lazy
+        if let button = VisibleTree.find("BackButton", in: window),
+           let control = sequence(first: button as? UIView, next: { $0?.superview }).lazy
             .compactMap({ $0 as? UIControl }).first {
             control.sendActions(for: .touchUpInside)
             return .ack
         }
+        // On a phone the bar does not always report its back button (the
+        // simulator does); a person's swipe back needs no button either.
         guard let stack = Self.deepestStack(from: window.rootViewController) else {
-            return .error("the back button did not activate and no stack is pushed")
+            return .error("no back button on screen and no page pushed")
         }
         stack.popViewController(animated: true)
         return .ack

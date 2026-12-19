@@ -1,250 +1,209 @@
 import AmuxAppCore
 import AmuxDesign
 import AmuxValues
-import SwiftUI
+import UIKit
 
-/// Giving up an account, with what that actually does spelled out.
-///
-/// It states what happens rather than asking whether you are sure, because
-/// "are you sure" asks a question nobody can answer without knowing what is at
-/// stake. Here what is at stake is unusually reassuring and goes first: an
-/// amux account is a credential for reaching machines, so deleting one stops
-/// no agent and reverts no edit — it stops this phone reaching them.
-///
-/// The address is typed because the button is one press away from something
-/// nothing can undo, and a person who cannot say which account they are in is
-/// a person about to delete the wrong one.
-private struct DeleteAccountCard: View {
-    @Environment(\.design) private var design
-    @Environment(\.phone) private var phone
-    let question: LeavingQuestion
-    @State private var text = ""
-    @State private var rev: UInt64?
+/// Overlay presenting either `RemoveAccount` or `DeleteAccount` confirmation
+/// card above a dimmed scrim.
+public final class DeleteAccountOverlayView: AmuxView, UITextFieldDelegate {
+    private let phone: PhoneDoing
+    private var question: LeavingQuestion?
+    private var emailRev: UInt64?
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Delete this account?")
-                .designFont(.screenTitle, design)
-                .foregroundStyle(design.ink.color)
-                .fixedSize(horizontal: false, vertical: true)
-            VStack(alignment: .leading, spacing: 9) {
-                Consequence(.check, kept: true,
-                            "Your agents and files stay on your devices.")
-                Consequence(.x, kept: false, "This phone can no longer reach them.")
-            }
-            trouble
-            // Blocked, the address and Delete would only be refused again;
-            // what there is to do is stop the renewal, and the question comes
-            // back, address kept, on the way out to do that.
-            if case .delete(_, let email, let typed, _, let delete, _) = question {
-                confirmation(email: email, typed: typed, delete: delete)
-            }
-            buttons
-        }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .frosted(
-            RoundedRectangle(cornerRadius: design.metrics.floatRadius, style: .continuous),
-            wash: 0.9)
-        .accessibilityElement(children: .contain)
-        .identified("delete", value: state)
+    private let scrim = UIControl()
+    private let card: FrostedView
+    private let contentStack = VStackView(spacing: 12)
+    private let emailField = UITextField()
+    private var bottomConstraint: NSLayoutConstraint?
+
+    public init(phone: PhoneDoing, design: Design = .app) {
+        self.phone = phone
+        self.card = FrostedView(
+            finish: .panel, wash: 0.9, cornerRadius: design.metrics.floatRadius, design: design)
+        super.init(design: design)
+        translatesAutoresizingMaskIntoConstraints = false
+        isHidden = true
+
+        scrim.translatesAutoresizingMaskIntoConstraints = false
+        scrim.backgroundColor = UIColor.black.withAlphaComponent(Glass.scrim)
+        scrim.isAccessibilityElement = false
+        scrim.addAction(UIAction { [weak self] _ in
+            guard let self, let question = self.question else { return }
+            self.dismiss(question)
+        }, for: .touchUpInside)
+        addPinnedSubview(scrim)
+
+        card.contentView.addPinnedSubview(contentStack, inset: 16)
+        addSubview(card)
+        let bottom = card.bottomAnchor.constraint(equalTo: safeAreaLayoutGuide.bottomAnchor, constant: -10)
+        bottomConstraint = bottom
+        NSLayoutConstraint.activate([
+            card.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12),
+            card.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
+            bottom,
+        ])
+
+        emailField.translatesAutoresizingMaskIntoConstraints = false
+        emailField.autocapitalizationType = .none
+        emailField.autocorrectionType = .no
+        emailField.keyboardType = .emailAddress
+        emailField.returnKeyType = .done
+        emailField.delegate = self
+        emailField.accessibilityIdentifier = "delete.email"
+        emailField.accessibilityLabel = String(localized: "Your email")
+        emailField.addAction(UIAction { [weak self] _ in
+            self?.emailChanged()
+        }, for: .editingChanged)
     }
 
-    private var state: String {
-        switch question {
-        case .remove: "remove"
-        case .delete(_, _, _, let failed, let delete, _):
-            delete.working ? "deleting" : (failed != nil ? "failed" : "asking")
-        case .renews(_, _, let seller, _, _):
-            "blocked by \(PhoneNoticeWords.sellerName(seller))"
-        }
-    }
-
-    /// Why the last press did not delete anything.
-    ///
-    /// A blocked deletion is not a failure and does not read as one: the
-    /// account service will not delete an account while its subscription is
-    /// still set to renew, and the one place that can be stopped is where it
-    /// was bought. So this says where to go and offers to go there, as the
-    /// one thing on the card to press.
-    @ViewBuilder
-    private var trouble: some View {
-        switch question {
-        case .renews(_, _, let seller, _, _):
-            let place = PhoneNoticeWords.seller(seller)
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Cancel renewal first")
-                    .designFont(.bodyEmphasis, design)
-                    .foregroundStyle(design.ink.color)
-                Explain("Cancel renewal through \(place), then return to delete this account.")
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .accessibilityElement(children: .contain)
-            .identified("delete.blocked", value: PhoneNoticeWords.sellerName(seller))
-        case .delete(_, _, _, let failed?, _, _):
-            let reason = PhoneNoticeWords.deletion(failed)
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Nothing was deleted")
-                    .designFont(.bodyEmphasis, design)
-                    .foregroundStyle(design.ink.color)
-                // The account service's own words. This app does not know what
-                // went wrong on amux.sh, and a friendlier sentence would be a
-                // guess about somebody else's system.
-                Explain(reason)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .accessibilityElement(children: .combine)
-            .identified("delete.failed", value: reason)
-        case .delete(_, _, _, nil, _, _), .remove:
-            EmptyView()
-        }
-    }
-
-    /// The address, typed. The field says whose it must be rather than making
-    /// somebody go back and look, and it holds the account's own address as
-    /// its placeholder — not as its contents, which would be the app typing
-    /// the confirmation for you.
-    private func confirmation(email: String, typed: Given, delete: AmuxAppCore.Offer) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Type your email to confirm")
-                .designFont(.caption, design)
-                .foregroundStyle(design.inkFaint.color)
-                .fixedSize(horizontal: false, vertical: true)
-            TextField(email, text: $text)
-                .textFieldStyle(.plain)
-                .designFont(.mono, design)
-                .foregroundStyle(design.ink.color)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .keyboardType(.emailAddress)
-                .submitLabel(.done)
-                .disabled(delete.working)
-                .onSubmit { phone.press(delete) }
-                .onChange(of: typed.rev, initial: true) { _, now in
-                    guard now != rev else { return }
-                    rev = now
-                    text = typed.words.text
-                }
-                .onChange(of: text) { _, now in
-                    guard let rev, now != typed.words.text else { return }
-                    phone.act(fieldTyped(field: .accountEmail, words: AmuxAppCore.Words(text: now, files: []), rev: rev))
-                }
-                .padding(.horizontal, 14)
-                .frame(height: 52)
-                .background {
-                    RoundedRectangle(
-                        cornerRadius: design.metrics.controlRadius, style: .continuous)
-                        .fill(design.sunken.color)
-                }
-                .identified("delete.email", label: "Your email", value: text)
-        }
-    }
-
-    @ViewBuilder
-    private var buttons: some View {
-        ButtonPair {
-            switch question {
-            case .renews(_, _, let seller, let stop, let cancel):
-                // "Not Now" beside a renewal to cancel, so the two buttons do not
-                // both start with the same word for different things.
-                choiceButton(String(localized: "Not Now"), kind: .outline, id: "delete.cancel") {
-                    phone.press(cancel)
-                }
-                choiceButton(
-                    String(localized: "Cancel Renewal in \(PhoneNoticeWords.seller(seller))"),
-                    kind: .primary, id: "delete.manage", enabled: stop.ready != nil
-                ) { phone.press(stop) }
-            case .delete(_, _, _, _, let delete, let cancel):
-                choiceButton(
-                    String(localized: "Cancel"), kind: .outline, id: "delete.cancel",
-                    enabled: cancel.ready != nil
-                ) { phone.press(cancel) }
-                // Until the address is this account's, the one press that cannot
-                // be undone is not available at all — greyed rather than hidden,
-                // so what the field is for is obvious from the button it unlocks.
-                choiceButton(
-                    delete.working ? String(localized: "Deleting…") : String(localized: "Delete"),
-                    kind: .destructive, id: "delete.confirm", enabled: delete.ready != nil
-                ) { phone.press(delete) }
-            case .remove:
-                EmptyView()
-            }
-        }
-        .padding(.top, 2)
-    }
-}
-
-/// Removing an account from this phone only: what stays is said first, then
-/// what goes.
-private struct RemoveAccountCard: View {
-    @Environment(\.design) private var design
-    @Environment(\.phone) private var phone
-    let email: String
-    let remove: AmuxAppCore.Offer
-    let cancel: AmuxAppCore.Offer
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text(String(localized: "Remove \(email) from this phone?"))
-                .designFont(.screenTitle, design)
-                .foregroundStyle(design.ink.color)
-                .fixedSize(horizontal: false, vertical: true)
-            Explain("Your amux.sh account, its subscription, and your agents and files on your devices stay as they are. This phone signs out and forgets the devices it paired for this account.")
-            ButtonPair {
-                choiceButton(String(localized: "Cancel"), kind: .outline, id: "remove.cancel") {
-                    phone.press(cancel)
-                }
-                choiceButton(
-                    String(localized: "Remove"), kind: .destructive, id: "remove.confirm",
-                    enabled: remove.ready != nil
-                ) { phone.press(remove) }
-            }
-            .padding(.top, 2)
-        }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .frosted(
-            RoundedRectangle(cornerRadius: design.metrics.floatRadius, style: .continuous),
-            wash: 0.9)
-        .accessibilityElement(children: .contain)
-        .identified("remove", value: email)
-    }
-}
-
-/// The question asked before an account leaves this phone or is deleted for
-/// good, drawn over a dimmed scrim above whatever screen is underneath.
-///
-/// The scrim covers the safe areas too, so nothing under the card stays bright
-/// enough to look pressable.
-public struct DeleteAccountOverlay: View {
-    @Environment(\.phone) private var phone
-    private let question: LeavingQuestion?
-
-    public init(question: LeavingQuestion?) {
+    public func update(question: LeavingQuestion?) {
+        let wasVisible = self.question != nil
         self.question = question
+        guard let question else {
+            emailRev = nil
+            emailField.resignFirstResponder()
+            isHidden = true
+            return
+        }
+        isHidden = false
+        if !wasVisible {
+            alpha = 0
+            Motion.animateStandard { self.alpha = 1 }
+        }
+        rebuildCard(question)
     }
 
-    public var body: some View {
-        ZStack {
-            if let question {
-                Color.black.opacity(Glass.scrim)
-                    .ignoresSafeArea()
-                    .onTapGesture { dismiss(question) }
-                    .accessibilityHidden(true)
-                Group {
-                    switch question {
-                    case .remove(_, let email, let remove, let cancel):
-                        RemoveAccountCard(email: email, remove: remove, cancel: cancel)
-                    case .delete, .renews:
-                        DeleteAccountCard(question: question)
-                    }
-                }
-                .padding(.horizontal, 12)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-                .padding(.bottom, 10)
-            }
+    private func rebuildCard(_ question: LeavingQuestion) {
+        for subview in contentStack.arrangedSubviews {
+            contentStack.removeArrangedSubview(subview)
+            subview.removeFromSuperview()
         }
-        .moving(value: question != nil)
+        switch question {
+        case .remove(_, let email, let remove, let cancel):
+            card.accessibilityIdentifier = "remove"
+            card.accessibilityValue = email
+            let title = AmuxLabel(
+                String(localized: "Remove \(email) from this phone?"),
+                role: .screenTitle, ink: design.ink, design: design)
+            let explain = ExplainLabel(
+                String(localized: "Your amux.sh account, its subscription, and your agents and files on your devices stay as they are. This phone signs out and forgets the devices it paired for this account."),
+                design: design)
+            let cancelBtn = ActionButton(
+                String(localized: "Cancel"), kind: .outline, fill: true,
+                identifier: "remove.cancel", design: design
+            ) { [weak self] in self?.phone.press(cancel) }
+            let removeBtn = ActionButton(
+                String(localized: "Remove"), kind: .destructive, fill: true,
+                identifier: "remove.confirm", design: design
+            ) { [weak self] in self?.phone.press(remove) }
+            removeBtn.setEnabled(remove.ready != nil)
+            contentStack.addArrangedSubview(title)
+            contentStack.addArrangedSubview(explain)
+            contentStack.addArrangedSubview(ButtonPairView([cancelBtn, removeBtn]))
+
+        case .delete(_, let email, let typed, let failed, let delete, let cancel):
+            card.accessibilityIdentifier = "delete"
+            card.accessibilityValue = delete.working ? "deleting" : (failed != nil ? "failed" : "asking")
+            addDeleteHeader()
+            if let failed {
+                let reason = PhoneNoticeWords.deletion(failed)
+                let head = AmuxLabel(String(localized: "Nothing was deleted"), role: .bodyEmphasis, ink: design.ink, design: design)
+                let body = ExplainLabel(reason, design: design)
+                let box = VStackView(spacing: 4, arrangedSubviews: [head, body])
+                box.isAccessibilityElement = true
+                box.accessibilityIdentifier = "delete.failed"
+                box.accessibilityLabel = "\(String(localized: "Nothing was deleted")), \(reason)"
+                box.accessibilityValue = reason
+                contentStack.addArrangedSubview(box)
+            }
+            addEmailConfirmation(email: email, typed: typed, working: delete.working)
+            let cancelBtn = ActionButton(
+                String(localized: "Cancel"), kind: .outline, fill: true,
+                identifier: "delete.cancel", design: design
+            ) { [weak self] in self?.phone.press(cancel) }
+            cancelBtn.setEnabled(cancel.ready != nil)
+            let deleteBtn = ActionButton(
+                delete.working ? String(localized: "Deleting…") : String(localized: "Delete"),
+                kind: .destructive, fill: true,
+                identifier: "delete.confirm", design: design
+            ) { [weak self] in self?.phone.press(delete) }
+            deleteBtn.setEnabled(delete.ready != nil)
+            contentStack.addArrangedSubview(ButtonPairView([cancelBtn, deleteBtn]))
+
+        case .renews(_, _, let seller, let stop, let cancel):
+            card.accessibilityIdentifier = "delete"
+            card.accessibilityValue = "blocked by \(PhoneNoticeWords.sellerName(seller))"
+            addDeleteHeader()
+            let place = PhoneNoticeWords.seller(seller)
+            let head = AmuxLabel(String(localized: "Cancel renewal first"), role: .bodyEmphasis, ink: design.ink, design: design)
+            let body = ExplainLabel(
+                String(localized: "Cancel renewal through \(place), then return to delete this account."),
+                design: design)
+            let box = VStackView(spacing: 8, arrangedSubviews: [head, body])
+            box.accessibilityIdentifier = "delete.blocked"
+            box.accessibilityValue = PhoneNoticeWords.sellerName(seller)
+            contentStack.addArrangedSubview(box)
+            let cancelBtn = ActionButton(
+                String(localized: "Not Now"), kind: .outline, fill: true,
+                identifier: "delete.cancel", design: design
+            ) { [weak self] in self?.phone.press(cancel) }
+            let manageBtn = ActionButton(
+                String(localized: "Cancel Renewal in \(place)"), kind: .primary, fill: true,
+                identifier: "delete.manage", design: design
+            ) { [weak self] in self?.phone.press(stop) }
+            manageBtn.setEnabled(stop.ready != nil)
+            contentStack.addArrangedSubview(ButtonPairView([cancelBtn, manageBtn]))
+        }
+    }
+
+    private func addDeleteHeader() {
+        let title = AmuxLabel(String(localized: "Delete this account?"), role: .screenTitle, ink: design.ink, design: design)
+        let c1 = ConsequenceView(.check, kept: true, String(localized: "Your agents and files stay on your devices."), design: design)
+        let c2 = ConsequenceView(.x, kept: false, String(localized: "This phone can no longer reach them."), design: design)
+        let list = VStackView(spacing: 9, arrangedSubviews: [c1, c2])
+        contentStack.addArrangedSubview(title)
+        contentStack.addArrangedSubview(list)
+    }
+
+    private func addEmailConfirmation(email: String, typed: Given, working: Bool) {
+        let prompt = AmuxLabel(String(localized: "Type your email to confirm"), role: .caption, ink: design.inkFaint, design: design)
+        emailField.placeholder = email
+        emailField.font = design.uiFont(.mono, traits: traitCollection)
+        emailField.textColor = design.ink.uiColor
+        emailField.isEnabled = !working
+        if emailRev != typed.rev {
+            emailRev = typed.rev
+            emailField.text = typed.words.text
+        }
+        emailField.accessibilityValue = emailField.text
+
+        let fieldBox = UIView()
+        fieldBox.translatesAutoresizingMaskIntoConstraints = false
+        fieldBox.backgroundColor = design.sunken.uiColor
+        fieldBox.layer.cornerRadius = design.metrics.controlRadius
+        fieldBox.layer.cornerCurve = .continuous
+        fieldBox.constrainSize(height: 52)
+        fieldBox.addPinnedSubview(emailField, insets: UIEdgeInsets(top: 0, left: 14, bottom: 0, right: 14))
+
+        let group = VStackView(spacing: 8, arrangedSubviews: [prompt, fieldBox])
+        contentStack.addArrangedSubview(group)
+    }
+
+    private func emailChanged() {
+        guard case .delete(_, _, let typed, _, _, _)? = question,
+              let rev = emailRev
+        else { return }
+        let now = emailField.text ?? ""
+        emailField.accessibilityValue = now
+        guard now != typed.words.text else { return }
+        phone.act(fieldTyped(field: .accountEmail, words: AmuxAppCore.Words(text: now, files: []), rev: rev))
+    }
+
+    public func textFieldShouldReturn(_ textField: UITextField) -> Bool {
+        if case .delete(_, _, _, _, let delete, _)? = question {
+            phone.press(delete)
+        }
+        return true
     }
 
     private func dismiss(_ question: LeavingQuestion) {

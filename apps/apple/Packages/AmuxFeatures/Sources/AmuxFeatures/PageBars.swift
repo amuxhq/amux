@@ -1,266 +1,301 @@
 import AmuxCore
 import AmuxDesign
 import AmuxWords
-import SwiftUI
+import UIKit
 
-// What the pages of files and the review have at their top and bottom.
+/// Native UIKit title view for pushed code/file/review/chat pages (no manual
+/// SwiftUI width arithmetic).
+final class NavTitleView: AmuxView {
+    private let titleLabel: AmuxLabel
+    private let subtitleLabel: AmuxLabel
 
-/// A page's title over a line about it, on the bar's glass beside the way
-/// back, as a chat's is.
-///
-/// The bar does not shrink an item to fit, and given more than its width
-/// folds every item into a menu of its own, so the title is capped to what
-/// `buttons` at the other end leave.
-struct BarTitle<Detail: View>: View {
-    @Environment(\.design) private var design
-    let title: String
-    let screen: CGFloat?
-    let buttons: Int
-    @ViewBuilder let detail: Detail
-
-    private var width: CGFloat {
-        guard let screen else { return 130 }
-        return max(96, screen - 146 - (buttons == 0 ? 0 : CGFloat(buttons) * 44))
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text(verbatim: title)
-                .designFont(.bodyEmphasis, design)
-                .foregroundStyle(design.ink.color)
-                .lineLimit(1)
-                .truncationMode(.middle)
-            detail
-                .designFont(.caption, design)
-                .monospacedDigit()
-                .foregroundStyle(design.inkMuted.color)
-                .lineLimit(1)
+    init(title: String = "", subtitle: String = "", identifier: String? = nil, design: Design = .app) {
+        self.titleLabel = AmuxLabel(title, role: .bodyEmphasis, ink: design.ink, lines: 1, design: design)
+        self.subtitleLabel = AmuxLabel(subtitle, role: .caption, ink: design.inkMuted, monospacedDigits: true, lines: 1, design: design)
+        super.init(design: design)
+        translatesAutoresizingMaskIntoConstraints = false
+        titleLabel.lineBreakMode = .byTruncatingMiddle
+        subtitleLabel.lineBreakMode = .byTruncatingTail
+        // Cap nav bar text at extraLarge so it fits the navigation bar cleanly.
+        maximumContentSizeCategory = .extraLarge
+        let stack = VStackView(spacing: 0, alignment: .leading, arrangedSubviews: [titleLabel, subtitleLabel])
+        addPinnedSubview(stack)
+        if let identifier {
+            isAccessibilityElement = true
+            accessibilityIdentifier = identifier
         }
-        // The bar does not grow with the text: past the largest ordinary
-        // size the title would no longer fit it.
-        .dynamicTypeSize(...DynamicTypeSize.xLarge)
-        .padding(.horizontal, Space.m)
-        .modifier(Capped(width: width))
-        // The bar offers an item next to no width to find its least, and the
-        // title would take it.
-        .fixedSize(horizontal: true, vertical: false)
-        .frame(height: 36)
+        update(title: title, subtitle: subtitle)
     }
-}
 
-/// What is under a bar at the foot of a page of code, fading into the ground
-/// so that lines are not read through and beneath the bar.
-struct FootFade: ViewModifier {
-    @Environment(\.design) private var design
-    let shown: Bool
-
-    func body(content: Content) -> some View {
-        content.background(alignment: .bottom) {
-            if shown {
-                LinearGradient(
-                    stops: [
-                        .init(color: design.ground.color.opacity(0), location: 0),
-                        .init(color: design.ground.color.opacity(0.94), location: 0.4),
-                        .init(color: design.ground.color, location: 0.7),
-                    ], startPoint: .top, endPoint: .bottom)
-                    .padding(.top, -28)
-                    .ignoresSafeArea(edges: .bottom)
-                    .allowsHitTesting(false)
-            }
+    func update(title: String, subtitle: String, attributedSubtitle: NSAttributedString? = nil) {
+        titleLabel.text = title
+        if let attributedSubtitle {
+            subtitleLabel.attributedText = attributedSubtitle
+            subtitleLabel.isHidden = attributedSubtitle.length == 0
+        } else {
+            subtitleLabel.text = subtitle
+            subtitleLabel.isHidden = subtitle.isEmpty
         }
+        accessibilityLabel = subtitle.isEmpty ? title : "\(title), \(subtitle)"
     }
 }
 
-/// An icon alone, as big as a finger.
-struct RoundButton: View {
-    @Environment(\.design) private var design
-    let icon: AmuxIcon
-    let label: String
-    let identifier: String
-    let action: () -> Void
+/// Bottom glass search bar for Files, Review Map, and Folder Picker screens.
+final class SearchBarView: AmuxView, UITextFieldDelegate {
+    let field = UITextField()
+    var onTextChanged: ((String) -> Void)?
+    var onSubmit: (() -> Void)?
+    var onFocusChanged: ((Bool) -> Void)?
+    var onClose: (() -> Void)?
 
-    init(_ icon: AmuxIcon, label: String, identifier: String, action: @escaping () -> Void) {
-        self.icon = icon
-        self.label = label
-        self.identifier = identifier
-        self.action = action
-    }
+    private let capsule: FrostedView
+    private let clearButton: AmuxButton
+    private let closeContainer: FrostedView
+    private let closeButton: AmuxButton
+    private var searching = false
 
-    var body: some View {
-        Button(action: action) {
-            Icon(icon, size: 20, fixed: true)
-                .foregroundStyle(design.ink.color)
-                .frame(width: 44, height: 44)
-                .contentShape(Rectangle())
+    init(prompt: String, identifier: String, design: Design = .app) {
+        self.capsule = FrostedView(finish: .glass, capsule: true, design: design)
+        let clearIcon = AmuxIconView(.x, size: 14, fixed: true, tint: design.inkMuted.uiColor)
+        clearIcon.constrainSize(width: 14, height: 14)
+        self.clearButton = AmuxButton(
+            identifier: "\(identifier).clear",
+            label: String(localized: "Clear"),
+            style: .control,
+            design: design,
+            content: clearIcon
+        )
+        self.closeContainer = FrostedView(finish: .glass, capsule: true, design: design)
+        let closeIcon = AmuxIconView(.x, size: 20, fixed: true, tint: design.ink.uiColor)
+        self.closeButton = AmuxButton(
+            identifier: "\(identifier).close",
+            label: String(localized: "Cancel"),
+            style: .control,
+            design: design,
+            content: closeIcon
+        )
+        super.init(design: design)
+        translatesAutoresizingMaskIntoConstraints = false
+
+        let searchIcon = AmuxIconView(.search, size: 18, fixed: true, tint: design.inkMuted.uiColor)
+        field.translatesAutoresizingMaskIntoConstraints = false
+        field.placeholder = prompt
+        field.font = design.uiFont(.body, traits: traitCollection)
+        field.textColor = design.ink.uiColor
+        field.autocorrectionType = .no
+        field.autocapitalizationType = .none
+        field.returnKeyType = .search
+        field.delegate = self
+        field.accessibilityIdentifier = identifier
+        field.accessibilityLabel = prompt
+        field.addAction(UIAction { [weak self] _ in
+            guard let self else { return }
+            let text = self.field.text ?? ""
+            self.field.accessibilityValue = text
+            self.updateButtons()
+            self.onTextChanged?(text)
+        }, for: .editingChanged)
+
+        clearButton.constrainSize(width: 32, height: 44)
+        clearButton.onTap(owner: self) { view in
+            view.field.text = ""
+            view.field.accessibilityValue = ""
+            view.updateButtons()
+            view.onTextChanged?("")
         }
-        .buttonStyle(.amuxControl)
-        .accessibilityLabel(label)
-        .identified(identifier, label: label)
-    }
-}
 
-/// A page's search, under the thumb. Once it is in use the button beside it
-/// leaves it.
-struct SearchBar: View {
-    @Environment(\.design) private var design
-    let prompt: String
-    @Binding var words: String
-    var focused: FocusState<Bool>.Binding
-    let searching: Bool
-    let identifier: String
-    /// The keyboard's Return.
-    var submit: () -> Void = {}
-    let close: () -> Void
+        let inner = HStackView(
+            spacing: 10,
+            alignment: .center,
+            insets: UIEdgeInsets(top: 0, left: 16, bottom: 0, right: 10),
+            arrangedSubviews: [searchIcon, field, clearButton]
+        )
+        capsule.constrainMinSize(height: 48)
+        capsule.contentView.addPinnedSubview(inner)
 
-    var body: some View {
-        HStack(spacing: Space.s) {
-            HStack(spacing: 10) {
-                Icon(.search, size: 18, fixed: true)
-                    .foregroundStyle(design.inkMuted.color)
-                    .accessibilityHidden(true)
-                TextField(prompt, text: $words)
-                    .designFont(.body, design)
-                    .foregroundStyle(design.ink.color)
-                    .focused(focused)
-                    .autocorrectionDisabled()
-                    .textInputAutocapitalization(.never)
-                    .submitLabel(.search)
-                    .onSubmit(submit)
-                    .identified(identifier, label: prompt, value: words)
-                if searching, !words.isEmpty {
-                    Button { words = "" } label: {
-                        Icon(.x, size: 14, fixed: true)
-                            .foregroundStyle(design.inkMuted.color)
-                            .frame(width: 32, height: 44)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.amuxControl)
-                    .accessibilityLabel("Clear")
-                    .identified("\(identifier).clear", label: String(localized: "Clear"))
-                }
-            }
-            .padding(.leading, 16)
-            .padding(.trailing, searching && !words.isEmpty ? 6 : 16)
-            .frame(minHeight: 48)
-            .contentShape(Capsule())
-            .onTapGesture { focused.wrappedValue = true }
-            .frosted(Capsule(), as: .glass)
-            if searching {
-                RoundButton(
-                    .x, label: String(localized: "Cancel"), identifier: "\(identifier).close", action: close)
-                    .frame(width: 48, height: 48)
-                    .frosted(Circle(), as: .glass)
-            }
+        closeButton.constrainSize(width: 48, height: 48)
+        closeButton.onTap(owner: self) { view in
+            view.field.resignFirstResponder()
+            view.onClose?()
         }
-        .padding(.horizontal, design.metrics.gutter)
-        .padding(.bottom, Space.s)
+        closeContainer.constrainSize(width: 48, height: 48)
+        closeContainer.contentView.addPinnedSubview(closeButton)
+
+        let row = HStackView(
+            spacing: Space.s,
+            alignment: .center,
+            insets: UIEdgeInsets(top: 0, left: design.metrics.gutter, bottom: Space.s, right: design.metrics.gutter),
+            arrangedSubviews: [capsule, closeContainer]
+        )
+        addPinnedSubview(row)
+        updateButtons()
     }
-}
 
-/// The lines picked, at the foot of the page, with what can be done with
-/// them.
-struct PickedBar: View {
-    @Environment(\.design) private var design
-    let words: String
-    let action: String
-    var enabled = true
-    let identifiers: (lines: String, clear: String, act: String)
-    let clear: () -> Void
-    let act: () -> Void
-
-    var body: some View {
-        HStack(spacing: 2) {
-            RoundButton(.x, label: String(localized: "Cancel"), identifier: identifiers.clear, action: clear)
-            Text(verbatim: words)
-                .designFont(.body, design)
-                .monospacedDigit()
-                .foregroundStyle(design.inkMuted.color)
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-                .identified(identifiers.lines, label: words)
-            Spacer(minLength: Space.s)
-            Button(action: act) {
-                Text(verbatim: action)
-                    .designFont(.bodyEmphasis, design)
-                    .foregroundStyle(enabled ? design.ground.color : design.inkFaint.color)
-                    .lineLimit(1)
-                    .fixedSize()
-                    .padding(.horizontal, 18)
-                    .frame(minHeight: 40)
-                    .background(Capsule().fill(enabled ? design.ink.color : design.sunken.color))
-                    .frame(minHeight: 44)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.amuxControl)
-            .disabled(!enabled)
-            .identified(identifiers.act, label: action, enabled: enabled)
+    func setSearching(_ active: Bool, text: String? = nil) {
+        searching = active
+        if let text, field.text != text {
+            field.text = text
+            field.accessibilityValue = text
         }
-        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-        .padding(.leading, 6)
-        .padding(.trailing, 5)
-        .padding(.vertical, 3)
-        .frosted(Capsule(), as: .glass)
-        .padding(.horizontal, design.metrics.gutter)
-        .padding(.bottom, Space.s)
+        updateButtons()
+    }
+
+    private func updateButtons() {
+        let hasText = !(field.text ?? "").isEmpty
+        clearButton.isHidden = !(searching && hasText)
+        closeContainer.isHidden = !searching
+    }
+
+    func textFieldDidBeginEditing(_ textField: UITextField) {
+        searching = true
+        updateButtons()
+        onFocusChanged?(true)
+    }
+
+    func textFieldDidEndEditing(_ textField: UITextField) {
+        updateButtons()
+        onFocusChanged?(false)
+    }
+
+    func textFieldShouldReturn(_ textField: UITextField) -> Bool {
+        onSubmit?()
+        return true
+    }
+
+    override func applyAppearance() {
+        super.applyAppearance()
+        field.font = design.uiFont(.body, traits: traitCollection)
     }
 }
 
-/// Words that were searched, what matched in them lit.
-struct LitText: View {
-    @Environment(\.design) private var design
-    @Environment(\.dynamicTypeSize) private var type
-    let runs: [FoundRun]
-    let role: Design.Role
-    var ink: Ramp?
+/// Bottom glass bar showing selected line range + primary action (Comment / Add to Message).
+final class PickedBarView: AmuxView {
+    private let frosted: FrostedView
+    private let clearButton: AmuxButton
+    private let wordsLabel: AmuxLabel
+    private let actionButton: AmuxButton
+    private let actionPill = UIView()
+    private let actionLabel: AmuxLabel
+    private var enabled = true
 
-    init(_ runs: [FoundRun], _ role: Design.Role, ink: Ramp? = nil) {
-        self.runs = runs
-        self.role = role
-        self.ink = ink
+    init(
+        identifiers: (lines: String, clear: String, act: String),
+        design: Design = .app,
+        onClear: @escaping @MainActor () -> Void,
+        onAct: @escaping @MainActor () -> Void
+    ) {
+        self.frosted = FrostedView(finish: .glass, capsule: true, design: design)
+        let xIcon = AmuxIconView(.x, size: 20, fixed: true, tint: design.ink.uiColor)
+        self.clearButton = AmuxButton(
+            identifier: identifiers.clear,
+            label: String(localized: "Cancel"),
+            style: .control,
+            design: design,
+            content: xIcon
+        )
+        self.wordsLabel = AmuxLabel("", role: .body, ink: design.inkMuted, monospacedDigits: true, lines: 1, design: design)
+        self.actionLabel = AmuxLabel("", role: .bodyEmphasis, ink: design.ground, lines: 1, design: design)
+        self.actionButton = AmuxButton(
+            identifier: identifiers.act,
+            label: "",
+            style: .control,
+            design: design
+        )
+        super.init(design: design)
+        translatesAutoresizingMaskIntoConstraints = false
+        maximumContentSizeCategory = .extraExtraExtraLarge
+
+        clearButton.constrainSize(width: 44, height: 44)
+        clearButton.onTap = onClear
+
+        wordsLabel.adjustsFontSizeToFitWidth = true
+        wordsLabel.minimumScaleFactor = 0.7
+        wordsLabel.accessibilityIdentifier = identifiers.lines
+
+        actionPill.translatesAutoresizingMaskIntoConstraints = false
+        actionPill.layer.cornerRadius = 20
+        actionPill.constrainMinSize(height: 40)
+        actionPill.addPinnedSubview(actionLabel, insets: UIEdgeInsets(top: 0, left: 18, bottom: 0, right: 18))
+        actionButton.setContent(actionPill, insets: UIEdgeInsets(top: 2, left: 0, bottom: 2, right: 0))
+        actionButton.onTap = onAct
+
+        let row = HStackView(
+            spacing: Space.s,
+            alignment: .center,
+            insets: UIEdgeInsets(top: 3, left: 6, bottom: 3, right: 5),
+            arrangedSubviews: [clearButton, wordsLabel, UIView(), actionButton]
+        )
+        frosted.contentView.addPinnedSubview(row)
+        addPinnedSubview(
+            frosted,
+            insets: UIEdgeInsets(top: 0, left: design.metrics.gutter, bottom: Space.s, right: design.metrics.gutter)
+        )
+        applyAppearance()
     }
 
-    var body: some View {
-        Text(runs.reduce(into: AttributedString()) { words, run in
-            var piece = AttributedString(run.text)
-            piece.font = Font(design.uiFont(role, at: type, weight: run.lit ? .semibold : nil))
-            piece.foregroundColor = (run.lit ? design.accent : ink ?? design.ink).color
-            words += piece
-        })
+    func update(words: String, action: String, enabled: Bool) {
+        self.enabled = enabled
+        wordsLabel.text = words
+        wordsLabel.accessibilityLabel = words
+        actionLabel.text = action
+        actionButton.accessibilityLabel = action
+        actionButton.isEnabled = enabled
+        applyAppearance()
+    }
+
+    override func applyAppearance() {
+        super.applyAppearance()
+        actionPill.backgroundColor = enabled ? design.ink.uiColor : design.sunken.uiColor
+        actionLabel.textColor = enabled ? design.ground.uiColor : design.inkFaint.uiColor
     }
 }
 
-/// A list's heading over plain rows, and how many it has.
-struct ListHeading: View {
-    @Environment(\.design) private var design
-    let title: String
-    var count: String?
-
-    var body: some View {
-        HStack(alignment: .firstTextBaseline) {
-            Text(verbatim: title)
-            Spacer(minLength: Space.s)
-            if let count { Text(verbatim: count).monospacedDigit().foregroundStyle(design.inkFaint.color) }
+/// Attributed string builder for search-highlighted runs (`FoundRun`).
+enum LitText {
+    static func attributed(
+        _ runs: [FoundRun],
+        role: Design.Role,
+        ink: Ramp? = nil,
+        design: Design = .app,
+        traits: UITraitCollection
+    ) -> NSAttributedString {
+        let out = NSMutableAttributedString()
+        let normalColor = (ink ?? design.ink).uiColor
+        let accentColor = design.accent.uiColor
+        for run in runs {
+            let font = design.uiFont(role, traits: traits, weight: run.lit ? .semibold : nil)
+            out.append(NSAttributedString(
+                string: run.text,
+                attributes: [
+                    .font: font,
+                    .foregroundColor: run.lit ? accentColor : normalColor,
+                ]
+            ))
         }
-        .designFont(.caption, design)
-        .foregroundStyle(design.inkMuted.color)
-        .padding(.horizontal, design.metrics.gutter)
-        .padding(.top, 18)
-        .padding(.bottom, 6)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(.isHeader)
+        return out
     }
 }
 
-/// The line between rows, from where their words start to the screen's edge.
-struct RowRule: View {
-    @Environment(\.design) private var design
-    var leading: CGFloat
+/// Section heading over plain list rows with optional count.
+final class ListHeadingView: AmuxView {
+    private let titleLabel: AmuxLabel
+    private let countLabel: AmuxLabel
 
-    var body: some View {
-        Rectangle()
-            .fill(design.hairline.color)
-            .frame(height: design.metrics.hairline)
-            .padding(.leading, leading)
+    init(title: String, count: String? = nil, design: Design = .app) {
+        self.titleLabel = AmuxLabel(title, role: .caption, ink: design.inkMuted, design: design)
+        self.countLabel = AmuxLabel(count, role: .caption, ink: design.inkFaint, monospacedDigits: true, design: design)
+        super.init(design: design)
+        translatesAutoresizingMaskIntoConstraints = false
+        countLabel.isHidden = count == nil
+        let row = HStackView(
+            spacing: Space.s,
+            alignment: .firstBaseline,
+            insets: UIEdgeInsets(top: 18, left: design.metrics.gutter, bottom: 6, right: design.metrics.gutter),
+            arrangedSubviews: [titleLabel, UIView(), countLabel]
+        )
+        addPinnedSubview(row)
+        isAccessibilityElement = true
+        accessibilityTraits = [.header]
+        accessibilityLabel = [title, count].compactMap { $0 }.joined(separator: ", ")
     }
 }

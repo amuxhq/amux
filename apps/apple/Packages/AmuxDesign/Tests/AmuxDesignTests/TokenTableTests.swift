@@ -1,15 +1,15 @@
 import Foundation
-import SwiftUI
+import UIKit
 import XCTest
 @testable import AmuxDesign
 
 /// The whole design, rendered as text and pinned.
-///
-/// A token table is the one place a nudge to a colour, a radius or a type role
-/// shows up as a reviewable line rather than as a pixel difference in a
-/// screenshot nobody can read a diff of. Both appearances are in the table,
-/// because the point of the neutral ramp is that they move together.
 final class TokenTableTests: XCTestCase {
+    private static let knownTextStyles: [UIFont.TextStyle] = [
+        .largeTitle, .title1, .title2, .title3, .headline, .subheadline,
+        .body, .callout, .footnote, .caption1, .caption2,
+    ]
+
     func testTheResolvedTokenTableIsUnchanged() throws {
         let expected = try XCTUnwrap(
             Bundle.module.url(forResource: "TokenTable", withExtension: "txt"),
@@ -35,9 +35,7 @@ final class TokenTableTests: XCTestCase {
             let spec = Design.app.spec(role)
             XCTAssertFalse(spec.family.isEmpty, "\(role) has no face")
             XCTAssertGreaterThan(spec.size, 0, "\(role) has no size")
-            // A role set at a fixed point size would ignore Dynamic Type; every
-            // one of them names the text style its size scales with.
-            XCTAssertNotNil(Font.TextStyle.allCases.firstIndex(of: spec.relativeTo))
+            XCTAssertTrue(Self.knownTextStyles.contains(spec.relativeTo))
         }
     }
 
@@ -82,7 +80,7 @@ final class TokenTableTests: XCTestCase {
                 + pad(spec.family, 20)
                 + pad(number(spec.size), 6)
                 + pad(weight(spec.weight), 10)
-                + "\(spec.relativeTo)"
+                + textStyleName(spec.relativeTo)
                 + (spec.tracking == 0 ? "" : "  tracking \(number(spec.tracking))"))
         }
         return lines.joined(separator: "\n") + "\n"
@@ -103,7 +101,7 @@ final class TokenTableTests: XCTestCase {
             : String(format: "%g", double)
     }
 
-    private static func weight(_ weight: Font.Weight) -> String {
+    private static func weight(_ weight: UIFont.Weight) -> String {
         switch weight {
         case .ultraLight: "ultraLight"
         case .thin: "thin"
@@ -118,21 +116,29 @@ final class TokenTableTests: XCTestCase {
         }
     }
 
-    /// The name a person types to say they meant to move the design.
+    private static func textStyleName(_ style: UIFont.TextStyle) -> String {
+        switch style {
+        case .largeTitle: "largeTitle"
+        case .title1: "title"
+        case .title2: "title2"
+        case .title3: "title3"
+        case .headline: "headline"
+        case .subheadline: "subheadline"
+        case .body: "body"
+        case .callout: "callout"
+        case .footnote: "footnote"
+        case .caption1: "caption"
+        case .caption2: "caption2"
+        default: style.rawValue
+        }
+    }
+
     static let variable = "AMUX_UPDATE_TOKEN_TABLE"
 
-    /// Whether this run was asked to move the baseline.
-    ///
-    /// A failing test that rewrites what it compares against is not a test:
-    /// the second run passes and nobody sees the change. The new table is in
-    /// the failure either way, so the only thing this variable buys is the
-    /// diff — and it costs the deliberate act of asking for it.
     private static var updateRequested: Bool {
         ProcessInfo.processInfo.environment[variable] == "1"
     }
 
-    /// Writes the new table beside this file when the source tree is reachable,
-    /// so a deliberate change is reviewed as a diff rather than retyped.
     private static func write(_ table: String) {
         let destination = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent()

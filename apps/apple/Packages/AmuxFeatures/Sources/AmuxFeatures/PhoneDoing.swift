@@ -3,7 +3,6 @@ import AmuxMirror
 import AmuxValues
 import AmuxWords
 import Foundation
-import SwiftUI
 
 /// Everything the phone's views can tell the core, and the bytes they can ask
 /// it for. The app hands in its core's; tests and previews hand in one that
@@ -50,23 +49,6 @@ public struct PhoneDoing {
     /// Does what an offer does, while it can be done.
     @MainActor public func press(_ offer: AmuxAppCore.Offer) { if let act = offer.ready { send(.act(act)) } }
     @MainActor public func press(_ offer: PhoneOfferView) { if let intent = offer.intent { send(intent) } }
-
-    /// A switch or a tick as the core has it: on or off, and pressing it
-    /// does the offer that turns it the other way.
-    @MainActor public func flip(_ on: Bool, _ turn: AmuxAppCore.Offer) -> Binding<Bool> {
-        Binding(get: { on }, set: { now in if now != on { press(turn) } })
-    }
-
-    /// A switch with one offer for each way.
-    @MainActor public func flip(_ on: Bool, on turnOn: AmuxAppCore.Offer, off turnOff: AmuxAppCore.Offer) -> Binding<Bool> {
-        Binding(get: { on }, set: { now in if now != on { press(now ? turnOn : turnOff) } })
-    }
-
-    /// Shown while the core has something, put away by its offer when the
-    /// person dismisses what shows it.
-    @MainActor public func shown(_ there: Bool, putAway: AmuxAppCore.Offer?) -> Binding<Bool> {
-        Binding(get: { there }, set: { now in if !now, there, let putAway { press(putAway) } })
-    }
 }
 
 /// A file's content as the core reads it, worked out only when asked for:
@@ -96,10 +78,6 @@ public struct FileText {
         self.scopes = scopes
         self.find = find
     }
-}
-
-extension EnvironmentValues {
-    @Entry public var phone = PhoneDoing()
 }
 
 extension AmuxAppCore.Offer {

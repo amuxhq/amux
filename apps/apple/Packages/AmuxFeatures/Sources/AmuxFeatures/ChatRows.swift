@@ -2,7 +2,7 @@ import AmuxCore
 import AmuxDesign
 import AmuxValues
 import AmuxWords
-import SwiftUI
+import CoreGraphics
 
 /// The grid's measures, shared by every native feed row.
 enum RowGrid {
@@ -121,9 +121,4 @@ extension InlineRun {
     init(_ words: String) {
         self.init(text: words, strong: false, emphasis: false, strikethrough: false, code: false, link: nil)
     }
-}
-
-extension EnvironmentValues {
-    /// The chat's agent's host, as its rows name it.
-    @Entry var chatHost = ""
 }

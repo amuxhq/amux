@@ -1,6 +1,5 @@
 import Foundation
 import QuartzCore
-import SwiftUI
 import UIKit
 
 /// The window a query or a capture is about.
@@ -29,9 +28,9 @@ enum DoorWindow {
     /// root's environment does not reach a sheet, whose hosting reads the
     /// size from its traits again.
     @MainActor
-    static func wear(_ size: DynamicTypeSize) {
+    static func wear(_ size: UIContentSizeCategory) {
         for scene in UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }) {
-            scene.traitOverrides.preferredContentSizeCategory = UIContentSizeCategory(size)
+            scene.traitOverrides.preferredContentSizeCategory = size
         }
     }
 

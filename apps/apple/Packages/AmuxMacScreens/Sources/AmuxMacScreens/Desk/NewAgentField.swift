@@ -2,55 +2,94 @@ import AmuxAppCore
 import AmuxMirror
 import AmuxValues
 import AppKit
-import SwiftUI
 
-/// The first message of an agent being started, a field the core keeps
-/// (``CoreField``), drawn and grown as a chat's message field is.
-struct NewAgentField: NSViewRepresentable {
-    let pages: Parts<Pages>
-    let desk: DeskDoing
-    let placeholder: String
-    let lines: ClosedRange<Int>
+/// The first message of an agent being started, embedding `MessageTextView` +
+/// `AmuxMirror.CoreField` directly in a native AppKit view wired to
+/// `MacEnvironment.current.keys`.
+@MainActor
+final class NewAgentFieldView: MacView {
+    let textView: NewAgentTextView
+    let scrollView: MessageScrollView<NewAgentTextView>
     let handle: DraftFieldHandle
-    let focused: (Bool) -> Void
-    let dropping: (Bool) -> Void
 
-    func makeNSView(context: Context) -> MessageScrollView<NewAgentFieldView> {
-        MessageScrollView(NewAgentFieldView(pages, desk: desk))
+    var placeholder: String {
+        get { textView.placeholder }
+        set { textView.placeholder = newValue }
     }
 
-    func updateNSView(_ scroll: MessageScrollView<NewAgentFieldView>, context: Context) {
-        let view = scroll.field
-        view.focused = focused
-        view.dropping = dropping
-        view.placeholder = placeholder
-        handle.view = view
-        view.handle = handle
-        view.level()
+    var dropFolder: (URL) -> Bool {
+        get { textView.dropFolder }
+        set { textView.dropFolder = newValue }
+    }
+
+    var onFocusChanged: (Bool) -> Void {
+        get { textView.focused }
+        set { textView.focused = newValue }
+    }
+
+    var onDroppingChanged: (Bool) -> Void {
+        get { textView.dropping }
+        set { textView.dropping = newValue }
+    }
+
+    var onHeightChanged: (@MainActor () -> Void)? {
+        get { scrollView.onHeightChanged }
+        set { scrollView.onHeightChanged = newValue }
+    }
+
+    init(
+        pages: Parts<Pages>,
+        profile: ByteKey,
+        desk: DeskDoing,
+        placeholder: String = "Ask anything",
+        lines: ClosedRange<Int> = 2...12,
+        handle: DraftFieldHandle = DraftFieldHandle()
+    ) {
+        self.handle = handle
+        self.textView = NewAgentTextView(pages, profile: profile, desk: desk)
+        self.scrollView = MessageScrollView(textView, lines: lines)
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+
+        textView.placeholder = placeholder
+        handle.view = textView
+        textView.handle = handle
+
+        addPinnedSubview(scrollView)
+        level()
+    }
+
+    func update(profile: ByteKey) {
+        textView.bind(profile: profile)
+        level()
         handle.take()
     }
 
-    func sizeThatFits(
-        _ proposal: ProposedViewSize, nsView: MessageScrollView<NewAgentFieldView>, context: Context
-    ) -> CGSize? {
-        guard let width = proposal.width, width.isFinite, width > 0 else { return nil }
-        // Read here, so the field is measured again when it changes.
-        _ = pages.newAgent?.field
-        return CGSize(width: width, height: nsView.field.height(forWidth: width, lines: lines))
+    func level() {
+        textView.level()
+        scrollView.updateHeight()
+    }
+
+    func finish() {
+        textView.finish()
     }
 }
 
-/// The text view a ``NewAgentField`` is made of.
+/// The text view a ``NewAgentFieldView`` is made of.
 @MainActor
-final class NewAgentFieldView: MessageTextView {
+final class NewAgentTextView: MessageTextView {
     private let pages: Parts<Pages>
     private let desk: DeskDoing
+    private var profile: ByteKey
     private var field: CoreField!
+    private var mountedTarget: KeysTarget?
+    private weak var mountedKeys: FocusFollower<KeysTarget>?
 
     private var page: NewAgentView? { pages.newAgent }
 
-    init(_ pages: Parts<Pages>, desk: DeskDoing) {
+    init(_ pages: Parts<Pages>, profile: ByteKey, desk: DeskDoing) {
         self.pages = pages
+        self.profile = profile
         self.desk = desk
         super.init()
         field = CoreField(
@@ -73,6 +112,20 @@ final class NewAgentFieldView: MessageTextView {
         }
     }
 
+    isolated deinit {
+        unmountKeys()
+    }
+
+    func bind(profile next: ByteKey) {
+        if next != profile {
+            field.finish()
+            profile = next
+            undoManager?.removeAllActions()
+            field.reset()
+        }
+        syncKeysMount()
+    }
+
     /// Shows what the core has now, unless the field has it already.
     func level() {
         field.level()
@@ -83,6 +136,68 @@ final class NewAgentFieldView: MessageTextView {
             else { return }
             words.addAttribute(.attachment, value: FileChip(chip, bytes: { [desk] in desk.blob($0.hash) }), range: range)
         }
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window != nil {
+            syncKeysMount()
+        } else {
+            unmountKeys()
+        }
+    }
+
+    override func becomeFirstResponder() -> Bool {
+        let took = super.becomeFirstResponder()
+        if took {
+            let target = KeysTarget.field(.newAgent(profile))
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    MacEnvironment.current.keys?.took(target)
+                }
+            }
+        }
+        return took
+    }
+
+    override func resignFirstResponder() -> Bool {
+        let gave = super.resignFirstResponder()
+        if gave {
+            let target = KeysTarget.field(.newAgent(profile))
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    MacEnvironment.current.keys?.lost(target)
+                }
+            }
+        }
+        return gave
+    }
+
+    private func syncKeysMount() {
+        guard window != nil else {
+            unmountKeys()
+            return
+        }
+        let target = KeysTarget.field(.newAgent(profile))
+        let keys = MacEnvironment.current.keys
+        if mountedTarget == target, mountedKeys === keys { return }
+        unmountKeys()
+        guard let keys else { return }
+        mountedTarget = target
+        mountedKeys = keys
+        keys.mount(target) { [weak self] in
+            guard let self else { return false }
+            self.handle?.focus()
+            return self.window?.firstResponder === self
+        }
+    }
+
+    private func unmountKeys() {
+        if let mountedTarget {
+            mountedKeys?.unmount(mountedTarget)
+        }
+        mountedTarget = nil
+        mountedKeys = nil
     }
 
     override func finish() { field.finish() }

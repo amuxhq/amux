@@ -2,71 +2,66 @@ import AmuxCore
 import AmuxDesign
 import AmuxReview
 import AmuxWords
-import SwiftUI
 import UIKit
 
-/// A file's prose, drawn by the views the chat draws an agent's with.
-struct FileProse: UIViewRepresentable {
-    let markdown: Markdown
-    let theme: IOSFeedTheme
-    let highlighting: CodeHighlighting
-    /// The size the person's code is, which two fingers set here too.
-    let size: CGFloat
-    let open: (FileLink) -> Void
+/// A file's prose, drawn by the views the chat draws an agent's with,
+/// participating in the `IOSFileOpening` responder chain and supporting
+/// two-finger pinch to scale code & prose size.
+@MainActor
+final class FileProseHostView: UIView, IOSFileOpening {
+    let prose = IOSProseBlockListView()
+    var size: CGFloat = CodeSize.usual
+    var openFile: (FileLink) -> Void = { _ in }
+    var onPinch: ((CGFloat) -> Void)?
 
-    final class Host: UIView, IOSFileOpening {
-        let prose = IOSProseBlockListView()
-        var size: CGFloat = CodeSize.usual
-        var openFile: (FileLink) -> Void = { _ in }
-        func open(file: FileLink) { openFile(file) }
+    private var heightConstraint: NSLayoutConstraint?
+    private var lastWidth: CGFloat = 0
 
-        override init(frame: CGRect) {
-            super.init(frame: frame)
-            addSubview(prose)
-            addGestureRecognizer(CodePinch(size: { [unowned self] in size }))
-        }
-
-        @available(*, unavailable)
-        required init?(coder: NSCoder) { fatalError("not drawn from a nib") }
-
-        override func layoutSubviews() {
-            super.layoutSubviews()
-            prose.frame = bounds
-        }
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        translatesAutoresizingMaskIntoConstraints = false
+        addSubview(prose)
+        let hc = heightAnchor.constraint(equalToConstant: 1)
+        hc.priority = .defaultHigh
+        hc.isActive = true
+        heightConstraint = hc
+        addGestureRecognizer(CodePinch(size: { [unowned self] in self.size }) { [weak self] next, _ in
+            CodePinch.keep(next)
+            self?.onPinch?(next)
+        })
     }
 
-    func makeUIView(context: Context) -> Host { Host() }
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("not drawn from a nib") }
 
-    func updateUIView(_ host: Host, context: Context) {
-        host.openFile = open
-        host.size = size
-        host.prose.configure(
+    func open(file: FileLink) { openFile(file) }
+
+    func configure(
+        markdown: Markdown,
+        theme: IOSFeedTheme,
+        highlighting: CodeHighlighting,
+        size: CGFloat,
+        open: @escaping (FileLink) -> Void
+    ) {
+        self.openFile = open
+        self.size = size
+        prose.configure(
             blocks: markdown.blocks, streaming: false, muted: false, highlighting: highlighting, theme: theme)
-        host.prose.setNeedsLayout()
+        lastWidth = 0
+        setNeedsLayout()
     }
 
-    func sizeThatFits(_ proposal: ProposedViewSize, uiView host: Host, context: Context) -> CGSize? {
-        guard let width = proposal.width, width > 0, width.isFinite else { return nil }
-        return CGSize(width: width, height: host.prose.preferredHeight(forWidth: width))
-    }
-}
-
-/// A file's lines, numbered, wrapped and coloured.
-struct FileLines: UIViewRepresentable {
-    let text: String
-    let file: OpenFile
-    let marks: FileMarks?
-    let size: CGFloat
-    let design: Design
-    let type: DynamicTypeSize
-    let highlighting: CodeHighlighting
-    /// Told the function or type the line at the top of the page is in.
-    var scope: Binding<String?> = .constant(nil)
-
-    func makeUIView(context: Context) -> FileTextView { FileTextView() }
-
-    func updateUIView(_ view: FileTextView, context: Context) {
-        view.show(self, picked: file.picked)
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        guard bounds.width > 0 else { return }
+        if abs(bounds.width - lastWidth) >= 0.5 || heightConstraint?.constant == 1 {
+            lastWidth = bounds.width
+            let height = ceil(prose.preferredHeight(forWidth: bounds.width))
+            if heightConstraint?.constant != height {
+                heightConstraint?.constant = max(1, height)
+            }
+        }
+        prose.frame = bounds
     }
 }
 
@@ -75,11 +70,23 @@ struct FileLines: UIViewRepresentable {
 /// reads the file again.
 @MainActor
 final class FileTextView: UITextView, UIGestureRecognizerDelegate {
+    private struct Shown {
+        let text: String
+        let file: OpenFile
+        let marks: FileMarks?
+        let size: CGFloat
+        let design: Design
+        let contentSizeCategory: UIContentSizeCategory
+        let highlighting: CodeHighlighting
+        let onScope: ((String?) -> Void)?
+    }
+
     let numbered = NumberedLines()
     private let held = NSTextStorage()
-    private var shown: FileLines?
+    private var shown: Shown?
     private var colours: HighlightedCode?
     private(set) var colouring: Task<Void, Never>?
+    var onPinch: ((CGFloat) -> Void)?
     /// The line to show once the view has a size, and how far down the page:
     /// the top, unless a link named it, when what leads up to it shows.
     private var going: (line: Int, under: CGFloat)?
@@ -98,6 +105,7 @@ final class FileTextView: UITextView, UIGestureRecognizerDelegate {
         numbered.addTextContainer(container)
         held.addLayoutManager(numbered)
         super.init(frame: .zero, textContainer: container)
+        translatesAutoresizingMaskIntoConstraints = false
         backgroundColor = .clear
         isEditable = false
         isFindInteractionEnabled = true
@@ -109,7 +117,11 @@ final class FileTextView: UITextView, UIGestureRecognizerDelegate {
         let tap = UITapGestureRecognizer(target: self, action: #selector(tapped(_:)))
         tap.delegate = self
         addGestureRecognizer(tap)
-        addGestureRecognizer(CodePinch(size: { [unowned self] in shown.map(\.size) ?? CGFloat(CodeSize.usual) }))
+        addGestureRecognizer(CodePinch(size: { [unowned self] in self.shown?.size ?? CGFloat(CodeSize.usual) }) {
+            [weak self] next, _ in
+            CodePinch.keep(next)
+            self?.onPinch?(next)
+        })
         let refresh = UIRefreshControl()
         refresh.addAction(
             UIAction { [weak self, weak refresh] _ in
@@ -129,18 +141,41 @@ final class FileTextView: UITextView, UIGestureRecognizerDelegate {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not drawn from a nib") }
 
-    func show(_ lines: FileLines, picked: ClosedRange<Int>?) {
+    func show(
+        text: String,
+        file: OpenFile,
+        marks: FileMarks? = nil,
+        picked: ClosedRange<Int>? = nil,
+        size: CGFloat,
+        design: Design = .app,
+        highlighting: CodeHighlighting = .shared,
+        onScope: ((String?) -> Void)? = nil
+    ) {
         let before = shown
-        shown = lines
-        if numbered.picked != picked || numbered.marks != lines.marks {
+        let next = Shown(
+            text: text,
+            file: file,
+            marks: marks,
+            size: size,
+            design: design,
+            contentSizeCategory: traitCollection.preferredContentSizeCategory,
+            highlighting: highlighting,
+            onScope: onScope
+        )
+        shown = next
+        if numbered.picked != picked || numbered.marks != marks {
             numbered.picked = picked
-            numbered.marks = lines.marks
+            numbered.marks = marks
             setNeedsDisplay()
         }
-        let same = before?.file === lines.file && before?.text == lines.text
-        guard !same || before?.size != lines.size || before?.type != lines.type else { return }
+        let same = before?.file === file && before?.text == text
+        guard !same
+            || before?.size != size
+            || before?.contentSizeCategory != next.contentSizeCategory
+            || before?.design.name != design.name
+        else { return }
         if before == nil {
-            going = picked.map { ($0.lowerBound, 1 / 3) } ?? (lines.file.top ?? 1, 0)
+            going = picked.map { ($0.lowerBound, 1 / 3) } ?? (file.top ?? 1, 0)
         } else {
             going = going ?? (place.line, 0)
         }
@@ -150,7 +185,7 @@ final class FileTextView: UITextView, UIGestureRecognizerDelegate {
         guard !same else { return }
         colouring?.cancel()
         colouring = Task { [weak self] in
-            await lines.highlighting.follow(.file(path: lines.file.path, text: lines.text)) { code in
+            await highlighting.follow(.file(path: file.path, text: text)) { code in
                 guard let self, let code else { return }
                 self.colours = code
                 self.colour()
@@ -236,7 +271,10 @@ final class FileTextView: UITextView, UIGestureRecognizerDelegate {
         guard reading != scope else { return }
         scope = reading
         // Not now: the page may be laying this view out.
-        Task { [weak self] in self.map { $0.shown?.scope.wrappedValue = $0.scope } }
+        Task { [weak self] in
+            guard let self else { return }
+            self.shown?.onScope?(self.scope)
+        }
     }
 
     // MARK: - Picking lines

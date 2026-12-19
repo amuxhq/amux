@@ -2,7 +2,6 @@ import AmuxCore
 import AmuxDesign
 import AmuxWords
 import UIKit
-import SwiftUI
 import XCTest
 @testable import AmuxFeatures
 
@@ -30,9 +29,8 @@ final class FileScreenTests: XCTestCase {
         highlighting: CodeHighlighting = .plain
     ) {
         view.show(
-            FileLines(
-                text: text, file: file, marks: nil, size: size, design: .app, type: .large, highlighting: highlighting),
-            picked: file.picked)
+            text: text, file: file, marks: nil, picked: file.picked,
+            size: size, design: .app, highlighting: highlighting)
         view.layoutIfNeeded()
     }
 
@@ -55,10 +53,9 @@ final class FileScreenTests: XCTestCase {
             text(400), scopes: [CodeScope(line: 100, labels: ["impl Tide", "fn ebb"]), CodeScope(line: 300, labels: [])])
         var said: [String?] = []
         view.show(
-            FileLines(
-                text: text(400), file: file, marks: nil, size: 13, design: .app, type: .large, highlighting: .plain,
-                scope: Binding(get: { said.last ?? nil }, set: { said.append($0) })),
-            picked: nil)
+            text: text(400), file: file, marks: nil, picked: nil,
+            size: 13, design: .app, highlighting: .plain,
+            onScope: { said.append($0) })
         for line in [1, 150, 160, 350] {
             view.layoutManager.ensureLayout(for: view.textContainer)
             view.contentOffset.y = try XCTUnwrap(view.numbered.rect(ofLine: line)).midY + view.textContainerInset.top

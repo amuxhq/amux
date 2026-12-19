@@ -2,7 +2,6 @@ import AmuxCore
 import AmuxDesign
 import AmuxReview
 import AmuxWords
-import SwiftUI
 import UIKit
 
 extension CodeSize {
@@ -13,9 +12,8 @@ extension CodeSize {
     /// The size code is drawn at on this phone: the one last pinched to,
     /// `kept`, and until there is one the usual size at the reader's own
     /// text size.
-    @MainActor static func drawn(_ kept: Double, at type: DynamicTypeSize) -> CGFloat {
+    @MainActor static func drawn(_ kept: Double, traits: UITraitCollection) -> CGFloat {
         guard kept == 0 else { return clamped(kept) }
-        let traits = UITraitCollection(preferredContentSizeCategory: Design.category(type))
         return min(followed, UIFontMetrics(forTextStyle: .footnote).scaledValue(for: usual, compatibleWith: traits))
     }
 }
@@ -29,8 +27,6 @@ final class CodePinch: UIPinchGestureRecognizer {
     private let size: () -> CGFloat
     private let set: (_ size: CGFloat, _ done: Bool) -> Void
 
-    /// `size` is what is drawn as the fingers land. `set` is told each size
-    /// they reach, and once more as they lift.
     init(size: @escaping () -> CGFloat, set: @escaping (_ size: CGFloat, _ done: Bool) -> Void) {
         self.size = size
         self.set = set
@@ -38,7 +34,6 @@ final class CodePinch: UIPinchGestureRecognizer {
         addTarget(self, action: #selector(pinched))
     }
 
-    /// Keeps the size the fingers leave, as they move.
     convenience init(size: @escaping () -> CGFloat) {
         self.init(size: size) { size, _ in CodePinch.keep(size) }
     }
@@ -65,21 +60,23 @@ extension ReviewPainter {
     /// The painter for a page `width` wide. `digits` is the longest line
     /// number on it.
     static func phone(
-        width: CGFloat, size: CGFloat, digits: Int, design: Design, type: DynamicTypeSize, traits: UITraitCollection,
+        width: CGFloat, size: CGFloat, digits: Int, design: Design, traits: UITraitCollection,
         lines: ReviewLineCache
     ) -> ReviewPainter {
         BundledFonts.register()
-        // A head is two lines over the code all the time it is read: past
-        // this it would leave the code no room.
-        let type = min(type, .accessibility2)
+        // Cap header type at accessibilityLarge so sticky headers leave room for code.
+        let cappedCategory: UIContentSizeCategory =
+            traits.preferredContentSizeCategory > .accessibilityLarge
+            ? .accessibilityLarge : traits.preferredContentSizeCategory
+        let cappedTraits = UITraitCollection(preferredContentSizeCategory: cappedCategory)
         let mono = { (size: CGFloat) in
             Faces.font(family: design.faces.mono, size: size, weight: .regular, italic: false) as CTFont
         }
-        let words = design.uiFont(.caption, at: type)
+        let words = design.uiFont(.caption, traits: cappedTraits)
         let code = mono(size)
         let faces = ReviewFaces(
             code: code, number: mono(size * CodeMetrics.numberScale),
-            name: design.uiFont(.bodyEmphasis, at: type) as CTFont, words: words as CTFont,
+            name: design.uiFont(.bodyEmphasis, traits: cappedTraits) as CTFont, words: words as CTFont,
             digits: NativeProseTheme.tabularDigits(words) as CTFont, place: mono(words.pointSize - 0.5))
         func resolved(_ ramp: Ramp) -> CGColor { ramp.uiColor.resolvedColor(with: traits).cgColor }
         var syntax: [TokenKind: CGColor] = [:]

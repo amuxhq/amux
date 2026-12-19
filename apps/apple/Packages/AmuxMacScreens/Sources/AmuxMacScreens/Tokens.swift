@@ -1,8 +1,8 @@
-import SwiftUI
+import AppKit
 
 /// The window's type scale. Every text size the screens use is one of
 /// these, so a change to how a kind of text reads is made once.
-struct TextSize: Sendable {
+struct TextSize: Sendable, Equatable {
     let rawValue: CGFloat
 
     /// A rule's words, a timestamp under a bubble, a shortcut hint.
@@ -42,18 +42,6 @@ struct TextSize: Sendable {
     static let hero = TextSize(rawValue: 46)
 }
 
-extension Font {
-    /// The face words are set in, at a step of the scale.
-    static func ui(_ size: TextSize, weight: NSFont.Weight = .regular) -> Font {
-        Font(Faces.ui(size, weight: weight))
-    }
-
-    /// The face code is set in, at a step of the scale.
-    static func mono(_ size: TextSize, weight: NSFont.Weight = .regular) -> Font {
-        Font(Faces.mono(size, weight: weight))
-    }
-}
-
 /// Corner radii, from the smallest control to the composer.
 enum Radius {
     /// A rail button.
@@ -87,10 +75,10 @@ enum Elevation {
     /// Over the feed: the floating card.
     case floating
 
-    var color: Color {
+    var opacity: Float {
         switch self {
-        case .raised: .black.opacity(0.06)
-        case .floating: .black.opacity(0.1)
+        case .raised: 0.06
+        case .floating: 0.10
         }
     }
 
@@ -107,10 +95,14 @@ enum Elevation {
         case .floating: 6
         }
     }
-}
 
-extension View {
-    func elevation(_ level: Elevation) -> some View {
-        shadow(color: level.color, radius: level.radius, y: level.y)
+    /// Applies this elevation shadow to a Core Animation layer.
+    @MainActor
+    func apply(to layer: CALayer?) {
+        guard let layer else { return }
+        layer.shadowColor = NSColor.black.cgColor
+        layer.shadowOpacity = opacity
+        layer.shadowRadius = radius
+        layer.shadowOffset = CGSize(width: 0, height: -y)
     }
 }

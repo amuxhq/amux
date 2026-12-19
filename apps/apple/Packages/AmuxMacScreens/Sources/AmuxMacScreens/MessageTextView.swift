@@ -2,7 +2,6 @@ import func AmuxAppCore.draftRuns
 import func AmuxAppCore.pastesAsAttachment
 import AmuxValues
 import AppKit
-import SwiftUI
 
 /// A key the field offers to what is listed over it before taking it.
 enum DraftKey: Equatable {
@@ -47,10 +46,20 @@ final class DraftFieldHandle {
 @MainActor
 final class MessageScrollView<Field: MessageTextView>: NSScrollView {
     let field: Field
+    var lines: ClosedRange<Int> {
+        didSet {
+            if lines != oldValue { updateHeight() }
+        }
+    }
+    var onHeightChanged: (@MainActor () -> Void)?
+    private var heightConstraint: NSLayoutConstraint?
+    private var lastMeasuredWidth: CGFloat = 0
 
-    init(_ field: Field) {
+    init(_ field: Field, lines: ClosedRange<Int> = 2...12) {
         self.field = field
+        self.lines = lines
         super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
         drawsBackground = false
         borderType = .noBorder
         hasVerticalScroller = true
@@ -58,10 +67,37 @@ final class MessageScrollView<Field: MessageTextView>: NSScrollView {
         scrollerStyle = .overlay
         verticalScrollElasticity = .none
         documentView = field
+        let initialHeight = field.height(forWidth: 600, lines: lines)
+        let constraint = heightAnchor.constraint(equalToConstant: initialHeight)
+        constraint.priority = .defaultHigh
+        constraint.isActive = true
+        heightConstraint = constraint
+        field.onHeightInvalidated = { [weak self] in self?.updateHeight() }
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not drawn from a nib") }
+
+    func updateHeight() {
+        let width = bounds.width > 1 ? bounds.width : (lastMeasuredWidth > 1 ? lastMeasuredWidth : 600)
+        lastMeasuredWidth = width
+        let next = field.height(forWidth: width, lines: lines)
+        guard let heightConstraint, abs(heightConstraint.constant - next) > 0.5 else { return }
+        heightConstraint.constant = next
+        invalidateIntrinsicContentSize()
+        onHeightChanged?()
+    }
+
+    override var intrinsicContentSize: NSSize {
+        NSSize(width: NSView.noIntrinsicMetric, height: heightConstraint?.constant ?? 48)
+    }
+
+    override func layout() {
+        super.layout()
+        if bounds.width > 1, abs(bounds.width - lastMeasuredWidth) > 0.5 {
+            updateHeight()
+        }
+    }
 
     /// The field's height follows its words a moment after they change: the
     /// caret is brought back into view in the room there is now.
@@ -84,6 +120,7 @@ class MessageTextView: PreviewlessTextView {
     var dropFolder: (URL) -> Bool = { _ in false }
     var focused: (Bool) -> Void = { _ in }
     var dropping: (Bool) -> Void = { _ in }
+    var onHeightInvalidated: (@MainActor () -> Void)?
     weak var handle: DraftFieldHandle?
     var placeholder = "" {
         didSet {
@@ -177,6 +214,7 @@ class MessageTextView: PreviewlessTextView {
 
     func resized() {
         needsDisplay = true
+        onHeightInvalidated?()
         enclosingScrollView?.invalidateIntrinsicContentSize()
         revealCaret()
     }

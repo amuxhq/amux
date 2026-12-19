@@ -3,7 +3,7 @@ import AmuxDesign
 import AmuxMirror
 import AmuxValues
 import AmuxWords
-import SwiftUI
+import UIKit
 
 /// One device, opened from its row: how this phone stands with it, and what
 /// there is to do about that.
@@ -11,284 +11,660 @@ import SwiftUI
 /// A paired one says when it was paired and last seen, what it runs, and its
 /// coding tools, and can be unpaired: the last row, which asks first. One
 /// nobody paired says why to pair it, with Ignore in plain sight.
-public struct HostPage: View {
-    @Environment(\.design) private var design
-    @Environment(\.phone) private var phone
+public final class HostPageController: AmuxViewController {
     private let mirror: PhoneMirror
-    private let host: ByteKey
-    private let back: @MainActor () -> Void
+    public let host: ByteKey
+    private let phone: PhoneDoing
+    private let close: @MainActor () -> Void
 
-    public init(mirror: PhoneMirror, host: ByteKey, back: @escaping @MainActor () -> Void = {}) {
-        self.mirror = mirror
-        self.host = host
-        self.back = back
+    /// Set by `HostsTabController` right before popping programmatically so
+    /// `viewDidDisappear` only emits `close()` on user-initiated pops.
+    internal var isProgrammaticPop = false
+
+    private let contentContainer = UIView()
+    private weak var revokeAnchorView: UIView?
+
+    private var lastRenderedRow: AmuxAppCore.DeviceRow?
+    private var lastRenderedWasNil = false
+    private var lastRenderedMinute: Int?
+    private var lastRenderedContentSize: UIContentSizeCategory?
+
+    private enum PresentedDialog: Equatable {
+        case confirm(UnpairQuestion)
+        case failed(NotTaken)
     }
 
-    public var body: some View {
+    private weak var presentedDialog: UIAlertController?
+    private var presentedKind: PresentedDialog?
+    private var pendingDialog: (row: AmuxAppCore.DeviceRow?, question: UnpairQuestion?, now: Date)?
+
+    nonisolated(unsafe) private var minuteTimer: Timer?
+
+    public init(
+        mirror: PhoneMirror,
+        host: ByteKey,
+        phone: PhoneDoing,
+        close: @escaping @MainActor () -> Void = {},
+        design: Design = .app
+    ) {
+        self.mirror = mirror
+        self.host = host
+        self.phone = phone
+        self.close = close
+        super.init(design: design)
+        navigationItem.largeTitleDisplayMode = .never
+        navigationItem.backButtonDisplayMode = .minimal
+    }
+
+    deinit {
+        minuteTimer?.invalidate()
+    }
+
+    public override func viewDidLoad() {
+        super.viewDidLoad()
+        let ground = GroundView(design: design)
+        view.addPinnedSubview(ground)
+
+        contentContainer.translatesAutoresizingMaskIntoConstraints = false
+        view.addPinnedSubview(contentContainer)
+
+        view.isAccessibilityElement = false
+        view.accessibilityIdentifier = "host"
+
+        setNeedsUpdateProperties()
+    }
+
+    public override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        startMinuteTimerIfNeeded()
+        if let pending = pendingDialog {
+            reconcileDialog(row: pending.row, question: pending.question, now: pending.now)
+        }
+    }
+
+    public override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        minuteTimer?.invalidate()
+        minuteTimer = nil
+        if isMovingFromParent && !isProgrammaticPop {
+            close()
+        }
+    }
+
+    public override func applyAppearance() {
+        super.applyAppearance()
+        lastRenderedContentSize = nil
+        setNeedsUpdateProperties()
+    }
+
+    public override func updateProperties() {
+        super.updateProperties()
         let devices = mirror.shared.pages.devices
         let row = devices?.rows.first(where: { $0.host == host })
         let unpairQuestion = devices?.unpair.flatMap { $0.host == host ? $0 : nil }
+        let now = AmuxEnvironment.current.photographedAt ?? Date()
+        _ = AmuxEnvironment.current.motionDisabled
 
-        TimelineView(.everyMinute) { time in
-            let now = time.date
-            ZStack(alignment: .topLeading) {
-                Ground()
-                if let row, row.place == .ready || row.place == .ignored {
-                    offered(row, now: now)
-                } else {
-                    ScrollView {
-                        if let row {
-                            content(row, unpairQuestion: unpairQuestion, now: now)
-                        } else {
-                            // Unpaired here or elsewhere, or gone from the
-                            // network: it has left the list this page was
-                            // opened from.
-                            Explain(String(localized: "This device is no longer on your list."))
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .padding(.horizontal, design.metrics.gutter)
-                                .padding(.top, 8)
-                                .identified("host.gone")
-                        }
-                    }
-                    .scrollIndicators(.hidden)
-                }
+        view.accessibilityValue = row?.name ?? ""
+
+        let minute = Int(now.timeIntervalSince1970 / 60)
+        let sizeCategory = traitCollection.preferredContentSizeCategory
+        let needsRebuild: Bool
+        if let row {
+            needsRebuild =
+                lastRenderedWasNil
+                || lastRenderedRow != row
+                || lastRenderedMinute != minute
+                || lastRenderedContentSize != sizeCategory
+        } else {
+            needsRebuild = !lastRenderedWasNil || contentContainer.subviews.isEmpty
+        }
+
+        if needsRebuild {
+            lastRenderedRow = row
+            lastRenderedWasNil = (row == nil)
+            lastRenderedMinute = minute
+            lastRenderedContentSize = sizeCategory
+            rebuildBody(row: row, now: now)
+        }
+
+        pendingDialog = (row: row, question: unpairQuestion, now: now)
+        reconcileDialog(row: row, question: unpairQuestion, now: now)
+    }
+
+    private func startMinuteTimerIfNeeded() {
+        minuteTimer?.invalidate()
+        minuteTimer = nil
+        guard !AmuxEnvironment.current.photographed else { return }
+        minuteTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.setNeedsUpdateProperties()
             }
         }
-        .backBar()
-        .alert(
-            String(localized: "Couldn’t unpair it"),
-            isPresented: Binding(
-                get: { unpairQuestion?.failed != nil },
-                set: { if !$0, let q = unpairQuestion { phone.press(q.cancel) } }),
-            presenting: unpairQuestion?.failed
-        ) { _ in
-            Button("OK", role: .cancel) {
-                if let q = unpairQuestion { phone.press(q.cancel) }
-            }
-        } message: { why in
-            Text("It can still reach this phone. \(PhoneNoticeWords.notTaken(why))")
+    }
+
+    // MARK: - Body rendering
+
+    private func rebuildBody(row: AmuxAppCore.DeviceRow?, now: Date) {
+        for subview in contentContainer.subviews {
+            subview.removeFromSuperview()
         }
-        .accessibilityElement(children: .contain)
-        .identified("host", value: row?.name ?? "")
+        revokeAnchorView = nil
+
+        if let row, row.place == .ready || row.place == .ignored {
+            buildOfferedView(row, now: now)
+        } else if let row {
+            buildContentView(row, now: now)
+        } else {
+            buildGoneView()
+        }
+    }
+
+    private func buildGoneView() {
+        let scroll = makeScrollView()
+        contentContainer.addPinnedSubview(scroll)
+
+        // Unpaired here or elsewhere, or gone from the network: it has left
+        // the list this page was opened from.
+        let explain = ExplainLabel(String(localized: "This device is no longer on your list."), design: design)
+        explain.isAccessibilityElement = true
+        explain.accessibilityIdentifier = "host.gone"
+
+        scroll.addSubview(explain)
+        NSLayoutConstraint.activate([
+            explain.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor, constant: 8),
+            explain.leadingAnchor.constraint(equalTo: scroll.frameLayoutGuide.leadingAnchor, constant: design.metrics.gutter),
+            explain.trailingAnchor.constraint(equalTo: scroll.frameLayoutGuide.trailingAnchor, constant: -design.metrics.gutter),
+            explain.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor, constant: -40),
+        ])
     }
 
     /// A device nobody paired: what it is, what pairing gives, and the two
     /// things to do with it.
-    private func offered(_ row: AmuxAppCore.DeviceRow, now: Date) -> some View {
+    private func buildOfferedView(_ row: AmuxAppCore.DeviceRow, now: Date) {
         let name = PlaceNames.host(row.name)
-        return VStack(spacing: 0) {
-            Spacer()
-            VStack(spacing: 12) {
-                Icon(CoreDeviceRow.glyph(row.platform), size: 30)
-                    .foregroundStyle(design.ink.color)
-                    .frame(width: 68, height: 68)
-                    .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(design.sunken.color))
-                    .accessibilityHidden(true)
-                Text(name)
-                    .designFont(.screenTitle, design)
-                    .foregroundStyle(design.ink.color)
-                    .identified("host.name", value: name)
-                Text([row.platform.name, DeviceWords.status(row, now: now)]
-                    .compactMap { $0 }.joined(separator: " · "))
-                    .designFont(.detail, design)
-                    .foregroundStyle(design.inkMuted.color)
-                    .identified("host.reach", value: row.line.name)
-                Text(row.line == .needsPro
-                    ? String(localized: "Only a relayed connection reaches it, and relayed connections need Pro.")
-                    : String(localized: "Pair to see its agents here and start new ones on it."))
-                    .designFont(.body, design)
-                    .foregroundStyle(design.inkMuted.color)
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .identified("host.meaning")
+
+        let tile = UIView()
+        tile.translatesAutoresizingMaskIntoConstraints = false
+        tile.backgroundColor = design.sunken.uiColor
+        tile.layer.cornerRadius = 20
+        tile.layer.cornerCurve = .continuous
+        tile.isAccessibilityElement = false
+        tile.constrainSize(width: 68, height: 68)
+        let icon = AmuxIconView(DeviceRowView.glyph(row.platform), size: 30, tint: design.ink.uiColor)
+        tile.addSubview(icon)
+        icon.center(in: tile)
+
+        let nameLabel = AmuxLabel(name, role: .screenTitle, ink: design.ink, alignment: .center, design: design)
+        nameLabel.accessibilityIdentifier = "host.name"
+        nameLabel.accessibilityValue = name
+
+        let reachText = [row.platform.name, DeviceWords.status(row, now: now)]
+            .compactMap { $0 }
+            .joined(separator: " · ")
+        let reachLabel = AmuxLabel(reachText, role: .detail, ink: design.inkMuted, alignment: .center, design: design)
+        reachLabel.accessibilityIdentifier = "host.reach"
+        reachLabel.accessibilityValue = row.line.name
+
+        let meaningText = row.line == .needsPro
+            ? String(localized: "Only a relayed connection reaches it, and relayed connections need Pro.")
+            : String(localized: "Pair to see its agents here and start new ones on it.")
+        let meaningLabel = AmuxLabel(meaningText, role: .body, ink: design.inkMuted, alignment: .center, design: design)
+        meaningLabel.accessibilityIdentifier = "host.meaning"
+
+        let middleStack = VStackView(
+            spacing: 12,
+            alignment: .center,
+            arrangedSubviews: [tile, nameLabel, reachLabel, meaningLabel]
+        )
+
+        var buttons: [UIView] = []
+        if row.restore.shown {
+            let restoreBtn = ActionButton(
+                String(localized: "Restore"),
+                kind: .primary,
+                fill: true,
+                identifier: "host.restore",
+                accessibilityLabel: String(localized: "Restore"),
+                design: design
+            ) { [weak self] in
+                self?.phone.press(row.restore)
             }
-            Spacer()
-            Spacer()
-            VStack(spacing: 10) {
-                if row.restore.shown {
-                    Button { phone.press(row.restore) } label: {
-                        ActionLabel(String(localized: "Restore"), kind: .primary, fill: true)
-                    }
-                    .disabled(row.restore.ready == nil)
-                    .identified("host.restore", label: String(localized: "Restore"), enabled: row.restore.ready != nil)
-                } else {
-                    if row.line == .needsPro {
-                        Button {
-                            if row.getPro.ready != nil {
-                                phone.press(row.getPro)
-                            } else {
-                                phone.send(.open(.pro))
-                            }
-                        } label: {
-                            ActionLabel(String(localized: "Get Pro"), kind: .primary, fill: true)
-                        }
-                        .identified("host.subscribe", label: String(localized: "Get Pro"))
-                    } else if row.pair.shown {
-                        Button { phone.press(row.pair) } label: {
-                            ActionLabel(String(localized: "Pair"), kind: .primary, fill: true)
-                        }
-                        .disabled(row.pair.ready == nil)
-                        .identified("host.pair", label: String(localized: "Pair"), enabled: row.pair.ready != nil)
-                    }
-                    if row.ignore.shown {
-                        Button { phone.press(row.ignore) } label: {
-                            ActionLabel(String(localized: "Ignore"), kind: .outline, fill: true)
-                        }
-                        .disabled(row.ignore.ready == nil)
-                        .identified("host.ignore", label: String(localized: "Ignore"), enabled: row.ignore.ready != nil)
+            restoreBtn.setEnabled(row.restore.ready != nil)
+            buttons.append(restoreBtn)
+        } else {
+            if row.line == .needsPro {
+                let proBtn = ActionButton(
+                    String(localized: "Get Pro"),
+                    kind: .primary,
+                    fill: true,
+                    identifier: "host.subscribe",
+                    accessibilityLabel: String(localized: "Get Pro"),
+                    design: design
+                ) { [weak self] in
+                    guard let self else { return }
+                    if row.getPro.ready != nil {
+                        self.phone.press(row.getPro)
+                    } else {
+                        self.phone.send(.open(.pro))
                     }
                 }
+                buttons.append(proBtn)
+            } else if row.pair.shown {
+                let pairBtn = ActionButton(
+                    String(localized: "Pair"),
+                    kind: .primary,
+                    fill: true,
+                    identifier: "host.pair",
+                    accessibilityLabel: String(localized: "Pair"),
+                    design: design
+                ) { [weak self] in
+                    self?.phone.press(row.pair)
+                }
+                pairBtn.setEnabled(row.pair.ready != nil)
+                buttons.append(pairBtn)
             }
-            .buttonStyle(.amuxControl)
-            .padding(.bottom, 16)
+            if row.ignore.shown {
+                let ignoreBtn = ActionButton(
+                    String(localized: "Ignore"),
+                    kind: .outline,
+                    fill: true,
+                    identifier: "host.ignore",
+                    accessibilityLabel: String(localized: "Ignore"),
+                    design: design
+                ) { [weak self] in
+                    self?.phone.press(row.ignore)
+                }
+                ignoreBtn.setEnabled(row.ignore.ready != nil)
+                buttons.append(ignoreBtn)
+            }
         }
-        .frame(maxWidth: .infinity)
-        .padding(.horizontal, design.metrics.gutter)
+        let footStack = VStackView(spacing: 10, alignment: .fill, arrangedSubviews: buttons)
+
+        let scroll = makeScrollView()
+        let scrollContent = UIView()
+        scrollContent.translatesAutoresizingMaskIntoConstraints = false
+        scroll.addSubview(scrollContent)
+
+        let topSpacer = UILayoutGuide()
+        let bottomSpacer = UILayoutGuide()
+        scrollContent.addLayoutGuide(topSpacer)
+        scrollContent.addLayoutGuide(bottomSpacer)
+        scrollContent.addSubview(middleStack)
+
+        let idealContentHeight = scrollContent.heightAnchor.constraint(
+            equalTo: scroll.frameLayoutGuide.heightAnchor
+        )
+        idealContentHeight.priority = .defaultLow
+
+        let spacerRatio = bottomSpacer.heightAnchor.constraint(
+            equalTo: topSpacer.heightAnchor,
+            multiplier: 2.0
+        )
+        spacerRatio.priority = .defaultHigh
+
+        contentContainer.addSubview(scroll)
+        contentContainer.addSubview(footStack)
+
+        NSLayoutConstraint.activate([
+            scroll.topAnchor.constraint(equalTo: contentContainer.safeAreaLayoutGuide.topAnchor),
+            scroll.leadingAnchor.constraint(equalTo: contentContainer.leadingAnchor),
+            scroll.trailingAnchor.constraint(equalTo: contentContainer.trailingAnchor),
+            scroll.bottomAnchor.constraint(equalTo: footStack.topAnchor, constant: -12),
+
+            scrollContent.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor),
+            scrollContent.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor),
+            scrollContent.leadingAnchor.constraint(equalTo: scroll.contentLayoutGuide.leadingAnchor),
+            scrollContent.trailingAnchor.constraint(equalTo: scroll.contentLayoutGuide.trailingAnchor),
+            scrollContent.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor),
+            scrollContent.heightAnchor.constraint(greaterThanOrEqualTo: scroll.frameLayoutGuide.heightAnchor),
+            idealContentHeight,
+
+            topSpacer.topAnchor.constraint(equalTo: scrollContent.topAnchor),
+            topSpacer.leadingAnchor.constraint(equalTo: scrollContent.leadingAnchor),
+            topSpacer.trailingAnchor.constraint(equalTo: scrollContent.trailingAnchor),
+            topSpacer.heightAnchor.constraint(greaterThanOrEqualToConstant: 16),
+
+            middleStack.topAnchor.constraint(equalTo: topSpacer.bottomAnchor),
+            middleStack.leadingAnchor.constraint(equalTo: scrollContent.leadingAnchor, constant: design.metrics.gutter),
+            middleStack.trailingAnchor.constraint(equalTo: scrollContent.trailingAnchor, constant: -design.metrics.gutter),
+            nameLabel.widthAnchor.constraint(lessThanOrEqualTo: middleStack.widthAnchor),
+            reachLabel.widthAnchor.constraint(lessThanOrEqualTo: middleStack.widthAnchor),
+            meaningLabel.widthAnchor.constraint(lessThanOrEqualTo: middleStack.widthAnchor),
+
+            bottomSpacer.topAnchor.constraint(equalTo: middleStack.bottomAnchor),
+            bottomSpacer.bottomAnchor.constraint(equalTo: scrollContent.bottomAnchor),
+            bottomSpacer.leadingAnchor.constraint(equalTo: scrollContent.leadingAnchor),
+            bottomSpacer.trailingAnchor.constraint(equalTo: scrollContent.trailingAnchor),
+            bottomSpacer.heightAnchor.constraint(greaterThanOrEqualToConstant: 16),
+            spacerRatio,
+
+            footStack.leadingAnchor.constraint(equalTo: contentContainer.leadingAnchor, constant: design.metrics.gutter),
+            footStack.trailingAnchor.constraint(equalTo: contentContainer.trailingAnchor, constant: -design.metrics.gutter),
+            footStack.bottomAnchor.constraint(equalTo: contentContainer.safeAreaLayoutGuide.bottomAnchor, constant: -16),
+        ])
     }
 
-    private func content(
-        _ row: AmuxAppCore.DeviceRow, unpairQuestion: UnpairQuestion?, now: Date
-    ) -> some View {
+    private func buildContentView(_ row: AmuxAppCore.DeviceRow, now: Date) {
         let name = PlaceNames.host(row.name)
         let facts = self.facts(row, now: now)
-        return VStack(alignment: .leading, spacing: 18) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(name)
-                    .designFont(.screenTitle, design)
-                    .foregroundStyle(design.ink.color)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .identified("host.name", value: name)
-                Text(DeviceWords.status(row, now: now))
-                    .designFont(.detail, design)
-                    .foregroundStyle(design.inkMuted.color)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .identified("host.reach", value: row.line.name)
-                if let meaning = DeviceWords.meaning(row) {
-                    Explain(meaning)
-                        .padding(.top, 4)
-                        .identified("host.meaning", value: meaning)
-                }
-            }
-            // A device that dropped this phone is still on its list; pairing
-            // again is the way back, and the first thing to offer.
-            if row.line == .unpaired, row.pair.shown {
-                Button { phone.press(row.pair) } label: {
-                    ActionLabel(String(localized: "Pair Again"), kind: .primary, fill: true)
-                }
-                .buttonStyle(.amuxControl)
-                .disabled(row.pair.ready == nil)
-                .accessibilityLabel(String(localized: "Pair Again with \(name)"))
-                .identified("host.pairAgain", label: String(localized: "Pair Again"), enabled: row.pair.ready != nil)
-            }
-            // Away is the one a subscription reaches: offered here, where
-            // somebody looking at it wants to use it.
-            if row.line == .away {
-                Button {
-                    if row.getPro.ready != nil {
-                        phone.press(row.getPro)
-                    } else {
-                        phone.send(.open(.pro))
-                    }
-                } label: {
-                    ActionLabel(String(localized: "Subscribe"), kind: .primary, fill: true)
-                }
-                .buttonStyle(.amuxControl)
-                .accessibilityLabel(String(localized: "Subscribe to reach \(name)"))
-                .identified("host.subscribe", label: String(localized: "Subscribe"))
-            }
-            if row.files.shown || row.newAgent.shown {
-                Surface {
-                    VStack(spacing: 0) {
-                        if row.files.shown {
-                            Button { phone.press(row.files) } label: {
-                                FieldRow(label: FilesWords.browse, glyph: .folder)
-                            }
-                            .buttonStyle(.amuxRow)
-                            .disabled(row.files.ready == nil)
-                            .identified("host.files", label: FilesWords.browse, enabled: row.files.ready != nil)
-                        }
-                        if row.files.shown && row.newAgent.shown { rule }
-                        if row.newAgent.shown {
-                            Button { phone.press(row.newAgent) } label: {
-                                FieldRow(label: FilesWords.newAgentHere, glyph: .plus)
-                            }
-                            .buttonStyle(.amuxRow)
-                            .disabled(row.newAgent.ready == nil)
-                            .identified("host.newAgent", label: FilesWords.newAgentHere, enabled: row.newAgent.ready != nil)
-                        }
-                    }
-                }
-            }
-            if !facts.isEmpty {
-                Surface {
-                    VStack(spacing: 0) {
-                        ForEach(Array(facts.enumerated()), id: \.element.id) { index, fact in
-                            if index > 0 { rule }
-                            factRow(fact)
-                        }
-                    }
-                }
-            }
-            if row.unpair.shown || row.remove.shown {
-                Surface { unpairRow(row, question: unpairQuestion, now: now) }
-            }
+
+        let scroll = makeScrollView()
+        contentContainer.addPinnedSubview(scroll)
+
+        var sections: [UIView] = []
+
+        // Header
+        let nameLabel = AmuxLabel(name, role: .screenTitle, ink: design.ink, design: design)
+        nameLabel.accessibilityIdentifier = "host.name"
+        nameLabel.accessibilityValue = name
+
+        let reachLabel = AmuxLabel(DeviceWords.status(row, now: now), role: .detail, ink: design.inkMuted, design: design)
+        reachLabel.accessibilityIdentifier = "host.reach"
+        reachLabel.accessibilityValue = row.line.name
+
+        var headerViews: [UIView] = [nameLabel, reachLabel]
+        if let meaning = DeviceWords.meaning(row) {
+            let meaningLabel = ExplainLabel(meaning, design: design)
+            meaningLabel.isAccessibilityElement = true
+            meaningLabel.accessibilityIdentifier = "host.meaning"
+            meaningLabel.accessibilityValue = meaning
+            headerViews.append(meaningLabel)
         }
-        .padding(.horizontal, design.metrics.gutter)
-        .padding(.top, 8)
-        .padding(.bottom, 40)
+        let headerStack = VStackView(spacing: 4, alignment: .fill, arrangedSubviews: headerViews)
+        if headerViews.count > 2 {
+            headerStack.setCustomSpacing(8, after: reachLabel)
+        }
+        sections.append(headerStack)
+
+        // A device that dropped this phone is still on its list; pairing
+        // again is the way back, and the first thing to offer.
+        if row.line == .unpaired, row.pair.shown {
+            let pairAgain = ActionButton(
+                String(localized: "Pair Again"),
+                kind: .primary,
+                fill: true,
+                identifier: "host.pairAgain",
+                accessibilityLabel: String(localized: "Pair Again with \(name)"),
+                design: design
+            ) { [weak self] in
+                self?.phone.press(row.pair)
+            }
+            pairAgain.setEnabled(row.pair.ready != nil)
+            sections.append(pairAgain)
+        }
+
+        // Away is the one a subscription reaches: offered here, where
+        // somebody looking at it wants to use it.
+        if row.line == .away {
+            let subscribeBtn = ActionButton(
+                String(localized: "Subscribe"),
+                kind: .primary,
+                fill: true,
+                identifier: "host.subscribe",
+                accessibilityLabel: String(localized: "Subscribe to reach \(name)"),
+                design: design
+            ) { [weak self] in
+                guard let self else { return }
+                if row.getPro.ready != nil {
+                    self.phone.press(row.getPro)
+                } else {
+                    self.phone.send(.open(.pro))
+                }
+            }
+            sections.append(subscribeBtn)
+        }
+
+        // Files and New Agent actions
+        if row.files.shown || row.newAgent.shown {
+            var actionRows: [UIView] = []
+            if row.files.shown {
+                let rowView = SettingsFieldRow(label: FilesWords.browse, glyph: .folder, design: design)
+                let button = AmuxButton(
+                    identifier: "host.files",
+                    label: FilesWords.browse,
+                    style: .row(),
+                    design: design,
+                    content: rowView
+                )
+                button.isEnabled = row.files.ready != nil
+                button.onTap(owner: self) { vc in vc.phone.press(row.files) }
+                actionRows.append(button)
+            }
+            if row.newAgent.shown {
+                let rowView = SettingsFieldRow(label: FilesWords.newAgentHere, glyph: .plus, design: design)
+                let button = AmuxButton(
+                    identifier: "host.newAgent",
+                    label: FilesWords.newAgentHere,
+                    style: .row(),
+                    design: design,
+                    content: rowView
+                )
+                button.isEnabled = row.newAgent.ready != nil
+                button.onTap(owner: self) { vc in vc.phone.press(row.newAgent) }
+                actionRows.append(button)
+            }
+            let group = RowGroupView(dividerInset: 14, design: design)
+            group.setRows(actionRows)
+            sections.append(group)
+        }
+
+        // Facts
+        if !facts.isEmpty {
+            let group = RowGroupView(dividerInset: 14, design: design)
+            group.setRows(facts.map { makeFactRow($0) })
+            sections.append(group)
+        }
+
+        // Unpair / Remove row
+        if row.unpair.shown || row.remove.shown {
+            let gone = row.remove.shown && !row.unpair.shown
+            let verb = gone ? String(localized: "Remove From List") : String(localized: "Unpair This Device")
+            let offer = gone ? row.remove : row.unpair
+            let rowView = SettingsFieldRow(label: verb, chevron: false, tint: design.removed.uiColor, design: design)
+            let button = AmuxButton(
+                identifier: "host.revoke",
+                label: gone ? String(localized: "Remove \(name)") : String(localized: "Unpair \(name)"),
+                style: .row(),
+                design: design,
+                content: rowView
+            )
+            button.isEnabled = offer.ready != nil
+            button.onTap(owner: self) { vc in vc.phone.press(offer) }
+            revokeAnchorView = button
+
+            let group = RowGroupView(dividerInset: 14, design: design)
+            group.setRows([button])
+            sections.append(group)
+        }
+
+        let mainStack = VStackView(
+            spacing: 18,
+            alignment: .fill,
+            insets: UIEdgeInsets(top: 8, left: design.metrics.gutter, bottom: 40, right: design.metrics.gutter),
+            arrangedSubviews: sections
+        )
+        scroll.addSubview(mainStack)
+        NSLayoutConstraint.activate([
+            mainStack.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor),
+            mainStack.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor),
+            mainStack.leadingAnchor.constraint(equalTo: scroll.contentLayoutGuide.leadingAnchor),
+            mainStack.trailingAnchor.constraint(equalTo: scroll.contentLayoutGuide.trailingAnchor),
+            mainStack.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor),
+        ])
     }
 
-    /// One that already unpaired this phone is taken off the list with
-    /// nothing to ask: nothing is lost that is not lost already.
-    private func unpairRow(
-        _ row: AmuxAppCore.DeviceRow, question: UnpairQuestion?, now: Date
-    ) -> some View {
-        let name = PlaceNames.host(row.name)
-        let gone = row.remove.shown && !row.unpair.shown
-        let verb = gone ? String(localized: "Remove From List") : String(localized: "Unpair This Device")
-        let offer = gone ? row.remove : row.unpair
-        let asking = question != nil && question?.failed == nil
-        return Button { phone.press(offer) } label: {
-            FieldRow(label: verb, chevron: false, tint: design.removed.color)
-        }
-        .buttonStyle(.amuxRow)
-        .disabled(offer.ready == nil)
-        .accessibilityLabel(gone ? String(localized: "Remove \(name)") : String(localized: "Unpair \(name)"))
-        .identified("host.revoke", label: verb, enabled: offer.ready != nil)
-        // On the row, not the page: the system draws the dialog as a popover
-        // pointing at the view that holds it.
-        .confirmationDialog(
-            String(localized: "Unpair \(name)?"),
-            isPresented: Binding(
-                get: { asking },
-                set: { if !$0, asking, let q = question { phone.press(q.cancel) } }),
-            titleVisibility: .visible,
-            presenting: question
-        ) { q in
-            // A system dialog holds no tick, so the choice is in the buttons.
-            if q.others.isEmpty {
-                Button(String(localized: "Unpair"), role: .destructive) {
-                    phone.press(q.unpair)
-                }
-                .accessibilityIdentifier("host.revoke.confirm")
-            } else {
-                Button(String(localized: "Unpair Everywhere"), role: .destructive) {
-                    if !q.othersToo { phone.press(q.turnOn) }
-                    phone.press(q.unpair)
-                }
-                .accessibilityIdentifier("host.revoke.everywhere")
-                Button(String(localized: "Unpair This Phone Only"), role: .destructive) {
-                    if q.othersToo { phone.press(q.turnOff) }
-                    phone.press(q.unpair)
-                }
-                .accessibilityIdentifier("host.revoke.confirm")
-            }
-            Button(String(localized: "Cancel"), role: .cancel) { phone.press(q.cancel) }
-        } message: { q in
-            let words = unpairingWords(row, now: now)
-            Text(q.others.isEmpty ? words : "\(words)\n\n\(everywhere(q.others))")
+    private func makeScrollView() -> UIScrollView {
+        let scroll = UIScrollView()
+        scroll.translatesAutoresizingMaskIntoConstraints = false
+        scroll.showsVerticalScrollIndicator = false
+        scroll.alwaysBounceVertical = true
+        return scroll
+    }
+
+    /// A fact on one line beside its label, or under it when it runs to
+    /// several, as an address list does.
+    private func makeFactRow(_ fact: Fact) -> UIView {
+        if fact.stacked {
+            let container = UIView()
+            container.translatesAutoresizingMaskIntoConstraints = false
+            let label = AmuxLabel(fact.label, role: .body, ink: design.ink, design: design)
+            let valueView = UITextView()
+            valueView.translatesAutoresizingMaskIntoConstraints = false
+            valueView.isEditable = false
+            valueView.isSelectable = true
+            valueView.isScrollEnabled = false
+            valueView.backgroundColor = .clear
+            valueView.textContainerInset = .zero
+            valueView.textContainer.lineFragmentPadding = 0
+            valueView.font = design.uiFont(fact.mono ? .monoSmall : .body, traits: traitCollection)
+            valueView.textColor = design.inkMuted.uiColor
+            valueView.text = fact.value
+            valueView.isAccessibilityElement = false
+
+            let stack = VStackView(
+                spacing: 4,
+                alignment: .fill,
+                insets: UIEdgeInsets(top: 12, left: 14, bottom: 12, right: 14),
+                arrangedSubviews: [label, valueView]
+            )
+            container.addPinnedSubview(stack)
+            container.isAccessibilityElement = true
+            container.accessibilityIdentifier = "host.fact.\(fact.id)"
+            container.accessibilityLabel = fact.label
+            container.accessibilityValue = fact.value
+            return container
+        } else {
+            let row = SettingsFieldRow(
+                label: fact.label,
+                value: fact.value,
+                mono: fact.mono,
+                chevron: false,
+                design: design
+            )
+            row.isAccessibilityElement = true
+            row.accessibilityIdentifier = "host.fact.\(fact.id)"
+            row.accessibilityLabel = fact.label
+            row.accessibilityValue = fact.value
+            return row
         }
     }
+
+    // MARK: - Unpair confirmation & failure dialogs
+
+    private func reconcileDialog(row: AmuxAppCore.DeviceRow?, question: UnpairQuestion?, now: Date) {
+        let desired: PresentedDialog?
+        if let question, let why = question.failed {
+            desired = .failed(why)
+        } else if let question, row != nil {
+            desired = .confirm(question)
+        } else {
+            desired = nil
+        }
+
+        if desired == presentedKind {
+            if desired != nil && presentedDialog?.presentingViewController == nil {
+                presentedDialog = nil
+                presentedKind = nil
+            } else {
+                return
+            }
+        }
+
+        let animated = !AmuxEnvironment.current.motionDisabled
+
+        if let existing = presentedDialog {
+            presentedDialog = nil
+            presentedKind = nil
+            existing.dismiss(animated: animated) { [weak self] in
+                guard let self, let pending = self.pendingDialog else { return }
+                self.reconcileDialog(row: pending.row, question: pending.question, now: pending.now)
+            }
+            return
+        }
+
+        guard let desired, let question, viewIfLoaded?.window != nil else { return }
+
+        let controller: UIAlertController
+        switch desired {
+        case .confirm(let q):
+            guard let row else { return }
+            let name = PlaceNames.host(row.name)
+            let words = unpairingWords(row, now: now)
+            let message = q.others.isEmpty ? words : "\(words)\n\n\(everywhere(q.others))"
+            controller = UIAlertController(
+                title: String(localized: "Unpair \(name)?"),
+                message: message,
+                preferredStyle: .actionSheet
+            )
+            // A system dialog holds no tick, so the choice is in the buttons.
+            if q.others.isEmpty {
+                let unpairAction = UIAlertAction(title: String(localized: "Unpair"), style: .destructive) { [weak self] _ in
+                    self?.presentedDialog = nil
+                    self?.presentedKind = nil
+                    self?.phone.press(q.unpair)
+                }
+                unpairAction.accessibilityIdentifier = "host.revoke.confirm"
+                controller.addAction(unpairAction)
+            } else {
+                let everywhereAction = UIAlertAction(
+                    title: String(localized: "Unpair Everywhere"),
+                    style: .destructive
+                ) { [weak self] _ in
+                    guard let self else { return }
+                    self.presentedDialog = nil
+                    self.presentedKind = nil
+                    if !q.othersToo { self.phone.press(q.turnOn) }
+                    self.phone.press(q.unpair)
+                }
+                everywhereAction.accessibilityIdentifier = "host.revoke.everywhere"
+                controller.addAction(everywhereAction)
+
+                let thisPhoneAction = UIAlertAction(
+                    title: String(localized: "Unpair This Phone Only"),
+                    style: .destructive
+                ) { [weak self] _ in
+                    guard let self else { return }
+                    self.presentedDialog = nil
+                    self.presentedKind = nil
+                    if q.othersToo { self.phone.press(q.turnOff) }
+                    self.phone.press(q.unpair)
+                }
+                thisPhoneAction.accessibilityIdentifier = "host.revoke.confirm"
+                controller.addAction(thisPhoneAction)
+            }
+            let cancelAction = UIAlertAction(title: String(localized: "Cancel"), style: .cancel) { [weak self] _ in
+                self?.presentedDialog = nil
+                self?.presentedKind = nil
+                self?.phone.press(q.cancel)
+            }
+            controller.addAction(cancelAction)
+            if let popover = controller.popoverPresentationController {
+                let anchor = revokeAnchorView ?? view
+                popover.sourceView = anchor
+                popover.sourceRect = anchor?.bounds ?? .zero
+            }
+
+        case .failed(let why):
+            controller = UIAlertController(
+                title: String(localized: "Couldn’t unpair it"),
+                message: String(localized: "It can still reach this phone. \(PhoneNoticeWords.notTaken(why))"),
+                preferredStyle: .alert
+            )
+            let okAction = UIAlertAction(title: String(localized: "OK"), style: .cancel) { [weak self] _ in
+                self?.presentedDialog = nil
+                self?.presentedKind = nil
+                self?.phone.press(question.cancel)
+            }
+            controller.addAction(okAction)
+        }
+
+        presentedDialog = controller
+        presentedKind = desired
+        present(controller, animated: animated)
+    }
+
+    // MARK: - Facts & copy
 
     private func unpairingWords(_ row: AmuxAppCore.DeviceRow, now: Date) -> String {
         let name = PlaceNames.host(row.name)
@@ -315,42 +691,7 @@ public struct HostPage: View {
         String(localized: "If you unpair it everywhere, \(OthersWords.unpair.will(others))")
     }
 
-    /// Under the row's words, not its edge, as Settings rules its rows.
-    private var rule: some View {
-        Rectangle()
-            .fill(design.hairline.color)
-            .frame(height: design.metrics.hairline)
-            .padding(.leading, 14)
-    }
-
-    /// A fact on one line beside its label, or under it when it runs to
-    /// several, as an address list does.
-    @ViewBuilder
-    private func factRow(_ fact: Fact) -> some View {
-        Group {
-            if fact.stacked {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(fact.label)
-                        .designFont(.body, design)
-                        .foregroundStyle(design.ink.color)
-                    Text(fact.value)
-                        .designFont(fact.mono ? .monoSmall : .body, design)
-                        .foregroundStyle(design.inkMuted.color)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .textSelection(.enabled)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 12)
-            } else {
-                FieldRow(label: fact.label, value: fact.value, mono: fact.mono, chevron: false)
-            }
-        }
-        .accessibilityElement(children: .combine)
-        .identified("host.fact.\(fact.id)", label: fact.label, value: fact.value)
-    }
-
-    private struct Fact: Identifiable {
+    private struct Fact {
         let id: String
         let label: String
         let value: String

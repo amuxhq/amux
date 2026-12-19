@@ -1,35 +1,63 @@
 import AmuxAppCore
-import SwiftUI
+import AppKit
 
-/// What can be done to an agent: one menu, for its row, its title and the
-/// menu bar's Agent menu, so each offers the same things in the same order.
-public struct AgentMenuItems: View {
-    let menu: AmuxAppCore.AgentMenu
-    /// In the menu bar, where the items show their shortcuts.
-    let menuBar: Bool
-
-    public init(_ menu: AmuxAppCore.AgentMenu, menuBar: Bool = false) {
-        self.menu = menu
-        self.menuBar = menuBar
+/// Builds the canonical `NSMenu` for an agent: used identically for sidebar
+/// row context menus, title-bar agent menus, and the menu bar's Agent menu.
+@MainActor
+public enum AgentMenuBuilder {
+    public static func makeMenu(
+        _ agentMenu: AmuxAppCore.AgentMenu,
+        desk: DeskDoing,
+        menuBar: Bool = false
+    ) -> NSMenu {
+        let menu = NSMenu()
+        populate(menu, from: agentMenu, desk: desk, menuBar: menuBar)
+        return menu
     }
 
-    public var body: some View {
-        if menu.openFolder.shown || menu.revealFolder.shown {
-            ActButton("Open in \(FolderAppChoice.shared.apps.chosen.name)", menu.openFolder)
-                .keyboardShortcut(menuBar ? KeyboardShortcut("o") : nil)
-            ActButton("Show in Finder", menu.revealFolder)
-                .keyboardShortcut(menuBar ? KeyboardShortcut("r", modifiers: [.option, .command]) : nil)
-            Divider()
+    public static func populate(
+        _ menu: NSMenu,
+        from agentMenu: AmuxAppCore.AgentMenu,
+        desk: DeskDoing,
+        menuBar: Bool = false
+    ) {
+        menu.removeAllItems()
+        if agentMenu.openFolder.shown || agentMenu.revealFolder.shown {
+            if let item = desk.menuItem(
+                "Open in \(FolderAppChoice.shared.apps.chosen.name)",
+                offer: agentMenu.openFolder,
+                keyEquivalent: menuBar ? "o" : "",
+                modifiers: menuBar ? [.command] : []
+            ) {
+                menu.addItem(item)
+            }
+            if let item = desk.menuItem(
+                "Show in Finder",
+                offer: agentMenu.revealFolder,
+                keyEquivalent: menuBar ? "r" : "",
+                modifiers: menuBar ? [.option, .command] : []
+            ) {
+                menu.addItem(item)
+            }
+            menu.addItem(.separator())
         }
-        ActButton("Unpin", menu.unpin)
-        ActButton("Pin", menu.pin)
-        ActButton("Unsettle", menu.putBack)
-        ActButton("Don’t Settle", menu.cancelSettle)
-        ActButton("Settle", menu.settle)
-        ActButton("Rename…", menu.rename)
-        if menu.delete.shown {
-            Divider()
-            ActButton("Delete…", menu.delete)
+        for (title, offer) in [
+            ("Unpin", agentMenu.unpin),
+            ("Pin", agentMenu.pin),
+            ("Unsettle", agentMenu.putBack),
+            ("Don’t Settle", agentMenu.cancelSettle),
+            ("Settle", agentMenu.settle),
+            ("Rename…", agentMenu.rename),
+        ] {
+            if let item = desk.menuItem(title, offer: offer) {
+                menu.addItem(item)
+            }
+        }
+        if agentMenu.delete.shown {
+            menu.addItem(.separator())
+            if let item = desk.menuItem("Delete…", offer: agentMenu.delete) {
+                menu.addItem(item)
+            }
         }
     }
 }

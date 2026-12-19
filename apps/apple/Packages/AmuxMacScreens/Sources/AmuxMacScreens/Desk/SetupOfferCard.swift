@@ -2,82 +2,194 @@ import AmuxAppCore
 import AmuxMirror
 import AmuxValues
 import AmuxWords
-import SwiftUI
+import AppKit
 
 /// What setting up offers once its run is over, for the foot of the agent
 /// list: finishing what was put off, where the first agent a phone started
 /// came from, and the latest card of what to try next.
-public struct SetupOfferCard: View {
-    let mirror: DeskMirror
-    /// The list is tall enough for a card's picture and a few agents.
-    let pictured: Bool
+public final class SetupOfferCardView: MacView {
+    private let mirror: DeskMirror
+    private let desk: DeskDoing
 
-    public init(mirror: DeskMirror, pictured: Bool = true) {
-        self.mirror = mirror
-        self.pictured = pictured
+    /// The list is tall enough for a card's picture and a few agents.
+    public var pictured: Bool {
+        didSet {
+            if pictured != oldValue {
+                setNeedsUpdateProperties()
+            }
+        }
     }
 
-    public var body: some View {
+    private let stack = MacVStackView(spacing: 8, alignment: .leading)
+    private var finishRow: FinishSettingUpRow?
+    private let startedLabel = MacLabel("", size: .meta, color: Palette.nsTextSecondary, lines: 0)
+    private let startedHolder = NSView()
+    private var offerCard: OfferCardView?
+    private var shownCardKind: HomeCard?
+
+    public init(mirror: DeskMirror, desk: DeskDoing, pictured: Bool = true) {
+        self.mirror = mirror
+        self.desk = desk
+        self.pictured = pictured
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+
+        startedHolder.translatesAutoresizingMaskIntoConstraints = false
+        startedHolder.addSubview(startedLabel)
+        NSLayoutConstraint.activate([
+            startedLabel.topAnchor.constraint(equalTo: startedHolder.topAnchor),
+            startedLabel.leadingAnchor.constraint(equalTo: startedHolder.leadingAnchor, constant: 10),
+            startedLabel.trailingAnchor.constraint(equalTo: startedHolder.trailingAnchor, constant: -10),
+            startedLabel.bottomAnchor.constraint(equalTo: startedHolder.bottomAnchor),
+        ])
+        startedHolder.isHidden = true
+
+        stack.addArrangedSubview(startedHolder)
+        startedHolder.pinHorizontal(to: stack)
+
+        addPinnedSubview(stack)
+        updateProperties()
+    }
+
+    public override func updateProperties() {
         let pages = mirror.shared.pages
-        if let home = pages.setup?.home {
-            VStack(alignment: .leading, spacing: 8) {
-                if let finish = home.finish {
-                    FinishSettingUp(finish: finish)
-                }
-                if let started = home.started {
-                    Text("Started from \(started.device)")
-                        .font(.ui(.meta))
-                        .foregroundStyle(Palette.textSecondary)
-                        .padding(.horizontal, 10)
-                }
-                // The trial comes last and is what shows once it is
-                // offered, so leaving the phone's card alone never keeps it
-                // away.
-                if let card = home.cards.last {
-                    OfferCard(
-                        card: card.card, pictured: pictured, dismiss: card.dismiss,
-                        openTrial: pages.account?.account.getPro ?? .hidden
-                    )
-                    .id(card.card)
-                    .transition(.opacity)
-                }
+        guard let home = pages.setup?.home else {
+            finishRow?.isHidden = true
+            startedHolder.isHidden = true
+            offerCard?.isHidden = true
+            shownCardKind = nil
+            return
+        }
+
+        if let finish = home.finish {
+            if let finishRow {
+                finishRow.isHidden = false
+                finishRow.update(finish: finish)
+            } else {
+                let row = FinishSettingUpRow(finish: finish, desk: desk)
+                finishRow = row
+                stack.insertArrangedSubview(row, at: 0)
+                row.pinHorizontal(to: stack)
             }
-            .animation(.easeOut(duration: 0.25), value: home.cards.last?.card)
+        } else {
+            finishRow?.isHidden = true
+        }
+
+        if let started = home.started {
+            startedLabel.stringValue = "Started from \(started.device)"
+            startedHolder.isHidden = false
+        } else {
+            startedHolder.isHidden = true
+        }
+
+        // The trial comes last and is what shows once it is offered, so leaving
+        // the phone's card alone never keeps it away.
+        if let card = home.cards.last {
+            let openTrial = pages.account?.account.getPro ?? .hidden
+            if let existing = offerCard, shownCardKind == card.card {
+                existing.isHidden = false
+                existing.update(card: card.card, pictured: pictured, dismiss: card.dismiss, openTrial: openTrial)
+            } else {
+                if let existing = offerCard {
+                    stack.removeArrangedSubview(existing)
+                    existing.removeFromSuperview()
+                }
+                let created = OfferCardView(
+                    card: card.card,
+                    pictured: pictured,
+                    dismiss: card.dismiss,
+                    openTrial: openTrial,
+                    desk: desk
+                )
+                offerCard = created
+                shownCardKind = card.card
+                stack.addArrangedSubview(created)
+                created.pinHorizontal(to: stack)
+            }
+        } else {
+            offerCard?.isHidden = true
+            shownCardKind = nil
         }
     }
 }
 
 /// "Finish setting up", with the steps left, until they are done or it is
 /// dismissed: an ordinary row, its dismiss shown under the pointer.
-private struct FinishSettingUp: View {
-    let finish: SetupFinish
-    @Environment(\.desk) private var desk
-    @State private var hovering = false
+private final class FinishSettingUpRow: MacView {
+    private let desk: DeskDoing
+    private var finish: SetupFinish
+    private var isHovered = false
 
-    var body: some View {
-        Button { desk.press(finish.finish) } label: {
-            HStack(spacing: 8) {
-                Icon(.listChecks, size: 15).foregroundStyle(Palette.textSecondary).frame(width: 18)
-                Text("Finish setting up").lineLimit(1)
-                Spacer(minLength: 4)
-                if !hovering {
-                    Text("\(finish.left)").font(.ui(.meta)).foregroundStyle(Palette.textTertiary).monospacedDigit()
-                }
-            }
-            .font(.ui(.row))
-            .padding(.horizontal, 10)
-            .frame(height: 30)
-            .contentShape(Rectangle())
+    private let button: MacButton
+    private let countLabel = MacLabel("", size: .meta, digits: true, color: Palette.nsTextTertiary, lines: 1)
+    private let dismissButton: MacBarButton
+
+    init(finish: SetupFinish, desk: DeskDoing) {
+        self.finish = finish
+        self.desk = desk
+
+        let iconBox = NSView()
+        iconBox.translatesAutoresizingMaskIntoConstraints = false
+        iconBox.constrainSize(width: 18, height: 18)
+        let icon = MacIconView(.listChecks, size: 15, tint: Palette.nsTextSecondary, optical: false)
+        iconBox.addSubview(icon)
+        icon.center(in: iconBox)
+
+        let title = MacLabel("Finish setting up", size: .row, color: Palette.nsText, lines: 1)
+
+        let spacer = NSView()
+        spacer.translatesAutoresizingMaskIntoConstraints = false
+        spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
+
+        let row = MacHStackView(
+            spacing: 8,
+            alignment: .centerY,
+            insets: NSEdgeInsets(top: 0, left: 10, bottom: 0, right: 10),
+            arrangedSubviews: [iconBox, title, spacer, countLabel]
+        )
+
+        self.button = MacButton(label: "Finish setting up", cornerRadius: Radius.row, content: row)
+        self.dismissButton = MacBarButton(symbol: .x, help: "Don’t show again", size: 12)
+
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+        constrainSize(height: 30)
+
+        button.onClick = { [weak self] in
+            guard let self else { return }
+            self.desk.press(self.finish.finish)
         }
-        .buttonStyle(HoverButtonStyle())
-        .disabled(finish.finish.ready == nil)
-        .whyNot(finish.finish.why)
-        .overlay(alignment: .trailing) {
-            if hovering, let dismiss = finish.dismiss.ready {
-                BarButton(symbol: .x, help: "Don’t show again", size: 12) { desk.act(dismiss) }
-                    .padding(.trailing, 2)
-            }
+        button.onHoverChanged = { [weak self] hovered in
+            guard let self else { return }
+            self.isHovered = hovered
+            self.syncHoverAccessories()
         }
-        .onHover { hovering = $0 }
+        addPinnedSubview(button)
+
+        dismissButton.onClick = { [weak self] in
+            guard let self, let dismiss = self.finish.dismiss.ready else { return }
+            self.desk.act(dismiss)
+        }
+        addSubview(dismissButton)
+        NSLayoutConstraint.activate([
+            dismissButton.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -2),
+            dismissButton.centerYAnchor.constraint(equalTo: centerYAnchor),
+        ])
+
+        update(finish: finish)
+    }
+
+    func update(finish: SetupFinish) {
+        self.finish = finish
+        countLabel.stringValue = "\(finish.left)"
+        button.isEnabled = finish.finish.ready != nil
+        button.toolTip = finish.finish.why.map(ChatWords.why)
+        syncHoverAccessories()
+    }
+
+    private func syncHoverAccessories() {
+        let canDismiss = finish.dismiss.ready != nil
+        countLabel.isHidden = isHovered && canDismiss
+        dismissButton.isHidden = !(isHovered && canDismiss)
     }
 }

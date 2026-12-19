@@ -2,49 +2,11 @@ import AmuxAppCore
 import AmuxMirror
 import AmuxValues
 import AppKit
-import SwiftUI
 
-/// The field of a message the app's core keeps (``CoreField``), drawn and
-/// grown as ``DraftField`` is.
-struct MessageField: NSViewRepresentable {
-    let chat: ChatMirror
-    let files: PickedFiles
-    let bytes: (BlobRef) -> Data?
-    let act: (Act) -> Void
-    let placeholder: String
-    let lines: ClosedRange<Int>
-    let handle: DraftFieldHandle
-    let focused: (Bool) -> Void
-    let dropping: (Bool) -> Void
-
-    func makeNSView(context: Context) -> MessageScrollView<MessageFieldView> {
-        MessageScrollView(MessageFieldView(chat, files: files, bytes: bytes, act: act))
-    }
-
-    func updateNSView(_ scroll: MessageScrollView<MessageFieldView>, context: Context) {
-        let view = scroll.field
-        view.focused = focused
-        view.dropping = dropping
-        view.placeholder = placeholder
-        handle.view = view
-        view.handle = handle
-        view.bind(chat)
-        handle.take()
-    }
-
-    func sizeThatFits(
-        _ proposal: ProposedViewSize, nsView: MessageScrollView<MessageFieldView>, context: Context
-    ) -> CGSize? {
-        guard let width = proposal.width, width.isFinite, width > 0 else { return nil }
-        // Read here, so the field is measured again when it changes.
-        _ = chat.composerStatic.field
-        return CGSize(width: width, height: nsView.field.height(forWidth: width, lines: lines))
-    }
-}
-
-/// The text view a ``MessageField`` is made of. Rebinds in place when the
-/// chat switches so switching chats does not tear down and recreate the text
-/// view.
+/// The text view a message is written in, bound to the app's core
+/// (``CoreField``) and `MacEnvironment.current.keys`. Rebinds in place when
+/// the chat switches so switching chats does not tear down and recreate the
+/// text view.
 @MainActor
 final class MessageFieldView: MessageTextView {
     private var chat: ChatMirror
@@ -52,6 +14,8 @@ final class MessageFieldView: MessageTextView {
     private let bytes: (BlobRef) -> Data?
     private let act: (Act) -> Void
     private var field: CoreField!
+    private var mountedTarget: KeysTarget?
+    private weak var mountedKeys: FocusFollower<KeysTarget>?
 
     private var composer: AmuxAppCore.ComposerView { chat.composerStatic }
 
@@ -83,16 +47,21 @@ final class MessageFieldView: MessageTextView {
         }
     }
 
+    isolated deinit {
+        unmountKeys()
+    }
+
     /// Rebinds to `chat` when switching chats or re-opening a chat mirror,
     /// then brings the displayed words and chips level with the core.
     func bind(_ next: ChatMirror) {
+        let switched = chat.id != next.id
         if chat !== next {
-            let switched = chat.id != next.id
             field.finish()
             chat = next
             if switched { undoManager?.removeAllActions() }
             field.reset()
         }
+        syncKeysMount()
         level()
     }
 
@@ -106,6 +75,68 @@ final class MessageFieldView: MessageTextView {
             else { return }
             words.addAttribute(.attachment, value: FileChip(chip, bytes: bytes), range: range)
         }
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window != nil {
+            syncKeysMount()
+        } else {
+            unmountKeys()
+        }
+    }
+
+    override func becomeFirstResponder() -> Bool {
+        let took = super.becomeFirstResponder()
+        if took {
+            let target = KeysTarget.field(.message(chat.id))
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    MacEnvironment.current.keys?.took(target)
+                }
+            }
+        }
+        return took
+    }
+
+    override func resignFirstResponder() -> Bool {
+        let gave = super.resignFirstResponder()
+        if gave {
+            let target = KeysTarget.field(.message(chat.id))
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    MacEnvironment.current.keys?.lost(target)
+                }
+            }
+        }
+        return gave
+    }
+
+    private func syncKeysMount() {
+        guard window != nil else {
+            unmountKeys()
+            return
+        }
+        let target = KeysTarget.field(.message(chat.id))
+        let keys = MacEnvironment.current.keys
+        if mountedTarget == target, mountedKeys === keys { return }
+        unmountKeys()
+        guard let keys else { return }
+        mountedTarget = target
+        mountedKeys = keys
+        keys.mount(target) { [weak self] in
+            guard let self else { return false }
+            self.handle?.focus()
+            return self.window?.firstResponder === self
+        }
+    }
+
+    private func unmountKeys() {
+        if let mountedTarget {
+            mountedKeys?.unmount(mountedTarget)
+        }
+        mountedTarget = nil
+        mountedKeys = nil
     }
 
     override func finish() { field.finish() }

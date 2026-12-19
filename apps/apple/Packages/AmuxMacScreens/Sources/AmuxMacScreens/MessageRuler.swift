@@ -1,7 +1,7 @@
 import AmuxValues
 import AmuxWords
 import AppKit
-import SwiftUI
+import QuartzCore
 
 /// A small mark in the chat's left margin for each message the person sent,
 /// oldest at the top. One is lit: the message being read or, while the
@@ -52,8 +52,8 @@ final class MessageRuler: NSView {
     private let fading = CAGradientLayer()
     /// The one mark lit.
     private(set) var lit: UInt64?
-    private let peek = MessagePeek()
-    private var card: NSView?
+    private var peekOrder: UInt64?
+    private var peekOverlay: MessagePeekOverlayView?
     private var elements: [MarkElement] = []
 
     nonisolated override var isFlipped: Bool { true }
@@ -279,7 +279,7 @@ final class MessageRuler: NSView {
     }
 
     /// The message whose card is up, or will be once it is read.
-    var shownCard: UInt64? { peek.order }
+    var shownCard: UInt64? { peekOrder }
 
     /// The middle of a message's mark, while the ruler shows it.
     func middle(of order: UInt64) -> CGPoint? {
@@ -293,7 +293,8 @@ final class MessageRuler: NSView {
         point(at: place)
         guard let pointed else { return }
         quiet = pointed
-        peek.order = nil
+        peekOrder = nil
+        peekOverlay?.hide()
         go(pointed)
     }
 
@@ -313,7 +314,8 @@ final class MessageRuler: NSView {
         pointed = nil
         quiet = nil
         rolled = 0
-        peek.order = nil
+        peekOrder = nil
+        peekOverlay?.hide()
         slide(to: centred)
         light()
     }
@@ -321,19 +323,22 @@ final class MessageRuler: NSView {
     // MARK: - The card
 
     private func peek(at index: Int) {
-        if card == nil {
-            let card = PeekHost(rootView: MessagePeekView(peek: peek) { [weak self] in self?.chat?.messageCard($0) })
-            card.sizingOptions = []
-            card.frame = bounds
-            card.autoresizingMask = [.width, .height]
-            addSubview(card)
-            self.card = card
+        let overlay: MessagePeekOverlayView
+        if let existing = peekOverlay {
+            overlay = existing
+        } else {
+            overlay = MessagePeekOverlayView { [weak self] in self?.chat?.messageCard($0) }
+            overlay.frame = bounds
+            overlay.autoresizingMask = [.width, .height]
+            addSubview(overlay)
+            peekOverlay = overlay
         }
         let y = strike.minY + (CGFloat(index - from) + 0.5) * Self.pitch
         // It slides from mark to mark, and comes up where it is wanted.
-        let slides = peek.order != nil && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        withAnimation(slides ? .easeOut(duration: 0.1) : nil) { peek.y = y }
-        peek.order = orders[index]
+        let slides = peekOrder != nil && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let order = orders[index]
+        peekOrder = order
+        overlay.show(order: order, y: y, animate: slides)
     }
 
     // MARK: - VoiceOver
@@ -396,83 +401,173 @@ private final class MarkElement: NSAccessibilityElement {
     }
 }
 
-/// Which message's card is up, and how far down the feed its mark is.
+/// Pure-AppKit overlay that hosts the hover peek card beside the lit mark,
+/// passing all mouse events through and observing `chat?.messageCard(_:)`
+/// through `MacView`'s `ObservationCycle`.
 @MainActor
-@Observable
-private final class MessagePeek {
-    var order: UInt64?
-    var y: CGFloat = 0
-}
+private final class MessagePeekOverlayView: MacView {
+    private static let cardWidth: CGFloat = 300
+    private static let leftInset: CGFloat = 36
+    private static let verticalInset: CGFloat = 8
 
-/// The card's window onto the feed, which the mouse passes through.
-private final class PeekHost: NSHostingView<MessagePeekView> {
+    private let read: @MainActor (UInt64) -> MessageCard?
+    private let cardView = MessagePeekCardView()
+    private var order: UInt64?
+    private var markY: CGFloat = 0
+    private var pendingSlide = false
+    private var shown = false
+
+    init(read: @escaping @MainActor (UInt64) -> MessageCard?) {
+        self.read = read
+        super.init(frame: .zero)
+        cardView.isHidden = true
+        addSubview(cardView)
+    }
+
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    override func isAccessibilityElement() -> Bool { false }
+    override func accessibilityChildren() -> [Any]? { [] }
+
+    func show(order: UInt64, y: CGFloat, animate: Bool) {
+        self.order = order
+        self.markY = y
+        self.pendingSlide = animate
+        setNeedsUpdateProperties()
+        updatePropertiesIfNeeded()
+    }
+
+    func hide() {
+        order = nil
+        pendingSlide = false
+        shown = false
+        cardView.isHidden = true
+        setNeedsUpdateProperties()
+    }
+
+    override func updateProperties() {
+        super.updateProperties()
+        guard let order, let card = read(order) else {
+            shown = false
+            cardView.isHidden = true
+            return
+        }
+        cardView.configure(card)
+        let target = cardFrame(forHeight: cardView.preferredHeight(forWidth: Self.cardWidth))
+        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        if !shown {
+            shown = true
+            cardView.isHidden = false
+            if reduceMotion {
+                cardView.frame = target
+                cardView.alphaValue = 1
+            } else {
+                cardView.frame = target.offsetBy(dx: -3, dy: 0)
+                cardView.alphaValue = 0
+                NSAnimationContext.runAnimationGroup { context in
+                    context.duration = 0.1
+                    context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                    cardView.animator().frame = target
+                    cardView.animator().alphaValue = 1
+                }
+            }
+        } else if pendingSlide && !reduceMotion {
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = 0.1
+                context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                cardView.animator().frame = target
+            }
+        } else {
+            cardView.frame = target
+        }
+        pendingSlide = false
+    }
+
+    override func layout() {
+        super.layout()
+        guard shown, !cardView.isHidden else { return }
+        cardView.frame = cardFrame(forHeight: cardView.preferredHeight(forWidth: Self.cardWidth))
+    }
+
+    private func cardFrame(forHeight height: CGFloat) -> NSRect {
+        let top = max(Self.verticalInset, min(bounds.height - height - Self.verticalInset, markY - height / 2))
+        return NSRect(x: Self.leftInset, y: top, width: Self.cardWidth, height: height)
+    }
 }
 
-/// The card beside the mark pointed at: the message, when it was sent and
-/// how its answer starts. A message not read yet has none until it is.
-private struct MessagePeekView: View {
-    let peek: MessagePeek
-    let read: @MainActor (UInt64) -> MessageCard?
+/// The card beside the mark pointed at: the message, when it was sent, and
+/// how its answer starts.
+@MainActor
+private final class MessagePeekCardView: MacView {
+    private let titleLabel = MacLabel(
+        "", size: .body, weight: .medium, color: Palette.nsText, lines: 2, lineBreakMode: .byTruncatingTail)
+    private let timeLabel = MacLabel("", size: .caption, color: Palette.nsTextTertiary, lines: 1)
+    private let answerLabel = MacLabel(
+        "", size: .meta, color: Palette.nsTextSecondary, lines: 2, lineBreakMode: .byTruncatingTail)
 
-    var body: some View {
-        let card = peek.order.flatMap(read)
-        BesideMark(y: peek.y) {
-            if let card {
-                MessagePeekCard(card: card).transition(.opacity.combined(with: .offset(x: -3)))
-            }
+    override init(frame frameRect: NSRect = .zero) {
+        super.init(frame: frameRect)
+        layer?.cornerRadius = Radius.card
+        layer?.cornerCurve = .continuous
+        layer?.borderWidth = 1
+        Elevation.floating.apply(to: layer)
+
+        titleLabel.cell?.wraps = true
+        titleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        timeLabel.setContentHuggingPriority(.required, for: .horizontal)
+        timeLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
+        answerLabel.cell?.wraps = true
+        answerLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+
+        let head = MacHStackView(
+            spacing: 12,
+            alignment: .firstBaseline,
+            arrangedSubviews: [titleLabel, timeLabel]
+        )
+        let stack = MacVStackView(
+            spacing: 3,
+            alignment: .leading,
+            insets: NSEdgeInsets(top: 9, left: 12, bottom: 10, right: 12),
+            arrangedSubviews: [head, answerLabel]
+        )
+        addPinnedSubview(stack)
+        NSLayoutConstraint.activate([
+            head.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -24),
+            answerLabel.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -24),
+        ])
+        applyAppearance()
+    }
+
+    func configure(_ card: MessageCard) {
+        titleLabel.stringValue = card.text.isEmpty ? String(localized: "Attachment") : card.text
+        timeLabel.stringValue = ChatWords.sent(Date(milliseconds: card.atMs), now: Date())
+        answerLabel.stringValue = card.answer
+        answerLabel.isHidden = card.answer.isEmpty
+    }
+
+    func preferredHeight(forWidth width: CGFloat) -> CGFloat {
+        let inner = max(1, width - 24)
+        let timeWidth = timeLabel.intrinsicContentSize.width
+        let titleWidth = max(1, inner - timeWidth - 12)
+        let titleHeight = measuredHeight(of: titleLabel, width: titleWidth)
+        let timeHeight = timeLabel.intrinsicContentSize.height
+        var total = 9 + max(titleHeight, timeHeight) + 10
+        if !answerLabel.isHidden {
+            total += 3 + measuredHeight(of: answerLabel, width: inner)
         }
-        .animation(.easeOut(duration: 0.1), value: card == nil)
-        .accessibilityHidden(true)
-    }
-}
-
-/// Stands the card past the lit mark, level with it and whole in the feed.
-private struct BesideMark: Layout {
-    /// The middle of the mark.
-    var y: CGFloat
-
-    var animatableData: CGFloat {
-        get { y }
-        set { y = newValue }
+        return ceil(total)
     }
 
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        proposal.replacingUnspecifiedDimensions()
+    private func measuredHeight(of label: NSTextField, width: CGFloat) -> CGFloat {
+        guard let cell = label.cell else { return 0 }
+        let single = cell.cellSize(forBounds: NSRect(x: 0, y: 0, width: CGFloat.greatestFiniteMagnitude, height: 1000)).height
+        let full = cell.cellSize(forBounds: NSRect(x: 0, y: 0, width: width, height: 1000)).height
+        let cap = label.maximumNumberOfLines > 0 ? single * CGFloat(label.maximumNumberOfLines) : full
+        return min(full, cap)
     }
 
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        let (left, inset): (CGFloat, CGFloat) = (36, 8)
-        for card in subviews {
-            let height = card.sizeThatFits(.unspecified).height
-            let top = max(inset, min(bounds.height - height - inset, y - height / 2))
-            card.place(at: CGPoint(x: bounds.minX + left, y: bounds.minY + top), proposal: .unspecified)
-        }
-    }
-}
-
-private struct MessagePeekCard: View {
-    let card: MessageCard
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            HStack(alignment: .firstTextBaseline, spacing: 12) {
-                Text(card.text.isEmpty ? String(localized: "Attachment") : card.text)
-                    .font(.ui(.body, weight: .medium)).foregroundStyle(Palette.text)
-                    .lineLimit(2)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                Text(ChatWords.sent(Date(milliseconds: card.atMs), now: Date()))
-                    .font(.ui(.caption)).foregroundStyle(Palette.textTertiary)
-                    .fixedSize()
-            }
-            if !card.answer.isEmpty {
-                Text(card.answer).font(.ui(.meta)).foregroundStyle(Palette.textSecondary).lineLimit(2)
-            }
-        }
-        .padding(EdgeInsets(top: 9, leading: 12, bottom: 10, trailing: 12))
-        .frame(width: 300, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: Radius.card, style: .continuous).fill(Palette.card))
-        .overlay(RoundedRectangle(cornerRadius: Radius.card, style: .continuous).strokeBorder(Palette.line))
-        .elevation(.floating)
+    override func applyAppearance() {
+        super.applyAppearance()
+        layer?.backgroundColor = resolvedCGColor(Palette.nsCard)
+        layer?.borderColor = resolvedCGColor(Palette.nsLine)
     }
 }

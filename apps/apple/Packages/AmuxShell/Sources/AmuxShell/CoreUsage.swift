@@ -4,14 +4,46 @@ import AmuxFeatures
 import AmuxMirror
 import AmuxValues
 import AmuxWords
-import SwiftUI
+import UIKit
 
-/// Drives `UsageScreen` directly from `AmuxAppCore.UsagePage`.
-struct CoreUsagePage: View {
-    @Environment(\.phone) private var phone
-    let usagePage: AmuxAppCore.UsagePage
+/// Drives `UsageScreenController` directly from `mirror.shared.pages.usage` and
+/// reconciles the reset confirmation `UIAlertController`.
+@MainActor
+final class CoreUsagePageController: AmuxViewController {
+    private let mirror: PhoneMirror
+    private let phone: PhoneDoing
 
-    var body: some View {
+    private var usageController: UsageScreenController?
+    private let placeholder = PagePlaceholderView(
+        .waiting(String(localized: "Reading usage")), identifier: "usage")
+    private weak var presentedQuestionAlert: UIAlertController?
+    private var lastQuestionPresent = false
+
+    init(mirror: PhoneMirror, phone: PhoneDoing) {
+        self.mirror = mirror
+        self.phone = phone
+        super.init(design: .app)
+    }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = design.ground.uiColor
+        placeholder.isHidden = true
+        view.addPinnedSubview(placeholder)
+        setNeedsUpdateProperties()
+    }
+
+    override func updateProperties() {
+        super.updateProperties()
+
+        guard let usagePage = mirror.shared.pages.usage else {
+            placeholder.isHidden = false
+            usageController?.view.isHidden = true
+            reconcileQuestion(nil)
+            return
+        }
+
+        placeholder.isHidden = true
         let range = usagePage.ranges.first(where: \.picked)?.range ?? .week
         let activity: ActivityView? = usagePage.activity.map { act in
             let summary = ActivitySummary(
@@ -34,60 +66,103 @@ struct CoreUsagePage: View {
             )
         }
         let wordsPage = AmuxWords.UsagePage(
-            usage: UsageView(nearest: usagePage.nearest, accounts: usagePage.accounts.map(\.account), activityMark: 0),
+            usage: UsageView(
+                nearest: usagePage.nearest,
+                accounts: usagePage.accounts.map(\.account),
+                activityMark: 0
+            ),
             range: range,
             activity: activity,
             asking: usagePage.loading,
-            now: Date()
+            now: AmuxEnvironment.current.photographedAt ?? Date()
         )
-        let openable = Set(usagePage.activity?.agents.compactMap { $0.open.ready != nil ? $0.used.agent : nil } ?? [])
+        let openable = Set(
+            usagePage.activity?.agents.compactMap { $0.open.ready != nil ? $0.used.agent : nil } ?? [])
 
-        UsageScreen(
-            page: wordsPage,
-            account: usagePage.open?.account.key,
-            opens: { key in openable.contains(key) },
-            redeem: { reset, _ in
-                if let line = usagePage.open?.resets.first(where: { $0.reset.id == reset.id }) {
-                    phone.press(line.redeem)
-                }
-                if let standing = usagePage.open?.redeem {
-                    switch standing {
-                    case .underWay: return String(localized: "Redeeming…")
-                    case .came(let outcome): return UsageWords.redeemed(outcome)
-                    case .mayHave: return String(localized: "The device didn’t answer in time.")
-                    case .failed(let why): return why
+        if let existing = usageController {
+            existing.view.isHidden = false
+            existing.update(
+                page: wordsPage,
+                account: usagePage.open?.account.key,
+                opens: { key in openable.contains(key) }
+            )
+        } else {
+            let child = UsageScreenController(
+                page: wordsPage,
+                account: usagePage.open?.account.key,
+                opens: { key in openable.contains(key) },
+                redeem: { [weak self] reset, _ in
+                    guard let self, let current = self.mirror.shared.pages.usage else { return "" }
+                    if let line = current.open?.resets.first(where: { $0.reset.id == reset.id }) {
+                        self.phone.press(line.redeem)
                     }
-                }
-                return ""
-            }
-        ) { action in
-            switch action {
-            case .range(let wanted):
-                if let line = usagePage.ranges.first(where: { $0.range == wanted }) {
-                    phone.press(line.pick)
-                }
-            case .openAccount(let key):
-                if let line = usagePage.accounts.first(where: { $0.account.key == key }) {
-                    phone.press(line.open)
-                }
-            case .openAgent(let agent):
-                if let line = usagePage.activity?.agents.first(where: { $0.used.agent == agent }) {
-                    phone.press(line.open)
-                }
-            }
+                    if let standing = current.open?.redeem {
+                        switch standing {
+                        case .underWay: return String(localized: "Redeeming…")
+                        case .came(let outcome): return UsageWords.redeemed(outcome)
+                        case .mayHave: return String(localized: "The device didn’t answer in time.")
+                        case .failed(let why): return why
+                        }
+                    }
+                    return ""
+                },
+                action: { [weak self] action in
+                    guard let self, let current = self.mirror.shared.pages.usage else { return }
+                    switch action {
+                    case .range(let wanted):
+                        if let line = current.ranges.first(where: { $0.range == wanted }) {
+                            self.phone.press(line.pick)
+                        }
+                    case .openAccount(let key):
+                        if let line = current.accounts.first(where: { $0.account.key == key }) {
+                            self.phone.press(line.open)
+                        }
+                    case .openAgent(let agent):
+                        if let line = current.activity?.agents.first(where: { $0.used.agent == agent }) {
+                            self.phone.press(line.open)
+                        }
+                    }
+                },
+                design: design
+            )
+            addChild(child)
+            child.view.translatesAutoresizingMaskIntoConstraints = false
+            view.insertSubview(child.view, belowSubview: placeholder)
+            child.view.pin(to: view)
+            child.didMove(toParent: self)
+            usageController = child
         }
-        .alert(
-            String(localized: "Use a reset?"),
-            isPresented: Binding(
-                get: { usagePage.question != nil },
-                set: { if !$0, let q = usagePage.question { phone.press(q.no) } }
-            ),
-            presenting: usagePage.question
-        ) { question in
-            Button("Cancel", role: .cancel) { phone.press(question.no) }
-            Button("Use Reset") { phone.press(question.yes) }
-        } message: { _ in
-            Text("This spends one reset from your provider account and cannot be undone.")
+
+        navigationItem.title = usageController?.navigationItem.title ?? String(localized: "Usage")
+        navigationItem.largeTitleDisplayMode = .never
+        reconcileQuestion(usagePage.question)
+    }
+
+    private func reconcileQuestion(_ question: RedeemQuestion?) {
+        if let question {
+            guard !lastQuestionPresent, presentedQuestionAlert == nil else { return }
+            lastQuestionPresent = true
+            let alert = UIAlertController(
+                title: String(localized: "Use a reset?"),
+                message: String(localized: "This spends one reset from your provider account and cannot be undone."),
+                preferredStyle: .alert
+            )
+            alert.addAction(UIAlertAction(title: String(localized: "Cancel"), style: .cancel) { [weak self] _ in
+                self?.lastQuestionPresent = false
+                self?.phone.press(question.no)
+            })
+            alert.addAction(UIAlertAction(title: String(localized: "Use Reset"), style: .default) { [weak self] _ in
+                self?.lastQuestionPresent = false
+                self?.phone.press(question.yes)
+            })
+            presentedQuestionAlert = alert
+            present(alert, animated: !AmuxEnvironment.current.motionDisabled)
+        } else {
+            lastQuestionPresent = false
+            if let alert = presentedQuestionAlert, !alert.isBeingDismissed {
+                presentedQuestionAlert = nil
+                alert.dismiss(animated: !AmuxEnvironment.current.motionDisabled)
+            }
         }
     }
 }

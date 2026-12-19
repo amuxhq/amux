@@ -2,12 +2,34 @@ import UIKit
 
 /// The controls that present a menu, and the actions their menus hold.
 enum MenuSource {
-    /// The control whose menu offers an item titled `label`, and that item.
+    /// The control or bar button item whose menu offers an item titled `label`,
+    /// and that item.
     @MainActor
-    static func item(_ label: String, in view: UIView) -> (UIButton, UIAction)? {
+    static func item(_ label: String, in view: UIView) -> (sender: AnyObject, action: UIAction)? {
+        if view.isHidden || view.alpha == 0 { return nil }
         if let button = view as? UIButton, let menu = button.menu,
            let action = action(label, in: menu) {
             return (button, action)
+        }
+        if let navBar = view as? UINavigationBar, let top = navBar.topItem {
+            for barItem in barItems(of: top) {
+                if let custom = barItem.customView, let found = item(label, in: custom) {
+                    return found
+                }
+                if let menu = barItem.menu, let action = action(label, in: menu) {
+                    return (barItem, action)
+                }
+            }
+        }
+        if let toolbar = view as? UIToolbar {
+            for barItem in toolbar.items ?? [] {
+                if let custom = barItem.customView, let found = item(label, in: custom) {
+                    return found
+                }
+                if let menu = barItem.menu, let action = action(label, in: menu) {
+                    return (barItem, action)
+                }
+            }
         }
         for subview in view.subviews {
             if let found = item(label, in: subview) { return found }
@@ -15,6 +37,18 @@ enum MenuSource {
         return nil
     }
 
+    @MainActor
+    private static func barItems(of item: UINavigationItem) -> [UIBarButtonItem] {
+        var result: [UIBarButtonItem] = []
+        if let left = item.leftBarButtonItems { result.append(contentsOf: left) }
+        if let right = item.rightBarButtonItems { result.append(contentsOf: right) }
+        for group in item.leadingItemGroups + item.centerItemGroups + item.trailingItemGroups {
+            result.append(contentsOf: group.barButtonItems)
+        }
+        return result
+    }
+
+    @MainActor
     private static func action(_ label: String, in menu: UIMenu) -> UIAction? {
         for child in menu.children {
             if let action = child as? UIAction, action.title == label { return action }
@@ -25,10 +59,13 @@ enum MenuSource {
 
     /// Runs an action as the menu would when its row is tapped.
     @MainActor
-    static func run(_ action: UIAction, from button: UIButton) {
+    static func run(_ action: UIAction, from sender: AnyObject) {
+        if let button = sender as? UIButton {
+            button.contextMenuInteraction?.dismissMenu()
+        }
         let perform = NSSelectorFromString("performWithSender:target:")
         guard action.responds(to: perform) else { return }
-        _ = action.perform(perform, with: button, with: nil)
+        _ = action.perform(perform, with: sender, with: nil)
     }
 }
 

@@ -1,7 +1,6 @@
 import AmuxValues
 import AmuxWords
 import AppKit
-import SwiftUI
 
 /// A row of a list of files: a folder, a file, a definition in one, a line
 /// found, or the words over a group of them.
@@ -91,35 +90,6 @@ struct DrawnListActions {
     var escape: @MainActor () -> Void = {}
 }
 
-/// A list of drawn rows that scrolls, for a repository's folders, a
-/// review's files and what a search found: thousands of rows, each drawn
-/// only while it shows.
-struct DrawnList: NSViewRepresentable {
-    let rows: [DrawnRow]
-    /// The row for what is open beside the list.
-    var lit: String?
-    /// The row the keyboard is on.
-    var cursor: String?
-    var ground: NSColor = Palette.nsContent
-    var label = FilesWords.files
-    let actions: DrawnListActions
-
-    func makeNSView(context: Context) -> DrawnListView { DrawnListView() }
-
-    func updateNSView(_ view: DrawnListView, context: Context) {
-        view.show(rows, lit: lit, cursor: cursor, ground: ground, label: label, actions: actions)
-    }
-
-    /// It fills the room it is given. Asked of the view, that is worked out
-    /// from every row it shows, each time the rows change.
-    func sizeThatFits(_ proposal: ProposedViewSize, nsView: DrawnListView, context: Context) -> CGSize? {
-        proposal.replacingUnspecifiedDimensions(by: .zero)
-    }
-
-    /// How tall the rows are together, for a list no taller than it needs.
-    static func height(_ rows: [DrawnRow]) -> CGFloat { rows.reduce(DrawnListView.padding * 2) { $0 + $1.height } }
-}
-
 /// The row the arrow keys reach `by` rows from `from`, over the ones they
 /// don't stop at.
 extension [DrawnRow] {
@@ -131,9 +101,15 @@ extension [DrawnRow] {
     }
 }
 
+/// A list of drawn rows that scrolls, for a repository's folders, a
+/// review's files and what a search found: thousands of rows, each drawn
+/// only while it shows.
 @MainActor
 final class DrawnListView: NSScrollView, NSTableViewDataSource, NSTableViewDelegate {
     static let padding: CGFloat = 6
+
+    /// How tall the rows are together, for a list no taller than it needs.
+    static func height(_ rows: [DrawnRow]) -> CGFloat { rows.reduce(padding * 2) { $0 + $1.height } }
 
     private let table = DrawnTable(frame: .zero)
     private(set) var rows: [DrawnRow] = []
@@ -148,6 +124,7 @@ final class DrawnListView: NSScrollView, NSTableViewDataSource, NSTableViewDeleg
 
     init() {
         super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
         hasVerticalScroller = true
         autohidesScrollers = true
         scrollerStyle = .overlay
@@ -178,7 +155,8 @@ final class DrawnListView: NSScrollView, NSTableViewDataSource, NSTableViewDeleg
     required init?(coder: NSCoder) { fatalError("not drawn from a nib") }
 
     func show(
-        _ next: [DrawnRow], lit: String?, cursor: String?, ground: NSColor, label: String, actions: DrawnListActions
+        _ next: [DrawnRow], lit: String? = nil, cursor: String? = nil, ground: NSColor = Palette.nsContent,
+        label: String = FilesWords.files, actions: DrawnListActions
     ) {
         self.actions = actions
         if backgroundColor != ground {

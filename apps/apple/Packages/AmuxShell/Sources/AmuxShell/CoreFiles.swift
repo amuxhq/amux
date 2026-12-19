@@ -6,156 +6,230 @@ import AmuxValues
 import AmuxWords
 import Foundation
 import Observation
-import SwiftUI
+import UIKit
 
-/// Bridges `FilesMirror` + `PhoneDoing` into `FolderScreen` (an agent's or a
-/// device's folder, plus its repository/folder search).
-struct CoreFolderPage: View {
-    @Environment(\.phone) private var phone
-    let files: FilesMirror?
-    let of: FilesOf
-    let asked: String
-    let subject: FilesSubject
+/// Bridges `FilesMirror` + `PhoneDoing` into `FolderScreenController` (an
+/// agent's or a device's folder, plus its repository/folder search).
+@MainActor
+final class CoreFolderPageController: AmuxViewController {
+    private let mirror: PhoneMirror
+    private let of: FilesOf
+    private let asked: String
+    private let subject: FilesSubject
+    private let phone: PhoneDoing
+    private let bridge: CoreFilesModel
+    private let folderController: FolderScreenController
 
-    @State private var bridge: CoreFilesModel?
-
-    var body: some View {
-        let model = bridge ?? makeBridge()
-        FolderScreen(
-            files: model.filesModel,
+    init(
+        mirror: PhoneMirror,
+        of: FilesOf,
+        asked: String,
+        subject: FilesSubject,
+        phone: PhoneDoing
+    ) {
+        self.mirror = mirror
+        self.of = of
+        self.asked = asked
+        self.subject = subject
+        self.phone = phone
+        let bridge = CoreFilesModel(of: of, asked: asked, phone: phone)
+        self.bridge = bridge
+        self.folderController = FolderScreenController(
+            files: bridge.filesModel,
             path: asked,
-            subject: subject
-        ) { action in
-            switch action {
-            case .folder(let path), .above(let path):
-                phone.act(.files(of, .folder(path)))
-            case .file(let link):
-                phone.act(.files(of, .open(link: link, aside: false)))
-            case .newAgent(let path, _):
-                phone.act(.files(of, .newAgent(path)))
+            subject: subject,
+            action: { action in
+                switch action {
+                case .folder(let path), .above(let path):
+                    phone.act(.files(of, .folder(path)))
+                case .file(let link):
+                    phone.act(.files(of, .open(link: link, aside: false)))
+                case .newAgent(let path, _):
+                    phone.act(.files(of, .newAgent(path)))
+                }
             }
-        }
-        .onAppear {
-            if bridge == nil { bridge = model }
-            model.sync(from: files, of: of, asked: asked, phone: phone)
-        }
-        .onChange(of: files?.parts.folders) { _, _ in
-            model.sync(from: files, of: of, asked: asked, phone: phone)
-        }
-        .onChange(of: files?.parts.finds) { _, _ in
-            model.sync(from: files, of: of, asked: asked, phone: phone)
-        }
-        .onChange(of: files?.rows) { _, _ in
-            model.sync(from: files, of: of, asked: asked, phone: phone)
-        }
+        )
+        super.init(design: .app)
     }
 
-    private func makeBridge() -> CoreFilesModel {
-        let m = CoreFilesModel(of: of, asked: asked, phone: phone)
-        m.sync(from: files, of: of, asked: asked, phone: phone)
-        return m
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = design.ground.uiColor
+        addChild(folderController)
+        folderController.view.translatesAutoresizingMaskIntoConstraints = false
+        view.addPinnedSubview(folderController.view)
+        folderController.didMove(toParent: self)
+        setNeedsUpdateProperties()
+    }
+
+    override func updateProperties() {
+        super.updateProperties()
+        let files = mirror.shared.files[of]
+        _ = files?.parts.folders
+        _ = files?.parts.finds
+        _ = files?.rows
+        bridge.sync(from: files, of: of, asked: asked, phone: phone)
+        syncNavigationItem(from: folderController)
+    }
+
+    private func syncNavigationItem(from child: UIViewController) {
+        navigationItem.title = child.navigationItem.title
+        navigationItem.titleView = child.navigationItem.titleView
+        navigationItem.rightBarButtonItems = child.navigationItem.rightBarButtonItems
+        navigationItem.largeTitleDisplayMode = child.navigationItem.largeTitleDisplayMode
     }
 }
 
-/// Bridges `FilesMirror` + `PhoneDoing` into `FileScreen` (an open file of an
-/// agent's or a device's).
-struct CoreFilePage: View {
-    @Environment(\.phone) private var phone
-    let files: FilesMirror?
-    let of: FilesOf
-    let fileId: UInt64
-    let subject: FilesSubject
+/// Bridges `FilesMirror` + `PhoneDoing` into `FileScreenController` (an open
+/// file of an agent's or a device's).
+@MainActor
+final class CoreFilePageController: AmuxViewController {
+    private let mirror: PhoneMirror
+    private let of: FilesOf
+    private let fileId: UInt64
+    private let subject: FilesSubject
+    private let phone: PhoneDoing
 
-    @State private var openFile: OpenFile?
+    private var openFile: OpenFile?
+    private var fileController: FileScreenController?
+    private let placeholder = PagePlaceholderView(
+        .waiting(String(localized: "Reading file")), identifier: "file")
+    private var lastShows: FileShows?
+    private var lastPath: String?
 
-    private var view: FileView? {
-        files?.parts.open.first { $0.id == fileId }
+    init(
+        mirror: PhoneMirror,
+        of: FilesOf,
+        fileId: UInt64,
+        subject: FilesSubject,
+        phone: PhoneDoing
+    ) {
+        self.mirror = mirror
+        self.of = of
+        self.fileId = fileId
+        self.subject = subject
+        self.phone = phone
+        super.init(design: .app)
     }
 
-    var body: some View {
-        if let openFile {
-            let marks = view.map { FileMarks(path: $0.path, changed: $0.changed, lines: $0.marks) }
-            FileScreen(
+    private var currentView: FileView? {
+        mirror.shared.files[of]?.parts.open.first { $0.id == fileId }
+    }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = design.ground.uiColor
+        view.addPinnedSubview(placeholder)
+        setNeedsUpdateProperties()
+    }
+
+    override func updateProperties() {
+        super.updateProperties()
+        let viewModel = currentView
+
+        if openFile == nil {
+            let link = FileLink(path: viewModel?.path ?? "", line: nil, lastLine: nil)
+            let file = OpenFile(link) { [weak self] _ in
+                guard let self else { return .problem(.offline) }
+                return await self.resolve()
+            }
+            openFile = file
+            lastShows = viewModel?.shows
+            lastPath = viewModel?.path
+            Task { await file.read() }
+        } else if viewModel?.shows != lastShows || viewModel?.path != lastPath {
+            lastShows = viewModel?.shows
+            lastPath = viewModel?.path
+            if let file = openFile {
+                Task { await file.read() }
+            }
+        }
+
+        guard let openFile else {
+            placeholder.isHidden = false
+            fileController?.view.isHidden = true
+            return
+        }
+
+        placeholder.isHidden = true
+        let marks = viewModel.map { FileMarks(path: $0.path, changed: $0.changed, lines: $0.marks) }
+        let actions = FileActions(
+            open: { [phone, of] link in phone.act(.files(of, .open(link: link, aside: false))) },
+            folder: { [phone, of] path in phone.act(.files(of, .folder(path))) },
+            addToMessage: viewModel?.refer.shown == true ? { [phone, of, fileId] _, range in
+                phone.act(.files(of, .file(fileId, .letGo)))
+                phone.act(.files(of, .file(fileId, .pick(line: UInt32(range.lowerBound), stretch: false))))
+                if range.upperBound != range.lowerBound {
+                    phone.act(.files(of, .file(fileId, .pick(line: UInt32(range.upperBound), stretch: true))))
+                }
+                phone.act(.files(of, .file(fileId, .refer(at: nil))))
+            } : nil,
+            review: viewModel?.showChange.shown == true ? { [phone, of, fileId] _ in
+                phone.act(.files(of, .file(fileId, .showChange)))
+            } : nil
+        )
+
+        if let existing = fileController {
+            existing.view.isHidden = false
+            existing.update(marks: marks, actions: actions)
+        } else {
+            let child = FileScreenController(
                 file: openFile,
                 marks: marks,
                 subject: subject,
-                actions: FileActions(
-                    open: { link in phone.act(.files(of, .open(link: link, aside: false))) },
-                    folder: { path in phone.act(.files(of, .folder(path))) },
-                    addToMessage: view?.refer.shown == true ? { _, range in
-                        phone.act(.files(of, .file(fileId, .letGo)))
-                        phone.act(.files(of, .file(fileId, .pick(line: UInt32(range.lowerBound), stretch: false))))
-                        if range.upperBound != range.lowerBound {
-                            phone.act(.files(of, .file(fileId, .pick(line: UInt32(range.upperBound), stretch: true))))
-                        }
-                        phone.act(.files(of, .file(fileId, .refer(at: nil))))
-                    } : nil,
-                    review: view?.showChange.shown == true ? { _ in
-                        phone.act(.files(of, .file(fileId, .showChange)))
-                    } : nil
-                )
+                actions: actions,
+                design: design
             )
-            .onChange(of: view?.shows) { _, _ in Task { await refresh() } }
-            .onChange(of: view?.path) { _, _ in Task { await refresh() } }
-        } else {
-            PagePlaceholder(.waiting(String(localized: "Reading file")), identifier: "file")
-                .onAppear { ensureOpenFile() }
-                .onChange(of: view?.shows) { _, _ in ensureOpenFile() }
+            addChild(child)
+            child.view.translatesAutoresizingMaskIntoConstraints = false
+            view.insertSubview(child.view, belowSubview: placeholder)
+            child.view.pin(to: view)
+            child.didMove(toParent: self)
+            fileController = child
         }
-    }
 
-    private func ensureOpenFile() {
-        let link = FileLink(path: view?.path ?? "", line: nil, lastLine: nil)
-        if openFile == nil {
-            let file = OpenFile(link) { _ in
-                await resolve()
-            }
-            openFile = file
-            Task { await file.read() }
-        } else {
-            Task { await refresh() }
+        if let child = fileController {
+            navigationItem.title = child.navigationItem.title
+            navigationItem.titleView = child.navigationItem.titleView
+            navigationItem.rightBarButtonItems = child.navigationItem.rightBarButtonItems
+            navigationItem.largeTitleDisplayMode = child.navigationItem.largeTitleDisplayMode
         }
-    }
-
-    private func refresh() async {
-        guard let openFile else { return }
-        await openFile.read()
     }
 
     private func resolve() async -> FileAnswer {
-        guard let view else { return .problem(.offline) }
-        switch view.shows {
+        guard let viewModel = currentView else { return .problem(.offline) }
+        switch viewModel.shows {
         case .not(let problem):
             return .problem(problem)
         case .reading:
             if let page = openFile?.page { return .page(page) }
             return .problem(.offline)
         case .empty:
-            return .page(filePage(view, body: .text(text: ""), scopes: []))
+            return .page(filePage(viewModel, body: .text(text: ""), scopes: []))
         case .nothing:
-            return .page(filePage(view, body: .other, scopes: []))
+            return .page(filePage(viewModel, body: .other, scopes: []))
         case .lines(let key):
             guard let text = phone.file(key) else { return .problem(.offline) }
-            return .page(filePage(view, body: .text(text: text.text()), scopes: text.scopes()))
+            return .page(filePage(viewModel, body: .text(text: text.text()), scopes: text.scopes()))
         case .prose(let key):
             guard let text = phone.file(key) else { return .problem(.offline) }
-            return .page(filePage(view, body: .prose(markdown: text.prose()), scopes: text.scopes()))
+            return .page(filePage(viewModel, body: .prose(markdown: text.prose()), scopes: text.scopes()))
         case .picture(let content, let mime):
             guard let text = phone.file(content) else { return .problem(.offline) }
-            return .page(filePage(view, body: .image(mime: mime, bytes: text.bytes()), scopes: []))
+            return .page(filePage(viewModel, body: .image(mime: mime, bytes: text.bytes()), scopes: []))
         }
     }
 
-    private func filePage(_ view: FileView, body: FileBody, scopes: [CodeScope]) -> FilePage {
+    private func filePage(_ viewModel: FileView, body: FileBody, scopes: [CodeScope]) -> FilePage {
         FilePage(
-            path: view.path,
-            name: view.name,
-            place: view.path,
-            crumbs: view.crumbs,
-            size: view.size,
-            cut: view.cut,
-            line: view.opensAt?.first,
-            lastLine: view.opensAt?.last,
+            path: viewModel.path,
+            name: viewModel.name,
+            place: viewModel.path,
+            crumbs: viewModel.crumbs,
+            size: viewModel.size,
+            cut: viewModel.cut,
+            line: viewModel.opensAt?.first,
+            lastLine: viewModel.opensAt?.last,
             scopes: scopes,
             body: body
         )

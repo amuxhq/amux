@@ -1,7 +1,7 @@
 import AmuxAppCore
 import AmuxValues
 import AmuxWords
-import SwiftUI
+import AppKit
 
 /// The confirmation before an agent is deleted, as a sheet on the window.
 ///
@@ -11,76 +11,158 @@ import SwiftUI
 /// Until the answer comes the sheet says it is checking, with a spinner by
 /// the buttons. When the answer is that uncommitted work goes, Delete is
 /// drawn solid red.
-public struct DeleteSheet: View {
-    let card: FleetCard
-    /// What goes from the disk: nil where nothing does.
-    let warning: DeleteWarning?
-    let delete: Offer
-    let cancel: Offer
-    @Environment(\.desk) private var desk
+public final class DeleteSheetView: MacView {
+    private let desk: DeskDoing
+    private var cancelOffer: Offer
+    private var deleteOffer: Offer
+    private var isChecking = false
 
-    public init(card: FleetCard, warning: DeleteWarning?, delete: Offer, cancel: Offer) {
-        self.card = card
-        self.warning = warning
-        self.delete = delete
-        self.cancel = cancel
+    private let iconBadge = MacSurfaceView(
+        fill: Palette.nsText.withAlphaComponent(0.065),
+        cornerRadius: Radius.well
+    )
+    private let titleLabel = MacLabel("", size: .title, weight: .semibold, color: Palette.nsText, lines: 0)
+    private let messageLabel = MacLabel("", size: .body, color: Palette.nsTextSecondary, lines: 0)
+    private let spinner = NSProgressIndicator()
+    private let cancelButton: MacPillButton
+    private let deleteButton: MacPillButton
+
+    public init(card: FleetCard, warning: DeleteWarning?, delete: Offer, cancel: Offer, desk: DeskDoing) {
+        self.desk = desk
+        self.deleteOffer = delete
+        self.cancelOffer = cancel
+        self.cancelButton = MacPillButton("Cancel", style: .quiet)
+        self.deleteButton = MacPillButton("Delete", style: .prominentDestructive)
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+        widthAnchor.constraint(equalToConstant: 440).isActive = true
+
+        iconBadge.constrainSize(width: 36, height: 36)
+        let iconView = MacIconView(.trash2, size: 18, tint: Palette.nsTextSecondary, optical: false)
+        iconBadge.addSubview(iconView)
+        iconView.center(in: iconBadge)
+
+        messageLabel.setAccessibilityIdentifier("fleet.delete.message")
+
+        let textStack = MacVStackView(spacing: 6, alignment: .leading, arrangedSubviews: [titleLabel, messageLabel])
+        textStack.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        textStack.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        titleLabel.pinHorizontal(to: textStack)
+        messageLabel.pinHorizontal(to: textStack)
+
+        let topRow = MacHStackView(spacing: 14, alignment: .top, arrangedSubviews: [iconBadge, textStack])
+
+        spinner.translatesAutoresizingMaskIntoConstraints = false
+        spinner.style = .spinning
+        spinner.controlSize = .small
+        spinner.setAccessibilityLabel("Checking for uncommitted changes")
+
+        let spacer = NSView()
+        spacer.translatesAutoresizingMaskIntoConstraints = false
+        spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
+
+        cancelButton.onClick = { [weak self] in
+            guard let self else { return }
+            self.desk.press(self.cancelOffer)
+        }
+        deleteButton.onClick = { [weak self] in
+            guard let self else { return }
+            self.desk.press(self.deleteOffer)
+        }
+
+        let buttonRow = MacHStackView(
+            spacing: 8,
+            alignment: .centerY,
+            arrangedSubviews: [spinner, spacer, cancelButton, deleteButton]
+        )
+
+        let root = MacVStackView(
+            spacing: 18,
+            alignment: .leading,
+            insets: NSEdgeInsets(top: 20, left: 20, bottom: 20, right: 20),
+            arrangedSubviews: [topRow, buttonRow]
+        )
+        addPinnedSubview(root)
+        topRow.pinHorizontal(to: root, leading: 20, trailing: 20)
+        buttonRow.pinHorizontal(to: root, leading: 20, trailing: 20)
+
+        update(card: card, warning: warning, delete: delete, cancel: cancel)
+        applyAppearance()
     }
 
-    public var body: some View {
+    public func update(card: FleetCard, warning: DeleteWarning?, delete: Offer, cancel: Offer) {
+        deleteOffer = delete
+        cancelOffer = cancel
         let checking = DeleteWords.awaitsAnswer(warning)
-        VStack(alignment: .leading, spacing: 18) {
-            HStack(alignment: .top, spacing: 14) {
-                Icon(.trash2, size: 18)
-                    .foregroundStyle(Palette.textSecondary)
-                    .frame(width: 36, height: 36)
-                    // A quiet fill that reads on the sheet's raised ground, as the
-                    // buttons' does.
-                    .background(RoundedRectangle(cornerRadius: Radius.well, style: .continuous).fill(Color.primary.opacity(0.065)))
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Delete \u{201C}\(card.name)\u{201D}?")
-                        .font(.ui(.title, weight: .semibold))
-                        .fixedSize(horizontal: false, vertical: true)
-                    Text(message)
-                        .font(.ui(.body))
-                        .foregroundStyle(Palette.textSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityIdentifier("fleet.delete.message")
-                }
-            }
-            HStack(spacing: 8) {
-                if checking {
-                    ProgressView().controlSize(.small)
-                        .accessibilityLabel("Checking for uncommitted changes")
-                }
-                Spacer()
-                Button("Cancel", role: .cancel) { desk.press(cancel) }
-                    .buttonStyle(PillButtonStyle())
-                    .keyboardShortcut(.cancelAction)
-                Button("Delete", role: .destructive) { desk.press(delete) }
-                .buttonStyle(DestroyButtonStyle(solid: true))
-                .disabled(checking || delete.ready == nil)
-                .help(checking ? "Checking what gets deleted…" : "Delete this agent")
+        isChecking = checking
+
+        titleLabel.stringValue = "Delete \u{201C}\(card.name)\u{201D}?"
+        messageLabel.attributedStringValue = Self.attributedMessage(card: card, warning: warning)
+
+        spinner.isHidden = !checking
+        if checking {
+            spinner.startAnimation(nil)
+        } else {
+            spinner.stopAnimation(nil)
+        }
+
+        cancelButton.isHidden = !cancel.shown
+        cancelButton.isEnabled = cancel.ready != nil
+
+        deleteButton.isHidden = !delete.shown
+        deleteButton.isEnabled = !checking && delete.ready != nil
+        deleteButton.toolTip = checking ? "Checking what gets deleted…" : "Delete this agent"
+    }
+
+    public override func applyAppearance() {
+        super.applyAppearance()
+        layer?.backgroundColor = resolvedCGColor(Palette.nsRaised)
+    }
+
+    public override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        let mods = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        if (event.keyCode == 53 && mods.isEmpty) || (mods == .command && event.charactersIgnoringModifiers == ".") {
+            if cancelOffer.ready != nil {
+                desk.press(cancelOffer)
+                return true
             }
         }
-        .padding(20)
-        .frame(width: 440)
-        .textTiers()
-        .background(Palette.raised)
+        return super.performKeyEquivalent(with: event)
+    }
+
+    public override func cancelOperation(_ sender: Any?) {
+        if cancelOffer.ready != nil {
+            desk.press(cancelOffer)
+        }
     }
 
     /// The shared words, the branch's name in the monospaced face and
     /// kept on one line: a name like fix-scroll-jump otherwise breaks at
     /// its hyphens and reads as two words.
-    private var message: AttributedString {
-        var said = AttributedString(DeleteWords.message(descendants: card.descendants, warning: warning))
-        guard let branch = Self.branch(warning), !branch.isEmpty,
-            let range = said.range(of: "branch \(branch)")
-        else { return said }
-        var name = AttributedString(branch.replacingOccurrences(of: "-", with: "\u{2011}"))
-        name.font = .mono(.callout)
-        let start = said.index(range.lowerBound, offsetByCharacters: "branch ".count)
-        said.replaceSubrange(start..<range.upperBound, with: name)
-        return said
+    private static func attributedMessage(card: FleetCard, warning: DeleteWarning?) -> NSAttributedString {
+        let raw = DeleteWords.message(descendants: card.descendants, warning: warning)
+        let base: [NSAttributedString.Key: Any] = [
+            .font: Faces.ui(.body),
+            .foregroundColor: Palette.nsTextSecondary,
+        ]
+        let out = NSMutableAttributedString(string: raw, attributes: base)
+        guard let branch = branch(warning), !branch.isEmpty else { return out }
+        let needle = "branch \(branch)"
+        let nsRaw = raw as NSString
+        let range = nsRaw.range(of: needle)
+        guard range.location != NSNotFound else { return out }
+        let prefixLength = ("branch " as NSString).length
+        let branchRange = NSRange(location: range.location + prefixLength, length: range.length - prefixLength)
+        let nonBreaking = branch.replacingOccurrences(of: "-", with: "\u{2011}")
+        let mono = NSAttributedString(
+            string: nonBreaking,
+            attributes: [
+                .font: Faces.mono(.callout),
+                .foregroundColor: Palette.nsTextSecondary,
+            ]
+        )
+        out.replaceCharacters(in: branchRange, with: mono)
+        return out
     }
 
     private static func branch(_ warning: DeleteWarning?) -> String? {
@@ -88,28 +170,5 @@ public struct DeleteSheet: View {
         case .goes(let goes)?: goes.branch
         case .checking?, .unknown?, nil: nil
         }
-    }
-}
-
-/// Delete's button: red words on the quiet fill, or solid red with white
-/// words when what it destroys cannot be had back.
-private struct DestroyButtonStyle: ButtonStyle {
-    let solid: Bool
-    @Environment(\.isEnabled) private var enabled
-    @State private var hovering = false
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.ui(.body, weight: solid ? .medium : .regular))
-            .lineLimit(1)
-            .foregroundStyle(solid ? Color.white : Palette.failure)
-            .padding(.horizontal, 12)
-            .frame(height: 28)
-            .background(
-                RoundedRectangle(cornerRadius: Radius.control, style: .continuous)
-                    .fill(solid ? Palette.failure : Color.primary.opacity(hovering ? 0.1 : 0.065)))
-            .opacity(configuration.isPressed ? 0.75 : (enabled ? 1 : 0.45))
-            .contentShape(RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
-            .onHover { hovering = $0 }
     }
 }

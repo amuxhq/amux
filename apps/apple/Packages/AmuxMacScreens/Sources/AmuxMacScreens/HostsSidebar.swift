@@ -1,72 +1,233 @@
 import AmuxAppCore
 import AmuxValues
 import AmuxWords
-import SwiftUI
+import AppKit
 
 /// A device as the agent rows are drawn: its kind's icon in the column
 /// the agents' marks take, its name, and how this Mac reaches it. One it
 /// cannot reach reads quieter; one nobody has looked at has a dot.
-struct HostRow<Trailing: View>: View {
-    let row: DeviceRow
-    let now: Date
-    let selected: Bool
-    @ViewBuilder let trailing: Trailing
-    @State private var hovering = false
+final class HostRowView: MacView {
+    var onSelect: (@MainActor () -> Void)?
+    var buildContextMenu: (@MainActor () -> NSMenu?)?
 
-    var body: some View {
+    private let tileView: HostTileView
+    private let nameLabel = MacLabel("", size: .row, weight: .medium, color: Palette.nsText, lines: 1)
+    private let statusLabel = MacLabel("", size: .meta, color: Palette.nsTextSecondary, lines: 1)
+    private let newDot = MacSurfaceView(fill: Palette.nsAccent, cornerRadius: 3.5)
+    private let trailingHost = NSView()
+
+    private var row: DeviceRow
+    private var now: Date
+    private var selected: Bool
+    private var fullStatusText = ""
+    private var fallbackStatusText: String?
+    private var isHovered = false
+    private var isPressed = false
+    private var trackingArea: NSTrackingArea?
+
+    init(row: DeviceRow, now: Date, selected: Bool, trailing: NSView? = nil) {
+        self.row = row
+        self.now = now
+        self.selected = selected
+        self.tileView = HostTileView(platform: row.platform, present: HostWords.present(row), size: 28)
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+        layer?.cornerRadius = Radius.row
+        layer?.cornerCurve = .continuous
+
+        nameLabel.constrainSize(height: 20)
+        nameLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        statusLabel.constrainSize(height: 16)
+        statusLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+
+        let textStack = MacVStackView(spacing: 2, alignment: .leading, arrangedSubviews: [nameLabel, statusLabel])
+        textStack.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        textStack.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        nameLabel.widthAnchor.constraint(lessThanOrEqualTo: textStack.widthAnchor).isActive = true
+        statusLabel.widthAnchor.constraint(lessThanOrEqualTo: textStack.widthAnchor).isActive = true
+
+        newDot.constrainSize(width: 7, height: 7)
+        newDot.setAccessibilityElement(true)
+        newDot.setAccessibilityLabel("New")
+
+        trailingHost.translatesAutoresizingMaskIntoConstraints = false
+        trailingHost.setContentHuggingPriority(.required, for: .horizontal)
+        trailingHost.setContentCompressionResistancePriority(.required, for: .horizontal)
+
+        let spacer = NSView()
+        spacer.translatesAutoresizingMaskIntoConstraints = false
+        spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
+
+        let hStack = MacHStackView(
+            spacing: 10,
+            alignment: .centerY,
+            insets: NSEdgeInsets(top: 8, left: 10, bottom: 8, right: 10),
+            arrangedSubviews: [tileView, textStack, spacer, newDot, trailingHost]
+        )
+        addPinnedSubview(hStack)
+
+        setAccessibilityElement(true)
+        setAccessibilityRole(.button)
+        setTrailing(trailing)
+        update(row: row, now: now, selected: selected)
+    }
+
+    func update(row: DeviceRow, now: Date, selected: Bool) {
+        self.row = row
+        self.now = now
+        self.selected = selected
+
         let present = HostWords.present(row)
-        HStack(spacing: 10) {
-            HostTile(platform: row.platform, present: present, size: 28)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(PlaceNames.host(row.name))
-                    .font(.ui(.row, weight: .medium))
-                    .foregroundStyle(present ? Palette.text : Palette.text.opacity(0.75))
-                    .lineLimit(1)
-                    .frame(height: 20)
-                ViewThatFits(in: .horizontal) {
-                    Text(DeviceWords.status(row, now: now))
-                    // Who added it matters more than that it has not
-                    // connected, which its fainter name says too.
-                    if let added = DeviceWords.added(row) { Text(added) }
-                }
-                .font(.ui(.meta))
-                .foregroundStyle(Palette.textSecondary)
-                .lineLimit(1)
-                .frame(height: 16)
-            }
-            Spacer(minLength: 0)
-            if row.new {
-                Circle().fill(Palette.accent).frame(width: 7, height: 7).accessibilityLabel("New")
-            }
-            trailing
+        tileView.update(platform: row.platform, present: present)
+        let hostName = PlaceNames.host(row.name)
+        nameLabel.stringValue = hostName
+        nameLabel.textColor = present ? Palette.nsText : Palette.nsText.withAlphaComponent(0.75)
+
+        fullStatusText = DeviceWords.status(row, now: now)
+        fallbackStatusText = DeviceWords.added(row)
+        updateFittedStatus()
+
+        newDot.isHidden = !row.new
+
+        let a11yParts = [hostName, fullStatusText, row.new ? "New" : nil].compactMap { $0 }
+        setAccessibilityLabel(a11yParts.joined(separator: ", "))
+        setAccessibilitySelected(selected)
+        applyAppearance()
+    }
+
+    func setTrailing(_ view: NSView?) {
+        for sub in trailingHost.subviews { sub.removeFromSuperview() }
+        if let view {
+            trailingHost.isHidden = false
+            trailingHost.addPinnedSubview(view)
+        } else {
+            trailingHost.isHidden = true
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 8)
-        .background {
-            let shape = RoundedRectangle(cornerRadius: Radius.row, style: .continuous)
-            shape.fill(selected ? Palette.selection : (hovering ? Palette.hover : .clear))
-                .overlay(shape.strokeBorder(selected ? Palette.selectionRing : .clear))
+    }
+
+    override func layout() {
+        super.layout()
+        updateFittedStatus()
+    }
+
+    private func updateFittedStatus() {
+        guard let fallback = fallbackStatusText, statusLabel.bounds.width > 0 else {
+            statusLabel.stringValue = fullStatusText
+            return
         }
-        .contentShape(Rectangle())
-        .onHover { hovering = $0 }
-        .accessibilityElement(children: .combine)
+        let font = statusLabel.font ?? Faces.ui(.meta)
+        let fullWidth = (fullStatusText as NSString).size(withAttributes: [.font: font]).width
+        statusLabel.stringValue = fullWidth <= statusLabel.bounds.width + 1 ? fullStatusText : fallback
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let trackingArea { removeTrackingArea(trackingArea) }
+        let area = NSTrackingArea(
+            rect: bounds,
+            options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(area)
+        trackingArea = area
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        super.mouseEntered(with: event)
+        isHovered = true
+        applyAppearance()
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        super.mouseExited(with: event)
+        isHovered = false
+        isPressed = false
+        applyAppearance()
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        let point = convert(event.locationInWindow, from: nil)
+        if !trailingHost.isHidden, trailingHost.bounds.contains(trailingHost.convert(point, from: self)) {
+            super.mouseDown(with: event)
+            return
+        }
+        isPressed = true
+        applyAppearance()
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        let wasPressed = isPressed
+        isPressed = false
+        applyAppearance()
+        if wasPressed && bounds.contains(convert(event.locationInWindow, from: nil)) {
+            onSelect?()
+        }
+    }
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        buildContextMenu?()
+    }
+
+    override func accessibilityPerformPress() -> Bool {
+        onSelect?()
+        return true
+    }
+
+    override func applyAppearance() {
+        super.applyAppearance()
+        let fill: NSColor? =
+            if selected {
+                Palette.nsSelection
+            } else if isPressed {
+                Palette.nsPressed
+            } else if isHovered {
+                Palette.nsHover
+            } else {
+                nil
+            }
+        layer?.backgroundColor = fill.map { resolvedCGColor($0) }
+        layer?.borderWidth = selected ? 1 : 0
+        layer?.borderColor = selected ? resolvedCGColor(Palette.nsSelectionRing) : nil
     }
 }
 
 /// A device's kind on a plain tile, where a repository would have its
 /// letters.
-struct HostTile: View {
-    let platform: Platform?
-    var present = true
-    var size: CGFloat = 30
+final class HostTileView: MacView {
+    private let iconView: MacIconView
+    private let tileSize: CGFloat
 
-    var body: some View {
-        Icon(HostWords.symbol(platform), size: size * 0.6, optical: false)
-            .foregroundStyle(Palette.textSecondary)
-            .frame(width: size, height: size)
-            .background(RoundedRectangle(cornerRadius: size * 0.3, style: .continuous).fill(Palette.well))
-            .overlay(RoundedRectangle(cornerRadius: size * 0.3, style: .continuous).strokeBorder(Palette.line))
-            .opacity(present ? 1 : 0.6)
+    init(platform: Platform?, present: Bool = true, size: CGFloat = 30) {
+        self.tileSize = size
+        self.iconView = MacIconView(
+            HostWords.symbol(platform),
+            size: size * 0.6,
+            tint: Palette.nsTextSecondary,
+            optical: false
+        )
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+        constrainSize(width: size, height: size)
+        layer?.cornerRadius = size * 0.3
+        layer?.cornerCurve = .continuous
+        layer?.borderWidth = 1
+        setAccessibilityElement(false)
+        addSubview(iconView)
+        iconView.center(in: self)
+        update(platform: platform, present: present)
+    }
+
+    func update(platform: Platform?, present: Bool = true) {
+        iconView.glyph = .icon(HostWords.symbol(platform))
+        alphaValue = present ? 1 : 0.6
+        applyAppearance()
+    }
+
+    override func applyAppearance() {
+        super.applyAppearance()
+        layer?.backgroundColor = resolvedCGColor(Palette.nsWell)
+        layer?.borderColor = resolvedCGColor(Palette.nsLine)
     }
 }
 

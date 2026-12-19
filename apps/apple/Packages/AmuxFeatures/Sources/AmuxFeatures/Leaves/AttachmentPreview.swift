@@ -3,83 +3,59 @@ import AmuxDesign
 import AmuxWords
 import ImageIO
 import QuickLook
-import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 
-extension View {
-    /// Shows a file over the whole screen, put away by its close button or
-    /// by pulling it down.
-    ///
-    /// The system's preview cannot be pulled down: it draws the file in
-    /// another process, which takes every drag on the file before this app
-    /// sees it, and its own swipe down never fires for a picture. On a sheet,
-    /// the preview took the sheet's swipe too, so the picture slid around
-    /// inside it. So a picture is drawn here, zoomable, and pulled down
-    /// anywhere while it is not zoomed in, and a video plays in the system's
-    /// player, where the preview embedded in a page of ours stays blank; any
-    /// other file keeps the system's preview under a bar of ours, which
-    /// takes the pull.
-    public func attachmentPreview(_ url: Binding<URL?>) -> some View {
-        background(AttachmentPresenter(url: url))
-    }
-}
+/// Presents and dismisses `AttachmentViewer` over the topmost view controller
+/// whenever a preview URL is active.
+@MainActor
+public final class AttachmentPreviewCoordinator {
+    private weak var viewer: AttachmentViewer?
+    private var currentURL: URL?
 
-/// Presents and dismisses the viewer as `url` comes and goes, from a
-/// controller of its own behind the view that holds the binding.
-private struct AttachmentPresenter: UIViewControllerRepresentable {
-    @Binding var url: URL?
-    @Environment(\.design) private var design
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    public init() {}
 
-    func makeUIViewController(context: Context) -> UIViewController {
-        let host = UIViewController()
-        host.view.isUserInteractionEnabled = false
-        return host
-    }
-
-    private static func topmostPresenter(from host: UIViewController) -> UIViewController {
-        var top = host.view.window?.rootViewController ?? host
-        while let presented = top.presentedViewController,
-            !(presented is AttachmentViewer),
-            !presented.isBeingDismissed
-        {
-            top = presented
+    public func reconcile(
+        url: URL?,
+        from root: UIViewController?,
+        design: Design = .app,
+        onDismiss: @escaping @MainActor () -> Void
+    ) {
+        guard url != currentURL else { return }
+        currentURL = url
+        guard let root else { return }
+        var presenter = root
+        while let presented = presenter.presentedViewController,
+              !(presented is AttachmentViewer),
+              !presented.isBeingDismissed {
+            presenter = presented
         }
-        return top
-    }
-
-    func updateUIViewController(_ host: UIViewController, context: Context) {
-        let presenter = Self.topmostPresenter(from: host)
-        let shown = presenter.presentedViewController as? AttachmentViewer
-        switch (url, shown) {
+        switch (url, viewer) {
         case (let url?, nil):
-            guard presenter.presentedViewController == nil else {
-                let binding = $url
-                DispatchQueue.main.async { binding.wrappedValue = nil }
-                return
+            let next = AttachmentViewer(url: url, design: design)
+            next.closed = { [weak self] in
+                self?.viewer = nil
+                self?.currentURL = nil
+                onDismiss()
             }
-            let viewer = AttachmentViewer(url: url, design: design, size: dynamicTypeSize)
-            viewer.closed = { [binding = $url] in binding.wrappedValue = nil }
-            presenter.present(viewer, animated: true)
-        case (let url?, let viewer?) where url != viewer.url:
-            let next = AttachmentViewer(url: url, design: design, size: dynamicTypeSize)
-            next.closed = { [binding = $url] in binding.wrappedValue = nil }
-            viewer.dismiss(animated: false) {
+            viewer = next
+            presenter.present(next, animated: !AmuxEnvironment.current.motionDisabled)
+        case (let url?, let existing?):
+            let next = AttachmentViewer(url: url, design: design)
+            next.closed = { [weak self] in
+                self?.viewer = nil
+                self?.currentURL = nil
+                onDismiss()
+            }
+            viewer = next
+            existing.dismiss(animated: false) {
                 presenter.present(next, animated: false)
             }
-        case (nil, let viewer?) where !viewer.isBeingDismissed:
-            viewer.dismiss(animated: true)
+        case (nil, let existing?) where !existing.isBeingDismissed:
+            viewer = nil
+            existing.dismiss(animated: !AmuxEnvironment.current.motionDisabled)
         default:
             break
-        }
-    }
-
-    /// The view that held the binding went, so nothing can put the viewer
-    /// away any more: it goes with it.
-    static func dismantleUIViewController(_ host: UIViewController, coordinator: ()) {
-        if let viewer = topmostPresenter(from: host).presentedViewController as? AttachmentViewer {
-            viewer.dismiss(animated: false)
         }
     }
 }
@@ -87,37 +63,29 @@ private struct AttachmentPresenter: UIViewControllerRepresentable {
 /// One file over the whole screen: its name, share and close on a bar, and
 /// below it the picture, the video playing, or the system's preview of
 /// anything else.
-private final class AttachmentViewer: UIViewController, UIGestureRecognizerDelegate, UIScrollViewDelegate,
+public final class AttachmentViewer: UIViewController, UIGestureRecognizerDelegate, UIScrollViewDelegate,
     QLPreviewControllerDataSource
 {
-    let url: URL
-    var closed: () -> Void = {}
+    public let url: URL
+    public var closed: @MainActor () -> Void = {}
     private let design: Design
-    private let size: DynamicTypeSize
     private let page = UIView()
     private let picture: UIImage?
     private let zoom = PictureZoom()
     private var player: AVPlayer?
     private var pictureView: UIImageView { zoom.picture }
 
-    init(url: URL, design: Design, size: DynamicTypeSize) {
+    public init(url: URL, design: Design = .app) {
         self.url = url
         self.design = design
-        self.size = size
-        picture = Self.still(at: url)
+        self.picture = Self.still(at: url)
         super.init(nibName: nil, bundle: nil)
-        // Over the screen rather than full screen, so the chat shows through
-        // as the page is pulled away.
         modalPresentationStyle = .overFullScreen
     }
 
     @available(*, unavailable)
-    required init?(coder: NSCoder) { fatalError() }
+    public required init?(coder: NSCoder) { fatalError() }
 
-    /// The file as one picture, at most 4096 pixels on its longer side: sharp
-    /// zoomed in, without holding a large photo at its full size. None
-    /// for an animated picture, which the system's preview plays, or for a
-    /// file that is not a picture.
     private static func still(at url: URL) -> UIImage? {
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
             CGImageSourceGetCount(source) == 1
@@ -130,7 +98,7 @@ private final class AttachmentViewer: UIViewController, UIGestureRecognizerDeleg
         return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary).map(UIImage.init(cgImage:))
     }
 
-    override func viewDidLoad() {
+    public override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .clear
         page.backgroundColor = design.ground.uiColor
@@ -139,13 +107,13 @@ private final class AttachmentViewer: UIViewController, UIGestureRecognizerDeleg
         view.addSubview(page)
 
         let bar = makeBar()
-        let rule = UIView()
-        rule.backgroundColor = design.hairline.uiColor
+        let rule = HairlineView(axis: .horizontal, design: design)
         let body = UIView()
-        for part in [bar, rule, body] {
-            part.translatesAutoresizingMaskIntoConstraints = false
-            page.addSubview(part)
-        }
+        bar.translatesAutoresizingMaskIntoConstraints = false
+        body.translatesAutoresizingMaskIntoConstraints = false
+        page.addSubview(bar)
+        page.addSubview(rule)
+        page.addSubview(body)
         NSLayoutConstraint.activate([
             bar.topAnchor.constraint(equalTo: page.safeAreaLayoutGuide.topAnchor),
             bar.leadingAnchor.constraint(equalTo: page.leadingAnchor),
@@ -153,7 +121,6 @@ private final class AttachmentViewer: UIViewController, UIGestureRecognizerDeleg
             rule.topAnchor.constraint(equalTo: bar.bottomAnchor),
             rule.leadingAnchor.constraint(equalTo: page.leadingAnchor),
             rule.trailingAnchor.constraint(equalTo: page.trailingAnchor),
-            rule.heightAnchor.constraint(equalToConstant: design.metrics.hairline),
             body.topAnchor.constraint(equalTo: rule.bottomAnchor),
             body.leadingAnchor.constraint(equalTo: page.leadingAnchor),
             body.trailingAnchor.constraint(equalTo: page.trailingAnchor),
@@ -187,22 +154,18 @@ private final class AttachmentViewer: UIViewController, UIGestureRecognizerDeleg
         child.didMove(toParent: self)
     }
 
-    // The play button on the video's picture was the ask to play it.
-    override func viewDidAppear(_ animated: Bool) {
+    public override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         if isBeingPresented { player?.play() }
     }
 
-    override func viewDidDisappear(_ animated: Bool) {
+    public override func viewDidDisappear(_ animated: Bool) {
         super.viewDidDisappear(animated)
         if isBeingDismissed { player?.pause() }
     }
 
     private func makeBar() -> UIView {
-        let title = UILabel()
-        title.text = url.lastPathComponent
-        title.font = design.uiFont(.bodyEmphasis, at: size)
-        title.textColor = design.ink.uiColor
+        let title = AmuxLabel(url.lastPathComponent, role: .bodyEmphasis, ink: design.ink, lines: 1, design: design)
         title.lineBreakMode = .byTruncatingMiddle
         title.accessibilityIdentifier = "attachment.name"
         title.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -211,19 +174,20 @@ private final class AttachmentViewer: UIViewController, UIGestureRecognizerDeleg
             self?.share($0)
         }
         let close = barButton(.x, label: String(localized: "Close"), id: "attachment.close") { [weak self] _ in
-            self?.dismiss(animated: true) { self?.closed() }
+            self?.dismiss(animated: !AmuxEnvironment.current.motionDisabled) { self?.closed() }
         }
-        let row = UIStackView(arrangedSubviews: [title, share, close])
-        row.alignment = .center
-        row.spacing = design.metrics.gutter / 2
-        row.isLayoutMarginsRelativeArrangement = true
-        row.directionalLayoutMargins = .init(top: 4, leading: design.metrics.gutter, bottom: 4, trailing: 8)
+        let row = HStackView(
+            spacing: design.metrics.gutter / 2,
+            alignment: .center,
+            insets: UIEdgeInsets(top: 4, left: design.metrics.gutter, bottom: 4, right: 8),
+            arrangedSubviews: [title, share, close]
+        )
         return row
     }
 
-    private func barButton(_ icon: AmuxIcon, label: String, id: String, action: @escaping (UIView) -> Void)
-        -> UIButton
-    {
+    private func barButton(
+        _ icon: AmuxIcon, label: String, id: String, action: @escaping @MainActor (UIView) -> Void
+    ) -> UIButton {
         var look = UIButton.Configuration.plain()
         look.image = icon.uiImage(size: 22)
         look.baseForegroundColor = design.ink.uiColor
@@ -231,8 +195,7 @@ private final class AttachmentViewer: UIViewController, UIGestureRecognizerDeleg
         button.addAction(UIAction { [weak button] _ in if let button { action(button) } }, for: .primaryActionTriggered)
         button.accessibilityLabel = label
         button.accessibilityIdentifier = id
-        button.widthAnchor.constraint(equalToConstant: 44).isActive = true
-        button.heightAnchor.constraint(equalToConstant: 44).isActive = true
+        button.constrainSize(width: 44, height: 44)
         return button
     }
 
@@ -265,7 +228,7 @@ private final class AttachmentViewer: UIViewController, UIGestureRecognizerDeleg
         zoom.addGestureRecognizer(twice)
     }
 
-    func viewForZooming(in scrollView: UIScrollView) -> UIView? { pictureView }
+    public func viewForZooming(in scrollView: UIScrollView) -> UIView? { pictureView }
 
     @objc private func doubleTapped(_ tap: UITapGestureRecognizer) {
         if zoom.zoomScale > 1 {
@@ -280,8 +243,6 @@ private final class AttachmentViewer: UIViewController, UIGestureRecognizerDeleg
 
     // MARK: Pulling the page away
 
-    /// The page follows the finger down and the chat shows through behind
-    /// it; let go far or fast enough and it leaves, otherwise it springs back.
     @objc private func pulled(_ pull: UIPanGestureRecognizer) {
         let down = max(0, pull.translation(in: view).y)
         switch pull.state {
@@ -302,33 +263,27 @@ private final class AttachmentViewer: UIViewController, UIGestureRecognizerDeleg
         }
     }
 
-    /// A pull starts only downward, and not while the picture is zoomed in:
-    /// then the drag is the picture's to pan.
-    func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
+    public func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
         guard let pull = gesture as? UIPanGestureRecognizer else { return true }
         let velocity = pull.velocity(in: view)
         return velocity.y > abs(velocity.x) && zoom.zoomScale <= zoom.minimumZoomScale
     }
 
-    /// The picture's own pan waits for the pull to fail, so a pull moves the
-    /// page rather than the picture on it.
-    func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer)
-        -> Bool
-    {
+    public func gestureRecognizer(
+        _ gesture: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer
+    ) -> Bool {
         other === zoom.panGestureRecognizer
     }
 
-    // MARK: Anything else
+    // MARK: QLPreviewControllerDataSource
 
-    func numberOfPreviewItems(in controller: QLPreviewController) -> Int { 1 }
+    public func numberOfPreviewItems(in controller: QLPreviewController) -> Int { 1 }
 
-    func previewController(_ controller: QLPreviewController, previewItemAt index: Int) -> any QLPreviewItem {
+    public func previewController(_ controller: QLPreviewController, previewItemAt index: Int) -> any QLPreviewItem {
         url as NSURL
     }
 }
 
-/// A picture fitted to the scroll view at rest, so zooming starts from the
-/// whole picture on screen.
 private final class PictureZoom: UIScrollView {
     let picture = UIImageView()
 

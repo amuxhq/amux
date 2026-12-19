@@ -1,7 +1,7 @@
 import AmuxCore
 import AmuxDesign
 import Foundation
-import SwiftUI
+import UIKit
 
 /// What a Mac-side driver can ask a debug build to do, and what it answers.
 ///
@@ -845,7 +845,7 @@ public enum Door {
     }
 }
 
-extension SwiftUI.DynamicTypeSize {
+extension UIContentSizeCategory {
     /// What the door calls this size, in the spelling a request and a fixture
     /// use. Derived from the same table as the parsing below, so a size the
     /// door can be asked for is a size it can name back.
@@ -853,12 +853,12 @@ extension SwiftUI.DynamicTypeSize {
         Self.doorNames.first { $0.value == self }?.key ?? "unknown"
     }
 
-    private static let doorNames: [String: SwiftUI.DynamicTypeSize] = [
-        "xSmall": .xSmall, "small": .small, "medium": .medium, "large": .large,
-        "xLarge": .xLarge, "xxLarge": .xxLarge, "xxxLarge": .xxxLarge,
-        "accessibility1": .accessibility1, "accessibility2": .accessibility2,
-        "accessibility3": .accessibility3, "accessibility4": .accessibility4,
-        "accessibility5": .accessibility5,
+    private static let doorNames: [String: UIContentSizeCategory] = [
+        "xSmall": .extraSmall, "small": .small, "medium": .medium, "large": .large,
+        "xLarge": .extraLarge, "xxLarge": .extraExtraLarge, "xxxLarge": .extraExtraExtraLarge,
+        "accessibility1": .accessibilityMedium, "accessibility2": .accessibilityLarge,
+        "accessibility3": .accessibilityExtraLarge, "accessibility4": .accessibilityExtraExtraLarge,
+        "accessibility5": .accessibilityExtraExtraExtraLarge,
     ]
 
     /// The door's names for the reader's type sizes. They are the plain

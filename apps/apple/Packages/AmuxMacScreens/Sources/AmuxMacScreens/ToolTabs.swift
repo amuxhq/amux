@@ -1,7 +1,7 @@
 import AmuxAppCore
 import AmuxValues
 import AmuxWords
-import SwiftUI
+import AppKit
 
 /// A tab in the tool column's strip.
 struct ToolTabItem: Identifiable {
@@ -27,75 +27,9 @@ struct ToolTabItem: Identifiable {
     }
 }
 
-/// The tool column's tabs on the title row above it. Each is as wide as its
-/// title, with the + for a new one straight after the last, as a browser
-/// has it; what belongs to the whole column (`end`) keeps to the far right.
-/// Tabs that no longer fit narrow together, and past their narrowest the
-/// strip scrolls, the + staying in view at its end.
-struct ToolStrip<End: View>: View {
-    let tabs: [ToolTabItem]
-    let selected: UInt64?
-    let select: @MainActor (UInt64) -> Void
-    let newTab: @MainActor () -> Void
-    @ViewBuilder let end: End
-    @State private var position = ScrollPosition()
-    @State private var offset: CGFloat = 0
-
-    var body: some View {
-        HStack(spacing: 4) {
-            GeometryReader { proxy in
-                // The + and the gap before it.
-                let room = proxy.size.width - 32
-                let least = TabRow.least(tabs.count)
-                HStack(spacing: 4) {
-                    if least > room {
-                        ScrollView(.horizontal) { row.frame(width: least) }
-                            .scrollIndicators(.never)
-                            .scrollPosition($position)
-                            .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.x } action: { _, now in
-                                offset = now
-                            }
-                            // The open tab stays in view as the column's
-                            // width changes, asked for once the scroll view
-                            // has it.
-                            .onScrollGeometryChange(for: CGFloat.self) { $0.containerSize.width } action: { _, room in
-                                reveal(in: room)
-                            }
-                            .onChange(of: selected) { reveal(in: room) }
-                            .onChange(of: tabs.count) { reveal(in: room) }
-                    } else {
-                        row
-                    }
-                    // The tools page offers with no tabs what + would open.
-                    if !tabs.isEmpty {
-                        BarButton(symbol: .plus, help: "New Tab", size: 15, action: newTab)
-                    }
-                }
-                .frame(width: proxy.size.width, height: proxy.size.height, alignment: .leading)
-            }
-            .frame(height: 28)
-            end
-        }
-        .padding(.leading, 8)
-    }
-
-    private func reveal(in room: CGFloat) {
-        guard let at = tabs.firstIndex(where: { $0.id == selected }) else { return }
-        position.scrollTo(x: TabRow.offset(showing: at, of: tabs.count, in: room, from: offset))
-    }
-
-    private var row: some View {
-        TabRow {
-            ForEach(tabs) { tab in
-                ToolTab(item: tab, selected: tab.id == selected) { select(tab.id) }
-            }
-        }
-    }
-}
-
 /// Tabs side by side, each as wide as its title up to a limit. When they
 /// don't fit, the widest give way first, to the narrowest a title reads at.
-struct TabRow: Layout {
+enum TabRow {
     static let gap: CGFloat = 4
     static let narrowest: CGFloat = 104
     static let widest: CGFloat = 200
@@ -129,29 +63,192 @@ struct TabRow: Layout {
         }
         return widths
     }
+}
 
-    private func widths(_ proposal: ProposedViewSize, _ subviews: Subviews) -> [CGFloat] {
-        Self.widths(subviews.map { $0.sizeThatFits(.unspecified).width }, in: proposal.width ?? .infinity)
-    }
+/// The tool column's tabs on the title row above it. Each is as wide as its
+/// title, with the + for a new one straight after the last, as a browser
+/// has it; what belongs to the whole column (`endView`) keeps to the far right.
+/// Tabs that no longer fit narrow together, and past their narrowest the
+/// strip scrolls, the + staying in view at its end.
+final class ToolStripView: MacView {
+    private let scrollView = HorizontalStripScrollView()
+    private let tabsDocument = FlippedStripDocumentView()
+    private let plusButton: MacBarButton
+    private var endView: NSView?
 
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        // No wider than the titles ask, even for tabs whose titles are
-        // shorter than the narrowest a tab goes: a stack that asks for the
-        // least they take would keep that much, with a gap before the +.
-        let width = min(
-            widths(proposal, subviews).reduce(0, +), widths(.unspecified, subviews).reduce(0, +))
-        return CGSize(
-            width: width + Self.gap * CGFloat(max(0, subviews.count - 1)),
-            height: subviews.map { $0.sizeThatFits(.unspecified).height }.max() ?? 0)
-    }
+    private var tabs: [ToolTabItem] = []
+    private var selected: UInt64?
+    private var selectAction: @MainActor (UInt64) -> Void = { _ in }
+    private var newTabAction: @MainActor () -> Void = {}
+    private var tabViews: [ToolTabView] = []
+    private var lastLayoutRoom: CGFloat = 0
 
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        var x = bounds.minX
-        for (subview, width) in zip(subviews, widths(ProposedViewSize(bounds.size), subviews)) {
-            subview.place(
-                at: CGPoint(x: x, y: bounds.midY), anchor: .leading, proposal: ProposedViewSize(width: width, height: nil))
-            x += width + Self.gap
+    init(endView: NSView? = nil) {
+        self.plusButton = MacBarButton(symbol: .plus, help: "New Tab", size: 15)
+        self.endView = endView
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+        constrainSize(height: 28)
+
+        scrollView.translatesAutoresizingMaskIntoConstraints = true
+        scrollView.drawsBackground = false
+        scrollView.hasHorizontalScroller = false
+        scrollView.hasVerticalScroller = false
+        scrollView.autohidesScrollers = true
+        scrollView.horizontalScrollElasticity = .allowed
+        scrollView.verticalScrollElasticity = .none
+        scrollView.contentView.drawsBackground = false
+        scrollView.documentView = tabsDocument
+
+        plusButton.translatesAutoresizingMaskIntoConstraints = true
+        plusButton.onClick = { [weak self] in self?.newTabAction() }
+
+        addSubview(scrollView)
+        addSubview(plusButton)
+        if let endView {
+            endView.translatesAutoresizingMaskIntoConstraints = true
+            addSubview(endView)
         }
+    }
+
+    func setEndView(_ view: NSView?) {
+        guard endView !== view else { return }
+        endView?.removeFromSuperview()
+        endView = view
+        if let view {
+            view.translatesAutoresizingMaskIntoConstraints = true
+            addSubview(view)
+        }
+        needsLayout = true
+    }
+
+    func update(
+        tabs: [ToolTabItem],
+        selected: UInt64?,
+        select: @escaping @MainActor (UInt64) -> Void,
+        newTab: @escaping @MainActor () -> Void
+    ) {
+        let selectionChanged = self.selected != selected
+        let countChanged = self.tabs.count != tabs.count
+        self.tabs = tabs
+        self.selected = selected
+        self.selectAction = select
+        self.newTabAction = newTab
+
+        while tabViews.count < tabs.count {
+            let tabView = ToolTabView()
+            tabsDocument.addSubview(tabView)
+            tabViews.append(tabView)
+        }
+        while tabViews.count > tabs.count {
+            tabViews.removeLast().removeFromSuperview()
+        }
+        for (index, item) in tabs.enumerated() {
+            let id = item.id
+            tabViews[index].update(item: item, selected: id == selected) { [weak self] in
+                self?.selectAction(id)
+            }
+        }
+        plusButton.isHidden = tabs.isEmpty
+        needsLayout = true
+        if selectionChanged || countChanged {
+            layoutSubtreeIfNeeded()
+            revealSelected()
+        }
+    }
+
+    override func layout() {
+        super.layout()
+        let leadingPad: CGFloat = 8
+        let endGap: CGFloat = 4
+        let height = bounds.height
+
+        var endWidth: CGFloat = 0
+        if let endView, !endView.isHidden {
+            let fitting = endView.fittingSize
+            endWidth = max(fitting.width, 0)
+            let endHeight = min(height, fitting.height > 0 ? fitting.height : height)
+            endView.frame = CGRect(
+                x: bounds.width - endWidth,
+                y: ((height - endHeight) / 2).rounded(),
+                width: endWidth,
+                height: endHeight
+            )
+            endView.layoutSubtreeIfNeeded()
+        }
+
+        let areaWidth = max(0, bounds.width - leadingPad - (endWidth > 0 ? endWidth + endGap : 0))
+        let plusSpace: CGFloat = tabs.isEmpty ? 0 : 32
+        let room = max(0, areaWidth - plusSpace)
+        let least = TabRow.least(tabs.count)
+        let ideals = tabViews.map { $0.idealWidth() }
+        let widths = TabRow.widths(ideals, in: room)
+
+        var x: CGFloat = 0
+        for (tabView, width) in zip(tabViews, widths) {
+            tabView.frame = CGRect(x: x, y: 0, width: width, height: 28)
+            x += width + TabRow.gap
+        }
+        let contentWidth = max(0, x - (tabs.isEmpty ? 0 : TabRow.gap))
+        let scrolls = least > room
+        let scrollWidth = scrolls ? room : min(room, contentWidth)
+
+        scrollView.frame = CGRect(x: leadingPad, y: ((height - 28) / 2).rounded(), width: scrollWidth, height: 28)
+        tabsDocument.frame = CGRect(x: 0, y: 0, width: max(contentWidth, scrollWidth), height: 28)
+
+        if !tabs.isEmpty {
+            plusButton.frame = CGRect(
+                x: scrollView.frame.maxX + 4,
+                y: ((height - 26) / 2).rounded(),
+                width: 28,
+                height: 26
+            )
+        }
+
+        if scrolls {
+            if abs(room - lastLayoutRoom) >= 0.5 {
+                lastLayoutRoom = room
+                revealSelected()
+            }
+        } else {
+            lastLayoutRoom = room
+            if scrollView.contentView.bounds.origin.x != 0 {
+                scrollView.contentView.scroll(to: .zero)
+                scrollView.reflectScrolledClipView(scrollView.contentView)
+            }
+        }
+    }
+
+    private func revealSelected() {
+        let room = scrollView.bounds.width
+        guard room > 0, TabRow.least(tabs.count) > room,
+            let at = tabs.firstIndex(where: { $0.id == selected })
+        else { return }
+        let current = scrollView.contentView.bounds.origin.x
+        let target = TabRow.offset(showing: at, of: tabs.count, in: room, from: current)
+        if abs(target - current) >= 0.5 {
+            scrollView.contentView.scroll(to: NSPoint(x: target, y: 0))
+            scrollView.reflectScrolledClipView(scrollView.contentView)
+        }
+    }
+}
+
+private final class FlippedStripDocumentView: NSView {
+    nonisolated override var isFlipped: Bool { true }
+}
+
+private final class HorizontalStripScrollView: NSScrollView {
+    override func scrollWheel(with event: NSEvent) {
+        guard let doc = documentView, doc.bounds.width > contentView.bounds.width else {
+            return super.scrollWheel(with: event)
+        }
+        let delta = abs(event.scrollingDeltaX) >= abs(event.scrollingDeltaY)
+            ? event.scrollingDeltaX : event.scrollingDeltaY
+        let scale: CGFloat = event.hasPreciseScrollingDeltas ? 1 : 20
+        let maxX = max(0, doc.bounds.width - contentView.bounds.width)
+        let next = min(maxX, max(0, contentView.bounds.origin.x - delta * scale))
+        contentView.scroll(to: NSPoint(x: next, y: 0))
+        reflectScrolledClipView(contentView)
     }
 }
 
@@ -159,76 +256,185 @@ struct TabRow: Layout {
 /// as the sidebar's open row is; the others are words, and fill under the
 /// pointer. Every tab keeps its close button in view, so none is hunted for
 /// and no title moves as the pointer passes.
-struct ToolTab: View {
-    let item: ToolTabItem
-    let selected: Bool
-    let select: @MainActor () -> Void
-    @State private var hovering = false
+final class ToolTabView: MacView {
+    private var item = ToolTabItem(id: 0, symbol: nil, title: "", close: {})
+    private var selected = false
+    private var selectAction: @MainActor () -> Void = {}
+    private var hovered = false
+    private var trackingArea: NSTrackingArea?
 
-    var body: some View {
-        HStack(spacing: 6) {
-            if item.standing == .working {
-                // In the mark's place, so the title stays where it is as
-                // commands come and go.
-                ProgressView().controlSize(.mini).frame(width: 14, height: 14)
-            } else if let symbol = item.symbol {
-                Icon(symbol, size: 14)
-                    .foregroundStyle(selected ? Palette.text : Palette.textSecondary)
-            }
-            Text(item.title)
-                .font(.ui(.body))
-                .foregroundStyle(selected ? Palette.text : Palette.textSecondary)
-                .lineLimit(1)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            if case .failed(let code) = item.standing {
-                Text("exit \(code)").font(.ui(.meta)).foregroundStyle(Palette.failure).fixedSize()
-            }
-            Button(action: item.close) {
-                Icon(.x, size: 12, optical: false)
-                    .foregroundStyle(selected || hovering ? Palette.textSecondary : Palette.textTertiary)
-                    .frame(width: 18, height: 18)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(HoverButtonStyle(radius: Radius.tag))
-            .help("Close Tab")
-            .accessibilityLabel("Close \(item.title)")
-        }
-        .padding(.leading, 10)
-        .padding(.trailing, 5)
-        .frame(height: 28)
-        .background(
-            RoundedRectangle(cornerRadius: Radius.control, style: .continuous)
-                .fill(selected ? Palette.selection : hovering ? Palette.hover : .clear))
-        .overlay(
-            RoundedRectangle(cornerRadius: Radius.control, style: .continuous)
-                .strokeBorder(selected ? Palette.selectionRing : .clear, lineWidth: 0.5))
-        .contentShape(Rectangle())
-        .onHover { hovering = $0 }
-        .onTapGesture(perform: select)
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel(item.title)
-        .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
-        .accessibilityAction(.default, select)
+    private var spinner: NSProgressIndicator?
+    private let iconView = MacIconView(.review, size: 14, tint: Palette.nsTextSecondary)
+    private let titleLabel = MacLabel("", size: .body, color: Palette.nsTextSecondary, lines: 1)
+    private let failedLabel = MacLabel("", size: .meta, color: Palette.nsFailure, lines: 1)
+    private let closeIcon = MacIconView(.x, size: 12, tint: Palette.nsTextTertiary, optical: false)
+    private let closeButton: MacButton
+
+    init() {
+        let closeHolder = NSView()
+        closeHolder.translatesAutoresizingMaskIntoConstraints = false
+        closeHolder.addSubview(closeIcon)
+        closeIcon.center(in: closeHolder)
+        self.closeButton = MacButton(label: "Close Tab", help: "Close Tab", cornerRadius: Radius.tag, content: closeHolder)
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = true
+        layer?.cornerRadius = Radius.control
+        layer?.cornerCurve = .continuous
+
+        iconView.translatesAutoresizingMaskIntoConstraints = true
+        titleLabel.translatesAutoresizingMaskIntoConstraints = true
+        failedLabel.translatesAutoresizingMaskIntoConstraints = true
+        closeButton.translatesAutoresizingMaskIntoConstraints = true
+        closeButton.onClick = { [weak self] in self?.item.close() }
+
+        addSubview(iconView)
+        addSubview(titleLabel)
+        addSubview(failedLabel)
+        addSubview(closeButton)
+        setAccessibilityElement(true)
+        setAccessibilityRole(.button)
     }
-}
 
-/// A small button in amux's blue on the title row, for the one thing the
-/// window asks of the person there: restarting into an update. An action,
-/// so a rounded square like the window's other buttons.
-struct AccentButtonStyle: ButtonStyle {
-    @State private var hovering = false
+    func update(item: ToolTabItem, selected: Bool, select: @escaping @MainActor () -> Void) {
+        self.item = item
+        self.selected = selected
+        self.selectAction = select
 
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.ui(.meta, weight: .medium))
-            .foregroundStyle(.white)
-            .padding(.horizontal, 10)
-            .frame(height: 22)
-            .background(
-                RoundedRectangle(cornerRadius: Radius.control, style: .continuous)
-                    .fill(Palette.accent.opacity(hovering ? 0.88 : 1)))
-            .opacity(configuration.isPressed ? 0.75 : 1)
-            .contentShape(Rectangle())
-            .onHover { hovering = $0 }
+        if item.standing == .working {
+            if spinner == nil {
+                let s = NSProgressIndicator()
+                s.style = .spinning
+                s.controlSize = .mini
+                s.startAnimation(nil)
+                addSubview(s)
+                spinner = s
+            }
+            iconView.isHidden = true
+        } else {
+            spinner?.stopAnimation(nil)
+            spinner?.removeFromSuperview()
+            spinner = nil
+            if let symbol = item.symbol {
+                iconView.glyph = .icon(symbol)
+                iconView.isHidden = false
+            } else {
+                iconView.isHidden = true
+            }
+        }
+
+        titleLabel.stringValue = item.title
+        if case .failed(let code) = item.standing {
+            failedLabel.stringValue = "exit \(code)"
+            failedLabel.isHidden = false
+        } else {
+            failedLabel.isHidden = true
+        }
+        closeButton.setAccessibilityLabel("Close \(item.title)")
+        setAccessibilityLabel(item.title)
+        setAccessibilityValue(selected ? "selected" : nil)
+
+        applyStyle()
+        needsLayout = true
+    }
+
+    func idealWidth() -> CGFloat {
+        var width: CGFloat = 10 + 5 + 18 // leading + trailing + close button
+        if spinner != nil || !iconView.isHidden {
+            width += 14 + 6
+        }
+        let titleWidth = ceil(titleLabel.attributedStringValue.size().width)
+        width += titleWidth + 6
+        if !failedLabel.isHidden {
+            width += ceil(failedLabel.attributedStringValue.size().width) + 6
+        }
+        return width
+    }
+
+    override func layout() {
+        super.layout()
+        let h = bounds.height
+        var x: CGFloat = 10
+
+        if let spinner {
+            spinner.frame = CGRect(x: x, y: ((h - 14) / 2).rounded(), width: 14, height: 14)
+            x += 14 + 6
+        } else if !iconView.isHidden {
+            iconView.frame = CGRect(x: x, y: ((h - 14) / 2).rounded(), width: 14, height: 14)
+            x += 14 + 6
+        }
+
+        var right = bounds.width - 5
+        closeButton.frame = CGRect(x: right - 18, y: ((h - 18) / 2).rounded(), width: 18, height: 18)
+        right -= 18 + 6
+
+        if !failedLabel.isHidden {
+            let fw = ceil(failedLabel.attributedStringValue.size().width)
+            let fh = ceil(failedLabel.attributedStringValue.size().height)
+            failedLabel.frame = CGRect(x: right - fw, y: ((h - fh) / 2).rounded(), width: fw, height: fh)
+            right -= fw + 6
+        }
+
+        let th = ceil(titleLabel.intrinsicContentSize.height)
+        titleLabel.frame = CGRect(x: x, y: ((h - th) / 2).rounded(), width: max(0, right - x), height: th)
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let trackingArea { removeTrackingArea(trackingArea) }
+        let area = NSTrackingArea(
+            rect: bounds,
+            options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(area)
+        trackingArea = area
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        super.mouseEntered(with: event)
+        hovered = true
+        applyStyle()
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        super.mouseExited(with: event)
+        hovered = false
+        applyStyle()
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        let point = convert(event.locationInWindow, from: nil)
+        guard !closeButton.frame.contains(point) else { return }
+        selectAction()
+    }
+
+    override func accessibilityPerformPress() -> Bool {
+        selectAction()
+        return true
+    }
+
+    override func applyAppearance() {
+        super.applyAppearance()
+        applyStyle()
+    }
+
+    private func applyStyle() {
+        iconView.tint = selected ? Palette.nsText : Palette.nsTextSecondary
+        titleLabel.textColor = selected ? Palette.nsText : Palette.nsTextSecondary
+        closeIcon.tint = selected || hovered ? Palette.nsTextSecondary : Palette.nsTextTertiary
+        if selected {
+            layer?.backgroundColor = resolvedCGColor(Palette.nsSelection)
+            layer?.borderColor = resolvedCGColor(Palette.nsSelectionRing)
+            layer?.borderWidth = 0.5
+        } else if hovered {
+            layer?.backgroundColor = resolvedCGColor(Palette.nsHover)
+            layer?.borderColor = nil
+            layer?.borderWidth = 0
+        } else {
+            layer?.backgroundColor = nil
+            layer?.borderColor = nil
+            layer?.borderWidth = 0
+        }
     }
 }

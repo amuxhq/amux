@@ -2,22 +2,35 @@ import AmuxAppCore
 import AmuxMirror
 import AmuxValues
 import AmuxWords
-import SwiftUI
+import AppKit
 
 /// The New Agent page in the middle of the window.
-public struct NewAgentPart: View {
-    let mirror: DeskMirror
+public final class NewAgentPartView: MacView {
+    private let mirror: DeskMirror
+    private let desk: DeskDoing
+    private var pageView: NewAgentPageView?
 
-    public init(mirror: DeskMirror) {
+    public init(mirror: DeskMirror, desk: DeskDoing) {
         self.mirror = mirror
+        self.desk = desk
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+        updateProperties()
     }
 
-    public var body: some View {
+    public override func updateProperties() {
         let pages = mirror.shared.pages
-        if let page = pages.newAgent {
-            NewAgentPage(page: page, pages: pages)
+        guard let page = pages.newAgent else {
+            pageView?.removeFromSuperview()
+            pageView = nil
+            return
+        }
+        if let pageView {
+            pageView.update(page: page)
         } else {
-            Color.clear
+            let view = NewAgentPageView(page: page, pages: pages, desk: desk)
+            pageView = view
+            addPinnedSubview(view)
         }
     }
 }

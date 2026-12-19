@@ -1,54 +1,108 @@
 import AmuxAppCore
 import AmuxDesign
 import AmuxWords
-import SwiftUI
+import UIKit
 
-/// An account offered across a pairing, either way round, with the
-/// account's address in front of the person deciding.
-///
-/// Pairing already decided which machines this phone trusts; an account
-/// only adds the relay as a route between them. So the question is short
-/// and names whose account it is: a machine paired for some narrower reason
-/// that offers the wrong account is turned down here.
-public struct SignInOfferPanel: View {
-    @Environment(\.phone) private var phone
-    private let offer: AmuxAppCore.SignInOfferView
+/// An account offered across a pairing, either way round, with the account's
+/// address in front of the person deciding.
+public final class SignInOfferController: AmuxViewController {
+    private var offer: AmuxAppCore.SignInOfferView
+    private let phone: PhoneDoing
 
-    public init(offer: AmuxAppCore.SignInOfferView) {
+    private let titleLabel: AmuxLabel
+    private let detailLabel: ExplainLabel
+    private let failureLabel: ExplainLabel
+    private let waitingLine: WaitingLineView
+    private let acceptButton: ActionButton
+    private let declineButton: ActionButton
+
+    public init(
+        offer: AmuxAppCore.SignInOfferView,
+        phone: PhoneDoing,
+        design: Design = .app
+    ) {
         self.offer = offer
+        self.phone = phone
+        self.titleLabel = AmuxLabel("", role: .screenTitle, ink: design.ink, design: design)
+        self.detailLabel = ExplainLabel("", design: design)
+        self.failureLabel = ExplainLabel("", design: design)
+        self.waitingLine = WaitingLineView(title: SigningIn.title, design: design)
+        self.acceptButton = ActionButton(
+            String(localized: "Sign In"),
+            kind: .primary,
+            fill: true,
+            identifier: "sign-in-offer.accept",
+            accessibilityLabel: String(localized: "Sign In"),
+            design: design
+        )
+        self.declineButton = ActionButton(
+            String(localized: "Not Now"),
+            kind: .outline,
+            fill: true,
+            identifier: "sign-in-offer.decline",
+            accessibilityLabel: String(localized: "Not Now"),
+            design: design
+        )
+        super.init(design: design)
+        navigationItem.title = String(localized: "Sign In")
+        navigationItem.largeTitleDisplayMode = .never
+        isModalInPresentation = true
     }
 
-    public var body: some View {
-        PairingPanel(title: title, detail: detail, identifier: "sign-in-offer.title") {
-            if let failureMessage {
-                Explain(failureMessage)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .identified("sign-in-offer.failure", value: failureMessage)
-            }
-            if working {
-                WaitingLine(title: SigningIn.title)
-                    .identified(
-                        "sign-in-offer.accept", label: SigningIn.title, value: "signing in",
-                        enabled: false)
-            } else {
-                Button { phone.press(acceptOffer) } label: {
-                    ActionLabel("Sign In", kind: .primary, fill: true)
-                }
-                .buttonStyle(.amuxControl)
-                .disabled(acceptOffer.ready == nil)
-                .identified("sign-in-offer.accept", label: "Sign In", enabled: acceptOffer.ready != nil)
-            }
-            Button { phone.press(declineOffer) } label: {
-                ActionLabel("Not Now", kind: .outline, fill: true)
-            }
-            .buttonStyle(.amuxControl)
-            .disabled(working || declineOffer.ready == nil)
-            .identified("sign-in-offer.decline", label: "Not Now", enabled: !working && declineOffer.ready != nil)
+    public override func viewDidLoad() {
+        super.viewDidLoad()
+        let ground = GroundView(design: design)
+        view.addPinnedSubview(ground)
+
+        titleLabel.accessibilityIdentifier = "sign-in-offer.title"
+        failureLabel.isAccessibilityElement = true
+        failureLabel.accessibilityIdentifier = "sign-in-offer.failure"
+        waitingLine.accessibilityIdentifier = "sign-in-offer.accept"
+        waitingLine.accessibilityValue = "signing in"
+
+        acceptButton.button.onTap(owner: self) { vc in
+            vc.phone.press(vc.acceptOffer)
         }
-        .navigationTitle(String(localized: "Sign In"))
-        .toolbarTitleDisplayMode(.inline)
-        .accessibilityElement(children: .contain)
-        .identified("sign-in-offer", value: isReceived ? "offered" : "offering")
+        declineButton.button.onTap(owner: self) { vc in
+            vc.phone.press(vc.declineOffer)
+        }
+
+        let stack = VStackView(
+            spacing: 12,
+            arrangedSubviews: [titleLabel, detailLabel, failureLabel, waitingLine, acceptButton, declineButton]
+        )
+        stack.setCustomSpacing(16, after: detailLabel)
+        view.addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: Space.l),
+            stack.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: design.metrics.gutter),
+            stack.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -design.metrics.gutter),
+        ])
+        applyOffer()
+    }
+
+    public func update(offer: AmuxAppCore.SignInOfferView) {
+        self.offer = offer
+        applyOffer()
+    }
+
+    private func applyOffer() {
+        view.accessibilityIdentifier = "sign-in-offer"
+        view.accessibilityValue = isReceived ? "offered" : "offering"
+        titleLabel.text = offerTitle
+        titleLabel.accessibilityValue = offerTitle
+        detailLabel.text = offerDetail
+        if let failure = failureMessage {
+            failureLabel.isHidden = false
+            failureLabel.text = failure
+            failureLabel.accessibilityValue = failure
+        } else {
+            failureLabel.isHidden = true
+        }
+        waitingLine.isHidden = !working
+        acceptButton.isHidden = working
+        acceptButton.setEnabled(acceptOffer.ready != nil)
+        declineButton.setEnabled(!working && declineOffer.ready != nil)
     }
 
     private var isReceived: Bool {
@@ -71,7 +125,7 @@ public struct SignInOfferPanel: View {
 
     private var working: Bool { acceptOffer.working }
 
-    private var title: String {
+    private var offerTitle: String {
         switch offer {
         case .received(_, _, let email, _, _, _, _):
             String(localized: "Sign in as \(email)?")
@@ -80,7 +134,7 @@ public struct SignInOfferPanel: View {
         }
     }
 
-    private var detail: String {
+    private var offerDetail: String {
         switch offer {
         case .received(_, let deviceName, _, _, _, _, _):
             String(localized: "\(PlaceNames.host(deviceName)) offers its account, so with Pro this phone can reach it through the relay.")
@@ -89,7 +143,6 @@ public struct SignInOfferPanel: View {
         }
     }
 
-    /// What went wrong, as what to do next.
     private var failureMessage: String? {
         guard case .received(_, let deviceName, _, _, let failure?, _, _) = offer else { return nil }
         let name = deviceName.isEmpty ? "" : PlaceNames.host(deviceName)

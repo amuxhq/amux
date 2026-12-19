@@ -1,48 +1,69 @@
+import AmuxDesign
 import AmuxWords
 import CoreGraphics
-import SwiftUI
+import UIKit
 
 /// One of the app's icons (`AmuxIcon`, drawn from `apps/icons`; see
 /// docs/ICONS.md) at `size` points square at the default text size, tinted
-/// like text. The icons keep two units of air on their 24-unit grid, so one
-/// beside text is about 1.3 times the text's size: 22 points beside body
-/// text. It grows and shrinks with the person's text size, as the words
-/// beside it do, except where `fixed`: in a bar, which keeps its size at
-/// every text size, as the system's bars do.
-struct Icon: View {
-    let icon: AmuxIcon
-    var size: CGFloat = 22
-    /// Its filled form, where it has one: the place you are on.
-    var solid = false
-    var fixed = false
-    /// How much larger than at the default size the person's text is.
-    @ScaledMetric(relativeTo: .body) private var scale: CGFloat = 1
+/// like text. Grows and shrinks with Dynamic Type unless `fixed` is true.
+public final class AmuxIconView: UIImageView {
+    public var icon: AmuxIcon {
+        didSet { if icon != oldValue { refresh() } }
+    }
+    public var baseSize: CGFloat {
+        didSet { if baseSize != oldValue { refresh() } }
+    }
+    public var solid: Bool {
+        didSet { if solid != oldValue { refresh() } }
+    }
+    public let fixed: Bool
 
-    init(_ icon: AmuxIcon, size: CGFloat = 22, solid: Bool = false, fixed: Bool = false) {
+    private var widthConstraint: NSLayoutConstraint?
+    private var heightConstraint: NSLayoutConstraint?
+
+    public init(
+        _ icon: AmuxIcon,
+        size: CGFloat = 22,
+        solid: Bool = false,
+        fixed: Bool = false,
+        tint: UIColor = Design.app.ink.uiColor
+    ) {
         self.icon = icon
-        self.size = size
+        self.baseSize = size
         self.solid = solid
         self.fixed = fixed
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+        contentMode = .scaleAspectFit
+        tintColor = tint
+        isAccessibilityElement = false
+        widthConstraint = widthAnchor.constraint(equalToConstant: size)
+        heightConstraint = heightAnchor.constraint(equalToConstant: size)
+        NSLayoutConstraint.activate([widthConstraint!, heightConstraint!])
+        if !fixed {
+            registerForTraitChanges([UITraitPreferredContentSizeCategory.self]) { (self: Self, _) in
+                self.refresh()
+            }
+        }
+        refresh()
     }
 
-    var body: some View {
-        // To the half point, so each size of text draws an icon once.
-        let drawn = fixed ? size : (size * scale * 2).rounded() / 2
-        icon.image(size: drawn, solid: solid)
-            .accessibilityHidden(true)
-    }
-}
-
-extension Label where Title == Text, Icon == Image {
-    /// A label with one of the app's icons, for menus and buttons.
-    @MainActor
-    init(_ title: LocalizedStringKey, icon: AmuxIcon) {
-        self.init { Text(title) } icon: { icon.image(size: 22) }
+    @available(*, unavailable)
+    public required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
     }
 
-    @MainActor
-    init<S: StringProtocol>(_ title: S, icon: AmuxIcon) {
-        self.init { Text(title) } icon: { icon.image(size: 22) }
+    private func refresh() {
+        let drawn: CGFloat
+        if fixed {
+            drawn = baseSize
+        } else {
+            let scaled = UIFontMetrics(forTextStyle: .body).scaledValue(for: baseSize, compatibleWith: traitCollection)
+            drawn = (scaled * 2).rounded() / 2
+        }
+        widthConstraint?.constant = drawn
+        heightConstraint?.constant = drawn
+        image = icon.uiImage(size: drawn, solid: solid)
     }
 }
 
@@ -51,11 +72,11 @@ extension AmuxIcon {
     /// an iPhone has, so it is only ever scaled down.
     public static let pixelsPerPoint: CGFloat = 3
 
-    /// The icon as a template image `size` points square.
+    /// The icon as a template `UIImage` `size` points square.
     @MainActor
-    public func image(size: CGFloat, solid: Bool = false) -> Image {
-        Image(decorative: cgImage(size: size, solid: solid), scale: Self.pixelsPerPoint)
-            .renderingMode(.template)
+    public func uiImage(size: CGFloat, solid: Bool = false) -> UIImage {
+        UIImage(cgImage: cgImage(size: size, solid: solid), scale: Self.pixelsPerPoint, orientation: .up)
+            .withRenderingMode(.alwaysTemplate)
     }
 
     /// The icon in black on clear, `size` points square at
@@ -64,7 +85,7 @@ extension AmuxIcon {
     public func cgImage(size: CGFloat, solid: Bool = false) -> CGImage {
         let key = "\(rawValue)|\(solid)|\(size)"
         if let kept = IconImages.kept[key] { return kept }
-        let side = Int((size * Self.pixelsPerPoint).rounded())
+        let side = max(1, Int((size * Self.pixelsPerPoint).rounded()))
         let context = CGContext(
             data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: 0,
             space: CGColorSpaceCreateDeviceRGB(),

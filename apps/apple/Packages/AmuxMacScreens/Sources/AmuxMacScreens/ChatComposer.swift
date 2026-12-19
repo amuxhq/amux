@@ -2,164 +2,389 @@ import AmuxAppCore
 import AmuxMirror
 import AmuxValues
 import AmuxWords
-import SwiftUI
+import AppKit
 
 /// Where the person writes to a chat's agent, as the app's core has it: the
 /// messages waiting for the agent's turn to end, what the core has to say,
 /// the commands a "/" matches, and the field with its one button.
-public struct ChatComposer: View {
-    private let chat: ChatMirror
+@MainActor
+public final class ChatComposerView: MacView {
+    private var chat: ChatMirror
     private let files: PickedFiles
-    private let bytes: (BlobRef) -> Data?
-    private let act: (Act) -> Void
-    @State private var field = DraftFieldHandle()
-    @Environment(\.keys) private var keys
+    private let bytes: @MainActor (BlobRef) -> Data?
+    private let act: @MainActor (Act) -> Void
+    private let desk: DeskDoing
+
+    private let fieldHandle = DraftFieldHandle()
+    private let rootStack = MacVStackView(spacing: 8, alignment: .width)
+
+    private let noticeRow: MacHStackView
+    private let noticeLabel = MacLabel("", size: .meta, color: Palette.nsFailure, lines: 0, lineBreakMode: .byWordWrapping)
+    private let noticeDismiss: MacButton
+
+    private let signInNotice = ComposerSignInNoticeView()
+    private let lostList: LostListView
+    private let queueList = QueueListView()
+
+    private let commandList = CommandListView()
+    private let reviewChipWrapper = NSView()
+    private let reviewChip = ChipLabelView(icon: .icon(.messageSquareText), text: nil, menu: false)
+    private let fieldView: MessageFieldView
+    private let fieldScroll: MessageScrollView<MessageFieldView>
+    private let attachButton: AttachButtonView
+    private let runsOnHost: ComposerRunsOnHostView
+    private let roundButton = RoundButtonView()
+    private let composerFrame: ComposerFrameView
+
+    private let endedLabel = MacLabel("", size: .meta, color: Palette.nsTextSecondary, lines: 0, lineBreakMode: .byWordWrapping)
+    private let endedWrapper = NSView()
+
+    public var onHeightChanged: (@MainActor () -> Void)?
 
     /// - Parameters:
     ///   - files: where the files picked here wait for the core to ask for
     ///     them.
     ///   - bytes: a file's bytes, once they are here.
     public init(
-        _ chat: ChatMirror, files: PickedFiles, bytes: @escaping (BlobRef) -> Data?, act: @escaping (Act) -> Void
+        _ chat: ChatMirror,
+        files: PickedFiles,
+        bytes: @escaping @MainActor (BlobRef) -> Data?,
+        act: @escaping @MainActor (Act) -> Void,
+        desk: DeskDoing? = nil
     ) {
         self.chat = chat
         self.files = files
         self.bytes = bytes
         self.act = act
-    }
+        self.desk = desk ?? DeskDoing(
+            send: { intent in
+                if case .act(let a) = intent { act(a) }
+            },
+            picked: files
+        )
 
-    private var composer: AmuxAppCore.ComposerView { chat.composerStatic }
-    private var agent: AgentView { chat.parts.agent }
+        let dismissIcon = MacIconView(.x, size: 11, tint: Palette.nsTextSecondary, optical: false)
+        let dismissHolder = NSView()
+        dismissHolder.translatesAutoresizingMaskIntoConstraints = false
+        dismissHolder.addSubview(dismissIcon)
+        dismissIcon.center(in: dismissHolder)
+        dismissHolder.constrainSize(width: 20, height: 20)
+        self.noticeDismiss = MacButton(label: "Dismiss", help: "Dismiss", cornerRadius: 4, content: dismissHolder)
+        self.noticeRow = MacHStackView(
+            spacing: 8,
+            alignment: .firstBaseline,
+            arrangedSubviews: [noticeLabel, noticeDismiss]
+        )
+        noticeLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        noticeDismiss.setContentHuggingPriority(.required, for: .horizontal)
 
-    public var body: some View {
-        VStack(spacing: 8) {
-            if let notice = composer.notice {
-                HStack(alignment: .firstTextBaseline) {
-                    Text(ChatWords.notice(notice, agent: agent.card?.providerName))
-                        .foregroundStyle(Palette.failure)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    OfferButton(composer.putAwayNotice, act: press) {
-                        Icon(.x, size: 11).foregroundStyle(Palette.textSecondary)
-                    }
-                    .buttonStyle(.plain)
-                    .help("Dismiss")
-                    .accessibilityLabel("Dismiss")
-                }
-                .font(.ui(.meta))
-            }
-            if let signIn = composer.signIn {
-                SignInNotice(signIn: signIn, host: agent.card?.host ?? "")
-            }
-            let underway = composer.underway.filter { $0.prompt.lands == .queue || $0.discard.shown }
-            if !underway.isEmpty {
-                LostList(lost: underway, host: agent.card?.host ?? "")
-            }
-            if !composer.queue.isEmpty {
-                QueueList(queue: composer.queue.map { ($0.row, press($0.sendNow), press($0.withdraw)) })
-            }
-            if composer.field != nil {
-                writing
-            } else if composer.mode == .ended {
-                Text(ChatWords.endedForGood(provider: agent.card?.providerName ?? "")).font(.ui(.meta))
-                    .foregroundStyle(Palette.textSecondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.vertical, 8)
-            }
+        self.lostList = LostListView(act: act)
+        self.fieldView = MessageFieldView(chat, files: files, bytes: bytes, act: act)
+        self.fieldScroll = MessageScrollView(fieldView, lines: 2...12)
+        self.attachButton = AttachButtonView(field: fieldHandle, message: "Attach files for \(chat.parts.agent.name)")
+        self.runsOnHost = ComposerRunsOnHostView(chat: chat, desk: self.desk)
+
+        let controlsSpacer = NSView()
+        controlsSpacer.translatesAutoresizingMaskIntoConstraints = false
+        controlsSpacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        controlsSpacer.constrainMinSize(width: 8)
+
+        self.composerFrame = ComposerFrameView(
+            field: fieldHandle,
+            wordsView: fieldScroll,
+            controls: [attachButton, controlsSpacer, runsOnHost],
+            actionView: roundButton
+        )
+
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+
+        fieldHandle.view = fieldView
+        fieldView.handle = fieldHandle
+        fieldView.focused = { [weak self] now in
+            self?.composerFrame.isFocused = now
         }
+        fieldView.dropping = { [weak self] now in
+            self?.composerFrame.isDroppingIn = now
+        }
+        fieldScroll.onHeightChanged = { [weak self] in
+            self?.onHeightChanged?()
+        }
+
+        reviewChipWrapper.translatesAutoresizingMaskIntoConstraints = false
+        reviewChipWrapper.addSubview(reviewChip)
+        NSLayoutConstraint.activate([
+            reviewChip.leadingAnchor.constraint(equalTo: reviewChipWrapper.leadingAnchor, constant: 8),
+            reviewChip.topAnchor.constraint(equalTo: reviewChipWrapper.topAnchor, constant: 8),
+            reviewChip.bottomAnchor.constraint(equalTo: reviewChipWrapper.bottomAnchor),
+            reviewChip.trailingAnchor.constraint(lessThanOrEqualTo: reviewChipWrapper.trailingAnchor, constant: -8),
+        ])
+
+        composerFrame.aboveContainer.addArrangedSubview(commandList)
+        composerFrame.aboveContainer.addArrangedSubview(reviewChipWrapper)
+
+        endedWrapper.translatesAutoresizingMaskIntoConstraints = false
+        endedWrapper.addPinnedSubview(endedLabel, insets: NSEdgeInsets(top: 8, left: 0, bottom: 8, right: 0))
+
+        for section in [noticeRow, signInNotice, lostList, queueList, composerFrame, endedWrapper] {
+            rootStack.addArrangedSubview(section)
+        }
+        addPinnedSubview(rootStack)
+
+        updateProperties()
+        setNeedsUpdateProperties()
     }
 
-    private var writing: some View {
-        ComposerFrame(field: field) {
-            if !composer.commands.isEmpty {
-                CommandList(commands: composer.commands.map { ($0.command, $0.lit, press($0.pick) ?? {}) })
+    public convenience init(_ chat: ChatMirror, desk: DeskDoing) {
+        self.init(chat, files: desk.picked, bytes: { desk.blob($0.hash) }, act: desk.act, desk: desk)
+    }
+
+    /// Rebinds to `chat` in place when switching chats so the composer and its
+    /// `MessageFieldView` are not torn down and recreated.
+    public func update(chat next: ChatMirror) {
+        chat = next
+        runsOnHost.update(chat: next)
+        setNeedsUpdateProperties()
+        updatePropertiesIfNeeded()
+    }
+
+    public override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        if flags == .command, event.charactersIgnoringModifiers == ".",
+            let ready = chat.composerStatic.stop.ready
+        {
+            press(ready)
+            return true
+        }
+        return super.performKeyEquivalent(with: event)
+    }
+
+    public override func updateProperties() {
+        super.updateProperties()
+        let composer = chat.composerStatic
+        let agent = chat.parts.agent
+        let host = agent.card?.host ?? ""
+        let providerName = agent.card?.providerName
+
+        // Notice banner
+        if let notice = composer.notice {
+            noticeLabel.stringValue = ChatWords.notice(notice, agent: providerName)
+            noticeDismiss.isHidden = !composer.putAwayNotice.shown
+            noticeDismiss.isEnabled = composer.putAwayNotice.ready != nil
+            noticeDismiss.toolTip = composer.putAwayNotice.why.map(ChatWords.why) ?? "Dismiss"
+            noticeDismiss.onClick = { [weak self] in
+                if let ready = composer.putAwayNotice.ready { self?.press(ready) }
             }
-            if let comments = composer.comments {
-                ChipLabel(
-                    icon: .icon(.messageSquareText),
-                    text: ChatWords.reviewChip(comments), menu: false
-                )
-                .padding(.horizontal, 8)
-                .padding(.top, 8)
-            }
-        } words: { focused, dropping in
-            let target = KeysTarget.field(.message(chat.id))
-            MessageField(
-                chat: chat, files: files, bytes: bytes, act: act, placeholder: placeholder, lines: 2...12,
-                handle: field,
-                focused: { now in
-                    focused(now)
-                    if now { keys?.took(target) } else { keys?.lost(target) }
-                },
-                dropping: dropping
+            noticeRow.isHidden = false
+        } else {
+            noticeRow.isHidden = true
+        }
+
+        // Sign-in notice
+        if let signIn = composer.signIn {
+            signInNotice.update(
+                title: ChatWords.needsSignIn(signIn.providerName),
+                detail: ChatWords.signInDetail(signIn, host: host)
             )
-            // The field takes the keys when the core asks, as any field
-            // that names itself to it does.
-            .onAppear {
-                keys?.mount(target) {
-                    field.focus()
-                    return field.view.map { $0.window?.firstResponder === $0 } ?? false
-                }
-            }
-            .onChange(of: chat.id) { old, now in
-                keys?.unmount(.field(.message(old)))
-                keys?.mount(.field(.message(now))) {
-                    field.focus()
-                    return field.view.map { $0.window?.firstResponder === $0 } ?? false
-                }
-            }
-            .onDisappear { keys?.unmount(target) }
-        } controls: {
-            AttachButton(field: field, message: "Attach files for \(agent.name)")
-            Spacer(minLength: 8)
-            ComposerRunsOn(chat: chat)
-        } action: {
-            button.background {
-                OfferButton(composer.stop, act: press) { Text("Stop") }
-                    .keyboardShortcut(".", modifiers: .command)
-                    .opacity(0)
-                    .frame(width: 0, height: 0)
-                    .accessibilityHidden(true)
-            }
+            signInNotice.isHidden = false
+        } else {
+            signInNotice.isHidden = true
         }
-    }
 
-    @ViewBuilder private var button: some View {
-        switch composer.button {
-        case .send(let offer):
-            RoundButton(face: .send, enabled: offer.ready != nil, help: "Send (↩)") { press(offer)?() }
-        case .queue(let offer):
-            RoundButton(face: .send, enabled: offer.ready != nil, help: "Queue (↩)") { press(offer)?() }
-        case .stop(let offer):
-            RoundButton(face: .stop, enabled: offer.ready != nil, help: "Stop (⌘.)") { press(offer)?() }
+        // Lost / underway list
+        let underway = composer.underway.filter { $0.prompt.lands == .queue || $0.discard.shown }
+        if underway.isEmpty {
+            lostList.isHidden = true
+        } else {
+            lostList.update(lost: underway, host: host)
+            lostList.isHidden = false
+        }
+
+        // Queue list
+        if composer.queue.isEmpty {
+            queueList.isHidden = true
+        } else {
+            queueList.update(
+                queue: composer.queue.map {
+                    QueueListView.Item(row: $0.row, sendNow: press($0.sendNow), takeBack: press($0.withdraw))
+                })
+            queueList.isHidden = false
+        }
+
+        // Writing area vs ended notice
+        if composer.field != nil {
+            composerFrame.isHidden = false
+            endedWrapper.isHidden = true
+
+            commandList.update(
+                commands: composer.commands.map { one in
+                    CommandListView.Item(command: one.command, lit: one.lit, pick: press(one.pick) ?? {})
+                })
+
+            if let comments = composer.comments {
+                reviewChip.update(
+                    icon: .icon(.messageSquareText),
+                    text: ChatWords.reviewChip(comments),
+                    detail: nil,
+                    tint: Palette.nsTextSecondary,
+                    menu: false
+                )
+                reviewChipWrapper.isHidden = false
+            } else {
+                reviewChipWrapper.isHidden = true
+            }
+
+            let working = if case .send = composer.button { false } else { true }
+            fieldView.placeholder = ChatWords.placeholder(
+                composer.mode, wait: composer.wait, host: host, working: working, device: .mac)
+            fieldView.bind(chat)
+            fieldHandle.take()
+            attachButton.message = "Attach files for \(agent.name)"
+
+            switch composer.button {
+            case .send(let offer):
+                roundButton.update(face: .send, enabled: offer.ready != nil, help: "Send (↩)") { [weak self] in
+                    self?.press(offer)?()
+                }
+            case .queue(let offer):
+                roundButton.update(face: .send, enabled: offer.ready != nil, help: "Queue (↩)") { [weak self] in
+                    self?.press(offer)?()
+                }
+            case .stop(let offer):
+                roundButton.update(face: .stop, enabled: offer.ready != nil, help: "Stop (⌘.)") { [weak self] in
+                    self?.press(offer)?()
+                }
+            }
+        } else if composer.mode == .ended {
+            composerFrame.isHidden = true
+            endedLabel.stringValue = ChatWords.endedForGood(provider: providerName ?? "")
+            endedWrapper.isHidden = false
+        } else {
+            composerFrame.isHidden = true
+            endedWrapper.isHidden = true
         }
     }
 
     private func press(_ ready: Act) {
-        field.finish()
+        fieldHandle.finish()
         act(ready)
     }
 
-    private func press(_ offer: Offer) -> (() -> Void)? {
-        offer.ready.map { ready in { press(ready) } }
-    }
-
-    /// What the empty field says: what to write, or what sending waits for
-    /// while the draft is kept, as the core says.
-    private var placeholder: String {
-        let working = if case .send = composer.button { false } else { true }
-        return ChatWords.placeholder(
-            composer.mode, wait: composer.wait, host: agent.card?.host ?? "", working: working, device: .mac)
+    private func press(_ offer: Offer) -> (@MainActor () -> Void)? {
+        offer.ready.map { ready in { [weak self] in self?.press(ready) } }
     }
 }
 
-/// Keeps `chat.parts.card` observation off `ChatComposer.body` so streaming
-/// card updates don't re-evaluate the whole composer or `MessageField`.
-private struct ComposerRunsOn: View {
-    let chat: ChatMirror
+/// Keeps `chat.parts.card` observation off `ChatComposerView` so streaming
+/// card updates don't re-evaluate the whole composer or `MessageFieldView`.
+@MainActor
+private final class ComposerRunsOnHostView: MacView {
+    private var chat: ChatMirror
+    private let desk: DeskDoing
+    private var chip: RunsOnChipView?
 
-    var body: some View {
+    init(chat: ChatMirror, desk: DeskDoing) {
+        self.chat = chat
+        self.desk = desk
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+        setNeedsUpdateProperties()
+        updatePropertiesIfNeeded()
+    }
+
+    func update(chat next: ChatMirror) {
+        chat = next
+        setNeedsUpdateProperties()
+        updatePropertiesIfNeeded()
+    }
+
+    override func updateProperties() {
+        super.updateProperties()
         if let card = chat.parts.card {
-            RunsOnChip(chatId: chat.id, card: card, provider: chat.parts.agent.card?.provider ?? "")
+            let provider = chat.parts.agent.card?.provider ?? ""
+            if let chip {
+                chip.isHidden = false
+                chip.update(chatId: chat.id, card: card, provider: provider)
+            } else {
+                let chip = RunsOnChipView(chatId: chat.id, card: card, provider: provider, desk: desk)
+                addPinnedSubview(chip)
+                self.chip = chip
+            }
+            isHidden = false
+        } else {
+            chip?.isHidden = true
+            isHidden = true
         }
+    }
+}
+
+/// Pure-AppKit sign-in notice card above the composer (`SignInNotice` /
+/// `ComposerNotice` equivalent).
+@MainActor
+private final class ComposerSignInNoticeView: MacView {
+    private let titleLabel = MacLabel("", size: .body, weight: .medium, color: Palette.nsText, lines: 0, lineBreakMode: .byWordWrapping)
+    private let detailLabel = MacLabel("", size: .meta, color: Palette.nsTextSecondary, lines: 0, lineBreakMode: .byWordWrapping, selectable: true)
+    private var lastTitle = ""
+    private var lastDetail = ""
+
+    override init(frame frameRect: NSRect = .zero) {
+        super.init(frame: frameRect)
+        translatesAutoresizingMaskIntoConstraints = false
+        layer?.cornerRadius = Radius.composer
+        layer?.cornerCurve = .continuous
+        layer?.borderWidth = 1
+
+        let icon = MacIconView(.circleAlert, size: 15, tint: Palette.nsCaution)
+        let iconHolder = NSView()
+        iconHolder.translatesAutoresizingMaskIntoConstraints = false
+        iconHolder.addSubview(icon)
+        NSLayoutConstraint.activate([
+            icon.topAnchor.constraint(equalTo: iconHolder.topAnchor, constant: 1),
+            icon.leadingAnchor.constraint(equalTo: iconHolder.leadingAnchor),
+            icon.trailingAnchor.constraint(equalTo: iconHolder.trailingAnchor),
+            icon.bottomAnchor.constraint(lessThanOrEqualTo: iconHolder.bottomAnchor),
+        ])
+
+        let textStack = MacVStackView(spacing: 3, alignment: .width, arrangedSubviews: [titleLabel, detailLabel])
+        let row = MacHStackView(
+            spacing: 10,
+            alignment: .top,
+            insets: NSEdgeInsets(top: 11, left: 14, bottom: 11, right: 14),
+            arrangedSubviews: [iconHolder, textStack]
+        )
+        addPinnedSubview(row)
+        applyAppearance()
+    }
+
+    func update(title: String, detail: String) {
+        guard title != lastTitle || detail != lastDetail else { return }
+        lastTitle = title
+        lastDetail = detail
+        titleLabel.stringValue = title
+        detailLabel.attributedStringValue = Self.attributedWithCode(detail)
+    }
+
+    override func applyAppearance() {
+        super.applyAppearance()
+        layer?.backgroundColor = resolvedCGColor(Palette.nsRaised)
+        layer?.borderColor = resolvedCGColor(Palette.nsLine)
+        if !lastDetail.isEmpty {
+            detailLabel.attributedStringValue = Self.attributedWithCode(lastDetail)
+        }
+    }
+
+    private static func attributedWithCode(_ text: String) -> NSAttributedString {
+        let parsed = ChatWords.withCode(text)
+        let out = NSMutableAttributedString()
+        for run in parsed.runs {
+            let chunk = String(parsed[run.range].characters)
+            let isCode = run.inlinePresentationIntent?.contains(.code) == true
+            let attrs: [NSAttributedString.Key: Any] = [
+                .font: isCode ? Faces.mono(.small) : Faces.ui(.meta),
+                .foregroundColor: Palette.nsTextSecondary,
+            ]
+            out.append(NSAttributedString(string: chunk, attributes: attrs))
+        }
+        return out
     }
 }

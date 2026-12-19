@@ -1,4 +1,4 @@
-import SwiftUI
+import UIKit
 
 /// The app's visual language, as values.
 ///
@@ -27,13 +27,6 @@ public struct Design: Sendable, Equatable {
     public let onAccent: Ramp
 
     /// What a change added and what it took away.
-    ///
-    /// With code's own (``Syntax``), the only colours in the design that are
-    /// not the accent or a neutral grey, and the exception is deliberate: green and red are a
-    /// convention about what changed, while the accent is this app's one word
-    /// for "something is waiting for you". A diff is not that, so it must not
-    /// borrow the word. The green is cooler than a string's in ``Syntax``, so
-    /// strings stand out on an added line.
     public let added: Ramp
     public let removed: Ramp
 
@@ -70,23 +63,14 @@ public struct Design: Sendable, Equatable {
         self.surfaces = surfaces
     }
 
-    /// The colours code is drawn in, the second exception to the neutral
-    /// ramp. Code is read by its tokens, and every editor and terminal an
-    /// agent's code comes from colours them, so a block drawn in one ink
-    /// reads as a wall. They are One Dark Pro's, and in light One Light's,
-    /// the same the terminal draws its own in, each moved from the published
-    /// one only as far as it needs to hold 4.5:1 on the code well and on
-    /// both of an edit card's tints.
+    /// The colours code is drawn in, the second exception to the neutral ramp.
     public struct Syntax: Sendable, Equatable {
         public let keyword: Ramp
         public let string: Ramp
-        /// Numbers and constants, and the names of parameters and
-        /// attributes.
         public let number: Ramp
         public let type: Ramp
         public let function: Ramp
         public let comment: Ramp
-        /// Fields, keys and a tag's name.
         public let property: Ramp
         public let `operator`: Ramp
         public let punctuation: Ramp
@@ -149,23 +133,20 @@ public struct Design: Sendable, Equatable {
         public let graduated: Bool
     }
 
-    /// Where a surface may be glass. The agents are what the app is about and
-    /// glass makes them read as objects; a host row is configuration, and
-    /// configuration wants to be quiet.
+    /// Where a surface may be glass.
     public enum Prominence: Sendable { case subject, plain }
 
     public struct Typography: Sendable, Equatable {
-        /// Agent and host names in the mono face. Off: a name is what a person
-        /// reads a list by, and mono makes a chat list read as a terminal.
+        /// Agent and host names in the mono face.
         public let identifierIsMono: Bool
-        public let titleWeight: Font.Weight
+        public let titleWeight: UIFont.Weight
         /// How big a screen's own name is.
         public let titleSize: CGFloat
         public let bodySize: CGFloat
         public let tightTracking: CGFloat
 
         public init(
-            identifierIsMono: Bool, titleWeight: Font.Weight, titleSize: CGFloat,
+            identifierIsMono: Bool, titleWeight: UIFont.Weight, titleSize: CGFloat,
             bodySize: CGFloat, tightTracking: CGFloat
         ) {
             self.identifierIsMono = identifierIsMono
@@ -180,23 +161,13 @@ public struct Design: Sendable, Equatable {
     /// kept for code: commands, paths and diffs.
     public static let app = Design(
         name: "Studio",
-        // White, and the system's true black: the clean ground of the chat
-        // apps people already know, which the system's glass bars are drawn
-        // to sit on.
         ground: Ramp(0xFFFFFF, 0x000000),
         raised: Ramp(0xFFFFFF, 0x1C1C1E),
-        // Light recesses by going darker; dark cannot, because its ground is
-        // already black, so on dark a well is a step up.
         sunken: Ramp(0xF2F2F4, 0x161618),
         hairline: Ramp(0xDCDCE0, 0x38383A),
         ink: Ramp(0x1D1C1F, 0xF5F5F7),
         inkMuted: Ramp(0x5E5E66, 0x98989F),
         inkFaint: Ramp(0x8A8A93, 0x6E6E73),
-        // Azure, the logo's opening blue: a few degrees toward cyan from the
-        // system's own blue so it reads as amux, and well short of the indigo
-        // every AI product wears. Dark keeps light's hue and lifts it only
-        // until it holds the same contrast on the dark card as light holds on
-        // white, so the two read as one colour and white stays legible on it.
         accent: Ramp(0x0071C2, 0x3B90DF),
         onAccent: Ramp(0xFFFFFF, 0xFFFFFF),
         added: Ramp(0x087F51, 0x3DBE7E),
@@ -233,93 +204,5 @@ public struct Design: Sendable, Equatable {
             ("type", syntax.type), ("function", syntax.function), ("comment", syntax.comment),
             ("property", syntax.property), ("operator", syntax.operator), ("punctuation", syntax.punctuation),
         ]
-    }
-
-    /// The accent as a plain `Color` for `.tint`, which cannot resolve a Ramp.
-    public var accentColor: Color { accent.color }
-}
-
-private struct DesignKey: EnvironmentKey {
-    static let defaultValue = Design.app
-}
-
-extension EnvironmentValues {
-    public var design: Design {
-        get { self[DesignKey.self] }
-        set { self[DesignKey.self] = newValue }
-    }
-}
-
-/// Whether the screen is being photographed for a baseline rather than looked
-/// at by a person.
-///
-/// A photograph of a screen has to be of the screen and not of the moment it
-/// was taken in, so anything that runs on a timer of its own draws its resting
-/// state while this is set. The text caret is the one that matters: it blinks
-/// about once a second, on nobody's schedule but its own, and a picture caught
-/// mid-blink differs from the one before it by a bar of accent that means
-/// nothing.
-private struct PhotographedKey: EnvironmentKey {
-    static let defaultValue = false
-}
-
-extension EnvironmentValues {
-    public var photographed: Bool {
-        get { self[PhotographedKey.self] }
-        set { self[PhotographedKey.self] = newValue }
-    }
-
-    /// The moment a photographed screen is of. A clock the screen draws, such
-    /// as how long an agent has been at work, reads this rather than the time
-    /// the picture is taken, so two pictures of one screen agree; unset, it
-    /// reads the time it is drawn.
-    @Entry public var photographedAt: Date? = nil
-}
-
-/// What the reader has asked the system to do less of.
-///
-/// SwiftUI publishes both of these already, but publishes them read-only: they
-/// are the device's settings and nothing inside an app may write them. So the
-/// app reads its own copy, planted from the device's answer by
-/// `readingAssistiveSettings` at the root and overridable above it. A screen
-/// being photographed with one of them on is the only thing that ever
-/// overrides them, and without that there would be no way to see what this app
-/// looks like for a reader who has turned them on.
-private struct ReducesMotionKey: EnvironmentKey {
-    static let defaultValue = false
-}
-
-private struct ReducesTransparencyKey: EnvironmentKey {
-    static let defaultValue = false
-}
-
-extension EnvironmentValues {
-    public var reducesMotion: Bool {
-        get { self[ReducesMotionKey.self] }
-        set { self[ReducesMotionKey.self] = newValue }
-    }
-
-    public var reducesTransparency: Bool {
-        get { self[ReducesTransparencyKey.self] }
-        set { self[ReducesTransparencyKey.self] = newValue }
-    }
-}
-
-private struct AssistiveSettings: ViewModifier {
-    @Environment(\.accessibilityReduceMotion) private var motion
-    @Environment(\.accessibilityReduceTransparency) private var transparency
-
-    func body(content: Content) -> some View {
-        content
-            .environment(\.reducesMotion, motion)
-            .environment(\.reducesTransparency, transparency)
-    }
-}
-
-extension View {
-    /// Puts the device's own reduce-motion and reduce-transparency settings
-    /// where the app reads them. Applied once, at the root of everything drawn.
-    public func readingAssistiveSettings() -> some View {
-        modifier(AssistiveSettings())
     }
 }

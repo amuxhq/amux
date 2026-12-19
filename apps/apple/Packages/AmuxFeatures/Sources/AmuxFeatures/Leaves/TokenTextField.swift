@@ -4,7 +4,6 @@ import AmuxCore
 import AmuxDesign
 import AmuxValues
 import AmuxWords
-import SwiftUI
 import UIKit
 
 /// A chip in the field as what is drawn over it reads it: where it stands
@@ -46,74 +45,87 @@ public final class DraftFieldHandle {
     func remove(at index: Int) {
         view?.remove(at: index)
     }
+
+    func bind(_ view: DraftTextView) {
+        self.view = view
+    }
+}
+
+/// Transparent overlay over a composer text view that exposes each attachment
+/// chip (`chat.attachment`) and its expanded 44×44 remove button
+/// (`chat.attachment.remove`) to VoiceOver and touch targets while letting all
+/// other touches pass through to the text view below.
+@MainActor
+final class DraftChipOverlayView: UIView {
+    var onRemove: ((Int) -> Void)?
+    private var chips: [DraftChipPlace] = []
+    private var removeButtons: [AmuxButton] = []
+    private let design: Design
+
+    init(design: Design = .app) {
+        self.design = design
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+        backgroundColor = .clear
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+    func update(chips: [DraftChipPlace]) {
+        guard chips != self.chips else { return }
+        self.chips = chips
+        for subview in subviews { subview.removeFromSuperview() }
+        removeButtons.removeAll(keepingCapacity: true)
+        for chip in chips {
+            let marker = UIView(frame: chip.frame)
+            marker.backgroundColor = .clear
+            marker.isUserInteractionEnabled = false
+            marker.isAccessibilityElement = true
+            marker.accessibilityIdentifier = "chat.attachment"
+            marker.accessibilityLabel = chip.label
+            marker.setAmuxReport("chat.attachment", label: chip.label)
+            addSubview(marker)
+
+            let removeBtn = AmuxButton(
+                identifier: "chat.attachment.remove",
+                label: String(localized: "Remove \(chip.label)"),
+                style: .control,
+                design: design
+            )
+            removeBtn.translatesAutoresizingMaskIntoConstraints = true
+            removeBtn.frame = chip.cross
+            removeBtn.setAmuxReport("chat.attachment.remove", label: String(localized: "Remove"))
+            let index = chip.at
+            removeBtn.onTap = { [weak self] in self?.onRemove?(index) }
+            addSubview(removeBtn)
+            removeButtons.append(removeBtn)
+        }
+    }
+
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        for button in removeButtons {
+            let converted = button.convert(point, from: self)
+            if button.point(inside: converted, with: event) {
+                return button
+            }
+        }
+        return nil
+    }
 }
 
 /// The composer's field: words with their attachments standing among them
 /// as chips, where each was put, its markdown shown as it will read. It
 /// grows with what it holds up to `lines`, then scrolls, keeping the caret
 /// in view.
-///
-/// A UIKit text view: SwiftUI's editor takes no chips among its words, does
-/// not say where its caret is when a photo is picked, and gives no way to
-/// make putting a chip in its own undo step.
-struct TokenTextField: UIViewRepresentable {
-    let surface: any DraftSurface
-    /// The message as it was when the composer last drew, so the field is
-    /// updated and measured again when it changes.
-    let message: Draft
-    let placeholder: String
-    let lines: ClosedRange<Int>
-    let handle: DraftFieldHandle
-    let design: Design
-    let typeSize: DynamicTypeSize
-    @Binding var focused: Bool
-    /// What the driving door and VoiceOver's rotor know the field by.
-    var identifier = "chat.field"
-    /// Where the chips stand now, for what is drawn over them.
-    var chipsMoved: ([DraftChipPlace]) -> Void = { _ in }
-
-    func makeUIView(context: Context) -> DraftTextView { DraftTextView() }
-
-    func makeCoordinator() -> Focus { Focus() }
-
-    /// Whether the composer last asked for the keys or gave them up, so the
-    /// field acts on its change of mind and not on every drawing: a tap in
-    /// the field takes the keys before the composer has heard of it.
-    final class Focus {
-        var wanted: Bool?
-    }
-
-    func updateUIView(_ view: DraftTextView, context: Context) {
-        view.style(design: design, typeSize: typeSize)
-        view.placeholder = placeholder
-        view.accessibilityIdentifier = identifier
-        view.chipsMoved = chipsMoved
-        let binding = $focused
-        let focus = context.coordinator
-        view.focusChanged = { has in
-            // Told once the keys have moved: they may move while the
-            // composer is being drawn.
-            DispatchQueue.main.async { if binding.wrappedValue != has { binding.wrappedValue = has } }
-        }
-        handle.view = view
-        view.show(surface)
-        if focus.wanted != focused {
-            focus.wanted = focused
-            view.wantsFocus = focused
-        }
-    }
-
-    func sizeThatFits(_ proposal: ProposedViewSize, uiView: DraftTextView, context: Context) -> CGSize? {
-        guard let width = proposal.width, width.isFinite, width > 0 else { return nil }
-        return CGSize(width: width, height: uiView.height(forWidth: width, lines: lines))
-    }
-}
-
-/// The text view a ``TokenTextField`` is made of.
 @MainActor
 final class DraftTextView: UITextView, UITextViewDelegate {
     var chipsMoved: ([DraftChipPlace]) -> Void = { _ in }
     var focusChanged: (Bool) -> Void = { _ in }
+    var heightChanged: (() -> Void)?
+    var lines: ClosedRange<Int> = 1...8 {
+        didSet { if lines != oldValue { setNeedsLayout(); invalidateIntrinsicContentSize() } }
+    }
     var placeholder = "" {
         didSet {
             guard placeholder != oldValue else { return }
@@ -123,11 +135,6 @@ final class DraftTextView: UITextView, UITextViewDelegate {
     }
     /// Whether the composer wants the keys here: taken once the field is in
     /// a window, and given up when it no longer does.
-    ///
-    /// Acted on after the composer has drawn: giving the keys up asks every
-    /// view up the chain whether it takes them, and SwiftUI's hosting view
-    /// answers by updating the very graph that is drawing the composer,
-    /// which then never finishes.
     var wantsFocus = false {
         didSet { DispatchQueue.main.async { [weak self] in self?.takeFocus() } }
     }
@@ -144,10 +151,10 @@ final class DraftTextView: UITextView, UITextViewDelegate {
     private let manager = NSLayoutManager()
     private let container = NSTextContainer(size: CGSize(width: 100, height: CGFloat.greatestFiniteMagnitude))
     private let placeholderLabel = UILabel()
-    private var styled: (design: String, size: DynamicTypeSize)?
+    private var styled: (design: String, category: UIContentSizeCategory)?
     private var plain: [NSAttributedString.Key: Any] = [:]
     private var design = Design.app
-    private var typeSize = DynamicTypeSize.large
+    private var contentSizeCategory: UIContentSizeCategory = .large
     private var chipStyle: ChipStyle?
     /// The caret is brought into view at the next layout: the words or the
     /// field's height changed. Not at every layout, which a scroll also is.
@@ -161,7 +168,8 @@ final class DraftTextView: UITextView, UITextViewDelegate {
         weak var from: (any DraftSurface)?
     }
 
-    init() {
+    init(design: Design = .app) {
+        self.design = design
         container.lineFragmentPadding = 0
         container.widthTracksTextView = true
         manager.addTextContainer(container)
@@ -188,8 +196,12 @@ final class DraftTextView: UITextView, UITextViewDelegate {
         crossTap.view = self
         tap.delegate = crossTap
         addGestureRecognizer(tap)
-        style(design: .app, typeSize: .large)
-        registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (self: Self, _) in
+        style(design: design, category: traitCollection.preferredContentSizeCategory)
+        registerForTraitChanges([
+            UITraitUserInterfaceStyle.self,
+            UITraitPreferredContentSizeCategory.self,
+        ]) { (self: Self, _) in
+            self.style(design: self.design, category: self.traitCollection.preferredContentSizeCategory)
             self.manager.invalidateDisplay(forCharacterRange: NSRange(location: 0, length: self.words.length))
         }
     }
@@ -266,6 +278,8 @@ final class DraftTextView: UITextView, UITextViewDelegate {
     private func resized() {
         placeholderLabel.isHidden = words.length > 0
         reveal = true
+        invalidateIntrinsicContentSize()
+        heightChanged?()
         setNeedsLayout()
     }
 
@@ -279,12 +293,14 @@ final class DraftTextView: UITextView, UITextViewDelegate {
     // MARK: - Its look
 
     /// Sets the words in `design`'s faces at the reader's text size.
-    func style(design: Design, typeSize: DynamicTypeSize) {
-        guard styled.map({ $0.design != design.name || $0.size != typeSize }) ?? true else { return }
-        styled = (design.name, typeSize)
+    func style(design: Design, category: UIContentSizeCategory? = nil) {
+        let resolvedCategory = category ?? traitCollection.preferredContentSizeCategory
+        guard styled.map({ $0.design != design.name || $0.category != resolvedCategory }) ?? true else { return }
+        styled = (design.name, resolvedCategory)
         self.design = design
-        self.typeSize = typeSize
-        let font = design.uiFont(.body, at: typeSize)
+        self.contentSizeCategory = resolvedCategory
+        let traits = UITraitCollection(preferredContentSizeCategory: resolvedCategory)
+        let font = design.uiFont(.body, traits: traits)
         let paragraph = NSMutableParagraphStyle()
         paragraph.lineSpacing = 3
         plain = [.font: font, .foregroundColor: design.ink.uiColor, .paragraphStyle: paragraph]
@@ -300,15 +316,13 @@ final class DraftTextView: UITextView, UITextViewDelegate {
             show(surface)
         }
         typingAttributes = plain
+        invalidateIntrinsicContentSize()
+        heightChanged?()
         setNeedsLayout()
     }
 
     /// The words' markdown shown as it will read: only styles, over the
     /// characters as typed (`draftRuns`, the reading every client shares).
-    ///
-    /// Only characters whose style changed are touched: any attribute set
-    /// has the text laid out again from there, and setting the whole of a
-    /// long message's on every key had each key lay out all of it.
     private func restyle() {
         var at = 0
         words.beginEditing()
@@ -348,13 +362,13 @@ final class DraftTextView: UITextView, UITextViewDelegate {
             out[.foregroundColor] = design.inkMuted.uiColor
         }
         let weight: UIFont.Weight = ink.bold ? .semibold : .regular
+        let traits = UITraitCollection(preferredContentSizeCategory: contentSizeCategory)
         if ink.code {
             // A step under the words, as the chat draws inline code.
             out[.font] = design.uiCode(
-                beside: .body, traits: UITraitCollection(preferredContentSizeCategory: Design.category(typeSize)),
-                weight: weight, italic: ink.italic)
+                beside: .body, traits: traits, weight: weight, italic: ink.italic)
         } else if ink.bold || ink.italic {
-            out[.font] = design.uiFont(.body, at: typeSize, weight: weight, italic: ink.italic)
+            out[.font] = design.uiFont(.body, traits: traits, weight: weight, italic: ink.italic)
         }
         return out
     }
@@ -366,12 +380,15 @@ final class DraftTextView: UITextView, UITextViewDelegate {
         return font.lineHeight + 3
     }
 
+    override var intrinsicContentSize: CGSize {
+        let width = bounds.width > 1 ? bounds.width : 300
+        return CGSize(width: UIView.noIntrinsicMetric, height: height(forWidth: width, lines: lines))
+    }
+
     /// How tall the field stands at `width`: its words, from the fewest of
     /// `lines` to the most.
     func height(forWidth width: CGFloat, lines: ClosedRange<Int>) -> CGFloat {
         let inner = max(1, width - textContainerInset.left - textContainerInset.right)
-        // Laid out at the width asked about, which the field's frame is yet
-        // to take; it follows its frame again when it does.
         if abs(container.size.width - inner) > 0.25 {
             container.size = CGSize(width: inner, height: .greatestFiniteMagnitude)
         }
@@ -380,8 +397,8 @@ final class DraftTextView: UITextView, UITextViewDelegate {
             manager.usedRect(for: container).maxY,
             manager.extraLineFragmentTextContainer === container ? manager.extraLineFragmentRect.maxY : 0)
         let line = lineHeight
-        let words = min(max(used, line * CGFloat(lines.lowerBound)), line * CGFloat(lines.upperBound))
-        return ceil(words + textContainerInset.top + textContainerInset.bottom)
+        let clamped = min(max(used, line * CGFloat(lines.lowerBound)), line * CGFloat(lines.upperBound))
+        return ceil(clamped + textContainerInset.top + textContainerInset.bottom)
     }
 
     private var lastHeight: CGFloat = 0
@@ -455,6 +472,12 @@ final class DraftTextView: UITextView, UITextViewDelegate {
         }
         guard places != shownChips else { return }
         shownChips = places
+        accessibilityCustomActions = places.map { place in
+            UIAccessibilityCustomAction(name: String(localized: "Remove \(place.label)")) { [weak self] _ in
+                self?.remove(at: place.at)
+                return true
+            }
+        }
         let told = chipsMoved
         DispatchQueue.main.async { told(places) }
     }

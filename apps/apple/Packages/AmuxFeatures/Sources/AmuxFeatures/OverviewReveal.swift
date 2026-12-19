@@ -2,7 +2,7 @@ import AmuxCore
 import AmuxDesign
 import AmuxValues
 import AmuxWords
-import SwiftUI
+import UIKit
 
 /// How far the overview has come in over the chat, from the right: none
 /// while the chat is all there is, all of it once it is open, and between
@@ -35,7 +35,7 @@ struct OverviewReveal: Equatable {
 /// How much of the overview is on the screen at this moment, the steps of an
 /// animation among them, which the state it is animating to does not say.
 final class OverviewPlace {
-    fileprivate(set) var shown: CGFloat = 0
+    var shown: CGFloat = 0
 }
 
 /// When the overview leans in on its own to show it is there. It is a
@@ -67,77 +67,6 @@ struct OverviewLesson {
     }
 }
 
-/// The card, its tab and the dimmed chat behind them, laid out for how much
-/// of the card shows. Animating `shown` draws it at every step between, so
-/// the tab rides on the card's edge however the card is moving, and the card
-/// is not built at all while none of it shows.
-struct OverviewLayer<Card: View, Tab: View>: View, Animatable {
-    /// How much of the card's width, and its inset, is in view.
-    var shown: CGFloat
-    let whole: CGFloat
-    /// Open, and so taking every touch: while it only leans in, or is on its
-    /// way out, the chat under it still answers.
-    let open: Bool
-    /// Told how much shows, at every step drawn.
-    let place: OverviewPlace
-    let cardWidth: CGFloat
-    /// How far above the card's foot the tab rests: over the reply box.
-    let tabHeight: CGFloat
-    let close: () -> Void
-    /// Takes the open card away under a finger anywhere over it or the chat
-    /// it dims.
-    let dismiss: CardSwipe
-    @ViewBuilder let card: Card
-    @ViewBuilder let tab: Tab
-    @State private var cardHeight: CGFloat = 0
-
-    static var inset: CGFloat { 12 }
-    static var foot: CGFloat { 10 }
-
-    nonisolated var animatableData: CGFloat {
-        get { shown }
-        set { shown = newValue }
-    }
-
-    var body: some View {
-        let _ = (place.shown = shown)
-        ZStack(alignment: .bottomTrailing) {
-            if shown > 0 {
-                ZStack(alignment: .bottomTrailing) {
-                    Color.black.opacity(Glass.scrim * shown / whole)
-                        .ignoresSafeArea()
-                        .onTapGesture(perform: close)
-                        .accessibilityHidden(true)
-                    card
-                        .frame(width: cardWidth)
-                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { cardHeight = $0 }
-                        .padding(.trailing, Self.inset)
-                        .padding(.bottom, Self.foot)
-                        .offset(x: whole - shown)
-                }
-                .background { if open { BackSwipeHeld() } }
-                .allowsHitTesting(open)
-                .gesture(dismiss)
-                .transition(.identity)
-            }
-            tab
-                .padding(.bottom, tabFoot)
-                // Half a point over the card's edge, so the two outlines meet
-                // as one.
-                .offset(x: -max(0, shown - 0.5))
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
-    }
-
-    /// The tab stays on the card's straight edge even beside a card shorter
-    /// than what stands at the chat's foot.
-    private var tabFoot: CGFloat {
-        guard shown > 0, cardHeight > 0 else { return tabHeight }
-        let most = Self.foot + max(0, cardHeight - OverviewTab.height - 26)
-        return tabHeight + (min(tabHeight, most) - tabHeight) * min(1, shown / 60)
-    }
-}
-
 /// The overview's edge, showing while something is live in the chat: a tab
 /// on the right edge of the screen, over the reply box, that a finger pulls
 /// the card in by. It says what is live as it arrives, then shrinks to a
@@ -146,85 +75,456 @@ struct OverviewLayer<Card: View, Tab: View>: View, Animatable {
 ///
 /// It takes the accent only when the person's turn has come in one of the
 /// agent's subagents, and keeps it at rest.
-struct OverviewTab: View {
-    @Environment(\.design) private var design
-    let work: LiveWork
-    /// Shrunk to the handle, its words put away.
-    let slim: Bool
-    /// On the card's edge, rather than the screen's.
-    let riding: Bool
-    @State private var wordsWidth: CGFloat = 0
-
+final class OverviewTabView: AmuxView, UIGestureRecognizerDelegate {
     static let height: CGFloat = 40
     static let handle: CGFloat = 15
 
-    var body: some View {
-        let ink = work.needsYou ? design.onAccent.color : design.ink.color
-        let fill = work.needsYou ? design.accent.color : design.raised.color
-        HStack(spacing: 7) {
-            Icon(work.icon, size: 16)
-                .foregroundStyle(work.needsYou ? design.onAccent.color : design.inkMuted.color)
-            Text(verbatim: work.words)
-                .designFont(.detail, design)
-                .fontWeight(.medium)
-                .monospacedDigit()
-                .foregroundStyle(ink)
-                .lineLimit(1)
-                // A long name gives way before what it is the name of.
-                .truncationMode(.middle)
+    var onTap: (@MainActor () -> Void)?
+    var onPanChanged: (@MainActor (CGFloat) -> Void)?
+    var onPanEnded: (@MainActor (CGFloat, CGFloat) -> Void)?
+
+    private let haloLayer = CAShapeLayer()
+    private let fillLayer = CAShapeLayer()
+    private let strokeLayer = CAShapeLayer()
+    private let clipMask = CAShapeLayer()
+    private let contentClip = UIView()
+    private let handleCapsule = UIView()
+    private let iconView: AmuxIconView
+    private let wordsLabel: AmuxLabel
+    private let wordsReportView = UIView()
+
+    private var work: LiveWork?
+    private var slim: Bool = true
+    private var riding: Bool = false
+    private var wordsWidth: CGFloat = OverviewTabView.handle
+
+    override init(design: Design = .app, frame: CGRect = .zero) {
+        self.iconView = AmuxIconView(.info, size: 16, fixed: false, tint: design.inkMuted.uiColor)
+        self.wordsLabel = AmuxLabel(
+            "", role: .detail, ink: design.ink, weight: .medium, monospacedDigits: true, lines: 1, design: design)
+        super.init(design: design, frame: frame)
+        translatesAutoresizingMaskIntoConstraints = true
+        backgroundColor = .clear
+        maximumContentSizeCategory = .extraExtraLarge
+
+        haloLayer.fillColor = nil
+        haloLayer.lineWidth = 5
+        layer.addSublayer(haloLayer)
+
+        layer.addSublayer(fillLayer)
+
+        strokeLayer.fillColor = nil
+        layer.addSublayer(strokeLayer)
+
+        contentClip.backgroundColor = .clear
+        contentClip.isUserInteractionEnabled = false
+        contentClip.layer.mask = clipMask
+        addSubview(contentClip)
+
+        handleCapsule.layer.cornerRadius = 1.5
+        handleCapsule.isUserInteractionEnabled = false
+        contentClip.addSubview(handleCapsule)
+
+        iconView.translatesAutoresizingMaskIntoConstraints = true
+        iconView.isUserInteractionEnabled = false
+        contentClip.addSubview(iconView)
+
+        wordsLabel.translatesAutoresizingMaskIntoConstraints = true
+        wordsLabel.lineBreakMode = .byTruncatingMiddle
+        wordsLabel.isUserInteractionEnabled = false
+        wordsLabel.maximumContentSizeCategory = .extraExtraLarge
+        contentClip.addSubview(wordsLabel)
+
+        wordsReportView.isHidden = false
+        wordsReportView.isUserInteractionEnabled = false
+        wordsReportView.backgroundColor = .clear
+        addSubview(wordsReportView)
+
+        isAccessibilityElement = true
+        accessibilityTraits = [.button]
+        accessibilityIdentifier = "chat.tab"
+        accessibilityLabel = String(localized: "Overview")
+
+        let tap = UITapGestureRecognizer(target: self, action: #selector(handleTap))
+        addGestureRecognizer(tap)
+
+        let pan = UIPanGestureRecognizer(target: self, action: #selector(handlePan(_:)))
+        pan.delegate = self
+        addGestureRecognizer(pan)
+    }
+
+    var targetWidth: CGFloat {
+        slim ? Self.handle : max(wordsWidth, Self.handle)
+    }
+
+    func update(work: LiveWork, slim: Bool, riding: Bool) {
+        let changed = self.work != work || self.slim != slim || self.riding != riding
+        self.work = work
+        self.slim = slim
+        self.riding = riding
+
+        iconView.icon = work.icon
+        wordsLabel.text = work.words
+        accessibilityValue = work.words
+        if !slim {
+            wordsReportView.setAmuxReport("chat.tab.words", label: work.words)
+        } else {
+            wordsReportView.amuxReport = nil
         }
-        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
-        .padding(.leading, 22)
-        .padding(.trailing, 13)
-        .modifier(Capped(width: 250))
-        // At its own width however narrow the handle it is drawn in.
-        .fixedSize(horizontal: true, vertical: false)
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { wordsWidth = $0 }
-        .opacity(slim ? 0 : 1)
-        .frame(width: slim ? Self.handle : max(wordsWidth, Self.handle), height: Self.height, alignment: .leading)
-        .overlay(alignment: .leading) {
-            Capsule()
-                .fill(work.needsYou ? design.onAccent.color.opacity(0.65) : design.inkFaint.color.opacity(0.75))
-                .frame(width: 3, height: 16)
-                .padding(.leading, 6)
+
+        // Measure the full width of the tab with words capped at 250 pt.
+        let iconSide: CGFloat = 16
+        let measured = wordsLabel.sizeThatFits(CGSize(width: 250 - 22 - 13 - iconSide - 7, height: Self.height))
+        wordsWidth = min(250, ceil(22 + iconSide + 7 + measured.width + 13))
+
+        applyAppearance()
+        if changed { setNeedsLayout() }
+    }
+
+    override func applyAppearance() {
+        super.applyAppearance()
+        guard let work else { return }
+        let needsYou = work.needsYou
+        let fillColor = (needsYou ? design.accent : design.raised).uiColor.resolvedColor(with: traitCollection)
+        let groundColor = design.ground.uiColor.resolvedColor(with: traitCollection)
+        let hairlineColor = design.hairline.uiColor.resolvedColor(with: traitCollection)
+
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        haloLayer.isHidden = riding
+        haloLayer.strokeColor = groundColor.cgColor
+        fillLayer.fillColor = fillColor.cgColor
+        strokeLayer.isHidden = needsYou
+        strokeLayer.strokeColor = hairlineColor.cgColor
+        strokeLayer.lineWidth = 2 * design.metrics.hairline
+        CATransaction.commit()
+
+        handleCapsule.backgroundColor = needsYou
+            ? design.onAccent.uiColor.withAlphaComponent(0.65)
+            : design.inkFaint.uiColor.withAlphaComponent(0.75)
+        iconView.tintColor = (needsYou ? design.onAccent : design.inkMuted).uiColor
+        wordsLabel.textColor = (needsYou ? design.onAccent : design.ink).uiColor
+        iconView.alpha = slim ? 0 : 1
+        wordsLabel.alpha = slim ? 0 : 1
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let rect = bounds
+        let closedPath = Self.outlinePath(in: rect, closed: true).cgPath
+        let openPath = Self.outlinePath(in: rect, closed: false).cgPath
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        haloLayer.frame = rect
+        haloLayer.path = closedPath
+        fillLayer.frame = rect
+        fillLayer.path = closedPath
+        strokeLayer.frame = rect
+        strokeLayer.path = openPath
+        clipMask.frame = rect
+        clipMask.path = closedPath
+        CATransaction.commit()
+
+        contentClip.frame = rect
+        wordsReportView.frame = rect
+        handleCapsule.frame = CGRect(x: 6, y: (rect.height - 16) / 2, width: 3, height: 16)
+        let iconSide: CGFloat = 16
+        iconView.frame = CGRect(x: 22, y: (rect.height - iconSide) / 2, width: iconSide, height: iconSide)
+        let labelX = iconView.frame.maxX + 7
+        let labelW = max(0, wordsWidth - labelX - 13)
+        let labelH = ceil(wordsLabel.font.lineHeight)
+        wordsLabel.frame = CGRect(x: labelX, y: (rect.height - labelH) / 2, width: labelW, height: labelH)
+    }
+
+    /// Expanded touch target reaching left 29 pt, top 16 pt, bottom 8 pt so a
+    /// finger finds the slim handle cleanly.
+    private var expandedHitRect: CGRect {
+        CGRect(
+            x: bounds.minX - 29,
+            y: bounds.minY - 16,
+            width: bounds.width + 29,
+            height: bounds.height + 24
+        )
+    }
+
+    override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+        expandedHitRect.contains(point)
+    }
+
+    override var accessibilityFrame: CGRect {
+        get {
+            guard window != nil else { return super.accessibilityFrame }
+            return UIAccessibility.convertToScreenCoordinates(expandedHitRect, in: self)
         }
-        .clipShape(TabOutline(closed: true))
-        .background {
-            let outline = TabOutline(closed: true)
-            ZStack {
-                // A ring of the ground keeps the tab apart from words it
-                // stands over, without a shadow to blur its edge.
-                if !riding { outline.stroke(design.ground.color, lineWidth: 5) }
-                outline.fill(fill)
-                if !work.needsYou {
-                    TabOutline(closed: false)
-                        .stroke(design.hairline.color, lineWidth: 2 * design.metrics.hairline)
-                        .clipShape(outline)
-                }
-            }
+        set { super.accessibilityFrame = newValue }
+    }
+
+    override func accessibilityActivate() -> Bool {
+        onTap?()
+        return true
+    }
+
+    @objc private func handleTap() {
+        onTap?()
+    }
+
+    @objc private func handlePan(_ recognizer: UIPanGestureRecognizer) {
+        let translation = recognizer.translation(in: superview ?? self)
+        let velocity = recognizer.velocity(in: superview ?? self)
+        let inward = -translation.x
+        let inwardVelocity = -velocity.x
+        switch recognizer.state {
+        case .began, .changed:
+            onPanChanged?(inward)
+        case .ended, .cancelled:
+            onPanEnded?(inward, inwardVelocity)
+        default:
+            break
         }
     }
-}
 
-/// The tab's outline: round on its leading corners, and open at the
-/// trailing edge where it joins the card or the screen's side.
-private struct TabOutline: Shape {
-    let closed: Bool
+    override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        guard let pan = gestureRecognizer as? UIPanGestureRecognizer else { return true }
+        let v = pan.velocity(in: superview ?? self)
+        return abs(v.x) > abs(v.y) && v.x < 0
+    }
 
-    func path(in rect: CGRect) -> Path {
+    private static func outlinePath(in rect: CGRect, closed: Bool) -> UIBezierPath {
         let radius = min(13, rect.height / 2)
-        var path = Path()
+        let path = UIBezierPath()
         path.move(to: CGPoint(x: rect.maxX, y: rect.minY))
         path.addLine(to: CGPoint(x: rect.minX + radius, y: rect.minY))
         path.addArc(
-            center: CGPoint(x: rect.minX + radius, y: rect.minY + radius), radius: radius,
-            startAngle: .degrees(-90), endAngle: .degrees(180), clockwise: true)
+            withCenter: CGPoint(x: rect.minX + radius, y: rect.minY + radius),
+            radius: radius, startAngle: -.pi / 2, endAngle: .pi, clockwise: false)
         path.addLine(to: CGPoint(x: rect.minX, y: rect.maxY - radius))
         path.addArc(
-            center: CGPoint(x: rect.minX + radius, y: rect.maxY - radius), radius: radius,
-            startAngle: .degrees(180), endAngle: .degrees(90), clockwise: true)
+            withCenter: CGPoint(x: rect.minX + radius, y: rect.maxY - radius),
+            radius: radius, startAngle: .pi, endAngle: .pi / 2, clockwise: false)
         path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
-        if closed { path.closeSubpath() }
+        if closed { path.close() }
         return path
+    }
+}
+
+/// Pure UIKit drawer overlay hosting the dimming scrim, the `OverviewCardView`
+/// sliding in from the right, and the `OverviewTabView` riding its edge.
+final class OverviewDrawerView: AmuxView, UIGestureRecognizerDelegate {
+    static var inset: CGFloat { 12 }
+    static var foot: CGFloat { 10 }
+
+    let place = OverviewPlace()
+    let tabView: OverviewTabView
+    var onClose: (@MainActor () -> Void)?
+    var onDismissPanChanged: (@MainActor (CGFloat) -> Void)?
+    var onDismissPanEnded: (@MainActor (CGFloat, CGFloat) -> Void)?
+
+    private let scrimView = UIControl()
+    private let cardHolder = UIView()
+    private var cardView: UIView?
+    private var dismissPan: UIPanGestureRecognizer!
+
+    private var shown: CGFloat = 0
+    private var whole: CGFloat = 358
+    private var isOpen: Bool = false
+    private var cardWidth: CGFloat = 346
+    private var tabHeight: CGFloat = 80
+    private var tabHidden: Bool = true
+
+    override init(design: Design = .app, frame: CGRect = .zero) {
+        self.tabView = OverviewTabView(design: design)
+        super.init(design: design, frame: frame)
+        translatesAutoresizingMaskIntoConstraints = false
+        backgroundColor = .clear
+
+        scrimView.backgroundColor = .black
+        scrimView.alpha = 0
+        scrimView.isAccessibilityElement = false
+        scrimView.addAction(UIAction { [weak self] _ in
+            self?.onClose?()
+        }, for: .touchUpInside)
+        addSubview(scrimView)
+
+        cardHolder.backgroundColor = .clear
+        cardHolder.isHidden = true
+        addSubview(cardHolder)
+
+        addSubview(tabView)
+        tabView.isHidden = true
+
+        dismissPan = UIPanGestureRecognizer(target: self, action: #selector(handleDismissPan(_:)))
+        dismissPan.delegate = self
+        addGestureRecognizer(dismissPan)
+    }
+
+    func setCard(_ view: UIView?) {
+        guard cardView !== view else { return }
+        cardView?.removeFromSuperview()
+        cardView = view
+        if let view {
+            view.translatesAutoresizingMaskIntoConstraints = true
+            cardHolder.addSubview(view)
+            setNeedsLayout()
+        }
+    }
+
+    /// Reads the visual `shown` offset currently on screen (including mid-animation)
+    /// so a finger picking up a leaning card takes it from where it actually is.
+    var liveShown: CGFloat {
+        if let presentation = cardHolder.layer.presentation(), !cardHolder.isHidden {
+            let offsetX = presentation.frame.minX - (bounds.width - Self.inset - cardWidth)
+            return min(max(whole - offsetX, 0), whole)
+        }
+        return place.shown
+    }
+
+    func update(
+        shown: CGFloat,
+        whole: CGFloat,
+        open: Bool,
+        cardWidth: CGFloat,
+        tabHeight: CGFloat,
+        live: LiveWork?,
+        tabVisible: Bool,
+        tabSlim: Bool,
+        animated: Bool,
+        duration: TimeInterval = 0.3,
+        damping: CGFloat = 0.92
+    ) {
+        self.whole = max(1, whole)
+        self.isOpen = open
+        self.cardWidth = cardWidth
+        self.tabHeight = tabHeight
+        self.shown = min(max(shown, 0), self.whole)
+        self.place.shown = self.shown
+
+        let showTab = tabVisible && live != nil
+        self.tabHidden = !showTab
+        if let live, showTab {
+            tabView.isHidden = false
+            tabView.update(work: live, slim: tabSlim, riding: self.shown > 0)
+        } else {
+            tabView.isHidden = true
+        }
+
+        cardHolder.accessibilityViewIsModal = open
+        cardHolder.accessibilityElementsHidden = !open
+        scrimView.isUserInteractionEnabled = open
+        cardHolder.isUserInteractionEnabled = open
+        dismissPan.isEnabled = open
+
+        let shouldShowCard = self.shown > 0
+        if shouldShowCard {
+            cardHolder.isHidden = false
+        }
+
+        let applyLayout = {
+            self.positionSubviews()
+        }
+        let finish: (Bool) -> Void = { _ in
+            if self.shown <= 0 {
+                self.cardHolder.isHidden = true
+            }
+        }
+
+        if animated && !AmuxEnvironment.current.motionDisabled {
+            UIView.animate(
+                withDuration: duration,
+                delay: 0,
+                usingSpringWithDamping: damping,
+                initialSpringVelocity: 0,
+                options: [.allowUserInteraction, .beginFromCurrentState],
+                animations: applyLayout,
+                completion: finish
+            )
+        } else {
+            applyLayout()
+            finish(true)
+        }
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        positionSubviews()
+    }
+
+    private func positionSubviews() {
+        let w = bounds.width
+        let h = bounds.height
+        guard w > 0, h > 0 else { return }
+
+        scrimView.frame = bounds
+        scrimView.alpha = whole > 0 ? Glass.scrim * (shown / whole) : 0
+
+        let bottomSafe = safeAreaInsets.bottom
+        let maxCardHeight = max(0, h - safeAreaInsets.top - bottomSafe - 18)
+        var cardHeight: CGFloat = 0
+        if let cardView {
+            let fitted = cardView.systemLayoutSizeFitting(
+                CGSize(width: cardWidth, height: maxCardHeight),
+                withHorizontalFittingPriority: .required,
+                verticalFittingPriority: .fittingSizeLevel
+            )
+            cardHeight = min(maxCardHeight, max(44, fitted.height))
+            let cardX = w - Self.inset - cardWidth + (whole - shown)
+            let cardY = h - bottomSafe - Self.foot - cardHeight
+            cardHolder.frame = CGRect(x: cardX, y: cardY, width: cardWidth, height: cardHeight)
+            cardView.frame = cardHolder.bounds
+        }
+
+        let tabW = tabView.targetWidth
+        let tabH = OverviewTabView.height
+        let foot = tabFoot(cardHeight: cardHeight)
+        let tabX = w - tabW - max(0, shown - 0.5)
+        let tabY = h - bottomSafe - foot - tabH
+        tabView.frame = CGRect(x: tabX, y: tabY, width: tabW, height: tabH)
+    }
+
+    /// The tab stays on the card's straight edge even beside a card shorter
+    /// than what stands at the chat's foot.
+    private func tabFoot(cardHeight: CGFloat) -> CGFloat {
+        guard shown > 0, cardHeight > 0 else { return tabHeight }
+        let most = Self.foot + max(0, cardHeight - OverviewTabView.height - 26)
+        return tabHeight + (min(tabHeight, most) - tabHeight) * min(1, shown / 60)
+    }
+
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        if !tabView.isHidden {
+            let inTab = tabView.convert(point, from: self)
+            if tabView.point(inside: inTab, with: event) {
+                return tabView.hitTest(inTab, with: event) ?? tabView
+            }
+        }
+        guard isOpen else { return nil }
+        return super.hitTest(point, with: event)
+    }
+
+    override func accessibilityPerformEscape() -> Bool {
+        guard isOpen else { return false }
+        onClose?()
+        return true
+    }
+
+    @objc private func handleDismissPan(_ recognizer: UIPanGestureRecognizer) {
+        let translation = recognizer.translation(in: self)
+        let velocity = recognizer.velocity(in: self)
+        // Outward swipe is positive x; pass negative inward delta to match OverviewReveal.
+        let inwardDelta = -translation.x
+        let inwardVelocity = -velocity.x
+        switch recognizer.state {
+        case .began, .changed:
+            onDismissPanChanged?(inwardDelta)
+        case .ended, .cancelled:
+            onDismissPanEnded?(inwardDelta, inwardVelocity)
+        default:
+            break
+        }
+    }
+
+    override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        guard gestureRecognizer === dismissPan else { return true }
+        guard isOpen else { return false }
+        let v = dismissPan.velocity(in: self)
+        return abs(v.x) > abs(v.y) && v.x > 0
     }
 }

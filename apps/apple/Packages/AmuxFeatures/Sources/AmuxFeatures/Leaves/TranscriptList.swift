@@ -4,75 +4,7 @@ import AmuxFeed
 import AmuxMirror
 import AmuxValues
 import AmuxWords
-import SwiftUI
 import UIKit
-
-/// The chat's rows: a collection view that lays out only the rows in view,
-/// keeps the reader's place when rows land above them, and keeps the bottom
-/// while they follow the newest row.
-struct TranscriptList: View {
-    @Environment(\.design) private var design
-    @Environment(\.phone) private var phone
-    @Environment(\.photographed) private var photographed
-    @Environment(\.photographedAt) private var photographedAt
-    @Environment(\.reducesMotion) private var reducesMotion
-    @Environment(\.reducesTransparency) private var reducesTransparency
-    @Environment(\.reportsIdentifiedElements) private var reportsElements
-    @Environment(\.reportedIdentifierPrefix) private var reportedPrefix
-    @Environment(\.reportsIdentifiedElementGeometry) private var reportsGeometry
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @Environment(\.codeHighlighting) private var codeHighlighting
-    @Environment(\.chatHost) private var chatHost
-    @State private var reported = ReportedElements()
-    let chat: ChatMirror
-    /// What stands above the oldest row.
-    let notices: [FeedNotice]
-    /// This client's prompts on their way, after the newest row.
-    var landings: [FeedLanding] = []
-    /// Why the agent failed, once it has.
-    var ended: String?
-    /// Opens the chat of an agent a row's call started.
-    var openAgent: @MainActor (AgentKey) -> Void = { _ in }
-    /// Opens a file a row names.
-    var openFile: @MainActor (FileLink) -> Void = { _ in }
-    /// Opens a web link a row holds, and the menu's preview of one.
-    var links = WebLinks()
-
-    var body: some View {
-        let feed = chat.parts.feed
-        let activity = feed.activity.map(Activity.init)
-        let live = feed.live
-        let agents = feed.agents
-        let openedAgents: [[UInt8]: OpenedAgent] = agents.agents.isEmpty
-            ? [:] : Dictionary(uniqueKeysWithValues: agents.agents.map { ($0.agent.agent, $0) })
-        let groupStates: [String: GroupState] = agents.groups.isEmpty
-            ? [:] : Dictionary(uniqueKeysWithValues: agents.groups.map { ($0.first, $0.state) })
-        let attachmentRevision = chat.parts.bytes.count { $0.status == .ready }
-        let standing = (activity != nil && live == nil) || ended != nil
-        GeometryReader { proxy in
-            ListView(
-                chat: chat, phone: phone,
-                notices: notices, landings: landings, standing: standing,
-                environment: CellEnvironment(
-                    design: design, photographed: photographed, reducesMotion: reducesMotion,
-                    reducesTransparency: reducesTransparency,
-                    reportsElements: reportsElements, reportedPrefix: reportedPrefix,
-                    reportsGeometry: reportsGeometry, dynamicTypeSize: dynamicTypeSize,
-                    codeHighlighting: codeHighlighting, chatHost: chatHost,
-                    photographedAt: photographedAt),
-                revision: chat.revision, orderRevision: chat.orderRevision,
-                attachmentRevision: attachmentRevision,
-                toNewest: Int(feed.toNewest),
-                openedAgents: openedAgents, groupStates: groupStates,
-                activity: activity, live: live, ended: ended,
-                subagents: agents.live, insets: proxy.safeAreaInsets,
-                reported: reported, openAgent: openAgent, openFile: openFile,
-                links: links)
-            .ignoresSafeArea()
-        }
-        .preference(key: IdentifiedElements.self, value: reported.elements)
-    }
-}
 
 /// One thing the list draws.
 enum ListItem: Hashable {
@@ -85,26 +17,16 @@ enum ListItem: Hashable {
     case landing(String)
 }
 
-/// The environment the screen's rows read, carried into each hosted cell.
+/// The environment the screen's rows read, carried into each native cell.
 struct CellEnvironment: Equatable {
     var design: Design
     var photographed: Bool
     var reducesMotion: Bool
     var reducesTransparency: Bool
-    var reportsElements: Bool
-    var reportedPrefix: String?
-    var reportsGeometry: Bool
-    var dynamicTypeSize: DynamicTypeSize
+    var contentSizeCategory: UIContentSizeCategory
     var codeHighlighting: CodeHighlighting
     var chatHost: String
     var photographedAt: Date? = nil
-}
-
-/// What the native cells declare, in row order, for the driving door.
-@MainActor
-@Observable
-final class ReportedElements {
-    var elements: [IdentifiedElement] = []
 }
 
 /// Adapts a `ChatMirror` and `PhoneDoing` for native UIKit transcript cells
@@ -113,19 +35,22 @@ final class ReportedElements {
 final class CorePhoneChat: IOSFeedContext {
     private(set) var chat: ChatMirror
     private(set) var phone: PhoneDoing
+    private(set) var attachments: AttachmentAccess?
     /// The turn line last opened or closed, held where it is on screen until
     /// the reader moves the list.
     private(set) var heldRow: String?
     private var placed: (revision: Int, ids: [String], at: [String: Int])?
     private var fetched: Set<[UInt8]> = []
 
-    init(chat: ChatMirror, phone: PhoneDoing) {
+    init(chat: ChatMirror, phone: PhoneDoing, attachments: AttachmentAccess? = nil) {
         self.chat = chat
         self.phone = phone
+        self.attachments = attachments
     }
 
-    func bind(_ next: ChatMirror, phone: PhoneDoing) {
+    func bind(_ next: ChatMirror, phone: PhoneDoing, attachments: AttachmentAccess? = nil) {
         self.phone = phone
+        self.attachments = attachments
         if chat !== next {
             if chat.id != next.id {
                 heldRow = nil
@@ -189,7 +114,7 @@ final class CorePhoneChat: IOSFeedContext {
     }
 
     func bytes(of blob: BlobRef) -> Data? {
-        if let data = phone.blob(blob.hash) { return data }
+        if let data = attachments?.bytes(blob) ?? phone.blob(blob.hash) { return data }
         if fetched.insert(blob.hash).inserted,
            !chat.parts.bytes.contains(where: { $0.key == blob.hash })
         {
@@ -199,15 +124,26 @@ final class CorePhoneChat: IOSFeedContext {
     }
 
     func fetchFailed(of blob: BlobRef) -> Bool {
+        if let attachments { return attachments.failed(blob) }
         guard let entry = chat.parts.bytes.first(where: { $0.key == blob.hash }) else { return false }
         if case .failed = entry.status { return true }
         return false
     }
 
-    func open(attachment: BlobRef) { send(.open(attachment)) }
+    func open(attachment: BlobRef) {
+        if let attachments {
+            attachments.open(attachment)
+        } else {
+            send(.open(attachment))
+        }
+    }
 
     func open(round sent: SentReviewRef, text: String) {
-        phone.act(.review(chat.id, .openRound(sent: sent, text: text)))
+        if let attachments {
+            attachments.openRound(sent, text)
+        } else {
+            phone.act(.review(chat.id, .openRound(sent: sent, text: text)))
+        }
     }
 
     var takesReplies: Bool { chat.composerStatic.field != nil }
@@ -253,51 +189,6 @@ extension Activity {
     }
 }
 
-private struct ListView: UIViewRepresentable {
-    let chat: ChatMirror
-    let phone: PhoneDoing
-    let notices: [FeedNotice]
-    let landings: [FeedLanding]
-    let standing: Bool
-    let environment: CellEnvironment
-    let revision: Int
-    let orderRevision: Int
-    let attachmentRevision: Int
-    let toNewest: Int
-    let openedAgents: [[UInt8]: OpenedAgent]
-    let groupStates: [String: GroupState]
-    let activity: Activity?
-    let live: LiveRow?
-    let ended: String?
-    let subagents: GroupState
-    let insets: EdgeInsets
-    let reported: ReportedElements
-    let openAgent: @MainActor (AgentKey) -> Void
-    let openFile: @MainActor (FileLink) -> Void
-    let links: WebLinks
-
-    func makeCoordinator() -> FeedCoordinator {
-        FeedCoordinator(chat: chat, phone: phone, environment: environment, reported: reported)
-    }
-
-    func makeUIView(context: Context) -> FeedView {
-        context.coordinator.view
-    }
-
-    func updateUIView(_ view: FeedView, context: Context) {
-        context.coordinator.openAgent = openAgent
-        view.openFile = openFile
-        view.links = links
-        context.coordinator.update(
-            chat: chat, phone: phone,
-            notices: notices, landings: landings, standing: standing, environment: environment,
-            revision: revision, orderRevision: orderRevision,
-            attachmentRevision: attachmentRevision, toNewest: toNewest,
-            openedAgents: openedAgents, groupStates: groupStates,
-            activity: activity, live: live, ended: ended, subagents: subagents, insets: insets)
-    }
-}
-
 /// The scroll view, keeping the reader's place in every layout pass.
 final class FeedView: UICollectionView, IOSFileOpening {
     /// Opens a file a row names.
@@ -315,7 +206,6 @@ final class FeedView: UICollectionView, IOSFileOpening {
     /// The reader's row before the cells are placed, and putting it back.
     var hold: (() -> FeedCoordinator.Held?)?
     var restore: ((FeedCoordinator.Held) -> Void)?
-    var laidOut: (() -> Void)?
 
     override var safeAreaInsets: UIEdgeInsets { .zero }
 
@@ -328,7 +218,6 @@ final class FeedView: UICollectionView, IOSFileOpening {
         let held = keepsBottom ? nil : hold?()
         settle(keepingBottom: keepsBottom, holding: held)
         super.layoutSubviews()
-        laidOut?()
     }
 
     private func settle(keepingBottom: Bool, holding held: FeedCoordinator.Held?) {
@@ -515,7 +404,6 @@ final class FeedCoordinator: NSObject, UICollectionViewDelegate {
     let feed: CorePhoneChat
     let view: FeedView
     var openAgent: @MainActor (AgentKey) -> Void = { _ in }
-    private let reported: ReportedElements
     private var dataSource: UICollectionViewDiffableDataSource<Int, ListItem>!
     private var items: [ListItem] = []
     private var notices: [String: FeedNotice] = [:]
@@ -531,7 +419,7 @@ final class FeedCoordinator: NSObject, UICollectionViewDelegate {
     private var attachmentRevision = 0
     private var joins: [String: RailJoin] = [:]
     private var drawnJoins: [String: RailJoin] = [:]
-    private var insets: EdgeInsets?
+    private var insets: UIEdgeInsets?
     private let layout = FeedLayout()
     private var theme: IOSFeedTheme
     private var scratchCells: [IOSFeedCellKind: IOSFeedCell] = [:]
@@ -543,13 +431,16 @@ final class FeedCoordinator: NSObject, UICollectionViewDelegate {
     private var ended: String?
     private var subagents: GroupState = .empty
     private var live: LiveRow?
-    private var stale = false
 
-    init(chat: ChatMirror, phone: PhoneDoing, environment: CellEnvironment, reported: ReportedElements) {
-        self.feed = CorePhoneChat(chat: chat, phone: phone)
+    init(
+        chat: ChatMirror,
+        phone: PhoneDoing,
+        environment: CellEnvironment,
+        attachments: AttachmentAccess? = nil
+    ) {
+        self.feed = CorePhoneChat(chat: chat, phone: phone, attachments: attachments)
         self.environment = environment
-        self.reported = reported
-        self.theme = IOSFeedTheme.of(design: environment.design, dynamicTypeSize: environment.dynamicTypeSize)
+        self.theme = IOSFeedTheme.of(design: environment.design, contentSizeCategory: environment.contentSizeCategory)
         self.measured = MeasuredRows.forChat(chat.id)
         view = FeedView(frame: .zero, collectionViewLayout: layout)
         super.init()
@@ -567,7 +458,6 @@ final class FeedCoordinator: NSObject, UICollectionViewDelegate {
         view.following = { [feed] in feed.following }
         view.hold = { [weak self] in self?.hold() }
         view.restore = { [weak self] in self?.restore($0) }
-        view.laidOut = { [weak self] in self?.publishIfStale() }
 
         let proseReg = UICollectionView.CellRegistration<IOSProseCell, ListItem> { [weak self] cell, _, item in
             self?.configureCell(cell, for: item)
@@ -624,7 +514,6 @@ final class FeedCoordinator: NSObject, UICollectionViewDelegate {
         if case .row(let id) = item { drawnJoins[id] = join(of: id) }
         cell.backgroundConfiguration = .clear()
         applyContent(to: cell, for: item)
-        if environment.reportsElements { stale = true }
     }
 
     private func applyContent(to cell: IOSFeedCell, for item: ListItem) {
@@ -746,15 +635,16 @@ final class FeedCoordinator: NSObject, UICollectionViewDelegate {
 
     func update(
         chat: ChatMirror, phone: PhoneDoing,
+        attachments: AttachmentAccess? = nil,
         notices: [FeedNotice], landings: [FeedLanding] = [], standing: Bool = false,
         environment: CellEnvironment, revision: Int, orderRevision: Int,
         attachmentRevision: Int, toNewest: Int,
         openedAgents: [[UInt8]: OpenedAgent] = [:], groupStates: [String: GroupState] = [:],
         activity: Activity? = nil, live: LiveRow? = nil, ended: String? = nil,
-        subagents: GroupState = .empty, insets: EdgeInsets
+        subagents: GroupState = .empty, insets: UIEdgeInsets
     ) {
         let switched = feed.chat.id != chat.id
-        feed.bind(chat, phone: phone)
+        feed.bind(chat, phone: phone, attachments: attachments)
         if switched {
             measured = MeasuredRows.forChat(chat.id)
             self.revision = nil
@@ -805,11 +695,10 @@ final class FeedCoordinator: NSObject, UICollectionViewDelegate {
         var remeasure = false
         if environment != self.environment {
             self.environment = environment
-            self.theme = IOSFeedTheme.of(design: environment.design, dynamicTypeSize: environment.dynamicTypeSize)
+            self.theme = IOSFeedTheme.of(design: environment.design, contentSizeCategory: environment.contentSizeCategory)
             reconfigure = self.items
             layout.forgetAll()
             remeasure = true
-            if environment.reportsElements { stale = true }
         }
         if !notices.isEmpty || !self.notices.isEmpty {
             let byId = Dictionary(uniqueKeysWithValues: notices.map { ($0.id, $0) })
@@ -1105,7 +994,6 @@ final class FeedCoordinator: NSObject, UICollectionViewDelegate {
     // MARK: - Where the reader is
 
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
-        stale = true
         if let atNewest = FeedFollowing.moved(
             aboveBottom: view.aboveBottom, readerMoving: view.readerMoving, listMoving: moving || view.pinning)
         {
@@ -1138,47 +1026,6 @@ final class FeedCoordinator: NSObject, UICollectionViewDelegate {
         let inset = view.adjustedContentInset
         let fits = view.contentSize.height + inset.top + inset.bottom <= view.bounds.height
         if FeedFollowing.asksOlder(nearOldest: true, following: feed.following, fits: fits) { feed.reachedTop() }
-    }
-
-    func collectionView(
-        _ collectionView: UICollectionView, didEndDisplaying cell: UICollectionViewCell,
-        forItemAt path: IndexPath
-    ) {
-        if environment.reportsElements { stale = true }
-    }
-
-    // MARK: - What the cells declare
-
-    private func publishIfStale() {
-        guard stale else { return }
-        stale = false
-        publish()
-    }
-
-    private func publish() {
-        guard environment.reportsElements else {
-            if !reported.elements.isEmpty { reported.elements = [] }
-            return
-        }
-        var visibleByItem: [ListItem: IOSFeedCell] = [:]
-        for path in view.indexPathsForVisibleItems {
-            if let item = dataSource.itemIdentifier(for: path),
-               let cell = view.cellForItem(at: path) as? IOSFeedCell,
-               cell.window != nil
-            {
-                visibleByItem[item] = cell
-            }
-        }
-        var all: [IdentifiedElement] = []
-        for item in items {
-            guard let cell = visibleByItem[item] else { continue }
-            cell.layoutIfNeeded()
-            cell.collectReportedElements(
-                prefix: environment.reportedPrefix,
-                includeGeometry: environment.reportsGeometry,
-                into: &all)
-        }
-        if reported.elements != all { reported.elements = all }
     }
 }
 

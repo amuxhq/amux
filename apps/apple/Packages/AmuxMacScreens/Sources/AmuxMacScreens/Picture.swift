@@ -1,30 +1,88 @@
 import AmuxValues
-import SwiftUI
+import AppKit
 
-/// The account's picture, or its initial while there is none.
-struct Picture: View {
-    let profile: ProfileView?
-    var size: CGFloat = 28
+/// An account's circular picture, or its rounded initial while there is none.
+final class ProfilePictureView: MacView {
+    private let imageView = NSImageView()
+    private let initialLabel = NSTextField(labelWithString: "?")
+    private var size: CGFloat
+    private var loadedURL: URL?
+    private var loadTask: Task<Void, Never>?
 
-    var body: some View {
-        AsyncImage(url: profile.flatMap { URL(string: $0.account.picture) }) { image in
-            image.resizable().scaledToFill()
-        } placeholder: {
-            Text(initial)
-                .font(.system(size: size * 0.42, weight: .semibold, design: .rounded))
-                .foregroundStyle(.primary)
-                // Rounded capitals centred by their line sit high.
-                .offset(y: size * 0.04)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Palette.raised)
+    init(url: String = "", name: String = "?", size: CGFloat = 28) {
+        self.size = size
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+        constrainSize(width: size, height: size)
+        layer?.cornerRadius = size / 2
+        layer?.masksToBounds = true
+        layer?.borderWidth = 1
+
+        initialLabel.translatesAutoresizingMaskIntoConstraints = false
+        initialLabel.alignment = .center
+        initialLabel.textColor = Palette.nsText
+        let baseFont = NSFont.systemFont(ofSize: size * 0.42, weight: .semibold)
+        if let rounded = baseFont.fontDescriptor.withDesign(.rounded) {
+            initialLabel.font = NSFont(descriptor: rounded, size: size * 0.42) ?? baseFont
+        } else {
+            initialLabel.font = baseFont
         }
-        .frame(width: size, height: size)
-        .clipShape(Circle())
-        .overlay(Circle().strokeBorder(Palette.line))
+        addSubview(initialLabel)
+        NSLayoutConstraint.activate([
+            initialLabel.centerXAnchor.constraint(equalTo: centerXAnchor),
+            initialLabel.centerYAnchor.constraint(equalTo: centerYAnchor, constant: size * 0.04),
+        ])
+
+        imageView.translatesAutoresizingMaskIntoConstraints = false
+        imageView.imageScaling = .scaleProportionallyUpOrDown
+        imageView.isHidden = true
+        addPinnedSubview(imageView)
+
+        applyAppearance()
+        update(url: url, name: name)
     }
 
-    private var initial: String {
-        profile.map { String(Words.profileName($0).prefix(1)).uppercased() } ?? "?"
+    convenience init(profile: ProfileView?, size: CGFloat = 28) {
+        let name = profile.map(Words.profileName) ?? "?"
+        let url = profile?.account.picture ?? ""
+        self.init(url: url, name: name, size: size)
+    }
+
+    isolated deinit {
+        loadTask?.cancel()
+    }
+
+    func update(profile: ProfileView?) {
+        update(url: profile?.account.picture ?? "", name: profile.map(Words.profileName) ?? "?")
+    }
+
+    func update(url urlString: String, name: String) {
+        let initial = name.isEmpty ? "?" : String(name.prefix(1)).uppercased()
+        initialLabel.stringValue = initial
+
+        let url = urlString.isEmpty ? nil : URL(string: urlString)
+        guard url != loadedURL else { return }
+        loadedURL = url
+        loadTask?.cancel()
+        loadTask = nil
+        imageView.image = nil
+        imageView.isHidden = true
+
+        guard let url else { return }
+        loadTask = Task { [weak self] in
+            guard let (data, _) = try? await URLSession.shared.data(from: url),
+                  !Task.isCancelled,
+                  let image = NSImage(data: data)
+            else { return }
+            self?.imageView.image = image
+            self?.imageView.isHidden = false
+        }
+    }
+
+    override func applyAppearance() {
+        super.applyAppearance()
+        layer?.backgroundColor = resolvedCGColor(Palette.nsRaised)
+        layer?.borderColor = resolvedCGColor(Palette.nsLine)
     }
 }
 

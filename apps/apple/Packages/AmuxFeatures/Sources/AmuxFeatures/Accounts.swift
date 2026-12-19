@@ -3,7 +3,7 @@ import AmuxDesign
 import AmuxMirror
 import AmuxValues
 import AmuxWords
-import SwiftUI
+import UIKit
 
 extension ProfileLine {
     /// Whether this profile is signed in to an account.
@@ -40,149 +40,6 @@ extension ProfileLine {
     }
 }
 
-/// One account, as a row.
-///
-/// The second line is what this phone actually knows: how many machines the
-/// account reaches where there is a connection to have counted them, that it
-/// is signed out where it is, and the address otherwise. Nothing here is
-/// inferred — an account nobody has connected to says its own name and no more.
-struct AccountRow: View {
-    @Environment(\.design) private var design
-    @Environment(\.phone) private var phone
-    let line: ProfileLine
-
-    var body: some View {
-        let selected = line.inFront
-        let signedIn = line.isSignedIn
-        let signingIn = line.signingIn
-        let name = line.displayName
-        let subtitle = line.subtitleLine
-        Button {
-            // Signing back in is already under way: a second press would
-            // only be refused, and a row dimmed to say so cannot be read.
-            guard !signingIn else { return }
-            if signedIn {
-                phone.press(line.switch)
-            } else {
-                phone.press(line.signIn)
-            }
-        } label: {
-            HStack(spacing: 12) {
-                InitialsDisc(name: name, pictureURL: line.pictureURL, signedIn: signedIn, filled: selected)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(name)
-                        .designFont(.body, design)
-                        .foregroundStyle(signedIn ? design.ink.color : design.inkMuted.color)
-                        .lineLimit(1)
-                    Text(subtitle)
-                        .designFont(.caption, design)
-                        .foregroundStyle(design.inkFaint.color)
-                        .lineLimit(1)
-                }
-                Spacer(minLength: 8)
-                trailing
-            }
-            .padding(.vertical, 11)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.amuxRow)
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(selected ? [.isSelected] : [])
-        .identified(
-            "account.\(line.email)",
-            label: "\(name), \(subtitle)",
-            value: signingIn ? "signing in"
-                : selected ? "selected" : signedIn ? "signed in" : "signed out",
-            enabled: !signingIn)
-    }
-
-    @ViewBuilder
-    private var trailing: some View {
-        if line.signingIn {
-            SigningIn(font: .caption)
-        } else if line.inFront {
-            Icon(.check, size: 17)
-                .foregroundStyle(design.accent.color)
-                .accessibilityHidden(true)
-        } else if !line.isSignedIn {
-            Text("Sign In")
-                .designFont(.caption, design)
-                .foregroundStyle(design.accent.color)
-        } else if let waiting = line.seen?.needYou, waiting > 0 {
-            // Only ever drawn from a count something actually reported. An
-            // account this phone has no connection to says nothing here.
-            Text("\(waiting)")
-                .designFont(.monoSmall, design)
-                .foregroundStyle(design.onAccent.color)
-                .padding(.horizontal, 7)
-                .padding(.vertical, 2)
-                .background(Capsule().fill(design.accent.color))
-                .accessibilityLabel("\(waiting) need you")
-                // Named in its own right: the row's own name carries what the
-                // row says about the account, and the number is a fact about
-                // somewhere else that changes while the row does not.
-                .identified(
-                    "account.\(line.email).waiting",
-                    label: "\(waiting) need you", value: "\(waiting)")
-        }
-    }
-}
-
-/// What an account is recognised by before its name is read: its profile
-/// picture where it has one, and two letters until that arrives or where it
-/// has none.
-struct InitialsDisc: View {
-    @Environment(\.design) private var design
-    let name: String
-    let pictureURL: URL?
-    let signedIn: Bool
-    let filled: Bool
-    var size: CGFloat = 30
-
-    var body: some View {
-        Text(Self.initials(of: name))
-            .font(.system(size: size * 0.36, weight: .semibold))
-            .foregroundStyle(filled ? design.onAccent.color : design.inkMuted.color)
-            .frame(width: size, height: size)
-            .background(Circle().fill(filled ? design.accent.color : design.sunken.color))
-            .overlay { AccountPicture(url: pictureURL, size: size) }
-            .opacity(signedIn ? 1 : 0.5)
-            .accessibilityHidden(true)
-    }
-
-    /// Two letters, because one is not enough to tell two accounts apart at a
-    /// glance and three stops reading as a monogram. A name of two words gives
-    /// one letter from each; a single word gives its first two.
-    static func initials(of name: String) -> String {
-        let words = name.split(separator: " ").prefix(2)
-        guard let first = words.first else { return "?" }
-        let letters = words.count > 1
-            ? words.compactMap(\.first).map(String.init).joined()
-            : String(first.prefix(2))
-        return letters.uppercased()
-    }
-}
-
-/// An account's profile picture as a circle, drawn over whatever stands in
-/// for it: nothing at all until it has loaded, or where it fails to.
-struct AccountPicture: View {
-    let url: URL?
-    let size: CGFloat
-
-    var body: some View {
-        if let url {
-            AsyncImage(url: url) { phase in
-                if let image = phase.image {
-                    image.resizable().scaledToFill()
-                }
-            }
-            .frame(width: size, height: size)
-            .clipShape(Circle())
-            .accessibilityHidden(true)
-        }
-    }
-}
-
 /// You: the accounts this phone knows, what the one on screen has, and the
 /// things that belong to the phone rather than to any account.
 ///
@@ -191,176 +48,278 @@ struct AccountPicture: View {
 /// "something is wrong" is one intent with two exits, and an account's own
 /// actions sit under the list of accounts because they are that list's
 /// selected row continued.
-public struct YouScreen: View {
-    @Environment(\.design) private var design
-    @Environment(\.phone) private var phone
-    @Environment(\.openURL) private var openURL
-    private let accounts: AccountsView
-    private let offers: PhoneOffers
-    private let account: AmuxAppCore.AccountView?
-    private let settings: SettingsPage?
-    private let appearance: AppearanceView?
-    private let notifications: NotificationsView?
-    private let export: ExportView?
-    private let close: @MainActor () -> Void
-
+public final class YouScreenController: AmuxViewController {
     private static let supportURL = URL(string: "https://amux.sh/support")!
     private static let cloudHost = "amux.sh"
 
+    private struct Snapshot: Equatable {
+        let accounts: AccountsView?
+        let offers: PhoneOffers
+        let account: AmuxAppCore.AccountView?
+        let settings: SettingsPage?
+        let appearance: AppearanceView?
+        let notifications: NotificationsView?
+        let export: ExportView?
+    }
+
+    private let mirror: PhoneMirror
+    private let phone: PhoneDoing
+    private let close: @MainActor () -> Void
+
+    private let scrollView = UIScrollView()
+    private let contentStack = VStackView(spacing: 18)
+    private let placeholder: PagePlaceholderView
+    private var lastSnapshot: Snapshot?
+
     public init(
-        accounts: AccountsView,
-        offers: PhoneOffers,
-        account: AmuxAppCore.AccountView? = nil,
-        settings: SettingsPage? = nil,
-        appearance: AppearanceView? = nil,
-        notifications: NotificationsView? = nil,
-        export: ExportView? = nil,
-        close: @escaping @MainActor () -> Void = {}
+        mirror: PhoneMirror,
+        phone: PhoneDoing,
+        close: @escaping @MainActor () -> Void = {},
+        design: Design = .app
     ) {
-        self.accounts = accounts
-        self.offers = offers
-        self.account = account
-        self.settings = settings
-        self.appearance = appearance
-        self.notifications = notifications
-        self.export = export
+        self.mirror = mirror
+        self.phone = phone
         self.close = close
-    }
-
-    private var namedAccounts: [ProfileLine] {
-        accounts.accounts.filter(\.isNamed)
-    }
-
-    private var selectedAccount: ProfileLine? {
-        namedAccounts.first(where: \.inFront)
-    }
-
-    public var body: some View {
-        ZStack {
-            Ground()
-            ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
-                    accountList
-                    if let selected = selectedAccount { accountSection(selected) }
-                    if hasPhoneSection { phoneSection }
-                    helpSection
-                }
-                .padding(.horizontal, design.metrics.gutter)
-                .padding(.bottom, 34)
-            }
-        }
-        .navigationTitle("Settings")
-        .toolbarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                BarButton(.x, label: String(localized: "Close"), identifier: "you.close") {
-                    close()
-                }
-            }
-        }
-        // A screen is a container of the things on it, not a name for all of
-        // them: without this every row underneath answers to the screen's name.
-        .accessibilityElement(children: .contain)
-        .identified("you", value: selectedAccount?.email ?? "none")
-    }
-
-    private var accountList: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            SectionHead(title: "Accounts")
-            VStack(spacing: 0) {
-                ForEach(namedAccounts, id: \.profile) { line in
-                    AccountRow(line: line)
-                        .padding(.horizontal, 14)
-                        // On the row itself, because the account's own section
-                        // below is only ever the selected account's, and an
-                        // account signed out of is the one most likely to be
-                        // taken off a phone.
-                        .contextMenu {
-                            if line.remove.shown {
-                                Button(role: .destructive) { phone.press(line.remove) } label: {
-                                    Label("Remove from This Phone", icon: .circleMinus)
-                                }
-                                .disabled(line.remove.ready == nil)
-                            }
-                        }
-                        .accessibilityAction(named: "Remove from This Phone") {
-                            phone.press(line.remove)
-                        }
-                    rule(inset: 14)
-                }
-                if adding {
-                    signingInRow(namedAccounts.isEmpty ? "you.signIn" : "you.add")
-                } else if namedAccounts.isEmpty {
-                    signIn
-                } else if accounts.add.shown {
-                    Button { phone.press(accounts.add) } label: {
-                        HStack(spacing: 12) {
-                            Icon(.plus, size: 18)
-                                .frame(width: 30)
-                            Text("Add Account")
-                                .designFont(.body, design)
-                            Spacer(minLength: 0)
-                        }
-                        .foregroundStyle(design.accent.color)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 13)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.amuxRow)
-                    .disabled(accounts.add.ready == nil)
-                    .identified("you.add", label: "Add Account", enabled: accounts.add.ready != nil)
-                }
-            }
-            if namedAccounts.isEmpty {
-                // What an account adds, under the offer of one. Where the
-                // browser it opens is going is said by the system as it
-                // opens: iOS names amux.sh before anything is typed, and the
-                // browser shows its address above the page.
-                Text("With an account, this phone can reach your devices through the relay, and a subscription bought on \(Self.cloudHost) carries over.")
-                    .designFont(.caption, design)
-                    .foregroundStyle(design.inkFaint.color)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 14)
-                    .identified("you.signIn.caption")
-            }
+        self.placeholder = PagePlaceholderView(
+            .waiting(String(localized: "Loading settings")),
+            identifier: "settings",
+            design: design
+        )
+        super.init(design: design)
+        navigationItem.title = String(localized: "Settings")
+        navigationItem.largeTitleDisplayMode = .never
+        navigationItem.rightBarButtonItem = makeNavIconButton(
+            icon: .x,
+            identifier: "you.close",
+            label: String(localized: "Close"),
+            design: design
+        ) { [weak self] in
+            self?.close()
         }
     }
 
-    /// Whether a sign-in for an account this phone does not list yet is in
-    /// flight.
-    private var adding: Bool {
-        accounts.accounts.contains { $0.standing == .noAccount && $0.signingIn }
+    public override func viewDidLoad() {
+        super.viewDidLoad()
+        let ground = GroundView(design: design)
+        view.addPinnedSubview(ground)
+
+        scrollView.translatesAutoresizingMaskIntoConstraints = false
+        scrollView.alwaysBounceVertical = true
+        view.addPinnedSubview(scrollView)
+
+        scrollView.addSubview(contentStack)
+        NSLayoutConstraint.activate([
+            contentStack.topAnchor.constraint(equalTo: scrollView.contentLayoutGuide.topAnchor, constant: 8),
+            contentStack.bottomAnchor.constraint(equalTo: scrollView.contentLayoutGuide.bottomAnchor, constant: -34),
+            contentStack.leadingAnchor.constraint(
+                equalTo: scrollView.contentLayoutGuide.leadingAnchor, constant: design.metrics.gutter),
+            contentStack.trailingAnchor.constraint(
+                equalTo: scrollView.contentLayoutGuide.trailingAnchor, constant: -design.metrics.gutter),
+            contentStack.widthAnchor.constraint(
+                equalTo: scrollView.frameLayoutGuide.widthAnchor, constant: -(design.metrics.gutter * 2)),
+        ])
+
+        view.addPinnedSubview(placeholder)
+        view.isAccessibilityElement = false
+        setNeedsUpdateProperties()
+    }
+
+    public override func applyAppearance() {
+        super.applyAppearance()
+        if isViewLoaded, let lastSnapshot, let accounts = lastSnapshot.accounts {
+            render(lastSnapshot, accounts: accounts)
+        }
+    }
+
+    public override func updateProperties() {
+        super.updateProperties()
+        let pages = mirror.shared.pages
+        let snapshot = Snapshot(
+            accounts: pages.accounts,
+            offers: mirror.frame.offers,
+            account: pages.account,
+            settings: pages.settings,
+            appearance: pages.appearance,
+            notifications: pages.notifications,
+            export: pages.export
+        )
+        guard let accounts = snapshot.accounts else {
+            lastSnapshot = snapshot
+            placeholder.isHidden = false
+            scrollView.isHidden = true
+            view.accessibilityIdentifier = "settings"
+            view.accessibilityValue = "loading"
+            view.setAmuxReport("settings", value: "loading")
+            return
+        }
+        placeholder.isHidden = true
+        scrollView.isHidden = false
+        guard snapshot != lastSnapshot else { return }
+        lastSnapshot = snapshot
+        render(snapshot, accounts: accounts)
+    }
+
+    /// Presents a native `UIActivityViewController` for sharing an exported
+    /// diagnostics dump from this screen.
+    public func presentExportShareSheet(items: [Any], sourceView: UIView? = nil) {
+        let controller = UIActivityViewController(activityItems: items, applicationActivities: nil)
+        if let popover = controller.popoverPresentationController {
+            popover.sourceView = sourceView ?? view
+            popover.sourceRect = sourceView?.bounds ?? CGRect(
+                x: view.bounds.midX, y: view.bounds.midY, width: 1, height: 1)
+        }
+        present(controller, animated: !AmuxEnvironment.current.motionDisabled)
+    }
+
+    // MARK: - Rendering
+
+    private func render(_ snapshot: Snapshot, accounts: AccountsView) {
+        let namedAccounts = accounts.accounts.filter(\.isNamed)
+        let selectedAccount = namedAccounts.first(where: \.inFront)
+        let reportValue = selectedAccount?.email ?? "none"
+        view.accessibilityIdentifier = "you"
+        view.accessibilityValue = reportValue
+        view.setAmuxReport("you", value: reportValue)
+
+        for subview in contentStack.arrangedSubviews {
+            contentStack.removeArrangedSubview(subview)
+            subview.removeFromSuperview()
+        }
+
+        contentStack.addArrangedSubview(
+            makeAccountListSection(
+                accounts: accounts,
+                namedAccounts: namedAccounts,
+                account: snapshot.account
+            )
+        )
+        if let selected = selectedAccount {
+            contentStack.addArrangedSubview(makeAccountSection(selected))
+        }
+        if snapshot.appearance != nil || snapshot.settings != nil || snapshot.notifications != nil {
+            contentStack.addArrangedSubview(
+                makePhoneSection(
+                    appearance: snapshot.appearance,
+                    settings: snapshot.settings,
+                    notifications: snapshot.notifications
+                )
+            )
+        }
+        contentStack.addArrangedSubview(makeHelpSection(export: snapshot.export))
+    }
+
+    // MARK: - Accounts section
+
+    private func makeAccountListSection(
+        accounts: AccountsView,
+        namedAccounts: [ProfileLine],
+        account: AmuxAppCore.AccountView?
+    ) -> UIView {
+        let head = SectionHeadView(title: String(localized: "Accounts"), design: design)
+        let rows = VStackView(spacing: 0)
+
+        for line in namedAccounts {
+            let row = AccountRowView(line: line, phone: phone, design: design)
+            rows.addArrangedSubview(row)
+            rows.addArrangedSubview(makeRule(inset: 14))
+        }
+
+        let adding = accounts.accounts.contains { $0.standing == .noAccount && $0.signingIn }
             || (account?.signingIn != nil && !namedAccounts.contains(where: \.signingIn))
-    }
 
-    /// The first account, offered where the accounts would be. A phone with
-    /// nobody signed in is not a broken phone — it pairs and runs agents on
-    /// this network — so the caption under it says what an account adds
-    /// rather than what is missing. An account this phone remembers is signed
-    /// back into from its own row instead.
-    private var signIn: some View {
-        let offer = firstSignInOffer
-        return Button { phone.press(offer) } label: {
-            HStack(spacing: 12) {
-                Icon(.circleUser, size: 23)
-                    .foregroundStyle(design.accent.color)
-                    .frame(width: 30)
-                Text("Sign In")
-                    .designFont(.body, design)
-                    .foregroundStyle(design.accent.color)
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 13)
-            .contentShape(Rectangle())
+        if adding {
+            rows.addArrangedSubview(makeSigningInRow(namedAccounts.isEmpty ? "you.signIn" : "you.add"))
+        } else if namedAccounts.isEmpty {
+            rows.addArrangedSubview(makeSignInRow(accounts: accounts))
+        } else if accounts.add.shown {
+            rows.addArrangedSubview(makeAddAccountRow(offer: accounts.add))
         }
-        .buttonStyle(.amuxRow)
-        .disabled(offer.ready == nil)
-        .accessibilityElement(children: .combine)
-        .identified("you.signIn", label: "Sign In", enabled: offer.ready != nil)
+
+        var views: [UIView] = [head, rows]
+        if namedAccounts.isEmpty {
+            let caption = AmuxLabel(
+                String(
+                    localized:
+                        "With an account, this phone can reach your devices through the relay, and a subscription bought on \(Self.cloudHost) carries over."
+                ),
+                role: .caption,
+                ink: design.inkFaint,
+                design: design
+            )
+            caption.accessibilityIdentifier = "you.signIn.caption"
+            views.append(VStackView(
+                spacing: 0,
+                insets: UIEdgeInsets(top: 0, left: 14, bottom: 0, right: 14),
+                arrangedSubviews: [caption]
+            ))
+        }
+        return VStackView(spacing: 8, arrangedSubviews: views)
     }
 
-    private var firstSignInOffer: AmuxAppCore.Offer {
+    private func makeSignInRow(accounts: AccountsView) -> UIView {
+        let offer = firstSignInOffer(accounts: accounts)
+        let iconSlot = UIView()
+        iconSlot.translatesAutoresizingMaskIntoConstraints = false
+        iconSlot.constrainSize(width: 30)
+        let icon = AmuxIconView(.circleUser, size: 23, tint: design.accent.uiColor)
+        iconSlot.addSubview(icon)
+        icon.center(in: iconSlot)
+
+        let label = AmuxLabel(String(localized: "Sign In"), role: .body, ink: design.accent, design: design)
+        let inner = HStackView(
+            spacing: 12,
+            alignment: .center,
+            insets: UIEdgeInsets(top: 13, left: 14, bottom: 13, right: 14),
+            arrangedSubviews: [iconSlot, label, UIView()]
+        )
+        inner.constrainMinSize(height: 44)
+
+        let button = AmuxButton(
+            identifier: "you.signIn",
+            label: String(localized: "Sign In"),
+            style: .row(),
+            design: design,
+            content: inner
+        )
+        button.isEnabled = offer.ready != nil
+        button.onTap(owner: self) { vc in
+            vc.phone.press(offer)
+        }
+        return button
+    }
+
+    private func makeAddAccountRow(offer: AmuxAppCore.Offer) -> UIView {
+        let iconSlot = UIView()
+        iconSlot.translatesAutoresizingMaskIntoConstraints = false
+        iconSlot.constrainSize(width: 30)
+        let icon = AmuxIconView(.plus, size: 18, tint: design.accent.uiColor)
+        iconSlot.addSubview(icon)
+        icon.center(in: iconSlot)
+
+        let label = AmuxLabel(String(localized: "Add Account"), role: .body, ink: design.accent, design: design)
+        let inner = HStackView(
+            spacing: 12,
+            alignment: .center,
+            insets: UIEdgeInsets(top: 13, left: 14, bottom: 13, right: 14),
+            arrangedSubviews: [iconSlot, label, UIView()]
+        )
+        inner.constrainMinSize(height: 44)
+
+        let button = AmuxButton(
+            identifier: "you.add",
+            label: String(localized: "Add Account"),
+            style: .row(),
+            design: design,
+            content: inner
+        )
+        button.isEnabled = offer.ready != nil
+        button.onTap(owner: self) { vc in
+            vc.phone.press(offer)
+        }
+        return button
+    }
+
+    private func firstSignInOffer(accounts: AccountsView) -> AmuxAppCore.Offer {
         if let front = accounts.accounts.first(where: { $0.inFront && $0.signIn.shown }) {
             return front.signIn
         }
@@ -370,171 +329,240 @@ public struct YouScreen: View {
         return accounts.add
     }
 
-    /// Sign In or Add Account while the sign-in it started is under way: the
-    /// browser is up, or the account that came back is being kept. The row
-    /// says so in ink where its words were, and is not a button meanwhile —
-    /// a second press would only be refused, and a row dimmed to say "wait"
-    /// cannot be read.
-    private func signingInRow(_ identifier: String) -> some View {
-        HStack(spacing: 12) {
-            SigningIn.mark.frame(width: 30)
-            SigningIn.words(.body, design)
-            Spacer(minLength: 0)
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 13)
-        .accessibilityElement(children: .combine)
-        .identified(identifier, label: SigningIn.title, value: "signing in", enabled: false)
+    private func makeSigningInRow(_ identifier: String) -> UIView {
+        let markSlot = UIView()
+        markSlot.translatesAutoresizingMaskIntoConstraints = false
+        markSlot.constrainSize(width: 30)
+        let mark = StateMarkView(state: .working, design: design)
+        markSlot.addSubview(mark)
+        mark.center(in: markSlot)
+
+        let label = AmuxLabel(SigningIn.title, role: .body, ink: design.ink, design: design)
+        let row = HStackView(
+            spacing: 12,
+            alignment: .center,
+            insets: UIEdgeInsets(top: 13, left: 14, bottom: 13, right: 14),
+            arrangedSubviews: [markSlot, label, UIView()]
+        )
+        row.constrainMinSize(height: 44)
+        row.isAccessibilityElement = true
+        row.accessibilityIdentifier = identifier
+        row.accessibilityLabel = SigningIn.title
+        row.accessibilityValue = "signing in"
+        row.accessibilityTraits = [.notEnabled]
+        return row
     }
 
-    /// The selected account's own actions, under the list they continue.
-    private func accountSection(_ line: ProfileLine) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            SectionHead(title: line.displayName)
-            VStack(spacing: 0) {
-                // Headed by what it buys rather than by what it is called.
-                // A subscription is the only thing anybody pays amux for and
-                // the relay is the only thing it carries, so the row that
-                // reports one says which: an account with nothing bought is
-                // not an account with nothing working.
-                row(
-                    "Pro", value: line.proSummary, id: "subscription"
-                ) {
-                    phone.send(.open(.pro))
-                }
-                if line.signOut.shown {
-                    rule()
-                    action("Sign Out", id: "signOut", enabled: line.signOut.ready != nil) {
-                        phone.press(line.signOut)
-                    }
-                }
-                if line.remove.shown {
-                    rule()
-                    action("Remove from This Phone", id: "remove", enabled: line.remove.ready != nil) {
-                        phone.press(line.remove)
-                    }
-                }
-                if line.delete.shown {
-                    rule()
-                    // The one destructive thing on the page, in the colour this
-                    // app keeps for exactly that.
-                    action("Delete Account", id: "delete", danger: true, enabled: line.delete.ready != nil) {
-                        phone.press(line.delete)
-                    }
-                }
+    // MARK: - Selected account section
+
+    private func makeAccountSection(_ line: ProfileLine) -> UIView {
+        let head = SectionHeadView(title: line.displayName, design: design)
+        let rows = VStackView(spacing: 0)
+        rows.addArrangedSubview(
+            makePushRow(String(localized: "Pro"), value: line.proSummary, id: "subscription") { [weak self] in
+                self?.phone.send(.open(.pro))
             }
+        )
+        if line.signOut.shown {
+            rows.addArrangedSubview(makeRule(inset: 0))
+            rows.addArrangedSubview(
+                makeActionRow(
+                    String(localized: "Sign Out"),
+                    id: "signOut",
+                    enabled: line.signOut.ready != nil
+                ) { [weak self] in
+                    self?.phone.press(line.signOut)
+                }
+            )
         }
+        if line.remove.shown {
+            rows.addArrangedSubview(makeRule(inset: 0))
+            rows.addArrangedSubview(
+                makeActionRow(
+                    String(localized: "Remove from This Phone"),
+                    id: "remove",
+                    enabled: line.remove.ready != nil
+                ) { [weak self] in
+                    self?.phone.press(line.remove)
+                }
+            )
+        }
+        if line.delete.shown {
+            rows.addArrangedSubview(makeRule(inset: 0))
+            rows.addArrangedSubview(
+                makeActionRow(
+                    String(localized: "Delete Account"),
+                    id: "delete",
+                    danger: true,
+                    enabled: line.delete.ready != nil
+                ) { [weak self] in
+                    self?.phone.press(line.delete)
+                }
+            )
+        }
+        return VStackView(spacing: 8, arrangedSubviews: [head, rows])
     }
 
-    private var hasPhoneSection: Bool {
-        appearance != nil || settings != nil || notifications != nil
-    }
+    // MARK: - This phone section
 
-    private var phoneSection: some View {
+    private func makePhoneSection(
+        appearance: AppearanceView?,
+        settings: SettingsPage?,
+        notifications: NotificationsView?
+    ) -> UIView {
+        let head = SectionHeadView(title: String(localized: "This phone"), design: design)
+        let rows = VStackView(spacing: 0)
         let lines = settings?.settings
         let deviceName = lines?.name.words.text ?? ""
         let deviceFingerprint = settings?.deviceFingerprint ?? ""
-        return VStack(alignment: .leading, spacing: 8) {
-            SectionHead(title: "This phone")
-            VStack(spacing: 0) {
-                if let appearance {
-                    appearanceRow(appearance)
-                }
-                if let lines {
-                    if appearance != nil { rule(inset: 14) }
-                    shareUsageRow(lines.telemetry)
-                    rule(inset: 14)
-                    autoReportsRow(lines.autoReports)
-                }
-                if let notifications {
-                    if appearance != nil || lines != nil { rule(inset: 14) }
-                    notificationsRow(notifications)
-                }
-                if !deviceName.isEmpty {
-                    rule(inset: 14)
-                    FieldRow(label: String(localized: "Name"), value: deviceName, chevron: false)
-                        .accessibilityElement(children: .combine)
-                        .identified("you.name", label: String(localized: "Name"), value: deviceName)
-                }
-                if !deviceFingerprint.isEmpty {
-                    rule(inset: 14)
-                    fingerprint(deviceFingerprint)
-                }
-            }
+
+        if let appearance {
+            rows.addArrangedSubview(makeAppearanceRow(appearance))
         }
-    }
-
-    /// Appearance is the value, not a page holding it: three words, and the
-    /// screen changes under your thumb.
-    private func appearanceRow(_ appearance: AppearanceView) -> some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 12) {
-                appearanceLabel
-                Spacer(minLength: 8)
-                appearanceChoices(appearance)
-            }
-            VStack(alignment: .leading, spacing: 8) {
-                appearanceLabel
-                appearanceChoices(appearance)
-            }
-            VStack(alignment: .leading, spacing: 8) {
-                appearanceLabel
-                VStack(alignment: .leading, spacing: 4) {
-                    appearanceButton("Light", .light, in: appearance)
-                    appearanceButton("Dark", .dark, in: appearance)
-                    appearanceButton("System", .system, in: appearance)
+        if let lines {
+            if appearance != nil { rows.addArrangedSubview(makeRule(inset: 14)) }
+            rows.addArrangedSubview(
+                makeSwitchRow(
+                    title: String(localized: "Share Usage"),
+                    caption: String(localized: "Counts and choices. Never your chats, code, or file names."),
+                    spoken: String(localized: "Share Usage, Counts and choices. Never your chats, code, or file names."),
+                    line: lines.telemetry,
+                    id: "you.shareUsage"
+                )
+            )
+            rows.addArrangedSubview(makeRule(inset: 14))
+            rows.addArrangedSubview(
+                makeSwitchRow(
+                    title: String(localized: "Send Automatic Reports"),
+                    caption: String(
+                        localized: "When amux catches its own bug or quits. Never your chats, code, or file names."),
+                    spoken: String(
+                        localized:
+                            "Send Automatic Reports, When amux catches its own bug or quits. Never your chats, code, or file names."
+                    ),
+                    line: lines.autoReports,
+                    id: "you.autoReports"
+                )
+            )
+        }
+        if let notifications {
+            if appearance != nil || lines != nil { rows.addArrangedSubview(makeRule(inset: 14)) }
+            rows.addArrangedSubview(
+                makePushRow(
+                    String(localized: "Notifications"),
+                    value: notifications.notifying == .allowed ? String(localized: "On") : String(localized: "Off"),
+                    id: "notifications"
+                ) { [weak self] in
+                    if notifications.turnOn.ready != nil {
+                        self?.phone.press(notifications.turnOn)
+                    }
                 }
-            }
+            )
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 14)
-        .padding(.vertical, 9)
-        .accessibilityElement(children: .contain)
-        .identified("you.appearance", value: Self.appearanceKey(appearance.wearing))
-    }
-
-    private var appearanceLabel: some View {
-        Text("Appearance")
-            .designFont(.body, design)
-            .foregroundStyle(design.ink.color)
-            .fixedSize()
-    }
-
-    private func appearanceChoices(_ appearance: AppearanceView) -> some View {
-        HStack(spacing: 0) {
-            appearanceButton("Light", .light, in: appearance)
-            appearanceButton("Dark", .dark, in: appearance)
-            appearanceButton("System", .system, in: appearance)
+        if !deviceName.isEmpty {
+            rows.addArrangedSubview(makeRule(inset: 14))
+            let nameRow = SettingsFieldRow(
+                label: String(localized: "Name"),
+                value: deviceName,
+                chevron: false,
+                design: design
+            )
+            nameRow.isAccessibilityElement = true
+            nameRow.accessibilityIdentifier = "you.name"
+            nameRow.accessibilityLabel = String(localized: "Name")
+            nameRow.accessibilityValue = deviceName
+            rows.addArrangedSubview(nameRow)
         }
-        .padding(2)
-        .background(Capsule().fill(design.sunken.color))
+        if !deviceFingerprint.isEmpty {
+            rows.addArrangedSubview(makeRule(inset: 14))
+            rows.addArrangedSubview(makeFingerprintRow(deviceFingerprint))
+        }
+
+        return VStackView(spacing: 8, arrangedSubviews: [head, rows])
     }
 
-    private func appearanceButton(
+    private func makeAppearanceRow(_ appearance: AppearanceView) -> UIView {
+        let accessible = traitCollection.preferredContentSizeCategory.isAccessibilityCategory
+        let label = AmuxLabel(String(localized: "Appearance"), role: .body, ink: design.ink, design: design)
+        label.setContentCompressionResistancePriority(.required, for: .horizontal)
+
+        let buttons: [UIView] = [
+            makeAppearanceButton(String(localized: "Light"), .light, in: appearance),
+            makeAppearanceButton(String(localized: "Dark"), .dark, in: appearance),
+            makeAppearanceButton(String(localized: "System"), .system, in: appearance),
+        ]
+
+        let container: UIView
+        if accessible {
+            let buttonStack = VStackView(spacing: 4, alignment: .leading, arrangedSubviews: buttons)
+            container = VStackView(
+                spacing: 8,
+                alignment: .leading,
+                insets: UIEdgeInsets(top: 9, left: 14, bottom: 9, right: 14),
+                arrangedSubviews: [label, buttonStack]
+            )
+        } else {
+            let pill = UIView()
+            pill.translatesAutoresizingMaskIntoConstraints = false
+            pill.backgroundColor = design.sunken.uiColor
+            pill.layer.cornerRadius = 16
+            pill.layer.cornerCurve = .continuous
+            let choicesRow = HStackView(spacing: 0, alignment: .center, arrangedSubviews: buttons)
+            pill.addPinnedSubview(choicesRow, inset: 2)
+
+            let spacer = UIView()
+            spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
+            container = HStackView(
+                spacing: 12,
+                alignment: .center,
+                insets: UIEdgeInsets(top: 9, left: 14, bottom: 9, right: 14),
+                arrangedSubviews: [label, spacer, pill]
+            )
+        }
+
+        let key = Self.appearanceKey(appearance.wearing)
+        container.isAccessibilityElement = false
+        container.accessibilityIdentifier = "you.appearance"
+        container.accessibilityValue = key
+        container.setAmuxReport("you.appearance", value: key)
+        return container
+    }
+
+    private func makeAppearanceButton(
         _ title: String, _ wanted: AmuxAppCore.Appearance, in view: AppearanceView
-    ) -> some View {
+    ) -> UIView {
         let chosen = view.wearing == wanted
         let choice = view.choices.first { $0.appearance == wanted }
-        return Button {
-            if let choice { phone.press(choice.choose) }
-        } label: {
-            Text(title)
-                .designFont(.caption, design)
-                .foregroundStyle(chosen ? design.ground.color : design.inkMuted.color)
-                .fixedSize()
-                .padding(.horizontal, 10)
-                .padding(.vertical, 6)
-                .background {
-                    if chosen { Capsule().fill(design.ink.color) }
-                }
-                .thumbTarget(y: 9)
+        let label = AmuxLabel(
+            title,
+            role: .caption,
+            ink: chosen ? design.ground : design.inkMuted,
+            lines: 1,
+            alignment: .center,
+            design: design
+        )
+        let pill = UIView()
+        pill.translatesAutoresizingMaskIntoConstraints = false
+        pill.backgroundColor = chosen ? design.ink.uiColor : .clear
+        pill.layer.cornerRadius = 13
+        pill.layer.cornerCurve = .continuous
+        pill.addPinnedSubview(label, insets: UIEdgeInsets(top: 6, left: 10, bottom: 6, right: 10))
+
+        let button = AmuxButton(
+            identifier: "you.appearance.\(Self.appearanceKey(wanted))",
+            label: title,
+            style: .control,
+            design: design,
+            content: pill
+        )
+        button.accessibilityValue = chosen ? "chosen" : "not chosen"
+        if chosen {
+            button.accessibilityTraits.insert(.selected)
         }
-        .buttonStyle(.amuxControl)
-        .accessibilityAddTraits(chosen ? [.isSelected] : [])
-        .identified(
-            "you.appearance.\(Self.appearanceKey(wanted))", label: title,
-            value: chosen ? "chosen" : "not chosen")
-        .reclaimingThumbTarget(y: 9)
+        button.onTap(owner: self) { vc in
+            if let choice { vc.phone.press(choice.choose) }
+        }
+        return button
     }
 
     private static func appearanceKey(_ appearance: AmuxAppCore.Appearance) -> String {
@@ -545,170 +573,357 @@ public struct YouScreen: View {
         }
     }
 
-    /// A switch, not a page: what it sends is described on amux.sh, and the
-    /// caption says what it is in a line.
-    private func shareUsageRow(_ line: SwitchLine) -> some View {
-        switchRow(
-            String(localized: "Share Usage"),
-            caption: String(localized: "Counts and choices. Never your chats, code, or file names."),
-            spoken: String(localized: "Share Usage, Counts and choices. Never your chats, code, or file names."),
-            isOn: phone.flip(line.on, line.flip),
-            disabled: line.flip.ready == nil,
-            id: "you.shareUsage")
+    private func makeSwitchRow(
+        title: String,
+        caption: String,
+        spoken: String,
+        line: SwitchLine,
+        id: String
+    ) -> UIView {
+        let titleLabel = AmuxLabel(title, role: .body, ink: design.ink, design: design)
+        let captionLabel = AmuxLabel(caption, role: .caption, ink: design.inkMuted, design: design)
+        let words = VStackView(spacing: 1, arrangedSubviews: [titleLabel, captionLabel])
+        words.isAccessibilityElement = false
+
+        let toggle = UISwitch()
+        toggle.translatesAutoresizingMaskIntoConstraints = false
+        toggle.onTintColor = design.accent.uiColor
+        toggle.isOn = line.on
+        toggle.isEnabled = line.flip.ready != nil
+        toggle.accessibilityIdentifier = id
+        toggle.accessibilityLabel = spoken
+        toggle.accessibilityValue = line.on ? "on" : "off"
+        toggle.setContentHuggingPriority(.required, for: .horizontal)
+        toggle.setContentCompressionResistancePriority(.required, for: .horizontal)
+        toggle.addAction(UIAction { [weak self, weak toggle] _ in
+            guard let self, let toggle else { return }
+            toggle.accessibilityValue = toggle.isOn ? "on" : "off"
+            self.phone.press(line.flip)
+        }, for: .valueChanged)
+
+        let row = HStackView(
+            spacing: 12,
+            alignment: .center,
+            insets: UIEdgeInsets(top: 9, left: 14, bottom: 9, right: 14),
+            flipsAtAccessibilitySizes: true,
+            accessibilityAlignment: .leading,
+            accessibilitySpacing: 8,
+            arrangedSubviews: [words, toggle]
+        )
+        row.constrainMinSize(height: 44)
+        return row
     }
 
-    /// Off unless somebody turns it on. A check's report carries the shape of
-    /// what happened, with every word of a chat emptied out, and the caption
-    /// says so in the words setting up uses on the computer.
-    private func autoReportsRow(_ line: SwitchLine) -> some View {
-        switchRow(
-            String(localized: "Send Automatic Reports"),
-            caption: String(localized: "When amux catches its own bug or quits. Never your chats, code, or file names."),
-            spoken: String(localized: "Send Automatic Reports, When amux catches its own bug or quits. Never your chats, code, or file names."),
-            isOn: phone.flip(line.on, line.flip),
-            disabled: line.flip.ready == nil,
-            id: "you.autoReports")
-    }
-
-    private func switchRow(
-        _ title: String, caption: String, spoken: String, isOn: Binding<Bool>, disabled: Bool, id: String
-    ) -> some View {
-        Toggle(isOn: isOn) {
-            VStack(alignment: .leading, spacing: 1) {
-                Text(title)
-                    .designFont(.body, design)
-                    .foregroundStyle(design.ink.color)
-                Text(caption)
-                    .designFont(.caption, design)
-                    .foregroundStyle(design.inkMuted.color)
+    private func makeFingerprintRow(_ key: String) -> UIView {
+        let titleLabel = AmuxLabel(String(localized: "Fingerprint"), role: .body, ink: design.ink, design: design)
+        let valueLabel = AmuxLabel(Fingerprint.grouped(key), role: .monoSmall, ink: design.inkMuted, design: design)
+        let stack = VStackView(
+            spacing: 4,
+            insets: UIEdgeInsets(top: 12, left: 14, bottom: 12, right: 14),
+            arrangedSubviews: [titleLabel, valueLabel]
+        )
+        stack.isAccessibilityElement = true
+        stack.accessibilityIdentifier = "you.fingerprint"
+        stack.accessibilityLabel = String(localized: "Fingerprint")
+        stack.accessibilityValue = key
+        stack.accessibilityCustomActions = [
+            UIAccessibilityCustomAction(name: String(localized: "Copy")) { [weak self] _ in
+                self?.phone.copy(key)
+                return true
             }
-        }
-        .tint(design.accent.color)
-        .disabled(disabled)
-        .oneSwitch(spoken, isOn: isOn)
-        .padding(.horizontal, 14)
-        .padding(.vertical, 9)
-        .identified(id, value: isOn.wrappedValue ? "on" : "off", enabled: !disabled)
+        ]
+        return stack
     }
 
-    /// What iOS says, and a press that goes where it can be changed: the
-    /// question itself the first time, the system's settings after.
-    private func notificationsRow(_ view: NotificationsView) -> some View {
-        row(
-            String(localized: "Notifications"),
-            value: view.notifying == .allowed ? String(localized: "On") : String(localized: "Off"),
-            id: "notifications"
-        ) {
-            if view.turnOn.ready != nil {
-                phone.press(view.turnOn)
-            }
-        }
-    }
+    // MARK: - Help section
 
-    private var helpSection: some View {
+    private func makeHelpSection(export: ExportView?) -> UIView {
+        let head = SectionHeadView(title: String(localized: "Help"), design: design)
         let exportOffer = export?.export
-        return VStack(alignment: .leading, spacing: 8) {
-            SectionHead(title: "Help")
-            VStack(spacing: 0) {
-                glyphRow("Contact Support", glyph: .mail, id: "support") {
-                    openURL(Self.supportURL)
+        let rows = VStackView(spacing: 0, arrangedSubviews: [
+            makeGlyphRow(String(localized: "Contact Support"), glyph: .mail, id: "support") {
+                UIApplication.shared.open(Self.supportURL)
+            },
+            makeRule(inset: 14),
+            makeGlyphRow(String(localized: "Report a Problem"), glyph: .bug, id: "report") { [weak self] in
+                self?.phone.beginReport()
+            },
+            makeRule(inset: 14),
+            makeGlyphRow(
+                String(localized: "Export Diagnostics"),
+                glyph: .share,
+                id: "dump",
+                enabled: exportOffer.map { $0.ready != nil } ?? true
+            ) { [weak self] in
+                guard let self else { return }
+                if let exportOffer {
+                    self.phone.press(exportOffer)
+                } else {
+                    self.phone.act(.reports(.export))
                 }
-                rule(inset: 14)
-                glyphRow("Report a Problem", glyph: .bug, id: "report") {
-                    phone.beginReport()
+            },
+        ])
+
+        var views: [UIView] = [head, rows]
+        if let failed = export?.failed {
+            let errorLabel = AmuxLabel(
+                PhoneNoticeWords.notTaken(failed),
+                role: .caption,
+                ink: design.removed,
+                design: design
+            )
+            views.append(VStackView(
+                spacing: 0,
+                insets: UIEdgeInsets(top: 0, left: 14, bottom: 0, right: 14),
+                arrangedSubviews: [errorLabel]
+            ))
+        }
+        let caption = AmuxLabel(
+            String(localized: "A report includes a screenshot and this phone’s diagnostic dump."),
+            role: .caption,
+            ink: design.inkFaint,
+            design: design
+        )
+        caption.accessibilityIdentifier = "you.help.caption"
+        views.append(VStackView(
+            spacing: 0,
+            insets: UIEdgeInsets(top: 0, left: 14, bottom: 0, right: 14),
+            arrangedSubviews: [caption]
+        ))
+        return VStackView(spacing: 8, arrangedSubviews: views)
+    }
+
+    // MARK: - Shared row builders
+
+    private func makePushRow(
+        _ title: String,
+        value: String,
+        id: String,
+        mono: Bool = false,
+        press: @escaping @MainActor () -> Void
+    ) -> UIView {
+        let field = SettingsFieldRow(label: title, value: value, mono: mono, design: design)
+        let button = AmuxButton(
+            identifier: "you.\(id)",
+            label: title,
+            style: .push,
+            design: design,
+            content: field
+        )
+        button.accessibilityValue = value
+        button.onTap = press
+        return button
+    }
+
+    private func makeActionRow(
+        _ title: String,
+        id: String,
+        danger: Bool = false,
+        enabled: Bool = true,
+        press: @escaping @MainActor () -> Void
+    ) -> UIView {
+        let field = SettingsFieldRow(
+            label: title,
+            chevron: false,
+            tint: danger ? design.removed.uiColor : design.accent.uiColor,
+            design: design
+        )
+        let button = AmuxButton(
+            identifier: "you.\(id)",
+            label: title,
+            style: .row(),
+            design: design,
+            content: field
+        )
+        button.isEnabled = enabled
+        button.onTap = press
+        return button
+    }
+
+    private func makeGlyphRow(
+        _ title: String,
+        glyph: AmuxIcon,
+        id: String,
+        enabled: Bool = true,
+        press: @escaping @MainActor () -> Void
+    ) -> UIView {
+        let field = SettingsFieldRow(label: title, glyph: glyph, design: design)
+        let button = AmuxButton(
+            identifier: "you.\(id)",
+            label: title,
+            style: .row(),
+            design: design,
+            content: field
+        )
+        button.isEnabled = enabled
+        button.onTap = press
+        return button
+    }
+
+    private func makeRule(inset: CGFloat) -> UIView {
+        let wrapper = UIView()
+        wrapper.translatesAutoresizingMaskIntoConstraints = false
+        let hairline = HairlineView(axis: .horizontal, design: design)
+        wrapper.addSubview(hairline)
+        NSLayoutConstraint.activate([
+            hairline.leadingAnchor.constraint(equalTo: wrapper.leadingAnchor, constant: inset),
+            hairline.trailingAnchor.constraint(equalTo: wrapper.trailingAnchor),
+            hairline.topAnchor.constraint(equalTo: wrapper.topAnchor),
+            hairline.bottomAnchor.constraint(equalTo: wrapper.bottomAnchor),
+        ])
+        return wrapper
+    }
+}
+
+// MARK: - Account row
+
+/// One account, as a row. Uses `InitialsDiscView` from `Components.swift`.
+private final class AccountRowView: AmuxView, UIContextMenuInteractionDelegate {
+    private let line: ProfileLine
+    private let phone: PhoneDoing
+
+    init(line: ProfileLine, phone: PhoneDoing, design: Design = .app) {
+        self.line = line
+        self.phone = phone
+        super.init(design: design)
+        translatesAutoresizingMaskIntoConstraints = false
+
+        let selected = line.inFront
+        let signedIn = line.isSignedIn
+        let signingIn = line.signingIn
+        let name = line.displayName
+        let subtitle = line.subtitleLine
+
+        let disc = InitialsDiscView(
+            name: name,
+            pictureURL: line.pictureURL,
+            signedIn: signedIn,
+            filled: selected,
+            size: 30,
+            design: design
+        )
+        let nameLabel = AmuxLabel(
+            name,
+            role: .body,
+            ink: signedIn ? design.ink : design.inkMuted,
+            lines: 1,
+            design: design
+        )
+        let subtitleLabel = AmuxLabel(
+            subtitle,
+            role: .caption,
+            ink: design.inkFaint,
+            lines: 1,
+            design: design
+        )
+        let textStack = VStackView(spacing: 1, arrangedSubviews: [nameLabel, subtitleLabel])
+        let spacer = UIView()
+        spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
+
+        var rowViews: [UIView] = [disc, textStack, spacer]
+        if let trailing = makeTrailing() {
+            rowViews.append(trailing)
+        }
+        let inner = HStackView(
+            spacing: 12,
+            alignment: .center,
+            insets: UIEdgeInsets(top: 11, left: 14, bottom: 11, right: 14),
+            arrangedSubviews: rowViews
+        )
+        inner.constrainMinSize(height: 44)
+
+        let button = AmuxButton(
+            identifier: "account.\(line.email)",
+            label: "\(name), \(subtitle)",
+            style: .row(),
+            design: design,
+            content: inner
+        )
+        button.accessibilityValue = signingIn
+            ? "signing in"
+            : selected ? "selected" : signedIn ? "signed in" : "signed out"
+        if selected {
+            button.accessibilityTraits.insert(.selected)
+        }
+        if signingIn {
+            // Keep the row legible rather than dimming it while signing in.
+            button.accessibilityTraits.insert(.notEnabled)
+        }
+        if line.remove.shown {
+            button.accessibilityCustomActions = [
+                UIAccessibilityCustomAction(name: String(localized: "Remove from This Phone")) { [weak self] _ in
+                    guard let self else { return false }
+                    self.phone.press(self.line.remove)
+                    return true
                 }
-                rule(inset: 14)
-                glyphRow(
-                    "Export Diagnostics", glyph: .share, id: "dump",
-                    enabled: exportOffer.map { $0.ready != nil } ?? true
-                ) {
-                    if let exportOffer {
-                        phone.press(exportOffer)
-                    } else {
-                        phone.act(.reports(.export))
-                    }
-                }
+            ]
+            button.addInteraction(UIContextMenuInteraction(delegate: self))
+        }
+        button.onTap(owner: self) { view in
+            guard !signingIn else { return }
+            if signedIn {
+                view.phone.press(view.line.switch)
+            } else {
+                view.phone.press(view.line.signIn)
             }
-            if let failed = export?.failed {
-                Text(PhoneNoticeWords.notTaken(failed))
-                    .designFont(.caption, design)
-                    .foregroundStyle(design.removed.color)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 14)
+        }
+        addPinnedSubview(button)
+    }
+
+    private func makeTrailing() -> UIView? {
+        if line.signingIn {
+            let mark = StateMarkView(state: .working, design: design)
+            let label = AmuxLabel(SigningIn.title, role: .caption, ink: design.ink, design: design)
+            return HStackView(spacing: 6, alignment: .center, arrangedSubviews: [mark, label])
+        }
+        if line.inFront {
+            return AmuxIconView(.check, size: 17, tint: design.accent.uiColor)
+        }
+        if !line.isSignedIn {
+            return AmuxLabel(String(localized: "Sign In"), role: .caption, ink: design.accent, design: design)
+        }
+        if let waiting = line.seen?.needYou, waiting > 0 {
+            let badgeLabel = AmuxLabel("\(waiting)", role: .monoSmall, ink: design.onAccent, design: design)
+            let pill = UIView()
+            pill.translatesAutoresizingMaskIntoConstraints = false
+            pill.backgroundColor = design.accent.uiColor
+            pill.layer.cornerRadius = 10
+            pill.layer.cornerCurve = .continuous
+            pill.addPinnedSubview(badgeLabel, insets: UIEdgeInsets(top: 2, left: 7, bottom: 2, right: 7))
+            pill.isAccessibilityElement = true
+            pill.accessibilityIdentifier = "account.\(line.email).waiting"
+            pill.accessibilityLabel = "\(waiting) need you"
+            pill.accessibilityValue = "\(waiting)"
+            pill.setAmuxReport(
+                "account.\(line.email).waiting",
+                label: "\(waiting) need you",
+                value: "\(waiting)"
+            )
+            return pill
+        }
+        return nil
+    }
+
+    func contextMenuInteraction(
+        _ interaction: UIContextMenuInteraction,
+        configurationForMenuAtLocation location: CGPoint
+    ) -> UIContextMenuConfiguration? {
+        guard line.remove.shown else { return nil }
+        return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { [weak self] _ in
+            guard let self else { return nil }
+            var attributes: UIMenuElement.Attributes = [.destructive]
+            if self.line.remove.ready == nil {
+                attributes.insert(.disabled)
             }
-            Text("A report includes a screenshot and this phone’s diagnostic dump.")
-                .designFont(.caption, design)
-                .foregroundStyle(design.inkFaint.color)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, 14)
-                .identified("you.help.caption")
+            let removeAction = UIAction(
+                title: String(localized: "Remove from This Phone"),
+                image: AmuxIcon.circleMinus.uiImage(size: 16),
+                attributes: attributes
+            ) { [weak self] _ in
+                guard let self else { return }
+                self.phone.press(self.line.remove)
+            }
+            return UIMenu(children: [removeAction])
         }
-    }
-
-    // MARK: - Rows
-
-    private func fingerprint(_ key: String) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text("Fingerprint")
-                .designFont(.body, design)
-                .foregroundStyle(design.ink.color)
-            Text(Fingerprint.grouped(key))
-                .designFont(.monoSmall, design)
-                .foregroundStyle(design.inkMuted.color)
-                .fixedSize(horizontal: false, vertical: true)
-                .textSelection(.enabled)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 14)
-        .padding(.vertical, 12)
-        .accessibilityElement(children: .combine)
-        .identified("you.fingerprint", label: String(localized: "Fingerprint"), value: key)
-    }
-
-    private func row(
-        _ title: String, value: String, id: String, mono: Bool = false,
-        press: @escaping @MainActor () -> Void
-    ) -> some View {
-        Button(action: press) {
-            FieldRow(label: title, value: value, mono: mono)
-        }
-        .buttonStyle(.amuxPush)
-        .accessibilityElement(children: .combine)
-        .identified("you.\(id)", label: title, value: value)
-    }
-
-    private func action(
-        _ title: String, id: String, danger: Bool = false, enabled: Bool = true,
-        press: @escaping @MainActor () -> Void
-    ) -> some View {
-        Button(action: press) {
-            FieldRow(
-                label: title,
-                chevron: false,
-                tint: danger ? design.removed.color : design.accent.color)
-        }
-        .buttonStyle(.amuxRow)
-        .disabled(!enabled)
-        .identified("you.\(id)", label: title, enabled: enabled)
-    }
-
-    private func glyphRow(
-        _ title: String, glyph: AmuxIcon, id: String, enabled: Bool = true,
-        press: @escaping @MainActor () -> Void
-    ) -> some View {
-        Button(action: press) {
-            FieldRow(label: title, glyph: glyph)
-        }
-        .buttonStyle(.amuxRow)
-        .disabled(!enabled)
-        .accessibilityElement(children: .combine)
-        .identified("you.\(id)", label: title, enabled: enabled)
-    }
-
-    private func rule(inset: CGFloat = 0) -> some View {
-        Rectangle()
-            .fill(design.hairline.color)
-            .frame(height: design.metrics.hairline)
-            .padding(.leading, inset)
     }
 }

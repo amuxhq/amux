@@ -4,7 +4,6 @@ import AmuxMirror
 import AmuxReview
 import AmuxValues
 import AmuxWords
-import SwiftUI
 import UIKit
 
 // MARK: - The head that stays
@@ -81,19 +80,16 @@ final class ReviewHands {
 /// What the rows are drawn with.
 struct ReviewHostEnvironment: Equatable {
     let design: Design
-    let dynamicTypeSize: DynamicTypeSize
     let size: CGFloat
-    let reportsElements: Bool
-    let reportedPrefix: String?
-    let reportsGeometry: Bool
+    let contentSizeCategory: UIContentSizeCategory
 }
 
 // MARK: - The rows
 
 /// A review's rows. Code, breaks, files' heads and notices are drawn; the
-/// comments among them, and what stands above them, are views. It tells the
-/// core which files are on screen, to be read first, and follows jumps from
-/// the core.
+/// comments among them, and what stands above them, are native UIKit views.
+/// It tells the core which files are on screen, to be read first, and follows
+/// jumps from the core.
 @MainActor
 final class ReviewFeedView: UIScrollView, UIScrollViewDelegate, UIGestureRecognizerDelegate,
     UIContextMenuInteractionDelegate
@@ -111,6 +107,8 @@ final class ReviewFeedView: UIScrollView, UIScrollViewDelegate, UIGestureRecogni
     private let selectionFeedback = UISelectionFeedbackGenerator()
     private lazy var strips = CodeStrips(self) { [weak self] context, rect in self?.draw(rect, in: context) }
 
+    var onPinch: ((CGFloat) -> Void)?
+
     private var chat: ChatMirror?
     private var id: ChatId?
     private var page: ReviewPageView?
@@ -123,14 +121,13 @@ final class ReviewFeedView: UIScrollView, UIScrollViewDelegate, UIGestureRecogni
     private var cachedElements: [String: UIAccessibilityElement] = [:]
 
     private weak var hands: ReviewHands?
-    private var reported: ReportedElements?
-    private var buildAbove: (() -> AnyView)?
+    private var hasAbove = false
     private var aboveSignature = 0
-    private var footHeight: CGFloat = 0
+    var footHeight: CGFloat = 0
 
-    // The rows that are views.
-    private var aboveHost: UIHostingController<AnyView>?
-    private var comments: [String: (kind: Int, host: UIHostingController<AnyView>)] = [:]
+    // The rows that are native UIKit views.
+    private var aboveView: ReviewAboveView?
+    private var comments: [String: (kind: Int, button: AmuxButton, card: ReviewCommentCardView)] = [:]
 
     private var tap: UITapGestureRecognizer!
     private var hold: UILongPressGestureRecognizer!
@@ -172,6 +169,7 @@ final class ReviewFeedView: UIScrollView, UIScrollViewDelegate, UIGestureRecogni
     init(env: ReviewHostEnvironment) {
         self.env = env
         super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
         alwaysBounceVertical = true
         keyboardDismissMode = .interactive
         delegate = self
@@ -193,13 +191,19 @@ final class ReviewFeedView: UIScrollView, UIScrollViewDelegate, UIGestureRecogni
         tap.delegate = self
         addGestureRecognizer(tap)
         hold = UILongPressGestureRecognizer(target: self, action: #selector(held(_:)))
-        hold.minimumPressDuration = ReviewScreen.hold
+        hold.minimumPressDuration = ReviewScreenController.hold
         hold.delegate = self
         addGestureRecognizer(hold)
-        addGestureRecognizer(CodePinch(size: { [unowned self] in env.size }))
+        addGestureRecognizer(CodePinch(size: { [unowned self] in self.env.size }) { [weak self] next, _ in
+            CodePinch.keep(next)
+            self?.onPinch?(next)
+        })
         addInteraction(UIContextMenuInteraction(delegate: self))
-        registerForTraitChanges([UITraitUserInterfaceStyle.self, UITraitDisplayScale.self]) {
-            (self: ReviewFeedView, _) in
+        registerForTraitChanges([
+            UITraitUserInterfaceStyle.self,
+            UITraitDisplayScale.self,
+            UITraitPreferredContentSizeCategory.self,
+        ]) { (self: ReviewFeedView, _) in
             self.strips.rescale()
             self.paint()
         }
@@ -214,26 +218,24 @@ final class ReviewFeedView: UIScrollView, UIScrollViewDelegate, UIGestureRecogni
         resting?.cancel()
     }
 
-    /// `above` draws what stands over the files, nil when nothing does, and
-    /// `aboveSignature` changes as what it says does.
+    /// Updates the feed against the latest core state and visual environment.
     func update(
         chat: ChatMirror, id: ChatId, page: ReviewPageView, phone: PhoneDoing,
-        env: ReviewHostEnvironment, aboveSignature: Int, footHeight: CGFloat,
-        hands: ReviewHands, reported: ReportedElements, above: (() -> AnyView)?
+        env: ReviewHostEnvironment, hasAbove: Bool, aboveSignature: Int, footHeight: CGFloat,
+        hands: ReviewHands
     ) {
         hands.view = self
         self.hands = hands
-        self.reported = reported
         self.phone = phone
         self.id = id
         self.page = page
         self.footHeight = footHeight
-        buildAbove = above
+        self.hasAbove = hasAbove
 
         let restyled = self.env != env
         self.env = env
         if restyled { repaint() }
-        let aboveChanged = self.aboveSignature != aboveSignature || (above == nil) != (aboveHost == nil)
+        let aboveChanged = self.aboveSignature != aboveSignature || hasAbove != (aboveView != nil)
         self.aboveSignature = aboveSignature
         layAbove(changed: restyled || aboveChanged)
 
@@ -269,7 +271,7 @@ final class ReviewFeedView: UIScrollView, UIScrollViewDelegate, UIGestureRecogni
         endDrag()
         lineCache.clear()
         sticky.isHidden = true
-        for (_, host) in comments.values { host.view.removeFromSuperview() }
+        for entry in comments.values { entry.button.removeFromSuperview() }
         comments.removeAll()
     }
 
@@ -285,7 +287,7 @@ final class ReviewFeedView: UIScrollView, UIScrollViewDelegate, UIGestureRecogni
     private func makePainter() {
         backgroundColor = env.design.ground.uiColor
         painter = .phone(
-            width: max(bounds.width, 1), size: env.size, digits: digits, design: env.design, type: env.dynamicTypeSize,
+            width: max(bounds.width, 1), size: env.size, digits: digits, design: env.design,
             traits: traitCollection, lines: lineCache)
     }
 
@@ -366,39 +368,47 @@ final class ReviewFeedView: UIScrollView, UIScrollViewDelegate, UIGestureRecogni
     }
 
     private func layAbove(changed: Bool) {
-        guard let buildAbove else {
-            aboveHost?.view.removeFromSuperview()
-            aboveHost = nil
+        guard hasAbove, let page else {
+            aboveView?.removeFromSuperview()
+            aboveView = nil
+            if index.setAboveHeight(0) { resize() }
             return
         }
-        let host: UIHostingController<AnyView>
-        if let aboveHost {
-            host = aboveHost
-            if changed { host.rootView = dressed(buildAbove()) }
+        let view: ReviewAboveView
+        if let existing = aboveView {
+            view = existing
+            if changed { configureAbove(view, page: page) }
         } else {
-            host = hosting(buildAbove())
-            aboveHost = host
+            let created = ReviewAboveView(design: env.design)
+            created.translatesAutoresizingMaskIntoConstraints = true
+            configureAbove(created, page: page)
+            hosted.addSubview(created)
+            aboveView = created
+            view = created
         }
         let width = max(bounds.width, 320)
-        let height = ceil(host.sizeThatFits(in: CGSize(width: width, height: .greatestFiniteMagnitude)).height)
-        host.view.frame = CGRect(x: 0, y: 0, width: width, height: height)
+        let height = view.preferredHeight(forWidth: width)
+        view.frame = CGRect(x: 0, y: 0, width: width, height: height)
+        view.layoutIfNeeded()
         if index.setAboveHeight(height) { resize() }
     }
 
-    private func dressed(_ view: AnyView) -> AnyView {
-        if let phone {
-            return AnyView(view.environment(\.design, env.design).environment(\.phone, phone))
-        }
-        return AnyView(view.environment(\.design, env.design))
-    }
-
-    private func hosting(_ view: AnyView) -> UIHostingController<AnyView> {
-        let host = UIHostingController(rootView: dressed(view))
-        host.view.backgroundColor = .clear
-        host.sizingOptions = []
-        host.safeAreaRegions = []
-        hosted.addSubview(host.view)
-        return host
+    private func configureAbove(_ view: ReviewAboveView, page: ReviewPageView) {
+        view.configure(
+            page: page,
+            onSelectView: { [weak self] selected in
+                self?.send(.view(selected))
+            },
+            onBannerAction: { [weak self] banner in
+                guard let self, let currentPage = self.page else { return }
+                switch banner {
+                case .changedSinceYouStarted, .changedSince, .snapshotFailed:
+                    self.phone?.press(currentPage.refresh)
+                default:
+                    break
+                }
+            }
+        )
     }
 
     // MARK: - Keeping level with the core
@@ -465,7 +475,7 @@ final class ReviewFeedView: UIScrollView, UIScrollViewDelegate, UIGestureRecogni
             let held = opening.flatMap { index.captureAnchor(ofKey: $0.hold, atViewportMinY: top) }
                 ?? index.captureAnchor(atViewportMinY: top)
             index.sync(
-                sections: sections, showAbove: buildAbove != nil, forceRebuildAll: force, heightForRow: rowHeight)
+                sections: sections, showAbove: hasAbove, forceRebuildAll: force, heightForRow: rowHeight)
             let digits = max(3, index.numberDigits)
             if digits != self.digits {
                 self.digits = digits
@@ -479,7 +489,6 @@ final class ReviewFeedView: UIScrollView, UIScrollViewDelegate, UIGestureRecogni
         } else if pickChanged {
             for range in [before, picked].compactMap({ $0 }) { redraw(rows: range) }
             placeHead()
-            if env.reportsElements { report() }
         }
         if commentsChanged, !rowsChanged {
             placeViews()
@@ -634,14 +643,13 @@ final class ReviewFeedView: UIScrollView, UIScrollViewDelegate, UIGestureRecogni
             }
             return out
         }
-        // A comment is as tall as its words are, known once it is drawn.
+        // A comment is as tall as its words are, known once it is measured.
         let first = visible()
         var above: CGFloat = 0
         var grew = false
         for row in first {
-            let height = host(row.comment, key: row.key).sizeThatFits(
-                in: CGSize(width: width, height: .greatestFiniteMagnitude)
-            ).height
+            let entry = commentEntry(row.comment, key: row.key)
+            let height = entry.card.preferredHeight(forWidth: width)
             let update = index.setMeasuredHeight(
                 height, forKey: row.key, inSection: row.section, minimum: 44, heightForRow: rowHeight)
             guard update.changed else { continue }
@@ -654,46 +662,70 @@ final class ReviewFeedView: UIScrollView, UIScrollViewDelegate, UIGestureRecogni
             strips.redraw()
         }
         let rows = grew ? visible() : first
-        for row in rows { host(row.comment, key: row.key).view.frame = row.frame }
+        for row in rows {
+            let entry = commentEntry(row.comment, key: row.key)
+            if entry.button.frame != row.frame {
+                entry.button.frame = row.frame
+                entry.button.layoutIfNeeded()
+            }
+        }
         for key in comments.keys where !rows.contains(where: { $0.key == key }) {
-            comments.removeValue(forKey: key)?.host.view.removeFromSuperview()
+            comments.removeValue(forKey: key)?.button.removeFromSuperview()
         }
 
         placeHead()
         let reading = index.topFilePath(forViewportMinY: top)
         if let hands, hands.reading != reading { hands.reading = reading }
-        if env.reportsElements { report() }
     }
 
-    private func host(_ comment: ReviewCommentRow, key: String) -> UIHostingController<AnyView> {
+    private func commentEntry(
+        _ comment: ReviewCommentRow, key: String
+    ) -> (kind: Int, button: AmuxButton, card: ReviewCommentCardView) {
         let editOffer = page?.comments.first(where: { $0.id == comment.id })?.edit
         var hasher = Hasher()
         hasher.combine(comment)
         hasher.combine(env.design.name)
         hasher.combine(env.size)
+        hasher.combine(env.contentSizeCategory)
         hasher.combine(editOffer?.ready != nil)
         let kind = hasher.finalize()
-        let there = comments[key]
-        if let there, there.kind == kind { return there.host }
-        let card = AnyView(
-            Button { [weak self] in
-                guard let self else { return }
-                if comment.folded {
-                    self.send(.toggle(comment.id))
-                } else if let edit = self.page?.comments.first(where: { $0.id == comment.id })?.edit, edit.ready != nil {
-                    self.phone?.press(edit)
-                    self.reveal(key)
-                }
-            } label: {
-                ReviewCommentCard(comment: comment, size: env.size)
+        if let there = comments[key], there.kind == kind { return there }
+
+        let card: ReviewCommentCardView
+        let button: AmuxButton
+        if let existing = comments[key] {
+            card = existing.card
+            button = existing.button
+        } else {
+            card = ReviewCommentCardView(design: env.design)
+            button = AmuxButton(
+                identifier: "review.comment",
+                label: comment.text,
+                style: .push,
+                design: env.design,
+                content: card
+            )
+            button.translatesAutoresizingMaskIntoConstraints = true
+            hosted.addSubview(button)
+        }
+        card.configure(comment: comment, size: env.size)
+        button.accessibilityLabel = comment.text
+        button.accessibilityValue = ReviewWords.commentValue(comment)
+        button.accessibilityHint = comment.folded
+            ? String(localized: "Opens the comment")
+            : String(localized: "Edits the comment")
+        button.onTap = { [weak self] in
+            guard let self else { return }
+            if comment.folded {
+                self.send(.toggle(comment.id))
+            } else if let edit = self.page?.comments.first(where: { $0.id == comment.id })?.edit, edit.ready != nil {
+                self.phone?.press(edit)
+                self.reveal(key)
             }
-            .buttonStyle(.amuxPush)
-            .accessibilityHint(comment.folded ? "Opens the comment" : "Edits the comment")
-            .identified("review.comment", label: comment.text, value: ReviewWords.commentValue(comment)))
-        let host = there?.host ?? hosting(card)
-        if there != nil { host.rootView = dressed(card) }
-        comments[key] = (kind, host)
-        return host
+        }
+        let entry = (kind, button, card)
+        comments[key] = entry
+        return entry
     }
 
     // MARK: - Drawing
@@ -935,15 +967,13 @@ final class ReviewFeedView: UIScrollView, UIScrollViewDelegate, UIGestureRecogni
         dragFinger = nil
     }
 
-    // MARK: - VoiceOver, and what a driver reads
+    // MARK: - VoiceOver
 
     /// What a drawn row says of itself.
     private struct Said {
         var identifier: String
         var label: String
         var value: String?
-        /// Where it differs from what VoiceOver says.
-        var driven: String?
         var traits: UIAccessibilityTraits = []
         var actions: [(String, (ReviewFeedView) -> Void)] = []
     }
@@ -993,7 +1023,7 @@ final class ReviewFeedView: UIScrollView, UIScrollViewDelegate, UIGestureRecogni
                 identifier: "review.line.\(row.key)", label: lead.isEmpty ? line.text : "\(lead): \(line.text)",
                 value: [line.commented ? "commented" : nil, picked ? "selected" : nil].compactMap { $0 }
                     .joined(separator: " "),
-                driven: line.text, traits: picked ? [.selected] : [],
+                traits: picked ? [.selected] : [],
                 actions: [(String(localized: "Select line"), { $0.send(.tap(row.key)) })])
         case .break(let gap):
             guard let painter else { return nil }
@@ -1020,7 +1050,7 @@ final class ReviewFeedView: UIScrollView, UIScrollViewDelegate, UIGestureRecogni
             guard page != nil else { return nil }
             var out: [Any] = []
             var seen: Set<String> = []
-            if let above = aboveHost?.view { out.append(above) }
+            if let above = aboveView { out.append(above) }
             if !sticky.isHidden {
                 sticky.accessibilityCustomActions = sticky.face.map { spoken(actions(on: $0.file)) }
                 out.append(sticky)
@@ -1030,7 +1060,7 @@ final class ReviewFeedView: UIScrollView, UIScrollViewDelegate, UIGestureRecogni
             ) { item, frame in
                 guard case .row(_, _, let global, let row) = item else { return }
                 if let comment = comments[row.key] {
-                    out.append(comment.host.view as Any)
+                    out.append(comment.button)
                     return
                 }
                 guard let said = said(row, at: global) else { return }
@@ -1050,70 +1080,6 @@ final class ReviewFeedView: UIScrollView, UIScrollViewDelegate, UIGestureRecogni
         }
         set {}
     }
-
-    private func report() {
-        guard let reported, let page else { return }
-        var items: [IdentifiedElement] = []
-        func add(_ identifier: String, _ label: String?, _ value: String?, _ frame: CGRect) {
-            if let prefix = env.reportedPrefix, !identifier.hasPrefix(prefix) { return }
-            items.append(
-                IdentifiedElement(
-                    identifier: identifier, label: label, value: value,
-                    frame: env.reportsGeometry ? convert(frame, to: nil) : .zero, enabled: true))
-        }
-        if let above = aboveHost?.view, above.frame.maxY > contentOffset.y {
-            if let header = page.header, header.views.count > 1 {
-                add("review.views", ChatWords.reviewView(header.view), header.view.rawValue, above.frame)
-            }
-            for banner in page.banners { add("review.banner", ChatWords.reviewBanner(banner), nil, above.frame) }
-            if let empty = page.empty {
-                add("review.empty", ChatWords.reviewEmpty(empty), empty.rawValue, above.frame)
-            }
-        }
-        if !sticky.isHidden, let face = sticky.face {
-            add("review.file.sticky", face.file.path, sticky.accessibilityValue, sticky.frame)
-        }
-        index.forEachVisibleItem(
-            in: contentOffset.y, maxY: contentOffset.y + bounds.height, width: max(bounds.width, 1)
-        ) { item, frame in
-            guard case .row(_, _, let global, let row) = item, let said = said(row, at: global) else { return }
-            add(said.identifier, said.driven ?? said.label, said.value, frame)
-        }
-        reported.elements = items
-    }
-}
-
-// MARK: - In SwiftUI
-
-struct ReviewFeed: UIViewRepresentable {
-    @Environment(\.phone) private var phone
-    let chat: ChatMirror
-    let id: ChatId
-    let page: ReviewPageView
-    let env: ReviewHostEnvironment
-    let aboveSignature: Int
-    let footHeight: CGFloat
-    let hands: ReviewHands
-    let reported: ReportedElements
-    /// What stands over the files; nil when nothing does.
-    let above: (() -> AnyView)?
-
-    func makeUIView(context: Context) -> ReviewFeedView {
-        let view = ReviewFeedView(env: env)
-        update(view)
-        return view
-    }
-
-    func updateUIView(_ view: ReviewFeedView, context: Context) { update(view) }
-
-    private func update(_ view: ReviewFeedView) {
-        // Read `chat.review` here so SwiftUI triggers updateUIView whenever review rows move.
-        _ = chat.review
-        view.update(
-            chat: chat, id: id, page: page, phone: phone, env: env,
-            aboveSignature: aboveSignature, footHeight: footHeight,
-            hands: hands, reported: reported, above: above)
-    }
 }
 
 // MARK: - Code among views
@@ -1121,43 +1087,10 @@ struct ReviewFeed: UIViewRepresentable {
 /// Lines of code and the breaks among them, painted as the review paints
 /// them, to be read where they are: under a comment, or in a round that was
 /// sent.
-struct PaintedRows: UIViewRepresentable {
-    let rows: [ReviewRow]
-    let size: CGFloat
-    /// The columns of indentation left out of every line.
-    let dropping: Int
-    @Environment(\.design) private var design
-    @Environment(\.dynamicTypeSize) private var type
-
-    init(_ rows: [ReviewRow], size: CGFloat, dropping: Int) {
-        self.rows = rows
-        self.size = size
-        self.dropping = dropping
-    }
-
-    init(code: [ReviewCodeLine], size: CGFloat) {
-        self.init(
-            code.enumerated().map { ReviewRow(key: "\($0.offset)", of: .line($0.element)) }, size: size,
-            dropping: CodeWrap.shared(code.lazy.map(\.text)))
-    }
-
-    func makeUIView(context: Context) -> PaintedRowsView { PaintedRowsView() }
-
-    func updateUIView(_ view: PaintedRowsView, context: Context) {
-        view.show(rows, size: size, dropping: dropping, design: design, type: type)
-    }
-
-    func sizeThatFits(_ proposal: ProposedViewSize, uiView: PaintedRowsView, context: Context) -> CGSize? {
-        guard let width = proposal.width, width > 0, width.isFinite else { return nil }
-        return CGSize(width: width, height: uiView.height(forWidth: width))
-    }
-}
-
 final class PaintedRowsView: UIView {
     private var rows: [ReviewRow] = []
     private var size: CGFloat = 0
     private var design: Design?
-    private var type = DynamicTypeSize.large
     private let lineCache = ReviewLineCache()
     private var dropping = 0
 
@@ -1166,18 +1099,25 @@ final class PaintedRowsView: UIView {
         isOpaque = true
         contentMode = .redraw
         isAccessibilityElement = true
-        registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (self: PaintedRowsView, _) in self.setNeedsDisplay() }
+        registerForTraitChanges([
+            UITraitUserInterfaceStyle.self,
+            UITraitPreferredContentSizeCategory.self,
+        ]) { (self: PaintedRowsView, _) in
+            self.lineCache.clear()
+            self.setNeedsDisplay()
+        }
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not drawn from a nib") }
 
-    func show(_ rows: [ReviewRow], size: CGFloat, dropping: Int, design: Design, type: DynamicTypeSize) {
-        guard self.rows != rows || self.size != size || self.design?.name != design.name || self.type != type else { return }
+    func show(_ rows: [ReviewRow], size: CGFloat, dropping: Int, design: Design) {
+        guard self.rows != rows || self.size != size || self.design?.name != design.name || self.dropping != dropping else {
+            return
+        }
         self.rows = rows
         self.size = size
         self.design = design
-        self.type = type
         self.dropping = dropping
         accessibilityLabel = rows.compactMap { if case .line(let line) = $0.of { line.text } else { nil } }
             .joined(separator: "\n")
@@ -1185,13 +1125,18 @@ final class PaintedRowsView: UIView {
         setNeedsDisplay()
     }
 
+    func show(code: [ReviewCodeLine], size: CGFloat, design: Design) {
+        let rows = code.enumerated().map { ReviewRow(key: "\($0.offset)", of: .line($0.element)) }
+        show(rows, size: size, dropping: CodeWrap.shared(code.lazy.map(\.text)), design: design)
+    }
+
     private func painter(width: CGFloat) -> ReviewPainter? {
-        guard let design else { return nil }
+        guard let design, width > 0 else { return nil }
         let most = rows.compactMap { row -> UInt32? in
             if case .line(let line) = row.of { max(line.newLine ?? 0, line.oldLine ?? 0) } else { nil }
         }.max()
         return .phone(
-            width: width, size: size, digits: max(3, String(most ?? 0).count), design: design, type: type,
+            width: width, size: size, digits: max(3, String(most ?? 0).count), design: design,
             traits: traitCollection, lines: lineCache)
     }
 

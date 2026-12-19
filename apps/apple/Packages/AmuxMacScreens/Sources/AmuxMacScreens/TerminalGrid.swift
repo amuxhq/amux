@@ -3,44 +3,6 @@ import AmuxMirror
 import AmuxTerminal
 import AmuxValues
 import AppKit
-import SwiftUI
-
-/// The terminal's grid in the Mac's tool window: an AppKit view, because
-/// the keyboard, input methods, the pointer and the scroll wheel all come
-/// to a terminal as AppKit gives them. It draws the lines the core hands
-/// over with the shared painter, and tells the core everything done to it.
-struct TerminalGrid: NSViewRepresentable {
-    let chat: ChatId
-    let view: UInt64
-    /// How the view on screen stands; nil while it is not this one yet.
-    let screen: TerminalScreenView?
-    /// The screen's lines, top to bottom.
-    let lines: [AmuxAppCore.TerminalLine]
-    let fontSize: CGFloat
-    let dark: Bool
-    /// Commands and rows can go into the chat.
-    let sends: Bool
-    let act: @MainActor (TerminalsAct) -> Void
-    let keys: FocusFollower<KeysTarget>?
-
-    func makeNSView(context: Context) -> TerminalGridView {
-        let grid = TerminalGridView()
-        update(grid)
-        return grid
-    }
-
-    func updateNSView(_ grid: TerminalGridView, context: Context) {
-        update(grid)
-    }
-
-    private func update(_ grid: TerminalGridView) {
-        grid.act = act
-        grid.target = .terminal(chat, view)
-        grid.keys = keys
-        grid.sends = sends
-        grid.show(view: view, screen: screen, lines: lines, fontSize: fontSize, dark: dark)
-    }
-}
 
 /// The painter's own names for what it draws, apart from the core's.
 fileprivate typealias PaintedLine = AmuxValues.TerminalLine
@@ -93,6 +55,11 @@ final class TerminalGridView: NSView, @preconcurrency NSTextInputClient {
     override var acceptsFirstResponder: Bool { true }
     nonisolated override var isOpaque: Bool { true }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    isolated deinit {
+        blink?.invalidate()
+        NotificationCenter.default.removeObserver(self)
+    }
 
     func show(view: UInt64, screen: TerminalScreenView?, lines: [AmuxAppCore.TerminalLine], fontSize: CGFloat, dark: Bool) {
         if self.view != view {

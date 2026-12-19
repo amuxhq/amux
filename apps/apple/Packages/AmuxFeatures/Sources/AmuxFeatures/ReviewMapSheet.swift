@@ -4,112 +4,220 @@ import AmuxMirror
 import AmuxReview
 import AmuxValues
 import AmuxWords
-import SwiftUI
+import UIKit
 
 /// Everything a review changed, over the page: each folder over its files,
 /// and a file opened to the definitions its change touches. Choosing any of
 /// them goes there. The search at the bottom looks through the change alone.
-public struct ReviewMapSheet: View {
-    @Environment(\.design) private var design
-    @Environment(\.dynamicTypeSize) private var type
-    @Environment(\.dismiss) private var dismiss
-    @Environment(\.phone) private var phone
-    let chat: ChatMirror
-    let id: ChatId
-    let page: ReviewPageView
+public final class ReviewMapSheetController: AmuxViewController {
+    private let chat: ChatMirror
+    private let id: ChatId
+    private let phone: PhoneDoing
     /// The file at the top of the page behind.
-    let reading: String?
+    private let reading: String?
+
     /// Files whose definitions show where they otherwise would not, or the
     /// other way.
-    @State private var turned: Set<String> = []
-    @State private var words = ""
-    @State private var rev: UInt64?
-    @State private var searching = false
-    @FocusState private var focused: Bool
+    private var turned: Set<String> = []
+    private var words = ""
+    private var rev: UInt64?
+    private var searching = false
+    private var focused = false
+    private var didScrollToReading = false
+    private struct RenderState: Equatable {
+        let hasQuery: Bool
+        let category: UIContentSizeCategory
+        let found: ReviewFound?
+        let mapFiles: [ReviewMapFile]
+        let turned: Set<String>
+    }
+    private var lastRenderState: RenderState?
 
-    public init(chat: ChatMirror, id: ChatId, page: ReviewPageView, reading: String?) {
+    private lazy var groundView = GroundView(design: design)
+    private let scrollView = UIScrollView()
+    private let contentStack = VStackView(spacing: 0, alignment: .fill)
+    private lazy var searchBar = SearchBarView(
+        prompt: ChatWords.reviewSearch, identifier: "review.map.search", design: design)
+    private lazy var titleLabel = AmuxLabel(
+        String(localized: "Changes"), role: .bodyEmphasis, ink: design.ink,
+        lines: 1, alignment: .center, design: design)
+    private lazy var subtitleLabel = AmuxLabel(
+        "", role: .caption, ink: design.inkMuted, monospacedDigits: true,
+        lines: 1, alignment: .center, design: design)
+    private var fileRowsByPath: [String: UIView] = [:]
+
+    public init(
+        chat: ChatMirror,
+        id: ChatId,
+        phone: PhoneDoing,
+        reading: String?,
+        design: Design = .app
+    ) {
         self.chat = chat
         self.id = id
-        self.page = page
+        self.phone = phone
         self.reading = reading
+        super.init(design: design)
+        navigationItem.largeTitleDisplayMode = .never
     }
 
     private var hasQuery: Bool { !words.trimmingCharacters(in: .whitespaces).isEmpty }
 
-    public var body: some View {
-        NavigationStack {
-            ScrollViewReader { scroll in
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 0) {
-                        if hasQuery { results(page.found) } else { map }
-                    }
-                    .padding(.bottom, Space.m)
-                }
-                .scrollDismissesKeyboard(.immediately)
-                .onAppear { if !hasQuery, let reading { scroll.scrollTo(reading, anchor: .center) } }
-            }
-            .background(Ground())
-            .safeAreaBar(edge: .bottom) {
-                SearchBar(
-                    prompt: ChatWords.reviewSearch, words: $words, focused: $focused, searching: searching || focused,
-                    identifier: "review.map.search"
-                ) {
-                    words = ""
-                    searching = false
-                    focused = false
-                }
-            }
-            .navigationBarTitleDisplayMode(.inline)
-            // The title is words on the bar alone, with no glass of its own
-            // to keep rows from being read through it.
-            .toolbarBackground(design.ground.color, for: .navigationBar)
-            .toolbarBackgroundVisibility(.visible, for: .navigationBar)
-            .toolbar {
-                ToolbarItem(placement: .principal) { title }
-                ToolbarItem(placement: .cancellationAction) {
-                    BarButton(.x, label: String(localized: "Close"), identifier: "review.map.close") { dismiss() }
-                }
-            }
-        }
-        .onChange(of: page.search.rev, initial: true) { _, now in
-            guard now != rev else { return }
-            rev = now
-            words = page.search.words.text
-            if !words.isEmpty { searching = true }
-        }
-        .onChange(of: words) { _, now in
-            guard let rev, now != page.search.words.text else { return }
-            phone.act(fieldTyped(field: .reviewSearch(id), words: AmuxAppCore.Words(text: now, files: []), rev: rev))
-        }
-        .onChange(of: focused) { if focused { searching = true } }
-        .presentationDragIndicator(.hidden)
-        .accessibilityElement(children: .contain)
-        .reported("review.map", value: hasQuery ? "search" : "map")
+    public override func viewDidLoad() {
+        super.viewDidLoad()
+        sheetPresentationController?.prefersGrabberVisible = false
+
+        view.addPinnedSubview(groundView)
+        setupNavigation()
+        setupHierarchy()
+        applyAppearance()
+        setNeedsUpdateProperties()
     }
 
-    private var title: some View {
-        VStack(spacing: 0) {
-            Text("Changes")
-                .designFont(.bodyEmphasis, design)
-                .foregroundStyle(design.ink.color)
-            if let header = page.header {
-                Text(verbatim: ChatWords.reviewCounts(header))
-                    .designFont(.caption, design)
-                    .monospacedDigit()
-                    .foregroundStyle(design.inkMuted.color)
-            }
+    public override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        if !didScrollToReading, !hasQuery, let reading, let target = fileRowsByPath[reading] {
+            didScrollToReading = true
+            view.layoutIfNeeded()
+            let rect = target.convert(target.bounds, to: scrollView)
+            let centeredY = rect.midY - scrollView.bounds.height / 2
+            let minY = -scrollView.adjustedContentInset.top
+            let maxY = max(minY, scrollView.contentSize.height - scrollView.bounds.height + scrollView.adjustedContentInset.bottom)
+            scrollView.setContentOffset(CGPoint(x: 0, y: min(maxY, max(minY, centeredY))), animated: false)
         }
-        .dynamicTypeSize(...DynamicTypeSize.xLarge)
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(.isHeader)
+    }
+
+    public override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        let barHeight = searchBar.bounds.height
+        if scrollView.contentInset.bottom != barHeight + Space.m {
+            scrollView.contentInset.bottom = barHeight + Space.m
+            scrollView.verticalScrollIndicatorInsets.bottom = barHeight
+        }
+    }
+
+    public override func applyAppearance() {
+        super.applyAppearance()
+        let appearance = UINavigationBarAppearance()
+        appearance.configureWithOpaqueBackground()
+        appearance.backgroundColor = design.ground.uiColor
+        appearance.shadowColor = nil
+        navigationItem.standardAppearance = appearance
+        navigationItem.scrollEdgeAppearance = appearance
+        navigationItem.compactAppearance = appearance
+        lastRenderState = nil
+        setNeedsUpdateProperties()
+    }
+
+    private func setupNavigation() {
+        let titleStack = VStackView(spacing: 0, alignment: .center, arrangedSubviews: [titleLabel, subtitleLabel])
+        titleStack.maximumContentSizeCategory = .extraLarge
+        titleStack.isAccessibilityElement = true
+        titleStack.accessibilityTraits = [.header]
+        navigationItem.titleView = titleStack
+
+        navigationItem.leftBarButtonItem = makeNavIconButton(
+            icon: .x,
+            identifier: "review.map.close",
+            label: String(localized: "Close"),
+            design: design
+        ) { [weak self] in
+            self?.dismiss(animated: !AmuxEnvironment.current.motionDisabled)
+        }
+    }
+
+    private func setupHierarchy() {
+        scrollView.translatesAutoresizingMaskIntoConstraints = false
+        scrollView.alwaysBounceVertical = true
+        scrollView.keyboardDismissMode = .onDrag
+        scrollView.addSubview(contentStack)
+        NSLayoutConstraint.activate([
+            contentStack.topAnchor.constraint(equalTo: scrollView.contentLayoutGuide.topAnchor),
+            contentStack.bottomAnchor.constraint(equalTo: scrollView.contentLayoutGuide.bottomAnchor),
+            contentStack.leadingAnchor.constraint(equalTo: scrollView.contentLayoutGuide.leadingAnchor),
+            contentStack.trailingAnchor.constraint(equalTo: scrollView.contentLayoutGuide.trailingAnchor),
+            contentStack.widthAnchor.constraint(equalTo: scrollView.frameLayoutGuide.widthAnchor),
+        ])
+
+        view.addPinnedSubview(scrollView)
+        view.addSubview(searchBar)
+        NSLayoutConstraint.activate([
+            searchBar.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            searchBar.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            searchBar.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor),
+        ])
+
+        searchBar.onTextChanged = { [weak self] next in
+            guard let self else { return }
+            self.words = next
+            self.sendSearchIfNeeded(next)
+            self.setNeedsUpdateProperties()
+        }
+        searchBar.onFocusChanged = { [weak self] isFocused in
+            guard let self else { return }
+            self.focused = isFocused
+            if isFocused { self.searching = true }
+            self.searchBar.setSearching(self.searching || self.focused)
+        }
+        searchBar.onClose = { [weak self] in
+            guard let self else { return }
+            self.words = ""
+            self.searching = false
+            self.focused = false
+            self.searchBar.setSearching(false, text: "")
+            self.sendSearchIfNeeded("")
+            self.setNeedsUpdateProperties()
+        }
+    }
+
+    private func sendSearchIfNeeded(_ now: String) {
+        guard let rev, let page = chat.parts.review?.page, now != page.search.words.text else { return }
+        phone.act(fieldTyped(field: .reviewSearch(id), words: AmuxAppCore.Words(text: now, files: []), rev: rev))
+    }
+
+    public override func updateProperties() {
+        super.updateProperties()
+        let page = chat.parts.review?.page
+        let mapFiles = chat.parts.reviewMap
+
+        if let search = page?.search, search.rev != rev {
+            rev = search.rev
+            words = search.words.text
+            if !words.isEmpty { searching = true }
+            searchBar.setSearching(searching || focused, text: words)
+        }
+
+        if let header = page?.header {
+            let counts = ChatWords.reviewCounts(header)
+            subtitleLabel.text = counts
+            subtitleLabel.isHidden = false
+            navigationItem.titleView?.accessibilityLabel = "\(String(localized: "Changes")), \(counts)"
+        } else {
+            subtitleLabel.isHidden = true
+            navigationItem.titleView?.accessibilityLabel = String(localized: "Changes")
+        }
+
+        view.setAmuxReport("review.map", value: hasQuery ? "search" : "map")
+
+        let state = RenderState(
+            hasQuery: hasQuery,
+            category: traitCollection.preferredContentSizeCategory,
+            found: hasQuery ? page?.found : nil,
+            mapFiles: hasQuery ? [] : mapFiles,
+            turned: hasQuery ? [] : turned
+        )
+        guard state != lastRenderState else { return }
+        lastRenderState = state
+
+        rebuildContent(page: page, mapFiles: mapFiles)
     }
 
     private func leave(path: String, row: String?) {
-        dismiss()
+        dismiss(animated: !AmuxEnvironment.current.motionDisabled)
         phone.act(.review(id, .goTo(path: path, row: row)))
     }
 
-    // MARK: - The map
+    // MARK: - The map & results
 
     private enum MapItem {
         case folder(String)
@@ -119,10 +227,10 @@ public struct ReviewMapSheet: View {
 
     private func opens(_ file: ReviewMapFile) -> Bool { (file.path == reading) != turned.contains(file.path) }
 
-    private var mapItems: [MapItem] {
+    private func mapItems(from files: [ReviewMapFile]) -> [MapItem] {
         var items: [MapItem] = []
         var folder = ""
-        for file in chat.parts.reviewMap {
+        for file in files {
             let cut = file.path.lastIndex(of: "/")
             let here = cut.map { String(file.path[..<$0]) } ?? ""
             if here != folder {
@@ -138,206 +246,345 @@ public struct ReviewMapSheet: View {
         return items
     }
 
-    @ViewBuilder private var map: some View {
-        ForEach(Array(mapItems.enumerated()), id: \.offset) { _, item in
-            switch item {
-            case .folder(let path):
-                Text(verbatim: path)
-                    .designFont(.caption, design)
-                    .foregroundStyle(design.inkMuted.color)
-                    .lineLimit(1)
-                    .truncationMode(.head)
-                    .padding(.horizontal, design.metrics.gutter)
-                    .padding(.top, 16)
-                    .padding(.bottom, 4)
-                    .accessibilityAddTraits(.isHeader)
-            case .file(let file, let open): self.file(file, open: open).id(file.path)
-            case .definition(let path, let entry): definition(entry, of: path)
+    private func rebuildContent(page: ReviewPageView?, mapFiles: [ReviewMapFile]) {
+        for subview in contentStack.arrangedSubviews {
+            contentStack.removeArrangedSubview(subview)
+            subview.removeFromSuperview()
+        }
+        fileRowsByPath.removeAll()
+
+        if hasQuery {
+            if let found = page?.found {
+                buildResults(found)
+            }
+        } else {
+            for item in mapItems(from: mapFiles) {
+                switch item {
+                case .folder(let path):
+                    contentStack.addArrangedSubview(makeFolderRow(path))
+                case .file(let file, let open):
+                    let row = makeFileRow(file, open: open)
+                    fileRowsByPath[file.path] = row
+                    contentStack.addArrangedSubview(row)
+                case .definition(let path, let entry):
+                    contentStack.addArrangedSubview(makeDefinitionRow(entry, of: path))
+                }
             }
         }
     }
 
-    private func file(_ file: ReviewMapFile, open: Bool?) -> some View {
+    private func makeFolderRow(_ path: String) -> UIView {
+        let label = AmuxLabel(path, role: .caption, ink: design.inkMuted, lines: 1, design: design)
+        label.lineBreakMode = .byTruncatingHead
+        label.accessibilityTraits = [.header]
+        let wrapper = UIView()
+        wrapper.translatesAutoresizingMaskIntoConstraints = false
+        wrapper.addPinnedSubview(
+            label,
+            insets: UIEdgeInsets(
+                top: 16, left: design.metrics.gutter,
+                bottom: 4, right: design.metrics.gutter)
+        )
+        return wrapper
+    }
+
+    private func makeFileRow(_ file: ReviewMapFile, open: Bool?) -> UIView {
         let name = (file.path as NSString).lastPathComponent
         let here = file.path == reading
-        // At the largest text sizes what changed goes under the name.
-        let layout = type.isAccessibilitySize
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout(spacing: 10))
+        let accessible = traitCollection.preferredContentSizeCategory.isAccessibilityCategory
         let summary = [
             ReviewWords.delta(file.added, file.removed),
             file.comments > 0 ? ChatWords.comments(Int(file.comments)) : nil,
             file.read ? String(localized: "Read") : nil,
         ].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ")
-        return HStack(spacing: 0) {
-            Button {
-                withAnimation(.snappy(duration: 0.2)) { _ = turned.formSymmetricDifference([file.path]) }
-            } label: {
-                Icon(.chevronRight, size: 16)
-                    .foregroundStyle(design.inkFaint.color)
-                    .rotationEffect(.degrees(open == true ? 90 : 0))
-                    .frame(width: 40, height: 46)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.amuxControl)
-            .opacity(open == nil ? 0 : 1)
-            .disabled(open == nil)
-            .accessibilityHidden(open == nil)
-            .accessibilityLabel(open == true ? "Hide what changed in it" : "Show what changed in it")
-            .identified("review.map.open", label: file.path, value: open == true ? "open" : "closed")
-            Button { leave(path: file.path, row: nil) } label: {
-                layout {
-                    Text(verbatim: name)
-                        .designFont(.body, design)
-                        .strikethrough(file.status == .deleted)
-                        .foregroundStyle(file.read ? design.inkMuted.color : design.ink.color)
-                        .lineLimit(type.isAccessibilitySize ? 3 : 1)
-                        .truncationMode(.middle)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    HStack(spacing: 10) {
-                        if file.read {
-                            Icon(.check, size: 16).foregroundStyle(design.inkFaint.color)
-                        }
-                        if file.comments > 0 {
-                            HStack(spacing: 3) {
-                                Icon(.messageSquareText, size: 15)
-                                Text(verbatim: "\(file.comments)").designFont(.caption, design)
-                            }
-                            .foregroundStyle(design.accent.color)
-                        }
-                        Delta(added: file.added, removed: file.removed).designFont(.detail, design)
-                    }
-                }
-                .monospacedDigit()
-                .padding(.trailing, 12)
-                .frame(minHeight: 46)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.amuxPush)
-            .accessibilityLabel(file.path)
-            .accessibilityValue(summary)
-            .identified("review.map.file", label: file.path, value: here ? "reading" : nil)
+
+        let chevron = AmuxIconView(.chevronRight, size: 16, tint: design.inkFaint.uiColor)
+        if open == true {
+            chevron.transform = CGAffineTransform(rotationAngle: .pi / 2)
         }
-        .background {
-            if here { RoundedRectangle(cornerRadius: 12, style: .continuous).fill(design.sunken.color) }
+        let chevronSlot = UIView()
+        chevronSlot.translatesAutoresizingMaskIntoConstraints = false
+        chevronSlot.constrainSize(width: 40, height: 46)
+        chevronSlot.addSubview(chevron)
+        chevron.center(in: chevronSlot)
+
+        let toggleBtn = AmuxButton(
+            identifier: "review.map.open",
+            label: file.path,
+            style: .control,
+            design: design,
+            content: chevronSlot
+        )
+        toggleBtn.enforceMinimumTouchTarget = false
+        toggleBtn.constrainSize(width: 40, height: 46)
+        toggleBtn.alpha = open == nil ? 0 : 1
+        toggleBtn.isEnabled = open != nil
+        toggleBtn.isAccessibilityElement = open != nil
+        toggleBtn.accessibilityValue = open == true ? "open" : "closed"
+        toggleBtn.accessibilityHint = open == true
+            ? String(localized: "Hide what changed in it")
+            : String(localized: "Show what changed in it")
+        toggleBtn.onTap(owner: self) { controller in
+            controller.turned.formSymmetricDifference([file.path])
+            controller.lastRenderState = nil
+            controller.setNeedsUpdateProperties()
         }
-        .padding(.horizontal, 8)
+
+        let nameLabel = UILabel()
+        nameLabel.translatesAutoresizingMaskIntoConstraints = false
+        nameLabel.numberOfLines = accessible ? 3 : 1
+        nameLabel.lineBreakMode = .byTruncatingMiddle
+        let nameFont = design.uiFont(.body, traits: traitCollection)
+        let nameColor = (file.read ? design.inkMuted : design.ink).uiColor
+        var nameAttrs: [NSAttributedString.Key: Any] = [
+            .font: nameFont,
+            .foregroundColor: nameColor,
+        ]
+        if file.status == .deleted {
+            nameAttrs[.strikethroughStyle] = NSUnderlineStyle.single.rawValue
+        }
+        nameLabel.attributedText = NSAttributedString(string: name, attributes: nameAttrs)
+
+        var metaViews: [UIView] = []
+        if file.read {
+            metaViews.append(AmuxIconView(.check, size: 16, tint: design.inkFaint.uiColor))
+        }
+        if file.comments > 0 {
+            let icon = AmuxIconView(.messageSquareText, size: 15, tint: design.accent.uiColor)
+            let count = AmuxLabel("\(file.comments)", role: .caption, ink: design.accent, monospacedDigits: true, lines: 1, design: design)
+            metaViews.append(HStackView(spacing: 3, alignment: .center, arrangedSubviews: [icon, count]))
+        }
+        let delta = DeltaView(added: file.added, removed: file.removed, role: .detail, design: design)
+        if !delta.isHidden { metaViews.append(delta) }
+        let metaRow = HStackView(spacing: 10, alignment: .center, arrangedSubviews: metaViews)
+        metaRow.setContentCompressionResistancePriority(.required, for: .horizontal)
+        metaRow.setContentHuggingPriority(.required, for: .horizontal)
+
+        let bodyStack = HStackView(
+            spacing: 10,
+            alignment: .center,
+            insets: UIEdgeInsets(top: 8, left: 0, bottom: 8, right: 12),
+            flipsAtAccessibilitySizes: true,
+            accessibilityAlignment: .leading,
+            accessibilitySpacing: 2,
+            arrangedSubviews: metaViews.isEmpty ? [nameLabel] : [nameLabel, metaRow]
+        )
+
+        let fileBtn = AmuxButton(
+            identifier: "review.map.file",
+            label: file.path,
+            style: .push,
+            design: design,
+            content: bodyStack
+        )
+        fileBtn.constrainMinSize(height: 46)
+        fileBtn.accessibilityValue = here ? "reading" : (summary.isEmpty ? nil : summary)
+        fileBtn.onTap(owner: self) { controller in
+            controller.leave(path: file.path, row: nil)
+        }
+
+        let row = HStackView(spacing: 0, alignment: .center, arrangedSubviews: [toggleBtn, fileBtn])
+        let card = UIView()
+        card.translatesAutoresizingMaskIntoConstraints = false
+        if here {
+            card.backgroundColor = design.sunken.uiColor
+            card.layer.cornerRadius = 12
+            card.layer.cornerCurve = .continuous
+        }
+        card.addPinnedSubview(row)
+
+        let outer = UIView()
+        outer.translatesAutoresizingMaskIntoConstraints = false
+        outer.addPinnedSubview(card, insets: UIEdgeInsets(top: 0, left: 8, bottom: 0, right: 8))
+        return outer
     }
 
-    private func definition(_ entry: ReviewOutlineEntry, of path: String) -> some View {
-        Button { leave(path: path, row: entry.target) } label: {
-            HStack(spacing: 10) {
-                (Text(verbatim: entry.word.isEmpty ? "" : entry.word + " ").foregroundStyle(design.inkFaint.color)
-                    + Text(verbatim: entry.name).strikethrough(entry.gone).foregroundStyle(design.inkMuted.color))
-                    .designFont(.detail, design)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                Delta(added: entry.added, removed: entry.removed)
-                    .designFont(.caption, design)
-                    .monospacedDigit()
-            }
-            .padding(.leading, 48)
-            .padding(.trailing, 20)
-            .frame(minHeight: 40)
-            .contentShape(Rectangle())
+    private func makeDefinitionRow(_ entry: ReviewOutlineEntry, of path: String) -> UIView {
+        let label = UILabel()
+        label.translatesAutoresizingMaskIntoConstraints = false
+        label.numberOfLines = 1
+        label.lineBreakMode = .byTruncatingTail
+        let font = design.uiFont(.detail, traits: traitCollection)
+        let attributed = NSMutableAttributedString()
+        if !entry.word.isEmpty {
+            attributed.append(NSAttributedString(
+                string: entry.word + " ",
+                attributes: [.font: font, .foregroundColor: design.inkFaint.uiColor]
+            ))
         }
-        .buttonStyle(.amuxPush)
-        .identified("review.map.definition", label: entry.name, value: ReviewWords.delta(entry.added, entry.removed))
+        var nameAttrs: [NSAttributedString.Key: Any] = [
+            .font: font,
+            .foregroundColor: design.inkMuted.uiColor,
+        ]
+        if entry.gone {
+            nameAttrs[.strikethroughStyle] = NSUnderlineStyle.single.rawValue
+        }
+        attributed.append(NSAttributedString(string: entry.name, attributes: nameAttrs))
+        label.attributedText = attributed
+
+        let delta = DeltaView(added: entry.added, removed: entry.removed, role: .caption, design: design)
+        let row = HStackView(
+            spacing: 10,
+            alignment: .center,
+            insets: UIEdgeInsets(top: 8, left: 48, bottom: 8, right: 20),
+            arrangedSubviews: delta.isHidden ? [label] : [label, delta]
+        )
+        let btn = AmuxButton(
+            identifier: "review.map.definition",
+            label: entry.name,
+            style: .push,
+            design: design,
+            content: row
+        )
+        btn.constrainMinSize(height: 40)
+        let deltaWords = ReviewWords.delta(entry.added, entry.removed)
+        btn.accessibilityValue = deltaWords.isEmpty ? nil : deltaWords
+        btn.onTap(owner: self) { controller in
+            controller.leave(path: path, row: entry.target)
+        }
+        return btn
     }
 
-    // MARK: - What was searched for
+    // MARK: - Search results
 
-    @ViewBuilder
-    private func results(_ found: ReviewFound) -> some View {
+    private func buildResults(_ found: ReviewFound) {
         if found.files.isEmpty, found.definitions.isEmpty, found.lines.isEmpty {
-            Text(ChatWords.reviewNothingFound)
-                .designFont(.body, design)
-                .foregroundStyle(design.inkMuted.color)
-                .padding(.horizontal, design.metrics.gutter)
-                .padding(.top, 18)
-                .identified("review.map.nothing", label: ChatWords.reviewNothingFound)
+            let label = AmuxLabel(ChatWords.reviewNothingFound, role: .body, ink: design.inkMuted, design: design)
+            label.accessibilityIdentifier = "review.map.nothing"
+            label.accessibilityLabel = ChatWords.reviewNothingFound
+            let wrap = UIView()
+            wrap.translatesAutoresizingMaskIntoConstraints = false
+            wrap.addPinnedSubview(
+                label,
+                insets: UIEdgeInsets(
+                    top: 18, left: design.metrics.gutter,
+                    bottom: 0, right: design.metrics.gutter)
+            )
+            contentStack.addArrangedSubview(wrap)
+            return
         }
+
         if !found.files.isEmpty {
-            ListHeading(title: ChatWords.reviewFoundFiles)
-            ForEach(found.files, id: \.path) { file in
-                row(path: file.path, target: nil, key: "f/\(file.path)", label: file.path) {
-                    HStack(spacing: 10) {
-                        VStack(alignment: .leading, spacing: 1) {
-                            LitText(file.name, .body)
-                            LitText(file.folder, .caption, ink: design.inkFaint).truncationMode(.head)
-                        }
-                        .lineLimit(1)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        Delta(added: file.added, removed: file.removed).designFont(.detail, design)
-                    }
-                    .padding(.vertical, 8)
-                }
+            contentStack.addArrangedSubview(ListHeadingView(title: ChatWords.reviewFoundFiles, design: design))
+            for file in found.files {
+                let nameLabel = UILabel()
+                nameLabel.translatesAutoresizingMaskIntoConstraints = false
+                nameLabel.numberOfLines = 1
+                nameLabel.attributedText = LitText.attributed(file.name, role: .body, design: design, traits: traitCollection)
+
+                let folderLabel = UILabel()
+                folderLabel.translatesAutoresizingMaskIntoConstraints = false
+                folderLabel.numberOfLines = 1
+                folderLabel.lineBreakMode = .byTruncatingHead
+                folderLabel.attributedText = LitText.attributed(
+                    file.folder, role: .caption, ink: design.inkFaint, design: design, traits: traitCollection)
+
+                let wordsStack = VStackView(spacing: 1, alignment: .fill, arrangedSubviews: [nameLabel, folderLabel])
+                let delta = DeltaView(added: file.added, removed: file.removed, role: .detail, design: design)
+                let content = HStackView(
+                    spacing: 10,
+                    alignment: .center,
+                    insets: UIEdgeInsets(top: 8, left: 0, bottom: 8, right: 0),
+                    arrangedSubviews: delta.isHidden ? [wordsStack] : [wordsStack, delta]
+                )
+                contentStack.addArrangedSubview(
+                    makeResultRow(path: file.path, target: nil, key: "f/\(file.path)", label: file.path, content: content)
+                )
             }
         }
+
         if !found.definitions.isEmpty {
-            ListHeading(title: ChatWords.reviewFoundDefinitions)
-            ForEach(Array(found.definitions.enumerated()), id: \.offset) { _, entry in
-                row(path: entry.path, target: entry.target, key: entry.target, label: entry.path) {
-                    HStack(spacing: 10) {
-                        VStack(alignment: .leading, spacing: 1) {
-                            HStack(spacing: 5) {
-                                if !entry.word.isEmpty {
-                                    Text(verbatim: entry.word)
-                                        .designFont(.body, design)
-                                        .foregroundStyle(design.inkFaint.color)
-                                }
-                                LitText(entry.name, .body)
-                            }
-                            Text(verbatim: entry.path)
-                                .designFont(.caption, design)
-                                .foregroundStyle(design.inkFaint.color)
-                                .truncationMode(.head)
-                        }
-                        .lineLimit(1)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        Delta(added: entry.added, removed: entry.removed).designFont(.detail, design)
-                    }
-                    .padding(.vertical, 8)
+            contentStack.addArrangedSubview(ListHeadingView(title: ChatWords.reviewFoundDefinitions, design: design))
+            for entry in found.definitions {
+                var headViews: [UIView] = []
+                if !entry.word.isEmpty {
+                    let word = AmuxLabel(entry.word, role: .body, ink: design.inkFaint, lines: 1, design: design)
+                    word.setContentHuggingPriority(.required, for: .horizontal)
+                    headViews.append(word)
                 }
+                let nameLabel = UILabel()
+                nameLabel.translatesAutoresizingMaskIntoConstraints = false
+                nameLabel.numberOfLines = 1
+                nameLabel.attributedText = LitText.attributed(entry.name, role: .body, design: design, traits: traitCollection)
+                headViews.append(nameLabel)
+                let headRow = HStackView(spacing: 5, alignment: .firstBaseline, arrangedSubviews: headViews)
+
+                let pathLabel = AmuxLabel(entry.path, role: .caption, ink: design.inkFaint, lines: 1, design: design)
+                pathLabel.lineBreakMode = .byTruncatingHead
+
+                let wordsStack = VStackView(spacing: 1, alignment: .fill, arrangedSubviews: [headRow, pathLabel])
+                let delta = DeltaView(added: entry.added, removed: entry.removed, role: .detail, design: design)
+                let content = HStackView(
+                    spacing: 10,
+                    alignment: .center,
+                    insets: UIEdgeInsets(top: 8, left: 0, bottom: 8, right: 0),
+                    arrangedSubviews: delta.isHidden ? [wordsStack] : [wordsStack, delta]
+                )
+                contentStack.addArrangedSubview(
+                    makeResultRow(path: entry.path, target: entry.target, key: entry.target, label: entry.path, content: content)
+                )
             }
         }
+
         if !found.lines.isEmpty {
-            ListHeading(title: ChatWords.reviewFoundLines, count: "\(found.count)")
-            ForEach(Array(found.lines.enumerated()), id: \.offset) { at, line in
+            contentStack.addArrangedSubview(
+                ListHeadingView(title: ChatWords.reviewFoundLines, count: "\(found.count)", design: design)
+            )
+            for (at, line) in found.lines.enumerated() {
                 if at == 0 || found.lines[at - 1].path != line.path {
-                    Text(verbatim: line.path)
-                        .designFont(.caption, design)
-                        .foregroundStyle(design.inkFaint.color)
-                        .lineLimit(1)
-                        .truncationMode(.head)
-                        .padding(.horizontal, design.metrics.gutter)
-                        .padding(.top, 8)
+                    let pathLabel = AmuxLabel(line.path, role: .caption, ink: design.inkFaint, lines: 1, design: design)
+                    pathLabel.lineBreakMode = .byTruncatingHead
+                    let wrap = UIView()
+                    wrap.translatesAutoresizingMaskIntoConstraints = false
+                    wrap.addPinnedSubview(
+                        pathLabel,
+                        insets: UIEdgeInsets(
+                            top: 8, left: design.metrics.gutter,
+                            bottom: 0, right: design.metrics.gutter)
+                    )
+                    contentStack.addArrangedSubview(wrap)
                 }
-                row(path: line.path, target: line.target, key: line.target, label: line.path) {
-                    HStack(spacing: 8) {
-                        Text(verbatim: line.added ? "+" : "\u{2212}")
-                            .designFont(.monoSmall, design)
-                            .foregroundStyle((line.added ? design.added : design.removed).color)
-                        LitText(line.text, .monoSmall).lineLimit(1)
-                        Spacer(minLength: 0)
-                    }
-                    .frame(minHeight: 40)
-                }
+                let sign = AmuxLabel(
+                    line.added ? "+" : "\u{2212}",
+                    role: .monoSmall,
+                    ink: line.added ? design.added : design.removed,
+                    lines: 1,
+                    design: design
+                )
+                sign.setContentHuggingPriority(.required, for: .horizontal)
+                let textLabel = UILabel()
+                textLabel.translatesAutoresizingMaskIntoConstraints = false
+                textLabel.numberOfLines = 1
+                textLabel.attributedText = LitText.attributed(line.text, role: .monoSmall, design: design, traits: traitCollection)
+                let content = HStackView(spacing: 8, alignment: .center, arrangedSubviews: [sign, textLabel])
+                content.constrainMinSize(height: 40)
+                contentStack.addArrangedSubview(
+                    makeResultRow(path: line.path, target: line.target, key: line.target, label: line.path, content: content)
+                )
             }
         }
     }
 
-    private func row(
-        path: String, target: String?, key: String, label: String, @ViewBuilder _ content: () -> some View
-    ) -> some View {
-        Button { leave(path: path, row: target) } label: {
-            content()
-                .monospacedDigit()
-                .padding(.horizontal, design.metrics.gutter)
-                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                .contentShape(Rectangle())
+    private func makeResultRow(
+        path: String, target: String?, key: String, label: String, content: UIView
+    ) -> UIView {
+        let btn = AmuxButton(
+            identifier: "review.map.result",
+            label: label,
+            style: .push,
+            design: design
+        )
+        btn.setContent(
+            content,
+            insets: UIEdgeInsets(
+                top: 0, left: design.metrics.gutter,
+                bottom: 0, right: design.metrics.gutter)
+        )
+        btn.constrainMinSize(height: 44)
+        btn.accessibilityValue = key
+        btn.onTap(owner: self) { controller in
+            controller.leave(path: path, row: target)
         }
-        .buttonStyle(.amuxPush)
-        .identified("review.map.result", label: label, value: key)
+        return btn
     }
 }

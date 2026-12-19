@@ -4,7 +4,6 @@ import AmuxFeed
 import AmuxTerminal
 import AmuxValues
 import AmuxWords
-import SwiftUI
 import UIKit
 
 /// What a native transcript cell reads from and tells the open chat.
@@ -65,13 +64,13 @@ enum IOSFeedCellKind: Hashable, CaseIterable {
 
 // MARK: - Cached Dynamic-Type & Design Typography
 
-/// Pre-resolved UIKit fonts, colors, and `NativeProseTheme` for a `(Design, DynamicTypeSize)` pair.
+/// Pre-resolved UIKit fonts, colors, and `NativeProseTheme` for a `(Design, UIContentSizeCategory)` pair.
 @MainActor
 final class IOSFeedTheme {
     private struct Key: Hashable {
         let designName: String
         let bodySize: CGFloat
-        let dynamicTypeSize: DynamicTypeSize
+        let contentSizeCategory: UIContentSizeCategory
         let scale: CGFloat
     }
 
@@ -79,19 +78,33 @@ final class IOSFeedTheme {
 
     /// `scale` makes the words larger or smaller than the reader's text size
     /// has them: a prose file follows the size of their code.
-    static func of(design: Design, dynamicTypeSize: DynamicTypeSize, scale: CGFloat = 1) -> IOSFeedTheme {
+    static func of(
+        design: Design, contentSizeCategory: UIContentSizeCategory, scale: CGFloat = 1
+    ) -> IOSFeedTheme {
         let key = Key(
             designName: design.name,
             bodySize: design.type.bodySize,
-            dynamicTypeSize: dynamicTypeSize, scale: scale)
+            contentSizeCategory: contentSizeCategory, scale: scale)
         if let existing = cache[key] { return existing }
-        let theme = IOSFeedTheme(design: design, dynamicTypeSize: dynamicTypeSize, scale: scale)
+        let theme = IOSFeedTheme(design: design, contentSizeCategory: contentSizeCategory, scale: scale)
         cache[key] = theme
         return theme
     }
 
+    static func of(
+        design: Design, dynamicTypeSize: UIContentSizeCategory, scale: CGFloat = 1
+    ) -> IOSFeedTheme {
+        of(design: design, contentSizeCategory: dynamicTypeSize, scale: scale)
+    }
+
+    static func of(
+        design: Design, traits: UITraitCollection, scale: CGFloat = 1
+    ) -> IOSFeedTheme {
+        of(design: design, contentSizeCategory: traits.preferredContentSizeCategory, scale: scale)
+    }
+
     let design: Design
-    let dynamicTypeSize: DynamicTypeSize
+    let contentSizeCategory: UIContentSizeCategory
     let isAccessibilitySize: Bool
     let gutter: CGFloat
     let hairlineHeight: CGFloat
@@ -124,18 +137,19 @@ final class IOSFeedTheme {
     let proseTheme: NativeProseTheme
     let mutedProseTheme: NativeProseTheme
 
-    private init(design: Design, dynamicTypeSize: DynamicTypeSize, scale: CGFloat) {
+    private init(design: Design, contentSizeCategory: UIContentSizeCategory, scale: CGFloat) {
         BundledFonts.register()
         func sized(_ font: UIFont) -> UIFont { scale == 1 ? font : font.withSize(font.pointSize * scale) }
         self.design = design
-        self.dynamicTypeSize = dynamicTypeSize
-        self.isAccessibilitySize = dynamicTypeSize.isAccessibilitySize
+        self.contentSizeCategory = contentSizeCategory
+        self.isAccessibilitySize = contentSizeCategory.isAccessibilityCategory
         self.gutter = design.metrics.gutter
         self.hairlineHeight = design.metrics.hairline
         self.controlRadius = design.metrics.controlRadius
 
+        let traits = UITraitCollection(preferredContentSizeCategory: contentSizeCategory)
         func scaled(_ role: Design.Role, italic: Bool = false) -> UIFont {
-            sized(design.uiFont(role, at: dynamicTypeSize, italic: italic))
+            sized(design.uiFont(role, traits: traits, italic: italic))
         }
 
         self.bodyFont = scaled(.body)
@@ -152,8 +166,7 @@ final class IOSFeedTheme {
         // taller than theirs at one size. Scaled with the words, not as a
         // block of code is.
         let body = design.spec(.body)
-        let traits = UITraitCollection(preferredContentSizeCategory: Design.category(dynamicTypeSize))
-        let inlineCodeFont = sized(UIFontMetrics(forTextStyle: Design.style(body.relativeTo)).scaledFont(
+        let inlineCodeFont = sized(UIFontMetrics(forTextStyle: body.relativeTo).scaledFont(
             for: Faces.font(family: design.faces.mono, size: design.spec(.mono).size, weight: .regular, italic: false),
             compatibleWith: traits))
 
@@ -235,32 +248,6 @@ final class IOSFeedTheme {
     }
 }
 
-// MARK: - Reported Element Helper
-
-@MainActor
-private func makeReported(
-    identifier: String,
-    label: String? = nil,
-    value: String? = nil,
-    view: UIView?,
-    in cell: UICollectionViewCell,
-    prefix: String?,
-    includeGeometry: Bool,
-    rect: CGRect? = nil,
-    into out: inout [IdentifiedElement]
-) {
-    if let prefix, !identifier.hasPrefix(prefix) { return }
-    let frame: CGRect
-    if includeGeometry, let view, view.window != nil {
-        frame = view.convert(rect ?? view.bounds, to: nil)
-    } else if includeGeometry, let view {
-        frame = view.convert(rect ?? view.bounds, to: cell.contentView)
-    } else {
-        frame = .zero
-    }
-    out.append(IdentifiedElement(identifier: identifier, label: label, value: value, frame: frame, enabled: true))
-}
-
 // MARK: - Base Native UIKit Feed Cell
 
 /// Base `UICollectionViewCell` for all native iOS transcript rows.
@@ -273,7 +260,7 @@ class IOSFeedCell: UICollectionViewCell {
     private let sizer = UIView()
     private var sizerHeightConstraint: NSLayoutConstraint!
     var cellKind: IOSFeedCellKind { .notice }
-    var currentTheme: IOSFeedTheme = IOSFeedTheme.of(design: .app, dynamicTypeSize: .large)
+    var currentTheme: IOSFeedTheme = IOSFeedTheme.of(design: .app, contentSizeCategory: .large)
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -330,10 +317,6 @@ class IOSFeedCell: UICollectionViewCell {
 
     /// The lines in this cell a press acts on.
     var headlines: [IOSRowHeadline] { [] }
-
-    /// Collects `IdentifiedElement` entries for the driving door when
-    /// `environment.reportsElements` is true (zero cost when false).
-    func collectReportedElements(prefix: String?, includeGeometry: Bool, into out: inout [IdentifiedElement]) {}
 }
 
 // MARK: - TextKit 1 Non-Scrolling Selectable UITextView
@@ -1438,6 +1421,7 @@ final class IOSTerminalCardView: UIView {
         contentMode = .redraw
         isAccessibilityElement = true
         accessibilityTraits = act == nil ? .staticText : .button
+        accessibilityIdentifier = "chat.attachment"
         accessibilityLabel = ChatWords.chip(.terminal(card))
         accessibilityValue = card.tail.map { $0.map(\.text).joined() }.joined(separator: "\n")
         if act != nil { addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tapped))) }
@@ -1514,10 +1498,16 @@ final class IOSPasteView: UIView {
                 .font: theme.captionFont, .foregroundColor: theme.inkColor,
             ]), for: .normal)
             button.contentHorizontalAlignment = .leading
+            button.accessibilityIdentifier = "chat.paste.toggle"
+            button.accessibilityLabel = title
             button.addTarget(self, action: #selector(toggled), for: .touchUpInside)
             addSubview(button)
             self.button = button
         }
+        setAmuxReport(
+            "chat.paste",
+            label: String(localized: "\(lines) lines"),
+            value: expanded ? "expanded" : "cut")
         registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (self: Self, _) in self.setNeedsLayout() }
     }
 
@@ -1638,6 +1628,7 @@ final class IOSPictureView: UIControl {
         contentMode = .redraw
         isAccessibilityElement = true
         accessibilityTraits = .button
+        accessibilityIdentifier = "chat.attachment"
         accessibilityLabel = ChatWords.chip(.image(blob))
         addTarget(self, action: #selector(tapped), for: .touchUpInside)
     }
@@ -1768,6 +1759,7 @@ final class IOSProseCell: IOSFeedCell, IOSMessageActionsProviding {
                     muted: workingNote,
                     highlighting: environment.codeHighlighting,
                     theme: theme)
+                view.setAmuxReport("chat.prose.render", value: "rendered")
                 next.append(.text(view))
             case .attachment(let attachment):
                 if i < partViews.count {
@@ -1788,6 +1780,7 @@ final class IOSProseCell: IOSFeedCell, IOSMessageActionsProviding {
                         IOSAttachmentChip(attachment, style: theme.chipStyle, bytes: links.bytes)
                             .text([.font: theme.bodyFont]))
                     chip.openChip = links.open
+                    chip.setAmuxReport("chat.attachment", label: ChatWords.chip(attachment))
                     bodyView.addSubview(chip)
                     next.append(.chip(chip))
                 }
@@ -1800,6 +1793,11 @@ final class IOSProseCell: IOSFeedCell, IOSMessageActionsProviding {
             }
         }
         partViews = next
+
+        bodyView.setAmuxReport(
+            "chat.row.prose",
+            label: ChatWords.text(of: parts),
+            value: streaming ? "streaming" : (workingNote ? "working-note" : "final"))
 
         if let closing = row.closing {
             hasClosing = true
@@ -1814,9 +1812,12 @@ final class IOSProseCell: IOSFeedCell, IOSMessageActionsProviding {
                 .font: theme.detailFont,
                 .foregroundColor: closing.failed ? theme.removedColor : theme.inkMutedColor,
             ]))
+            tv.accessibilityIdentifier = "chat.row.turn-detail"
+            tv.setAmuxReport("chat.row.turn-detail", label: closing.words)
         } else {
             hasClosing = false
             closingView?.isHidden = true
+            closingView?.amuxReport = nil
         }
         setNeedsLayout()
     }
@@ -1863,44 +1864,6 @@ final class IOSProseCell: IOSFeedCell, IOSMessageActionsProviding {
             y += 6
             let ch = closingView.measureHeight(forWidth: width)
             closingView.frame = CGRect(x: 0, y: y, width: width, height: ch)
-        }
-    }
-
-    override func collectReportedElements(prefix: String?, includeGeometry: Bool, into out: inout [IdentifiedElement]) {
-        let value = lastStreaming ? "streaming" : (lastWorkingNote ? "working-note" : "final")
-        makeReported(
-            identifier: "chat.row.prose",
-            label: ChatWords.text(of: lastParts),
-            value: value,
-            view: bodyView,
-            in: self,
-            prefix: prefix,
-            includeGeometry: includeGeometry,
-            into: &out)
-        for p in partViews {
-            switch p {
-            case .text(let v):
-                makeReported(
-                    identifier: "chat.prose.render", value: "rendered",
-                    view: v, in: self, prefix: prefix, includeGeometry: includeGeometry, into: &out)
-            case .chip(let v):
-                for chip in v.attachmentFrames() {
-                    makeReported(
-                        identifier: "chat.attachment", label: ChatWords.chip(chip.view), view: v, in: self,
-                        prefix: prefix, includeGeometry: includeGeometry, rect: chip.frame, into: &out)
-                }
-            case .image(let v):
-                for picture in v.pictures {
-                    makeReported(
-                        identifier: "chat.attachment", label: ChatWords.chip(.image(picture.blob)),
-                        view: picture, in: self, prefix: prefix, includeGeometry: includeGeometry, into: &out)
-                }
-            }
-        }
-        if let closing = lastClosing, let tv = closingView, !tv.isHidden {
-            makeReported(
-                identifier: "chat.row.turn-detail", label: closing.words,
-                view: tv, in: self, prefix: prefix, includeGeometry: includeGeometry, into: &out)
         }
     }
 }
@@ -2080,15 +2043,24 @@ final class IOSFoldLineCell: IOSFeedCell {
                 .font: theme.detailFont,
                 .foregroundColor: closing.failed ? theme.removedColor : theme.inkMutedColor,
             ]))
+            tv.accessibilityIdentifier = "chat.row.turn-detail"
+            tv.setAmuxReport("chat.row.turn-detail", label: closing.words)
         } else {
             closingView?.isHidden = true
+            closingView?.amuxReport = nil
         }
 
+        if let wordsId = reportedWordsIdentifier {
+            wordsLabel.setAmuxReport(wordsId)
+        } else {
+            wordsLabel.amuxReport = nil
+        }
         buttonArea.accessibilityIdentifier = identifier
         buttonArea.accessibilityLabel = reportedLabel
         buttonArea.accessibilityValue = opens ? value : nil
         buttonArea.accessibilityHint = opens ? hint : nil
         buttonArea.accessibilityTraits = opens ? .button : .staticText
+        buttonArea.setAmuxReport(identifier, label: reportedLabel, value: reportedValue)
         var ax: [Any] = [buttonArea]
         if let tv = closingView, !tv.isHidden { ax.append(tv) }
         bodyView.isAccessibilityElement = false
@@ -2136,22 +2108,6 @@ final class IOSFoldLineCell: IOSFeedCell {
         if let tv = closingView, !tv.isHidden {
             let y = rh + currentTheme.hairlineHeight + RowGrid.afterRun + 6
             tv.frame = CGRect(x: 0, y: y, width: width, height: tv.measureHeight(forWidth: width))
-        }
-    }
-
-    override func collectReportedElements(prefix: String?, includeGeometry: Bool, into out: inout [IdentifiedElement]) {
-        if let wordsId = reportedWordsIdentifier {
-            makeReported(
-                identifier: wordsId, view: buttonArea, in: self,
-                prefix: prefix, includeGeometry: includeGeometry, into: &out)
-        }
-        makeReported(
-            identifier: reportedIdentifier, label: reportedLabel, value: reportedValue,
-            view: buttonArea, in: self, prefix: prefix, includeGeometry: includeGeometry, into: &out)
-        if let closing = lastClosing, let tv = closingView, !tv.isHidden {
-            makeReported(
-                identifier: "chat.row.turn-detail", label: closing.words,
-                view: tv, in: self, prefix: prefix, includeGeometry: includeGeometry, into: &out)
         }
     }
 }
@@ -2249,8 +2205,11 @@ final class IOSPromptCell: IOSFeedCell, IOSMessageActionsProviding {
                 .font: theme.detailFont,
                 .foregroundColor: closing.failed ? theme.removedColor : theme.inkMutedColor,
             ]))
+            tv.accessibilityIdentifier = "chat.row.turn-detail"
+            tv.setAmuxReport("chat.row.turn-detail", label: closing.words)
         } else {
             closingView?.isHidden = true
+            closingView?.amuxReport = nil
         }
 
         // The bubble is the element, with its caption: the turn's closing
@@ -2259,6 +2218,7 @@ final class IOSPromptCell: IOSFeedCell, IOSMessageActionsProviding {
         bubble.accessibilityIdentifier = reportedIdentifier
         bubble.accessibilityLabel = [ChatWords.spoken(of: segments), captionLabel.text]
             .compactMap { $0 }.joined(separator: ", ")
+        bubble.setAmuxReport(reportedIdentifier, label: reportedLabel, value: reportedValue)
         // The message is read as one: what in it opens, or opens out, is
         // offered as its actions.
         var actions: [UIAccessibilityCustomAction] = []
@@ -2315,33 +2275,6 @@ final class IOSPromptCell: IOSFeedCell, IOSMessageActionsProviding {
             tv.frame = CGRect(x: 0, y: y, width: width, height: tv.measureHeight(forWidth: width))
         }
     }
-
-    override func collectReportedElements(prefix: String?, includeGeometry: Bool, into out: inout [IdentifiedElement]) {
-        makeReported(
-            identifier: reportedIdentifier, label: reportedLabel, value: reportedValue,
-            view: bubble, in: self, prefix: prefix, includeGeometry: includeGeometry, into: &out)
-        for attachment in message.attachments() {
-            makeReported(
-                identifier: "chat.attachment", label: ChatWords.chip(attachment.view), view: attachment.in, in: self,
-                prefix: prefix, includeGeometry: includeGeometry, rect: attachment.frame, into: &out)
-        }
-        for paste in message.pastes {
-            makeReported(
-                identifier: "chat.paste", label: String(localized: "\(paste.lines) lines"),
-                value: paste.expanded ? "expanded" : "cut", view: paste, in: self, prefix: prefix,
-                includeGeometry: includeGeometry, into: &out)
-            if let button = paste.button {
-                makeReported(
-                    identifier: "chat.paste.toggle", label: paste.title, view: button, in: self, prefix: prefix,
-                    includeGeometry: includeGeometry, into: &out)
-            }
-        }
-        if let closing = lastClosing, let tv = closingView, !tv.isHidden {
-            makeReported(
-                identifier: "chat.row.turn-detail", label: closing.words,
-                view: tv, in: self, prefix: prefix, includeGeometry: includeGeometry, into: &out)
-        }
-    }
 }
 
 // MARK: - 4. IOSRuleCell (Compaction & Boundary)
@@ -2393,12 +2326,6 @@ final class IOSRuleCell: IOSFeedCell {
         let rx = RowGrid.text + lw + RowGrid.spacing
         rightLine.frame = CGRect(x: rx, y: midY - hh / 2, width: max(0, width - rx), height: hh)
     }
-
-    override func collectReportedElements(prefix: String?, includeGeometry: Bool, into out: inout [IdentifiedElement]) {
-        makeReported(
-            identifier: reportedIdentifier, label: reportedLabel,
-            view: bodyView, in: self, prefix: prefix, includeGeometry: includeGeometry, into: &out)
-    }
 }
 
 // MARK: - 5. IOSNoticeCell (FeedNotice & Hidden)
@@ -2448,13 +2375,6 @@ final class IOSNoticeCell: IOSFeedCell {
         }
         let sz = label.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude))
         label.frame = CGRect(x: 0, y: 18, width: width, height: ceil(sz.height))
-    }
-
-    override func collectReportedElements(prefix: String?, includeGeometry: Bool, into out: inout [IdentifiedElement]) {
-        guard let notice else { return }
-        makeReported(
-            identifier: notice.id, label: notice.text, value: notice.value,
-            view: bodyView, in: self, prefix: prefix, includeGeometry: includeGeometry, into: &out)
     }
 }
 
@@ -2674,14 +2594,6 @@ final class IOSActivityCell: IOSFeedCell {
         dotView.frame = CGRect(x: 0, y: middle - RowGrid.cell / 2, width: RowGrid.cell, height: RowGrid.cell)
         markView.frame = dotView.frame
     }
-
-    override func collectReportedElements(prefix: String?, includeGeometry: Bool, into out: inout [IdentifiedElement]) {
-        guard shown != nil || ended != nil else { return }
-        makeReported(
-            identifier: shown != nil ? "chat.activity" : "chat.exited",
-            label: bodyView.accessibilityLabel ?? "", value: nil,
-            view: bodyView, in: self, prefix: prefix, includeGeometry: includeGeometry, into: &out)
-    }
 }
 
 // MARK: - 6. IOSGridCell & IOSGridLineView (All Steps, Tools, Commands, Edits, Subagents, Asks)
@@ -2868,10 +2780,12 @@ private final class IOSGridLineView: UIView {
         if spec.meta.isEmpty {
             metaLabel.attributedText = nil
             metaLabel.isHidden = true
+            metaLabel.amuxReport = nil
             idealMetaW = 0
         } else {
             metaLabel.attributedText = theme.metaAttributed(spec.meta)
             metaLabel.isHidden = false
+            metaLabel.setAmuxReport("chat.row.meta.volatile")
             idealMetaW = ceil(metaLabel.sizeThatFits(CGSize(width: CGFloat.greatestFiniteMagnitude, height: 40)).width)
         }
 
@@ -3030,6 +2944,7 @@ private final class IOSGridLineView: UIView {
         self.spec = spec
         metaLabel.attributedText = theme.metaAttributed(spec.meta)
         metaLabel.isHidden = false
+        metaLabel.setAmuxReport("chat.row.meta.volatile")
         idealMetaW = ceil(metaLabel.sizeThatFits(CGSize(width: CGFloat.greatestFiniteMagnitude, height: 40)).width)
         setNeedsLayout()
     }
@@ -3239,42 +3154,6 @@ private final class IOSGridLineView: UIView {
             y += 3
             let hBelow = bh(textW)
             below.frame = CGRect(x: RowGrid.text, y: y, width: textW, height: hBelow)
-        }
-    }
-
-    func collectReported(in cell: UICollectionViewCell, prefix: String?, includeGeometry: Bool, into out: inout [IdentifiedElement]) {
-        guard let spec else { return }
-        makeReported(
-            identifier: "chat.row.\(spec.kind)",
-            label: headline.accessibilityLabel,
-            value: headline.accessibilityValue,
-            view: headline,
-            in: cell,
-            prefix: prefix,
-            includeGeometry: includeGeometry,
-            rect: headline.target,
-            into: &out)
-        if !metaLabel.isHidden {
-            makeReported(
-                identifier: "chat.row.meta.volatile",
-                view: metaLabel,
-                in: cell,
-                prefix: prefix,
-                includeGeometry: includeGeometry,
-                into: &out)
-        }
-        if let pictures = belowView as? IOSPicturesView {
-            for picture in pictures.pictures {
-                makeReported(
-                    identifier: "chat.attachment", label: ChatWords.chip(.image(picture.blob)),
-                    view: picture, in: cell, prefix: prefix, includeGeometry: includeGeometry, into: &out)
-            }
-        } else if let chip = belowView as? IOSSelectableTextView {
-            for attachment in chip.attachmentFrames() {
-                makeReported(
-                    identifier: "chat.attachment", label: ChatWords.chip(attachment.view), view: chip, in: cell,
-                    prefix: prefix, includeGeometry: includeGeometry, rect: attachment.frame, into: &out)
-            }
         }
     }
 }
@@ -3612,8 +3491,16 @@ final class IOSGridCell: IOSFeedCell {
                 .font: theme.detailFont,
                 .foregroundColor: closing.failed ? theme.removedColor : theme.inkMutedColor,
             ]))
+            tv.accessibilityIdentifier = "chat.row.turn-detail"
+            tv.setAmuxReport("chat.row.turn-detail", label: closing.words)
         } else {
             closingView?.isHidden = true
+            closingView?.amuxReport = nil
+        }
+        if live != nil, activeLineCount > 0 {
+            bodyView.setAmuxReport("chat.live", label: lines[0].headline.accessibilityLabel ?? "")
+        } else {
+            bodyView.amuxReport = nil
         }
         var ax: [Any] = Array(lines.prefix(activeLineCount))
         if let tv = closingView, !tv.isHidden { ax.append(tv) }
@@ -3811,6 +3698,7 @@ final class IOSGridCell: IOSFeedCell {
                         IOSAttachmentChip(.image(blob), style: theme.chipStyle, bytes: links.bytes)
                             .text([.font: theme.bodyFont]))
                     chip.openChip = links.open
+                    chip.setAmuxReport("chat.attachment", label: ChatWords.chip(.image(blob)))
                     return (chip, { w in chip.measureHeight(forWidth: w) + 4 })
                 }
             }
@@ -4032,178 +3920,5 @@ final class IOSGridCell: IOSFeedCell {
 
     override func accessibilityActivate() -> Bool {
         headlines.contains { $0.accessibilityActivate() }
-    }
-
-    override func collectReportedElements(prefix: String?, includeGeometry: Bool, into out: inout [IdentifiedElement]) {
-        for i in 0..<activeLineCount {
-            lines[i].collectReported(in: self, prefix: prefix, includeGeometry: includeGeometry, into: &out)
-        }
-        if let closing = lastRow?.closing, let tv = closingView, !tv.isHidden {
-            makeReported(
-                identifier: "chat.row.turn-detail", label: closing.words,
-                view: tv, in: self, prefix: prefix, includeGeometry: includeGeometry, into: &out)
-        }
-        // The step running now, for a reader to tell the agent is at work.
-        if lastLive != nil, activeLineCount > 0 {
-            makeReported(
-                identifier: "chat.live", label: lines[0].headline.accessibilityLabel ?? "",
-                view: lines[0].headline, in: self, prefix: prefix, includeGeometry: includeGeometry, into: &out)
-        }
-    }
-}
-
-// MARK: - Native Row Preview (for ComponentCatalog & Tests)
-
-@MainActor
-private final class PreviewFeedContext: IOSFeedContext {
-    let rows: [Row]
-    var expandedIds: Set<String>
-    let openedAgent: OpenedAgent?
-    let groupState: GroupState?
-    let blobBytes: @MainActor (BlobRef) -> Data?
-
-    init(
-        rows: [Row], expanded: Bool, opened: OpenedAgent?, group: GroupState?,
-        blobBytes: @escaping @MainActor (BlobRef) -> Data?
-    ) {
-        self.rows = rows
-        self.expandedIds = expanded ? Set(rows.prefix(1).map(\.id)) : []
-        self.openedAgent = opened
-        self.groupState = group
-        self.blobBytes = blobBytes
-    }
-
-    func row(_ id: String) -> Row? { rows.first { $0.id == id } }
-    func row(below id: String) -> Row? {
-        guard let at = rows.firstIndex(where: { $0.id == id }), at + 1 < rows.count else { return nil }
-        return rows[at + 1]
-    }
-    func isExpanded(_ id: String) -> Bool { expandedIds.contains(id) }
-    func toggle(_ id: String) {
-        if expandedIds.remove(id) == nil { expandedIds.insert(id) }
-    }
-    func toggleRun(_ run: Run) {}
-    func toggleGroup(_ group: SubagentGroup) {}
-    func toggleTurn(_ turn: UInt64, at id: String) {}
-    func opened(by row: Row) -> OpenedAgent? { openedAgent }
-    func state(of group: SubagentGroup) -> GroupState? { groupState }
-    func bytes(of blob: BlobRef) -> Data? { blobBytes(blob) }
-    func fetchFailed(of blob: BlobRef) -> Bool { false }
-    func open(attachment: BlobRef) {}
-    func open(round sent: SentReviewRef, text: String) {}
-    var takesReplies: Bool { false }
-    func reply(quoting words: String) {}
-}
-
-/// Renders one `Row` through the exact native UIKit feed cell used in
-/// `TranscriptList`, for `ComponentCatalog` previews and unit tests.
-public struct NativeRowPreview: UIViewRepresentable {
-    @Environment(\.design) private var design
-    @Environment(\.dynamicTypeSize) private var typeSize
-    @Environment(\.codeHighlighting) private var codeHighlighting
-    @Environment(\.chatHost) private var chatHost
-    @Environment(\.attachmentAccess) private var attachmentAccess
-
-    let row: Row
-    let nextRow: Row?
-    let expanded: Bool
-    let opened: OpenedAgent?
-    let groupState: GroupState?
-
-    public init(
-        row: Row, nextRow: Row? = nil, expanded: Bool = false,
-        opened: OpenedAgent? = nil, groupState: GroupState? = nil
-    ) {
-        self.row = row
-        self.nextRow = nextRow
-        self.expanded = expanded
-        self.opened = opened
-        self.groupState = groupState
-    }
-
-    public final class Container: UIView {
-        var cell: IOSFeedCell?
-        var cellKind: IOSFeedCellKind?
-
-        func show(_ kind: IOSFeedCellKind) -> IOSFeedCell {
-            if let cell, cellKind == kind { return cell }
-            cell?.removeFromSuperview()
-            let made: IOSFeedCell = switch kind {
-            case .prose: IOSProseCell(frame: bounds)
-            case .foldLine: IOSFoldLineCell(frame: bounds)
-            case .grid: IOSGridCell(frame: bounds)
-            case .prompt: IOSPromptCell(frame: bounds)
-            case .rule: IOSRuleCell(frame: bounds)
-            case .notice: IOSNoticeCell(frame: bounds)
-            case .activity: IOSActivityCell(frame: bounds)
-            }
-            addSubview(made)
-            cell = made
-            cellKind = kind
-            return made
-        }
-
-        public override func layoutSubviews() {
-            super.layoutSubviews()
-            cell?.frame = bounds
-            cell?.layoutIfNeeded()
-        }
-    }
-
-    public func makeUIView(context: Context) -> Container {
-        let view = Container(frame: .zero)
-        view.backgroundColor = .clear
-        return view
-    }
-
-    public func updateUIView(_ uiView: Container, context: Context) {
-        let rows = nextRow.map { [row, $0] } ?? [row]
-        let feed = PreviewFeedContext(
-            rows: rows, expanded: expanded, opened: opened, group: groupState, blobBytes: attachmentAccess.bytes)
-        let theme = IOSFeedTheme.of(design: design, dynamicTypeSize: typeSize)
-        let env = CellEnvironment(
-            design: design, photographed: false, reducesMotion: false, reducesTransparency: false,
-            reportsElements: false, reportedPrefix: nil,
-            reportsGeometry: false, dynamicTypeSize: typeSize,
-            codeHighlighting: codeHighlighting, chatHost: chatHost)
-        let kind = IOSFeedCellKind.of(.row(row.id), feed: feed)
-        let cell = uiView.show(kind)
-        switch cell {
-        case let prose as IOSProseCell:
-            prose.configure(row: row, feed: feed, attachmentRevision: 0, environment: env, theme: theme)
-        case let fold as IOSFoldLineCell:
-            fold.configure(row: row, host: chatHost, theme: theme, toggle: {})
-        case let prompt as IOSPromptCell:
-            if case .prompt(let text, let steered) = row.kind {
-                prompt.configure(
-                    segments: text, steered: steered, closing: row.closing,
-                    feed: feed, environment: env, theme: theme)
-            }
-        case let rule as IOSRuleCell:
-            switch row.kind {
-            case .compaction(let before, let after, let automatic, let idle):
-                rule.configure(
-                    kind: "compaction",
-                    text: ChatWords.compaction(before: before, after: after, automatic: automatic, idle: idle),
-                    theme: theme)
-            case .boundary(let bkind, let cause):
-                rule.configure(kind: "boundary", text: ChatWords.boundary(bkind, cause: cause), theme: theme)
-            default:
-                break
-            }
-        case let grid as IOSGridCell:
-            grid.configure(
-                row: row, feed: feed, attachmentRevision: 0,
-                environment: env, theme: theme, openAgent: { _ in })
-        default:
-            break
-        }
-        uiView.setNeedsLayout()
-    }
-
-    public func sizeThatFits(_ proposal: ProposedViewSize, uiView: Container, context: Context) -> CGSize? {
-        let width = proposal.width ?? 390
-        let h = uiView.cell?.preferredHeight(forWidth: width) ?? 0
-        return CGSize(width: width, height: h)
     }
 }

@@ -1,34 +1,58 @@
 import AmuxAppCore
+import AmuxMirror
 import AmuxValues
-import SwiftUI
+import AppKit
 
-/// A one-line field whose words the core keeps: each edit goes to it with
-/// the number of the words it was made to, and words the core changes come
-/// back in.
-public struct GivenField: View {
-    let field: FieldId
-    let given: Given
-    let prompt: String
-    @Environment(\.desk) private var desk
-    @State private var text = ""
-    @State private var rev: UInt64?
+/// A one-line AppKit text field whose words the core keeps (`Given`), syncing
+/// edits back with `rev` and optionally participating in `KeysTarget` focus.
+public final class GivenFieldView: NSTextField, NSTextFieldDelegate {
+    private let fieldId: FieldId
+    private let desk: DeskDoing
+    private var rev: UInt64?
+    private var lastGivenText = ""
+    public var onSubmit: (@MainActor () -> Void)?
 
-    public init(_ field: FieldId, given: Given, prompt: String) {
-        self.field = field
-        self.given = given
-        self.prompt = prompt
+    public init(field: FieldId, given: Given, prompt: String, desk: DeskDoing) {
+        self.fieldId = field
+        self.desk = desk
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+        placeholderString = prompt
+        font = Faces.ui(.body)
+        textColor = Palette.nsText
+        isBezeled = true
+        bezelStyle = .roundedBezel
+        delegate = self
+        update(given: given)
     }
 
-    public var body: some View {
-        TextField(prompt, text: $text)
-            .onChange(of: given.rev, initial: true) { _, now in
-                guard now != rev else { return }
-                rev = now
-                text = given.words.text
-            }
-            .onChange(of: text) { _, now in
-                guard let rev, now != given.words.text else { return }
-                desk.act(fieldTyped(field: field, words: AmuxAppCore.Words(text: now, files: []), rev: rev))
-            }
+    @available(*, unavailable)
+    public required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    public func update(given: Given) {
+        lastGivenText = given.words.text
+        guard given.rev != rev else { return }
+        rev = given.rev
+        if stringValue != given.words.text {
+            stringValue = given.words.text
+        }
+    }
+
+    public func controlTextDidChange(_ obj: Notification) {
+        guard let rev else { return }
+        let now = stringValue
+        guard now != lastGivenText else { return }
+        lastGivenText = now
+        desk.act(fieldTyped(field: fieldId, words: AmuxAppCore.Words(text: now, files: []), rev: rev))
+    }
+
+    public func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
+        if commandSelector == #selector(NSResponder.insertNewline(_:)), let onSubmit {
+            onSubmit()
+            return true
+        }
+        return false
     }
 }

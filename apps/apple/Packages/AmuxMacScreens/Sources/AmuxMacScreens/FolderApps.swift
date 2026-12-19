@@ -1,14 +1,12 @@
 import AmuxAppCore
 import AmuxWords
 import AppKit
-import SwiftUI
+import Observation
 
 /// An app that opens a folder.
 public struct FolderApp: Identifiable, Hashable, Sendable {
-    /// Its bundle identifier, which is what the person's choice is kept as.
     public let id: String
     public let name: String
-    /// Where it is, for its icon and to open the folder with.
     public let url: URL
 
     public init(id: String, name: String, url: URL) {
@@ -24,9 +22,7 @@ public struct FolderApp: Identifiable, Hashable, Sendable {
 /// The apps the agent's folder opens in: the editors on this Mac, the one
 /// the person uses among them, and Finder.
 public struct FolderApps: Equatable {
-    /// The editors found here, in the order they are offered.
     public var editors: [FolderApp]
-    /// The bundle identifier last picked; nil before the person picks one.
     public var picked: String?
 
     public init(editors: [FolderApp] = [], picked: String? = nil) {
@@ -34,21 +30,14 @@ public struct FolderApps: Equatable {
         self.picked = picked
     }
 
-    /// What the menu lists.
     var all: [FolderApp] { editors + [.finder] }
 
-    /// The app used: the one picked while it is still on this Mac, else the
-    /// first editor found, else Finder.
     public var chosen: FolderApp {
         all.first { $0.id == picked } ?? all[0]
     }
 
-    /// The chosen app when it is an editor, for opening a file in.
     public var editor: FolderApp? { chosen == .finder ? nil : chosen }
 
-    /// Editors that open a folder as a project, in the order they are looked
-    /// for. Launch Services also lists terminals, disk tools and archivers
-    /// among the apps that open a folder, so editors are known by name.
     private static let known = [
         "com.todesktop.230313mzl4w4u92",  // Cursor
         "com.microsoft.VSCode",
@@ -78,7 +67,6 @@ public struct FolderApps: Equatable {
         "com.barebones.bbedit",
     ]
 
-    /// The editors on this Mac now.
     @MainActor public static func installed() -> [FolderApp] {
         known.compactMap { id in
             NSWorkspace.shared.urlForApplication(withBundleIdentifier: id).map { url in
@@ -98,8 +86,6 @@ public struct FolderApps: Equatable {
     public private(set) var apps = FolderApps(
         editors: FolderApps.installed(), picked: UserDefaults.standard.string(forKey: pickedKey))
 
-    /// Looks for the editors again, since one may have been installed or
-    /// removed while the app was in the background.
     public func lookAgain() { apps.editors = FolderApps.installed() }
 
     public func pick(_ app: FolderApp) {
@@ -107,85 +93,170 @@ public struct FolderApps: Equatable {
         UserDefaults.standard.set(app.id, forKey: Self.pickedKey)
     }
 
-    /// Opens a folder in an app.
     public static func open(_ path: URL, in app: FolderApp) {
         NSWorkspace.shared.open([path], withApplicationAt: app.url, configuration: NSWorkspace.OpenConfiguration())
     }
 }
 
-/// The end of the card's first row: the chosen editor's own icon, which
-/// opens the agent's folder in it, and an arrow that picks another.
-struct EditorButton: View {
-    let folder: String
-    let branch: String?
-    /// The agent's own offer to open its folder in the chosen app.
-    let open: Offer
-    @Environment(\.desk) private var desk
-    @State private var hovering = false
+/// Cached 16×16 app bundle icons for `FolderApp`.
+@MainActor
+enum AppIconCache {
+    private static var images: [URL: NSImage] = [:]
 
-    var body: some View {
-        let choice = FolderAppChoice.shared
-        let app = choice.apps.chosen
-        HStack(spacing: 0) {
-            Button { desk.press(open) } label: {
-                AppIcon(app: app)
-                    .padding(.leading, 4).padding(.trailing, 2)
-                    .frame(height: 22)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .help("Open in \(app.name) (⌘O)")
-            .accessibilityLabel("Open in \(app.name)")
-            Menu {
-                ForEach(choice.apps.all) { app in
-                    Button {
-                        choice.pick(app)
-                        desk.press(open)
-                    } label: {
-                        Label { Text(app.name) } icon: { Image(nsImage: AppIcon.image(app)) }
-                    }
-                }
-                Divider()
-                if let branch { Button("Copy Branch Name") { Self.copy(branch) } }
-                Button("Copy Folder Path") { Self.copy(folder) }
-            } label: {
-                Icon(.chevronDown, size: 10, optical: false)
-                    .foregroundStyle(hovering ? Palette.textSecondary : Palette.textTertiary)
-                    .padding(.trailing, 3)
-                    .frame(height: 22)
-                    .contentShape(Rectangle())
-            }
-            .menuStyle(.button)
-            .buttonStyle(.plain)
-            .menuIndicator(.hidden)
-            .fixedSize()
-            .help("Open in another app")
-            .accessibilityLabel("Open in another app")
-        }
-        .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(hovering ? Palette.hover : .clear))
-        .onHover { hovering = $0 }
-    }
-
-    private static func copy(_ words: String) {
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(words, forType: .string)
-    }
-}
-
-/// An app's own icon at a row's size.
-private struct AppIcon: View {
-    let app: FolderApp
-
-    var body: some View { Image(nsImage: Self.image(app)).interpolation(.high) }
-
-    @MainActor private static var images: [URL: NSImage] = [:]
-
-    /// Kept once read: asking for it again reads the app's bundle.
-    @MainActor static func image(_ app: FolderApp) -> NSImage {
+    static func image(_ app: FolderApp) -> NSImage {
         if let image = images[app.url] { return image }
         let image = NSWorkspace.shared.icon(forFile: app.url.path)
         image.size = NSSize(width: 16, height: 16)
         images[app.url] = image
         return image
+    }
+}
+
+/// The end of the card's first row: the chosen editor's own icon, which opens
+/// the agent's folder in it, and a chevron menu that picks another editor or
+/// copies the branch / folder path.
+final class EditorButtonView: MacView {
+    private var folder: String
+    private var branch: String?
+    private var openOffer: Offer
+    private let desk: DeskDoing
+
+    private let appImageView = NSImageView()
+    private let openButton: MacButton
+    private let chevronIcon = MacIconView(.chevronDown, size: 10, tint: Palette.nsTextTertiary, optical: false)
+    private let menuButton: MacMenuButton
+    private var isHovered = false
+    private var trackingArea: NSTrackingArea?
+
+    init(folder: String, branch: String?, open: Offer, desk: DeskDoing) {
+        self.folder = folder
+        self.branch = branch
+        self.openOffer = open
+        self.desk = desk
+
+        appImageView.translatesAutoresizingMaskIntoConstraints = false
+        appImageView.imageScaling = .scaleProportionallyDown
+        appImageView.constrainSize(width: 16, height: 16)
+        let openHolder = NSView()
+        openHolder.translatesAutoresizingMaskIntoConstraints = false
+        openHolder.addSubview(appImageView)
+        NSLayoutConstraint.activate([
+            appImageView.leadingAnchor.constraint(equalTo: openHolder.leadingAnchor, constant: 4),
+            appImageView.trailingAnchor.constraint(equalTo: openHolder.trailingAnchor, constant: -2),
+            appImageView.centerYAnchor.constraint(equalTo: openHolder.centerYAnchor),
+            openHolder.heightAnchor.constraint(equalToConstant: 22),
+        ])
+        self.openButton = MacButton(label: "Open", cornerRadius: 0, content: openHolder)
+        openButton.hoverFill = nil
+        openButton.pressedFill = nil
+
+        let chevronHolder = NSView()
+        chevronHolder.translatesAutoresizingMaskIntoConstraints = false
+        chevronHolder.addSubview(chevronIcon)
+        NSLayoutConstraint.activate([
+            chevronIcon.leadingAnchor.constraint(equalTo: chevronHolder.leadingAnchor),
+            chevronIcon.trailingAnchor.constraint(equalTo: chevronHolder.trailingAnchor, constant: -3),
+            chevronIcon.centerYAnchor.constraint(equalTo: chevronHolder.centerYAnchor),
+            chevronHolder.heightAnchor.constraint(equalToConstant: 22),
+        ])
+        self.menuButton = MacMenuButton(
+            label: "Open in another app",
+            help: "Open in another app",
+            cornerRadius: 0,
+            content: chevronHolder
+        )
+        menuButton.button.hoverFill = nil
+        menuButton.button.pressedFill = nil
+
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+        layer?.cornerRadius = 6
+        layer?.cornerCurve = .continuous
+
+        let row = MacHStackView(spacing: 0, alignment: .centerY, arrangedSubviews: [openButton, menuButton])
+        addPinnedSubview(row)
+
+        openButton.onClick(owner: self) { view in
+            view.desk.press(view.openOffer)
+        }
+        menuButton.buildMenu = { [weak self] in
+            self?.makeMenu()
+        }
+        setNeedsUpdateProperties()
+    }
+
+    func update(folder: String, branch: String?, open: Offer) {
+        self.folder = folder
+        self.branch = branch
+        self.openOffer = open
+        setNeedsUpdateProperties()
+    }
+
+    override func updateProperties() {
+        super.updateProperties()
+        let app = FolderAppChoice.shared.apps.chosen
+        appImageView.image = AppIconCache.image(app)
+        openButton.toolTip = "Open in \(app.name) (⌘O)"
+        openButton.setAccessibilityLabel("Open in \(app.name)")
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let trackingArea { removeTrackingArea(trackingArea) }
+        let area = NSTrackingArea(
+            rect: bounds,
+            options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(area)
+        trackingArea = area
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        super.mouseEntered(with: event)
+        isHovered = true
+        applyAppearance()
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        super.mouseExited(with: event)
+        isHovered = false
+        applyAppearance()
+    }
+
+    override func applyAppearance() {
+        super.applyAppearance()
+        layer?.backgroundColor = isHovered ? resolvedCGColor(Palette.nsHover) : nil
+        chevronIcon.tint = isHovered ? Palette.nsTextSecondary : Palette.nsTextTertiary
+    }
+
+    private func makeMenu() -> NSMenu {
+        let menu = NSMenu()
+        let choice = FolderAppChoice.shared
+        for app in choice.apps.all {
+            let item = NSMenuItem(title: app.name, image: AppIconCache.image(app)) { [weak self] in
+                choice.pick(app)
+                guard let self else { return }
+                self.desk.press(self.openOffer)
+            }
+            menu.addItem(item)
+        }
+        menu.addItem(.separator())
+        if let branch {
+            menu.addItem(NSMenuItem(title: "Copy Branch Name") {
+                Self.copy(branch)
+            })
+        }
+        let currentFolder = folder
+        menu.addItem(NSMenuItem(title: "Copy Folder Path") {
+            Self.copy(currentFolder)
+        })
+        return menu
+    }
+
+    private static func copy(_ words: String) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(words, forType: .string)
     }
 }

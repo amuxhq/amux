@@ -2,254 +2,541 @@ import AmuxAppCore
 import AmuxValues
 import AmuxWords
 import AppKit
-import SwiftUI
+
+extension MacPillButton {
+    /// Applies an `Offer` to this pill button (visibility, enabled state, tooltip, click).
+    func apply(_ offer: Offer, desk: DeskDoing, defaultHelp: String? = nil) {
+        isHidden = !offer.shown
+        isEnabled = offer.ready != nil
+        toolTip = offer.why.map(ChatWords.why) ?? defaultHelp
+        onClick = { desk.press(offer) }
+    }
+}
 
 /// One device, opened from the sidebar: how this Mac stands with it, what it
 /// is, and what there is to do about that. Its agents are the fleet's, in
 /// the sidebar; a list of them here only repeated it.
-struct HostPage: View {
-    let row: DeviceRow
-    let now: Date
+public final class HostPageView: MacView {
+    private let desk: DeskDoing
+    private let openURL: @MainActor (URL) -> Void
 
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 26) {
-                // The window's bar says Devices: the page opens on the
-                // device's name, what it is and how it is reached.
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(PlaceNames.host(row.name)).font(.ui(.heading, weight: .semibold)).textSelection(.enabled)
-                    HStack(spacing: 8) {
-                        Icon(HostWords.symbol(row.platform), size: 14)
-                        Text(summary).textSelection(.enabled)
-                    }
-                    .foregroundStyle(Palette.textSecondary)
-                    if !unpaired, let meaning = DeviceWords.meaning(row) {
-                        Text(meaning).foregroundStyle(Palette.textSecondary).fixedSize(horizontal: false, vertical: true)
-                    }
-                    // Why the last try to reach it failed, in the dialler's
-                    // words, where the summary only says that it did.
-                    if let error = row.lastError {
-                        Text("Last try: \(error)")
-                            .foregroundStyle(Palette.textSecondary)
-                            .textSelection(.enabled)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-                if unpaired { offered } else { known }
-            }
-            .font(.ui(.body))
-            .frame(maxWidth: 620, alignment: .leading)
-            .padding(.horizontal, Metrics.gutter)
-            .padding(.vertical, 24)
-            .frame(maxWidth: .infinity)
+    private let scrollView = NSScrollView()
+    private let documentView = MacView()
+    private let contentStack = MacVStackView(spacing: 26, alignment: .leading)
+
+    // Header
+    private let nameLabel = MacLabel("", size: .heading, weight: .semibold, color: Palette.nsText, lines: 0, selectable: true)
+    private let platformIcon = MacIconView(.laptop, size: 14, tint: Palette.nsTextSecondary)
+    private let summaryLabel = MacLabel("", size: .body, color: Palette.nsTextSecondary, lines: 0, selectable: true)
+    private let meaningLabel = MacLabel("", size: .body, color: Palette.nsTextSecondary, lines: 0)
+    private let lastErrorLabel = MacLabel("", size: .body, color: Palette.nsTextSecondary, lines: 0, selectable: true)
+
+    // Unpaired section
+    private let offeredStack = MacVStackView(spacing: 16, alignment: .leading)
+    private let offeredPitch = MacLabel(
+        "Pair to see its agents here and start new ones on it.",
+        size: .title, color: Palette.nsText, lines: 0
+    )
+    private let offeredButtons = MacHStackView(spacing: 8, alignment: .centerY)
+    private let offeredPairBtn = MacPillButton("Pair", style: .prominent)
+    private let offeredIgnoreBtn = MacPillButton("Ignore", style: .quiet)
+    private let offeredRestoreBtn = MacPillButton("Restore", style: .quiet)
+
+    // Known sections
+    private let toolsGroup = MacTitledView("Coding tools")
+    private let deviceGroup = MacTitledView("Device")
+    private let addressesGroup = MacTitledView("Address")
+    private let knownButtons = MacHStackView(spacing: 8, alignment: .centerY)
+    private let newAgentBtn = MacPillButton("New Agent", style: .prominent)
+    private let pairAgainBtn = MacPillButton("Pair Again", style: .prominent)
+    private let removeBtn = MacPillButton("Remove", style: .quiet)
+    private let filesBtn = MacPillButton(FilesWords.browse, style: .quiet)
+    private let unpairBtn = MacPillButton("Unpair…", style: .destructive)
+
+    public init(
+        row: DeviceRow,
+        now: Date,
+        desk: DeskDoing,
+        openURL: @escaping @MainActor (URL) -> Void = { NSWorkspace.shared.open($0) }
+    ) {
+        self.desk = desk
+        self.openURL = openURL
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+        setupViews()
+        update(row: row, now: now)
+    }
+
+    private func setupViews() {
+        scrollView.translatesAutoresizingMaskIntoConstraints = false
+        scrollView.drawsBackground = false
+        scrollView.borderType = .noBorder
+        scrollView.hasVerticalScroller = true
+        scrollView.hasHorizontalScroller = false
+        scrollView.autohidesScrollers = true
+        scrollView.scrollerStyle = .overlay
+
+        documentView.translatesAutoresizingMaskIntoConstraints = false
+        scrollView.documentView = documentView
+        addPinnedSubview(scrollView)
+
+        let clip = scrollView.contentView
+        NSLayoutConstraint.activate([
+            documentView.topAnchor.constraint(equalTo: clip.topAnchor),
+            documentView.leadingAnchor.constraint(equalTo: clip.leadingAnchor),
+            documentView.trailingAnchor.constraint(equalTo: clip.trailingAnchor),
+            documentView.widthAnchor.constraint(equalTo: clip.widthAnchor),
+        ])
+
+        // Centered max-620 column with horizontal gutter padding
+        let column = NSView()
+        column.translatesAutoresizingMaskIntoConstraints = false
+        column.addPinnedSubview(contentStack)
+        documentView.addSubview(column)
+
+        let maxW = column.widthAnchor.constraint(lessThanOrEqualToConstant: 620)
+        let prefW = column.widthAnchor.constraint(equalTo: documentView.widthAnchor, constant: -(Metrics.gutter * 2))
+        prefW.priority = .defaultHigh
+        NSLayoutConstraint.activate([
+            maxW,
+            prefW,
+            column.centerXAnchor.constraint(equalTo: documentView.centerXAnchor),
+            column.leadingAnchor.constraint(greaterThanOrEqualTo: documentView.leadingAnchor, constant: Metrics.gutter),
+            column.trailingAnchor.constraint(lessThanOrEqualTo: documentView.trailingAnchor, constant: -Metrics.gutter),
+            column.topAnchor.constraint(equalTo: documentView.topAnchor, constant: 24),
+            column.bottomAnchor.constraint(equalTo: documentView.bottomAnchor, constant: -24),
+        ])
+
+        // Header stack
+        let summaryRow = MacHStackView(spacing: 8, alignment: .centerY, arrangedSubviews: [platformIcon, summaryLabel])
+        let headerStack = MacVStackView(
+            spacing: 8,
+            alignment: .leading,
+            arrangedSubviews: [nameLabel, summaryRow, meaningLabel, lastErrorLabel]
+        )
+        nameLabel.widthAnchor.constraint(lessThanOrEqualTo: headerStack.widthAnchor).isActive = true
+        meaningLabel.widthAnchor.constraint(lessThanOrEqualTo: headerStack.widthAnchor).isActive = true
+        lastErrorLabel.widthAnchor.constraint(lessThanOrEqualTo: headerStack.widthAnchor).isActive = true
+
+        // Offered section
+        offeredButtons.addArrangedSubview(offeredPairBtn)
+        offeredButtons.addArrangedSubview(offeredIgnoreBtn)
+        offeredButtons.addArrangedSubview(offeredRestoreBtn)
+        offeredStack.addArrangedSubview(offeredPitch)
+        offeredStack.addArrangedSubview(offeredButtons)
+        offeredPitch.widthAnchor.constraint(lessThanOrEqualTo: offeredStack.widthAnchor).isActive = true
+
+        // Known action buttons
+        knownButtons.addArrangedSubview(newAgentBtn)
+        knownButtons.addArrangedSubview(pairAgainBtn)
+        knownButtons.addArrangedSubview(removeBtn)
+        knownButtons.addArrangedSubview(filesBtn)
+        knownButtons.addArrangedSubview(unpairBtn)
+
+        for section in [headerStack, offeredStack, toolsGroup, deviceGroup, addressesGroup, knownButtons] {
+            contentStack.addArrangedSubview(section)
+            section.widthAnchor.constraint(equalTo: contentStack.widthAnchor).isActive = true
         }
     }
 
-    /// Nobody paired it: ready to pair, or ignored.
-    private var unpaired: Bool { row.place == .ready || row.place == .ignored }
+    public func update(row: DeviceRow, now: Date) {
+        let hostName = PlaceNames.host(row.name)
+        let unpaired = row.place == .ready || row.place == .ignored
 
-    /// One nobody paired: what pairing gives, Pair, and Ignore in plain sight.
-    private var offered: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text("Pair to see its agents here and start new ones on it.")
-                .font(.ui(.title))
-                .fixedSize(horizontal: false, vertical: true)
-            HStack(spacing: 8) {
-                ActButton("Pair", row.pair).buttonStyle(PillButtonStyle(prominent: true))
-                ActButton("Ignore", row.ignore).buttonStyle(PillButtonStyle())
-                ActButton("Restore", row.restore).buttonStyle(PillButtonStyle())
+        nameLabel.stringValue = hostName
+        platformIcon.glyph = .icon(HostWords.symbol(row.platform))
+        summaryLabel.stringValue = summary(row: row, now: now)
+
+        if !unpaired, let meaning = DeviceWords.meaning(row) {
+            meaningLabel.stringValue = meaning
+            meaningLabel.isHidden = false
+        } else {
+            meaningLabel.isHidden = true
+        }
+
+        if let error = row.lastError {
+            lastErrorLabel.stringValue = "Last try: \(error)"
+            lastErrorLabel.isHidden = false
+        } else {
+            lastErrorLabel.isHidden = true
+        }
+
+        // Offered (unpaired) vs Known
+        offeredStack.isHidden = !unpaired
+        if unpaired {
+            offeredPairBtn.apply(row.pair, desk: desk)
+            offeredIgnoreBtn.apply(row.ignore, desk: desk)
+            offeredRestoreBtn.apply(row.restore, desk: desk)
+            toolsGroup.isHidden = true
+            deviceGroup.isHidden = true
+            knownButtons.isHidden = true
+        } else {
+            // Coding tools
+            if row.tools.isEmpty {
+                toolsGroup.isHidden = true
+            } else {
+                toolsGroup.isHidden = false
+                let toolRows = row.tools.map { makeToolRow($0) }
+                toolsGroup.update(title: "Coding tools", rows: toolRows)
             }
-            addresses
+
+            // Device facts
+            let paired = DeviceWords.paired(row, now: now)
+            let seen = DeviceWords.lastSeen(row, now: now)
+            var factRows: [NSView] = []
+            if let paired { factRows.append(makeFactRow("Paired", paired)) }
+            if let seen { factRows.append(makeFactRow("Last seen", seen)) }
+            if let signedIn = row.signedIn {
+                factRows.append(makeFactRow("amux account", signedIn ? "Signed in" : "Not signed in", quiet: !signedIn))
+            }
+            if factRows.isEmpty {
+                deviceGroup.isHidden = true
+            } else {
+                deviceGroup.isHidden = false
+                deviceGroup.update(title: "Device", rows: factRows)
+            }
+
+            // Known buttons
+            knownButtons.isHidden = false
+            newAgentBtn.title = "New Agent on \(hostName)"
+            newAgentBtn.apply(row.newAgent, desk: desk)
+            pairAgainBtn.apply(row.pair, desk: desk)
+            removeBtn.apply(row.remove, desk: desk)
+            filesBtn.apply(row.files, desk: desk)
+            unpairBtn.title = "Unpair \(hostName)…"
+            unpairBtn.apply(row.unpair, desk: desk)
+        }
+
+        // Addresses (shown for both unpaired and known when non-empty)
+        if row.addresses.isEmpty {
+            addressesGroup.isHidden = true
+        } else {
+            addressesGroup.isHidden = false
+            let title = row.addresses.count == 1 ? "Address" : "Addresses"
+            let rows = row.addresses.map { makeAddressRow($0) }
+            addressesGroup.update(title: title, rows: rows)
         }
     }
 
-    @ViewBuilder private var known: some View {
-        if !row.tools.isEmpty {
-            Titled("Coding tools") {
-                ForEach(row.tools, id: \.provider) { ToolLine(tool: $0) }
-            }
-        }
-        let paired = DeviceWords.paired(row, now: now)
-        let seen = DeviceWords.lastSeen(row, now: now)
-        if paired != nil || seen != nil || row.signedIn != nil {
-            Titled("Device") {
-                if let paired { fact("Paired", paired) }
-                if let seen { fact("Last seen", seen) }
-                if let signedIn = row.signedIn {
-                    fact("amux account", signedIn ? "Signed in" : "Not signed in", quiet: !signedIn)
-                }
-            }
-        }
-        addresses
-        HStack(spacing: 8) {
-            ActButton(row.newAgent) { Text("New Agent on \(PlaceNames.host(row.name))") }
-                .buttonStyle(PillButtonStyle(prominent: true))
-            // It is lost to both already, so Remove asks nothing.
-            ActButton("Pair Again", row.pair).buttonStyle(PillButtonStyle(prominent: true))
-            ActButton("Remove", row.remove).buttonStyle(PillButtonStyle())
-            ActButton(FilesWords.browse, row.files).buttonStyle(PillButtonStyle())
-            ActButton(row.unpair) { Text("Unpair \(PlaceNames.host(row.name))…") }
-                .buttonStyle(PillButtonStyle(destructive: true))
-        }
-    }
-
-    /// Where it was found nearby, which pairing dials.
-    @ViewBuilder private var addresses: some View {
-        if !row.addresses.isEmpty {
-            Titled(row.addresses.count == 1 ? "Address" : "Addresses") {
-                ForEach(row.addresses, id: \.self) { address in
-                    HStack(spacing: 8) {
-                        Text(address)
-                            .font(.mono(.callout))
-                            .foregroundStyle(Palette.textSecondary)
-                            .textSelection(.enabled)
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                        Spacer(minLength: 12)
-                        CopyButton(address, help: "Copy address")
-                    }
-                    .padding(.horizontal, 14)
-                    .frame(minHeight: 36)
-                }
-            }
-        }
-    }
-
-    /// "Connected · Local · Linux · amux 0.9.0".
-    private var summary: String {
+    private func summary(row: DeviceRow, now: Date) -> String {
         let version = row.version.map { "amux \($0)" }
-        return [DeviceWords.status(row, now: now), row.platform.name, version].compactMap { $0 }
+        return [DeviceWords.status(row, now: now), row.platform.name, version]
+            .compactMap { $0 }
             .joined(separator: " · ")
     }
 
-    private func fact(_ label: String, _ value: String, quiet: Bool = false) -> some View {
-        HStack {
-            Text(label)
-            Spacer(minLength: 12)
-            Text(value).foregroundStyle(quiet ? Palette.textTertiary : Palette.textSecondary).textSelection(.enabled)
+    private func makeFactRow(_ label: String, _ value: String, quiet: Bool = false) -> NSView {
+        let left = MacLabel(label, size: .body, color: Palette.nsText, lines: 1)
+        let right = MacLabel(
+            value,
+            size: .body,
+            color: quiet ? Palette.nsTextTertiary : Palette.nsTextSecondary,
+            lines: 1,
+            selectable: true
+        )
+        let spacer = NSView()
+        spacer.translatesAutoresizingMaskIntoConstraints = false
+        spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        spacer.widthAnchor.constraint(greaterThanOrEqualToConstant: 12).isActive = true
+
+        let row = MacHStackView(
+            spacing: 0,
+            alignment: .centerY,
+            insets: NSEdgeInsets(top: 0, left: 14, bottom: 0, right: 14),
+            arrangedSubviews: [left, spacer, right]
+        )
+        row.constrainMinSize(height: 36)
+        return row
+    }
+
+    private func makeAddressRow(_ address: String) -> NSView {
+        let label = MacLabel(
+            address,
+            size: .callout,
+            mono: true,
+            color: Palette.nsTextSecondary,
+            lines: 1,
+            lineBreakMode: .byTruncatingMiddle,
+            selectable: true
+        )
+        label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        let spacer = NSView()
+        spacer.translatesAutoresizingMaskIntoConstraints = false
+        spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        spacer.widthAnchor.constraint(greaterThanOrEqualToConstant: 12).isActive = true
+        let copy = MacCopyButton(address, help: "Copy address")
+
+        let row = MacHStackView(
+            spacing: 8,
+            alignment: .centerY,
+            insets: NSEdgeInsets(top: 0, left: 14, bottom: 0, right: 14),
+            arrangedSubviews: [label, spacer, copy]
+        )
+        row.constrainMinSize(height: 36)
+        return row
+    }
+
+    private func makeToolRow(_ tool: DeviceTool) -> NSView {
+        let name = MacLabel(tool.name, size: .body, color: Palette.nsText, lines: 1)
+        let spacer = NSView()
+        spacer.translatesAutoresizingMaskIntoConstraints = false
+        spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        spacer.widthAnchor.constraint(greaterThanOrEqualToConstant: 12).isActive = true
+
+        var views: [NSView] = [name, spacer]
+        switch tool.state {
+        case .signedIn:
+            views.append(MacLabel("Signed in", size: .body, color: Palette.nsTextSecondary, lines: 1))
+        case .signedOut(let command) where command.isEmpty:
+            views.append(MacLabel("Not signed in", size: .body, color: Palette.nsTextTertiary, lines: 1))
+        case .signedOut(let command):
+            views.append(MacLabel("Not signed in. Run there:", size: .body, color: Palette.nsTextSecondary, lines: 1))
+            views.append(MacCommandView(command))
+        case .notInstalled(let urlString):
+            views.append(MacLabel("Not installed", size: .body, color: Palette.nsTextTertiary, lines: 1))
+            if let url = URL(string: urlString) {
+                let openURL = self.openURL
+                views.append(MacInlineLink("Install…") { openURL(url) })
+            }
         }
-        .padding(.horizontal, 14)
-        .frame(minHeight: 36)
+
+        let row = MacHStackView(
+            spacing: 8,
+            alignment: .centerY,
+            insets: NSEdgeInsets(top: 0, left: 14, bottom: 0, right: 14),
+            arrangedSubviews: views
+        )
+        row.constrainMinSize(height: 36)
+        return row
     }
 }
 
-/// A coding tool on a device: signed in, or the command that does it there,
-/// or where to get it.
-private struct ToolLine: View {
-    let tool: DeviceTool
-    @Environment(\.openURL) private var openURL
+/// Lines with a hairline between each.
+final class MacSeparatedView: MacView {
+    private let stack = MacVStackView(spacing: 0, alignment: .leading)
+    private let inset: CGFloat
 
-    var body: some View {
-        HStack(spacing: 8) {
-            Text(tool.name)
-            Spacer(minLength: 12)
-            switch tool.state {
-            case .signedIn:
-                Text("Signed in").foregroundStyle(Palette.textSecondary)
-            case .signedOut(let command) where command.isEmpty:
-                Text("Not signed in").foregroundStyle(Palette.textTertiary)
-            case .signedOut(let command):
-                Text("Not signed in. Run there:").foregroundStyle(Palette.textSecondary)
-                Command(command)
-            case .notInstalled(let url):
-                Text("Not installed").foregroundStyle(Palette.textTertiary)
-                if let url = URL(string: url) { InlineLink("Install…") { openURL(url) } }
-            }
+    init(inset: CGFloat = 14, rows: [NSView] = []) {
+        self.inset = inset
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+        addPinnedSubview(stack)
+        setRows(rows)
+    }
+
+    func setRows(_ rows: [NSView]) {
+        for sub in stack.arrangedSubviews {
+            stack.removeArrangedSubview(sub)
+            sub.removeFromSuperview()
         }
-        .padding(.horizontal, 14)
-        .frame(minHeight: 36)
+        for (index, row) in rows.enumerated() {
+            if index > 0 {
+                let lineWrap = NSView()
+                lineWrap.translatesAutoresizingMaskIntoConstraints = false
+                let hairline = MacHairlineView(axis: .horizontal)
+                lineWrap.addPinnedSubview(hairline, insets: NSEdgeInsets(top: 0, left: inset, bottom: 0, right: 0))
+                stack.addArrangedSubview(lineWrap)
+                lineWrap.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+            }
+            stack.addArrangedSubview(row)
+            row.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+        }
     }
 }
 
 /// A titled group of lines on one surface, split by hairlines, as a desktop
 /// settings pane groups them.
-struct Titled<Content: View>: View {
-    let title: String
-    let content: Content
+final class MacTitledView: MacView {
+    private let titleLabel = MacLabel("", size: .meta, weight: .medium, color: Palette.nsTextSecondary, lines: 1)
+    private let noteLabel = MacLabel("", size: .meta, color: Palette.nsTextSecondary, lines: 1)
+    private let card = MacSurfaceView(
+        fill: Palette.nsCard,
+        border: Palette.nsLine,
+        borderWidth: 1,
+        cornerRadius: Radius.card,
+        clipsToBounds: true
+    )
+    private let separated = MacSeparatedView()
 
-    init(_ title: String, @ViewBuilder _ content: () -> Content) {
-        self.title = title
-        self.content = content()
+    init(_ title: String, note: String? = nil, rows: [NSView] = []) {
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+
+        let spacer = NSView()
+        spacer.translatesAutoresizingMaskIntoConstraints = false
+        spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
+
+        let header = MacHStackView(
+            spacing: 8,
+            alignment: .centerY,
+            insets: NSEdgeInsets(top: 0, left: 2, bottom: 0, right: 2),
+            arrangedSubviews: [titleLabel, spacer, noteLabel]
+        )
+
+        card.addPinnedSubview(separated)
+
+        let stack = MacVStackView(spacing: 8, alignment: .leading, arrangedSubviews: [header, card])
+        header.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+        card.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+        addPinnedSubview(stack)
+
+        update(title: title, note: note, rows: rows)
     }
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(title).font(.ui(.meta, weight: .medium)).foregroundStyle(Palette.textSecondary).padding(.leading, 2)
-            Separated { content }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(RoundedRectangle(cornerRadius: Radius.card, style: .continuous).fill(Palette.card))
-                .overlay(RoundedRectangle(cornerRadius: Radius.card, style: .continuous).strokeBorder(Palette.line))
+    func update(title: String, note: String? = nil, rows: [NSView]) {
+        titleLabel.stringValue = title
+        if let note, !note.isEmpty {
+            noteLabel.stringValue = note
+            noteLabel.isHidden = false
+        } else {
+            noteLabel.isHidden = true
         }
+        separated.setRows(rows)
     }
 }
 
 /// A command to run on another device, and a way to take it there.
-struct Command: View {
-    let words: String
+final class MacCommandView: MacView {
+    private let well = MacSurfaceView(fill: Palette.nsWell, cornerRadius: Radius.well)
+    private let label = MacLabel("", size: .callout, mono: true, color: Palette.nsText, lines: 1, selectable: true)
+    private let copyButton: MacCopyButton
 
-    init(_ words: String) { self.words = words }
+    init(_ words: String) {
+        self.copyButton = MacCopyButton(words, help: "Copy command")
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+        well.addPinnedSubview(label, insets: NSEdgeInsets(top: 2, left: 6, bottom: 2, right: 6))
+        let row = MacHStackView(spacing: 4, alignment: .centerY, arrangedSubviews: [well, copyButton])
+        addPinnedSubview(row)
+        update(words)
+    }
 
-    var body: some View {
-        HStack(spacing: 4) {
-            Text(words)
-                .font(.mono(.callout))
-                .textSelection(.enabled)
-                .padding(.horizontal, 6)
-                .padding(.vertical, 2)
-                .background(RoundedRectangle(cornerRadius: Radius.well, style: .continuous).fill(Palette.well))
-            CopyButton(words, help: "Copy command")
-        }
+    func update(_ words: String) {
+        label.stringValue = words
+        copyButton.update(text: words, help: "Copy command")
     }
 }
 
 /// Copies `text`, and says so for a moment.
-struct CopyButton: View {
-    let text: String
-    let help: String
-    @State private var copied = false
+final class MacCopyButton: MacView {
+    private var text: String
+    private var defaultHelp: String
+    private let button: MacButton
+    private let iconView = MacIconView(.copy, size: 14, tint: Palette.nsTextSecondary)
+    private var resetTask: Task<Void, Never>?
 
     init(_ text: String, help: String) {
         self.text = text
-        self.help = help
+        self.defaultHelp = help
+        let holder = NSView()
+        holder.translatesAutoresizingMaskIntoConstraints = false
+        holder.addSubview(iconView)
+        iconView.center(in: holder)
+        self.button = MacButton(label: "Copy \(text)", help: help, cornerRadius: Radius.row, content: holder)
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+        button.onClick(owner: self) { view in
+            view.copy()
+        }
+        addPinnedSubview(button)
+        constrainSize(width: 24, height: 24)
     }
 
-    var body: some View {
-        Button(action: copy) {
-            Icon(copied ? .check : .copy, size: 14)
-                .foregroundStyle(Palette.textSecondary)
-                .frame(width: 24, height: 24)
-                .contentShape(Rectangle())
+    isolated deinit {
+        resetTask?.cancel()
+    }
+
+    func update(text: String, help: String) {
+        self.text = text
+        self.defaultHelp = help
+        button.setAccessibilityLabel("Copy \(text)")
+        if resetTask == nil {
+            button.toolTip = help
         }
-        .buttonStyle(HoverButtonStyle())
-        .help(copied ? "Copied" : help)
-        .accessibilityLabel("Copy \(text)")
     }
 
     private func copy() {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)
-        copied = true
-        Task {
+        iconView.glyph = .icon(.check)
+        button.toolTip = "Copied"
+        resetTask?.cancel()
+        resetTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(1.5))
-            copied = false
+            guard !Task.isCancelled, let self else { return }
+            self.iconView.glyph = .icon(.copy)
+            self.button.toolTip = self.defaultHelp
+            self.resetTask = nil
         }
     }
 }
 
-/// Lines with a hairline between each.
-struct Separated<Content: View>: View {
-    @ViewBuilder let content: Content
-
-    var body: some View {
-        VStack(spacing: 0) {
-            Group(subviews: content) { lines in
-                ForEach(Array(lines.enumerated()), id: \.offset) { index, line in
-                    if index > 0 {
-                        Rectangle().fill(Palette.line).frame(height: 1).padding(.leading, 14)
-                    }
-                    line
-                }
-            }
+/// A link in the words: underlined, in the words' own colour.
+final class MacInlineLink: MacView {
+    private let label = NSTextField(labelWithString: "")
+    private let textSize: TextSize
+    private var titleText: String
+    var onClick: (@MainActor () -> Void)?
+    var isEnabled: Bool = true {
+        didSet {
+            alphaValue = isEnabled ? 1 : 0.45
+            setAccessibilityEnabled(isEnabled)
         }
+    }
+
+    init(_ title: String, size: TextSize = .body, action: @escaping @MainActor () -> Void = {}) {
+        self.titleText = title
+        self.textSize = size
+        self.onClick = action
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+        label.translatesAutoresizingMaskIntoConstraints = false
+        label.isEditable = false
+        label.isSelectable = false
+        label.isBordered = false
+        label.drawsBackground = false
+        addPinnedSubview(label)
+        setAccessibilityElement(true)
+        setAccessibilityRole(.link)
+        setAccessibilityLabel(title)
+        applyAppearance()
+    }
+
+    func update(title: String) {
+        titleText = title
+        setAccessibilityLabel(title)
+        applyAppearance()
+    }
+
+    override func applyAppearance() {
+        super.applyAppearance()
+        label.attributedStringValue = NSAttributedString(
+            string: titleText,
+            attributes: [
+                .font: Faces.ui(textSize),
+                .foregroundColor: Palette.nsText,
+                .underlineStyle: NSUnderlineStyle.single.rawValue,
+                .underlineColor: Palette.nsTextQuaternary,
+            ]
+        )
+    }
+
+    override func resetCursorRects() {
+        if isEnabled {
+            addCursorRect(bounds, cursor: .pointingHand)
+        }
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        guard isEnabled else { return }
+        if bounds.contains(convert(event.locationInWindow, from: nil)) {
+            onClick?()
+        }
+    }
+
+    override func accessibilityPerformPress() -> Bool {
+        guard isEnabled else { return false }
+        onClick?()
+        return true
     }
 }

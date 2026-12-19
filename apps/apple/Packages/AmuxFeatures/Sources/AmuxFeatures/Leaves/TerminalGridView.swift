@@ -1,61 +1,18 @@
 import AmuxDesign
-import AmuxWords
 import AmuxTerminal
 import AmuxValues
-import SwiftUI
+import AmuxWords
 import UIKit
-
-/// The terminal's grid on the phone: a UIKit view, because the keyboard and
-/// its input methods, the pan's momentum and the long press all come to a
-/// terminal as UIKit gives them. It draws what the shared painter draws.
-///
-/// It is a scroll view, so history has the system's momentum, rubber band
-/// and status-bar tap. While a full-screen program has the screen there is
-/// no history: the same scroll turns the program's wheel, or its arrow keys.
-struct TerminalGrid: UIViewRepresentable {
-    let surface: any TerminalSurface
-    let screen: TerminalScreen?
-    /// The screen's revision, read by the parent so a moved screen redraws.
-    let revision: Int
-    let dark: Bool
-    let hands: TerminalHands
-    let sized: (Int, Int) -> Void
-    let openLink: (TerminalLink) -> Void
-    /// Puts something in the chat and goes there.
-    let send: (TerminalCaptureOf) -> Void
-    /// Several lines pasted where each would run as it lands.
-    let confirmPaste: (String) -> Void
-
-    func makeUIView(context: Context) -> TerminalGridView {
-        let view = TerminalGridView()
-        hands.view = view
-        update(view)
-        return view
-    }
-
-    func updateUIView(_ view: TerminalGridView, context: Context) { update(view) }
-
-    private func update(_ view: TerminalGridView) {
-        view.surface = surface
-        view.sized = sized
-        view.openLink = openLink
-        view.send = send
-        view.confirmPaste = confirmPaste
-        view.keyboardMoved = { [hands] shown in if hands.typing != shown { hands.typing = shown } }
-        view.keyboardOnGlass = { [hands] shown in if hands.onGlass != shown { hands.onGlass = shown } }
-        view.show(screen: screen, dark: dark)
-    }
-}
 
 /// What the page around the grid does to it and reads from it.
 @MainActor
 @Observable
 final class TerminalHands {
-    @ObservationIgnored fileprivate weak var view: TerminalGridView?
+    @ObservationIgnored weak var view: TerminalGridView?
     /// The grid has the keyboard.
-    fileprivate(set) var typing = false
+    var typing = false
     /// The phone's own keyboard is up, rather than one connected to it.
-    fileprivate(set) var onGlass = false
+    var onGlass = false
 
     func type() { _ = view?.becomeFirstResponder() }
     func putDown() { _ = view?.resignFirstResponder() }
@@ -63,13 +20,18 @@ final class TerminalHands {
     func typed() { view?.typed() }
 }
 
+/// The terminal's grid on the phone: a UIKit scroll view, because the keyboard
+/// and its input methods, the pan's momentum and the long press all come to a
+/// terminal as UIKit gives them. It draws what the shared painter draws.
+///
+/// It is a scroll view, so history has the system's momentum, rubber band
+/// and status-bar tap. While a full-screen program has the screen there is
+/// no history: the same scroll turns the program's wheel, or its arrow keys.
 final class TerminalGridView: UIScrollView, UIScrollViewDelegate, UIGestureRecognizerDelegate {
     static let gutter: CGFloat = 10
     /// What all code on the phone is read at, a terminal among it.
-    private static var kept: CGFloat {
-        CodeSize.drawn(
-            UserDefaults.standard.double(forKey: CodeSize.key),
-            at: DynamicTypeSize(UIApplication.shared.preferredContentSizeCategory) ?? .large)
+    private static func kept(for traits: UITraitCollection) -> CGFloat {
+        CodeSize.drawn(UserDefaults.standard.double(forKey: CodeSize.key), traits: traits)
     }
 
     var surface: (any TerminalSurface)?
@@ -123,9 +85,12 @@ final class TerminalGridView: UIScrollView, UIScrollViewDelegate, UIGestureRecog
     var markedTextStyle: [NSAttributedString.Key: Any]?
 
     init() {
-        textSize = Self.kept
+        let initialTraits = UITraitCollection(
+            preferredContentSizeCategory: UIApplication.shared.preferredContentSizeCategory)
+        textSize = Self.kept(for: initialTraits)
         metrics = Self.metrics(textSize)
         super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
         delegate = self
         contentInsetAdjustmentBehavior = .never
         alwaysBounceVertical = true
@@ -158,6 +123,14 @@ final class TerminalGridView: UIScrollView, UIScrollViewDelegate, UIGestureRecog
         isAccessibilityElement = true
         accessibilityIdentifier = "terminal.grid"
         accessibilityLabel = String(localized: "Terminal")
+        registerForTraitChanges([UITraitPreferredContentSizeCategory.self]) { (view: TerminalGridView, _) in
+            let current = Self.kept(for: view.traitCollection)
+            if view.textSize != current {
+                view.textSize = current
+                view.metrics = Self.metrics(current)
+                view.measure()
+            }
+        }
     }
 
     @available(*, unavailable)
@@ -316,8 +289,9 @@ final class TerminalGridView: UIScrollView, UIScrollViewDelegate, UIGestureRecog
         blink = nil
         guard window != nil else { return }
         // Set elsewhere since, as a file's page also does.
-        if textSize != Self.kept {
-            textSize = Self.kept
+        let current = Self.kept(for: traitCollection)
+        if textSize != current {
+            textSize = current
             metrics = Self.metrics(textSize)
             measure()
         }

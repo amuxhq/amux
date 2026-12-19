@@ -1,13 +1,14 @@
+import AmuxDesign
 import Foundation
 import UIKit
 
-/// What is on screen, read from the accessibility tree.
+/// What is on screen, read from the view and accessibility tree.
 ///
-/// The tree, and not the view hierarchy: a SwiftUI screen draws most of itself
-/// into a handful of views, and its identifiers, labels and values live on
-/// accessibility elements hanging off them. Reading the same tree a journey
-/// drives and VoiceOver speaks means a door query cannot claim something is
-/// reachable that a person could not reach.
+/// Reading the same tree a journey drives and VoiceOver speaks means a door
+/// query cannot claim something is reachable that a person could not reach.
+/// Non-VoiceOver container status markers (`UIView.amuxReport`) are reported
+/// alongside accessibility elements without turning containers into VoiceOver
+/// leaves.
 enum VisibleTree {
     @MainActor
     static func elements(of window: UIWindow) -> [VisibleElement] {
@@ -179,13 +180,57 @@ enum VisibleTree {
         // a list measures its rows in a hidden hosting view that would
         // otherwise report the last row it measured, at the list's origin.
         if let view = node as? UIView, view.isHidden || view.alpha == 0 { return }
-        if let element = describe(node, in: window) { found.append(element) }
+        var reportedIdentifier: String?
+        if let view = node as? UIView, let report = view.amuxReport {
+            let frame = view.convert(view.bounds, to: window)
+            reportedIdentifier = report.identifier
+            found.append(VisibleElement(
+                identifier: report.identifier,
+                label: report.label.flatMap { $0.isEmpty ? nil : $0 },
+                value: report.value.flatMap { $0.isEmpty ? nil : $0 },
+                frame: VisibleFrame(
+                    x: frame.origin.x, y: frame.origin.y,
+                    width: frame.width, height: frame.height),
+                enabled: report.enabled))
+        }
+        if let element = describe(node, in: window), element.identifier != reportedIdentifier {
+            found.append(element)
+        }
         // VoiceOver reads an element whole and reaches nothing inside it.
         // Words reported from in there would pass a journey on a screen that
-        // never says them aloud.
-        if node.isAccessibilityElement || isWords(node) { return }
+        // never says them aloud. Explicit non-VoiceOver `amuxReport` markers
+        // inside a combined element (such as `home.row.<key>.second` or
+        // `chat.row.turn-line`) are still collected.
+        if node.isAccessibilityElement || isWords(node) {
+            if let view = node as? UIView {
+                collectReports(under: view, in: window, into: &found, seen: &seen)
+            }
+            return
+        }
         for child in children(of: node) {
             walk(child, in: window, into: &found, seen: &seen)
+        }
+    }
+
+    @MainActor
+    private static func collectReports(
+        under parent: UIView, in window: UIWindow,
+        into found: inout [VisibleElement], seen: inout Set<ObjectIdentifier>
+    ) {
+        for subview in subviews(of: parent) {
+            guard !subview.isHidden, subview.alpha > 0 else { continue }
+            if seen.insert(ObjectIdentifier(subview)).inserted, let report = subview.amuxReport {
+                let frame = subview.convert(subview.bounds, to: window)
+                found.append(VisibleElement(
+                    identifier: report.identifier,
+                    label: report.label.flatMap { $0.isEmpty ? nil : $0 },
+                    value: report.value.flatMap { $0.isEmpty ? nil : $0 },
+                    frame: VisibleFrame(
+                        x: frame.origin.x, y: frame.origin.y,
+                        width: frame.width, height: frame.height),
+                    enabled: report.enabled))
+            }
+            collectReports(under: subview, in: window, into: &found, seen: &seen)
         }
     }
 
@@ -196,7 +241,8 @@ enum VisibleTree {
     ) {
         guard found == nil, seen.insert(ObjectIdentifier(node)).inserted else { return }
         if let view = node as? UIView, view.isHidden || view.alpha == 0 { return }
-        if (node as? any UIAccessibilityIdentification)?.accessibilityIdentifier == identifier {
+        if Self.identifier(of: node) == identifier
+            || (node as? UIView)?.amuxReport?.identifier == identifier {
             found = node
             return
         }
@@ -246,8 +292,15 @@ enum VisibleTree {
     }
 
     @MainActor
+    private static func identifier(of node: NSObject) -> String? {
+        if let view = node as? UIView { return view.accessibilityIdentifier }
+        if let item = node as? UIBarItem { return item.accessibilityIdentifier }
+        return (node as? any UIAccessibilityIdentification)?.accessibilityIdentifier
+    }
+
+    @MainActor
     private static func describe(_ node: NSObject, in window: UIWindow) -> VisibleElement? {
-        let identifier = (node as? any UIAccessibilityIdentification)?.accessibilityIdentifier
+        let identifier = Self.identifier(of: node)
         let label = words(of: node)
         // A view that names nothing and says nothing is scaffolding; reporting
         // it would bury the elements a journey actually asserts on.

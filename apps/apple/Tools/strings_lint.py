@@ -29,12 +29,13 @@ DEBUG_CATALOGUE = Path(
     "apps/apple/Packages/AmuxTestSupport/Sources/AmuxTestSupport/Resources/DebugCopy.xcstrings")
 EXEMPTIONS = Path("apps/apple/Tools/noncopy.json")
 
-# SwiftUI constructors, view modifiers, and explicit localization calls whose
-# first argument is user-facing copy.
+# UI constructors, view modifiers, and explicit localization calls whose
+# copy argument is user-facing copy.
 UI_CALL_END = re.compile(
     r"(?:"
     r"(?<![A-Za-z0-9_.])(?:Text|Label|Button|Toggle|Section|Picker|TextField|SecureField|"
-    r"NavigationLink|ContentUnavailableView)\s*\("
+    r"NavigationLink|ContentUnavailableView|"
+    r"AmuxLabel|FieldRowView|AmuxMenuItem|UIAlertController|UIAlertAction)\s*\("
     r"|\.(?:navigationTitle|accessibilityLabel|accessibilityHint|accessibilityValue|"
     r"alert|confirmationDialog)\s*\("
     r")$"
@@ -42,10 +43,10 @@ UI_CALL_END = re.compile(
 
 
 def _in_ui_first_arg(source: str, start: int) -> bool:
-    """Return True when the string literal at `start` sits inside the first
-    argument of a SwiftUI UI copy call or `String(localized:)` (including
-    both arms of a ternary like `cond ? "A" : "B"`), without matching later
-    arguments such as `systemImage: "gear"`."""
+    """Return True when the string literal at `start` sits inside a user-facing
+    copy argument of a UI call or `String(localized:)` (including both arms of
+    a ternary like `cond ? "A" : "B"`), without matching non-copy arguments
+    such as `systemImage: "gear"` or `identifier: "chat.send"`."""
     window_start = max(0, start - 240)
     prefix = source[window_start:start]
     # Walk backwards to find the innermost unclosed `(` before `start`,
@@ -53,6 +54,7 @@ def _in_ui_first_arg(source: str, start: int) -> bool:
     depth = 0
     saw_comma = False
     open_pos = -1
+    last_comma = -1
     i = len(prefix) - 1
     while i >= 0:
         ch = prefix[i]
@@ -64,12 +66,32 @@ def _in_ui_first_arg(source: str, start: int) -> bool:
                 break
             depth -= 1
         elif ch == "," and depth == 0:
+            if not saw_comma:
+                last_comma = i
             saw_comma = True
         i -= 1
-    if open_pos < 0 or saw_comma:
+    if open_pos < 0:
+        return False
+    after_open = prefix[open_pos + 1 :]
+    if saw_comma:
+        # Check named UIKit copy arguments after the first parameter, e.g.
+        # `AmuxButton(identifier: "x", label: "Send")` or `UIAlertController(title: "A", message: "B")`.
+        after_comma = prefix[last_comma + 1 :]
+        named = re.match(r"^\s*([A-Za-z_][A-Za-z0-9_]*)\s*:", after_comma)
+        if not named:
+            return False
+        arg_name = named.group(1)
+        callee = prefix[: open_pos + 1]
+        if arg_name == "label" and re.search(
+            r"(?<![A-Za-z0-9_.])(?:AmuxButton|AmuxMenuButton)\s*\($", callee
+        ):
+            return True
+        if arg_name == "message" and re.search(
+            r"(?<![A-Za-z0-9_.])UIAlertController\s*\($", callee
+        ):
+            return True
         return False
     # Check if the `(` (plus optional `localized:`) matches UI_CALL.
-    after_open = prefix[open_pos + 1 :]
     if re.match(r"^\s*localized\s*:", after_open):
         return bool(re.search(r"(?<![A-Za-z0-9_.])String\s*$", prefix[:open_pos]))
     # Reject named non-copy labels on the first arg (e.g. `Label(systemImage:)` or `Text(date, format:)`).

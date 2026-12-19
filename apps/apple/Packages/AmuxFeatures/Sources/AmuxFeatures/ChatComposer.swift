@@ -1,10 +1,11 @@
+import func AmuxAppCore.draftRuns
+import func AmuxAppCore.pastesAsAttachment
 import AmuxAppCore
 import AmuxDesign
 import AmuxMirror
 import AmuxValues
 import AmuxWords
-import Foundation
-import SwiftUI
+import UIKit
 
 /// What the plus offers.
 public enum AttachChoice: String, Equatable, Sendable {
@@ -27,125 +28,642 @@ public protocol DraftSurface: AnyObject {
     func bytes(of blob: BlobRef) -> Data?
 }
 
-/// The composer: the review's chip; the field, with the draft's attachments
-/// standing among its words; and under it the plus, the model chip, the
-/// microphone and one round button that sends or stops. It looks the same
-/// whatever the agent is doing: what runs is shown in the feed, and an agent
-/// that stopped and can be resumed takes the draft like any other, sending
-/// resuming it. Drafting never waits; sending waits for the rows to be current
-/// and the agent live.
-struct ComposerBox: View {
-    @Environment(\.dynamicTypeSize) private var typeSize
-    @Environment(\.design) private var design
-    @Environment(\.phone) private var phone
-    @Environment(\.openURL) private var openURL
-    /// The least side of every control's target in the row under the field.
-    static let slot: CGFloat = 44
-    /// The height every control under the field is drawn at: the plus, the
-    /// model chip, the microphone and the send or stop button.
-    static let round: CGFloat = 34
-    /// How far each drawn control's target reaches past its edges, to make
-    /// the least target: the layout is by the drawn shapes and the targets
-    /// reach out over the gaps between them.
-    static let reach: CGFloat = (slot - round) / 2
-    /// The one gap between drawn controls: each neighbour's reach, so
-    /// targets meet without overlapping.
-    static let gap: CGFloat = reach * 2
+// MARK: - Model Pill
 
-    let chat: ChatMirror
-    let id: ChatId
-    let placeholder: String
-    /// Whether the plus card stands open above the composer.
-    let plusOpen: Bool
-    let togglePlus: () -> Void
-    /// Opens the settings card, from the model chip or the plus card.
-    let openSettings: () -> Void
-    /// Opens the agent's review page, from the review's chip.
-    let openReview: () -> Void
-    /// Where a photo or file picked for the draft goes in, and how IME is
-    /// committed before sending.
-    let handle: CoreComposerHandle
-    var focused: Binding<Bool>
-    /// Where the draft's chips stand in the field.
-    @State private var chips: [DraftChipPlace] = []
+/// What the composer says it runs: the provider's mark, then the model in
+/// ink and its effort quieter after a space, as the Mac says them
+/// ("Opus 5.5 High"); a permission or mode out of the usual after a dot.
+public final class ModelPillView: AmuxView {
+    private var provider: ProviderLabel?
+    private var name: String
+    private var detail: String
+    private var unusual: [String]
+    private var warns: Bool
 
-    private var composer: AmuxAppCore.ComposerView { chat.composerStatic }
-    private var dictating: Bool { composer.dictation == .starting || composer.dictation == .listening }
-    private var attaching: Bool { composer.chips.contains(where: \.attaching) }
+    private let backgroundPill = UIView()
+    private var markView: ProviderMarkUIView?
+    private let textLabel = UILabel()
+    private let trailingUnusualLabel = UILabel()
+    private let chevronView: AmuxIconView
+    private let rowStack = HStackView(spacing: 5, alignment: .center)
+    private let wordsCluster = HStackView(spacing: 0, alignment: .center)
+    private var lastFittedWidth: CGFloat = -1
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            if let sentence = Self.dictationSentence(composer.dictation) {
-                dictationLine(sentence, phase: composer.dictation)
-            }
-            if attaching || composer.comments != nil {
-                aboveField
-            }
-            // No clear button: chat apps keep none, and one beside the words
-            // wipes a long draft on a stray tap.
-            CoreComposerField(
-                chat: chat, placeholder: placeholder, lines: 1...8, handle: handle,
-                design: design, typeSize: typeSize, focused: focused, chipsMoved: { chips = $0 })
-                .identified(
-                    "chat.field", label: placeholder,
-                    value: (composer.field?.words.text ?? "").replacingOccurrences(of: "\u{FFFC}", with: ""))
-                .overlay(alignment: .topLeading) { chipElements }
-            // At an accessibility text size the model's words get a line of
-            // their own: beside the buttons there is room for a few letters.
-            if typeSize.isAccessibilitySize {
-                ComposerModelChip(chat: chat, openSettings: openSettings, accessibilityRow: true)
-            }
-            // Laid out by what is drawn: every control the same height, one
-            // gap between their edges. Each one's target reaches out past
-            // its shape over the gaps, so it is no smaller than a thumb; the
-            // gap is what two such targets need side by side, so a press
-            // between two discs is never shared.
-            HStack(spacing: ComposerBox.gap) {
-                Button(action: togglePlus) {
-                    Icon(.plus, size: 21)
-                        .foregroundStyle(design.ink.color)
-                        .rotationEffect(.degrees(plusOpen ? 45 : 0))
-                        .frame(width: ComposerBox.round, height: ComposerBox.round)
-                        .background(Circle().fill(design.sunken.color))
-                        .thumbTarget(x: ComposerBox.reach, y: ComposerBox.reach)
-                }
-                .buttonStyle(.amuxControl)
-                .accessibilityLabel("Attach")
-                .identified("chat.attach", label: String(localized: "Attach"), value: plusOpen ? "open" : "closed")
-                .reclaimingThumbTarget(x: ComposerBox.reach, y: ComposerBox.reach)
-                if !typeSize.isAccessibilitySize {
-                    ComposerModelChip(chat: chat, openSettings: openSettings, accessibilityRow: false)
-                }
-                Spacer(minLength: 0)
-                if composer.dictate.shown {
-                    Button {
-                        handle.finish()
-                        phone.press(composer.dictate)
-                    } label: {
-                        Icon(dictating ? .stop : .mic, size: (dictating ? 13 : 16) * 1.3)
-                            .foregroundStyle(dictating ? design.accent.color : design.ink.color)
-                            .frame(width: ComposerBox.round, height: ComposerBox.round)
-                            .background(Circle().fill(design.sunken.color))
-                            .thumbTarget(x: ComposerBox.reach, y: ComposerBox.reach)
-                    }
-                    .buttonStyle(.amuxControl)
-                    .disabled(composer.dictate.ready == nil)
-                    .accessibilityLabel(dictationLabel)
-                    .identified("chat.dictate", label: dictationLabel, value: dictating ? "listening" : "idle")
-                    .reclaimingThumbTarget(x: ComposerBox.reach, y: ComposerBox.reach)
-                }
-                primary
-            }
-        }
-        .padding(.horizontal, 16)
-        .padding(.top, 14)
-        .padding(.bottom, 12)
-        .frosted(RoundedRectangle(cornerRadius: design.metrics.floatRadius, style: .continuous))
-        .onDisappear { if dictating { phone.press(composer.dictate) } }
+    public init(
+        provider: ProviderLabel?,
+        name: String,
+        detail: String,
+        unusual: [String],
+        warns: Bool,
+        design: Design = .app
+    ) {
+        self.provider = provider
+        self.name = name
+        self.detail = detail
+        self.unusual = unusual
+        self.warns = warns
+        self.chevronView = AmuxIconView(.chevronDown, size: 12, fixed: false, tint: design.inkFaint.uiColor)
+        super.init(design: design)
+        translatesAutoresizingMaskIntoConstraints = false
+        isAccessibilityElement = false
+
+        backgroundPill.translatesAutoresizingMaskIntoConstraints = false
+        backgroundPill.backgroundColor = design.sunken.uiColor
+        backgroundPill.layer.cornerCurve = .continuous
+        backgroundPill.clipsToBounds = true
+        backgroundPill.constrainMinSize(height: ComposerBoxView.round)
+        addPinnedSubview(backgroundPill)
+
+        textLabel.translatesAutoresizingMaskIntoConstraints = false
+        textLabel.backgroundColor = .clear
+        textLabel.setContentHuggingPriority(.required, for: .horizontal)
+
+        trailingUnusualLabel.translatesAutoresizingMaskIntoConstraints = false
+        trailingUnusualLabel.backgroundColor = .clear
+        trailingUnusualLabel.numberOfLines = 1
+        trailingUnusualLabel.isHidden = true
+        trailingUnusualLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
+        trailingUnusualLabel.setContentHuggingPriority(.required, for: .horizontal)
+
+        wordsCluster.addArrangedSubview(textLabel)
+        wordsCluster.addArrangedSubview(trailingUnusualLabel)
+
+        rowStack.isLayoutMarginsRelativeArrangement = true
+        rowStack.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 0, leading: 12, bottom: 0, trailing: 12)
+        backgroundPill.addPinnedSubview(rowStack)
+
+        rebuildContent()
     }
 
-    private var dictationLabel: String {
-        dictating ? String(localized: "Stop Dictation") : String(localized: "Dictate")
+    public func update(
+        provider: ProviderLabel?,
+        name: String,
+        detail: String,
+        unusual: [String],
+        warns: Bool
+    ) {
+        guard self.provider != provider || self.name != name || self.detail != detail
+            || self.unusual != unusual || self.warns != warns
+        else { return }
+        self.provider = provider
+        self.name = name
+        self.detail = detail
+        self.unusual = unusual
+        self.warns = warns
+        lastFittedWidth = -1
+        rebuildContent()
+    }
+
+    public override func applyAppearance() {
+        super.applyAppearance()
+        backgroundPill.backgroundColor = design.sunken.uiColor
+        lastFittedWidth = -1
+        rebuildContent()
+    }
+
+    private var isAccessibilitySize: Bool {
+        traitCollection.preferredContentSizeCategory.isAccessibilityCategory
+    }
+
+    private func rebuildContent() {
+        for subview in rowStack.arrangedSubviews {
+            rowStack.removeArrangedSubview(subview)
+            if subview !== wordsCluster && subview !== chevronView {
+                subview.removeFromSuperview()
+            }
+        }
+        markView = nil
+        if let provider, ProviderMarks.has(provider.provider) {
+            let mv = ProviderMarkUIView(
+                provider: provider.provider, name: provider.name, size: 13, design: design)
+            mv.isAccessibilityElement = false
+            markView = mv
+            rowStack.addArrangedSubview(mv)
+        }
+        rowStack.addArrangedSubview(wordsCluster)
+        rowStack.addArrangedSubview(chevronView)
+
+        let accessible = isAccessibilitySize
+        rowStack.directionalLayoutMargins = NSDirectionalEdgeInsets(
+            top: accessible ? 6 : 0, leading: 12, bottom: accessible ? 6 : 0, trailing: 12)
+
+        if accessible {
+            textLabel.numberOfLines = 0
+            textLabel.lineBreakMode = .byWordWrapping
+            textLabel.attributedText = attributedWords(name: name, detail: detail, joint: "\u{00A0}· ")
+            trailingUnusualLabel.isHidden = true
+            trailingUnusualLabel.attributedText = nil
+        } else {
+            textLabel.numberOfLines = 1
+            textLabel.lineBreakMode = .byTruncatingTail
+            applySingleLineFit(availableWidth: bounds.width > 1 ? bounds.width : .greatestFiniteMagnitude)
+        }
+        invalidateIntrinsicContentSize()
+        setNeedsLayout()
+    }
+
+    private var chromeWidth: CGFloat {
+        var total: CGFloat = 24 // horizontal padding 12 + 12
+        if let mark = markView {
+            let markW = mark.bounds.width > 0 ? mark.bounds.width : 13
+            total += markW + 5
+        }
+        let chevW = chevronView.bounds.width > 0
+            ? chevronView.bounds.width
+            : chevronView.intrinsicContentSize.width
+        total += 5 + (chevW > 0 ? chevW : 12)
+        return total
+    }
+
+    public override var intrinsicContentSize: CGSize {
+        if isAccessibilitySize {
+            return super.intrinsicContentSize
+        }
+        let full = attributedWords(name: name, detail: detail)
+        let textW = ceil(full.size().width)
+        let h = max(ComposerBoxView.round, ceil(design.uiFont(.caption, traits: traitCollection).lineHeight) + 12)
+        return CGSize(width: ceil(chromeWidth + textW), height: h)
+    }
+
+    public override func layoutSubviews() {
+        super.layoutSubviews()
+        if isAccessibilitySize {
+            backgroundPill.layer.cornerRadius = ComposerBoxView.round / 2
+        } else {
+            backgroundPill.layer.cornerRadius = backgroundPill.bounds.height / 2
+            if bounds.width > 1, abs(bounds.width - lastFittedWidth) > 0.25 {
+                lastFittedWidth = bounds.width
+                applySingleLineFit(availableWidth: bounds.width)
+            }
+        }
+    }
+
+    private func applySingleLineFit(availableWidth: CGFloat) {
+        let budget = max(0, availableWidth - chromeWidth)
+        let full = attributedWords(name: name, detail: detail)
+        if full.size().width <= budget + 1.0 {
+            textLabel.attributedText = full
+            trailingUnusualLabel.isHidden = true
+            trailingUnusualLabel.attributedText = nil
+            return
+        }
+        let withoutDetail = attributedWords(name: name, detail: "")
+        if withoutDetail.size().width <= budget + 1.0 || unusual.isEmpty {
+            textLabel.attributedText = withoutDetail
+            trailingUnusualLabel.isHidden = true
+            trailingUnusualLabel.attributedText = nil
+            return
+        }
+        // Truncate name while keeping unusual suffix visible.
+        let font = design.uiFont(.caption, traits: traitCollection)
+        textLabel.attributedText = NSAttributedString(
+            string: name,
+            attributes: [.font: font, .foregroundColor: design.ink.uiColor])
+        trailingUnusualLabel.attributedText = attributedWords(name: "", detail: "", after: true)
+        trailingUnusualLabel.isHidden = false
+    }
+
+    private func attributedWords(
+        name: String, detail: String = "", after: Bool = false, joint: String = " · "
+    ) -> NSAttributedString {
+        let font = design.uiFont(.caption, traits: traitCollection)
+        let out = NSMutableAttributedString()
+        var led = after || !name.isEmpty
+        if !name.isEmpty {
+            out.append(NSAttributedString(string: name, attributes: [
+                .font: font, .foregroundColor: design.ink.uiColor,
+            ]))
+        }
+        if !detail.isEmpty {
+            out.append(NSAttributedString(string: (led ? " " : "") + detail, attributes: [
+                .font: font, .foregroundColor: design.inkMuted.uiColor,
+            ]))
+            led = true
+        }
+        for (index, word) in unusual.enumerated() {
+            let red = warns && index == 0
+            out.append(NSAttributedString(string: (led ? joint : "") + word, attributes: [
+                .font: font, .foregroundColor: (red ? design.removed : design.ink).uiColor,
+            ]))
+            led = true
+        }
+        return out
+    }
+}
+
+// MARK: - Composer Box
+
+/// The composer: the review's chip; the field, with the draft's attachments
+/// standing among its words; and under it the plus, the model chip, the
+/// microphone and one round button that sends or stops.
+final class ComposerBoxView: AmuxView {
+    /// The least side of every control's target in the row under the field.
+    static let slot: CGFloat = 44
+    /// The height every control under the field is drawn at.
+    static let round: CGFloat = 34
+    static let reach: CGFloat = (slot - round) / 2
+    static let gap: CGFloat = reach * 2
+
+    /// What the one round button under the field does.
+    enum Primary: Equatable {
+        /// Ends the turn under way: there is nothing to send.
+        case interrupt
+        /// Sends, or queues while the agent works, or starts a stopped agent
+        /// again with the message.
+        case send
+    }
+
+    /// A message is the draft or the review's chip alone, which goes with or
+    /// without words, so either one sends rather than interrupts.
+    static func primary(hasMessage: Bool, working: Bool) -> Primary {
+        !hasMessage && working ? .interrupt : .send
+    }
+
+    var onTogglePlus: (@MainActor () -> Void)?
+    var onOpenSettings: (@MainActor () -> Void)?
+    var onOpenReview: (@MainActor () -> Void)?
+    var onDiscardReview: (@MainActor () -> Void)?
+    var onFocusChanged: (@MainActor (Bool) -> Void)?
+
+    let handle = CoreComposerHandle()
+    let textView: CoreComposerTextView
+
+    private var chat: ChatMirror
+    private let id: ChatId
+    private let phone: PhoneDoing
+    private var plusOpen = false
+
+    private let frosted: FrostedView
+    private let mainStack = VStackView(spacing: 10)
+    private let dictationStack = VStackView(spacing: 4, alignment: .leading)
+    private let dictationSentenceLabel: AmuxLabel
+    private let dictationSettingsButton: AmuxButton
+    private let aboveFieldStack = VStackView(spacing: 6, alignment: .leading)
+    private let reviewChipHolder = UIView()
+    private var reviewChipView: ReviewChipUIView?
+    private let attachingLabel: AmuxLabel
+    private let fieldContainer = UIView()
+    private let chipOverlay: DraftChipOverlayView
+    private let accessibilityModelHolder = UIView()
+    private let controlsRow = HStackView(spacing: ComposerBoxView.gap, alignment: .center)
+    private let plusIconView: AmuxIconView
+    private let plusButton: AmuxButton
+    private let inlineModelHolder = UIView()
+    private let modelButton: AmuxButton
+    private let modelPill: ModelPillView
+    private let dictateIconView: AmuxIconView
+    private let dictateCircle = UIView()
+    private let dictateButton: AmuxButton
+    private let primaryIconView: AmuxIconView
+    private let primaryCircle = UIView()
+    private let primaryButton: AmuxButton
+    private var textHeightConstraint: NSLayoutConstraint!
+    private var lastPrimaryAction: (@MainActor () -> Void)?
+    private var lastDictateOffer: AmuxAppCore.Offer = .hidden
+
+    init(chat: ChatMirror, id: ChatId, phone: PhoneDoing, design: Design = .app) {
+        self.chat = chat
+        self.id = id
+        self.phone = phone
+        self.frosted = FrostedView(finish: .panel, cornerRadius: design.metrics.floatRadius, design: design)
+        self.textView = CoreComposerTextView(chat: chat, phone: phone, design: design)
+        self.chipOverlay = DraftChipOverlayView(design: design)
+        self.dictationSentenceLabel = AmuxLabel("", role: .caption, ink: design.inkMuted, lines: 0, design: design)
+        let settingsLbl = AmuxLabel(String(localized: "Open Settings"), role: .caption, ink: design.accent, design: design)
+        self.dictationSettingsButton = AmuxButton(
+            identifier: "chat.dictationSettings",
+            label: String(localized: "Open Settings"),
+            style: .control,
+            design: design,
+            content: settingsLbl
+        )
+        self.attachingLabel = AmuxLabel(String(localized: "Attaching…"), role: .caption, ink: design.inkFaint, design: design)
+        self.plusIconView = AmuxIconView(.plus, size: 21, tint: design.ink.uiColor)
+        let plusCircle = UIView()
+        plusCircle.translatesAutoresizingMaskIntoConstraints = false
+        plusCircle.backgroundColor = design.sunken.uiColor
+        plusCircle.layer.cornerRadius = Self.round / 2
+        plusCircle.constrainSize(width: Self.round, height: Self.round)
+        plusCircle.addSubview(plusIconView)
+        plusIconView.center(in: plusCircle)
+        self.plusButton = AmuxButton(
+            identifier: "chat.attach",
+            label: String(localized: "Attach"),
+            style: .control,
+            design: design,
+            content: plusCircle
+        )
+        self.modelPill = ModelPillView(
+            provider: nil, name: "", detail: "", unusual: [], warns: false, design: design)
+        self.modelButton = AmuxButton(
+            identifier: "chat.model",
+            label: "",
+            style: .control,
+            design: design,
+            content: modelPill
+        )
+        self.dictateIconView = AmuxIconView(.mic, size: 16 * 1.3, tint: design.ink.uiColor)
+        self.dictateButton = AmuxButton(
+            identifier: "chat.dictate",
+            label: String(localized: "Dictate"),
+            style: .control,
+            design: design
+        )
+        self.primaryIconView = AmuxIconView(.send, size: 18, tint: design.ground.uiColor)
+        self.primaryButton = AmuxButton(
+            identifier: "chat.send",
+            label: String(localized: "Send"),
+            style: .control,
+            design: design
+        )
+        super.init(design: design)
+        translatesAutoresizingMaskIntoConstraints = false
+        backgroundColor = .clear
+
+        addPinnedSubview(frosted)
+
+        // Dictation status line
+        dictationSettingsButton.onTap = {
+            if let url = URL(string: UIApplication.openSettingsURLString) {
+                UIApplication.shared.open(url)
+            }
+        }
+        dictationStack.addArrangedSubview(dictationSentenceLabel)
+        dictationStack.addArrangedSubview(dictationSettingsButton)
+        dictationStack.isHidden = true
+
+        // Above field (review chip + attaching)
+        reviewChipHolder.translatesAutoresizingMaskIntoConstraints = false
+        attachingLabel.isAccessibilityElement = true
+        attachingLabel.accessibilityIdentifier = "chat.attaching"
+        attachingLabel.isHidden = true
+        aboveFieldStack.addArrangedSubview(reviewChipHolder)
+        aboveFieldStack.addArrangedSubview(attachingLabel)
+        aboveFieldStack.isHidden = true
+
+        // Text view + chip overlay
+        fieldContainer.translatesAutoresizingMaskIntoConstraints = false
+        textView.translatesAutoresizingMaskIntoConstraints = false
+        textView.accessibilityIdentifier = "chat.field"
+        fieldContainer.addPinnedSubview(textView)
+        fieldContainer.addPinnedSubview(chipOverlay)
+        textHeightConstraint = textView.heightAnchor.constraint(equalToConstant: 30)
+        textHeightConstraint.isActive = true
+        handle.view = textView
+        textView.heightChanged = { [weak self] in self?.refreshTextHeight() }
+        textView.chipsMoved = { [weak self] places in self?.chipOverlay.update(chips: places) }
+        textView.focusChanged = { [weak self] has in self?.onFocusChanged?(has) }
+        chipOverlay.onRemove = { [weak self] index in self?.handle.remove(at: index) }
+
+        // Controls row
+        plusButton.constrainSize(width: Self.round, height: Self.round)
+        plusButton.onTap = { [weak self] in self?.onTogglePlus?() }
+
+        modelButton.setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
+        modelButton.setContentHuggingPriority(.required, for: .horizontal)
+        modelButton.onTap = { [weak self] in self?.onOpenSettings?() }
+
+        inlineModelHolder.translatesAutoresizingMaskIntoConstraints = false
+        accessibilityModelHolder.translatesAutoresizingMaskIntoConstraints = false
+        accessibilityModelHolder.isHidden = true
+
+        dictateCircle.translatesAutoresizingMaskIntoConstraints = false
+        dictateCircle.backgroundColor = design.sunken.uiColor
+        dictateCircle.layer.cornerRadius = Self.round / 2
+        dictateCircle.constrainSize(width: Self.round, height: Self.round)
+        dictateCircle.addSubview(dictateIconView)
+        dictateIconView.center(in: dictateCircle)
+        dictateButton.setContent(dictateCircle)
+        dictateButton.constrainSize(width: Self.round, height: Self.round)
+        dictateButton.onTap = { [weak self] in
+            guard let self else { return }
+            self.handle.finish()
+            self.phone.press(self.lastDictateOffer)
+        }
+
+        primaryCircle.translatesAutoresizingMaskIntoConstraints = false
+        primaryCircle.layer.cornerRadius = Self.round / 2
+        primaryCircle.constrainSize(width: Self.round, height: Self.round)
+        primaryCircle.addSubview(primaryIconView)
+        primaryIconView.center(in: primaryCircle)
+        primaryButton.setContent(primaryCircle)
+        primaryButton.constrainSize(width: Self.round, height: Self.round)
+        primaryButton.onTap = { [weak self] in
+            self?.lastPrimaryAction?()
+        }
+
+        let spacer = UIView()
+        spacer.translatesAutoresizingMaskIntoConstraints = false
+        spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        spacer.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+
+        controlsRow.addArrangedSubview(plusButton)
+        controlsRow.addArrangedSubview(inlineModelHolder)
+        controlsRow.addArrangedSubview(spacer)
+        controlsRow.addArrangedSubview(dictateButton)
+        controlsRow.addArrangedSubview(primaryButton)
+
+        mainStack.isLayoutMarginsRelativeArrangement = true
+        mainStack.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 14, leading: 16, bottom: 12, trailing: 16)
+        mainStack.addArrangedSubview(dictationStack)
+        mainStack.addArrangedSubview(aboveFieldStack)
+        mainStack.addArrangedSubview(fieldContainer)
+        mainStack.addArrangedSubview(accessibilityModelHolder)
+        mainStack.addArrangedSubview(controlsRow)
+        frosted.contentView.addPinnedSubview(mainStack)
+
+        placeModelButton()
+    }
+
+    func resignFieldFocus() {
+        textView.wantsFocus = false
+        textView.resignFirstResponder()
+    }
+
+    func update(chat: ChatMirror, placeholder: String, plusOpen: Bool) {
+        self.chat = chat
+        self.plusOpen = plusOpen
+        let composer = chat.composerStatic
+
+        textView.placeholder = placeholder
+        textView.bind(chat)
+        let plainText = (composer.field?.words.text ?? "").replacingOccurrences(of: "\u{FFFC}", with: "")
+        textView.setAmuxReport("chat.field", label: placeholder, value: plainText)
+        refreshTextHeight()
+
+        // Dictation line
+        if let sentence = Self.dictationSentence(composer.dictation) {
+            dictationStack.isHidden = false
+            dictationSentenceLabel.text = sentence
+            dictationSettingsButton.isHidden = composer.dictation != .denied
+            dictationStack.setAmuxReport(
+                "chat.dictation", label: sentence, value: Self.dictationPhaseName(composer.dictation))
+        } else {
+            dictationStack.isHidden = true
+            dictationStack.amuxReport = nil
+        }
+
+        // Above field (review chip + attaching)
+        let attaching = composer.chips.contains(where: \.attaching)
+        if let chip = composer.comments {
+            reviewChipHolder.isHidden = false
+            if let existing = reviewChipView {
+                existing.update(chip: chip)
+            } else {
+                let chipView = ReviewChipUIView(
+                    chip: chip,
+                    design: design,
+                    open: { [weak self] in self?.onOpenReview?() },
+                    discard: { [weak self] in self?.onDiscardReview?() }
+                )
+                reviewChipView = chipView
+                reviewChipHolder.addPinnedSubview(chipView)
+            }
+        } else {
+            reviewChipHolder.isHidden = true
+            reviewChipView?.removeFromSuperview()
+            reviewChipView = nil
+        }
+        attachingLabel.isHidden = !attaching
+        aboveFieldStack.isHidden = !attaching && composer.comments == nil
+
+        // Plus button rotation
+        let targetTransform = plusOpen ? CGAffineTransform(rotationAngle: .pi / 4) : .identity
+        Motion.animateQuick {
+            self.plusIconView.transform = targetTransform
+        }
+        plusButton.accessibilityValue = plusOpen ? "open" : "closed"
+
+        // Model pill
+        updateModelChip()
+
+        // Dictate button
+        let dictating = composer.dictation == .starting || composer.dictation == .listening
+        lastDictateOffer = composer.dictate
+        dictateButton.isHidden = !composer.dictate.shown
+        dictateButton.isEnabled = composer.dictate.ready != nil
+        dictateIconView.icon = dictating ? .stop : .mic
+        dictateIconView.baseSize = (dictating ? 13 : 16) * 1.3
+        dictateIconView.tintColor = (dictating ? design.accent : design.ink).uiColor
+        let dictLabel = dictating ? String(localized: "Stop Dictation") : String(localized: "Dictate")
+        dictateButton.accessibilityLabel = dictLabel
+        dictateButton.accessibilityValue = dictating ? "listening" : "idle"
+
+        // Primary button (stop / queue / send)
+        switch composer.button {
+        case .stop(let offer):
+            configurePrimary(
+                glyph: .stop, label: String(localized: "Interrupt"),
+                id: "chat.stop", enabled: offer.ready != nil
+            ) { [weak self] in
+                guard let self else { return }
+                self.handle.finish()
+                self.phone.press(offer)
+            }
+        case .queue(let offer):
+            configurePrimary(
+                glyph: .send, label: String(localized: "Queue"),
+                id: "chat.send", enabled: offer.ready != nil
+            ) { [weak self] in
+                guard let self else { return }
+                self.handle.finish()
+                self.phone.press(offer)
+                self.resignFieldFocus()
+            }
+        case .send(let offer):
+            configurePrimary(
+                glyph: .send, label: String(localized: "Send"),
+                id: "chat.send", enabled: offer.ready != nil
+            ) { [weak self] in
+                guard let self else { return }
+                self.handle.finish()
+                self.phone.press(offer)
+                self.resignFieldFocus()
+            }
+        }
+    }
+
+    private func configurePrimary(
+        glyph: AmuxIcon, label: String, id: String, enabled: Bool,
+        action: @escaping @MainActor () -> Void
+    ) {
+        lastPrimaryAction = action
+        primaryIconView.icon = glyph
+        primaryIconView.tintColor = (enabled ? design.ground : design.inkFaint).uiColor
+        primaryCircle.backgroundColor = (enabled ? design.ink : design.sunken).uiColor
+        primaryButton.isEnabled = enabled
+        primaryButton.accessibilityIdentifier = id
+        primaryButton.accessibilityLabel = label
+        primaryButton.setAmuxReport(id, label: label, enabled: enabled)
+    }
+
+    private func updateModelChip() {
+        guard let runsOn = chat.parts.card?.runsOn, let chip = pillWords(runsOn) else {
+            modelButton.isHidden = true
+            inlineModelHolder.isHidden = true
+            accessibilityModelHolder.isHidden = true
+            return
+        }
+        modelButton.isHidden = false
+        let label = ([chip.model, chip.detail] + chip.unusual).filter { !$0.isEmpty }
+            .joined(separator: " · ")
+        let provider = chat.parts.agent.card.map { ProviderLabel(provider: $0.provider, name: $0.providerName) }
+        modelPill.update(
+            provider: provider, name: chip.model, detail: chip.detail,
+            unusual: chip.unusual, warns: runsOn.controls.permission?.neverAsks == true)
+        modelButton.isEnabled = runsOn.settings.ready != nil
+        modelButton.accessibilityLabel = label
+        modelButton.setAmuxReport("chat.model", label: label, enabled: modelButton.isEnabled)
+        placeModelButton()
+    }
+
+    private func pillWords(_ runsOn: RunsOn) -> (model: String, detail: String, unusual: [String])? {
+        if let chip = ChatWords.chip(runsOn.controls) { return chip }
+        guard runsOn.settings.shown, let name = chat.parts.agent.card?.providerName else { return nil }
+        return (name, "", [])
+    }
+
+    private func placeModelButton() {
+        let accessible = traitCollection.preferredContentSizeCategory.isAccessibilityCategory
+        let target: UIView = accessible ? accessibilityModelHolder : inlineModelHolder
+        let other: UIView = accessible ? inlineModelHolder : accessibilityModelHolder
+        if modelButton.superview !== target {
+            modelButton.removeFromSuperview()
+            target.addSubview(modelButton)
+            if accessible {
+                NSLayoutConstraint.activate([
+                    modelButton.topAnchor.constraint(equalTo: target.topAnchor),
+                    modelButton.bottomAnchor.constraint(equalTo: target.bottomAnchor),
+                    modelButton.leadingAnchor.constraint(equalTo: target.leadingAnchor),
+                    modelButton.trailingAnchor.constraint(lessThanOrEqualTo: target.trailingAnchor),
+                ])
+            } else {
+                modelButton.pin(to: target)
+            }
+        }
+        target.isHidden = modelButton.isHidden
+        other.isHidden = true
+    }
+
+    private func refreshTextHeight() {
+        let width = textView.bounds.width > 1 ? textView.bounds.width : max(100, bounds.width - 32)
+        let h = textView.height(forWidth: width, lines: 1...8)
+        if abs(textHeightConstraint.constant - h) > 0.5 {
+            textHeightConstraint.constant = h
+            invalidateIntrinsicContentSize()
+        }
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        refreshTextHeight()
+    }
+
+    override func applyAppearance() {
+        super.applyAppearance()
+        dictateCircle.backgroundColor = design.sunken.uiColor
+        placeModelButton()
+        refreshTextHeight()
     }
 
     private static func dictationSentence(_ phase: Dictation) -> String? {
@@ -167,783 +685,566 @@ struct ComposerBox: View {
         case .unavailable: "unavailable"
         }
     }
-
-    /// What dictation is doing, and when it was refused, the way to Settings.
-    private func dictationLine(_ sentence: String, phase: Dictation) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(sentence)
-                .designFont(.caption, design)
-                .foregroundStyle(design.inkMuted.color)
-                .fixedSize(horizontal: false, vertical: true)
-            if phase == .denied {
-                Button {
-                    if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
-                } label: {
-                    Text("Open Settings")
-                        .designFont(.caption, design)
-                        .foregroundStyle(design.accent.color)
-                        .thumbTarget(x: 4, y: 12)
-                }
-                .buttonStyle(.amuxControl)
-                .identified("chat.dictationSettings", label: String(localized: "Open Settings"))
-                .reclaimingThumbTarget(x: 4, y: 12)
-            }
-        }
-        .identified("chat.dictation", label: sentence, value: Self.dictationPhaseName(phase))
-    }
-
-    /// The review's chip, and while an attachment is still being stored,
-    /// that it is: the message cannot go until it is.
-    private var aboveField: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            if let chip = composer.comments {
-                let review = chat.parts.review
-                let discardQuestion: (comments: UInt32, confirm: AmuxAppCore.Offer, cancel: AmuxAppCore.Offer)? =
-                    if review?.page == nil, case .discard(let comments, let confirm, let cancel)? = review?.question {
-                        (comments, confirm, cancel)
-                    } else {
-                        nil
-                    }
-                ReviewChipView(chip: chip, open: openReview) {
-                    if let discard = review?.discard, discard.ready != nil {
-                        phone.press(discard)
-                    } else {
-                        phone.act(.review(id, .askDiscard))
-                    }
-                }
-                .confirmationDialog(
-                    ChatWords.discardDrafts(discardQuestion?.comments ?? chip.comments),
-                    isPresented: phone.shown(discardQuestion != nil, putAway: discardQuestion?.cancel),
-                    titleVisibility: .visible
-                ) {
-                    if let confirm = discardQuestion?.confirm {
-                        Button(String(localized: "Discard Drafts"), role: .destructive) {
-                            phone.press(confirm)
-                        }
-                        .identified("chat.review.discard.confirm", label: String(localized: "Discard Drafts"))
-                    }
-                } message: {
-                    Text(ChatWords.discardDraftsDetail)
-                }
-            }
-            if attaching {
-                Text("Attaching…")
-                    .designFont(.caption, design)
-                    .foregroundStyle(design.inkFaint.color)
-                    .identified("chat.attaching")
-            }
-        }
-    }
-
-    private var chipElements: some View {
-        DraftChipElements(chips: chips) { handle.remove(at: $0) }
-    }
-
-    /// What the one round button under the field does.
-    enum Primary: Equatable {
-        /// Ends the turn under way: there is nothing to send.
-        case interrupt
-        /// Sends, or queues while the agent works, or starts a stopped agent
-        /// again with the message.
-        case send
-    }
-
-    /// A message is the draft or the review's chip alone, which goes with or
-    /// without words, so either one sends rather than interrupts.
-    static func primary(hasMessage: Bool, working: Bool) -> Primary {
-        !hasMessage && working ? .interrupt : .send
-    }
-
-    @ViewBuilder
-    private var primary: some View {
-        switch composer.button {
-        case .stop(let offer):
-            // It ends the turn, not the agent: Settle is the menu's, and ends it.
-            round(.stop, label: String(localized: "Interrupt"), id: "chat.stop", enabled: offer.ready != nil) {
-                handle.finish()
-                phone.press(offer)
-            }
-        case .queue(let offer):
-            round(.send, label: String(localized: "Queue"), id: "chat.send", enabled: offer.ready != nil) {
-                handle.finish()
-                phone.press(offer)
-                // What comes next is reading the reply, which the keyboard
-                // would cover half of.
-                focused.wrappedValue = false
-            }
-        case .send(let offer):
-            round(.send, label: String(localized: "Send"), id: "chat.send", enabled: offer.ready != nil) {
-                handle.finish()
-                phone.press(offer)
-                focused.wrappedValue = false
-            }
-        }
-    }
-
-    private func round(
-        _ glyph: AmuxIcon, label: String, id: String, enabled: Bool, action: @escaping () -> Void
-    ) -> some View {
-        Button(action: action) {
-            Icon(glyph, size: 18)
-                .foregroundStyle(enabled ? design.ground.color : design.inkFaint.color)
-                .frame(width: ComposerBox.round, height: ComposerBox.round)
-                .background(Circle().fill(enabled ? design.ink.color : design.sunken.color))
-                .thumbTarget(x: ComposerBox.reach, y: ComposerBox.reach)
-        }
-        .buttonStyle(.amuxControl)
-        .disabled(!enabled)
-        .accessibilityLabel(label)
-        .identified(id, label: label, enabled: enabled)
-        .reclaimingThumbTarget(x: ComposerBox.reach, y: ComposerBox.reach)
-    }
 }
 
-/// The review's chip among the draft's attachments while the agent's review
-/// holds drafts: "Review · 3 comments", and when the agent changed code
-/// after they were written, that too. A tap opens the review page; its ✕
-/// discards the drafts once the person confirms, since there is no sending
-/// without them. Accented apart from the files beside it: it is the
-/// person's own work, kept on the agent's computer, not something picked.
-struct ReviewChipView: View {
-    @Environment(\.design) private var design
-    @Environment(\.dynamicTypeSize) private var typeSize
-    @ScaledMetric(relativeTo: .caption) private var removeGlyph: CGFloat = 10
-    let chip: ReviewChip
-    let open: () -> Void
-    let discard: () -> Void
+// MARK: - Review Chip
 
-    var body: some View {
+final class ReviewChipUIView: AmuxView {
+    private var chip: ReviewChip
+    private let open: @MainActor () -> Void
+    private let discard: @MainActor () -> Void
+
+    private let capsule = UIView()
+    private let openButton: AmuxButton
+    private let discardButton: AmuxButton
+    private let textLabel = UILabel()
+
+    init(
+        chip: ReviewChip,
+        design: Design = .app,
+        open: @escaping @MainActor () -> Void,
+        discard: @escaping @MainActor () -> Void
+    ) {
+        self.chip = chip
+        self.open = open
+        self.discard = discard
+        self.openButton = AmuxButton(
+            identifier: "chat.review.chip",
+            label: "",
+            style: .control,
+            design: design
+        )
+        let xIcon = AmuxIconView(.x, size: 13, tint: design.inkFaint.uiColor)
+        self.discardButton = AmuxButton(
+            identifier: "chat.review.discard",
+            label: String(localized: "Discard Drafts"),
+            style: .control,
+            design: design,
+            content: xIcon
+        )
+        super.init(design: design)
+        translatesAutoresizingMaskIntoConstraints = false
+
+        capsule.translatesAutoresizingMaskIntoConstraints = false
+        capsule.layer.borderWidth = 1
+        capsule.clipsToBounds = true
+        addPinnedSubview(capsule)
+
+        let icon = AmuxIconView(.messageSquareText, size: 16, tint: design.accent.uiColor)
+        textLabel.translatesAutoresizingMaskIntoConstraints = false
+        textLabel.numberOfLines = 0
+        let openContent = HStackView(spacing: 7, alignment: .center, arrangedSubviews: [icon, textLabel])
+        openButton.setContent(openContent)
+        openButton.accessibilityHint = String(localized: "Opens the review")
+        openButton.onTap = open
+
+        discardButton.constrainSize(width: 20, height: 20)
+        discardButton.onTap = discard
+
+        let row = HStackView(
+            spacing: 7,
+            alignment: .center,
+            insets: UIEdgeInsets(top: 5, left: 9, bottom: 5, right: 9),
+            arrangedSubviews: [openButton, discardButton]
+        )
+        capsule.addPinnedSubview(row)
+
+        update(chip: chip)
+        applyAppearance()
+    }
+
+    func update(chip: ReviewChip) {
+        self.chip = chip
         let words = ChatWords.reviewChip(chip)
         let spoken = chip.moved ? "\(words), \(ChatWords.reviewChipMoved)" : words
-        let reach = max(0, (44 - removeGlyph) / 2).rounded(.up)
-        HStack(spacing: 7) {
-            Button(action: open) {
-                HStack(spacing: 7) {
-                    Icon(.messageSquareText, size: 16)
-                        .foregroundStyle(design.accent.color)
-                    layout(words)
-                }
-                .thumbTarget(y: 8)
-            }
-            .buttonStyle(.amuxControl)
-            .reclaimingThumbTarget(y: 8)
-            .accessibilityLabel(spoken)
-            .accessibilityHint("Opens the review")
-            .identified("chat.review.chip", label: spoken, value: chip.moved ? "moved" : nil)
-            Button(action: discard) {
-                Icon(.x, size: (removeGlyph) * 1.3)
-                    .foregroundStyle(design.inkFaint.color)
-                    .frame(width: removeGlyph, height: removeGlyph)
-                    .thumbTarget(x: reach, y: reach)
-            }
-            .buttonStyle(.amuxControl)
-            .accessibilityLabel(String(localized: "Discard Drafts"))
-            .identified("chat.review.discard", label: String(localized: "Discard Drafts"))
-            .reclaimingThumbTarget(x: reach, y: reach)
-        }
-        .padding(.horizontal, 9)
-        .padding(.vertical, 5)
-        .background {
-            Capsule().fill(design.accent.color.opacity(0.12))
-                .overlay(Capsule().strokeBorder(design.accent.color.opacity(0.35), lineWidth: 1))
-        }
-    }
+        openButton.accessibilityLabel = spoken
+        openButton.accessibilityValue = chip.moved ? "moved" : nil
+        openButton.setAmuxReport("chat.review.chip", label: spoken, value: chip.moved ? "moved" : nil)
 
-    /// The count, then what changed: beside it where the line holds both,
-    /// else under it, rather than cutting either short.
-    @ViewBuilder
-    private func layout(_ words: String) -> some View {
-        let count = Text(verbatim: words).foregroundStyle(design.ink.color)
+        let font = design.uiFont(.caption, traits: traitCollection)
+        let attr = NSMutableAttributedString(string: words, attributes: [
+            .font: font, .foregroundColor: design.ink.uiColor,
+        ])
         if chip.moved {
-            let moved = Text(verbatim: ChatWords.reviewChipMoved).foregroundStyle(design.inkMuted.color)
-            let stacked = VStack(alignment: .leading, spacing: 1) {
-                count.lineLimit(2)
-                moved.lineLimit(2)
-            }
-            Group {
-                if typeSize.isAccessibilitySize {
-                    stacked
-                } else {
-                    ViewThatFits(in: .horizontal) {
-                        HStack(spacing: 0) {
-                            count.lineLimit(1)
-                            Text(verbatim: " · ").foregroundStyle(design.inkFaint.color)
-                            moved.lineLimit(1)
-                        }
-                        .fixedSize()
-                        stacked
-                    }
-                }
-            }
-            .designFont(.caption, design)
-        } else {
-            count.designFont(.caption, design).lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
+            let sep = traitCollection.preferredContentSizeCategory.isAccessibilityCategory ? "\n" : " · "
+            attr.append(NSAttributedString(string: sep, attributes: [
+                .font: font, .foregroundColor: design.inkFaint.uiColor,
+            ]))
+            attr.append(NSAttributedString(string: ChatWords.reviewChipMoved, attributes: [
+                .font: font, .foregroundColor: design.inkMuted.uiColor,
+            ]))
         }
+        textLabel.attributedText = attr
+        textLabel.numberOfLines = chip.moved ? 2 : (traitCollection.preferredContentSizeCategory.isAccessibilityCategory ? 2 : 1)
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        capsule.layer.cornerRadius = min(capsule.bounds.height / 2, 18)
+    }
+
+    override func applyAppearance() {
+        super.applyAppearance()
+        let accent = design.accent.uiColor.resolvedColor(with: traitCollection)
+        capsule.backgroundColor = accent.withAlphaComponent(0.12)
+        capsule.layer.borderColor = accent.withAlphaComponent(0.35).cgColor
+        update(chip: chip)
     }
 }
 
-/// Where the composer stands in a provider subagent's chat. Claude and
-/// Codex let only the parent's model talk to a subagent they run, so there
-/// is no field: what runs it and that it takes no messages, and its own
-/// Stop where the provider stops one subagent on request; what it is doing
-/// shows in its feed. An ask it raises takes this card's place, as any
-/// ask does.
-struct NativeComposer: View {
-    @Environment(\.design) private var design
-    @Environment(\.phone) private var phone
-    let chat: ChatMirror
+// MARK: - Native Composer (Provider Subagent)
 
-    private var agentCard: FleetCard? { chat.parts.agent.card }
-    private var stop: AmuxAppCore.Offer { chat.composerStatic.stop }
+final class NativeComposerView: AmuxView {
+    private let phone: PhoneDoing
+    private let frosted: FrostedView
+    private let mainStack = VStackView(spacing: 10)
+    private let runnerLabel: AmuxLabel
+    private let detailLabel: AmuxLabel
+    private let textBlock: VStackView
+    private let stoppingLabel: AmuxLabel
+    private let stopButton: ActionButton
+    private let refusedLabel: AmuxLabel
+    private var currentStopOffer: AmuxAppCore.Offer = .hidden
 
-    var body: some View {
+    init(phone: PhoneDoing, design: Design = .app) {
+        self.phone = phone
+        self.frosted = FrostedView(finish: .panel, cornerRadius: design.metrics.floatRadius, design: design)
+        self.runnerLabel = AmuxLabel("", role: .bodyEmphasis, ink: design.ink, lines: 0, design: design)
+        self.detailLabel = AmuxLabel("", role: .detail, ink: design.inkMuted, lines: 0, design: design)
+        self.textBlock = VStackView(spacing: 2, alignment: .leading, arrangedSubviews: [runnerLabel, detailLabel])
+        self.stoppingLabel = AmuxLabel(String(localized: "Stopping…"), role: .detail, ink: design.inkMuted, lines: 1, design: design)
+        self.stopButton = ActionButton(
+            String(localized: "Stop"), kind: .outline, fill: false,
+            identifier: "chat.native.stop", design: design
+        )
+        self.refusedLabel = AmuxLabel("", role: .detail, ink: design.removed, lines: 0, design: design)
+        super.init(design: design)
+        translatesAutoresizingMaskIntoConstraints = false
+
+        addPinnedSubview(frosted)
+
+        let icon = AmuxIconView(.gitBranch, size: 18, tint: design.inkMuted.uiColor)
+        textBlock.isAccessibilityElement = true
+        textBlock.setContentHuggingPriority(.defaultLow, for: .horizontal)
+
+        stoppingLabel.isAccessibilityElement = true
+        stoppingLabel.accessibilityIdentifier = "chat.native.stopping"
+        stoppingLabel.accessibilityLabel = String(localized: "Stopping…")
+        stoppingLabel.setContentHuggingPriority(.required, for: .horizontal)
+        stoppingLabel.isHidden = true
+
+        stopButton.button.onTap = { [weak self] in
+            guard let self else { return }
+            self.phone.press(self.currentStopOffer)
+        }
+        stopButton.isHidden = true
+
+        let topRow = HStackView(
+            spacing: 12,
+            alignment: .center,
+            arrangedSubviews: [icon, textBlock, stoppingLabel, stopButton]
+        )
+
+        refusedLabel.isAccessibilityElement = true
+        refusedLabel.accessibilityIdentifier = "chat.native.refused"
+        refusedLabel.isHidden = true
+
+        mainStack.isLayoutMarginsRelativeArrangement = true
+        mainStack.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 14, leading: 16, bottom: 14, trailing: 16)
+        mainStack.addArrangedSubview(topRow)
+        mainStack.addArrangedSubview(refusedLabel)
+        frosted.contentView.addPinnedSubview(mainStack)
+    }
+
+    func update(chat: ChatMirror) {
+        let agentCard = chat.parts.agent.card
+        let stop = chat.composerStatic.stop
+        currentStopOffer = stop
+
         let runner = ChatWords.nativeRunner(agentCard?.providerName)
-        let detail = ended ?? ChatWords.nativeTakesNoMessages
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .center, spacing: 12) {
-                Icon(.gitBranch, size: 18)
-                    .foregroundStyle(design.inkMuted.color)
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(runner)
-                        .designFont(.bodyEmphasis, design)
-                        .foregroundStyle(design.ink.color)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Text(detail)
-                        .designFont(.detail, design)
-                        .foregroundStyle(design.inkMuted.color)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .accessibilityElement(children: .combine)
-                .identified("chat.native", label: runner, value: detail)
-                control
-            }
-            if let refused {
-                // The provider's own words for why the last stop did not
-                // take; Stop beside them tries again.
-                Text(refused)
-                    .designFont(.detail, design)
-                    .foregroundStyle(design.removed.color)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .identified("chat.native.refused", label: refused)
-            }
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 14)
-        .frosted(RoundedRectangle(cornerRadius: design.metrics.floatRadius, style: .continuous))
-    }
+        let detail = agentCard?.exitCause.map { ChatWords.exited($0) } ?? ChatWords.nativeTakesNoMessages
+        runnerLabel.text = runner
+        detailLabel.text = detail
+        textBlock.accessibilityIdentifier = "chat.native"
+        textBlock.accessibilityLabel = runner
+        textBlock.accessibilityValue = detail
 
-    /// How it ended, once it has: the line under the head says so in place
-    /// of the reason there is no field.
-    private var ended: String? {
-        guard let cause = agentCard?.exitCause else { return nil }
-        return ChatWords.exited(cause)
-    }
-
-    private var refused: String? {
-        if let notDone = chat.parts.card?.notDone, case .stop = notDone.asked {
-            return notDone.why.map(ChatWords.refusal) ?? ChatWords.notConfirmed
-        }
-        return nil
-    }
-
-    @ViewBuilder
-    private var control: some View {
         if stop.working {
-            Text("Stopping…")
-                .designFont(.detail, design)
-                .foregroundStyle(design.inkMuted.color)
-                .fixedSize()
-                .identified("chat.native.stopping", label: String(localized: "Stopping…"))
+            stoppingLabel.isHidden = false
+            stopButton.isHidden = true
         } else if stop.ready != nil {
-            Button { phone.press(stop) } label: {
-                ActionLabel(String(localized: "Stop"), kind: .outline)
-            }
-            .buttonStyle(.amuxControl)
-            .fixedSize()
-            .identified("chat.native.stop", label: String(localized: "Stop"))
+            stoppingLabel.isHidden = true
+            stopButton.isHidden = false
+        } else {
+            stoppingLabel.isHidden = true
+            stopButton.isHidden = true
+        }
+
+        if let notDone = chat.parts.card?.notDone, case .stop = notDone.asked {
+            let refused = notDone.why.map(ChatWords.refusal) ?? ChatWords.notConfirmed
+            refusedLabel.text = refused
+            refusedLabel.accessibilityLabel = refused
+            refusedLabel.isHidden = false
+        } else {
+            refusedLabel.isHidden = true
         }
     }
 }
 
-/// Each chip in a draft's field as VoiceOver and the driving door reach it,
-/// and its ✕, whose target is grown to a thumb's: the field draws them, and
-/// says where. Laid over the field.
-struct DraftChipElements: View {
-    let chips: [DraftChipPlace]
-    let remove: (Int) -> Void
+// MARK: - Chat Dock (Queued & Underway Prompts)
 
-    init(chips: [DraftChipPlace], remove: @escaping (Int) -> Void) {
-        self.chips = chips
-        self.remove = remove
+final class ChatDockView: AmuxView {
+    private let phone: PhoneDoing
+    private let frosted: FrostedView
+    private let stack = VStackView(spacing: 0)
+    private var lastQueue: [QueuedView] = []
+    private var lastUnderway: [UnderwayView] = []
+    private var lastHost: String = ""
+
+    init(phone: PhoneDoing, design: Design = .app) {
+        self.phone = phone
+        self.frosted = FrostedView(finish: .panel, cornerRadius: design.metrics.floatRadius, design: design)
+        super.init(design: design)
+        translatesAutoresizingMaskIntoConstraints = false
+        addPinnedSubview(frosted)
+        frosted.contentView.addPinnedSubview(stack)
+        isHidden = true
     }
 
-    init(chips: [DraftChipPlace], field: DraftFieldHandle) {
-        self.chips = chips
-        self.remove = { field.remove(at: $0) }
-    }
-
-    var body: some View {
-        ZStack(alignment: .topLeading) {
-            ForEach(Array(chips.enumerated()), id: \.offset) { _, chip in
-                Color.clear
-                    .frame(width: chip.frame.width, height: chip.frame.height)
-                    .accessibilityElement()
-                    .accessibilityLabel(chip.label)
-                    .identified("chat.attachment", label: chip.label)
-                    .allowsHitTesting(false)
-                    .offset(x: chip.frame.minX, y: chip.frame.minY)
-                let reach = max(0, (44 - chip.cross.height) / 2).rounded(.up)
-                Button { remove(chip.at) } label: {
-                    Color.clear
-                        .frame(width: chip.cross.width, height: chip.cross.height)
-                        .contentShape(Rectangle())
-                        .thumbTarget(x: reach, y: reach)
-                }
-                .buttonStyle(.amuxControl)
-                .accessibilityLabel(String(localized: "Remove \(chip.label)"))
-                .identified("chat.attachment.remove", label: String(localized: "Remove"))
-                .reclaimingThumbTarget(x: reach, y: reach)
-                .offset(x: chip.cross.minX, y: chip.cross.minY)
-            }
-        }
-    }
-}
-
-/// What docks above the composer: the prompts the person sent that the
-/// agent has not taken yet, queued (Send Now, Withdraw) or on their way
-/// (Resend, Discard where one may not have arrived), each acted on where
-/// it was typed. Everything else around the chat is in the overview.
-struct ChatDock: View {
-    @Environment(\.design) private var design
-    @Environment(\.phone) private var phone
-    let composer: AmuxAppCore.ComposerView
-    /// The agent's host, which a prompt waits for while the link is down.
-    let host: String
-
-    init(composer: AmuxAppCore.ComposerView, host: String = "") {
-        self.composer = composer
-        self.host = host
-    }
-
-    var body: some View {
+    func update(composer: AmuxAppCore.ComposerView, host: String) {
         let queue = composer.queue
         let underway = composer.underway.filter { $0.prompt.lands == .queue || $0.discard.shown }
-        if !queue.isEmpty || !underway.isEmpty {
-            VStack(alignment: .leading, spacing: 0) {
-                ForEach(Array(queue.enumerated()), id: \.offset) { index, item in
-                    if index > 0 { rule }
-                    queued(item, index: index)
-                }
-                ForEach(Array(underway.enumerated()), id: \.offset) { index, item in
-                    if !queue.isEmpty || index > 0 { rule }
-                    onItsWay(item, index: index)
-                }
-            }
-            .frosted(RoundedRectangle(cornerRadius: design.metrics.floatRadius, style: .continuous))
-            .identified("chat.dock")
+        let empty = queue.isEmpty && underway.isEmpty
+        isHidden = empty
+        guard !empty else {
+            amuxReport = nil
+            lastQueue = []
+            lastUnderway = []
+            return
+        }
+        guard queue != lastQueue || underway != lastUnderway || host != lastHost else { return }
+        lastQueue = queue
+        lastUnderway = underway
+        lastHost = host
+
+        setAmuxReport("chat.dock")
+        for subview in stack.arrangedSubviews {
+            stack.removeArrangedSubview(subview)
+            subview.removeFromSuperview()
+        }
+        for (index, item) in queue.enumerated() {
+            if index > 0 { stack.addArrangedSubview(HairlineView(axis: .horizontal, design: design)) }
+            stack.addArrangedSubview(makeQueuedRow(item, index: index))
+        }
+        for (index, item) in underway.enumerated() {
+            if !queue.isEmpty || index > 0 { stack.addArrangedSubview(HairlineView(axis: .horizontal, design: design)) }
+            stack.addArrangedSubview(makeUnderwayRow(item, index: index, host: host))
         }
     }
 
-    private var rule: some View {
-        Rectangle().fill(design.hairline.color).frame(height: design.metrics.hairline)
-    }
-
-    // MARK: Prompts on their way
-
-    private func queued(_ item: QueuedView, index: Int) -> some View {
+    private func makeQueuedRow(_ item: QueuedView, index: Int) -> UIView {
         let id = "chat.queued.\(index)"
         let row = item.row
-        return trayRow(
-            text: ChatWords.text(of: row.text), state: ChatWords.queued(row), warn: false, id: id
-        ) {
-            Icon(.clock, size: 18)
-                .foregroundStyle(design.inkMuted.color)
-        } actions: {
-            if item.sendNow.shown {
-                icon(.circleArrowUp, String(localized: "Send Now"), id: "\(id).sendNow", enabled: item.sendNow.ready != nil) {
-                    phone.press(item.sendNow)
-                }
-            }
-            if item.withdraw.shown {
-                icon(.pencil, String(localized: "Withdraw"), id: "\(id).withdraw", enabled: item.withdraw.ready != nil) {
-                    phone.press(item.withdraw)
-                }
-            }
+        var actions: [UIView] = []
+        if item.sendNow.shown {
+            let offer = item.sendNow
+            actions.append(makeIconButton(
+                .circleArrowUp, String(localized: "Send Now"), id: "\(id).sendNow", enabled: offer.ready != nil
+            ) { [weak self] in self?.phone.press(offer) })
         }
+        if item.withdraw.shown {
+            let offer = item.withdraw
+            actions.append(makeIconButton(
+                .pencil, String(localized: "Withdraw"), id: "\(id).withdraw", enabled: offer.ready != nil
+            ) { [weak self] in self?.phone.press(offer) })
+        }
+        return makeTrayRow(
+            text: ChatWords.text(of: row.text),
+            state: ChatWords.queued(row),
+            warn: false,
+            id: id,
+            glyph: AmuxIconView(.clock, size: 18, tint: design.inkMuted.uiColor),
+            actions: actions
+        )
     }
 
-    /// A prompt of this client's on its way to the queue, drawn as queued
-    /// already, or, when it may not have arrived, with Resend and Discard.
-    private func onItsWay(_ item: UnderwayView, index: Int) -> some View {
+    private func makeUnderwayRow(_ item: UnderwayView, index: Int, host: String) -> UIView {
         let id = "chat.underway.\(index)"
         let prompt = item.prompt
         let lost = prompt.underway == .mayNotHaveArrived
-        return trayRow(
+        let glyph = AmuxIconView(
+            lost ? .circleAlert : .clock, size: 18,
+            tint: (lost ? design.accent : design.inkMuted).uiColor)
+        var actions: [UIView] = []
+        if item.resend.shown {
+            let offer = item.resend
+            actions.append(makeIconButton(
+                .refreshCw, String(localized: "Resend"), id: "\(id).resend", enabled: offer.ready != nil
+            ) { [weak self] in self?.phone.press(offer) })
+        }
+        if item.discard.shown {
+            let offer = item.discard
+            actions.append(makeIconButton(
+                .x, String(localized: "Discard"), id: "\(id).discard", enabled: offer.ready != nil
+            ) { [weak self] in self?.phone.press(offer) })
+        }
+        return makeTrayRow(
             text: ChatWords.text(of: prompt.text),
             state: ChatWords.underway(prompt.underway, host: host) ?? String(localized: "queued"),
-            warn: lost, id: id
-        ) {
-            if lost {
-                Icon(.circleAlert, size: 18)
-                    .foregroundStyle(design.accent.color)
-            } else {
-                Icon(.clock, size: 18)
-                    .foregroundStyle(design.inkMuted.color)
-            }
-        } actions: {
-            if item.resend.shown {
-                icon(.refreshCw, String(localized: "Resend"), id: "\(id).resend", enabled: item.resend.ready != nil) {
-                    phone.press(item.resend)
-                }
-            }
-            if item.discard.shown {
-                icon(.x, String(localized: "Discard"), id: "\(id).discard", enabled: item.discard.ready != nil) {
-                    phone.press(item.discard)
-                }
-            }
-        }
+            warn: lost,
+            id: id,
+            glyph: glyph,
+            actions: actions
+        )
     }
 
-    /// A prompt on one line after its glyph, its state under it, and its
-    /// acts as glyphs at the end of the row.
-    private func trayRow<Glyph: View, Actions: View>(
+    private func makeTrayRow(
         text: String, state: String, warn: Bool, id: String,
-        @ViewBuilder glyph: () -> Glyph, @ViewBuilder actions: () -> Actions
-    ) -> some View {
-        HStack(alignment: .center, spacing: 12) {
-            glyph().frame(width: 18)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(text)
-                    .designFont(.body, design)
-                    .foregroundStyle(design.ink.color)
-                    .lineLimit(1)
-                Text(state)
-                    .designFont(.caption, design)
-                    .foregroundStyle(warn ? design.accent.color : design.inkFaint.color)
-                    .lineLimit(2)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Spacer(minLength: 4)
-            HStack(spacing: 0) { actions() }
-                .padding(.trailing, -10)
-        }
-        .padding(.leading, 16)
-        .padding(.trailing, 16)
-        .padding(.vertical, 8)
-        .frame(minHeight: 52)
-        .accessibilityElement(children: .contain)
-        .identified(id, label: text, value: state)
+        glyph: UIView, actions: [UIView]
+    ) -> UIView {
+        let iconSlot = UIView()
+        iconSlot.translatesAutoresizingMaskIntoConstraints = false
+        iconSlot.constrainSize(width: 18)
+        iconSlot.addSubview(glyph)
+        glyph.center(in: iconSlot)
+
+        let textLabel = AmuxLabel(text, role: .body, ink: design.ink, lines: 1, design: design)
+        let stateLabel = AmuxLabel(
+            state, role: .caption, ink: warn ? design.accent : design.inkFaint, lines: 2, design: design)
+        let words = VStackView(spacing: 2, alignment: .leading, arrangedSubviews: [textLabel, stateLabel])
+        words.setContentHuggingPriority(.defaultLow, for: .horizontal)
+
+        let actionsStack = HStackView(spacing: 0, alignment: .center, arrangedSubviews: actions)
+        let row = HStackView(
+            spacing: 12,
+            alignment: .center,
+            insets: UIEdgeInsets(top: 8, left: 16, bottom: 8, right: 6),
+            arrangedSubviews: [iconSlot, words, actionsStack]
+        )
+        row.constrainMinSize(height: 52)
+        row.setAmuxReport(id, label: text, value: state)
+        return row
     }
 
-    private func icon(
-        _ glyph: AmuxIcon, _ title: String, id: String, enabled: Bool = true, action: @escaping () -> Void
-    ) -> some View {
-        Button(action: action) {
-            Icon(glyph, size: 21)
-                .foregroundStyle(enabled ? design.inkMuted.color : design.inkFaint.color)
-                .frame(width: 40, height: 44)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.amuxControl)
-        .disabled(!enabled)
-        .accessibilityLabel(title)
-        .identified(id, label: title, enabled: enabled)
+    private func makeIconButton(
+        _ glyph: AmuxIcon, _ title: String, id: String, enabled: Bool,
+        action: @escaping @MainActor () -> Void
+    ) -> UIView {
+        let icon = AmuxIconView(glyph, size: 21, tint: (enabled ? design.inkMuted : design.inkFaint).uiColor)
+        let btn = AmuxButton(identifier: id, label: title, style: .control, design: design, content: icon)
+        btn.constrainSize(width: 40, height: 44)
+        btn.isEnabled = enabled
+        btn.onTap = action
+        return btn
     }
 }
 
-/// What the plus offers: a photo or a file to attach, and the permission mode,
-/// each one tap from the composer.
-struct PlusCard: View {
-    @Environment(\.design) private var design
-    let runsOn: RunsOn?
-    let onPickPhotos: () -> Void
-    let onPickFiles: () -> Void
-    let openPermissions: () -> Void
+// MARK: - Plus Card
 
-    var body: some View {
-        VStack(spacing: 10) {
-            HStack(spacing: 10) {
-                tile(String(localized: "Photo"), id: "chat.attach.photo", action: onPickPhotos) {
-                    Icon(.image, size: 29).foregroundStyle(design.ink.color)
-                }
-                tile(String(localized: "File"), id: "chat.attach.file", action: onPickFiles) {
-                    Icon(.file, size: 29).foregroundStyle(design.ink.color)
-                }
-            }
-            if let runsOn, !runsOn.permissions.isEmpty {
-                permissions(runsOn)
-            }
+final class PlusCardView: AmuxView {
+    var onPickPhotos: (@MainActor () -> Void)?
+    var onPickFiles: (@MainActor () -> Void)?
+    var onOpenPermissions: (@MainActor () -> Void)?
+
+    private let frosted: FrostedView
+    private let stack = VStackView(spacing: 10)
+    private let permissionsHolder = UIView()
+
+    override init(design: Design = .app, frame: CGRect = .zero) {
+        self.frosted = FrostedView(finish: .panel, cornerRadius: design.metrics.floatRadius, design: design)
+        super.init(design: design, frame: frame)
+        translatesAutoresizingMaskIntoConstraints = false
+        addPinnedSubview(frosted)
+
+        let photoTile = makeTile(String(localized: "Photo"), icon: .image, id: "chat.attach.photo") { [weak self] in
+            self?.onPickPhotos?()
         }
-        .padding(10)
-        .frosted(RoundedRectangle(cornerRadius: design.metrics.floatRadius, style: .continuous))
-        .identified("chat.plus")
+        let fileTile = makeTile(String(localized: "File"), icon: .file, id: "chat.attach.file") { [weak self] in
+            self?.onPickFiles?()
+        }
+        let tilesRow = HStackView(
+            spacing: 10, alignment: .fill, distribution: .fillEqually,
+            arrangedSubviews: [photoTile, fileTile]
+        )
+
+        permissionsHolder.translatesAutoresizingMaskIntoConstraints = false
+        permissionsHolder.isHidden = true
+
+        stack.isLayoutMarginsRelativeArrangement = true
+        stack.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 10, leading: 10, bottom: 10, trailing: 10)
+        stack.addArrangedSubview(tilesRow)
+        stack.addArrangedSubview(permissionsHolder)
+        frosted.contentView.addPinnedSubview(stack)
+        setAmuxReport("chat.plus")
     }
 
-    private func permissions(_ runsOn: RunsOn) -> some View {
+    func update(runsOn: RunsOn?) {
+        for subview in permissionsHolder.subviews { subview.removeFromSuperview() }
+        guard let runsOn, !runsOn.permissions.isEmpty else {
+            permissionsHolder.isHidden = true
+            return
+        }
+        permissionsHolder.isHidden = false
         let current = runsOn.permissions.first { $0.choice.current }.map { ChatWords.permission($0.choice) }
         let label = current.map { String(localized: "Permissions · \($0)") } ?? String(localized: "Permissions")
-        return Button(action: openPermissions) {
-            HStack(spacing: 12) {
-                Icon(.lock, size: 21)
-                    .foregroundStyle(design.ink.color)
-                    .frame(width: 20)
-                Text("Permissions")
-                    .designFont(.body, design)
-                    .foregroundStyle(design.ink.color)
-                    .lineLimit(1)
-                    .layoutPriority(2)
-                Spacer(minLength: 8)
-                if let current {
-                    Text(verbatim: current)
-                        .designFont(.monoSmall, design)
-                        .foregroundStyle(design.inkMuted.color)
-                        .lineLimit(1)
-                        .layoutPriority(1)
-                }
-                Icon(.chevronRight, size: 16)
-                    .foregroundStyle(design.inkFaint.color)
-            }
-            .padding(.horizontal, 16)
-            .frame(maxWidth: .infinity, minHeight: 52)
-            .background(
-                RoundedRectangle(cornerRadius: design.metrics.controlRadius, style: .continuous)
-                    .fill(design.sunken.color))
-            .contentShape(Rectangle())
+
+        let lockIcon = AmuxIconView(.lock, size: 21, tint: design.ink.uiColor)
+        let lockSlot = UIView()
+        lockSlot.translatesAutoresizingMaskIntoConstraints = false
+        lockSlot.constrainSize(width: 20)
+        lockSlot.addSubview(lockIcon)
+        lockIcon.center(in: lockSlot)
+
+        let titleLbl = AmuxLabel(String(localized: "Permissions"), role: .body, ink: design.ink, lines: 1, design: design)
+        titleLbl.setContentCompressionResistancePriority(.required, for: .horizontal)
+
+        var items: [UIView] = [lockSlot, titleLbl, UIView()]
+        if let current {
+            let valLbl = AmuxLabel(current, role: .monoSmall, ink: design.inkMuted, lines: 1, design: design)
+            items.append(valLbl)
         }
-        .buttonStyle(.amuxControl)
-        .identified("chat.permissions", label: label)
+        items.append(AmuxIconView(.chevronRight, size: 16, tint: design.inkFaint.uiColor))
+
+        let row = HStackView(
+            spacing: 12,
+            alignment: .center,
+            insets: UIEdgeInsets(top: 0, left: 16, bottom: 0, right: 16),
+            arrangedSubviews: items
+        )
+        row.constrainMinSize(height: 52)
+        let box = UIView()
+        box.translatesAutoresizingMaskIntoConstraints = false
+        box.backgroundColor = design.sunken.uiColor
+        box.layer.cornerRadius = design.metrics.controlRadius
+        box.layer.cornerCurve = .continuous
+        box.addPinnedSubview(row)
+
+        let btn = AmuxButton(identifier: "chat.permissions", label: label, style: .control, design: design, content: box)
+        btn.onTap = { [weak self] in self?.onOpenPermissions?() }
+        permissionsHolder.addPinnedSubview(btn)
     }
 
-    private func tile<Glyph: View>(
-        _ title: String, id: String, action: @escaping () -> Void, @ViewBuilder glyph: () -> Glyph
-    ) -> some View {
-        Button(action: action) {
-            VStack(spacing: 8) {
-                glyph()
-                Text(title)
-                    .designFont(.detail, design)
-                    .foregroundStyle(design.inkMuted.color)
-            }
-            .frame(maxWidth: .infinity, minHeight: 84)
-            .background(
-                RoundedRectangle(cornerRadius: design.metrics.controlRadius, style: .continuous)
-                    .fill(design.sunken.color))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.amuxControl)
-        .identified(id, label: title)
-    }
-}
+    private func makeTile(
+        _ title: String, icon: AmuxIcon, id: String, action: @escaping @MainActor () -> Void
+    ) -> UIView {
+        let glyph = AmuxIconView(icon, size: 29, tint: design.ink.uiColor)
+        let label = AmuxLabel(title, role: .detail, ink: design.inkMuted, lines: 1, alignment: .center, design: design)
+        let content = VStackView(spacing: 8, alignment: .center, arrangedSubviews: [glyph, label])
+        let box = UIView()
+        box.translatesAutoresizingMaskIntoConstraints = false
+        box.backgroundColor = design.sunken.uiColor
+        box.layer.cornerRadius = design.metrics.controlRadius
+        box.layer.cornerCurve = .continuous
+        box.constrainMinSize(height: 84)
+        box.addSubview(content)
+        content.center(in: box)
 
-/// The agent's commands matching the "/word" or "$word" being typed, one
-/// row each; a tap puts the command in the draft.
-struct SlashRows: View {
-    @Environment(\.design) private var design
-    let commands: [CommandOffer]
-    let pick: (CommandOffer) -> Void
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            ForEach(commands, id: \.command.name) { offer in
-                let command = offer.command
-                Button { pick(offer) } label: {
-                    VStack(alignment: .leading, spacing: 2) {
-                        HStack(spacing: 6) {
-                            Text(verbatim: command.sigil + command.name)
-                                .designFont(.mono, design)
-                                .foregroundStyle(design.ink.color)
-                                .lineLimit(1)
-                            if !command.argumentHint.isEmpty {
-                                Text(verbatim: command.argumentHint)
-                                    .designFont(.monoSmall, design)
-                                    .foregroundStyle(design.inkFaint.color)
-                                    .lineLimit(1)
-                            }
-                            Spacer(minLength: 0)
-                        }
-                        if !command.description.isEmpty {
-                            Text(verbatim: command.description)
-                                .designFont(.detail, design)
-                                .foregroundStyle(design.inkMuted.color)
-                                .lineLimit(1)
-                        }
-                    }
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 8)
-                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.amuxControl)
-                .accessibilityLabel(ChatWords.command(command))
-                .identified("chat.slash.\(command.name)", label: ChatWords.command(command))
-            }
-        }
-        .padding(.vertical, 4)
-        .frosted(RoundedRectangle(cornerRadius: design.metrics.floatRadius, style: .continuous), as: .glass)
+        let btn = AmuxButton(identifier: id, label: title, style: .control, design: design, content: box)
+        btn.onTap = action
+        return btn
     }
 }
 
-/// Stands in place of the composer when the agent cannot take a message
-/// until something outside this chat changes: its sign-in.
-struct FootCard: View {
-    @Environment(\.design) private var design
-    let kind: String
-    let title: String
-    let detail: String
+// MARK: - Slash Command Suggestions
 
-    var body: some View {
-        HStack(alignment: .top, spacing: 10) {
-            Icon(.circleAlert)
-                .foregroundStyle(design.accent.color)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(title)
-                    .designFont(.bodyEmphasis, design)
-                    .foregroundStyle(design.ink.color)
-                if !detail.isEmpty {
-                    Text(ChatWords.withCode(detail))
-                        .designFont(.detail, design)
-                        .foregroundStyle(design.inkMuted.color)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            Spacer(minLength: 0)
+final class SlashRowsView: AmuxView {
+    var onPick: (@MainActor (CommandOffer) -> Void)?
+
+    private let frosted: FrostedView
+    private let stack = VStackView(spacing: 0)
+    private var lastCommands: [CommandOffer] = []
+
+    override init(design: Design = .app, frame: CGRect = .zero) {
+        self.frosted = FrostedView(finish: .glass, cornerRadius: design.metrics.floatRadius, design: design)
+        super.init(design: design, frame: frame)
+        translatesAutoresizingMaskIntoConstraints = false
+        addPinnedSubview(frosted)
+        stack.isLayoutMarginsRelativeArrangement = true
+        stack.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0)
+        frosted.contentView.addPinnedSubview(stack)
+        isHidden = true
+    }
+
+    func update(commands: [CommandOffer]) {
+        isHidden = commands.isEmpty
+        guard !commands.isEmpty else {
+            lastCommands = []
+            return
         }
-        .padding(16)
-        .frosted(RoundedRectangle(cornerRadius: design.metrics.floatRadius, style: .continuous))
-        .identified("chat.foot.\(kind)", label: title, value: ChatWords.withoutCodeMarks(detail))
+        guard commands != lastCommands else { return }
+        lastCommands = commands
+        for subview in stack.arrangedSubviews {
+            stack.removeArrangedSubview(subview)
+            subview.removeFromSuperview()
+        }
+        for offer in commands {
+            let cmd = offer.command
+            let nameLbl = AmuxLabel(cmd.sigil + cmd.name, role: .mono, ink: design.ink, lines: 1, design: design)
+            var topItems: [UIView] = [nameLbl]
+            if !cmd.argumentHint.isEmpty {
+                topItems.append(AmuxLabel(cmd.argumentHint, role: .monoSmall, ink: design.inkFaint, lines: 1, design: design))
+            }
+            topItems.append(UIView())
+            let topRow = HStackView(spacing: 6, alignment: .firstBaseline, arrangedSubviews: topItems)
+
+            var lines: [UIView] = [topRow]
+            if !cmd.description.isEmpty {
+                lines.append(AmuxLabel(cmd.description, role: .detail, ink: design.inkMuted, lines: 1, design: design))
+            }
+            let content = VStackView(
+                spacing: 2,
+                alignment: .leading,
+                insets: UIEdgeInsets(top: 8, left: 14, bottom: 8, right: 14),
+                arrangedSubviews: lines
+            )
+            content.constrainMinSize(height: 44)
+            let spoken = ChatWords.command(cmd)
+            let btn = AmuxButton(
+                identifier: "chat.slash.\(cmd.name)",
+                label: spoken,
+                style: .control,
+                design: design,
+                content: content
+            )
+            btn.onTap = { [weak self] in self?.onPick?(offer) }
+            stack.addArrangedSubview(btn)
+        }
     }
 }
 
-/// The model pill is a leaf of its own, so a settings change does not
-/// invalidate `ComposerBox` or re-measure its `TextField`.
-private struct ComposerModelChip: View {
-    let chat: ChatMirror
-    let openSettings: () -> Void
-    let accessibilityRow: Bool
+// MARK: - Foot Card
 
-    var body: some View {
-        if let runsOn = chat.parts.card?.runsOn, let chip = pillWords(runsOn) {
-            let pill = modelChip(
-                chip,
-                warns: runsOn.controls.permission?.neverAsks == true,
-                enabled: runsOn.settings.ready != nil)
-            if accessibilityRow {
-                pill.frame(maxWidth: .infinity, alignment: .leading)
-            } else {
-                pill
-            }
-        }
+final class FootCardView: AmuxView {
+    private let frosted: FrostedView
+    private let titleLabel: AmuxLabel
+    private let detailLabel: ExplainLabel
+
+    init(kind: String, title: String, detail: String, design: Design = .app) {
+        self.frosted = FrostedView(finish: .panel, cornerRadius: design.metrics.floatRadius, design: design)
+        self.titleLabel = AmuxLabel(title, role: .bodyEmphasis, ink: design.ink, lines: 0, design: design)
+        self.detailLabel = ExplainLabel(detail, design: design)
+        super.init(design: design)
+        translatesAutoresizingMaskIntoConstraints = false
+        addPinnedSubview(frosted)
+
+        let icon = AmuxIconView(.circleAlert, size: 20, tint: design.accent.uiColor)
+        detailLabel.isHidden = detail.isEmpty
+        let words = VStackView(spacing: 3, alignment: .leading, arrangedSubviews: [titleLabel, detailLabel])
+        let row = HStackView(
+            spacing: 10,
+            alignment: .top,
+            insets: UIEdgeInsets(top: 16, left: 16, bottom: 16, right: 16),
+            arrangedSubviews: [icon, words]
+        )
+        frosted.contentView.addPinnedSubview(row)
+        update(kind: kind, title: title, detail: detail)
     }
 
-    private func pillWords(_ runsOn: RunsOn) -> (model: String, detail: String, unusual: [String])? {
-        if let chip = ChatWords.chip(runsOn.controls) { return chip }
-        guard runsOn.settings.shown, let name = chat.parts.agent.card?.providerName else { return nil }
-        return (name, "", [])
-    }
-
-    private func modelChip(
-        _ chip: (model: String, detail: String, unusual: [String]), warns: Bool, enabled: Bool
-    ) -> some View {
-        let label = ([chip.model, chip.detail] + chip.unusual).filter { !$0.isEmpty }
-            .joined(separator: " · ")
-        let provider = chat.parts.agent.card.map { ProviderLabel(provider: $0.provider, name: $0.providerName) }
-        return Button(action: openSettings) {
-            ModelPill(
-                provider: provider, name: chip.model, detail: chip.detail,
-                unusual: chip.unusual, warns: warns)
-                .thumbTarget(y: ComposerBox.reach)
-        }
-        .buttonStyle(.amuxControl)
-        .disabled(!enabled)
-        .identified("chat.model", label: label)
-        .reclaimingThumbTarget(y: ComposerBox.reach)
-        // Ahead of the gap after it: the chip shortens its words only once
-        // the row has no room left beside the buttons.
-        .layoutPriority(1)
-    }
-}
-
-/// What the composer says it runs: the provider's mark, then the model in
-/// ink and its effort quieter after a space, as the Mac says them
-/// ("Opus 5.5 High"); a permission or mode out of the usual after a dot.
-struct ModelPill: View {
-    @Environment(\.design) private var design
-    @Environment(\.dynamicTypeSize) private var typeSize
-    let provider: ProviderLabel?
-    let name: String
-    let detail: String
-    let unusual: [String]
-    let warns: Bool
-
-    var body: some View {
-        if typeSize.isAccessibilitySize {
-            marked {
-                words(name, detail: detail, joint: "\u{00A0}· ")
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .padding(.vertical, 6)
-            .frame(minHeight: ComposerBox.round)
-            .background {
-                RoundedRectangle(cornerRadius: ComposerBox.round / 2, style: .continuous)
-                    .fill(design.sunken.color)
-            }
-        } else {
-            // The chip is fitted whole, not its words inside it: a stack
-            // hands each part what is left after the others, and for a text
-            // whose width is a third of a point that comes back a rounding
-            // short, so the words would read as not fitting the very room
-            // that was made for them.
-            ViewThatFits(in: .horizontal) {
-                marked { words(name, detail: detail) }
-                marked { words(name) }
-                marked {
-                    HStack(spacing: 0) {
-                        Text(verbatim: name)
-                            .foregroundStyle(design.ink.color)
-                            .truncationMode(.tail)
-                            .frame(minWidth: 52, alignment: .leading)
-                        words("", after: true).layoutPriority(1)
-                    }
-                }
-            }
-            .lineLimit(1)
-            .frame(minHeight: ComposerBox.round)
-            .background { Capsule().fill(design.sunken.color) }
-        }
-    }
-
-    /// `content` between the provider's mark, which says what the agent is
-    /// before what it runs, and the chevron.
-    private func marked(@ViewBuilder _ content: () -> some View) -> some View {
-        HStack(spacing: 5) {
-            if let provider, ProviderMarks.has(provider.provider) {
-                ProviderMarkView(provider: provider.provider, name: provider.name, size: 13)
-            }
-            content().designFont(.caption, design)
-            Icon(.chevronDown, size: 12)
-                .foregroundStyle(design.inkFaint.color)
-        }
-        .padding(.horizontal, 12)
-    }
-
-    private func words(
-        _ name: String, detail: String = "", after: Bool = false, joint: String = " · "
-    ) -> some View {
-        var led = after || !name.isEmpty
-        var words = Text(verbatim: name).foregroundStyle(design.ink.color)
-        if !detail.isEmpty {
-            words = words + Text(verbatim: (led ? " " : "") + detail).foregroundStyle(design.inkMuted.color)
-            led = true
-        }
-        for (index, word) in unusual.enumerated() {
-            let red = warns && index == 0
-            words = words + Text(verbatim: (led ? joint : "") + word)
-                .foregroundStyle(red ? design.removed.color : design.ink.color)
-            led = true
-        }
-        return words.truncationMode(.tail)
+    func update(kind: String, title: String, detail: String) {
+        titleLabel.text = title
+        detailLabel.text = detail
+        detailLabel.isHidden = detail.isEmpty
+        setAmuxReport("chat.foot.\(kind)", label: title, value: ChatWords.withoutCodeMarks(detail))
     }
 }
 
@@ -1074,63 +1375,12 @@ private final class CoreChipRedraw: @unchecked Sendable {
     }
 }
 
-/// The composer's `UITextView` driven directly by `AmuxMirror.CoreField`:
-/// words and `CoreFileChip`s round-trip through `Act.composer(id, .write(...))`.
-private struct CoreComposerField: UIViewRepresentable {
-    @Environment(\.phone) private var phone
-    let chat: ChatMirror
-    let placeholder: String
-    let lines: ClosedRange<Int>
-    let handle: CoreComposerHandle
-    let design: Design
-    let typeSize: DynamicTypeSize
-    @Binding var focused: Bool
-    var identifier = "chat.field"
-    var chipsMoved: ([DraftChipPlace]) -> Void = { _ in }
-
-    func makeUIView(context: Context) -> CoreComposerTextView {
-        CoreComposerTextView(chat: chat, phone: phone)
-    }
-
-    func makeCoordinator() -> Focus { Focus() }
-
-    final class Focus {
-        var wanted: Bool?
-    }
-
-    func updateUIView(_ view: CoreComposerTextView, context: Context) {
-        view.phone = phone
-        view.style(design: design, typeSize: typeSize)
-        view.placeholder = placeholder
-        view.accessibilityIdentifier = identifier
-        view.chipsMoved = chipsMoved
-        let binding = $focused
-        let focus = context.coordinator
-        view.focusChanged = { has in
-            DispatchQueue.main.async { if binding.wrappedValue != has { binding.wrappedValue = has } }
-        }
-        handle.view = view
-        view.bind(chat)
-        if focus.wanted != focused {
-            focus.wanted = focused
-            view.wantsFocus = focused
-        }
-    }
-
-    func sizeThatFits(_ proposal: ProposedViewSize, uiView: CoreComposerTextView, context: Context) -> CGSize? {
-        guard let width = proposal.width, width.isFinite, width > 0 else { return nil }
-        // Read here so SwiftUI re-measures when core updates words or chips.
-        _ = chat.composerStatic.field
-        _ = chat.composerStatic.chips
-        return CGSize(width: width, height: uiView.height(forWidth: width, lines: lines))
-    }
-}
-
 @MainActor
-private final class CoreComposerTextView: UITextView, UITextViewDelegate {
+final class CoreComposerTextView: UITextView, UITextViewDelegate {
     var phone: PhoneDoing
     var chipsMoved: ([DraftChipPlace]) -> Void = { _ in }
     var focusChanged: (Bool) -> Void = { _ in }
+    var heightChanged: (() -> Void)?
     var placeholder = "" {
         didSet {
             guard placeholder != oldValue else { return }
@@ -1150,19 +1400,20 @@ private final class CoreComposerTextView: UITextView, UITextViewDelegate {
     private let manager = NSLayoutManager()
     private let container = NSTextContainer(size: CGSize(width: 100, height: CGFloat.greatestFiniteMagnitude))
     private let placeholderLabel = UILabel()
-    private var styled: (design: String, size: DynamicTypeSize)?
+    private var styled: (design: String, category: UIContentSizeCategory)?
     private var plain: [NSAttributedString.Key: Any] = [:]
-    private var design = Design.app
-    private var typeSize = DynamicTypeSize.large
+    private var design: Design
+    private var contentSizeCategory: UIContentSizeCategory = .large
     private var chipStyle: ChipStyle?
     private var reveal = false
     private var shownChips: [DraftChipPlace] = []
 
     private var composer: AmuxAppCore.ComposerView { chat.composerStatic }
 
-    init(chat: ChatMirror, phone: PhoneDoing) {
+    init(chat: ChatMirror, phone: PhoneDoing, design: Design = .app) {
         self.chat = chat
         self.phone = phone
+        self.design = design
         container.lineFragmentPadding = 0
         container.widthTracksTextView = true
         manager.addTextContainer(container)
@@ -1187,9 +1438,13 @@ private final class CoreComposerTextView: UITextView, UITextViewDelegate {
         crossTap.view = self
         tap.delegate = crossTap
         addGestureRecognizer(tap)
-        style(design: .app, typeSize: .large)
+        style(design: design, category: traitCollection.preferredContentSizeCategory)
         rebuildCoreField()
-        registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (self: Self, _) in
+        registerForTraitChanges([
+            UITraitUserInterfaceStyle.self,
+            UITraitPreferredContentSizeCategory.self,
+        ]) { (self: Self, _) in
+            self.style(design: self.design, category: self.traitCollection.preferredContentSizeCategory)
             self.manager.invalidateDisplay(forCharacterRange: NSRange(location: 0, length: self.words.length))
         }
     }
@@ -1290,17 +1545,19 @@ private final class CoreComposerTextView: UITextView, UITextViewDelegate {
     private func resized() {
         placeholderLabel.isHidden = words.length > 0
         reveal = true
+        heightChanged?()
         setNeedsLayout()
     }
 
     // MARK: - Styling
 
-    func style(design: Design, typeSize: DynamicTypeSize) {
-        guard styled.map({ $0.design != design.name || $0.size != typeSize }) ?? true else { return }
-        styled = (design.name, typeSize)
+    func style(design: Design, category: UIContentSizeCategory) {
+        guard styled.map({ $0.design != design.name || $0.category != category }) ?? true else { return }
+        styled = (design.name, category)
         self.design = design
-        self.typeSize = typeSize
-        let font = design.uiFont(.body, at: typeSize)
+        self.contentSizeCategory = category
+        let traits = UITraitCollection(preferredContentSizeCategory: category)
+        let font = design.uiFont(.body, traits: traits)
         let paragraph = NSMutableParagraphStyle()
         paragraph.lineSpacing = 3
         plain = [.font: font, .foregroundColor: design.ink.uiColor, .paragraphStyle: paragraph]
@@ -1312,6 +1569,7 @@ private final class CoreComposerTextView: UITextView, UITextViewDelegate {
         placeholderLabel.textColor = design.inkFaint.uiColor
         if coreField != nil { rebuildCoreField() }
         typingAttributes = plain
+        heightChanged?()
         setNeedsLayout()
     }
 
@@ -1352,12 +1610,12 @@ private final class CoreComposerTextView: UITextView, UITextViewDelegate {
             out[.foregroundColor] = design.inkMuted.uiColor
         }
         let weight: UIFont.Weight = ink.bold ? .semibold : .regular
+        let traits = UITraitCollection(preferredContentSizeCategory: contentSizeCategory)
         if ink.code {
             out[.font] = design.uiCode(
-                beside: .body, traits: UITraitCollection(preferredContentSizeCategory: Design.category(typeSize)),
-                weight: weight, italic: ink.italic)
+                beside: .body, traits: traits, weight: weight, italic: ink.italic)
         } else if ink.bold || ink.italic {
-            out[.font] = design.uiFont(.body, at: typeSize, weight: weight, italic: ink.italic)
+            out[.font] = design.uiFont(.body, traits: traits, weight: weight, italic: ink.italic)
         }
         return out
     }
@@ -1443,6 +1701,12 @@ private final class CoreComposerTextView: UITextView, UITextViewDelegate {
         }
         guard places != shownChips else { return }
         shownChips = places
+        accessibilityCustomActions = places.map { place in
+            UIAccessibilityCustomAction(name: String(localized: "Remove \(place.label)")) { [weak self] _ in
+                self?.remove(at: place.at)
+                return true
+            }
+        }
         let told = chipsMoved
         DispatchQueue.main.async { told(places) }
     }

@@ -87,6 +87,10 @@ class InventoryBoundary(unittest.TestCase):
             '.accessibilityLabel("Missing voiceover")',
             '.accessibilityLabel(pinned ? "Pair" : "Missing ternary branch")',
             'String(localized: "Missing localized copy")',
+            'AmuxLabel("Missing uikit label")',
+            'AmuxButton(identifier: "ok.btn", label: "Missing button label")',
+            'AmuxMenuItem(title: "Missing menu item") {}',
+            'UIAlertController(title: "Pair", message: "Missing alert body", preferredStyle: .alert)',
             r'Text("Hello \(name ?? "missing fallback")")',
         ]
         for snippet in cases:

@@ -10,10 +10,6 @@ You're welcome to [build your own client](guide/build/build-a-client.md)
 and share it for free. You can also use and modify amux at work, including
 building internal tools for your team.
 
-We welcome paid integrations that complement amux. For example, you can sell
-an editor extension that lets developers approve commands from their existing
-amux sessions.
-
 If you redistribute amux code, including modified copies or derivatives,
 keep the copyright notices and include a copy of or a link to the
 [licence terms](../LICENSE).

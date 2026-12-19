@@ -122,7 +122,6 @@ free client, add amux to your editor or share a dashboard with the community.
 We'd love to see what you make.
 
 The main restriction is using our software to **compete commercially with us**.
-We welcome paid integrations that complement amux, too.
 
 Planning to sell a product built on amux? See the [licensing guide](docs/LICENSING.md)
 or email [support@amux.sh](mailto:support@amux.sh) to discuss licensing opportunities.

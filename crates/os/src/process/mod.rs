@@ -35,6 +35,8 @@ use crate::Pid;
 mod unix;
 #[cfg(unix)]
 use unix as imp;
+#[cfg(unix)]
+pub(crate) use unix::exec_write_guard;
 #[cfg(windows)]
 mod windows;
 #[cfg(windows)]

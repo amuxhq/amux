@@ -5,9 +5,33 @@ use std::fs::File;
 use std::io;
 use std::os::fd::{AsRawFd as _, FromRawFd as _, RawFd};
 use std::os::unix::process::CommandExt as _;
+use std::sync::{RwLock, RwLockReadGuard, RwLockWriteGuard};
 
 use super::{Descendant, Detach, Given, Replaced, Spawnable, Spawned, Stream};
 use crate::Pid;
+
+/// Serializes creating executable files (`stage_file`) against spawning child
+/// processes (`fork`/`posix_spawn` + `execve`).
+///
+/// On Linux, a concurrent `fork` duplicates open writable FDs into the child
+/// until `execve` closes `O_CLOEXEC` descriptors. If another thread finishes
+/// copying an executable, hardlinks it into a work dir, and runs it while that
+/// unrelated child is still between `fork` and `execve`, the kernel sees
+/// `i_writecount > 0` on the inode and fails `execve` with `ETXTBSY`.
+///
+/// Writers of executable files take the shared read lock for the duration of
+/// the open write FD; process spawners take the exclusive write lock across
+/// `spawn()` (which returns only after the child's `execve` has closed its
+/// `O_CLOEXEC` descriptors or exited).
+static EXEC_WRITE_LOCK: RwLock<()> = RwLock::new(());
+
+pub(crate) fn exec_write_guard() -> RwLockReadGuard<'static, ()> {
+    EXEC_WRITE_LOCK.read().unwrap_or_else(|e| e.into_inner())
+}
+
+fn fork_guard() -> RwLockWriteGuard<'static, ()> {
+    EXEC_WRITE_LOCK.write().unwrap_or_else(|e| e.into_inner())
+}
 
 mod table;
 #[cfg(test)]
@@ -57,7 +81,10 @@ impl Tree {
         cmd: &mut tokio::process::Command,
     ) -> io::Result<(tokio::process::Child, Tree)> {
         own_group(cmd.as_std_mut());
-        let mut child = cmd.spawn()?;
+        let mut child = {
+            let _guard = fork_guard();
+            cmd.spawn()?
+        };
         match ProcessRef::of_child(&child) {
             Ok(leader) => Ok((child, Tree { leader })),
             Err(error) => {
@@ -116,8 +143,12 @@ pub(super) fn spawn_background<C: Spawnable>(
         .stdin(stdio(stdin))
         .stdout(stdio(stdout))
         .stderr(stdio(stderr));
+    let child = {
+        let _guard = fork_guard();
+        with_files(files, || cmd.spawn_child())?
+    };
     Ok(Spawned {
-        child: with_files(files, || cmd.spawn_child())?,
+        child,
         breakaway_refused: false,
     })
 }

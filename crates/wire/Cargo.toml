@@ -25,8 +25,8 @@ tonic = { workspace = true, optional = true }
 tonic-prost = { workspace = true, optional = true }
 tracing = { workspace = true }
 uniffi = { workspace = true }
-# A host id, which a call's authority names.
-uuid = { workspace = true }
+# A host id, which a call's authority names, and v5 namespace folder IDs.
+uuid = { workspace = true, features = ["v5"] }
 
 [lints]
 workspace = true

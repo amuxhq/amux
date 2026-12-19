@@ -3,8 +3,7 @@ import AmuxDesign
 import AmuxWords
 import UIKit
 
-/// Native UIKit title view for pushed code/file/review/chat pages (no manual
-/// SwiftUI width arithmetic).
+/// The title view of pushed code, file, review and chat pages.
 final class NavTitleView: AmuxView {
     private let titleLabel: AmuxLabel
     private let subtitleLabel: AmuxLabel

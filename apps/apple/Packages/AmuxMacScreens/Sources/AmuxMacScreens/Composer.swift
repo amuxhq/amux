@@ -111,12 +111,17 @@ final class ComposerFrameView: MacView {
         wordsWrapper.addPinnedSubview(
             wordsContainer, insets: NSEdgeInsets(top: 14, left: 16, bottom: 4, right: 16))
 
-        let bottomRow = MacHStackView(
+        let controlsRow = MacHStackView(
             spacing: 4,
             alignment: .centerY,
-            insets: NSEdgeInsets(top: 0, left: 8, bottom: 8, right: 8),
             arrangedSubviews: [controlsStack, actionContainer]
         )
+        // A stack centres its views on its whole height, so the space below
+        // the row sits outside it rather than in unequal insets.
+        let bottomRow = NSView()
+        bottomRow.translatesAutoresizingMaskIntoConstraints = false
+        bottomRow.addPinnedSubview(
+            controlsRow, insets: NSEdgeInsets(top: 0, left: 8, bottom: 8, right: 8))
         controlsStack.setContentHuggingPriority(.defaultLow, for: .horizontal)
         actionContainer.setContentHuggingPriority(.required, for: .horizontal)
         actionContainer.setContentCompressionResistancePriority(.required, for: .horizontal)

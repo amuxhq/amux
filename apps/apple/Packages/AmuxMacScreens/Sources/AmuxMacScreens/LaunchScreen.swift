@@ -79,9 +79,12 @@ public final class LaunchScreenView: MacView {
             arrangedSubviews: [iconImageView, waitingRow, failedStack]
         )
         addSubview(centreStack)
+        self.centreStack = centreStack
+        let middle = centreStack.centerYAnchor.constraint(equalTo: centerYAnchor, constant: -24)
+        self.middle = middle
         NSLayoutConstraint.activate([
             centreStack.centerXAnchor.constraint(equalTo: centerXAnchor),
-            centreStack.centerYAnchor.constraint(equalTo: centerYAnchor, constant: -24),
+            middle,
             centreStack.widthAnchor.constraint(lessThanOrEqualToConstant: 440),
             centreStack.leadingAnchor.constraint(greaterThanOrEqualTo: leadingAnchor, constant: Metrics.gutter),
             centreStack.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -Metrics.gutter),
@@ -97,6 +100,18 @@ public final class LaunchScreenView: MacView {
         applyState()
     }
 
+    private weak var centreStack: NSView?
+    private var middle: NSLayoutConstraint?
+
+    /// A little above the middle of what is under the title bar, where the
+    /// eye expects it.
+    private func placeMiddle() {
+        guard let centreStack, let guide = window?.contentLayoutGuide as? NSLayoutGuide else { return }
+        middle?.isActive = false
+        middle = centreStack.centerYAnchor.constraint(equalTo: guide.centerYAnchor, constant: -24)
+        middle?.isActive = true
+    }
+
     public override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         if let window {
@@ -104,6 +119,7 @@ public final class LaunchScreenView: MacView {
         } else {
             windowChrome = nil
         }
+        placeMiddle()
     }
 
     public override func applyAppearance() {

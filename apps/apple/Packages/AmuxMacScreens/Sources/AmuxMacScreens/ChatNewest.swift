@@ -120,7 +120,7 @@ final class ToNewestView: MacView {
     }
 }
 
-/// Inline text-link button matching SwiftUI `.buttonStyle(.link)`.
+/// A button drawn as an inline link: accent text, no bezel.
 @MainActor
 final class MacLinkButton: MacView {
     private let button: MacButton

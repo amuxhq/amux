@@ -246,6 +246,7 @@ public final class ReviewScreenController: AmuxViewController {
             navigationItem.title = ChatWords.reviewRound(round.number)
             navigationItem.rightBarButtonItems = nil
             view.amuxReport = nil
+            barChanged()
             return
         }
 
@@ -259,6 +260,7 @@ public final class ReviewScreenController: AmuxViewController {
             navigationItem.title = nil
             navigationItem.rightBarButtonItems = nil
             view.setAmuxReport("review", value: "opening")
+            barChanged()
             return
         }
 
@@ -277,6 +279,7 @@ public final class ReviewScreenController: AmuxViewController {
         } else {
             navigationItem.rightBarButtonItems = nil
         }
+        barChanged()
 
         // Page content
         if page.opening, page.header == nil, page.banners.isEmpty {

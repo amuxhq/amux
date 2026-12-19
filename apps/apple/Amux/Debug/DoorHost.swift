@@ -618,6 +618,7 @@ final class DoorHost {
             return .error("no element named \(identifier)")
         }
         if let after { try? await Task.sleep(for: .seconds(after)) }
+        if let barItem, barItem.menu != nil, barItem.isEnabled, presentMenu(of: barItem) { return .ack }
         if target?.accessibilityActivate() == true { return .ack }
         if let barItem, activateBarItem(barItem) { return .ack }
         if let view = target as? UIView, activateView(view, in: window) { return .ack }
@@ -638,6 +639,21 @@ final class DoorHost {
             return .error("\(identifier) did not activate (aimed at \(Int(mid.x)),\(Int(mid.y)), which reaches \(hitDesc ?? "nothing"))")
         }
         return .error("\(identifier) did not activate")
+    }
+
+    /// Opens a bar button's menu as a finger on it does. Activating the
+    /// button's view reports success without presenting the menu, so the
+    /// menu is presented through the context-menu interaction the bar
+    /// gives the button.
+    private func presentMenu(of item: UIBarButtonItem) -> Bool {
+        let selector = NSSelectorFromString("_presentMenuAtLocation:")
+        guard let menu = MenuSource.interaction(of: item), let owner = menu.view, menu.responds(to: selector) else {
+            return false
+        }
+        typealias Present = @convention(c) (AnyObject, Selector, CGPoint) -> Void
+        let present = unsafeBitCast(menu.method(for: selector), to: Present.self)
+        present(menu, selector, CGPoint(x: owner.bounds.midX, y: owner.bounds.midY))
+        return true
     }
 
     private func activateBarItem(_ item: UIBarButtonItem) -> Bool {

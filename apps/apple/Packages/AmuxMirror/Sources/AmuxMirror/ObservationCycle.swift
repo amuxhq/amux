@@ -59,6 +59,8 @@ public final class ObservationCycle {
         guard mounted, dirty, !running else { return }
         dirty = false
         running = true
+        Drawing.cycles += 1
+        defer { Drawing.cycles -= 1 }
         generation &+= 1
         let token = generation
         withObservationTracking {

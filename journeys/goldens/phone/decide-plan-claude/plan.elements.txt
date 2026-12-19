@@ -1,21 +1,20 @@
-shell |  | agents | 0,62,402,778
-chat |  | planner | 0,116,402,724
+shell |  | agents | 0,0,402,874
+chat |  | planner | 0,0,402,874
 chat.row.prompt | Move the journal. |  | 232,124,154,41
 chat.row.plan | Plan proposed, Move the journal |  | 16,177,370,20
-ask | Plan ready | open | 12,663,378,167
-ask.more | More |  | 338,671,44,44
-ask.plan.auto |  | off | 28,719,346,39
-ask.approve | Approve |  | 28,770,169,44
-ask.choice.2 | Send back… |  | 205,770,169,44
-chat.more | <bar> | 
-chat.header | <bar> | live
-chat.title | <bar> | planner
- | Plan ready |  | 62,682,82,21
- | More |  | 338,671,44,44
- | Switch to Accept edits, As the work starts | 0 | 28,719,346,39
- | Approve |  | 28,770,169,44
- | Send back… |  | 205,770,169,44
- | Move the journal. |  | 232,124,154,41
- | Plan proposed, Move the journal |  | 16,177,370,20
  | Move the journal\n	1.	Copy the journal to the new store.\n	2.	Point the daemon at it.\n	3.	Delete the old journal. |  | 58,212,316,117
-BackButton | Agents |  | 16,62,44,44
+ask | Plan ready | open | 12,662,378,168
+ | Plan ready |  | 62,682,274,21
+ask.more | More |  | 338,670,44,44
+ | Switch to Accept edits |  | 28,718,165,21
+ | As the work starts |  | 28,740,141,17
+ask.plan.auto | Switch to Accept edits, As the work starts | 0 | 313,724,63,28
+ask.approve | Approve |  | 28,770,168,44
+ask.choice.2 | Send back… |  | 206,770,168,44
+_TtC9AmuxShellP33_FDA2910F666DAFBC58C360C84236BDD622CoreChatHost |  |  | 0,62,402,54
+BackButton | Back |  | 16,62,44,44
+chat.title | <bar> | planner
+chat.header | <bar> | live
+chat.more | <bar> | 
+BackButton |  |  | 16,62,44,44
+Toolbar | Toolbar |  | 0,0,402,874

@@ -970,6 +970,18 @@
         }
       }
     },
+    "%@ isn’t offered there any more, so another agent is chosen.": {
+      "comment": "English app copy. Substituted values appear as %@. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/NewAgent.swift.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ isn’t offered there any more, so another agent is chosen."
+          }
+        }
+      }
+    },
     "%@ isn’t on %@": {
       "comment": "English app copy. Used in apps/apple/Packages/AmuxShell/Sources/AmuxShell/CorePreview.swift.",
       "localizations": {
@@ -2475,6 +2487,18 @@
         }
       }
     },
+    "A subscription bought in the App Store or on amux.sh carries over across your devices.": {
+      "comment": "English app copy. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/Paywall.swift.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A subscription bought in the App Store or on amux.sh carries over across your devices."
+          }
+        }
+      }
+    },
     "A worktree of its own, made from the folder’s repository": {
       "comment": "English app copy. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/NewAgent.swift.",
       "extractionState": "manual",
@@ -3858,6 +3882,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "Confirming with amux.sh…"
+          }
+        }
+      }
+    },
+    "Connect to Wi-Fi so amux can find devices on your local network.": {
+      "comment": "English app copy. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/AgentsHome.swift, apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/HostsTab.swift.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connect to Wi-Fi so amux can find devices on your local network."
           }
         }
       }
@@ -6254,6 +6290,18 @@
         }
       }
     },
+    "Learn more": {
+      "comment": "English app copy. Used in apps/apple/Packages/AmuxShell/Sources/AmuxShell/CorePreview.swift.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Learn more"
+          }
+        }
+      }
+    },
     "Left arrow": {
       "comment": "English app copy. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/TerminalPage.swift.",
       "extractionState": "manual",
@@ -6968,6 +7016,18 @@
         }
       }
     },
+    "No amux there yet?": {
+      "comment": "English app copy. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/AgentsHome.swift.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No amux there yet?"
+          }
+        }
+      }
+    },
     "No answer came, so it may have been done.": {
       "comment": "English app copy. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/ReviewScreen.swift, apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/SigningIn.swift.",
       "localizations": {
@@ -7670,6 +7730,18 @@
         }
       }
     },
+    "Nothing to restore": {
+      "comment": "English app copy. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/Paywall.swift.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nothing to restore"
+          }
+        }
+      }
+    },
     "Nothing to review: no changes and no comments.": {
       "comment": "English app copy. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/ChatWords.swift.",
       "extractionState": "manual",
@@ -7894,6 +7966,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "On your account"
+          }
+        }
+      }
+    },
+    "On your computer, open amux and choose Show QR Code, then scan it with this phone’s camera. That works on networks that keep devices apart.": {
+      "comment": "English app copy. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/AgentsHome.swift.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "On your computer, open amux and choose Show QR Code, then scan it with this phone’s camera. That works on networks that keep devices apart."
           }
         }
       }
@@ -9865,6 +9949,18 @@
         }
       }
     },
+    "Searching the local network failed. Try again.": {
+      "comment": "English app copy. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/AgentsHome.swift, apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/HostsTab.swift.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Searching the local network failed. Try again."
+          }
+        }
+      }
+    },
     "Select line": {
       "comment": "English app copy. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/ReviewPage.swift.",
       "extractionState": "manual",
@@ -11057,6 +11153,18 @@
         }
       }
     },
+    "Started by ": {
+      "comment": "English app copy. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/OverviewCard.swift.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Started by "
+          }
+        }
+      }
+    },
     "Started by %@": {
       "comment": "'Started by %@' copy. Substituted values appear as %@. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/OverviewCard.swift.",
       "extractionState": "manual",
@@ -11997,6 +12105,18 @@
         }
       }
     },
+    "The device it was to run on is no longer paired. Choose another.": {
+      "comment": "English app copy. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/NewAgent.swift.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The device it was to run on is no longer paired. Choose another."
+          }
+        }
+      }
+    },
     "The effort can be changed once the agent runs.": {
       "comment": "English app copy. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/ComposerWords.swift.",
       "localizations": {
@@ -12004,6 +12124,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "The effort can be changed once the agent runs."
+          }
+        }
+      }
+    },
+    "The folder wasn’t changed: %@": {
+      "comment": "English app copy. Substituted values appear as %@. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/NewAgent.swift.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The folder wasn’t changed: %@"
           }
         }
       }

@@ -74,10 +74,7 @@ final class CoreTerminalPageController: AmuxViewController {
         _ = chat.parts.terminals
         _ = chat.terminal
         surface.sync(chat: chat, id: chatId, viewId: viewId, phone: phone)
-        navigationItem.title = terminalController.navigationItem.title
-        navigationItem.titleView = terminalController.navigationItem.titleView
-        navigationItem.rightBarButtonItems = terminalController.navigationItem.rightBarButtonItems
-        navigationItem.largeTitleDisplayMode = terminalController.navigationItem.largeTitleDisplayMode
+        copyBar(from: terminalController)
     }
 }
 

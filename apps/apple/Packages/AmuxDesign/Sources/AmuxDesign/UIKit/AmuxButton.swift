@@ -76,7 +76,7 @@ public final class AmuxButton: UIControl {
         for subview in contentContainer.subviews {
             subview.removeFromSuperview()
         }
-        contentContainer.addPinnedSubview(view, insets: insets)
+        contentContainer.addCenteredContent(view, insets: insets)
     }
 
     /// Binds a tap handler with a weak owner capture so call sites cannot
@@ -135,6 +135,17 @@ public final class AmuxButton: UIControl {
         set {
             super.accessibilityFrame = newValue
         }
+    }
+
+    /// The middle of the button as drawn. UIKit's own point for a frame
+    /// widened past the view's bounds is one XCUITest cannot press.
+    public override var accessibilityActivationPoint: CGPoint {
+        get {
+            guard window != nil else { return super.accessibilityActivationPoint }
+            let drawn = UIAccessibility.convertToScreenCoordinates(bounds, in: self)
+            return CGPoint(x: drawn.midX, y: drawn.midY)
+        }
+        set { super.accessibilityActivationPoint = newValue }
     }
 
     public override func accessibilityActivate() -> Bool {
@@ -227,8 +238,7 @@ public struct AmuxMenuItem {
 }
 
 /// Native `UIButton` that presents a `UIMenu` as its primary action, carries
-/// its own VoiceOver name and identifier directly (replacing the SwiftUI
-/// `MenuButton` workaround), and enforces a 44×44 pt touch target.
+/// its own VoiceOver name and identifier, and enforces a 44×44 pt touch target.
 public final class AmuxMenuButton: UIButton {
     public let design: Design
     public var enforceMinimumTouchTarget: Bool = true
@@ -263,7 +273,7 @@ public final class AmuxMenuButton: UIButton {
         for subview in contentContainer.subviews {
             subview.removeFromSuperview()
         }
-        contentContainer.addPinnedSubview(view, insets: insets)
+        contentContainer.addCenteredContent(view, insets: insets)
     }
 
     public func setItems(_ items: [AmuxMenuItem]) {
@@ -326,5 +336,29 @@ public final class AmuxMenuButton: UIButton {
         set {
             super.accessibilityFrame = newValue
         }
+    }
+}
+
+extension UIView {
+    /// Content fills the button, except content of a fixed size (an icon
+    /// in a larger touch target), which keeps its size and sits centred.
+    fileprivate func addCenteredContent(_ view: UIView, insets: UIEdgeInsets) {
+        view.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(view)
+        let edges = [
+            view.topAnchor.constraint(equalTo: topAnchor, constant: insets.top),
+            view.leadingAnchor.constraint(equalTo: leadingAnchor, constant: insets.left),
+            view.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -insets.bottom),
+            view.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -insets.right),
+        ]
+        for edge in edges { edge.priority = .init(999) }
+        NSLayoutConstraint.activate(edges + [
+            view.topAnchor.constraint(greaterThanOrEqualTo: topAnchor, constant: insets.top),
+            view.leadingAnchor.constraint(greaterThanOrEqualTo: leadingAnchor, constant: insets.left),
+            view.centerXAnchor.constraint(
+                equalTo: centerXAnchor, constant: (insets.left - insets.right) / 2),
+            view.centerYAnchor.constraint(
+                equalTo: centerYAnchor, constant: (insets.top - insets.bottom) / 2),
+        ])
     }
 }

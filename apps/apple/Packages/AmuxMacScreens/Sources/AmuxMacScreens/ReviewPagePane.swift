@@ -100,6 +100,8 @@ final class ReviewPagePaneView: MacView {
             arrangedSubviews: [viewSwitchLabel, viewSwitchChevron]
         )
         switchRow.constrainSize(height: 28)
+        // In a narrow window the words shorten; the chevron keeps its size.
+        viewSwitchLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         self.viewSwitchButton = MacMenuButton(
             label: "Review view",
             help: "Switch between all changes and what changed since your last review",
@@ -884,7 +886,26 @@ private final class FlippedRoundDocumentView: NSView {
     }
 
     private var items: [Item] = []
+    private var laidWidth: CGFloat = 0
     nonisolated override var isFlipped: Bool { true }
+
+    // The clip view gets its width only after the pane has laid out, so the
+    // document follows the clip view's width and lays itself out again when
+    // it changes.
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        autoresizingMask = [.width]
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        if newSize.width != laidWidth { layoutForWidth(newSize.width) }
+    }
 
     func setItems(_ next: [Item]) {
         for item in items { item.view.removeFromSuperview() }
@@ -897,6 +918,7 @@ private final class FlippedRoundDocumentView: NSView {
 
     func layoutForWidth(_ width: CGFloat) {
         guard width > 0 else { return }
+        laidWidth = width
         var y: CGFloat = 0
         for item in items {
             let h: CGFloat
@@ -1046,12 +1068,7 @@ final class FloatingListView: MacView {
 
     var maxCardHeight: CGFloat {
         didSet {
-            if maxCardHeight.isFinite {
-                maxHeightConstraint?.constant = maxCardHeight
-                maxHeightConstraint?.isActive = true
-            } else {
-                maxHeightConstraint?.isActive = false
-            }
+            maxHeightConstraint?.constant = maxCardHeight.isFinite ? maxCardHeight : 10_000
         }
     }
 
@@ -1070,8 +1087,12 @@ final class FloatingListView: MacView {
         shadowBox.addPinnedSubview(cardSurface)
         addSubview(shadowBox)
 
-        let maxH = shadowBox.heightAnchor.constraint(lessThanOrEqualToConstant: maxHeight.isFinite ? maxHeight : 10_000)
-        maxH.isActive = maxHeight.isFinite
+        // The list inside scrolls and so has no height of its own: the card
+        // is as tall as the list would be, short of the pane's bottom, and
+        // with no height given it runs to the bottom.
+        let maxH = shadowBox.heightAnchor.constraint(equalToConstant: maxHeight.isFinite ? maxHeight : 10_000)
+        maxH.priority = .defaultHigh
+        maxH.isActive = true
         maxHeightConstraint = maxH
 
         NSLayoutConstraint.activate([

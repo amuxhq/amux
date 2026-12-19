@@ -22,7 +22,7 @@ public final class PhoneMirror {
     }
 
     /// Empty mirror shown while the embedded runtime starts in the background,
-    /// so the SwiftUI shell can mount and warm up in parallel with `phoneStart`,
+    /// so the shell can mount and warm up in parallel with `phoneStart`,
     /// then hydrate in place via `adopt(_:)`.
     public static func starting() -> PhoneMirror {
         PhoneMirror(

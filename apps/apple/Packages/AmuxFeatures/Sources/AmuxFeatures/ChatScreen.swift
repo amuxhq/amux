@@ -531,6 +531,7 @@ public final class ChatScreenController: AmuxViewController, UIGestureRecognizer
             navigationItem.rightBarButtonItems = shouldShowChanges
                 ? [moreBarItem, changesBarItem]
                 : [moreBarItem]
+            barChanged()
         }
         let overflowKey = OverflowMenuKey(
             hasCard: chat.parts.card != nil,

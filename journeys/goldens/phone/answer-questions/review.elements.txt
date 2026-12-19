@@ -1,32 +1,23 @@
-shell |  | agents | 0,62,402,778
-chat |  | asker | 0,116,402,724
+shell |  | agents | 0,0,402,874
+chat |  | asker | 0,0,402,874
 chat.row.prompt | Add a settings screen. |  | 197,124,189,41
 chat.row.question | Asking, 3 questions |  | 16,177,370,20
-ask | 3 questions | open | 12,419,378,411
-ask.more | More |  | 338,427,44,44
-ask.step.0 |  | answered | 28,475,82,44
-ask.step.1 |  | answered | 116,475,73,44
-ask.step.2 |  | skipped | 194,475,75,44
-ask.step.review |  |  | 275,475,66,44
-ask.review.0 |  | answered | 28,531,346,62
-ask.review.1 |  | answered | 28,605,346,43
-ask.review.2 |  | skipped | 28,659,346,43
-ask.send | Send answers |  | 28,714,346,44
-ask.reply | Reply instead |  | 28,770,124,44
-chat.more | <bar> | 
-chat.header | <bar> | live
+ask | 3 questions | open | 12,445,378,385
+ | 3 questions |  | 62,465,274,21
+ask.more | More |  | 338,453,44,44
+ask.step.0 | Layout | answered | 28,501,82,44
+ask.step.1 | Entry | answered | 116,501,73,44
+ask.step.2 | Order | skipped | 194,501,75,44
+ask.step.review | Review |  | 275,501,66,44
+ask.review.0 | Layout · How should the settings screen be laid out?, Stacked | answered | 28,557,346,62
+ask.review.1 | Entry · Where should the screen open from?, “From the help panel” | answered | 28,630,346,44
+ask.review.2 | Order · Which section should come first?, Skipped | skipped | 28,685,346,44
+ask.send | Send answers |  | 28,741,346,44
+ask.reply | Reply instead |  | 28,782,124,44
+_TtC9AmuxShellP33_FDA2910F666DAFBC58C360C84236BDD622CoreChatHost |  |  | 0,62,402,54
+BackButton | Back |  | 16,62,44,44
 chat.title | <bar> | asker
- | 3 questions |  | 62,438,90,21
- | More |  | 338,427,44,44
- | Layout |  | 28,475,82,44
- | Entry |  | 116,475,73,44
- | Order |  | 194,475,75,44
- | Review |  | 275,475,66,44
- | Layout · How should the settings screen be laid out?, Stacked |  | 28,531,346,62
- | Entry · Where should the screen open from?, “From the help panel” |  | 28,605,346,43
- | Order · Which section should come first?, Skipped |  | 28,659,346,43
- | Send answers |  | 28,714,346,44
- | Reply instead |  | 28,770,124,44
- | Add a settings screen. |  | 197,124,189,41
- | Asking, 3 questions |  | 16,177,370,20
-BackButton | Agents |  | 16,62,44,44
+chat.header | <bar> | live
+chat.more | <bar> | 
+BackButton |  |  | 16,62,44,44
+Toolbar | Toolbar |  | 0,0,402,874

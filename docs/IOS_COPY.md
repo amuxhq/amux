@@ -113,11 +113,13 @@ reviewed just like text written directly in a view.
 The checker validates `Localizable.xcstrings` (and `DebugCopy.xcstrings`)
 against the mechanical punctuation rules and scans shipping iOS Swift sources
 (excluding `Amux/Debug/`, `AmuxTestSupport/`, `AmuxMacScreens/`, and generated
-files) for user-facing SwiftUI copy calls (`Text`, `Label`, `Button`,
-`.navigationTitle`, `.accessibilityLabel`, etc.), including fallback word
+files) for user-facing copy: `String(localized:)`, the words of an
+`AmuxLabel` or `FieldRowView`, the `label:` of an `AmuxButton` or
+`AmuxMenuButton`, an `AmuxMenuItem`'s title, and an alert's title, message
+and buttons (`UIAlertController`, `UIAlertAction`), including fallback word
 literals inside string interpolations. Pure symbol/interpolation templates
-with no words (`"%@"`, `"+%@"`, `"⋯"`) and non-UI literals (SF Symbols, wire
-keys, logs) are ignored automatically. Any intentional non-copy literal passed
+with no words (`"%@"`, `"+%@"`, `"⋯"`) and non-UI literals (accessibility
+identifiers, wire keys, logs) are ignored automatically. Any intentional non-copy literal passed
 to a UI view (such as an example path placeholder) is recorded in
 `apps/apple/Tools/noncopy.json` by file, literal, count and reason (without
 pinning exact surrounding source lines). Stale exemptions fail the check.

@@ -1,50 +1,41 @@
-shell |  | agents | 0,62,402,778
-chat |  | tour | 0,116,402,724
+shell |  | agents | 0,0,402,874
+chat |  | tour | 0,0,402,874
 chat.row.prompt | How does the journal rotate its files? |  | 91,124,295,41
-chat.row.turn-line | <volatile>
 chat.row.turn-line:1 | Worked for <t> | open | 16,177,370,44
+chat.row.turn-line | <volatile>
 chat.row.prose | I'll start at the journal crate's entry point. | final | 16,236,370,33
 chat.prose.render |  | rendered | 16,236,370,21
+ | I'll start at the journal crate's entry point. |  | 16,236,370,21
 chat.row.run | Read 1 file, searched once | open | 16,257,370,44
 chat.row.explore | Read, crates/journal/src/lib.rs |  | 16,287,370,44
 chat.row.explore | Searched, ROTATE_AT | folded | 16,317,370,44
 chat.row.prose | Rotation lives in the writer; reading that next. | final | 16,363,370,33
 chat.prose.render |  | rendered | 16,363,370,21
+ | Rotation lives in the writer; reading that next. |  | 16,363,370,21
 chat.row.run | Read 1 file | folded | 16,384,370,44
 chat.row.prose | The journal rotates when a file passes 64 MB: the writer syncs it, moves on to the next sequence number and opens a fresh file. Readers follow the sequence, so nothing is lost across a rotation. | final | 16,430,370,111
 chat.prose.render |  | rendered | 16,430,370,99
+ | The journal rotates when a file passes 64 MB: the writer syncs it, moves on to the next sequence number and opens a fresh file. Readers follow the sequence, so nothing is lost across a rotation. |  | 16,430,370,99
 chat.row.prompt | Run the store's checks. |  | 189,541,197,41
-chat.row.turn-line | <volatile>
 chat.row.turn-line:2 | Worked for <t> | folded | 16,594,370,44
+chat.row.turn-line | <volatile>
 chat.row.prose | The store's 48 tests pass, the lint is clean and the working tree has no changes. | final | 16,653,370,59
 chat.prose.render |  | rendered | 16,653,370,47
+ | The store's 48 tests pass, the lint is clean and the working tree has no changes. |  | 16,653,370,47
 chat.row.prompt | Draft the release notes for 0.11. |  | 134,712,252,41
 chat.row.prompt | Mention the store reset too. |  | 156,765,230,41
-chat.row.turn-line | <volatile>
 chat.row.turn-line:3 | Worked for <t> | folded | 16,818,370,44
-chat.toNewest | Go to newest | shown | 179,676,44,54
+chat.row.turn-line | <volatile>
+chat.toNewest | Go to newest | shown | 179,676,44,44
 chat.field | <bar> | 
 chat.attach | <bar> | closed
 chat.model | <bar> | 
 chat.dictate | <bar> | idle
 chat.send | <bar> |  (disabled)
-chat.more | <bar> | 
-chat.header | <bar> | live
+_TtC9AmuxShellP33_FDA2910F666DAFBC58C360C84236BDD622CoreChatHost |  |  | 0,62,402,54
+BackButton | Back |  | 16,62,44,44
 chat.title | <bar> | tour
- | Go to newest |  | 179,676,44,44
- | How does the journal rotate its files? |  | 91,124,295,41
- | Worked for <t> | open | 16,177,370,44
- | I'll start at the journal crate's entry point. |  | 16,236,370,21
- | Read 1 file, searched once | open | 16,269,370,20
- | Read, crates/journal/src/lib.rs |  | 16,299,370,20
- | Searched, ROTATE_AT | folded | 16,329,370,20
- | Rotation lives in the writer; reading that next. |  | 16,363,370,21
- | Read 1 file | folded | 16,396,370,20
- | The journal rotates when a file passes 64 MB: the writer syncs it, moves on to the next sequence number and opens a fresh file. Readers follow the sequence, so nothing is lost across a rotation. |  | 16,430,370,99
- | Run the store's checks. |  | 189,541,197,41
- | Worked for <t> | folded | 16,594,370,44
- | The store's 48 tests pass, the lint is clean and the working tree has no changes. |  | 16,653,370,47
- | Draft the release notes for 0.11. |  | 134,712,252,41
- | Mention the store reset too. |  | 156,765,230,41
- | Worked for <t> | folded | 16,818,370,44
-BackButton | Agents |  | 16,62,44,44
+chat.header | <bar> | live
+chat.more | <bar> | 
+BackButton |  |  | 16,62,44,44
+Toolbar | Toolbar |  | 0,0,402,874

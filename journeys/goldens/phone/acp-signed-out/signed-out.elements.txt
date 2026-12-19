@@ -1,15 +1,17 @@
-shell |  | agents | 0,62,402,778
-chat |  | signer | 0,116,402,724
+shell |  | agents | 0,0,402,874
+chat |  | signer | 0,0,402,874
 chat.blank | Nothing here yet. Write to the agent below to start. | shown | 16,124,370,56
-chat.foot.sign-in | Fake ACP Agent needs you to sign in | Signed out\nRun fake-acp login in the terminal on attic.\nSigned in elsewhere? Send a message to try again. | 12,568,378,154
+chat.foot.sign-in | Fake ACP Agent needs you to sign in | Signed out\nRun fake-acp login in the terminal on attic.\nSigned in elsewhere? Send a message to try again. | 12,588,378,134
+ | Fake ACP Agent needs you to sign in |  | 58,604,279,21
+ | Signed out Run fake-acp login in the terminal on attic. Signed in elsewhere? Send a message to try again. |  | 58,628,300,78
 chat.field | <bar> | 
 chat.attach | <bar> | closed
 chat.dictate | <bar> | idle
 chat.send | <bar> |  (disabled)
-chat.more | <bar> | 
-chat.header | <bar> | live
+_TtC9AmuxShellP33_FDA2910F666DAFBC58C360C84236BDD622CoreChatHost |  |  | 0,62,402,54
+BackButton | Back |  | 16,62,44,44
 chat.title | <bar> | signer
- | Fake ACP Agent needs you to sign in |  | 60,584,279,21
- | Signed out\nRun fake-acp login in the terminal on attic.\nSigned in elsewhere? Send a message to try again. |  | 60,608,285,98
- | Nothing here yet. Write to the agent below to start. | shown | 16,124,370,56
-BackButton | Agents |  | 16,62,44,44
+chat.header | <bar> | live
+chat.more | <bar> | 
+BackButton |  |  | 16,62,44,44
+Toolbar | Toolbar |  | 0,0,402,874

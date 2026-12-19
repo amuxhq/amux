@@ -705,7 +705,6 @@ final class CorePageController: AmuxViewController, UITextFieldDelegate {
         }
         web.follow(shown)
 
-        // Mount WKWebView directly without any SwiftUI representable wrapper.
         if web.webView !== mountedWebView {
             mountedWebView?.removeFromSuperview()
             mountedWebView = web.webView
@@ -724,7 +723,12 @@ final class CorePageController: AmuxViewController, UITextFieldDelegate {
         case .file(let name): name
         }
 
-        navigationItem.title = web.title.isEmpty ? label : web.title
+        // The page's own title arrives once it has loaded.
+        let title = web.title.isEmpty ? label : web.title
+        if navigationItem.title != title {
+            navigationItem.title = title
+            barChanged()
+        }
         currentReloadOffer = shown.reload
         currentAddress = shown.address
         if !addressField.isFirstResponder {

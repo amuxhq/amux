@@ -18,7 +18,8 @@ public final class ChatComposerView: MacView {
     private let fieldHandle = DraftFieldHandle()
     private let rootStack = MacVStackView(spacing: 8, alignment: .width)
 
-    private let noticeRow: MacHStackView
+    private let noticeRow = NSView()
+    private var withDismiss: [NSLayoutConstraint] = []
     private let noticeLabel = MacLabel("", size: .meta, color: Palette.nsFailure, lines: 0, lineBreakMode: .byWordWrapping)
     private let noticeDismiss: MacButton
 
@@ -70,13 +71,37 @@ public final class ChatComposerView: MacView {
         dismissIcon.center(in: dismissHolder)
         dismissHolder.constrainSize(width: 20, height: 20)
         self.noticeDismiss = MacButton(label: "Dismiss", help: "Dismiss", cornerRadius: 4, content: dismissHolder)
-        self.noticeRow = MacHStackView(
-            spacing: 8,
-            alignment: .firstBaseline,
-            arrangedSubviews: [noticeLabel, noticeDismiss]
-        )
+        noticeRow.translatesAutoresizingMaskIntoConstraints = false
+        noticeLabel.translatesAutoresizingMaskIntoConstraints = false
+        noticeDismiss.translatesAutoresizingMaskIntoConstraints = false
+        noticeRow.addSubview(noticeLabel)
+        noticeRow.addSubview(noticeDismiss)
         noticeLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        noticeDismiss.setContentHuggingPriority(.required, for: .horizontal)
+        // Dismiss sits at the trailing edge, centred on the notice's first
+        // line however many lines it wraps to; the row is as tall as the
+        // taller of the two.
+        let capHeight = noticeLabel.font?.capHeight ?? 0
+        let labelTop = noticeLabel.topAnchor.constraint(equalTo: noticeRow.topAnchor)
+        labelTop.priority = .defaultHigh
+        let shortest = noticeRow.heightAnchor.constraint(equalToConstant: 0)
+        shortest.priority = NSLayoutConstraint.Priority(1)
+        // Without Dismiss the words alone set the row's height.
+        withDismiss = [
+            noticeLabel.trailingAnchor.constraint(lessThanOrEqualTo: noticeDismiss.leadingAnchor, constant: -8),
+            noticeDismiss.centerYAnchor.constraint(
+                equalTo: noticeLabel.firstBaselineAnchor, constant: -capHeight / 2),
+            noticeDismiss.topAnchor.constraint(greaterThanOrEqualTo: noticeRow.topAnchor),
+            noticeDismiss.bottomAnchor.constraint(lessThanOrEqualTo: noticeRow.bottomAnchor),
+        ]
+        NSLayoutConstraint.activate(withDismiss + [
+            noticeLabel.leadingAnchor.constraint(equalTo: noticeRow.leadingAnchor),
+            noticeLabel.trailingAnchor.constraint(lessThanOrEqualTo: noticeRow.trailingAnchor),
+            noticeLabel.topAnchor.constraint(greaterThanOrEqualTo: noticeRow.topAnchor),
+            labelTop,
+            noticeLabel.bottomAnchor.constraint(lessThanOrEqualTo: noticeRow.bottomAnchor),
+            noticeDismiss.trailingAnchor.constraint(equalTo: noticeRow.trailingAnchor),
+            shortest,
+        ])
 
         self.lostList = LostListView(act: act)
         self.fieldView = MessageFieldView(chat, files: files, bytes: bytes, act: act)
@@ -170,6 +195,11 @@ public final class ChatComposerView: MacView {
         if let notice = composer.notice {
             noticeLabel.stringValue = ChatWords.notice(notice, agent: providerName)
             noticeDismiss.isHidden = !composer.putAwayNotice.shown
+            if composer.putAwayNotice.shown {
+                NSLayoutConstraint.activate(withDismiss)
+            } else {
+                NSLayoutConstraint.deactivate(withDismiss)
+            }
             noticeDismiss.isEnabled = composer.putAwayNotice.ready != nil
             noticeDismiss.toolTip = composer.putAwayNotice.why.map(ChatWords.why) ?? "Dismiss"
             noticeDismiss.onClick = { [weak self] in

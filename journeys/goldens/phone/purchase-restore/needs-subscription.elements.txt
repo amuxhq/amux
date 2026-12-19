@@ -1,25 +1,19 @@
-shell |  | agents | 0,62,402,778
-pair |  | ended | 0,132,402,708
-pair.name |  | desk | 76,353,250,34
-pair.detail |  | Only a relayed connection reaches desk, and relayed connections need Pro. | 37,399,329,42
-pair.subscribe | Get Pro |  | 16,724,370,44
-pair.back | Not Now |  | 16,780,370,44
-pair.close | Close |  | 20,82,40,36
- | Pair your first device |  | 16,204,249,34
- | amux runs agents on your devices. Pair one and its agents appear here. |  | 16,246,351,39
- | desk, Needs Pro |  | 16,309,264,68
- | Get Pro desk |  | 290,321,82,44
- | Looking for more |  | 36,393,116,20
- | Agents |  | 16,126,118,44
- | Switch account | ada | 20,66,36,36
+shell |  | agents | 0,0,402,874
+Agents |  |  | 0,62,402,106
+ | Agents |  | 16,118,118,44
+Toolbar | Toolbar |  | 0,0,402,874
  | Agents |  | 111,795,94,54
  | Devices |  | 197,795,94,54
  | Agents |  | 111,795,94,54
  | Devices | New | 197,795,94,54
- | Not paired with desk |  | 76,353,250,34
- | Only a relayed connection reaches desk, and relayed connections need Pro. |  | 37,399,329,42
- | Get Pro |  | 16,724,370,44
- | Not Now |  | 16,780,370,44
- | Close |  | 20,82,40,36
+Toolbar | Toolbar |  | 0,0,402,874
+pair |  | ended | 0,62,402,812
+pair.name | Not paired with desk | desk | 76,349,250,34
+pair.detail | Only a relayed connection reaches desk, and relayed connections need Pro. |  | 37,395,329,42
+pair.subscribe | Get Pro |  | 16,724,370,44
+pair.back | Not Now |  | 16,780,370,44
+AmuxFeatures.PairScreen |  |  | 0,78,402,54
+pair.close | Close |  | 20,82,36,36
+Toolbar | Toolbar |  | 0,62,402,812
  | Agents | selected | 111,795,94,54
  | Devices |  | 197,795,94,54

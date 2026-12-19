@@ -251,8 +251,7 @@ final class IOSFeedTheme {
 // MARK: - Base Native UIKit Feed Cell
 
 /// Base `UICollectionViewCell` for all native iOS transcript rows.
-/// Uses manual frame layout inside `contentView` with zero SwiftUI hosting,
-/// while overriding `preferredLayoutAttributesFitting` and supporting
+/// Uses manual frame layout inside `contentView`, while overriding `preferredLayoutAttributesFitting` and supporting
 /// `contentView.systemLayoutSizeFitting` for tests.
 @MainActor
 class IOSFeedCell: UICollectionViewCell {

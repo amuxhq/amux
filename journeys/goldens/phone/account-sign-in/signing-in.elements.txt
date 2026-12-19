@@ -1,56 +1,40 @@
-shell |  | you | 0,62,402,778
-home |  | signed-out | 0,174,402,617
-you |  | none | 0,132,402,708
-you.signIn | Signing in… | signing in | 16,157,370,47 (disabled)
-you.signIn.caption |  |  | 16,212,363,51
-you.appearance |  | system | 16,306,370,51
-you.appearance.light | Light | not chosen | 207,308,50,47
-you.appearance.dark | Dark | not chosen | 257,308,49,47
-you.appearance.system | System | chosen | 305,308,65,47
-you.shareUsage |  | on | 16,358,370,74
-you.autoReports |  | off | 16,432,370,74
-you.notifications | Notifications | Off | 16,506,370,47
+shell |  | you | 0,0,402,874
+home |  | signed-out | 0,0,402,874
+ | Nothing found yet |  | 30,353,342,21
+ | On your computer, open amux and choose Show QR Code, then scan it with this phone’s camera. That works on networks that keep devices apart. |  | 30,386,342,59
+ | No amux there yet? |  | 30,456,135,20
+ | Have an amux account? |  | 16,526,165,20
+Agents |  |  | 0,62,402,106
+ | Agents |  | 16,118,118,44
+Toolbar | Toolbar |  | 0,0,402,874
+ | Agents |  | 111,795,94,54
+ | Devices |  | 197,795,94,54
+ | Agents |  | 111,795,94,54
+ | Devices |  | 197,795,94,54
+Toolbar | Toolbar |  | 0,0,402,874
+you |  | none | 0,62,402,812
+ | Accounts |  | 16,140,370,17
+you.signIn | Signing in… | signing in | 16,165,370,47 (disabled)
+you.signIn.caption | With an account, this phone can reach your devices through the relay, and a subscription bought on amux.sh carries over. |  | 30,220,342,51
+ | This phone |  | 16,289,370,17
+you.appearance |  | system | 16,314,370,51
+ | Appearance |  | 30,329,88,21
+you.appearance.light | Light | not chosen | 207,318,50,44
+you.appearance.dark | Dark | not chosen | 257,318,49,44
+you.appearance.system | System | chosen | 305,318,65,44
+you.shareUsage | Share Usage, Counts and choices. Never your chats, code, or file names. | on | 16,366,370,74
+you.autoReports | Send Automatic Reports, When amux catches its own bug or quits. Never your chats, code, or file names. | off | 16,440,370,74
+you.notifications | Notifications | Off | 16,515,370,47
 you.name | <volatile>
 you.fingerprint | <volatile>
-you.support | Contact Support |  | 16,728,370,47
-you.report | Report a Problem |  | 16,775,370,47
-you.dump | Export Diagnostics |  | 16,823,370,47
-you.help.caption |  |  | 16,878,313,34
-you.close | Close |  | 342,82,40,36
- | Pair your first device |  | 16,204,249,34
- | amux runs agents on your devices. Pair one and its agents appear here. |  | 16,246,351,39
- | Looking on this network |  | 36,309,165,20
- | Nothing found yet |  | 30,359,138,21
- | On your computer, open amux and choose Show QR Code, then scan it with this phone’s camera. That works on networks that keep devices apart. |  | 30,392,335,59
- | No amux there yet? |  | 30,462,135,20
- | Send yourself the link |  | 173,449,158,46
- | Have an amux account? |  | 16,532,165,20
- | Signing in… |  | 185,532,95,20
- | Agents |  | 16,126,118,44
- | Switch account |  | 25,66,26,36
- | Agents |  | 111,795,94,54
- | Devices |  | 197,795,94,54
- | Agents |  | 111,795,94,54
- | Devices |  | 197,795,94,54
- | ACCOUNTS |  | 18,132,72,17
- | Signing in… |  | 40,170,114,21
- | With an account, this phone can reach your devices through the relay, and a subscription bought on amux.sh carries over. |  | 30,212,335,51
- | THIS PHONE |  | 18,281,77,17
- | Appearance |  | 30,321,88,21
- | Light |  | 207,308,50,47
- | Dark |  | 257,308,49,47
- | System |  | 305,308,65,47
- | Share Usage, Counts and choices. Never your chats, code, or file names. | 1 | 30,366,342,56
- | Send Automatic Reports, When amux catches its own bug or quits. Never your chats, code, or file names. | 0 | 30,441,342,56
- | Notifications, Off |  | 16,507,370,47
- | Name, <device> |  | 16,554,370,47
- | Fingerprint, <key> |  | 14,614,344,75
- | HELP |  | 18,703,33,17
- | Contact Support |  | 16,728,370,47
- | Report a Problem |  | 16,775,370,47
- | Export Diagnostics |  | 16,823,370,47
- | A report includes a screenshot and this phone’s diagnostic dump. |  | 30,878,285,34
+ | Help |  | 16,711,370,17
+you.support | Contact Support |  | 16,736,370,47
+you.report | Report a Problem |  | 16,783,370,47
+you.dump | Export Diagnostics |  | 16,831,370,47
+you.help.caption | A report includes a screenshot and this phone’s diagnostic dump. |  | 30,886,342,34
+Settings |  |  | 0,78,402,54
  | Settings |  | 167,89,69,23
- | Close |  | 342,82,40,36
+you.close | Close |  | 346,82,36,36
+Toolbar | Toolbar |  | 0,62,402,812
  | Agents | selected | 111,795,94,54
  | Devices |  | 197,795,94,54

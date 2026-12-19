@@ -351,8 +351,7 @@ struct ReviewFeedInput {
 /// Draws code, breaks, files' heads and notices directly on a single
 /// CoreText canvas clipped to the dirty rect; keeps one pinned head; embeds
 /// native AppKit views (`ReviewCommentCardView`, `ReviewCommentEditorView`,
-/// `ReviewNothingSinceView`) directly inside `embeddedContainer` with zero
-/// `NSHostingView`. Where the reader is, and which files are on screen, go
+/// `ReviewNothingSinceView`) directly inside `embeddedContainer`. Where the reader is, and which files are on screen, go
 /// to the core each time the list comes to rest; where it goes, the core
 /// says.
 @MainActor

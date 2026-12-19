@@ -323,11 +323,24 @@ public final class DevicesSidebarPartView: MacView {
             insets: NSEdgeInsets(top: 22, left: 9, bottom: 0, right: 9)
         )
         do {
-            let illustration = emptyIllustrationView ?? SetupDrawingView(scene: .welcome, at: SetupDrawingView.held)
-            emptyIllustrationView = illustration
-            illustration.removeFromSuperview()
+            let illustration: NSView
+            if let kept = emptyIllustrationView {
+                illustration = kept
+                illustration.removeFromSuperview()
+            } else {
+                illustration = SetupDrawingView(scene: .welcome, at: SetupDrawingView.held)
+                emptyIllustrationView = illustration
+                // As wide as it may be, up to 220 pt, and as tall as the
+                // drawing's 2:1 box. These stay with the drawing as it moves
+                // between rebuilds, so they are made with it.
+                let wide = illustration.widthAnchor.constraint(equalToConstant: 220)
+                wide.priority = .defaultHigh
+                NSLayoutConstraint.activate([
+                    illustration.widthAnchor.constraint(lessThanOrEqualToConstant: 220), wide,
+                    illustration.heightAnchor.constraint(equalTo: illustration.widthAnchor, multiplier: 0.5),
+                ])
+            }
             stack.addArrangedSubview(illustration)
-            illustration.widthAnchor.constraint(lessThanOrEqualToConstant: 220).isActive = true
         }
         let caption = MacLabel(
             "Devices you pair show up here.",

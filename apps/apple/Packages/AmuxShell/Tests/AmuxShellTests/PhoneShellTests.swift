@@ -1,7 +1,7 @@
 import AmuxAppCore
 import AmuxCore
 import AmuxDesign
-import AmuxMirror
+@testable import AmuxMirror
 import AmuxPhoneScreens
 import AmuxTerminal
 import AmuxValues
@@ -100,6 +100,30 @@ final class PhoneShellTests: XCTestCase {
                 XCTAssertTrue(host.sent.contains(stopIntent), "Stop button did not send \(stopIntent): \(host.sent)")
             }
         }
+    }
+
+    /// The composer's part changes while the chat is on screen: a refused
+    /// sign-in puts its notice up, and clearing it takes the notice down.
+    func testComposerChangesReachAnOpenChat() throws {
+        let mirror = PhoneScreens.phone("chat.conversation")
+        let (chatId, chat) = try firstChat(in: mirror)
+        let signedIn = chat.parts.composer
+        let (_, signedOutChat) = try firstChat(in: PhoneScreens.phone("chat.signed-out"))
+        let signedOut = signedOutChat.parts.composer
+        XCTAssertNotNil(signedOut.signIn)
+        let host = PhoneHost()
+        host.mountNav { doing in
+            ChatScreenController(chat: chat, id: chatId, mirror: mirror, phone: doing, back: {})
+        }
+        XCTAssertFalse(host.hasElement("chat.foot.sign-in"))
+
+        chat.set(.composer(signedOut))
+        host.flush()
+        XCTAssertTrue(host.hasElement("chat.foot.sign-in"), "notice missing: \(host.ids)")
+
+        chat.set(.composer(signedIn))
+        host.flush()
+        XCTAssertFalse(host.hasElement("chat.foot.sign-in"), "notice kept: \(host.ids)")
     }
 
     // MARK: - 4. Chat overview card & settings open + close

@@ -118,7 +118,7 @@ final class CorePhoneChat: IOSFeedContext {
         if fetched.insert(blob.hash).inserted,
            !chat.parts.bytes.contains(where: { $0.key == blob.hash })
         {
-            send(.fetch(blob.hash))
+            report(.fetch(blob.hash))
         }
         return nil
     }
@@ -155,10 +155,19 @@ final class CorePhoneChat: IOSFeedContext {
     var following: Bool { feed.following }
 
     func reading(atNewest: Bool) {
-        send(.reading(newest: atNewest, at: nil))
+        report(.reading(newest: atNewest, at: nil))
     }
 
-    func reachedTop() { send(.older) }
+    func reachedTop() { report(.older) }
+
+    /// Told to the core a turn later, as what the drawing notices (where the
+    /// reader is, a picture that needs its bytes) is noticed while the chat
+    /// is being drawn: the core answers an act with every change it holds,
+    /// which would land in the middle of the drawing and be missed by it.
+    private func report(_ act: FeedAct) {
+        let id = chat.id
+        DispatchQueue.main.async { [phone] in phone.act(.feed(id, act)) }
+    }
 }
 
 extension Activity {

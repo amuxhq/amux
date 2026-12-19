@@ -69,15 +69,9 @@ final class CoreFolderPageController: AmuxViewController {
         _ = files?.parts.finds
         _ = files?.rows
         bridge.sync(from: files, of: of, asked: asked, phone: phone)
-        syncNavigationItem(from: folderController)
+        copyBar(from: folderController)
     }
 
-    private func syncNavigationItem(from child: UIViewController) {
-        navigationItem.title = child.navigationItem.title
-        navigationItem.titleView = child.navigationItem.titleView
-        navigationItem.rightBarButtonItems = child.navigationItem.rightBarButtonItems
-        navigationItem.largeTitleDisplayMode = child.navigationItem.largeTitleDisplayMode
-    }
 }
 
 /// Bridges `FilesMirror` + `PhoneDoing` into `FileScreenController` (an open
@@ -189,10 +183,7 @@ final class CoreFilePageController: AmuxViewController {
         }
 
         if let child = fileController {
-            navigationItem.title = child.navigationItem.title
-            navigationItem.titleView = child.navigationItem.titleView
-            navigationItem.rightBarButtonItems = child.navigationItem.rightBarButtonItems
-            navigationItem.largeTitleDisplayMode = child.navigationItem.largeTitleDisplayMode
+            copyBar(from: child)
         }
     }
 

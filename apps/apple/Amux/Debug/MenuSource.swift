@@ -57,11 +57,29 @@ enum MenuSource {
         return nil
     }
 
+    /// The context-menu interaction the bar gives a bar button with a menu.
+    @MainActor
+    static func interaction(of item: UIBarButtonItem) -> UIContextMenuInteraction? {
+        guard let view = item.value(forKey: "view") as? UIView else { return nil }
+        func interaction(in view: UIView) -> UIContextMenuInteraction? {
+            if let found = view.interactions.lazy.compactMap({ $0 as? UIContextMenuInteraction }).first {
+                return found
+            }
+            return view.subviews.lazy.compactMap(interaction(in:)).first
+        }
+        return interaction(in: view)
+    }
+
     /// Runs an action as the menu would when its row is tapped.
     @MainActor
     static func run(_ action: UIAction, from sender: AnyObject) {
         if let button = sender as? UIButton {
             button.contextMenuInteraction?.dismissMenu()
+        }
+        // A bar button's menu, opened through its interaction, stays open
+        // otherwise, as a row tapped by a finger would not leave it.
+        if let item = sender as? UIBarButtonItem {
+            interaction(of: item)?.dismissMenu()
         }
         let perform = NSSelectorFromString("performWithSender:target:")
         guard action.responds(to: perform) else { return }
@@ -69,8 +87,8 @@ enum MenuSource {
     }
 }
 
-/// The system's dialogs: a confirmation dialog or an alert, which SwiftUI
-/// presents as a `UIAlertController`.
+/// The system's dialogs: a confirmation dialog or an alert, both presented
+/// as a `UIAlertController`.
 enum DialogSource {
     /// The dialog on screen, the one presented last.
     @MainActor

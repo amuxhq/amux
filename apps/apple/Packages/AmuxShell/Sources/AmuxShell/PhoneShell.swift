@@ -780,10 +780,7 @@ private final class CoreChatHostController: AmuxViewController,
         }
         chatController?.view.isHidden = false
         if let child = chatController {
-            navigationItem.title = child.navigationItem.title
-            navigationItem.titleView = child.navigationItem.titleView
-            navigationItem.rightBarButtonItems = child.navigationItem.rightBarButtonItems
-            navigationItem.largeTitleDisplayMode = child.navigationItem.largeTitleDisplayMode
+            copyBar(from: child)
         }
     }
 
@@ -874,10 +871,7 @@ private final class CoreReviewHostController: AmuxViewController {
         }
         reviewController?.view.isHidden = false
         if let child = reviewController {
-            navigationItem.title = child.navigationItem.title
-            navigationItem.titleView = child.navigationItem.titleView
-            navigationItem.rightBarButtonItems = child.navigationItem.rightBarButtonItems
-            navigationItem.largeTitleDisplayMode = child.navigationItem.largeTitleDisplayMode
+            copyBar(from: child)
         }
     }
 }
@@ -932,10 +926,7 @@ private final class CoreTerminalHostController: AmuxViewController {
         }
         terminalController?.view.isHidden = false
         if let child = terminalController {
-            navigationItem.title = child.navigationItem.title
-            navigationItem.titleView = child.navigationItem.titleView
-            navigationItem.rightBarButtonItems = child.navigationItem.rightBarButtonItems
-            navigationItem.largeTitleDisplayMode = child.navigationItem.largeTitleDisplayMode
+            copyBar(from: child)
         }
     }
 }
@@ -984,10 +975,7 @@ private final class CorePageHostController: AmuxViewController {
         }
         pageController?.view.isHidden = false
         if let child = pageController {
-            navigationItem.title = child.navigationItem.title
-            navigationItem.titleView = child.navigationItem.titleView
-            navigationItem.rightBarButtonItems = child.navigationItem.rightBarButtonItems
-            navigationItem.largeTitleDisplayMode = child.navigationItem.largeTitleDisplayMode
+            copyBar(from: child)
         }
     }
 }

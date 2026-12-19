@@ -83,8 +83,8 @@ class MacFeedCell: NSView {
     /// stop or start taking them while the cell's message stands unchanged.
     var takesReplies: () -> Bool = { false }
     /// Set by `configure` when content changed so `ChatFeedView.place()` can
-    /// lay out subviews directly without bubbling `needsLayout` to the root
-    /// SwiftUI `NSHostingView`.
+    /// lay out subviews directly, without marking every ancestor as needing
+    /// layout.
     var contentDirty = false
     nonisolated override var isFlipped: Bool { true }
 
@@ -107,8 +107,7 @@ class MacFeedCell: NSView {
 
     /// Stands at `target`, its subviews laid out if its content changed. A
     /// new size has AppKit lay them out; a move alone does not, so changed
-    /// content is laid out here, without invalidating ancestor
-    /// AppKit/SwiftUI views.
+    /// content is laid out here, without invalidating ancestor views.
     func place(at target: CGRect) {
         let resized = frame.size != target.size
         if frame != target { frame = target }
@@ -179,8 +178,8 @@ extension NSView {
     }
 }
 
+/// A chat message's selectable text, laid out by its own TextKit 2 stack,
 /// whose links open through the chat (`MacFileOpening`) or `Outside`.
-/// with zero SwiftUI hosting and link clicking via `NSWorkspace`.
 @MainActor
 final class MacSelectableTextView: PreviewlessTextView, NativeTableCell {
     private let tkStorage: NSTextStorage
@@ -366,9 +365,10 @@ final class MacSelectableTextView: PreviewlessTextView, NativeTableCell {
     override func setSelectedRanges(
         _ ranges: [NSValue], affinity: NSSelectionAffinity, stillSelecting stillSelectingFlag: Bool
     ) {
-        // Programmatic storage updates on unselected feed cells must not post
-        // NSTextView.didChangeSelectionNotification (which wakes SwiftUI's
-        // PlatformTextFieldCoordinator and forces a full MainScreen transaction).
+        // Programmatic storage updates on unselected feed cells set no
+        // selection: each would post didChangeSelectionNotification and
+        // redraw the selection, and a streaming chat replaces the text of
+        // cells many times a second.
         if suppressingSelection, window?.firstResponder !== self,
            selectedRange().location == 0, selectedRange().length == 0
         {

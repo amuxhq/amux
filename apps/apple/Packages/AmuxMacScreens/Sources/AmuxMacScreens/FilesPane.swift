@@ -605,8 +605,10 @@ final class CrumbPathView: MacView {
         for holder in folderHolders {
             widths.append(ceil(holder.fittingSize.width))
         }
-        widths.append(ceil(nameLabel.intrinsicContentSize.width))
-        widths.append(scopeLabel.stringValue.isEmpty ? 0 : ceil(scopeLabel.intrinsicContentSize.width))
+        // What the words take drawn, with the cell's own margins; a label's
+        // intrinsic width can fall a few points short and cut the name.
+        widths.append(ceil(nameLabel.cell?.cellSize.width ?? 0))
+        widths.append(scopeLabel.stringValue.isEmpty ? 0 : ceil(scopeLabel.cell?.cellSize.width ?? 0))
         return widths
     }
 
@@ -625,18 +627,26 @@ final class CrumbPathView: MacView {
         return (dropped, min(name, name + left), left - Self.gap > 48 ? left - Self.gap : 0)
     }
 
-    override var intrinsicContentSize: NSSize {
-        let widths = partWidths()
+    private var measured: CGFloat = 0
+
+    private func whole(_ widths: [CGFloat]) -> CGFloat {
         let folders = folderHolders.count
         var parts = Array(widths[1..<(folders + 2)])
         if widths[folders + 2] > 0 { parts.append(widths[folders + 2]) }
-        let total = parts.reduce(0, +) + Self.gap * CGFloat(max(0, parts.count - 1))
-        return NSSize(width: total, height: 28)
+        return parts.reduce(0, +) + Self.gap * CGFloat(max(0, parts.count - 1))
+    }
+
+    override var intrinsicContentSize: NSSize {
+        measured = whole(partWidths())
+        return NSSize(width: measured, height: 28)
     }
 
     override func layout() {
         super.layout()
         let widths = partWidths()
+        // The folders measure true only once they are in the window, after
+        // the width was first asked for; asked again, the bar makes room.
+        if whole(widths) != measured { invalidateIntrinsicContentSize() }
         let folders = folderHolders.count
         let fit = fit(widths, in: bounds.width + 0.5)
         let h = bounds.height

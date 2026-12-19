@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check iOS string catalogues against copy rules and flag unreviewed SwiftUI UI copy.
+"""Check iOS string catalogues against copy rules and flag unreviewed UI copy.
 
 Matches Android's UI-scoped approach (apps/android/tools/strings_lint.py):
 
@@ -7,9 +7,9 @@ Matches Android's UI-scoped approach (apps/android/tools/strings_lint.py):
   well-formed JSON with unique keys, English string units, non-empty comments,
   and mechanical punctuation rules from docs/IOS_COPY.md.
 - Scans shipping iOS Swift sources (excluding `Amux/Debug/`, `AmuxTestSupport/`,
-  `AmuxMacScreens/`, and generated files) for user-facing SwiftUI copy calls
-  (`Text("...")`, `Label("...", ...)`, `Button("...", ...)`, `.navigationTitle("...")`,
-  `.accessibilityLabel("...")`, etc.), checking both the literal and any fallback
+  `AmuxMacScreens/`, and generated files) for user-facing copy (`String(localized:)`,
+  `AmuxLabel("...")`, `AmuxButton(..., label: "...")`, alerts and menu items),
+  checking both the literal and any fallback
   word literals inside string interpolations.
 - Ignores pure symbol/interpolation templates with no words (`"%@"`, `"+%@"`, `"⋯"`).
 - Non-copy exemptions in `apps/apple/Tools/noncopy.json` bind to `(file, literal)`
@@ -29,16 +29,9 @@ DEBUG_CATALOGUE = Path(
     "apps/apple/Packages/AmuxTestSupport/Sources/AmuxTestSupport/Resources/DebugCopy.xcstrings")
 EXEMPTIONS = Path("apps/apple/Tools/noncopy.json")
 
-# UI constructors, view modifiers, and explicit localization calls whose
-# copy argument is user-facing copy.
+# UI constructors whose copy argument is user-facing copy.
 UI_CALL_END = re.compile(
-    r"(?:"
-    r"(?<![A-Za-z0-9_.])(?:Text|Label|Button|Toggle|Section|Picker|TextField|SecureField|"
-    r"NavigationLink|ContentUnavailableView|"
-    r"AmuxLabel|FieldRowView|AmuxMenuItem|UIAlertController|UIAlertAction)\s*\("
-    r"|\.(?:navigationTitle|accessibilityLabel|accessibilityHint|accessibilityValue|"
-    r"alert|confirmationDialog)\s*\("
-    r")$"
+    r"(?<![A-Za-z0-9_.])(?:AmuxLabel|FieldRowView|AmuxMenuItem|UIAlertController|UIAlertAction)\s*\($"
 )
 
 
@@ -94,7 +87,7 @@ def _in_ui_first_arg(source: str, start: int) -> bool:
     # Check if the `(` (plus optional `localized:`) matches UI_CALL.
     if re.match(r"^\s*localized\s*:", after_open):
         return bool(re.search(r"(?<![A-Za-z0-9_.])String\s*$", prefix[:open_pos]))
-    # Reject named non-copy labels on the first arg (e.g. `Label(systemImage:)` or `Text(date, format:)`).
+    # Reject named non-copy labels on the first arg (e.g. `AmuxMenuItem(image:)`).
     label = re.match(r"^\s*([A-Za-z_][A-Za-z0-9_]*)\s*:", after_open)
     if label and label.group(1) not in ("verbatim", "title", "text"):
         return False
@@ -114,7 +107,7 @@ def literals(source: str) -> list[Literal]:
     """Read Swift comments, ordinary/raw/multiline strings and interpolation.
 
     Marks each literal with `in_ui=True` when it (or an enclosing interpolated
-    string) is the copy argument of a SwiftUI UI constructor or modifier.
+    string) is the copy argument of a UI constructor or `String(localized:)`.
     """
     found: list[Literal] = []
 

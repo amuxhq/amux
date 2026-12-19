@@ -236,6 +236,9 @@ public final class DeskScreenView: MacView {
             toolsView = nil
             return
         }
+        // A shut tool window is not drawn: bringing its tabs up to date, or
+        // making them for a chat just opened, waits until it opens.
+        guard tools.open else { return }
         if let toolsView {
             toolsView.update(tools: tools, chat: chat, mirror: mirror)
         } else {
@@ -303,12 +306,12 @@ public final class DeskScreenView: MacView {
 
         sidebarEdge.isHidden = !shows
         inspectorEdge.isHidden = !inspecting || columns.wide
-        if columns.wide {
+        // Moving the tool column takes its whole tree out of the window and
+        // back, so it only moves when it is on the wrong side of the chat.
+        let order = workspace.subviews
+        if (order.firstIndex(of: inspectorSlot)! > order.firstIndex(of: detailSlot)!) != columns.wide {
             inspectorSlot.removeFromSuperview()
-            workspace.addSubview(inspectorSlot, positioned: .above, relativeTo: detailSlot)
-        } else if inspectorSlot.superview != nil, workspace.subviews.firstIndex(of: inspectorSlot)! > workspace.subviews.firstIndex(of: detailSlot)! {
-            inspectorSlot.removeFromSuperview()
-            workspace.addSubview(inspectorSlot, positioned: .below, relativeTo: detailSlot)
+            workspace.addSubview(inspectorSlot, positioned: columns.wide ? .above : .below, relativeTo: detailSlot)
         }
 
         let visible: [(NSView, Bool)] = [

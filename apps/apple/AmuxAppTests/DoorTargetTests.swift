@@ -23,8 +23,8 @@ final class DoorTargetTests: XCTestCase {
 
     private var root: UIView { window.rootViewController!.view }
 
-    /// An element the way SwiftUI draws one: not a view of its own, but an
-    /// accessibility element hanging off the view that hosts the screen.
+    /// An element that is not a view of its own: an accessibility element
+    /// hanging off the view that draws it, as drawn text and canvases are.
     @discardableResult
     private func element(_ label: String, _ frame: CGRect, in screen: UIView) -> NSObject {
         let element = UIAccessibilityElement(accessibilityContainer: screen)

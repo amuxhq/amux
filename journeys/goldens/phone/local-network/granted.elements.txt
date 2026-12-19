@@ -1,16 +1,15 @@
-shell |  | hosts | 0,62,402,778
-home |  | signed-out | 0,174,402,617
-hosts |  |  | 0,174,402,617
-hosts.row.<desk> | desk, Nearby | nearby | 16,220,289,68
-hosts.pair.<desk> | Pair desk |  | 315,232,57,44
-hosts.ready |  | 1 | 36,190,96,20
- | Ready to pair |  | 16,180,370,40
- | desk, Nearby |  | 16,220,289,68
- | Pair desk |  | 315,232,57,44
- | Devices |  | 16,126,132,44
+shell |  | hosts | 0,0,402,874
+hosts |  |  | 0,0,402,874
+hosts.row.<desk> | desk, Nearby | nearby | 16,160,289,68
+hosts.pair.<desk> | Pair desk |  | 315,172,57,44
+hosts.ready | Ready to pair | 1 | 16,116,370,34
+Devices |  |  | 0,62,402,54
+ | Devices |  | 168,73,65,23
+Toolbar | Toolbar |  | 0,0,402,874
  | Agents |  | 111,795,94,54
  | Devices |  | 197,795,94,54
  | Agents |  | 111,795,94,54
  | Devices |  | 197,795,94,54
+Toolbar | Toolbar |  | 0,0,402,874
  | Agents |  | 111,795,94,54
  | Devices | selected | 197,795,94,54

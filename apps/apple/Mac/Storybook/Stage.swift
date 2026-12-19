@@ -44,12 +44,23 @@ extension NSWindow {
         view.translatesAutoresizingMaskIntoConstraints = false
         let root = NSView()
         root.addSubview(view)
-        NSLayoutConstraint.activate([
-            view.topAnchor.constraint(equalTo: root.topAnchor),
-            view.leadingAnchor.constraint(equalTo: root.leadingAnchor),
-            view.trailingAnchor.constraint(equalTo: root.trailingAnchor),
-            view.bottomAnchor.constraint(equalTo: root.bottomAnchor),
-        ])
+        if story.window == .sheet, story.size == nil {
+            // A sheet is as big as what it holds, as the app sizes it; here
+            // it stands in the middle of a window of the usual size.
+            NSLayoutConstraint.activate([
+                view.centerXAnchor.constraint(equalTo: root.centerXAnchor),
+                view.centerYAnchor.constraint(equalTo: root.centerYAnchor),
+                view.widthAnchor.constraint(lessThanOrEqualTo: root.widthAnchor),
+                view.heightAnchor.constraint(lessThanOrEqualTo: root.heightAnchor),
+            ])
+        } else {
+            NSLayoutConstraint.activate([
+                view.topAnchor.constraint(equalTo: root.topAnchor),
+                view.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+                view.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+                view.bottomAnchor.constraint(equalTo: root.bottomAnchor),
+            ])
+        }
         contentViewController = nil
         contentView = root
         // The main window's least size is the app's, so the smallest story

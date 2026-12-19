@@ -1478,14 +1478,25 @@ public final class AgentsHomeController: AmuxViewController {
             trailing = btn
         }
 
-        return HStackView(
+        let row = HStackView(
             spacing: 4,
             alignment: .center,
             flipsAtAccessibilitySizes: true,
             accessibilityAlignment: .leading,
             accessibilitySpacing: Space.xs,
-            arrangedSubviews: [prompt, trailing, UIView()]
+            arrangedSubviews: [prompt, trailing]
         )
+        // Sign In follows the question; the row keeps to its words' width.
+        let holder = UIView()
+        holder.translatesAutoresizingMaskIntoConstraints = false
+        holder.addSubview(row)
+        NSLayoutConstraint.activate([
+            row.topAnchor.constraint(equalTo: holder.topAnchor),
+            row.bottomAnchor.constraint(equalTo: holder.bottomAnchor),
+            row.leadingAnchor.constraint(equalTo: holder.leadingAnchor),
+            row.trailingAnchor.constraint(lessThanOrEqualTo: holder.trailingAnchor),
+        ])
+        return holder
     }
 
     // MARK: - Swipe Actions & Context Menu
@@ -1779,6 +1790,10 @@ public final class AgentQuestionCoordinator {
         guard let agents, let question = agents.question else {
             if let sheet = presentedSheet {
                 presentedSheet = nil
+                // The rename field lets go first: taken off screen while it
+                // holds the keyboard, it leaves the keyboard up with nothing
+                // to type into.
+                sheet.view.endEditing(true)
                 sheet.dismiss(animated: false)
             }
             return

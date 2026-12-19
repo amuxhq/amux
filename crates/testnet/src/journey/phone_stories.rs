@@ -590,8 +590,13 @@ fn plan_mode<D: Driver>(journey: &mut D) -> Result<(), String> {
         },
         "plan mode current",
     )?;
-    if drawn.has("chat.settings") {
-        journey.tap("chat.settings.close")?;
+    // A card that closes once a setting is picked can go between reading
+    // the screen and the tap; only a card still open needs closing.
+    if drawn.has("chat.settings")
+        && let Err(error) = journey.tap("chat.settings.close")
+        && journey.elements()?.has("chat.settings")
+    {
+        return Err(error);
     }
     journey.wait(
         |drawn| !drawn.has("chat.settings") && drawn.label("chat.model").contains("Plan"),
@@ -1475,7 +1480,13 @@ fn manage_agent<D: Driver>(journey: &mut D) -> Proved {
     journey.wait_for(&["chat.delete.confirm"])?;
     journey.tap("chat.delete.confirm")?;
     journey.wait(
-        |drawn| !drawn.has("chat") && drawn.has("settled.empty") && !drawn.has(&row),
+        // The chat's bar button outlives the chat while the bar fades it out.
+        |drawn| {
+            !drawn.has("chat")
+                && !drawn.has("chat.more")
+                && drawn.has("settled.empty")
+                && !drawn.has(&row)
+        },
         "the Settled page with nothing on it",
     )?;
     journey.wait_inventory("desk", |agents| listed(agents, &id).is_none(), "deleted")?;

@@ -73,6 +73,9 @@ public final class SetupScreenView: MacView {
         scrollView.hasVerticalScroller = true
         scrollView.autohidesScrollers = true
         scrollView.scrollerStyle = .overlay
+        // The window has no title bar band of its own: the words' 64 points
+        // already clear the traffic lights.
+        scrollView.automaticallyAdjustsContentInsets = false
 
         documentView.translatesAutoresizingMaskIntoConstraints = false
         scrollView.documentView = documentView
@@ -87,9 +90,14 @@ public final class SetupScreenView: MacView {
         documentView.addSubview(wordsColumn)
         let maxWordsWidth = wordsColumn.widthAnchor.constraint(lessThanOrEqualToConstant: 460)
         let fillWordsWidth = wordsColumn.widthAnchor.constraint(equalTo: documentView.widthAnchor, constant: -88)
-        fillWordsWidth.priority = .defaultHigh
+        // Just below the window's own size, so the words fill what the
+        // window has rather than the window shrinking to the words, and
+        // above the labels' wish to keep to their words' width.
+        fillWordsWidth.priority = NSLayoutConstraint.Priority(NSLayoutConstraint.Priority.windowSizeStayPut.rawValue - 1)
 
         NSLayoutConstraint.activate([
+            documentView.topAnchor.constraint(equalTo: scrollView.contentView.topAnchor),
+            documentView.leadingAnchor.constraint(equalTo: scrollView.contentView.leadingAnchor),
             documentView.widthAnchor.constraint(equalTo: scrollView.contentView.widthAnchor),
             wordsColumn.topAnchor.constraint(equalTo: documentView.topAnchor, constant: 64),
             wordsColumn.leadingAnchor.constraint(equalTo: documentView.leadingAnchor, constant: 44),
@@ -576,6 +584,24 @@ private final class SetupDotsView: MacView {
     }
 }
 
+private extension NSView {
+    /// Across `stack` from its leading edge, as wide as the stack up to the
+    /// view's own width cap: the cap stops the view, not the stack, which
+    /// keeps the width of the words around it. The pull to fill sits above
+    /// the words' wish to keep to their width and below the column's own
+    /// pull to fill the window.
+    func spanCapped(_ stack: NSView) {
+        translatesAutoresizingMaskIntoConstraints = false
+        let fill = widthAnchor.constraint(equalTo: stack.widthAnchor)
+        fill.priority = NSLayoutConstraint.Priority(400)
+        NSLayoutConstraint.activate([
+            leadingAnchor.constraint(equalTo: stack.leadingAnchor),
+            trailingAnchor.constraint(lessThanOrEqualTo: stack.trailingAnchor),
+            fill,
+        ])
+    }
+}
+
 @MainActor
 private func makeChoicesBox(arrangedSubviews: [NSView]) -> MacSurfaceView {
     let box = MacSurfaceView(
@@ -1006,7 +1032,7 @@ private final class SetupPairPhoneView: MacView {
             let helpCard = makeHelpCard(pairing)
             stack.setCustomSpacing(20, after: heading)
             stack.addArrangedSubview(helpCard)
-            helpCard.pinHorizontal(to: stack)
+            helpCard.spanCapped(stack)
         } else {
             let codeRow = makeCodeRow(
                 link: pairing.code,
@@ -1247,7 +1273,7 @@ private final class SetupKeepReachableView: MacView {
         let root = MacVStackView(spacing: 18, alignment: .leading, arrangedSubviews: [heading, box])
         addPinnedSubview(root)
         heading.pinHorizontal(to: root)
-        box.pinHorizontal(to: root)
+        box.spanCapped(root)
 
         update(reachable: reachable)
     }
@@ -1343,7 +1369,7 @@ private final class SetupSignInView: MacView {
 
             stack.setCustomSpacing(20, after: heading)
             stack.addArrangedSubview(card)
-            card.pinHorizontal(to: stack)
+            card.spanCapped(stack)
 
             if accept.working {
                 let waiting = WaitingWordsView("Signing in…")
@@ -1411,7 +1437,7 @@ private final class SetupSignInView: MacView {
 
                 stack.setCustomSpacing(20, after: heading)
                 stack.addArrangedSubview(waitBox)
-                waitBox.pinHorizontal(to: stack)
+                waitBox.spanCapped(stack)
             } else {
                 var lastView: NSView = heading
                 if let also = signIn.also {
@@ -1427,7 +1453,7 @@ private final class SetupSignInView: MacView {
                     let box = makeChoicesBox(arrangedSubviews: [cb])
                     stack.setCustomSpacing(20, after: heading)
                     stack.addArrangedSubview(box)
-                    box.pinHorizontal(to: stack)
+                    box.spanCapped(stack)
                     lastView = box
                 } else {
                     let note = MacLabel("Signing in opens your browser.", size: .meta, color: Palette.nsTextTertiary, lines: 0)
@@ -1501,6 +1527,8 @@ private final class SetupRepositoriesView: MacView {
         listHeightConstraint.isActive = true
 
         NSLayoutConstraint.activate([
+            listDoc.topAnchor.constraint(equalTo: listScroll.contentView.topAnchor),
+            listDoc.leadingAnchor.constraint(equalTo: listScroll.contentView.leadingAnchor),
             listDoc.widthAnchor.constraint(equalTo: listScroll.contentView.widthAnchor),
         ])
 
@@ -1524,8 +1552,8 @@ private final class SetupRepositoriesView: MacView {
         addPinnedSubview(root)
 
         heading.pinHorizontal(to: root)
-        listCard.pinHorizontal(to: root)
-        dropTarget.pinHorizontal(to: root)
+        listCard.spanCapped(root)
+        dropTarget.spanCapped(root)
         bringInCheckbox.pinHorizontal(to: root)
 
         update(repositories: repositories, profile: profile)

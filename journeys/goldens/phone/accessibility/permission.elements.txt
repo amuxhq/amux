@@ -1,22 +1,19 @@
-shell |  | agents | 0,62,402,778
-chat |  | decision-claude | 0,116,402,724
-chat.row.prompt | Check the deployment once. |  | 75,75,311,123
-chat.row.command | Wants to run, deploy --check |  | 16,210,370,84
-ask | Wants to run a command | open | 12,308,378,522
-ask.more | More |  | 338,347,44,44
-ask.subject | deploy --check |  | 28,427,346,63
-ask.choice.1 | Always allow Bash In this project, from now on |  | 28,502,346,232
-ask.choice.0 | Allow |  | 28,746,169,68
-ask.deny | Deny… |  | 205,746,169,68
-chat.more | <bar> | 
-chat.header | <bar> | live
+shell |  | agents | 0,0,402,874
+chat |  | decision-claude | 0,0,402,874
+chat.row.prompt | Check the deployment once. |  | 75,-2,311,123
+chat.row.command | Wants to run, deploy --check |  | 16,133,370,84
+ask | Wants to run a command | open | 12,231,378,599
+ | Wants to run a command |  | 62,247,274,91
+ask.more | More |  | 338,271,44,44
+ask.subject | deploy --check |  | 28,351,346,63
+ | deploy --check |  | 42,362,318,41
+ask.choice.1 | Always allow Bash In this project, from now on |  | 28,426,346,232
+ask.choice.0 | Allow |  | 28,671,346,68
+ask.deny | Deny… |  | 28,746,346,68
+_TtC9AmuxShellP33_FDA2910F666DAFBC58C360C84236BDD622CoreChatHost |  |  | 0,62,402,54
+BackButton | Back |  | 16,62,44,44
 chat.title | <bar> | decision-claude
- | Wants to run a command |  | 62,324,223,91
- | More |  | 338,347,44,44
- | deploy --check |  | 26,422,348,73
- | Always allow Bash, In this project, from now on |  | 28,502,346,232
- | Allow |  | 28,746,169,68
- | Deny… |  | 205,746,169,68
- | Check the deployment once. |  | 75,75,311,123
- | Wants to run, deploy --check |  | 16,210,370,84
-BackButton | Agents |  | 16,62,44,44
+chat.header | <bar> | live
+chat.more | <bar> | 
+BackButton |  |  | 16,62,44,44
+Toolbar | Toolbar |  | 0,0,402,874

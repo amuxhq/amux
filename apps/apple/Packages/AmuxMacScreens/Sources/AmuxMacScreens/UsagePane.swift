@@ -201,7 +201,9 @@ private final class AccountRowView: MacView {
             let line = LimitLineView(limit: tightest, now: now)
             line.widthAnchor.constraint(greaterThanOrEqualToConstant: 250).isActive = true
             line.widthAnchor.constraint(lessThanOrEqualToConstant: 340).isActive = true
-            let pref = line.widthAnchor.constraint(equalToConstant: 300)
+            // As wide as it may be where there is room, so the forecast
+            // under the meter keeps to one line.
+            let pref = line.widthAnchor.constraint(equalToConstant: 340)
             pref.priority = .defaultHigh
             pref.isActive = true
             middleView = line

@@ -292,7 +292,7 @@ public final class PairScreenController: AmuxViewController {
         )
         idealContentHeight.priority = .defaultLow
 
-        // Match SwiftUI's 1:2 top-to-bottom spacer ratio so the middle cluster
+        // A 1:2 top-to-bottom spacer ratio, so the middle cluster
         // sits slightly above vertical center when space allows, while scrolling
         // cleanly at accessibility Dynamic Type sizes.
         let spacerRatio = bottomSpacer.heightAnchor.constraint(

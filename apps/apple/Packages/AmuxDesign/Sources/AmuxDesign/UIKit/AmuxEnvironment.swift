@@ -5,8 +5,8 @@ import UIKit
 /// App-wide visual and accessibility environment observed natively by UIKit
 /// views and controllers inside `updateProperties()`.
 ///
-/// Replaces SwiftUI's `EnvironmentValues` for `design`, `photographed`,
-/// `photographedAt`, `reducesMotion`, and `reducesTransparency` so overrides
+/// Holds `design`, `photographed`, `photographedAt`, `reducesMotion` and
+/// `reducesTransparency`, so overrides
 /// (from the driving door or unit tests) and system accessibility changes
 /// invalidate mounted UIKit views automatically.
 @MainActor

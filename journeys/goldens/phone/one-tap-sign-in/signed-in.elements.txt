@@ -1,63 +1,44 @@
-shell |  | you | 0,62,402,778
-home |  | ready | 0,174,402,617
-hosts |  |  | 0,174,402,617
-you |  | ada@example.com | 0,132,402,708
-account.ada@example.com | ada, 1 device | selected | 30,157,342,61
-you.add | Add Account |  | 16,218,370,47
-you.subscription | Pro | Subscribed | 16,308,370,47
-you.signOut | Sign Out |  | 16,356,370,47
-you.remove | Remove from This Phone |  | 16,404,370,47
-you.delete | Delete Account |  | 16,451,370,47
-you.appearance |  | system | 16,541,370,51
-you.appearance.light | Light | not chosen | 207,543,50,47
-you.appearance.dark | Dark | not chosen | 257,543,49,47
-you.appearance.system | System | chosen | 305,543,65,47
-you.shareUsage |  | on | 16,592,370,74
-you.autoReports |  | off | 16,667,370,74
-you.notifications | Notifications | Off | 16,742,370,47
+shell |  | you | 0,0,402,874
+home |  | ready | 0,0,402,874
+ | Get notified |  | 58,198,276,21
+ | When an agent needs you |  | 58,222,276,17
+ | No agents yet |  | 16,339,168,34
+Agents |  |  | 0,62,402,106
+ | Agents |  | 16,118,118,44
+Toolbar | Toolbar |  | 0,0,402,874
+ | Agents |  | 111,795,94,54
+ | Devices |  | 197,795,94,54
+ | Agents |  | 111,795,94,54
+ | Devices |  | 197,795,94,54
+Toolbar | Toolbar |  | 0,0,402,874
+you |  | ada@example.com | 0,62,402,812
+ | Accounts |  | 16,140,370,17
+account.ada@example.com | ada, 1 device | selected | 16,165,370,61
+you.add | Add Account |  | 16,227,370,47
+ | ada |  | 16,292,370,17
+you.subscription | Pro | Subscribed | 16,317,370,47
+you.signOut | Sign Out |  | 16,364,370,47
+you.remove | Remove from This Phone |  | 16,412,370,47
+you.delete | Delete Account |  | 16,459,370,47
+ | This phone |  | 16,524,370,17
+you.appearance |  | system | 16,549,370,51
+ | Appearance |  | 30,564,88,21
+you.appearance.light | Light | not chosen | 207,552,50,44
+you.appearance.dark | Dark | not chosen | 257,552,49,44
+you.appearance.system | System | chosen | 305,552,65,44
+you.shareUsage | Share Usage, Counts and choices. Never your chats, code, or file names. | on | 16,601,370,74
+you.autoReports | Send Automatic Reports, When amux catches its own bug or quits. Never your chats, code, or file names. | off | 16,675,370,74
+you.notifications | Notifications | Off | 16,750,370,47
 you.name | <volatile>
 you.fingerprint | <volatile>
-you.support | Contact Support |  | 16,963,370,47
-you.report | Report a Problem |  | 16,1010,370,47
-you.dump | Export Diagnostics |  | 16,1058,370,47
-you.help.caption |  |  | 16,1113,313,34
-you.close | Close |  | 342,82,40,36
- | New Agent |  | 319,791,62,62
- | Get notified, When an agent needs you, Turn On |  | 16,190,326,60
- | Dismiss |  | 342,190,44,60
- | No agents yet |  | 16,288,168,34
- | Start an agent on a device and it appears here. |  | 16,330,317,20
- | New Agent |  | 16,368,370,44
- | Agents |  | 16,126,118,44
- | Switch account | ada | 20,66,36,36
- | Agents |  | 111,795,94,54
- | Devices |  | 197,795,94,54
- | Agents |  | 111,795,94,54
- | Devices |  | 197,795,94,54
- | ACCOUNTS |  | 18,132,72,17
- | ada, 1 device |  | 30,157,342,61
- | Add Account |  | 16,219,370,47
- | ADA |  | 18,284,27,17
- | Pro, Subscribed |  | 16,309,370,47
- | Sign Out |  | 16,356,370,47
- | Remove from This Phone |  | 16,404,370,47
- | Delete Account |  | 16,451,370,47
- | THIS PHONE |  | 18,516,77,17
- | Appearance |  | 30,556,88,21
- | Light |  | 207,543,50,47
- | Dark |  | 257,543,49,47
- | System |  | 305,543,65,47
- | Share Usage, Counts and choices. Never your chats, code, or file names. | 1 | 30,602,342,56
- | Send Automatic Reports, When amux catches its own bug or quits. Never your chats, code, or file names. | 0 | 30,676,342,56
- | Notifications, Off |  | 16,742,370,47
- | Name, <device> |  | 16,789,370,47
- | Fingerprint, <key> |  | 14,848,344,76
- | HELP |  | 18,938,33,17
- | Contact Support |  | 16,963,370,47
- | Report a Problem |  | 16,1010,370,47
- | Export Diagnostics |  | 16,1058,370,47
- | A report includes a screenshot and this phone’s diagnostic dump. |  | 30,1113,285,34
+ | Help |  | 16,946,370,17
+you.support | Contact Support |  | 16,971,370,47
+you.report | Report a Problem |  | 16,1018,370,47
+you.dump | Export Diagnostics |  | 16,1066,370,47
+you.help.caption | A report includes a screenshot and this phone’s diagnostic dump. |  | 30,1121,342,34
+Settings |  |  | 0,78,402,54
  | Settings |  | 167,89,69,23
- | Close |  | 342,82,40,36
+you.close | Close |  | 346,82,36,36
+Toolbar | Toolbar |  | 0,62,402,812
  | Agents | selected | 111,795,94,54
  | Devices |  | 197,795,94,54

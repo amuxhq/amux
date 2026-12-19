@@ -616,6 +616,7 @@ public final class FileScreenController: AmuxViewController {
         } else {
             navigationItem.rightBarButtonItems = [moreBarButton]
         }
+        barChanged()
     }
 
     private func presentShare(_ shared: SharedFile, barButtonItem: UIBarButtonItem) {

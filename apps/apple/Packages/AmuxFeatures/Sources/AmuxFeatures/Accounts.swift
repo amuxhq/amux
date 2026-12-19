@@ -52,9 +52,11 @@ public final class YouScreenController: AmuxViewController {
     private static let supportURL = URL(string: "https://amux.sh/support")!
     private static let cloudHost = "amux.sh"
 
+    /// Only what the page draws: any change to it builds every row again,
+    /// which loses VoiceOver's place, so nothing the page does not show may
+    /// set it off.
     private struct Snapshot: Equatable {
         let accounts: AccountsView?
-        let offers: PhoneOffers
         let account: AmuxAppCore.AccountView?
         let settings: SettingsPage?
         let appearance: AppearanceView?
@@ -136,7 +138,6 @@ public final class YouScreenController: AmuxViewController {
         let pages = mirror.shared.pages
         let snapshot = Snapshot(
             accounts: pages.accounts,
-            offers: mirror.frame.offers,
             account: pages.account,
             settings: pages.settings,
             appearance: pages.appearance,
@@ -590,15 +591,10 @@ public final class YouScreenController: AmuxViewController {
         toggle.onTintColor = design.accent.uiColor
         toggle.isOn = line.on
         toggle.isEnabled = line.flip.ready != nil
-        toggle.accessibilityIdentifier = id
-        toggle.accessibilityLabel = spoken
-        toggle.accessibilityValue = line.on ? "on" : "off"
         toggle.setContentHuggingPriority(.required, for: .horizontal)
         toggle.setContentCompressionResistancePriority(.required, for: .horizontal)
-        toggle.addAction(UIAction { [weak self, weak toggle] _ in
-            guard let self, let toggle else { return }
-            toggle.accessibilityValue = toggle.isOn ? "on" : "off"
-            self.phone.press(line.flip)
+        toggle.addAction(UIAction { [weak self] _ in
+            self?.phone.press(line.flip)
         }, for: .valueChanged)
 
         let row = HStackView(
@@ -611,7 +607,7 @@ public final class YouScreenController: AmuxViewController {
             arrangedSubviews: [words, toggle]
         )
         row.constrainMinSize(height: 44)
-        return row
+        return SwitchRowView(content: row, toggle: toggle, identifier: id, label: spoken)
     }
 
     private func makeFingerprintRow(_ key: String) -> UIView {

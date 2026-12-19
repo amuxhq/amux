@@ -999,7 +999,14 @@ private final class AskHintedPillButton: MacView {
             insets: NSEdgeInsets(top: 0, left: 12, bottom: 0, right: 12),
             arrangedSubviews: items
         )
-        self.button = MacButton(label: title, help: help, cornerRadius: Radius.control, content: row)
+        // A stack lined up on baselines keeps to its top when it is given
+        // more height than its words, so it sits centred in a holder.
+        let holder = NSView()
+        holder.translatesAutoresizingMaskIntoConstraints = false
+        holder.addSubview(row)
+        row.pinHorizontal(to: holder)
+        row.centerYAnchor.constraint(equalTo: holder.centerYAnchor).isActive = true
+        self.button = MacButton(label: title, help: help, cornerRadius: Radius.control, content: holder)
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
         button.onClick = action

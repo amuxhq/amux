@@ -162,7 +162,8 @@ code and schema languages (data and markup languages report
   with no unsettled redraw scheduling; maps each `TokenKind` to the theme's
   syntax palette (and over diff tints on edit cards).
 - **Apple (`CodeHighlighting.swift`) & Android (`CodeHighlighting.kt`):**
-  `CodeHighlighting.shared` is the SwiftUI environment default on Apple; both
+  On Apple every screen is handed `CodeHighlighting.shared` unless a test
+  hands it another; both
   platforms fetch once off the main thread (or hit the in-memory request
   cache), keep block/patch results by content, and draw. No 50 ms `settled`
   retry polling.

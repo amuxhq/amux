@@ -1,13 +1,14 @@
-shell |  | hosts | 0,62,402,778
-home |  | signed-out | 0,225,402,566
-hosts |  | 1 reachable | 0,225,402,566
-hosts.row.<desk> | desk, macOS · Local | local | 16,231,370,116
-hosts.subtitle |  | 1 reachable | 16,182,370,36
- | desk, macOS · Local |  | 16,231,370,116
- | Devices |  | 16,124,198,66
+shell |  | hosts | 0,0,402,874
+hosts |  | 1 reachable | 0,0,402,874
+hosts.row.<desk> | desk, macOS · Local | local | 16,143,370,116
+Devices |  |  | 0,62,402,54
+ | Devices |  | 163,61,77,26
+ | 1 reachable |  | 160,87,83,19
+Toolbar | Toolbar |  | 0,0,402,874
  | Agents |  | 111,795,94,54
  | Devices |  | 197,795,94,54
  | Agents |  | 111,795,94,54
  | Devices |  | 197,795,94,54
+Toolbar | Toolbar |  | 0,0,402,874
  | Agents |  | 111,795,94,54
  | Devices | selected | 197,795,94,54

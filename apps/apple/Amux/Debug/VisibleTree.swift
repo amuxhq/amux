@@ -29,9 +29,7 @@ enum VisibleTree {
     }
 
     /// The smallest accessibility element on show whose frame holds
-    /// `point`, in window coordinates. SwiftUI does not show an element's
-    /// identifier to the process that drew it, so a control a screen
-    /// declared is found again by where it was drawn.
+    /// `point`, in window coordinates.
     ///
     /// Only what a touch at that point reaches counts: the views on its way
     /// down to the view it lands on, and what that view draws. Retained
@@ -328,12 +326,21 @@ enum VisibleTree {
     @MainActor
     private static func element(
         _ node: NSObject, identifier: String, label: String?, in window: UIWindow
-    ) -> VisibleElement {
-        let frame = if let view = node as? UIView {
-            view.convert(view.bounds, to: window)
+    ) -> VisibleElement? {
+        // Where VoiceOver finds the element, which for a small button
+        // includes the room around it that still takes a thumb. An element
+        // with no place of its own there (a null frame, mid-way through a
+        // change of screen) is a view's own bounds, or not on show at all.
+        let found = node.accessibilityFrame
+        let frame: CGRect
+        if !found.isNull, !found.isInfinite {
+            frame = window.convert(found, from: nil)
+        } else if let view = node as? UIView {
+            frame = view.convert(view.bounds, to: window)
         } else {
-            window.convert(node.accessibilityFrame, from: nil)
+            return nil
         }
+        guard [frame.minX, frame.minY, frame.width, frame.height].allSatisfy(\.isFinite) else { return nil }
         let enabled = if let control = node as? UIControl {
             control.isEnabled
         } else {

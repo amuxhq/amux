@@ -5,12 +5,9 @@ import XCTest
 /// have before anybody can use it without looking at it: a name VoiceOver can
 /// read out, and enough of it to hit.
 ///
-/// It is a UI test rather than something the app asks itself, and it has to
-/// be. SwiftUI builds an accessibility tree only for an attached accessibility
-/// client, and an app is not one from inside its own process: asked from in
-/// there, every control answers with no traits at all and nothing can be told
-/// from a label. XCUITest is that client, so the element kind, the name and
-/// the rectangle read here are the ones VoiceOver and a thumb would get.
+/// It is a UI test rather than something the app asks itself: XCUITest is an
+/// accessibility client, so the element kind, the name and the rectangle read
+/// here are the ones VoiceOver and a thumb would get.
 ///
 /// The pages it audits are live ones, reached the way a person reaches them:
 /// `testnet journey accessibility` serves machines with agents that act, pairs

@@ -1,54 +1,40 @@
-shell |  | you | 0,62,402,778
-home |  | signed-out | 0,225,402,566
-hosts |  |  | 0,225,402,566
-you |  | none | 0,132,402,708
-you.signIn | Sign In |  | 16,178,370,80
-you.signIn.caption |  |  | 16,266,370,226
-you.appearance |  | system | 16,556,370,126
-you.appearance.light | Light | not chosen | 32,612,86,68
-you.appearance.dark | Dark | not chosen | 118,612,84,68
-you.appearance.system | System | chosen | 202,612,120,68
-you.shareUsage |  | on | 16,682,370,178
-you.autoReports |  | off | 16,861,370,261
-you.notifications | Notifications | Off | 16,1122,370,119
+shell |  | you | 0,0,402,874
+home |  | signed-out | 0,0,402,874
+Agents |  |  | 0,62,402,271
+ | Agents |  | 16,124,176,66
+scopeBar |  |  | 16,333,370,36
+ | All |  | 16,333,123,36
+ | Needs you |  | 139,333,123,36
+ | Working |  | 263,333,123,36
+Toolbar | Toolbar |  | 0,0,402,874
+ | Agents |  | 111,795,94,54
+ | Devices |  | 197,795,94,54
+ | Agents |  | 111,795,94,54
+ | Devices |  | 197,795,94,54
+Toolbar | Toolbar |  | 0,0,402,874
+you |  | none | 0,62,402,812
+ | Accounts |  | 16,140,370,38
+you.signIn | Sign In |  | 16,186,370,72
+you.signIn.caption | With an account, this phone can reach your devices through the relay, and a subscription bought on amux.sh carries over. |  | 30,266,342,226
+ | This phone |  | 16,510,370,38
+you.appearance |  | system | 16,556,370,230
+ | Appearance |  | 30,565,192,46
+you.appearance.light | Light | not chosen | 30,619,86,50
+you.appearance.dark | Dark | not chosen | 30,673,84,50
+you.appearance.system | System | chosen | 30,727,120,50
+you.shareUsage | Share Usage, Counts and choices. Never your chats, code, or file names. | on | 16,786,370,214
+you.autoReports | Send Automatic Reports, When amux catches its own bug or quits. Never your chats, code, or file names. | off | 16,1001,370,297
+you.notifications | Notifications | Off | 16,1299,370,119
 you.name | <volatile>
 you.fingerprint | <volatile>
-you.support | Contact Support |  | 16,1658,370,72
-you.report | Report a Problem |  | 16,1731,370,117
-you.dump | Export Diagnostics |  | 16,1848,370,117
-you.help.caption |  |  | 16,1974,365,113
-you.close | Close |  | 342,82,40,36
- | New Agent |  | 319,791,62,62
- | decision-claude, Idle, The deploy check passed., work |  | 0,225,402,200
- | Agents |  | 16,124,176,66
- | Switch account |  | 21,66,33,36
- | All |  | 16,225,123,36
- | Needs you |  | 139,225,123,36
- | Working |  | 262,225,124,36
- | Search |  | 16,225,370,0
- | Agents |  | 111,795,94,54
- | Devices |  | 197,795,94,54
- | Agents |  | 111,795,94,54
- | Devices |  | 197,795,94,54
- | ACCOUNTS |  | 18,132,160,38
- | Sign In |  | 16,178,370,80
- | With an account, this phone can reach your devices through the relay, and a subscription bought on amux.sh carries over. |  | 30,266,342,226
- | THIS PHONE |  | 18,510,172,38
- | Appearance |  | 30,565,192,46
- | Light |  | 32,612,86,68
- | Dark |  | 118,612,84,68
- | System |  | 202,612,120,68
- | Share Usage, Counts and choices. Never your chats, code, or file names. | 1 | 30,691,342,160
- | Send Automatic Reports, When amux catches its own bug or quits. Never your chats, code, or file names. | 0 | 30,870,342,243
- | Notifications, Off |  | 16,1123,370,119
- | Name, <device> |  | 16,1242,370,119
- | Fingerprint, <key> |  | 14,1374,374,224
- | HELP |  | 18,1612,74,38
- | Contact Support |  | 16,1659,370,72
- | Report a Problem |  | 16,1731,370,117
- | Export Diagnostics |  | 16,1849,370,117
- | A report includes a screenshot and this phone’s diagnostic dump. |  | 30,1974,337,113
+ | Help |  | 16,1789,370,38
+you.support | Contact Support |  | 16,1835,370,72
+you.report | Report a Problem |  | 16,1907,370,117
+you.dump | Export Diagnostics |  | 16,2025,370,117
+you.help.caption | A report includes a screenshot and this phone’s diagnostic dump. |  | 30,2150,342,113
+Settings |  |  | 0,78,402,54
  | Settings |  | 161,87,81,26
- | Close |  | 342,82,40,36
+you.close | Close |  | 346,82,36,36
+Toolbar | Toolbar |  | 0,62,402,812
  | Agents | selected | 111,795,94,54
  | Devices |  | 197,795,94,54

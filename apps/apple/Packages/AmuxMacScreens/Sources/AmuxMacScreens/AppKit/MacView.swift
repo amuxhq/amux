@@ -21,7 +21,9 @@ open class MacView: NSView {
         fatalError("init(coder:) is not supported; build views in code")
     }
 
-    open override var isFlipped: Bool { true }
+    // AppKit asks this constantly while it lays out and draws; isolated, each
+    // ask would pay a check that it is on the main actor.
+    nonisolated open override var isFlipped: Bool { true }
 
     /// A press on a window behind another both brings it forward and does
     /// what it was aimed at, as in the system's own sidebars and title bars:

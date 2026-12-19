@@ -25,8 +25,8 @@ enum Metrics {
     static let send: CGFloat = 28
 }
 
-/// Shared observable window environment for pure-AppKit Mac screens, replacing
-/// SwiftUI's `EnvironmentValues.codeSize` and `EnvironmentValues.keys`.
+/// What every screen in a window reads alike: the code size and what takes
+/// key presses.
 @MainActor
 @Observable
 public final class MacEnvironment {
@@ -38,7 +38,7 @@ public final class MacEnvironment {
     public init() {}
 }
 
-/// Pure-AppKit colour palette for the Mac app.
+/// The Mac app's colours.
 enum Palette {
     static let nsFrame = MacPalette.frame
     static let nsContent = MacPalette.content
@@ -299,7 +299,7 @@ final class MacIconView: MacView {
     }
 }
 
-/// Borderless 28×26 icon button for bars (`BarButton` replacement).
+/// Borderless 28×26 icon button for bars.
 final class MacBarButton: MacView {
     private let button: MacButton
     private let iconView: MacIconView
@@ -363,9 +363,8 @@ final class MacBarButton: MacView {
     }
 }
 
-/// The Mac window's pill button (`PillButtonStyle` & `AccentButtonStyle`
-/// replacement): prominent (ink-filled), accent (blue-filled), destructive,
-/// or quiet neutral fill.
+/// The Mac window's pill button: prominent (ink-filled), accent
+/// (blue-filled), destructive, or quiet neutral fill.
 final class MacPillButton: MacView {
     enum Style: Equatable {
         case quiet
@@ -472,7 +471,7 @@ final class MacPillButton: MacView {
     }
 }
 
-/// Top bar across a column inside the panel (`WindowBar` replacement).
+/// Top bar across a column inside the panel.
 final class MacWindowBar: MacView {
     let contentStack: MacHStackView
     private let hairline = MacHairlineView(axis: .horizontal)
@@ -499,7 +498,7 @@ final class MacWindowBar: MacView {
     }
 }
 
-/// Draggable column divider (`ColumnEdge` replacement): 1 pt hairline or
+/// Draggable column divider: 1 pt hairline or
 /// `Metrics.gap`, with an 8 pt hit strip and column-resize cursor.
 final class MacColumnEdge: MacView {
     var getWidth: () -> CGFloat
@@ -556,7 +555,7 @@ final class MacColumnEdge: MacView {
     }
 }
 
-/// Plain hover row in a sidebar (`SidebarAction` replacement).
+/// Plain hover row in a sidebar.
 final class MacSidebarAction: MacView {
     private let button: MacButton
     private let iconView: MacIconView
@@ -626,7 +625,7 @@ final class MacSidebarAction: MacView {
     }
 }
 
-/// Section heading in a sidebar (`SectionTitle` replacement).
+/// Section heading in a sidebar.
 final class MacSectionTitle: MacView {
     private let label: MacLabel
 
@@ -649,7 +648,7 @@ final class MacSectionTitle: MacView {
     }
 }
 
-/// Accent attention dot (`NeedsYouMark` replacement).
+/// Accent attention dot.
 final class MacNeedsYouDot: MacView {
     private let dotSize: CGFloat
 

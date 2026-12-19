@@ -122,13 +122,18 @@ public final class SettingsScreenView: MacView {
         dismissAlert()
     }
 
+    // The window opens with nothing in hand: left to choose, it gives the
+    // focus to its first field, the name, whose words then show selected
+    // and go with the first key pressed. The page itself holds the focus
+    // instead; Tab still reaches the field.
+    public override var acceptsFirstResponder: Bool { true }
+
     public override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        if window != nil {
-            // The window opens with nothing in hand: the name field would
-            // otherwise take the focus and show its words selected.
-            if window?.firstResponder === nameField.currentEditor() {
-                window?.makeFirstResponder(nil)
+        if let window {
+            window.initialFirstResponder = self
+            if window.firstResponder === nameField.currentEditor() {
+                window.makeFirstResponder(self)
             }
             reconcileAlerts()
         } else {

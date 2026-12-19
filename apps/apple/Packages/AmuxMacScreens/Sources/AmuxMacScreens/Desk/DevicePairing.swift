@@ -85,6 +85,8 @@ final class AddDevicePageView: MacView {
         preferredWidth.priority = .defaultHigh
 
         NSLayoutConstraint.activate([
+            documentView.topAnchor.constraint(equalTo: scrollView.contentView.topAnchor),
+            documentView.leadingAnchor.constraint(equalTo: scrollView.contentView.leadingAnchor),
             documentView.widthAnchor.constraint(equalTo: scrollView.contentView.widthAnchor),
             column.topAnchor.constraint(equalTo: documentView.topAnchor),
             column.bottomAnchor.constraint(equalTo: documentView.bottomAnchor),

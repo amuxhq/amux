@@ -452,15 +452,10 @@ public final class NewAgentController: AmuxViewController,
         toggle.translatesAutoresizingMaskIntoConstraints = false
         toggle.onTintColor = design.accent.uiColor
         toggle.isOn = on
-        toggle.accessibilityIdentifier = "new-agent.worktree"
-        toggle.accessibilityLabel = String(
-            localized: "New workspace, A worktree of its own, made from the folder’s repository")
-        toggle.accessibilityValue = on ? "on" : "off"
         toggle.setContentHuggingPriority(.required, for: .horizontal)
         toggle.setContentCompressionResistancePriority(.required, for: .horizontal)
         toggle.addAction(UIAction { [weak self, weak toggle] _ in
             guard let self, let toggle else { return }
-            toggle.accessibilityValue = toggle.isOn ? "on" : "off"
             self.phone.act(.newAgent(profile, .newWorkspace(toggle.isOn)))
         }, for: .valueChanged)
 
@@ -474,7 +469,9 @@ public final class NewAgentController: AmuxViewController,
             arrangedSubviews: [words, toggle]
         )
         row.constrainMinSize(height: 44)
-        return row
+        return SwitchRowView(
+            content: row, toggle: toggle, identifier: "new-agent.worktree",
+            label: String(localized: "New workspace, A worktree of its own, made from the folder’s repository"))
     }
 
     // MARK: - Agent

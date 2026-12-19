@@ -3,8 +3,7 @@ import AmuxWords
 import AppKit
 import QuartzCore
 
-/// Pure-AppKit colour palette matching `Palette` in `Chrome.swift` without any
-/// SwiftUI dependency.
+/// The window's colours as `NSColor`s that follow light and dark.
 enum MacPalette {
     static let frame = dynamic(light: 0xF0F0F1, dark: 0x0E0E0E)
     static let content = dynamic(light: 0xFCFCFC, dark: 0x000000)
@@ -355,9 +354,8 @@ final class MacButton: MacView {
     }
 }
 
-/// Core Animation breathing dot for working agents on Mac, replacing the
-/// 15 Hz SwiftUI `TimelineView` so idle working states consume near-zero main
-/// thread CPU.
+/// The breathing dot of a working agent, animated by Core Animation so a
+/// working agent with nothing arriving costs the main thread nothing.
 final class MacWorkingDot: MacView {
     private let dotLayer = CALayer()
     private let dotSize: CGFloat
@@ -433,8 +431,7 @@ final class MacWorkingDot: MacView {
 
 /// Native AppKit window chrome controller: configures the transparent hidden
 /// title bar, positions the three traffic-light window buttons centered inside
-/// the 48 pt title row, and tracks full-screen transitions — replacing the
-/// SwiftUI `WindowChrome` / `WindowTitle` / `WindowGround` representables.
+/// the 48 pt title row, and tracks full-screen transitions.
 @MainActor
 final class MacWindowChrome {
     private weak var window: NSWindow?

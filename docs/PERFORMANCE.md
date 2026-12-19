@@ -265,8 +265,8 @@ never reach the phone, rather than reporting a number about an idle screen or a 
 | `idle main-thread CPU` | idle | The main thread's share of one core over the same five seconds, the agent on screen working with nothing arriving: what a never-ending animation costs, which neither count sees | 8 % | | ceiling only |
 | `idle home main-thread CPU` | idle | The same on home, after the launch has reconciled and before the conversation opens, the fleet's agents working | 8 % | | ceiling only |
 
-The cold-start budgets are a simulator's: an empty SwiftUI app linking the frameworks this one links draws its first
-frame at about 414 ms on the pinned simulator, so the gate is the floor plus room for the app's own work, and the
+The cold-start budgets are a simulator's: an empty app linking the frameworks this one links (measured as an empty
+SwiftUI app) drew its first frame at about 414 ms on the pinned simulator, so the gate is the floor plus room for the app's own work, and the
 400 ms a phone is asked for stays on the physical-phone checklist in [the iPhone app](IOS.md). The simulator reports
 60 Hz and composites through the Mac's display, so hitch time is display-link missed-frame accounting, a proxy for a
 device's hitch metric. The store read was first measured at about 270 ms on the pinned Mac, of which the node's own
@@ -281,8 +281,8 @@ asked for, which an empty app pays too; the composition itself in 2 ms; then the
 first frame, which is where the app's own time is. The shell builds the tab somebody is looking at, and a tab is
 built when first reached for and kept from then; the home's rows are built as they come near the screen. Those two
 took the shell from about 430 ms to about 230 ms on the pinned Mac, of which the home with forty remembered rows is
-about 80. What is left is a navigation stack, a tab bar and a home being built by SwiftUI for the first time, with
-no one item a profile points at. An Instruments profile of the launch on the pinned Mac puts the main thread's
+about 80. What was left, measured while the screens were drawn by SwiftUI, was a navigation stack, a tab bar and a
+home being built for the first time, with no one item a profile points at. An Instruments profile of the launch on the pinned Mac puts the main thread's
 heavy leaves in the loader (270 ms: symbol comparisons, load-command walks, and 85 ms of dyld_sim re-pointing the
 shared cache's exports at the host, which a device's loader does not do) and in the Swift runtime's conformance and
 metadata work, with no function of ours among them; the budget on the simulator was 650 ms median and 700 worst,
@@ -388,7 +388,7 @@ perf/baselines/phone/<phone>-ios<major>.json      e.g. phone/iphone-14-pro-ios27
 ```
 
 `just ios profile GROUP [TEMPLATE]` records one group's first sample on the phone under Instruments (Time Profiler
-unless named; Power Profiler, Hitches, SwiftUI and System Trace are as useful) into `target/ios/traces/`. On a phone
+unless named; Power Profiler, Hitches and System Trace are as useful) into `target/ios/traces/`. On a phone
 xctrace attaches to the app, so the recording carries its symbols; a launch is recorded by having Instruments launch
 the app itself, the one way a launch's trace is symbolicated, which moves the launch's own marks by about a second.
 
@@ -419,18 +419,19 @@ its baseline as a share. Units, groups and tolerances are the simulator's.
 | `idle main-thread CPU` | `iphone-14-pro` | 8 % | |
 | `idle home main-thread CPU` | `iphone-14-pro` | 8 % | |
 
-On the iPhone 14 Pro (iOS 27.0) the first frame comes about 200 ms after the process starts, against 790 on the
-pinned Mac's simulator: the device's loader does not re-point a shared cache, and most of what remains is UIKit's
-scene and SwiftUI's first render, with dressing the navigation bars (about 15 ms), registering the bundled fonts
-(about 12) and the shell's and home's bodies (about 22) the largest pieces of ours. The node's start is not on the
+On the iPhone 14 Pro (iOS 27.0), measured while the screens were drawn by SwiftUI, the first frame came about 200 ms
+after the process started, against 790 on the pinned Mac's simulator: the device's loader does not re-point a shared
+cache, and most of what remained was UIKit's scene and SwiftUI's first render, with dressing the navigation bars (about
+15 ms), registering the bundled fonts (about 12) and building the shell and the home (about 22) the largest pieces of
+ours. The node's start is not on the
 first frame's path; its first flight to every host leaves 2 ms after it listens, and the app's composition (and so
 the node) is built as the app finishes launching rather than when the root view first asks for it. A working agent's
 marks and the chat's activity line were redrawn by SwiftUI on every display frame, at 120 Hz, re-laying out the
 composer around the line: a working chat with nothing arriving held the main thread near 31% busy, and home with a
 working fleet near 32%. Drawn into a canvas on a clock capped at 60 Hz, with the line's elapsed time on a clock of
 its own that ticks once a second, they halved (about 16.5%), the rest being SwiftUI's per-frame update of a view
-hierarchy with one animation in it. Run by Core Animation from the same curves (the `workingMotion` leaf in
-[the iPhone app](IOS.md)), they leave the main thread at about 2% in a working chat and 4% on home.
+hierarchy with one animation in it. Run by Core Animation from the same curves (`WorkingMotionView`, in
+[the iPhone app](IOS.md#working-motion-is-run-by-core-animation)), they leave the main thread at about 2% in a working chat and 4% on home.
 
 ## The chat benchmarks
 

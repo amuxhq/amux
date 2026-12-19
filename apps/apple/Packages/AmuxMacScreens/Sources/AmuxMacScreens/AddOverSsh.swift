@@ -82,7 +82,9 @@ final class SshGroupView: MacView {
     private let manualRow: NSView
     private var manualField: SshFieldView
     private let manualAddButton = MacPillButton("Add…", style: .quiet)
-    private var lastOfferKeys: [String] = []
+    /// Nil until the rows are first set, so the field row is added even
+    /// when no machine is offered.
+    private var lastOfferKeys: [String]?
     private var offerRows: [SshOfferRowView] = []
 
     init(devices: DevicesView, desk: DeskDoing) {
@@ -547,6 +549,8 @@ final class AddingPageView: MacView {
         preferredWidth.priority = .defaultHigh
 
         NSLayoutConstraint.activate([
+            documentView.topAnchor.constraint(equalTo: scrollView.contentView.topAnchor),
+            documentView.leadingAnchor.constraint(equalTo: scrollView.contentView.leadingAnchor),
             documentView.widthAnchor.constraint(equalTo: scrollView.contentView.widthAnchor),
             column.topAnchor.constraint(equalTo: documentView.topAnchor),
             column.bottomAnchor.constraint(equalTo: documentView.bottomAnchor),

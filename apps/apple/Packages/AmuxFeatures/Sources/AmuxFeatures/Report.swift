@@ -651,7 +651,7 @@ private final class ReportMarkNoteRowView: AmuxView {
         self.hideLabel = AmuxLabel(String(localized: "Hide"), role: .caption, ink: design.inkMuted, design: design)
         self.hideButton = AmuxButton(
             identifier: "report.mark.0.hide",
-            label: String(localized: "Black out Box 1"),
+            label: String(localized: "Black out Box \(1)"),
             style: .control,
             design: design,
             content: hideLabel
@@ -659,7 +659,7 @@ private final class ReportMarkNoteRowView: AmuxView {
         let xIcon = AmuxIconView(.x, size: 17, tint: design.inkFaint.uiColor)
         self.removeButton = AmuxButton(
             identifier: "report.mark.0.remove",
-            label: String(localized: "Remove Box 1"),
+            label: String(localized: "Remove Box \(1)"),
             style: .control,
             design: design,
             content: xIcon

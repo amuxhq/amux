@@ -295,7 +295,6 @@ final class PreviewPaneView: MacView, NSTextFieldDelegate {
             noticeView.isHidden = true
         }
 
-        // Direct WKWebView embedding (zero NSViewRepresentable)
         if let wk = web.webView {
             if mountedWebView !== wk {
                 mountedWebView?.removeFromSuperview()

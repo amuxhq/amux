@@ -18,12 +18,12 @@ _SWIFT = ["//apps/apple:swift"] + [_PACKAGES + package + ":swift" for package in
     "AmuxTestSupport",
 ]]
 
-# What the screens package may import and draw.
+# What the apps' sources may import and draw.
 amux_check(
     name = "feature-lint",
     command = ["sh", "apps/apple/Tools/feature-lint.sh"],
     srcs = ["feature-lint.sh"],
-    deps = [_PACKAGES + "AmuxFeatures:swift"],
+    deps = _SWIFT,
     labels = ["ios-lint"],
 )
 

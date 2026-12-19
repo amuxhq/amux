@@ -351,7 +351,10 @@ def _test(name, env, run_env, labels, timeouts, whole_worker = False, harness = 
         binary = ":" + name + "-binary",
         env = env | run_env,
         harness = harness,
-        labels = labels + (["unsharded"] if shards > 1 else []),
+        # Shards carry any `platform` label; keep the unsharded parent off
+        # `--include platform` so CI runs the parallel shards alone rather than
+        # running the whole binary a second time sequentially.
+        labels = ([l for l in labels if l != "platform"] + ["unsharded"]) if shards > 1 else labels,
         remote_execution = "whole-worker" if whole_worker else None,
         default_target_platform = platform,
         target_compatible_with = compatible,

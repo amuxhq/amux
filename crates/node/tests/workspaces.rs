@@ -231,7 +231,7 @@ async fn a_new_worktree_is_answered_first_marked_as_this_hosts_and_goes_with_its
         .join("shop")
         .join("checkout-fix");
     // The answer is the row, already at its final folder.
-    assert_eq!(Path::new(&agent.folder), expected);
+    assert_eq!(canonical(&agent.folder), expected.canonicalize().unwrap());
     // The answer already names the repository the workspace was made from,
     // before the agent reads its own git facts: no client guesses it from
     // the folder's name, which is the branch's.

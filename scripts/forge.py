@@ -351,7 +351,16 @@ def ci_windows(data_dir: Path, binary_arg: Path | None, cas_gib: int, cores: int
         "--env-file", str(data_dir / "runtime-env"),
     ]
     for key in WINDOWS_PASS_ENV:
-        cmd += ["--pass-env", key]
+        if key in ("TEMP", "TMP") and (val := os.environ.get(key)):
+            # Expand 8.3 short paths (e.g. `RUNNER~1` -> `runneradmin`) so
+            # test tempdirs match canonicalized Windows paths.
+            try:
+                val = str(Path(val).resolve())
+            except OSError:
+                pass
+            cmd += ["--env", f"{key}={val}"]
+        else:
+            cmd += ["--pass-env", key]
     sys.exit(subprocess.call(cmd))
 
 

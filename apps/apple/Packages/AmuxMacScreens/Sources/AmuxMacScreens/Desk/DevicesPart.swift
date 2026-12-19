@@ -4,25 +4,6 @@ import AmuxValues
 import AmuxWords
 import AppKit
 
-/// Optional subview factories for `DevicesSidebarPartView` so pairing cards,
-/// failed-ask lines, and the empty-state illustration can be injected from
-/// sibling AppKit modules.
-public struct DevicesSidebarHooks {
-    public var makePairingAskCard: (@MainActor (_ ask: AskView, _ desk: DeskDoing) -> NSView)?
-    public var makeAskFailedLine: (@MainActor (_ failed: AskFailed, _ desk: DeskDoing) -> NSView)?
-    public var makeEmptyIllustration: (@MainActor () -> NSView)?
-
-    public init(
-        makePairingAskCard: (@MainActor (_ ask: AskView, _ desk: DeskDoing) -> NSView)? = nil,
-        makeAskFailedLine: (@MainActor (_ failed: AskFailed, _ desk: DeskDoing) -> NSView)? = nil,
-        makeEmptyIllustration: (@MainActor () -> NSView)? = nil
-    ) {
-        self.makePairingAskCard = makePairingAskCard
-        self.makeAskFailedLine = makeAskFailedLine
-        self.makeEmptyIllustration = makeEmptyIllustration
-    }
-}
-
 /// The devices beside the middle, while Devices is in front: devices asking
 /// to pair, then the profile's devices as the core places them, this Mac,
 /// the ones it is paired with, the ones ready to pair, and at the foot one
@@ -30,7 +11,6 @@ public struct DevicesSidebarHooks {
 public final class DevicesSidebarPartView: MacView {
     private let mirror: DeskMirror
     private let desk: DeskDoing
-    private let hooks: DevicesSidebarHooks
 
     private let rootStack = MacVStackView(spacing: 0, alignment: .leading)
     private let topBar: MacWindowBar
@@ -57,11 +37,9 @@ public final class DevicesSidebarPartView: MacView {
     public init(
         mirror: DeskMirror,
         desk: DeskDoing,
-        hooks: DevicesSidebarHooks = DevicesSidebarHooks()
     ) {
         self.mirror = mirror
         self.desk = desk
-        self.hooks = hooks
 
         let titleLabel = MacLabel("Devices", size: .row, weight: .medium, color: Palette.nsTextSecondary, lines: 1)
         let barSpacer = NSView()
@@ -209,14 +187,14 @@ public final class DevicesSidebarPartView: MacView {
         var views: [NSView] = []
 
         for ask in around.asks {
-            let card = hooks.makePairingAskCard?(ask, desk) ?? makeFallbackAskCard(ask)
+            let card = PairingAskCardView(ask: ask, desk: desk)
             let wrap = NSView()
             wrap.translatesAutoresizingMaskIntoConstraints = false
             wrap.addPinnedSubview(card, insets: NSEdgeInsets(top: 6, left: 0, bottom: 0, right: 0))
             views.append(wrap)
         }
         for failed in around.failed {
-            let line = hooks.makeAskFailedLine?(failed, desk) ?? makeFallbackFailedLine(failed)
+            let line = AskFailedLineView(failed: failed, desk: desk)
             views.append(line)
         }
 
@@ -344,7 +322,8 @@ public final class DevicesSidebarPartView: MacView {
             alignment: .centerX,
             insets: NSEdgeInsets(top: 22, left: 9, bottom: 0, right: 9)
         )
-        if let illustration = emptyIllustrationView ?? hooks.makeEmptyIllustration?() {
+        do {
+            let illustration = emptyIllustrationView ?? SetupDrawingView(scene: .welcome, at: SetupDrawingView.held)
             emptyIllustrationView = illustration
             illustration.removeFromSuperview()
             stack.addArrangedSubview(illustration)
@@ -361,101 +340,6 @@ public final class DevicesSidebarPartView: MacView {
         return stack
     }
 
-    private func makeFallbackAskCard(_ ask: AskView) -> NSView {
-        let name = PlaceNames.host(ask.name)
-        let card = MacSurfaceView(
-            fill: Palette.nsRaised,
-            border: Palette.nsEdge,
-            borderWidth: 1,
-            cornerRadius: Radius.card
-        )
-        let title = MacLabel("\(name) wants to pair", size: .row, weight: .semibold, color: Palette.nsText, lines: 2)
-        let number = MacLabel(ask.number, size: .heading, weight: .semibold, mono: true, color: Palette.nsText, lines: 1, selectable: true)
-        let yesBtn = MacPillButton("They Match", style: .prominent, small: true)
-        yesBtn.apply(ask.yes, desk: desk)
-        let noBtn = MacPillButton("Not Now", style: .quiet, small: true)
-        noBtn.apply(ask.no, desk: desk)
-        let buttons = MacHStackView(spacing: 6, alignment: .centerY, arrangedSubviews: [yesBtn, noBtn])
-        let stack = MacVStackView(
-            spacing: 10,
-            alignment: .leading,
-            insets: NSEdgeInsets(top: 12, left: 12, bottom: 12, right: 12),
-            arrangedSubviews: [title, number, buttons]
-        )
-        card.addPinnedSubview(stack)
-        return card
-    }
-
-    private func makeFallbackFailedLine(_ failed: AskFailed) -> NSView {
-        let icon = MacIconView(.triangleAlert, size: 12, tint: Palette.nsFailure)
-        let text = MacLabel(
-            PairingWords.ended(failed.why, with: PlaceNames.host(failed.name)),
-            size: .meta, color: Palette.nsTextSecondary, lines: 0, selectable: true
-        )
-        let spacer = NSView()
-        spacer.translatesAutoresizingMaskIntoConstraints = false
-        spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        var views: [NSView] = [icon, text, spacer]
-        if failed.putAway.shown {
-            let dismiss = MacBarButton(symbol: .x, help: failed.putAway.why.map(ChatWords.why) ?? "Dismiss", size: 12, disabled: failed.putAway.ready == nil) { [desk] in
-                desk.press(failed.putAway)
-            }
-            views.append(dismiss)
-        }
-        return MacHStackView(
-            spacing: 8,
-            alignment: .centerY,
-            insets: NSEdgeInsets(top: 6, left: 10, bottom: 6, right: 10),
-            arrangedSubviews: views
-        )
-    }
-}
-
-/// Optional subview and modal sheet factories for `DevicesPartView`, allowing
-/// sibling AppKit views (`DeviceFilesPartView`, `PairingStagePageView`,
-/// `AddingPageView`, `AddDevicePageView`, `UnpairSheetView`,
-/// `AddMachineSheetView`) to be wired cleanly without SwiftUI dependencies.
-public struct DevicesPartHooks {
-    public var makeDeviceFiles: (@MainActor (_ device: DeviceFilesView, _ mirror: DeskMirror, _ desk: DeskDoing) -> NSView)?
-    public var makePairingStage: (@MainActor (_ pairing: PairingView, _ desk: DeskDoing) -> NSView)?
-    public var updatePairingStage: (@MainActor (_ view: NSView, _ pairing: PairingView) -> Void)?
-    public var makeAddingPage: (@MainActor (_ adding: AddingView, _ profile: ByteKey, _ desk: DeskDoing) -> NSView)?
-    public var updateAddingPage: (@MainActor (_ view: NSView, _ adding: AddingView, _ profile: ByteKey) -> Void)?
-    public var makeAddDevicePage: (@MainActor (_ devices: DevicesView, _ desk: DeskDoing) -> NSView)?
-    public var updateAddDevicePage: (@MainActor (_ view: NSView, _ devices: DevicesView) -> Void)?
-    public var makeUnpairSheet: (@MainActor (_ question: UnpairQuestion, _ desk: DeskDoing) -> NSView)?
-    public var updateUnpairSheet: (@MainActor (_ view: NSView, _ question: UnpairQuestion) -> Void)?
-    public var makeAddMachineSheet: (@MainActor (_ choices: AddChoices, _ profile: ByteKey, _ desk: DeskDoing) -> NSView)?
-    public var updateAddMachineSheet: (@MainActor (_ view: NSView, _ choices: AddChoices, _ profile: ByteKey) -> Void)?
-    public var openURL: @MainActor (URL) -> Void
-
-    public init(
-        makeDeviceFiles: (@MainActor (_ device: DeviceFilesView, _ mirror: DeskMirror, _ desk: DeskDoing) -> NSView)? = nil,
-        makePairingStage: (@MainActor (_ pairing: PairingView, _ desk: DeskDoing) -> NSView)? = nil,
-        updatePairingStage: (@MainActor (_ view: NSView, _ pairing: PairingView) -> Void)? = nil,
-        makeAddingPage: (@MainActor (_ adding: AddingView, _ profile: ByteKey, _ desk: DeskDoing) -> NSView)? = nil,
-        updateAddingPage: (@MainActor (_ view: NSView, _ adding: AddingView, _ profile: ByteKey) -> Void)? = nil,
-        makeAddDevicePage: (@MainActor (_ devices: DevicesView, _ desk: DeskDoing) -> NSView)? = nil,
-        updateAddDevicePage: (@MainActor (_ view: NSView, _ devices: DevicesView) -> Void)? = nil,
-        makeUnpairSheet: (@MainActor (_ question: UnpairQuestion, _ desk: DeskDoing) -> NSView)? = nil,
-        updateUnpairSheet: (@MainActor (_ view: NSView, _ question: UnpairQuestion) -> Void)? = nil,
-        makeAddMachineSheet: (@MainActor (_ choices: AddChoices, _ profile: ByteKey, _ desk: DeskDoing) -> NSView)? = nil,
-        updateAddMachineSheet: (@MainActor (_ view: NSView, _ choices: AddChoices, _ profile: ByteKey) -> Void)? = nil,
-        openURL: @escaping @MainActor (URL) -> Void = { NSWorkspace.shared.open($0) }
-    ) {
-        self.makeDeviceFiles = makeDeviceFiles
-        self.makePairingStage = makePairingStage
-        self.updatePairingStage = updatePairingStage
-        self.makeAddingPage = makeAddingPage
-        self.updateAddingPage = updateAddingPage
-        self.makeAddDevicePage = makeAddDevicePage
-        self.updateAddDevicePage = updateAddDevicePage
-        self.makeUnpairSheet = makeUnpairSheet
-        self.updateUnpairSheet = updateUnpairSheet
-        self.makeAddMachineSheet = makeAddMachineSheet
-        self.updateAddMachineSheet = updateAddMachineSheet
-        self.openURL = openURL
-    }
 }
 
 /// The middle of Devices: a pairing while one is on screen, a machine being
@@ -471,14 +355,9 @@ public final class DevicesPartView: MacView {
         case addDevice
     }
 
-    private enum ActiveSheet {
-        case unpair(window: NSWindow, content: NSView)
-        case choosing(window: NSWindow, content: NSView)
-    }
-
     private let mirror: DeskMirror
     private let desk: DeskDoing
-    private let hooks: DevicesPartHooks
+    private let openURL: @MainActor (URL) -> Void
 
     private let rootStack = MacVStackView(spacing: 0, alignment: .leading)
     private let problemLine: ProblemLineView
@@ -486,17 +365,17 @@ public final class DevicesPartView: MacView {
 
     private var currentKind: MiddleKind = .none
     private var currentContentView: NSView?
-    private var activeSheet: ActiveSheet?
+    private let sheets = SheetSlot()
     private var clockTimer: Timer?
 
     public init(
         mirror: DeskMirror,
         desk: DeskDoing,
-        hooks: DevicesPartHooks = DevicesPartHooks()
+        openURL: @escaping @MainActor (URL) -> Void = { NSWorkspace.shared.open($0) }
     ) {
         self.mirror = mirror
         self.desk = desk
-        self.hooks = hooks
+        self.openURL = openURL
         self.problemLine = ProblemLineView(desk: desk)
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
@@ -539,9 +418,10 @@ public final class DevicesPartView: MacView {
             problemLine.isHidden = true
             dismissSheet()
             let kind = MiddleKind.deviceFiles(device.of)
-            if currentKind != kind {
-                let view = hooks.makeDeviceFiles?(device, mirror, desk)
-                mountContent(view, kind: kind)
+            if currentKind == kind, let files = currentContentView as? DeviceFilesPartView {
+                files.update(device: device, mirror: mirror)
+            } else {
+                mountContent(DeviceFilesPartView(device: device, mirror: mirror, desk: desk), kind: kind)
             }
             return
         }
@@ -562,31 +442,31 @@ public final class DevicesPartView: MacView {
 
         let now = Date()
         if let pairing = devices.pairing {
-            if currentKind == .pairing, let existing = currentContentView, let update = hooks.updatePairingStage {
-                update(existing, pairing)
+            if currentKind == .pairing, let existing = currentContentView as? PairingStagePageView {
+                existing.update(pairing: pairing)
             } else {
-                mountContent(hooks.makePairingStage?(pairing, desk), kind: .pairing)
+                mountContent(PairingStagePageView(pairing: pairing, desk: desk), kind: .pairing)
             }
         } else if let adding = devices.adding {
             let kind = MiddleKind.adding(devices.profile)
-            if currentKind == kind, let existing = currentContentView, let update = hooks.updateAddingPage {
-                update(existing, adding, devices.profile)
+            if currentKind == kind, let existing = currentContentView as? AddingPageView {
+                existing.update(adding: adding, profile: devices.profile)
             } else {
-                mountContent(hooks.makeAddingPage?(adding, devices.profile, desk), kind: kind)
+                mountContent(AddingPageView(adding: adding, profile: devices.profile, desk: desk), kind: kind)
             }
         } else if let open = devices.open, let row = devices.rows.first(where: { $0.host == open }) {
             let kind = MiddleKind.host(row.host)
             if currentKind == kind, let hostPage = currentContentView as? HostPageView {
                 hostPage.update(row: row, now: now)
             } else {
-                let hostPage = HostPageView(row: row, now: now, desk: desk, openURL: hooks.openURL)
+                let hostPage = HostPageView(row: row, now: now, desk: desk, openURL: openURL)
                 mountContent(hostPage, kind: kind)
             }
         } else {
-            if currentKind == .addDevice, let existing = currentContentView, let update = hooks.updateAddDevicePage {
-                update(existing, devices)
+            if currentKind == .addDevice, let existing = currentContentView as? AddDevicePageView {
+                existing.update(devices: devices)
             } else {
-                mountContent(hooks.makeAddDevicePage?(devices, desk), kind: .addDevice)
+                mountContent(AddDevicePageView(devices: devices, desk: desk), kind: .addDevice)
             }
         }
 
@@ -603,98 +483,25 @@ public final class DevicesPartView: MacView {
     }
 
     private func reconcileSheets(devices: DevicesView) {
-        guard let hostWindow = window else { return }
-
+        let desk = desk
         if let question = devices.unpair {
-            if case .unpair(_, let content) = activeSheet {
-                if let update = hooks.updateUnpairSheet {
-                    update(content, question)
-                } else if let fresh = hooks.makeUnpairSheet?(question, desk) {
-                    replaceSheetContent(fresh, isUnpair: true)
-                }
-            } else {
-                dismissSheet()
-                if let content = hooks.makeUnpairSheet?(question, desk) {
-                    presentSheet(content, on: hostWindow, isUnpair: true)
-                }
-            }
+            sheets.show(
+                "unpair", on: window,
+                make: { UnpairSheetView(question: question, desk: desk) },
+                update: { $0.update(question: question) })
         } else if let choices = devices.choosing {
-            if case .choosing(_, let content) = activeSheet {
-                if let update = hooks.updateAddMachineSheet {
-                    update(content, choices, devices.profile)
-                } else if let fresh = hooks.makeAddMachineSheet?(choices, devices.profile, desk) {
-                    replaceSheetContent(fresh, isUnpair: false)
-                }
-            } else {
-                dismissSheet()
-                if let content = hooks.makeAddMachineSheet?(choices, devices.profile, desk) {
-                    presentSheet(content, on: hostWindow, isUnpair: false)
-                }
-            }
+            let profile = devices.profile
+            sheets.show(
+                "choosing", on: window,
+                make: { AddMachineSheetView(choices: choices, profile: profile, desk: desk) },
+                update: { $0.update(choices: choices, profile: profile) })
         } else {
-            dismissSheet()
-        }
-    }
-
-    private func presentSheet(_ content: NSView, on hostWindow: NSWindow, isUnpair: Bool) {
-        let root = NSView()
-        root.addPinnedSubview(content)
-        root.layoutSubtreeIfNeeded()
-        let controller = NSViewController()
-        controller.view = root
-        let sheetWindow = NSWindow(contentViewController: controller)
-        sheetWindow.styleMask = [.titled]
-        sheetWindow.titleVisibility = .hidden
-        sheetWindow.titlebarAppearsTransparent = true
-        sheetWindow.isReleasedWhenClosed = false
-        sheetWindow.setContentSize(root.fittingSize)
-        activeSheet = isUnpair
-            ? .unpair(window: sheetWindow, content: content)
-            : .choosing(window: sheetWindow, content: content)
-        hostWindow.beginSheet(sheetWindow) { [weak self] _ in
-            MainActor.assumeIsolated {
-                guard let self else { return }
-                switch self.activeSheet {
-                case .unpair(let w, _) where w === sheetWindow:
-                    self.activeSheet = nil
-                case .choosing(let w, _) where w === sheetWindow:
-                    self.activeSheet = nil
-                default:
-                    break
-                }
-            }
-        }
-    }
-
-    private func replaceSheetContent(_ content: NSView, isUnpair: Bool) {
-        guard let sheet = activeSheet else { return }
-        let root = NSView()
-        root.addPinnedSubview(content)
-        root.layoutSubtreeIfNeeded()
-        switch sheet {
-        case .unpair(let window, _):
-            window.contentView = root
-            window.setContentSize(root.fittingSize)
-            activeSheet = .unpair(window: window, content: content)
-        case .choosing(let window, _):
-            window.contentView = root
-            window.setContentSize(root.fittingSize)
-            activeSheet = .choosing(window: window, content: content)
+            sheets.dismiss()
         }
     }
 
     private func dismissSheet() {
-        guard let sheet = activeSheet else { return }
-        activeSheet = nil
-        let sheetWindow: NSWindow =
-            switch sheet {
-            case .unpair(let w, _), .choosing(let w, _): w
-            }
-        if let parent = sheetWindow.sheetParent {
-            parent.endSheet(sheetWindow)
-        } else {
-            sheetWindow.close()
-        }
+        sheets.dismiss()
     }
 }
 

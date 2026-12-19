@@ -264,7 +264,7 @@ final class FleetRowView: MacView {
     private let cardNameLabel = MacLabel("", size: .row, weight: .medium, color: Palette.nsText, lines: 1)
     private let cardBottomRow = MacHStackView(spacing: 6, alignment: .centerY)
     private let wordsLabel = MacLabel("", size: .meta, color: Palette.nsTextSecondary, lines: 1)
-    private let providerIcon = MacIconView(.agent, size: 12, tint: Palette.nsTextTertiary, brand: true)
+    private let providerIcon = MacIconView(.provider(""), size: 12, tint: Palette.nsTextTertiary, brand: true)
     private let providerTextLabel = MacLabel("", size: .meta, color: Palette.nsTextTertiary, lines: 1)
 
     // Slim layout views

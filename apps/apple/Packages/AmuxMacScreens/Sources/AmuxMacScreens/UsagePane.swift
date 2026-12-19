@@ -281,7 +281,7 @@ private final class AccountLimitsView: MacView {
     private let desk: DeskDoing
 
     private let stack = MacVStackView(spacing: 26, alignment: .leading)
-    private let providerIcon = MacIconView(.agent, size: 14, tint: Palette.nsTextSecondary, brand: true)
+    private let providerIcon = MacIconView(.provider(""), size: 14, tint: Palette.nsTextSecondary, brand: true)
     private let detailLabel = MacLabel("", size: .body, color: Palette.nsTextSecondary, lines: 1, selectable: true)
     private let updatedLabel = MacLabel("", size: .meta, color: Palette.nsTextTertiary, lines: 1)
     private let limitsGroup = MacTitledView("Limits")
@@ -609,19 +609,25 @@ private final class ActivitySectionView: MacView {
                 })
 
             if page.open != nil {
-                agentsList.update(
-                    lines: activity.agents.map { line in
-                        let agent = line.used
-                        return UsedListView.Line(
-                            id: "\(agent.agent.host)/\(agent.agent.agent)",
-                            name: agent.name,
-                            note: UsageWords.place(agent),
-                            used: agent.used,
-                            quiet: agent.deleted,
-                            open: line.open.ready == nil ? nil : { [desk] in desk.press(line.open) },
-                            makeMark: { RepositoryTileView(repository: agent.repository, size: 16, quiet: agent.deleted) }
-                        )
-                    })
+                let desk = desk
+                let lines: [UsedListView.Line] = activity.agents.map { line in
+                    let agent = line.used
+                    let offer = line.open
+                    var open: (@MainActor () -> Void)?
+                    if offer.ready != nil { open = { desk.press(offer) } }
+                    let repository = agent.repository
+                    let deleted = agent.deleted
+                    return UsedListView.Line(
+                        id: "\(agent.agent.host)/\(agent.agent.agent)",
+                        name: agent.name,
+                        note: UsageWords.place(agent),
+                        used: agent.used,
+                        quiet: deleted,
+                        open: open,
+                        makeMark: { RepositoryTileView(repository: repository, size: 16, quiet: deleted) }
+                    )
+                }
+                agentsList.update(lines: lines)
             } else {
                 agentsList.update(lines: [])
             }

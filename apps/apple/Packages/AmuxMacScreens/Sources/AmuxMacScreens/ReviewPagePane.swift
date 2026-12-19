@@ -20,7 +20,7 @@ final class ReviewPagePaneView: MacView {
 
     private var chat: ChatMirror
     private var wide: Bool
-    private var menu: MenuView
+    private var deskMenu: MenuView
     private var keysWanted: KeysWanted?
     private let desk: DeskDoing
 
@@ -90,7 +90,7 @@ final class ReviewPagePaneView: MacView {
     init(chat: ChatMirror, wide: Bool, menu: MenuView, keysWanted: KeysWanted?, desk: DeskDoing) {
         self.chat = chat
         self.wide = wide
-        self.menu = menu
+        self.deskMenu = menu
         self.keysWanted = keysWanted
         self.desk = desk
 
@@ -131,7 +131,7 @@ final class ReviewPagePaneView: MacView {
         let chatChanged = self.chat.id != chat.id
         self.chat = chat
         self.wide = wide
-        self.menu = menu
+        self.deskMenu = menu
         self.keysWanted = keysWanted
         if chatChanged {
             kept.feed.removeFromSuperview()
@@ -635,10 +635,10 @@ final class ReviewPagePaneView: MacView {
 
     private func buildMoreMenu() -> NSMenu {
         let nsMenu = NSMenu()
-        if let item = desk.menuItem("Next Change", offer: menu.nextChange) { nsMenu.addItem(item) }
-        if let item = desk.menuItem("Previous Change", offer: menu.previousChange) { nsMenu.addItem(item) }
-        if let item = desk.menuItem("Next File", offer: menu.nextFile) { nsMenu.addItem(item) }
-        if let item = desk.menuItem("Previous File", offer: menu.previousFile) { nsMenu.addItem(item) }
+        if let item = desk.menuItem("Next Change", offer: deskMenu.nextChange) { nsMenu.addItem(item) }
+        if let item = desk.menuItem("Previous Change", offer: deskMenu.previousChange) { nsMenu.addItem(item) }
+        if let item = desk.menuItem("Next File", offer: deskMenu.nextFile) { nsMenu.addItem(item) }
+        if let item = desk.menuItem("Previous File", offer: deskMenu.previousFile) { nsMenu.addItem(item) }
         nsMenu.addItem(.separator())
         if let shown = currentShown, let item = desk.menuItem("Discard Drafts…", offer: shown.discard) {
             nsMenu.addItem(item)

@@ -487,7 +487,7 @@ extension NSTextField {
 /// Lightweight tinted template icon drawn directly in `draw(_:)` without
 /// `NSImageView`'s internal subview and gesture-recognizer overhead.
 @MainActor
-private final class MacIconView: NSView {
+private final class FeedIconView: NSView {
     private var iconName: AmuxIcon?
     private var iconSize: CGFloat = 14
     private var image: NSImage?
@@ -1358,7 +1358,7 @@ final class MacFoldLineCell: MacFeedCell {
     private static let lineHeight: CGFloat = 10 + GridLine.line + 10 + 1 + 14
 
     private let wordsLabel = makeLabel(font: MacFeedTypography.proseFont, color: Palette.nsTextSecondary)
-    private let chevronView = MacIconView()
+    private let chevronView = FeedIconView()
     private var spinner: NSProgressIndicator?
     private let stateLabel = makeLabel(font: MacFeedTypography.metaFont, color: Palette.nsTextTertiary)
     private let rule = MacColorView(color: Palette.nsLine)
@@ -1885,10 +1885,10 @@ struct MacGridLineSpec {
 /// One native AppKit grid line (glyph + header line + optional note/quote/tail/detail).
 @MainActor
 final class MacGridLineView: NSView {
-    private let glyphView = MacIconView()
+    private let glyphView = FeedIconView()
     private var workingDot: MacWorkingDotView?
     private let headerLabel = makeLabel(font: MacFeedTypography.stepFont, color: Palette.nsTextSecondary)
-    private let chevronView = MacIconView()
+    private let chevronView = FeedIconView()
     private var noteLabel: NSTextField?
     private var quoteLabel: NSTextField?
     private var detailWell: MacWellView?

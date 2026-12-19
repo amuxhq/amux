@@ -1,4 +1,5 @@
 import AmuxAppCore
+import AmuxMirror
 import AmuxPreview
 import AmuxValues
 import AmuxWords

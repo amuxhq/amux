@@ -1,5 +1,6 @@
 import AmuxAppCore
 import AmuxValues
+import AmuxWords
 import AppKit
 import QuartzCore
 

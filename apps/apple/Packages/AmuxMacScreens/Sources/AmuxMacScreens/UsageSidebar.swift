@@ -124,7 +124,7 @@ final class ProviderTileView: MacView {
 
     init(provider: String, name: String, size: CGFloat = 28) {
         self.tileSize = size
-        self.iconView = MacIconView(.agent, size: size * 0.57, tint: Palette.nsTextSecondary, brand: true, optical: false)
+        self.iconView = MacIconView(.provider(""), size: size * 0.57, tint: Palette.nsTextSecondary, brand: true, optical: false)
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
         constrainSize(width: size, height: size)

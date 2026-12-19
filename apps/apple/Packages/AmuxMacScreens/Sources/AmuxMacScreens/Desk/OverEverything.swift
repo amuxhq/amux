@@ -2,50 +2,94 @@ import AmuxAppCore
 import AmuxMirror
 import AmuxValues
 import AmuxWords
-import SwiftUI
+import AppKit
 
 /// What stands over the whole window wherever the person is: a crash to
 /// say what becomes of, a report being written, a sign-in that went wrong,
 /// something done to an agent that did not take, and an agent that was not
 /// started while the person was elsewhere.
-public struct OverEverything: ViewModifier {
-    let pages: Parts<Pages>
-    /// The window's frame, which says of an agent that was not started.
-    let frame: Parts<DeskFrame>
-    @Environment(\.desk) private var desk
+///
+/// It lies over the window and takes the pointer only on the banner; the
+/// alert and the report are sheets on the window.
+final class OverEverythingView: MacView {
+    private let mirror: DeskMirror
+    private let desk: DeskDoing
+    private let alerts = AlertSlot()
+    private let sheets = SheetSlot()
+    private let banner: NotMadeBannerView
 
-    public init(pages: Parts<Pages>, frame: Parts<DeskFrame>) {
-        self.pages = pages
-        self.frame = frame
+    init(mirror: DeskMirror, desk: DeskDoing) {
+        self.mirror = mirror
+        self.desk = desk
+        self.banner = NotMadeBannerView(desk: desk)
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+        addSubview(banner)
+        NSLayoutConstraint.activate([
+            banner.centerXAnchor.constraint(equalTo: centerXAnchor),
+            banner.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -16),
+            banner.leadingAnchor.constraint(greaterThanOrEqualTo: leadingAnchor, constant: 16),
+            banner.widthAnchor.constraint(lessThanOrEqualToConstant: 520),
+        ])
+        let wide = banner.widthAnchor.constraint(equalToConstant: 520)
+        wide.priority = .defaultHigh
+        wide.isActive = true
+        banner.isHidden = true
     }
 
-    public func body(content: Content) -> some View {
-        let notice = OverNotice.first(pages)
-        let report = pages.report
-        content
-            .overlay(alignment: .bottom) {
-                if let notMade = frame.notMade {
-                    NotMadeBanner(notMade: notMade.notMade, open: frame.menu.newAgent, putAway: notMade.putAway)
-                        .padding(16)
-                        .transition(.move(edge: .bottom).combined(with: .opacity))
-                }
-            }
-            .alert(
-                notice?.title ?? "", isPresented: desk.shown(notice != nil, putAway: notice?.putAway),
-                presenting: notice
-            ) { notice in
-                notice.buttons(desk)
-            } message: { notice in
-                Text(notice.message)
-            }
-            .sheet(isPresented: desk.shown(report != nil, putAway: report?.putAway)) {
-                if let report { ReportSheet(report: report) }
-            }
+    isolated deinit {
+        alerts.dismiss()
+        sheets.dismiss()
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        guard !banner.isHidden else { return nil }
+        let local = convert(point, from: superview)
+        return banner.frame.contains(local) ? super.hitTest(point) : nil
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window == nil {
+            alerts.dismiss()
+            sheets.dismiss()
+        } else {
+            setNeedsUpdateProperties()
+        }
+    }
+
+    override func updateProperties() {
+        super.updateProperties()
+        let pages = mirror.shared.pages
+        let frame = mirror.frame
+        if let notMade = frame.notMade {
+            banner.update(notMade: notMade.notMade, open: frame.menu.newAgent, putAway: notMade.putAway)
+            banner.isHidden = false
+        } else {
+            banner.isHidden = true
+        }
+
+        if let notice = OverNotice.first(pages) {
+            alerts.show(
+                notice.key, on: window, title: notice.title, message: notice.message, buttons: notice.buttons(desk))
+        } else {
+            alerts.dismiss()
+        }
+
+        if let report = pages.report {
+            let desk = desk
+            sheets.show(
+                "report", on: window,
+                make: { ReportSheetView(report: report, desk: desk) },
+                update: { $0.update(report: report) })
+        } else {
+            sheets.dismiss()
+        }
     }
 }
 
 /// One thing to say over the window at a time, the most pressing first.
-private enum OverNotice: Identifiable {
+private enum OverNotice {
     case crashes(CrashesView)
     case signInEnd(SignInEnd)
     case accountProblem(AccountProblem)
@@ -68,7 +112,10 @@ private enum OverNotice: Identifiable {
         return nil
     }
 
-    var id: String {
+    /// Tells one question from the next, so a new one is asked afresh.
+    var key: String { "\(kind)|\(title)|\(message)" }
+
+    private var kind: String {
         switch self {
         case .crashes: "crashes"
         case .signInEnd: "end"
@@ -124,26 +171,34 @@ private enum OverNotice: Identifiable {
         }
     }
 
-    @ViewBuilder @MainActor func buttons(_ desk: DeskDoing) -> some View {
+    @MainActor func buttons(_ desk: DeskDoing) -> [AlertSlot.Button] {
         switch self {
         case .crashes(.maySend(_, let send, let always, let dontSend)):
-            Button(CrashWords.send) { desk.press(send) }
-            Button(CrashWords.alwaysSend) { desk.press(always) }
-            Button(CrashWords.dontSend, role: .cancel) { desk.press(dontSend) }
+            [
+                .init(title: CrashWords.send) { desk.press(send) },
+                .init(title: CrashWords.alwaysSend) { desk.press(always) },
+                .init(title: CrashWords.dontSend, role: .cancel) { desk.press(dontSend) },
+            ]
         case .crashes(.notSent(_, let tryAgain, let dontSend)):
-            Button(CrashWords.tryAgain) { desk.press(tryAgain) }
-            Button(CrashWords.cancel, role: .cancel) { desk.press(dontSend) }
+            [
+                .init(title: CrashWords.tryAgain) { desk.press(tryAgain) },
+                .init(title: CrashWords.cancel, role: .cancel) { desk.press(dontSend) },
+            ]
         case .signInEnd(.failed(_, let tryAgain, let putAway)):
-            if tryAgain.shown { Button("Try Again") { desk.press(tryAgain) } }
-            Button("OK", role: .cancel) { desk.press(putAway) }
+            (tryAgain.shown ? [.init(title: "Try Again") { desk.press(tryAgain) }] : [])
+                + [.init(title: "OK", role: .cancel) { desk.press(putAway) }]
         case .signInEnd(.somebodyElse(_, let came, let keep, let letGo)):
-            Button("Keep \(came)") { desk.press(keep) }
-            Button("Let It Go", role: .cancel) { desk.press(letGo) }
+            [
+                .init(title: "Keep \(came)") { desk.press(keep) },
+                .init(title: "Let It Go", role: .cancel) { desk.press(letGo) },
+            ]
         case .mayOffer(let device, _, let make, let notNow):
-            Button("Sign In \(device)") { desk.press(make) }
-            Button("Not Now", role: .cancel) { desk.press(notNow) }
+            [
+                .init(title: "Sign In \(device)") { desk.press(make) },
+                .init(title: "Not Now", role: .cancel) { desk.press(notNow) },
+            ]
         case .accountProblem, .notOffered, .trouble:
-            Button("OK", role: .cancel) { desk.press(putAway) }
+            [.init(title: "OK", role: .cancel) { [putAway] in desk.press(putAway) }]
         }
     }
 }
@@ -162,35 +217,54 @@ extension ReportView {
 /// An agent that was not started while the person was elsewhere: how its
 /// message begins and why, and the way back to the New Agent page, where
 /// what was written waits.
-private struct NotMadeBanner: View {
-    let notMade: NotMade
-    let open: DeskOffer
-    let putAway: DeskOffer
+private final class NotMadeBannerView: MacSurfaceView {
+    private let desk: DeskDoing
+    private let title = MacLabel("", size: .body, weight: .medium, lines: 1)
+    private let why = MacLabel("", size: .meta, color: Palette.nsTextSecondary, lines: 0)
+    private let openButton = MacPillButton("Open New Agent", small: true)
+    private let closeButton: MacButton
+    private var open: DeskOffer = .hidden
+    private var putAway: DeskOffer = .hidden
 
-    var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Icon(.triangleAlert, size: 14).foregroundStyle(Palette.failure)
-            VStack(alignment: .leading, spacing: 2) {
-                Text("“\(notMade.begins)…” wasn’t started").font(.ui(.body, weight: .medium)).lineLimit(1)
-                Text(NoticeWords.notStarted(notMade.why))
-                    .font(.ui(.meta))
-                    .foregroundStyle(Palette.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Spacer(minLength: 8)
-            if notMade.onPage {
-                DeskButton("Open New Agent", open).buttonStyle(PillButtonStyle(small: true))
-            }
-            DeskButton(putAway) { Icon(.x, size: 12) }
-                .buttonStyle(.plain)
-                .foregroundStyle(Palette.textTertiary)
-                .help("Dismiss")
+    init(desk: DeskDoing) {
+        self.desk = desk
+        let x = MacIconView(.x, size: 12, tint: Palette.nsTextTertiary)
+        let xBox = NSView()
+        xBox.translatesAutoresizingMaskIntoConstraints = false
+        xBox.constrainSize(width: 20, height: 20)
+        xBox.addSubview(x)
+        x.center(in: xBox)
+        closeButton = MacButton(label: "Dismiss", help: "Dismiss", content: xBox)
+        closeButton.hoverFill = nil
+        closeButton.pressedFill = nil
+        super.init(fill: Palette.nsRaised, border: Palette.nsLine, borderWidth: 1, cornerRadius: Radius.card)
+        Elevation.raised.apply(to: layer)
+
+        let alert = MacIconView(.triangleAlert, size: 14, tint: Palette.nsFailure)
+        let words = MacVStackView(spacing: 2, alignment: .leading, arrangedSubviews: [title, why])
+        words.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        let row = MacHStackView(
+            spacing: 10, alignment: .top,
+            insets: NSEdgeInsets(top: 11, left: 14, bottom: 11, right: 14),
+            arrangedSubviews: [alert, words, openButton, closeButton])
+        row.setCustomSpacing(8, after: words)
+        addPinnedSubview(row)
+
+        openButton.onClick = { [weak self] in
+            guard let self else { return }
+            self.desk.press(self.open)
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 11)
-        .frame(maxWidth: 520)
-        .background(RoundedRectangle(cornerRadius: Radius.card, style: .continuous).fill(Palette.raised))
-        .overlay(RoundedRectangle(cornerRadius: Radius.card, style: .continuous).strokeBorder(Palette.line))
-        .elevation(.raised)
+        closeButton.onClick = { [weak self] in
+            guard let self else { return }
+            self.desk.press(self.putAway)
+        }
+    }
+
+    func update(notMade: NotMade, open: DeskOffer, putAway: DeskOffer) {
+        self.open = open
+        self.putAway = putAway
+        title.stringValue = "“\(notMade.begins)…” wasn’t started"
+        why.stringValue = NoticeWords.notStarted(notMade.why)
+        openButton.isHidden = !notMade.onPage
     }
 }

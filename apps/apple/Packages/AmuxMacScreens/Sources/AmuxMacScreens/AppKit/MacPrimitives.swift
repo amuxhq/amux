@@ -124,7 +124,7 @@ final class MacLabel: NSTextField {
 
 /// Rounded, layer-backed surface with optional border and elevation shadow,
 /// auto-refreshing `CGColor`s on appearance changes.
-final class MacSurfaceView: MacView {
+class MacSurfaceView: MacView {
     var fillColor: NSColor? {
         didSet { applyAppearance() }
     }
@@ -502,7 +502,7 @@ final class MacWindowChrome {
 
 /// Frame backdrop view: drags the window on press and performs the System
 /// Settings double-click title bar action (zoom / minimize / none).
-final class MacWindowGroundView: MacView {
+class MacWindowGroundView: MacView {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     override func mouseDown(with event: NSEvent) {

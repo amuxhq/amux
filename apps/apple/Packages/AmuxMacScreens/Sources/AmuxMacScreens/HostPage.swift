@@ -398,7 +398,7 @@ final class MacTitledView: MacView {
 /// A command to run on another device, and a way to take it there.
 final class MacCommandView: MacView {
     private let well = MacSurfaceView(fill: Palette.nsWell, cornerRadius: Radius.well)
-    private let label = MacLabel("", size: .callout, mono: true, color: Palette.nsText, lines: 1, selectable: true)
+    private let label = MacLabel("", size: .callout, mono: true, color: Palette.nsText, lines: 0, selectable: true)
     private let copyButton: MacCopyButton
 
     init(_ words: String) {

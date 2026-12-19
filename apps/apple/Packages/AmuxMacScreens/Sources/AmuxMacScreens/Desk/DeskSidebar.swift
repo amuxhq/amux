@@ -9,17 +9,12 @@ import AppKit
 /// the settled ones and back. The list takes the arrow keys, and the core
 /// opens the chat each comes to.
 public final class DeskSidebarView: MacView {
-    public typealias SetupOfferFactory = @MainActor (_ mirror: DeskMirror, _ desk: DeskDoing) -> (
-        view: NSView, setPictured: @MainActor (Bool) -> Void
-    )
-
     /// The shortest sidebar whose offer keeps its picture: under this it
     /// would leave the list two agents.
     private static let pictured: CGFloat = 560
 
     private let mirror: DeskMirror
     private let desk: DeskDoing
-    private var setSetupOfferPictured: (@MainActor (Bool) -> Void)?
 
     // Root states
     private let loadingSpinner = NSProgressIndicator()
@@ -42,14 +37,14 @@ public final class DeskSidebarView: MacView {
     private let scrollView = NSScrollView()
     private let listDocView = MacView()
     private let listStack = MacVStackView(spacing: 2, alignment: .leading)
-    private var listedRowViews: [ByteKey: FleetRowView] = [:]
+    private var listedRowViews: [AgentKey: FleetRowView] = [:]
     private let listEmptySpinner = NSProgressIndicator()
     private let emptyContainer = MacVStackView(spacing: 12, alignment: .centerX)
     private let placesToCome = PlacesToComeView()
     private let emptyLabel = MacLabel("", size: .meta, color: Palette.nsTextTertiary, lines: 0, alignment: .center)
 
     // Setup offer slot
-    private let setupOfferContainer = NSView()
+    private let setupOffer: SetupOfferCardView
 
     // Working section
     private let workingSection = MacVStackView(spacing: 0, alignment: .leading)
@@ -60,7 +55,7 @@ public final class DeskSidebarView: MacView {
     private let workingDocView = MacView()
     private let workingStack = MacVStackView(spacing: 2, alignment: .leading)
     private var workingScrollHeightConstraint: NSLayoutConstraint?
-    private var workingRowViews: [ByteKey: FleetRowView] = [:]
+    private var workingRowViews: [AgentKey: FleetRowView] = [:]
     private var lastWorkingCount = 0
 
     // Foot row
@@ -72,14 +67,13 @@ public final class DeskSidebarView: MacView {
     private var currentNewAgentOffer: DeskOffer = .hidden
     private var currentWorkingFoldOffer: Offer = .hidden
     private var currentFootOffer: DeskOffer = .hidden
-    private var lastLit: ByteKey?
+    private var lastLit: AgentKey?
     private var lastPictured: Bool?
     private var ageTimer: Timer?
 
     public init(
         mirror: DeskMirror,
-        desk: DeskDoing,
-        setupOffer: SetupOfferFactory? = nil
+        desk: DeskDoing
     ) {
         self.mirror = mirror
         self.desk = desk
@@ -111,11 +105,12 @@ public final class DeskSidebarView: MacView {
         self.newAgentRow = NewAgentRowView(waiting: nil, selected: false) {}
         self.workingHeading = WorkingHeadingView(count: 0, open: false) {}
         self.footRow = FootRowView(title: "Settled", count: 0, back: false) {}
+        self.setupOffer = SetupOfferCardView(mirror: mirror, desk: desk)
 
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
 
-        setupViews(setupOffer: setupOffer)
+        setupViews()
     }
 
     isolated deinit {
@@ -164,7 +159,7 @@ public final class DeskSidebarView: MacView {
         let showPicture = bounds.height >= Self.pictured
         if showPicture != lastPictured {
             lastPictured = showPicture
-            setSetupOfferPictured?(showPicture)
+            setupOffer.pictured = showPicture
         }
         updateWorkingScrollHeight()
     }
@@ -195,7 +190,7 @@ public final class DeskSidebarView: MacView {
         }
     }
 
-    private func setupViews(setupOffer: SetupOfferFactory?) {
+    private func setupViews() {
         loadingSpinner.translatesAutoresizingMaskIntoConstraints = false
         loadingSpinner.style = .spinning
         loadingSpinner.controlSize = .small
@@ -242,14 +237,6 @@ public final class DeskSidebarView: MacView {
         ])
 
         // Setup offer slot
-        setupOfferContainer.translatesAutoresizingMaskIntoConstraints = false
-        if let setupOffer {
-            let built = setupOffer(mirror, desk)
-            setupOfferContainer.addPinnedSubview(built.view)
-            setSetupOfferPictured = built.setPictured
-        } else {
-            setupOfferContainer.isHidden = true
-        }
 
         // Working section
         workingHeadingContainer.translatesAutoresizingMaskIntoConstraints = false
@@ -285,8 +272,8 @@ public final class DeskSidebarView: MacView {
         newAgentContainer.widthAnchor.constraint(equalTo: mainStack.widthAnchor).isActive = true
         mainStack.addArrangedSubview(middleContainer)
         middleContainer.widthAnchor.constraint(equalTo: mainStack.widthAnchor).isActive = true
-        mainStack.addArrangedSubview(setupOfferContainer)
-        setupOfferContainer.widthAnchor.constraint(equalTo: mainStack.widthAnchor).isActive = true
+        mainStack.addArrangedSubview(setupOffer)
+        setupOffer.widthAnchor.constraint(equalTo: mainStack.widthAnchor).isActive = true
         mainStack.addArrangedSubview(workingSection)
         workingSection.widthAnchor.constraint(equalTo: mainStack.widthAnchor).isActive = true
         mainStack.addArrangedSubview(footRow)
@@ -492,7 +479,7 @@ public final class DeskSidebarView: MacView {
     private func reconcileRows(
         _ rows: [AgentRow],
         into stack: MacVStackView,
-        cache: inout [ByteKey: FleetRowView],
+        cache: inout [AgentKey: FleetRowView],
         shape: FleetRowView.Shape,
         side: SidebarView,
         now: Date

@@ -71,61 +71,6 @@ final class MacTitledGroupView: MacView {
     }
 }
 
-/// A command to run on another device, and a copy button beside it.
-final class MacCommandView: MacView {
-    private let pill = MacSurfaceView(fill: Palette.nsWell, cornerRadius: Radius.well)
-    private let label: MacLabel
-    private let copyButton: MacButton
-    private let copyIcon = MacIconView(.copy, size: 14, tint: Palette.nsTextSecondary, optical: false)
-    private var words: String
-    private var resetTask: Task<Void, Never>?
-
-    init(_ words: String) {
-        self.words = words
-        self.label = MacLabel(words, size: .callout, mono: true, color: Palette.nsText, lines: 0, selectable: true)
-        let holder = NSView()
-        holder.translatesAutoresizingMaskIntoConstraints = false
-        holder.addSubview(copyIcon)
-        copyIcon.center(in: holder)
-        self.copyButton = MacButton(label: "Copy \(words)", help: "Copy command", cornerRadius: Radius.row, content: holder)
-        super.init(frame: .zero)
-        translatesAutoresizingMaskIntoConstraints = false
-
-        pill.addPinnedSubview(label, insets: NSEdgeInsets(top: 2, left: 6, bottom: 2, right: 6))
-        copyButton.constrainSize(width: 24, height: 24)
-        copyButton.onClick = { [weak self] in
-            self?.copyWords()
-        }
-
-        let row = MacHStackView(spacing: 4, alignment: .centerY, arrangedSubviews: [pill, copyButton])
-        addPinnedSubview(row)
-    }
-
-    isolated deinit {
-        resetTask?.cancel()
-    }
-
-    func update(_ words: String) {
-        self.words = words
-        label.stringValue = words
-        copyButton.setAccessibilityLabel("Copy \(words)")
-    }
-
-    private func copyWords() {
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(words, forType: .string)
-        copyIcon.glyph = .icon(.check)
-        copyButton.toolTip = "Copied"
-        resetTask?.cancel()
-        resetTask = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(1.5))
-            guard !Task.isCancelled, let self else { return }
-            self.copyIcon.glyph = .icon(.copy)
-            self.copyButton.toolTip = "Copy command"
-        }
-    }
-}
-
 /// The machines SSH reaches from this Mac that amux can be put on, and a
 /// field for one that is not listed.
 final class SshGroupView: MacView {

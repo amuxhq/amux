@@ -6,7 +6,6 @@ import AmuxMirror
 import AmuxValues
 import AppKit
 import Observation
-import SwiftUI
 import os
 
 /// The Mac app as it runs: amux installing or being reached, then the desk's
@@ -33,7 +32,7 @@ final class MacApp {
     @ObservationIgnored let platform: MacPlatform
     /// The chats' feeds shown lately, kept laid out.
     @ObservationIgnored let feeds = Feeds()
-    /// How the app's scenes open their windows.
+    /// How the app opens its windows.
     @ObservationIgnored var open: Opening?
     /// The system notifications for the asks the core lists.
     @ObservationIgnored let notices = AskNotices()
@@ -186,12 +185,13 @@ final class MacApp {
     private static func which(_ window: NSWindow) -> AmuxAppCore.Window? {
         switch window.identifier?.rawValue {
         case MacApp.mainWindow?: .main
-        case let id? where id.contains("Settings"): .settings
+        case MacApp.settingsWindow?: .settings
         default: nil
         }
     }
 
     static let mainWindow = "main"
+    static let settingsWindow = "settings"
 
     /// Opens and closes the windows as the core says they are.
     private func followWindows(_ mirror: DeskMirror) {
@@ -337,8 +337,8 @@ extension FileText {
     }
 }
 
-/// How the app opens its windows, which only its scenes can.
+/// How the app opens its windows, which its delegate holds.
 struct Opening {
     let main: @MainActor () -> Void
-    let settings: OpenSettingsAction
+    let settings: @MainActor () -> Void
 }

@@ -579,6 +579,7 @@ private final class SetupDotsView: MacView {
     }
 }
 
+@MainActor
 private func makeChoicesBox(arrangedSubviews: [NSView]) -> MacSurfaceView {
     let box = MacSurfaceView(
         fill: Palette.nsRaised,

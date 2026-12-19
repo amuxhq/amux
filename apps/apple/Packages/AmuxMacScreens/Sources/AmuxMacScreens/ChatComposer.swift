@@ -271,7 +271,8 @@ public final class ChatComposerView: MacView {
     }
 
     private func press(_ offer: Offer) -> (@MainActor () -> Void)? {
-        offer.ready.map { ready in { [weak self] in self?.press(ready) } }
+        guard let ready = offer.ready else { return nil }
+        return { [weak self] in self?.press(ready) }
     }
 }
 

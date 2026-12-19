@@ -590,11 +590,19 @@ pub(super) fn draw(
             }
         }
         let skip = (row + 1).saturating_sub(super::compose::COMPOSER_LINES);
-        let body = body
-            .into_iter()
-            .skip(skip)
-            .take(super::compose::COMPOSER_LINES)
-            .collect();
+        // Review drafts go with the whole message. Keep them above the
+        // editable rows even when a long message scrolls.
+        let mut rows = Vec::new();
+        let chip = composer
+            .comments
+            .as_ref()
+            .and_then(|chip| review_chip(&mut rows, chip, editor_width, theme));
+        let first_editor_row = 1 + rows.len();
+        rows.extend(
+            body.into_iter()
+                .skip(skip)
+                .take(super::compose::COMPOSER_LINES),
+        );
         let unguarded = summary
             .permission
             .as_ref()
@@ -610,38 +618,37 @@ pub(super) fn draw(
             theme.hairline()
         };
         let glyphs = crate::chat::draw::box_glyphs(&summary);
-        let (mut lines, _, _) = framed(body, edge, glyphs, &summary, width, theme);
+        let (mut lines, _, _) = framed(rows, edge, glyphs, &summary, width, theme);
         if let Some((words, ink)) = edge_title(composer, &mode, &host, card, now_ms, theme)
             && let Some(first) = lines.first_mut()
         {
             *first = marked_edge_in(&words, ink, edge, glyphs, width);
         }
-        let chip = match (&composer.comments, lines.first_mut()) {
-            (Some(chip), Some(top)) => review_chip(top, chip, width, theme),
-            _ => None,
-        };
         if has_keys {
-            cursor = Some((bottom.len() + 1 + row - skip, MARGIN + 2 + col));
+            cursor = Some((
+                bottom.len() + first_editor_row + row - skip,
+                MARGIN + 2 + col,
+            ));
         }
         let edges = lines.len().saturating_sub(2);
         for (at, line) in lines.into_iter().enumerate() {
             bottom.push(line);
             // The chip's ✕ asks to discard the drafts; the rest of it opens
             // the review.
-            if at == 0
+            if at == 1
                 && let Some((whole, close)) = chip
             {
                 let discard = Click::Discard(chat.clone());
                 bottom.spot(Some(close), discard);
                 bottom.spot(Some(whole), Face::go(Go::Tool(Tool::Review)));
             }
-            if (1..=edges).contains(&at) {
+            if (first_editor_row..=edges).contains(&at) {
                 let left = area.x + (MARGIN + 4) as u16;
                 bottom.spot(
                     None,
                     Click::Caret {
                         chat: chat.clone(),
-                        row: skip + at - 1,
+                        row: skip + at - first_editor_row,
                         left,
                         width: editor_width,
                     },
@@ -1477,41 +1484,31 @@ fn edge_row(card: &app_core::card::CardView, width: usize, theme: Theme) -> Opti
     Some(line)
 }
 
-/// The review's drafts that go with the next message, laid on the box's
-/// top edge: "[review · 3 comments ✕]", and after it, when the code changed
-/// since they were written, "written on older code". Gives the columns of
-/// the chip and of its ✕, or none where the box is too narrow for it.
+/// Add the review above the message if it fits. Click columns include
+/// the outer margin, the box side and one space inside it.
 fn review_chip(
-    top: &mut Line<'static>,
+    rows: &mut Vec<Line<'static>>,
     chip: &app_core::ReviewChip,
     width: usize,
     theme: Theme,
 ) -> Option<((usize, usize), (usize, usize))> {
-    // The box's corner sits two columns in; the chip after one rule.
     const AT: usize = MARGIN + 2;
     let words = match chip.comments {
         1 => "[review · 1 comment ".to_owned(),
         n => format!("[review · {n} comments "),
     };
-    let mut over = Line::from(Span::raw(" "));
-    over.spans.push(Span::styled(words, theme.chip()));
-    let close_from = AT + text::line_width(&over);
-    over.spans.push(Span::styled("✕", theme.chip()));
-    let close_to = AT + text::line_width(&over);
-    over.spans.push(Span::styled("]", theme.chip()));
-    let chip_to = AT + text::line_width(&over);
-    if chip.moved {
-        over.spans
-            .push(Span::styled(" written on older code ", theme.faint()));
-    } else {
-        over.spans.push(Span::raw(" "));
-    }
-    // Never over the box's far corner.
-    if AT + text::line_width(&over) + 3 > width {
+    let mut line = Line::from(Span::styled(words, theme.chip()));
+    let close = AT + text::line_width(&line);
+    line.spans.push(Span::styled("✕]", theme.chip()));
+    let len = text::line_width(&line);
+    if len > width {
         return None;
     }
-    *top = text::overlay(top, AT, over, width);
-    Some(((AT + 1, chip_to), (close_from, close_to)))
+    if chip.moved {
+        push(&mut line, " written on older code", theme.faint(), width);
+    }
+    rows.push(line);
+    Some(((AT, AT + len), (close, close + 1)))
 }
 
 /// The keys under the composer, few enough to read at a glance and ending

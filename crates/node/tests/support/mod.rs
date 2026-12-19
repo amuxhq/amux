@@ -312,6 +312,7 @@ pub fn submission(id: &[u8], text: &str) -> PromptSubmission {
         prompt: Some(PromptInput {
             text: text.to_owned(),
             attachments: Vec::new(),
+            ..Default::default()
         }),
         ..Default::default()
     }
@@ -324,6 +325,7 @@ pub fn claude_prompt(id: &[u8], text: &str) -> Input {
             of: Some(claude_input::Of::Prompt(PromptInput {
                 text: text.to_owned(),
                 attachments: Vec::new(),
+                ..Default::default()
             })),
         },
     )

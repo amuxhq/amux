@@ -689,7 +689,6 @@ fn fork_of(parent: &store::AgentRow, provider: &str) -> Result<wire::ForkFrom, R
     }
     Ok(wire::ForkFrom {
         session,
-        folder: parent.folder.clone(),
         outside: false,
         ..Default::default()
     })

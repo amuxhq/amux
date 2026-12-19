@@ -110,7 +110,6 @@ pub(super) fn draw(
             user: one.user.clone(),
             platform: one.platform.into(),
             on_tailnet: one.on_tailnet,
-            ..Default::default()
         };
         doc.line()
             .put(&one.name, theme.text())

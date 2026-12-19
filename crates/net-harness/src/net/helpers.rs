@@ -8,6 +8,7 @@ pub fn submission(id: &[u8], text: &str) -> wire::PromptSubmission {
         prompt: Some(PromptInput {
             text: text.to_owned(),
             attachments: Vec::new(),
+            experimental: Default::default(),
         }),
         ..Default::default()
     }
@@ -26,6 +27,7 @@ pub fn prompt(kind: FakeKind, id: &[u8], text: &str) -> Input {
     let prompt = PromptInput {
         text: text.to_owned(),
         attachments: Vec::new(),
+        experimental: Default::default(),
     };
     Input::new(
         id.to_vec(),

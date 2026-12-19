@@ -37,6 +37,14 @@ use wire::{
 use crate::kit::calls::Carried;
 use crate::kit::{Broken, Keyed, Ms, Outcome, RowsMoved, Shared, Talking};
 
+pub(crate) fn terminal_id_text(bytes: &[u8]) -> String {
+    wire::format_uuid(bytes).unwrap_or_else(|| String::from_utf8_lossy(bytes).into_owned())
+}
+
+pub(crate) fn terminal_id_bytes(text: &str) -> Vec<u8> {
+    wire::parse_uuid(text).unwrap_or_else(|| text.as_bytes().to_vec())
+}
+
 /// The lines of the screen on view, top to bottom.
 pub type TerminalLines = Shared<Vec<Shared<TerminalLine>>>;
 

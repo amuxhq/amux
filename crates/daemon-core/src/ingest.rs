@@ -925,6 +925,7 @@ mod tests {
                     prompt: Some(wire::PromptInput {
                         text: "carry on".into(),
                         attachments: Vec::new(),
+                        experimental: Default::default(),
                     }),
                     ..Default::default()
                 })),

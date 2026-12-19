@@ -993,6 +993,7 @@ fn prompt(text: &str) -> PromptInput {
     PromptInput {
         text: text.to_owned(),
         attachments: Vec::new(),
+        experimental: Default::default(),
     }
 }
 
@@ -1188,7 +1189,9 @@ fn acp_answer(ask: &str, answer: &Value) -> Option<wire::AcpAnswer> {
         .map(|action| action as i32)
     };
     let of = if let Some(option) = answer.get("option").and_then(Value::as_str) {
-        Of::Option(option.to_owned())
+        Of::Option(wire::AcpOptionAnswer {
+            option_id: option.to_owned(),
+        })
     } else if let Some(reply) = answer.get("reply") {
         Of::Reply(reply_instead(reply))
     } else if let Some(link) = answer.get("link") {
@@ -1290,10 +1293,12 @@ fn codex_answer(ask: &str, answer: &Value) -> Option<CodexAnswer> {
         .map(|action| action as i32)
     };
     let of = if let Some(decision) = answer.get("decision").and_then(Value::as_str) {
-        Of::Approve(wire::CodexDecision::from_str_name(&format!(
-            "CODEX_DECISION_{}",
-            decision.to_uppercase()
-        ))? as i32)
+        Of::Approve(wire::CodexApprovalAnswer {
+            decision: wire::CodexDecision::from_str_name(&format!(
+                "CODEX_DECISION_{}",
+                decision.to_uppercase()
+            ))? as i32,
+        })
     } else if answer.get("selected").is_some() {
         Of::Question(question_answer(answer))
     } else if let Some(reply) = answer.get("reply") {

@@ -275,9 +275,9 @@ fn marked_history() -> ClientSessionHistory {
     let kind = Kind::Claude;
     let text = |words: String| wire::ClaudeToolInput {
         subject: words,
-        of: Some(wire::claude_tool_input::Of::OtherJson(
-            marked().into_bytes(),
-        )),
+        of: Some(wire::claude_tool_input::Of::Other(wire::OtherToolInput {
+            json: marked().into_bytes(),
+        })),
     };
     let item = |key: &str, order: u64, body: Claude| wire::Item {
         key: key.to_owned(),
@@ -346,7 +346,6 @@ fn marked_history() -> ClientSessionHistory {
             body: Some(wire::claude_ask::Body::Question(wire::QuestionAsk {
                 ..Default::default()
             })),
-            ..Default::default()
         }],
         active_tasks: vec![wire::ClaudeTask {
             task_id: "task".into(),
@@ -394,7 +393,9 @@ fn marked_history() -> ClientSessionHistory {
         conversation: Some(marked()),
         notice: Some(Box::new(wire::Notice {
             of: Some(wire::notice::Of::Blocked(wire::BlockedNotice {
-                why: Some(wire::blocked_notice::Why::Failed(marked())),
+                why: Some(wire::blocked_notice::Why::Failed(wire::BlockedFailed {
+                    message: marked(),
+                })),
             })),
         })),
         capabilities: Some(Box::new(wire::AgentCapabilities::claude())),
@@ -409,6 +410,7 @@ fn marked_history() -> ClientSessionHistory {
                     of: Some(wire::attachment::Of::Image(blob(&hash("sent-image")))),
                     ..Default::default()
                 }],
+                experimental: Default::default(),
             })),
         },
     );

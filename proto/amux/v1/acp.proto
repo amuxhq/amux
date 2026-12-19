@@ -47,40 +47,39 @@ message AcpTool {
   string title = 1;
   AcpToolKind kind = 2;
   ToolState state = 3;
-  ToolClass class = 4;
   // A permission decision on the call's own row.
-  ToolDecision decision = 5;
+  ToolDecision decision = 4;
   // The files it touches.
-  repeated AcpLocation locations = 6;
+  repeated AcpLocation locations = 5;
   // The changes it makes, whole file texts as the agent gives them.
-  repeated AcpDiff diffs = 7;
+  repeated AcpDiff diffs = 6;
   // What the call was given, as the agent wrote it; empty until it says.
-  bytes input_json = 8;
+  bytes input_json = 7;
   // When the call finished, by amux's clock.
-  optional int64 ended_at_ms = 9;
+  optional int64 ended_at_ms = 8;
   // The key of the ask item drawn for this call, when the call is how the
   // agent asks (a question tool, whose form or questions name the call):
   // the ask's row stands for it, so no client draws the call as a step
   // beside it. Empty for any other call, which is drawn as its own step,
   // as builds without the field drew every call.
-  string ask_item_key = 10;
+  string ask_item_key = 9;
   // A command's exit code, from the call's raw output where the agent puts
   // one there; absent where it does not.
-  optional int32 exit_code = 11;
+  optional int32 exit_code = 10;
   // The agent cut the command's output short before sending it.
-  bool output_truncated = 12;
+  bool output_truncated = 11;
   // The command an execute call runs, read from its input by the field the
   // agent writes it in; empty for any other call, and for one whose input
   // names none, which a client titles by `title` instead.
-  string command = 13;
+  string command = 12;
   // What the agent said the command is for; empty when it said nothing.
-  string command_description = 14;
+  string command_description = 13;
   // The tool of amux's own server the call runs (`start_subagent`…), by
   // the agent's way of naming a tool server's tool; empty for any other
   // call.
-  string amux_tool = 15;
+  string amux_tool = 14;
   // Set when that tool starts or stops a subagent.
-  AmuxSubagentCall amux_subagent = 16;
+  AmuxSubagentCall amux_subagent = 15;
 }
 
 enum AcpToolKind {
@@ -230,8 +229,7 @@ message AcpAnswer {
   // AcpAsk.key.
   string ask_key = 1;
   oneof of {
-    // A permission's option, by its option_id.
-    string option = 2;
+    AcpOptionAnswer option = 2;
     FormAnswer form = 3;
     LinkAnswer link = 4;
     // The person's words instead: the turn is cancelled, which closes the
@@ -241,6 +239,11 @@ message AcpAnswer {
     // with nothing picked or typed is skipped.
     QuestionAnswer question = 6;
   }
+}
+
+message AcpOptionAnswer {
+  // A permission's option, by its option_id.
+  string option_id = 1;
 }
 
 // ---------------------------------------------------------------------------

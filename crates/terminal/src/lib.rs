@@ -27,8 +27,8 @@ pub mod shell;
 pub use host::{Options, run};
 pub use terminal_core::{Timing, grid};
 
-/// Runs the terminal in `dir` until its shell exits. The terminal's id is
-/// its folder's name.
+/// Runs the terminal in `dir` until its shell exits. Its wire id comes from
+/// `spec.id` (falling back to the directory name when absent).
 pub async fn serve(dir: PathBuf, options: Options) -> io::Result<pty::ExitCode> {
     let dir = std::path::absolute(&dir)?;
     let Some(_lock) = agent_dir::lock(&dir)? else {
@@ -38,13 +38,16 @@ pub async fn serve(dir: PathBuf, options: Options) -> io::Result<pty::ExitCode> 
         ));
     };
     let spec = agent_dir::terminal::read_spec(&dir)?;
-    let id = dir
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default();
+    let id = if spec.id.is_empty() {
+        dir.file_name()
+            .map(|n| n.as_encoded_bytes().to_vec())
+            .unwrap_or_default()
+    } else {
+        spec.id.clone()
+    };
     let listener =
         agent_dir::local_socket::LocalListener::bind(&dir.join(agent_dir::terminal::SOCK))?;
-    tracing::info!(%id, root = %spec.root, "the terminal starts");
+    tracing::info!(dir = %dir.display(), root = %spec.root, "the terminal starts");
     run(&dir, id, spec, listener, options).await
 }
 

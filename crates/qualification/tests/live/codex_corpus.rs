@@ -83,7 +83,9 @@ fn decisions(log: &Log) -> Vec<wire::DecisionOutcome> {
 }
 
 fn decide(decision: wire::CodexDecision) -> Answer {
-    Answer::Codex(codex_answer::Of::Approve(decision as i32))
+    Answer::Codex(codex_answer::Of::Approve(wire::CodexApprovalAnswer {
+        decision: decision as i32,
+    }))
 }
 
 /// What a scenario changed in Codex's home while it runs: settings in its
@@ -334,6 +336,7 @@ impl Install {
                 of: Some(codex_input::Of::Prompt(PromptInput {
                     text: text.into(),
                     attachments: Vec::new(),
+                    experimental: Default::default(),
                 })),
             })
         };
@@ -568,6 +571,7 @@ impl Install {
                         of: Some(wire::attachment::Of::Image(blob)),
                         ..Default::default()
                     }],
+                    experimental: Default::default(),
                 })),
             }),
         )

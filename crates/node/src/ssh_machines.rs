@@ -375,7 +375,6 @@ fn merge(
             target: alias.clone(),
             name: alias.clone(),
             user: sign_in.unwrap_or_else(|| user.to_owned()),
-            in_config: true,
             on_tailnet: device.is_some(),
             platform: device.map_or(Platform::Unspecified, |device| device.platform) as i32,
         });
@@ -392,7 +391,6 @@ fn merge(
             target: device.name.clone(),
             name: device.name,
             user: sign_in.unwrap_or_else(|| user.to_owned()),
-            in_config: false,
             on_tailnet: true,
             platform: device.platform as i32,
         });
@@ -450,7 +448,7 @@ Host *
         }
     }"#;
 
-    fn offered(known: &Known) -> Vec<(String, String, bool, bool, Platform)> {
+    fn offered(known: &Known) -> Vec<(String, String, bool, Platform)> {
         let home = tempfile::tempdir().unwrap();
         let ssh = home.path().join(".ssh");
         std::fs::create_dir_all(ssh.join("config.d")).unwrap();
@@ -470,39 +468,27 @@ Host *
         .into_iter()
         .map(|machine| {
             let platform = machine.platform();
-            (
-                machine.target,
-                machine.user,
-                machine.in_config,
-                machine.on_tailnet,
-                platform,
-            )
+            (machine.target, machine.user, machine.on_tailnet, platform)
         })
         .collect()
     }
 
     #[test]
     fn the_config_and_the_tailnet_make_one_list_of_this_persons_machines() {
-        let row = |target: &str, user: &str, config, tailnet, platform| {
-            (
-                target.to_owned(),
-                user.to_owned(),
-                config,
-                tailnet,
-                platform,
-            )
+        let row = |target: &str, user: &str, tailnet, platform| {
+            (target.to_owned(), user.to_owned(), tailnet, platform)
         };
         assert_eq!(
             offered(&Known::default()),
             [
-                row("100.64.0.12", "everyone", false, true, Platform::Linux),
-                row("attic", "eve", true, false, Platform::Unspecified),
-                row("build box", "everyone", true, false, Platform::Unspecified),
-                row("laptop", "everyone", true, false, Platform::Unspecified),
-                row("nova", "ada", true, true, Platform::Linux),
-                row("studio", "everyone", false, true, Platform::Macos),
-                row("studio-ssh", "everyone", true, false, Platform::Unspecified),
-                row("winvm", "everyone", false, true, Platform::Windows),
+                row("100.64.0.12", "everyone", true, Platform::Linux),
+                row("attic", "eve", false, Platform::Unspecified),
+                row("build box", "everyone", false, Platform::Unspecified),
+                row("laptop", "everyone", false, Platform::Unspecified),
+                row("nova", "ada", true, Platform::Linux),
+                row("studio", "everyone", true, Platform::Macos),
+                row("studio-ssh", "everyone", false, Platform::Unspecified),
+                row("winvm", "everyone", true, Platform::Windows),
             ]
         );
     }

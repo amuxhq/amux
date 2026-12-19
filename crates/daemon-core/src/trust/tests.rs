@@ -163,6 +163,21 @@ fn an_unreadable_cached_address_list_reads_as_empty_and_keeps_the_pairing() {
 }
 
 #[test]
+fn cached_address_list_skips_unknown_entries_while_keeping_valid_ones() {
+    let mut store = Sqlite::open_in_memory(vec![1; 16]).unwrap();
+    let mut row = entry_to_row(&a_full_entry(), PEER);
+    let mut list: Vec<serde_json::Value> = serde_json::from_str(&row.listed).unwrap();
+    list.push(serde_json::json!({
+        "addr": "192.0.2.8:7000",
+        "source": "FutureSource"
+    }));
+    row.listed = serde_json::to_string(&list).unwrap();
+    store.put_trusted_host(&row).unwrap();
+    let loaded = load(&store);
+    assert_eq!(loaded.entry(PEER).unwrap().listed, a_full_entry().listed);
+}
+
+#[test]
 fn trust_store_remembers_a_peers_signed_in_fact_and_platform() {
     let mut store = TrustStore::default();
     store

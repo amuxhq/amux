@@ -41,7 +41,7 @@ impl ProfileAdmin {
     }
 
     pub(crate) fn server(self) -> ProfileAdminServiceServer<Self> {
-        ProfileAdminServiceServer::new(self)
+        wire::profile_admin_service_server(self)
     }
 
     fn edge(&self) -> Result<std::sync::Arc<Edge>, Status> {

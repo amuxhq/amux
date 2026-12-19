@@ -97,8 +97,7 @@ pub enum Said {
     /// exit from the inventory.
     Died { detail: String },
     /// A long command in a terminal of the agent's workspace finished while
-    /// nobody watched it: pushed, never on a row. Under the terminals
-    /// experiment.
+    /// nobody watched it: pushed, never on a row.
     TerminalFinished {
         /// The terminal, by its id.
         terminal: String,
@@ -191,7 +190,9 @@ impl Said {
                 blocked_notice::Why::Usage(usage) => Self::UsageLimit {
                     resets_at_ms: usage.resets_at_ms,
                 },
-                blocked_notice::Why::Failed(message) => Self::Failed { message },
+                blocked_notice::Why::Failed(failed) => Self::Failed {
+                    message: failed.message,
+                },
             },
             notice::Of::Died(died) => Self::Died {
                 detail: died

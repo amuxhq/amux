@@ -88,9 +88,9 @@ lets it wait for them ([one-shot](#families)). The socket carries one ask
 and one answer per connection, in the control socket's framing (a varint
 length, then the protobuf message): an `AgentAsk`, then an `AgentAnswer`.
 Each says which kind it is. Spawn is the only ask today: an `AgentAsk`
-whose `spawn` arm holds the create and whose `host_id` names the host by id,
-the agent's own when empty, answered with the `CreateAgentResponse` or the
-words of the refusal. A later build can add another ask, and an agent
+whose `spawn` arm holds a `SpawnAsk` carrying the create request and the target
+host's id (`host_id`, empty for the agent's own host), answered with the
+`CreateAgentResponse` or the words of the refusal. A later build can add another ask, and an agent
 process from before it refuses it in words.
 The socket carries no gRPC, because an ask has one answer and the tool
 server turns every refusal into words for the model anyway. A tool server

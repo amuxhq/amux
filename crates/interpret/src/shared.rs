@@ -1931,7 +1931,7 @@ impl<A: OpenAsk> Shared<A> {
             steer: false,
             sender: Some(sender),
             continuation: false,
-            experimental: Default::default(),
+            experimental: prompt.experimental,
         };
         if self.ready() && self.queue.is_empty() {
             self.mark_submitted(&entry.input_id);
@@ -3080,6 +3080,13 @@ fn queued_from_bootstrap(bootstrap: &Bootstrap) -> Option<QueuedInput> {
         },
         bootstrap::Of::Prompt(submission) => {
             let prompt = submission.prompt.as_ref()?;
+            let mut experimental = prompt.experimental.clone();
+            experimental.extend(
+                submission
+                    .experimental
+                    .iter()
+                    .map(|(k, v)| (k.clone(), v.clone())),
+            );
             QueuedInput {
                 input_id: submission.input_id.clone(),
                 text: prompt.text.clone(),
@@ -3087,7 +3094,7 @@ fn queued_from_bootstrap(bootstrap: &Bootstrap) -> Option<QueuedInput> {
                 steer: false,
                 sender: Some(person()),
                 continuation: submission.continuation,
-                experimental: submission.experimental.clone(),
+                experimental,
             }
         }
     })

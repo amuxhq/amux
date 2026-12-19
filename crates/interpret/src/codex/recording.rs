@@ -453,7 +453,11 @@ fn answer(
             of: Some(of),
         }))
     };
-    let approve = |decision: wire::CodexDecision| body(codex_answer::Of::Approve(decision as i32));
+    let approve = |decision: wire::CodexDecision| {
+        body(codex_answer::Of::Approve(wire::CodexApprovalAnswer {
+            decision: decision as i32,
+        }))
+    };
     match (request, response) {
         (
             ServerRequest::CommandApproval(_) | ServerRequest::FileChangeApproval(_),

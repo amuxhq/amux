@@ -87,7 +87,7 @@ pub(crate) async fn make(
     host: &impl Starts,
     caller: &Caller,
     mut request: CreateAgentRequest,
-    brought_in: Option<wire::ForkFrom>,
+    brought_in: Option<(wire::ForkFrom, Option<String>)>,
 ) -> Result<Agent, RegistryError> {
     let id = match request.agent_id.len() {
         0 => host.new_id(),
@@ -202,6 +202,10 @@ pub(crate) async fn make(
         Some(chat) => Some(continued(host, &provider, &folder, chat).await?),
         None => brought_in,
     };
+    let (continued, continued_title) = match continued {
+        Some((fork, title)) => (Some(fork), title),
+        None => (None, None),
+    };
     let (parent, started_by) = match by {
         Some(agent) if request.top_level => (None, Some(agent)),
         parent => (parent, None),
@@ -254,6 +258,7 @@ pub(crate) async fn make(
                 .as_ref()
                 .and_then(|(_, fork)| fork.clone())
                 .or(continued),
+            title: continued_title,
         },
     )?;
     let recent = crate::plain_paths::canonical(Path::new(&folder))
@@ -315,7 +320,7 @@ async fn continued(
     provider: &str,
     folder: &str,
     chat: ContinueFrom,
-) -> Result<wire::ForkFrom, RegistryError> {
+) -> Result<(wire::ForkFrom, Option<String>), RegistryError> {
     let name = wire::agents::name_or_id(provider);
     if !host.may_continue(provider) {
         return Err(RegistryError::Continue(format!(
@@ -326,12 +331,14 @@ async fn continued(
         ContinueFrom::Session(session) if session.trim().is_empty() => Err(
             RegistryError::Continue("continuing a chat names its session".to_owned()),
         ),
-        ContinueFrom::Session(session) => Ok(wire::ForkFrom {
-            session,
-            folder: folder.to_owned(),
-            outside: true,
-            ..Default::default()
-        }),
+        ContinueFrom::Session(session) => Ok((
+            wire::ForkFrom {
+                session,
+                outside: true,
+                ..Default::default()
+            },
+            None,
+        )),
         ContinueFrom::NewestSession(_) => host
             .newest_outside_chat(provider, folder)
             .await
@@ -490,6 +497,7 @@ fn next_spec(
                     ..fork
                 }),
             },
+            title: None,
         },
     )
     .map(Some)

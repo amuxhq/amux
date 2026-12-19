@@ -139,7 +139,9 @@ async fn a_permission_is_asked_and_answered() {
         b"a1",
         wire::acp_input::Of::Answer(wire::AcpAnswer {
             ask_key: ask,
-            of: Some(wire::acp_answer::Of::Option("allow".into())),
+            of: Some(wire::acp_answer::Of::Option(wire::AcpOptionAnswer {
+                option_id: "allow".into(),
+            })),
         }),
     );
     assert_eq!(daemon.input(answer).await, Verdict::Accepted);
@@ -559,6 +561,7 @@ fn prompt_with(id: &[u8], text: &str, attachments: Vec<wire::Attachment>) -> wir
         wire::acp_input::Of::Prompt(wire::PromptInput {
             text: text.into(),
             attachments,
+            experimental: Default::default(),
         }),
     )
 }

@@ -330,7 +330,6 @@ impl<const FORGET: bool> TestKind<FORGET> {
                 shared.open_ask(ClaudeAsk {
                     key: id,
                     item_key: text_of(&value, "tool"),
-                    opened_at_ms: shared.now_ms(),
                     ..asked
                 });
             }
@@ -493,7 +492,6 @@ impl<const FORGET: bool> TestKind<FORGET> {
                 });
             }
             "sub_ask" => {
-                let now_ms = shared.now_ms();
                 let mut sub = shared.subagent(emit, &text_of(&value, "child"));
                 sub.open_ask(ClaudeAsk {
                     key: id,
@@ -502,7 +500,6 @@ impl<const FORGET: bool> TestKind<FORGET> {
                         tool_name: text_of(&value, "tool_name"),
                         ..Default::default()
                     })),
-                    opened_at_ms: now_ms,
                 });
                 sub_snapshot(&mut sub);
             }

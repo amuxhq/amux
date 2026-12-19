@@ -151,13 +151,12 @@ impl DeviceIdentity {
     ) -> Result<ServerConfig, IdentityError> {
         let verifier = std::sync::Arc::new(PinnedClientCertVerifier::new(trust_store));
         let key = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(self.private_key_pkcs8.clone()));
-        let mut config = ServerConfig::builder_with_provider(tls::links())
+        let config = ServerConfig::builder_with_provider(tls::links())
             .with_protocol_versions(&[&rustls::version::TLS13])
             .expect("the links provider speaks TLS 1.3")
             .with_client_cert_verifier(verifier)
             .with_single_cert(vec![CertificateDer::from(self.certificate_der()?)], key)
             .map_err(|error| IdentityError::TlsConfig(error.to_string()))?;
-        config.alpn_protocols = vec![b"h2".to_vec()];
         Ok(config)
     }
 
@@ -175,14 +174,13 @@ impl DeviceIdentity {
     ) -> Result<ClientConfig, IdentityError> {
         let verifier = std::sync::Arc::new(verifier);
         let key = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(self.private_key_pkcs8.clone()));
-        let mut config = ClientConfig::builder_with_provider(tls::links())
+        let config = ClientConfig::builder_with_provider(tls::links())
             .with_protocol_versions(&[&rustls::version::TLS13])
             .expect("the links provider speaks TLS 1.3")
             .dangerous()
             .with_custom_certificate_verifier(verifier)
             .with_client_auth_cert(vec![CertificateDer::from(self.certificate_der()?)], key)
             .map_err(|error| IdentityError::TlsConfig(error.to_string()))?;
-        config.alpn_protocols = vec![b"h2".to_vec()];
         Ok(config)
     }
 

@@ -62,6 +62,7 @@ fn prompt(id: &[u8], text: &str) -> Input {
             of: Some(claude_input::Of::Prompt(PromptInput {
                 text: text.to_owned(),
                 attachments: Vec::new(),
+                experimental: Default::default(),
             })),
         },
     )

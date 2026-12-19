@@ -179,18 +179,18 @@ impl Terminals {
         let shells = told.terminals(chat).newest();
         let shells = shells.map(|list| list.terminals.as_slice());
         let item = |summary: &TerminalSummary| {
+            let id = super::terminal_id_text(&summary.id);
             let show = TerminalsAct::Show {
-                terminal: summary.id.clone(),
+                terminal: id.clone(),
             };
             let mut views = self.views.iter();
-            let tab = views.find(|(_, view)| view.terminal.as_ref() == Some(&summary.id));
+            let tab = views.find(|(_, view)| view.terminal.as_deref() == Some(id.as_str()));
             item(summary, tab.map(|(id, _)| *id), act(show))
         };
         let tabs = self.views.iter().map(|(id, view)| {
-            let summary = shells
-                .into_iter()
-                .flatten()
-                .find(|summary| Some(&summary.id) == view.terminal.as_ref());
+            let summary = shells.into_iter().flatten().find(|summary| {
+                view.terminal.as_deref() == Some(super::terminal_id_text(&summary.id).as_str())
+            });
             let summary = summary.or(view.screen.framed.then_some(&view.screen.summary));
             TerminalTab {
                 view: *id,
@@ -352,7 +352,7 @@ impl View {
 
 fn item(summary: &TerminalSummary, tab: Option<u64>, show: Offer) -> TerminalItem {
     TerminalItem {
-        id: summary.id.clone(),
+        id: super::terminal_id_text(&summary.id),
         name: summary.name.clone(),
         state: match Running::try_from(summary.state).unwrap_or(Running::Prompt) {
             Running::Running => TerminalRunState::Running,
@@ -364,8 +364,8 @@ fn item(summary: &TerminalSummary, tab: Option<u64>, show: Offer) -> TerminalIte
         last_line: summary.last_line.clone(),
         cwd: summary.cwd.clone(),
         views: summary.views,
-        running_since_ms: summary.running_since_ms,
-        used_at_ms: summary.used_at_ms,
+        running_since_ms: summary.running_since_ms.max(0) as u64,
+        used_at_ms: summary.used_at_ms.max(0) as u64,
         tab,
         show,
     }

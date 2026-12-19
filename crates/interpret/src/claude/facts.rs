@@ -511,11 +511,12 @@ impl State {
                         matches!(&ask.body, Some(wire::claude_ask::Body::Link(link)) if link.url.contains(&elicitation))
                     }) || key == elicitation;
                     if matches && let Some(ask) = self.close_open_ask(emit, &key) {
-                        self.asks.remove(&key);
+                        let opened_at_ms = self.asks.remove(&key).map(|meta| meta.opened_at_ms);
                         self.emit_ask(
                             emit,
                             who.as_deref(),
                             &ask,
+                            opened_at_ms,
                             Some(ask_item::outcome(wire::AskOutcome::Answered)),
                         );
                     }
@@ -1357,6 +1358,7 @@ impl State {
                     _ => String::new(),
                 };
                 let who = self.form_owner(&server);
+                let opened_at_ms = self.shared.now_ms();
                 self.asks.insert(
                     request_id.clone(),
                     AskMeta {
@@ -1365,15 +1367,15 @@ impl State {
                         suggestions: Vec::new(),
                         shape,
                         agent: who.clone(),
+                        opened_at_ms,
                     },
                 );
                 let ask = wire::ClaudeAsk {
                     item_key: ask_item::key(&request_id),
                     key: request_id,
                     body: Some(body),
-                    opened_at_ms: self.shared.now_ms(),
                 };
-                self.emit_ask(emit, who.as_deref(), &ask, None);
+                self.emit_ask(emit, who.as_deref(), &ask, Some(opened_at_ms), None);
                 match who {
                     Some(child) => self.shared.subagent(emit, &child).open_ask(ask),
                     None => self.shared.open_ask(ask),
@@ -1511,6 +1513,7 @@ impl State {
                     .collect(),
                 shape,
                 agent: who.clone(),
+                opened_at_ms: self.shared.now_ms(),
             },
         );
         let drawn = match &who {
@@ -1528,7 +1531,6 @@ impl State {
             key: request_id.to_owned(),
             item_key: if drawn { tool_use_id } else { String::new() },
             body: Some(body),
-            opened_at_ms: self.shared.now_ms(),
         };
         match who {
             Some(child) => self.shared.subagent(emit, &child).open_ask(ask),

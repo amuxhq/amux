@@ -887,6 +887,7 @@ fn prompt_input(kind: Kind, id: &[u8], text: &str) -> wire::Input {
     let prompt = wire::PromptInput {
         text: text.into(),
         attachments: vec![],
+        experimental: Default::default(),
     };
     let of = match kind {
         Kind::Claude => Of::Claude(wire::ClaudeInput {
@@ -2580,9 +2581,9 @@ fn each_row_says_what_its_state_calls_for() {
     let spent = blocked(wire::blocked_notice::Why::Usage(wire::UsageBlock {
         resets_at_ms: Some(9_000),
     }));
-    let failed = blocked(wire::blocked_notice::Why::Failed(
-        "the connection was refused".into(),
-    ));
+    let failed = blocked(wire::blocked_notice::Why::Failed(wire::BlockedFailed {
+        message: "the connection was refused".into(),
+    }));
     let rows = [
         (entry("asker", Phase::NeedsYou), Some(question), vec![]),
         (
@@ -3471,7 +3472,6 @@ fn edit_ask_path(kind: Kind, cwd: &str, file: &str) -> String {
                 ..Default::default()
             },
         )),
-        ..Default::default()
     };
     let codex = wire::CodexAsk {
         key: "edit-1".into(),
@@ -3562,7 +3562,6 @@ fn claude_permission(tool: &str, input: serde_json::Value) -> wire::ClaudeAsk {
                 ..Default::default()
             },
         )),
-        ..Default::default()
     }
 }
 

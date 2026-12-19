@@ -600,6 +600,7 @@ impl Server {
         let prompt = PromptInput {
             text: prompt,
             attachments: Vec::new(),
+            experimental: Default::default(),
         };
         let request = CreateAgentRequest {
             agent_id: uuid::Uuid::new_v4().as_bytes().to_vec(),

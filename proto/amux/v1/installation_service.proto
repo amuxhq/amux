@@ -80,7 +80,7 @@ message WaitingAsk {
   // Somebody here said yes, and the other side has not yet.
   bool answered = 5;
   // When it ends by itself, in Unix time.
-  uint64 until_ms = 6;
+  int64 until_ms = 6;
   // What PairYes.introduce would do.
   PairOthers others = 7;
 }

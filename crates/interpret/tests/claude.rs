@@ -128,6 +128,7 @@ fn a_prompt_with_an_attachment_this_build_cannot_read_is_refused() {
                     of: None,
                     ..Default::default()
                 }],
+                experimental: Default::default(),
             })),
         },
     );
@@ -1966,6 +1967,7 @@ fn a_subagents_ask_is_answered_and_it_is_stopped_from_its_chat() {
             wire::claude_input::Of::Prompt(wire::PromptInput {
                 text: "hello".into(),
                 attachments: Vec::new(),
+                experimental: Default::default(),
             }),
         ),
     );
@@ -3655,6 +3657,7 @@ fn a_providers_own_end_says_idle_unless_it_cut_a_turn_off() {
             of: Some(wire::claude_input::Of::Prompt(wire::PromptInput {
                 text: "go".into(),
                 attachments: Vec::new(),
+                experimental: Default::default(),
             })),
         },
     );
@@ -4189,7 +4192,6 @@ fn continuing() -> wire::AgentSpec {
         incarnation: 1,
         fork: Some(wire::ForkFrom {
             session: "outside".into(),
-            folder: "/work".into(),
             outside: true,
             ..Default::default()
         }),

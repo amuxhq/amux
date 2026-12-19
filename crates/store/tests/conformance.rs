@@ -636,7 +636,9 @@ fn answering_one_of_two_open_asks_replaces_what_is_owed() {
 fn only_a_top_level_agent_owes_news_of_being_blocked() {
     let blocked = wire::Notice {
         of: Some(wire::notice::Of::Blocked(wire::BlockedNotice {
-            why: Some(wire::blocked_notice::Why::Failed("no".to_owned())),
+            why: Some(wire::blocked_notice::Why::Failed(wire::BlockedFailed {
+                message: "no".to_owned(),
+            })),
         })),
     };
     let store = fresh();

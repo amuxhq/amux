@@ -60,8 +60,7 @@ fn installation_wide(step: Id) -> bool {
     matches!(step, Id::Welcome | Id::KeepReachable | Id::Repositories)
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Step {
     Welcome,
     PairPhone,
@@ -69,9 +68,36 @@ enum Step {
     SignIn,
     Repositories,
     FirstAgent,
+    /// A step a newer build wrote; kept across rollbacks so this build does
+    /// not wipe the onboarding state or drop the newer build's record.
+    Other(String),
 }
 
 impl Step {
+    fn as_str(&self) -> &str {
+        match self {
+            Step::Welcome => "welcome",
+            Step::PairPhone => "pair_phone",
+            Step::KeepReachable => "keep_reachable",
+            Step::SignIn => "sign_in",
+            Step::Repositories => "repositories",
+            Step::FirstAgent => "first_agent",
+            Step::Other(name) => name,
+        }
+    }
+
+    fn from_name(name: String) -> Self {
+        match name.as_str() {
+            "welcome" => Step::Welcome,
+            "pair_phone" => Step::PairPhone,
+            "keep_reachable" => Step::KeepReachable,
+            "sign_in" => Step::SignIn,
+            "repositories" => Step::Repositories,
+            "first_agent" => Step::FirstAgent,
+            _ => Step::Other(name),
+        }
+    }
+
     fn of(id: Id) -> Option<Step> {
         Some(match id {
             Id::Welcome => Step::Welcome,
@@ -82,6 +108,18 @@ impl Step {
             Id::FirstAgent => Step::FirstAgent,
             Id::Unspecified => return None,
         })
+    }
+}
+
+impl Serialize for Step {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.as_str())
+    }
+}
+
+impl<'de> Deserialize<'de> for Step {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        String::deserialize(deserializer).map(Step::from_name)
     }
 }
 
@@ -244,7 +282,14 @@ impl Onboarding {
                 moved |= put_off(stored, profile, step);
             }
             let of = stored.profiles.entry(profile).or_default();
-            !std::mem::replace(&mut of.dismissed, skipped.clone()).eq(&skipped) || moved
+            let mut next = skipped.clone();
+            next.extend(
+                of.dismissed
+                    .iter()
+                    .filter(|step| matches!(step, Step::Other(_)))
+                    .cloned(),
+            );
+            !std::mem::replace(&mut of.dismissed, next.clone()).eq(&next) || moved
         })
     }
 
@@ -944,5 +989,62 @@ mod tests {
         );
         let again = Onboarding::open(dir.path());
         assert!(!again.bring_in(desk).unwrap(), "across a restart too");
+    }
+
+    #[test]
+    fn unknown_steps_in_onboarding_json_survive_open_and_dismiss() {
+        let dir = tempfile::tempdir().unwrap();
+        let desk = Uuid::from_u128(1);
+        let initial = serde_json::json!({
+            "confirmed": ["welcome", "future_step"],
+            "skipped": [],
+            "profiles": {
+                desk.to_string(): {
+                    "skipped": ["future_profile_step"],
+                    "dismissed": ["future_profile_step"]
+                }
+            }
+        });
+        std::fs::write(
+            dir.path().join(ONBOARDING),
+            serde_json::to_vec(&initial).unwrap(),
+        )
+        .unwrap();
+
+        let onboarding = Onboarding::open(dir.path());
+        onboarding
+            .answer(
+                desk,
+                Some(&Answer::Dismiss(wire::Empty {})),
+                &Facts::default(),
+            )
+            .unwrap();
+        let saved: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(dir.path().join(ONBOARDING)).unwrap()).unwrap();
+        assert!(
+            saved["confirmed"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|v| v == "future_step"),
+            "unknown installation step survived: {saved}"
+        );
+        let profile = &saved["profiles"][desk.to_string()];
+        assert!(
+            profile["skipped"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|v| v == "future_profile_step"),
+            "unknown profile step survived in skipped: {saved}"
+        );
+        assert!(
+            profile["dismissed"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|v| v == "future_profile_step"),
+            "unknown profile step survived in dismissed: {saved}"
+        );
     }
 }

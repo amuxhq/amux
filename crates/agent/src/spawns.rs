@@ -17,7 +17,7 @@ use std::path::PathBuf;
 use agent_core::Spawn;
 use agent_dir::agent_sock::{self, Spawned};
 use tokio::sync::{mpsc, oneshot};
-use wire::{AgentAnswer, CreateAgentRequest, agent_answer, agent_ask};
+use wire::{AgentAnswer, AgentRefused, CreateAgentRequest, agent_answer, agent_ask};
 
 use crate::local_socket::{LocalListener, LocalStream};
 use crate::tools;
@@ -61,16 +61,25 @@ async fn carry(mut stream: LocalStream, dir: PathBuf, heard: mpsc::UnboundedSend
         return;
     };
     let answer: AgentAnswer = match ask.of {
-        Some(agent_ask::Of::Spawn(request)) => {
-            match spawn(&dir, &heard, &ask.host_id, request).await {
+        Some(agent_ask::Of::Spawn(asked)) => {
+            let Some(request) = asked.request else {
+                let answer = AgentAnswer {
+                    of: Some(agent_answer::Of::Refused(AgentRefused {
+                        message: "a spawn ask must carry a create request".to_owned(),
+                    })),
+                };
+                let _ = agent_sock::write_answer(&mut stream, &answer).await;
+                return;
+            };
+            match spawn(&dir, &heard, &asked.host_id, request).await {
                 Some(spawned) => spawned.into(),
                 None => return,
             }
         }
         None => AgentAnswer {
-            of: Some(agent_answer::Of::Refused(
-                agent_sock::UNKNOWN_ASK.to_owned(),
-            )),
+            of: Some(agent_answer::Of::Refused(AgentRefused {
+                message: agent_sock::UNKNOWN_ASK.to_owned(),
+            })),
         },
     };
     let _ = agent_sock::write_answer(&mut stream, &answer).await;

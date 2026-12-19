@@ -45,6 +45,109 @@ message ClaudeTask {
   TaskState state = 3;
 }
 
+message ClaudeToolCall {
+  string name = 1;
+  ToolState state = 2;
+  string outcome_text = 3;
+  ToolClass class = 4;
+  // A permission decision is meta on the tool call's own row.
+  ToolDecision decision = 5;
+  // Started in the background: a shell or task that outlives the call.
+  bool background = 6;
+  // The tool server, for a tool-server call.
+  string server = 7;
+  // When the call finished, the provider's timestamp where it has one.
+  optional int64 ended_at_ms = 8;
+  // A file write that finished: whether it made the file (else it
+  // replaced one). Claude says which only once the write is done.
+  optional bool created = 9;
+  // A file edit that finished: the line its first change landed on.
+  optional uint32 line = 10;
+  // When the call began running, after any approval. Its duration is
+  // ended_at_ms minus this, else minus the item's at_ms.
+  optional int64 started_at_ms = 11;
+  ClaudeToolInput input = 12;
+  // A file edit or write that finished: the hunks Claude says it changed.
+  repeated PatchHunk patch = 13;
+  // The provider subagent this call started or continues, whose chat the
+  // call's row opens: on Claude's Agent call and on a later SendMessage
+  // call to the same subagent. Empty on any other call.
+  bytes child_agent_id = 14;
+  // Set on a call to amux's own tool that starts or stops a subagent.
+  AmuxSubagentCall amux_subagent = 15;
+}
+
+// What a Claude call was asked to do, read once by the interpreter from the
+// call's input: an arm for each tool the views draw their own way, and the
+// input as Claude sent it for any other.
+message ClaudeToolInput {
+  // What the call names: the file, pattern, address, query, path, command
+  // line, description or notebook it is about, else its first string
+  // argument. A shell call's subject is its command line, a subagent's what
+  // it was asked to do.
+  string subject = 1;
+  oneof of {
+    ShellInput shell = 2;
+    EditInput edit = 3;
+    Empty subagent = 4;
+    // Claude's task-list bookkeeping, drawn by no client: the task list
+    // shows what it did.
+    Empty task_list = 5;
+    // A web fetch or search, drawn by its subject.
+    Empty web = 6;
+    // Any other tool's input as Claude sent it.
+    OtherToolInput other = 7;
+  }
+}
+
+message OtherToolInput {
+  bytes json = 1;
+}
+
+message ShellInput {
+  // What Claude says the command is for.
+  string description = 1;
+}
+
+// A file edit, multi-edit, notebook edit or whole-file write.
+message EditInput {
+  // In order, each text replaced and its replacement. A write is one with
+  // nothing replaced; a notebook cell's old text is known only when its ask
+  // carried it.
+  repeated Replacement replacements = 1;
+  // A whole-file write rather than an edit.
+  bool write = 2;
+  // A notebook edit: which cell, and what happens to it.
+  NotebookCell cell = 3;
+}
+
+message Replacement {
+  string old = 1;
+  string new = 2;
+}
+
+message NotebookCell {
+  string id = 1;
+  NotebookEditMode mode = 2;
+  // "code" or "markdown", as Claude names it; empty for code.
+  string cell_type = 3;
+}
+
+enum NotebookEditMode {
+  NOTEBOOK_EDIT_MODE_UNSPECIFIED = 0;
+  NOTEBOOK_EDIT_MODE_REPLACE = 1;
+  NOTEBOOK_EDIT_MODE_INSERT = 2;
+  NOTEBOOK_EDIT_MODE_DELETE = 3;
+}
+
+// One hunk of a finished edit, as Claude reports it: where it starts in the
+// old and new file, and its lines, each led by '+', '-' or ' '.
+message PatchHunk {
+  uint32 old_start = 1;
+  uint32 new_start = 2;
+  repeated string lines = 3;
+}
+
 enum TaskState {
   TASK_STATE_UNSPECIFIED = 0;
   TASK_STATE_RUNNING = 1;
@@ -73,7 +176,38 @@ message ClaudeSnapshot {
   repeated ClaudeAsk asks = 1;
   TaskList tasks = 2;
   // The subagents and tasks Claude reports running.
-  repeated ClaudeTask active_tasks = 4;
+  repeated ClaudeTask active_tasks = 3;
+}
+
+// An open ask. Opened and closed only by provider facts.
+message ClaudeAsk {
+  // What an answer names.
+  string key = 1;
+  // The item this ask points at: the tool call it would let run, or, for
+  // an ask that is the work, its own AskItem.
+  string item_key = 2;
+  oneof body {
+    ClaudePermissionAsk permission = 3;
+    QuestionAsk question = 4;
+    PlanAsk plan = 5;
+    FormAsk form = 6;
+    LinkAsk link = 7;
+  }
+}
+
+message ClaudePermissionAsk {
+  string tool_name = 1;
+  ClaudeToolInput input = 2;
+  // Every scope the provider offered, in order; an answer names one by
+  // its position.
+  repeated ClaudeGrant scopes = 3;
+  string reason = 4;
+  string description = 5;
+  string server = 6;
+  // The ask must not be approved by one stray keystroke: a keyboard view
+  // opens it on deny and takes no digit shortcut, and nothing pre-selects
+  // approve.
+  bool default_to_no = 7;
 }
 
 // ---------------------------------------------------------------------------

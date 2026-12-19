@@ -1205,9 +1205,9 @@ impl Install {
                 Ok(wire::KindInput::Codex(CodexInput {
                     of: Some(codex_input::Of::Answer(wire::CodexAnswer {
                         ask_key: ask.key.clone(),
-                        of: Some(wire::codex_answer::Of::Approve(
-                            wire::CodexDecision::Approve as i32,
-                        )),
+                        of: Some(wire::codex_answer::Of::Approve(wire::CodexApprovalAnswer {
+                            decision: wire::CodexDecision::Approve as i32,
+                        })),
                     })),
                 }))
             }

@@ -790,7 +790,6 @@ fn a_chat_brought_in_sleeps_once_it_is_drawn() {
             session: "outside".into(),
             outside: true,
             last_used_at_ms,
-            ..Default::default()
         });
         let mut run = Run::start(&spec);
         run.on(Input::DaemonDials { connection: DAEMON });
@@ -2166,4 +2165,38 @@ fn the_daemon_asking_reads_the_git_facts_again() {
         git_reads(&out).is_empty(),
         "a leaving agent's facts are final"
     );
+}
+
+/// An input carrying an unknown wire arm (decoded as `of: None`) is refused
+/// with `Unsupported` rather than silently dropped, so the caller does not
+/// hang waiting for a verdict.
+#[test]
+fn unknown_child_input_replies_unsupported() {
+    let mut run = Run::start(&spec(false, None));
+    run.on(Input::DaemonDials { connection: DAEMON });
+    run.fact(json!({"type": "ready"}));
+
+    let out = run.frame(ctl_frame::Of::ChildInput(wire::ChildInput {
+        agent_id: b"child-1".to_vec(),
+        input_id: b"future-arm".to_vec(),
+        of: None,
+    }));
+    let verdict = out.iter().find_map(|output| match output {
+        Output::WriteControl {
+            frame:
+                wire::CtlFrame {
+                    of: Some(ctl_frame::Of::Reply(verdict)),
+                },
+            ..
+        } => Some(verdict),
+        _ => None,
+    });
+    let verdict = verdict.expect("an unknown child input still replies with a verdict");
+    assert_eq!(verdict.id, b"future-arm");
+    let Some(wire::send_input_response::Of::Rejected(rejected)) =
+        verdict.verdict.as_ref().and_then(|v| v.of.as_ref())
+    else {
+        panic!("expected Rejected verdict, got {verdict:?}");
+    };
+    assert_eq!(rejected.refusal(), wire::Refusal::Unsupported);
 }

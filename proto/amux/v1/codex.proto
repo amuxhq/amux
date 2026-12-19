@@ -182,7 +182,7 @@ message CodexSnapshot {
   // permission, a client reads the settings as custom.
   optional string approval_policy = 2;
   // Plan steps with status.
-  TaskList plan = 4;
+  TaskList plan = 3;
 }
 
 message CodexAsk {
@@ -265,7 +265,7 @@ message CodexAnswer {
   // CodexAsk.key: the app-server request id, or amux's own key for a plan.
   string ask_key = 1;
   oneof of {
-    CodexDecision approve = 2;
+    CodexApprovalAnswer approve = 2;
     QuestionAnswer question = 3;
     FormAnswer form = 4;
     LinkAnswer link = 5;
@@ -273,4 +273,8 @@ message CodexAnswer {
     PlanAnswer plan = 7;
     ReplyInstead reply = 8;
   }
+}
+
+message CodexApprovalAnswer {
+  CodexDecision decision = 1;
 }

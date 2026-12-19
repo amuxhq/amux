@@ -162,7 +162,6 @@ impl Pairs for Edge {
 fn dial_failure(error: &TransportError) -> PairFailure {
     let reason = match error {
         TransportError::AsksNotTakenHere => Reason::NotAdmitted,
-        TransportError::TooOldToAsk => Reason::TooOld,
         TransportError::Io(_) | TransportError::Config(_) => Reason::Unreachable,
     };
     PairFailure::new(reason, error.to_string())

@@ -295,6 +295,8 @@ pub struct Incarnation<'a> {
     pub base_branch: Option<String>,
     /// The parent's conversation a forked agent's first incarnation copies.
     pub fork: Option<wire::ForkFrom>,
+    /// An initial title carried from a chat brought in from outside amux.
+    pub title: Option<String>,
 }
 
 /// The spec of one incarnation, its program as configured now; refused for
@@ -311,11 +313,7 @@ pub fn build(launch: &Launch, at: Incarnation<'_>) -> Result<AgentSpec, Registry
         // The daemon sets these from what the create said and the row; a
         // chat from outside amux brings its title.
         name_given: false,
-        title: at
-            .fork
-            .as_ref()
-            .map(|fork| fork.title.clone())
-            .filter(|title| !title.is_empty()),
+        title: at.title.filter(|title| !title.is_empty()),
         parent: at.parent,
         provider: at.resolved.provider.clone(),
         provider_args: program.args,
@@ -489,6 +487,7 @@ mod tests {
                     bootstrap: None,
                     base_branch: None,
                     fork: None,
+                    title: None,
                 },
             )
             .unwrap()
@@ -537,6 +536,7 @@ mod tests {
                 bootstrap: None,
                 base_branch: None,
                 fork: None,
+                title: None,
             },
         )
     }

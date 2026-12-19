@@ -90,6 +90,7 @@ fn wake(agent: AgentId, text: &str) -> ClientRequest {
                 prompt: Some(wire::PromptInput {
                     text: text.into(),
                     attachments: Vec::new(),
+                    ..Default::default()
                 }),
                 ..Default::default()
             })),

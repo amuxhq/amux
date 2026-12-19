@@ -73,13 +73,29 @@ pub fn write_for_test(trust: &TrustStore, store: &mut Sqlite) {
 
 /// A paired host's cached address list. The addresses are learned again
 /// from discovery, the relay and the host itself, while the pairing (its key)
-/// cannot be, so a list that does not read is taken as empty and the host
-/// stays paired.
+/// cannot be, so entries that do not read (e.g. a newer build's address
+/// source on rollback) are skipped individually rather than failing or
+/// discarding the rest of the list.
 fn cached_addresses<T: serde::de::DeserializeOwned>(host: Uuid, which: &str, text: &str) -> Vec<T> {
-    serde_json::from_str(text).unwrap_or_else(|error| {
-        tracing::warn!(%host, which, %error, "a paired host's cached addresses do not read; starting them afresh");
-        Vec::new()
-    })
+    let entries = match serde_json::from_str::<Vec<serde_json::Value>>(text) {
+        Ok(entries) => entries,
+        Err(error) => {
+            tracing::warn!(%host, which, %error, "a paired host's cached addresses do not read; starting them afresh");
+            return Vec::new();
+        }
+    };
+    let mut kept = Vec::with_capacity(entries.len());
+    let mut skipped = 0usize;
+    for entry in entries {
+        match serde_json::from_value::<T>(entry) {
+            Ok(address) => kept.push(address),
+            Err(_) => skipped += 1,
+        }
+    }
+    if skipped > 0 {
+        tracing::warn!(%host, which, skipped, "skipped unread cached addresses for a paired host");
+    }
+    kept
 }
 
 fn entry_to_row(entry: &TrustEntry, host_id: Uuid) -> TrustedHost {

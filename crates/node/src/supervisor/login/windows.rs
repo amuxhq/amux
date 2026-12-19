@@ -90,10 +90,12 @@ pub(super) fn forget_scratch(items: &Path) {
 
 /// The value this installation's item is: `amux` for the default root,
 /// `amux-<8 hex>` of the root otherwise. Roots are compared as Windows
-/// compares paths, whatever their case or separators.
+/// compares paths, whatever their case, separators, or 8.3 short names.
 pub(super) fn value_name(root: &Path, default_root: &Path) -> String {
     let key = |path: &Path| {
-        path.to_string_lossy()
+        let resolved = canonical_or_existing_ancestor(path);
+        resolved
+            .to_string_lossy()
             .replace('/', "\\")
             .trim_end_matches('\\')
             .to_lowercase()
@@ -108,6 +110,28 @@ pub(super) fn value_name(root: &Path, default_root: &Path) -> String {
         .map(|byte| format!("{byte:02x}"))
         .collect();
     format!("{DEFAULT_VALUE}-{hex}")
+}
+
+fn canonical_or_existing_ancestor(path: &Path) -> PathBuf {
+    if let Ok(resolved) = os::fs::canonical(path) {
+        return resolved;
+    }
+    let mut tail = Vec::new();
+    let mut cur = path;
+    while let Some(name) = cur.file_name() {
+        tail.push(name.to_owned());
+        let Some(parent) = cur.parent() else {
+            return path.to_path_buf();
+        };
+        cur = parent;
+        if let Ok(mut base) = os::fs::canonical(cur) {
+            for part in tail.into_iter().rev() {
+                base.push(part);
+            }
+            return base;
+        }
+    }
+    path.to_path_buf()
 }
 
 fn name(login: &StartAtLogin) -> String {

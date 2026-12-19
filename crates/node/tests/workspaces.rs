@@ -225,8 +225,8 @@ async fn a_new_worktree_is_answered_first_marked_as_this_hosts_and_goes_with_its
         .spawn(in_new_workspace(&repo, "checkout-fix"), None)
         .await
         .unwrap();
-    let expected = install
-        .data_dir
+    let expected = os::fs::canonical(&install.data_dir)
+        .unwrap()
         .join(node::WORKTREES)
         .join("shop")
         .join("checkout-fix");

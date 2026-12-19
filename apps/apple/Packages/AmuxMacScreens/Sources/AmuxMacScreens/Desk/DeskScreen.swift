@@ -165,11 +165,11 @@ public final class DeskScreenView: MacView {
         let inspecting = tools?.open == true
         let next = Shape(
             sidebar: frame.sidebar.on, inspecting: inspecting, wide: tools?.wide == true, chat: mirror.chat?.id)
-        if let shape, shape.chat == next.chat, shape != next,
-            !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        {
+        if let shape, shape.chat == next.chat, shape != next {
             // Another chat comes with its own tool window, open or shut, at
-            // once: only opening or shutting it slides.
+            // once: only opening or shutting it slides. The slide runs under
+            // Reduce Motion too: it is a short move of the columns, which
+            // shows where the opened pane came from, not a screen-wide one.
             animateNextLayout = true
         }
         shape = next

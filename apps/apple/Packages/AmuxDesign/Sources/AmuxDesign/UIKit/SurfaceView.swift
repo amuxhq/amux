@@ -113,13 +113,12 @@ public final class FrostedView: AmuxView {
         translatesAutoresizingMaskIntoConstraints = false
         layer.cornerCurve = .continuous
 
+        addPinnedSubview(effectView)
         washView.isUserInteractionEnabled = false
         washView.layer.cornerCurve = .continuous
         washView.clipsToBounds = true
-        addPinnedSubview(washView)
-
-        addPinnedSubview(effectView)
         effectView.contentView.addPinnedSubview(contentView)
+        placeWashView()
 
         borderLayer.fillColor = nil
         layer.addSublayer(borderLayer)
@@ -170,7 +169,28 @@ public final class FrostedView: AmuxView {
         setNeedsLayout()
     }
 
+    /// Places `washView` to match the two finishes in `Glass.swift`:
+    /// `.glass` washes ground behind `UIGlassEffect` so the glass samples it,
+    /// while `.panel` washes `raised` on top of `UIBlurEffect` behind content.
+    private func placeWashView() {
+        let targetParent: UIView = finish == .panel ? effectView.contentView : self
+        guard washView.superview !== targetParent else { return }
+        washView.removeFromSuperview()
+        if finish == .panel {
+            effectView.contentView.insertSubview(washView, belowSubview: contentView)
+        } else {
+            insertSubview(washView, belowSubview: effectView)
+        }
+        NSLayoutConstraint.activate([
+            washView.topAnchor.constraint(equalTo: targetParent.topAnchor),
+            washView.bottomAnchor.constraint(equalTo: targetParent.bottomAnchor),
+            washView.leadingAnchor.constraint(equalTo: targetParent.leadingAnchor),
+            washView.trailingAnchor.constraint(equalTo: targetParent.trailingAnchor),
+        ])
+    }
+
     private func applySurface(reducedTransparency: Bool) {
+        placeWashView()
         if reducedTransparency {
             clipsToBounds = true
             effectView.clipsToBounds = true

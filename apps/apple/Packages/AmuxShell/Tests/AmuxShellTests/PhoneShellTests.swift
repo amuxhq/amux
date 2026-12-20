@@ -655,6 +655,37 @@ final class PhoneShellTests: XCTestCase {
         XCTAssertLessThanOrEqual(abs(gapAfter), 8, "Unexpected gap between Agents bar and first row after pop:\n\(diag)")
     }
 
+    func testChatScrollToNewestButtonIsHitTestableAndSendsToNewest() throws {
+        let mirror = PhoneScreens.phone("chat.conversation")
+        let (chatId, chat) = try firstChat(in: mirror)
+        let host = PhoneHost()
+        host.mountNav { doing in
+            ChatScreenController(chat: chat, id: chatId, mirror: mirror, phone: doing, back: {})
+        }
+
+        // Scroll away from newest so the floating arrow button appears.
+        var away = chat.parts.feed
+        away.following = false
+        away.newActivity = false
+        chat.set(.feed(away))
+        host.flush()
+
+        let button = try XCTUnwrap(
+            host.views().compactMap { $0 as? AmuxButton }.first { $0.accessibilityIdentifier == "chat.toNewest" }
+        )
+        XCTAssertFalse(button.isHidden, "Expected chat.toNewest arrow to show when not following")
+        let frame = button.convert(button.bounds, to: host.window)
+        XCTAssertGreaterThanOrEqual(frame.width, 44, "chat.toNewest frame collapsed: \(frame)")
+        let hit = host.window.hitTest(CGPoint(x: frame.midX, y: frame.midY), with: nil)
+        XCTAssertTrue(hit === button, "Expected touch on chat.toNewest center to hit the button, got: \(String(describing: hit))")
+
+        button.sendActions(for: .touchUpInside)
+        XCTAssertTrue(
+            host.sent.contains(.act(.feed(chatId, .toNewest))),
+            "Tapping chat.toNewest did not send .feed(.toNewest): \(host.sent)"
+        )
+    }
+
     // MARK: - Helpers
 
     private func firstChat(in mirror: PhoneMirror) throws -> (ChatId, ChatMirror) {

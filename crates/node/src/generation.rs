@@ -47,10 +47,16 @@ impl Generation {
     /// under a daemon that never shut down cleanly, then records this boot
     /// and `version` with the flag cleared. Returns what it wrote and what
     /// was there before; nothing may be served before it returns.
+    ///
+    /// Hosts that run agents (`durable = true`) fsync the file before
+    /// serving any revisions; embedded clients that run no agents
+    /// (`durable = false`) still replace the file atomically without paying
+    /// full-drive flushes on every cold launch.
     pub async fn start(
         data_dir: &Path,
         boot_id: &str,
         version: &str,
+        durable: bool,
     ) -> io::Result<(Self, Option<Self>)> {
         let last = Self::read(data_dir)?;
         let counter = at_start(
@@ -67,7 +73,12 @@ impl Generation {
             counter,
             version: version.to_owned(),
         };
-        now.write(data_dir).await?;
+        if durable {
+            now.write(data_dir).await?;
+        } else {
+            let bytes = serde_json::to_vec(&now).map_err(io::Error::other)?;
+            os::fs::replace_atomically(&data_dir.join(GENERATION), &bytes)?;
+        }
         Ok((now, last))
     }
 

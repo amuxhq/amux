@@ -445,6 +445,7 @@ pub struct SweepReport {
 }
 
 /// The read-only half of the sweep, done before activation.
+#[derive(Default)]
 pub struct Looked {
     agents: Vec<(AgentId, Look)>,
     orphans: Vec<AgentId>,

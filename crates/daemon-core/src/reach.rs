@@ -507,9 +507,9 @@ impl Daemon {
     /// stopping, and dials every host it trusts as it starts again, so this
     /// host, if it listens, waits as long as an attempt may take before
     /// dialling it, and does not cross that dial. A host that listens for
-    /// nothing, as a phone does, cannot be dialled back and dials as
-    /// before; one that comes back unable to reach this one is dialled
-    /// from here once the wait is over.
+    /// nothing cannot be dialled back and dials as before; one that comes
+    /// back unable to reach this one is dialled from here once the wait is
+    /// over.
     pub(crate) fn expect_return(&mut self, host: HostId, out: &mut Vec<Output>) {
         let linked = self
             .routing

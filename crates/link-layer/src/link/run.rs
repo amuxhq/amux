@@ -718,7 +718,7 @@ async fn run_established(
         .await;
     let Some(Registration {
         close_rx: mut link_close_rx,
-        ..
+        displaced,
     }) = registration
     else {
         signal_establishment(ctx.take_established_tx(), Ok(peer_host));
@@ -790,6 +790,9 @@ async fn run_established(
             write_message(&mut sink, &ack).await?;
         }
     }
+    // Only now do the links this one replaced go: the core has heard of
+    // this one first (see `Displaced`).
+    drop(displaced);
     let logged = LinkEvent {
         peer: peer_host.id,
         event: LinkTransition::Up,
@@ -2208,5 +2211,119 @@ mod tests {
             connector_carrier.close(wire::LinkCloseReason::UserShutdown);
             let _ = task.await;
         }
+    }
+
+    /// A core that keeps what its links report, in order, and is slow to
+    /// say it trusts a peer, as long as a link may take between registering
+    /// and telling the core it is up: it says so once a link has gone, or
+    /// after a while if none does.
+    struct SlowToTrust(std::sync::Mutex<Vec<crate::LinkEvent>>);
+
+    impl SlowToTrust {
+        fn heard_down(&self) -> bool {
+            self.0
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|event| matches!(event, crate::LinkEvent::LinkDown { .. }))
+        }
+    }
+
+    #[async_trait::async_trait]
+    impl crate::ProfileCore for SlowToTrust {
+        fn report(&self, event: crate::LinkEvent) {
+            self.0.lock().unwrap().push(event);
+        }
+
+        async fn resumed(&self, _: crate::LinkEvent) -> bool {
+            unreachable!()
+        }
+
+        fn trusts(&self, _: HostId) -> bool {
+            // The worker's other tasks move to another thread meanwhile, so
+            // a link told to close goes while this one waits.
+            tokio::task::block_in_place(|| {
+                let until = std::time::Instant::now() + Duration::from_millis(300);
+                while !self.heard_down() && std::time::Instant::now() < until {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+            });
+            true
+        }
+
+        async fn pins(&self, _: HostId, _: Vec<u8>) -> bool {
+            unreachable!()
+        }
+
+        async fn want_channel(
+            &self,
+            _: crate::routing::LinkId,
+            _: HostId,
+        ) -> Result<core_ring::ChannelId, core_ring::ChannelError> {
+            unreachable!()
+        }
+
+        fn sign_in_link_up(&self, _: HostId, _: bool, _: mpsc::Sender<wire::LinkMessage>) {}
+
+        fn sign_in_frame(&self, _: HostId, _: wire::link_message::Body) {}
+    }
+
+    /// A peer that comes back as a new process links again while its last
+    /// process's link is still held, as a phone killed and opened again
+    /// does: the new link replaces the old, and the core hears it come up
+    /// before it hears the old one go. Heard the other way round, the core
+    /// reads the peer as unlinked for a moment and dials it, and that dial
+    /// crosses the link just accepted.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_core_hears_a_replacing_link_come_up_before_the_old_one_goes() {
+        let (local, peer) = (host(1), host(2));
+        let core = Arc::new(SlowToTrust(std::sync::Mutex::default()));
+        let links = Arc::new(LinkRegistry::for_core(local.id, core.clone()));
+        let accept = |carrier| {
+            let ctx = LinkCtx::new_live(LiveLocalHost::new(local.clone()), links.clone());
+            tokio::spawn(run_link(ctx, carrier))
+        };
+
+        let heard = || -> Vec<&'static str> {
+            core.0
+                .lock()
+                .unwrap()
+                .iter()
+                .filter_map(|event| match event {
+                    crate::LinkEvent::LinkUp { .. } => Some("up"),
+                    crate::LinkEvent::LinkDown { .. } => Some("down"),
+                    _ => None,
+                })
+                .collect()
+        };
+        let until_heard = |count: usize| {
+            tokio::time::timeout(Duration::from_secs(5), async move {
+                while heard().len() < count {
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+            })
+        };
+
+        let (old_dialled, old_accepted) = carrier_pair().await;
+        let old = accept(old_accepted);
+        let (mut sink, mut source) = old_dialled.control();
+        send_hello(&mut sink, &peer, None).await;
+        expect_accepted(&mut source).await;
+        until_heard(1)
+            .await
+            .expect("the core hears the old link come up");
+
+        // `hello` names a fresh runtime instance each time: a later life.
+        let (new_dialled, new_accepted) = carrier_pair().await;
+        let new = accept(new_accepted);
+        let (mut sink, mut source) = new_dialled.control();
+        send_hello(&mut sink, &peer, None).await;
+        expect_accepted(&mut source).await;
+        let _ = old.await.unwrap();
+        until_heard(3)
+            .await
+            .expect("the core hears the new link come up and the old one go");
+        assert_eq!(heard(), ["up", "up", "down"], "the old link went first");
+        new.abort();
     }
 }

@@ -487,6 +487,18 @@ no longer trust this one are the daemon core's too (`crates/daemon-core/src/cata
 and so is the host set the inventory carries
 (`crates/daemon-core/src/host_set.rs`).
 
+A link that displaces others, a crossed dial's winner or a link from a peer's
+later life, takes their place in the registry at once, but the links it
+displaced are asked to close only once the core has heard the new link come
+up (`Displaced` in `crates/link-layer/src/routing/link_registry.rs`). The core
+thus never reads the peer as unlinked between the two; if it did, it would
+dial the peer at once, and that dial would cross the link just accepted. On a
+phone's resumed relaunch, a host whose dial won that crossing displaced the
+phone's own link and the catch-up its first flight carried, costing a round
+trip. Teaching the core to ignore a displaced link's going instead was
+rejected: it still reads the host as offline for that moment, and calls in
+that gap find no link.
+
 ## Chapter 5: Carriers, links, streams and channels
 
 ### Carriers

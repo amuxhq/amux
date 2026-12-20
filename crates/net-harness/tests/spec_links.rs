@@ -1002,10 +1002,16 @@ const LONG_OUTAGE: std::time::Duration = std::time::Duration::from_secs(20);
 /// linked there, which the laptop now remembers as where the desk last
 /// answered.
 async fn linked_through_a_slow_network() -> Net {
+    linked_through_a_slow_network_as(undiscovered("desk"), undiscovered("laptop")).await
+}
+
+/// [`linked_through_a_slow_network`], with the desk and the laptop declared
+/// as given.
+async fn linked_through_a_slow_network_as(desk: HostDecl, laptop: HostDecl) -> Net {
     let mut net = Net::start_with(
         Topology::new()
-            .host_decl(undiscovered("desk"))
-            .host_decl(undiscovered("laptop"))
+            .host_decl(desk)
+            .host_decl(laptop)
             .agent(worker_saying("said after the launch")),
         net_harness::NetOptions {
             gated_lan: true,
@@ -1225,6 +1231,86 @@ async fn resume_every_relaunch_with_the_ticket_the_last_one_kept() {
             "relaunch {relaunch} within one round trip of the first packet: {ms} ms"
         );
     }
+    streams_live(&net, &["laptop"], "worker", "said after the launch").await;
+    net.shutdown().await.unwrap();
+}
+
+/// The laptop is killed and opened again, as a phone is, and resumes its
+/// link to the desk while the desk still holds the killed process's link.
+/// The desk takes the new link in the old one's place and dials nothing:
+/// it never reads the laptop as unlinked in between. A desk that did would
+/// dial the laptop where it last answered, crossing the laptop's first
+/// flight; with the desk's id the lower, its link would win, and the
+/// flight's catch-up would go with the laptop's own link, a round trip
+/// late on the desk's.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_killed_laptop_that_resumes_is_not_dialled_back() {
+    let (low, high) = {
+        let (a, b) = (uuid::Uuid::new_v4(), uuid::Uuid::new_v4());
+        (a.min(b), a.max(b))
+    };
+    let mut net = linked_through_a_slow_network_as(
+        HostDecl {
+            host_id: Some(low),
+            ..undiscovered("desk")
+        },
+        HostDecl {
+            host_id: Some(high),
+            ..undiscovered("laptop")
+        },
+    )
+    .await;
+    let round_trip = 2 * ONE_WAY.as_millis();
+    let laptop = host_id(&net, "laptop");
+    until_the_laptop_keeps_a_ticket_and_a_token_from_the_desk(&net).await;
+    // Nothing tells the desk the killed process's link is gone: what the
+    // process sends as it goes is lost, as a phone's is when the system
+    // ends the app. The laptop comes back on the port it had.
+    let slow = net_harness::Faults {
+        delay: ONE_WAY,
+        ..net_harness::Faults::default()
+    };
+    net.set_net_faults(
+        "laptop",
+        net_harness::Faults {
+            loss_percent: 100,
+            ..slow
+        },
+    )
+    .unwrap();
+    net.kill_daemon("laptop").await.unwrap();
+    // The killed process's connections close as their tasks wind down,
+    // after the kill returns.
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    net.set_net_faults("laptop", slow).unwrap();
+    let desk_mark = net.link_log("desk").unwrap().len();
+    let mark = net.link_log("laptop").unwrap().len();
+    net.restart_daemon("laptop").await.unwrap();
+
+    logged(&net, "laptop", "desk", LinkTransition::Up, mark).await;
+    // A dial the desk made as the laptop's link reached it would be up by
+    // now, a round trip after that.
+    tokio::time::sleep(Duration::from_millis(4 * round_trip as u64)).await;
+    let ups: Vec<_> = net.link_log("desk").unwrap()[desk_mark..]
+        .iter()
+        .filter(|line| line.peer == laptop && line.event == LinkTransition::Up)
+        .copied()
+        .collect();
+    assert_eq!(ups.len(), 1, "the desk's links up to the laptop: {ups:?}");
+    let caught_up = logged(&net, "laptop", "desk", LinkTransition::CaughtUp, mark).await;
+    assert_eq!(
+        caught_up.early_data,
+        node::link_log::EarlyData::Accepted,
+        "the laptop's own flight: {caught_up:?}"
+    );
+    let ms = caught_up
+        .first_packet_to_catch_up_ms
+        .expect("the catch-up timed");
+    println!("resumed: caught up {ms} ms after the first packet, one round trip {round_trip} ms");
+    assert!(
+        u128::from(ms) < 2 * round_trip,
+        "within one round trip of the first packet: {ms} ms"
+    );
     streams_live(&net, &["laptop"], "worker", "said after the launch").await;
     net.shutdown().await.unwrap();
 }

@@ -195,13 +195,13 @@ public final class PhoneShellController: AmuxViewController,
 
     private func reconcileStack(_ stack: [StackPage]) {
         let wantedIDs = stack.map(\.id)
-        // Only a change of pages sets the bar: while they stay, the page on
-        // top owns it (a folder hides it while searching).
+        // Only a change of pages updates the stack: while they stay, the page
+        // on top owns the bar (a folder hides it while searching). Showing and
+        // hiding outerNav's bar across pushes/pops is handled in
+        // PhoneTabsController.viewWillAppear/viewWillDisappear so it animates
+        // with the transition coordinator instead of shifting the nested tab
+        // navigation bar during or after a pop.
         guard wantedIDs != stackIDs else { return }
-        let shouldHideBar = stack.isEmpty
-        if outerNav.isNavigationBarHidden != shouldHideBar {
-            outerNav.setNavigationBarHidden(shouldHideBar, animated: false)
-        }
 
         let oldIDs = stackIDs
         stackIDs = wantedIDs
@@ -602,6 +602,27 @@ private final class PhoneTabsController: UITabBarController, UITabBarControllerD
             self.syncFromMirror()
         }
         syncFromMirror()
+    }
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        let anim = animated && !AmuxEnvironment.current.motionDisabled
+        navigationController?.setNavigationBarHidden(true, animated: anim)
+        transitionCoordinator?.notifyWhenInteractionChanges { [weak self] context in
+            guard context.isCancelled, let self,
+                  let nav = self.navigationController,
+                  nav.topViewController !== self
+            else { return }
+            nav.setNavigationBarHidden(false, animated: true)
+        }
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        if let nav = navigationController, nav.topViewController !== self {
+            let anim = animated && !AmuxEnvironment.current.motionDisabled
+            nav.setNavigationBarHidden(false, animated: anim)
+        }
     }
 
     override func viewDidLayoutSubviews() {

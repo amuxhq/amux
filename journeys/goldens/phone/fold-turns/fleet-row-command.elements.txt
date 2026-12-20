@@ -1,9 +1,9 @@
 shell |  | agents | 0,0,402,874
 home |  | signed-out | 0,0,402,874
-home.row.<quiet> | quiet, Idle, Every README is read; checking their links now., work | idle | 0,252,402,89
-home.row.<quiet>.second | Every README is read; checking their links now. |  | 16,309,349,20
-home.working | Working · 1 | 1 | 0,341,402,48
-home.row.<tour> | tour, Working, Lint the store crate, work | working | 0,389,402,44
+home.row.<quiet> | quiet, Idle, Every README is read; checking their links now., work | idle | 0,198,402,89
+home.row.<quiet>.second | Every README is read; checking their links now. |  | 16,255,349,20
+home.working | Working · 1 | 1 | 0,287,402,48
+home.row.<tour> | tour, Working, Lint the store crate, work | working | 0,335,402,44
  | Agents |  | 16,126,118,44
 home.subtitle | Nothing needs you | Nothing needs you | 16,170,129,20
 Agents |  |  | 0,62,402,136

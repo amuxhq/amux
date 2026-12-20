@@ -598,6 +598,63 @@ final class PhoneShellTests: XCTestCase {
         }
     }
 
+    func testPoppingBackFromChatKeepsAgentsBarAndSearchCollapsedWithoutGap() throws {
+        let (changes, _) = PhoneScreens.visit("iphone")
+        let mirror = PhoneMirror.starting()
+        let host = PhoneHost()
+        host.mount { doing in PhoneShellController(mirror: mirror, phone: doing) }
+
+        // Hydrate asynchronously after mount, matching real cold launch.
+        mirror.adopt(changes[0])
+        host.flush()
+
+        let tabs = try XCTUnwrap(host.findViewController(UITabBarController.self))
+        let agentsNav = try XCTUnwrap(tabs.viewControllers?.first as? UINavigationController)
+        let agentsVC = try XCTUnwrap(agentsNav.viewControllers.first as? AgentsHomeController)
+        let cv = try XCTUnwrap(host.views().compactMap { $0 as? UICollectionView }.first { $0.isDescendant(of: agentsVC.view) })
+
+        let barBefore = agentsNav.navigationBar.convert(agentsNav.navigationBar.bounds, to: host.window)
+        let firstCellBefore = try XCTUnwrap(
+            cv.visibleCells
+                .map { $0.convert($0.bounds, to: host.window) }
+                .min(by: { $0.minY < $1.minY })
+        )
+        let searchBefore = agentsVC.navigationItem.searchController?.searchBar.bounds.height ?? -1
+        let insetBefore = cv.adjustedContentInset.top
+        let offsetBefore = cv.contentOffset.y
+        let gapBefore = firstCellBefore.minY - barBefore.maxY
+
+        // Push a chat onto outerNav, then pop via outerNav.popViewController
+        // (matching the Back button / swipe-back path on a phone).
+        let outerNav = try XCTUnwrap(host.findViewController(UINavigationController.self))
+        let (chatId, _) = try firstChat(in: PhoneScreens.phone("chat.conversation"))
+        mirror.frame.set(\.stack, [StackPage(id: 1, page: .chat(chatId))])
+        host.flush()
+        XCTAssertFalse(outerNav.isNavigationBarHidden, "outerNav bar should be visible on pushed chat")
+
+        outerNav.popViewController(animated: false)
+        host.flush()
+        XCTAssertTrue(outerNav.isNavigationBarHidden, "outerNav bar should hide when popping back to tabs")
+
+        let barAfter = agentsNav.navigationBar.convert(agentsNav.navigationBar.bounds, to: host.window)
+        let firstCellAfter = try XCTUnwrap(
+            cv.visibleCells
+                .map { $0.convert($0.bounds, to: host.window) }
+                .min(by: { $0.minY < $1.minY })
+        )
+        let searchAfter = agentsVC.navigationItem.searchController?.searchBar.bounds.height ?? -1
+        let gapAfter = firstCellAfter.minY - barAfter.maxY
+
+        let diag = """
+        before: bar=\(barBefore) searchH=\(searchBefore) insetTop=\(insetBefore) offsetY=\(offsetBefore) firstCell=\(firstCellBefore) gap=\(gapBefore)
+        after:  bar=\(barAfter) searchH=\(searchAfter) insetTop=\(cv.adjustedContentInset.top) offsetY=\(cv.contentOffset.y) firstCell=\(firstCellAfter) gap=\(gapAfter)
+        """
+        XCTAssertEqual(barAfter.minY, barBefore.minY, accuracy: 1, "Agents nav bar shifted vertically after chat pop:\n\(diag)")
+        XCTAssertLessThanOrEqual(searchAfter, 1, "Expected pull-to-reveal search bar to stay collapsed after chat pop:\n\(diag)")
+        XCTAssertLessThanOrEqual(abs(gapBefore), 8, "Unexpected gap between Agents bar and first row before push:\n\(diag)")
+        XCTAssertLessThanOrEqual(abs(gapAfter), 8, "Unexpected gap between Agents bar and first row after pop:\n\(diag)")
+    }
+
     // MARK: - Helpers
 
     private func firstChat(in mirror: PhoneMirror) throws -> (ChatId, ChatMirror) {

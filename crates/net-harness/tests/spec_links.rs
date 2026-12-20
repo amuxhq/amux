@@ -319,6 +319,85 @@ async fn route_relay_signing_out_closes_the_links_the_relay_carried_until_signin
     net.shutdown().await.unwrap();
 }
 
+/// A phone and a laptop at home, both signed in to one paid account, the
+/// relay far away and the phone finding nothing by discovery. The phone's
+/// app closes, and the laptop dials it through the relay meanwhile; the app
+/// opens again and resumes its link on the LAN. The laptop answers the
+/// handshake on the LAN, where the phone sent it: answered through the
+/// relay its dial had left the route on, the handshake reached the phone
+/// after the answers the laptop sent on the LAN once the link was up there,
+/// which the phone dropped, unable yet to read them, and the catch-up
+/// waited out a retransmit. The link then stays on the LAN both ways for
+/// longer than a path goes unheard before it is probed again plus the
+/// probe's timeout. The laptop's id sorts below the phone's, as the two
+/// real ones did.
+#[tokio::test(flavor = "multi_thread")]
+async fn route_lan_a_phone_opened_again_at_home_catches_up_and_stays_on_the_lan() {
+    let (low, high) = {
+        let (a, b) = (uuid::Uuid::new_v4(), uuid::Uuid::new_v4());
+        (a.min(b), a.max(b))
+    };
+    let topology = Topology::new()
+        .relay(&["ada"])
+        .host_decl(HostDecl {
+            account: Some("ada".to_owned()),
+            host_id: Some(low),
+            ..lan_host("laptop", "home")
+        })
+        .host_decl(HostDecl {
+            account: Some("ada".to_owned()),
+            host_id: Some(high),
+            discovery: false,
+            ..lan_host("phone", "home")
+        });
+    let mut net = Net::start(topology).await.unwrap();
+    let relay_one_way = Duration::from_millis(50);
+    net.set_net_faults(
+        "relay",
+        net_harness::Faults {
+            delay: relay_one_way,
+            ..net_harness::Faults::default()
+        },
+    )
+    .unwrap();
+    pair(&net, "phone", "laptop").await;
+    carried_by(&net, "phone", "laptop", PathKind::Lan).await;
+    carried_by(&net, "laptop", "phone", PathKind::Lan).await;
+    net.stop_daemon("phone").await.unwrap();
+    // Long enough for the laptop to be dialling the phone, through the
+    // relay among the rest.
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    let mark = net.link_log("phone").unwrap().len();
+    net.restart_daemon("phone").await.unwrap();
+    let caught_up = logged(&net, "phone", "laptop", LinkTransition::CaughtUp, mark).await;
+    let ms = caught_up
+        .first_packet_to_catch_up_ms
+        .expect("the catch-up timed");
+    // Well short of a retransmit, which takes the best part of a second.
+    assert!(
+        u128::from(ms) < 4 * relay_one_way.as_millis(),
+        "caught up {ms} ms after the first packet: {caught_up:?}"
+    );
+    carried_by(&net, "phone", "laptop", PathKind::Lan).await;
+    carried_by(&net, "laptop", "phone", PathKind::Lan).await;
+    // A path unheard for five seconds is probed, and given up two seconds
+    // later if the probe goes unanswered.
+    let unheard_then_probed = Duration::from_secs(7);
+    let on_the_lan_both_ways = || async {
+        [("phone", "laptop"), ("laptop", "phone")]
+            .into_iter()
+            .all(|(host, peer)| net.carrying_path(host, peer).unwrap() == Some(PathKind::Lan))
+    };
+    net_harness::holds_for(
+        "the link on the LAN both ways",
+        3 * unheard_then_probed,
+        on_the_lan_both_ways,
+    )
+    .await
+    .unwrap();
+    net.shutdown().await.unwrap();
+}
+
 /// Signing out takes away only what the relay does for a machine: two
 /// paid hosts on one network link directly, and once the laptop signs out
 /// their link stays up on the LAN, the desk stays online at the laptop, and

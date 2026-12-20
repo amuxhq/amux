@@ -651,11 +651,11 @@ impl LinkSocket {
     /// in `datagram` are returned.
     fn arrive(&self, arrival: Arrival, datagram: &[u8]) -> Option<(SocketAddr, usize)> {
         match parse(datagram).ok()? {
-            PacketKind::Quic(_) => {
+            PacketKind::Quic(packet) => {
                 let now = self.now_ms();
                 let heard = {
                     let mut state = self.lock();
-                    let heard = state.peers.arrived_quic(arrival, now);
+                    let heard = state.peers.arrived_quic(arrival, handshake(packet), now);
                     if let Some(event) = heard.event {
                         state.tell(event);
                     }

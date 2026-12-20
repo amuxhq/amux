@@ -302,6 +302,15 @@ impl Route {
     }
 }
 
+/// Whether two paths lead to one place: the same address, however named,
+/// or the same forwarding link or byte stream.
+fn same_place(a: Path, b: Path) -> bool {
+    match (a, b) {
+        (Path::Direct(a) | Path::Punched(a), Path::Direct(b) | Path::Punched(b)) => a == b,
+        (a, b) => a == b,
+    }
+}
+
 /// A path that is a network address of the peer's own, rather than a
 /// forwarder or a byte stream.
 fn addressed(path: Path) -> bool {
@@ -1165,7 +1174,15 @@ impl<K: Forwarding> Peers<K> {
     /// While the sender's first flight goes out on every candidate, the
     /// path it came on carries it from now on; a flight that never named
     /// that path goes again on it.
-    pub fn arrived_quic(&mut self, arrival: Arrival, now_ms: u64) -> Heard<K> {
+    ///
+    /// A handshake from a host another path carries is answered the way it
+    /// came, as one through a forwarder is: the route may be what this
+    /// host's own dial left, through the relay to a host that was away, and
+    /// the answer's first packets sent there would reach the host after the
+    /// ones the path machine then moves onto this path. The host cannot
+    /// read those before the handshake, so drops them, and they wait out a
+    /// retransmit.
+    pub fn arrived_quic(&mut self, arrival: Arrival, handshake: bool, now_ms: u64) -> Heard<K> {
         let stand_in = self.heard_from(arrival, now_ms);
         let peer = self.sender(arrival);
         let path = match arrival {
@@ -1175,7 +1192,21 @@ impl<K: Forwarding> Peers<K> {
         let again = self
             .carried_by(peer, path)
             .map(|sent| Again { peer, path, sent });
-        let event = self.arrived(peer, path, now_ms);
+        let mut event = self.arrived(peer, path, now_ms);
+        if let Peer::Host(host) = peer
+            && handshake
+            && self.peers.get(&peer).is_some_and(|held| {
+                matches!(held.route, Route::Carrying(carrying) if !same_place(carrying, path))
+            })
+        {
+            self.set_route(host, Route::Carrying(path), now_ms);
+            if self.reporting {
+                event = Some(PathEvent::Moved {
+                    peer: host.host,
+                    path,
+                });
+            }
+        }
         Heard {
             stand_in,
             again,

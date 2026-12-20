@@ -424,7 +424,7 @@ impl State {
         let arrival = Arrival::Udp(from);
         match parse(bytes) {
             Ok(PacketKind::Quic(packet)) => {
-                let heard = self.side_mut(who).peers.arrived_quic(arrival, now);
+                let heard = self.side_mut(who).peers.arrived_quic(arrival, handshake(packet), now);
                 let stand_in = self.heard(who, heard);
                 self.endpoint(who, stand_in, packet);
             }
@@ -1037,7 +1037,7 @@ impl Machine for SocketModel {
                             let heard = s
                                 .side_mut(who)
                                 .peers
-                                .arrived_quic(Arrival::Udp(RELAY_ADDR), now);
+                                .arrived_quic(Arrival::Udp(RELAY_ADDR), false, now);
                             s.heard(who, heard);
                         }
                     }
@@ -1052,7 +1052,7 @@ impl Machine for SocketModel {
                     s.now_ms += step;
                     if s.relay.at.contains_key(&Who::Desk) {
                         let now = s.now_ms;
-                        let heard = s.desk.peers.arrived_quic(Arrival::Udp(RELAY_ADDR), now);
+                        let heard = s.desk.peers.arrived_quic(Arrival::Udp(RELAY_ADDR), false, now);
                         s.heard(Who::Desk, heard);
                     }
                 }

@@ -29,7 +29,7 @@ final class SheetSlot {
         let root = NSView()
         root.addPinnedSubview(content)
         root.layoutSubtreeIfNeeded()
-        let sheet = NSWindow(
+        let sheet = PlainTextWindow(
             contentRect: NSRect(origin: .zero, size: root.fittingSize),
             styleMask: [.titled, .fullSizeContentView],
             backing: .buffered,
@@ -82,13 +82,17 @@ final class AlertSlot {
     private var answered: String?
     private var alert: NSAlert?
 
-    func show(_ key: String, on window: NSWindow?, title: String, message: String, buttons: [Button]) {
+    func show(
+        _ key: String, on window: NSWindow?, title: String, message: String,
+        style: NSAlert.Style = .informational, buttons: [Button]
+    ) {
         if self.key == key, alert != nil { return }
         if answered == key { return }
         dismiss()
         answered = nil
         guard let window else { return }
         let alert = NSAlert()
+        alert.alertStyle = style
         alert.messageText = title
         alert.informativeText = message
         // The cancelling button goes last, where the system puts it, and

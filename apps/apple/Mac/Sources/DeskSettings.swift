@@ -12,7 +12,7 @@ final class SettingsWindowController: NSWindowController {
 
     init(app: MacApp) {
         self.app = app
-        let window = NSWindow(
+        let window = PlainTextWindow(
             contentRect: NSRect(x: 0, y: 0, width: 480, height: 240),
             styleMask: [.titled, .closable],
             backing: .buffered,

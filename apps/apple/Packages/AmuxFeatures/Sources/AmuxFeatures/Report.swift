@@ -399,7 +399,7 @@ final class ReportScreen: AmuxView {
         frameView.update(extent: extent, scale: scale, marks: open.marks)
         frameView.isUserInteractionEnabled = !locked
 
-        updateMarks(open.marks, locked: locked)
+        marksStack.keepingFocus { updateMarks(open.marks, locked: locked) }
 
         if case .notSent(let why) = open.standing {
             let reason = PhoneNoticeWords.notTaken(why)

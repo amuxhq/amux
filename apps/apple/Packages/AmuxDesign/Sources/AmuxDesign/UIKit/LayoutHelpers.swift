@@ -120,3 +120,22 @@ public extension UIView {
         return found
     }
 }
+
+public extension UIView {
+    /// Runs `rebuild`, which may take the field being typed into out of the
+    /// window and put it back. UIKit ends editing as a field leaves the
+    /// window, which drops the keyboard mid-word; the field is handed the
+    /// keyboard and its caret again if it is back on screen.
+    func keepingFocus(_ rebuild: () -> Void) {
+        let focused = firstResponderInside
+        let caret = (focused as? UITextInput)?.selectedTextRange
+        rebuild()
+        guard let focused, focused.window != nil, !focused.isFirstResponder else { return }
+        focused.becomeFirstResponder()
+        if let caret, let input = focused as? UITextInput { input.selectedTextRange = caret }
+    }
+
+    private var firstResponderInside: UIView? {
+        isFirstResponder ? self : subviews.lazy.compactMap(\.firstResponderInside).first
+    }
+}

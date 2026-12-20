@@ -153,7 +153,8 @@ final class SshGroupView: MacView {
             profile = devices.profile
             lastOfferKeys = targets
             offerRows = devices.ssh.map { SshOfferRowView(machine: $0, desk: desk) }
-            group.setRows(offerRows + [manualRow])
+            // The typed address stays in focus as discovered machines come and go.
+            group.keepingFocus { group.setRows(offerRows + [manualRow]) }
         } else {
             for (row, machine) in zip(offerRows, devices.ssh) {
                 row.update(machine: machine)

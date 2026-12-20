@@ -30,7 +30,7 @@ set -eu
 apple=${AMUX_APPLE_SOURCES:-apps/apple}
 screens=${AMUX_FEATURES_SOURCES:-$apple/Packages/AmuxFeatures/Sources/AmuxFeatures}
 
-swiftui='^[[:space:]]*(@[A-Za-z_]+[[:space:]]+)?import[[:space:]]+SwiftUI\b|\b(UIHosting[A-Za-z]*|NSHosting[A-Za-z]*|UIViewRepresentable|UIViewControllerRepresentable|UIGestureRecognizerRepresentable|NSViewRepresentable|NSViewControllerRepresentable)\b'
+swiftui='^[[:space:]]*(@[A-Za-z_]+[[:space:]]+)?((public|package|internal|fileprivate|private)[[:space:]]+)?import[[:space:]]+((struct|class|enum|protocol|typealias|func|var|let)[[:space:]]+)?SwiftUI(Core)?\b|\b(UIHosting[A-Za-z]*|NSHosting[A-Za-z]*|UIViewRepresentable|UIViewControllerRepresentable|UIGestureRecognizerRepresentable|NSViewRepresentable|NSViewControllerRepresentable)\b'
 
 # Every complaint about the sources under `apple`, with `screens` as the
 # iPhone screens among them, one per line. Says nothing and answers 0 when
@@ -75,13 +75,16 @@ self_test() {
     mkdir -p "$fixtures/Mac" "$fixtures/Screens"
 
     printf 'import SwiftUI\n' > "$fixtures/Mac/Importing.swift"
+    printf 'public import SwiftUI\n' > "$fixtures/Mac/Public.swift"
+    printf 'import struct SwiftUI.Color\n' > "$fixtures/Mac/OneType.swift"
+    printf 'import SwiftUICore\n' > "$fixtures/Mac/Core.swift"
     printf 'import AppKit\nlet host = NSHostingView(rootView: EmptyView())\n' > "$fixtures/Mac/Hosting.swift"
     printf 'import UIKit\nstruct Bridge: UIViewRepresentable {}\n' > "$fixtures/Screens/Bridge.swift"
     printf 'import UIKit\nlet waiting = UIActivityIndicatorView()\n' > "$fixtures/Screens/Waiting.swift"
     printf 'import UIKit\nfinal class Rows: UITableViewController {}\n' > "$fixtures/Screens/Rows.swift"
 
     found=$(scan "$fixtures" "$fixtures/Screens" || true)
-    for expected in Importing.swift Hosting.swift Bridge.swift Waiting.swift Rows.swift; do
+    for expected in Importing.swift Public.swift OneType.swift Core.swift Hosting.swift Bridge.swift Waiting.swift Rows.swift; do
         case $found in
             *"$expected"*) ;;
             *)

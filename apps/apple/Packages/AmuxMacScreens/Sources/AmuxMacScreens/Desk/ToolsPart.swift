@@ -64,10 +64,13 @@ public final class ToolsPartView: MacView {
         let menu = mirror.frame.menu
         let keysWanted = mirror.shared.pages.keys
 
-        // Prune closed tabs for the current chat so cached NSViews don't leak.
+        // Prune closed tabs for the current chat, and every tab of a chat
+        // that is gone, so cached NSViews don't leak. Other chats keep theirs
+        // so a terminal or review comes back as it was left.
         let openTabIds = Set(currentTools.tabs.map(\.id))
+        let chats = mirror.shared.chats
         tabCache = tabCache.filter { key, view in
-            guard key.chat == currentChat.id else { return true }
+            guard key.chat == currentChat.id else { return chats[key.chat] != nil }
             let keep = openTabIds.contains(key.tab)
             if !keep, view === activeView {
                 view.removeFromSuperview()

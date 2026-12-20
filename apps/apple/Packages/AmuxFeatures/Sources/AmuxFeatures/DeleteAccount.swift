@@ -35,7 +35,8 @@ public final class DeleteAccountOverlayView: AmuxView, UITextFieldDelegate {
 
         card.contentView.addPinnedSubview(contentStack, inset: 16)
         addSubview(card)
-        let bottom = card.bottomAnchor.constraint(equalTo: safeAreaLayoutGuide.bottomAnchor, constant: -10)
+        // Above the keyboard, so the email field and Delete stay in sight while typing.
+        let bottom = card.bottomAnchor.constraint(equalTo: keyboardLayoutGuide.topAnchor, constant: -10)
         bottomConstraint = bottom
         NSLayoutConstraint.activate([
             card.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12),
@@ -70,7 +71,7 @@ public final class DeleteAccountOverlayView: AmuxView, UITextFieldDelegate {
             alpha = 0
             Motion.animateStandard { self.alpha = 1 }
         }
-        rebuildCard(question)
+        keepingFocus { rebuildCard(question) }
     }
 
     private func rebuildCard(_ question: LeavingQuestion) {

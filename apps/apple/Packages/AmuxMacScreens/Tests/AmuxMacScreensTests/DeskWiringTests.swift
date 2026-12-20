@@ -162,6 +162,10 @@ final class DeskWiringTests: XCTestCase {
                 XCTAssertTrue(host.sent.contains(redeemIntent), "Redeem did not send \(redeemIntent): \(host.sent)")
             }
             if let closeIntent = open.close.ready.map(DeskIntent.act) {
+                host.sent.removeAll()
+                let overview = try XCTUnwrap(host.views().first { $0.accessibilityLabel() == "Overview" }, "no Overview row")
+                let rect = overview.convert(overview.bounds, to: nil)
+                try host.click(at: NSPoint(x: rect.midX, y: rect.midY))
                 XCTAssertTrue(host.sent.contains(closeIntent), "Overview row did not send \(closeIntent): \(host.sent)")
             }
         }

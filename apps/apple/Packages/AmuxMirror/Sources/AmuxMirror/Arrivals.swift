@@ -20,6 +20,8 @@ public enum Drawing {
 @MainActor
 public final class Arrivals<Changes> {
     private var held: [Changes] = []
+    private var due: [Changes] = []
+    private var applying = false
     private let apply: @MainActor (Changes) -> Void
 
     public init(_ apply: @escaping @MainActor (Changes) -> Void) {
@@ -37,13 +39,24 @@ public final class Arrivals<Changes> {
 
     /// What the core handed over on its own.
     public func take(_ changes: Changes) {
-        release()
-        apply(changes)
+        due.append(contentsOf: held)
+        held.removeAll()
+        due.append(changes)
+        applyDue()
     }
 
     private func release() {
-        let waiting = held
+        due.append(contentsOf: held)
         held.removeAll()
-        waiting.forEach(apply)
+        applyDue()
+    }
+
+    /// Applying changes runs their effects, and an effect can answer the
+    /// core at once: that answer is newer, so it waits behind the rest.
+    private func applyDue() {
+        guard !applying else { return }
+        applying = true
+        defer { applying = false }
+        while !due.isEmpty { apply(due.removeFirst()) }
     }
 }

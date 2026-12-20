@@ -137,7 +137,7 @@ final class ReportSheetView: MacView {
 private final class OpenReportFormView: MacView {
     private let desk: DeskDoing
     private var report: OpenReport
-    private var showingDiscardAlert = false
+    private let discardAlert = AlertSlot()
 
     private let noteField: GivenFieldView
     private let frameView: FrozenFrameView
@@ -263,40 +263,15 @@ private final class OpenReportFormView: MacView {
         sendButton.toolTip = report.send.why.map(ChatWords.why)
 
         if let question = report.question {
-            presentDiscardAlertIfNeeded(question)
+            discardAlert.show(
+                "throwAway", on: window, title: "Throw away this report?",
+                message: "What you wrote isn’t sent.", style: .warning,
+                buttons: [
+                    .init(title: "Throw Away", role: .destructive) { [desk] in desk.press(question.yes) },
+                    .init(title: "Keep Writing", role: .cancel) { [desk] in desk.press(question.no) },
+                ])
         } else {
-            showingDiscardAlert = false
-        }
-    }
-
-    private func presentDiscardAlertIfNeeded(_ question: ThrowAwayQuestion) {
-        guard !showingDiscardAlert else { return }
-        showingDiscardAlert = true
-        let alert = NSAlert()
-        alert.messageText = "Throw away this report?"
-        alert.informativeText = "What you wrote isn’t sent."
-        alert.alertStyle = .warning
-        let keep = alert.addButton(withTitle: "Keep Writing")
-        keep.keyEquivalent = "\u{1b}"
-        let throwAway = alert.addButton(withTitle: "Throw Away")
-        throwAway.hasDestructiveAction = true
-
-        let finish: @MainActor (NSApplication.ModalResponse) -> Void = { [weak self] response in
-            guard let self else { return }
-            self.showingDiscardAlert = false
-            if response == .alertSecondButtonReturn {
-                self.desk.press(question.yes)
-            } else {
-                self.desk.press(question.no)
-            }
-        }
-
-        if let window {
-            alert.beginSheetModal(for: window) { response in
-                MainActor.assumeIsolated { finish(response) }
-            }
-        } else {
-            finish(alert.runModal())
+            discardAlert.dismiss()
         }
     }
 }

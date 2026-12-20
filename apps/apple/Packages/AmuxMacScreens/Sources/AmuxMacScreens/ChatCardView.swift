@@ -22,7 +22,7 @@ public final class ChatCardView: MacView {
     private var heightConstraint: NSLayoutConstraint?
     private var lastCard: CardView?
     private var lastOpenFolder: Offer?
-    private var presentedStopping: StopQuestion?
+    private let stoppingAlert = AlertSlot()
 
     public var onHeightChanged: (@MainActor () -> Void)?
 
@@ -80,6 +80,9 @@ public final class ChatCardView: MacView {
         super.viewDidMoveToWindow()
         if window != nil {
             syncStoppingAlert()
+        } else {
+            // A sheet left on a window this card no longer shows would answer for a chat that is gone.
+            stoppingAlert.dismiss()
         }
     }
 
@@ -100,30 +103,17 @@ public final class ChatCardView: MacView {
     }
 
     private func syncStoppingAlert() {
-        guard let question = card.stopping else {
-            presentedStopping = nil
-            return
-        }
-        guard question != presentedStopping, let window else { return }
-        presentedStopping = question
-        let alert = NSAlert()
-        alert.alertStyle = .warning
-        alert.messageText = question.job.map { String(localized: "Stop \($0)?") }
-            ?? String(localized: "Stop this agent?")
-        alert.informativeText = String(localized: "It can’t be had back.")
-        let stopButton = alert.addButton(withTitle: String(localized: "Stop"))
-        stopButton.hasDestructiveAction = true
-        alert.addButton(withTitle: String(localized: "Cancel"))
+        guard let question = card.stopping else { return stoppingAlert.dismiss() }
         let desk = self.desk
-        alert.beginSheetModal(for: window) { response in
-            MainActor.assumeIsolated {
-                if response == .alertFirstButtonReturn {
-                    desk.press(question.stop)
-                } else {
-                    desk.press(question.keep)
-                }
-            }
-        }
+        stoppingAlert.show(
+            String(describing: question), on: window,
+            title: question.job.map { String(localized: "Stop \($0)?") } ?? String(localized: "Stop this agent?"),
+            message: String(localized: "It can’t be had back."),
+            style: .warning,
+            buttons: [
+                .init(title: String(localized: "Stop"), role: .destructive) { desk.press(question.stop) },
+                .init(title: String(localized: "Cancel"), role: .cancel) { desk.press(question.keep) },
+            ])
     }
 
     private func rebuildRows() {

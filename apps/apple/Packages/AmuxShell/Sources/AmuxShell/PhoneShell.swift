@@ -195,11 +195,13 @@ public final class PhoneShellController: AmuxViewController,
 
     private func reconcileStack(_ stack: [StackPage]) {
         let wantedIDs = stack.map(\.id)
+        // Only a change of pages sets the bar: while they stay, the page on
+        // top owns it (a folder hides it while searching).
+        guard wantedIDs != stackIDs else { return }
         let shouldHideBar = stack.isEmpty
         if outerNav.isNavigationBarHidden != shouldHideBar {
             outerNav.setNavigationBarHidden(shouldHideBar, animated: false)
         }
-        guard wantedIDs != stackIDs else { return }
 
         let oldIDs = stackIDs
         stackIDs = wantedIDs

@@ -98,7 +98,74 @@ final class MenuBar: NSObject, NSMenuItemValidation {
         menu.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
         menu.addItem(.separator())
         menu.addItem(offer("Find…", key: "f") { $0.find })
+        menu.addItem(textFindMenu())
+        menu.addItem(submenu("Spelling and Grammar", [
+            ("Show Spelling and Grammar", #selector(NSText.showGuessPanel(_:)), ":", [.command]),
+            ("Check Document Now", #selector(NSText.checkSpelling(_:)), ";", [.command]),
+            nil,
+            ("Check Spelling While Typing", #selector(NSTextView.toggleContinuousSpellChecking(_:)), "", []),
+            ("Check Grammar With Spelling", #selector(NSTextView.toggleGrammarChecking(_:)), "", []),
+            ("Correct Spelling Automatically", #selector(NSTextView.toggleAutomaticSpellingCorrection(_:)), "", []),
+        ]))
+        menu.addItem(submenu("Substitutions", [
+            ("Show Substitutions", #selector(NSTextView.orderFrontSubstitutionsPanel(_:)), "", []),
+            nil,
+            ("Smart Copy/Paste", #selector(NSTextView.toggleSmartInsertDelete(_:)), "", []),
+            ("Smart Quotes", #selector(NSTextView.toggleAutomaticQuoteSubstitution(_:)), "", []),
+            ("Smart Dashes", #selector(NSTextView.toggleAutomaticDashSubstitution(_:)), "", []),
+            ("Smart Links", #selector(NSTextView.toggleAutomaticLinkDetection(_:)), "", []),
+            ("Text Replacement", #selector(NSTextView.toggleAutomaticTextReplacement(_:)), "", []),
+        ]))
+        menu.addItem(submenu("Transformations", [
+            ("Make Upper Case", #selector(NSResponder.uppercaseWord(_:)), "", []),
+            ("Make Lower Case", #selector(NSResponder.lowercaseWord(_:)), "", []),
+            ("Capitalize", #selector(NSResponder.capitalizeWord(_:)), "", []),
+        ]))
+        menu.addItem(submenu("Speech", [
+            ("Start Speaking", #selector(NSTextView.startSpeaking(_:)), "", []),
+            ("Stop Speaking", #selector(NSTextView.stopSpeaking(_:)), "", []),
+        ]))
         return menu
+    }
+
+    /// The text view's own find steps, which act on the text being edited;
+    /// Find… above is amux's search of the chat or file in front.
+    private func textFindMenu() -> NSMenuItem {
+        let item = NSMenuItem(title: "Find in Text", action: nil, keyEquivalent: "")
+        let menu = NSMenu(title: "Find in Text")
+        let steps: [(String, NSFindPanelAction, String, NSEvent.ModifierFlags)] = [
+            ("Find Next", .next, "g", [.command]),
+            ("Find Previous", .previous, "g", [.shift, .command]),
+            ("Use Selection for Find", .setFindString, "e", [.command]),
+        ]
+        for (title, action, key, mods) in steps {
+            let step = menu.addItem(
+                withTitle: title, action: #selector(NSTextView.performFindPanelAction(_:)), keyEquivalent: key)
+            step.keyEquivalentModifierMask = mods
+            step.tag = Int(action.rawValue)
+        }
+        let jump = menu.addItem(withTitle: "Jump to Selection", action: #selector(NSResponder.centerSelectionInVisibleArea(_:)), keyEquivalent: "j")
+        jump.keyEquivalentModifierMask = [.command]
+        item.submenu = menu
+        return item
+    }
+
+    /// A submenu of standard responder actions; `nil` is a separator.
+    private func submenu(
+        _ title: String, _ items: [(String, Selector, String, NSEvent.ModifierFlags)?]
+    ) -> NSMenuItem {
+        let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+        let menu = NSMenu(title: title)
+        for entry in items {
+            guard let (name, action, key, mods) = entry else {
+                menu.addItem(.separator())
+                continue
+            }
+            let added = menu.addItem(withTitle: name, action: action, keyEquivalent: key)
+            added.keyEquivalentModifierMask = mods
+        }
+        item.submenu = menu
+        return item
     }
 
     private func viewMenu() -> NSMenu {

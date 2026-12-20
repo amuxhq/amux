@@ -43,8 +43,8 @@ final class TerminalPaneView: MacView {
     private let exitedNewButton: MacButton
     private let exitedNewLabel = MacLabel("New Terminal", size: .meta, weight: .medium, color: Palette.nsAccent, lines: 1)
 
-    private var activePastePrompt: UInt32?
-    private var activeEndingPrompt = false
+    private let pasteAlert = AlertSlot()
+    private let endingAlert = AlertSlot()
 
     init(
         chat: ChatId,
@@ -198,6 +198,15 @@ final class TerminalPaneView: MacView {
         addPinnedSubview(rootStack)
     }
 
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        // A sheet left on a window this pane no longer shows would answer for a terminal that is gone; it comes back with the pane if the core still asks.
+        if window == nil {
+            pasteAlert.dismiss()
+            endingAlert.dismiss()
+        }
+    }
+
     override func applyAppearance() {
         super.applyAppearance()
         layer?.backgroundColor = resolvedCGColor(Palette.nsContent)
@@ -344,55 +353,33 @@ final class TerminalPaneView: MacView {
     }
 
     private func syncAlerts() {
+        let desk = self.desk
         if let ask = screen?.paste {
-            if activePastePrompt != ask.lines, let window {
-                activePastePrompt = ask.lines
-                let alert = NSAlert()
-                alert.messageText = "Paste \(ask.lines) lines?"
-                alert.informativeText = "Each line runs as a command as soon as it is pasted."
-                alert.addButton(withTitle: "Paste")
-                alert.addButton(withTitle: "Cancel")
-                alert.beginSheetModal(for: window) { [weak self] response in
-                    MainActor.assumeIsolated {
-                        guard let self else { return }
-                        self.activePastePrompt = nil
-                        if response == .alertFirstButtonReturn {
-                            self.desk.press(ask.paste)
-                        } else {
-                            self.desk.press(ask.keep)
-                        }
-                    }
-                }
-            }
+            pasteAlert.show(
+                "paste-\(ask.lines)", on: window,
+                title: "Paste \(ask.lines) lines?",
+                message: "Each line runs as a command as soon as it is pasted.",
+                buttons: [
+                    .init(title: "Paste") { desk.press(ask.paste) },
+                    .init(title: "Cancel", role: .cancel) { desk.press(ask.keep) },
+                ])
         } else {
-            activePastePrompt = nil
+            pasteAlert.dismiss()
         }
 
         if let ask = screen?.ending {
-            if !activeEndingPrompt, let window {
-                activeEndingPrompt = true
-                let alert = NSAlert()
-                alert.messageText = "End Terminal?"
-                alert.informativeText = ask.command.isEmpty
+            endingAlert.show(
+                "ending", on: window,
+                title: "End Terminal?",
+                message: ask.command.isEmpty
                     ? String(localized: "The command running in it stops.")
-                    : String(localized: "\(ask.command) is running, and stops with it.")
-                let endBtn = alert.addButton(withTitle: "End")
-                endBtn.hasDestructiveAction = true
-                alert.addButton(withTitle: "Cancel")
-                alert.beginSheetModal(for: window) { [weak self] response in
-                    MainActor.assumeIsolated {
-                        guard let self else { return }
-                        self.activeEndingPrompt = false
-                        if response == .alertFirstButtonReturn {
-                            self.desk.press(ask.end)
-                        } else {
-                            self.desk.press(ask.keep)
-                        }
-                    }
-                }
-            }
+                    : String(localized: "\(ask.command) is running, and stops with it."),
+                buttons: [
+                    .init(title: "End", role: .destructive) { desk.press(ask.end) },
+                    .init(title: "Cancel", role: .cancel) { desk.press(ask.keep) },
+                ])
         } else {
-            activeEndingPrompt = false
+            endingAlert.dismiss()
         }
     }
 

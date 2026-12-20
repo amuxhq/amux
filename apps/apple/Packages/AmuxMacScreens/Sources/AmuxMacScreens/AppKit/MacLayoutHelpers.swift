@@ -259,3 +259,19 @@ extension NSView {
         pull.isActive = true
     }
 }
+
+public extension NSView {
+    /// Runs `rebuild`, which may take the field being typed into out of the
+    /// window and put it back. AppKit ends editing as a field leaves the
+    /// window; the field is handed back the keyboard and its selection if it
+    /// is back on screen.
+    func keepingFocus(_ rebuild: () -> Void) {
+        let editor = window?.firstResponder as? NSText
+        let field = (editor?.delegate as? NSTextField).flatMap { $0.isDescendant(of: self) ? $0 : nil }
+        let selection = editor?.selectedRange
+        rebuild()
+        guard let field, let window = field.window, field.currentEditor() == nil else { return }
+        window.makeFirstResponder(field)
+        if let selection { field.currentEditor()?.selectedRange = selection }
+    }
+}

@@ -35,7 +35,7 @@ final class ReviewPagePaneView: MacView {
     }
     private var roomy = false
     private var lastKeysAsked: UInt64?
-    private var presentedQuestionKey: String?
+    private let questionAlert = AlertSlot()
 
     // Root views
     private let openingView = MacView()
@@ -286,6 +286,12 @@ final class ReviewPagePaneView: MacView {
     override func applyAppearance() {
         super.applyAppearance()
         layer?.backgroundColor = resolvedCGColor(Palette.nsContent)
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        // A sheet left on a window this pane no longer shows would answer for a review that is gone; it comes back with the pane if the core still asks.
+        if window == nil { questionAlert.dismiss() }
     }
 
     override func layout() {
@@ -652,34 +658,18 @@ final class ReviewPagePaneView: MacView {
     }
 
     private func syncQuestionAlert(_ question: ReviewQuestion?) {
-        guard let question else {
-            presentedQuestionKey = nil
-            return
-        }
+        guard let question else { return questionAlert.dismiss() }
         let key: String = switch question {
         case .discard(let count, _, _): "discard-\(count)"
         case .startOver: "startOver"
         }
-        guard presentedQuestionKey != key, let window else { return }
-        presentedQuestionKey = key
-
-        let alert = NSAlert()
-        alert.messageText = Self.title(question)
-        alert.informativeText = Self.detail(question)
-        let destructive = alert.addButton(withTitle: Self.verb(question))
-        destructive.hasDestructiveAction = true
-        alert.addButton(withTitle: "Cancel")
-        alert.beginSheetModal(for: window) { [weak self] response in
-            MainActor.assumeIsolated {
-                guard let self else { return }
-                self.presentedQuestionKey = nil
-                if response == .alertFirstButtonReturn {
-                    self.desk.press(Self.confirm(question))
-                } else {
-                    self.desk.press(Self.cancel(question))
-                }
-            }
-        }
+        let desk = self.desk
+        questionAlert.show(
+            key, on: window, title: Self.title(question), message: Self.detail(question),
+            buttons: [
+                .init(title: Self.verb(question), role: .destructive) { desk.press(Self.confirm(question)) },
+                .init(title: "Cancel", role: .cancel) { desk.press(Self.cancel(question)) },
+            ])
     }
 
     static func unopened(_ banners: [ReviewBanner]) -> String {
@@ -1924,6 +1914,9 @@ private final class CommentEditorTextView: PreviewlessTextView {
     }
 
     override func keyDown(with event: NSEvent) {
+        // While an input method is composing, Return commits the candidate
+        // and Escape cancels it; neither is meant for the comment.
+        if hasMarkedText() { return super.keyDown(with: event) }
         switch event.keyCode {
         case 36, 76:
             if event.modifierFlags.contains(.shift) || event.modifierFlags.contains(.option) {

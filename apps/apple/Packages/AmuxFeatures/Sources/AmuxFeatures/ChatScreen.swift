@@ -936,6 +936,11 @@ public final class ChatScreenController: AmuxViewController, UIGestureRecognizer
         }
 
         let showComposerSection = !activeAsk
+        if !showComposerSection, !composerSectionStack.isHidden {
+            // A hidden field keeps the keyboard, and what is typed would go
+            // into a draft nobody can see under the ask.
+            composerBoxView.resignFieldFocus()
+        }
         composerSectionStack.isHidden = !showComposerSection
         if showComposerSection {
             updateComposerSection(composer: composer)

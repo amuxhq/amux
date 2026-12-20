@@ -65,7 +65,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
 
     init(app: MacApp) {
         self.app = app
-        let window = NSWindow(
+        let window = PlainTextWindow(
             contentRect: NSRect(origin: .zero, size: MainWindowSize.first),
             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
             backing: .buffered,

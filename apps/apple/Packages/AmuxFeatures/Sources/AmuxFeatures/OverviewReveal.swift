@@ -407,6 +407,9 @@ final class OverviewDrawerView: AmuxView, UIGestureRecognizerDelegate {
             tabView.isHidden = true
         }
 
+        // Modal on both: the card hides the drawer's scrim and tab, the drawer
+        // hides the chat's feed and composer beside it.
+        accessibilityViewIsModal = open
         cardHolder.accessibilityViewIsModal = open
         cardHolder.accessibilityElementsHidden = !open
         scrimView.isUserInteractionEnabled = open

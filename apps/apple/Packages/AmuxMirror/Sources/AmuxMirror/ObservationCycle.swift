@@ -53,10 +53,27 @@ public final class ObservationCycle {
         scheduleIfNeeded()
     }
 
+    /// Cycles asked to update during another cycle's pass.
+    private static var waiting: [ObservationCycle] = []
+
     /// Runs the tracked `update` closure synchronously when mounted and dirty.
+    ///
+    /// Asked during another cycle's pass (a parent updating its child), it
+    /// runs once that pass is done, still before anything is laid out:
+    /// tracking started inside another adds what it read to the outer one,
+    /// and the parent would then re-run on every change only the child shows.
     public func updateIfNeeded() {
         scheduled = false
         guard mounted, dirty, !running else { return }
+        if Drawing.now {
+            if !Self.waiting.contains(where: { $0 === self }) { Self.waiting.append(self) }
+            return
+        }
+        track()
+        while !Self.waiting.isEmpty { Self.waiting.removeFirst().updateIfNeeded() }
+    }
+
+    private func track() {
         dirty = false
         running = true
         Drawing.cycles += 1

@@ -330,7 +330,6 @@ private final class ChatFooterView: MacView {
         if let asks = chat.parts.asks {
             composerView.isHidden = true
             if let asksView {
-                asksView.isHidden = false
                 asksView.update(chat: chat, asks: asks)
             } else {
                 let view = AsksPartView(chat: chat, asks: asks, desk: desk)
@@ -339,7 +338,9 @@ private final class ChatFooterView: MacView {
                 asksView = view
             }
         } else {
-            asksView?.isHidden = true
+            // Taken out rather than hidden: an answered card would otherwise keep its keys and its key-press timer live.
+            asksView?.removeFromSuperview()
+            asksView = nil
             composerView.isHidden = false
         }
         onHeightChanged?()

@@ -237,7 +237,12 @@ public final class AskCardUIView: AmuxView {
         card.choices.firstIndex { $0.outcome == outcome } ?? 0
     }
 
+    /// The card is rebuilt whole; a field being typed into keeps the keyboard.
     private func rebuild() {
+        keepingFocus(rebuildContent)
+    }
+
+    private func rebuildContent() {
         lastCardKey = card.key
         accessibilityIdentifier = "ask"
         setAmuxReport("ask", label: ChatWords.headline(card), value: stateName)

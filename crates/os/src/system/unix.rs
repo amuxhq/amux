@@ -363,3 +363,50 @@ pub(super) fn total_memory_bytes() -> std::io::Result<u64> {
         "total memory is not supported on this platform",
     ))
 }
+
+#[cfg(any(target_os = "macos", target_os = "ios"))]
+fn max_files_per_proc() -> Option<u64> {
+    let mut val: libc::c_int = 0;
+    let mut len = size_of::<libc::c_int>();
+    // SAFETY: `val` and `len` describe a writable `c_int` that outlives the call.
+    let rc = unsafe {
+        libc::sysctlbyname(
+            c"kern.maxfilesperproc".as_ptr(),
+            (&raw mut val).cast(),
+            &mut len,
+            std::ptr::null_mut(),
+            0,
+        )
+    };
+    (rc == 0 && val > 0).then_some(val as u64)
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "ios")))]
+fn max_files_per_proc() -> Option<u64> {
+    None
+}
+
+pub(super) fn raise_open_files(wanted: u64) -> std::io::Result<Option<u64>> {
+    let mut limit = libc::rlimit {
+        rlim_cur: 0,
+        rlim_max: 0,
+    };
+    // SAFETY: `limit` is a valid rlimit struct for the kernel to fill and read.
+    unsafe {
+        if libc::getrlimit(libc::RLIMIT_NOFILE, &mut limit) != 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        // `libc::rlim_t` is `u64` on every Unix amux builds for.
+        let mut target: libc::rlim_t = wanted.min(limit.rlim_max);
+        if let Some(ceiling) = max_files_per_proc() {
+            target = target.min(ceiling);
+        }
+        if limit.rlim_cur < target {
+            limit.rlim_cur = target;
+            if libc::setrlimit(libc::RLIMIT_NOFILE, &limit) != 0 {
+                return Err(std::io::Error::last_os_error());
+            }
+        }
+    }
+    Ok(Some(limit.rlim_cur))
+}

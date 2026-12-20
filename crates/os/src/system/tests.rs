@@ -48,3 +48,11 @@ fn a_threads_time_moves_as_it_runs() {
     }
     assert!(super::thread_time().unwrap() > began);
 }
+
+#[test]
+fn open_file_limit_can_be_raised() {
+    let limit = super::raise_open_files(4096).expect("raise_open_files succeeds");
+    if let Some(effective) = limit {
+        assert!(effective >= 256, "effective limit {effective}");
+    }
+}

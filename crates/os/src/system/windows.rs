@@ -198,3 +198,7 @@ pub(super) fn total_memory_bytes() -> io::Result<u64> {
     }
     Ok(status.ullTotalPhys)
 }
+
+pub(super) fn raise_open_files(_wanted: u64) -> io::Result<Option<u64>> {
+    Ok(None)
+}

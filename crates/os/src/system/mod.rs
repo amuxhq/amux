@@ -76,6 +76,13 @@ pub fn total_memory_bytes() -> io::Result<u64> {
     imp::total_memory_bytes()
 }
 
+/// Raises the calling process's soft open-file-descriptor limit (`RLIMIT_NOFILE`
+/// on Unix) up to `wanted`, clamped to the hard limit and kernel per-process
+/// ceiling. Returns the resulting soft limit on Unix, or `Ok(None)` on Windows.
+pub fn raise_open_files(wanted: u64) -> io::Result<Option<u64>> {
+    imp::raise_open_files(wanted)
+}
+
 /// The operating system's version: the product version on macOS and iOS
 /// (`15.1`), the Android release (`14`), the kernel release on Linux and
 /// every other Unix, and on Windows `major.minor.build.revision`

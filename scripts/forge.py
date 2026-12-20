@@ -249,6 +249,10 @@ Start-ScheduledTask -TaskName '{TASK}'
         "StandardOutPath": str(LOG),
         "StandardErrorPath": str(LOG),
         "ExitTimeOut": 5,
+        # macOS launchd defaults to 256 open files; concurrent Buck2 streams,
+        # CAS I/O, and parallel build workers need the same headroom as nova.
+        "SoftResourceLimits": {"NumberOfFiles": 65536},
+        "HardResourceLimits": {"NumberOfFiles": 65536},
     }
     PLIST.write_bytes(plistlib.dumps(plist))
     domain = f"gui/{os.getuid()}"

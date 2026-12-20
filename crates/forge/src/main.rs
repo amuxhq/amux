@@ -175,6 +175,14 @@ async fn main() -> Result<()> {
         .compact()
         .init();
 
+    // macOS launchd defaults to 256 open files; raise early so concurrent gRPC
+    // streams, CAS I/O, and parallel build workers never hit EMFILE.
+    match os::system::raise_open_files(65_536) {
+        Ok(Some(limit)) => tracing::debug!("RLIMIT_NOFILE soft limit: {limit}"),
+        Ok(None) => {}
+        Err(err) => tracing::warn!("could not raise open-file limit: {err}"),
+    }
+
     let cli = Cli::parse();
     match cli.command {
         Command::Server { common } => run_daemon(common, RemoteBacking::None).await,

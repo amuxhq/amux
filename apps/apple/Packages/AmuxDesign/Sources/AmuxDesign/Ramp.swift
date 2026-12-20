@@ -1,9 +1,9 @@
-import SwiftUI
+import UIKit
 
 /// One token, stated once for both appearances and resolved where it is drawn.
 ///
 /// The hexadecimal values stay on the token so the whole table can be read and
-/// pinned as data; the `Color` is only how it reaches a view.
+/// pinned as data; `uiColor` is how it reaches a UIKit view.
 public struct Ramp: Sendable, Equatable {
     public let light: UInt32
     public let dark: UInt32
@@ -25,11 +25,6 @@ public struct Ramp: Sendable, Equatable {
         UIColor { traits in
             UIColor(rgb: traits.userInterfaceStyle == .dark ? dark : light)
         }
-    }
-
-    /// Resolves against whatever appearance the view is drawn in.
-    public var color: Color {
-        Color(uiColor: uiColor)
     }
 }
 

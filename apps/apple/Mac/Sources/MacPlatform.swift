@@ -44,7 +44,7 @@ final class MacPlatform: DeskPlatform {
         case .askToNotify:
             notices?.askToNotify()
         case .openUrl(let url):
-            if let url = URL(string: url) { NSWorkspace.shared.open(url) }
+            if let url = URL(string: url) { Outside.current.open(url) }
         case .copy(let words):
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(words, forType: .string)
@@ -59,7 +59,7 @@ final class MacPlatform: DeskPlatform {
         case .editFile(let path):
             edit(URL(filePath: path))
         case .revealFile(let path):
-            NSWorkspace.shared.activateFileViewerSelecting([URL(filePath: path)])
+            Outside.current.reveal(URL(filePath: path))
         case .copyOut(let copy, let step):
             copyOut(copy, step)
         case .listen:
@@ -179,7 +179,7 @@ final class MacPlatform: DeskPlatform {
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             try bytes.write(to: file)
-            NSWorkspace.shared.open(file)
+            Outside.current.open(file)
         } catch {
             Self.log.error("could not show a file: \(error.localizedDescription, privacy: .public)")
         }
@@ -198,9 +198,9 @@ final class MacPlatform: DeskPlatform {
         let editors = workspace.urlsForApplications(toOpen: .plainText)
         let own = workspace.urlForApplication(toOpen: file).flatMap { editors.contains($0) ? $0 : nil }
         guard let editor = own ?? workspace.urlForApplication(toOpen: .plainText) else {
-            return workspace.activateFileViewerSelecting([file])
+            return Outside.current.reveal(file)
         }
-        workspace.open([file], withApplicationAt: editor, configuration: NSWorkspace.OpenConfiguration())
+        Outside.current.openWith([file], editor)
     }
 
     // MARK: - Bringing a file here

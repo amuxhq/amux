@@ -2,65 +2,212 @@ import AmuxAppCore
 import AmuxDesign
 import AmuxValues
 import AmuxWords
-import Foundation
-import SwiftUI
+import UIKit
 
 /// The head ask, docked where the composer was. Every kind fills one
 /// anatomy: the head (an accent mark with the kind's glyph, what it wants,
-/// "1 of 3", and the ⋯ menu that always carries Stop), the subject verbatim
-/// in a sunken box, why it asks, the choices it offers as rows stated as
-/// outcomes, and a pair of buttons with the likely one filled.
-public struct AskCardView: View {
-    @Environment(\.design) private var design
-    @Environment(\.phone) private var phone
-    let chat: ChatId
-    let asks: AsksView
-    /// Stops the turn, the only way past an ask this build cannot read.
-    let stop: AmuxAppCore.Offer
+/// "1 of 3", and the ⋯ menu that always carries Interrupt), the subject
+/// verbatim in a sunken box, why it asks, the choices it offers as rows
+/// stated as outcomes, and a pair of buttons with the likely one filled.
+public final class AskCardUIView: AmuxView {
+    private var chat: ChatId
+    private var asks: AsksView
+    private var stop: AmuxAppCore.Offer
+    private let phone: PhoneDoing
+    private var maxHeight: CGFloat?
+    private var wholeDiff = false
 
-    public init(chat: ChatId, asks: AsksView, stop: AmuxAppCore.Offer) {
-        self.chat = chat
-        self.asks = asks
-        self.stop = stop
-    }
+    private let frosted: FrostedView
+    private let sendingRow = UIView()
+    private let sendingLabel: AmuxLabel
+    private let mainStack = VStackView(spacing: 12)
+    private let headHolder = UIView()
+    private let stateHolder = UIView()
+    private let scrollView = UIScrollView()
+    private let scrollContentStack = VStackView(spacing: 12)
+    private let footerHolder = UIView()
+    private var scrollHeightConstraint: NSLayoutConstraint!
+    private var lastLayoutWidth: CGFloat = 0
+
+    /// Cached text inputs keyed by `FieldId` so typing into a field never loses
+    /// focus or caret position when core echoes an updated `AsksView`.
+    private var textFields: [FieldId: SyncedTextField] = [:]
+    private var textViews: [FieldId: SyncedTextView] = [:]
+    private var lastCardKey: String?
 
     private var card: AskCard { asks.card }
 
-    public var body: some View {
-        Group {
-            if case .sending = card.state {
-                HStack(spacing: 10) {
-                    Icon(.circleArrowUp, size: 20)
-                        .foregroundStyle(design.inkMuted.color)
-                    Text(String(localized: "Sending your answer · \(ChatWords.headline(card))"))
-                        .designFont(.detail, design)
-                        .foregroundStyle(design.ink.color)
-                        .lineLimit(1)
-                    Spacer(minLength: 0)
-                }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 13)
-                .identified("ask.sending", label: ChatWords.headline(card))
-            } else {
-                VStack(alignment: .leading, spacing: 12) {
-                    head
-                    stateLine
-                    if showsBody { AskBodyView(chat: chat, asks: asks, stop: stop) }
-                }
-                .padding(16)
-            }
-        }
-        .frosted(RoundedRectangle(cornerRadius: design.metrics.floatRadius, style: .continuous))
-        .id(card.key)
-        .identified("ask", label: ChatWords.headline(card), value: stateName)
+    public init(
+        chat: ChatId,
+        asks: AsksView,
+        stop: AmuxAppCore.Offer,
+        phone: PhoneDoing,
+        maxHeight: CGFloat? = nil,
+        design: Design = .app
+    ) {
+        self.chat = chat
+        self.asks = asks
+        self.stop = stop
+        self.phone = phone
+        self.maxHeight = maxHeight
+        self.frosted = FrostedView(finish: .panel, cornerRadius: design.metrics.floatRadius, design: design)
+        self.sendingLabel = AmuxLabel("", role: .detail, ink: design.ink, lines: 1, design: design)
+        super.init(design: design)
+        translatesAutoresizingMaskIntoConstraints = false
+        backgroundColor = .clear
+
+        addPinnedSubview(frosted)
+
+        // Sending compact row
+        sendingRow.translatesAutoresizingMaskIntoConstraints = false
+        let sendingIcon = AmuxIconView(.circleArrowUp, size: 20, tint: design.inkMuted.uiColor)
+        let sendingH = HStackView(
+            spacing: 10,
+            alignment: .center,
+            insets: UIEdgeInsets(top: 13, left: 16, bottom: 13, right: 16),
+            arrangedSubviews: [sendingIcon, sendingLabel, UIView()]
+        )
+        sendingRow.addPinnedSubview(sendingH)
+        sendingRow.isAccessibilityElement = true
+        frosted.contentView.addPinnedSubview(sendingRow)
+
+        // Main card stack: head, state, scrolling body, pinned footer
+        headHolder.translatesAutoresizingMaskIntoConstraints = false
+        stateHolder.translatesAutoresizingMaskIntoConstraints = false
+        footerHolder.translatesAutoresizingMaskIntoConstraints = false
+
+        scrollView.translatesAutoresizingMaskIntoConstraints = false
+        scrollView.showsVerticalScrollIndicator = true
+        scrollView.showsHorizontalScrollIndicator = false
+        scrollView.alwaysBounceVertical = false
+        scrollView.clipsToBounds = true
+        scrollView.addSubview(scrollContentStack)
+        // Small horizontal inset overhang so system UISwitch tracks are not clipped.
+        scrollContentStack.isLayoutMarginsRelativeArrangement = true
+        scrollContentStack.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 0, leading: 6, bottom: 0, trailing: 6)
+        NSLayoutConstraint.activate([
+            scrollContentStack.topAnchor.constraint(equalTo: scrollView.contentLayoutGuide.topAnchor),
+            scrollContentStack.bottomAnchor.constraint(equalTo: scrollView.contentLayoutGuide.bottomAnchor),
+            scrollContentStack.leadingAnchor.constraint(equalTo: scrollView.contentLayoutGuide.leadingAnchor),
+            scrollContentStack.trailingAnchor.constraint(equalTo: scrollView.contentLayoutGuide.trailingAnchor),
+            scrollContentStack.widthAnchor.constraint(equalTo: scrollView.frameLayoutGuide.widthAnchor),
+        ])
+        scrollHeightConstraint = scrollView.heightAnchor.constraint(equalToConstant: 0)
+        scrollHeightConstraint.priority = .defaultHigh
+        scrollHeightConstraint.isActive = true
+
+        let scrollWrap = UIView()
+        scrollWrap.translatesAutoresizingMaskIntoConstraints = false
+        scrollWrap.addSubview(scrollView)
+        NSLayoutConstraint.activate([
+            scrollView.topAnchor.constraint(equalTo: scrollWrap.topAnchor),
+            scrollView.bottomAnchor.constraint(equalTo: scrollWrap.bottomAnchor),
+            scrollView.leadingAnchor.constraint(equalTo: scrollWrap.leadingAnchor, constant: -6),
+            scrollView.trailingAnchor.constraint(equalTo: scrollWrap.trailingAnchor, constant: 6),
+        ])
+
+        mainStack.isLayoutMarginsRelativeArrangement = true
+        mainStack.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 16, leading: 16, bottom: 16, trailing: 16)
+        mainStack.addArrangedSubview(headHolder)
+        mainStack.addArrangedSubview(stateHolder)
+        mainStack.addArrangedSubview(scrollWrap)
+        mainStack.addArrangedSubview(footerHolder)
+        frosted.contentView.addPinnedSubview(mainStack)
+
+        rebuild()
     }
 
-    private var showsBody: Bool {
-        switch card.state {
-        case .open, .rejected: true
-        case .sending, .notConfirmed, .dismissed: false
+    public func update(
+        chat: ChatId,
+        asks: AsksView,
+        stop: AmuxAppCore.Offer,
+        maxHeight: CGFloat? = nil
+    ) {
+        let keyChanged = lastCardKey != asks.card.key
+        let capChanged = self.maxHeight != maxHeight
+        let dataChanged = self.chat != chat || self.asks != asks || self.stop != stop
+        self.chat = chat
+        self.asks = asks
+        self.stop = stop
+        self.maxHeight = maxHeight
+        if keyChanged {
+            wholeDiff = false
+            textFields.removeAll()
+            textViews.removeAll()
+        }
+        if dataChanged || keyChanged {
+            rebuild()
+        } else if capChanged {
+            updateScrollHeight(forWidth: bounds.width)
         }
     }
+
+    public override func applyAppearance() {
+        super.applyAppearance()
+        rebuild()
+    }
+
+    public override func layoutSubviews() {
+        super.layoutSubviews()
+        if bounds.width > 0, abs(bounds.width - lastLayoutWidth) > 0.5 {
+            lastLayoutWidth = bounds.width
+            updateScrollHeight(forWidth: bounds.width)
+        }
+    }
+
+    private func updateScrollHeight(forWidth totalWidth: CGFloat) {
+        guard !scrollView.isHidden else {
+            if scrollHeightConstraint.constant != 0 { scrollHeightConstraint.constant = 0 }
+            return
+        }
+        let width = totalWidth > 0 ? totalWidth : 360
+        let innerW = max(1, width - 32)
+        let scrollW = innerW + 12
+
+        let contentSize = scrollContentStack.systemLayoutSizeFitting(
+            CGSize(width: scrollW, height: UIView.layoutFittingCompressedSize.height),
+            withHorizontalFittingPriority: .required,
+            verticalFittingPriority: .fittingSizeLevel
+        )
+        let contentH = ceil(contentSize.height)
+
+        var fixedH: CGFloat = 32
+        var visibleSections = 1 // scrollWrap itself
+        if !headHolder.isHidden {
+            fixedH += ceil(headHolder.systemLayoutSizeFitting(
+                CGSize(width: innerW, height: UIView.layoutFittingCompressedSize.height),
+                withHorizontalFittingPriority: .required,
+                verticalFittingPriority: .fittingSizeLevel
+            ).height)
+            visibleSections += 1
+        }
+        if !stateHolder.isHidden {
+            fixedH += ceil(stateHolder.systemLayoutSizeFitting(
+                CGSize(width: innerW, height: UIView.layoutFittingCompressedSize.height),
+                withHorizontalFittingPriority: .required,
+                verticalFittingPriority: .fittingSizeLevel
+            ).height)
+            visibleSections += 1
+        }
+        if !footerHolder.isHidden {
+            fixedH += ceil(footerHolder.systemLayoutSizeFitting(
+                CGSize(width: innerW, height: UIView.layoutFittingCompressedSize.height),
+                withHorizontalFittingPriority: .required,
+                verticalFittingPriority: .fittingSizeLevel
+            ).height)
+            visibleSections += 1
+        }
+        fixedH += CGFloat(max(0, visibleSections - 1)) * 12
+
+        let availableScroll = maxHeight.map { max(44, $0 - fixedH) } ?? .greatestFiniteMagnitude
+        let targetH = min(contentH, availableScroll)
+        if abs(scrollHeightConstraint.constant - targetH) > 0.5 {
+            scrollHeightConstraint.constant = targetH
+        }
+        scrollView.alwaysBounceVertical = contentH > availableScroll + 1
+    }
+
+    // MARK: - Rebuild
 
     private var stateName: String {
         switch card.state {
@@ -72,93 +219,1183 @@ public struct AskCardView: View {
         }
     }
 
-    private var head: some View {
-        HStack(alignment: .center, spacing: 10) {
-            AskMark(glyph: AskMark.glyph(card.body))
-            Text(ChatWords.headline(card))
-                .designFont(.bodyEmphasis, design)
-                .foregroundStyle(design.ink.color)
-                .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 6)
-            if let position = ChatWords.position(card) {
-                Text(position)
-                    .designFont(.monoSmall, design)
-                    .foregroundStyle(design.inkMuted.color)
-                    .lineLimit(1)
-                    .fixedSize()
-            }
-            MenuButton(
-                name: String(localized: "More"), identifier: "ask.more",
-                items: [MenuItem(
-                    title: String(localized: "Interrupt"), icon: .circleStop,
-                    destructive: true
-                ) {
-                    if stop.ready != nil {
-                        phone.press(stop)
-                    } else {
-                        phone.act(.composer(chat, .stop))
-                    }
-                }]
-            ) {
-                Icon(.ellipsis, size: 17)
-                    .foregroundStyle(design.inkMuted.color)
-                    .frame(width: 28, height: 28)
-                    .overlay(Circle().strokeBorder(design.hairline.color, lineWidth: 1))
-                    .thumbTarget(x: 8, y: 8)
-            }
-            .reclaimingThumbTarget(x: 8, y: 8)
+    private var showsBody: Bool {
+        switch card.state {
+        case .open, .rejected: true
+        case .sending, .notConfirmed, .dismissed: false
         }
     }
 
-    @ViewBuilder
-    private var stateLine: some View {
+    private func field(_ askField: AskField) -> FieldId { .ask(chat, card.key, askField) }
+
+    private func choice(_ outcome: ChoiceOutcome) -> AmuxValues.Choice {
+        card.choices.first { $0.outcome == outcome }
+            ?? AmuxValues.Choice(outcome: outcome, primary: false, takesNote: false, refuses: false)
+    }
+
+    private func choiceIndex(_ outcome: ChoiceOutcome) -> Int {
+        card.choices.firstIndex { $0.outcome == outcome } ?? 0
+    }
+
+    /// The card is rebuilt whole; a field being typed into keeps the keyboard.
+    private func rebuild() {
+        keepingFocus(rebuildContent)
+    }
+
+    private func rebuildContent() {
+        lastCardKey = card.key
+        accessibilityIdentifier = "ask"
+        setAmuxReport("ask", label: ChatWords.headline(card), value: stateName)
+
+        if case .sending = card.state {
+            sendingRow.isHidden = false
+            mainStack.isHidden = true
+            sendingLabel.text = String(localized: "Sending your answer · \(ChatWords.headline(card))")
+            sendingRow.accessibilityIdentifier = "ask.sending"
+            sendingRow.accessibilityLabel = ChatWords.headline(card)
+            return
+        }
+
+        sendingRow.isHidden = true
+        mainStack.isHidden = false
+
+        replaceChildren(of: headHolder, with: makeHead())
+
+        if let stateView = makeStateLine() {
+            stateHolder.isHidden = false
+            replaceChildren(of: stateHolder, with: stateView)
+        } else {
+            stateHolder.isHidden = true
+            clearChildren(of: stateHolder)
+        }
+
+        for subview in scrollContentStack.arrangedSubviews {
+            scrollContentStack.removeArrangedSubview(subview)
+            subview.removeFromSuperview()
+        }
+        clearChildren(of: footerHolder)
+
+        guard showsBody else {
+            scrollView.isHidden = true
+            scrollView.superview?.isHidden = true
+            footerHolder.isHidden = true
+            updateScrollHeight(forWidth: bounds.width)
+            return
+        }
+
+        scrollView.isHidden = false
+        scrollView.superview?.isHidden = false
+
+        if case .question(let asked) = card.body, let questions = asks.questions {
+            buildQuestionContent(questions: asked, offers: questions)
+            let footer = buildQuestionFooter(questions: asked, offers: questions)
+            if let footer {
+                footerHolder.isHidden = false
+                replaceChildren(of: footerHolder, with: footer)
+            } else {
+                footerHolder.isHidden = true
+            }
+        } else {
+            buildStandardContent()
+            if let footer = buildStandardFooter() {
+                footerHolder.isHidden = false
+                replaceChildren(of: footerHolder, with: footer)
+            } else {
+                footerHolder.isHidden = true
+            }
+        }
+
+        scrollView.isHidden = scrollContentStack.arrangedSubviews.isEmpty
+        scrollView.superview?.isHidden = scrollContentStack.arrangedSubviews.isEmpty
+        updateScrollHeight(forWidth: bounds.width)
+        setNeedsLayout()
+    }
+
+    private func replaceChildren(of container: UIView, with child: UIView) {
+        clearChildren(of: container)
+        container.addPinnedSubview(child)
+    }
+
+    private func clearChildren(of container: UIView) {
+        for subview in container.subviews { subview.removeFromSuperview() }
+    }
+
+    // MARK: - Head & State Line
+
+    private func makeHead() -> UIView {
+        let mark = AskMarkView(glyph: AskMarkView.glyph(card.body), design: design)
+        let title = AmuxLabel(ChatWords.headline(card), role: .bodyEmphasis, ink: design.ink, lines: 0, design: design)
+        title.setContentHuggingPriority(.defaultLow, for: .horizontal)
+
+        var items: [UIView] = [mark, title]
+        if let position = ChatWords.position(card) {
+            let posLabel = AmuxLabel(position, role: .monoSmall, ink: design.inkMuted, lines: 1, design: design)
+            posLabel.setContentHuggingPriority(.required, for: .horizontal)
+            posLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
+            items.append(posLabel)
+        }
+
+        let ellipsis = AmuxIconView(.ellipsis, size: 17, tint: design.inkMuted.uiColor)
+        let circle = UIView()
+        circle.translatesAutoresizingMaskIntoConstraints = false
+        circle.constrainSize(width: 28, height: 28)
+        circle.layer.cornerRadius = 14
+        circle.layer.borderWidth = 1
+        circle.layer.borderColor = design.hairline.uiColor.resolvedColor(with: traitCollection).cgColor
+        circle.addSubview(ellipsis)
+        ellipsis.center(in: circle)
+
+        let moreButton = AmuxMenuButton(
+            identifier: "ask.more",
+            label: String(localized: "More"),
+            design: design,
+            content: circle
+        )
+        moreButton.constrainSize(width: 28, height: 28)
+        let stopOffer = stop
+        let chatId = chat
+        moreButton.setItems([
+            AmuxMenuItem(
+                title: String(localized: "Interrupt"),
+                image: AmuxIcon.circleStop.uiImage(size: 18),
+                destructive: true
+            ) { [weak self] in
+                guard let self else { return }
+                if stopOffer.ready != nil {
+                    self.phone.press(stopOffer)
+                } else {
+                    self.phone.act(.composer(chatId, .stop))
+                }
+            },
+        ])
+        items.append(moreButton)
+
+        return HStackView(spacing: 10, alignment: .center, arrangedSubviews: items)
+    }
+
+    private func makeStateLine() -> UIView? {
         switch card.state {
         case .rejected(let reason):
             let why = ChatWords.refusal(reason)
-            Text(String(localized: "Not sent · \(why)"))
-                .designFont(.detail, design)
-                .foregroundStyle(design.accent.color)
-                .fixedSize(horizontal: false, vertical: true)
-                .identified("ask.rejected", label: why)
+            let label = AmuxLabel(
+                String(localized: "Not sent · \(why)"), role: .detail, ink: design.accent, lines: 0, design: design)
+            label.isAccessibilityElement = true
+            label.accessibilityIdentifier = "ask.rejected"
+            label.accessibilityLabel = why
+            return label
+
         case .notConfirmed:
-            VStack(alignment: .leading, spacing: 12) {
-                Text("Your answer was not confirmed. The connection dropped before the agent replied.")
-                    .designFont(.detail, design)
-                    .foregroundStyle(design.inkMuted.color)
-                    .fixedSize(horizontal: false, vertical: true)
-                ButtonPair {
-                    choiceButton(
-                        String(localized: "Resend"), kind: .primary, id: "ask.resend",
-                        enabled: asks.resend.ready != nil
-                    ) { phone.press(asks.resend) }
-                    choiceButton(
-                        String(localized: "Discard"), kind: .outline, id: "ask.discard",
-                        enabled: asks.discard.ready != nil
-                    ) { phone.press(asks.discard) }
+            let detail = AmuxLabel(
+                String(localized: "Your answer was not confirmed. The connection dropped before the agent replied."),
+                role: .detail, ink: design.inkMuted, lines: 0, design: design)
+            let resendBtn = makeChoiceButton(
+                String(localized: "Resend"), kind: .primary, id: "ask.resend",
+                enabled: asks.resend.ready != nil
+            ) { [weak self] in
+                guard let self else { return }
+                self.phone.press(self.asks.resend)
+            }
+            let discardBtn = makeChoiceButton(
+                String(localized: "Discard"), kind: .outline, id: "ask.discard",
+                enabled: asks.discard.ready != nil
+            ) { [weak self] in
+                guard let self else { return }
+                self.phone.press(self.asks.discard)
+            }
+            return VStackView(spacing: 12, arrangedSubviews: [detail, ButtonPairView([resendBtn, discardBtn])])
+
+        case .dismissed:
+            return AmuxLabel(
+                String(localized: "The agent exited with this open. Resume it to carry on."),
+                role: .detail, ink: design.inkMuted, lines: 0, design: design)
+
+        case .open, .sending:
+            return nil
+        }
+    }
+
+    // MARK: - Standard (non-question) Body & Footer
+
+    private func buildStandardContent() {
+        appendSubject()
+        if asks.mode == .replyInstead, let replying = asks.replying {
+            scrollContentStack.addArrangedSubview(makeReplyStep(given: replying.field))
+        } else if asks.mode == .denyNote, let note = asks.note {
+            scrollContentStack.addArrangedSubview(makeNoteStep(note))
+        } else {
+            appendChoiceRows()
+            if asks.reply.shown {
+                let replyOffer = asks.reply
+                scrollContentStack.addArrangedSubview(makeLinkButton(
+                    String(localized: "Reply instead"), id: "ask.reply", value: ""
+                ) { [weak self] in
+                    self?.phone.press(replyOffer)
+                })
+            }
+        }
+    }
+
+    private func buildStandardFooter() -> UIView? {
+        if asks.mode == .replyInstead, let replying = asks.replying {
+            let sendOffer = replying.send
+            return makeChoiceButton(
+                String(localized: "Send reply"), kind: .primary, id: "ask.reply.send",
+                enabled: sendOffer.ready != nil
+            ) { [weak self] in
+                self?.phone.press(sendOffer)
+            }
+        } else if asks.mode == .denyNote, let note = asks.note {
+            return makeNoteButtons(note)
+        } else {
+            return makeChoiceButtons()
+        }
+    }
+
+    private func appendSubject() {
+        switch card.body {
+        case .command(let command, let cwd, let reason, let description):
+            scrollContentStack.addArrangedSubview(SubjectBoxView(text: command, lines: 0, design: design))
+            let purpose = [
+                description.isEmpty ? reason : description,
+                cwd.isEmpty ? "" : String(localized: "in \(cwd)"),
+            ].filter { !$0.isEmpty }.joined(separator: " · ")
+            if !purpose.isEmpty { scrollContentStack.addArrangedSubview(makeWhy(purpose)) }
+
+        case .edit(let path, _, let added, let removed, let patch, _, let reason, _):
+            scrollContentStack.addArrangedSubview(SubjectBoxView(
+                text: path, lines: 2, counts: (added, removed), truncation: .byTruncatingMiddle, design: design))
+            let rows = DiffPreview.count(patch)
+            if rows > 0 {
+                scrollContentStack.addArrangedSubview(
+                    DiffPreview(path: path, patch: patch, whole: wholeDiff, design: design))
+            }
+            if rows > DiffPreview.lines {
+                scrollContentStack.addArrangedSubview(makeLinkButton(
+                    wholeDiff ? String(localized: "Show less") : String(localized: "Show the whole diff"),
+                    id: "ask.diff",
+                    value: wholeDiff ? "open" : "folded"
+                ) { [weak self] in
+                    guard let self else { return }
+                    self.wholeDiff.toggle()
+                    self.rebuild()
+                })
+            }
+            if !reason.isEmpty { scrollContentStack.addArrangedSubview(makeWhy(reason)) }
+
+        case .tool(_, _, let arguments):
+            if !arguments.isEmpty {
+                scrollContentStack.addArrangedSubview(SubjectBoxView(text: arguments, lines: 8, design: design))
+            }
+
+        case .question, .plan:
+            break
+
+        case .form(_, let message, _):
+            if !message.isEmpty { scrollContentStack.addArrangedSubview(makeWhy(message)) }
+
+        case .link(_, let message, let url, let localPage):
+            if !message.isEmpty { scrollContentStack.addArrangedSubview(makeWhy(message)) }
+            scrollContentStack.addArrangedSubview(SubjectBoxView(text: url, lines: 2, design: design))
+            if let device = asks.link?.onlyOn {
+                scrollContentStack.addArrangedSubview(makeWhy(
+                    String(localized: "This page is on \(device). Open the link in a browser there.")))
+            } else if localPage {
+                scrollContentStack.addArrangedSubview(makeWhy(
+                    String(localized: "This page is on the agent’s device. Open the link in a browser there.")))
+            }
+
+        case .access(let reason, let read, let write, let network, let hosts):
+            if !reason.isEmpty { scrollContentStack.addArrangedSubview(makeWhy(reason)) }
+            let box = UIView()
+            box.translatesAutoresizingMaskIntoConstraints = false
+            box.backgroundColor = design.sunken.uiColor
+            box.layer.cornerRadius = design.metrics.controlRadius
+            box.layer.cornerCurve = .continuous
+            let factsStack = VStackView(spacing: 0)
+            for path in write { factsStack.addArrangedSubview(makeFact(String(localized: "Write to"), path)) }
+            for path in read { factsStack.addArrangedSubview(makeFact(String(localized: "Read"), path)) }
+            if network {
+                factsStack.addArrangedSubview(makeFact(
+                    String(localized: "Network access"),
+                    hosts.isEmpty ? String(localized: "Any host") : hosts.joined(separator: ", ")))
+            }
+            box.addPinnedSubview(factsStack, insets: UIEdgeInsets(top: 0, left: 14, bottom: 0, right: 14))
+            scrollContentStack.addArrangedSubview(box)
+
+        case .unknown:
+            scrollContentStack.addArrangedSubview(makeWhy(
+                String(localized: "The agent is asking something this version of amux can’t read. Interrupt the turn to move on.")))
+        }
+    }
+
+    private func makeWhy(_ text: String) -> UIView {
+        let tv = UITextView()
+        tv.translatesAutoresizingMaskIntoConstraints = false
+        tv.isEditable = false
+        tv.isSelectable = true
+        tv.isScrollEnabled = false
+        tv.backgroundColor = .clear
+        tv.textContainerInset = .zero
+        tv.textContainer.lineFragmentPadding = 0
+        tv.font = design.uiFont(.detail, traits: traitCollection)
+        tv.textColor = design.inkMuted.uiColor
+        tv.text = text
+        return tv
+    }
+
+    private func makeFact(_ label: String, _ value: String) -> UIView {
+        let lhs = AmuxLabel(label, role: .body, ink: design.ink, design: design)
+        lhs.setContentCompressionResistancePriority(.required, for: .horizontal)
+        let rhs = AmuxLabel(value, role: .monoSmall, ink: design.inkMuted, lines: 2, alignment: .right, design: design)
+        return HStackView(
+            spacing: 8,
+            alignment: .firstBaseline,
+            insets: UIEdgeInsets(top: 11, left: 0, bottom: 11, right: 0),
+            arrangedSubviews: [lhs, UIView(), rhs]
+        )
+    }
+
+    private func makeLinkButton(
+        _ title: String, id: String, value: String? = nil, action: @escaping @MainActor () -> Void
+    ) -> UIView {
+        let label = AmuxLabel(title, role: .bodyEmphasis, ink: design.ink, design: design)
+        let chev = AmuxIconView(.chevronRight, size: 14, tint: design.inkMuted.uiColor)
+        let row = HStackView(spacing: 5, alignment: .center, arrangedSubviews: [label, chev])
+        let btn = AmuxButton(identifier: id, label: title, style: .control, design: design, content: row)
+        btn.accessibilityValue = value
+        btn.onTap = action
+        let holder = HStackView(spacing: 0, alignment: .center, arrangedSubviews: [btn, UIView()])
+        return holder
+    }
+
+    private func appendChoiceRows() {
+        switch card.body {
+        case .plan:
+            appendPlanRows()
+        case .access:
+            appendAccessRows()
+        case .form(_, _, let asked):
+            for (index, pair) in zip(asked, asks.form).enumerated() {
+                scrollContentStack.addArrangedSubview(
+                    makeFormFieldRow(field: pair.0, view: pair.1, fieldId: field(.form(UInt32(index)))))
+            }
+        case .command, .edit, .tool:
+            if !asks.others.isEmpty {
+                let rows = VStackView(spacing: 8)
+                for other in asks.others {
+                    let idx = choiceIndex(other.outcome)
+                    let rowInfo = ChatWords.scopeRow(choice(other.outcome))
+                    let pressOffer = other.press
+                    rows.addArrangedSubview(ChoiceRowView(
+                        title: rowInfo.title,
+                        detail: rowInfo.detail,
+                        id: "ask.choice.\(idx)",
+                        enabled: pressOffer.ready != nil,
+                        design: design
+                    ) { [weak self] in
+                        self?.phone.press(pressOffer)
+                    })
+                }
+                scrollContentStack.addArrangedSubview(rows)
+            }
+        case .question, .link, .unknown:
+            break
+        }
+    }
+
+    private func appendPlanRows() {
+        if let sw = asks.switch {
+            let title = ChatWords.planSwitch(choice(sw.with))
+            let titleLabel = AmuxLabel(title, role: .body, ink: design.ink, lines: 0, design: design)
+            let subLabel = AmuxLabel(
+                String(localized: "As the work starts"), role: .monoSmall, ink: design.inkMuted, lines: 0, design: design)
+            let textStack = VStackView(spacing: 1, alignment: .leading, arrangedSubviews: [titleLabel, subLabel])
+            let toggle = UISwitch()
+            toggle.isOn = sw.on
+            toggle.onTintColor = design.accent.uiColor
+            toggle.isEnabled = sw.turn.ready != nil
+            toggle.accessibilityIdentifier = "ask.plan.auto"
+            toggle.accessibilityLabel = String(localized: "\(title), As the work starts")
+            toggle.accessibilityValue = sw.on ? "on" : "off"
+            let turnOffer = sw.turn
+            toggle.addAction(UIAction { [weak self] _ in
+                self?.phone.press(turnOffer)
+            }, for: .valueChanged)
+            let row = HStackView(spacing: 10, alignment: .center, arrangedSubviews: [textStack, toggle])
+            scrollContentStack.addArrangedSubview(row)
+        } else if let main = asks.main, case .approvePlan(let mode, let name) = main.outcome,
+                  !mode.isEmpty || !name.isEmpty
+        {
+            let caption = ChatWords.planSwitches(choice(main.outcome))
+            let label = AmuxLabel(caption, role: .detail, ink: design.inkMuted, lines: 1, design: design)
+            label.isAccessibilityElement = true
+            label.accessibilityIdentifier = "ask.plan.switches"
+            label.accessibilityLabel = caption
+            scrollContentStack.addArrangedSubview(label)
+        }
+    }
+
+    private func appendAccessRows() {
+        if let sw = asks.switch {
+            let segmented = UISegmentedControl(items: [
+                String(localized: "This turn"),
+                String(localized: "This session"),
+            ])
+            segmented.selectedSegmentIndex = sw.on ? 1 : 0
+            segmented.isEnabled = sw.turn.ready != nil
+            segmented.accessibilityIdentifier = "ask.grant.length"
+            segmented.accessibilityLabel = String(localized: "How long")
+            segmented.accessibilityValue = sw.on ? "session" : "turn"
+            let turnOffer = sw.turn
+            let wasOn = sw.on
+            segmented.addAction(UIAction { [weak self, weak segmented] _ in
+                guard let self, let segmented else { return }
+                let nowOn = segmented.selectedSegmentIndex == 1
+                if nowOn != wasOn {
+                    self.phone.press(turnOffer)
+                }
+            }, for: .valueChanged)
+            scrollContentStack.addArrangedSubview(segmented)
+        }
+    }
+
+    private func makeFormFieldRow(field: FormField, view: FormFieldView, fieldId: FieldId) -> UIView {
+        let labelText = field.required ? "\(field.title) *" : field.title
+        let optionNames: [String] = switch field.kind {
+        case .choice(let options), .many(let options, _, _): options
+        case .text, .number, .toggle: []
+        }
+
+        let stack = VStackView(spacing: 4)
+        switch view.entry {
+        case .toggle(let on, let turn):
+            let lbl = AmuxLabel(field.title, role: .body, ink: design.ink, design: design)
+            let toggle = UISwitch()
+            toggle.isOn = on
+            toggle.onTintColor = design.accent.uiColor
+            toggle.isEnabled = turn.ready != nil
+            toggle.accessibilityIdentifier = "ask.field.\(field.name)"
+            toggle.accessibilityLabel = field.title
+            toggle.accessibilityValue = on ? "true" : "false"
+            toggle.addAction(UIAction { [weak self] _ in
+                self?.phone.press(turn)
+            }, for: .valueChanged)
+            stack.addArrangedSubview(HStackView(spacing: 10, alignment: .center, arrangedSubviews: [lbl, toggle]))
+
+        case .oneOf(let options, let none):
+            let chosen = options.firstIndex(where: \.picked)
+            let reading = chosen.flatMap { optionNames.indices.contains($0) ? optionNames[$0] : nil } ?? ""
+            let lbl = AmuxLabel(labelText, role: .body, ink: design.ink, design: design)
+            let menuLabel = AmuxLabel(
+                reading.isEmpty ? String(localized: "Choose") : reading,
+                role: .body, ink: design.ink, lines: 1, design: design)
+            let chev = AmuxIconView(.chevronDown, size: 13, tint: design.inkMuted.uiColor)
+            let triggerContent = HStackView(spacing: 4, alignment: .center, arrangedSubviews: [menuLabel, chev])
+            let menuBtn = AmuxMenuButton(
+                identifier: "ask.field.\(field.name)",
+                label: field.title,
+                design: design,
+                content: triggerContent
+            )
+            menuBtn.accessibilityValue = reading
+            var items: [AmuxMenuItem] = [
+                AmuxMenuItem(title: String(localized: "Choose"), selected: chosen == nil) { [weak self] in
+                    self?.phone.press(none)
+                },
+            ]
+            for (idx, name) in optionNames.enumerated() where options.indices.contains(idx) {
+                let pickOffer = options[idx].pick
+                items.append(AmuxMenuItem(title: name, selected: chosen == idx) { [weak self] in
+                    self?.phone.press(pickOffer)
+                })
+            }
+            menuBtn.setItems(items)
+            stack.addArrangedSubview(HStackView(spacing: 8, alignment: .center, arrangedSubviews: [lbl, UIView(), menuBtn]))
+
+        case .anyOf(let options):
+            let reading = zip(optionNames, options).compactMap { $1.picked ? $0 : nil }.joined(separator: "\n")
+            let group = VStackView(spacing: 4)
+            group.addArrangedSubview(AmuxLabel(labelText, role: .detail, ink: design.inkMuted, design: design))
+            for (name, opt) in zip(optionNames, options) {
+                let lbl = AmuxLabel(name, role: .body, ink: design.ink, design: design)
+                let toggle = UISwitch()
+                toggle.isOn = opt.picked
+                toggle.onTintColor = design.accent.uiColor
+                toggle.isEnabled = opt.pick.ready != nil
+                toggle.accessibilityLabel = name
+                let pickOffer = opt.pick
+                toggle.addAction(UIAction { [weak self] _ in
+                    self?.phone.press(pickOffer)
+                }, for: .valueChanged)
+                group.addArrangedSubview(HStackView(spacing: 10, alignment: .center, arrangedSubviews: [lbl, toggle]))
+            }
+            group.setAmuxReport("ask.field.\(field.name)", value: reading)
+            stack.addArrangedSubview(group)
+
+        case .text(let given):
+            stack.addArrangedSubview(AmuxLabel(labelText, role: .detail, ink: design.inkMuted, design: design))
+            let tf = cachedTextField(
+                for: fieldId,
+                placeholder: field.title,
+                identifier: "ask.field.\(field.name)",
+                secure: false,
+                keyboard: field.kind.isNumber ? .numbersAndPunctuation : .default,
+                borderColor: design.hairline.uiColor
+            )
+            tf.sync(given: given)
+            stack.addArrangedSubview(tf)
+        }
+
+        if let problem = view.problem, problem != .required {
+            let errLabel = AmuxLabel(
+                ChatWords.fieldProblem(problem), role: .detail, ink: design.accent, lines: 0, design: design)
+            errLabel.isAccessibilityElement = true
+            errLabel.accessibilityIdentifier = "ask.field.\(field.name).problem"
+            stack.addArrangedSubview(errLabel)
+        }
+        return stack
+    }
+
+    private func makeChoiceButtons() -> UIView? {
+        switch card.body {
+        case .question:
+            return nil
+        case .plan:
+            var buttons: [UIView] = []
+            if let main = asks.main {
+                let offer = main.press
+                buttons.append(makeChoiceButton(
+                    String(localized: "Approve"), kind: .primary, id: "ask.approve",
+                    enabled: offer.ready != nil
+                ) { [weak self] in self?.phone.press(offer) })
+            }
+            if asks.refuse.shown {
+                let offer = asks.refuse
+                buttons.append(makeChoiceButton(
+                    String(localized: "Send back…"), kind: .outline, id: "ask.deny",
+                    enabled: offer.ready != nil
+                ) { [weak self] in self?.phone.press(offer) })
+            } else {
+                for refusal in asks.refusals {
+                    let idx = choiceIndex(refusal.outcome)
+                    let offer = refusal.press
+                    buttons.append(makeChoiceButton(
+                        ChatWords.choice(choice(refusal.outcome)), kind: .outline, id: "ask.choice.\(idx)",
+                        enabled: offer.ready != nil
+                    ) { [weak self] in self?.phone.press(offer) })
                 }
             }
-        case .dismissed:
-            Text("The agent exited with this open. Resume it to carry on.")
-                .designFont(.detail, design)
-                .foregroundStyle(design.inkMuted.color)
-                .fixedSize(horizontal: false, vertical: true)
-        case .open, .sending:
-            EmptyView()
+            return buttons.isEmpty ? nil : ButtonPairView(buttons)
+
+        case .access:
+            var buttons: [UIView] = []
+            if let main = asks.main {
+                let offer = main.press
+                buttons.append(makeChoiceButton(
+                    String(localized: "Grant"), kind: .primary, id: "ask.grant",
+                    enabled: offer.ready != nil
+                ) { [weak self] in self?.phone.press(offer) })
+            }
+            if asks.refuse.shown {
+                let offer = asks.refuse
+                buttons.append(makeChoiceButton(
+                    String(localized: "Deny…"), kind: .outline, id: "ask.deny",
+                    enabled: offer.ready != nil
+                ) { [weak self] in self?.phone.press(offer) })
+            } else {
+                for refusal in asks.refusals {
+                    let idx = choiceIndex(refusal.outcome)
+                    let offer = refusal.press
+                    buttons.append(makeChoiceButton(
+                        ChatWords.choice(choice(refusal.outcome)), kind: .outline, id: "ask.choice.\(idx)",
+                        enabled: offer.ready != nil
+                    ) { [weak self] in self?.phone.press(offer) })
+                }
+            }
+            return buttons.isEmpty ? nil : ButtonPairView(buttons)
+
+        case .form:
+            var buttons: [UIView] = []
+            if let main = asks.main {
+                let offer = main.press
+                buttons.append(makeChoiceButton(
+                    String(localized: "Submit"), kind: .primary, id: "ask.submit",
+                    enabled: offer.ready != nil
+                ) { [weak self] in self?.phone.press(offer) })
+            }
+            for refusal in asks.refusals {
+                let idx = choiceIndex(refusal.outcome)
+                let offer = refusal.press
+                buttons.append(makeChoiceButton(
+                    ChatWords.choice(choice(refusal.outcome)), kind: .outline, id: "ask.choice.\(idx)",
+                    enabled: offer.ready != nil
+                ) { [weak self] in self?.phone.press(offer) })
+            }
+            return buttons.isEmpty ? nil : ButtonPairView(buttons)
+
+        case .link:
+            guard let linkState = asks.link else { return nil }
+            let stack = VStackView(spacing: 8)
+            if linkState.open.shown, !linkState.opened {
+                let openOffer = linkState.open
+                stack.addArrangedSubview(makeChoiceButton(
+                    String(localized: "Open link"), kind: .primary, id: "ask.open",
+                    enabled: openOffer.ready != nil
+                ) { [weak self] in self?.phone.press(openOffer) })
+            }
+            var pair: [UIView] = []
+            if let main = asks.main {
+                let idx = choiceIndex(main.outcome)
+                let offer = main.press
+                pair.append(makeChoiceButton(
+                    ChatWords.choice(choice(main.outcome)),
+                    kind: linkState.opened ? .primary : .outline,
+                    id: "ask.choice.\(idx)",
+                    enabled: offer.ready != nil
+                ) { [weak self] in self?.phone.press(offer) })
+            }
+            for refusal in asks.refusals {
+                let idx = choiceIndex(refusal.outcome)
+                let offer = refusal.press
+                pair.append(makeChoiceButton(
+                    ChatWords.choice(choice(refusal.outcome)), kind: .outline, id: "ask.choice.\(idx)",
+                    enabled: offer.ready != nil
+                ) { [weak self] in self?.phone.press(offer) })
+            }
+            if !pair.isEmpty { stack.addArrangedSubview(ButtonPairView(pair)) }
+            return stack
+
+        case .unknown:
+            let stopOffer = stop
+            return makeChoiceButton(
+                String(localized: "Interrupt"), kind: .outline, id: "ask.stop",
+                enabled: stopOffer.ready != nil
+            ) { [weak self] in self?.phone.press(stopOffer) }
+
+        case .command, .edit, .tool:
+            var buttons: [UIView] = []
+            if let main = asks.main {
+                let idx = choiceIndex(main.outcome)
+                let offer = main.press
+                buttons.append(makeChoiceButton(
+                    ChatWords.button(choice(main.outcome)), kind: .primary, id: "ask.choice.\(idx)",
+                    enabled: offer.ready != nil
+                ) { [weak self] in self?.phone.press(offer) })
+            }
+            if asks.refuse.shown {
+                let offer = asks.refuse
+                buttons.append(makeChoiceButton(
+                    String(localized: "Deny…"), kind: .outline, id: "ask.deny",
+                    enabled: offer.ready != nil
+                ) { [weak self] in self?.phone.press(offer) })
+            } else if let deny = asks.refusals.first {
+                let c = choice(deny.outcome)
+                let idx = choiceIndex(deny.outcome)
+                let offer = deny.press
+                buttons.append(makeChoiceButton(
+                    c.takesNote ? ChatWords.choice(c) : ChatWords.button(c),
+                    kind: .outline,
+                    id: c.takesNote ? "ask.deny" : "ask.choice.\(idx)",
+                    enabled: offer.ready != nil
+                ) { [weak self] in self?.phone.press(offer) })
+            }
+            return buttons.isEmpty ? nil : ButtonPairView(buttons)
         }
+    }
+
+    // MARK: - Note & Reply Steps
+
+    private func makeNoteStep(_ note: NoteView) -> UIView {
+        let backBtn = makeBackButton(id: "ask.note.back")
+        if let given = note.field {
+            let prompt = note.required
+                ? String(localized: "What should change")
+                : String(localized: "Tell it why (optional)")
+            let lbl = AmuxLabel(prompt, role: .monoSmall, ink: design.inkMuted, lines: 0, design: design)
+            let header = HStackView(spacing: 6, alignment: .firstBaseline, arrangedSubviews: [lbl, UIView(), backBtn])
+            let tv = cachedTextView(
+                for: field(.note),
+                placeholder: "",
+                identifier: "ask.note",
+                accessibilityLabel: prompt,
+                minLines: 2,
+                maxLines: 6,
+                borderColor: design.ink.uiColor
+            )
+            tv.sync(given: given)
+            return VStackView(spacing: 10, arrangedSubviews: [header, tv])
+        } else {
+            return HStackView(spacing: 0, alignment: .center, arrangedSubviews: [UIView(), backBtn])
+        }
+    }
+
+    private func makeNoteButtons(_ note: NoteView) -> UIView {
+        let items: [(offer: AnswerOffer, primary: Bool)] =
+            [(note.send, true)] + note.others.map { ($0, false) }
+        let buttons: [UIView] = items.map { item in
+            let idx = choiceIndex(item.offer.outcome)
+            let base = choice(item.offer.outcome)
+            let plain = AmuxValues.Choice(
+                outcome: base.outcome, primary: base.primary, takesNote: false, refuses: base.refuses)
+            let offer = item.offer.press
+            return makeChoiceButton(
+                ChatWords.choice(plain),
+                kind: item.primary ? .primary : .outline,
+                id: "ask.choice.\(idx)",
+                enabled: offer.ready != nil
+            ) { [weak self] in self?.phone.press(offer) }
+        }
+        return ButtonPairView(buttons)
+    }
+
+    private func makeReplyStep(given: Given) -> UIView {
+        let lbl = AmuxLabel(
+            String(localized: "Reply in your own words"), role: .monoSmall, ink: design.inkMuted, design: design)
+        let backBtn = makeBackButton(id: "ask.reply.back")
+        let header = HStackView(spacing: 6, alignment: .firstBaseline, arrangedSubviews: [lbl, UIView(), backBtn])
+        let tv = cachedTextView(
+            for: field(.reply),
+            placeholder: "",
+            identifier: "ask.reply.text",
+            accessibilityLabel: String(localized: "Reply in your own words"),
+            minLines: 2,
+            maxLines: 6,
+            borderColor: design.ink.uiColor
+        )
+        tv.sync(given: given)
+        return VStackView(spacing: 10, arrangedSubviews: [header, tv])
+    }
+
+    private func makeBackButton(id: String) -> UIView {
+        let label = AmuxLabel(String(localized: "Back"), role: .detail, ink: design.inkMuted, design: design)
+        let btn = AmuxButton(
+            identifier: id, label: String(localized: "Back"), style: .control, design: design, content: label)
+        let backOffer = asks.back
+        btn.onTap = { [weak self] in self?.phone.press(backOffer) }
+        return btn
+    }
+
+    // MARK: - Questions
+
+    private func buildQuestionContent(questions: [QuestionView], offers: QuestionsView) {
+        let step = Int(offers.step)
+        let reviewing = offers.reviewing
+        if asks.mode == .replyInstead, let reply = asks.replying {
+            scrollContentStack.addArrangedSubview(makeReplyStep(given: reply.field))
+            return
+        }
+        if questions.count > 1 {
+            scrollContentStack.addArrangedSubview(makeStepChips(questions: questions, offers: offers))
+        }
+        if reviewing {
+            scrollContentStack.addArrangedSubview(makeQuestionReview(questions: questions, offers: offers))
+        } else if questions.indices.contains(step), offers.each.indices.contains(step) {
+            appendQuestionStep(questions[step], offers: offers.each[step], at: step)
+        }
+    }
+
+    private func buildQuestionFooter(questions: [QuestionView], offers: QuestionsView) -> UIView? {
+        if asks.mode == .replyInstead, let reply = asks.replying {
+            let sendOffer = reply.send
+            return makeChoiceButton(
+                String(localized: "Send reply"), kind: .primary, id: "ask.reply.send",
+                enabled: sendOffer.ready != nil
+            ) { [weak self] in self?.phone.press(sendOffer) }
+        }
+        let stack = VStackView(spacing: 8)
+        let step = Int(offers.step)
+        if offers.reviewing {
+            let sendOffer = offers.send
+            stack.addArrangedSubview(makeChoiceButton(
+                String(localized: "Send answers"), kind: .primary, id: "ask.send",
+                enabled: sendOffer.ready != nil
+            ) { [weak self] in self?.phone.press(sendOffer) })
+        } else if questions.indices.contains(step), offers.each.indices.contains(step) {
+            let question = questions[step]
+            let itemOffers = offers.each[step]
+            let typing = itemOffers.other != nil
+            let count = itemOffers.options.filter(\.picked).count
+            let last = questions.count == 1
+            var pair: [UIView] = []
+            let skipOffer = itemOffers.skip
+            pair.append(makeChoiceButton(
+                String(localized: "Skip"), kind: .outline, id: "ask.skip",
+                enabled: skipOffer.ready != nil
+            ) { [weak self] in self?.phone.press(skipOffer) })
+            if !offers.pickingAnswers || typing {
+                let nextTitle = question.multiSelect && count > 0
+                    ? (last ? String(localized: "Send · \(count) selected") : String(localized: "Next · \(count) selected"))
+                    : (last ? String(localized: "Send") : String(localized: "Next"))
+                let nextOffer = itemOffers.next
+                pair.append(makeChoiceButton(
+                    nextTitle, kind: .primary, id: "ask.next", enabled: nextOffer.ready != nil
+                ) { [weak self] in self?.phone.press(nextOffer) })
+            }
+            stack.addArrangedSubview(ButtonPairView(pair))
+        }
+        if asks.reply.shown {
+            let replyOffer = asks.reply
+            stack.addArrangedSubview(makeLinkButton(
+                String(localized: "Reply instead"), id: "ask.reply"
+            ) { [weak self] in self?.phone.press(replyOffer) })
+        }
+        return stack.arrangedSubviews.isEmpty ? nil : stack
+    }
+
+    private func stepState(_ offers: QuestionsView, index: Int) -> String {
+        guard offers.each.indices.contains(index) else { return "open" }
+        switch offers.each[index].summary {
+        case .unanswered: return "open"
+        case .skipped: return "skipped"
+        case .answered, .secretAnswered: return "answered"
+        }
+    }
+
+    private func isDecided(_ summary: QuestionAnswerSummary) -> Bool {
+        if case .unanswered = summary { return false }
+        return true
+    }
+
+    private func makeStepChips(questions: [QuestionView], offers: QuestionsView) -> UIView {
+        let hScroll = UIScrollView()
+        hScroll.translatesAutoresizingMaskIntoConstraints = false
+        hScroll.showsHorizontalScrollIndicator = false
+        hScroll.alwaysBounceVertical = false
+        hScroll.constrainSize(height: 44)
+        let row = HStackView(spacing: 6, alignment: .center)
+        hScroll.addSubview(row)
+        NSLayoutConstraint.activate([
+            row.topAnchor.constraint(equalTo: hScroll.contentLayoutGuide.topAnchor),
+            row.bottomAnchor.constraint(equalTo: hScroll.contentLayoutGuide.bottomAnchor),
+            row.leadingAnchor.constraint(equalTo: hScroll.contentLayoutGuide.leadingAnchor),
+            row.trailingAnchor.constraint(equalTo: hScroll.contentLayoutGuide.trailingAnchor),
+            row.heightAnchor.constraint(equalTo: hScroll.frameLayoutGuide.heightAnchor),
+        ])
+        let step = Int(offers.step)
+        let reviewing = offers.reviewing
+        for (index, pair) in zip(questions, offers.each).enumerated() {
+            let title = pair.0.header.isEmpty ? String(localized: "Question \(index + 1)") : pair.0.header
+            let goOffer = pair.1.go
+            let chip = makeStepChip(
+                title: title,
+                current: !reviewing && index == step,
+                done: isDecided(pair.1.summary),
+                id: "ask.step.\(index)",
+                value: stepState(offers, index: index)
+            ) { [weak self] in self?.phone.press(goOffer) }
+            row.addArrangedSubview(chip)
+        }
+        if offers.review.shown {
+            let reviewOffer = offers.review
+            row.addArrangedSubview(makeStepChip(
+                title: String(localized: "Review"),
+                current: reviewing,
+                done: false,
+                id: "ask.step.review",
+                value: nil
+            ) { [weak self] in self?.phone.press(reviewOffer) })
+        }
+        return hScroll
+    }
+
+    private func makeStepChip(
+        title: String, current: Bool, done: Bool, id: String, value: String?,
+        action: @escaping @MainActor () -> Void
+    ) -> UIView {
+        let fg: Ramp = current ? design.ground : (done ? design.ink : design.inkMuted)
+        var parts: [UIView] = []
+        if done && !current {
+            parts.append(AmuxIconView(.check, size: 13, tint: fg.uiColor))
+        }
+        let lbl = AmuxLabel(title, role: .caption, ink: fg, weight: .medium, lines: 1, design: design)
+        parts.append(lbl)
+        let inner = HStackView(
+            spacing: 5, alignment: .center,
+            insets: UIEdgeInsets(top: 0, left: 11, bottom: 0, right: 11),
+            arrangedSubviews: parts
+        )
+        let pill = UIView()
+        pill.translatesAutoresizingMaskIntoConstraints = false
+        pill.constrainSize(height: 30)
+        pill.layer.cornerRadius = 15
+        pill.layer.cornerCurve = .continuous
+        if current {
+            pill.backgroundColor = design.ink.uiColor
+        } else {
+            pill.backgroundColor = .clear
+            pill.layer.borderWidth = 1
+            pill.layer.borderColor = design.hairline.uiColor.resolvedColor(with: traitCollection).cgColor
+        }
+        pill.addPinnedSubview(inner)
+        let btn = AmuxButton(identifier: id, label: title, style: .control, design: design, content: pill)
+        btn.accessibilityValue = value
+        btn.onTap = action
+        return btn
+    }
+
+    private func previewed(_ question: QuestionView, offers: QuestionOffers) -> Int? {
+        if let chosen = offers.preview.map(Int.init),
+           question.options.indices.contains(chosen),
+           !question.options[chosen].preview.isEmpty
+        {
+            return chosen
+        }
+        return question.options.firstIndex { !$0.preview.isEmpty }
+    }
+
+    private func appendQuestionStep(_ question: QuestionView, offers: QuestionOffers, at index: Int) {
+        let qText = UITextView()
+        qText.translatesAutoresizingMaskIntoConstraints = false
+        qText.isEditable = false
+        qText.isSelectable = true
+        qText.isScrollEnabled = false
+        qText.backgroundColor = .clear
+        qText.textContainerInset = .zero
+        qText.textContainer.lineFragmentPadding = 0
+        qText.attributedText = design.inlineAttributed(question.questionRuns, .body, traits: traitCollection)
+        qText.accessibilityIdentifier = "ask.question"
+        qText.accessibilityLabel = ProseText.plain(question.questionRuns)
+        scrollContentStack.addArrangedSubview(qText)
+
+        if let shown = previewed(question, offers: offers) {
+            let option = question.options[shown]
+            let headerLbl = UILabel()
+            headerLbl.translatesAutoresizingMaskIntoConstraints = false
+            headerLbl.numberOfLines = 0
+            headerLbl.attributedText = design.inlineAttributed(
+                option.labelRuns, .caption, traits: traitCollection, muted: true)
+            let codeLbl = AmuxLabel(option.preview, role: .monoSmall, ink: design.ink, lines: 0, design: design)
+            let well = UIView()
+            well.translatesAutoresizingMaskIntoConstraints = false
+            well.backgroundColor = design.sunken.uiColor
+            well.layer.cornerRadius = design.metrics.controlRadius
+            well.layer.cornerCurve = .continuous
+            well.addPinnedSubview(codeLbl, inset: 10)
+            let previewStack = VStackView(spacing: 4, arrangedSubviews: [headerLbl, well])
+            previewStack.setAmuxReport("ask.preview", label: ProseText.plain(option.labelRuns))
+            scrollContentStack.addArrangedSubview(previewStack)
+        }
+
+        let optionsStack = VStackView(spacing: 6)
+        for (position, pair) in zip(question.options, offers.options).enumerated() {
+            let option = pair.0
+            let pick = pair.1
+            let row = OptionRowView(
+                label: option.labelRuns,
+                detail: option.description != option.label ? option.descriptionRuns : [],
+                recommended: option.recommended,
+                multi: question.multiSelect,
+                selected: pick.picked,
+                quiet: false,
+                design: design
+            )
+            let btn = AmuxButton(
+                identifier: "ask.option.\(position)",
+                label: ProseText.plain(option.labelRuns),
+                style: .control,
+                design: design,
+                content: row
+            )
+            btn.isEnabled = pick.pick.ready != nil
+            btn.accessibilityValue = pick.picked ? "selected" : nil
+            let pickOffer = pick.pick
+            btn.onTap = { [weak self] in self?.phone.press(pickOffer) }
+            optionsStack.addArrangedSubview(btn)
+        }
+
+        if question.allowOther {
+            if let given = offers.other {
+                let tf = cachedTextField(
+                    for: field(.other(UInt32(index))),
+                    placeholder: String(localized: "Something else"),
+                    identifier: "ask.other",
+                    secure: question.secret,
+                    keyboard: .default,
+                    borderColor: design.ink.uiColor
+                )
+                tf.sync(given: given)
+                optionsStack.addArrangedSubview(tf)
+            } else if offers.somethingElse.shown {
+                let row = OptionRowView(
+                    label: [InlineRun(String(localized: "Something else…"))],
+                    detail: [],
+                    recommended: false,
+                    multi: question.multiSelect,
+                    selected: false,
+                    quiet: true,
+                    design: design
+                )
+                let btn = AmuxButton(
+                    identifier: "ask.option.other",
+                    label: String(localized: "Something else…"),
+                    style: .control,
+                    design: design,
+                    content: row
+                )
+                btn.isEnabled = offers.somethingElse.ready != nil
+                let offer = offers.somethingElse
+                btn.onTap = { [weak self] in self?.phone.press(offer) }
+                optionsStack.addArrangedSubview(btn)
+            }
+        }
+        scrollContentStack.addArrangedSubview(optionsStack)
+
+        if let given = offers.note {
+            let tv = cachedTextView(
+                for: field(.questionNote(UInt32(index))),
+                placeholder: String(localized: "A note on this answer"),
+                identifier: "ask.note.\(index)",
+                accessibilityLabel: String(localized: "A note on this answer"),
+                minLines: 1,
+                maxLines: 4,
+                borderColor: design.hairline.uiColor
+            )
+            tv.sync(given: given)
+            scrollContentStack.addArrangedSubview(tv)
+        } else if offers.addNote.shown {
+            let addNoteOffer = offers.addNote
+            let btn = makeLinkButton(
+                String(localized: "Add a note"), id: "ask.addNote.\(index)"
+            ) { [weak self] in self?.phone.press(addNoteOffer) }
+            scrollContentStack.addArrangedSubview(btn)
+        }
+    }
+
+    private func makeQuestionReview(questions: [QuestionView], offers: QuestionsView) -> UIView {
+        let stack = VStackView(spacing: 12)
+        for (index, pair) in zip(questions, offers.each).enumerated() {
+            let question = pair.0
+            let item = pair.1
+            let decided = isDecided(item.summary)
+
+            let qRuns = question.header.isEmpty
+                ? question.questionRuns
+                : question.headerRuns + [InlineRun(" · ")] + question.questionRuns
+            let qLbl = UILabel()
+            qLbl.translatesAutoresizingMaskIntoConstraints = false
+            qLbl.numberOfLines = 2
+            qLbl.attributedText = design.inlineAttributed(qRuns, .detail, traits: traitCollection, muted: true)
+
+            let summary = summaryWords(item.summary, question: question, item: item)
+            let aLbl = AmuxLabel(summary, role: .body, ink: decided ? design.ink : design.accent, lines: 0, design: design)
+
+            var lines: [UIView] = [qLbl, aLbl]
+            let note = (item.note?.words.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            if !note.isEmpty {
+                lines.append(AmuxLabel(
+                    String(localized: "Note: \(note)"), role: .detail, ink: design.inkMuted, lines: 2, design: design))
+            }
+            let content = VStackView(spacing: 2, alignment: .leading, arrangedSubviews: lines)
+            let btn = AmuxButton(
+                identifier: "ask.review.\(index)",
+                label: "\(ProseText.plain(qRuns)), \(summary)",
+                style: .control,
+                design: design,
+                content: content
+            )
+            btn.accessibilityValue = stepState(offers, index: index)
+            let goOffer = item.go
+            btn.onTap = { [weak self] in self?.phone.press(goOffer) }
+            stack.addArrangedSubview(btn)
+        }
+        return stack
+    }
+
+    private func summaryWords(
+        _ summary: QuestionAnswerSummary, question: QuestionView, item: QuestionOffers
+    ) -> String {
+        switch summary {
+        case .unanswered:
+            return String(localized: "Not answered")
+        case .skipped:
+            return String(localized: "Skipped")
+        case .secretAnswered:
+            return String(localized: "answered (hidden)")
+        case .answered(let labels, let other):
+            var parts = zip(question.options, item.options).compactMap { option, pick -> String? in
+                pick.picked ? ProseText.plain(option.labelRuns) : nil
+            }
+            if parts.isEmpty { parts = labels }
+            if let other, !other.isEmpty { parts.append("“\(other)”") }
+            return parts.joined(separator: ", ")
+        }
+    }
+
+    // MARK: - Controls & Cached Fields
+
+    private func makeChoiceButton(
+        _ title: String, kind: ActionKind, id: String, enabled: Bool,
+        action: @escaping @MainActor () -> Void
+    ) -> ActionButton {
+        let btn = ActionButton(title, kind: kind, fill: true, identifier: id, design: design, action: action)
+        btn.setEnabled(enabled)
+        return btn
+    }
+
+    private func cachedTextField(
+        for id: FieldId,
+        placeholder: String,
+        identifier: String,
+        secure: Bool,
+        keyboard: UIKeyboardType,
+        borderColor: UIColor
+    ) -> SyncedTextField {
+        if let existing = textFields[id] {
+            existing.configure(
+                placeholder: placeholder, identifier: identifier, secure: secure,
+                keyboard: keyboard, borderColor: borderColor)
+            return existing
+        }
+        let created = SyncedTextField(field: id, phone: phone, design: design)
+        created.configure(
+            placeholder: placeholder, identifier: identifier, secure: secure,
+            keyboard: keyboard, borderColor: borderColor)
+        textFields[id] = created
+        return created
+    }
+
+    private func cachedTextView(
+        for id: FieldId,
+        placeholder: String,
+        identifier: String,
+        accessibilityLabel: String,
+        minLines: Int,
+        maxLines: Int,
+        borderColor: UIColor
+    ) -> SyncedTextView {
+        if let existing = textViews[id] {
+            existing.configure(
+                placeholder: placeholder, identifier: identifier, accessibilityLabel: accessibilityLabel,
+                minLines: minLines, maxLines: maxLines, borderColor: borderColor)
+            return existing
+        }
+        let created = SyncedTextView(field: id, phone: phone, design: design)
+        created.configure(
+            placeholder: placeholder, identifier: identifier, accessibilityLabel: accessibilityLabel,
+            minLines: minLines, maxLines: maxLines, borderColor: borderColor)
+        created.onHeightChanged = { [weak self] in
+            guard let self else { return }
+            self.updateScrollHeight(forWidth: self.bounds.width)
+            self.setNeedsLayout()
+        }
+        textViews[id] = created
+        return created
     }
 }
 
-/// The accent circle an ask opens with, carrying its kind's glyph.
-struct AskMark: View {
-    @Environment(\.design) private var design
-    let glyph: AmuxIcon
+// MARK: - Supporting Views
 
-    var body: some View {
-        Icon(glyph, size: 16)
-            .foregroundStyle(design.onAccent.color)
-            .frame(width: 24, height: 24)
-            .background(Circle().fill(design.accent.color))
-            .accessibilityHidden(true)
+private final class AskMarkView: AmuxView {
+    init(glyph: AmuxIcon, design: Design = .app) {
+        super.init(design: design)
+        translatesAutoresizingMaskIntoConstraints = false
+        isAccessibilityElement = false
+        constrainSize(width: 24, height: 24)
+        layer.cornerRadius = 12
+        backgroundColor = design.accent.uiColor
+        let icon = AmuxIconView(glyph, size: 16, tint: design.onAccent.uiColor)
+        addSubview(icon)
+        icon.center(in: self)
     }
 
     static func glyph(_ body: AskBody) -> AmuxIcon {
@@ -174,645 +1411,413 @@ struct AskMark: View {
     }
 }
 
-/// A full-width button on a card.
-@MainActor
-func choiceButton(
-    _ title: String, kind: ActionLabel.Kind, id: String, enabled: Bool = true,
-    action: @escaping () -> Void
-) -> some View {
-    Button(action: action) { ActionLabel(title, kind: kind, fill: true) }
-        .buttonStyle(.amuxControl)
-        .disabled(!enabled)
-        .identified(id, label: title, enabled: enabled)
-}
+private final class SubjectBoxView: AmuxView {
+    init(
+        text: String,
+        lines: Int = 4,
+        counts: (added: UInt32, removed: UInt32)? = nil,
+        truncation: NSLineBreakMode = .byTruncatingTail,
+        design: Design = .app
+    ) {
+        super.init(design: design)
+        translatesAutoresizingMaskIntoConstraints = false
+        backgroundColor = design.sunken.uiColor
+        layer.cornerRadius = design.metrics.controlRadius
+        layer.cornerCurve = .continuous
 
-/// A card's buttons side by side, sharing the width equally, or one above
-/// the other when their words do not fit side by side, as at the largest
-/// text sizes.
-struct ButtonPair<Content: View>: View {
-    @ViewBuilder let content: () -> Content
-
-    var body: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 8) { content() }
-            VStack(spacing: 8) { content() }
-        }
-    }
-}
-
-/// A card's content over its buttons. The content scrolls once the card is
-/// given less height than it needs, as a long question is at a large text
-/// size, and the buttons stay in sight under it; until then the card is
-/// exactly as tall as what it holds.
-struct PinnedFooter<Content: View, Footer: View>: View {
-    @ViewBuilder let content: () -> Content
-    @ViewBuilder let footer: () -> Footer
-    @State private var height: CGFloat?
-
-    /// How far the scrolling part reaches past the content on each side. A
-    /// system switch draws its track a couple of points past the frame its
-    /// Toggle is laid out in, and a scroll view clips to its own bounds, so
-    /// without this room a switch at the end of a row lost its rounded end.
-    static var overhang: CGFloat { 6 }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 12) { content() }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, Self.overhang)
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
-            }
-            .scrollBounceBehavior(.basedOnSize)
-            .frame(maxHeight: height)
-            .padding(.horizontal, -Self.overhang)
-            footer()
-        }
-    }
-}
-
-/// One offered choice as a row: a repeat mark, what happens, and under it how
-/// far it reaches. A tap answers with it. The mark says the choice lasts
-/// beyond this ask; a tick there read as a choice already made.
-struct ChoiceRow: View {
-    @Environment(\.design) private var design
-    let title: String
-    let detail: String?
-    let id: String
-    var enabled: Bool = true
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 12) {
-                Icon(.repeat, size: 17)
-                    .foregroundStyle(design.inkMuted.color)
-                    .frame(width: 18)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title)
-                        .designFont(.body, design)
-                        .foregroundStyle(design.ink.color)
-                        .fixedSize(horizontal: false, vertical: true)
-                    if let detail {
-                        Text(detail)
-                            .designFont(.monoSmall, design)
-                            .foregroundStyle(design.inkMuted.color)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-                Spacer(minLength: 4)
-                Icon(.chevronRight, size: 16)
-                    .foregroundStyle(design.inkFaint.color)
-            }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 10)
-            .frame(maxWidth: .infinity, minHeight: 50, alignment: .leading)
-            .background {
-                RoundedRectangle(cornerRadius: design.metrics.controlRadius + 2, style: .continuous)
-                    .strokeBorder(design.hairline.color, lineWidth: 1)
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.amuxControl)
-        .disabled(!enabled)
-        .accessibilityLabel([title, detail].compactMap { $0 }.joined(separator: ", "))
-        .identified(id, label: [title, detail].compactMap { $0 }.joined(separator: " "), enabled: enabled)
-    }
-}
-
-/// What an ask is about, verbatim, in a sunken mono box.
-struct SubjectBox: View {
-    @Environment(\.design) private var design
-    let text: String
-    var lines: Int? = 4
-    /// An edit's added and removed line counts, at the end of its path.
-    var counts: (added: UInt32, removed: UInt32)?
-    /// Where a subject too long for its lines is cut. A path is cut in the
-    /// middle, never at its end, so the file's name stays.
-    var truncation: Text.TruncationMode = .tail
-
-    var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text(text)
-                .designFont(.mono, design)
-                .foregroundStyle(design.ink.color)
-                .lineLimit(lines)
-                .truncationMode(truncation)
-                .fixedSize(horizontal: false, vertical: true)
-                .textSelection(.enabled)
-            if let counts {
-                Spacer(minLength: 4)
-                HStack(spacing: 5) {
-                    Text(verbatim: "+\(counts.added)").foregroundStyle(design.added.color)
-                    Text(verbatim: "−\(counts.removed)").foregroundStyle(design.removed.color)
-                }
-                .designFont(.monoSmall, design)
-                .fixedSize()
-            }
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 11)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background {
-            RoundedRectangle(cornerRadius: design.metrics.controlRadius, style: .continuous)
-                .fill(design.sunken.color)
-        }
-        .identified("ask.subject", label: text)
-    }
-}
-
-/// Keeps a SwiftUI text field's `@State` string in sync with a core `Given`.
-private struct PhoneGivenSync: ViewModifier {
-    @Environment(\.phone) private var phone
-    let field: FieldId
-    let given: Given
-    @Binding var text: String
-    @State private var rev: UInt64?
-
-    func body(content: Content) -> some View {
-        content
-            .onChange(of: given.rev, initial: true) { _, now in
-                guard now != rev else { return }
-                rev = now
-                text = given.words.text
-            }
-            .onChange(of: text) { _, now in
-                guard let rev, now != given.words.text else { return }
-                phone.act(fieldTyped(field: field, words: AmuxAppCore.Words(text: now, files: []), rev: rev))
-            }
-    }
-}
-
-/// The subject, why it asks, the offered choices and the buttons, driven by
-/// `AmuxAppCore.AsksView`.
-private struct AskBodyView: View {
-    @Environment(\.design) private var design
-    @Environment(\.phone) private var phone
-    let chat: ChatId
-    let asks: AsksView
-    let stop: AmuxAppCore.Offer
-    @State private var wholeDiff = false
-    @State private var noteText = ""
-    @State private var replyText = ""
-
-    private var card: AskCard { asks.card }
-
-    private func field(_ askField: AskField) -> FieldId { .ask(chat, card.key, askField) }
-
-    private func choice(_ outcome: ChoiceOutcome) -> AmuxValues.Choice {
-        card.choices.first { $0.outcome == outcome }
-            ?? AmuxValues.Choice(outcome: outcome, primary: false, takesNote: false, refuses: false)
-    }
-
-    private func choiceIndex(_ outcome: ChoiceOutcome) -> Int {
-        card.choices.firstIndex { $0.outcome == outcome } ?? 0
-    }
-
-    var body: some View {
-        if case .question(let asked) = card.body, let questions = asks.questions {
-            // A question card scrolls and pins its own buttons, which change
-            // from step to step.
-            QuestionCard(chat: chat, asks: asks, questions: asked, offers: questions)
+        let textView: UIView
+        if lines == 0 {
+            let tv = UITextView()
+            tv.translatesAutoresizingMaskIntoConstraints = false
+            tv.isEditable = false
+            tv.isSelectable = true
+            tv.isScrollEnabled = false
+            tv.backgroundColor = .clear
+            tv.textContainerInset = .zero
+            tv.textContainer.lineFragmentPadding = 0
+            tv.font = design.uiFont(.mono, traits: traitCollection)
+            tv.textColor = design.ink.uiColor
+            tv.text = text
+            textView = tv
         } else {
-            PinnedFooter {
-                subject
-                if asks.mode == .replyInstead, let replying = asks.replying {
-                    ReplyStep(text: $replyText) { phone.press(asks.back) }
-                        .modifier(PhoneGivenSync(field: field(.reply), given: replying.field, text: $replyText))
-                } else if asks.mode == .denyNote, let note = asks.note {
-                    noteRows(note)
-                } else {
-                    choiceRows
-                    // An agent that takes the person's own words in place
-                    // of any answer (an ACP agent's) offers them on every
-                    // ask, a form's and a link's included.
-                    if asks.reply.shown {
-                        link(String(localized: "Reply instead"), id: "ask.reply", value: "") {
-                            phone.press(asks.reply)
-                        }
-                    }
-                }
-            } footer: {
-                if asks.mode == .replyInstead, let replying = asks.replying {
-                    choiceButton(
-                        String(localized: "Send reply"), kind: .primary, id: "ask.reply.send",
-                        enabled: replying.send.ready != nil
-                    ) { phone.press(replying.send) }
-                } else if asks.mode == .denyNote, let note = asks.note {
-                    noteButtons(note)
-                } else {
-                    choiceButtons
-                }
-            }
+            let lbl = AmuxLabel(text, role: .mono, ink: design.ink, lines: lines, design: design)
+            lbl.lineBreakMode = truncation
+            textView = lbl
         }
-    }
+        textView.setContentHuggingPriority(.defaultLow, for: .horizontal)
 
-    // MARK: The subject and why
-
-    @ViewBuilder
-    private var subject: some View {
-        switch card.body {
-        case .command(let command, let cwd, let reason, let description):
-            // In full: it is what is being allowed, and the card's body
-            // scrolls when it runs long.
-            SubjectBox(text: command, lines: nil)
-            let purpose = [description.isEmpty ? reason : description,
-                           cwd.isEmpty ? "" : String(localized: "in \(cwd)")]
-                .filter { !$0.isEmpty }.joined(separator: " · ")
-            if !purpose.isEmpty { why(purpose) }
-        case .edit(let path, _, let added, let removed, let patch, _, let reason, _):
-            SubjectBox(text: path, lines: 2, counts: (added, removed), truncation: .middle)
-            let rows = DiffPreview.count(patch)
-            if rows > 0 { DiffPreview(path: path, patch: patch, whole: wholeDiff) }
-            if rows > DiffPreview.lines {
-                link(wholeDiff ? String(localized: "Show less") : String(localized: "Show the whole diff"),
-                     id: "ask.diff", value: wholeDiff ? "open" : "folded") { wholeDiff.toggle() }
-            }
-            if !reason.isEmpty { why(reason) }
-        case .tool(_, _, let arguments):
-            if !arguments.isEmpty { SubjectBox(text: arguments, lines: 8) }
-        case .question:
-            EmptyView()
-        case .plan:
-            // The plan reads under its own heading in the chat; the card is
-            // only the decision.
-            EmptyView()
-        case .form(_, let message, _):
-            if !message.isEmpty { why(message) }
-        case .link(_, let message, let url, let localPage):
-            if !message.isEmpty { why(message) }
-            SubjectBox(text: url, lines: 2)
-            // The phone reads `localhost` as itself: the page opens only on
-            // the agent's machine.
-            if let device = asks.link?.onlyOn {
-                why(String(localized: "This page is on \(device). Open the link in a browser there."))
-            } else if localPage {
-                why(String(localized: "This page is on the agent’s device. Open the link in a browser there."))
-            }
-        case .access(let reason, let read, let write, let network, let hosts):
-            if !reason.isEmpty { why(reason) }
-            VStack(spacing: 0) {
-                ForEach(write, id: \.self) { path in fact(String(localized: "Write to"), path) }
-                ForEach(read, id: \.self) { path in fact(String(localized: "Read"), path) }
-                if network {
-                    fact(
-                        String(localized: "Network access"),
-                        hosts.isEmpty ? String(localized: "Any host") : hosts.joined(separator: ", "))
-                }
-            }
-            .padding(.horizontal, 14)
-            .background {
-                RoundedRectangle(cornerRadius: design.metrics.controlRadius, style: .continuous)
-                    .fill(design.sunken.color)
-            }
-        case .unknown:
-            why(String(localized: "The agent is asking something this version of amux can’t read. Interrupt the turn to move on."))
+        var items: [UIView] = [textView]
+        if let counts {
+            let added = AmuxLabel("+\(counts.added)", role: .monoSmall, ink: design.added, lines: 1, design: design)
+            let removed = AmuxLabel("−\(counts.removed)", role: .monoSmall, ink: design.removed, lines: 1, design: design)
+            let countStack = HStackView(spacing: 5, alignment: .center, arrangedSubviews: [added, removed])
+            countStack.setContentHuggingPriority(.required, for: .horizontal)
+            countStack.setContentCompressionResistancePriority(.required, for: .horizontal)
+            items.append(countStack)
         }
+        let row = HStackView(
+            spacing: 8,
+            alignment: .firstBaseline,
+            insets: UIEdgeInsets(top: 11, left: 14, bottom: 11, right: 14),
+            arrangedSubviews: items
+        )
+        addPinnedSubview(row)
+        setAmuxReport("ask.subject", label: text)
     }
+}
 
-    private func why(_ text: String) -> some View {
-        Text(text)
-            .designFont(.detail, design)
-            .foregroundStyle(design.inkMuted.color)
-            .fixedSize(horizontal: false, vertical: true)
-            .textSelection(.enabled)
-    }
+private final class ChoiceRowView: AmuxView {
+    private let box = UIView()
 
-    /// One thing an access request asks for, on its own line.
-    private func fact(_ label: String, _ value: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text(label)
-                .designFont(.body, design)
-                .foregroundStyle(design.ink.color)
-            Spacer(minLength: 6)
-            Text(value)
-                .designFont(.monoSmall, design)
-                .foregroundStyle(design.inkMuted.color)
-                .lineLimit(2)
-                .multilineTextAlignment(.trailing)
+    init(
+        title: String,
+        detail: String?,
+        id: String,
+        enabled: Bool,
+        design: Design = .app,
+        action: @escaping @MainActor () -> Void
+    ) {
+        super.init(design: design)
+        translatesAutoresizingMaskIntoConstraints = false
+
+        box.translatesAutoresizingMaskIntoConstraints = false
+        box.layer.cornerRadius = design.metrics.controlRadius + 2
+        box.layer.cornerCurve = .continuous
+        box.layer.borderWidth = 1
+        box.constrainMinSize(height: 50)
+
+        let repeatIcon = AmuxIconView(.repeat, size: 17, tint: design.inkMuted.uiColor)
+        let iconSlot = UIView()
+        iconSlot.translatesAutoresizingMaskIntoConstraints = false
+        iconSlot.constrainSize(width: 18)
+        iconSlot.addSubview(repeatIcon)
+        repeatIcon.center(in: iconSlot)
+
+        var textItems: [UIView] = [AmuxLabel(title, role: .body, ink: design.ink, lines: 0, design: design)]
+        if let detail {
+            textItems.append(AmuxLabel(detail, role: .monoSmall, ink: design.inkMuted, lines: 0, design: design))
         }
-        .padding(.vertical, 11)
+        let textStack = VStackView(spacing: 2, alignment: .leading, arrangedSubviews: textItems)
+        let chev = AmuxIconView(.chevronRight, size: 16, tint: design.inkFaint.uiColor)
+        let row = HStackView(
+            spacing: 12,
+            alignment: .center,
+            insets: UIEdgeInsets(top: 10, left: 14, bottom: 10, right: 14),
+            arrangedSubviews: [iconSlot, textStack, chev]
+        )
+        box.addPinnedSubview(row)
+
+        let spoken = [title, detail].compactMap { $0 }.joined(separator: ", ")
+        let reportLabel = [title, detail].compactMap { $0 }.joined(separator: " ")
+        let button = AmuxButton(
+            identifier: id, label: spoken, style: .control, design: design, content: box)
+        button.isEnabled = enabled
+        button.onTap = action
+        button.setAmuxReport(id, label: reportLabel, enabled: enabled)
+        addPinnedSubview(button)
+        applyAppearance()
     }
 
-    private func link(_ title: String, id: String, value: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 5) {
-                Text(title)
-                    .designFont(.bodyEmphasis, design)
-                    .foregroundStyle(design.ink.color)
-                Icon(.chevronRight, size: 14)
-                    .foregroundStyle(design.inkMuted.color)
-            }
-            .thumbTarget(x: 4, y: 12)
-        }
-        .buttonStyle(.amuxControl)
-        .identified(id, label: title, value: value)
-        .reclaimingThumbTarget(x: 4, y: 12)
+    override func applyAppearance() {
+        super.applyAppearance()
+        box.layer.borderColor = design.hairline.uiColor.resolvedColor(with: traitCollection).cgColor
     }
+}
 
-    // MARK: The choices
+private final class OptionRowView: AmuxView {
+    private let box = UIView()
+    private let checkBox = UIView()
+    private let selected: Bool
+    private let multi: Bool
 
-    /// What the card offers above its buttons: scope rows, a plan's switch,
-    /// how long a grant lasts, a form's fields.
-    @ViewBuilder
-    private var choiceRows: some View {
-        switch card.body {
-        case .plan: planRows
-        case .access: accessRows
-        case .form(_, _, let asked): formRows(asked)
-        case .command, .edit, .tool: permissionRows
-        case .question, .link, .unknown: EmptyView()
-        }
-    }
+    init(
+        label: [InlineRun],
+        detail: [InlineRun],
+        recommended: Bool,
+        multi: Bool,
+        selected: Bool,
+        quiet: Bool,
+        design: Design = .app
+    ) {
+        self.selected = selected
+        self.multi = multi
+        super.init(design: design)
+        translatesAutoresizingMaskIntoConstraints = false
 
-    /// The buttons that answer, pinned under whatever scrolls.
-    @ViewBuilder
-    private var choiceButtons: some View {
-        switch card.body {
-        case .question: EmptyView()
-        case .plan: planButtons
-        case .access: accessButtons
-        case .form: formButtons
-        case .link: linkButtons
-        case .unknown:
-            choiceButton(String(localized: "Interrupt"), kind: .outline, id: "ask.stop", enabled: stop.ready != nil) {
-                phone.press(stop)
-            }
-        case .command, .edit, .tool: permissionButtons
-        }
-    }
+        box.translatesAutoresizingMaskIntoConstraints = false
+        box.backgroundColor = design.sunken.uiColor
+        box.layer.cornerRadius = design.metrics.controlRadius + 1
+        box.layer.cornerCurve = .continuous
+        box.layer.borderWidth = 1.5
+        box.constrainMinSize(height: 48)
 
-    /// The scopes the agent offered, as rows above Allow and Deny.
-    @ViewBuilder
-    private var permissionRows: some View {
-        if !asks.others.isEmpty {
-            VStack(spacing: 8) {
-                ForEach(Array(asks.others.enumerated()), id: \.offset) { _, other in
-                    let index = choiceIndex(other.outcome)
-                    let row = ChatWords.scopeRow(choice(other.outcome))
-                    ChoiceRow(title: row.title, detail: row.detail, id: "ask.choice.\(index)", enabled: other.press.ready != nil) {
-                        phone.press(other.press)
-                    }
-                }
-            }
-        }
-    }
-
-    /// Allow beside Deny. Deny opens its own step when there are several
-    /// refusals (`asks.refuse` shown); a single refusal goes through `asks.refusals[0]`.
-    private var permissionButtons: some View {
-        ButtonPair {
-            if let main = asks.main {
-                let idx = choiceIndex(main.outcome)
-                choiceButton(
-                    ChatWords.button(choice(main.outcome)), kind: .primary, id: "ask.choice.\(idx)",
-                    enabled: main.press.ready != nil
-                ) { phone.press(main.press) }
-            }
-            if asks.refuse.shown {
-                choiceButton(String(localized: "Deny…"), kind: .outline, id: "ask.deny", enabled: asks.refuse.ready != nil) {
-                    phone.press(asks.refuse)
-                }
-            } else if let deny = asks.refusals.first {
-                let c = choice(deny.outcome)
-                let idx = choiceIndex(deny.outcome)
-                choiceButton(
-                    c.takesNote ? ChatWords.choice(c) : ChatWords.button(c),
-                    kind: .outline,
-                    id: c.takesNote ? "ask.deny" : "ask.choice.\(idx)",
-                    enabled: deny.press.ready != nil
-                ) { phone.press(deny.press) }
-            }
-        }
-    }
-
-    /// The switch to the permission the agent offers to move to as the work
-    /// starts.
-    @ViewBuilder
-    private var planRows: some View {
-        if let sw = asks.switch {
-            let title = ChatWords.planSwitch(choice(sw.with))
-            let binding = phone.flip(sw.on, sw.turn)
-            Toggle(isOn: binding) {
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(title)
-                        .designFont(.body, design)
-                        .foregroundStyle(design.ink.color)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Text("As the work starts")
-                        .designFont(.monoSmall, design)
-                        .foregroundStyle(design.inkMuted.color)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            .tint(design.accent.color)
-            .disabled(sw.turn.ready == nil)
-            .oneSwitch(String(localized: "\(title), As the work starts"), isOn: binding)
-            .identified("ask.plan.auto", value: sw.on ? "on" : "off")
-        } else if let main = asks.main, case .approvePlan(let mode, let name) = main.outcome,
-                  !mode.isEmpty || !name.isEmpty
-        {
-            let caption = ChatWords.planSwitches(choice(main.outcome))
-            Text(caption)
-                .designFont(.detail, design)
-                .foregroundStyle(design.inkMuted.color)
-                .lineLimit(1)
-                .identified("ask.plan.switches", label: caption)
-        }
-    }
-
-    /// Approve, and Send back.
-    private var planButtons: some View {
-        ButtonPair {
-            if let main = asks.main {
-                choiceButton(
-                    String(localized: "Approve"), kind: .primary, id: "ask.approve",
-                    enabled: main.press.ready != nil
-                ) { phone.press(main.press) }
-            }
-            if asks.refuse.shown {
-                choiceButton(
-                    String(localized: "Send back…"), kind: .outline, id: "ask.deny",
-                    enabled: asks.refuse.ready != nil
-                ) { phone.press(asks.refuse) }
-            } else {
-                ForEach(Array(asks.refusals.enumerated()), id: \.offset) { _, refusal in
-                    let idx = choiceIndex(refusal.outcome)
-                    choiceButton(
-                        ChatWords.choice(choice(refusal.outcome)), kind: .outline, id: "ask.choice.\(idx)",
-                        enabled: refusal.press.ready != nil
-                    ) { phone.press(refusal.press) }
-                }
-            }
-        }
-    }
-
-    /// For this turn or this session.
-    @ViewBuilder
-    private var accessRows: some View {
-        if let sw = asks.switch {
-            Picker(String(localized: "How long"), selection: phone.flip(sw.on, sw.turn)) {
-                Text("This turn").tag(false)
-                Text("This session").tag(true)
-            }
-            .pickerStyle(.segmented)
-            .disabled(sw.turn.ready == nil)
-            .identified("ask.grant.length", value: sw.on ? "session" : "turn")
-        }
-    }
-
-    /// Grant, or deny.
-    private var accessButtons: some View {
-        ButtonPair {
-            if let main = asks.main {
-                choiceButton(
-                    String(localized: "Grant"), kind: .primary, id: "ask.grant",
-                    enabled: main.press.ready != nil
-                ) { phone.press(main.press) }
-            }
-            if asks.refuse.shown {
-                choiceButton(
-                    String(localized: "Deny…"), kind: .outline, id: "ask.deny",
-                    enabled: asks.refuse.ready != nil
-                ) { phone.press(asks.refuse) }
-            } else {
-                ForEach(Array(asks.refusals.enumerated()), id: \.offset) { _, refusal in
-                    let idx = choiceIndex(refusal.outcome)
-                    choiceButton(
-                        ChatWords.choice(choice(refusal.outcome)), kind: .outline, id: "ask.choice.\(idx)",
-                        enabled: refusal.press.ready != nil
-                    ) { phone.press(refusal.press) }
-                }
-            }
-        }
-    }
-
-    /// Native fields from the tool server's schema, validated by the core.
-    private func formRows(_ asked: [FormField]) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            ForEach(Array(zip(asked, asks.form).enumerated()), id: \.offset) { index, pair in
-                FormFieldRow(field: pair.0, view: pair.1, id: field(.form(UInt32(index))))
-            }
-        }
-    }
-
-    private var formButtons: some View {
-        ButtonPair {
-            if let main = asks.main {
-                choiceButton(
-                    String(localized: "Submit"), kind: .primary, id: "ask.submit",
-                    enabled: main.press.ready != nil
-                ) { phone.press(main.press) }
-            }
-            ForEach(Array(asks.refusals.enumerated()), id: \.offset) { _, refusal in
-                let idx = choiceIndex(refusal.outcome)
-                choiceButton(
-                    ChatWords.choice(choice(refusal.outcome)), kind: .outline, id: "ask.choice.\(idx)",
-                    enabled: refusal.press.ready != nil
-                ) { phone.press(refusal.press) }
-            }
-        }
-    }
-
-    /// Open the link, then say it is done. A link that is not a web page or
-    /// an email address has no Open button; its address is still shown.
-    @ViewBuilder
-    private var linkButtons: some View {
-        if let linkState = asks.link {
-            VStack(spacing: 8) {
-                if linkState.open.shown, !linkState.opened {
-                    choiceButton(
-                        String(localized: "Open link"), kind: .primary, id: "ask.open",
-                        enabled: linkState.open.ready != nil
-                    ) { phone.press(linkState.open) }
-                }
-                ButtonPair {
-                    if let main = asks.main {
-                        let idx = choiceIndex(main.outcome)
-                        choiceButton(
-                            ChatWords.choice(choice(main.outcome)),
-                            kind: linkState.opened ? .primary : .outline,
-                            id: "ask.choice.\(idx)",
-                            enabled: main.press.ready != nil
-                        ) { phone.press(main.press) }
-                    }
-                    ForEach(Array(asks.refusals.enumerated()), id: \.offset) { _, refusal in
-                        let idx = choiceIndex(refusal.outcome)
-                        choiceButton(
-                            ChatWords.choice(choice(refusal.outcome)), kind: .outline, id: "ask.choice.\(idx)",
-                            enabled: refusal.press.ready != nil
-                        ) { phone.press(refusal.press) }
-                    }
-                }
-            }
-        }
-    }
-
-    /// The deny step, or the note a plan's send-back needs.
-    @ViewBuilder
-    private func noteRows(_ note: NoteView) -> some View {
-        if let given = note.field {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(alignment: .firstTextBaseline) {
-                    Text(note.required ? String(localized: "What should change") : String(localized: "Tell it why (optional)"))
-                        .designFont(.monoSmall, design)
-                        .foregroundStyle(design.inkMuted.color)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Spacer(minLength: 6)
-                    backButton
-                }
-                TextField("", text: $noteText, axis: .vertical)
-                    .lineLimit(2...6)
-                    .designFont(.body, design)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 10)
-                    .background {
-                        RoundedRectangle(cornerRadius: design.metrics.controlRadius, style: .continuous)
-                            .fill(design.raised.color)
-                            .strokeBorder(design.ink.color, lineWidth: 1)
-                    }
-                    .accessibilityLabel(note.required ? String(localized: "What should change") : String(localized: "Tell it why (optional)"))
-                    .identified("ask.note", value: noteText)
-                    .modifier(PhoneGivenSync(field: field(.note), given: given, text: $noteText))
-            }
+        checkBox.translatesAutoresizingMaskIntoConstraints = false
+        checkBox.constrainSize(width: 18, height: 18)
+        checkBox.layer.cornerRadius = multi ? 5 : 9
+        checkBox.layer.cornerCurve = .continuous
+        if selected {
+            checkBox.backgroundColor = design.ink.uiColor
+            checkBox.layer.borderWidth = 0
+            let check = AmuxIconView(.check, size: 13, tint: design.raised.uiColor)
+            checkBox.addSubview(check)
+            check.center(in: checkBox)
         } else {
-            HStack {
-                Spacer()
-                backButton
+            checkBox.backgroundColor = .clear
+            checkBox.layer.borderWidth = 1.5
+        }
+
+        let titleLbl = UILabel()
+        titleLbl.translatesAutoresizingMaskIntoConstraints = false
+        titleLbl.numberOfLines = 0
+        titleLbl.attributedText = design.inlineAttributed(
+            label, quiet ? .body : .bodyEmphasis, traits: traitCollection, muted: quiet)
+
+        let titleRow: UIView
+        if recommended {
+            let tag = UIView()
+            tag.translatesAutoresizingMaskIntoConstraints = false
+            tag.layer.cornerRadius = 5
+            tag.layer.borderWidth = 1
+            tag.layer.borderColor = design.hairline.uiColor.resolvedColor(with: traitCollection).cgColor
+            let tagLbl = AmuxLabel(
+                String(localized: "RECOMMENDED"), role: .sectionTitle, ink: design.inkMuted, lines: 1, design: design)
+            tagLbl.setContentHuggingPriority(.required, for: .horizontal)
+            tagLbl.setContentCompressionResistancePriority(.required, for: .horizontal)
+            tag.addPinnedSubview(tagLbl, insets: UIEdgeInsets(top: 2, left: 5, bottom: 2, right: 5))
+            titleRow = HStackView(
+                spacing: 6,
+                alignment: .center,
+                flipsAtAccessibilitySizes: true,
+                accessibilityAlignment: .leading,
+                accessibilitySpacing: 4,
+                arrangedSubviews: [titleLbl, tag, UIView()]
+            )
+        } else {
+            titleRow = titleLbl
+        }
+
+        var textViews: [UIView] = [titleRow]
+        if !detail.isEmpty {
+            let detailLbl = UILabel()
+            detailLbl.translatesAutoresizingMaskIntoConstraints = false
+            detailLbl.numberOfLines = 0
+            detailLbl.attributedText = design.inlineAttributed(
+                detail, .detail, traits: traitCollection, muted: true)
+            textViews.append(detailLbl)
+        }
+        let textStack = VStackView(spacing: 2, alignment: .leading, arrangedSubviews: textViews)
+        let row = HStackView(
+            spacing: 12,
+            alignment: .top,
+            insets: UIEdgeInsets(top: 11, left: 14, bottom: 11, right: 14),
+            arrangedSubviews: [checkBox, textStack]
+        )
+        box.addPinnedSubview(row)
+        addPinnedSubview(box)
+        applyAppearance()
+    }
+
+    override func applyAppearance() {
+        super.applyAppearance()
+        box.layer.borderColor = (selected ? design.ink.uiColor : UIColor.clear)
+            .resolvedColor(with: traitCollection).cgColor
+        if !selected {
+            checkBox.layer.borderColor = design.inkFaint.uiColor.resolvedColor(with: traitCollection).cgColor
+        }
+    }
+}
+
+/// Single-line `UITextField` kept in sync with an `AmuxAppCore.Given`.
+private final class SyncedTextField: AmuxView {
+    private let fieldId: FieldId
+    private let phone: PhoneDoing
+    private let field = UITextField()
+    private var rev: UInt64?
+    private var lastGivenText = ""
+    private var isSecret = false
+    private var borderColor: UIColor
+
+    init(field: FieldId, phone: PhoneDoing, design: Design = .app) {
+        self.fieldId = field
+        self.phone = phone
+        self.borderColor = design.hairline.uiColor
+        super.init(design: design)
+        translatesAutoresizingMaskIntoConstraints = false
+        backgroundColor = design.raised.uiColor
+        layer.cornerRadius = design.metrics.controlRadius
+        layer.cornerCurve = .continuous
+        layer.borderWidth = 1
+
+        self.field.translatesAutoresizingMaskIntoConstraints = false
+        self.field.textColor = design.ink.uiColor
+        self.field.font = design.uiFont(.body, traits: traitCollection)
+        self.field.addAction(UIAction { [weak self] _ in
+            self?.edited()
+        }, for: .editingChanged)
+        addPinnedSubview(self.field, insets: UIEdgeInsets(top: 10, left: 12, bottom: 10, right: 12))
+        constrainMinSize(height: 44)
+        applyAppearance()
+    }
+
+    func configure(
+        placeholder: String,
+        identifier: String,
+        secure: Bool,
+        keyboard: UIKeyboardType,
+        borderColor: UIColor
+    ) {
+        self.isSecret = secure
+        self.borderColor = borderColor
+        field.placeholder = placeholder
+        field.isSecureTextEntry = secure
+        field.keyboardType = keyboard
+        field.accessibilityIdentifier = identifier
+        field.accessibilityLabel = placeholder
+        applyAppearance()
+    }
+
+    func sync(given: Given) {
+        lastGivenText = given.words.text
+        if rev != given.rev {
+            rev = given.rev
+            if field.text != given.words.text {
+                field.text = given.words.text
             }
+        }
+        field.accessibilityValue = isSecret ? nil : (field.text ?? "")
+    }
+
+    private func edited() {
+        let now = field.text ?? ""
+        field.accessibilityValue = isSecret ? nil : now
+        guard let rev, now != lastGivenText else { return }
+        phone.act(fieldTyped(field: fieldId, words: AmuxAppCore.Words(text: now, files: []), rev: rev))
+    }
+
+    override func applyAppearance() {
+        super.applyAppearance()
+        field.font = design.uiFont(.body, traits: traitCollection)
+        layer.borderColor = borderColor.resolvedColor(with: traitCollection).cgColor
+    }
+}
+
+/// Multiline `UITextView` kept in sync with an `AmuxAppCore.Given`.
+private final class SyncedTextView: AmuxView, UITextViewDelegate {
+    var onHeightChanged: (() -> Void)?
+
+    private let fieldId: FieldId
+    private let phone: PhoneDoing
+    private let textView = UITextView()
+    private let placeholderLabel: AmuxLabel
+    private var heightConstraint: NSLayoutConstraint!
+    private var rev: UInt64?
+    private var lastGivenText = ""
+    private var minLines = 2
+    private var maxLines = 6
+    private var borderColor: UIColor
+
+    init(field: FieldId, phone: PhoneDoing, design: Design = .app) {
+        self.fieldId = field
+        self.phone = phone
+        self.borderColor = design.ink.uiColor
+        self.placeholderLabel = AmuxLabel("", role: .body, ink: design.inkFaint, lines: 1, design: design)
+        super.init(design: design)
+        translatesAutoresizingMaskIntoConstraints = false
+        backgroundColor = design.raised.uiColor
+        layer.cornerRadius = design.metrics.controlRadius
+        layer.cornerCurve = .continuous
+        layer.borderWidth = 1
+
+        textView.translatesAutoresizingMaskIntoConstraints = false
+        textView.backgroundColor = .clear
+        textView.textColor = design.ink.uiColor
+        textView.font = design.uiFont(.body, traits: traitCollection)
+        textView.textContainerInset = UIEdgeInsets(top: 10, left: 12, bottom: 10, right: 12)
+        textView.textContainer.lineFragmentPadding = 0
+        textView.isScrollEnabled = true
+        textView.alwaysBounceVertical = false
+        textView.delegate = self
+        addPinnedSubview(textView)
+
+        placeholderLabel.isUserInteractionEnabled = false
+        placeholderLabel.isAccessibilityElement = false
+        addSubview(placeholderLabel)
+        NSLayoutConstraint.activate([
+            placeholderLabel.topAnchor.constraint(equalTo: topAnchor, constant: 10),
+            placeholderLabel.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12),
+            placeholderLabel.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
+        ])
+
+        heightConstraint = textView.heightAnchor.constraint(equalToConstant: 56)
+        heightConstraint.isActive = true
+        applyAppearance()
+        updateHeight()
+    }
+
+    func configure(
+        placeholder: String,
+        identifier: String,
+        accessibilityLabel: String,
+        minLines: Int,
+        maxLines: Int,
+        borderColor: UIColor
+    ) {
+        self.minLines = minLines
+        self.maxLines = maxLines
+        self.borderColor = borderColor
+        placeholderLabel.text = placeholder
+        textView.accessibilityIdentifier = identifier
+        textView.accessibilityLabel = accessibilityLabel
+        applyAppearance()
+        updateHeight()
+    }
+
+    func sync(given: Given) {
+        lastGivenText = given.words.text
+        if rev != given.rev {
+            rev = given.rev
+            if textView.text != given.words.text {
+                textView.text = given.words.text
+                updateHeight()
+            }
+        }
+        placeholderLabel.isHidden = !textView.text.isEmpty
+        textView.accessibilityValue = textView.text
+    }
+
+    func textViewDidChange(_ textView: UITextView) {
+        let now = textView.text ?? ""
+        placeholderLabel.isHidden = !now.isEmpty
+        textView.accessibilityValue = now
+        updateHeight()
+        guard let rev, now != lastGivenText else { return }
+        phone.act(fieldTyped(field: fieldId, words: AmuxAppCore.Words(text: now, files: []), rev: rev))
+    }
+
+    private func updateHeight() {
+        let font = design.uiFont(.body, traits: traitCollection)
+        let lineH = ceil(font.lineHeight)
+        let minH = lineH * CGFloat(minLines) + 20
+        let maxH = lineH * CGFloat(maxLines) + 20
+        let width = bounds.width > 1 ? bounds.width : 320
+        let fitted = textView.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height
+        let clamped = min(max(ceil(fitted), minH), maxH)
+        if abs(heightConstraint.constant - clamped) > 0.5 {
+            heightConstraint.constant = clamped
+            onHeightChanged?()
         }
     }
 
-    /// The choices that end the note step side by side.
-    private func noteButtons(_ note: NoteView) -> some View {
-        let items: [(offer: AnswerOffer, primary: Bool)] =
-            [(note.send, true)] + note.others.map { ($0, false) }
-        return ButtonPair {
-            ForEach(Array(items.enumerated()), id: \.offset) { _, item in
-                let idx = choiceIndex(item.offer.outcome)
-                let base = choice(item.offer.outcome)
-                let plain = AmuxValues.Choice(
-                    outcome: base.outcome, primary: base.primary, takesNote: false, refuses: base.refuses)
-                choiceButton(
-                    ChatWords.choice(plain),
-                    kind: item.primary ? .primary : .outline,
-                    id: "ask.choice.\(idx)",
-                    enabled: item.offer.press.ready != nil
-                ) { phone.press(item.offer.press) }
-            }
-        }
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        updateHeight()
     }
 
-    private var backButton: some View {
-        Button { phone.press(asks.back) } label: {
-            Text("Back")
-                .designFont(.detail, design)
-                .foregroundStyle(design.inkMuted.color)
-                .thumbTarget(x: 6, y: 12)
-        }
-        .buttonStyle(.amuxControl)
-        .identified("ask.note.back", label: String(localized: "Back"))
-        .reclaimingThumbTarget(x: 6, y: 12)
+    override func applyAppearance() {
+        super.applyAppearance()
+        textView.font = design.uiFont(.body, traits: traitCollection)
+        layer.borderColor = borderColor.resolvedColor(with: traitCollection).cgColor
+        updateHeight()
     }
 }
 
@@ -820,19 +1825,13 @@ private struct AskBodyView: View {
 /// Where each hunk starts reads as its first line in the new file. Each
 /// file's code is coloured as that file reads, hunk by hunk and each side
 /// of a change read apart, as the shared view colours it.
-struct DiffPreview: View {
-    @Environment(\.design) private var design
+final class DiffPreview: AmuxView {
     static let lines = 12
     /// How strongly a changed line's green or red lies under it: enough to
     /// read as a change, light enough that its code's colours still read.
     static let wash = 0.12
     /// The most an opened diff draws.
     static let most = 400
-    /// The edit's file, which names the language of the patch of a
-    /// one-file edit, whose part carries no file of its own.
-    let path: String
-    let patch: [FilePatch]
-    let whole: Bool
 
     /// One drawn row of a file's part: its header in a patch of several
     /// files, where a hunk starts, a break before a hunk the provider gave
@@ -868,191 +1867,162 @@ struct DiffPreview: View {
         patch.reduce(0) { $0 + rows($1).count }
     }
 
-    var body: some View {
-        // The rows each file has room for: the first `limit` of the patch.
+    private let scrollView = UIScrollView()
+    private let stack = VStackView(spacing: 0)
+    private var fileDiffViews: [FileDiffView] = []
+
+    init(path: String, patch: [FilePatch], whole: Bool, design: Design = .app) {
+        super.init(design: design)
+        translatesAutoresizingMaskIntoConstraints = false
+        backgroundColor = design.sunken.uiColor
+        layer.cornerRadius = design.metrics.controlRadius
+        layer.cornerCurve = .continuous
+        clipsToBounds = true
+
+        scrollView.translatesAutoresizingMaskIntoConstraints = false
+        scrollView.showsHorizontalScrollIndicator = false
+        scrollView.showsVerticalScrollIndicator = false
+        scrollView.alwaysBounceVertical = false
+        addPinnedSubview(scrollView)
+
+        stack.isLayoutMarginsRelativeArrangement = true
+        stack.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0)
+        scrollView.addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.topAnchor.constraint(equalTo: scrollView.contentLayoutGuide.topAnchor),
+            stack.bottomAnchor.constraint(equalTo: scrollView.contentLayoutGuide.bottomAnchor),
+            stack.leadingAnchor.constraint(equalTo: scrollView.contentLayoutGuide.leadingAnchor),
+            stack.trailingAnchor.constraint(equalTo: scrollView.contentLayoutGuide.trailingAnchor),
+            stack.heightAnchor.constraint(equalTo: scrollView.frameLayoutGuide.heightAnchor),
+            stack.widthAnchor.constraint(greaterThanOrEqualTo: scrollView.frameLayoutGuide.widthAnchor),
+        ])
+
         let shares = patch.reduce(into: (left: whole ? Self.most : Self.lines, rows: [[Row]]())) { out, file in
             let rows = Array(Self.rows(file).prefix(out.left))
             out.left -= rows.count
             out.rows.append(rows)
         }.rows
-        ScrollView(.horizontal) {
-            VStack(alignment: .leading, spacing: 0) {
-                ForEach(Array(patch.enumerated()), id: \.offset) { index, file in
-                    // Every file's part is asked for, shown or folded away,
-                    // so opening the diff asks for nothing new.
-                    FileDiff(path: file.file?.path ?? path, hunks: file.hunks, rows: shares[index])
-                }
-            }
-            .padding(.vertical, 6)
+
+        for (index, file) in patch.enumerated() {
+            let view = FileDiffView(
+                path: file.file?.path ?? path,
+                hunks: file.hunks,
+                rows: shares[index],
+                highlighting: CodeHighlighting.shared,
+                design: design
+            )
+            fileDiffViews.append(view)
+            stack.addArrangedSubview(view)
         }
-        .scrollIndicators(.hidden)
-        .background {
-            RoundedRectangle(cornerRadius: design.metrics.controlRadius, style: .continuous)
-                .fill(design.sunken.color)
-        }
-        .clipShape(RoundedRectangle(cornerRadius: design.metrics.controlRadius, style: .continuous))
     }
 }
 
-/// One file's rows of a ``DiffPreview``, its code coloured as the file at
-/// `path` reads.
-private struct FileDiff: View {
-    @Environment(\.design) private var design
-    @Environment(\.codeHighlighting) private var highlighting
-    let path: String
-    let hunks: [PatchHunk]
-    let rows: [DiffPreview.Row]
-    @State private var answer: HighlightedCode?
+private final class FileDiffView: AmuxView {
+    private let path: String
+    private let hunks: [PatchHunk]
+    private let rows: [DiffPreview.Row]
+    private let highlighting: CodeHighlighting
+    private let stack = VStackView(spacing: 0)
+    private var answer: HighlightedCode?
+    private var task: Task<Void, Never>?
 
-    var body: some View {
+    init(
+        path: String,
+        hunks: [PatchHunk],
+        rows: [DiffPreview.Row],
+        highlighting: CodeHighlighting,
+        design: Design = .app
+    ) {
+        self.path = path
+        self.hunks = hunks
+        self.rows = rows
+        self.highlighting = highlighting
+        super.init(design: design)
+        translatesAutoresizingMaskIntoConstraints = false
+        addPinnedSubview(stack)
+
         let request = CodeHighlighting.Request.patch(path: path, hunks: hunks)
-        let lines = hunks.flatMap(\.lines)
-        let texts = lines.map(\.text)
-        let runs = (highlighting.kept(request) ?? answer)?.runs(texts) ?? HighlightedCode.plain(texts)
-        VStack(alignment: .leading, spacing: 0) {
-            ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
-                Text(text(row, lines, runs))
-                    .designFont(.monoSmall, design)
-                    .foregroundStyle(ink(row))
-                    .padding(.horizontal, 8)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(wash(row, lines))
+        answer = highlighting.kept(request)
+        render()
+        task = Task { @MainActor [weak self] in
+            await highlighting.follow(request) { [weak self] code in
+                guard let self, !Task.isCancelled else { return }
+                self.answer = code
+                self.render()
             }
         }
-        .task(id: request) { await highlighting.follow(request) { answer = $0 } }
     }
 
-    private func text(_ row: DiffPreview.Row, _ lines: [PatchLine], _ runs: [[CodeRun]]) -> AttributedString {
+    deinit { task?.cancel() }
+
+    override func applyAppearance() {
+        super.applyAppearance()
+        render()
+    }
+
+    private func render() {
+        for subview in stack.arrangedSubviews {
+            stack.removeArrangedSubview(subview)
+            subview.removeFromSuperview()
+        }
+        let lines = hunks.flatMap(\.lines)
+        let texts = lines.map(\.text)
+        let runs = answer?.runs(texts) ?? HighlightedCode.plain(texts)
+        let font = design.uiFont(.monoSmall, traits: traitCollection)
+
+        for row in rows {
+            let label = UILabel()
+            label.translatesAutoresizingMaskIntoConstraints = false
+            label.numberOfLines = 1
+            label.attributedText = attributed(row, lines: lines, runs: runs, font: font)
+            let wrap = UIView()
+            wrap.translatesAutoresizingMaskIntoConstraints = false
+            wrap.backgroundColor = wash(row, lines: lines)
+            wrap.addPinnedSubview(label, insets: UIEdgeInsets(top: 0, left: 8, bottom: 0, right: 8))
+            stack.addArrangedSubview(wrap)
+        }
+    }
+
+    private func attributed(
+        _ row: DiffPreview.Row, lines: [PatchLine], runs: [[CodeRun]], font: UIFont
+    ) -> NSAttributedString {
         switch row {
-        case .file(let file): return AttributedString(ChatWords.fileHeader(file))
-        case .start(let newLine): return AttributedString(String(localized: "Line \(newLine)"))
-        case .gap: return AttributedString("⋯")
+        case .file(let file):
+            return NSAttributedString(string: ChatWords.fileHeader(file), attributes: [
+                .font: font, .foregroundColor: design.inkMuted.uiColor,
+            ])
+        case .start(let newLine):
+            return NSAttributedString(string: String(localized: "Line \(newLine)"), attributes: [
+                .font: font, .foregroundColor: design.inkFaint.uiColor,
+            ])
+        case .gap:
+            return NSAttributedString(string: "⋯", attributes: [
+                .font: font, .foregroundColor: design.inkFaint.uiColor,
+            ])
         case .line(let index):
             let sign = switch lines[index].kind {
             case .added: "+"
             case .removed: "-"
             case .context: " "
             }
-            return AttributedString(sign) + CodeText.attributed(runs[index]) { design.ink($0).color }
+            let out = NSMutableAttributedString(string: sign, attributes: [
+                .font: font, .foregroundColor: design.ink.uiColor,
+            ])
+            for run in runs[index] {
+                out.append(NSAttributedString(string: run.text, attributes: [
+                    .font: font, .foregroundColor: design.ink(run.kind).uiColor,
+                ]))
+            }
+            return out
         }
     }
 
-    private func ink(_ row: DiffPreview.Row) -> Color {
-        switch row {
-        case .start, .gap: design.inkFaint.color
-        case .file: design.inkMuted.color
-        case .line: design.ink.color
-        }
-    }
-
-    private func wash(_ row: DiffPreview.Row, _ lines: [PatchLine]) -> Color {
+    private func wash(_ row: DiffPreview.Row, lines: [PatchLine]) -> UIColor {
         guard case .line(let index) = row else { return .clear }
         switch lines[index].kind {
-        case .added: return design.added.color.opacity(DiffPreview.wash)
-        case .removed: return design.removed.color.opacity(DiffPreview.wash)
+        case .added: return design.added.uiColor.withAlphaComponent(DiffPreview.wash)
+        case .removed: return design.removed.uiColor.withAlphaComponent(DiffPreview.wash)
         case .context: return .clear
-        }
-    }
-}
-
-/// One field of a tool server's form, driven by `AmuxAppCore.FormFieldView`.
-private struct FormFieldRow: View {
-    @Environment(\.design) private var design
-    @Environment(\.phone) private var phone
-    let field: FormField
-    let view: FormFieldView
-    let id: FieldId
-    @State private var text = ""
-
-    private var label: String { field.required ? "\(field.title) *" : field.title }
-
-    private var optionNames: [String] {
-        switch field.kind {
-        case .choice(let options), .many(let options, _, _): options
-        case .text, .number, .toggle: []
-        }
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            control
-            if let problem = view.problem, problem != .required {
-                Text(ChatWords.fieldProblem(problem))
-                    .designFont(.detail, design)
-                    .foregroundStyle(design.accent.color)
-                    .identified("ask.field.\(field.name).problem")
-            }
-        }
-    }
-
-    @ViewBuilder
-    private var control: some View {
-        switch view.entry {
-        case .toggle(let on, let turn):
-            let binding = phone.flip(on, turn)
-            Toggle(isOn: binding) {
-                Text(field.title).designFont(.body, design)
-            }
-            .tint(design.accent.color)
-            .disabled(turn.ready == nil)
-            .oneSwitch(field.title, isOn: binding)
-            .identified("ask.field.\(field.name)", value: on ? "true" : "false")
-        case .oneOf(let options, let none):
-            let chosen = options.firstIndex(where: \.picked)
-            let reading = chosen.flatMap { optionNames.indices.contains($0) ? optionNames[$0] : nil } ?? ""
-            HStack {
-                Text(label).designFont(.body, design)
-                Spacer()
-                Picker(
-                    field.title,
-                    selection: Binding(
-                        get: { chosen },
-                        set: { picked in phone.press(picked.map { options[$0].pick } ?? none) })
-                ) {
-                    Text(String(localized: "Choose")).tag(Int?.none)
-                    ForEach(optionNames.indices, id: \.self) { Text(optionNames[$0]).tag(Int?($0)) }
-                }
-                .pickerStyle(.menu)
-                .tint(design.ink.color)
-                .identified("ask.field.\(field.name)", value: reading)
-            }
-        case .anyOf(let options):
-            let reading = zip(optionNames, options).compactMap { $1.picked ? $0 : nil }.joined(separator: "\n")
-            VStack(alignment: .leading, spacing: 4) {
-                Text(label)
-                    .designFont(.detail, design)
-                    .foregroundStyle(design.inkMuted.color)
-                ForEach(Array(zip(optionNames, options).enumerated()), id: \.offset) { _, pair in
-                    let binding = phone.flip(pair.1.picked, pair.1.pick)
-                    Toggle(isOn: binding) {
-                        Text(pair.0).designFont(.body, design)
-                    }
-                    .tint(design.accent.color)
-                    .disabled(pair.1.pick.ready == nil)
-                    .oneSwitch(pair.0, isOn: binding)
-                }
-            }
-            .identified("ask.field.\(field.name)", value: reading)
-        case .text(let given):
-            VStack(alignment: .leading, spacing: 4) {
-                Text(label)
-                    .designFont(.detail, design)
-                    .foregroundStyle(design.inkMuted.color)
-                TextField(field.title, text: $text)
-                    // Digits with a sign and a point whatever the region: the
-                    // shared check reads a number as "-2.5".
-                    .keyboardType(field.kind.isNumber ? .numbersAndPunctuation : .default)
-                    .designFont(.body, design)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 10)
-                    .background {
-                        RoundedRectangle(cornerRadius: design.metrics.controlRadius, style: .continuous)
-                            .fill(design.raised.color)
-                            .strokeBorder(design.hairline.color, lineWidth: 1)
-                    }
-                    .identified("ask.field.\(field.name)", value: text)
-                    .modifier(PhoneGivenSync(field: id, given: given, text: $text))
-            }
         }
     }
 }
@@ -1061,488 +2031,5 @@ private extension FormFieldKind {
     var isNumber: Bool {
         if case .number = self { return true }
         return false
-    }
-}
-
-/// Questions: one at a time with the headers as steps, a review of every
-/// answer before sending, previews, "Something else…" and secret answers,
-/// a note on each question, skipping one, and replying in the person's own
-/// words instead. One pick-one question without previews answers on the
-/// tap, unless its note is open.
-private struct QuestionCard: View {
-    @Environment(\.design) private var design
-    @Environment(\.phone) private var phone
-    let chat: ChatId
-    let asks: AsksView
-    let questions: [QuestionView]
-    let offers: QuestionsView
-    @State private var replyText = ""
-
-    private var card: AskCard { asks.card }
-    private var step: Int { Int(offers.step) }
-    private var reviewing: Bool { offers.reviewing }
-    private var replying: Bool { asks.mode == .replyInstead }
-
-    var body: some View {
-        PinnedFooter {
-            if replying, let reply = asks.replying {
-                ReplyStep(text: $replyText) { phone.press(asks.back) }
-                    .modifier(PhoneGivenSync(field: .ask(chat, card.key, .reply), given: reply.field, text: $replyText))
-            } else {
-                if questions.count > 1 { steps }
-                if reviewing {
-                    review
-                } else if questions.indices.contains(step), offers.each.indices.contains(step) {
-                    question(questions[step], offers: offers.each[step], at: step)
-                }
-            }
-        } footer: {
-            if replying, let reply = asks.replying {
-                choiceButton(
-                    String(localized: "Send reply"), kind: .primary, id: "ask.reply.send",
-                    enabled: reply.send.ready != nil
-                ) { phone.press(reply.send) }
-            } else {
-                if reviewing {
-                    reviewButtons
-                } else if questions.indices.contains(step), offers.each.indices.contains(step) {
-                    questionButtons(questions[step], offers: offers.each[step], at: step)
-                }
-                if asks.reply.shown {
-                    textLink(String(localized: "Reply instead"), id: "ask.reply") {
-                        phone.press(asks.reply)
-                    }
-                }
-            }
-        }
-    }
-
-    private func stepState(_ index: Int) -> String {
-        guard offers.each.indices.contains(index) else { return "open" }
-        switch offers.each[index].summary {
-        case .unanswered: return "open"
-        case .skipped: return "skipped"
-        case .answered, .secretAnswered: return "answered"
-        }
-    }
-
-    private func isDecided(_ summary: QuestionAnswerSummary) -> Bool {
-        if case .unanswered = summary { return false }
-        return true
-    }
-
-    /// The questions' headers as steps: done ones carry a check, the one
-    /// on screen is filled, and the last step is the review.
-    private var steps: some View {
-        ScrollView(.horizontal) {
-            HStack(spacing: 6) {
-                ForEach(Array(zip(questions, offers.each).enumerated()), id: \.offset) { index, pair in
-                    Button { phone.press(pair.1.go) } label: {
-                        stepChip(
-                            pair.0.header.isEmpty ? String(localized: "Question \(index + 1)") : pair.0.header,
-                            current: !reviewing && index == step,
-                            done: isDecided(pair.1.summary))
-                    }
-                    .buttonStyle(.amuxControl)
-                    .identified("ask.step.\(index)", value: stepState(index))
-                }
-                if offers.review.shown {
-                    Button { phone.press(offers.review) } label: {
-                        stepChip(String(localized: "Review"), current: reviewing, done: false)
-                    }
-                    .buttonStyle(.amuxControl)
-                    .identified("ask.step.review")
-                }
-            }
-        }
-        .scrollIndicators(.hidden)
-    }
-
-    private func stepChip(_ title: String, current: Bool, done: Bool) -> some View {
-        HStack(spacing: 5) {
-            if done && !current {
-                Icon(.check, size: 13)
-            }
-            Text(title)
-                .font(.custom(design.faces.body, size: 13, relativeTo: .footnote).weight(.medium))
-                .lineLimit(1)
-        }
-        .foregroundStyle(current ? design.ground.color : (done ? design.ink.color : design.inkMuted.color))
-        .padding(.horizontal, 11)
-        .frame(height: 30)
-        .background {
-            if current {
-                Capsule().fill(design.ink.color)
-            } else {
-                Capsule().strokeBorder(design.hairline.color, lineWidth: 1)
-            }
-        }
-        .frame(minHeight: 44)
-        .contentShape(Rectangle())
-    }
-
-    private func previewed(_ question: QuestionView, offers: QuestionOffers) -> Int? {
-        if let chosen = offers.preview.map(Int.init),
-           question.options.indices.contains(chosen),
-           !question.options[chosen].preview.isEmpty
-        {
-            return chosen
-        }
-        return question.options.firstIndex { !$0.preview.isEmpty }
-    }
-
-    @ViewBuilder
-    private func question(_ question: QuestionView, offers: QuestionOffers, at index: Int) -> some View {
-        Text(design.inline(question.questionRuns, .body))
-            .designFont(.body, design)
-            .foregroundStyle(design.ink.color)
-            .fixedSize(horizontal: false, vertical: true)
-            .textSelection(.enabled)
-            .identified("ask.question", label: ProseText.plain(question.questionRuns))
-        if let shown = previewed(question, offers: offers) {
-            let option = question.options[shown]
-            VStack(alignment: .leading, spacing: 4) {
-                Text(design.inline(option.labelRuns, .caption, muted: true))
-                    .designFont(.caption, design)
-                    .foregroundStyle(design.inkMuted.color)
-                    .fixedSize(horizontal: false, vertical: true)
-                Text(option.preview)
-                    .designFont(.monoSmall, design)
-                    .foregroundStyle(design.ink.color)
-                    .padding(10)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background {
-                        RoundedRectangle(cornerRadius: design.metrics.controlRadius, style: .continuous)
-                            .fill(design.sunken.color)
-                    }
-            }
-            .identified("ask.preview", label: ProseText.plain(option.labelRuns))
-        }
-        VStack(spacing: 6) {
-            ForEach(Array(zip(question.options, offers.options).enumerated()), id: \.offset) { position, pair in
-                optionButton(question, pair.0, pair.1, UInt32(position))
-            }
-            if question.allowOther {
-                QuestionOtherField(
-                    field: .ask(chat, card.key, .other(UInt32(index))),
-                    question: question, offers: offers)
-            }
-        }
-        QuestionNoteField(
-            field: .ask(chat, card.key, .questionNote(UInt32(index))),
-            index: index, offers: offers)
-    }
-
-    /// Skip and Send (or Next), pinned under the question.
-    private func questionButtons(_ question: QuestionView, offers: QuestionOffers, at index: Int) -> some View {
-        let typing = offers.other != nil
-        let count = offers.options.filter(\.picked).count
-        let last = questions.count == 1
-        return ButtonPair {
-            choiceButton(
-                String(localized: "Skip"), kind: .outline, id: "ask.skip",
-                enabled: offers.skip.ready != nil
-            ) { phone.press(offers.skip) }
-            if !self.offers.pickingAnswers || typing {
-                choiceButton(
-                    question.multiSelect && count > 0
-                        ? (last ? String(localized: "Send · \(count) selected") : String(localized: "Next · \(count) selected"))
-                        : (last ? String(localized: "Send") : String(localized: "Next")),
-                    kind: .primary, id: "ask.next", enabled: offers.next.ready != nil
-                ) { phone.press(offers.next) }
-            }
-        }
-    }
-
-    private func optionButton(
-        _ question: QuestionView, _ option: OptionView, _ pick: PickOffer, _ position: UInt32
-    ) -> some View {
-        Button { phone.press(pick.pick) } label: {
-            OptionRow(
-                label: option.labelRuns, detail: option.description != option.label ? option.descriptionRuns : [],
-                recommended: option.recommended, multi: question.multiSelect, selected: pick.picked)
-        }
-        .buttonStyle(.amuxControl)
-        .disabled(pick.pick.ready == nil)
-        .identified("ask.option.\(position)", label: ProseText.plain(option.labelRuns), value: pick.picked ? "selected" : nil)
-    }
-
-    /// Every answer on one screen; tap one to change it.
-    private var review: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            ForEach(Array(zip(questions, offers.each).enumerated()), id: \.offset) { index, pair in
-                let question = pair.0
-                let item = pair.1
-                let decided = isDecided(item.summary)
-                Button { phone.press(item.go) } label: {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(design.inline(
-                            question.header.isEmpty
-                                ? question.questionRuns
-                                : question.headerRuns + [InlineRun(" · ")] + question.questionRuns,
-                            .detail, muted: true))
-                            .designFont(.detail, design)
-                            .foregroundStyle(design.inkMuted.color)
-                            .lineLimit(2)
-                        Text(summaryWords(item.summary, question: question, item: item))
-                            .designFont(.body, design)
-                            .foregroundStyle(decided ? design.ink.color : design.accent.color)
-                        let note = (item.note?.words.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-                        if !note.isEmpty {
-                            Text(String(localized: "Note: \(note)"))
-                                .designFont(.detail, design)
-                                .foregroundStyle(design.inkMuted.color)
-                                .lineLimit(2)
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.amuxControl)
-                .identified("ask.review.\(index)", value: stepState(index))
-            }
-        }
-    }
-
-    private var reviewButtons: some View {
-        choiceButton(
-            String(localized: "Send answers"), kind: .primary, id: "ask.send",
-            enabled: offers.send.ready != nil
-        ) { phone.press(offers.send) }
-    }
-
-    private func summaryWords(_ summary: QuestionAnswerSummary, question: QuestionView, item: QuestionOffers) -> String {
-        switch summary {
-        case .unanswered:
-            return String(localized: "Not answered")
-        case .skipped:
-            return String(localized: "Skipped")
-        case .secretAnswered:
-            return String(localized: "answered (hidden)")
-        case .answered(let labels, let other):
-            var parts = zip(question.options, item.options).compactMap { option, pick -> String? in
-                pick.picked ? ProseText.plain(option.labelRuns) : nil
-            }
-            if parts.isEmpty { parts = labels }
-            if let other, !other.isEmpty { parts.append("“\(other)”") }
-            return parts.joined(separator: ", ")
-        }
-    }
-
-    private func textLink(_ title: String, id: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 5) {
-                Text(title)
-                    .designFont(.bodyEmphasis, design)
-                    .foregroundStyle(design.ink.color)
-                Icon(.chevronRight, size: 14)
-                    .foregroundStyle(design.inkMuted.color)
-            }
-            .frame(minHeight: 44)
-        }
-        .buttonStyle(.amuxControl)
-        .identified(id, label: title)
-    }
-}
-
-/// "Something else" row or input field on a question step.
-private struct QuestionOtherField: View {
-    @Environment(\.design) private var design
-    @Environment(\.phone) private var phone
-    let field: FieldId
-    let question: QuestionView
-    let offers: QuestionOffers
-    @State private var text = ""
-
-    var body: some View {
-        if let given = offers.other {
-            Group {
-                if question.secret {
-                    SecureField(String(localized: "Something else"), text: $text)
-                } else {
-                    TextField(String(localized: "Something else"), text: $text)
-                }
-            }
-            .designFont(.body, design)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 11)
-            .background {
-                RoundedRectangle(cornerRadius: design.metrics.controlRadius, style: .continuous)
-                    .fill(design.raised.color)
-                    .strokeBorder(design.ink.color, lineWidth: 1)
-            }
-            .identified("ask.other", value: question.secret ? nil : text)
-            .modifier(PhoneGivenSync(field: field, given: given, text: $text))
-        } else if offers.somethingElse.shown {
-            Button { phone.press(offers.somethingElse) } label: {
-                OptionRow(
-                    label: [InlineRun(String(localized: "Something else…"))], detail: [], recommended: false,
-                    multi: question.multiSelect, selected: false, quiet: true)
-            }
-            .buttonStyle(.amuxControl)
-            .disabled(offers.somethingElse.ready == nil)
-            .identified("ask.option.other")
-        }
-    }
-}
-
-/// Optional note link or input field on a question step.
-private struct QuestionNoteField: View {
-    @Environment(\.design) private var design
-    @Environment(\.phone) private var phone
-    let field: FieldId
-    let index: Int
-    let offers: QuestionOffers
-    @State private var text = ""
-
-    var body: some View {
-        if let given = offers.note {
-            TextField(String(localized: "A note on this answer"), text: $text, axis: .vertical)
-                .lineLimit(1...4)
-                .designFont(.body, design)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 10)
-                .background {
-                    RoundedRectangle(cornerRadius: design.metrics.controlRadius, style: .continuous)
-                        .fill(design.raised.color)
-                        .strokeBorder(design.hairline.color, lineWidth: 1)
-                }
-                .identified("ask.note.\(index)", value: text)
-                .modifier(PhoneGivenSync(field: field, given: given, text: $text))
-        } else if offers.addNote.shown {
-            Button { phone.press(offers.addNote) } label: {
-                HStack(spacing: 5) {
-                    Text("Add a note")
-                        .designFont(.bodyEmphasis, design)
-                        .foregroundStyle(design.ink.color)
-                    Icon(.chevronRight, size: 14)
-                        .foregroundStyle(design.inkMuted.color)
-                }
-                .frame(minHeight: 44)
-            }
-            .buttonStyle(.amuxControl)
-            .disabled(offers.addNote.ready == nil)
-            .identified("ask.addNote.\(index)", label: String(localized: "Add a note"))
-        }
-    }
-}
-
-/// A question's option as a row: its box (round for one pick, square for
-/// several), the label with a RECOMMENDED tag lifted out of it, and the
-/// description under it.
-struct OptionRow: View {
-    @Environment(\.design) private var design
-    let label: [InlineRun]
-    let detail: [InlineRun]
-    let recommended: Bool
-    let multi: Bool
-    let selected: Bool
-    var quiet = false
-
-    var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 12) {
-            box.alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 5 }
-            VStack(alignment: .leading, spacing: 2) {
-                // The tag beside the label while both fit whole, under it
-                // when they do not: neither is ever broken mid-word.
-                ViewThatFits(in: .horizontal) {
-                    HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        labelText.fixedSize()
-                        if recommended { tag }
-                    }
-                    VStack(alignment: .leading, spacing: 4) {
-                        labelText
-                        if recommended { tag }
-                    }
-                }
-                if !detail.isEmpty {
-                    Text(design.inline(detail, .detail, muted: true))
-                        .designFont(.detail, design)
-                        .foregroundStyle(design.inkMuted.color)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            Spacer(minLength: 0)
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 11)
-        .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
-        .background {
-            RoundedRectangle(cornerRadius: design.metrics.controlRadius + 1, style: .continuous)
-                .fill(design.sunken.color)
-                .strokeBorder(selected ? design.ink.color : .clear, lineWidth: 1.5)
-        }
-        .contentShape(Rectangle())
-    }
-
-    private var labelText: some View {
-        Text(design.inline(label, quiet ? .body : .bodyEmphasis, muted: quiet))
-            .designFont(quiet ? .body : .bodyEmphasis, design)
-            .foregroundStyle(quiet ? design.inkMuted.color : design.ink.color)
-            .fixedSize(horizontal: false, vertical: true)
-    }
-
-    private var tag: some View {
-        Text("RECOMMENDED")
-            .designFont(.sectionTitle, design)
-            .foregroundStyle(design.inkMuted.color)
-            .fixedSize()
-            .padding(.horizontal, 5)
-            .padding(.vertical, 2)
-            .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(design.hairline.color, lineWidth: 1))
-    }
-
-    private var box: some View {
-        let shape = RoundedRectangle(cornerRadius: multi ? 5 : 9, style: .continuous)
-        return ZStack {
-            if selected {
-                shape.fill(design.ink.color)
-                Icon(.check, size: 13)
-                    .foregroundStyle(design.raised.color)
-            } else {
-                shape.strokeBorder(design.inkFaint.color, lineWidth: 1.5)
-            }
-        }
-        .frame(width: 18, height: 18)
-    }
-}
-
-/// Writing the person's own words in place of an answer: what it is, Back,
-/// and the field. Its button is `send`, pinned with the card's others.
-struct ReplyStep: View {
-    @Environment(\.design) private var design
-    @Binding var text: String
-    let back: () -> Void
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .firstTextBaseline) {
-                Text("Reply in your own words")
-                    .designFont(.monoSmall, design)
-                    .foregroundStyle(design.inkMuted.color)
-                Spacer(minLength: 6)
-                Button(action: back) {
-                    Text("Back")
-                        .designFont(.detail, design)
-                        .foregroundStyle(design.inkMuted.color)
-                        .thumbTarget(x: 6, y: 12)
-                }
-                .buttonStyle(.amuxControl)
-                .identified("ask.reply.back", label: String(localized: "Back"))
-                .reclaimingThumbTarget(x: 6, y: 12)
-            }
-            TextField("", text: $text, axis: .vertical)
-                .lineLimit(2...6)
-                .designFont(.body, design)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 10)
-                .background {
-                    RoundedRectangle(cornerRadius: design.metrics.controlRadius, style: .continuous)
-                        .fill(design.raised.color)
-                        .strokeBorder(design.ink.color, lineWidth: 1)
-                }
-                .accessibilityLabel(String(localized: "Reply in your own words"))
-                .identified("ask.reply.text", value: text)
-        }
     }
 }

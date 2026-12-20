@@ -2,8 +2,8 @@ import AmuxAppCore
 import AmuxMirror
 import AmuxValues
 import AmuxWords
+import AppKit
 import Foundation
-import SwiftUI
 
 /// Everything the window's views can tell the core, and the bytes they can
 /// ask it for. The app hands in its core's; the storybook hands in one that
@@ -23,7 +23,8 @@ public struct DeskDoing {
         send: @escaping @MainActor (DeskIntent) -> Void = { _ in },
         host: @escaping @MainActor (HostNews) -> Void = { _ in },
         blob: @escaping @MainActor (ByteKey) -> Data? = { _ in nil },
-        file: @escaping @MainActor (ByteKey) -> FileText? = { _ in nil }, picked: PickedFiles = PickedFiles()
+        file: @escaping @MainActor (ByteKey) -> FileText? = { _ in nil },
+        picked: PickedFiles = PickedFiles()
     ) {
         self.send = send
         self.host = host
@@ -37,6 +38,50 @@ public struct DeskDoing {
     /// Does what an offer does, while it can be done.
     @MainActor public func press(_ offer: Offer) { if let act = offer.ready { send(.act(act)) } }
     @MainActor public func press(_ offer: DeskOffer) { if let intent = offer.ready { send(intent) } }
+
+    /// Builds an `NSMenuItem` for an `Offer`, returning `nil` when hidden.
+    @MainActor
+    public func menuItem(
+        _ title: String,
+        offer: Offer,
+        keyEquivalent: String = "",
+        modifiers: NSEvent.ModifierFlags = [],
+        state: NSControl.StateValue = .off
+    ) -> NSMenuItem? {
+        guard offer.shown else { return nil }
+        return NSMenuItem(
+            title: title,
+            keyEquivalent: keyEquivalent,
+            modifiers: modifiers,
+            enabled: offer.ready != nil,
+            state: state,
+            toolTip: offer.why.map(ChatWords.why)
+        ) { [self] in
+            self.press(offer)
+        }
+    }
+
+    /// Builds an `NSMenuItem` for a `DeskOffer`, returning `nil` when hidden.
+    @MainActor
+    public func menuItem(
+        _ title: String,
+        offer: DeskOffer,
+        keyEquivalent: String = "",
+        modifiers: NSEvent.ModifierFlags = [],
+        state: NSControl.StateValue = .off
+    ) -> NSMenuItem? {
+        guard offer.shown else { return nil }
+        return NSMenuItem(
+            title: title,
+            keyEquivalent: keyEquivalent,
+            modifiers: modifiers,
+            enabled: offer.ready != nil,
+            state: state,
+            toolTip: offer.why.map(ChatWords.why)
+        ) { [self] in
+            self.press(offer)
+        }
+    }
 }
 
 /// A file's content as the core reads it, worked out only when asked for:
@@ -65,10 +110,6 @@ public struct FileText {
     }
 }
 
-extension EnvironmentValues {
-    @Entry public var desk = DeskDoing()
-}
-
 extension DeskOffer {
     /// What doing it does, while it can be done.
     public var ready: DeskIntent? {
@@ -89,60 +130,27 @@ extension Offer {
     public var why: Why? {
         if case .disabled(let why) = self { why } else { nil }
     }
-}
 
-extension View {
-    /// Says, where the person points, why what is offered cannot be done.
-    @ViewBuilder public func whyNot(_ why: Why?) -> some View {
-        if let why { help(ChatWords.why(why)) } else { self }
+    /// What was asked for before is still on its way.
+    public var working: Bool {
+        if case .disabled(.working) = self { true } else { false }
     }
 }
 
-/// A button for something the window offers: absent while it is hidden,
-/// dimmed while it cannot be done.
-public struct DeskButton<Label: View>: View {
-    private let offer: DeskOffer
-    private let label: Label
-    @Environment(\.desk) private var desk
-
-    public init(_ offer: DeskOffer, @ViewBuilder label: () -> Label) {
-        self.offer = offer
-        self.label = label()
+extension MacButton {
+    /// Applies an `Offer` to this button (visibility, enabled state, tooltip, click).
+    func apply(_ offer: Offer, desk: DeskDoing, defaultHelp: String? = nil) {
+        isHidden = !offer.shown
+        isEnabled = offer.ready != nil
+        toolTip = offer.why.map(ChatWords.why) ?? defaultHelp
+        onClick = { desk.press(offer) }
     }
 
-    public var body: some View {
-        if offer.shown {
-            Button { desk.press(offer) } label: { label }
-                .disabled(offer.ready == nil)
-                .whyNot(offer.why)
-        }
+    /// Applies a `DeskOffer` to this button (visibility, enabled state, tooltip, click).
+    func apply(_ offer: DeskOffer, desk: DeskDoing, defaultHelp: String? = nil) {
+        isHidden = !offer.shown
+        isEnabled = offer.ready != nil
+        toolTip = offer.why.map(ChatWords.why) ?? defaultHelp
+        onClick = { desk.press(offer) }
     }
-}
-
-/// The same for something a page or a chat offers.
-public struct ActButton<Label: View>: View {
-    private let offer: Offer
-    private let label: Label
-    @Environment(\.desk) private var desk
-
-    public init(_ offer: Offer, @ViewBuilder label: () -> Label) {
-        self.offer = offer
-        self.label = label()
-    }
-
-    public var body: some View {
-        if offer.shown {
-            Button { desk.press(offer) } label: { label }
-                .disabled(offer.ready == nil)
-                .whyNot(offer.why)
-        }
-    }
-}
-
-extension DeskButton where Label == Text {
-    public init(_ title: String, _ offer: DeskOffer) { self.init(offer) { Text(title) } }
-}
-
-extension ActButton where Label == Text {
-    public init(_ title: String, _ offer: Offer) { self.init(offer) { Text(title) } }
 }

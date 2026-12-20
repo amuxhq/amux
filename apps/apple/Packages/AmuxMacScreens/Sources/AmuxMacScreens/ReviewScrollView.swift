@@ -5,7 +5,6 @@ import AmuxValues
 import AmuxWords
 import AppKit
 import CoreText
-import SwiftUI
 
 extension ReviewPainter {
     /// The painter for a pane `width` wide, in the appearance that is
@@ -241,12 +240,13 @@ private final class ReviewCanvasView: NSView {
 
 /// Lightweight full-height flipped document container inside `ReviewFeedView`.
 /// Does not draw itself (zero tiled backing store for 350,000+ pt diffs);
-/// owns the viewport-sized `canvas`, rare hosted views, sticky header container,
-/// and pointer/context-menu hit testing in document coordinates.
+/// owns the viewport-sized `canvas`, native AppKit embedded row views,
+/// sticky header container, and pointer/context-menu hit testing in document
+/// coordinates.
 @MainActor
 private final class ReviewDocumentView: NSView {
     let canvas = ReviewCanvasView(frame: .zero)
-    let hostedContainer = FlippedContainerView()
+    let embeddedContainer = FlippedContainerView()
     let stickyContainer = FlippedContainerView()
 
     var onMouseMoved: ((NSPoint) -> Void)?
@@ -270,7 +270,7 @@ private final class ReviewDocumentView: NSView {
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
         addSubview(canvas)
-        addSubview(hostedContainer)
+        addSubview(embeddedContainer)
         addSubview(stickyContainer)
     }
 
@@ -279,7 +279,7 @@ private final class ReviewDocumentView: NSView {
 
     override func layout() {
         super.layout()
-        if hostedContainer.frame != bounds { hostedContainer.frame = bounds }
+        if embeddedContainer.frame != bounds { embeddedContainer.frame = bounds }
         if stickyContainer.frame != bounds { stickyContainer.frame = bounds }
     }
 
@@ -326,7 +326,7 @@ private final class FlippedContainerView: NSView {
 
     /// Pass hits outside child subviews through to underlying containers and the
     /// document canvas so `stickyContainer` never intercepts clicks meant for
-    /// hosted comments, gaps, or the comment writer.
+    /// comments, gaps, or the comment editor.
     override func hitTest(_ point: NSPoint) -> NSView? {
         let hit = super.hitTest(point)
         return hit === self ? nil : hit
@@ -346,28 +346,17 @@ struct ReviewFeedInput {
     let keys: FocusFollower<KeysTarget>?
 }
 
-/// What a comment written under its lines reads, kept up to date as the
-/// core changes it, so the field it is written in is never made again.
-@MainActor
-@Observable
-final class WriterBox {
-    var chat: ChatId?
-    var writing: ReviewWritingView?
-    @ObservationIgnored var desk = DeskDoing()
-    @ObservationIgnored var keys: FocusFollower<KeysTarget>?
-}
-
-/// Virtualized AppKit `NSScrollView` for the Mac Review pane.
+/// Pure-AppKit virtualized `NSScrollView` for the Mac Review pane.
 ///
 /// Draws code, breaks, files' heads and notices directly on a single
-/// CoreText canvas clipped to the dirty rect; keeps one pinned head; hosts
-/// SwiftUI only for the few rows that are written in (`CommentCard`,
-/// `CommentWriter`, `NothingSince`). Where the reader is, and which files
-/// are on screen, go to the core each time the list comes to rest; where it
-/// goes, the core says.
+/// CoreText canvas clipped to the dirty rect; keeps one pinned head; embeds
+/// native AppKit views (`ReviewCommentCardView`, `ReviewCommentEditorView`,
+/// `ReviewNothingSinceView`) directly inside `embeddedContainer`. Where the reader is, and which files are on screen, go
+/// to the core each time the list comes to rest; where it goes, the core
+/// says.
 @MainActor
 final class ReviewFeedView: NSScrollView {
-    private static let hostedOverscan: CGFloat = 120
+    private static let embeddedOverscan: CGFloat = 120
     private static let unmeasuredComment: CGFloat = 68
     /// How deep the band at each edge is where a pick runs the page on.
     private static let edge: CGFloat = 36
@@ -391,8 +380,8 @@ final class ReviewFeedView: NSScrollView {
     private var digits = 4
     private var cachedAXElements: [String: ReviewRowAccessibilityElement] = [:]
 
-    private var activeHostedCells: [String: NSHostingView<AnyView>] = [:]
-    private var activeHostedKinds: [String: Int] = [:]
+    private var activeCommentViews: [String: ReviewCommentCardView] = [:]
+    private var activeCommentKinds: [String: Int] = [:]
 
     private lazy var sticky: ReviewStickyHeaderView = {
         let view = ReviewStickyHeaderView(frame: .zero)
@@ -403,9 +392,8 @@ final class ReviewFeedView: NSScrollView {
         view.contextMenu = { [weak self] in self?.menu(for: $0, key: $1) }
         return view
     }()
-    private let writer = WriterBox()
-    private var writerHost: NSHostingView<AnyView>?
-    private var nothingSinceHost: NSHostingView<AnyView>?
+    private var writerView: ReviewCommentEditorView?
+    private var nothingSinceView: ReviewNothingSinceView?
 
     // What the pointer and the keys are on.
     private enum Spot: Equatable {
@@ -462,6 +450,7 @@ final class ReviewFeedView: NSScrollView {
 
     public init() {
         super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
         drawsBackground = true
         backgroundColor = Palette.nsContent
         hasVerticalScroller = true
@@ -499,10 +488,11 @@ final class ReviewFeedView: NSScrollView {
     public nonisolated override class var isCompatibleWithResponsiveScrolling: Bool { true }
     public override var acceptsFirstResponder: Bool { true }
 
-    deinit {
+    isolated deinit {
         edgeScrollTask?.cancel()
         freshTask?.cancel()
         resting?.cancel()
+        NotificationCenter.default.removeObserver(self)
     }
 
     private var page: ReviewPageView? { input?.page }
@@ -515,13 +505,15 @@ final class ReviewFeedView: NSScrollView {
     /// Draws the review as the core has it now.
     func show(_ next: ReviewFeedInput) {
         input = next
-        writer.chat = next.chat
-        writer.writing = next.page.writing
-        writer.desk = next.desk
-        writer.keys = next.keys
         if size != next.size {
             size = next.size
+            activeCommentKinds.removeAll()
             repaint()
+        }
+        if let writing = next.page.writing, let writerView {
+            writerView.update(
+                chat: next.chat, writing: writing, desk: next.desk, keys: next.keys, codeSize: size
+            )
         }
         sync()
     }
@@ -552,7 +544,7 @@ final class ReviewFeedView: NSScrollView {
         index.rebuildAll(heightForRow: rowHeight)
         updateDocumentFrame()
         if let held, let y = index.resolveAnchor(held) { scrollTo(y: y, programmatic: true) }
-        syncOverlayAndHostedViews()
+        syncOverlayAndEmbeddedViews()
         invalidateCanvas()
         sticky.needsDisplay = true
     }
@@ -565,7 +557,7 @@ final class ReviewFeedView: NSScrollView {
                 makePainter()
                 index.rebuildAll(heightForRow: rowHeight)
                 updateDocumentFrame()
-                syncOverlayAndHostedViews()
+                syncOverlayAndEmbeddedViews()
                 invalidateCanvas()
                 arrive()
             } else {
@@ -672,17 +664,19 @@ final class ReviewFeedView: NSScrollView {
             updateDocumentFrame()
             if let held, let y = index.resolveAnchor(held) { scrollTo(y: y, programmatic: true) }
             light()
-            syncOverlayAndHostedViews()
+            syncOverlayAndEmbeddedViews()
             invalidateCanvas()
         } else if pickChanged {
             invalidateSelectionDiff(old: oldSelected, new: picked)
             syncStickyHeader()
+        } else if page.writing != nil {
+            syncOverlayAndEmbeddedViews()
         }
         // What a comment offers changes with no row moving: the one being
         // written can't be edited again, and one being deleted is busy.
         if page.comments != lastComments {
             lastComments = page.comments
-            syncOverlayAndHostedViews()
+            syncOverlayAndEmbeddedViews()
         }
         if let jump = page.jump, jump.n > goneTo { waitingJump = jump }
         arrive()
@@ -738,7 +732,7 @@ final class ReviewFeedView: NSScrollView {
     @objc private func clipBoundsChanged() {
         if !programmaticScroll { following?.moved() }
         syncCanvasFrame()
-        syncOverlayAndHostedViews()
+        syncOverlayAndEmbeddedViews()
         settle()
     }
 
@@ -898,7 +892,7 @@ final class ReviewFeedView: NSScrollView {
         }
     }
 
-    // MARK: - The head, and the rows that are views
+    // MARK: - The head, and the rows that are native AppKit views
 
     /// The definitions around the line at the top, and the ones the pinned
     /// head names, which keep up at a pace that can be read.
@@ -944,12 +938,12 @@ final class ReviewFeedView: NSScrollView {
         return file.scopes[at].labels
     }
 
-    private func syncOverlayAndHostedViews() {
+    private func syncOverlayAndEmbeddedViews(measureHeights: Bool = true) {
         guard input != nil, painter != nil else { return }
         let visibleRect = contentView.bounds
         let width = max(visibleRect.width, 1)
-        let minY = max(0, visibleRect.minY - Self.hostedOverscan)
-        let maxY = visibleRect.maxY + Self.hostedOverscan
+        let minY = max(0, visibleRect.minY - Self.embeddedOverscan)
+        let maxY = visibleRect.maxY + Self.embeddedOverscan
 
         syncStickyHeader()
         if let following {
@@ -957,106 +951,156 @@ final class ReviewFeedView: NSScrollView {
             if following.top != top { following.top = top }
         }
 
-        var seenHosted: Set<String> = []
+        var seenComments: Set<String> = []
         var sawWriter = false
         var sawNothingSince = false
-        func place(_ host: NSView, _ frame: CGRect) {
-            if host.frame != frame { host.frame = frame }
-            if host.isHidden { host.isHidden = false }
+
+        var measuredAbove: CGFloat?
+        var measuredWriter: CGFloat?
+        var measuredComments: [(key: String, height: CGFloat)] = []
+
+        func place(_ view: NSView, _ frame: CGRect) {
+            if view.frame != frame { view.frame = frame }
+            if view.isHidden { view.isHidden = false }
         }
+
         index.forEachVisibleItem(in: minY, maxY: maxY, width: width) { kind, frame in
             switch kind {
             case .above:
                 sawNothingSince = true
-                place(ensureNothingSinceHost(), frame)
+                let view = ensureNothingSinceView()
+                place(view, frame)
+                if measureHeights {
+                    let h = view.preferredHeight(forWidth: width)
+                    if abs(h - frame.height) >= 0.5 { measuredAbove = h }
+                }
             case .writer:
                 sawWriter = true
-                place(ensureWriterHost(), frame)
+                let view = ensureWriterView()
+                place(view, frame)
+                if measureHeights {
+                    let h = view.preferredHeight(forWidth: width)
+                    if abs(h - frame.height) >= 0.5 { measuredWriter = h }
+                }
             case .row(_, _, _, let row):
                 guard case .comment(let comment) = row.of else { return }
-                seenHosted.insert(row.key)
-                place(host(comment, key: row.key), frame)
+                seenComments.insert(row.key)
+                let view = commentView(for: comment, key: row.key)
+                place(view, frame)
+                if measureHeights {
+                    let h = view.preferredHeight(forWidth: width)
+                    if abs(h - frame.height) >= 0.5 { measuredComments.append((row.key, h)) }
+                }
             }
         }
-        for key in Array(activeHostedCells.keys) where !seenHosted.contains(key) {
-            activeHostedCells.removeValue(forKey: key)?.removeFromSuperview()
-            activeHostedKinds.removeValue(forKey: key)
+
+        for key in Array(activeCommentViews.keys) where !seenComments.contains(key) {
+            activeCommentViews.removeValue(forKey: key)?.removeFromSuperview()
+            activeCommentKinds.removeValue(forKey: key)
         }
-        if !sawWriter { writerHost?.isHidden = true }
-        if !sawNothingSince { nothingSinceHost?.isHidden = true }
+        if !sawWriter { writerView?.isHidden = true }
+        if !sawNothingSince { nothingSinceView?.isHidden = true }
+
+        guard measureHeights else { return }
+
+        var anyChanged = false
+        var scrollDelta: CGFloat = 0
+        let top = contentView.bounds.minY
+
+        if let h = measuredAbove, index.setAboveHeight(h, minimum: 24) {
+            anyChanged = true
+        }
+        if let h = measuredWriter, index.setWriterHeight(h, heightForRow: rowHeight) {
+            anyChanged = true
+        }
+        for (key, h) in measuredComments {
+            guard let at = index.location(ofKey: key) else { continue }
+            let update = index.setMeasuredHeight(
+                h, forKey: key, inSection: at.sectionIndex, minimum: 20, heightForRow: rowHeight)
+            if update.changed {
+                anyChanged = true
+                if update.oldRowTop < top, abs(update.deltaHeight) >= 0.5 {
+                    scrollDelta += update.deltaHeight
+                }
+            }
+        }
+        if anyChanged {
+            updateDocumentFrame()
+            if abs(scrollDelta) >= 0.5 {
+                scrollTo(y: top + scrollDelta, programmatic: true)
+            }
+            syncOverlayAndEmbeddedViews(measureHeights: false)
+            invalidateCanvas()
+        }
     }
 
-    private func host(_ root: AnyView) -> NSHostingView<AnyView> {
-        let host = NSHostingView(rootView: root)
-        host.translatesAutoresizingMaskIntoConstraints = true
-        document.hostedContainer.addSubview(host)
-        return host
-    }
-
-    private func host(_ comment: ReviewCommentRow, key: String) -> NSView {
+    private func commentView(for comment: ReviewCommentRow, key: String) -> ReviewCommentCardView {
         let offers = page?.comments.first { $0.id == comment.id }
         var hasher = Hasher()
         hasher.combine(comment)
         hasher.combine(offers)
+        hasher.combine(size)
         let kind = hasher.finalize()
-        if let there = activeHostedCells[key], activeHostedKinds[key] == kind { return there }
+        if let existing = activeCommentViews[key], activeCommentKinds[key] == kind {
+            return existing
+        }
         let desk = input?.desk ?? DeskDoing()
-        let root = AnyView(
-            MeasuredRowWrapper(onHeight: { [weak self] in self?.commentMeasured($0, key: key) }) { [weak self] in
-                CommentCard(comment: comment, toggle: { self?.send(.toggle(comment.id)) }, offers: offers)
-                    .environment(\.desk, desk)
-            })
-        activeHostedKinds[key] = kind
-        if let there = activeHostedCells[key] {
-            there.rootView = root
-            return there
+        let view: ReviewCommentCardView
+        if let existing = activeCommentViews[key] {
+            view = existing
+        } else {
+            view = ReviewCommentCardView()
+            view.translatesAutoresizingMaskIntoConstraints = true
+            document.embeddedContainer.addSubview(view)
+            activeCommentViews[key] = view
         }
-        let made = host(root)
-        activeHostedCells[key] = made
-        return made
+        activeCommentKinds[key] = kind
+        view.update(
+            comment: comment,
+            offers: offers,
+            desk: desk,
+            codeSize: size,
+            toggle: { [weak self] in self?.send(.toggle(comment.id)) }
+        )
+        return view
     }
 
-    private func ensureWriterHost() -> NSHostingView<AnyView> {
-        if let writerHost { return writerHost }
-        let made = host(
-            AnyView(
-                MeasuredRowWrapper(onHeight: { [weak self] height in
-                    guard let self else { return }
-                    relaid(index.setWriterHeight(height, heightForRow: rowHeight))
-                }) { [writer] in WriterHosted(box: writer) }))
-        writerHost = made
-        return made
-    }
-
-    private func ensureNothingSinceHost() -> NSHostingView<AnyView> {
-        if let nothingSinceHost { return nothingSinceHost }
-        let made = host(
-            AnyView(
-                MeasuredRowWrapper(onHeight: { [weak self] height in
-                    guard let self else { return }
-                    relaid(index.setAboveHeight(height, minimum: 24))
-                }) { [weak self] in NothingSince { self?.send(.view(.all)) } }))
-        nothingSinceHost = made
-        return made
-    }
-
-    private func commentMeasured(_ height: CGFloat, key: String) {
-        guard let at = index.location(ofKey: key) else { return }
-        let top = contentView.bounds.minY
-        let update = index.setMeasuredHeight(
-            height, forKey: key, inSection: at.sectionIndex, minimum: 20, heightForRow: rowHeight)
-        guard update.changed else { return }
-        updateDocumentFrame()
-        if update.oldRowTop < top, abs(update.deltaHeight) >= 0.5 {
-            scrollTo(y: top + update.deltaHeight, programmatic: true)
+    private func ensureWriterView() -> ReviewCommentEditorView {
+        let view: ReviewCommentEditorView
+        if let existing = writerView {
+            view = existing
+        } else {
+            let made = ReviewCommentEditorView()
+            made.translatesAutoresizingMaskIntoConstraints = true
+            made.onHeightChanged = { [weak self] height in
+                guard let self else { return }
+                self.relaid(self.index.setWriterHeight(height, heightForRow: self.rowHeight))
+            }
+            document.embeddedContainer.addSubview(made)
+            writerView = made
+            view = made
         }
-        relaid(true)
+        if let input, let writing = input.page.writing {
+            view.update(
+                chat: input.chat, writing: writing, desk: input.desk, keys: input.keys, codeSize: size
+            )
+        }
+        return view
+    }
+
+    private func ensureNothingSinceView() -> ReviewNothingSinceView {
+        if let nothingSinceView { return nothingSinceView }
+        let made = ReviewNothingSinceView { [weak self] in self?.send(.view(.all)) }
+        made.translatesAutoresizingMaskIntoConstraints = true
+        document.embeddedContainer.addSubview(made)
+        nothingSinceView = made
+        return made
     }
 
     private func relaid(_ changed: Bool) {
         guard changed else { return }
         updateDocumentFrame()
-        syncOverlayAndHostedViews()
+        syncOverlayAndEmbeddedViews(measureHeights: false)
         invalidateCanvas()
     }
 
@@ -1350,14 +1394,14 @@ final class ReviewFeedView: NSScrollView {
         index.forEachVisibleItem(in: visible.minY, maxY: visible.maxY, width: width) { item, frame in
             switch item {
             case .above:
-                if let host = nothingSinceHost, !host.isHidden { out.append(host) }
+                if let view = nothingSinceView, !view.isHidden { out.append(view) }
             case .writer:
-                if let host = writerHost, !host.isHidden { out.append(host) }
+                if let view = writerView, !view.isHidden { out.append(view) }
             case .row(_, _, let global, let row):
                 let picked = selected?.contains(global) ?? false ? "selected" : nil
                 switch row.of {
                 case .comment:
-                    if let host = activeHostedCells[row.key] { out.append(host) }
+                    if let view = activeCommentViews[row.key] { out.append(view) }
                 case .file(let head):
                     element(
                         row.key, .button, head.path,
@@ -1439,56 +1483,5 @@ private final class ReviewRowAccessibilityElement: NSAccessibilityElement {
             onPress()
             return true
         }
-    }
-}
-
-// MARK: - Hosted rows
-
-/// The review's rows, in the list kept for the pane.
-struct ReviewRows: View {
-    let feed: ReviewFeedView
-    let chat: ChatId
-    let rows: [ReviewRow]
-    let page: ReviewPageView
-    @Environment(\.desk) private var desk
-    @Environment(\.keys) private var keys
-    @AppStorage(CodeSize.key) private var size = CodeSize.usual
-
-    var body: some View {
-        KeptView(view: feed) {
-            $0.show(
-                ReviewFeedInput(
-                    chat: chat, rows: rows, page: page, size: CGFloat(CodeSize.clamped(size)), desk: desk, keys: keys))
-        }
-    }
-}
-
-/// The comment being written under its lines, hosted in the list, which the
-/// window's surroundings do not reach: the core and the keys are handed in.
-private struct WriterHosted: View {
-    let box: WriterBox
-
-    var body: some View {
-        if let chat = box.chat, let writing = box.writing {
-            CommentWriter(chat: chat, writing: writing)
-                .environment(\.desk, box.desk)
-                .environment(\.keys, box.keys)
-        }
-    }
-}
-
-/// Measures a hosted SwiftUI row's dynamic height and reports changes back to
-/// the layout.
-private struct MeasuredRowWrapper<Content: View>: View {
-    let onHeight: (CGFloat) -> Void
-    @ViewBuilder let content: () -> Content
-
-    var body: some View {
-        content()
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .fixedSize(horizontal: false, vertical: true)
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
-                if height > 0 { onHeight(height) }
-            }
     }
 }

@@ -153,17 +153,6 @@ final class CodeHighlightingTests: XCTestCase {
         XCTAssertEqual(HighlightedCode.plain(["x", ""]), [[piece("x", .plain)], []])
     }
 
-    func testCodeIsTextInItsKindsColours() {
-        let text = CodeText.attributed(
-            lines: [[piece("fn", .keyword), piece(" main", .plain)], []]
-        ) { kind in kind == .keyword ? .red : nil }
-        XCTAssertEqual(String(text.characters), "fn main\n")
-        let keyword = text.runs.first { String(text[$0.range].characters) == "fn" }
-        XCTAssertEqual(keyword?.foregroundColor, .red)
-        let plain = text.runs.first { String(text[$0.range].characters) == " main" }
-        XCTAssertNil(plain?.foregroundColor, "a kind given no colour takes the text's own")
-    }
-
     /// A block from an agent writing Windows line endings is coloured line
     /// for line: the shared parser hands its code over with `\n` line ends,
     /// and the lines drawn are split by the same rule as the lines the

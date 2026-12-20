@@ -5,7 +5,7 @@ import AmuxValues
 import AmuxWords
 import Foundation
 import PhotosUI
-import SwiftUI
+import UIKit
 import UniformTypeIdentifiers
 
 /// Starting an agent: one machine, one directory, one agent.
@@ -22,422 +22,822 @@ import UniformTypeIdentifiers
 /// The button at the foot names the machine. It is the last thing read before
 /// something is started somewhere else, and "Start" alone would leave that
 /// unstated on the one control where it matters.
-public struct NewAgent: View {
-    @Environment(\.design) private var design
-    @Environment(\.dynamicTypeSize) private var typeSize
-    @Environment(\.phone) private var phone
-    @FocusState private var naming: Bool
-    /// The keyboard is up on the first message.
-    @State private var writing = false
-    @State private var nameText = ""
-    @State private var nameRev: UInt64?
-    @State private var pickingPhoto = false
-    @State private var pickedPhotos: [PhotosPickerItem] = []
-    @State private var pickingFile = false
-    @State private var fieldHandle = NewAgentFieldHandle()
-    private let page: NewAgentView
+public final class NewAgentController: AmuxViewController,
+    UITextFieldDelegate,
+    PHPickerViewControllerDelegate,
+    UIDocumentPickerDelegate
+{
+    private let mirror: PhoneMirror
+    private let phone: PhoneDoing
     private let close: @MainActor () -> Void
 
-    public init(page: NewAgentView, close: @escaping @MainActor () -> Void = {}) {
-        self.page = page
+    private let scrollView = UIScrollView()
+    private let contentStack = VStackView(spacing: 22)
+    private let placeSection = VStackView(spacing: 9)
+    private let agentSection = VStackView(spacing: 9)
+    private let messageSection = VStackView(spacing: 9)
+    private let nameSection = VStackView(spacing: 6)
+
+    // Persistent editable views so focus, caret, and CoreField survive updates.
+    private let messageSurface: SurfaceView
+    private let messageTextView: CoreMessageTextView
+    private let attachButton: AmuxMenuButton
+    private let messageRefusalLabel: ExplainLabel
+    private let nameSurface: SurfaceView
+    private let nameTitleLabel: AmuxLabel
+    private let nameField = UITextField()
+    private let nameProblemLabel: AmuxLabel
+    private let bottomAction: BottomActionView
+    private let placeholder: PagePlaceholderView
+
+    private var currentPage: NewAgentView?
+    private var lastPage: NewAgentView?
+    private var nameRev: UInt64?
+    private var keyboardOverlap: CGFloat = 0
+    private weak var pushedFolderPicker: CoreFolderPickerController?
+    private weak var presentedFolderNav: UINavigationController?
+
+    public init(
+        mirror: PhoneMirror,
+        phone: PhoneDoing,
+        close: @escaping @MainActor () -> Void = {},
+        design: Design = .app
+    ) {
+        self.mirror = mirror
+        self.phone = phone
         self.close = close
+        self.messageSurface = SurfaceView(design: design)
+        self.messageTextView = CoreMessageTextView(design: design)
+        let paperclip = AmuxIconView(.paperclip, size: 21, tint: design.inkMuted.uiColor)
+        self.attachButton = AmuxMenuButton(
+            identifier: "new-agent.attach",
+            label: String(localized: "Attach"),
+            design: design,
+            content: paperclip
+        )
+        self.messageRefusalLabel = ExplainLabel("", design: design)
+        self.nameSurface = SurfaceView(design: design)
+        self.nameTitleLabel = AmuxLabel(String(localized: "Name"), role: .body, ink: design.ink, design: design)
+        self.nameProblemLabel = AmuxLabel("", role: .detail, ink: design.removed, design: design)
+        self.bottomAction = BottomActionView(design: design)
+        self.placeholder = PagePlaceholderView(
+            .waiting(String(localized: "Starting agent")),
+            identifier: "new-agent",
+            design: design
+        )
+        super.init(design: design)
+        navigationItem.title = String(localized: "New Agent")
+        navigationItem.largeTitleDisplayMode = .never
+        navigationItem.leftBarButtonItem = makeNavIconButton(
+            icon: .x,
+            identifier: "new-agent.cancel",
+            label: String(localized: "Cancel"),
+            design: design
+        ) { [weak self] in
+            self?.messageTextView.finish()
+            self?.close()
+        }
     }
 
-    private func act(_ act: NewAgentAct) {
-        phone.act(.newAgent(page.profile, act))
+    public override func viewDidLoad() {
+        super.viewDidLoad()
+        let ground = GroundView(design: design)
+        view.addPinnedSubview(ground)
+
+        scrollView.translatesAutoresizingMaskIntoConstraints = false
+        scrollView.showsVerticalScrollIndicator = false
+        scrollView.keyboardDismissMode = .interactive
+        scrollView.alwaysBounceVertical = true
+        view.addPinnedSubview(scrollView)
+
+        setupMessageSection()
+        setupNameSection()
+
+        contentStack.addArrangedSubview(placeSection)
+        contentStack.addArrangedSubview(agentSection)
+        contentStack.addArrangedSubview(messageSection)
+        contentStack.addArrangedSubview(nameSection)
+
+        scrollView.addSubview(contentStack)
+        NSLayoutConstraint.activate([
+            contentStack.topAnchor.constraint(equalTo: scrollView.contentLayoutGuide.topAnchor, constant: 8),
+            contentStack.bottomAnchor.constraint(equalTo: scrollView.contentLayoutGuide.bottomAnchor, constant: -20),
+            contentStack.leadingAnchor.constraint(
+                equalTo: scrollView.contentLayoutGuide.leadingAnchor, constant: design.metrics.gutter),
+            contentStack.trailingAnchor.constraint(
+                equalTo: scrollView.contentLayoutGuide.trailingAnchor, constant: -design.metrics.gutter),
+            contentStack.widthAnchor.constraint(
+                equalTo: scrollView.frameLayoutGuide.widthAnchor, constant: -(design.metrics.gutter * 2)),
+        ])
+
+        view.addSubview(bottomAction)
+        NSLayoutConstraint.activate([
+            bottomAction.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            bottomAction.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            bottomAction.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor),
+        ])
+
+        view.addPinnedSubview(placeholder)
+        view.isAccessibilityElement = false
+
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handleKeyboardNotification(_:)),
+            name: UIResponder.keyboardWillChangeFrameNotification,
+            object: nil
+        )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handleKeyboardNotification(_:)),
+            name: UIResponder.keyboardWillHideNotification,
+            object: nil
+        )
+
+        setNeedsUpdateProperties()
     }
 
-    public var body: some View {
-        ZStack(alignment: .bottom) {
-            Ground()
-            ScrollViewReader { scroll in
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 22) {
-                        place
-                        agent
-                        message.id(Self.messageRow)
-                        name.id(Self.nameRow)
-                    }
-                    .padding(.horizontal, design.metrics.gutter)
-                    .padding(.top, 8)
-                    .padding(.bottom, 20)
-                }
-                .scrollIndicators(.hidden)
-                .scrollDismissesKeyboard(.interactively)
-                // The bar at the foot floats over the list as an inset of
-                // the scroll view rather than over it, so what scrolls into
-                // view comes to rest above the bar, not under it.
-                .safeAreaInset(edge: .bottom, spacing: 0) { foot }
-                // The system brings only the text field's own line above
-                // the keyboard; the whole row, the last on the page, comes
-                // up with it, so its card is not cut by the bar.
-                .onChange(of: naming) { _, focused in
-                    guard focused else { return }
-                    withAnimation { scroll.scrollTo(Self.nameRow, anchor: .bottom) }
-                }
-                .onChange(of: writing) { _, focused in
-                    guard focused else { return }
-                    withAnimation { scroll.scrollTo(Self.messageRow, anchor: .bottom) }
-                }
-            }
-        }
-        .navigationTitle("New Agent")
-        .toolbarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .cancellationAction) {
-                BarButton(.x, label: String(localized: "Cancel"), identifier: "new-agent.cancel") {
-                    fieldHandle.finish()
-                    close()
-                }
-            }
-        }
-        // The folders are a sheet of their own over this one: what is being
-        // chosen is one field of the thing being built, and the rest of it
-        // stays underneath to come back to.
-        .sheet(isPresented: phone.shown(page.folders != nil, putAway: page.folders?.close)) {
-            if let folders = page.folders {
-                CoreFolderPicker(folders: folders, profile: page.profile, device: machineName)
-                    .surface()
-            }
-        }
-        .photosPicker(isPresented: $pickingPhoto, selection: $pickedPhotos, maxSelectionCount: 5, matching: .images)
-        .onChange(of: pickedPhotos) { _, items in
-            guard !items.isEmpty else { return }
-            pickedPhotos = []
-            attachPhotos(items)
-        }
-        .fileImporter(isPresented: $pickingFile, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
-            if case .success(let urls) = result {
-                attachFiles(urls)
-            }
-        }
-        // A screen is a container of the things on it, not a name for all of
-        // them. Without this the system spreads this identifier over every
-        // element underneath — the title, the buttons, the rows — so
-        // everything on the screen answers to the screen's own name, for
-        // VoiceOver and for anything driving the app alike.
-        .accessibilityElement(children: .contain)
-        .identified("new-agent", value: page.folder?.path ?? "")
+    public override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        updateScrollInsets()
     }
 
-    private var rule: some View {
-        Rectangle()
-            .fill(design.hairline.color)
-            .frame(height: design.metrics.hairline)
+    public override func applyAppearance() {
+        super.applyAppearance()
+        nameField.font = design.uiFont(.mono, traits: traitCollection)
+        nameField.textColor = design.inkMuted.uiColor
+        nameField.tintColor = design.accent.uiColor
+        if let lastPage, isViewLoaded {
+            renderStaticSections(lastPage)
+        }
+    }
+
+    public override func updateProperties() {
+        super.updateProperties()
+        let page = mirror.shared.pages.newAgent
+        currentPage = page
+        guard let page else {
+            lastPage = nil
+            placeholder.isHidden = false
+            scrollView.isHidden = true
+            bottomAction.isHidden = true
+            view.accessibilityIdentifier = "new-agent"
+            view.accessibilityValue = ""
+            view.setAmuxReport("new-agent", value: "")
+            reconcileFolderPicker(folders: nil, device: String(localized: "the device"))
+            return
+        }
+        placeholder.isHidden = true
+        scrollView.isHidden = false
+        bottomAction.isHidden = false
+
+        let deviceName = page.devices.first(where: \.chosen)?.name ?? String(localized: "the device")
+        reconcileFolderPicker(folders: page.folders, device: deviceName)
+
+        guard page != lastPage else { return }
+        lastPage = page
+        render(page)
+    }
+
+    // MARK: - Persistent sections setup
+
+    private func setupMessageSection() {
+        let head = SectionHeadView(title: String(localized: "First message"), design: design)
+        messageTextView.placeholder = String(localized: "Optional")
+        messageTextView.accessibilityIdentifier = "new-agent.message"
+        messageTextView.accessibilityLabel = String(localized: "First message")
+        messageTextView.focusChanged = { [weak self] focused in
+            guard let self, focused else { return }
+            self.scrollSectionIntoView(self.messageSection)
+        }
+
+        attachButton.constrainSize(width: 44, height: 44)
+        attachButton.setItems([
+            AmuxMenuItem(
+                title: String(localized: "Photo"),
+                image: AmuxIcon.image.uiImage(size: 16)
+            ) { [weak self] in
+                self?.presentPhotoPicker()
+            },
+            AmuxMenuItem(
+                title: String(localized: "File"),
+                image: AmuxIcon.file.uiImage(size: 16)
+            ) { [weak self] in
+                self?.presentFilePicker()
+            },
+        ])
+
+        let row = HStackView(
+            spacing: 6,
+            alignment: .bottom,
+            insets: UIEdgeInsets(top: 8, left: 14, bottom: 8, right: 6),
+            arrangedSubviews: [messageTextView, attachButton]
+        )
+        messageSurface.contentView.addPinnedSubview(row)
+
+        messageRefusalLabel.isHidden = true
+        messageRefusalLabel.isAccessibilityElement = true
+        messageRefusalLabel.accessibilityIdentifier = "new-agent.message.refusal"
+
+        messageSection.addArrangedSubview(head)
+        messageSection.addArrangedSubview(messageSurface)
+        messageSection.addArrangedSubview(messageRefusalLabel)
+    }
+
+    private func setupNameSection() {
+        nameTitleLabel.setContentHuggingPriority(.required, for: .horizontal)
+        nameTitleLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
+
+        nameField.translatesAutoresizingMaskIntoConstraints = false
+        nameField.placeholder = String(localized: "Optional")
+        nameField.textAlignment = .right
+        nameField.font = design.uiFont(.mono, traits: traitCollection)
+        nameField.textColor = design.inkMuted.uiColor
+        nameField.tintColor = design.accent.uiColor
+        nameField.autocapitalizationType = .none
+        nameField.autocorrectionType = .no
+        nameField.returnKeyType = .done
+        nameField.delegate = self
+        nameField.accessibilityIdentifier = "new-agent.name"
+        nameField.accessibilityLabel = String(localized: "Name")
+        nameField.addAction(UIAction { [weak self] _ in
+            self?.handleNameChanged()
+        }, for: .editingChanged)
+
+        let row = HStackView(
+            spacing: 10,
+            alignment: .center,
+            insets: UIEdgeInsets(top: 0, left: 14, bottom: 0, right: 14),
+            flipsAtAccessibilitySizes: true,
+            accessibilityAlignment: .fill,
+            accessibilitySpacing: 4,
+            arrangedSubviews: [nameTitleLabel, nameField]
+        )
+        row.constrainMinSize(height: 48)
+        nameSurface.contentView.addPinnedSubview(row)
+
+        nameProblemLabel.isHidden = true
+        let problemWrap = VStackView(
+            spacing: 0,
+            insets: UIEdgeInsets(top: 0, left: Space.xs, bottom: 0, right: Space.xs),
+            arrangedSubviews: [nameProblemLabel]
+        )
+        nameSection.addArrangedSubview(nameSurface)
+        nameSection.addArrangedSubview(problemWrap)
+    }
+
+    // MARK: - Rendering
+
+    private func render(_ page: NewAgentView) {
+        let folderPath = page.folder?.path ?? ""
+        view.accessibilityIdentifier = "new-agent"
+        view.accessibilityValue = folderPath
+        view.setAmuxReport("new-agent", value: folderPath)
+
+        renderStaticSections(page)
+
+        // Sync message CoreField
+        let profile = page.profile
+        messageTextView.sync(given: page.field, chips: page.chips) { [weak self] words, rev in
+            self?.phone.act(.newAgent(profile, .write(.typed(words: words, rev: rev))))
+        }
+        messageTextView.accessibilityValue = page.field.words.text
+        messageSurface.setAmuxReport("new-agent.field", value: page.field.words.text)
+
+        if let unattached = page.unattached {
+            let refusal = Self.notAttached(unattached)
+            messageRefusalLabel.isHidden = false
+            messageRefusalLabel.text = refusal
+            messageRefusalLabel.accessibilityValue = refusal
+        } else {
+            messageRefusalLabel.isHidden = true
+        }
+
+        // Sync name field
+        if page.name.rev != nameRev {
+            nameRev = page.name.rev
+            nameField.text = page.name.words.text
+        }
+        nameField.accessibilityValue = nameField.text ?? ""
+        if let problem = page.nameProblem {
+            nameProblemLabel.isHidden = false
+            nameProblemLabel.text = ChatWords.nameProblem(problem)
+        } else {
+            nameProblemLabel.isHidden = true
+        }
+
+        view.setNeedsLayout()
+    }
+
+    private func renderStaticSections(_ page: NewAgentView) {
+        renderPlaceSection(page)
+        renderAgentSection(page)
+        renderFooter(page)
+    }
+
+    private func machineName(for page: NewAgentView) -> String {
+        page.devices.first(where: \.chosen)?.name ?? String(localized: "the device")
     }
 
     // MARK: - Where
 
-    private var chosenDevice: DeviceChoice? { page.devices.first(where: \.chosen) }
+    private func renderPlaceSection(_ page: NewAgentView) {
+        clearStack(placeSection)
+        placeSection.addArrangedSubview(SectionHeadView(title: String(localized: "Where"), design: design))
 
-    private var chosenAgent: AgentChoice? { page.agents.first(where: \.chosen) }
+        let deviceName = machineName(for: page)
+        if page.devices.isEmpty {
+            let noHosts = ExplainLabel(String(localized: "Pair a device before starting an agent."), design: design)
+            noHosts.isAccessibilityElement = true
+            noHosts.accessibilityIdentifier = "new-agent.no-hosts"
+            placeSection.addArrangedSubview(noHosts)
+        } else {
+            let surface = SurfaceView(design: design)
+            let rows = VStackView(spacing: 0)
+            rows.addArrangedSubview(makeDeviceRow(page))
+            rows.addArrangedSubview(HairlineView(axis: .horizontal, design: design))
+            rows.addArrangedSubview(makeFolderRow(page))
+            if let on = page.newWorkspace {
+                rows.addArrangedSubview(HairlineView(axis: .horizontal, design: design))
+                rows.addArrangedSubview(makeWorktreeRow(on: on, profile: page.profile))
+            }
+            surface.contentView.addPinnedSubview(rows)
+            placeSection.addArrangedSubview(surface)
+        }
 
-    private var machineName: String { chosenDevice?.name ?? String(localized: "the device") }
-
-    /// The machine and the directory on it, and whether the agent gets a new
-    /// workspace of its own.
-    private var place: some View {
-        VStack(alignment: .leading, spacing: 9) {
-            SectionHead(title: "Where")
-            if page.devices.isEmpty {
-                Explain("Pair a device before starting an agent.")
-                    .identified("new-agent.no-hosts")
-            } else {
-                Surface {
-                    VStack(spacing: 0) {
-                        machine
-                        rule
-                        directory
-                        if let on = page.newWorkspace {
-                            rule
-                            worktree(on: on)
-                        }
-                    }
-                }
-            }
-            if page.deviceGone {
-                Explain("The device it was to run on is no longer paired. Choose another.")
-            }
-            if let notChanged = page.folderNotChanged {
-                Explain("The folder wasn’t changed: \(PhoneNoticeWords.whyNot(notChanged, device: machineName))")
-            }
+        if page.deviceGone {
+            placeSection.addArrangedSubview(
+                ExplainLabel(
+                    String(localized: "The device it was to run on is no longer paired. Choose another."),
+                    design: design
+                )
+            )
+        }
+        if let notChanged = page.folderNotChanged {
+            placeSection.addArrangedSubview(
+                ExplainLabel(
+                    String(
+                        localized:
+                            "The folder wasn’t changed: \(PhoneNoticeWords.whyNot(notChanged, device: deviceName))"
+                    ),
+                    design: design
+                )
+            )
         }
     }
 
-    /// The machines this phone is paired with, in a menu, whether or not they
-    /// are answering.
-    private var machine: some View {
-        let items = page.devices.map { device in
-            MenuItem(
-                title: device.name,
-                subtitle: device.here
-                    ? DeviceWords.here
-                    : (device.reach.online ? nil : String(localized: "Offline")),
-                chosen: device.chosen,
-                disabled: device.pick.ready == nil
-            ) { phone.press(device.pick) }
-        }
+    private func makeDeviceRow(_ page: NewAgentView) -> UIView {
+        let chosenDevice = page.devices.first(where: \.chosen)
         let value = chosenDevice?.name ?? String(localized: "Choose")
-        return MenuButton(
-            name: String(localized: "Device, \(value)"), identifier: "new-agent.host", items: items,
-            value: chosenDevice?.name
-        ) {
-            FieldRow(label: String(localized: "Device"), value: value)
+        let row = SettingsFieldRow(label: String(localized: "Device"), value: value, design: design)
+        let menuButton = AmuxMenuButton(
+            identifier: "new-agent.host",
+            label: String(localized: "Device, \(value)"),
+            design: design,
+            content: row
+        )
+        menuButton.accessibilityValue = chosenDevice?.name
+        let actions: [UIAction] = page.devices.map { device in
+            let subtitle: String? = device.here
+                ? DeviceWords.here
+                : (device.reach.online ? nil : String(localized: "Offline"))
+            var attributes: UIMenuElement.Attributes = []
+            if device.pick.ready == nil { attributes.insert(.disabled) }
+            return UIAction(
+                title: device.name,
+                subtitle: subtitle,
+                attributes: attributes,
+                state: device.chosen ? .on : .off
+            ) { [weak self] _ in
+                self?.phone.press(device.pick)
+            }
         }
+        menuButton.menu = UIMenu(children: actions)
+        return menuButton
     }
 
-    private var directory: some View {
+    private func makeFolderRow(_ page: NewAgentView) -> UIView {
         let folderPath = page.folder?.path ?? ""
         let shown = PlaceNames.path(folderPath)
         let enabled = page.chooseFolder.ready != nil
-        return Button {
-            phone.press(page.chooseFolder)
-        } label: {
-            FieldRow(
-                label: String(localized: "Folder"),
-                value: shown.isEmpty ? String(localized: "Choose") : shown == "~" ? FolderWords.home : shown)
+        let displayValue = shown.isEmpty
+            ? String(localized: "Choose")
+            : shown == "~" ? FolderWords.home : shown
+        let row = SettingsFieldRow(label: String(localized: "Folder"), value: displayValue, design: design)
+        let button = AmuxButton(
+            identifier: "new-agent.directory",
+            label: String(localized: "Folder"),
+            style: .row(),
+            design: design,
+            content: row
+        )
+        button.isEnabled = enabled
+        button.accessibilityValue = folderPath
+        button.onTap(owner: self) { vc in
+            vc.phone.press(page.chooseFolder)
         }
-        .buttonStyle(.amuxRow)
-        .disabled(!enabled)
-        .accessibilityLabel("Folder")
-        .identified(
-            "new-agent.directory", label: "Folder",
-            value: folderPath, enabled: enabled)
+        return button
     }
 
-    // MARK: - What runs there
+    private func makeWorktreeRow(on: Bool, profile: ByteKey) -> UIView {
+        let titleLabel = AmuxLabel(String(localized: "New workspace"), role: .body, ink: design.ink, design: design)
+        let detailLabel = AmuxLabel(
+            String(localized: "A worktree of its own, made from the folder’s repository"),
+            role: .detail,
+            ink: design.inkMuted,
+            design: design
+        )
+        let words = VStackView(spacing: 2, arrangedSubviews: [titleLabel, detailLabel])
 
-    /// Which agent, and the model, effort, permission and mode it starts
-    /// with, from what the host says that agent offers. The agent heads the
-    /// group because it decides what the rows under it offer.
-    private var agent: some View {
-        VStack(alignment: .leading, spacing: 9) {
-            SectionHead(title: "Agent")
-            Surface {
-                VStack(spacing: 0) {
-                    providerPicker
-                    ForEach(Array(pickers.enumerated()), id: \.offset) { _, picker in
-                        rule
-                        picker
-                    }
-                }
+        let toggle = UISwitch()
+        toggle.translatesAutoresizingMaskIntoConstraints = false
+        toggle.onTintColor = design.accent.uiColor
+        toggle.isOn = on
+        toggle.setContentHuggingPriority(.required, for: .horizontal)
+        toggle.setContentCompressionResistancePriority(.required, for: .horizontal)
+        toggle.addAction(UIAction { [weak self, weak toggle] _ in
+            guard let self, let toggle else { return }
+            self.phone.act(.newAgent(profile, .newWorkspace(toggle.isOn)))
+        }, for: .valueChanged)
+
+        let row = HStackView(
+            spacing: 12,
+            alignment: .center,
+            insets: UIEdgeInsets(top: 10, left: 14, bottom: 10, right: 14),
+            flipsAtAccessibilitySizes: true,
+            accessibilityAlignment: .leading,
+            accessibilitySpacing: 8,
+            arrangedSubviews: [words, toggle]
+        )
+        row.constrainMinSize(height: 44)
+        return SwitchRowView(
+            content: row, toggle: toggle, identifier: "new-agent.worktree",
+            label: String(localized: "New workspace, A worktree of its own, made from the folder’s repository"))
+    }
+
+    // MARK: - Agent
+
+    private func renderAgentSection(_ page: NewAgentView) {
+        clearStack(agentSection)
+        agentSection.addArrangedSubview(SectionHeadView(title: String(localized: "Agent"), design: design))
+
+        let chosenDevice = page.devices.first(where: \.chosen)
+        let chosenAgent = page.agents.first(where: \.chosen)
+        let deviceName = machineName(for: page)
+
+        let surface = SurfaceView(design: design)
+        let rows = VStackView(spacing: 0)
+        rows.addArrangedSubview(makeProviderPicker(page, chosenAgent: chosenAgent, deviceName: deviceName))
+        for pickerView in makeSettingPickers(page, chosenAgent: chosenAgent) {
+            rows.addArrangedSubview(HairlineView(axis: .horizontal, design: design))
+            rows.addArrangedSubview(pickerView)
+        }
+        surface.contentView.addPinnedSubview(rows)
+        agentSection.addArrangedSubview(surface)
+
+        if let chosen = chosenAgent, let hint = chosen.signedOut {
+            let label = ExplainLabel(
+                String(
+                    localized:
+                        "\(chosen.name) is not signed in on \(deviceName). Its agents can’t work there until it is. \(ChatWords.signInStepsThere(hint))"
+                ),
+                design: design
+            )
+            label.isAccessibilityElement = true
+            label.accessibilityIdentifier = "new-agent.signed-out"
+            label.accessibilityValue = chosen.agent
+            agentSection.addArrangedSubview(label)
+        }
+
+        if let chosen = chosenAgent {
+            switch chosen.offered {
+            case .said where chosen.settings?.models.isEmpty == true:
+                let note = ExplainLabel(
+                    String(localized: "\(chosen.name) starts on its own model and settings."),
+                    design: design
+                )
+                note.isAccessibilityElement = true
+                note.accessibilityIdentifier = "new-agent.offer.own"
+                agentSection.addArrangedSubview(note)
+            case .said:
+                break
+            case .unavailable:
+                let note = ExplainLabel(
+                    String(
+                        localized:
+                            "\(deviceName) could not say what \(chosen.name) offers. The agent starts with the device’s defaults."
+                    ),
+                    design: design
+                )
+                note.isAccessibilityElement = true
+                note.accessibilityIdentifier = "new-agent.offer.unavailable"
+                agentSection.addArrangedSubview(note)
+            case .asking:
+                let note = ExplainLabel(
+                    String(localized: "Asking \(deviceName) what \(chosen.name) offers…"),
+                    design: design
+                )
+                note.isAccessibilityElement = true
+                note.accessibilityIdentifier = "new-agent.offer.asking"
+                agentSection.addArrangedSubview(note)
             }
-            if let chosen = chosenAgent, let hint = chosen.signedOut {
-                // In the agent's own words for what to do, on the computer
-                // where it keeps its credential.
-                Explain("\(chosen.name) is not signed in on \(machineName). Its agents can’t work there until it is. \(ChatWords.signInStepsThere(hint))")
-                    .identified("new-agent.signed-out", value: chosen.agent)
-            }
-            if let chosen = chosenAgent {
-                switch chosen.offered {
-                case .said where chosen.settings?.models.isEmpty == true:
-                    // Nothing listed yet, as for an agent that names its
-                    // models only once a conversation has started there.
-                    Explain("\(chosen.name) starts on its own model and settings.")
-                        .identified("new-agent.offer.own")
-                case .said:
-                    EmptyView()
-                case .unavailable:
-                    Explain("\(machineName) could not say what \(chosen.name) offers. The agent starts with the device’s defaults.")
-                        .identified("new-agent.offer.unavailable")
-                case .asking:
-                    Explain("Asking \(machineName) what \(chosen.name) offers…")
-                        .identified("new-agent.offer.asking")
-                }
-            } else if chosenDevice != nil {
-                Explain("Asking \(machineName) which agents it runs…")
-                    .identified("new-agent.agents.asking")
-            }
-            if let gaveWay = page.gaveWay {
-                Explain("\(gaveWay) isn’t offered there any more, so another agent is chosen.")
-            }
+        } else if chosenDevice != nil {
+            let note = ExplainLabel(
+                String(localized: "Asking \(deviceName) which agents it runs…"),
+                design: design
+            )
+            note.isAccessibilityElement = true
+            note.accessibilityIdentifier = "new-agent.agents.asking"
+            agentSection.addArrangedSubview(note)
+        }
+
+        if let gaveWay = page.gaveWay {
+            agentSection.addArrangedSubview(
+                ExplainLabel(
+                    String(localized: "\(gaveWay) isn’t offered there any more, so another agent is chosen."),
+                    design: design
+                )
+            )
         }
     }
 
-    /// A menu rather than a control with a place for each: a host offers as
-    /// many agents as its person set up, and a menu row says which one is
-    /// not signed in here.
-    private var providerPicker: some View {
-        let items = page.agents.map { choice in
-            MenuItem(
-                title: choice.name,
-                subtitle: choice.signedOut != nil
-                    ? String(localized: "Not signed in on \(machineName)") : nil,
-                chosen: choice.chosen,
-                disabled: choice.pick.ready == nil
-            ) { phone.press(choice.pick) }
-        }
+    private func makeProviderPicker(
+        _ page: NewAgentView,
+        chosenAgent: AgentChoice?,
+        deviceName: String
+    ) -> UIView {
         let name = chosenAgent?.name ?? String(localized: "Choose")
-        return MenuButton(
-            name: String(localized: "Agent, \(name)"), identifier: "new-agent.provider",
-            items: items, value: chosenAgent?.agent
-        ) {
-            FieldRow(label: String(localized: "Agent"), value: name, mark: chosenAgent?.agent)
+        let row = SettingsFieldRow(
+            label: String(localized: "Agent"),
+            value: name,
+            mark: chosenAgent?.agent,
+            design: design
+        )
+        let menuButton = AmuxMenuButton(
+            identifier: "new-agent.provider",
+            label: String(localized: "Agent, \(name)"),
+            design: design,
+            content: row
+        )
+        menuButton.accessibilityValue = chosenAgent?.agent
+        let actions: [UIAction] = page.agents.map { choice in
+            var attributes: UIMenuElement.Attributes = []
+            if choice.pick.ready == nil { attributes.insert(.disabled) }
+            let subtitle: String? = choice.signedOut != nil
+                ? String(localized: "Not signed in on \(deviceName)")
+                : nil
+            return UIAction(
+                title: choice.name,
+                subtitle: subtitle,
+                attributes: attributes,
+                state: choice.chosen ? .on : .off
+            ) { [weak self] _ in
+                self?.phone.press(choice.pick)
+            }
         }
+        menuButton.menu = UIMenu(children: actions)
+        return menuButton
     }
 
-    /// A row for each setting the agent takes a pick of at start; none when
-    /// it lists nothing to pick from, and it starts on its own defaults.
-    private var pickers: [AnyView] {
+    private func makeSettingPickers(_ page: NewAgentView, chosenAgent: AgentChoice?) -> [UIView] {
         guard let agent = chosenAgent, agent.offered == .said, let view = agent.settings else { return [] }
-        var rows: [AnyView] = []
-        if view.changeable.model, !view.models.isEmpty { rows.append(AnyView(modelPicker(agent.agent, view))) }
-        if view.changeable.effort, !view.efforts.isEmpty { rows.append(AnyView(effortPicker(agent.agent, view))) }
-        if view.changeable.permission, !view.permissions.isEmpty { rows.append(AnyView(permissionPicker(agent.agent, view))) }
-        if view.changeable.mode, !view.modes.isEmpty { rows.append(AnyView(modePicker(agent.agent, view))) }
+        let profile = page.profile
+        let agentId = agent.agent
+        let unnamed = "…"
+        var rows: [UIView] = []
+
+        if view.changeable.model, !view.models.isEmpty {
+            let current = view.models.first(where: \.current)?.displayName ?? unnamed
+            let makeAction: (ModelChoice) -> UIAction = { [weak self] offered in
+                UIAction(title: offered.displayName, state: offered.current ? .on : .off) { _ in
+                    self?.phone.act(.newAgent(profile, .pick(agent: agentId, pick: .model(offered.value))))
+                }
+            }
+            var elements: [UIMenuElement] = view.models.filter { !$0.older }.map(makeAction)
+            let older = view.models.filter(\.older)
+            if !older.isEmpty {
+                elements.append(
+                    UIMenu(title: String(localized: "Older models"), children: older.map(makeAction))
+                )
+            }
+            rows.append(
+                makeSettingMenuRow(
+                    label: String(localized: "Model"),
+                    id: "new-agent.model",
+                    current: current,
+                    elements: elements
+                )
+            )
+        }
+
+        if view.changeable.effort, !view.efforts.isEmpty {
+            let current = view.efforts.first(where: \.current).map { ChatWords.effort($0.value) } ?? unnamed
+            let actions: [UIMenuElement] = view.efforts.map { effort in
+                UIAction(title: ChatWords.effort(effort.value), state: effort.current ? .on : .off) { [weak self] _ in
+                    self?.phone.act(.newAgent(profile, .pick(agent: agentId, pick: .effort(effort.value))))
+                }
+            }
+            rows.append(
+                makeSettingMenuRow(
+                    label: String(localized: "Effort"),
+                    id: "new-agent.effort",
+                    current: current,
+                    elements: actions
+                )
+            )
+        }
+
+        if view.changeable.permission, !view.permissions.isEmpty {
+            let current = view.permissions.first(where: \.current).map(ChatWords.permission) ?? unnamed
+            let actions: [UIMenuElement] = view.permissions.filter { $0.settable || $0.current }.map { permission in
+                var attributes: UIMenuElement.Attributes = []
+                if permission.neverAsks { attributes.insert(.destructive) }
+                if !permission.settable { attributes.insert(.disabled) }
+                return UIAction(
+                    title: ChatWords.permission(permission),
+                    attributes: attributes,
+                    state: permission.current ? .on : .off
+                ) { [weak self] _ in
+                    self?.phone.act(.newAgent(profile, .pick(agent: agentId, pick: .permission(permission.value))))
+                }
+            }
+            rows.append(
+                makeSettingMenuRow(
+                    label: String(localized: "Permission"),
+                    id: "new-agent.permission",
+                    current: current,
+                    elements: actions
+                )
+            )
+        }
+
+        if view.changeable.mode, !view.modes.isEmpty {
+            let current = view.modes.first(where: \.current).map(ChatWords.mode)
+                ?? view.modes.first.map(ChatWords.mode) ?? unnamed
+            let actions: [UIMenuElement] = view.modes.filter { !$0.unlisted || $0.current }.map { mode in
+                var attributes: UIMenuElement.Attributes = []
+                if mode.unlisted { attributes.insert(.disabled) }
+                return UIAction(
+                    title: ChatWords.mode(mode),
+                    attributes: attributes,
+                    state: mode.current ? .on : .off
+                ) { [weak self] _ in
+                    self?.phone.act(.newAgent(profile, .pick(agent: agentId, pick: .mode(mode.value))))
+                }
+            }
+            rows.append(
+                makeSettingMenuRow(
+                    label: String(localized: "Mode"),
+                    id: "new-agent.mode",
+                    current: current,
+                    elements: actions
+                )
+            )
+        }
+
         return rows
     }
 
-    /// What a setting reads when the host cannot name it.
-    private var unnamed: String { "…" }
+    private func makeSettingMenuRow(
+        label: String,
+        id: String,
+        current: String,
+        elements: [UIMenuElement]
+    ) -> UIView {
+        let field = SettingsFieldRow(label: label, value: current, design: design)
+        let menuButton = AmuxMenuButton(
+            identifier: id,
+            label: "\(label), \(current)",
+            design: design,
+            content: field
+        )
+        menuButton.accessibilityValue = current
+        menuButton.menu = UIMenu(children: elements)
+        return menuButton
+    }
 
-    private func modelPicker(_ agentId: String, _ view: SettingsView) -> some View {
-        let current = view.models.first(where: \.current)?.displayName ?? unnamed
-        // The newest of each line; the older versions it still serves in a
-        // submenu of their own.
-        let item = { (offered: ModelChoice) in
-            MenuItem(
-                title: offered.displayName,
-                chosen: offered.current
-            ) {
-                act(.pick(agent: agentId, pick: .model(offered.value)))
+    // MARK: - Footer
+
+    private func renderFooter(_ page: NewAgentView) {
+        clearStack(bottomAction.stack)
+        let deviceName = machineName(for: page)
+        let ready = page.start.ready != nil
+        let starting = page.start.working
+
+        if let why = page.why {
+            let failure = PhoneNoticeWords.whyNot(why, device: deviceName)
+            let label = AmuxLabel(failure, role: .detail, ink: design.removed, design: design)
+            label.accessibilityIdentifier = "new-agent.refusal"
+            label.accessibilityValue = failure
+            bottomAction.stack.addArrangedSubview(
+                VStackView(
+                    spacing: 0,
+                    insets: UIEdgeInsets(top: 0, left: Space.xs, bottom: 2, right: Space.xs),
+                    arrangedSubviews: [label]
+                )
+            )
+        }
+
+        if page.waiting > 0 {
+            let text = page.waiting == 1
+                ? String(localized: "1 more agent that wasn’t started waits to come back here.")
+                : String(localized: "\(page.waiting) more agents that weren’t started wait to come back here.")
+            let waitingLabel = ExplainLabel(text, design: design)
+            bottomAction.stack.addArrangedSubview(
+                VStackView(
+                    spacing: 0,
+                    insets: UIEdgeInsets(top: 0, left: Space.xs, bottom: 0, right: Space.xs),
+                    arrangedSubviews: [waitingLabel]
+                )
+            )
+        }
+
+        let startTitle = starting ? String(localized: "Starting…") : String(localized: "Start on \(deviceName)")
+        let startButton = ActionButton(
+            startTitle,
+            kind: .primary,
+            fill: true,
+            identifier: "new-agent.start",
+            accessibilityLabel: String(localized: "Start on \(deviceName)"),
+            design: design
+        ) { [weak self] in
+            guard let self else { return }
+            self.messageTextView.finish()
+            self.phone.press(page.start)
+        }
+        startButton.setEnabled(ready)
+        startButton.button.accessibilityValue = starting ? "starting" : "ready"
+        bottomAction.stack.addArrangedSubview(startButton)
+    }
+
+    // MARK: - Folder picker navigation
+
+    private func reconcileFolderPicker(folders: FoldersView?, device: String) {
+        if folders != nil {
+            if pushedFolderPicker != nil || presentedFolderNav != nil {
+                pushedFolderPicker?.updateDevice(device)
+                return
             }
-        }
-        var items = view.models.filter { !$0.older }.map(item)
-        let older = view.models.filter(\.older)
-        if !older.isEmpty {
-            items.append(MenuItem(title: String(localized: "Older models"), children: older.map(item)) {})
-        }
-        return picker(String(localized: "Model"), id: "new-agent.model", current: current, items: items)
-    }
-
-    private func effortPicker(_ agentId: String, _ view: SettingsView) -> some View {
-        let items = view.efforts.map { effort in
-            MenuItem(title: ChatWords.effort(effort.value), chosen: effort.current) {
-                act(.pick(agent: agentId, pick: .effort(effort.value)))
+            let picker = CoreFolderPickerController(
+                mirror: mirror,
+                phone: phone,
+                device: device,
+                design: design
+            )
+            pushedFolderPicker = picker
+            if let nav = navigationController {
+                nav.pushViewController(picker, animated: !AmuxEnvironment.current.motionDisabled)
+            } else {
+                let nav = UINavigationController(rootViewController: picker)
+                presentedFolderNav = nav
+                present(nav, animated: !AmuxEnvironment.current.motionDisabled)
             }
-        }
-        return picker(
-            String(localized: "Effort"), id: "new-agent.effort",
-            current: view.efforts.first(where: \.current).map { ChatWords.effort($0.value) } ?? unnamed, items: items)
-    }
-
-    private func permissionPicker(_ agentId: String, _ view: SettingsView) -> some View {
-        let current = view.permissions.first(where: \.current).map(ChatWords.permission) ?? unnamed
-        // One that acts without asking reads red, as on a chat's settings.
-        let items = view.permissions.filter { $0.settable || $0.current }.map { permission in
-            MenuItem(
-                title: ChatWords.permission(permission),
-                destructive: permission.neverAsks, chosen: permission.current,
-                disabled: !permission.settable
-            ) { act(.pick(agent: agentId, pick: .permission(permission.value))) }
-        }
-        return picker(
-            String(localized: "Permission"), id: "new-agent.permission", current: current, items: items)
-    }
-
-    private func modePicker(_ agentId: String, _ view: SettingsView) -> some View {
-        let items = view.modes.filter { !$0.unlisted || $0.current }.map { mode in
-            MenuItem(title: ChatWords.mode(mode), chosen: mode.current, disabled: mode.unlisted) {
-                act(.pick(agent: agentId, pick: .mode(mode.value)))
+        } else {
+            if let picker = pushedFolderPicker,
+               let nav = navigationController,
+               nav.viewControllers.contains(picker)
+            {
+                nav.popToViewController(self, animated: !AmuxEnvironment.current.motionDisabled)
+            } else if let nav = presentedFolderNav, nav.presentingViewController != nil {
+                nav.dismiss(animated: !AmuxEnvironment.current.motionDisabled)
             }
-        }
-        return picker(
-            String(localized: "Mode"), id: "new-agent.mode",
-            current: view.modes.first(where: \.current).map(ChatWords.mode)
-                ?? view.modes.first.map(ChatWords.mode) ?? unnamed,
-            items: items)
-    }
-
-    private func picker(_ label: String, id: String, current: String, items: [MenuItem]) -> some View {
-        MenuButton(name: "\(label), \(current)", identifier: id, items: items, value: current) {
-            FieldRow(label: label, value: current)
+            pushedFolderPicker = nil
+            presentedFolderNav = nil
         }
     }
 
-    private func worktree(on: Bool) -> some View {
-        let binding = Binding(get: { on }, set: { act(.newWorkspace($0)) })
-        return Toggle(isOn: binding) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("New workspace")
-                    .designFont(.body, design)
-                    .foregroundStyle(design.ink.color)
-                Text("A worktree of its own, made from the folder’s repository")
-                    .designFont(.detail, design)
-                    .foregroundStyle(design.inkMuted.color)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-        .tint(design.accent.color)
-        .oneSwitch(
-            String(localized: "New workspace, A worktree of its own, made from the folder’s repository"),
-            isOn: binding)
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
-        .frame(minHeight: 44)
-        .identified("new-agent.worktree", label: "New workspace", value: on ? "on" : "off")
+    // MARK: - Attachments (native PHPicker & UIDocumentPicker)
+
+    private func presentPhotoPicker() {
+        var config = PHPickerConfiguration()
+        config.selectionLimit = 5
+        config.filter = .images
+        let picker = PHPickerViewController(configuration: config)
+        picker.delegate = self
+        present(picker, animated: !AmuxEnvironment.current.motionDisabled)
     }
 
-    // MARK: - What it is asked first
-
-    private static let messageRow = "new-agent.message-row"
-
-    /// The first message, kept by the core via `CoreField`, with photos and
-    /// files standing among its words. Optional: an agent started without one
-    /// waits for its chat.
-    private var message: some View {
-        VStack(alignment: .leading, spacing: 9) {
-            SectionHead(title: "First message")
-            Surface {
-                HStack(alignment: .bottom, spacing: 6) {
-                    NewAgentMessageField(
-                        given: page.field,
-                        chips: page.chips,
-                        placeholder: String(localized: "Optional"),
-                        lines: 3...10,
-                        design: design,
-                        typeSize: typeSize,
-                        handle: fieldHandle,
-                        focused: $writing,
-                        typed: { words, rev in act(.write(.typed(words: words, rev: rev))) }
-                    )
-                    .identified(
-                        "new-agent.message", label: String(localized: "First message"),
-                        value: page.field.words.text)
-                    Menu {
-                        Button { pickingPhoto = true } label: { Label("Photo", icon: .image) }
-                        Button { pickingFile = true } label: { Label("File", icon: .file) }
-                    } label: {
-                        Icon(.paperclip, size: 21)
-                            .foregroundStyle(design.inkMuted.color)
-                            .frame(width: 44, height: 44)
-                            .contentShape(Rectangle())
-                    }
-                    .accessibilityLabel(String(localized: "Attach"))
-                    .identified("new-agent.attach", label: String(localized: "Attach"))
-                    .padding(.trailing, -8)
-                }
-                .padding(.leading, 14)
-                .padding(.trailing, 6)
-                .padding(.vertical, 8)
-            }
-            if let unattached = page.unattached {
-                let refusal = Self.notAttached(unattached)
-                Explain(refusal)
-                    .identified("new-agent.message.refusal", value: refusal)
-            }
-        }
+    private func presentFilePicker() {
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.item], asCopy: true)
+        picker.allowsMultipleSelection = true
+        picker.delegate = self
+        present(picker, animated: !AmuxEnvironment.current.motionDisabled)
     }
 
-    private func attachPhotos(_ items: [PhotosPickerItem]) {
-        let profile = page.profile
-        let caret = fieldHandle.caret
+    public func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
+        picker.dismiss(animated: !AmuxEnvironment.current.motionDisabled)
+        guard !results.isEmpty, let profile = currentPage?.profile else { return }
+        let caret = messageTextView.caret
         let phone = phone
-        Task {
+        Task { @MainActor in
             var picked: [Picked] = []
-            for (index, item) in items.enumerated() {
-                guard let data = try? await item.loadTransferable(type: Data.self) else { continue }
-                let attachment = PickedAttachment.photo(data, types: item.supportedContentTypes, index: index + 1)
+            for (index, result) in results.enumerated() {
+                let provider = result.itemProvider
+                let types = provider.registeredTypeIdentifiers.compactMap { UTType($0) }
+                let preferredType = types.first(where: { $0.conforms(to: .image) }) ?? types.first ?? .image
+                guard let data = await Self.loadData(from: provider, typeIdentifier: preferredType.identifier) else {
+                    continue
+                }
+                let attachment = PickedAttachment.photo(data, types: types, index: index + 1)
                 picked.append(phone.picked.bytes(attachment.data, name: attachment.name, mime: attachment.mime))
             }
             if !picked.isEmpty {
@@ -446,11 +846,11 @@ public struct NewAgent: View {
         }
     }
 
-    private func attachFiles(_ urls: [URL]) {
-        let profile = page.profile
-        let caret = fieldHandle.caret
+    public func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+        guard !urls.isEmpty, let profile = currentPage?.profile else { return }
+        let caret = messageTextView.caret
         let phone = phone
-        Task {
+        Task { @MainActor in
             var picked: [Picked] = []
             for url in urls {
                 let scoped = url.startAccessingSecurityScopedResource()
@@ -468,10 +868,21 @@ public struct NewAgent: View {
         }
     }
 
+    private static func loadData(from provider: NSItemProvider, typeIdentifier: String) async -> Data? {
+        await withCheckedContinuation { continuation in
+            provider.loadDataRepresentation(forTypeIdentifier: typeIdentifier) { data, _ in
+                continuation.resume(returning: data)
+            }
+        }
+    }
+
     private static func notAttached(_ file: NotAttached) -> String {
         switch file.why {
         case .tooLarge(let limitMb):
-            String(localized: "\(file.name) is not attached because it is over the \(limitMb) MB limit for attachments.")
+            String(
+                localized:
+                    "\(file.name) is not attached because it is over the \(limitMb) MB limit for attachments."
+            )
         case .noImages:
             String(localized: "This agent takes no images.")
         case .failed(let why):
@@ -479,145 +890,70 @@ public struct NewAgent: View {
         }
     }
 
-    // MARK: - What it is called
+    // MARK: - Name field & keyboard handling
 
-    private static let nameRow = "new-agent.name-row"
+    private func handleNameChanged() {
+        guard let page = currentPage, let rev = nameRev else { return }
+        let now = nameField.text ?? ""
+        nameField.accessibilityValue = now
+        guard now != page.name.words.text else { return }
+        phone.act(fieldTyped(
+            field: .newAgentName(page.profile),
+            words: AmuxAppCore.Words(text: now, files: []),
+            rev: rev
+        ))
+    }
 
-    private var name: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Surface {
-                HStack(spacing: 10) {
-                    Text("Name")
-                        .designFont(.body, design)
-                        .foregroundStyle(design.ink.color)
-                    TextField("Optional", text: $nameText)
-                        .textFieldStyle(.plain)
-                        .multilineTextAlignment(.trailing)
-                        .designFont(.mono, design)
-                        .foregroundStyle(design.inkMuted.color)
-                        .tint(design.accentColor)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .submitLabel(.done)
-                        .focused($naming)
-                        .onChange(of: page.name.rev, initial: true) { _, now in
-                            guard now != nameRev else { return }
-                            nameRev = now
-                            nameText = page.name.words.text
-                        }
-                        .onChange(of: nameText) { _, now in
-                            guard let nameRev, now != page.name.words.text else { return }
-                            phone.act(fieldTyped(
-                                field: .newAgentName(page.profile),
-                                words: AmuxAppCore.Words(text: now, files: []),
-                                rev: nameRev))
-                        }
-                        .identified("new-agent.name", label: "Name", value: nameText)
-                }
-                .padding(.horizontal, 14)
-                .frame(minHeight: 48)
-            }
-            if let problem = page.nameProblem {
-                Text(ChatWords.nameProblem(problem))
-                    .designFont(.detail, design)
-                    .foregroundStyle(design.removed.color)
-                    .padding(.horizontal, Space.xs)
-            }
+    public func textFieldDidBeginEditing(_ textField: UITextField) {
+        scrollSectionIntoView(nameSection)
+    }
+
+    public func textFieldShouldReturn(_ textField: UITextField) -> Bool {
+        textField.resignFirstResponder()
+        return true
+    }
+
+    @objc private func handleKeyboardNotification(_ notification: Notification) {
+        guard let info = notification.userInfo else { return }
+        if notification.name == UIResponder.keyboardWillHideNotification {
+            keyboardOverlap = 0
+        } else if let endFrame = info[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect {
+            let local = view.convert(endFrame, from: nil)
+            let overlap = max(0, view.bounds.maxY - local.minY - view.safeAreaInsets.bottom)
+            keyboardOverlap = overlap
+        }
+        updateScrollInsets()
+        if messageTextView.isFirstResponder {
+            scrollSectionIntoView(messageSection)
+        } else if nameField.isFirstResponder {
+            scrollSectionIntoView(nameSection)
         }
     }
 
-    // MARK: - Starting it
+    private func updateScrollInsets() {
+        let footHeight = bottomAction.isHidden ? 0 : bottomAction.bounds.height
+        let bottom = max(footHeight, keyboardOverlap)
+        if scrollView.contentInset.bottom != bottom {
+            scrollView.contentInset.bottom = bottom
+            scrollView.verticalScrollIndicatorInsets.bottom = bottom
+        }
+    }
 
-    private var foot: some View {
-        let ready = page.start.ready != nil
-        let starting = page.start.working
-        return BottomAction {
-            // Over the button that was pressed, in the machine's own words, as
-            // pairing's refusal is said beside the code it refused.
-            if let why = page.why {
-                let failure = PhoneNoticeWords.whyNot(why, device: machineName)
-                Text(failure)
-                    .designFont(.detail, design)
-                    .foregroundStyle(design.removed.color)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, Space.xs)
-                    .padding(.bottom, 10)
-                    .identified("new-agent.refusal", value: failure)
-            }
-            if page.waiting > 0 {
-                Explain(
-                    page.waiting == 1
-                        ? String(localized: "1 more agent that wasn’t started waits to come back here.")
-                        : String(localized: "\(page.waiting) more agents that weren’t started wait to come back here."))
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, Space.xs)
-                    .padding(.bottom, 8)
-            }
-            Button {
-                fieldHandle.finish()
-                phone.press(page.start)
-            } label: {
-                ActionLabel(
-                    starting ? String(localized: "Starting…") : String(localized: "Start on \(machineName)"),
-                    fill: true)
-            }
-            .buttonStyle(.amuxControl)
-            .disabled(!ready)
-            .identified(
-                "new-agent.start", label: "Start on \(machineName)",
-                value: starting ? "starting" : "ready", enabled: ready)
+    private func scrollSectionIntoView(_ section: UIView) {
+        view.layoutIfNeeded()
+        let rect = scrollView.convert(section.bounds, from: section)
+        scrollView.scrollRectToVisible(rect.insetBy(dx: 0, dy: -8), animated: !AmuxEnvironment.current.motionDisabled)
+    }
+
+    private func clearStack(_ stack: UIStackView) {
+        for subview in stack.arrangedSubviews {
+            stack.removeArrangedSubview(subview)
+            subview.removeFromSuperview()
         }
     }
 }
 
-// MARK: - First message field (CoreField over UITextView)
-
-@MainActor
-private final class NewAgentFieldHandle {
-    weak var view: CoreMessageTextView?
-
-    func finish() {
-        view?.finish()
-    }
-
-    var caret: UInt32? {
-        view?.caret
-    }
-}
-
-private struct NewAgentMessageField: UIViewRepresentable {
-    let given: Given
-    let chips: [Chip]
-    let placeholder: String
-    let lines: ClosedRange<Int>
-    let design: Design
-    let typeSize: DynamicTypeSize
-    let handle: NewAgentFieldHandle
-    @Binding var focused: Bool
-    let typed: @MainActor (AmuxAppCore.Words, UInt64) -> Void
-
-    func makeUIView(context: Context) -> CoreMessageTextView {
-        CoreMessageTextView()
-    }
-
-    func updateUIView(_ view: CoreMessageTextView, context: Context) {
-        view.style(design: design, typeSize: typeSize)
-        view.placeholder = placeholder
-        view.accessibilityIdentifier = "new-agent.field"
-        let binding = $focused
-        view.focusChanged = { has in
-            DispatchQueue.main.async { if binding.wrappedValue != has { binding.wrappedValue = has } }
-        }
-        handle.view = view
-        view.sync(given: given, chips: chips, typed: typed)
-    }
-
-    func sizeThatFits(_ proposal: ProposedViewSize, uiView: CoreMessageTextView, context: Context) -> CGSize? {
-        guard let width = proposal.width, width.isFinite, width > 0 else { return nil }
-        return CGSize(width: width, height: uiView.height(forWidth: width, lines: lines))
-    }
-}
+// MARK: - First message field (CoreField directly over UITextView)
 
 @MainActor
 private final class CoreMessageTextView: UITextView, UITextViewDelegate {
@@ -626,11 +962,13 @@ private final class CoreMessageTextView: UITextView, UITextViewDelegate {
         didSet {
             guard placeholder != oldValue else { return }
             placeholderLabel.text = placeholder
-            accessibilityLabel = placeholder
         }
     }
 
+    private let design: Design
+    private let lines: ClosedRange<Int> = 3...10
     private let placeholderLabel = UILabel()
+    private var heightConstraint: NSLayoutConstraint?
     private var coreField: CoreField?
     private var currentGiven: Given?
     private var currentChips: [Chip] = []
@@ -638,11 +976,12 @@ private final class CoreMessageTextView: UITextView, UITextViewDelegate {
     private var plain: [NSAttributedString.Key: Any] = [:]
     private var fontMetric: UIFont = .preferredFont(forTextStyle: .body)
     private var inkColor: UIColor = .label
-    private var mutedColor: UIColor = .secondaryLabel
     private var fillColor: UIColor = .secondarySystemFill
 
-    init() {
+    init(design: Design = .app) {
+        self.design = design
         super.init(frame: .zero, textContainer: nil)
+        translatesAutoresizingMaskIntoConstraints = false
         delegate = self
         backgroundColor = .clear
         isScrollEnabled = false
@@ -651,30 +990,47 @@ private final class CoreMessageTextView: UITextView, UITextViewDelegate {
         placeholderLabel.numberOfLines = 1
         placeholderLabel.isUserInteractionEnabled = false
         addSubview(placeholderLabel)
+
+        let height = heightAnchor.constraint(equalToConstant: 72)
+        height.priority = .defaultHigh
+        height.isActive = true
+        heightConstraint = height
+
+        registerForTraitChanges([
+            UITraitPreferredContentSizeCategory.self,
+            UITraitUserInterfaceStyle.self,
+        ]) { (self: Self, _) in
+            self.applyStyle()
+            self.updateMeasuredHeight()
+        }
+        applyStyle()
+        updateMeasuredHeight()
     }
 
     @available(*, unavailable)
-    required init?(coder: NSCoder) { fatalError("not decoded from a nib") }
+    required init?(coder: NSCoder) {
+        fatalError("not decoded from a nib")
+    }
 
-    func style(design: Design, typeSize: DynamicTypeSize) {
-        let uiFont = design.uiFont(.body, at: typeSize)
-        let ink = UIColor(design.ink.color)
-        let faint = UIColor(design.inkFaint.color)
+    private func applyStyle() {
+        let uiFont = design.uiFont(.body, traits: traitCollection)
+        let ink = design.ink.uiColor
+        let faint = design.inkFaint.uiColor
         fontMetric = uiFont
         inkColor = ink
-        mutedColor = UIColor(design.inkMuted.color)
-        fillColor = UIColor(design.sunken.color)
+        fillColor = design.sunken.uiColor
         plain = [.font: uiFont, .foregroundColor: ink]
         font = uiFont
         textColor = ink
-        tintColor = UIColor(design.accentColor)
+        tintColor = design.accent.uiColor
         typingAttributes = plain
         placeholderLabel.font = uiFont
         placeholderLabel.textColor = faint
     }
 
     func sync(
-        given: Given, chips: [Chip],
+        given: Given,
+        chips: [Chip],
         typed: @escaping @MainActor (AmuxAppCore.Words, UInt64) -> Void
     ) {
         currentGiven = given
@@ -682,18 +1038,27 @@ private final class CoreMessageTextView: UITextView, UITextViewDelegate {
         currentTyped = typed
         if coreField == nil {
             coreField = CoreField(
-                self, plain: plain,
+                self,
+                plain: plain,
                 piece: { [unowned self] file in
                     let label = currentChips.first(where: { $0.file == file })
                         .map { ChatWords.chip($0.view) } ?? "Attachment"
-                    return CoreFileAttachment(file: file, title: label, font: fontMetric, ink: inkColor, fill: fillColor)
+                    return CoreFileAttachment(
+                        file: file,
+                        title: label,
+                        font: fontMetric,
+                        ink: inkColor.resolvedColor(with: traitCollection),
+                        fill: fillColor.resolvedColor(with: traitCollection)
+                    )
                 },
                 given: { [unowned self] in currentGiven },
-                typed: { [unowned self] words, rev in currentTyped?(words, rev) })
+                typed: { [unowned self] words, rev in currentTyped?(words, rev) }
+            )
         } else {
             coreField?.level()
         }
         placeholderLabel.isHidden = textStorage.length > 0
+        updateMeasuredHeight()
     }
 
     func finish() { coreField?.finish() }
@@ -705,24 +1070,33 @@ private final class CoreMessageTextView: UITextView, UITextViewDelegate {
         let inset = textContainerInset
         let width = max(0, bounds.width - inset.left - inset.right)
         placeholderLabel.frame = CGRect(
-            x: inset.left, y: inset.top,
-            width: width, height: ceil(fontMetric.lineHeight))
+            x: inset.left,
+            y: inset.top,
+            width: width,
+            height: ceil(fontMetric.lineHeight)
+        )
+        updateMeasuredHeight()
     }
 
-    func height(forWidth width: CGFloat, lines: ClosedRange<Int>) -> CGFloat {
+    private func updateMeasuredHeight() {
         let lineHeight = ceil(fontMetric.lineHeight)
         let insets = textContainerInset.top + textContainerInset.bottom
         let minHeight = lineHeight * CGFloat(lines.lowerBound) + insets
         let maxHeight = lineHeight * CGFloat(lines.upperBound) + insets
-        let fit = sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height
+        let targetWidth = bounds.width > 0 ? bounds.width : 260
+        let fit = sizeThatFits(CGSize(width: targetWidth, height: .greatestFiniteMagnitude)).height
+        let clamped = min(max(fit, minHeight), maxHeight)
         isScrollEnabled = fit > maxHeight + 1
-        return min(max(fit, minHeight), maxHeight)
+        if let heightConstraint, abs(heightConstraint.constant - clamped) > 0.5 {
+            heightConstraint.constant = clamped
+        }
     }
 
     func textViewDidChange(_ textView: UITextView) {
         placeholderLabel.isHidden = textStorage.length > 0
         coreField?.edited()
-        invalidateIntrinsicContentSize()
+        accessibilityValue = text
+        updateMeasuredHeight()
     }
 
     func textViewDidBeginEditing(_ textView: UITextView) { focusChanged(true) }
@@ -751,8 +1125,11 @@ private final class CoreFileAttachment: NSTextAttachment, FilePiece {
             fill.setFill()
             UIBezierPath(roundedRect: rect, cornerRadius: height / 2).fill()
             let textRect = CGRect(
-                x: padX, y: (height - measured.height) / 2,
-                width: width - padX * 2, height: measured.height)
+                x: padX,
+                y: (height - measured.height) / 2,
+                width: width - padX * 2,
+                height: measured.height
+            )
             text.draw(in: textRect, withAttributes: attrs)
         }
         bounds = CGRect(x: 0, y: font.descender, width: width, height: height)
@@ -760,259 +1137,563 @@ private final class CoreFileAttachment: NSTextAttachment, FilePiece {
     }
 
     @available(*, unavailable)
-    required init?(coder: NSCoder) { fatalError("not decoded from a nib") }
+    required init?(coder: NSCoder) {
+        fatalError("not decoded from a nib")
+    }
 }
 
-// MARK: - Core folder picker sheet
+// MARK: - Core folder picker controller
 
-/// Choosing a new agent's folder from the core's `FoldersView`.
-private struct CoreFolderPicker: View {
-    @Environment(\.design) private var design
-    @Environment(\.dynamicTypeSize) private var type
-    @Environment(\.phone) private var phone
-    let folders: FoldersView
-    let profile: ByteKey
-    let device: String
-    @State private var screen: CGFloat?
-    @State private var searchText = ""
-    @State private var searchRev: UInt64?
-    @FocusState private var focused: Bool
+/// Choosing a new agent's folder from the core's `FoldersView`, pushed on the
+/// navigation stack.
+public final class CoreFolderPickerController: AmuxViewController {
+    private static let tileSize: CGFloat = 30
 
-    private var typed: Bool { !searchText.trimmingCharacters(in: .whitespaces).isEmpty }
-    private var walking: Bool { folders.inside != nil && !typed }
+    private let mirror: PhoneMirror
+    private let phone: PhoneDoing
+    private var device: String
 
-    var body: some View {
-        NavigationStack {
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 0) { listing }
-                    .padding(.bottom, Space.m)
-            }
-            .scrollIndicators(.hidden)
-            .scrollDismissesKeyboard(.interactively)
-            .background(Ground())
-            .safeAreaBar(edge: .bottom) { foot }
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { screen = $0 }
-            .toolbarTitleDisplayMode(.inline)
-            .toolbarRole(.editor)
-            .toolbar {
-                if folders.up.shown {
-                    ToolbarItem(placement: .topBarLeading) {
-                        BarButton(.chevronLeft, label: String(localized: "Back"), identifier: "new-agent.folder.up") {
-                            phone.press(folders.up)
-                        }
-                    }
-                    ToolbarSpacer(.fixed, placement: .topBarLeading)
-                }
-                ToolbarItem(placement: .topBarLeading) {
-                    BarTitle(title: title, screen: screen, buttons: folders.up.shown ? 2 : 1) { Text(verbatim: device) }
-                        .accessibilityElement(children: .combine)
-                        .accessibilityAddTraits(.isHeader)
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    BarButton(.x, label: String(localized: "Cancel"), identifier: "new-agent.folder.cancel") {
-                        phone.press(folders.close)
-                    }
-                }
-            }
+    private let scrollView = UIScrollView()
+    private let listStack = VStackView(spacing: 0)
+    private let bottomStack = VStackView(spacing: Space.s)
+    private let useButtonHost = VStackView(spacing: 0)
+    private let searchBar: SearchBarView
+    private let navTitleView: NavTitleView
+
+    private var lastFolders: FoldersView?
+    private var currentProfile: ByteKey?
+    private var searchRev: UInt64?
+    private var searchText = ""
+    private var searchFocused = false
+
+    public init(
+        mirror: PhoneMirror,
+        phone: PhoneDoing,
+        device: String,
+        design: Design = .app
+    ) {
+        self.mirror = mirror
+        self.phone = phone
+        self.device = device
+        self.searchBar = SearchBarView(
+            prompt: String(localized: "Search, or type a path"),
+            identifier: "new-agent.folder.search",
+            design: design
+        )
+        self.navTitleView = NavTitleView(title: String(localized: "Folder"), subtitle: device, design: design)
+        super.init(design: design)
+        navigationItem.largeTitleDisplayMode = .never
+        navigationItem.hidesBackButton = true
+        navigationItem.titleView = navTitleView
+        navTitleView.accessibilityTraits = [.header]
+    }
+
+    func updateDevice(_ device: String) {
+        guard self.device != device else { return }
+        self.device = device
+        setNeedsUpdateProperties()
+    }
+
+    public override func viewDidLoad() {
+        super.viewDidLoad()
+        let ground = GroundView(design: design)
+        view.addPinnedSubview(ground)
+
+        scrollView.translatesAutoresizingMaskIntoConstraints = false
+        scrollView.showsVerticalScrollIndicator = false
+        scrollView.keyboardDismissMode = .interactive
+        scrollView.alwaysBounceVertical = true
+        view.addPinnedSubview(scrollView)
+
+        scrollView.addSubview(listStack)
+        NSLayoutConstraint.activate([
+            listStack.topAnchor.constraint(equalTo: scrollView.contentLayoutGuide.topAnchor),
+            listStack.bottomAnchor.constraint(equalTo: scrollView.contentLayoutGuide.bottomAnchor, constant: -Space.m),
+            listStack.leadingAnchor.constraint(equalTo: scrollView.contentLayoutGuide.leadingAnchor),
+            listStack.trailingAnchor.constraint(equalTo: scrollView.contentLayoutGuide.trailingAnchor),
+            listStack.widthAnchor.constraint(equalTo: scrollView.frameLayoutGuide.widthAnchor),
+        ])
+
+        searchBar.onTextChanged = { [weak self] text in
+            guard let self else { return }
+            self.searchText = text
+            self.sendSearchTyped(text)
+            self.updateSearchingState()
         }
-        .tint(design.accentColor)
-        .onChange(of: folders.words.rev, initial: true) { _, now in
-            guard now != searchRev else { return }
-            searchRev = now
+        searchBar.onFocusChanged = { [weak self] focused in
+            guard let self else { return }
+            self.searchFocused = focused
+            self.updateSearchingState()
+        }
+        searchBar.onSubmit = { [weak self] in
+            guard let self, let folders = self.lastFolders else { return }
+            self.phone.press(folders.enter)
+        }
+        searchBar.onClose = { [weak self] in
+            guard let self else { return }
+            self.searchText = ""
+            self.searchFocused = false
+            self.sendSearchTyped("")
+            self.updateSearchingState()
+        }
+
+        bottomStack.addArrangedSubview(useButtonHost)
+        bottomStack.addArrangedSubview(searchBar)
+        view.addSubview(bottomStack)
+        NSLayoutConstraint.activate([
+            bottomStack.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            bottomStack.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            bottomStack.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor),
+        ])
+
+        view.isAccessibilityElement = false
+        setNeedsUpdateProperties()
+    }
+
+    public override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        let inset = bottomStack.bounds.height + Space.s
+        if scrollView.contentInset.bottom != inset {
+            scrollView.contentInset.bottom = inset
+            scrollView.verticalScrollIndicatorInsets.bottom = inset
+        }
+    }
+
+    public override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        if (isMovingFromParent || navigationController?.isBeingDismissed == true),
+           let folders = mirror.shared.pages.newAgent?.folders
+        {
+            phone.press(folders.close)
+        }
+    }
+
+    public override func applyAppearance() {
+        super.applyAppearance()
+        if isViewLoaded, let lastFolders {
+            render(lastFolders)
+        }
+    }
+
+    public override func updateProperties() {
+        super.updateProperties()
+        guard let page = mirror.shared.pages.newAgent, let folders = page.folders else {
+            return
+        }
+        currentProfile = page.profile
+        if folders.words.rev != searchRev {
+            searchRev = folders.words.rev
             searchText = folders.words.words.text
+            searchBar.setSearching(searchFocused || isTyped, text: searchText)
         }
-        .onChange(of: searchText) { _, now in
-            guard let searchRev, now != folders.words.words.text else { return }
-            phone.act(fieldTyped(
-                field: .newAgentFolder(profile),
-                words: AmuxAppCore.Words(text: now, files: []),
-                rev: searchRev))
-        }
-        .accessibilityElement(children: .contain)
-        .reported("new-agent.folder", value: folders.inside?.path ?? searchText)
+        guard folders != lastFolders else { return }
+        lastFolders = folders
+        render(folders)
     }
 
-    private var title: String {
-        guard walking, let inside = folders.inside else { return String(localized: "Folder") }
-        return inside.name == "~" ? FolderWords.home : inside.name
+    private var isTyped: Bool {
+        !searchText.trimmingCharacters(in: .whitespaces).isEmpty
     }
 
-    @ViewBuilder
-    private var listing: some View {
-        let allEmpty = folders.groups.allSatisfy { $0.rows.isEmpty }
-        if let problem = folders.problem {
-            FilesProblemNote(problem: problem, device: device, folder: true)
-            if folders.askAgain.shown {
-                Button { phone.press(folders.askAgain) } label: {
-                    ActionLabel(String(localized: "Try Again"), kind: .outline)
-                }
-                .buttonStyle(.amuxControl)
-                .padding(.horizontal, design.metrics.gutter)
-                .padding(.top, Space.s)
+    private func updateSearchingState() {
+        searchBar.setSearching(searchFocused || isTyped)
+    }
+
+    private func sendSearchTyped(_ text: String) {
+        guard let profile = currentProfile, let rev = searchRev else { return }
+        guard text != lastFolders?.words.words.text else { return }
+        phone.act(fieldTyped(
+            field: .newAgentFolder(profile),
+            words: AmuxAppCore.Words(text: text, files: []),
+            rev: rev
+        ))
+    }
+
+    private func render(_ folders: FoldersView) {
+        let walking = folders.inside != nil && !isTyped
+        let title: String
+        if walking, let inside = folders.inside {
+            title = inside.name == "~" ? FolderWords.home : inside.name
+        } else {
+            title = String(localized: "Folder")
+        }
+        navTitleView.update(title: title, subtitle: device)
+
+        if folders.up.shown {
+            navigationItem.leftBarButtonItem = makeNavIconButton(
+                icon: .chevronLeft,
+                identifier: "new-agent.folder.up",
+                label: String(localized: "Back"),
+                design: design
+            ) { [weak self] in
+                self?.phone.press(folders.up)
             }
         } else {
-            ForEach(Array(folders.groups.enumerated()), id: \.offset) { _, group in
-                if !group.rows.isEmpty {
-                    if let heading = groupHeading(group.of) { ListHeading(title: heading) }
-                    rows(group.rows, browsed: group.of == .inside || FolderWords.isPath(searchText))
+            navigationItem.leftBarButtonItem = nil
+        }
+        navigationItem.rightBarButtonItem = makeNavIconButton(
+            icon: .x,
+            identifier: "new-agent.folder.cancel",
+            label: String(localized: "Cancel"),
+            design: design
+        ) { [weak self] in
+            self?.phone.press(folders.close)
+        }
+
+        let reportValue = folders.inside?.path ?? searchText
+        view.accessibilityIdentifier = "new-agent.folder"
+        view.accessibilityValue = reportValue
+        view.setAmuxReport("new-agent.folder", value: reportValue)
+
+        // Rebuild listing
+        for subview in listStack.arrangedSubviews {
+            listStack.removeArrangedSubview(subview)
+            subview.removeFromSuperview()
+        }
+        let allEmpty = folders.groups.allSatisfy { $0.rows.isEmpty }
+        if let problem = folders.problem {
+            listStack.addArrangedSubview(makeProblemNote(problem))
+            if folders.askAgain.shown {
+                let retry = ActionButton(
+                    String(localized: "Try Again"),
+                    kind: .outline,
+                    fill: false,
+                    identifier: "new-agent.folder.retry",
+                    accessibilityLabel: String(localized: "Try Again"),
+                    design: design
+                ) { [weak self] in
+                    self?.phone.press(folders.askAgain)
+                }
+                listStack.addArrangedSubview(
+                    HStackView(
+                        spacing: 0,
+                        alignment: .leading,
+                        insets: UIEdgeInsets(top: Space.s, left: design.metrics.gutter, bottom: 0, right: design.metrics.gutter),
+                        arrangedSubviews: [retry, UIView()]
+                    )
+                )
+            }
+        } else {
+            for group in folders.groups where !group.rows.isEmpty {
+                if let heading = groupHeading(group.of, inside: folders.inside) {
+                    listStack.addArrangedSubview(ListHeadingView(title: heading, design: design))
+                }
+                let browsed = group.of == .inside || FolderWords.isPath(searchText)
+                for (index, row) in group.rows.enumerated() {
+                    if index > 0 {
+                        listStack.addArrangedSubview(makeRowRule(leading: design.metrics.gutter + Self.tileSize + 14))
+                    }
+                    listStack.addArrangedSubview(
+                        FolderPickerRowView(row: row, browsed: browsed, phone: phone, design: design)
+                    )
                 }
             }
             if folders.loading {
-                FilesLoading()
+                listStack.addArrangedSubview(makeLoadingRow())
             } else if let missing = folders.missing {
-                note(FolderWords.missing(missing, on: device)).identified("new-agent.folder.none")
-            } else if allEmpty, typed || walking {
-                note(walking || FolderWords.isPath(searchText) ? FolderWords.noFolders : FolderWords.unmatched)
-                    .identified("new-agent.folder.none")
+                let note = makeNote(FolderWords.missing(missing, on: device))
+                note.accessibilityIdentifier = "new-agent.folder.none"
+                listStack.addArrangedSubview(note)
+            } else if allEmpty, isTyped || walking {
+                let text = walking || FolderWords.isPath(searchText) ? FolderWords.noFolders : FolderWords.unmatched
+                let note = makeNote(text)
+                note.accessibilityIdentifier = "new-agent.folder.none"
+                listStack.addArrangedSubview(note)
             }
         }
+
         if folders.browse.shown {
-            Button { phone.press(folders.browse) } label: {
-                HStack(spacing: 14) {
-                    Icon(.folder, size: 20, fixed: true)
-                        .foregroundStyle(design.inkMuted.color)
-                        .frame(width: CoreFolderRow.tile)
-                    Text(verbatim: FilesWords.browse(device))
-                        .designFont(.body, design)
-                        .foregroundStyle(design.ink.color)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    Icon(.chevronRight, size: 14).foregroundStyle(design.inkFaint.color)
-                }
-                .padding(.horizontal, design.metrics.gutter)
-                .frame(minHeight: 56)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.amuxPush)
-            .disabled(folders.browse.ready == nil)
-            .padding(.top, allEmpty ? 0 : 14)
-            .identified("new-agent.folder.browse", label: FilesWords.browse(device))
+            listStack.addArrangedSubview(makeBrowseRow(folders.browse, topInset: allEmpty ? 0 : 14))
         }
+
+        // Rebuild bottom Use button
+        for subview in useButtonHost.arrangedSubviews {
+            useButtonHost.removeArrangedSubview(subview)
+            subview.removeFromSuperview()
+        }
+        if let taken = folders.take {
+            let folderLabel = taken.folder.plainName == "~" ? FolderWords.home : taken.folder.plainName
+            let words = FilesWords.use(folderLabel)
+            let useBtn = ActionButton(
+                words,
+                kind: .primary,
+                fill: true,
+                identifier: "new-agent.folder.use",
+                accessibilityLabel: words,
+                design: design
+            ) { [weak self] in
+                self?.phone.press(taken.take)
+            }
+            useBtn.setEnabled(taken.take.ready != nil)
+            useButtonHost.addArrangedSubview(
+                VStackView(
+                    spacing: 0,
+                    insets: UIEdgeInsets(top: 0, left: design.metrics.gutter, bottom: 0, right: design.metrics.gutter),
+                    arrangedSubviews: [useBtn]
+                )
+            )
+        }
+        view.setNeedsLayout()
     }
 
-    private func groupHeading(_ of: FolderGroupOf) -> String? {
+    private func groupHeading(_ of: FolderGroupOf, inside: FileCrumb?) -> String? {
         switch of {
         case .kept: FolderWords.repositories
         case .lately, .latelyEverywhere: FolderWords.recent
         case .found: FolderWords.used(on: device)
         case .inside:
-            FolderWords.isPath(searchText) ? folders.inside.map { FolderWords.inside($0.name) } : nil
+            FolderWords.isPath(searchText) ? inside.map { FolderWords.inside($0.name) } : nil
         }
     }
 
-    private func note(_ words: String) -> some View {
-        Text(verbatim: words)
-            .designFont(.body, design)
-            .foregroundStyle(design.inkMuted.color)
-            .fixedSize(horizontal: false, vertical: true)
-            .padding(.horizontal, design.metrics.gutter)
-            .padding(.vertical, 13)
+    private func makeProblemNote(_ problem: FilesProblem) -> UIView {
+        let words = FilesWords.problem(problem, on: device, folder: true)
+        let titleLabel = AmuxLabel(words, role: .bodyEmphasis, ink: design.ink, design: design)
+        var views: [UIView] = [titleLabel]
+        if let detail = FilesWords.detail(problem) {
+            views.append(AmuxLabel(detail, role: .body, ink: design.inkMuted, design: design))
+        }
+        let stack = VStackView(
+            spacing: 6,
+            insets: UIEdgeInsets(top: Space.m, left: design.metrics.gutter, bottom: 0, right: design.metrics.gutter),
+            arrangedSubviews: views
+        )
+        stack.isAccessibilityElement = true
+        stack.accessibilityIdentifier = "files.problem"
+        stack.accessibilityLabel = words
+        return stack
     }
 
-    private func rows(_ rows: [PlaceRow], browsed: Bool) -> some View {
-        ForEach(Array(rows.enumerated()), id: \.element.folder.path) { index, row in
-            if index > 0 { RowRule(leading: design.metrics.gutter + CoreFolderRow.tile + 14) }
-            HStack(spacing: 0) {
-                Button { phone.press(row.press) } label: {
-                    CoreFolderRow(folder: row.folder, browsed: browsed)
-                }
-                .buttonStyle(.amuxPush)
-                .disabled(row.press.ready == nil)
-                .contextMenu {
-                    if row.letGo.shown {
-                        Button { phone.press(row.letGo) } label: {
-                            Label("Remove from Repositories", icon: .pinOff)
-                        }
-                        .identified("new-agent.unpin", label: "Remove from Repositories")
-                    }
-                    if row.keep.shown {
-                        Button { phone.press(row.keep) } label: {
-                            Label("Keep in Repositories", icon: .pin)
-                        }
-                    }
-                    if row.remove.shown {
-                        Button { phone.press(row.remove) } label: {
-                            Label("Remove from Recent", icon: .x)
-                        }
-                        .identified("new-agent.remove", label: "Remove from Recent")
-                    }
-                }
-                .identified("new-agent.folder.row", label: row.folder.path, value: row.folder.takes ? "takes" : "opens")
-                if browsed, row.lookIn.shown {
-                    Button { phone.press(row.lookIn) } label: {
-                        Icon(.chevronRight, size: 14)
-                            .foregroundStyle(design.inkFaint.color)
-                            .padding(.trailing, design.metrics.gutter)
-                            .frame(minWidth: 52, minHeight: 48, alignment: .trailing)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.amuxControl)
-                    .disabled(row.lookIn.ready == nil)
-                    .accessibilityLabel(String(localized: "Look in \(row.folder.plainName)"))
-                    .identified("new-agent.folder.open", label: row.folder.path)
-                }
-            }
-        }
+    private func makeLoadingRow() -> UIView {
+        let mark = StateMarkView(state: .working, design: design)
+        let label = AmuxLabel(FilesWords.loading, role: .body, ink: design.inkMuted, design: design)
+        let row = HStackView(
+            spacing: 10,
+            alignment: .center,
+            insets: UIEdgeInsets(top: 13, left: design.metrics.gutter, bottom: 13, right: design.metrics.gutter),
+            arrangedSubviews: [mark, label, UIView()]
+        )
+        row.isAccessibilityElement = true
+        row.accessibilityIdentifier = "files.loading"
+        row.accessibilityLabel = FilesWords.loading
+        return row
     }
 
-    private var foot: some View {
-        VStack(spacing: Space.s) {
-            if let taken = folders.take {
-                let words = FilesWords.use(taken.folder.plainName == "~" ? FolderWords.home : taken.folder.plainName)
-                Button { phone.press(taken.take) } label: { ActionLabel(words, kind: .primary, fill: true) }
-                    .buttonStyle(.amuxControl)
-                    .disabled(taken.take.ready == nil)
-                    .padding(.horizontal, design.metrics.gutter)
-                    .identified("new-agent.folder.use", label: words)
-            }
-            SearchBar(
-                prompt: String(localized: "Search, or type a path"), words: $searchText, focused: $focused,
-                searching: focused || typed, identifier: "new-agent.folder.search",
-                submit: { phone.press(folders.enter) }
-            ) {
-                searchText = ""
-                focused = false
-            }
+    private func makeNote(_ words: String) -> UIView {
+        let label = AmuxLabel(words, role: .body, ink: design.inkMuted, design: design)
+        let wrap = VStackView(
+            spacing: 0,
+            insets: UIEdgeInsets(top: 13, left: design.metrics.gutter, bottom: 13, right: design.metrics.gutter),
+            arrangedSubviews: [label]
+        )
+        wrap.isAccessibilityElement = true
+        wrap.accessibilityLabel = words
+        return wrap
+    }
+
+    private func makeBrowseRow(_ offer: AmuxAppCore.Offer, topInset: CGFloat) -> UIView {
+        let labelText = FilesWords.browse(device)
+        let iconSlot = UIView()
+        iconSlot.translatesAutoresizingMaskIntoConstraints = false
+        iconSlot.constrainSize(width: Self.tileSize)
+        let icon = AmuxIconView(.folder, size: 20, fixed: true, tint: design.inkMuted.uiColor)
+        iconSlot.addSubview(icon)
+        icon.center(in: iconSlot)
+
+        let titleLabel = AmuxLabel(labelText, role: .body, ink: design.ink, design: design)
+        let chevron = AmuxIconView(.chevronRight, size: 14, tint: design.inkFaint.uiColor)
+        let inner = HStackView(
+            spacing: 14,
+            alignment: .center,
+            insets: UIEdgeInsets(top: 0, left: design.metrics.gutter, bottom: 0, right: design.metrics.gutter),
+            arrangedSubviews: [iconSlot, titleLabel, chevron]
+        )
+        inner.constrainMinSize(height: 56)
+
+        let button = AmuxButton(
+            identifier: "new-agent.folder.browse",
+            label: labelText,
+            style: .push,
+            design: design,
+            content: inner
+        )
+        button.isEnabled = offer.ready != nil
+        button.onTap(owner: self) { vc in
+            vc.phone.press(offer)
         }
+        return VStackView(
+            spacing: 0,
+            insets: UIEdgeInsets(top: topInset, left: 0, bottom: 0, right: 0),
+            arrangedSubviews: [button]
+        )
+    }
+
+    private func makeRowRule(leading: CGFloat) -> UIView {
+        let wrap = UIView()
+        wrap.translatesAutoresizingMaskIntoConstraints = false
+        let hairline = HairlineView(axis: .horizontal, design: design)
+        wrap.addSubview(hairline)
+        NSLayoutConstraint.activate([
+            hairline.leadingAnchor.constraint(equalTo: wrap.leadingAnchor, constant: leading),
+            hairline.trailingAnchor.constraint(equalTo: wrap.trailingAnchor),
+            hairline.topAnchor.constraint(equalTo: wrap.topAnchor),
+            hairline.bottomAnchor.constraint(equalTo: wrap.bottomAnchor),
+        ])
+        return wrap
     }
 }
 
-private struct CoreFolderRow: View {
-    @Environment(\.design) private var design
-    @Environment(\.dynamicTypeSize) private var type
-    let folder: FolderChoice
-    let browsed: Bool
+private final class FolderPickerRowView: AmuxView, UIContextMenuInteractionDelegate {
+    private static let tileSize: CGFloat = 30
 
-    static let tile: CGFloat = 30
+    private let row: PlaceRow
+    private let phone: PhoneDoing
 
-    var body: some View {
-        HStack(spacing: 14) {
-            Group {
-                if browsed, folder.mark == nil {
-                    Icon(.folder, size: 20, fixed: true).foregroundStyle(design.inkMuted.color)
-                } else {
-                    RepositoryTileView(repository: folder.mark, size: browsed ? 22 : Self.tile)
-                }
-            }
-            .frame(width: Self.tile)
-            VStack(alignment: .leading, spacing: 1) {
-                LitText(folder.name, .body)
-                    .lineLimit(type.isAccessibilitySize ? 3 : 1)
-                    .truncationMode(.middle)
-                if !browsed {
-                    Text(verbatim: folder.shown)
-                        .designFont(.caption, design)
-                        .foregroundStyle(design.inkMuted.color)
-                        .lineLimit(type.isAccessibilitySize ? 3 : 1)
-                        .truncationMode(.head)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
+    init(row: PlaceRow, browsed: Bool, phone: PhoneDoing, design: Design = .app) {
+        self.row = row
+        self.phone = phone
+        super.init(design: design)
+        translatesAutoresizingMaskIntoConstraints = false
+
+        let folder = row.folder
+        let accessible = traitCollection.preferredContentSizeCategory.isAccessibilityCategory
+
+        let tileSlot = UIView()
+        tileSlot.translatesAutoresizingMaskIntoConstraints = false
+        tileSlot.constrainSize(width: Self.tileSize)
+        let badge: UIView
+        if browsed, folder.mark == nil {
+            badge = AmuxIconView(.folder, size: 20, fixed: true, tint: design.inkMuted.uiColor)
+        } else {
+            badge = RepositoryTileUIView(
+                repository: folder.mark,
+                size: browsed ? 22 : Self.tileSize,
+                design: design
+            )
         }
-        .padding(.leading, design.metrics.gutter)
-        .padding(.trailing, browsed ? 0 : design.metrics.gutter)
-        .padding(.vertical, 6)
-        .frame(maxWidth: .infinity, minHeight: browsed ? 48 : 56, alignment: .leading)
-        .contentShape(Rectangle())
-        .accessibilityElement(children: .combine)
+        tileSlot.addSubview(badge)
+        badge.center(in: tileSlot)
+
+        let nameLabel = UILabel()
+        nameLabel.translatesAutoresizingMaskIntoConstraints = false
+        nameLabel.attributedText = LitText.attributed(folder.name, role: .body, design: design, traits: traitCollection)
+        nameLabel.numberOfLines = accessible ? 3 : 1
+        nameLabel.lineBreakMode = .byTruncatingMiddle
+
+        var textViews: [UIView] = [nameLabel]
+        if !browsed {
+            let pathLabel = AmuxLabel(
+                folder.shown,
+                role: .caption,
+                ink: design.inkMuted,
+                lines: accessible ? 3 : 1,
+                design: design
+            )
+            pathLabel.lineBreakMode = .byTruncatingHead
+            textViews.append(pathLabel)
+        }
+        let textStack = VStackView(spacing: 1, arrangedSubviews: textViews)
+
+        let content = HStackView(
+            spacing: 14,
+            alignment: .center,
+            insets: UIEdgeInsets(
+                top: 6,
+                left: design.metrics.gutter,
+                bottom: 6,
+                right: browsed ? 0 : design.metrics.gutter
+            ),
+            arrangedSubviews: [tileSlot, textStack]
+        )
+        content.constrainMinSize(height: browsed ? 48 : 56)
+
+        let mainButton = AmuxButton(
+            identifier: "new-agent.folder.row",
+            label: folder.path,
+            style: .push,
+            design: design,
+            content: content
+        )
+        mainButton.isEnabled = row.press.ready != nil
+        mainButton.accessibilityValue = folder.takes ? "takes" : "opens"
+        mainButton.onTap(owner: self) { view in
+            view.phone.press(view.row.press)
+        }
+        if row.letGo.shown || row.keep.shown || row.remove.shown {
+            mainButton.addInteraction(UIContextMenuInteraction(delegate: self))
+        }
+
+        var rowViews: [UIView] = [mainButton]
+        if browsed, row.lookIn.shown {
+            let chevron = AmuxIconView(.chevronRight, size: 14, tint: design.inkFaint.uiColor)
+            let chevronWrap = HStackView(
+                spacing: 0,
+                alignment: .center,
+                insets: UIEdgeInsets(top: 0, left: 14, bottom: 0, right: design.metrics.gutter),
+                arrangedSubviews: [UIView(), chevron]
+            )
+            let lookInButton = AmuxButton(
+                identifier: "new-agent.folder.open",
+                label: String(localized: "Look in \(folder.plainName)"),
+                style: .control,
+                design: design,
+                content: chevronWrap
+            )
+            lookInButton.constrainMinSize(width: 52, height: 48)
+            lookInButton.setContentHuggingPriority(.required, for: .horizontal)
+            lookInButton.isEnabled = row.lookIn.ready != nil
+            lookInButton.accessibilityValue = folder.path
+            lookInButton.onTap(owner: self) { view in
+                view.phone.press(view.row.lookIn)
+            }
+            rowViews.append(lookInButton)
+        }
+
+        let outer = HStackView(spacing: 0, alignment: .fill, arrangedSubviews: rowViews)
+        addPinnedSubview(outer)
+    }
+
+    func contextMenuInteraction(
+        _ interaction: UIContextMenuInteraction,
+        configurationForMenuAtLocation location: CGPoint
+    ) -> UIContextMenuConfiguration? {
+        UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { [weak self] _ in
+            guard let self else { return nil }
+            var actions: [UIAction] = []
+            if self.row.letGo.shown {
+                let action = UIAction(
+                    title: String(localized: "Remove from Repositories"),
+                    image: AmuxIcon.pinOff.uiImage(size: 16)
+                ) { [weak self] _ in
+                    guard let self else { return }
+                    self.phone.press(self.row.letGo)
+                }
+                action.accessibilityIdentifier = "new-agent.unpin"
+                actions.append(action)
+            }
+            if self.row.keep.shown {
+                actions.append(
+                    UIAction(
+                        title: String(localized: "Keep in Repositories"),
+                        image: AmuxIcon.pin.uiImage(size: 16)
+                    ) { [weak self] _ in
+                        guard let self else { return }
+                        self.phone.press(self.row.keep)
+                    }
+                )
+            }
+            if self.row.remove.shown {
+                let action = UIAction(
+                    title: String(localized: "Remove from Recent"),
+                    image: AmuxIcon.x.uiImage(size: 16)
+                ) { [weak self] _ in
+                    guard let self else { return }
+                    self.phone.press(self.row.remove)
+                }
+                action.accessibilityIdentifier = "new-agent.remove"
+                actions.append(action)
+            }
+            return UIMenu(children: actions)
+        }
     }
 }

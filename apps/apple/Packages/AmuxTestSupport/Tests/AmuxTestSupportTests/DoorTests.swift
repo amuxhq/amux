@@ -1,7 +1,7 @@
 import AmuxCore
 import AmuxDesign
 import AmuxFeatures
-import SwiftUI
+import UIKit
 import XCTest
 
 @testable import AmuxTestSupport
@@ -182,8 +182,9 @@ final class DoorTests: XCTestCase {
 
     /// A door request names a type size in words.
     func testTypeSizesAreDoorNames() throws {
-        XCTAssertEqual(DynamicTypeSize(doorName: "large"), .large)
-        XCTAssertEqual(DynamicTypeSize(doorName: "accessibility5"), .accessibility5)
-        XCTAssertNil(DynamicTypeSize(doorName: "enormous"))
+        XCTAssertEqual(UIContentSizeCategory(doorName: "large"), .large)
+        XCTAssertEqual(UIContentSizeCategory(doorName: "accessibility5"), .accessibilityExtraExtraExtraLarge)
+        XCTAssertEqual(UIContentSizeCategory.accessibilityExtraExtraExtraLarge.doorName, "accessibility5")
+        XCTAssertNil(UIContentSizeCategory(doorName: "enormous"))
     }
 }

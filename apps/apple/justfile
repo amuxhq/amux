@@ -33,8 +33,8 @@ default:
 tools:
     {{bounded}} 900 cargo build --locked -p ios-tools -p testnet -p qualification -p amux -p provider-fakes --bins
 
-# The rules the screens package is written to: SwiftUI only outside a
-# registered leaf, no platform conditionals, no spinners; no test waiting a
+# The rules the apps are written to: no SwiftUI anywhere, no spinners or
+# table views in the iPhone screens; no test waiting a
 # counted number of yields; the strings' house rules. Pure text, so they run
 # before anything is compiled and say which line is wrong. Then the generated
 # Swift mirror against the Rust it mirrors (ios-tools' unit tests). All Buck2

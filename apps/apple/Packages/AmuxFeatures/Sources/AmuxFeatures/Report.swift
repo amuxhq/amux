@@ -3,170 +3,130 @@ import AmuxDesign
 import AmuxMirror
 import AmuxValues
 import AmuxWords
-import SwiftUI
+import UIKit
 
-/// The offer to report what is on screen, after the system has taken a
-/// screenshot of it.
-///
-/// One tap either way. Taking it opens the report on the frame that was frozen
-/// when the offer appeared; anywhere else on the screen puts the offer away
-/// and lets go of the capture, so an accidental screenshot costs nothing.
-public struct ReportPrompt: View {
-    @Environment(\.design) private var design
-    private let take: @MainActor () -> Void
+/// The report overlay over any active stack or sheet: either the floating
+/// screenshot prompt (`report.prompt`) or the full-screen frozen-frame
+/// annotation and note form (`report.screen`).
+public final class ReportOverlayView: AmuxView {
+    private let phone: PhoneDoing
+    private var currentReport: ReportView?
 
-    public init(take: @escaping @MainActor () -> Void) {
-        self.take = take
-    }
+    private let offeredContainer = UIView()
+    private let dismissCatcher = UIControl()
+    private let promptButton: AmuxButton
+    private let reportScreen: ReportScreen
 
-    public var body: some View {
-        Button(action: take) {
-            HStack(spacing: 9) {
-                Icon(.bug, size: 18)
-                    .foregroundStyle(design.inkMuted.color)
-                Text("Report")
-                    .designFont(.detail, design)
-                    .foregroundStyle(design.ink.color)
-            }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 11)
-            .frosted(Capsule(), wash: 0.88, as: .glass)
-            .thumbTarget(y: 2)
+    private var offeredTake: AmuxAppCore.Offer = .hidden
+    private var offeredDismiss: AmuxAppCore.Offer = .hidden
+
+    public init(phone: PhoneDoing, design: Design = .app) {
+        self.phone = phone
+
+        let promptFrost = FrostedView(finish: .glass, wash: 0.88, capsule: true, design: design)
+        let bugIcon = AmuxIconView(.bug, size: 18, tint: design.inkMuted.uiColor)
+        let promptLabel = AmuxLabel(String(localized: "Report"), role: .detail, ink: design.ink, design: design)
+        let promptContent = HStackView(
+            spacing: 9,
+            alignment: .center,
+            insets: UIEdgeInsets(top: 11, left: 14, bottom: 11, right: 14),
+            arrangedSubviews: [bugIcon, promptLabel]
+        )
+        promptFrost.contentView.addPinnedSubview(promptContent)
+        self.promptButton = AmuxButton(
+            identifier: "report.prompt",
+            label: String(localized: "Report"),
+            style: .control,
+            design: design,
+            content: promptFrost
+        )
+        self.reportScreen = ReportScreen(phone: phone, design: design)
+
+        super.init(design: design)
+        translatesAutoresizingMaskIntoConstraints = false
+        backgroundColor = .clear
+        isHidden = true
+        isAccessibilityElement = false
+
+        offeredContainer.translatesAutoresizingMaskIntoConstraints = false
+        offeredContainer.isHidden = true
+        offeredContainer.isAccessibilityElement = false
+        addPinnedSubview(offeredContainer)
+
+        dismissCatcher.translatesAutoresizingMaskIntoConstraints = false
+        dismissCatcher.backgroundColor = .clear
+        dismissCatcher.isAccessibilityElement = false
+        dismissCatcher.addAction(UIAction { [weak self] _ in
+            guard let self else { return }
+            self.phone.press(self.offeredDismiss)
+        }, for: .touchUpInside)
+        offeredContainer.addPinnedSubview(dismissCatcher)
+
+        promptButton.onTap(owner: self) { overlay in
+            overlay.phone.press(overlay.offeredTake)
         }
-        .buttonStyle(.plain)
-        .identified("report.prompt", label: "Report")
-        .reclaimingThumbTarget(y: 2)
-    }
-}
+        offeredContainer.addSubview(promptButton)
+        NSLayoutConstraint.activate([
+            // Leave room near the corner for a system screenshot thumbnail,
+            // and sit above the composer and the tab bar.
+            promptButton.leadingAnchor.constraint(equalTo: offeredContainer.leadingAnchor, constant: 101),
+            promptButton.bottomAnchor.constraint(
+                equalTo: offeredContainer.safeAreaLayoutGuide.bottomAnchor, constant: -108),
+        ])
 
-/// The offer over the app's content, retained while system UI covers the app.
-///
-/// Written as a modifier so every surface that can be photographed carries it
-/// the same way: the shell puts it over the whole app, and a capture of the
-/// screenshot state puts it over the one screen being photographed.
-public struct ReportOffer: ViewModifier {
-    private let offering: Bool
-    private let take: @MainActor () -> Void
-    private let dismiss: @MainActor () -> Void
-
-    public init(
-        offering: Bool,
-        take: @escaping @MainActor () -> Void,
-        dismiss: @escaping @MainActor () -> Void
-    ) {
-        self.offering = offering
-        self.take = take
-        self.dismiss = dismiss
+        reportScreen.isHidden = true
+        addPinnedSubview(reportScreen)
     }
 
-    public func body(content: Content) -> some View {
-        content.overlay {
-            if offering {
-                // One layer, in order: anywhere-else first so the prompt sits
-                // on top of it and stays pressable. Two `overlay` calls would
-                // not do — the later one is always the higher one, whatever
-                // either says about its depth.
-                ZStack(alignment: .bottomLeading) {
-                    // Anywhere else is no. The catcher exists only while the
-                    // offer does, so nothing it does can swallow a press meant
-                    // for the screen underneath at any other time.
-                    Color.clear
-                        .contentShape(Rectangle())
-                        .onTapGesture(perform: dismiss)
-                        .accessibilityHidden(true)
-                    ReportPrompt(take: take)
-                        // Leave room near the corner for a system thumbnail.
-                        // This is only a layout inset: iOS does not expose its
-                        // preview's geometry and can cover the whole app.
-                        .padding(.leading, 101)
-                        // Above the composer and the tab bar, both of which
-                        // live against the bottom of whatever screen has them.
-                        .padding(.bottom, 108)
-                }
-                .transition(.opacity)
-            }
+    public func update(report: ReportView?) {
+        let wasVisible = currentReport != nil
+        let previous = currentReport
+        currentReport = report
+
+        guard let report else {
+            offeredTake = .hidden
+            offeredDismiss = .hidden
+            offeredContainer.isHidden = true
+            reportScreen.update(open: nil)
+            reportScreen.isHidden = true
+            isHidden = true
+            return
         }
-    }
-}
 
-extension View {
-    /// Offers to report this screen, when something has just been frozen.
-    public func reportOffer(
-        _ offering: Bool,
-        take: @escaping @MainActor () -> Void,
-        dismiss: @escaping @MainActor () -> Void
-    ) -> some View {
-        modifier(ReportOffer(offering: offering, take: take, dismiss: dismiss))
-    }
-}
-
-/// The surfaces stacked on screen, so the offer and the report are drawn on
-/// the one at the top.
-///
-/// A sheet is a layer of its own: anything drawn over the app underneath it
-/// stays underneath it. A screenshot taken with Settings, New Agent or a
-/// chat's overview raised has to offer the report over that sheet, and
-/// Report a Problem, pressed in Settings, has to open over Settings. So the
-/// app hands the drawing down, every surface that can be on top carries
-/// `surface()`, and each surface registers as it appears. The last to
-/// appear and not yet gone is the top one, and only it draws.
-@MainActor
-@Observable
-public final class ReportLayers {
-    @ObservationIgnored let draw: @MainActor () -> AnyView
-    private var stack: [UUID] = []
-
-    public init(@ViewBuilder draw: @escaping @MainActor () -> some View) {
-        self.draw = { AnyView(draw()) }
-    }
-
-    func enter(_ layer: UUID) {
-        stack.removeAll { $0 == layer }
-        stack.append(layer)
-    }
-
-    func leave(_ layer: UUID) {
-        stack.removeAll { $0 == layer }
-    }
-
-    func isTop(_ layer: UUID) -> Bool {
-        stack.last == layer
-    }
-}
-
-extension EnvironmentValues {
-    @Entry public var reportLayers: ReportLayers? = nil
-}
-
-/// The report on screen: the floating offer after a screenshot, or the full
-/// report form with the frozen frame, whatever has been drawn on it, one note
-/// about the whole thing, and Send.
-public struct ReportScreen: View {
-    @Environment(\.phone) private var phone
-    private let report: ReportView
-
-    public init(report: ReportView) {
-        self.report = report
-    }
-
-    public var body: some View {
+        isHidden = false
         switch report {
         case .offered(let take, let no):
-            ZStack(alignment: .bottomLeading) {
-                Color.clear
-                    .contentShape(Rectangle())
-                    .onTapGesture { phone.press(no) }
-                    .accessibilityHidden(true)
-                ReportPrompt { phone.press(take) }
-                    .padding(.leading, 101)
-                    .padding(.bottom, 108)
+            offeredTake = take
+            offeredDismiss = no
+            reportScreen.update(open: nil)
+            reportScreen.isHidden = true
+            let entering = offeredContainer.isHidden
+            offeredContainer.isHidden = false
+            if entering || !wasVisible {
+                offeredContainer.alpha = 0
+                Motion.animateStandard { self.offeredContainer.alpha = 1 }
             }
-            .transition(.opacity)
         case .open(let open):
-            OpenReportScreen(report: open)
+            offeredTake = .hidden
+            offeredDismiss = .hidden
+            offeredContainer.isHidden = true
+            let entering = reportScreen.isHidden
+            reportScreen.isHidden = false
+            reportScreen.update(open: open)
+            if entering, previous == nil {
+                reportScreen.alpha = 0
+                Motion.animateStandard { self.reportScreen.alpha = 1 }
+            }
         }
     }
+
+    public override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        guard !isHidden, currentReport != nil else { return nil }
+        return super.hitTest(point, with: event)
+    }
 }
+
+// MARK: - Open report screen
 
 /// The open report form: the frozen frame, marks, whole-report note, and Send.
 ///
@@ -174,180 +134,460 @@ public struct ReportScreen: View {
 /// pressed, scrolled or opened, because none of it is there any more — what is
 /// drawn is the moment somebody complained about, and a rectangle put on it
 /// means the same place to whoever reads the bundle on a Mac.
-private struct OpenReportScreen: View {
-    @Environment(\.design) private var design
-    @Environment(\.phone) private var phone
-    let report: OpenReport
-    @State private var noteText = ""
-    @State private var noteRev: UInt64?
-    @State private var image: CGImage?
-    @State private var copiedReference = false
-    @FocusState private var noteFocused: Bool
+final class ReportScreen: AmuxView {
+    private let phone: PhoneDoing
 
-    var body: some View {
-        NavigationStack {
-            ZStack(alignment: .topLeading) {
-                Ground()
-                if case .sent(let reference) = report.standing {
-                    sent(reference)
-                } else {
-                    form
-                }
-            }
-            .navigationTitle("Report a Problem")
-            .toolbarTitleDisplayMode(.inline)
-            .toolbar { bar }
-        }
-        .tint(design.accentColor)
-        .task(id: report.pictures.first?.source) {
-            if let source = report.pictures.first?.source, let data = phone.picture(source) {
-                image = UIImage(data: data)?.cgImage
-            } else {
-                image = nil
-            }
-        }
-        .alert(
-            String(localized: "Throw away this report?"),
-            isPresented: phone.shown(report.question != nil, putAway: report.question?.no),
-            presenting: report.question
-        ) { question in
-            Button(String(localized: "Keep Writing"), role: .cancel) { phone.press(question.no) }
-            Button(String(localized: "Throw Away"), role: .destructive) { phone.press(question.yes) }
-        } message: { _ in
-            Text("What you wrote isn’t sent.")
-        }
-        // A container, so Cancel and Send keep their own names. Without this
-        // the screen's identifier is what every control under it reports, and
-        // nothing on the page can be reached by the name it declared — by
-        // VoiceOver or by anything driving it.
-        .accessibilityElement(children: .contain)
-        .identified("report.screen", value: state)
+    private let ground: GroundView
+    private let navBackdrop = UIView()
+    private let navBar = UINavigationBar()
+    private let navItem = UINavigationItem(title: String(localized: "Report a Problem"))
+
+    private let scrollView = UIScrollView()
+    private let formStack = VStackView(spacing: 14)
+    private let frameContainer = UIView()
+    private let frameView: FrozenFrameUIView
+    private let dragGuidanceLabel: AmuxLabel
+    private let marksSurface: SurfaceView
+    private let marksStack = VStackView(spacing: 0)
+    private let refusalLabel: AmuxLabel
+    private let noteSurface: SurfaceView
+    private let noteTextView: ReportNoteTextView
+    private let recordsGuidanceLabel: AmuxLabel
+
+    private let sentContainer = VStackView(spacing: 12, alignment: .leading)
+    private let sentTitleLabel: AmuxLabel
+    private let sentExplainLabel: ExplainLabel
+    private let copyReferenceButton: ActionButton
+
+    private var currentOpen: OpenReport?
+    private var loadedPictureSource: UInt64?
+    private var noteRev: UInt64?
+    private var copiedReference = false
+    private var markRowViews: [UInt32: ReportMarkNoteRowView] = [:]
+    private var frameAspectConstraint: NSLayoutConstraint?
+    private var keyboardOverlap: CGFloat = 0
+
+    private weak var presentedQuestionAlert: UIAlertController?
+    private var presentedQuestion: ThrowAwayQuestion?
+
+    init(phone: PhoneDoing, design: Design = .app) {
+        self.phone = phone
+        self.ground = GroundView(design: design)
+        self.frameView = FrozenFrameUIView(design: design)
+        self.dragGuidanceLabel = AmuxLabel(
+            String(localized: "Drag a box around anything wrong. Each box takes a note."),
+            role: .caption,
+            ink: design.inkFaint,
+            design: design
+        )
+        self.marksSurface = SurfaceView(always: true, design: design)
+        self.refusalLabel = AmuxLabel("", role: .detail, ink: design.removed, design: design)
+        self.noteSurface = SurfaceView(always: true, design: design)
+        self.noteTextView = ReportNoteTextView(
+            placeholder: String(localized: "What went wrong?"),
+            minLines: 3,
+            design: design
+        )
+        self.recordsGuidanceLabel = AmuxLabel("", role: .caption, ink: design.inkFaint, design: design)
+        self.sentTitleLabel = AmuxLabel(
+            String(localized: "Report sent"),
+            role: .screenTitle,
+            ink: design.ink,
+            design: design
+        )
+        self.sentExplainLabel = ExplainLabel("", design: design)
+        self.copyReferenceButton = ActionButton(
+            String(localized: "Copy Reference"),
+            kind: .outline,
+            fill: false,
+            identifier: "report.copy",
+            accessibilityLabel: String(localized: "Copy Reference"),
+            design: design
+        )
+        super.init(design: design)
+        translatesAutoresizingMaskIntoConstraints = false
+        tintColor = design.accent.uiColor
+        isAccessibilityElement = false
+
+        addPinnedSubview(ground)
+
+        navBackdrop.translatesAutoresizingMaskIntoConstraints = false
+        navBackdrop.backgroundColor = design.ground.uiColor
+        addSubview(navBackdrop)
+
+        navBar.translatesAutoresizingMaskIntoConstraints = false
+        let barAppearance = UINavigationBarAppearance()
+        barAppearance.configureWithOpaqueBackground()
+        barAppearance.backgroundColor = design.ground.uiColor
+        barAppearance.shadowColor = .clear
+        navBar.standardAppearance = barAppearance
+        navBar.scrollEdgeAppearance = barAppearance
+        navBar.setItems([navItem], animated: false)
+        addSubview(navBar)
+
+        NSLayoutConstraint.activate([
+            navBackdrop.topAnchor.constraint(equalTo: topAnchor),
+            navBackdrop.leadingAnchor.constraint(equalTo: leadingAnchor),
+            navBackdrop.trailingAnchor.constraint(equalTo: trailingAnchor),
+            navBackdrop.bottomAnchor.constraint(equalTo: navBar.bottomAnchor),
+
+            navBar.topAnchor.constraint(equalTo: safeAreaLayoutGuide.topAnchor),
+            navBar.leadingAnchor.constraint(equalTo: leadingAnchor),
+            navBar.trailingAnchor.constraint(equalTo: trailingAnchor),
+        ])
+
+        setupForm()
+        setupSentView()
+
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handleKeyboardNotification(_:)),
+            name: UIResponder.keyboardWillChangeFrameNotification,
+            object: nil
+        )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handleKeyboardNotification(_:)),
+            name: UIResponder.keyboardWillHideNotification,
+            object: nil
+        )
     }
 
-    private var locked: Bool {
-        switch report.standing {
+    private func setupForm() {
+        scrollView.translatesAutoresizingMaskIntoConstraints = false
+        scrollView.keyboardDismissMode = .interactive
+        scrollView.alwaysBounceVertical = true
+        addSubview(scrollView)
+        NSLayoutConstraint.activate([
+            scrollView.topAnchor.constraint(equalTo: navBar.bottomAnchor),
+            scrollView.leadingAnchor.constraint(equalTo: leadingAnchor),
+            scrollView.trailingAnchor.constraint(equalTo: trailingAnchor),
+            scrollView.bottomAnchor.constraint(equalTo: bottomAnchor),
+        ])
+
+        frameContainer.translatesAutoresizingMaskIntoConstraints = false
+        frameContainer.addSubview(frameView)
+        NSLayoutConstraint.activate([
+            frameView.topAnchor.constraint(equalTo: frameContainer.topAnchor),
+            frameView.bottomAnchor.constraint(equalTo: frameContainer.bottomAnchor),
+            frameView.leadingAnchor.constraint(equalTo: frameContainer.leadingAnchor, constant: 64),
+            frameView.trailingAnchor.constraint(equalTo: frameContainer.trailingAnchor, constant: -64),
+        ])
+        frameView.onDrawArea = { [weak self] area in
+            self?.phone.act(.reports(.mark(area)))
+        }
+
+        marksSurface.contentView.addPinnedSubview(marksStack)
+        marksSurface.isHidden = true
+
+        refusalLabel.isHidden = true
+        refusalLabel.isAccessibilityElement = true
+        refusalLabel.accessibilityIdentifier = "report.refusal"
+        refusalLabel.accessibilityLabel = String(localized: "Not sent")
+
+        noteTextView.accessibilityIdentifier = "report.note"
+        noteTextView.accessibilityLabel = String(localized: "What went wrong?")
+        noteTextView.onTextChanged = { [weak self] text in
+            self?.handleNoteChanged(text)
+        }
+        noteSurface.contentView.addPinnedSubview(noteTextView, inset: 13)
+
+        formStack.addArrangedSubview(frameContainer)
+        formStack.addArrangedSubview(dragGuidanceLabel)
+        formStack.addArrangedSubview(marksSurface)
+        formStack.addArrangedSubview(refusalLabel)
+        formStack.addArrangedSubview(noteSurface)
+        formStack.addArrangedSubview(recordsGuidanceLabel)
+
+        scrollView.addSubview(formStack)
+        NSLayoutConstraint.activate([
+            formStack.topAnchor.constraint(equalTo: scrollView.contentLayoutGuide.topAnchor, constant: 8),
+            formStack.bottomAnchor.constraint(equalTo: scrollView.contentLayoutGuide.bottomAnchor, constant: -16),
+            formStack.leadingAnchor.constraint(
+                equalTo: scrollView.contentLayoutGuide.leadingAnchor, constant: design.metrics.gutter),
+            formStack.trailingAnchor.constraint(
+                equalTo: scrollView.contentLayoutGuide.trailingAnchor, constant: -design.metrics.gutter),
+            formStack.widthAnchor.constraint(
+                equalTo: scrollView.frameLayoutGuide.widthAnchor, constant: -(design.metrics.gutter * 2)),
+        ])
+    }
+
+    private func setupSentView() {
+        let headerStack = VStackView(spacing: 8, arrangedSubviews: [sentTitleLabel, sentExplainLabel])
+        sentContainer.addArrangedSubview(headerStack)
+        sentContainer.addArrangedSubview(copyReferenceButton)
+        sentContainer.isHidden = true
+        sentContainer.isAccessibilityElement = false
+
+        addSubview(sentContainer)
+        NSLayoutConstraint.activate([
+            sentContainer.topAnchor.constraint(equalTo: navBar.bottomAnchor, constant: Space.l),
+            sentContainer.leadingAnchor.constraint(equalTo: leadingAnchor, constant: design.metrics.gutter),
+            sentContainer.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -design.metrics.gutter),
+        ])
+    }
+
+    func update(open: OpenReport?) {
+        let previous = currentOpen
+        currentOpen = open
+
+        guard let open else {
+            reconcileQuestionAlert(nil)
+            loadedPictureSource = nil
+            noteRev = nil
+            copiedReference = false
+            markRowViews.removeAll()
+            endEditing(true)
+            return
+        }
+
+        reconcileQuestionAlert(open.question)
+
+        let state = Self.state(of: open.standing)
+        accessibilityIdentifier = "report.screen"
+        accessibilityValue = state
+        setAmuxReport("report.screen", value: state)
+
+        updateNavBar(open)
+
+        if case .sent(let reference) = open.standing {
+            if case .sent(let prevRef)? = previous?.standing, prevRef != reference {
+                copiedReference = false
+            }
+            scrollView.isHidden = true
+            sentContainer.isHidden = false
+            sentExplainLabel.text = String(localized: "Quote \(reference) if you write to us about it.")
+            copyReferenceButton.setTitle(
+                copiedReference ? String(localized: "Copied") : String(localized: "Copy Reference"),
+                accessibilityLabel: String(localized: "Copy Reference")
+            )
+            copyReferenceButton.button.accessibilityValue = reference
+            copyReferenceButton.button.onTap(owner: self) { screen in
+                screen.phone.copy(reference)
+                screen.copiedReference = true
+                screen.copyReferenceButton.setTitle(
+                    String(localized: "Copied"),
+                    accessibilityLabel: String(localized: "Copy Reference")
+                )
+            }
+            sentContainer.accessibilityIdentifier = "report.sent"
+            sentContainer.accessibilityLabel = String(localized: "Report sent")
+            sentContainer.accessibilityValue = reference
+            sentContainer.setAmuxReport("report.sent", label: String(localized: "Report sent"), value: reference)
+            return
+        }
+
+        scrollView.isHidden = false
+        sentContainer.isHidden = true
+
+        let locked: Bool = switch open.standing {
         case .writing, .notSent: false
         case .sending, .sent: true
         }
+
+        // Load frozen picture when source changes or bytes become available
+        let source = open.pictures.first?.source
+        if source != loadedPictureSource {
+            let image: CGImage? = source.flatMap { phone.picture($0) }.flatMap { UIImage(data: $0)?.cgImage }
+            loadedPictureSource = image != nil ? source : nil
+            frameView.setImage(image)
+        }
+
+        let extent = Self.extent(of: open.size)
+        let scale = Self.scale(of: open.size)
+        updateFrameAspect(extent.width / max(1, extent.height))
+        frameView.update(extent: extent, scale: scale, marks: open.marks)
+        frameView.isUserInteractionEnabled = !locked
+
+        marksStack.keepingFocus { updateMarks(open.marks, locked: locked) }
+
+        if case .notSent(let why) = open.standing {
+            let reason = PhoneNoticeWords.notTaken(why)
+            refusalLabel.isHidden = false
+            refusalLabel.text = String(localized: "Not sent: \(reason)")
+            refusalLabel.accessibilityValue = reason
+        } else {
+            refusalLabel.isHidden = true
+        }
+
+        // Sync whole-report note
+        if open.note.rev != noteRev {
+            noteRev = open.note.rev
+            noteTextView.setText(open.note.words.text)
+        }
+        noteTextView.isEditable = !locked
+        noteTextView.accessibilityValue = noteTextView.text ?? ""
+
+        recordsGuidanceLabel.text = Self.recordsGuidance(open.records)
     }
 
-    private var form: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                frame.disabled(locked)
-                guidance("Drag a box around anything wrong. Each box takes a note.")
-                if !report.marks.isEmpty {
-                    marks.disabled(locked)
-                }
-                if case .notSent(let why) = report.standing {
-                    refusal(PhoneNoticeWords.notTaken(why))
-                }
-                note.disabled(locked)
-                guidance(recordsGuidance)
-            }
-            .padding(.horizontal, design.metrics.gutter)
-            .padding(.top, 8)
-            .padding(.bottom, 16)
-        }
-        .scrollDismissesKeyboard(.interactively)
-    }
+    private func updateNavBar(_ open: OpenReport) {
+        let isSent: Bool = if case .sent = open.standing { true } else { false }
+        let sending = open.standing == .sending
+        let isNotSent: Bool = if case .notSent = open.standing { true } else { false }
 
-    private var recordsGuidance: String {
-        switch report.records {
-        case .onTheirWay:
-            String(localized: "Includes this screen and amux’s own logs (gathering…), never your conversations.")
-        case .here:
-            String(localized: "Includes this screen and amux’s own logs, never your conversations.")
-        case .missing:
-            String(localized: "Includes this screen only: amux’s logs couldn’t be gathered.")
+        let closeTitle = isSent ? String(localized: "Close") : String(localized: "Cancel")
+        navItem.leftBarButtonItem = makeNavIconButton(
+            icon: .x,
+            identifier: "report.cancel",
+            label: closeTitle,
+            design: design
+        ) { [weak self] in
+            self?.phone.press(open.close)
         }
-    }
 
-    /// Close on the left, and on the right the one thing that leaves the
-    /// phone: Send, the breathing mark while it goes, and nothing once it has.
-    @ToolbarContentBuilder
-    private var bar: some ToolbarContent {
-        ToolbarItem(placement: .cancellationAction) {
-            BarButton(.x, label: closeTitle, identifier: "report.cancel") {
-                phone.press(report.close)
-            }
-        }
         if sending {
-            ToolbarItem(placement: .confirmationAction) {
-                StateMark(state: .working)
-                    .frame(width: 36, height: 36)
-                    .identified("report.sending", label: "Sending")
+            let wrap = UIView()
+            wrap.translatesAutoresizingMaskIntoConstraints = false
+            wrap.constrainSize(width: 36, height: 36)
+            let mark = StateMarkView(state: .working, design: design)
+            wrap.addSubview(mark)
+            mark.center(in: wrap)
+            wrap.isAccessibilityElement = true
+            wrap.accessibilityIdentifier = "report.sending"
+            wrap.accessibilityLabel = String(localized: "Sending")
+            navItem.rightBarButtonItem = UIBarButtonItem(customView: wrap)
+        } else if open.send.shown {
+            let sendTitle = isNotSent ? String(localized: "Retry") : String(localized: "Send")
+            let sendSymbol: AmuxIcon = isNotSent ? .refreshCw : .arrowUp
+            let circle = UIView()
+            circle.translatesAutoresizingMaskIntoConstraints = false
+            circle.backgroundColor = design.accent.uiColor
+            circle.layer.cornerRadius = 18
+            circle.constrainSize(width: 36, height: 36)
+            let icon = AmuxIconView(sendSymbol, size: 18, fixed: true, tint: design.onAccent.uiColor)
+            circle.addSubview(icon)
+            icon.center(in: circle)
+
+            let sendButton = AmuxButton(
+                identifier: "report.send",
+                label: sendTitle,
+                style: .control,
+                design: design,
+                content: circle
+            )
+            sendButton.constrainSize(width: 36, height: 36)
+            sendButton.isEnabled = open.send.ready != nil
+            sendButton.onTap(owner: self) { screen in
+                screen.endEditing(true)
+                screen.phone.press(open.send)
             }
-            .sharedBackgroundVisibility(.hidden)
-        } else if report.send.shown {
-            ToolbarItem(placement: .confirmationAction) {
-                Button {
-                    noteFocused = false
-                    phone.press(report.send)
-                } label: {
-                    Icon(sendSymbol, fixed: true).foregroundStyle(design.onAccent.color)
-                }
-                .buttonStyle(.glassProminent)
-                .tint(design.accent.color)
-                .disabled(report.send.ready == nil)
-                .accessibilityLabel(sendTitle)
-                .identified("report.send", label: sendTitle, enabled: report.send.ready != nil)
+            navItem.rightBarButtonItem = UIBarButtonItem(customView: sendButton)
+        } else {
+            navItem.rightBarButtonItem = nil
+        }
+    }
+
+    private func updateMarks(_ marks: [MarkLine], locked: Bool) {
+        marksSurface.isHidden = marks.isEmpty
+        marksSurface.isUserInteractionEnabled = !locked
+
+        let liveIds = Set(marks.map(\.id))
+        for id in Array(markRowViews.keys) where !liveIds.contains(id) {
+            markRowViews.removeValue(forKey: id)
+        }
+        for subview in marksStack.arrangedSubviews {
+            marksStack.removeArrangedSubview(subview)
+            subview.removeFromSuperview()
+        }
+        for (index, mark) in marks.enumerated() {
+            if index > 0 {
+                let ruleWrap = UIView()
+                ruleWrap.translatesAutoresizingMaskIntoConstraints = false
+                let hairline = HairlineView(axis: .horizontal, design: design)
+                ruleWrap.addSubview(hairline)
+                NSLayoutConstraint.activate([
+                    hairline.leadingAnchor.constraint(equalTo: ruleWrap.leadingAnchor, constant: 45),
+                    hairline.trailingAnchor.constraint(equalTo: ruleWrap.trailingAnchor),
+                    hairline.topAnchor.constraint(equalTo: ruleWrap.topAnchor),
+                    hairline.bottomAnchor.constraint(equalTo: ruleWrap.bottomAnchor),
+                ])
+                marksStack.addArrangedSubview(ruleWrap)
+            }
+            let rowView = markRowViews[mark.id] ?? {
+                let created = ReportMarkNoteRowView(phone: phone, design: design)
+                markRowViews[mark.id] = created
+                return created
+            }()
+            rowView.update(at: index, mark: mark, locked: locked)
+            marksStack.addArrangedSubview(rowView)
+        }
+    }
+
+    private func updateFrameAspect(_ ratio: CGFloat) {
+        let clamped = max(0.2, min(5.0, ratio))
+        if let existing = frameAspectConstraint, abs(existing.multiplier - clamped) < 0.001 {
+            return
+        }
+        frameAspectConstraint?.isActive = false
+        let constraint = frameView.widthAnchor.constraint(equalTo: frameView.heightAnchor, multiplier: clamped)
+        constraint.priority = .defaultHigh
+        constraint.isActive = true
+        frameAspectConstraint = constraint
+    }
+
+    private func handleNoteChanged(_ text: String) {
+        guard let open = currentOpen, let rev = noteRev else { return }
+        noteTextView.accessibilityValue = text
+        guard text != open.note.words.text else { return }
+        phone.act(fieldTyped(
+            field: .reportNote,
+            words: AmuxAppCore.Words(text: text, files: []),
+            rev: rev
+        ))
+    }
+
+    private func reconcileQuestionAlert(_ question: ThrowAwayQuestion?) {
+        if question == presentedQuestion {
+            if question != nil && presentedQuestionAlert?.presentingViewController == nil {
+                presentedQuestionAlert = nil
+                presentedQuestion = nil
+            } else {
+                return
             }
         }
-    }
-
-    /// Send, or Retry once the cloud has already turned one down. The same
-    /// press either way: nothing about the report changes on a failure, so
-    /// offering a second, different action would be a lie about what happens.
-    private var sendTitle: String {
-        if case .notSent = report.standing { return String(localized: "Retry") }
-        return String(localized: "Send")
-    }
-
-    private var sendSymbol: AmuxIcon {
-        if case .notSent = report.standing { return .refreshCw }
-        return .arrowUp
-    }
-
-    /// Once it has gone there is nothing left to cancel.
-    private var closeTitle: String {
-        isSent ? String(localized: "Close") : String(localized: "Cancel")
-    }
-
-    private var isSent: Bool {
-        if case .sent = report.standing { return true }
-        return false
-    }
-
-    private var sending: Bool { report.standing == .sending }
-
-    /// What the screen is, in one word, for anybody asking it from outside.
-    private var state: String {
-        switch report.standing {
-        case .writing: "ready"
-        case .sending: "sending"
-        case .notSent: "failed"
-        case .sent: "sent"
+        if let existing = presentedQuestionAlert {
+            existing.dismiss(animated: false)
+            presentedQuestionAlert = nil
+            presentedQuestion = nil
         }
+        guard let question, let presenter = topViewController() else { return }
+        let alert = UIAlertController(
+            title: String(localized: "Throw away this report?"),
+            message: String(localized: "What you wrote isn’t sent."),
+            preferredStyle: .alert
+        )
+        alert.addAction(UIAlertAction(title: String(localized: "Keep Writing"), style: .cancel) { [weak self] _ in
+            self?.phone.press(question.no)
+        })
+        alert.addAction(UIAlertAction(title: String(localized: "Throw Away"), style: .destructive) { [weak self] _ in
+            self?.phone.press(question.yes)
+        })
+        presentedQuestionAlert = alert
+        presentedQuestion = question
+        presenter.present(alert, animated: !AmuxEnvironment.current.motionDisabled)
     }
 
-    /// The frozen frame with everything drawn on it, at the shape it was taken
-    /// at. The aspect comes from the recorded point size rather than from the
-    /// pixels: dividing by the recorded scale is the only thing that puts a
-    /// rectangle back where the finger drew it.
-    private var frame: some View {
-        let extent = Self.extent(of: report.size)
-        let scale = Self.scale(of: report.size)
-        return FrozenFrameView(image: image, extent: extent, scale: scale, marks: report.marks) { area in
-            phone.act(.reports(.mark(area)))
+    private func topViewController() -> UIViewController? {
+        guard var top = window?.rootViewController else { return nil }
+        while let next = top.presentedViewController, !next.isBeingDismissed {
+            top = next
         }
-        .aspectRatio(extent.width / max(1, extent.height), contentMode: .fit)
-        .frame(maxWidth: .infinity)
-        // Inset a long way. The picture is a whole screen shrunk to fit
-        // inside another one, and drawn any wider it fills this screen
-        // too — leaving the note and the boxes' own notes below the fold,
-        // which is where the person is being asked to write.
-        .padding(.horizontal, 64)
+        return top
+    }
+
+    @objc private func handleKeyboardNotification(_ notification: Notification) {
+        guard let info = notification.userInfo else { return }
+        if notification.name == UIResponder.keyboardWillHideNotification {
+            keyboardOverlap = 0
+        } else if let endFrame = info[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect {
+            let local = convert(endFrame, from: nil)
+            keyboardOverlap = max(0, bounds.maxY - local.minY)
+        }
+        if scrollView.contentInset.bottom != keyboardOverlap {
+            scrollView.contentInset.bottom = keyboardOverlap
+            scrollView.verticalScrollIndicatorInsets.bottom = keyboardOverlap
+        }
     }
 
     private static func extent(of size: FrameSize) -> CGSize {
@@ -364,177 +604,222 @@ private struct OpenReportScreen: View {
         }
     }
 
-    /// Each rectangle's own note, as rows of one list in the order they were
-    /// drawn, numbered as the boxes on the picture are.
-    private var marks: some View {
-        // Drawn as a container whatever the design's separation: these are
-        // fields, and a field with no edge is a placeholder floating on the
-        // page.
-        Surface(always: true) {
-            VStack(spacing: 0) {
-                ForEach(Array(report.marks.enumerated()), id: \.element.id) { at, mark in
-                    if at > 0 {
-                        Rectangle()
-                            .fill(design.hairline.color)
-                            .frame(height: design.metrics.hairline)
-                            .padding(.leading, 45)
-                    }
-                    ReportMarkNoteRow(at: at, mark: mark)
-                }
-            }
+    private static func state(of standing: ReportStanding) -> String {
+        switch standing {
+        case .writing: "ready"
+        case .sending: "sending"
+        case .notSent: "failed"
+        case .sent: "sent"
         }
     }
 
-    /// The one note about the whole thing.
-    private var note: some View {
-        Surface(always: true) {
-            TextField("What went wrong?", text: $noteText, axis: .vertical)
-                .focused($noteFocused)
-                .designFont(.body, design)
-                .foregroundStyle(design.ink.color)
-                .textInputAutocapitalization(.sentences)
-                .lineLimit(3...)
-                // Take the width offered and grow downwards. A vertical field
-                // left to size itself horizontally settles a few points wider
-                // or narrower depending on what is already in it, and a note
-                // that wrapped in a different place on two runs made a
-                // capture of this screen disagree with itself.
-                .fixedSize(horizontal: false, vertical: true)
-                // Stretched before it is padded, not after. Padded first, the
-                // field sizes itself to its own text and the stretch happens
-                // to the box around it — so the line it wraps on depends on
-                // what the field measured itself at, which is not the same on
-                // two runs.
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(13)
-                .onChange(of: report.note.rev, initial: true) { _, now in
-                    guard now != noteRev else { return }
-                    noteRev = now
-                    noteText = report.note.words.text
-                }
-                .onChange(of: noteText) { _, now in
-                    guard let noteRev, now != report.note.words.text else { return }
-                    phone.act(fieldTyped(field: .reportNote, words: AmuxAppCore.Words(text: now, files: []), rev: noteRev))
-                }
+    private static func recordsGuidance(_ records: Records) -> String {
+        switch records {
+        case .onTheirWay:
+            String(localized: "Includes this screen and amux’s own logs (gathering…), never your conversations.")
+        case .here:
+            String(localized: "Includes this screen and amux’s own logs, never your conversations.")
+        case .missing:
+            String(localized: "Includes this screen only: amux’s logs couldn’t be gathered.")
         }
-        .identified("report.note", label: "What went wrong?", value: noteText)
-    }
-
-    /// The two lines that say what to do and what is being sent.
-    private func guidance(_ text: String) -> some View {
-        Text(text)
-            .designFont(.caption, design)
-            .foregroundStyle(design.inkFaint.color)
-            .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    /// The cloud would not take it, in its own words, in red as every failure
-    /// in the app is said. The draft is all still here, and Retry is where
-    /// Send was.
-    private func refusal(_ why: String) -> some View {
-        Text("Not sent: \(why)")
-            .designFont(.detail, design)
-            .foregroundStyle(design.removed.color)
-            .fixedSize(horizontal: false, vertical: true)
-            .identified("report.refusal", label: "Not sent", value: why)
-    }
-
-    /// It arrived, and the page says so as the app's other finished pages do.
-    /// The receipt is what somebody quotes when they ask about it.
-    private func sent(_ reference: String) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Report sent")
-                    .designFont(.screenTitle, design)
-                    .foregroundStyle(design.ink.color)
-                Explain("Quote \(reference) if you write to us about it.")
-            }
-            Button {
-                phone.copy(reference)
-                copiedReference = true
-            } label: {
-                ActionLabel(copiedReference ? String(localized: "Copied") : String(localized: "Copy Reference"), kind: .outline)
-            }
-            .buttonStyle(.amuxControl)
-            .identified("report.copy", label: "Copy Reference", value: reference)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, design.metrics.gutter)
-        .padding(.top, Space.l)
-        .accessibilityElement(children: .contain)
-        .identified("report.sent", label: "Report sent", value: reference)
     }
 }
+
+// MARK: - Mark note row
 
 /// One rectangle's own note, synced with the core's `MarkLine.note`.
-private struct ReportMarkNoteRow: View {
-    @Environment(\.design) private var design
-    @Environment(\.phone) private var phone
-    let at: Int
-    let mark: MarkLine
-    @State private var text = ""
-    @State private var rev: UInt64?
+private final class ReportMarkNoteRowView: AmuxView {
+    private let phone: PhoneDoing
+    private let numberBadge = UIView()
+    private let numberLabel: AmuxLabel
+    private let noteView: ReportNoteTextView
+    private let hideLabel: AmuxLabel
+    private let hideButton: AmuxButton
+    private let removeButton: AmuxButton
 
-    var body: some View {
-        HStack(alignment: .top, spacing: 10) {
-            Text("\(at + 1)")
-                .designFont(.monoSmall, design)
-                .foregroundStyle(design.onAccent.color)
-                .frame(width: 22, height: 22)
-                .background(Circle().fill(design.accent.color))
-            TextField("What is wrong here?", text: $text, axis: .vertical)
-                .designFont(.body, design)
-                .foregroundStyle(design.ink.color)
-                .textInputAutocapitalization(.sentences)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .onChange(of: mark.note.rev, initial: true) { _, now in
-                    guard now != rev else { return }
-                    rev = now
-                    text = mark.note.words.text
-                }
-                .onChange(of: text) { _, now in
-                    guard let rev, now != mark.note.words.text else { return }
-                    phone.act(fieldTyped(field: .reportMark(mark.id), words: AmuxAppCore.Words(text: now, files: []), rev: rev))
-                }
-                // Named in its own right. The row around it is a container
-                // and hands nothing down, so without this the field somebody
-                // types into has no name at all.
-                .identified(
-                    "report.mark.\(at).note", label: "What is wrong here?", value: text)
-            if mark.hide.shown {
-                Button { phone.press(mark.hide) } label: {
-                    Text(mark.hidden ? String(localized: "Hidden") : String(localized: "Hide"))
-                        .designFont(.caption, design)
-                        .foregroundStyle(mark.hidden ? design.ink.color : design.inkMuted.color)
-                        .frame(minHeight: 22)
-                        .thumbTarget(x: 8, y: 12)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(mark.hidden ? String(localized: "Show Box \(at + 1)") : String(localized: "Black out Box \(at + 1)"))
-                .identified("report.mark.\(at).hide", label: "Black out Box \(at + 1)", value: mark.hidden ? "hidden" : "shown")
-                .reclaimingThumbTarget(x: 8, y: 12)
-            }
-            if mark.remove.shown {
-                Button { phone.press(mark.remove) } label: {
-                    Icon(.x, size: 17)
-                        .foregroundStyle(design.inkFaint.color)
-                        .frame(width: 22, height: 22)
-                        .thumbTarget(x: 12, y: 12)
-                }
-                .buttonStyle(.plain)
-                .identified("report.mark.\(at).remove", label: "Remove Box \(at + 1)")
-                .reclaimingThumbTarget(x: 12, y: 12)
-            }
+    private var mark: MarkLine?
+    private var rev: UInt64?
+
+    init(phone: PhoneDoing, design: Design = .app) {
+        self.phone = phone
+        self.numberLabel = AmuxLabel("1", role: .monoSmall, ink: design.onAccent, alignment: .center, design: design)
+        self.noteView = ReportNoteTextView(
+            placeholder: String(localized: "What is wrong here?"),
+            minLines: 1,
+            design: design
+        )
+        self.hideLabel = AmuxLabel(String(localized: "Hide"), role: .caption, ink: design.inkMuted, design: design)
+        self.hideButton = AmuxButton(
+            identifier: "report.mark.0.hide",
+            label: String(localized: "Black out Box \(1)"),
+            style: .control,
+            design: design,
+            content: hideLabel
+        )
+        let xIcon = AmuxIconView(.x, size: 17, tint: design.inkFaint.uiColor)
+        self.removeButton = AmuxButton(
+            identifier: "report.mark.0.remove",
+            label: String(localized: "Remove Box \(1)"),
+            style: .control,
+            design: design,
+            content: xIcon
+        )
+        super.init(design: design)
+        translatesAutoresizingMaskIntoConstraints = false
+        isAccessibilityElement = false
+
+        numberBadge.translatesAutoresizingMaskIntoConstraints = false
+        numberBadge.backgroundColor = design.accent.uiColor
+        numberBadge.layer.cornerRadius = 11
+        numberBadge.constrainSize(width: 22, height: 22)
+        numberBadge.addPinnedSubview(numberLabel)
+
+        hideLabel.constrainMinSize(height: 22)
+        hideButton.setContentHuggingPriority(.required, for: .horizontal)
+        hideButton.setContentCompressionResistancePriority(.required, for: .horizontal)
+        hideButton.onTap(owner: self) { row in
+            if let mark = row.mark { row.phone.press(mark.hide) }
         }
-        .padding(.horizontal, 13)
-        .padding(.vertical, 12)
-        // A container for the same reason the screen is one: the field and
-        // the cross beside it are what somebody reaches for here.
-        .accessibilityElement(children: .contain)
-        .identified("report.mark.\(at)", label: "Box \(at + 1)", value: text)
+
+        removeButton.constrainSize(width: 22, height: 22)
+        removeButton.setContentHuggingPriority(.required, for: .horizontal)
+        removeButton.onTap(owner: self) { row in
+            if let mark = row.mark { row.phone.press(mark.remove) }
+        }
+
+        noteView.onTextChanged = { [weak self] text in
+            self?.handleTextChanged(text)
+        }
+
+        let row = HStackView(
+            spacing: 10,
+            alignment: .top,
+            insets: UIEdgeInsets(top: 12, left: 13, bottom: 12, right: 13),
+            arrangedSubviews: [numberBadge, noteView, hideButton, removeButton]
+        )
+        addPinnedSubview(row)
+    }
+
+    func update(at index: Int, mark: MarkLine, locked: Bool) {
+        self.mark = mark
+        numberLabel.text = "\(index + 1)"
+
+        if mark.note.rev != rev {
+            rev = mark.note.rev
+            noteView.setText(mark.note.words.text)
+        }
+        noteView.isEditable = !locked
+        noteView.accessibilityIdentifier = "report.mark.\(index).note"
+        noteView.accessibilityLabel = String(localized: "What is wrong here?")
+        noteView.accessibilityValue = noteView.text ?? ""
+
+        hideButton.isHidden = !mark.hide.shown
+        hideLabel.text = mark.hidden ? String(localized: "Hidden") : String(localized: "Hide")
+        hideLabel.ink = mark.hidden ? design.ink : design.inkMuted
+        hideButton.accessibilityIdentifier = "report.mark.\(index).hide"
+        hideButton.accessibilityLabel = mark.hidden
+            ? String(localized: "Show Box \(index + 1)")
+            : String(localized: "Black out Box \(index + 1)")
+        hideButton.accessibilityValue = mark.hidden ? "hidden" : "shown"
+
+        removeButton.isHidden = !mark.remove.shown
+        removeButton.accessibilityIdentifier = "report.mark.\(index).remove"
+        removeButton.accessibilityLabel = String(localized: "Remove Box \(index + 1)")
+
+        let currentText = noteView.text ?? ""
+        accessibilityIdentifier = "report.mark.\(index)"
+        accessibilityLabel = "Box \(index + 1)"
+        accessibilityValue = currentText
+        setAmuxReport("report.mark.\(index)", label: "Box \(index + 1)", value: currentText)
+    }
+
+    private func handleTextChanged(_ text: String) {
+        guard let mark, let rev else { return }
+        noteView.accessibilityValue = text
+        accessibilityValue = text
+        guard text != mark.note.words.text else { return }
+        phone.act(fieldTyped(
+            field: .reportMark(mark.id),
+            words: AmuxAppCore.Words(text: text, files: []),
+            rev: rev
+        ))
     }
 }
+
+// MARK: - Auto-growing multi-line note text view
+
+private final class ReportNoteTextView: UITextView, UITextViewDelegate {
+    var onTextChanged: ((String) -> Void)?
+
+    private let design: Design
+    private let minLines: Int
+    private let placeholderLabel = UILabel()
+    private var heightConstraint: NSLayoutConstraint?
+
+    init(placeholder: String, minLines: Int, design: Design = .app) {
+        self.design = design
+        self.minLines = minLines
+        super.init(frame: .zero, textContainer: nil)
+        translatesAutoresizingMaskIntoConstraints = false
+        delegate = self
+        backgroundColor = .clear
+        isScrollEnabled = false
+        autocapitalizationType = .sentences
+        textContainerInset = .zero
+        textContainer.lineFragmentPadding = 0
+
+        placeholderLabel.text = placeholder
+        placeholderLabel.numberOfLines = 0
+        placeholderLabel.isUserInteractionEnabled = false
+        addSubview(placeholderLabel)
+
+        let height = heightAnchor.constraint(greaterThanOrEqualToConstant: 24)
+        height.isActive = true
+        heightConstraint = height
+
+        registerForTraitChanges([UITraitPreferredContentSizeCategory.self]) { (self: Self, _) in
+            self.applyStyle()
+        }
+        applyStyle()
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    func setText(_ newText: String) {
+        guard text != newText else { return }
+        text = newText
+        placeholderLabel.isHidden = !newText.isEmpty
+        invalidateIntrinsicContentSize()
+    }
+
+    private func applyStyle() {
+        let resolvedFont = design.uiFont(.body, traits: traitCollection)
+        font = resolvedFont
+        textColor = design.ink.uiColor
+        tintColor = design.accent.uiColor
+        placeholderLabel.font = resolvedFont
+        placeholderLabel.textColor = design.inkFaint.uiColor
+        heightConstraint?.constant = ceil(resolvedFont.lineHeight) * CGFloat(minLines)
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let width = max(0, bounds.width)
+        let size = placeholderLabel.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude))
+        placeholderLabel.frame = CGRect(x: 0, y: 0, width: width, height: ceil(size.height))
+    }
+
+    func textViewDidChange(_ textView: UITextView) {
+        placeholderLabel.isHidden = !(text ?? "").isEmpty
+        invalidateIntrinsicContentSize()
+        onTextChanged?(text ?? "")
+    }
+}
+
+// MARK: - Frozen frame annotation canvas
 
 /// The frozen picture with its rectangles on it, and a drag that draws another.
 ///
@@ -542,108 +827,242 @@ private struct ReportMarkNoteRow: View {
 /// view happens to be laid out at, so the same report drawn on a phone and
 /// read on a Mac describes the same place. The conversion is one scale factor
 /// and it happens here, at the one place that knows both sizes.
-struct FrozenFrameView: View {
-    @Environment(\.design) private var design
-    let image: CGImage?
-    let extent: CGSize
-    let scale: CGFloat
-    let marks: [MarkLine]
-    let drew: @MainActor (Area) -> Void
+final class FrozenFrameUIView: AmuxView {
+    var onDrawArea: (@MainActor (Area) -> Void)?
 
-    /// Where the finger went down and where it is now, in this view's points.
-    @State private var from: CGPoint?
-    @State private var to: CGPoint?
+    private var image: CGImage?
+    private var extent: CGSize = CGSize(width: 390, height: 844)
+    private var imageScale: CGFloat = 1
+    private var marks: [MarkLine] = []
+    private var dragStart: CGPoint?
+    private var dragCurrent: CGPoint?
 
-    var body: some View {
-        GeometryReader { geometry in
-            let shown = geometry.size
-            let factor = shown.width / max(1, extent.width)
-            ZStack(alignment: .topLeading) {
-                if let image {
-                    Image(decorative: image, scale: scale)
-                        .resizable()
-                        .aspectRatio(contentMode: .fit)
-                } else {
-                    Text("The screen could not be photographed.")
-                        .designFont(.detail, design)
-                        .foregroundStyle(design.inkMuted.color)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                }
-                ForEach(Array(marks.enumerated()), id: \.element.id) { at, mark in
-                    let rect = CGRect(
-                        x: mark.area.x * factor, y: mark.area.y * factor,
-                        width: mark.area.width * factor, height: mark.area.height * factor)
-                    box(rect, number: at + 1, hidden: mark.hidden)
-                }
-                if let drawing { box(drawing, number: nil, hidden: false) }
-            }
-            .frame(width: shown.width, height: shown.height)
-            .contentShape(Rectangle())
-            .gesture(
-                DragGesture(minimumDistance: 4)
-                    .onChanged { drag in
-                        if from == nil { from = drag.startLocation }
-                        to = drag.location
-                    }
-                    .onEnded { drag in
-                        defer {
-                            from = nil
-                            to = nil
-                        }
-                        let rectangle = CGRect(from: drag.startLocation, to: drag.location)
-                            .intersection(CGRect(origin: .zero, size: shown))
-                        // A tap that slipped is not a box. Anything under a
-                        // few points across marks nothing anybody could point
-                        // at, and would arrive in the bundle as a rectangle
-                        // with no area.
-                        guard rectangle.width > 6, rectangle.height > 6, factor > 0 else { return }
-                        let area = Area(
-                            x: rectangle.minX / factor, y: rectangle.minY / factor,
-                            width: rectangle.width / factor, height: rectangle.height / factor)
-                        drew(area)
-                    })
-        }
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-        // A hairline round it, because a photograph of this app on this app's
-        // own ground has no edge of its own: the two grounds are the same
-        // colour and the picture would bleed into the screen holding it.
-        .overlay {
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .strokeBorder(design.hairline.color, lineWidth: design.metrics.hairline)
-        }
-        .identified("report.frame", value: "\(marks.count) marked")
+    private let imageView = UIImageView()
+    private let missingLabel: AmuxLabel
+    private let overlayCanvas: MarkCanvasView
+
+    override init(design: Design = .app, frame: CGRect = .zero) {
+        self.missingLabel = AmuxLabel(
+            String(localized: "The screen could not be photographed."),
+            role: .detail,
+            ink: design.inkMuted,
+            alignment: .center,
+            design: design
+        )
+        self.overlayCanvas = MarkCanvasView(design: design)
+        super.init(design: design, frame: frame)
+        translatesAutoresizingMaskIntoConstraints = false
+        layer.cornerRadius = 12
+        layer.cornerCurve = .continuous
+        layer.borderWidth = design.metrics.hairline
+        clipsToBounds = true
+
+        imageView.translatesAutoresizingMaskIntoConstraints = false
+        imageView.contentMode = .scaleAspectFit
+        imageView.isAccessibilityElement = false
+        addPinnedSubview(imageView)
+
+        missingLabel.isHidden = true
+        addPinnedSubview(missingLabel, inset: Space.m)
+
+        overlayCanvas.translatesAutoresizingMaskIntoConstraints = false
+        overlayCanvas.backgroundColor = .clear
+        overlayCanvas.isOpaque = false
+        overlayCanvas.isUserInteractionEnabled = false
+        addPinnedSubview(overlayCanvas)
+
+        let pan = UIPanGestureRecognizer(target: self, action: #selector(handlePan(_:)))
+        addGestureRecognizer(pan)
+
+        isAccessibilityElement = true
+        accessibilityIdentifier = "report.frame"
+        accessibilityValue = "0 marked"
+        setAmuxReport("report.frame", value: "0 marked")
+        applyAppearance()
     }
 
-    /// The rectangle being drawn right now, if one is.
-    private var drawing: CGRect? {
-        guard let from, let to else { return nil }
-        return CGRect(from: from, to: to)
+    func setImage(_ cgImage: CGImage?) {
+        self.image = cgImage
+        if let cgImage {
+            imageView.image = UIImage(cgImage: cgImage, scale: imageScale, orientation: .up)
+            imageView.isHidden = false
+            missingLabel.isHidden = true
+        } else {
+            imageView.image = nil
+            imageView.isHidden = true
+            missingLabel.isHidden = false
+        }
     }
 
-    /// One rectangle: the accent outline, and its number in the same accent so
-    /// the note underneath and the box on the picture are visibly the same
-    /// thing. A box still being dragged has no number yet.
-    private func box(_ rectangle: CGRect, number: Int?, hidden: Bool) -> some View {
-        RoundedRectangle(cornerRadius: 6, style: .continuous)
-            .fill(hidden ? Color.black : .clear)
-            .overlay {
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .strokeBorder(design.accent.color, lineWidth: 2)
+    func update(extent: CGSize, scale: CGFloat, marks: [MarkLine]) {
+        self.extent = extent
+        if self.imageScale != scale {
+            self.imageScale = scale
+            if let image {
+                imageView.image = UIImage(cgImage: image, scale: scale, orientation: .up)
             }
-            .frame(width: rectangle.width, height: rectangle.height)
-            .overlay(alignment: .bottomLeading) {
-                if let number {
-                    Text("\(number)")
-                        .designFont(.monoSmall, design)
-                        .foregroundStyle(design.onAccent.color)
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 2)
-                        .background(
-                            Capsule().fill(design.accent.color))
-                        .offset(x: -2, y: 11)
-                }
+        }
+        self.marks = marks
+        let value = "\(marks.count) marked"
+        accessibilityValue = value
+        setAmuxReport("report.frame", value: value)
+        syncOverlay()
+    }
+
+    override func applyAppearance() {
+        super.applyAppearance()
+        layer.borderColor = design.hairline.uiColor.resolvedColor(with: traitCollection).cgColor
+        overlayCanvas.setNeedsDisplay()
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        syncOverlay()
+    }
+
+    private func syncOverlay() {
+        let factor = bounds.width / max(1, extent.width)
+        overlayCanvas.factor = factor
+        overlayCanvas.marks = marks
+        if let start = dragStart, let current = dragCurrent {
+            overlayCanvas.drawing = CGRect(from: start, to: current)
+        } else {
+            overlayCanvas.drawing = nil
+        }
+        overlayCanvas.setNeedsDisplay()
+    }
+
+    @objc private func handlePan(_ gesture: UIPanGestureRecognizer) {
+        let point = gesture.location(in: self)
+        switch gesture.state {
+        case .began:
+            dragStart = point
+            dragCurrent = point
+            syncOverlay()
+        case .changed:
+            if dragStart == nil { dragStart = point }
+            dragCurrent = point
+            syncOverlay()
+        case .ended:
+            defer {
+                dragStart = nil
+                dragCurrent = nil
+                syncOverlay()
             }
-            .offset(x: rectangle.minX, y: rectangle.minY)
+            guard let start = dragStart else { return }
+            let rectangle = CGRect(from: start, to: point).intersection(bounds)
+            let factor = bounds.width / max(1, extent.width)
+            // A tap that slipped is not a box. Anything under a few points
+            // across marks nothing anybody could point at.
+            guard rectangle.width > 6, rectangle.height > 6, factor > 0 else { return }
+            let area = Area(
+                x: Double(rectangle.minX / factor),
+                y: Double(rectangle.minY / factor),
+                width: Double(rectangle.width / factor),
+                height: Double(rectangle.height / factor)
+            )
+            onDrawArea?(area)
+        case .cancelled, .failed:
+            dragStart = nil
+            dragCurrent = nil
+            syncOverlay()
+        default:
+            break
+        }
+    }
+
+    private final class MarkCanvasView: AmuxView {
+        var factor: CGFloat = 1
+        var marks: [MarkLine] = []
+        var drawing: CGRect?
+
+        override func draw(_ rect: CGRect) {
+            guard let ctx = UIGraphicsGetCurrentContext() else { return }
+            let accent = design.accent.uiColor.resolvedColor(with: traitCollection)
+            let onAccent = design.onAccent.uiColor.resolvedColor(with: traitCollection)
+            let badgeFont = design.uiFont(.monoSmall, traits: traitCollection)
+
+            for (index, mark) in marks.enumerated() {
+                let box = CGRect(
+                    x: CGFloat(mark.area.x) * factor,
+                    y: CGFloat(mark.area.y) * factor,
+                    width: CGFloat(mark.area.width) * factor,
+                    height: CGFloat(mark.area.height) * factor
+                )
+                drawBox(
+                    in: ctx,
+                    rect: box,
+                    number: index + 1,
+                    hidden: mark.hidden,
+                    accent: accent,
+                    onAccent: onAccent,
+                    badgeFont: badgeFont
+                )
+            }
+            if let drawing {
+                drawBox(
+                    in: ctx,
+                    rect: drawing,
+                    number: nil,
+                    hidden: false,
+                    accent: accent,
+                    onAccent: onAccent,
+                    badgeFont: badgeFont
+                )
+            }
+        }
+
+        private func drawBox(
+            in ctx: CGContext,
+            rect: CGRect,
+            number: Int?,
+            hidden: Bool,
+            accent: UIColor,
+            onAccent: UIColor,
+            badgeFont: UIFont
+        ) {
+            let strokeWidth: CGFloat = 2
+            let path = UIBezierPath(roundedRect: rect, cornerRadius: 6)
+            if hidden {
+                ctx.setFillColor(UIColor.black.cgColor)
+                ctx.addPath(path.cgPath)
+                ctx.fillPath()
+            }
+            let insetRect = rect.insetBy(dx: strokeWidth / 2, dy: strokeWidth / 2)
+            let strokePath = UIBezierPath(roundedRect: insetRect, cornerRadius: max(0, 6 - strokeWidth / 2))
+            ctx.setStrokeColor(accent.cgColor)
+            ctx.setLineWidth(strokeWidth)
+            ctx.addPath(strokePath.cgPath)
+            ctx.strokePath()
+
+            if let number {
+                let text = NSString(string: "\(number)")
+                let attrs: [NSAttributedString.Key: Any] = [
+                    .font: badgeFont,
+                    .foregroundColor: onAccent,
+                ]
+                let measured = text.size(withAttributes: attrs)
+                let pillSize = CGSize(width: ceil(measured.width) + 14, height: ceil(measured.height) + 4)
+                let pillRect = CGRect(
+                    x: rect.minX - 2,
+                    y: rect.maxY - pillSize.height + 11,
+                    width: pillSize.width,
+                    height: pillSize.height
+                )
+                let pillPath = UIBezierPath(roundedRect: pillRect, cornerRadius: pillSize.height / 2)
+                ctx.setFillColor(accent.cgColor)
+                ctx.addPath(pillPath.cgPath)
+                ctx.fillPath()
+
+                let textRect = CGRect(
+                    x: pillRect.minX + (pillRect.width - measured.width) / 2,
+                    y: pillRect.minY + (pillRect.height - measured.height) / 2,
+                    width: measured.width,
+                    height: measured.height
+                )
+                text.draw(in: textRect, withAttributes: attrs)
+            }
+        }
     }
 }
 
@@ -651,7 +1070,10 @@ extension CGRect {
     /// The rectangle two points bound, whichever way round they were given.
     init(from: CGPoint, to: CGPoint) {
         self.init(
-            x: Swift.min(from.x, to.x), y: Swift.min(from.y, to.y),
-            width: abs(to.x - from.x), height: abs(to.y - from.y))
+            x: Swift.min(from.x, to.x),
+            y: Swift.min(from.y, to.y),
+            width: abs(to.x - from.x),
+            height: abs(to.y - from.y)
+        )
     }
 }

@@ -83,8 +83,8 @@ class MacFeedCell: NSView {
     /// stop or start taking them while the cell's message stands unchanged.
     var takesReplies: () -> Bool = { false }
     /// Set by `configure` when content changed so `ChatFeedView.place()` can
-    /// lay out subviews directly without bubbling `needsLayout` to the root
-    /// SwiftUI `NSHostingView`.
+    /// lay out subviews directly, without marking every ancestor as needing
+    /// layout.
     var contentDirty = false
     nonisolated override var isFlipped: Bool { true }
 
@@ -107,8 +107,7 @@ class MacFeedCell: NSView {
 
     /// Stands at `target`, its subviews laid out if its content changed. A
     /// new size has AppKit lay them out; a move alone does not, so changed
-    /// content is laid out here, without invalidating ancestor
-    /// AppKit/SwiftUI views.
+    /// content is laid out here, without invalidating ancestor views.
     func place(at target: CGRect) {
         let resized = frame.size != target.size
         if frame != target { frame = target }
@@ -179,8 +178,8 @@ extension NSView {
     }
 }
 
-/// Lightweight TextKit 1 `NSTextView` sized directly via `NSLayoutManager.usedRect`
-/// with zero SwiftUI hosting and link clicking via `NSWorkspace`.
+/// A chat message's selectable text, laid out by its own TextKit 2 stack,
+/// whose links open through the chat (`MacFileOpening`) or `Outside`.
 @MainActor
 final class MacSelectableTextView: PreviewlessTextView, NativeTableCell {
     private let tkStorage: NSTextStorage
@@ -366,9 +365,10 @@ final class MacSelectableTextView: PreviewlessTextView, NativeTableCell {
     override func setSelectedRanges(
         _ ranges: [NSValue], affinity: NSSelectionAffinity, stillSelecting stillSelectingFlag: Bool
     ) {
-        // Programmatic storage updates on unselected feed cells must not post
-        // NSTextView.didChangeSelectionNotification (which wakes SwiftUI's
-        // PlatformTextFieldCoordinator and forces a full MainScreen transaction).
+        // Programmatic storage updates on unselected feed cells set no
+        // selection: each would post didChangeSelectionNotification and
+        // redraw the selection, and a streaming chat replaces the text of
+        // cells many times a second.
         if suppressingSelection, window?.firstResponder !== self,
            selectedRange().location == 0, selectedRange().length == 0
         {
@@ -408,7 +408,7 @@ final class MacSelectableTextView: PreviewlessTextView, NativeTableCell {
         if let url = link as? URL, let file = FileLink(url: url) {
             fileOpening?.open(file: file)
         } else if let url = webLink(link) {
-            if let opening = fileOpening { opening.open(web: url) } else { NSWorkspace.shared.open(url) }
+            if let opening = fileOpening { opening.open(web: url) } else { Outside.current.open(url) }
         } else {
             super.clicked(onLink: link, at: charIndex)
         }
@@ -487,7 +487,7 @@ extension NSTextField {
 /// Lightweight tinted template icon drawn directly in `draw(_:)` without
 /// `NSImageView`'s internal subview and gesture-recognizer overhead.
 @MainActor
-private final class MacIconView: NSView {
+private final class FeedIconView: NSView {
     private var iconName: AmuxIcon?
     private var iconSize: CGFloat = 14
     private var image: NSImage?
@@ -1358,7 +1358,7 @@ final class MacFoldLineCell: MacFeedCell {
     private static let lineHeight: CGFloat = 10 + GridLine.line + 10 + 1 + 14
 
     private let wordsLabel = makeLabel(font: MacFeedTypography.proseFont, color: Palette.nsTextSecondary)
-    private let chevronView = MacIconView()
+    private let chevronView = FeedIconView()
     private var spinner: NSProgressIndicator?
     private let stateLabel = makeLabel(font: MacFeedTypography.metaFont, color: Palette.nsTextTertiary)
     private let rule = MacColorView(color: Palette.nsLine)
@@ -1885,10 +1885,10 @@ struct MacGridLineSpec {
 /// One native AppKit grid line (glyph + header line + optional note/quote/tail/detail).
 @MainActor
 final class MacGridLineView: NSView {
-    private let glyphView = MacIconView()
+    private let glyphView = FeedIconView()
     private var workingDot: MacWorkingDotView?
     private let headerLabel = makeLabel(font: MacFeedTypography.stepFont, color: Palette.nsTextSecondary)
-    private let chevronView = MacIconView()
+    private let chevronView = FeedIconView()
     private var noteLabel: NSTextField?
     private var quoteLabel: NSTextField?
     private var detailWell: MacWellView?

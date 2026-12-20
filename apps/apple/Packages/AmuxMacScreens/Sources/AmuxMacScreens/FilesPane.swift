@@ -4,44 +4,76 @@ import AmuxReview
 import AmuxValues
 import AmuxWords
 import AppKit
-import SwiftUI
 
 /// Files on a device as the core has them: an agent's folders, with the
 /// file the core opened beside them, a file in a tab of its own, or a
 /// device's own folders. With no file the folders fill the pane; with one
 /// they stand beside it where there is room, and float over it where there
 /// is not.
-public struct FilesPane: View {
-    let of: FilesOf
-    let files: FilesMirror
-    /// A file in a tab of its own, by its id; none for the folders with the
-    /// file beside them.
-    let alone: UInt64?
-    /// The device the files are on, as it is called.
-    let device: String
-    /// Back to what the files were looked through from.
-    var back: DeskOffer?
-    /// Searches the folders, where that is offered.
-    var find: DeskOffer?
-    /// Where the core wants the keys: the folders show when it asks for
-    /// them in their search.
-    var keysWanted: KeysWanted?
-    @Environment(\.desk) private var desk
-    /// The folders have a column of their own wherever there is room: the
-    /// person's choice, the same in every tab.
-    @AppStorage("filesColumn") private var column = true
-    @State private var floating = false
-    @State private var roomy = false
-    /// What is at the top of the file, for the bar.
-    @State private var scope: [String] = []
-    @AppStorage(CodeSize.key) private var size = CodeSize.usual
-
+public final class FilesPaneView: MacView {
     private static let room: CGFloat = 760
     private static let columnWidth: CGFloat = 262
+    private static let columnDefaultsKey = "filesColumn"
+
+    private var of: FilesOf
+    private var files: FilesMirror
+    private var alone: UInt64?
+    private var device: String
+    private var back: DeskOffer?
+    private var find: DeskOffer?
+    private var keysWanted: KeysWanted?
+    private let desk: DeskDoing
+
+    private var column: Bool {
+        get { UserDefaults.standard.object(forKey: Self.columnDefaultsKey) as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: Self.columnDefaultsKey) }
+    }
+    private var floating = false
+    private var roomy = false
+    private var scope: [String] = []
+    private var lastKeysAsked: UInt64?
+
+    private let rootStack = MacFillVStackView(spacing: 0)
+    private let barView: MacWindowBar
+    private let backButton: MacBarButton
+    private let crumbPathView = CrumbPathView()
+    private let changedCountsView = CountsView()
+    private let showChangeButton: MacButton
+    private let folderTitleLabel = MacLabel("", size: .body, weight: .medium, lines: 1)
+    private let barSpacer = NSView()
+    private let readingSpinner = NSProgressIndicator()
+    private let newAgentButton = MacPillButton(FilesWords.newAgentHere, style: .quiet, small: true)
+    private let turnButton: MacBarButton
+    private let findButton: MacBarButton
+    private let refreshButton: MacBarButton
+    private let editButton: MacBarButton
+    private let revealButton: MacBarButton
+    private let saveButton: MacBarButton
+    private let shareButton: MacBarButton
+    private let foldersToggleButton: MacBarButton
+
+    private let stripsStack = MacFillVStackView(spacing: 0)
+    private let contentStack = MacFillHStackView(spacing: 0)
+    private let fileArea = MacView()
+    private var fileBodyView: FileBodyView?
+    private var fileBodyId: UInt64?
+    private var floatingOverlay: FloatingListView?
+    private var floatingFoldersView: FoldersListView?
+
+    private let columnSeparator = MacHairlineView(axis: .vertical)
+    private let columnFoldersContainer = MacView()
+    private var columnFoldersView: FoldersListView?
+    private var fullFoldersView: FoldersListView?
 
     public init(
-        of: FilesOf, files: FilesMirror, alone: UInt64? = nil, device: String, back: DeskOffer? = nil,
-        find: DeskOffer? = nil, keysWanted: KeysWanted? = nil
+        of: FilesOf,
+        files: FilesMirror,
+        alone: UInt64? = nil,
+        device: String,
+        back: DeskOffer? = nil,
+        find: DeskOffer? = nil,
+        keysWanted: KeysWanted? = nil,
+        desk: DeskDoing
     ) {
         self.of = of
         self.files = files
@@ -50,81 +82,435 @@ public struct FilesPane: View {
         self.back = back
         self.find = find
         self.keysWanted = keysWanted
+        self.desk = desk
+
+        self.barView = MacWindowBar(leading: back == nil ? 12 : 8)
+        self.backButton = MacBarButton(symbol: .arrowLeft, help: "Back to \(device)", size: 15)
+
+        let countsHolder = NSView()
+        countsHolder.translatesAutoresizingMaskIntoConstraints = false
+        countsHolder.constrainSize(height: 24)
+        countsHolder.addPinnedSubview(changedCountsView, insets: NSEdgeInsets(top: 0, left: 6, bottom: 0, right: 6))
+        self.showChangeButton = MacButton(
+            label: FilesWords.showInReview,
+            help: FilesWords.showInReview,
+            cornerRadius: Radius.tag,
+            content: countsHolder
+        )
+
+        self.turnButton = MacBarButton(symbol: .code, help: FilesWords.showSource, size: 15)
+        self.findButton = MacBarButton(symbol: .search, help: String(localized: "Find in file"), size: 15)
+        self.refreshButton = MacBarButton(symbol: .refreshCw, help: FilesWords.refresh, size: 14)
+        self.editButton = MacBarButton(symbol: .externalLink, help: "Open in editor", size: 15)
+        self.revealButton = MacBarButton(symbol: .folder, help: "Show in Finder", size: 15)
+        self.saveButton = MacBarButton(symbol: .arrowDownToLine, help: "Save a copy…", size: 15)
+        self.shareButton = MacBarButton(symbol: .share, help: "Share…", size: 15)
+        self.foldersToggleButton = MacBarButton(symbol: .list, help: "Show the folders", size: 15)
+
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+        setupViews()
+        applyAppearance()
+        handleKeysWanted()
+        setNeedsUpdateProperties()
+        updatePropertiesIfNeeded()
     }
 
-    private var file: FileView? {
+    public func update(
+        of: FilesOf,
+        files: FilesMirror,
+        alone: UInt64? = nil,
+        device: String,
+        back: DeskOffer? = nil,
+        find: DeskOffer? = nil,
+        keysWanted: KeysWanted? = nil
+    ) {
+        self.of = of
+        self.files = files
+        self.alone = alone
+        self.device = device
+        self.back = back
+        self.find = find
+        self.keysWanted = keysWanted
+        handleKeysWanted()
+        setNeedsUpdateProperties()
+        updatePropertiesIfNeeded()
+    }
+
+    private var currentFile: FileView? {
         let open = files.parts.open
         guard let alone else { return open.first }
         return open.first { $0.id == alone }
     }
 
-    public var body: some View {
-        let file = file
-        VStack(spacing: 0) {
-            WindowBar(leading: back == nil ? 12 : 8) { bar(file) }
-            if let file {
-                if file.cut, case .lines = file.shows { strip(Self.cut(file.size)) }
-                if let problem = file.notAgain {
-                    strip(FilesWords.notReadAgain(problem, on: device), ink: Palette.failure)
-                }
-            }
-            ForEach(files.parts.failed, id: \.id) { failed in
-                strip(FilesWords.problem(failed.why, on: device, folder: false), ink: Palette.failure, putAway: failed.putAway)
-            }
-            HStack(spacing: 0) {
-                if let file {
-                    FileBody(of: of, file: file, device: device, size: CGFloat(CodeSize.clamped(size)), scope: $scope)
-                        .id(file.id)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .overlay(alignment: .topTrailing) {
-                            if floating, !roomy, alone == nil {
-                                FloatingList(height: .infinity, close: { floating = false }) { folders(Palette.nsCard) }
-                            }
-                        }
-                    if column, roomy, alone == nil {
-                        Rectangle().fill(Palette.line).frame(width: 1)
-                        folders(Palette.nsContent).frame(width: Self.columnWidth - 1)
-                    }
-                } else {
-                    folders(Palette.nsContent)
-                }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+    private func setupViews() {
+        crumbPathView.onOpen = { [weak self] path in
+            guard let self else { return }
+            self.desk.act(.files(self.of, .folder(path)))
+            self.showFolders()
         }
-        .background(Palette.content)
-        .onGeometryChange(for: Bool.self) { $0.size.width >= Self.room } action: { now in
-            roomy = now
-            if now { floating = false }
+
+        folderTitleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        barSpacer.translatesAutoresizingMaskIntoConstraints = false
+        barSpacer.setContentHuggingPriority(.init(1), for: .horizontal)
+        barSpacer.setContentCompressionResistancePriority(.init(1), for: .horizontal)
+
+        readingSpinner.translatesAutoresizingMaskIntoConstraints = false
+        readingSpinner.style = .spinning
+        readingSpinner.controlSize = .mini
+
+        foldersToggleButton.onClick = { [weak self] in
+            guard let self else { return }
+            if self.roomy {
+                self.column.toggle()
+            } else {
+                self.floating.toggle()
+            }
+            self.syncAll()
         }
-        .onChange(of: keysWanted?.asked, initial: true) {
-            guard keysWanted?.target == .field(.findFiles(of, .in(.tree))) else { return }
-            showFolders()
+
+        for item in [
+            backButton, crumbPathView, showChangeButton, folderTitleLabel, barSpacer,
+            readingSpinner, newAgentButton, turnButton, findButton, refreshButton,
+            editButton, revealButton, saveButton, shareButton, foldersToggleButton,
+        ] as [NSView] {
+            barView.contentStack.addArrangedSubview(item)
+        }
+
+        fileArea.translatesAutoresizingMaskIntoConstraints = false
+        fileArea.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        fileArea.setContentHuggingPriority(.defaultLow, for: .vertical)
+
+        columnFoldersContainer.translatesAutoresizingMaskIntoConstraints = false
+        columnFoldersContainer.constrainSize(width: Self.columnWidth - 1)
+
+        contentStack.setContentHuggingPriority(.defaultLow, for: .vertical)
+        contentStack.addArrangedSubview(fileArea)
+        contentStack.addArrangedSubview(columnSeparator)
+        contentStack.addArrangedSubview(columnFoldersContainer)
+
+        rootStack.addArrangedSubview(barView)
+        rootStack.addArrangedSubview(stripsStack)
+        rootStack.addArrangedSubview(contentStack)
+        addPinnedSubview(rootStack)
+    }
+
+    override public func applyAppearance() {
+        super.applyAppearance()
+        layer?.backgroundColor = resolvedCGColor(Palette.nsContent)
+    }
+
+    override public func layout() {
+        super.layout()
+        let nowRoomy = bounds.width >= Self.room
+        if nowRoomy != roomy {
+            roomy = nowRoomy
+            if nowRoomy { floating = false }
+            syncAll()
         }
     }
 
-    private func folders(_ ground: NSColor) -> some View {
-        FoldersList(of: of, files: files, device: device, lit: file?.path, find: find, ground: ground)
+    override public func updateProperties() {
+        super.updateProperties()
+        syncAll()
+    }
+
+    private func handleKeysWanted() {
+        guard let keysWanted, keysWanted.asked != lastKeysAsked else { return }
+        lastKeysAsked = keysWanted.asked
+        guard keysWanted.target == .field(.findFiles(of, .in(.tree))) else { return }
+        showFolders()
     }
 
     private func showFolders() {
         if roomy { column = true } else { floating = true }
+        syncAll()
     }
 
-    private func strip(_ words: String, ink: Color = Palette.textSecondary, putAway: Offer? = nil) -> some View {
-        HStack(spacing: 6) {
-            Text(words)
-                .font(.ui(.meta))
-                .foregroundStyle(ink)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            if let putAway {
-                ActButton(putAway) { Icon(.x, size: 12, optical: false).frame(width: 18, height: 18) }
-                    .buttonStyle(HoverButtonStyle(radius: Radius.tag))
-                    .help("Dismiss")
+    private func syncAll() {
+        let file = currentFile
+        let codeSize = CGFloat(CodeSize.clamped(MacEnvironment.current.codeSize))
+
+        syncBar(file: file)
+        syncStrips(file: file)
+
+        if let file {
+            fullFoldersView?.isHidden = true
+
+            // File body
+            if let existing = fileBodyView, fileBodyId == file.id {
+                existing.update(of: of, file: file, device: device, size: codeSize)
+                existing.isHidden = false
+            } else {
+                fileBodyView?.removeFromSuperview()
+                scope = []
+                let made = FileBodyView(of: of, file: file, device: device, size: codeSize, desk: desk) { [weak self] nextScope in
+                    guard let self, self.scope != nextScope else { return }
+                    self.scope = nextScope
+                    self.crumbPathView.update(
+                        crumbs: file.crumbs.isEmpty ? [FileCrumb(name: file.name, path: file.path)] : file.crumbs,
+                        scope: nextScope
+                    )
+                }
+                if let overlay = floatingOverlay {
+                    fileArea.addSubview(made, positioned: .below, relativeTo: overlay)
+                    made.pin(to: fileArea)
+                } else {
+                    fileArea.addPinnedSubview(made)
+                }
+                fileBodyView = made
+                fileBodyId = file.id
+            }
+
+            // Floating folders
+            let showFloating = floating && !roomy && alone == nil
+            if showFloating {
+                let foldersView: FoldersListView
+                if let existing = floatingFoldersView {
+                    existing.update(of: of, files: files, device: device, lit: file.path, find: find, ground: Palette.nsCard)
+                    foldersView = existing
+                } else {
+                    foldersView = FoldersListView(
+                        of: of, files: files, device: device, lit: file.path, find: find, ground: Palette.nsCard, desk: desk
+                    )
+                    floatingFoldersView = foldersView
+                }
+                if let overlay = floatingOverlay {
+                    overlay.isHidden = false
+                } else {
+                    let overlay = FloatingListView(maxHeight: .infinity, content: foldersView) { [weak self] in
+                        self?.floating = false
+                        self?.syncAll()
+                    }
+                    fileArea.addPinnedSubview(overlay)
+                    floatingOverlay = overlay
+                }
+            } else {
+                floatingOverlay?.isHidden = true
+            }
+
+            // Side column folders
+            let showColumn = column && roomy && alone == nil
+            columnSeparator.isHidden = !showColumn
+            columnFoldersContainer.isHidden = !showColumn
+            if showColumn {
+                if let existing = columnFoldersView {
+                    existing.update(of: of, files: files, device: device, lit: file.path, find: find, ground: Palette.nsContent)
+                } else {
+                    let made = FoldersListView(
+                        of: of, files: files, device: device, lit: file.path, find: find, ground: Palette.nsContent, desk: desk
+                    )
+                    columnFoldersContainer.addPinnedSubview(made)
+                    columnFoldersView = made
+                }
+            }
+        } else {
+            fileBodyView?.isHidden = true
+            floatingOverlay?.isHidden = true
+            columnSeparator.isHidden = true
+            columnFoldersContainer.isHidden = true
+
+            if let existing = fullFoldersView {
+                existing.update(of: of, files: files, device: device, lit: nil, find: find, ground: Palette.nsContent)
+                existing.isHidden = false
+            } else {
+                let made = FoldersListView(
+                    of: of, files: files, device: device, lit: nil, find: find, ground: Palette.nsContent, desk: desk
+                )
+                fileArea.addPinnedSubview(made)
+                fullFoldersView = made
             }
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .overlay(alignment: .bottom) { Rectangle().fill(Palette.line).frame(height: 1) }
+    }
+
+    private func syncBar(file: FileView?) {
+        if let back, back.shown {
+            backButton.isHidden = false
+            backButton.isEnabled = back.ready != nil
+            backButton.helpText = back.why.map(ChatWords.why) ?? "Back to \(device)"
+            backButton.onClick = { [desk] in desk.press(back) }
+        } else {
+            backButton.isHidden = true
+        }
+
+        let refresh = files.parts.refresh
+        refreshButton.isHidden = false
+        refreshButton.isEnabled = !refresh.going
+        refreshButton.helpText = FilesWords.refresh
+        refreshButton.onClick = { [desk] in desk.press(refresh.press) }
+
+        if let file {
+            folderTitleLabel.isHidden = true
+            newAgentButton.isHidden = true
+
+            let crumbs = file.crumbs.isEmpty ? [FileCrumb(name: file.name, path: file.path)] : file.crumbs
+            crumbPathView.update(crumbs: crumbs, scope: scope)
+            crumbPathView.isHidden = false
+
+            if let changed = file.changed, changed.isCounted, file.showChange.shown {
+                changedCountsView.update(changed: changed)
+                showChangeButton.apply(file.showChange, desk: desk, defaultHelp: FilesWords.showInReview)
+                showChangeButton.isHidden = false
+            } else {
+                showChangeButton.isHidden = true
+            }
+
+            if file.reading {
+                readingSpinner.isHidden = false
+                readingSpinner.startAnimation(nil)
+            } else {
+                readingSpinner.stopAnimation(nil)
+                readingSpinner.isHidden = true
+            }
+
+            if file.turn.shown {
+                let source: Bool = if case .lines = file.shows { true } else { false }
+                turnButton.isHidden = false
+                turnButton.active = source
+                turnButton.isEnabled = file.turn.ready != nil
+                turnButton.helpText = source ? FilesWords.showReading : FilesWords.showSource
+                turnButton.onClick = { [desk] in desk.press(file.turn) }
+            } else {
+                turnButton.isHidden = true
+            }
+
+            if file.find.shown {
+                findButton.isHidden = false
+                findButton.isEnabled = file.find.ready != nil
+                findButton.helpText = file.find.why.map(ChatWords.why) ?? String(localized: "Find in file")
+                findButton.onClick = { [desk] in desk.press(file.find) }
+            } else {
+                findButton.isHidden = true
+            }
+
+            if let edit = file.edit.ready {
+                editButton.isHidden = false
+                editButton.isEnabled = true
+                editButton.onClick = { [desk] in desk.act(edit) }
+                revealButton.isHidden = true
+            } else if let reveal = file.reveal.ready {
+                editButton.isHidden = true
+                revealButton.isHidden = false
+                revealButton.isEnabled = true
+                revealButton.onClick = { [desk] in desk.act(reveal) }
+            } else {
+                editButton.isHidden = true
+                revealButton.isHidden = true
+            }
+
+            if file.save.shown {
+                saveButton.isHidden = false
+                saveButton.isEnabled = file.save.ready != nil
+                saveButton.helpText = file.save.why.map(ChatWords.why) ?? "Save a copy…"
+                saveButton.onClick = { [desk] in desk.press(file.save) }
+            } else {
+                saveButton.isHidden = true
+            }
+
+            if file.share.shown {
+                shareButton.isHidden = false
+                shareButton.isEnabled = file.share.ready != nil
+                shareButton.helpText = file.share.why.map(ChatWords.why) ?? "Share…"
+                shareButton.onClick = { [desk] in desk.press(file.share) }
+            } else {
+                shareButton.isHidden = true
+            }
+
+            if alone == nil {
+                let shown = roomy ? column : floating
+                foldersToggleButton.isHidden = false
+                foldersToggleButton.active = shown
+                foldersToggleButton.helpText = shown ? "Hide the folders" : "Show the folders"
+            } else {
+                foldersToggleButton.isHidden = true
+            }
+        } else {
+            crumbPathView.isHidden = true
+            showChangeButton.isHidden = true
+            readingSpinner.stopAnimation(nil)
+            readingSpinner.isHidden = true
+            turnButton.isHidden = true
+            findButton.isHidden = true
+            editButton.isHidden = true
+            revealButton.isHidden = true
+            saveButton.isHidden = true
+            shareButton.isHidden = true
+            foldersToggleButton.isHidden = true
+
+            let folder = files.parts.folders.first
+            folderTitleLabel.stringValue = folder?.name ?? ""
+            folderTitleLabel.toolTip = folder?.shown ?? ""
+            folderTitleLabel.isHidden = false
+
+            if let folder, folder.newAgent.shown {
+                newAgentButton.isHidden = false
+                newAgentButton.isEnabled = folder.newAgent.ready != nil
+                newAgentButton.toolTip = folder.newAgent.why.map(ChatWords.why)
+                newAgentButton.onClick = { [desk] in desk.press(folder.newAgent) }
+            } else {
+                newAgentButton.isHidden = true
+            }
+        }
+    }
+
+    private func syncStrips(file: FileView?) {
+        for sub in stripsStack.arrangedSubviews {
+            stripsStack.removeArrangedSubview(sub)
+            sub.removeFromSuperview()
+        }
+        if let file {
+            if file.cut, case .lines = file.shows {
+                stripsStack.addArrangedSubview(makeStrip(Self.cut(file.size), ink: Palette.nsTextSecondary))
+            }
+            if let problem = file.notAgain {
+                stripsStack.addArrangedSubview(
+                    makeStrip(FilesWords.notReadAgain(problem, on: device), ink: Palette.nsFailure)
+                )
+            }
+        }
+        for failed in files.parts.failed {
+            stripsStack.addArrangedSubview(
+                makeStrip(
+                    FilesWords.problem(failed.why, on: device, folder: false),
+                    ink: Palette.nsFailure,
+                    putAway: failed.putAway
+                )
+            )
+        }
+        stripsStack.isHidden = stripsStack.arrangedSubviews.isEmpty
+    }
+
+    private func makeStrip(_ words: String, ink: NSColor, putAway: Offer? = nil) -> NSView {
+        let strip = MacView()
+        strip.translatesAutoresizingMaskIntoConstraints = false
+        let label = MacLabel(words, size: .meta, color: ink, lines: 0, lineBreakMode: .byWordWrapping)
+        label.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        var items: [NSView] = [label]
+        if let putAway, putAway.shown {
+            let icon = MacIconView(.x, size: 12, tint: Palette.nsTextSecondary, optical: false)
+            let holder = NSView()
+            holder.translatesAutoresizingMaskIntoConstraints = false
+            holder.constrainSize(width: 18, height: 18)
+            holder.addSubview(icon)
+            icon.center(in: holder)
+            let btn = MacButton(label: "Dismiss", help: "Dismiss", cornerRadius: Radius.tag, content: holder)
+            btn.apply(putAway, desk: desk, defaultHelp: "Dismiss")
+            items.append(btn)
+        }
+        let row = MacHStackView(
+            spacing: 6, alignment: .centerY,
+            insets: NSEdgeInsets(top: 8, left: 12, bottom: 8, right: 12),
+            arrangedSubviews: items
+        )
+        strip.addPinnedSubview(row)
+        let hairline = MacHairlineView(axis: .horizontal)
+        strip.addSubview(hairline)
+        NSLayoutConstraint.activate([
+            hairline.leadingAnchor.constraint(equalTo: strip.leadingAnchor),
+            hairline.trailingAnchor.constraint(equalTo: strip.trailingAnchor),
+            hairline.bottomAnchor.constraint(equalTo: strip.bottomAnchor),
+        ])
+        return strip
     }
 
     /// Said over a file too long to read whole.
@@ -135,147 +521,102 @@ public struct FilesPane: View {
     static func bytes(_ size: UInt64) -> String {
         ByteCountFormatter.string(fromByteCount: Int64(clamping: size), countStyle: .file)
     }
-
-    // MARK: - The bar
-
-    @ViewBuilder private func bar(_ file: FileView?) -> some View {
-        if let back {
-            DeskButton(back) { Icon(.arrowLeft, size: 15, optical: false).frame(width: 28, height: 26) }
-                .buttonStyle(HoverButtonStyle())
-                .help("Back to \(device)")
-        }
-        if let file {
-            CrumbPath(crumbs: file.crumbs.isEmpty ? [FileCrumb(name: file.name, path: file.path)] : file.crumbs, scope: scope) {
-                desk.act(.files(of, .folder($0)))
-                showFolders()
-            }
-            if let changed = file.changed, changed.isCounted, file.showChange.shown {
-                Button {
-                    desk.press(file.showChange)
-                } label: {
-                    Counts(changed: changed).padding(.horizontal, 6).frame(height: 24).contentShape(Rectangle())
-                }
-                .buttonStyle(HoverButtonStyle(radius: Radius.tag))
-                .disabled(file.showChange.ready == nil)
-                .help(file.showChange.why.map(ChatWords.why) ?? FilesWords.showInReview)
-                .accessibilityLabel(FilesWords.showInReview)
-            }
-            Spacer(minLength: 6)
-            if file.reading { ProgressView().controlSize(.mini) }
-            if file.turn.shown {
-                let source: Bool = if case .lines = file.shows { true } else { false }
-                BarButton(
-                    symbol: .code, help: source ? FilesWords.showReading : FilesWords.showSource, active: source, size: 15
-                ) { desk.press(file.turn) }
-            }
-            if file.find.shown {
-                BarButton(
-                    symbol: .search, help: file.find.why.map(ChatWords.why) ?? String(localized: "Find in file"), size: 15,
-                    disabled: file.find.ready == nil
-                ) { desk.press(file.find) }
-            }
-            refresh
-            take(file)
-            if alone == nil {
-                let shown = roomy ? column : floating
-                BarButton(symbol: .list, help: shown ? "Hide the folders" : "Show the folders", active: shown, size: 15) {
-                    if roomy { column.toggle() } else { floating.toggle() }
-                }
-            }
-        } else {
-            let folder = files.parts.folders.first
-            Text(folder?.name ?? "")
-                .font(.ui(.body, weight: .medium))
-                .lineLimit(1)
-                .help(folder?.shown ?? "")
-            Spacer(minLength: 6)
-            if let folder {
-                ActButton(FilesWords.newAgentHere, folder.newAgent).buttonStyle(PillButtonStyle(small: true))
-            }
-            refresh
-        }
-    }
-
-    private var refresh: some View {
-        let refresh = files.parts.refresh
-        return BarButton(symbol: .refreshCw, help: FilesWords.refresh, size: 14, disabled: refresh.going) {
-            desk.press(refresh.press)
-        }
-    }
-
-    /// Opens the file where it is, shows it there, brings a copy of it
-    /// here, or hands it to be shared.
-    @ViewBuilder private func take(_ file: FileView) -> some View {
-        if let edit = file.edit.ready {
-            BarButton(symbol: .externalLink, help: "Open in editor", size: 15) { desk.act(edit) }
-        } else if let reveal = file.reveal.ready {
-            BarButton(symbol: .folder, help: "Show in Finder", size: 15) { desk.act(reveal) }
-        }
-        if file.save.shown {
-            BarButton(
-                symbol: .arrowDownToLine, help: file.save.why.map(ChatWords.why) ?? "Save a copy…", size: 15,
-                disabled: file.save.ready == nil
-            ) { desk.press(file.save) }
-        }
-        if file.share.shown {
-            BarButton(
-                symbol: .share, help: file.share.why.map(ChatWords.why) ?? "Share…", size: 15,
-                disabled: file.share.ready == nil
-            ) { desk.press(file.share) }
-        }
-    }
 }
+
+// MARK: - Breadcrumb Path
 
 /// Where a file is, each folder a way to what else is there. The folders
 /// furthest from the file give way first, then the place in it.
-struct CrumbPath: View {
-    let crumbs: [FileCrumb]
-    /// The definitions at the top of what is read.
-    let scope: [String]
-    let open: @MainActor (String) -> Void
+final class CrumbPathView: MacView {
+    private static let gap: CGFloat = 5
 
-    var body: some View {
-        CrumbLayout(folders: max(0, crumbs.count - 1)) {
-            Text("…").foregroundStyle(Palette.textTertiary).accessibilityHidden(true)
-            ForEach(Array(crumbs.dropLast().enumerated()), id: \.offset) { _, crumb in
-                HStack(spacing: CrumbLayout.gap) {
-                    Button { open(crumb.path) } label: { Text(crumb.name).fixedSize() }.buttonStyle(CrumbStyle())
-                    Text("/").foregroundStyle(Palette.textQuaternary)
-                }
+    var onOpen: @MainActor (String) -> Void = { _ in }
+
+    private var crumbs: [FileCrumb] = []
+    private var scope: [String] = []
+
+    private let ellipsisLabel = MacLabel("…", size: .body, color: Palette.nsTextTertiary, lines: 1)
+    private var folderHolders: [NSView] = []
+    private let nameLabel = MacLabel("", size: .body, weight: .medium, color: Palette.nsText, lines: 1, lineBreakMode: .byTruncatingMiddle)
+    private let scopeLabel = MacLabel("", size: .body, color: Palette.nsTextSecondary, lines: 1)
+
+    init() {
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+        setContentHuggingPriority(.defaultHigh, for: .horizontal)
+        setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        constrainSize(height: 28)
+
+        ellipsisLabel.translatesAutoresizingMaskIntoConstraints = true
+        ellipsisLabel.setAccessibilityElement(false)
+        nameLabel.translatesAutoresizingMaskIntoConstraints = true
+        scopeLabel.translatesAutoresizingMaskIntoConstraints = true
+
+        addSubview(ellipsisLabel)
+        addSubview(nameLabel)
+        addSubview(scopeLabel)
+    }
+
+    func update(crumbs: [FileCrumb], scope: [String]) {
+        let crumbsChanged = self.crumbs != crumbs
+        let scopeChanged = self.scope != scope
+        guard crumbsChanged || scopeChanged else { return }
+        self.crumbs = crumbs
+        self.scope = scope
+        toolTip = crumbs.last?.path ?? ""
+
+        if crumbsChanged {
+            for holder in folderHolders { holder.removeFromSuperview() }
+            folderHolders = []
+            for crumb in crumbs.dropLast() {
+                let holder = makeFolderSegment(crumb: crumb)
+                addSubview(holder)
+                folderHolders.append(holder)
             }
-            Text(crumbs.last?.name ?? "").fontWeight(.medium).truncationMode(.middle)
-            Text(scope.isEmpty ? "" : "› " + scope.joined(separator: " › "))
-                .foregroundStyle(Palette.textSecondary)
+            nameLabel.stringValue = crumbs.last?.name ?? ""
         }
-        .lineLimit(1)
-        .font(.ui(.body))
-        .help(crumbs.last?.path ?? "")
+        scopeLabel.stringValue = scope.isEmpty ? "" : "› " + scope.joined(separator: " › ")
+        invalidateIntrinsicContentSize()
+        needsLayout = true
     }
 
-    private struct CrumbStyle: ButtonStyle {
-        @State private var hovering = false
+    private func makeFolderSegment(crumb: FileCrumb) -> NSView {
+        let holder = NSView()
+        holder.translatesAutoresizingMaskIntoConstraints = true
 
-        func makeBody(configuration: Configuration) -> some View {
-            configuration.label
-                .foregroundStyle(hovering ? Palette.text : Palette.textSecondary)
-                .contentShape(Rectangle())
-                .onHover { hovering = $0 }
+        let label = MacLabel(crumb.name, size: .body, color: Palette.nsTextSecondary, lines: 1)
+        let btn = MacButton(label: crumb.name, cornerRadius: 0, content: label)
+        btn.hoverFill = nil
+        btn.pressedFill = nil
+        btn.onHoverChanged = { hovering in
+            label.textColor = hovering ? Palette.nsText : Palette.nsTextSecondary
         }
+        let path = crumb.path
+        btn.onClick = { [weak self] in self?.onOpen(path) }
+
+        let slash = MacLabel("/", size: .body, color: Palette.nsTextQuaternary, lines: 1)
+        let row = MacHStackView(spacing: Self.gap, alignment: .centerY, arrangedSubviews: [btn, slash])
+        holder.addPinnedSubview(row)
+        return holder
     }
-}
 
-/// Lays a path out in one row: an ellipsis, its folders, its name and the
-/// place in it. Each part is measured once, however little room there is,
-/// since the place changes with every function scrolled past.
-private struct CrumbLayout: Layout {
-    static let gap: CGFloat = 5
-    let folders: Int
+    private func partWidths() -> [CGFloat] {
+        var widths: [CGFloat] = [ceil(ellipsisLabel.intrinsicContentSize.width)]
+        for holder in folderHolders {
+            widths.append(ceil(holder.fittingSize.width))
+        }
+        // What the words take drawn, with the cell's own margins; a label's
+        // intrinsic width can fall a few points short and cut the name.
+        widths.append(ceil(nameLabel.cell?.cellSize.width ?? 0))
+        widths.append(scopeLabel.stringValue.isEmpty ? 0 : ceil(scopeLabel.cell?.cellSize.width ?? 0))
+        return widths
+    }
 
-    /// The folders dropped, and how wide the name and the place are.
     private func fit(_ widths: [CGFloat], in room: CGFloat) -> (dropped: Int, name: CGFloat, place: CGFloat) {
+        let folders = folderHolders.count
         let name = widths[folders + 1]
         let place = widths[folders + 2] > 0 ? widths[folders + 2] + Self.gap : 0
-        var path = widths[1..<folders + 1].reduce(name) { $0 + $1 + Self.gap }
+        var path = widths[1..<(folders + 1)].reduce(name) { $0 + $1 + Self.gap }
         var dropped = 0
         while dropped < folders, path + (dropped > 0 ? widths[0] + Self.gap : 0) + place > room {
             dropped += 1
@@ -283,43 +624,57 @@ private struct CrumbLayout: Layout {
         }
         let left = room - path - (dropped > 0 ? widths[0] + Self.gap : 0)
         guard left < place else { return (dropped, name, max(0, place - Self.gap)) }
-        // A few letters of the place say nothing.
         return (dropped, min(name, name + left), left - Self.gap > 48 ? left - Self.gap : 0)
     }
 
-    private func widths(_ subviews: Subviews) -> [CGFloat] { subviews.map { $0.sizeThatFits(.unspecified).width } }
+    private var measured: CGFloat = 0
 
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let widths = widths(subviews)
-        let room = proposal.width ?? .infinity
-        let fit = fit(widths, in: room)
-        let parts = (fit.dropped > 0 ? [widths[0]] : []) + widths[(1 + fit.dropped)..<(folders + 1)]
-            + [max(0, fit.name)] + (fit.place > 0 ? [fit.place] : [])
-        return CGSize(
-            width: min(room, parts.reduce(0, +) + Self.gap * CGFloat(parts.count - 1)),
-            height: subviews.map { $0.sizeThatFits(.unspecified).height }.max() ?? 0)
+    private func whole(_ widths: [CGFloat]) -> CGFloat {
+        let folders = folderHolders.count
+        var parts = Array(widths[1..<(folders + 2)])
+        if widths[folders + 2] > 0 { parts.append(widths[folders + 2]) }
+        return parts.reduce(0, +) + Self.gap * CGFloat(max(0, parts.count - 1))
     }
 
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        let widths = widths(subviews)
+    override var intrinsicContentSize: NSSize {
+        measured = whole(partWidths())
+        return NSSize(width: measured, height: 28)
+    }
+
+    override func layout() {
+        super.layout()
+        let widths = partWidths()
+        // The folders measure true only once they are in the window, after
+        // the width was first asked for; asked again, the bar makes room.
+        if whole(widths) != measured { invalidateIntrinsicContentSize() }
+        let folders = folderHolders.count
         let fit = fit(widths, in: bounds.width + 0.5)
-        var x = bounds.minX
-        for (at, subview) in subviews.enumerated() {
-            let shown =
-                switch at {
-                case 0: fit.dropped > 0
-                case 1..<folders + 1: at > fit.dropped
-                case folders + 1: true
-                default: fit.place > 0
-                }
-            let width = at == folders + 1 ? max(0, fit.name) : at == folders + 2 ? fit.place : widths[at]
-            // What does not fit is out of sight rather than out of the path,
-            // which a screen reader still reads whole.
-            subview.place(
-                at: CGPoint(x: shown ? x : bounds.minX - 10_000, y: bounds.midY), anchor: .leading,
-                proposal: ProposedViewSize(width: width, height: nil))
-            if shown { x += width + Self.gap }
+        let h = bounds.height
+
+        var x: CGFloat = 0
+        func place(_ view: NSView, width: CGFloat, shown: Bool) {
+            let vh = min(h, max(ceil(view.intrinsicContentSize.height), 18))
+            view.isHidden = !shown
+            if shown {
+                view.frame = CGRect(x: x, y: ((h - vh) / 2).rounded(), width: max(0, width), height: vh)
+                x += width + Self.gap
+            }
         }
+
+        place(ellipsisLabel, width: widths[0], shown: fit.dropped > 0)
+        for (idx, holder) in folderHolders.enumerated() {
+            let at = idx + 1
+            let shown = at > fit.dropped
+            holder.isHidden = !shown
+            if shown {
+                let w = widths[at]
+                holder.frame = CGRect(x: x, y: 0, width: w, height: h)
+                holder.layoutSubtreeIfNeeded()
+                x += w + Self.gap
+            }
+        }
+        place(nameLabel, width: max(0, fit.name), shown: true)
+        place(scopeLabel, width: fit.place, shown: fit.place > 0)
     }
 }
 
@@ -327,73 +682,198 @@ private struct CrumbLayout: Layout {
 
 /// The folders with a search over them, which finds files by name and the
 /// lines in them.
-struct FoldersList: View {
-    let of: FilesOf
-    let files: FilesMirror
-    let device: String
-    /// The file open beside the list.
-    let lit: String?
-    /// Opens the search, where that is offered and it is not open.
-    let find: DeskOffer?
-    var ground = Palette.nsContent
-    @Environment(\.desk) private var desk
-    @State private var cursor: String?
+final class FoldersListView: MacView {
+    private var of: FilesOf
+    private var files: FilesMirror
+    private var device: String
+    private var lit: String?
+    private var find: DeskOffer?
+    private var ground: NSColor
+    private let desk: DeskDoing
+
+    private var cursor: String?
+    private var lastSearchText: String?
+
+    private let stack = MacFillVStackView(spacing: 0)
+    private let fieldHolder = MacView()
+    private var findField: CoreFindFieldView?
+    private var findTriggerButton: MacButton?
+    private var findTriggerLabel: MacLabel?
+
+    private let listView = DrawnListView()
+    private var problemNoteView: FilesProblemNoteView?
+    private let bodyContainer = MacView()
+
+    init(
+        of: FilesOf,
+        files: FilesMirror,
+        device: String,
+        lit: String?,
+        find: DeskOffer?,
+        ground: NSColor = Palette.nsContent,
+        desk: DeskDoing
+    ) {
+        self.of = of
+        self.files = files
+        self.device = device
+        self.lit = lit
+        self.find = find
+        self.ground = ground
+        self.desk = desk
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+
+        fieldHolder.translatesAutoresizingMaskIntoConstraints = false
+        bodyContainer.translatesAutoresizingMaskIntoConstraints = false
+        bodyContainer.setContentHuggingPriority(.defaultLow, for: .vertical)
+        bodyContainer.addPinnedSubview(listView)
+
+        stack.addArrangedSubview(fieldHolder)
+        stack.addArrangedSubview(bodyContainer)
+        addPinnedSubview(stack)
+
+        setNeedsUpdateProperties()
+        updatePropertiesIfNeeded()
+    }
+
+    func update(
+        of: FilesOf,
+        files: FilesMirror,
+        device: String,
+        lit: String?,
+        find: DeskOffer?,
+        ground: NSColor
+    ) {
+        self.of = of
+        self.files = files
+        self.device = device
+        self.lit = lit
+        self.find = find
+        self.ground = ground
+        setNeedsUpdateProperties()
+        updatePropertiesIfNeeded()
+    }
+
+    override func updateProperties() {
+        super.updateProperties()
+        syncAll()
+    }
 
     private var search: FindView? { files.parts.finds.first { $0.at == .in(.tree) } }
     private var repository: Bool { files.parts.folders.first?.repository ?? false }
 
-    var body: some View {
-        let search = search
-        let found = search.flatMap { $0.words.words.text.isEmpty ? nil : $0.found }
-        let rows = found.map { FilesRows.found($0, on: device) } ?? tree
-        VStack(spacing: 0) {
-            field(search, rows: rows, found: found != nil).padding(8)
-            if found == nil, let problem = FilesRows.whole(files.rows[.tree] ?? []) {
-                FilesProblemNote(problem: problem, device: device, folder: true) {
-                    desk.press(files.parts.refresh.press)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                DrawnList(
-                    rows: rows, lit: lit.map { "e/\($0)" }, cursor: cursor, ground: ground,
-                    actions: DrawnListActions(press: press, menu: menu))
-            }
-        }
-        .onChange(of: search?.words.words.text) { cursor = nil }
-    }
-
-    @ViewBuilder private func field(_ search: FindView?, rows: [DrawnRow], found: Bool) -> some View {
-        if let search {
-            CoreFindField(
-                field: .findFiles(of, .in(.tree)), given: search.words, prompt: FilesWords.search(repository: repository),
-                hint: "⌘F",
-                move: { cursor = rows.step(from: cursor, by: $0) },
-                enter: { held in
-                    let row = rows.first { $0.id == cursor } ?? (found ? rows.first(where: \.stops) : nil)
-                    if let row { press(row, aside: held.contains(.command)) }
-                },
-                escape: { desk.press(search.close) })
-        } else if let find, find.shown {
-            DeskButton(find) {
-                HStack(spacing: 8) {
-                    Icon(.search, size: 14).foregroundStyle(Palette.textTertiary)
-                    Text(FilesWords.search(repository: repository)).foregroundStyle(Palette.textTertiary)
-                    Spacer(minLength: 0)
-                    Text("⌘F").font(.ui(.caption)).foregroundStyle(Palette.textTertiary)
-                }
-                .font(.ui(.body))
-                .padding(.horizontal, 10)
-                .frame(height: 30)
-                .background(RoundedRectangle(cornerRadius: Radius.control, style: .continuous).fill(Palette.hover))
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-        }
-    }
-
     private var tree: [DrawnRow] {
         guard let rows = files.rows[.tree] else { return [.note(FilesWords.loading, busy: true)] }
         return FilesRows.tree(rows, on: device)
+    }
+
+    private func syncAll() {
+        let currentSearch = search
+        let searchText = currentSearch?.words.words.text
+        if searchText != lastSearchText {
+            lastSearchText = searchText
+            cursor = nil
+        }
+
+        let found = currentSearch.flatMap { $0.words.words.text.isEmpty ? nil : $0.found }
+        let rows = found.map { FilesRows.found($0, on: device) } ?? tree
+
+        // Field area
+        if let currentSearch {
+            findTriggerButton?.isHidden = true
+            let prompt = FilesWords.search(repository: repository)
+            if let existing = findField {
+                existing.update(given: currentSearch.words, prompt: prompt)
+                existing.isHidden = false
+            } else {
+                let field = CoreFindFieldView(
+                    field: .findFiles(of, .in(.tree)),
+                    given: currentSearch.words,
+                    prompt: prompt,
+                    hint: "⌘F",
+                    desk: desk
+                )
+                fieldHolder.addPinnedSubview(field, inset: 8)
+                findField = field
+            }
+            findField?.onMove = { [weak self] step in
+                guard let self else { return }
+                let curSearch = self.search
+                let curFound = curSearch.flatMap { $0.words.words.text.isEmpty ? nil : $0.found }
+                let curRows = curFound.map { FilesRows.found($0, on: self.device) } ?? self.tree
+                self.cursor = curRows.step(from: self.cursor, by: step)
+                self.syncAll()
+            }
+            findField?.onEnter = { [weak self] held in
+                guard let self else { return }
+                let curSearch = self.search
+                let curFound = curSearch.flatMap { $0.words.words.text.isEmpty ? nil : $0.found }
+                let curRows = curFound.map { FilesRows.found($0, on: self.device) } ?? self.tree
+                let row = curRows.first { $0.id == self.cursor } ?? (curFound != nil ? curRows.first(where: \.stops) : nil)
+                if let row { self.press(row, aside: held.contains(.command)) }
+            }
+            findField?.onEscape = { [weak self] in
+                guard let self, let s = self.search else { return }
+                self.desk.press(s.close)
+            }
+            fieldHolder.isHidden = false
+        } else if let find, find.shown {
+            findField?.isHidden = true
+            let prompt = FilesWords.search(repository: repository)
+            if let btn = findTriggerButton {
+                findTriggerLabel?.stringValue = prompt
+                btn.apply(find, desk: desk)
+                btn.isHidden = false
+            } else {
+                let icon = MacIconView(.search, size: 14, tint: Palette.nsTextTertiary)
+                let label = MacLabel(prompt, size: .body, color: Palette.nsTextTertiary, lines: 1)
+                let spacer = NSView()
+                spacer.translatesAutoresizingMaskIntoConstraints = false
+                spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
+                let hint = MacLabel("⌘F", size: .caption, color: Palette.nsTextTertiary, lines: 1)
+                let row = MacHStackView(
+                    spacing: 8, alignment: .centerY,
+                    insets: NSEdgeInsets(top: 0, left: 10, bottom: 0, right: 10),
+                    arrangedSubviews: [icon, label, spacer, hint]
+                )
+                let btn = MacButton(label: prompt, cornerRadius: Radius.control, content: row)
+                btn.normalFill = Palette.nsHover
+                btn.constrainSize(height: 30)
+                btn.apply(find, desk: desk)
+                fieldHolder.addPinnedSubview(btn, inset: 8)
+                findTriggerButton = btn
+                findTriggerLabel = label
+            }
+            fieldHolder.isHidden = false
+        } else {
+            fieldHolder.isHidden = true
+        }
+
+        // Body
+        if found == nil, let problem = FilesRows.whole(files.rows[.tree] ?? []) {
+            listView.isHidden = true
+            problemNoteView?.removeFromSuperview()
+            let note = FilesProblemNoteView(problem: problem, device: device, folder: true) { [weak self] in
+                guard let self else { return }
+                self.desk.press(self.files.parts.refresh.press)
+            }
+            bodyContainer.addPinnedSubview(note)
+            problemNoteView = note
+        } else {
+            problemNoteView?.removeFromSuperview()
+            problemNoteView = nil
+            listView.isHidden = false
+            listView.show(
+                rows,
+                lit: lit.map { "e/\($0)" },
+                cursor: cursor,
+                ground: ground,
+                actions: DrawnListActions(
+                    press: { [weak self] row, aside in self?.press(row, aside: aside) },
+                    menu: { [weak self] row in self?.menu(row) }
+                )
+            )
+        }
     }
 
     private func press(_ row: DrawnRow, aside: Bool) {
@@ -520,31 +1000,40 @@ enum FilesRows {
 }
 
 /// Why there is nothing to show, where it would have been.
-struct FilesProblemNote: View {
-    let problem: FilesProblem
-    let device: String
-    let folder: Bool
-    let again: @MainActor () -> Void
-
-    var body: some View {
-        VStack(spacing: 8) {
-            Icon(symbol, size: 22).foregroundStyle(Palette.textTertiary)
-            Text(FilesWords.problem(problem, on: device, folder: folder))
-                .font(.ui(.body))
-                .foregroundStyle(Palette.textSecondary)
-            if let detail = FilesWords.detail(problem) {
-                Text(detail).font(.ui(.meta)).foregroundStyle(Palette.textTertiary)
-            }
-            if problem != .offline {
-                Button("Try Again", action: again).buttonStyle(PillButtonStyle(small: true)).padding(.top, 4)
-            }
+final class FilesProblemNoteView: MacView {
+    init(problem: FilesProblem, device: String, folder: Bool, again: @escaping @MainActor () -> Void) {
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+        let icon = MacIconView(Self.symbol(problem, folder: folder), size: 22, tint: Palette.nsTextTertiary)
+        let title = MacLabel(
+            FilesWords.problem(problem, on: device, folder: folder),
+            size: .body, color: Palette.nsTextSecondary, lines: 0, lineBreakMode: .byWordWrapping, alignment: .center
+        )
+        var items: [NSView] = [icon, title]
+        if let detail = FilesWords.detail(problem) {
+            items.append(
+                MacLabel(detail, size: .meta, color: Palette.nsTextTertiary, lines: 0, lineBreakMode: .byWordWrapping, alignment: .center)
+            )
         }
-        .multilineTextAlignment(.center)
-        .frame(maxWidth: 320)
-        .padding(24)
+        if problem != .offline {
+            let btn = MacPillButton("Try Again", style: .quiet, small: true, action: again)
+            let holder = NSView()
+            holder.translatesAutoresizingMaskIntoConstraints = false
+            holder.addPinnedSubview(btn, insets: NSEdgeInsets(top: 4, left: 0, bottom: 0, right: 0))
+            items.append(holder)
+        }
+        let stack = MacVStackView(spacing: 8, alignment: .centerX, arrangedSubviews: items)
+        addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.centerXAnchor.constraint(equalTo: centerXAnchor),
+            stack.centerYAnchor.constraint(equalTo: centerYAnchor),
+            stack.leadingAnchor.constraint(greaterThanOrEqualTo: leadingAnchor, constant: 24),
+            stack.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -24),
+            stack.widthAnchor.constraint(lessThanOrEqualToConstant: 320),
+        ])
     }
 
-    private var symbol: AmuxIcon {
+    private static func symbol(_ problem: FilesProblem, folder: Bool) -> AmuxIcon {
         switch problem {
         case .offline: .offline
         case .notAllowed: .lock
@@ -559,147 +1048,344 @@ struct FilesProblemNote: View {
 
 /// A file as the core read it: code in colour with its lines numbered,
 /// prose as the chat draws it, a picture as itself, or why there is none.
-private struct FileBody: View {
-    let of: FilesOf
-    let file: FileView
-    let device: String
-    let size: CGFloat
-    @Binding var scope: [String]
-    @Environment(\.desk) private var desk
-    @Environment(\.codeHighlighting) private var highlighting
-    @State private var kept = FileKept()
-    /// Where the search of the file finds its words, and which of those
-    /// places is gone to.
-    @State private var found: FoundInFile?
-    @State private var at = 0
-
-    var body: some View {
-        VStack(spacing: 0) {
-            if let search = file.search {
-                FileSearchBar(of: of, file: file.id, search: search, found: found, at: $at)
-            }
-            drawn
-        }
-        .task(id: Searched(words: file.search?.words.words.text ?? "", content: read(file.shows))) {
-            await find()
-        }
-    }
-
-    /// What a search runs on: its words, in one read of the file.
+private final class FileBodyView: MacView {
     private struct Searched: Equatable {
         let words: String
         let content: ByteKey?
     }
 
-    private func read(_ shows: FileShows) -> ByteKey? {
+    private var of: FilesOf
+    private var file: FileView
+    private var device: String
+    private var size: CGFloat
+    private let desk: DeskDoing
+    private let onScope: @MainActor ([String]) -> Void
+
+    private let kept = FileKept()
+    private var found: FoundInFile?
+    private var at = 0
+    private var lastSearched: Searched?
+    private var lastShows: FileShows?
+    private var searchTask: Task<Void, Never>?
+
+    private let rootStack = MacFillVStackView(spacing: 0)
+    private var searchBarView: FileSearchBarView?
+    private let drawnContainer = MacView()
+    private let spinner = NSProgressIndicator()
+    private let noteLabel = MacLabel("", size: .body, color: Palette.nsTextSecondary, lines: 0, lineBreakMode: .byWordWrapping, alignment: .center)
+    private var pictureScrollView: NSScrollView?
+    private var problemNoteView: FilesProblemNoteView?
+    private let pickedBar = BottomBarView()
+    private let copyButton = MacPillButton(FilesWords.copy, style: .quiet, small: true)
+    private let referButton = MacPillButton(FilesWords.addToMessage, style: .prominent, small: true)
+
+    init(
+        of: FilesOf,
+        file: FileView,
+        device: String,
+        size: CGFloat,
+        desk: DeskDoing,
+        onScope: @escaping @MainActor ([String]) -> Void
+    ) {
+        self.of = of
+        self.file = file
+        self.device = device
+        self.size = size
+        self.desk = desk
+        self.onScope = onScope
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+
+        drawnContainer.translatesAutoresizingMaskIntoConstraints = false
+        drawnContainer.setContentHuggingPriority(.defaultLow, for: .vertical)
+
+        spinner.translatesAutoresizingMaskIntoConstraints = false
+        spinner.style = .spinning
+        spinner.controlSize = .small
+        drawnContainer.addSubview(spinner)
+        spinner.center(in: drawnContainer)
+
+        drawnContainer.addSubview(noteLabel)
+        NSLayoutConstraint.activate([
+            noteLabel.centerXAnchor.constraint(equalTo: drawnContainer.centerXAnchor),
+            noteLabel.centerYAnchor.constraint(equalTo: drawnContainer.centerYAnchor),
+            noteLabel.leadingAnchor.constraint(greaterThanOrEqualTo: drawnContainer.leadingAnchor, constant: 24),
+            noteLabel.trailingAnchor.constraint(lessThanOrEqualTo: drawnContainer.trailingAnchor, constant: -24),
+        ])
+
+        pickedBar.setButtons([copyButton, referButton])
+        drawnContainer.addSubview(pickedBar)
+        NSLayoutConstraint.activate([
+            pickedBar.centerXAnchor.constraint(equalTo: drawnContainer.centerXAnchor),
+            pickedBar.bottomAnchor.constraint(equalTo: drawnContainer.bottomAnchor, constant: -16),
+        ])
+
+        rootStack.addArrangedSubview(drawnContainer)
+        addPinnedSubview(rootStack)
+
+        syncAll()
+    }
+
+    isolated deinit {
+        searchTask?.cancel()
+    }
+
+    func update(of: FilesOf, file: FileView, device: String, size: CGFloat) {
+        self.of = of
+        self.file = file
+        self.device = device
+        self.size = size
+        syncAll()
+    }
+
+    private func readKey(_ shows: FileShows) -> ByteKey? {
         switch shows {
         case .lines(let key), .prose(let key): key
         default: nil
         }
     }
 
-    /// Works out where the file holds the search's words, away from the
-    /// main thread, once the typing pauses.
-    private func find() async {
-        let words = file.search?.words.words.text ?? ""
-        guard !words.isEmpty, let key = read(file.shows), let text = desk.file(key) else {
-            (found, at) = (nil, 0)
+    private func syncAll() {
+        if lastShows != file.shows {
+            lastShows = file.shows
+            onScope([])
+        }
+
+        // Search bar
+        if let search = file.search {
+            if let existing = searchBarView {
+                existing.update(search: search, found: found, at: at)
+                existing.isHidden = false
+            } else {
+                let bar = FileSearchBarView(of: of, file: file.id, search: search, found: found, at: at, desk: desk) { [weak self] step in
+                    self?.stepMatch(by: step)
+                }
+                rootStack.insertArrangedSubview(bar, at: 0)
+                searchBarView = bar
+            }
+        } else {
+            searchBarView?.isHidden = true
+        }
+
+        // Trigger async find when search query or file content key changes
+        let nextSearched = Searched(words: file.search?.words.words.text ?? "", content: readKey(file.shows))
+        if nextSearched != lastSearched {
+            lastSearched = nextSearched
+            scheduleFind(words: nextSearched.words, key: nextSearched.content)
+        }
+
+        syncDrawn()
+        syncPicked()
+    }
+
+    private func stepMatch(by step: Int) {
+        let places = found?.places.count ?? 0
+        guard places > 0 else { return }
+        at = ((at + step) % places + places) % places
+        searchBarView?.update(search: file.search, found: found, at: at)
+        if case .lines = file.shows {
+            kept.lines.light(file.search == nil ? [] : found?.places ?? [], at: at)
+        }
+    }
+
+    private func scheduleFind(words: String, key: ByteKey?) {
+        searchTask?.cancel()
+        guard !words.isEmpty, let key, let text = desk.file(key) else {
+            found = nil
+            at = 0
+            searchBarView?.update(search: file.search, found: nil, at: 0)
+            if case .lines = file.shows { kept.lines.light([], at: 0) }
             return
         }
-        try? await Task.sleep(for: .milliseconds(80))
-        guard !Task.isCancelled else { return }
         let finding = text.find
-        let places = await Task.detached(priority: .userInitiated) { finding(words) }.value
-        guard !Task.isCancelled else { return }
-        (found, at) = (places, 0)
-    }
-
-    private var drawn: some View {
-        Group {
-            switch file.shows {
-            case .lines(let key):
-                if let content = desk.file(key) { lines(content) } else { reading }
-            case .prose(let key):
-                if let content = desk.file(key) {
-                    KeptView(view: kept.prose) {
-                        $0.show(content.prose(), size: size, highlighting: highlighting) { [desk, of] link in
-                            desk.act(.files(of, .open(link: link, aside: false)))
-                        }
-                    }
-                } else {
-                    reading
-                }
-            case .picture(let content, _):
-                if let bytes = desk.file(content)?.bytes(), let image = NSImage(data: bytes) {
-                    ScrollView {
-                        Image(nsImage: image)
-                            .resizable()
-                            .scaledToFit()
-                            .frame(maxWidth: image.size.width)
-                            .frame(maxWidth: .infinity)
-                            .padding(16)
-                            .accessibilityLabel(file.name)
-                    }
-                } else {
-                    reading
-                }
-            case .empty:
-                note(String(localized: "This file is empty."))
-            case .nothing:
-                note(String(localized: "There is no preview of this file (\(FilesPane.bytes(file.size)))."))
-            case .not(let problem):
-                FilesProblemNote(problem: problem, device: device, folder: false) { desk.press(file.again) }
-            case .reading:
-                reading
+        searchTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(80))
+            guard !Task.isCancelled else { return }
+            let places = await Task.detached(priority: .userInitiated) { finding(words) }.value
+            guard let self, !Task.isCancelled else { return }
+            self.found = places
+            self.at = 0
+            self.searchBarView?.update(search: self.file.search, found: places, at: 0)
+            if case .lines = self.file.shows {
+                self.kept.lines.light(self.file.search == nil ? [] : places.places, at: 0)
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .overlay(alignment: .bottom) { picked }
-        .onChange(of: file.shows) { scope = [] }
     }
 
-    private var reading: some View { ProgressView().controlSize(.small) }
-
-    private func note(_ words: String) -> some View {
-        Text(words).font(.ui(.body)).foregroundStyle(Palette.textSecondary).padding(24)
+    private func hideAllDrawn() {
+        spinner.stopAnimation(nil)
+        spinner.isHidden = true
+        noteLabel.isHidden = true
+        kept.lines.isHidden = true
+        kept.prose.isHidden = true
+        pictureScrollView?.isHidden = true
+        problemNoteView?.removeFromSuperview()
+        problemNoteView = nil
     }
 
-    private func lines(_ content: FileText) -> some View {
-        // Read as the pane is drawn, so a search's places redraw it.
-        let lit = file.search == nil ? [] : found?.places ?? []
-        let at = at
-        return KeptView(view: kept.lines) { [desk, of, file] view in
-            view.pick = { line, stretch in
-                desk.act(.files(of, .file(file.id, .pick(line: UInt32(line), stretch: stretch))))
-            }
-            view.unpick = { desk.press(file.letGo) }
-            view.reached = { line, into in
-                kept.paced.run {
-                    let now = content.scopes().labels(at: line)
-                    if scope != now { scope = now }
+    private func showSpinner() {
+        spinner.isHidden = false
+        spinner.startAnimation(nil)
+    }
+
+    private func syncDrawn() {
+        hideAllDrawn()
+        switch file.shows {
+        case .lines(let key):
+            if let content = desk.file(key) {
+                let view = kept.lines
+                if view.superview !== drawnContainer {
+                    view.translatesAutoresizingMaskIntoConstraints = false
+                    drawnContainer.addSubview(view, positioned: .below, relativeTo: pickedBar)
+                    view.pin(to: drawnContainer)
                 }
-                kept.rest {
-                    desk.act(.files(of, .file(file.id, .at(FileAt(row: UInt32(line), below: Int32(into.rounded()))))))
+                view.isHidden = false
+                let currentDesk = desk
+                let currentOf = of
+                let currentFile = file
+                view.pick = { line, stretch in
+                    currentDesk.act(.files(currentOf, .file(currentFile.id, .pick(line: UInt32(line), stretch: stretch))))
                 }
+                view.unpick = { currentDesk.press(currentFile.letGo) }
+                view.reached = { [weak self] line, into in
+                    guard let self else { return }
+                    self.kept.paced.run {
+                        let now = content.scopes().labels(at: line)
+                        self.onScope(now)
+                    }
+                    self.kept.rest {
+                        currentDesk.act(
+                            .files(currentOf, .file(currentFile.id, .at(FileAt(row: UInt32(line), below: Int32(into.rounded())))))
+                        )
+                    }
+                }
+                view.show(
+                    FileLines(
+                        text: content.text(),
+                        path: file.path,
+                        top: file.leftAt.map { (Int($0.row), CGFloat($0.below)) },
+                        opensAt: file.opensAt.map { Int($0.first) },
+                        picked: file.picked.map { Int($0.first)...Int($0.last) },
+                        marks: FileMarks(path: file.path, changed: file.changed, lines: file.marks),
+                        size: size,
+                        code: content.code
+                    )
+                )
+                view.light(file.search == nil ? [] : found?.places ?? [], at: at)
+            } else {
+                showSpinner()
             }
-            view.show(
-                FileLines(
-                    text: content.text(), path: file.path, top: file.leftAt.map { (Int($0.row), CGFloat($0.below)) },
-                    opensAt: file.opensAt.map { Int($0.first) },
-                    picked: file.picked.map { Int($0.first)...Int($0.last) },
-                    marks: FileMarks(path: file.path, changed: file.changed, lines: file.marks), size: size,
-                    code: content.code))
-            view.light(lit, at: at)
+        case .prose(let key):
+            if let content = desk.file(key) {
+                let view = kept.prose
+                if view.superview !== drawnContainer {
+                    view.translatesAutoresizingMaskIntoConstraints = false
+                    drawnContainer.addSubview(view, positioned: .below, relativeTo: pickedBar)
+                    view.pin(to: drawnContainer)
+                }
+                view.isHidden = false
+                view.show(content.prose(), size: size, highlighting: .shared) { [desk, of] link in
+                    desk.act(.files(of, .open(link: link, aside: false)))
+                }
+            } else {
+                showSpinner()
+            }
+        case .picture(let content, _):
+            if let bytes = desk.file(content)?.bytes(), let image = NSImage(data: bytes) {
+                let scroll: NSScrollView
+                if let existing = pictureScrollView {
+                    scroll = existing
+                } else {
+                    scroll = NSScrollView()
+                    scroll.translatesAutoresizingMaskIntoConstraints = false
+                    scroll.drawsBackground = false
+                    scroll.hasVerticalScroller = true
+                    scroll.autohidesScrollers = true
+                    scroll.scrollerStyle = .overlay
+                    scroll.contentView.drawsBackground = false
+                    drawnContainer.addSubview(scroll, positioned: .below, relativeTo: pickedBar)
+                    scroll.pin(to: drawnContainer)
+                    pictureScrollView = scroll
+                }
+                let doc = PictureDocumentView(image: image, label: file.name)
+                scroll.documentView = doc
+                scroll.isHidden = false
+            } else {
+                showSpinner()
+            }
+        case .empty:
+            noteLabel.stringValue = String(localized: "This file is empty.")
+            noteLabel.isHidden = false
+        case .nothing:
+            noteLabel.stringValue = String(localized: "There is no preview of this file (\(FilesPaneView.bytes(file.size))).")
+            noteLabel.isHidden = false
+        case .not(let problem):
+            let note = FilesProblemNoteView(problem: problem, device: device, folder: false) { [desk, offer = file.again] in
+                desk.press(offer)
+            }
+            drawnContainer.addSubview(note, positioned: .below, relativeTo: pickedBar)
+            note.pin(to: drawnContainer)
+            problemNoteView = note
+        case .reading:
+            showSpinner()
         }
     }
 
-    /// What can be done with the lines picked.
-    @ViewBuilder private var picked: some View {
+    private func syncPicked() {
         if let lines = file.picked, case .lines = file.shows {
-            BottomBar(words: FilesWords.lines(Int(lines.first)...Int(lines.last))) {
-                ActButton(FilesWords.copy, file.copy).buttonStyle(PillButtonStyle(small: true))
-                ActButton(FilesWords.addToMessage, file.refer).buttonStyle(PillButtonStyle(prominent: true, small: true))
-            }
+            pickedBar.words = FilesWords.lines(Int(lines.first)...Int(lines.last))
+            copyButton.isHidden = !file.copy.shown
+            copyButton.isEnabled = file.copy.ready != nil
+            copyButton.toolTip = file.copy.why.map(ChatWords.why)
+            copyButton.onClick = { [desk, offer = file.copy] in desk.press(offer) }
+
+            referButton.isHidden = !file.refer.shown
+            referButton.isEnabled = file.refer.ready != nil
+            referButton.toolTip = file.refer.why.map(ChatWords.why)
+            referButton.onClick = { [desk, offer = file.refer] in desk.press(offer) }
+            pickedBar.isHidden = false
+        } else {
+            pickedBar.isHidden = true
+        }
+    }
+}
+
+private final class PictureDocumentView: NSView {
+    private let imageView = NSImageView()
+    private let imageSize: NSSize
+
+    nonisolated override var isFlipped: Bool { true }
+
+    init(image: NSImage, label: String) {
+        self.imageSize = image.size
+        super.init(frame: .zero)
+        imageView.image = image
+        imageView.imageScaling = .scaleProportionallyDown
+        imageView.setAccessibilityLabel(label)
+        addSubview(imageView)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func viewDidMoveToSuperview() {
+        super.viewDidMoveToSuperview()
+        needsLayout = true
+    }
+
+    override func layout() {
+        super.layout()
+        guard let clip = superview else { return }
+        let width = clip.bounds.width
+        guard width > 0 else { return }
+        let pad: CGFloat = 16
+        let maxW = max(1, min(imageSize.width, width - pad * 2))
+        let scale = imageSize.width > 0 ? maxW / imageSize.width : 1
+        let drawH = imageSize.height * scale
+        imageView.frame = CGRect(x: ((width - maxW) / 2).rounded(), y: pad, width: maxW, height: drawH)
+        let targetH = max(clip.bounds.height, drawH + pad * 2)
+        if frame.width != width || frame.height != targetH {
+            frame = CGRect(x: 0, y: 0, width: width, height: targetH)
         }
     }
 }
@@ -708,44 +1394,100 @@ private struct FileBody: View {
 /// words, which the core keeps, how many places hold them, and the way from
 /// one place to the next. Return goes to the next and Shift-Return to the
 /// one before; Escape closes it.
-private struct FileSearchBar: View {
-    let of: FilesOf
-    let file: UInt64
-    let search: FileSearchView
-    let found: FoundInFile?
-    @Binding var at: Int
+private final class FileSearchBarView: MacView {
+    private var search: FileSearchView
+    private var found: FoundInFile?
+    private var at: Int
+    private let desk: DeskDoing
+    private let onStep: @MainActor (Int) -> Void
 
-    var body: some View {
-        let places = found?.places.count ?? 0
-        HStack(spacing: 4) {
-            CoreFindField(
-                field: .fileSearch(of, file), given: search.words, prompt: String(localized: "Find in file"),
-                hint: Self.count(found, at: at),
-                move: step,
-                enter: { held in step(held.contains(.shift) ? -1 : 1) },
-                escape: { desk.press(search.close) })
-            BarButton(symbol: .chevronUp, help: String(localized: "Previous match"), size: 14, disabled: places == 0) {
-                step(-1)
-            }
-            .keyboardShortcut("g", modifiers: [.command, .shift])
-            BarButton(symbol: .chevronDown, help: String(localized: "Next match"), size: 14, disabled: places == 0) {
-                step(1)
-            }
-            .keyboardShortcut("g", modifiers: .command)
-            ActButton(search.close) { Text("Done") }.buttonStyle(PillButtonStyle(small: true))
+    private let findField: CoreFindFieldView
+    private let prevButton: MacBarButton
+    private let nextButton: MacBarButton
+    private let doneButton = MacPillButton("Done", style: .quiet, small: true)
+    private let hairline = MacHairlineView(axis: .horizontal)
+
+    init(
+        of: FilesOf,
+        file: UInt64,
+        search: FileSearchView,
+        found: FoundInFile?,
+        at: Int,
+        desk: DeskDoing,
+        onStep: @escaping @MainActor (Int) -> Void
+    ) {
+        self.search = search
+        self.found = found
+        self.at = at
+        self.desk = desk
+        self.onStep = onStep
+
+        self.findField = CoreFindFieldView(
+            field: .fileSearch(of, file),
+            given: search.words,
+            prompt: String(localized: "Find in file"),
+            hint: Self.count(found, at: at),
+            desk: desk
+        )
+        self.prevButton = MacBarButton(symbol: .chevronUp, help: String(localized: "Previous match"), size: 14)
+        self.nextButton = MacBarButton(symbol: .chevronDown, help: String(localized: "Next match"), size: 14)
+
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+
+        findField.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        findField.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        findField.onMove = { [weak self] step in self?.onStep(step) }
+        findField.onEnter = { [weak self] held in self?.onStep(held.contains(.shift) ? -1 : 1) }
+        findField.onEscape = { [weak self] in
+            guard let self else { return }
+            self.desk.press(self.search.close)
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 6)
-        .overlay(alignment: .bottom) { Rectangle().fill(Palette.line).frame(height: 1) }
+        prevButton.onClick = { [weak self] in self?.onStep(-1) }
+        nextButton.onClick = { [weak self] in self?.onStep(1) }
+
+        let row = MacHStackView(
+            spacing: 4, alignment: .centerY,
+            insets: NSEdgeInsets(top: 6, left: 8, bottom: 6, right: 8),
+            arrangedSubviews: [findField, prevButton, nextButton, doneButton]
+        )
+        addPinnedSubview(row)
+        addSubview(hairline)
+        NSLayoutConstraint.activate([
+            hairline.leadingAnchor.constraint(equalTo: leadingAnchor),
+            hairline.trailingAnchor.constraint(equalTo: trailingAnchor),
+            hairline.bottomAnchor.constraint(equalTo: bottomAnchor),
+        ])
+        sync()
     }
 
-    @Environment(\.desk) private var desk
+    func update(search: FileSearchView?, found: FoundInFile?, at: Int) {
+        if let search { self.search = search }
+        self.found = found
+        self.at = at
+        sync()
+    }
 
-    /// To the next place, or back, round from the last to the first.
-    private func step(_ by: Int) {
+    private func sync() {
         let places = found?.places.count ?? 0
-        guard places > 0 else { return }
-        at = ((at + by) % places + places) % places
+        findField.update(given: search.words, hint: Self.count(found, at: at))
+        prevButton.isEnabled = places > 0
+        nextButton.isEnabled = places > 0
+        doneButton.isHidden = !search.close.shown
+        doneButton.isEnabled = search.close.ready != nil
+        doneButton.onClick = { [desk, offer = search.close] in desk.press(offer) }
+    }
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        if flags.contains(.command), event.charactersIgnoringModifiers?.lowercased() == "g" {
+            let places = found?.places.count ?? 0
+            if places > 0 {
+                onStep(flags.contains(.shift) ? -1 : 1)
+                return true
+            }
+        }
+        return super.performKeyEquivalent(with: event)
     }
 
     /// "3 of 12", or that nothing holds the words.
@@ -856,6 +1598,11 @@ final class FileTextView: NSScrollView {
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not drawn from a nib") }
+
+    isolated deinit {
+        colouring?.cancel()
+        NotificationCenter.default.removeObserver(self)
+    }
 
     func show(_ lines: FileLines) {
         let before = shown
@@ -1034,11 +1781,51 @@ private final class FileWords: PreviewlessTextView {
 
 // MARK: - Prose
 
+/// Native AppKit host for `MacProseBlockListView` outside the chat feed
+/// (a prose file, a plan), handling file/web link opens via `MacFileOpening`.
+final class MacProseHostView: NSView, MacFileOpening {
+    let prose = MacProseBlockListView()
+    var openFile: @MainActor (FileLink) -> Void = { _ in }
+    func open(file: FileLink) { openFile(file) }
+    func open(web url: URL) { Outside.current.open(url) }
+    var previewDevice: String? { nil }
+    func openAsPreview(_ url: URL) {}
+    nonisolated override var isFlipped: Bool { true }
+
+    override init(frame: NSRect = .zero) {
+        super.init(frame: frame)
+        addSubview(prose)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("not drawn from a nib") }
+
+    func configure(
+        markdown: Markdown,
+        highlighting: CodeHighlighting = .shared,
+        open: @escaping @MainActor (FileLink) -> Void = { _ in }
+    ) {
+        openFile = open
+        prose.configure(blocks: markdown.blocks, streaming: false, quiet: false, highlighting: highlighting)
+        needsLayout = true
+    }
+
+    func preferredHeight(forWidth width: CGFloat) -> CGFloat {
+        prose.preferredHeight(forWidth: width)
+    }
+
+    override func layout() {
+        super.layout()
+        prose.frame = bounds
+        prose.needsLayout = true
+    }
+}
+
 /// A prose file, set as the chat sets an agent's, larger and smaller with
 /// the person's code.
 @MainActor
 final class FileProseView: NSScrollView {
-    private let host = MacProse.Host()
+    private let host = MacProseHostView()
     private let page = FlippedView()
     private var shown: Markdown?
 
@@ -1091,50 +1878,5 @@ final class FileProseView: NSScrollView {
         host.frame = CGRect(x: max(20, (width - column) / 2), y: 18, width: column, height: height)
         page.setFrameSize(NSSize(width: width, height: height + 48))
         host.needsLayout = true
-    }
-}
-
-/// Prose outside the feed (a file's, a plan's), drawn by the views the
-/// chat draws an agent's with, so it is set as a reply is.
-struct MacProse: NSViewRepresentable {
-    let markdown: Markdown
-    let highlighting: CodeHighlighting
-    var open: @MainActor (FileLink) -> Void = { _ in }
-
-    final class Host: NSView, MacFileOpening {
-        let prose = MacProseBlockListView()
-        var openFile: @MainActor (FileLink) -> Void = { _ in }
-        func open(file: FileLink) { openFile(file) }
-        func open(web url: URL) { NSWorkspace.shared.open(url) }
-        var previewDevice: String? { nil }
-        func openAsPreview(_ url: URL) {}
-        nonisolated override var isFlipped: Bool { true }
-
-        override init(frame: NSRect) {
-            super.init(frame: frame)
-            addSubview(prose)
-        }
-
-        @available(*, unavailable)
-        required init?(coder: NSCoder) { fatalError("not drawn from a nib") }
-
-        override func layout() {
-            super.layout()
-            prose.frame = bounds
-            prose.needsLayout = true
-        }
-    }
-
-    func makeNSView(context: Context) -> Host { Host() }
-
-    func updateNSView(_ host: Host, context: Context) {
-        host.openFile = open
-        host.prose.configure(blocks: markdown.blocks, streaming: false, quiet: false, highlighting: highlighting)
-        host.needsLayout = true
-    }
-
-    func sizeThatFits(_ proposal: ProposedViewSize, nsView host: Host, context: Context) -> CGSize? {
-        guard let width = proposal.width, width > 0, width.isFinite else { return nil }
-        return CGSize(width: width, height: host.prose.preferredHeight(forWidth: width))
     }
 }

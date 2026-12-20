@@ -1,194 +1,82 @@
+import AmuxAppCore
+import AmuxMirror
 import AmuxValues
 import AmuxWords
 import AppKit
-import SwiftUI
+import Observation
 
 /// The sizes the main window is laid out with, in one place so the frame,
 /// the windows on it and their bars line up.
-///
-/// The window is a frame the system's buttons sit on, with the app's
-/// content on it as rounded windows: the workspace (agents and chat) and,
-/// beside it, the tools. Everything on the title row is centred on the
-/// system buttons' centre line, and nothing moves them.
 enum Metrics {
-    /// The frame's left column, from the window's edge to the panel: an
-    /// 8-point margin each side of a 36-point button.
     static let rail: CGFloat = 52
-    /// A rail button's side.
     static let railButton: CGFloat = 36
-    /// The frame showing at the panel's right and bottom edges.
     static let gap: CGFloat = 6
-    /// The title row's height, which the window's title bar is made to
-    /// match: the system's own is 28 points, which leaves the window's
-    /// buttons and the row's against the window's top edge.
     static let titleRow: CGFloat = 48
-    /// The window's buttons' first one, from the window's left edge: the
-    /// same as the space above it, so the three sit evenly in the corner.
     static let windowButtonsInset: CGFloat = 17
-    /// Where the title row's own buttons start: past the window's buttons,
-    /// which end 71 points in.
     static let windowButtons: CGFloat = 80
-    /// A bar across the top of a column inside the panel: the sidebar's
-    /// search, a tool's own toolbar.
     static let bar: CGFloat = 44
     static let sidebar: CGFloat = 256
     static let sidebarRange: ClosedRange<CGFloat> = 220...420
     static let inspector: CGFloat = 520
     static let inspectorRange: ClosedRange<CGFloat> = 340...900
-    /// The chat and composer's widest line: about 90 characters of body text,
-    /// the most that still reads comfortably.
     static let reading: CGFloat = 736
-    /// The room either side of a page's column.
     static let gutter: CGFloat = 32
-    /// A small button's side: attach, a chip's height.
     static let control: CGFloat = 28
-    /// The send and stop button's side: a chip's height, as desktop controls are
-    /// sized for a pointer rather than a finger.
     static let send: CGFloat = 28
 }
 
-/// The window's colours: true black in dark (white in light), the way the
-/// developer tools this app sits beside are drawn. No hue in the ground:
-/// colour is kept for meaning.
-///
-/// - The frame (title row, rail, gutters) is a step off black; the panel on
-///   it is black, its sidebar a step lighter than the chat and tools.
-/// - What is lifted off the panel (the composer, cards, menus) is a dark
-///   grey; what is set into it (code, a command's output) barely lighter
-///   than black. The person's prompt sits on a lighter grey.
-/// - Text has four tiers of our own, set at the window's root as the
-///   primary, secondary and tertiary styles.
-/// - Yellow is a limit nearly used up, and nothing else.
-/// - Blue is amux at work and the send button. Amber is the person: an
-///   approval or anything else that needs them. Indigo is a question. Red
-///   is failure; orange a setting that acts without asking; green a turn
-///   done and not yet seen. Green and red otherwise appear only in diffs.
-/// - A repository's monogram takes one of eight tints that none of these
-///   states use, so identity never reads as state.
-/// - Code takes its tokens' colours (`syntax`) from One Dark Pro, and in
-///   light One Light, the same the terminal draws its own in. A change's
-///   green is cooler than a string's, so strings stand out on added lines.
+/// What every screen in a window reads alike: the code size and what takes
+/// key presses.
+@MainActor
+@Observable
+public final class MacEnvironment {
+    public static let current = MacEnvironment()
+
+    public var codeSize: Double = CodeSize.usual
+    public var keys: FocusFollower<KeysTarget>? = nil
+
+    public init() {}
+}
+
+/// The Mac app's colours.
 enum Palette {
-    /// The frame: the title row, the rail and the gutters.
-    static let frame = Color(nsColor: dynamic(light: 0xF0F0F1, dark: 0x0E0E0E))
-    /// The panel on the frame: the chat and the tools.
-    static let content = Color(nsColor: dynamic(light: 0xFCFCFC, dark: 0x000000))
-    /// The sidebar's ground, inside the panel.
-    static let sidebar = Color(nsColor: dynamic(light: 0xF8F8F9, dark: 0x060606))
-    /// The panel's edge against the frame, and a raised surface's.
-    static let edge = Color(nsColor: dynamic(light: 0x000000, dark: 0xFFFFFF, alpha: (0.08, 0.07)))
-    /// The composer and menus: lifted off the panel.
-    static let raised = Color(nsColor: dynamic(light: 0xFFFFFF, dark: 0x0E0E0E))
-    /// A card over the panel: an ask, a floating summary.
-    static let card = Color(nsColor: dynamic(light: 0xFFFFFF, dark: 0x131313))
-    /// A fill on the panel: the prompt, a chip, a field.
-    static let well = Color(nsColor: dynamic(light: 0xEBEBED, dark: 0x1E1E1E))
-    /// Set into the panel: code, a command and its output, changed files.
-    static let inset = Color(nsColor: dynamic(light: 0xF5F5F6, dark: 0x0A0A0A))
-    /// A hairline inside the panel.
-    static let line = Color(nsColor: dynamic(light: 0x000000, dark: 0xFFFFFF, alpha: (0.08, 0.08)))
-    /// A row or button under the pointer, pressed, and a row selected:
-    /// neutral, so blue keeps meaning work.
-    static let hover = Color(nsColor: dynamic(light: 0x000000, dark: 0xFFFFFF, alpha: (0.045, 0.06)))
-    static let pressed = Color(nsColor: dynamic(light: 0x000000, dark: 0xFFFFFF, alpha: (0.08, 0.1)))
-    /// A selected row: lifted in dark, a white card in light, which takes
-    /// `selectionRing` round it.
-    /// In dark it is lifted further than hover and ringed, so the row open
-    /// and the row under the pointer are not mistaken for each other.
-    static let selection = Color(nsColor: dynamic(light: 0xFFFFFF, dark: 0xFFFFFF, alpha: (1, 0.12)))
-    static let selectionRing = Color(nsColor: dynamic(light: 0x000000, dark: 0xFFFFFF, alpha: (0.08, 0.08)))
+    static let nsFrame = MacPalette.frame
+    static let nsContent = MacPalette.content
+    static let nsSidebar = MacPalette.sidebar
+    static let nsEdge = MacPalette.edge
+    static let nsRaised = MacPalette.raised
+    static let nsCard = MacPalette.card
+    static let nsWell = MacPalette.well
+    static let nsInset = MacPalette.inset
+    static let nsLine = MacPalette.line
+    static let nsRule = MacPalette.rule
+    static let nsHover = MacPalette.hover
+    static let nsPressed = MacPalette.pressed
+    static let nsChip = MacPalette.chip
+    static let nsSelection = MacPalette.selection
+    static let nsSelectionRing = MacPalette.selectionRing
+    static let nsMark = MacPalette.mark
+    static let nsMarkRead = MacPalette.markRead
 
-    /// Text, from what is read to what is barely there.
-    static let text = Color(nsColor: dynamic(light: 0x18181B, dark: 0xF5F5F5))
-    static let textSecondary = Color(nsColor: dynamic(light: 0x71717B, dark: 0xA1A1A1))
-    static let textTertiary = Color(nsColor: dynamic(light: 0xA1A1AA, dark: 0x737373))
-    static let textQuaternary = Color(nsColor: dynamic(light: 0xC4C4CA, dark: 0x4A4A4A))
-    /// The agent's prose: a touch under the text, so the person's own
-    /// words and the headings stand out of it.
-    static let prose = Color(nsColor: dynamic(light: 0x18181B, dark: 0xF5F5F5, alpha: (0.9, 0.9)))
+    static let nsText = MacPalette.text
+    static let nsTextSecondary = MacPalette.textSecondary
+    static let nsTextTertiary = MacPalette.textTertiary
+    static let nsTextQuaternary = MacPalette.textQuaternary
+    static let nsProse = MacPalette.prose
 
-    // One hue carries attention: blue is the person's turn (send, the
-    // expected answer, an agent that needs them, the rail's count). Work
-    // in progress is not news and stays neutral; red is for failure only,
-    // orange for a permission that never asks. The tones are softened
-    // from full saturation so they sit on the near-black ground without
-    // glowing.
-    /// Focus, links, a choice made, and the person's turn where it is a
-    /// state rather than a button.
-    static let accent = Color(nsColor: dynamic(light: 0x2563EB, dark: 0x3E7BEE))
-    /// The action expected, and a control switched on: the text's ink, as
-    /// the tools beside this app draw them, so a button never borrows a
-    /// state's colour and blue keeps meaning the person's turn.
-    static let primary = text
-    /// What is drawn on `primary`: the panel's ground.
-    static let onPrimary = content
-    /// An agent at work: neutral, since work going on is not news.
-    static let working = textSecondary
-    /// The person: whatever needs them, as words and marks.
-    static let you = Color(nsColor: dynamic(light: 0x2563EB, dark: 0x6EA8FE))
-    /// A question waiting on the person: the person's colour, told apart
-    /// by its glyph.
-    static let question = you
-    /// A turn finished and not yet looked at.
-    static let done = Color(nsColor: dynamic(light: 0x15803D, dark: 0x4ADE80))
-    static let failure = Color(nsColor: dynamic(light: 0xDC2626, dark: 0xF26B6B))
-    /// A limit nearly used up, in words and as a level. Yellow light enough
-    /// to read as yellow is too light for words on a light ground.
-    static let nearlyOut = Color(nsColor: dynamic(light: 0x9A6700, dark: 0xF5B83D))
-    static let nearlyOutFill = Color(nsColor: dynamic(light: 0xE0A20B, dark: 0xF5B83D))
-    /// A setting that acts without asking.
-    static let caution = Color(nsColor: dynamic(light: 0xC2410C, dark: 0xF08A4B))
-    static let added = Color(nsColor: dynamic(light: 0x087F51, dark: 0x3DBE7E))
-    static let removed = Color(nsColor: dynamic(light: 0xCB3544, dark: 0xE05561))
-
-    /// The colour a kind of code token is drawn in, or nil for the text's
-    /// own, and a block written as a diff in a change's green and red. Each
-    /// is One Dark Pro's (One Light's in light), moved only as far as it
-    /// needs to hold 4.5:1 on a code well and under an edit card's tints. A
-    /// local name is the one exception: there it is red, as a field is, and
-    /// here it reads in the ink around it, so that the two are told apart
-    /// and a removed line is not red on red.
-    static func syntax(_ kind: TokenKind) -> Color? {
-        switch kind {
-        case .plain, .variable: nil
-        case .keyword: syntaxKeyword
-        case .string: syntaxString
-        case .number, .constant, .parameter, .attribute: syntaxNumber
-        case .type, .module, .receiver: syntaxType
-        case .function: syntaxFunction
-        case .comment: syntaxComment
-        case .property, .tag: syntaxProperty
-        case .operator, .escape: syntaxOperator
-        case .punctuation: syntaxPunctuation
-        case .inserted: added
-        case .deleted: removed
-        }
-    }
-
-    static let nsContent = dynamic(light: 0xFCFCFC, dark: 0x000000)
-    static let nsCard = dynamic(light: 0xFFFFFF, dark: 0x131313)
-    static let nsWell = dynamic(light: 0xEBEBED, dark: 0x1E1E1E)
-    static let nsInset = dynamic(light: 0xF5F5F6, dark: 0x0A0A0A)
-    static let nsHover = dynamic(light: 0x000000, dark: 0xFFFFFF, alpha: (0.045, 0.06))
-    static let nsPressed = dynamic(light: 0x000000, dark: 0xFFFFFF, alpha: (0.08, 0.1))
-    /// A chip among words, on the composer and on the person's message.
-    static let nsChip = dynamic(light: 0x000000, dark: 0xFFFFFF, alpha: (0.07, 0.11))
-    static let nsLine = dynamic(light: 0x000000, dark: 0xFFFFFF, alpha: (0.08, 0.08))
-    /// A rule that carries structure, under a table's header: firmer than a
-    /// line that only parts.
-    static let nsRule = dynamic(light: 0x000000, dark: 0xFFFFFF, alpha: (0.16, 0.2))
-    /// A message's mark in the chat's margin, and the one being read.
-    static let nsMark = dynamic(light: 0x18181B, dark: 0xFFFFFF, alpha: (0.17, 0.17))
-    static let nsMarkRead = dynamic(light: 0x18181B, dark: 0xFFFFFF, alpha: (0.6, 0.62))
-    static let nsText = dynamic(light: 0x18181B, dark: 0xF5F5F5)
-    static let nsTextSecondary = dynamic(light: 0x71717B, dark: 0xA1A1A1)
-    static let nsTextTertiary = dynamic(light: 0xA1A1AA, dark: 0x737373)
-    static let nsProse = dynamic(light: 0x18181B, dark: 0xF5F5F5, alpha: (0.9, 0.9))
-    static let nsAccent = dynamic(light: 0x2563EB, dark: 0x3E7BEE)
-    static let nsYou = dynamic(light: 0x2563EB, dark: 0x6EA8FE)
-    static let nsFailure = dynamic(light: 0xDC2626, dark: 0xF26B6B)
-    static let nsAdded = dynamic(light: 0x087F51, dark: 0x3DBE7E)
-    static let nsRemoved = dynamic(light: 0xCB3544, dark: 0xE05561)
+    static let nsAccent = MacPalette.accent
+    static let nsPrimary = MacPalette.primary
+    static let nsOnPrimary = MacPalette.onPrimary
+    static let nsWorking = MacPalette.working
+    static let nsYou = MacPalette.you
+    static let nsQuestion = MacPalette.question
+    static let nsDone = MacPalette.done
+    static let nsFailure = MacPalette.failure
+    static let nsNearlyOut = MacPalette.nearlyOut
+    static let nsNearlyOutFill = MacPalette.nearlyOutFill
+    static let nsCaution = MacPalette.caution
+    static let nsAdded = MacPalette.added
+    static let nsRemoved = MacPalette.removed
 
     static func nsSyntax(_ kind: TokenKind) -> NSColor? {
         switch kind {
@@ -207,539 +95,45 @@ enum Palette {
         }
     }
 
-    private static let nsSyntaxKeyword = dynamic(light: 0xA626A4, dark: 0xC678DD)
-    private static let nsSyntaxString = dynamic(light: 0x1F7220, dark: 0x98C379)
-    private static let nsSyntaxNumber = dynamic(light: 0xAE3F00, dark: 0xD8905A)
-    private static let nsSyntaxType = dynamic(light: 0x885A01, dark: 0xE5C07B)
-    private static let nsSyntaxFunction = dynamic(light: 0x2859D7, dark: 0x61AFEF)
-    private static let nsSyntaxComment = dynamic(light: 0x62626A, dark: 0x898E98)
-    private static let nsSyntaxProperty = dynamic(light: 0xBB233E, dark: 0xE06C75)
-    private static let nsSyntaxOperator = dynamic(light: 0x006A87, dark: 0x56B6C2)
-    private static let nsSyntaxPunctuation = dynamic(light: 0x5E5E66, dark: 0xABB2BF)
+    private static let nsSyntaxKeyword = MacPalette.dynamic(light: 0xA626A4, dark: 0xC678DD)
+    private static let nsSyntaxString = MacPalette.dynamic(light: 0x1F7220, dark: 0x98C379)
+    private static let nsSyntaxNumber = MacPalette.dynamic(light: 0xAE3F00, dark: 0xD8905A)
+    private static let nsSyntaxType = MacPalette.dynamic(light: 0x885A01, dark: 0xE5C07B)
+    private static let nsSyntaxFunction = MacPalette.dynamic(light: 0x2859D7, dark: 0x61AFEF)
+    private static let nsSyntaxComment = MacPalette.dynamic(light: 0x62626A, dark: 0x898E98)
+    private static let nsSyntaxProperty = MacPalette.dynamic(light: 0xBB233E, dark: 0xE06C75)
+    private static let nsSyntaxOperator = MacPalette.dynamic(light: 0x006A87, dark: 0x56B6C2)
+    private static let nsSyntaxPunctuation = MacPalette.dynamic(light: 0x5E5E66, dark: 0xABB2BF)
 
-    private static let syntaxKeyword = Color(nsColor: nsSyntaxKeyword)
-    private static let syntaxString = Color(nsColor: nsSyntaxString)
-    private static let syntaxNumber = Color(nsColor: nsSyntaxNumber)
-    private static let syntaxType = Color(nsColor: nsSyntaxType)
-    private static let syntaxFunction = Color(nsColor: nsSyntaxFunction)
-    private static let syntaxComment = Color(nsColor: nsSyntaxComment)
-    private static let syntaxProperty = Color(nsColor: nsSyntaxProperty)
-    private static let syntaxOperator = Color(nsColor: nsSyntaxOperator)
-    private static let syntaxPunctuation = Color(nsColor: nsSyntaxPunctuation)
-
-    /// A repository's tile colour, as the runtime gives it so every client
-    /// draws the same: lettered in white, in light and dark alike.
-    static func tint(_ repository: Repository) -> Color {
-        let hex = repository.colour
-        return Color(
-            .sRGB, red: Double((hex >> 16) & 0xFF) / 255, green: Double((hex >> 8) & 0xFF) / 255,
-            blue: Double(hex & 0xFF) / 255)
+    static func nsTint(_ repository: Repository) -> NSColor {
+        MacPalette.tint(repository)
     }
 
-    private static func dynamic(light: Int, dark: Int, alpha: (CGFloat, CGFloat) = (1, 1)) -> NSColor {
-        NSColor(name: nil) { appearance in
-            let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-            let hex = isDark ? dark : light
-            return NSColor(
-                srgbRed: CGFloat((hex >> 16) & 0xFF) / 255, green: CGFloat((hex >> 8) & 0xFF) / 255,
-                blue: CGFloat(hex & 0xFF) / 255, alpha: isDark ? alpha.1 : alpha.0)
-        }
+    static func nsBrand(_ provider: String) -> NSColor? {
+        MacPalette.brand(provider)
     }
 }
 
-extension View {
-    /// Draws the window's content up into a title bar with no title or
-    /// background of its own, as Mac apps with a sidebar draw theirs: the
-    /// window's buttons sit on the sidebar, and each column's top bar is
-    /// the title bar's height.
-    /// `fullScreen` follows whether the window is in full screen.
-    func windowChrome(fullScreen: Binding<Bool> = .constant(false)) -> some View {
-        background(WindowChrome(fullScreen: fullScreen))
-    }
-
-    /// Names the window for the Window menu, the Dock and Mission Control,
-    /// without drawing the name. SwiftUI's `navigationTitle` would do the
-    /// naming by taking over the title bar: it brings back the system's
-    /// title and its band over the app's own title row.
-    public func windowTitle(_ title: String) -> some View {
-        background(WindowTitle(title: title))
-    }
-}
-
-private struct WindowTitle: NSViewRepresentable {
-    let title: String
-
-    func makeNSView(context: Context) -> NSView { TitleView() }
-
-    func updateNSView(_ view: NSView, context: Context) {
-        guard let view = view as? TitleView else { return }
-        view.title = title
-        view.apply()
-    }
-
-    final class TitleView: NSView {
-        var title = ""
-
-        override func viewDidMoveToWindow() {
-            super.viewDidMoveToWindow()
-            apply()
-        }
-
-        func apply() {
-            guard let window, window.title != title else { return }
-            window.title = title
-        }
-    }
-}
-
-private struct WindowChrome: NSViewRepresentable {
-    let fullScreen: Binding<Bool>
-
-    func makeNSView(context: Context) -> NSView {
-        let view = ChromeView()
-        view.fullScreen = fullScreen
-        return view
-    }
-
-    func updateNSView(_ view: NSView, context: Context) {
-        (view as? ChromeView)?.fullScreen = fullScreen
-    }
-
-    final class ChromeView: NSView {
-        var fullScreen: Binding<Bool>?
-        private var watching: [NSObjectProtocol] = []
-
-        override func viewDidMoveToWindow() {
-            super.viewDidMoveToWindow()
-            watching.forEach(NotificationCenter.default.removeObserver)
-            watching = []
-            guard let window else { return }
-            let center = NotificationCenter.default
-            for (name, on) in [(NSWindow.didEnterFullScreenNotification, true), (NSWindow.willExitFullScreenNotification, false)] {
-                watching.append(
-                    center.addObserver(forName: name, object: window, queue: .main) { [weak self] _ in
-                        MainActor.assumeIsolated { self?.fullScreen?.wrappedValue = on }
-                    })
-            }
-            for name in [
-                NSWindow.didResizeNotification, NSWindow.didEndLiveResizeNotification,
-                NSWindow.didExitFullScreenNotification, NSWindow.didBecomeKeyNotification,
-                NSWindow.didResignKeyNotification,
-            ] {
-                watching.append(
-                    center.addObserver(forName: name, object: window, queue: .main) { [weak self] _ in
-                        MainActor.assumeIsolated { self?.placeButtons() }
-                    })
-            }
-            fullScreen?.wrappedValue = window.styleMask.contains(.fullScreen)
-            window.titlebarAppearsTransparent = true
-            window.titleVisibility = .hidden
-            window.titlebarSeparatorStyle = .none
-            window.styleMask.insert(.fullSizeContentView)
-            // No toolbar, not even an empty one to make the title bar taller:
-            // the window treats a press anywhere over a toolbar as its own,
-            // so the title row's buttons would light up and do nothing, and
-            // on macOS 26 it lays its glass over the row.
-            window.toolbar = nil
-            placeButtons()
-        }
-
-        override func layout() {
-            super.layout()
-            placeButtons()
-        }
-
-        /// Makes the title bar the title row's height and centres the
-        /// window's buttons in it, as an app drawing its own title row does
-        /// (Electron's traffic-light position). Only a toolbar makes the
-        /// system's title bar taller, and a toolbar takes every press over
-        /// it. The system lays the buttons out again on a resize, a change
-        /// of key window and leaving full screen, so they are placed again
-        /// after each. In full screen the system shows them its own way.
-        func placeButtons() {
-            guard let window, !window.styleMask.contains(.fullScreen),
-                let close = window.standardWindowButton(.closeButton),
-                let titleBar = close.superview, let container = titleBar.superview,
-                let frame = container.superview
-            else { return }
-            let height = Metrics.titleRow
-            let placed = NSRect(x: 0, y: frame.bounds.height - height, width: frame.bounds.width, height: height)
-            if container.frame != placed { container.frame = placed }
-            if titleBar.frame != container.bounds { titleBar.frame = container.bounds }
-            let kinds: [NSWindow.ButtonType] = [.closeButton, .miniaturizeButton, .zoomButton]
-            for (index, kind) in kinds.enumerated() {
-                guard let button = window.standardWindowButton(kind) else { continue }
-                let origin = NSPoint(
-                    x: Metrics.windowButtonsInset + CGFloat(index) * 20,
-                    y: ((height - button.frame.height) / 2).rounded())
-                if button.frame.origin != origin { button.setFrameOrigin(origin) }
-            }
-        }
-    }
-}
-
-/// The frame's ground, standing in for the title bar the window draws none
-/// of: a press on it drags the window, and a double-click does what the
-/// person chose for a title bar's in System Settings (zoom, minimise or
-/// nothing). An AppKit view rather than a gesture, so the press starts the
-/// system's own window drag, and takes the window even from behind another
-/// app.
-struct WindowGround: NSViewRepresentable {
-    func makeNSView(context: Context) -> NSView { GroundView() }
-    func updateNSView(_ view: NSView, context: Context) {}
-
-    final class GroundView: NSView {
-        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-
-        override func mouseDown(with event: NSEvent) {
-            guard let window else { return }
-            if event.clickCount == 2 {
-                WindowGround.doubleClick(window)
-            } else {
-                window.performDrag(with: event)
-            }
-        }
-    }
-
-    /// A title bar's double-click, as Desktop & Dock sets it. "Fill" has no
-    /// public counterpart; zooming, which grows the window to the screen, is
-    /// the nearest.
-    @MainActor
-    static func doubleClick(_ window: NSWindow) {
-        switch UserDefaults.standard.string(forKey: "AppleActionOnDoubleClick") {
-        case "Minimize": window.performMiniaturize(nil)
-        case "None": break
-        default: window.performZoom(nil)
-        }
-    }
-}
-
-/// A window's bar across its top: one height in every window, its content
-/// centred in it, a hairline under it. The window is not dragged from it:
-/// the frame around the windows is the window's to drag.
-struct WindowBar<Content: View>: View {
-    var leading: CGFloat = 12
-    var rule = true
-    @ViewBuilder let content: Content
-
-    var body: some View {
-        HStack(spacing: 6) { content }
-            .padding(.leading, leading)
-            .padding(.trailing, 8)
-            .frame(height: Metrics.bar)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .overlay(alignment: .bottom) {
-                if rule { Rectangle().fill(Palette.line).frame(height: 1) }
-            }
-    }
-}
-
-extension View {
-    /// Sets what it holds on the frame as one of the window's rounded
-    /// windows: its own ground, clipped to the window's corner, with an
-    /// edge where it meets the frame.
-    func onFrame() -> some View {
-        background(Palette.content)
-            .clipShape(RoundedRectangle(cornerRadius: Radius.window, style: .continuous))
-            .overlay(
-                // Straddling the edge, so it reads on the frame's side too.
-                RoundedRectangle(cornerRadius: Radius.window, style: .continuous)
-                    .stroke(Palette.edge, lineWidth: 1))
-    }
-
-    /// The window's text tiers as the primary, secondary and tertiary
-    /// styles, so `.secondary` and `.tertiary` below read at our contrast.
-    func textTiers() -> some View {
-        foregroundStyle(Palette.text, Palette.textSecondary, Palette.textTertiary)
-    }
-}
-
-/// A borderless icon button in a bar: 28 points wide, its glyph drawn at
-/// `size`. One that is on shows it in the glyph's colour, not with a fill
-/// that would read as the pointer resting on it.
-struct BarButton: View {
-    let symbol: AmuxIcon
-    let help: String
-    var active = false
-    var size: CGFloat = 16
-    var disabled = false
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            Icon(symbol, size: size, optical: false)
-                .foregroundStyle(active ? AnyShapeStyle(.primary) : AnyShapeStyle(Palette.textSecondary))
-                .opacity(disabled ? 0.4 : 1)
-                .frame(width: 28, height: 26)
-                .contentShape(Rectangle())
-        }
-        .disabled(disabled)
-        .buttonStyle(HoverButtonStyle())
-        .help(help)
-        .accessibilityLabel(help)
-    }
-}
-
-/// Lights up under the pointer and while pressed, as toolbar buttons do.
-struct HoverButtonStyle: ButtonStyle {
-    var active = false
-    var radius = Radius.row
-    @State private var hovering = false
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .background(
-                RoundedRectangle(cornerRadius: radius, style: .continuous)
-                    .fill(
-                        configuration.isPressed
-                            ? Palette.pressed : (hovering || active ? Palette.hover : .clear)))
-            .onHover { hovering = $0 }
-    }
-}
-
-/// A draggable edge between two columns, changing `width` by the drag:
-/// a hairline inside a window, or the frame's gap between two windows.
-struct ColumnEdge: View {
-    @Binding var width: CGFloat
-    let range: ClosedRange<CGFloat>
-    /// The column grows when the edge moves left: it is on the right.
-    var trailing = false
-    /// The frame's gap between two windows rather than a hairline.
-    var gap = false
-    @State private var start: CGFloat?
-
-    var body: some View {
-        Rectangle()
-            .fill(gap ? Color.clear : Palette.line)
-            .frame(width: gap ? Metrics.gap : 1)
-            .overlay {
-                Color.clear
-                    .frame(width: 8)
-                    .contentShape(Rectangle())
-                    .pointerStyle(.columnResize)
-                    .gesture(
-                        DragGesture(minimumDistance: 1, coordinateSpace: .global)
-                            .onChanged { drag in
-                                let from = start ?? width
-                                if start == nil { start = width }
-                                let moved = trailing ? -drag.translation.width : drag.translation.width
-                                width = min(max(from + moved, range.lowerBound), range.upperBound)
-                            }
-                            .onEnded { _ in start = nil })
-            }
-    }
-}
-
-/// A plain row in a sidebar: an icon and words, lit under the pointer,
-/// as a Mac sidebar's commands are. Its icon centres on the
-/// rows' status column and its words start where their names do.
-struct SidebarAction: View {
-    let symbol: AmuxIcon
-    let title: String
-    var shortcut: String?
-    var count: Int?
-    let action: () -> Void
-    @State private var hovering = false
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 6) {
-                Icon(symbol, size: 16)
-                    .foregroundStyle(Palette.textSecondary)
-                    .frame(width: 14)
-                Text(title).font(.ui(.body))
-                Spacer(minLength: 4)
-                if let count {
-                    Text("\(count)").font(.ui(.caption)).foregroundStyle(Palette.textTertiary).monospacedDigit()
-                }
-                if let shortcut, hovering {
-                    Text(shortcut).font(.ui(.caption)).foregroundStyle(Palette.textTertiary)
-                }
-            }
-            .padding(.leading, 6)
-            .padding(.trailing, 8)
-            .frame(height: 30)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(HoverButtonStyle())
-        .onHover { hovering = $0 }
-    }
-}
-
-/// A heading over a group of rows in a sidebar: small and quiet, so it
-/// reads as a label for the rows rather than as one of them, starting on
-/// the rows' status column.
-struct SectionTitle: View {
-    let text: String
-    var first = false
-
-    var body: some View {
-        Text(text)
-            .font(.ui(.caption, weight: .semibold))
-            .foregroundStyle(Palette.textTertiary)
-            .padding(.leading, 6)
-            .padding(.top, first ? 8 : 16)
-            .padding(.bottom, 4)
-            .frame(maxWidth: .infinity, alignment: .leading)
-    }
-}
-
-/// Work under way: a blue dot that breathes, in a slot the size of a
-/// glyph. Every one on screen breathes from one clock, so a list of working
-/// rows pulses together rather than out of step, and the frames are
-/// stepped (15 a second) rather than redrawn at the display's rate. Under
-/// Reduce Motion it fades without swelling: a still dot would say nothing is
-/// happening.
-struct Working: View {
-    var size: CGFloat = 14
-    @Environment(\.accessibilityReduceMotion) private var reducesMotion
-
-    var body: some View {
-        TimelineView(.periodic(from: .distantPast, by: 1.0 / 15)) { context in
-            dot(Self.level(at: context.date))
-        }
-        .frame(width: size, height: size)
-        .accessibilityLabel("Working")
-    }
-
-    private func dot(_ level: Double) -> some View {
-        Circle()
-            .fill(Palette.working)
-            .frame(width: 6, height: 6)
-            .opacity(0.35 + 0.65 * level)
-            .scaleEffect(reducesMotion ? 1 : 0.85 + 0.15 * level)
-    }
-
-    /// Where the breath is, from 0 to 1, on a 1.4-second cycle every dot
-    /// shares.
-    static func level(at date: Date) -> Double {
-        let phase = date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1.4) / 1.4
-        return 0.5 + 0.5 * cos(phase * 2 * .pi)
-    }
-}
-
-extension View {
-    /// A tooltip only where there are words for one: an empty `help`
-    /// still hangs an empty tooltip on the view.
-    @ViewBuilder func help(_ words: String?) -> some View {
-        if let words { help(Text(words)) } else { self }
-    }
-
-    /// Sits the view's middle on the lowercase middle of words at
-    /// `size`, in a row aligned on its first baseline. A dot reads as a
-    /// bullet, which belongs there whatever the line's height.
-    func onLowercaseMiddle(_ size: TextSize) -> some View {
-        alignmentGuide(.firstTextBaseline) {
-            $0[VerticalAlignment.center] + Faces.ui(size).xHeight / 2
-        }
-    }
-}
-
-/// What an icon shows: one of the app's own icons (`AmuxIcon`, drawn from
-/// `apps/icons`; see docs/ICONS.md), or the mark of an agent program.
+/// What an icon shows: one of the app's own icons (`AmuxIcon`), or the mark of
+/// an agent program.
 enum Glyph: Hashable {
     case icon(AmuxIcon)
     case provider(String)
 }
 
-/// One of the app's icons, drawn from its paths at whatever size it is
-/// shown and tinted like text.
-struct Icon: View {
-    let glyph: Glyph
-    var size: CGFloat = 14
-    /// A provider's mark in its own colour, where the provider is being
-    /// chosen or named; elsewhere it takes the text's.
-    var brand = false
-    /// Drawn beside words, so set a little low. Centring a glyph on a line
-    /// puts it on the capitals' middle, which reads high beside lowercase
-    /// words; it sits halfway down to the lowercase middle instead. An
-    /// icon alone in a button is centred in it.
-    var optical = true
-    /// Its filled form, where it has one: the place you are on.
-    var solid = false
-
-    init(_ icon: AmuxIcon, size: CGFloat = 14, optical: Bool = true, solid: Bool = false) {
-        self.init(.icon(icon), size: size, optical: optical, solid: solid)
-    }
-
-    init(_ glyph: Glyph, size: CGFloat = 14, brand: Bool = false, optical: Bool = true, solid: Bool = false) {
-        self.glyph = glyph
-        self.size = size
-        self.brand = brand
-        self.optical = optical
-        self.solid = solid
-    }
-
-    /// The colour a branded provider mark keeps, as 0xRRGGBB in sRGB.
-    private var brandColour: Color? {
-        guard brand, case .provider(let provider) = glyph, let rgb = ProviderMarks.brand(provider) else { return nil }
-        return Color(
-            .sRGB, red: Double((rgb >> 16) & 0xFF) / 255, green: Double((rgb >> 8) & 0xFF) / 255,
-            blue: Double(rgb & 0xFF) / 255)
-    }
-
-    /// Half the distance from the capitals' middle to the lowercase
-    /// middle at the text size an icon of `size` sits beside.
-    private var drop: CGFloat {
-        guard optical else { return 0 }
-        if size <= 14 { return max(0, (size - 10) * 0.25) }
-        return size <= 16 ? 1 : 0
-    }
-
-    var body: some View {
-        switch glyph {
-        case .icon(let icon):
-            Image(nsImage: Icons.image(icon, solid: solid))
-                .renderingMode(.template)
-                .resizable()
-                .interpolation(.high)
-                .frame(width: size, height: size)
-                .offset(y: drop)
-                .accessibilityHidden(true)
-        case .provider(let provider) where brand && ProviderMarks.spotted(provider):
-            // A mark painted in its own colours keeps them where it is
-            // branded (Antigravity's).
-            Image(nsImage: Icons.mark(provider, coloured: true))
-                .resizable()
-                .interpolation(.high)
-                .frame(width: size, height: size)
-                .offset(y: drop)
-                .accessibilityHidden(true)
-        case .provider(let provider):
-            // A mark keeps the colour people know it by where it is
-            // branded, as the providers' pickers draw it (Claude's
-            // terracotta); one without is drawn in ink.
-            Image(nsImage: Icons.mark(provider))
-                .renderingMode(.template)
-                .resizable()
-                .interpolation(.high)
-                .frame(width: size, height: size)
-                .offset(y: drop)
-                .foregroundStyle(brandColour.map { AnyShapeStyle($0) } ?? AnyShapeStyle(.foreground))
-                .accessibilityHidden(true)
-        }
-    }
-}
-
-/// The marks of the agent programs the apps carry one for, by the id its
-/// host lists it by (`ProviderMarks`, shared with the phone). Any other
-/// agent, a person's own among them, is named in its mark's place.
 @MainActor
 enum ProviderMark {
-    /// `provider`'s mark; nil when the apps carry none.
     static func glyph(_ provider: String) -> Glyph? {
         ProviderMarks.has(provider) ? .provider(provider) : nil
     }
 }
 
-/// The icons and marks as template images, drawn from their paths at
-/// whatever size and scale they are shown and kept once made, so a row asks
-/// after its icon for free.
+/// The icons and marks as cached `NSImage`s, drawn from vector paths at any
+/// size and scale.
 @MainActor
 enum Icons {
     private static var images: [String: NSImage] = [:]
 
-    /// `icon` in a 24-point square, its filled form when `solid`.
     static func image(_ icon: AmuxIcon, solid: Bool = false) -> NSImage {
         kept("\(icon.rawValue)|\(solid)") {
             NSImage(size: NSSize(width: AmuxIcon.side, height: AmuxIcon.side), flipped: true) { rect in
@@ -750,8 +144,6 @@ enum Icons {
         }
     }
 
-    /// `icon` in a `size`-point square, for the AppKit cells that draw it
-    /// with `draw(_:in:tint:)`.
     static func nsImage(_ icon: AmuxIcon, size: CGFloat) -> NSImage {
         kept("\(icon.rawValue)@\(Int((size * 10).rounded()))") {
             NSImage(size: NSSize(width: size, height: size), flipped: true) { rect in
@@ -762,8 +154,6 @@ enum Icons {
         }
     }
 
-    /// A provider's mark, empty for a provider with none. `coloured` draws
-    /// a mark painted in its own colours in them, not as a template.
     static func mark(_ provider: String, coloured: Bool = false) -> NSImage {
         let image = kept("provider-\(provider)|\(coloured)") {
             ProviderMarks.has(provider)
@@ -785,8 +175,7 @@ enum Icons {
         return image
     }
 
-    /// Draws an icon in a flipped view in `tint`, centred in its box at the
-    /// size it was made for and shrunk evenly where it would not fit.
+    /// Draws an icon in a flipped view in `tint`, centred in its box.
     static func draw(_ image: NSImage, in box: NSRect, tint: NSColor) {
         let size = image.size
         guard let context = NSGraphicsContext.current?.cgContext, size.width > 0, size.height > 0 else { return }
@@ -799,7 +188,6 @@ enum Icons {
         else { return }
         context.saveGState()
         defer { context.restoreGState() }
-        // A mask is drawn upright only in a context that is not flipped.
         context.translateBy(x: 0, y: rect.minY + rect.maxY)
         context.scaleBy(x: 1, y: -1)
         context.clip(to: rect, mask: mask)
@@ -808,42 +196,547 @@ enum Icons {
     }
 }
 
-/// The window's one button: a pill, the action expected filled in ink as
-/// the send button is, whether or not the window is in front
-/// (the system's prominent style goes grey there); the others quiet fills;
-/// a destructive one red words on the quiet fill, or filled red when it is
-/// the expected one.
-struct PillButtonStyle: ButtonStyle {
-    var prominent = false
-    var destructive = false
-    var small = false
-    /// Its trailing corners square, for a menu joined on its right.
-    var joined = false
-    @Environment(\.isEnabled) private var enabled
-    @State private var hovering = false
+// MARK: - Shared Pure-AppKit Chrome Views
 
-    func makeBody(configuration: Configuration) -> some View {
-        let radius = small ? Radius.row : Radius.control
-        let shape = UnevenRoundedRectangle(
-            topLeadingRadius: radius, bottomLeadingRadius: radius, bottomTrailingRadius: joined ? 0 : radius,
-            topTrailingRadius: joined ? 0 : radius, style: .continuous)
-        configuration.label
-            .font(.ui(small ? .meta : .body, weight: prominent ? .medium : .regular))
-            .lineLimit(1)
-            .foregroundStyle(
-                prominent ? (destructive ? Color.white : Palette.onPrimary) : (destructive ? Palette.failure : Color.primary))
-            .padding(.horizontal, small ? 10 : 12)
-            .frame(height: small ? 24 : 28)
-            .background(shape.fill(fill))
-            .opacity(configuration.isPressed ? 0.75 : (enabled ? 1 : 0.45))
-            .contentShape(shape)
-            .onHover { hovering = $0 }
+/// Renders a `Glyph` (`AmuxIcon` or provider mark) with crisp vector tinting
+/// and automatic Dark/Light Aqua refresh.
+final class MacIconView: MacView {
+    var glyph: Glyph {
+        didSet { if glyph != oldValue { needsDisplay = true } }
+    }
+    var iconSize: CGFloat {
+        didSet {
+            if iconSize != oldValue {
+                invalidateIntrinsicContentSize()
+                needsDisplay = true
+            }
+        }
+    }
+    var tint: NSColor {
+        didSet { needsDisplay = true }
+    }
+    var brand: Bool {
+        didSet { if brand != oldValue { needsDisplay = true } }
+    }
+    var solid: Bool {
+        didSet { if solid != oldValue { needsDisplay = true } }
+    }
+    var optical: Bool {
+        didSet { if optical != oldValue { needsDisplay = true } }
     }
 
-    private var fill: Color {
-        if prominent {
-            return (destructive ? Palette.failure : Palette.primary).opacity(hovering && enabled ? 0.85 : 1)
+    init(
+        _ icon: AmuxIcon,
+        size: CGFloat = 14,
+        tint: NSColor = Palette.nsText,
+        optical: Bool = true,
+        solid: Bool = false
+    ) {
+        self.glyph = .icon(icon)
+        self.iconSize = size
+        self.tint = tint
+        self.brand = false
+        self.solid = solid
+        self.optical = optical
+        super.init(frame: NSRect(x: 0, y: 0, width: size, height: size))
+        translatesAutoresizingMaskIntoConstraints = false
+        setAccessibilityElement(false)
+    }
+
+    init(
+        _ glyph: Glyph,
+        size: CGFloat = 14,
+        tint: NSColor = Palette.nsText,
+        brand: Bool = false,
+        optical: Bool = true,
+        solid: Bool = false
+    ) {
+        self.glyph = glyph
+        self.iconSize = size
+        self.tint = tint
+        self.brand = brand
+        self.solid = solid
+        self.optical = optical
+        super.init(frame: NSRect(x: 0, y: 0, width: size, height: size))
+        translatesAutoresizingMaskIntoConstraints = false
+        setAccessibilityElement(false)
+    }
+
+    override var intrinsicContentSize: NSSize {
+        NSSize(width: iconSize, height: iconSize)
+    }
+
+    override func applyAppearance() {
+        super.applyAppearance()
+        needsDisplay = true
+    }
+
+    private var drop: CGFloat {
+        guard optical else { return 0 }
+        if iconSize <= 14 { return max(0, (iconSize - 10) * 0.25) }
+        return iconSize <= 16 ? 1 : 0
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let box = NSRect(
+            x: (bounds.width - iconSize) / 2,
+            y: (bounds.height - iconSize) / 2 + drop,
+            width: iconSize,
+            height: iconSize
+        )
+        switch glyph {
+        case .icon(let icon):
+            let img = Icons.image(icon, solid: solid)
+            Icons.draw(img, in: box, tint: tint)
+        case .provider(let provider) where brand && ProviderMarks.spotted(provider):
+            let img = Icons.mark(provider, coloured: true)
+            img.draw(in: box)
+        case .provider(let provider):
+            let img = Icons.mark(provider, coloured: false)
+            let colour = (brand ? Palette.nsBrand(provider) : nil) ?? tint
+            Icons.draw(img, in: box, tint: colour)
         }
-        return Color.primary.opacity(hovering && enabled ? 0.1 : 0.065)
+    }
+}
+
+/// Borderless 28×26 icon button for bars.
+final class MacBarButton: MacView {
+    private let button: MacButton
+    private let iconView: MacIconView
+
+    var symbol: AmuxIcon {
+        didSet { iconView.glyph = .icon(symbol) }
+    }
+    var active: Bool = false {
+        didSet { updateStyle() }
+    }
+    var isEnabled: Bool = true {
+        didSet {
+            button.isEnabled = isEnabled
+            updateStyle()
+        }
+    }
+    var helpText: String? {
+        didSet {
+            button.toolTip = helpText
+            if let helpText { button.setAccessibilityLabel(helpText) }
+        }
+    }
+    var onClick: (@MainActor () -> Void)? {
+        get { button.onClick }
+        set { button.onClick = newValue }
+    }
+
+    init(
+        symbol: AmuxIcon,
+        help: String,
+        active: Bool = false,
+        size: CGFloat = 16,
+        disabled: Bool = false,
+        action: @escaping @MainActor () -> Void = {}
+    ) {
+        self.symbol = symbol
+        self.active = active
+        self.isEnabled = !disabled
+        self.iconView = MacIconView(
+            symbol, size: size,
+            tint: active ? Palette.nsText : Palette.nsTextSecondary,
+            optical: false
+        )
+        let holder = NSView()
+        holder.translatesAutoresizingMaskIntoConstraints = false
+        holder.addSubview(iconView)
+        iconView.center(in: holder)
+        self.button = MacButton(label: help, help: help, cornerRadius: Radius.row, content: holder)
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+        button.isEnabled = !disabled
+        button.onClick = action
+        addPinnedSubview(button)
+        constrainSize(width: 28, height: 26)
+        updateStyle()
+    }
+
+    private func updateStyle() {
+        iconView.tint = active ? Palette.nsText : Palette.nsTextSecondary
+        iconView.alphaValue = isEnabled ? 1 : 0.4
+    }
+}
+
+/// The Mac window's pill button: prominent (ink-filled), accent
+/// (blue-filled), destructive, or quiet neutral fill.
+final class MacPillButton: MacView {
+    enum Style: Equatable {
+        case quiet
+        case prominent
+        case accent
+        case destructive
+        case prominentDestructive
+    }
+
+    private let button: MacButton
+    private let label: MacLabel
+    var style: Style {
+        didSet { applyStyle() }
+    }
+    var small: Bool
+    var joined: Bool
+    var title: String {
+        didSet {
+            label.stringValue = title
+            button.setAccessibilityLabel(title)
+        }
+    }
+    var isEnabled: Bool {
+        get { button.isEnabled }
+        set {
+            button.isEnabled = newValue
+            applyStyle()
+        }
+    }
+    var onClick: (@MainActor () -> Void)? {
+        get { button.onClick }
+        set { button.onClick = newValue }
+    }
+
+    init(
+        _ title: String,
+        style: Style = .quiet,
+        small: Bool = false,
+        joined: Bool = false,
+        help: String? = nil,
+        action: @escaping @MainActor () -> Void = {}
+    ) {
+        self.title = title
+        self.style = style
+        self.small = small
+        self.joined = joined
+        let weight: NSFont.Weight = (style == .prominent || style == .accent || style == .prominentDestructive) ? .medium : .regular
+        self.label = MacLabel(title, size: small ? .meta : .body, weight: weight, lines: 1)
+        let holder = NSView()
+        holder.translatesAutoresizingMaskIntoConstraints = false
+        holder.addSubview(label)
+        let hPad: CGFloat = small ? 10 : 12
+        NSLayoutConstraint.activate([
+            label.leadingAnchor.constraint(equalTo: holder.leadingAnchor, constant: hPad),
+            label.trailingAnchor.constraint(equalTo: holder.trailingAnchor, constant: -hPad),
+            label.centerYAnchor.constraint(equalTo: holder.centerYAnchor),
+        ])
+        let radius = small ? Radius.row : Radius.control
+        self.button = MacButton(label: title, help: help, cornerRadius: radius, content: holder)
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+        button.onClick = action
+        addPinnedSubview(button)
+        constrainSize(height: small ? 24 : 28)
+        if joined {
+            button.layer?.maskedCorners = [.layerMinXMinYCorner, .layerMinXMaxYCorner]
+        }
+        applyStyle()
+    }
+
+    override func applyAppearance() {
+        super.applyAppearance()
+        applyStyle()
+    }
+
+    private func applyStyle() {
+        switch style {
+        case .quiet:
+            label.textColor = Palette.nsText
+            button.normalFill = Palette.nsText.withAlphaComponent(0.065)
+            button.hoverFill = Palette.nsText.withAlphaComponent(0.10)
+            button.pressedFill = Palette.nsText.withAlphaComponent(0.14)
+        case .prominent:
+            label.textColor = Palette.nsOnPrimary
+            button.normalFill = Palette.nsPrimary
+            button.hoverFill = Palette.nsPrimary.withAlphaComponent(0.85)
+            button.pressedFill = Palette.nsPrimary.withAlphaComponent(0.75)
+        case .accent:
+            label.textColor = .white
+            button.normalFill = Palette.nsAccent
+            button.hoverFill = Palette.nsAccent.withAlphaComponent(0.85)
+            button.pressedFill = Palette.nsAccent.withAlphaComponent(0.75)
+        case .destructive:
+            label.textColor = Palette.nsFailure
+            button.normalFill = Palette.nsText.withAlphaComponent(0.065)
+            button.hoverFill = Palette.nsText.withAlphaComponent(0.10)
+            button.pressedFill = Palette.nsText.withAlphaComponent(0.14)
+        case .prominentDestructive:
+            label.textColor = .white
+            button.normalFill = Palette.nsFailure
+            button.hoverFill = Palette.nsFailure.withAlphaComponent(0.85)
+            button.pressedFill = Palette.nsFailure.withAlphaComponent(0.75)
+        }
+    }
+}
+
+/// Top bar across a column inside the panel.
+final class MacWindowBar: MacView {
+    let contentStack: MacHStackView
+    private let hairline = MacHairlineView(axis: .horizontal)
+
+    init(leading: CGFloat = 12, rule: Bool = true, arrangedSubviews: [NSView] = []) {
+        self.contentStack = MacHStackView(
+            spacing: 6,
+            alignment: .centerY,
+            insets: NSEdgeInsets(top: 0, left: leading, bottom: 0, right: 8),
+            arrangedSubviews: arrangedSubviews
+        )
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+        constrainSize(height: Metrics.bar)
+        addPinnedSubview(contentStack)
+        if rule {
+            addSubview(hairline)
+            NSLayoutConstraint.activate([
+                hairline.leadingAnchor.constraint(equalTo: leadingAnchor),
+                hairline.trailingAnchor.constraint(equalTo: trailingAnchor),
+                hairline.bottomAnchor.constraint(equalTo: bottomAnchor),
+            ])
+        }
+    }
+}
+
+/// Draggable column divider: 1 pt hairline or
+/// `Metrics.gap`, with an 8 pt hit strip and column-resize cursor.
+final class MacColumnEdge: MacView {
+    var getWidth: () -> CGFloat
+    var setWidth: (CGFloat) -> Void
+    let range: ClosedRange<CGFloat>
+    let trailing: Bool
+    private let line = MacHairlineView(axis: .vertical)
+    private var dragStartX: CGFloat?
+    private var dragStartWidth: CGFloat = 0
+
+    init(
+        range: ClosedRange<CGFloat>,
+        trailing: Bool = false,
+        gap: Bool = false,
+        getWidth: @escaping () -> CGFloat,
+        setWidth: @escaping (CGFloat) -> Void
+    ) {
+        self.range = range
+        self.trailing = trailing
+        self.getWidth = getWidth
+        self.setWidth = setWidth
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+        constrainSize(width: gap ? Metrics.gap : 1)
+        if !gap {
+            addPinnedSubview(line)
+        }
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        let local = convert(point, from: superview)
+        return bounds.insetBy(dx: -4, dy: 0).contains(local) ? self : nil
+    }
+
+    override func resetCursorRects() {
+        addCursorRect(bounds.insetBy(dx: -4, dy: 0), cursor: .resizeLeftRight)
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        dragStartX = NSEvent.mouseLocation.x
+        dragStartWidth = getWidth()
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard let startX = dragStartX else { return }
+        let delta = NSEvent.mouseLocation.x - startX
+        let moved = trailing ? -delta : delta
+        let next = min(max(dragStartWidth + moved, range.lowerBound), range.upperBound)
+        setWidth(next)
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        dragStartX = nil
+    }
+}
+
+/// Plain hover row in a sidebar.
+final class MacSidebarAction: MacView {
+    private let button: MacButton
+    private let iconView: MacIconView
+    private let titleLabel: MacLabel
+    private let countLabel: MacLabel
+    private let shortcutLabel: MacLabel
+    private var hasShortcut = false
+
+    var onClick: (@MainActor () -> Void)? {
+        get { button.onClick }
+        set { button.onClick = newValue }
+    }
+
+    init(
+        symbol: AmuxIcon,
+        title: String,
+        shortcut: String? = nil,
+        count: Int? = nil,
+        action: @escaping @MainActor () -> Void = {}
+    ) {
+        self.iconView = MacIconView(symbol, size: 16, tint: Palette.nsTextSecondary)
+        self.titleLabel = MacLabel(title, size: .body, color: Palette.nsText, lines: 1)
+        self.countLabel = MacLabel(
+            count.map(String.init) ?? "", size: .caption, digits: true, color: Palette.nsTextTertiary, lines: 1)
+        self.shortcutLabel = MacLabel(shortcut ?? "", size: .caption, color: Palette.nsTextTertiary, lines: 1)
+        self.hasShortcut = shortcut != nil
+
+        let spacer = NSView()
+        spacer.translatesAutoresizingMaskIntoConstraints = false
+        spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
+
+        let iconBox = NSView()
+        iconBox.translatesAutoresizingMaskIntoConstraints = false
+        iconBox.constrainSize(width: 14, height: 16)
+        iconBox.addSubview(iconView)
+        iconView.center(in: iconBox)
+
+        let row = MacHStackView(
+            spacing: 6,
+            alignment: .centerY,
+            insets: NSEdgeInsets(top: 0, left: 6, bottom: 0, right: 8),
+            arrangedSubviews: [iconBox, titleLabel, spacer, countLabel, shortcutLabel]
+        )
+        self.button = MacButton(label: title, cornerRadius: Radius.row, content: row)
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+        countLabel.isHidden = count == nil
+        shortcutLabel.isHidden = true
+        button.onClick = action
+        button.onHoverChanged = { [weak self] hovering in
+            guard let self else { return }
+            self.shortcutLabel.isHidden = !(self.hasShortcut && hovering)
+        }
+        addPinnedSubview(button)
+        constrainSize(height: 30)
+    }
+
+    func update(title: String, count: Int?) {
+        titleLabel.stringValue = title
+        button.setAccessibilityLabel(title)
+        if let count {
+            countLabel.stringValue = "\(count)"
+            countLabel.isHidden = false
+        } else {
+            countLabel.isHidden = true
+        }
+    }
+}
+
+/// Section heading in a sidebar.
+final class MacSectionTitle: MacView {
+    private let label: MacLabel
+
+    init(_ text: String, first: Bool = false) {
+        self.label = MacLabel(text, size: .caption, weight: .semibold, color: Palette.nsTextTertiary, lines: 1)
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+        addSubview(label)
+        NSLayoutConstraint.activate([
+            label.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 6),
+            label.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor),
+            label.topAnchor.constraint(equalTo: topAnchor, constant: first ? 8 : 16),
+            label.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -4),
+        ])
+    }
+
+    var text: String {
+        get { label.stringValue }
+        set { label.stringValue = newValue }
+    }
+}
+
+/// Accent attention dot.
+final class MacNeedsYouDot: MacView {
+    private let dotSize: CGFloat
+
+    init(size: CGFloat = 7) {
+        self.dotSize = size
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+        constrainSize(width: size, height: size)
+        layer?.cornerRadius = size / 2
+        setAccessibilityElement(false)
+        applyAppearance()
+    }
+
+    override func applyAppearance() {
+        super.applyAppearance()
+        layer?.backgroundColor = resolvedCGColor(Palette.nsYou)
+    }
+}
+
+/// Button that presents an `NSMenu` anchored at its bottom-leading edge.
+final class MacMenuButton: MacView {
+    let button: MacButton
+    var buildMenu: (@MainActor () -> NSMenu?)?
+
+    var isEnabled: Bool {
+        get { button.isEnabled }
+        set { button.isEnabled = newValue }
+    }
+
+    init(
+        label: String,
+        help: String? = nil,
+        cornerRadius: CGFloat = Radius.row,
+        content: NSView,
+        buildMenu: (@MainActor () -> NSMenu?)? = nil
+    ) {
+        self.button = MacButton(label: label, help: help, cornerRadius: cornerRadius, content: content)
+        self.buildMenu = buildMenu
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+        button.onClick(owner: self) { view in
+            guard let menu = view.buildMenu?() else { return }
+            let origin = NSPoint(x: 0, y: view.bounds.height + 2)
+            menu.popUp(positioning: nil, at: origin, in: view)
+        }
+        addPinnedSubview(button)
+    }
+}
+
+/// Closure-backed target for `NSMenuItem`s built imperatively from `Offer` /
+/// `DeskOffer`.
+@MainActor
+final class MenuActionBox: NSObject {
+    private let run: @MainActor () -> Void
+
+    init(_ run: @escaping @MainActor () -> Void) {
+        self.run = run
+        super.init()
+    }
+
+    @objc func invoke(_ sender: Any?) {
+        run()
+    }
+}
+
+private nonisolated(unsafe) var menuActionBoxKey: UInt8 = 0
+
+extension NSMenuItem {
+    /// Creates an `NSMenuItem` backed by a `@MainActor` closure.
+    @MainActor
+    convenience init(
+        title: String,
+        keyEquivalent: String = "",
+        modifiers: NSEvent.ModifierFlags = [],
+        image: NSImage? = nil,
+        enabled: Bool = true,
+        state: NSControl.StateValue = .off,
+        toolTip: String? = nil,
+        action: @escaping @MainActor () -> Void
+    ) {
+        let box = MenuActionBox(action)
+        self.init(title: title, action: #selector(MenuActionBox.invoke(_:)), keyEquivalent: keyEquivalent)
+        self.target = box
+        self.keyEquivalentModifierMask = modifiers
+        self.image = image
+        self.isEnabled = enabled
+        self.state = state
+        self.toolTip = toolTip
+        objc_setAssociatedObject(self, &menuActionBoxKey, box, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
     }
 }

@@ -1,63 +1,173 @@
 import AmuxAppCore
+import AmuxMirror
 import AmuxValues
 import AmuxWords
-import SwiftUI
+import AppKit
 
-/// A search field whose words the core keeps, drawn as the lists' searches
-/// are: each edit goes to the core with the number of the words it was made
-/// to, and it takes the keys when the core asks for them there. The arrow
-/// keys, Return and Escape are the list's under it.
-struct CoreFindField: View {
-    let field: FieldId
-    let given: Given
-    let prompt: String
-    var hint = ""
-    var move: @MainActor (Int) -> Void = { _ in }
-    /// Return, with the modifier keys held.
-    var enter: @MainActor (EventModifiers) -> Void = { _ in }
-    var escape: @MainActor () -> Void = {}
-    @Environment(\.desk) private var desk
-    @FocusState private var focused: Bool
-    @State private var text = ""
-    @State private var rev: UInt64?
+/// A search field whose words the core keeps (`Given`), wired directly to
+/// `MacEnvironment.current.keys` for programmatic focus and forwarding Up/Down,
+/// Return (with modifiers), and Escape to the list beneath it.
+final class CoreFindFieldView: MacView, NSTextFieldDelegate {
+    private let fieldId: FieldId
+    private let desk: DeskDoing
+    private var rev: UInt64?
+    private var lastGivenText = ""
 
-    var body: some View {
-        HStack(spacing: 8) {
-            Icon(.search, size: 14).foregroundStyle(Palette.textTertiary)
-            TextField(prompt, text: $text)
-                .textFieldStyle(.plain)
-                .focused($focused)
-                .keysTarget(.field(field), focused: $focused)
-                .onKeyPress(.downArrow) { move(1); return .handled }
-                .onKeyPress(.upArrow) { move(-1); return .handled }
-                .onKeyPress(keys: [.return], phases: .down) { press in
-                    enter(press.modifiers)
-                    return .handled
-                }
-                .onKeyPress(.escape) { escape(); return .handled }
-            if !text.isEmpty {
-                Button { text = "" } label: {
-                    Icon(.x, size: 12, optical: false).foregroundStyle(Palette.textSecondary).frame(width: 18, height: 18)
-                }
-                .buttonStyle(HoverButtonStyle(radius: Radius.tag))
-                .help("Clear")
-                .accessibilityLabel("Clear")
-            } else if !hint.isEmpty {
-                Text(hint).font(.ui(.caption)).foregroundStyle(Palette.textTertiary)
+    var onMove: @MainActor (Int) -> Void = { _ in }
+    var onEnter: @MainActor (NSEvent.ModifierFlags) -> Void = { _ in }
+    var onEscape: @MainActor () -> Void = {}
+
+    private let iconView = MacIconView(.search, size: 14, tint: Palette.nsTextTertiary)
+    let textField = NSTextField()
+    private let clearButton: MacButton
+    private let hintLabel: MacLabel
+    private var hintText: String
+    private weak var registeredKeys: FocusFollower<KeysTarget>?
+
+    init(
+        field: FieldId,
+        given: Given,
+        prompt: String,
+        hint: String = "",
+        desk: DeskDoing,
+        move: @escaping @MainActor (Int) -> Void = { _ in },
+        enter: @escaping @MainActor (NSEvent.ModifierFlags) -> Void = { _ in },
+        escape: @escaping @MainActor () -> Void = {}
+    ) {
+        self.fieldId = field
+        self.desk = desk
+        self.hintText = hint
+        self.onMove = move
+        self.onEnter = enter
+        self.onEscape = escape
+
+        let clearIcon = MacIconView(.x, size: 12, tint: Palette.nsTextSecondary, optical: false)
+        let clearHolder = NSView()
+        clearHolder.translatesAutoresizingMaskIntoConstraints = false
+        clearHolder.addSubview(clearIcon)
+        clearIcon.center(in: clearHolder)
+        self.clearButton = MacButton(label: "Clear", help: "Clear", cornerRadius: Radius.tag, content: clearHolder)
+        self.hintLabel = MacLabel(hint, size: .caption, color: Palette.nsTextTertiary, lines: 1)
+
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+        layer?.cornerRadius = Radius.control
+        layer?.cornerCurve = .continuous
+        constrainSize(height: 30)
+
+        textField.translatesAutoresizingMaskIntoConstraints = false
+        textField.isBordered = false
+        textField.drawsBackground = false
+        textField.focusRingType = .none
+        textField.font = Faces.ui(.body)
+        textField.textColor = Palette.nsText
+        textField.placeholderString = prompt
+        textField.cell?.usesSingleLineMode = true
+        textField.cell?.isScrollable = true
+        textField.delegate = self
+        textField.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        textField.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+
+        clearButton.constrainSize(width: 18, height: 18)
+        clearButton.onClick(owner: self) { view in
+            view.clearText()
+        }
+
+        let row = MacHStackView(
+            spacing: 8,
+            alignment: .centerY,
+            insets: NSEdgeInsets(top: 0, left: 10, bottom: 0, right: 10),
+            arrangedSubviews: [iconView, textField, clearButton, hintLabel]
+        )
+        addPinnedSubview(row)
+
+        update(given: given)
+        applyAppearance()
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window != nil {
+            let keys = MacEnvironment.current.keys
+            registeredKeys = keys
+            keys?.mount(.field(fieldId)) { [weak self] in
+                guard let self, let window = self.window else { return false }
+                return window.makeFirstResponder(self.textField)
+            }
+        } else {
+            registeredKeys?.unmount(.field(fieldId))
+            registeredKeys = nil
+        }
+    }
+
+    override func applyAppearance() {
+        super.applyAppearance()
+        layer?.backgroundColor = resolvedCGColor(Palette.nsHover)
+    }
+
+    func update(given: Given, prompt: String? = nil, hint: String? = nil) {
+        if let prompt { textField.placeholderString = prompt }
+        if let hint {
+            hintText = hint
+            hintLabel.stringValue = hint
+        }
+        lastGivenText = given.words.text
+        if given.rev != rev {
+            rev = given.rev
+            if textField.stringValue != given.words.text {
+                textField.stringValue = given.words.text
             }
         }
-        .font(.ui(.body))
-        .padding(.horizontal, 10)
-        .frame(height: 30)
-        .background(RoundedRectangle(cornerRadius: Radius.control, style: .continuous).fill(Palette.hover))
-        .onChange(of: given.rev, initial: true) { _, now in
-            guard now != rev else { return }
-            rev = now
-            text = given.words.text
-        }
-        .onChange(of: text) { _, now in
-            guard let rev, now != given.words.text else { return }
-            desk.act(fieldTyped(field: field, words: AmuxAppCore.Words(text: now, files: []), rev: rev))
+        updateAccessories()
+    }
+
+    private func updateAccessories() {
+        let empty = textField.stringValue.isEmpty
+        clearButton.isHidden = empty
+        hintLabel.isHidden = !empty || hintText.isEmpty
+    }
+
+    private func clearText() {
+        textField.stringValue = ""
+        updateAccessories()
+        guard let rev, lastGivenText != "" else { return }
+        lastGivenText = ""
+        desk.act(fieldTyped(field: fieldId, words: AmuxAppCore.Words(text: "", files: []), rev: rev))
+    }
+
+    func controlTextDidBeginEditing(_ obj: Notification) {
+        (registeredKeys ?? MacEnvironment.current.keys)?.took(.field(fieldId))
+    }
+
+    func controlTextDidEndEditing(_ obj: Notification) {
+        (registeredKeys ?? MacEnvironment.current.keys)?.lost(.field(fieldId))
+    }
+
+    func controlTextDidChange(_ obj: Notification) {
+        updateAccessories()
+        guard let rev else { return }
+        let now = textField.stringValue
+        guard now != lastGivenText else { return }
+        lastGivenText = now
+        desk.act(fieldTyped(field: fieldId, words: AmuxAppCore.Words(text: now, files: []), rev: rev))
+    }
+
+    func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
+        switch commandSelector {
+        case #selector(NSResponder.moveDown(_:)):
+            onMove(1)
+            return true
+        case #selector(NSResponder.moveUp(_:)):
+            onMove(-1)
+            return true
+        case #selector(NSResponder.insertNewline(_:)):
+            onEnter(NSApp.currentEvent?.modifierFlags ?? [])
+            return true
+        case #selector(NSResponder.cancelOperation(_:)):
+            onEscape()
+            return true
+        default:
+            return false
         }
     }
 }

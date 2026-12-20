@@ -2,7 +2,7 @@ import AmuxFeed
 import AmuxValues
 import AmuxWords
 import AppKit
-import SwiftUI
+import Observation
 
 /// One thing the feed draws, oldest first.
 enum FeedItem: Hashable {
@@ -30,15 +30,10 @@ enum FeedItem: Hashable {
 /// places only the rows near the reader, keeps the bottom while they follow
 /// the newest row and keeps their place while they read history.
 ///
-/// The rows stay SwiftUI, each hosted in a view of its own under the
-/// environment carried in here. What this adds is the list's mechanics,
-/// which a SwiftUI lazy stack could not give: it re-laid the whole window's
-/// stack on every switch, estimated every row above the reader to place the
-/// bottom, and forgot heights above the reader, so a page landing there
-/// moved the reader to the new top. The heights here are measured once per
-/// row content by the view that draws it, and kept; the stacking, the place-holding
-/// and when the reader follows are the rules the phone's list keeps
-/// (`FeedStack`, `FeedFollowing`).
+/// The heights here are measured once per row content by the native AppKit
+/// cell that draws it, and kept; the stacking, the place-holding and when
+/// the reader follows are the rules the phone's list keeps (`FeedStack`,
+/// `FeedFollowing`).
 ///
 /// The app keeps a chat's feed while it keeps the chat, so going back to a
 /// chat finds it laid out and the reader's place where they left it.
@@ -1062,7 +1057,7 @@ private struct ReaderMotion {
 /// coloured, and what a row's links open.
 struct FeedContext: Equatable {
     var host = ""
-    var highlighting = CodeHighlighting.plain
+    var highlighting = CodeHighlighting.shared
     var actions = FeedActions()
 
     static func == (a: FeedContext, b: FeedContext) -> Bool {
@@ -1074,7 +1069,7 @@ struct FeedActions {
     var openAgent: @MainActor (AgentKey) -> Void = { _ in }
     var openFile: @MainActor (FileLink) -> Void = { _ in }
     var openSentReview: @MainActor (SentReviewChip.Sent) -> Void = { _ in }
-    var openWeb: @MainActor (URL) -> Void = { NSWorkspace.shared.open($0) }
+    var openWeb: @MainActor (URL) -> Void = { Outside.current.open($0) }
     var openAsPreview: @MainActor (URL) -> Void = { _ in }
     var previewDevice: @MainActor () -> String? = { nil }
 }
@@ -1112,99 +1107,16 @@ struct FeedColumn: Equatable {
     var left: CGFloat = 0
     var right: CGFloat = 0
     var lines: CGFloat = 0
-}
 
-/// The feed in a SwiftUI screen, its rows in the screen's `column`. Its
-/// edges move by the animation that moves everything else, so the rows
-/// slide with the composer under them.
-struct ChatFeed: View, Animatable {
-    let chat: any ChatSurface
-    let kept: ChatFeedView?
-    let host: String
-    let actions: FeedActions
-    private var column: FeedColumn
-
-    init(chat: any ChatSurface, kept: ChatFeedView?, host: String, column: ChatColumn, actions: FeedActions) {
-        self.chat = chat
-        self.kept = kept
-        self.host = host
-        self.actions = actions
-        self.column = FeedColumn(left: column.x, right: column.x + column.width, lines: column.width)
+    init(left: CGFloat = 0, right: CGFloat = 0, lines: CGFloat = 0) {
+        self.left = left
+        self.right = right
+        self.lines = lines
     }
 
-    nonisolated var animatableData: AnimatablePair<CGFloat, CGFloat> {
-        get { AnimatablePair(column.left, column.right) }
-        set { (column.left, column.right) = (newValue.first, newValue.second) }
-    }
-
-    var body: some View {
-        HostedFeed(chat: chat, kept: kept, host: host, column: column, actions: actions)
-    }
-}
-
-/// The chat's own kept feed when the app keeps one, else one made for the
-/// chat while the screen shows it.
-///
-/// The feeds of the chats shown lately stay in the window, hidden, so going
-/// back to one only shows it again: taking a view out of a window and
-/// putting it back has every hosted row rebuild what it reads from the
-/// window.
-private struct HostedFeed: NSViewRepresentable {
-    let chat: any ChatSurface
-    let kept: ChatFeedView?
-    let host: String
-    let column: FeedColumn
-    let actions: FeedActions
-    @Environment(\.codeHighlighting) private var highlighting
-
-    /// How many feeds stay in the window.
-    static let staged = 6
-
-    final class Holder {
-        /// The feed made for a chat the app keeps none for.
-        var own: (chat: ObjectIdentifier, feed: ChatFeedView)?
-        /// The feeds in the window, the one shown last.
-        var recent: [ChatFeedView] = []
-    }
-
-    func makeCoordinator() -> Holder { Holder() }
-
-    func makeNSView(context: Context) -> NSView { NSView() }
-
-    func updateNSView(_ stage: NSView, context: Context) {
-        let feed: ChatFeedView
-        if let kept {
-            feed = kept
-        } else if let own = context.coordinator.own, own.chat == ObjectIdentifier(chat) {
-            feed = own.feed
-        } else {
-            feed = ChatFeedView()
-            context.coordinator.own = (ObjectIdentifier(chat), feed)
-        }
-        if feed.superview !== stage {
-            feed.removeFromSuperview()
-            feed.frame = stage.bounds
-            feed.autoresizingMask = [.width, .height]
-            stage.addSubview(feed)
-        }
-        let staged = context.coordinator
-        staged.recent.removeAll { $0 === feed || $0.superview !== stage }
-        staged.recent.append(feed)
-        while staged.recent.count > Self.staged { staged.recent.removeFirst().removeFromSuperview() }
-        // Native AppKit feeds keep their layout and text caches while hidden
-        // without compositing off-screen backing stores.
-        for other in staged.recent where other !== feed {
-            other.isHidden = true
-        }
-        feed.isHidden = false
-        feed.frame = stage.bounds
-        feed.stand(in: column)
-        feed.show(chat, context: FeedContext(host: host, highlighting: highlighting, actions: actions))
-    }
-
-    /// It takes the space it is offered; asking AppKit what fits would walk
-    /// the hosted rows.
-    func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSView, context: Context) -> CGSize? {
-        CGSize(width: proposal.width ?? 400, height: proposal.height ?? 400)
+    init(_ column: ChatColumn) {
+        self.left = column.x
+        self.right = column.x + column.width
+        self.lines = column.width
     }
 }

@@ -2,479 +2,435 @@ import AmuxAppCore
 import AmuxMirror
 import AmuxValues
 import AmuxWords
-import SwiftUI
+import AppKit
 
 /// The main window as the core has it: the rail, the list beside the chat,
 /// the chat or the page in the middle, and the tool window, under one title
 /// row. What shows where is the core's; how wide each column is, and
 /// whether the list fits beside the rest, is the window's, which tells the
 /// core.
-public struct DeskScreen<Sidebar: View, Detail: View, Inspector: View>: View {
-    let mirror: DeskMirror
-    let sidebar: Sidebar
-    let detail: Detail
-    let inspector: Inspector
+///
+/// The columns are placed by hand in `layout()`: their widths come from one
+/// sum (`ColumnLayout`) over the window's width and the widths the person
+/// dragged, which constraints would only restate.
+public final class DeskScreenView: MacView {
+    private let mirror: DeskMirror
+    private let desk: DeskDoing
+    private let feeds: Feeds
 
-    @Environment(\.desk) private var desk
+    private let ground = MacWindowGroundView()
+    private let titleRow: TitleRowView
+    private let rail: DeskRailView
+    /// One rounded window on the frame: the list, the chat and the tools,
+    /// hairlines between them.
+    private let workspace = MacView()
+    private let workspaceEdge = WorkspaceEdgeView()
+    private let sidebarSlot = MacSurfaceView(fill: Palette.nsSidebar, clipsToBounds: true)
+    private let detailSlot = MacSurfaceView(fill: Palette.nsContent, clipsToBounds: true)
+    private let inspectorSlot = MacSurfaceView(fill: Palette.nsContent, clipsToBounds: true)
+    private let sidebarEdge: MacColumnEdge
+    private let inspectorEdge: MacColumnEdge
+    private let goToFile: GoToFileOverlayView
+
+    private var sidebarRail: Rail?
+    private var sidebarView: NSView?
+    private var detailKey: DetailKey?
+    private var detailView: NSView?
+    private var toolsView: ToolsPartView?
+
+    private var chrome: MacWindowChrome?
+    private var fullScreen = false
+    private var reportedFits: Bool?
+
+    /// What last decided the columns, so a change to them slides and a
+    /// change of chat does not.
+    private var shape: Shape?
+    private var animateNextLayout = false
+
+    private let questions = AlertSlot()
+    private let questionSheets = SheetSlot()
+
+    private enum DetailKey: Equatable {
+        case chat(ChatId)
+        case newAgent
+        case devices
+        case usage
+    }
+
+    private struct Shape: Equatable {
+        var sidebar: Bool
+        var inspecting: Bool
+        var wide: Bool
+        var chat: ChatId?
+    }
+
     /// The columns' widths as the person last dragged them, kept across
     /// launches.
-    @AppStorage("sidebarWidth") private var storedSidebar = Double(Metrics.sidebar)
-    @AppStorage("inspectorWidth") private var storedInspector = Double(Metrics.inspector)
-    /// In full screen the window's buttons are gone from the title row, and
-    /// so is the room the row keeps for them.
-    @State private var fullScreen = false
+    private static var storedSidebar: CGFloat {
+        get { width("sidebarWidth", or: Metrics.sidebar) }
+        set { UserDefaults.standard.set(Double(newValue), forKey: "sidebarWidth") }
+    }
+    private static var storedInspector: CGFloat {
+        get { width("inspectorWidth", or: Metrics.inspector) }
+        set { UserDefaults.standard.set(Double(newValue), forKey: "inspectorWidth") }
+    }
 
-    public init(
-        mirror: DeskMirror, @ViewBuilder sidebar: () -> Sidebar, @ViewBuilder detail: () -> Detail,
-        @ViewBuilder inspector: () -> Inspector
-    ) {
+    private static func width(_ key: String, or usual: CGFloat) -> CGFloat {
+        UserDefaults.standard.object(forKey: key) == nil ? usual : CGFloat(UserDefaults.standard.double(forKey: key))
+    }
+
+    public init(mirror: DeskMirror, desk: DeskDoing, feeds: Feeds = Feeds()) {
         self.mirror = mirror
-        self.sidebar = sidebar()
-        self.detail = detail()
-        self.inspector = inspector()
+        self.desk = desk
+        self.feeds = feeds
+        self.titleRow = TitleRowView(mirror: mirror, desk: desk)
+        self.rail = DeskRailView(mirror: mirror, desk: desk)
+        self.goToFile = GoToFileOverlayView(mirror: mirror, desk: desk)
+        var layoutSelf: (() -> Void)?
+        self.sidebarEdge = MacColumnEdge(
+            range: Metrics.sidebarRange,
+            getWidth: { DeskScreenView.storedSidebar },
+            setWidth: { DeskScreenView.storedSidebar = $0; layoutSelf?() })
+        self.inspectorEdge = MacColumnEdge(
+            range: Metrics.inspectorRange, trailing: true,
+            getWidth: { DeskScreenView.storedInspector },
+            setWidth: { DeskScreenView.storedInspector = $0; layoutSelf?() })
+        super.init(frame: .zero)
+        layoutSelf = { [weak self] in self?.needsLayout = true }
+
+        for view: NSView in [
+            ground, titleRow, rail, workspace, workspaceEdge, sidebarSlot, detailSlot, inspectorSlot,
+            sidebarEdge, inspectorEdge, goToFile,
+        ] {
+            view.translatesAutoresizingMaskIntoConstraints = true
+        }
+        ground.wantsLayer = true
+        addSubview(ground)
+        addSubview(titleRow)
+        addSubview(workspace)
+        // The usage glance is drawn out beside the rail, over the workspace
+        // drawn before it.
+        addSubview(rail)
+        addSubview(workspaceEdge)
+        workspace.layer?.cornerRadius = Radius.window
+        workspace.layer?.cornerCurve = .continuous
+        workspace.layer?.masksToBounds = true
+        workspace.addSubview(sidebarSlot)
+        workspace.addSubview(inspectorSlot)
+        workspace.addSubview(detailSlot)
+        workspace.addSubview(sidebarEdge)
+        workspace.addSubview(inspectorEdge)
+        addSubview(goToFile)
+        goToFile.translatesAutoresizingMaskIntoConstraints = true
+        applyAppearance()
     }
 
-    private var frame: Parts<DeskFrame> { mirror.frame }
-    private var tools: ToolsView? { frame.tools }
-    private var inspecting: Bool { tools?.open == true }
-
-    public var body: some View {
-        GeometryReader { window in
-            let wanted = frame.sidebar.on
-            let layout = ColumnLayout(
-                width: window.size.width - Metrics.rail - Metrics.gap,
-                sidebar: CGFloat(storedSidebar) + 1,
-                inspector: inspecting ? CGFloat(storedInspector) + 1 : 0, wide: tools?.wide == true)
-            VStack(spacing: 0) {
-                titleRow(layout, sidebar: wanted && layout.showsSidebar)
-                    .frame(width: window.size.width - Metrics.gap, height: Metrics.titleRow, alignment: .leading)
-                    .clipped()
-                HStack(spacing: 0) {
-                    DeskRail(mirror: mirror).frame(width: Metrics.rail)
-                        // The usage glance is drawn out beside the rail, over the
-                        // workspace drawn after it.
-                        .zIndex(1)
-                    // One rounded window on the frame: the list, the chat and
-                    // the tools, hairlines between them.
-                    workspace(layout, sidebar: wanted && layout.showsSidebar)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .onFrame()
-                }
-                .padding(.bottom, Metrics.gap)
-            }
-            .overlay { GoToFileOverlay(mirror: mirror) }
-            // Round both rows, so their columns end at the same edge.
-            .padding(.trailing, Metrics.gap)
-            .background {
-                // The frame stands in for the title bar wherever nothing on
-                // it takes the pointer: it drags the window, and a
-                // double-click does what the person set for a title bar's.
-                Palette.frame.overlay { WindowGround() }
-            }
-            .ignoresSafeArea(.container, edges: .top)
-            .onChange(of: layout.showsSidebar, initial: true) { _, fits in
-                desk.send(.sidebar(.fits(fits)))
-            }
-        }
-        .textTiers()
-        .windowChrome(fullScreen: $fullScreen)
-        // Another chat comes with its own tool window, open or shut, at once:
-        // only opening or shutting it slides.
-        .transaction(value: frame.chat) {
-            $0.animation = nil
-            $0.disablesAnimations = true
-        }
-        .animation(.snappy(duration: 0.2), value: frame.sidebar.on)
-        .animation(.snappy(duration: 0.2), value: inspecting)
-        .animation(.snappy(duration: 0.2), value: tools?.wide)
-        .modifier(AgentQuestions(pages: mirror.shared.pages))
+    isolated deinit {
+        questions.dismiss()
+        questionSheets.dismiss()
     }
 
-    // MARK: - The title row
-
-    /// The frame's top, its parts over the columns under them: over the
-    /// rail and sidebar, the sidebar toggle and back and forward; over the
-    /// chat, the open agent's name and menu; over the tool column, past a
-    /// short divider, the tools' tabs.
-    private func titleRow(_ layout: ColumnLayout, sidebar: Bool) -> some View {
-        let menu = frame.menu
-        let shown = sidebar ? layout.sidebar : 0
-        let left = max(
-            Metrics.rail + shown,
-            fullScreen ? Self.leftCluster - Metrics.windowButtons + 12 : Self.leftCluster)
-        return HStack(spacing: 0) {
-            HStack(spacing: 6) {
-                BarButton(
-                    symbol: sidebar ? .panelLeftClose : .panelLeftOpen,
-                    help: sidebar ? "Hide sidebar (⌃⌘S)" : "Show sidebar (⌃⌘S)"
-                ) { desk.press(menu.sidebar) }
-                BarButton(symbol: .arrowLeft, help: menu.back.why.map(ChatWords.why) ?? "Back (⌘[)", disabled: menu.back.ready == nil) {
-                    desk.press(menu.back)
-                }
-                BarButton(symbol: .arrowRight, help: menu.forward.why.map(ChatWords.why) ?? "Forward (⌘])", disabled: menu.forward.ready == nil) {
-                    desk.press(menu.forward)
-                }
-            }
-            .padding(.leading, fullScreen ? 12 : Metrics.windowButtons)
-            .frame(width: left, alignment: .leading)
-            if layout.wide {
-                AtMost(width: 420) { TitleName(mirror: mirror, hidden: true) }
-                    .padding(.leading, 10)
-                    .padding(.trailing, 8)
-                    .layoutPriority(1)
-            } else {
-                TitleName(mirror: mirror, hidden: false)
-                    .padding(.leading, 10)
-                    .padding(.trailing, 6)
-                    .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
-            }
-            if let update = mirror.shared.pages.update {
-                ActButton(update.restart) { Text("Restart to Update") }
-                    .buttonStyle(AccentButtonStyle())
-                    .padding(.trailing, 10)
-            }
-            if layout.wide {
-                Rectangle().fill(Palette.line).frame(width: 1, height: 16)
-                toolStrip.frame(maxWidth: .infinity)
-            } else if inspecting {
-                ToolColumn(layout: layout) {
-                    Rectangle().fill(Palette.line).frame(height: 16)
-                } content: {
-                    toolStrip
-                }
-            } else {
-                toolToggle.padding(.trailing, 4)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
+    public override func applyAppearance() {
+        super.applyAppearance()
+        ground.layer?.backgroundColor = resolvedCGColor(Palette.nsFrame)
+        workspace.layer?.backgroundColor = resolvedCGColor(Palette.nsContent)
     }
 
-    /// The room the window's buttons, the sidebar toggle and history take.
-    private static var leftCluster: CGFloat { Metrics.windowButtons + 3 * 28 + 2 * 6 + 8 }
-
-    @ViewBuilder private var toolStrip: some View {
-        if let tools {
-            ToolStrip(
-                tabs: ToolTabNames.items(tools, chat: mirror.chat, desk: desk), selected: tools.tabs.first(where: \.front)?.id,
-                select: { id in if let tab = tools.tabs.first(where: { $0.id == id }) { desk.press(tab.show) } },
-                newTab: { desk.press(tools.newTab) }
-            ) {
-                HStack(spacing: 2) {
-                    BarButton(
-                        symbol: tools.wide ? .minimize2 : .maximize2,
-                        help: tools.wide ? "Show the chat (⇧⌥⌘I)" : "Expand tools (⇧⌥⌘I)"
-                    ) { desk.press(frame.menu.wide) }
-                    toolToggle
-                }
+    public override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if let window {
+            chrome = MacWindowChrome(window: window) { [weak self] now in
+                guard let self, self.fullScreen != now else { return }
+                self.fullScreen = now
+                self.titleRow.fullScreen = now
+                self.needsLayout = true
             }
-            .padding(.trailing, 4)
+            setNeedsUpdateProperties()
+        } else {
+            chrome = nil
+            questions.dismiss()
+            questionSheets.dismiss()
+            // A link holds the view it calls: the slide ends where it was
+            // going rather than keep this view alive.
+            if slide != nil { endSlide() }
         }
     }
 
-    /// Shows or hides the tool window.
-    @ViewBuilder private var toolToggle: some View {
-        if frame.menu.tools.shown {
-            BarButton(
-                symbol: .panelRight,
-                help: frame.menu.tools.why.map(ChatWords.why) ?? (inspecting ? "Hide tools (⌥⌘I)" : "Show tools (⌥⌘I)"),
-                active: inspecting,
-                disabled: frame.menu.tools.ready == nil
-            ) { desk.press(frame.menu.tools) }
-        }
-    }
+    // MARK: - What shows where
 
-    // MARK: - The workspace window
-
-    private func workspace(_ layout: ColumnLayout, sidebar shows: Bool) -> some View {
-        HStack(spacing: 0) {
-            if shows {
-                HStack(spacing: 0) {
-                    sidebar
-                        .frame(width: layout.sidebar - 1)
-                        .frame(maxHeight: .infinity)
-                        .background(Palette.sidebar)
-                        .clipped()
-                    ColumnEdge(width: width($storedSidebar), range: Metrics.sidebarRange)
-                }
-                .transition(Uncovered(edge: .leading))
-            }
-            if !layout.wide {
-                detail
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .clipped()
-                    .frame(minWidth: ColumnLayout.centre, maxWidth: .infinity)
-            }
-            if inspecting {
-                HStack(spacing: 0) {
-                    if !layout.wide {
-                        ColumnEdge(width: width($storedInspector), range: Metrics.inspectorRange, trailing: true)
-                            .frame(width: 1)
-                    }
-                    inspector.frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .frame(width: layout.wide ? nil : layout.inspector - 1)
-                        .frame(maxWidth: layout.wide ? .infinity : nil)
-                }
-                .transition(Uncovered(edge: .trailing))
-            }
-        }
-    }
-
-    private func width(_ stored: Binding<Double>) -> Binding<CGFloat> {
-        Binding(get: { CGFloat(stored.wrappedValue) }, set: { stored.wrappedValue = Double($0) })
-    }
-}
-
-/// What the title row says over the middle: the open agent's place and
-/// name, a menu of what can be done to it, and its device when that is
-/// not this Mac; else what the middle shows.
-private struct TitleName: View {
-    let mirror: DeskMirror
-    /// The chat is behind the tools, so the name says when the agent needs
-    /// the person.
-    let hidden: Bool
-    @Environment(\.desk) private var desk
-
-    var body: some View {
+    public override func updateProperties() {
+        super.updateProperties()
         let frame = mirror.frame
-        switch frame.rail {
-        case .agents:
-            if let chat = mirror.chat {
-                agent(chat.parts.agent, in: chat.id)
-            } else {
-                Text("New Agent").font(.ui(.row, weight: .medium))
+        let tools = frame.tools
+        let inspecting = tools?.open == true
+        let next = Shape(
+            sidebar: frame.sidebar.on, inspecting: inspecting, wide: tools?.wide == true, chat: mirror.chat?.id)
+        if let shape, shape.chat == next.chat, shape != next {
+            // Another chat comes with its own tool window, open or shut, at
+            // once: only opening or shutting it slides. The slide runs under
+            // Reduce Motion too: it is a short move of the columns, which
+            // shows where the opened pane came from, not a screen-wide one.
+            animateNextLayout = true
+        }
+        shape = next
+
+        placeSidebar(frame.rail)
+        placeDetail(frame.rail)
+        placeTools(tools)
+        askAgentQuestions()
+        needsLayout = true
+    }
+
+    private func placeSidebar(_ rail: Rail) {
+        guard sidebarRail != rail || sidebarView == nil else { return }
+        sidebarRail = rail
+        sidebarView?.removeFromSuperview()
+        let view: NSView =
+            switch rail {
+            case .agents: DeskSidebarView(mirror: mirror, desk: desk)
+            case .devices: DevicesSidebarPartView(mirror: mirror, desk: desk)
+            case .usage: UsageSidebarPartView(mirror: mirror, desk: desk)
             }
-        case .devices:
-            Text("Devices").font(.ui(.row, weight: .medium))
-        case .usage:
-            Text("Usage").font(.ui(.row, weight: .medium))
+        sidebarSlot.addPinnedSubview(view)
+        sidebarView = view
+    }
+
+    private func placeDetail(_ rail: Rail) {
+        let key: DetailKey =
+            switch rail {
+            case .agents: mirror.chat.map { .chat($0.id) } ?? .newAgent
+            case .devices: .devices
+            case .usage: .usage
+            }
+        if key == detailKey, detailView != nil {
+            if case .chat = key, let chat = mirror.chat, let part = detailView as? ChatPartView {
+                part.update(chat: chat, mirror: mirror)
+            }
+            return
+        }
+        // A chat stays mounted from one to the next: its feeds are kept by
+        // `feeds`, and the part shows whichever is open.
+        if case .chat = key, case .chat? = detailKey, let chat = mirror.chat, let part = detailView as? ChatPartView {
+            detailKey = key
+            part.update(chat: chat, mirror: mirror)
+            return
+        }
+        detailKey = key
+        detailView?.removeFromSuperview()
+        let view: NSView
+        switch key {
+        case .chat:
+            guard let chat = mirror.chat else { return }
+            view = ChatPartView(chat: chat, mirror: mirror, desk: desk, feeds: feeds)
+        case .newAgent: view = NewAgentPartView(mirror: mirror, desk: desk)
+        case .devices: view = DevicesPartView(mirror: mirror, desk: desk)
+        case .usage: view = UsagePartView(mirror: mirror, desk: desk)
+        }
+        detailSlot.addPinnedSubview(view)
+        detailView = view
+    }
+
+    private func placeTools(_ tools: ToolsView?) {
+        guard let tools, let chat = mirror.shared.chats[tools.chat] else {
+            toolsView?.removeFromSuperview()
+            toolsView = nil
+            return
+        }
+        // A shut tool window is not drawn: bringing its tabs up to date, or
+        // making them for a chat just opened, waits until it opens.
+        guard tools.open else { return }
+        if let toolsView {
+            toolsView.update(tools: tools, chat: chat, mirror: mirror)
+        } else {
+            let made = ToolsPartView(tools: tools, chat: chat, mirror: mirror, desk: desk)
+            inspectorSlot.addPinnedSubview(made)
+            toolsView = made
         }
     }
 
-    @ViewBuilder private func agent(_ agent: AgentView, in chat: ChatId) -> some View {
-        let card = agent.card
-        let waits = hidden && card?.state == .needsYou
-        HStack(spacing: 6) {
-            if let card {
-                RepositoryTile(repository: card.repository, size: 16, native: card.native)
-                Text(card.place)
-                    .foregroundStyle(Palette.textSecondary)
-                    .lineLimit(1)
-                    .layoutPriority(-1)
-                Text("/").foregroundStyle(Palette.textQuaternary)
-            }
-            if let parent = agent.parent {
-                Button(parent.name.isEmpty ? String(localized: "New agent") : parent.name) {
-                    desk.send(.openChat(ChatId(profile: chat.profile, agent: parent.agent)))
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(Palette.textSecondary)
-                .lineLimit(1)
-                .layoutPriority(-1)
-                .help("Open the agent that started it")
-                Text("/").foregroundStyle(Palette.textQuaternary)
-            }
-            Menu {
-                if let menu = agent.menu { AgentMenuItems(menu) }
-            } label: {
-                HStack(spacing: 4) {
-                    Text(agent.name).fontWeight(.medium).lineLimit(1)
-                    if waits { NeedsYouMark().padding(.horizontal, 2) }
-                    Icon(.chevronDown, size: 12).foregroundStyle(Palette.textTertiary)
-                }
-                .padding(.horizontal, 6)
-                .frame(height: 28)
-                .contentShape(Rectangle())
-            }
-            .menuStyle(.button)
-            .buttonStyle(HoverButtonStyle())
-            .menuIndicator(.hidden)
-            .disabled(agent.menu == nil)
-            .fixedSize()
-            .layoutPriority(1)
-            .padding(.leading, -6)
-            if let card, !card.host.isEmpty, card.hostReach != .online(.local) {
-                Text(PlaceNames.host(card.host))
-                    .font(.ui(.caption, weight: .medium))
-                    .foregroundStyle(Palette.textSecondary)
-                    .padding(.horizontal, 6)
-                    .frame(height: 18)
-                    .background(RoundedRectangle(cornerRadius: Radius.tag, style: .continuous).fill(Palette.well))
-                    .fixedSize()
-                    .padding(.leading, 4)
-            }
-            if !hidden { Spacer(minLength: 8) }
-        }
-        .font(.ui(.row))
-    }
-}
+    // MARK: - The columns
 
-/// The frame's left column: Agents and Devices as tiles, the one in front
-/// drawn as a small window of the same stuff as the windows beside it, with
-/// usage, Settings and the profile at its foot. It has no ground of its
-/// own: it is the frame, and the window drags from its empty part.
-struct DeskRail: View {
-    let mirror: DeskMirror
-    @Environment(\.desk) private var desk
-
-    var body: some View {
+    public override func layout() {
+        super.layout()
+        let size = bounds.size
+        guard size.width > 0, size.height > 0 else { return }
+        // The columns as `updateProperties` last took them, not as the core
+        // has them now: a change reaching the core marks this view for
+        // layout before `updateProperties` sees it and asks for a slide.
         let frame = mirror.frame
-        let menu = frame.menu
+        let shape = self.shape ?? Shape(
+            sidebar: frame.sidebar.on, inspecting: frame.tools?.open == true, wide: frame.tools?.wide == true,
+            chat: mirror.chat?.id)
+        let inspecting = shape.inspecting
+        let columns = ColumnLayout(
+            width: size.width - Metrics.rail - Metrics.gap,
+            sidebar: Self.storedSidebar + 1,
+            inspector: inspecting ? Self.storedInspector + 1 : 0,
+            wide: shape.wide)
+        if reportedFits != columns.showsSidebar {
+            reportedFits = columns.showsSidebar
+            let fits = columns.showsSidebar
+            let desk = desk
+            DispatchQueue.main.async { desk.send(.sidebar(.fits(fits))) }
+        }
+        let shows = shape.sidebar && columns.showsSidebar
+
+        ground.frame = bounds
+        titleRow.frame = NSRect(x: 0, y: 0, width: size.width - Metrics.gap, height: Metrics.titleRow)
+        titleRow.place(columns, sidebar: shows, inspecting: inspecting)
+        rail.frame = NSRect(
+            x: 0, y: Metrics.titleRow, width: Metrics.rail, height: size.height - Metrics.titleRow - Metrics.gap)
+        let window = NSRect(
+            x: Metrics.rail, y: Metrics.titleRow,
+            width: size.width - Metrics.rail - Metrics.gap,
+            height: size.height - Metrics.titleRow - Metrics.gap)
+        workspace.frame = window
+        // Straddling the edge, so it reads on the frame's side too.
+        workspaceEdge.frame = window.insetBy(dx: -0.5, dy: -0.5)
+        goToFile.frame = bounds
+
+        let room = window.width
+        let height = window.height
+        let sidebarWidth = shows ? columns.sidebar : 0
+        let inspectorWidth = inspecting ? (columns.wide ? room - sidebarWidth : columns.inspector) : 0
+
+        var frames: [(NSView, NSRect)] = []
+        frames.append((sidebarSlot, NSRect(x: 0, y: 0, width: max(0, columns.sidebar - 1), height: height)))
+        frames.append((sidebarEdge, NSRect(x: sidebarWidth - 1, y: 0, width: 1, height: height)))
+        let detailWidth = columns.wide ? 0 : room - sidebarWidth - inspectorWidth
+        frames.append((detailSlot, NSRect(x: sidebarWidth, y: 0, width: max(detailWidth, ColumnLayout.centre), height: height)))
+        let toolsX = room - inspectorWidth
+        frames.append((inspectorEdge, NSRect(x: toolsX, y: 0, width: 1, height: height)))
+        let inspectorX = columns.wide ? toolsX : toolsX + 1
+        frames.append((inspectorSlot, NSRect(x: inspectorX, y: 0, width: max(0, room - inspectorX), height: height)))
+
+        sidebarEdge.isHidden = !shows
+        inspectorEdge.isHidden = !inspecting || columns.wide
+        // Moving the tool column takes its whole tree out of the window and
+        // back, so it only moves when it is on the wrong side of the chat.
+        let order = workspace.subviews
+        if (order.firstIndex(of: inspectorSlot)! > order.firstIndex(of: detailSlot)!) != columns.wide {
+            inspectorSlot.removeFromSuperview()
+            workspace.addSubview(inspectorSlot, positioned: columns.wide ? .above : .below, relativeTo: detailSlot)
+        }
+
+        let visible: [(NSView, Bool)] = [
+            (sidebarSlot, shows), (detailSlot, !columns.wide), (inspectorSlot, inspecting),
+        ]
+        if animateNextLayout {
+            animateNextLayout = false
+            for (view, on) in visible where on { view.isHidden = false }
+            (detailView as? ChatPartView)?.slidingTo = max(detailWidth, ColumnLayout.centre)
+            slide = Slide(from: frames.map { $0.0.frame }, to: frames, start: CACurrentMediaTime())
+            // A window on no display is never asked for a frame: there the
+            // columns go straight where they end.
+            if slideLink == nil, self.window?.screen != nil {
+                let link = displayLink(target: self, selector: #selector(slideFrame))
+                link.add(to: .main, forMode: .common)
+                slideLink = link
+            }
+            if slideLink == nil { endSlide() }
+            // A sleeping display calls no link: the slide ends on time anyway.
+            let start = slide?.start
+            DispatchQueue.main.asyncAfter(deadline: .now() + Self.slideTime + 0.1) { [weak self] in
+                guard let self, let start, self.slide?.start == start else { return }
+                self.endSlide()
+            }
+        } else if slide != nil {
+            // The columns change again on the way: the slide heads there.
+            slide?.to = frames
+        } else {
+            for (view, rect) in frames where view.frame != rect { view.frame = rect }
+            for (view, on) in visible { view.isHidden = !on }
+        }
+    }
+
+    /// The columns on their way from one layout to another.
+    private struct Slide {
+        var from: [NSRect]
+        var to: [(NSView, NSRect)]
+        let start: CFTimeInterval
+    }
+
+    private var slide: Slide?
+    private var slideLink: CADisplayLink?
+    private static let slideTime: CFTimeInterval = 0.2
+    private static let slideCurve = TimingCurve(x1: 0.2, y1: 0.9, x2: 0.3, y2: 1)
+
+    /// One frame of the slide. Each column is laid out at every step, as
+    /// it is drawn; moving only its layer would leave what it holds where
+    /// it ends, with the edges passing over it.
+    @objc private func slideFrame(_ link: CADisplayLink) {
+        guard let slide else { return }
+        let gone = (link.targetTimestamp - slide.start) / Self.slideTime
+        let along = Self.slideCurve(gone)
+        for ((view, to), from) in zip(slide.to, slide.from) {
+            let rect = NSRect(
+                x: (from.minX + (to.minX - from.minX) * along).rounded(),
+                y: from.minY + (to.minY - from.minY) * along,
+                width: (from.width + (to.width - from.width) * along).rounded(),
+                height: from.height + (to.height - from.height) * along)
+            if view.frame != rect { view.frame = rect }
+        }
+        guard gone >= 1 else { return }
+        endSlide()
+    }
+
+    /// The columns where the slide was taking them, and the slots it no
+    /// longer needs hidden.
+    private func endSlide() {
+        slideLink?.invalidate()
+        slideLink = nil
+        slide?.to.forEach { view, rect in if view.frame != rect { view.frame = rect } }
+        slide = nil
+        (detailView as? ChatPartView)?.slidingTo = nil
+        let still = shape
+        sidebarSlot.isHidden = !(still?.sidebar == true && reportedFits == true)
+        detailSlot.isHidden = still?.wide == true && still?.inspecting == true
+        inspectorSlot.isHidden = still?.inspecting != true
+    }
+
+    // MARK: - Questions about an agent
+
+    /// What the core asks before it settles, renames or deletes an agent,
+    /// asked the same whichever menu asked for it.
+    private func askAgentQuestions() {
         let pages = mirror.shared.pages
-        VStack(spacing: 8) {
-            RailTile(
-                symbol: .home, title: "Agents", shortcut: 1, selected: frame.rail == .agents,
-                waiting: (pages.agents?.needYou ?? 0) > 0
-            ) { desk.press(menu.agents) }
-            RailTile(
-                symbol: .devices, title: "Devices", shortcut: 2, selected: frame.rail == .devices,
-                waiting: !pages.devicesAround.asks.isEmpty || pages.devicesAround.new
-            ) { desk.press(menu.devices) }
-            Spacer()
-            UsageRailButton(mirror: mirror)
-            RailTile(symbol: .settings, title: "Settings", shortcut: nil, selected: false, waiting: false) {
-                desk.press(menu.settings)
-            }
-            ProfileMenu(pages: pages)
-                .frame(width: Metrics.railButton, height: Metrics.railButton)
-                .padding(.bottom, Metrics.gap)
+        let desk = desk
+        switch pages.agents?.question {
+        case .settle(let card, let warning, let settle, let cancel)?:
+            questionSheets.dismiss()
+            questions.show(
+                "settle|\(card.name)", on: window,
+                title: "Settle \(card.name)?",
+                message: Self.settling(card, warning),
+                buttons: [
+                    .init(title: "Settle", role: .destructive) { desk.press(settle) },
+                    .init(title: "Cancel", role: .cancel) { desk.press(cancel) },
+                ])
+        case .rename(let card, let name, let refused, let rename, let cancel)?:
+            questions.dismiss()
+            let profile = pages.agents?.profile ?? ByteKey()
+            questionSheets.show(
+                "rename", on: window,
+                make: {
+                    RenameSheetView(
+                        profile: profile, card: card, name: name, refused: refused, rename: rename, cancel: cancel,
+                        desk: desk)
+                },
+                update: {
+                    $0.update(profile: profile, card: card, name: name, refused: refused, rename: rename, cancel: cancel)
+                })
+        case .delete(let card, let warning, let delete, let cancel)?:
+            questions.dismiss()
+            questionSheets.show(
+                "delete", on: window,
+                make: { DeleteSheetView(card: card, warning: warning, delete: delete, cancel: cancel, desk: desk) },
+                update: { $0.update(card: card, warning: warning, delete: delete, cancel: cancel) })
+        case nil:
+            questions.dismiss()
+            questionSheets.dismiss()
         }
-        // The first button centres on the sidebar's search row.
-        .padding(.top, (Metrics.bar - Metrics.railButton) / 2)
-        .frame(width: Metrics.railButton)
-        .frame(maxHeight: .infinity)
-        .frame(width: Metrics.rail)
-    }
-}
-
-private struct RailTile: View {
-    let symbol: AmuxIcon
-    let title: String
-    let shortcut: Int?
-    let selected: Bool
-    /// Something there waits for the person.
-    let waiting: Bool
-    let action: () -> Void
-    @State private var hovering = false
-
-    var body: some View {
-        Button(action: action) {
-            Icon(symbol, size: 18, solid: selected)
-                .foregroundStyle(selected ? AnyShapeStyle(.primary) : AnyShapeStyle(Palette.textTertiary))
-                .frame(width: Metrics.railButton, height: Metrics.railButton)
-                .background(
-                    RoundedRectangle(cornerRadius: Radius.rail, style: .continuous)
-                        .fill(selected || hovering ? Palette.hover : .clear))
-                .contentShape(Rectangle())
-                .overlay(alignment: .topTrailing) {
-                    // A dot and nothing to read: the list says how many.
-                    if waiting {
-                        Circle().fill(Palette.accent)
-                            .frame(width: 8, height: 8)
-                            .overlay(Circle().stroke(Palette.frame, lineWidth: 1.5))
-                            .offset(x: -5, y: 5)
-                    }
-                }
-        }
-        .buttonStyle(.plain)
-        .onHover { hovering = $0 }
-        .help(shortcut.map { "\(title) (⌘\($0))" } ?? title)
-        .accessibilityLabel(waiting ? "\(title), waiting for you" : title)
-        .accessibilityAddTraits(selected ? .isSelected : [])
-    }
-}
-
-/// The profile in front's picture: switches profiles, and signs in or out.
-private struct ProfileMenu: View {
-    let pages: Parts<Pages>
-
-    var body: some View {
-        let lines = pages.accounts?.accounts ?? pages.account.map { [$0.account] } ?? []
-        let front = lines.first(where: \.inFront) ?? pages.account?.account
-        Menu {
-            if let front {
-                Section(front.email.isEmpty ? Self.name(front) : front.email) {
-                    if let signing = pages.account?.signingIn {
-                        Text(signing.code.map { "Signing in (\($0.code))…" } ?? "Signing in…")
-                        ActButton("Cancel Sign In", signing.cancel)
-                    }
-                    ActButton("Sign In…", front.signIn)
-                    ActButton("Sign Out", front.signOut)
-                }
-            }
-            if lines.count > 1 {
-                Section("Profiles") {
-                    ForEach(lines, id: \.profile) { line in
-                        ActButton(line.switch) {
-                            Text(Self.name(line)) + Text(line.inFront ? "  ✓" : "")
-                        }
-                    }
-                }
-            }
-        } label: {
-            ProfilePicture(url: front?.pictureUrl ?? "", name: front.map(Self.name) ?? "?", size: 24)
-        }
-        .menuStyle(.button)
-        .buttonStyle(.plain)
-        .menuIndicator(.hidden)
-        .fixedSize()
-        .help(front.map(Self.name) ?? "Profile")
-        .accessibilityLabel("Profile: \(front.map(Self.name) ?? "none")")
-    }
-
-    static func name(_ line: ProfileLine) -> String { line.name.isEmpty ? line.label : line.name }
-}
-
-/// An account's picture, or its initial while there is none.
-struct ProfilePicture: View {
-    let url: String
-    let name: String
-    var size: CGFloat = 28
-
-    var body: some View {
-        AsyncImage(url: URL(string: url)) { image in
-            image.resizable().scaledToFill()
-        } placeholder: {
-            Text(String(name.prefix(1)).uppercased())
-                .font(.system(size: size * 0.42, weight: .semibold, design: .rounded))
-                .foregroundStyle(.primary)
-                // Rounded capitals centred by their line sit high.
-                .offset(y: size * 0.04)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Palette.raised)
-        }
-        .frame(width: size, height: size)
-        .clipShape(Circle())
-        .overlay(Circle().strokeBorder(Palette.line))
-    }
-}
-
-/// What the core asks before it settles, renames or deletes an agent, asked
-/// the same whichever menu asked for it.
-private struct AgentQuestions: ViewModifier {
-    let pages: Parts<Pages>
-    @Environment(\.desk) private var desk
-
-    func body(content: Content) -> some View {
-        let question = pages.agents?.question
-        content
-            .alert(title(question), isPresented: asking(question, settle: true)) {
-                if case .settle(_, _, let settle, let cancel)? = question {
-                    Button("Cancel", role: .cancel) { desk.press(cancel) }
-                    Button("Settle", role: .destructive) { desk.press(settle) }
-                }
-            } message: {
-                if case .settle(let card, let warning, _, _)? = question { Text(Self.settling(card, warning)) }
-            }
-            .sheet(isPresented: asking(question, settle: false)) {
-                switch question {
-                case .rename(let card, let name, let refused, let rename, let cancel)?:
-                    RenameSheet(profile: pages.agents?.profile ?? ByteKey(), card: card, name: name, refused: refused, rename: rename, cancel: cancel)
-                case .delete(let card, let warning, let delete, let cancel)?:
-                    DeleteSheet(card: card, warning: warning, delete: delete, cancel: cancel)
-                default:
-                    EmptyView()
-                }
-            }
     }
 
     /// What settling it cuts short, and whether its conversation can go on.
@@ -485,30 +441,474 @@ private struct AgentQuestions: ViewModifier {
             ?? "Its chat and edits stay, and a message resumes it."
         return [cuts, "Settling stops it now.", after].compactMap { $0 }.joined(separator: " ")
     }
+}
 
-    private func title(_ question: AgentQuestion?) -> String {
-        if case .settle(let card, _, _, _)? = question { return "Settle \(card.name)?" }
-        return "Settle?"
+/// The workspace's edge, drawn over it so it is not clipped by its corner.
+private final class WorkspaceEdgeView: MacView {
+    override init(frame frameRect: NSRect = .zero) {
+        super.init(frame: frameRect)
+        layer?.cornerRadius = Radius.window + 0.5
+        layer?.cornerCurve = .continuous
+        layer?.borderWidth = 1
+        applyAppearance()
     }
 
-    /// The alert holds settling; the sheet renaming and deleting. Putting
-    /// either away is the core's cancel.
-    private func asking(_ question: AgentQuestion?, settle: Bool) -> Binding<Bool> {
-        let shown: Bool =
-            switch question {
-            case .settle?: settle
-            case .rename?, .delete?: !settle
-            case nil: false
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override func applyAppearance() {
+        super.applyAppearance()
+        layer?.borderColor = resolvedCGColor(Palette.nsEdge)
+    }
+}
+
+// MARK: - The title row
+
+/// The frame's top, its parts over the columns under them: over the rail
+/// and sidebar, the sidebar toggle and back and forward; over the chat, the
+/// open agent's name and menu; over the tool column, past a short divider,
+/// the tools' tabs. The empty parts are the frame, and drag the window.
+private final class TitleRowView: MacWindowGroundView {
+    private let mirror: DeskMirror
+    private let desk: DeskDoing
+
+    private let sidebarButton = MacBarButton(symbol: .panelLeftOpen, help: "Show sidebar (⌃⌘S)")
+    private let backButton = MacBarButton(symbol: .arrowLeft, help: "Back (⌘[)")
+    private let forwardButton = MacBarButton(symbol: .arrowRight, help: "Forward (⌘])")
+    private let name: TitleNameView
+    private let restart = MacPillButton("Restart to Update", style: .accent)
+    private let divider = MacHairlineView(axis: .vertical)
+    private let strip: ToolStripView
+    private let wideButton = MacBarButton(symbol: .maximize2, help: "Expand tools (⇧⌥⌘I)")
+    private let toggleInStrip = MacBarButton(symbol: .panelRight, help: "Show tools (⌥⌘I)")
+    private let toggleAlone = MacBarButton(symbol: .panelRight, help: "Show tools (⌥⌘I)")
+
+    var fullScreen = false {
+        didSet { needsLayout = true }
+    }
+
+    private var columns = ColumnLayout(width: 0, sidebar: 0, inspector: 0)
+    private var showsSidebar = false
+    private var inspecting = false
+
+    init(mirror: DeskMirror, desk: DeskDoing) {
+        self.mirror = mirror
+        self.desk = desk
+        self.name = TitleNameView(mirror: mirror, desk: desk)
+        let end = MacHStackView(spacing: 2, arrangedSubviews: [wideButton, toggleInStrip])
+        self.strip = ToolStripView(endView: end)
+        super.init(frame: .zero)
+        for view: NSView in [sidebarButton, backButton, forwardButton, name, restart, divider, strip, toggleAlone] {
+            view.translatesAutoresizingMaskIntoConstraints = true
+            addSubview(view)
+        }
+        divider.removeConstraints(divider.constraints)
+        let menu = { mirror.frame.menu }
+        sidebarButton.onClick = { desk.press(menu().sidebar) }
+        backButton.onClick = { desk.press(menu().back) }
+        forwardButton.onClick = { desk.press(menu().forward) }
+        wideButton.onClick = { desk.press(menu().wide) }
+        toggleInStrip.onClick = { desk.press(menu().tools) }
+        toggleAlone.onClick = { desk.press(menu().tools) }
+        restart.onClick = { if let update = mirror.shared.pages.update { desk.press(update.restart) } }
+    }
+
+    func place(_ columns: ColumnLayout, sidebar: Bool, inspecting: Bool) {
+        self.columns = columns
+        self.showsSidebar = sidebar
+        self.inspecting = inspecting
+        needsLayout = true
+    }
+
+    /// The room the window's buttons, the sidebar toggle and history take.
+    private static var leftCluster: CGFloat { Metrics.windowButtons + 3 * 28 + 2 * 6 + 8 }
+
+    override func updateProperties() {
+        super.updateProperties()
+        let frame = mirror.frame
+        let menu = frame.menu
+        let open = frame.sidebar.on
+        sidebarButton.symbol = open ? .panelLeftClose : .panelLeftOpen
+        sidebarButton.helpText = open ? "Hide sidebar (⌃⌘S)" : "Show sidebar (⌃⌘S)"
+        backButton.helpText = menu.back.why.map(ChatWords.why) ?? "Back (⌘[)"
+        backButton.isEnabled = menu.back.ready != nil
+        forwardButton.helpText = menu.forward.why.map(ChatWords.why) ?? "Forward (⌘])"
+        forwardButton.isEnabled = menu.forward.ready != nil
+        restart.isHidden = mirror.shared.pages.update == nil
+
+        let tools = frame.tools
+        let inspecting = tools?.open == true
+        for toggle in [toggleInStrip, toggleAlone] {
+            toggle.helpText =
+                menu.tools.why.map(ChatWords.why) ?? (inspecting ? "Hide tools (⌥⌘I)" : "Show tools (⌥⌘I)")
+            toggle.active = inspecting
+            toggle.isEnabled = menu.tools.ready != nil
+            toggle.isHidden = !menu.tools.shown
+        }
+        if let tools {
+            wideButton.symbol = tools.wide ? .minimize2 : .maximize2
+            wideButton.helpText = tools.wide ? "Show the chat (⇧⌥⌘I)" : "Expand tools (⇧⌥⌘I)"
+            let desk = desk
+            strip.update(
+                tabs: ToolTabNames.items(tools, chat: mirror.chat, desk: desk),
+                selected: tools.tabs.first(where: \.front)?.id,
+                select: { id in if let tab = tools.tabs.first(where: { $0.id == id }) { desk.press(tab.show) } },
+                newTab: { desk.press(tools.newTab) })
+        }
+        needsLayout = true
+    }
+
+    override func layout() {
+        super.layout()
+        let width = bounds.width
+        let height = bounds.height
+        let wide = columns.wide
+        let shown = showsSidebar ? columns.sidebar : 0
+        let left = max(
+            Metrics.rail + shown, fullScreen ? Self.leftCluster - Metrics.windowButtons + 12 : Self.leftCluster)
+
+        var x = fullScreen ? 12 : Metrics.windowButtons
+        for button in [sidebarButton, backButton, forwardButton] {
+            button.frame = NSRect(x: x, y: ((height - 26) / 2).rounded(), width: 28, height: 26)
+            x += 28 + 6
+        }
+
+        // From the right: the tools' tabs or their toggle, then restarting.
+        var right = width
+        let tools = mirror.frame.tools
+        strip.isHidden = !(wide || inspecting) || tools == nil
+        divider.isHidden = strip.isHidden
+        toggleAlone.isHidden = !strip.isHidden || !mirror.frame.menu.tools.shown
+        if !strip.isHidden && !wide {
+            let column = columns.inspector
+            divider.frame = NSRect(x: width - column, y: (height - 16) / 2, width: 1, height: 16)
+            strip.frame = NSRect(x: width - column + 1, y: (height - 28) / 2, width: column - 1 - 4, height: 28)
+            right = width - column
+        } else if strip.isHidden {
+            if !toggleAlone.isHidden {
+                toggleAlone.frame = NSRect(x: width - 4 - 28, y: ((height - 26) / 2).rounded(), width: 28, height: 26)
+                right = width - 4 - 28
             }
-        return Binding(
-            get: { shown },
-            set: { now in
-                guard !now, shown else { return }
-                switch question {
-                case .settle(_, _, _, let cancel)?, .rename(_, _, _, _, let cancel)?, .delete(_, _, _, let cancel)?:
-                    desk.press(cancel)
-                case nil: break
-                }
-            })
+        }
+        if !restart.isHidden {
+            let size = restart.fittingSize
+            let restartX = (wide ? width - 10 - size.width : right - 10 - size.width)
+            restart.frame = NSRect(x: restartX, y: ((height - size.height) / 2).rounded(), width: size.width, height: size.height)
+            right = restartX
+        }
+
+        if wide {
+            let nameWidth = min(420, name.fittingSize.width, max(0, right - left - 18))
+            name.behindTools = true
+            name.frame = NSRect(x: left + 10, y: 0, width: nameWidth, height: height)
+            let dividerX = left + 10 + nameWidth + 8
+            if !strip.isHidden {
+                let stripEnd = restart.isHidden ? width : restart.frame.minX - 10
+                divider.frame = NSRect(x: dividerX, y: (height - 16) / 2, width: 1, height: 16)
+                strip.frame = NSRect(x: dividerX + 1, y: (height - 28) / 2, width: max(0, stripEnd - dividerX - 1 - 4), height: 28)
+            }
+        } else {
+            name.behindTools = false
+            let trailing: CGFloat = 6
+            name.frame = NSRect(x: left + 10, y: 0, width: max(0, right - left - 10 - trailing), height: height)
+        }
     }
+}
+
+/// What the title row says over the middle: the open agent's place and
+/// name, a menu of what can be done to it, and its device when that is not
+/// this Mac; else what the middle shows.
+private final class TitleNameView: MacView {
+    private let mirror: DeskMirror
+    private let desk: DeskDoing
+
+    /// The name is as wide as the room between the row's buttons; past its
+    /// words the row is the frame's ground, which moves the window.
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        let hit = super.hitTest(point)
+        return hit === self ? nil : hit
+    }
+
+    private let page = MacLabel("", size: .row, weight: .medium, lines: 1)
+    private let tile = RepositoryTileView(repository: nil, size: 16)
+    private let place = MacLabel("", size: .row, color: Palette.nsTextSecondary, lines: 1)
+    private let placeSlash = MacLabel("/", size: .row, color: Palette.nsTextQuaternary, lines: 1)
+    private let parentButton: MacButton
+    private let parentLabel = MacLabel("", size: .row, color: Palette.nsTextSecondary, lines: 1)
+    private let parentSlash = MacLabel("/", size: .row, color: Palette.nsTextQuaternary, lines: 1)
+    private let agentName = MacLabel("", size: .row, weight: .medium, lines: 1)
+    private let waits = NeedsYouMarkView()
+    private let menuButton: MacMenuButton
+    private let host = MacLabel("", size: .caption, weight: .medium, color: Palette.nsTextSecondary, lines: 1)
+    private let hostTag = MacSurfaceView(fill: Palette.nsWell, cornerRadius: Radius.tag)
+    private let row = MacHStackView(spacing: 6)
+    private var openParent: ChatId?
+
+    /// The chat is behind the tools, so the name says when the agent needs
+    /// the person.
+    var behindTools = false {
+        didSet { if behindTools != oldValue { setNeedsUpdateProperties() } }
+    }
+
+    init(mirror: DeskMirror, desk: DeskDoing) {
+        self.mirror = mirror
+        self.desk = desk
+        parentButton = MacButton(label: "", help: "Open the agent that started it", content: parentLabel)
+        parentButton.hoverFill = nil
+        parentButton.pressedFill = nil
+        let chevron = MacIconView(.chevronDown, size: 12, tint: Palette.nsTextTertiary)
+        let label = MacHStackView(
+            spacing: 4, insets: NSEdgeInsets(top: 0, left: 6, bottom: 0, right: 6),
+            arrangedSubviews: [agentName, waits, chevron])
+        label.setCustomSpacing(6, after: agentName)
+        menuButton = MacMenuButton(label: "", content: label)
+        super.init(frame: .zero)
+
+        hostTag.addPinnedSubview(host, insets: NSEdgeInsets(top: 1, left: 6, bottom: 1, right: 6))
+        hostTag.constrainSize(height: 18)
+        menuButton.constrainSize(height: 28)
+        for view in [page, tile, place, placeSlash, parentButton, parentSlash, menuButton, hostTag] {
+            row.addArrangedSubview(view)
+        }
+        // The menu pulls back over the gap, so its hover reaches the name.
+        row.setCustomSpacing(0, after: parentSlash)
+        row.setCustomSpacing(10, after: menuButton)
+        for view in [place, parentButton] {
+            view.setContentCompressionResistancePriority(.defaultLow - 1, for: .horizontal)
+        }
+        menuButton.setContentCompressionResistancePriority(.required, for: .horizontal)
+        menuButton.setContentHuggingPriority(.required, for: .horizontal)
+        hostTag.setContentCompressionResistancePriority(.required, for: .horizontal)
+        addSubview(row)
+        NSLayoutConstraint.activate([
+            row.leadingAnchor.constraint(equalTo: leadingAnchor),
+            row.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor),
+            row.centerYAnchor.constraint(equalTo: centerYAnchor),
+        ])
+
+        parentButton.onClick = { [weak self] in
+            guard let self, let parent = self.openParent else { return }
+            self.desk.send(.openChat(parent))
+        }
+        menuButton.buildMenu = { [weak self] in
+            guard let self, let menu = self.mirror.chat?.parts.agent.menu else { return nil }
+            return AgentMenuBuilder.makeMenu(menu, desk: self.desk)
+        }
+    }
+
+    override var fittingSize: NSSize { row.fittingSize }
+
+    override func updateProperties() {
+        super.updateProperties()
+        let frame = mirror.frame
+        let agentParts: [NSView] = [tile, place, placeSlash, parentButton, parentSlash, menuButton, hostTag]
+        guard frame.rail == .agents, let chat = mirror.chat else {
+            page.isHidden = false
+            for view in agentParts { view.isHidden = true }
+            page.stringValue =
+                switch frame.rail {
+                case .agents: "New Agent"
+                case .devices: "Devices"
+                case .usage: "Usage"
+                }
+            return
+        }
+        page.isHidden = true
+        let agent = chat.parts.agent
+        let card = agent.card
+        tile.isHidden = card == nil
+        place.isHidden = card == nil
+        placeSlash.isHidden = card == nil
+        if let card {
+            tile.update(repository: card.repository, native: card.native)
+            place.stringValue = card.place
+        }
+        if let parent = agent.parent {
+            parentButton.isHidden = false
+            parentSlash.isHidden = false
+            parentLabel.stringValue = parent.name.isEmpty ? String(localized: "New agent") : parent.name
+            parentButton.setAccessibilityLabel(parentLabel.stringValue)
+            openParent = ChatId(profile: chat.id.profile, agent: parent.agent)
+        } else {
+            parentButton.isHidden = true
+            parentSlash.isHidden = true
+            openParent = nil
+        }
+        menuButton.isHidden = false
+        agentName.stringValue = agent.name
+        menuButton.button.setAccessibilityLabel(agent.name)
+        waits.isHidden = !(behindTools && card?.state == .needsYou)
+        menuButton.isEnabled = agent.menu != nil
+        if let card, !card.host.isEmpty, card.hostReach != .online(.local) {
+            hostTag.isHidden = false
+            host.stringValue = PlaceNames.host(card.host)
+        } else {
+            hostTag.isHidden = true
+        }
+    }
+}
+
+// MARK: - The rail
+
+/// The frame's left column: Agents and Devices as tiles, the one in front
+/// drawn as a small window of the same stuff as the windows beside it, with
+/// usage, Settings and the profile at its foot. It has no ground of its
+/// own: it is the frame, and the window drags from its empty part.
+private final class DeskRailView: MacWindowGroundView {
+    private let mirror: DeskMirror
+    private let agents: RailTileView
+    private let devices: RailTileView
+    private let settings: RailTileView
+    private let usage: UsageRailButtonView
+    private let profile: ProfileMenuView
+
+    init(mirror: DeskMirror, desk: DeskDoing) {
+        self.mirror = mirror
+        let menu = { mirror.frame.menu }
+        agents = RailTileView(symbol: .home, title: "Agents", shortcut: 1) { desk.press(menu().agents) }
+        devices = RailTileView(symbol: .devices, title: "Devices", shortcut: 2) { desk.press(menu().devices) }
+        settings = RailTileView(symbol: .settings, title: "Settings", shortcut: nil) { desk.press(menu().settings) }
+        usage = UsageRailButtonView(mirror: mirror, desk: desk)
+        profile = ProfileMenuView(mirror: mirror, desk: desk)
+        super.init(frame: .zero)
+
+        let spacer = NSView()
+        spacer.translatesAutoresizingMaskIntoConstraints = false
+        spacer.setContentHuggingPriority(.init(1), for: .vertical)
+        let column = MacVStackView(
+            spacing: 8, alignment: .centerX,
+            // The first button centres on the sidebar's search row.
+            insets: NSEdgeInsets(top: (Metrics.bar - Metrics.railButton) / 2, left: 0, bottom: Metrics.gap, right: 0),
+            arrangedSubviews: [agents, devices, spacer, usage, settings, profile])
+        column.detachesHiddenViews = false
+        addSubview(column)
+        NSLayoutConstraint.activate([
+            column.topAnchor.constraint(equalTo: topAnchor),
+            column.bottomAnchor.constraint(equalTo: bottomAnchor),
+            column.centerXAnchor.constraint(equalTo: centerXAnchor),
+            column.widthAnchor.constraint(equalToConstant: Metrics.railButton),
+        ])
+    }
+
+    override func updateProperties() {
+        super.updateProperties()
+        let frame = mirror.frame
+        let pages = mirror.shared.pages
+        agents.update(selected: frame.rail == .agents, waiting: (pages.agents?.needYou ?? 0) > 0)
+        devices.update(
+            selected: frame.rail == .devices,
+            waiting: !pages.devicesAround.asks.isEmpty || pages.devicesAround.new)
+        settings.update(selected: false, waiting: false)
+    }
+}
+
+private final class RailTileView: MacView {
+    private let title: String
+    private let icon: MacIconView
+    private let button: MacButton
+    private let dot = MacSurfaceView(fill: Palette.nsAccent, border: Palette.nsFrame, borderWidth: 1.5, cornerRadius: 4)
+
+    init(symbol: AmuxIcon, title: String, shortcut: Int?, action: @escaping @MainActor () -> Void) {
+        self.title = title
+        icon = MacIconView(symbol, size: 18, tint: Palette.nsTextTertiary)
+        let holder = NSView()
+        holder.translatesAutoresizingMaskIntoConstraints = false
+        holder.addSubview(icon)
+        icon.center(in: holder)
+        button = MacButton(
+            label: title, help: shortcut.map { "\(title) (⌘\($0))" } ?? title, cornerRadius: Radius.rail,
+            content: holder)
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+        button.onClick = action
+        addPinnedSubview(button)
+        constrainSize(width: Metrics.railButton, height: Metrics.railButton)
+        // A dot and nothing to read: the list says how many.
+        addSubview(dot)
+        dot.frame = NSRect(x: Metrics.railButton - 5 - 8, y: 5, width: 8, height: 8)
+        dot.translatesAutoresizingMaskIntoConstraints = true
+        dot.isHidden = true
+    }
+
+    func update(selected: Bool, waiting: Bool) {
+        button.isActive = selected
+        icon.solid = selected
+        icon.tint = selected ? Palette.nsText : Palette.nsTextTertiary
+        dot.isHidden = !waiting
+        button.setAccessibilityLabel(waiting ? "\(title), waiting for you" : title)
+        button.setAccessibilitySelected(selected)
+    }
+}
+
+/// The profile in front's picture: switches profiles, and signs in or out.
+private final class ProfileMenuView: MacView {
+    private let mirror: DeskMirror
+    private let desk: DeskDoing
+    private let picture = ProfilePictureView(size: 24)
+    private let menuButton: MacMenuButton
+
+    init(mirror: DeskMirror, desk: DeskDoing) {
+        self.mirror = mirror
+        self.desk = desk
+        let holder = NSView()
+        holder.translatesAutoresizingMaskIntoConstraints = false
+        holder.addSubview(picture)
+        picture.center(in: holder)
+        picture.constrainSize(width: 24, height: 24)
+        menuButton = MacMenuButton(label: "Profile", content: holder)
+        menuButton.button.hoverFill = nil
+        menuButton.button.pressedFill = nil
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+        addPinnedSubview(menuButton)
+        constrainSize(width: Metrics.railButton, height: Metrics.railButton)
+        menuButton.buildMenu = { [weak self] in self?.makeMenu() }
+    }
+
+    private var lines: [ProfileLine] {
+        let pages = mirror.shared.pages
+        return pages.accounts?.accounts ?? pages.account.map { [$0.account] } ?? []
+    }
+
+    private var front: ProfileLine? {
+        lines.first(where: \.inFront) ?? mirror.shared.pages.account?.account
+    }
+
+    override func updateProperties() {
+        super.updateProperties()
+        let front = front
+        let name = front.map(Self.name) ?? "?"
+        picture.update(url: front?.pictureUrl ?? "", name: name)
+        menuButton.button.toolTip = front.map(Self.name) ?? "Profile"
+        menuButton.button.setAccessibilityLabel("Profile: \(front.map(Self.name) ?? "none")")
+    }
+
+    private func makeMenu() -> NSMenu {
+        let menu = NSMenu()
+        let pages = mirror.shared.pages
+        if let front {
+            menu.addItem(.sectionHeader(title: front.email.isEmpty ? Self.name(front) : front.email))
+            if let signing = pages.account?.signingIn {
+                let saying = NSMenuItem(
+                    title: signing.code.map { "Signing in (\($0.code))…" } ?? "Signing in…", action: nil,
+                    keyEquivalent: "")
+                saying.isEnabled = false
+                menu.addItem(saying)
+                if let item = desk.menuItem("Cancel Sign In", offer: signing.cancel) { menu.addItem(item) }
+            }
+            if let item = desk.menuItem("Sign In…", offer: front.signIn) { menu.addItem(item) }
+            if let item = desk.menuItem("Sign Out", offer: front.signOut) { menu.addItem(item) }
+        }
+        let lines = lines
+        if lines.count > 1 {
+            menu.addItem(.sectionHeader(title: "Profiles"))
+            for line in lines {
+                if let item = desk.menuItem(Self.name(line) + (line.inFront ? "  ✓" : ""), offer: line.switch) {
+                    menu.addItem(item)
+                }
+            }
+        }
+        return menu
+    }
+
+    static func name(_ line: ProfileLine) -> String { line.name.isEmpty ? line.label : line.name }
 }

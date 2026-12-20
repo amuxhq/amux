@@ -1,42 +1,36 @@
-shell |  | agents | 0,62,402,778
-chat |  | tour | 0,116,402,724
+shell |  | agents | 0,0,402,874
+chat |  | tour | 0,0,402,874
 chat.row.prompt | How does the journal rotate its files? |  | 91,0,295,41
-chat.row.turn-line | <volatile>
 chat.row.turn-line:1 | Worked for <t> | folded | 16,53,370,44
+chat.row.turn-line | <volatile>
 chat.row.prose | The journal rotates when a file passes 64 MB: the writer syncs it, moves on to the next sequence number and opens a fresh file. Readers follow the sequence, so nothing is lost across a rotation. | final | 16,112,370,111
 chat.prose.render |  | rendered | 16,112,370,99
+ | The journal rotates when a file passes 64 MB: the writer syncs it, moves on to the next sequence number and opens a fresh file. Readers follow the sequence, so nothing is lost across a rotation. |  | 16,112,370,99
 chat.row.prompt | Run the store's checks. |  | 189,223,197,41
-chat.row.turn-line | <volatile>
 chat.row.turn-line:2 | Worked for <t> | folded | 16,276,370,44
+chat.row.turn-line | <volatile>
 chat.row.prose | The store's 48 tests pass, the lint is clean and the working tree has no changes. | final | 16,335,370,59
 chat.prose.render |  | rendered | 16,335,370,47
+ | The store's 48 tests pass, the lint is clean and the working tree has no changes. |  | 16,335,370,47
 chat.row.prompt | Draft the release notes for 0.11. |  | 134,394,252,41
 chat.row.prompt | Mention the store reset too. |  | 156,447,230,41
-chat.row.turn-line | <volatile>
 chat.row.turn-line:3 | Worked for <t> | folded | 16,500,370,44
+chat.row.turn-line | <volatile>
 chat.row.prose | Drafted the notes: folded turns, paging by entries, and the store reset each get a paragraph. | final | 16,559,370,59
 chat.prose.render |  | rendered | 16,559,370,47
+ | Drafted the notes: folded turns, paging by entries, and the store reset each get a paragraph. |  | 16,559,370,47
 chat.row.prompt | Soak the relay for an hour. |  | 166,618,220,41
-chat.row.turn-line | <volatile>
 chat.row.turn-line:4 | Stopped after <t> | folded | 16,671,370,44
+chat.row.turn-line | <volatile>
 chat.field | <bar> | 
 chat.attach | <bar> | closed
 chat.model | <bar> | 
 chat.dictate | <bar> | idle
 chat.send | <bar> |  (disabled)
-chat.more | <bar> | 
-chat.header | <bar> | live
+_TtC9AmuxShellP33_FDA2910F666DAFBC58C360C84236BDD622CoreChatHost |  |  | 0,62,402,54
+BackButton | Back |  | 16,62,44,44
 chat.title | <bar> | tour
- | How does the journal rotate its files? |  | 91,0,295,41
- | Worked for <t> | folded | 16,53,370,44
- | The journal rotates when a file passes 64 MB: the writer syncs it, moves on to the next sequence number and opens a fresh file. Readers follow the sequence, so nothing is lost across a rotation. |  | 16,112,370,99
- | Run the store's checks. |  | 189,223,197,41
- | Worked for <t> | folded | 16,276,370,44
- | The store's 48 tests pass, the lint is clean and the working tree has no changes. |  | 16,335,370,47
- | Draft the release notes for 0.11. |  | 134,394,252,41
- | Mention the store reset too. |  | 156,447,230,41
- | Worked for <t> | folded | 16,500,370,44
- | Drafted the notes: folded turns, paging by entries, and the store reset each get a paragraph. |  | 16,559,370,47
- | Soak the relay for an hour. |  | 166,618,220,41
- | Stopped after <t> | folded | 16,671,370,44
-BackButton | Agents |  | 16,62,44,44
+chat.header | <bar> | live
+chat.more | <bar> | 
+BackButton |  |  | 16,62,44,44
+Toolbar | Toolbar |  | 0,0,402,874

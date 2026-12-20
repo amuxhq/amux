@@ -1,10 +1,11 @@
-shell |  | agents | 0,62,402,778
-browser |  | Preview journey · fetched through the tunnel · styled | 0,116,402,724
+shell |  | agents | 0,0,402,874
+browser |  | Preview journey · fetched through the tunnel · styled | 0,0,402,874
 browser.address |  | localhost:41873 | 51,133,293,23
-browser.reload | Reload |  | 294,66,36,36
-browser.more | More |  | 346,66,36,36
  | Pages of site on desk |  | 352,136,22,17
+Preview journey · fetched through the tunnel · styled |  |  | 0,62,402,54
 BackButton | Back |  | 16,62,44,44
- | Preview journey · fetched through the tunnel · styled |  | 72,73,206,23
- | Reload |  | 294,66,36,36
- | More |  | 346,66,36,36
+ | Preview journey · fetched through the tunnel · styled |  | 72,73,198,23
+browser.reload | Reload |  | 286,66,36,36
+browser.more | More |  | 338,62,44,44
+BackButton |  |  | 16,62,44,44
+Toolbar | Toolbar |  | 0,0,402,874

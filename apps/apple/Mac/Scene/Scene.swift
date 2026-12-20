@@ -4,7 +4,6 @@ import AmuxMirror
 import AmuxValues
 import AppKit
 import Foundation
-import SwiftUI
 
 /// One picture of the app's window, as `marketing/scene.py` asks for it.
 private struct Shot: Decodable {
@@ -77,9 +76,7 @@ private final class Photographer {
             try await Task.sleep(for: .milliseconds(100))
         }
 
-        let host = NSHostingController(rootView: DeskWindow(app: app).environment(\.desk, app.doing))
-        host.sizingOptions = []
-        window.contentViewController = host
+        window.contentView = AppRootView(app: app)
         window.appear()
         for shot in shots {
             window.setContentSize(CGSize(width: shot.width, height: shot.height))

@@ -2,159 +2,321 @@ import AmuxAppCore
 import AmuxMirror
 import AmuxValues
 import AmuxWords
-import SwiftUI
+import AppKit
 
 /// One of the tool window's terminals: a bar with the folder its shell is
 /// in and what can be done to it, the grid, and what the core says of it
 /// around them. Off screen it lets go of its shell; come back to, it shows
 /// as it was left until the shell answers.
-struct TerminalPane: View {
-    let chat: ChatId
-    let view: UInt64
-    let terminals: TerminalsView
-    let lines: [AmuxAppCore.TerminalLine]
+final class TerminalPaneView: MacView {
+    private var chat: ChatId
+    private var view: UInt64
+    private var terminals: TerminalsView
+    private var lines: [AmuxAppCore.TerminalLine]
+    private let desk: DeskDoing
 
-    @Environment(\.desk) private var desk
-    @Environment(\.keys) private var keys
-    @Environment(\.colorScheme) private var scheme
-    @Environment(\.codeSize) private var codeSize
-    @State private var renaming = false
-    @State private var name = ""
+    private let rootStack = MacFillVStackView(spacing: 0)
+    private let barView = MacView()
+    private let underLabel = MacLabel("", size: .meta, color: Palette.nsTextSecondary, lines: 1, lineBreakMode: .byTruncatingHead)
+    private let multiDeviceIcon = MacIconView(.devices, size: 14, tint: Palette.nsTextTertiary)
+    private let moreMenuButton: MacMenuButton
 
-    /// The screen, while it is this tab's.
+    private let problemBanner = MacSurfaceView(fill: Palette.nsWell)
+    private let problemLabel = MacLabel("", size: .meta, color: Palette.nsTextSecondary, lines: 1)
+    private let problemDismissButton: MacButton
+
+    private let sizedBanner = MacSurfaceView(fill: Palette.nsWell)
+    private let sizedLabel = MacLabel("", size: .meta, color: Palette.nsTextSecondary, lines: 1)
+    private let sizedTakeButton: MacButton
+    private let sizedTakeLabel = MacLabel("Use This Window", size: .meta, weight: .medium, color: Palette.nsAccent, lines: 1)
+
+    private let gridContainer = MacView()
+    let gridView = TerminalGridView()
+    private let comingOverlay = MacView()
+    private let comingSpinner = NSProgressIndicator()
+    private let failedStack = MacVStackView(spacing: 10, alignment: .centerX)
+    private let failedLabel = MacLabel("", size: .body, color: Palette.nsTextSecondary, lines: 0, lineBreakMode: .byWordWrapping, alignment: .center)
+    private let tryAgainButton = MacPillButton("Try Again", style: .quiet)
+
+    private let exitedBanner = MacSurfaceView(fill: Palette.nsWell)
+    private let exitedLabel = MacLabel("", size: .meta, color: Palette.nsTextSecondary, lines: 1)
+    private let exitedNewButton: MacButton
+    private let exitedNewLabel = MacLabel("New Terminal", size: .meta, weight: .medium, color: Palette.nsAccent, lines: 1)
+
+    private let pasteAlert = AlertSlot()
+    private let endingAlert = AlertSlot()
+
+    init(
+        chat: ChatId,
+        view: UInt64,
+        terminals: TerminalsView,
+        lines: [AmuxAppCore.TerminalLine],
+        desk: DeskDoing
+    ) {
+        self.chat = chat
+        self.view = view
+        self.terminals = terminals
+        self.lines = lines
+        self.desk = desk
+
+        let moreIcon = MacIconView(.ellipsis, size: 15, tint: Palette.nsTextSecondary, optical: false)
+        let moreHolder = NSView()
+        moreHolder.translatesAutoresizingMaskIntoConstraints = false
+        moreHolder.constrainSize(width: 28, height: 26)
+        moreHolder.addSubview(moreIcon)
+        moreIcon.center(in: moreHolder)
+        self.moreMenuButton = MacMenuButton(label: "More", help: "More", cornerRadius: Radius.row, content: moreHolder)
+
+        let dismissIcon = MacIconView(.x, size: 12, tint: Palette.nsTextSecondary, optical: false)
+        let dismissHolder = NSView()
+        dismissHolder.translatesAutoresizingMaskIntoConstraints = false
+        dismissHolder.constrainSize(width: 20, height: 20)
+        dismissHolder.addSubview(dismissIcon)
+        dismissIcon.center(in: dismissHolder)
+        self.problemDismissButton = MacButton(label: "Dismiss", help: "Dismiss", cornerRadius: Radius.tag, content: dismissHolder)
+
+        self.sizedTakeButton = MacButton(label: "Use This Window", cornerRadius: Radius.tag, content: sizedTakeLabel)
+        sizedTakeButton.hoverFill = nil
+        sizedTakeButton.pressedFill = nil
+
+        self.exitedNewButton = MacButton(label: "New Terminal", cornerRadius: Radius.tag, content: exitedNewLabel)
+        exitedNewButton.hoverFill = nil
+        exitedNewButton.pressedFill = nil
+
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+        setupViews()
+        setNeedsUpdateProperties()
+        updatePropertiesIfNeeded()
+    }
+
+    func update(chat: ChatId, view: UInt64, terminals: TerminalsView, lines: [AmuxAppCore.TerminalLine]) {
+        self.chat = chat
+        self.view = view
+        self.terminals = terminals
+        self.lines = lines
+        setNeedsUpdateProperties()
+        updatePropertiesIfNeeded()
+    }
+
     private var screen: TerminalScreenView? { terminals.screen.flatMap { $0.view == view ? $0 : nil } }
     private var tab: TerminalTab? { terminals.tabs.first { $0.view == view } }
     private var state: TerminalState? { screen?.state ?? tab?.state }
-
-    var body: some View {
-        VStack(spacing: 0) {
-            bar
-            if let problem = terminals.problem { said(problem) }
-            if case .for(let device, let take) = screen?.sized, !ended { sizedElsewhere(device, take) }
-            grid
-            if case .ended(let code) = state { exited(code) }
-        }
-        .alert(
-            "Paste \(screen?.paste?.lines ?? 0) lines?", isPresented: shown(screen?.paste != nil),
-            presenting: screen?.paste
-        ) { ask in
-            Button("Cancel", role: .cancel) { desk.press(ask.keep) }
-            Button("Paste") { desk.press(ask.paste) }
-        } message: { _ in
-            Text("Each line runs as a command as soon as it is pasted.")
-        }
-        .alert("End Terminal?", isPresented: shown(screen?.ending != nil), presenting: screen?.ending)
-        { ask in
-            Button("Cancel", role: .cancel) { desk.press(ask.keep) }
-            Button("End", role: .destructive) { desk.press(ask.end) }
-        } message: { ask in
-            Text(
-                ask.command.isEmpty
-                    ? String(localized: "The command running in it stops.")
-                    : String(localized: "\(ask.command) is running, and stops with it."))
-        }
-        .alert("Rename Terminal", isPresented: $renaming) {
-            TextField("Name", text: $name)
-            Button("Cancel", role: .cancel) {}
-            Button("Rename") { rename() }
-        }
-    }
-
     private var ended: Bool {
         if case .ended = state { true } else { false }
     }
 
-    /// A question the core asks stays up while it asks it, and goes once
-    /// one of its buttons is pressed; Escape presses its Cancel.
-    private func shown(_ asked: Bool) -> Binding<Bool> {
-        Binding(get: { asked }, set: { _ in })
-    }
+    private func setupViews() {
+        // Bar
+        barView.translatesAutoresizingMaskIntoConstraints = false
+        barView.constrainSize(height: 36)
+        underLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        multiDeviceIcon.toolTip = "Open on another device too"
+        multiDeviceIcon.setAccessibilityElement(true)
+        multiDeviceIcon.setAccessibilityLabel("Open on another device too")
 
-    /// The name typed, in place of the one the rename offer carries.
-    private func rename() {
-        guard case .ready(.terminals(let chat, .rename(let view, _))) = screen?.rename else { return }
-        desk.act(.terminals(chat, .rename(view: view, name: name)))
-    }
+        let barSpacer = NSView()
+        barSpacer.translatesAutoresizingMaskIntoConstraints = false
+        barSpacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
 
-    private var grid: some View {
-        TerminalGrid(
-            chat: chat, view: view, screen: screen, lines: screen == nil ? [] : lines,
-            fontSize: CGFloat(codeSize), dark: scheme == .dark, sends: screen?.sendScreen.ready != nil,
-            act: { [desk, chat] in desk.act(.terminals(chat, $0)) }, keys: keys
+        let barRow = MacHStackView(
+            spacing: 8,
+            alignment: .centerY,
+            insets: NSEdgeInsets(top: 0, left: TerminalGridView.gutter, bottom: 0, right: 8),
+            arrangedSubviews: [underLabel, barSpacer, multiDeviceIcon, moreMenuButton]
         )
-        .opacity(state == .lost ? 0.45 : 1)
-        .overlay { coming }
+        barView.addPinnedSubview(barRow)
+        moreMenuButton.buildMenu = { [weak self] in self?.buildMoreMenu() }
+
+        // Problem banner
+        problemBanner.constrainSize(height: 28)
+        let probSpacer = NSView()
+        probSpacer.translatesAutoresizingMaskIntoConstraints = false
+        probSpacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        problemBanner.addPinnedSubview(
+            MacHStackView(
+                spacing: 8, alignment: .centerY,
+                insets: NSEdgeInsets(top: 0, left: 12, bottom: 0, right: 12),
+                arrangedSubviews: [problemLabel, probSpacer, problemDismissButton]
+            )
+        )
+
+        // Sized elsewhere banner
+        sizedBanner.constrainSize(height: 28)
+        let sizedSpacer = NSView()
+        sizedSpacer.translatesAutoresizingMaskIntoConstraints = false
+        sizedSpacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        sizedBanner.addPinnedSubview(
+            MacHStackView(
+                spacing: 8, alignment: .centerY,
+                insets: NSEdgeInsets(top: 0, left: 12, bottom: 0, right: 12),
+                arrangedSubviews: [sizedLabel, sizedSpacer, sizedTakeButton]
+            )
+        )
+
+        // Grid + overlay
+        gridContainer.translatesAutoresizingMaskIntoConstraints = false
+        gridContainer.setContentHuggingPriority(.defaultLow, for: .vertical)
+        gridContainer.addPinnedSubview(gridView)
+
+        comingOverlay.translatesAutoresizingMaskIntoConstraints = false
+        comingSpinner.translatesAutoresizingMaskIntoConstraints = false
+        comingSpinner.style = .spinning
+        comingSpinner.controlSize = .small
+        comingOverlay.addSubview(comingSpinner)
+        comingSpinner.center(in: comingOverlay)
+
+        failedStack.addArrangedSubview(failedLabel)
+        failedStack.addArrangedSubview(tryAgainButton)
+        comingOverlay.addSubview(failedStack)
+        NSLayoutConstraint.activate([
+            failedStack.centerXAnchor.constraint(equalTo: comingOverlay.centerXAnchor),
+            failedStack.centerYAnchor.constraint(equalTo: comingOverlay.centerYAnchor),
+            failedStack.leadingAnchor.constraint(greaterThanOrEqualTo: comingOverlay.leadingAnchor, constant: 24),
+            failedStack.trailingAnchor.constraint(lessThanOrEqualTo: comingOverlay.trailingAnchor, constant: -24),
+        ])
+        gridContainer.addPinnedSubview(comingOverlay)
+
+        // Exited banner
+        exitedBanner.constrainSize(height: 32)
+        let exitSpacer = NSView()
+        exitSpacer.translatesAutoresizingMaskIntoConstraints = false
+        exitSpacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        exitedBanner.addPinnedSubview(
+            MacHStackView(
+                spacing: 8, alignment: .centerY,
+                insets: NSEdgeInsets(top: 0, left: 12, bottom: 0, right: 12),
+                arrangedSubviews: [exitedLabel, exitSpacer, exitedNewButton]
+            )
+        )
+
+        rootStack.addArrangedSubview(barView)
+        rootStack.addArrangedSubview(problemBanner)
+        rootStack.addArrangedSubview(sizedBanner)
+        rootStack.addArrangedSubview(gridContainer)
+        rootStack.addArrangedSubview(exitedBanner)
+        addPinnedSubview(rootStack)
     }
 
-    @ViewBuilder private var coming: some View {
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        // A sheet left on a window this pane no longer shows would answer for a terminal that is gone; it comes back with the pane if the core still asks.
+        if window == nil {
+            pasteAlert.dismiss()
+            endingAlert.dismiss()
+        }
+    }
+
+    override func applyAppearance() {
+        super.applyAppearance()
+        layer?.backgroundColor = resolvedCGColor(Palette.nsContent)
+        syncGrid()
+    }
+
+    override func updateProperties() {
+        super.updateProperties()
+        syncAll()
+    }
+
+    private func syncAll() {
+        // Under text
+        let underText = under
+        underLabel.stringValue = underText ?? ""
+        underLabel.isHidden = underText == nil
+        multiDeviceIcon.isHidden = !((screen?.views ?? 0) > 1)
+
+        // Problem banner
+        if let problem = terminals.problem {
+            problemLabel.stringValue = Self.words(problem)
+            problemDismissButton.apply(terminals.dismiss, desk: desk, defaultHelp: "Dismiss")
+            problemBanner.isHidden = false
+        } else {
+            problemBanner.isHidden = true
+        }
+
+        // Sized elsewhere banner
+        if case .for(let device, let take) = screen?.sized, !ended {
+            sizedLabel.stringValue = device.isEmpty
+                ? String(localized: "Sized for another window")
+                : String(localized: "Sized for \(device)")
+            sizedTakeButton.apply(take, desk: desk)
+            sizedBanner.isHidden = false
+        } else {
+            sizedBanner.isHidden = true
+        }
+
+        // Exited banner
+        if case .ended(let code) = state {
+            exitedLabel.stringValue = code.map { $0 != 0 } == true
+                ? String(localized: "Ended with exit \(code ?? 0)")
+                : String(localized: "Ended")
+            if let screen {
+                exitedNewButton.apply(screen.new, desk: desk)
+            } else {
+                exitedNewButton.isHidden = true
+            }
+            exitedBanner.isHidden = false
+        } else {
+            exitedBanner.isHidden = true
+        }
+
+        // Grid + overlay
+        syncGrid()
+        gridView.alphaValue = state == .lost ? 0.45 : 1
+
         switch state {
         case .failed(let why)?:
-            VStack(spacing: 10) {
-                Text(Self.words(why)).font(.ui(.body)).foregroundStyle(Palette.textSecondary)
-                    .multilineTextAlignment(.center)
-                if let screen { ActButton("Try Again", screen.tryAgain) }
+            comingOverlay.isHidden = false
+            comingSpinner.stopAnimation(nil)
+            comingSpinner.isHidden = true
+            failedStack.isHidden = false
+            failedLabel.stringValue = Self.words(why)
+            if let screen {
+                tryAgainButton.isHidden = !screen.tryAgain.shown
+                tryAgainButton.isEnabled = screen.tryAgain.ready != nil
+                tryAgainButton.toolTip = screen.tryAgain.why.map(ChatWords.why)
+                tryAgainButton.onClick = { [desk, offer = screen.tryAgain] in desk.press(offer) }
+            } else {
+                tryAgainButton.isHidden = true
             }
-            .padding(24)
         case .making?, nil:
-            ProgressView().controlSize(.small)
+            comingOverlay.isHidden = false
+            failedStack.isHidden = true
+            comingSpinner.isHidden = false
+            comingSpinner.startAnimation(nil)
         case .coming? where lines.isEmpty:
-            ProgressView().controlSize(.small)
+            comingOverlay.isHidden = false
+            failedStack.isHidden = true
+            comingSpinner.isHidden = false
+            comingSpinner.startAnimation(nil)
         default:
-            EmptyView()
+            comingSpinner.stopAnimation(nil)
+            comingOverlay.isHidden = true
         }
+
+        // Alerts
+        syncAlerts()
     }
 
-    // MARK: - Around the grid
-
-    /// The folder the shell is in, its name being on the tab, and what can
-    /// be done to it.
-    private var bar: some View {
-        HStack(spacing: 8) {
-            if let under {
-                Text(under).font(.ui(.meta)).foregroundStyle(Palette.textSecondary)
-                    .lineLimit(1).truncationMode(.head)
-            }
-            Spacer(minLength: 0)
-            if let screen, screen.views > 1 {
-                Icon(.devices, size: 14).foregroundStyle(Palette.textTertiary)
-                    .help("Open on another device too")
-                    .accessibilityLabel("Open on another device too")
-            }
-            Menu {
-                ActButton(terminals.new) { Text("New Terminal") }.keyboardShortcut("t")
-                if let screen {
-                    Divider()
-                    if screen.rename.shown {
-                        Button("Rename…") {
-                            name = tab?.shell?.name ?? ""
-                            renaming = true
-                        }
-                        .disabled(screen.rename.ready == nil)
-                        .whyNot(screen.rename.why)
-                    }
-                    ActButton("Send Screen to Chat", screen.sendScreen)
-                    ActButton(screen.end) { Text("End Terminal") }
-                }
-            } label: {
-                Icon(.ellipsis, size: 15, optical: false)
-                    .foregroundStyle(Palette.textSecondary)
-                    .frame(width: 28, height: 26)
-                    .contentShape(Rectangle())
-            }
-            .menuStyle(.button)
-            .buttonStyle(HoverButtonStyle())
-            .menuIndicator(.hidden)
-            .fixedSize()
-            .help("More")
-        }
-        // The folder stands over the first column.
-        .padding(.leading, TerminalGridView.gutter)
-        .padding(.trailing, 8)
-        .frame(height: 36)
+    private func syncGrid() {
+        let codeSize = CGFloat(CodeSize.clamped(MacEnvironment.current.codeSize))
+        let keys = MacEnvironment.current.keys
+        let isDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        let currentChat = chat
+        let currentDesk = desk
+        gridView.act = { currentDesk.act(.terminals(currentChat, $0)) }
+        gridView.target = .terminal(chat, view)
+        gridView.keys = keys
+        gridView.sends = screen?.sendScreen.ready != nil
+        gridView.show(
+            view: view,
+            screen: screen,
+            lines: screen == nil ? [] : lines,
+            fontSize: codeSize,
+            dark: isDark
+        )
     }
 
-    /// Beside the terminal's name: that what was typed at it out of reach
-    /// was dropped, that it is out of reach, or the folder the shell is in.
     private var under: String? {
         if screen?.unsent == true, !ended { return String(localized: "What you typed wasn’t sent") }
         if state == .lost { return String(localized: "Reconnecting…") }
@@ -162,60 +324,84 @@ struct TerminalPane: View {
         return folder.isEmpty ? nil : PlaceNames.path(folder)
     }
 
-    /// Something asked of a terminal that did not happen.
-    private func said(_ problem: TerminalsProblem) -> some View {
-        HStack(spacing: 8) {
-            Text(Self.words(problem)).font(.ui(.meta)).foregroundStyle(Palette.textSecondary)
-            Spacer(minLength: 0)
-            ActButton(terminals.dismiss) { Icon(.x, size: 12, optical: false) }
-                .buttonStyle(.plain)
-                .foregroundStyle(Palette.textSecondary)
-                .help("Dismiss")
+    private func buildMoreMenu() -> NSMenu {
+        let menu = NSMenu()
+        if let item = desk.menuItem("New Terminal", offer: terminals.new, keyEquivalent: "t", modifiers: [.command]) {
+            menu.addItem(item)
         }
-        .padding(.horizontal, 12)
-        .frame(height: 28)
-        .background(Palette.well)
-    }
-
-    /// The last viewer to open it, or type in it, sizes it; here it is
-    /// another device, so this view draws it at that device's size until
-    /// asked.
-    private func sizedElsewhere(_ device: String, _ take: Offer) -> some View {
-        HStack(spacing: 8) {
-            Text(
-                device.isEmpty
-                    ? String(localized: "Sized for another window") : String(localized: "Sized for \(device)")
-            )
-            .font(.ui(.meta)).foregroundStyle(Palette.textSecondary)
-            Spacer(minLength: 0)
-            ActButton("Use This Window", take)
-                .buttonStyle(.plain)
-                .font(.ui(.meta, weight: .medium))
-                .foregroundStyle(Palette.accent)
-        }
-        .padding(.horizontal, 12)
-        .frame(height: 28)
-        .background(Palette.well)
-    }
-
-    private func exited(_ code: Int32?) -> some View {
-        HStack(spacing: 8) {
-            Text(
-                code.map { $0 != 0 } == true
-                    ? String(localized: "Ended with exit \(code ?? 0)") : String(localized: "Ended")
-            )
-            .font(.ui(.meta)).foregroundStyle(Palette.textSecondary)
-            Spacer(minLength: 0)
-            if let screen {
-                ActButton("New Terminal", screen.new)
-                    .buttonStyle(.plain)
-                    .font(.ui(.meta, weight: .medium))
-                    .foregroundStyle(Palette.accent)
+        if let screen {
+            menu.addItem(.separator())
+            if screen.rename.shown {
+                menu.addItem(
+                    NSMenuItem(
+                        title: "Rename…",
+                        enabled: screen.rename.ready != nil,
+                        toolTip: screen.rename.why.map(ChatWords.why)
+                    ) { [weak self] in
+                        self?.presentRenameAlert()
+                    }
+                )
+            }
+            if let item = desk.menuItem("Send Screen to Chat", offer: screen.sendScreen) {
+                menu.addItem(item)
+            }
+            if let item = desk.menuItem("End Terminal", offer: screen.end) {
+                menu.addItem(item)
             }
         }
-        .padding(.horizontal, 12)
-        .frame(height: 32)
-        .background(Palette.well)
+        return menu
+    }
+
+    private func syncAlerts() {
+        let desk = self.desk
+        if let ask = screen?.paste {
+            pasteAlert.show(
+                "paste-\(ask.lines)", on: window,
+                title: "Paste \(ask.lines) lines?",
+                message: "Each line runs as a command as soon as it is pasted.",
+                buttons: [
+                    .init(title: "Paste") { desk.press(ask.paste) },
+                    .init(title: "Cancel", role: .cancel) { desk.press(ask.keep) },
+                ])
+        } else {
+            pasteAlert.dismiss()
+        }
+
+        if let ask = screen?.ending {
+            endingAlert.show(
+                "ending", on: window,
+                title: "End Terminal?",
+                message: ask.command.isEmpty
+                    ? String(localized: "The command running in it stops.")
+                    : String(localized: "\(ask.command) is running, and stops with it."),
+                buttons: [
+                    .init(title: "End", role: .destructive) { desk.press(ask.end) },
+                    .init(title: "Cancel", role: .cancel) { desk.press(ask.keep) },
+                ])
+        } else {
+            endingAlert.dismiss()
+        }
+    }
+
+    private func presentRenameAlert() {
+        guard let window, case .ready(.terminals(let renameChat, .rename(let renameView, _))) = screen?.rename else {
+            return
+        }
+        let alert = NSAlert()
+        alert.messageText = "Rename Terminal"
+        alert.addButton(withTitle: "Rename")
+        alert.addButton(withTitle: "Cancel")
+        let field = NSTextField(string: tab?.shell?.name ?? "")
+        field.placeholderString = "Name"
+        field.frame = NSRect(x: 0, y: 0, width: 260, height: 24)
+        alert.accessoryView = field
+        alert.window.initialFirstResponder = field
+        alert.beginSheetModal(for: window) { [weak self] response in
+            MainActor.assumeIsolated {
+                guard let self, response == .alertFirstButtonReturn else { return }
+                self.desk.act(.terminals(renameChat, .rename(view: renameView, name: field.stringValue)))
+            }
+        }
     }
 
     // MARK: - Words

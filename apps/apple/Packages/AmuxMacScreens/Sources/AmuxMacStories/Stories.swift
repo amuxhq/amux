@@ -4,7 +4,6 @@ import AmuxMacScreens
 import AmuxMirror
 import AppKit
 import Foundation
-import SwiftUI
 
 /// One named screen in one state, drawn with inert actions: no daemon, no
 /// bridge and nothing of the person's. A screen past amux's own launch is
@@ -31,55 +30,34 @@ public struct Story: Identifiable, Sendable {
     /// Where to press once the screen is drawn, from the window's top left,
     /// for what only a press shows.
     public let press: CGPoint?
-    private let build: @MainActor @Sendable () -> AnyView
+    /// What the app remembers of the person's choices, as the story has it.
+    public let remembering: [String: any Sendable]
+    private let build: @MainActor @Sendable () -> NSView
 
     public var id: String { name }
 
     /// What comes before the first dot: the stories of one screen.
     public var group: String { String(name.prefix { $0 != "." }) }
 
-    @MainActor public func view() -> AnyView { build() }
+    /// The story's view, with what the app remembers set to the story's own
+    /// and nothing else: read from nowhere the person's choices are kept.
+    @MainActor public func view() -> NSView {
+        UserDefaults.standard.setVolatileDomain(remembering, forName: UserDefaults.argumentDomain)
+        return build()
+    }
 
     init(
         _ name: String, window: Window = .main, height: CGFloat? = nil, size: CGSize? = nil, press: CGPoint? = nil,
-        remembering: [String: Any] = [:],
-        _ build: @escaping @MainActor @Sendable () -> some View
+        remembering: [String: any Sendable] = [:],
+        _ build: @escaping @MainActor @Sendable () -> NSView
     ) {
         self.name = name
         self.window = window
         self.height = height
         self.size = size
         self.press = press
-        nonisolated(unsafe) let remembering = remembering
-        let build: @MainActor @Sendable () -> AnyView = {
-            AnyView(build().defaultAppStorage(StillDefaults(remembering)))
-        }
-        self.build = {
-            switch window {
-            case .main: AnyView(build().frame(
-                minWidth: MainWindowSize.least(tools: true).width, minHeight: MainWindowSize.least(tools: true).height))
-            case .settings, .sheet, .setup: AnyView(build())
-            }
-        }
-    }
-}
-
-/// What the app remembers of the person's choices, as a story has it:
-/// nothing but what the story says, read from nowhere and kept nowhere.
-private final class StillDefaults: UserDefaults {
-    private var held: [String: Any]
-
-    init(_ held: [String: Any]) {
-        self.held = held
-        super.init(suiteName: nil)!
-    }
-
-    override func object(forKey name: String) -> Any? { held[name] }
-
-    override func set(_ value: Any?, forKey name: String) {
-        willChangeValue(forKey: name)
-        held[name] = value
-        didChangeValue(forKey: name)
+        self.remembering = remembering
+        self.build = build
     }
 }
 
@@ -93,10 +71,10 @@ public struct ListedStory: Decodable, Sendable {
 public enum Stories {
     /// Every story, in the list's order.
     public static let all: [Story] = [
-        Story("app.installing") { LaunchScreen(state: .installing) },
-        Story("app.connecting") { LaunchScreen(state: .attaching) },
+        Story("app.installing") { LaunchScreenView(state: .installing) },
+        Story("app.connecting") { LaunchScreenView(state: .attaching) },
         Story("app.not-running") {
-            LaunchScreen(state: .failed("Could not reach the amux daemon at ~/.amux/amux.sock."))
+            LaunchScreenView(state: .failed("Could not reach the amux daemon at ~/.amux/amux.sock."))
         },
         desk("onboarding.welcome", window: .setup),
         desk("onboarding.welcome-rename", window: .setup),
@@ -284,103 +262,26 @@ public enum Stories {
     /// The window as the core made it for the story of this name.
     private static func desk(
         _ name: String, window: Story.Window = .main, height: CGFloat? = nil, size: CGSize? = nil,
-        press: CGPoint? = nil, remembering: [String: Any] = [:]
+        press: CGPoint? = nil, remembering: [String: any Sendable] = [:]
     ) -> Story {
         Story(name, window: window, height: height, size: size, press: press, remembering: remembering) {
-            DeskStory(name, window: window)
+            let mirror = DeskScreens.window(name)
+            let doing = DeskDoing(holding: DeskScreens.held(name))
+            switch window {
+            case .settings: return SettingsPartView(mirror: mirror, desk: doing)
+            case .main, .setup, .sheet: return DeskWindowView(mirror: mirror, desk: doing)
+            }
         }
     }
 
     /// The question asked before an agent is deleted, alone as the sheet it
     /// is.
     private static func deleting(_ name: String) -> Story {
-        Story(name, window: .sheet) { DeleteStory(question: DeskScreens.window(name).shared.pages.agents?.question) }
-    }
-}
-
-private struct DeleteStory: View {
-    let question: AgentQuestion?
-
-    var body: some View {
-        if case .delete(let card, let warning, let delete, let cancel)? = question {
-            DeleteSheet(card: card, warning: warning, delete: delete, cancel: cancel)
-        }
-    }
-}
-
-/// A window drawn from a screen the core made, with what the screen names
-/// but does not carry: its files and pictures.
-private struct DeskStory: View {
-    let window: Story.Window
-    @State private var mirror: DeskMirror
-    private let doing: DeskDoing
-
-    init(_ name: String, window: Story.Window) {
-        self.window = window
-        _mirror = State(initialValue: DeskScreens.window(name))
-        doing = DeskDoing(holding: DeskScreens.held(name))
-    }
-
-    var body: some View {
-        Group {
-            switch window {
-            case .settings: SettingsPart(mirror: mirror)
-            case .main, .setup, .sheet: MainStory(mirror: mirror)
-            }
-        }
-        .environment(\.desk, doing)
-    }
-}
-
-/// The main window as the app draws it once amux is reached: setting up
-/// while a step is on show, else the rail, the list, the middle and the
-/// tools.
-private struct MainStory: View {
-    let mirror: DeskMirror
-
-    var body: some View {
-        let pages = mirror.shared.pages
-        Group {
-            if let setup = pages.setup, setup.step != nil {
-                SetupPart(setup: setup, pages: pages)
-            } else {
-                DeskScreen(mirror: mirror) {
-                    sidebar
-                } detail: {
-                    middle
-                } inspector: {
-                    tools
-                }
-            }
-        }
-        .environment(\.codeSize, Double(mirror.frame.codeSize))
-        .modifier(OverEverything(pages: pages, frame: mirror.frame))
-    }
-
-    @ViewBuilder private var sidebar: some View {
-        switch mirror.frame.rail {
-        case .agents: DeskSidebar(mirror: mirror)
-        case .devices: DevicesSidebarPart(mirror: mirror)
-        case .usage: UsageSidebarPart(mirror: mirror)
-        }
-    }
-
-    @ViewBuilder private var middle: some View {
-        switch mirror.frame.rail {
-        case .agents:
-            if let chat = mirror.chat {
-                ChatPart(chat: chat, mirror: mirror)
-            } else {
-                NewAgentPart(mirror: mirror)
-            }
-        case .devices: DevicesPart(mirror: mirror)
-        case .usage: UsagePart(mirror: mirror)
-        }
-    }
-
-    @ViewBuilder private var tools: some View {
-        if let tools = mirror.frame.tools, let chat = mirror.shared.chats[tools.chat] {
-            ToolsPart(tools: tools, chat: chat, mirror: mirror)
+        Story(name, window: .sheet) {
+            guard case .delete(let card, let warning, let delete, let cancel)? =
+                DeskScreens.window(name).shared.pages.agents?.question
+            else { return NSView() }
+            return DeleteSheetView(card: card, warning: warning, delete: delete, cancel: cancel, desk: DeskDoing())
         }
     }
 }

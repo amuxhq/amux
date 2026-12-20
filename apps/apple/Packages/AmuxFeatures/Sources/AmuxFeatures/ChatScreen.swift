@@ -1,76 +1,113 @@
 import AmuxAppCore
 import AmuxDesign
+import AmuxFeed
 import AmuxMirror
 import AmuxValues
 import AmuxWords
-import SwiftUI
+import UIKit
+
+/// A notice above the oldest row, as the list draws it.
+struct FeedNotice: Hashable, Sendable {
+    let id: String
+    let text: String
+    let value: String
+}
+
+/// A prompt of this client's on its way, drawn at the feed's end as it
+/// will stand once the agent has it, with what keeps it under it.
+struct FeedLanding: Hashable, Sendable {
+    let id: String
+    let text: [ProsePart]
+    let state: String?
+}
 
 /// One agent's chat.
 ///
-/// The rows run full height under a floating header that names the agent
-/// and where it runs. Exactly one thing stands at the bottom: settings or
-/// plus over the composer, the head ask docked where the composer was, a
-/// card saying why the agent cannot take a message, or the composer with
-/// the dock above it. The draft outlives all of them.
-public struct ChatScreen: View {
-    @Environment(\.design) private var design
-    @Environment(\.dynamicTypeSize) private var typeSize
-    @Environment(\.phone) private var phone
-    @Environment(\.photographed) private var photographed
-    @Environment(\.reducesMotion) private var reducesMotion
-    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
-
-    let chat: ChatMirror
-    let id: ChatId
-    let back: @MainActor () -> Void
-    let onPickPhotos: @MainActor () -> Void
-    let onPickFiles: @MainActor () -> Void
-
-    /// Whether the plus card stands open over the composer.
-    @State private var plusOpen = false
-    /// The overview over the chat: shut, open, or under a finger.
-    @State private var reveal = OverviewReveal()
-    /// The overview's tab says what is live, rather than only marking it.
-    @State private var tabSpeaks = false
-    @State private var speaking: Task<Void, Never>?
-    /// How much of the overview is drawn now, for a finger to take it from.
-    @State private var place = OverviewPlace()
-    /// How much of it showed when the finger took it.
-    @State private var taken: CGFloat = 0
-    /// What the tab stood for when a finger took it, until it lets go.
-    @State private var heldWork: AmuxWords.LiveWork?
-    /// How tall what stands at the chat's foot is, which the tab sits over.
-    @State private var standingHeight: CGFloat = 0
-    /// Bumped to put the keyboard down.
-    @State private var putDown = 0
-    /// The screen's height and its header's, which bound how tall a docked
-    /// card may grow.
-    @State private var screenHeight: CGFloat?
-    @State private var screenWidth: CGFloat?
-    /// How wide the two items of the bar's trailing pill are.
-    @State private var changesWidth: CGFloat = 0
-    @State private var moreWidth: CGFloat = 44
-    /// How wide the bar's trailing pill is, which the title gives way to:
-    /// the changes, when there are any, and the menu.
-    private var trailingWidth: CGFloat { (chat.parts.card?.worksIn.changes == nil ? 0 : changesWidth) + moreWidth }
-    @State private var headerHeight: CGFloat = 0
-
-    public init(
-        chat: ChatMirror, id: ChatId, back: @escaping @MainActor () -> Void,
-        onPickPhotos: @escaping @MainActor () -> Void = {},
-        onPickFiles: @escaping @MainActor () -> Void = {}
-    ) {
-        self.chat = chat
-        self.id = id
-        self.back = back
-        self.onPickPhotos = onPickPhotos
-        self.onPickFiles = onPickFiles
-    }
-
+/// The rows run full height under the navigation bar that names the agent
+/// and where it runs. Exactly one thing stands at the bottom: the plus card
+/// over the composer, the head ask docked where the composer was, a card
+/// saying why the agent cannot take a message, or the composer with the dock
+/// above it. Settings opens as a native sheet over the chat. The draft
+/// outlives all of them.
+public final class ChatScreenController: AmuxViewController, UIGestureRecognizerDelegate {
     /// How much of the chat a docked ask card always leaves showing above
     /// it, so a long one at a large text size still reads as part of the
     /// conversation rather than a page of its own.
     static let feedGlimpse: CGFloat = 48
+
+    private let chat: ChatMirror
+    private let id: ChatId
+    private let mirror: PhoneMirror
+    private let phone: PhoneDoing
+    private let back: @MainActor () -> Void
+    private let onPickPhotos: @MainActor () -> Void
+    private let onPickFiles: @MainActor () -> Void
+    private let onOpenReviewRound: @MainActor (SentReviewRef, String) -> Void
+
+    // Local UI state
+    private var plusOpen = false
+    private var reveal = OverviewReveal()
+    private var tabSpeaks = false
+    private var speakingTask: Task<Void, Never>?
+    private var taken: CGFloat = 0
+    private var heldWork: AmuxWords.LiveWork?
+    private var lastLiveWork: AmuxWords.LiveWork?
+    private var lastCardOpen: Bool?
+    private var lastFeedInsets: UIEdgeInsets = .zero
+    private var hasAppeared = false
+
+    // Navigation bar items
+    private let titleButton: ChatTitleButton
+    private let changesButton: ChatChangesButton
+    private var changesBarItem: UIBarButtonItem!
+    private var moreBarItem: UIBarButtonItem!
+    private var showingChangesItem = false
+    private var lastOverflowKey: OverflowMenuKey?
+
+    private struct OverflowMenuKey: Equatable {
+        let hasCard: Bool
+        let openTerm: AmuxAppCore.Offer?
+        let menu: AgentMenu?
+    }
+
+    // Primary subviews
+    private var groundView: GroundView!
+    private var feedCoordinator: FeedCoordinator!
+    private let plusScrim = UIControl()
+    private let scrollButtonHolder = UIView()
+    private let newActivityButton: AmuxButton
+    private let toNewestButton: AmuxButton
+    private let parentHeaderHolder = UIView()
+    private var parentHeaderView: FamilyLineView?
+
+    // Bottom standing dock
+    private let standingContainer = UIView()
+    private let standingStack = VStackView(spacing: 8)
+    private let heldCloseHolder = UIView()
+    private let noticesStack = VStackView(spacing: 8)
+    private let plusCardView: PlusCardView
+    private let askCardHolder = UIView()
+    private var askCardView: AskCardUIView?
+    private let composerSectionStack = VStackView(spacing: 8)
+    private let signInFootHolder = UIView()
+    private var signInFootCard: FootCardView?
+    private let startBlockStack = VStackView(spacing: 10)
+    private let dockView: ChatDockView
+    private let slashRowsView: SlashRowsView
+    private let nativeComposerView: NativeComposerView
+    private let endedWrapper = UIView()
+    private let endedLabel: AmuxLabel
+    private let composerBoxView: ComposerBoxView
+
+    // Overview drawer & card
+    private let overviewDrawer: OverviewDrawerView
+    private var overviewCardView: OverviewCardView?
+    private var edgePan: UIScreenEdgePanGestureRecognizer!
+
+    // Native presented sheet / alert tracking
+    private weak var settingsController: SettingsCardController?
+    private weak var discardAlert: UIAlertController?
+    private var lastDiscardShown = false
 
     private var agentView: AgentView { chat.parts.agent }
     private var agentCard: FleetCard? { agentView.card }
@@ -81,247 +118,389 @@ public struct ChatScreen: View {
     private var host: String { chat.hostName ?? agentCard?.host ?? "" }
     private var reach: Reach { agentCard?.hostReach ?? .online(.local) }
     private var reachable: Bool { reach.online }
+    private var detached: Bool { chat.composerStatic.mode == .waiting(.detached) }
     private var pickingSettings: Bool { chat.parts.card?.picking != nil }
 
-    public var body: some View {
-        ZStack(alignment: .bottom) {
-            Ground()
-            ChatFeedHost(chat: chat, id: id)
-            if plusOpen {
-                // The plus card is a choice about the composer: the rows step
-                // back behind it, and a tap on them puts it away.
-                Color.black.opacity(0.22)
-                    .ignoresSafeArea()
-                    .onTapGesture { plusOpen = false }
-                    .accessibilityHidden(true)
-            }
-            ChatScrollButtons(chat: chat, id: id)
-        }
-        .safeAreaInset(edge: .top, spacing: 0) {
-            ChatParentHeader(chat: chat)
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { headerHeight = $0 }
-        }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            ChatStanding(
-                chat: chat, id: id, host: host, plusOpen: $plusOpen, putDown: putDown,
-                askRoom: screenHeight.map { max(0, $0 - headerHeight - Self.feedGlimpse) },
-                onPickPhotos: onPickPhotos, onPickFiles: onPickFiles)
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { standingHeight = $0 }
-        }
-        .onGeometryChange(for: CGSize.self) { $0.size } action: {
-            screenHeight = $0.height
-            screenWidth = $0.width
-        }
-        .overlay { overview }
-        .gesture(EdgeSwipe(
-            enabled: !reveal.open, moved: drag(by:), ended: { settle(after: $0, velocity: $1) }))
-        .environment(\.attachmentAccess, AttachmentAccess(
-            bytes: { phone.blob($0.hash) },
-            failed: { blob in
-                chat.parts.bytes.contains { entry in
-                    guard entry.key == blob.hash, case .failed = entry.status else { return false }
-                    return true
-                }
-            },
-            open: { phone.act(.feed(id, .open($0))) },
-            openRound: { sent, text in phone.act(.review(id, .openRound(sent: sent, text: text))) }))
-        .onChange(of: chat.parts.card?.open) { _, now in
-            guard let now, reveal.dragged == nil, reveal.open != now else { return }
-            slide(open: now, tellCore: false)
-        }
-        // The system's own way back, chevron alone: its edge swipe moves the
-        // page with the finger and can be changed mid-way, as every pushed
-        // page's does.
-        .toolbarRole(.editor)
-        .toolbarTitleDisplayMode(.inline)
-        .toolbar { bar }
-        .accessibilityElement(children: .contain)
-        .reported("chat", value: agentName)
+    public init(
+        chat: ChatMirror,
+        id: ChatId,
+        mirror: PhoneMirror,
+        phone: PhoneDoing,
+        back: @escaping @MainActor () -> Void,
+        onPickPhotos: @escaping @MainActor () -> Void = {},
+        onPickFiles: @escaping @MainActor () -> Void = {},
+        onOpenReviewRound: @escaping @MainActor (SentReviewRef, String) -> Void = { _, _ in },
+        design: Design = .app
+    ) {
+        self.chat = chat
+        self.id = id
+        self.mirror = mirror
+        self.phone = phone
+        self.back = back
+        self.onPickPhotos = onPickPhotos
+        self.onPickFiles = onPickFiles
+        self.onOpenReviewRound = onOpenReviewRound
+
+        self.titleButton = ChatTitleButton(design: design)
+        self.changesButton = ChatChangesButton(design: design)
+
+        let newActIcon = AmuxIconView(.arrowDown, size: 16, tint: design.ink.uiColor)
+        let newActLbl = AmuxLabel(String(localized: "New activity"), role: .bodyEmphasis, ink: design.ink, lines: 1, design: design)
+        let newActRow = HStackView(
+            spacing: 6, alignment: .center,
+            insets: UIEdgeInsets(top: 8, left: 14, bottom: 8, right: 14),
+            arrangedSubviews: [newActIcon, newActLbl]
+        )
+        let newActGlass = FrostedView(finish: .glass, capsule: true, design: design)
+        newActGlass.contentView.addPinnedSubview(newActRow)
+        self.newActivityButton = AmuxButton(
+            identifier: "chat.newActivity",
+            label: String(localized: "New activity"),
+            style: .control,
+            design: design,
+            content: newActGlass
+        )
+
+        let toNewIcon = AmuxIconView(.arrowDown, size: 18, tint: design.ink.uiColor)
+        let toNewGlass = FrostedView(finish: .glass, capsule: true, design: design)
+        toNewGlass.constrainSize(width: 44, height: 44)
+        toNewGlass.contentView.addSubview(toNewIcon)
+        toNewIcon.center(in: toNewGlass.contentView)
+        self.toNewestButton = AmuxButton(
+            identifier: "chat.toNewest",
+            label: String(localized: "Go to newest"),
+            style: .control,
+            design: design,
+            content: toNewGlass
+        )
+
+        self.plusCardView = PlusCardView(design: design)
+        self.dockView = ChatDockView(phone: phone, design: design)
+        self.slashRowsView = SlashRowsView(design: design)
+        self.nativeComposerView = NativeComposerView(phone: phone, design: design)
+        self.endedLabel = AmuxLabel("", role: .detail, ink: design.inkMuted, lines: 0, design: design)
+        self.composerBoxView = ComposerBoxView(chat: chat, id: id, phone: phone, design: design)
+        self.overviewDrawer = OverviewDrawerView(design: design)
+
+        super.init(design: design)
     }
 
-    // MARK: - The overview
+    deinit {
+        speakingTask?.cancel()
+    }
 
-    private static func liveWork(_ live: AmuxAppCore.LiveWork?) -> AmuxWords.LiveWork? {
-        guard let live else { return nil }
-        return switch live {
-        case .waiting(let name, let count): .waiting(name: name, count: Int(count))
-        case .tasks(let done, let total): .tasks(done: Int(done), total: Int(total))
-        case .subagents(let count): .subagents(Int(count))
-        case .background(let count): .background(Int(count))
+    // MARK: - Lifecycle
+
+    public override func viewDidLoad() {
+        super.viewDidLoad()
+
+        navigationItem.largeTitleDisplayMode = .never
+        navigationItem.titleView = titleButton
+        titleButton.onTap = { [weak self] in
+            guard let self else { return }
+            if self.reveal.open { self.closeOverview() } else { self.openOverview() }
         }
-    }
 
-    /// The card's width: the reply box's less a glimpse of the chat, and all
-    /// of it once the text is large.
-    private var cardWidth: CGFloat {
-        min(typeSize >= .xxLarge ? 380 : 346, (screenWidth ?? 390) - 2 * OverviewLayer<EmptyView, EmptyView>.inset)
-    }
-
-    /// How far the card travels to be all in view.
-    private var travel: CGFloat { cardWidth + OverviewLayer<EmptyView, EmptyView>.inset }
-
-    /// The overview's card and its tab over the chat. The tab shows while
-    /// something is live; one a finger holds stays until it is let go, even
-    /// if what it stood for ends mid-drag.
-    @ViewBuilder
-    private var overview: some View {
-        if let card = chat.parts.card {
-            let live = Self.liveWork(card.live)
-            let shown = reveal.shown(of: travel)
-            OverviewLayer(
-                shown: shown, whole: travel, open: reveal.open, place: place, cardWidth: cardWidth,
-                tabHeight: standingHeight + 8, close: closeOverview,
-                dismiss: CardSwipe(
-                    direction: .outward, moved: { drag(by: -$0) }, ended: { settle(after: -$0, velocity: -$1) })
-            ) {
-                OverviewCard(chat: chat, card: card, room: screenHeight.map { $0 - 18 }, close: closeOverview)
-                    // Modal once open: VoiceOver stays on the card, and its escape
-                    // gesture closes it. On its way in or out it is not there.
-                    .accessibilityAddTraits(reveal.open ? .isModal : [])
-                    .accessibilityHidden(!reveal.open)
-                    .accessibilityAction(.escape) { closeOverview() }
-            } tab: {
-                tab(live ?? heldWork, riding: shown > 0)
-            }
-            .onChange(of: live, initial: true) { before, live in
-                announce(live, after: before == live ? nil : before)
+        changesButton.onTap = { [weak self] in
+            guard let self else { return }
+            self.dismissKeyboard()
+            if let open = self.chat.parts.card?.worksIn.review, open.ready != nil {
+                self.phone.press(open)
+            } else {
+                self.phone.act(.review(self.id, .open(nil)))
             }
         }
-    }
+        changesBarItem = UIBarButtonItem(customView: changesButton)
 
-    @ViewBuilder
-    private func tab(_ live: AmuxWords.LiveWork?, riding: Bool) -> some View {
-        if let live, !plusOpen, !pickingSettings, !reveal.open || reveal.dragged != nil {
-            OverviewTab(work: live, slim: !tabSpeaks || reveal.dragged != nil, riding: riding)
-                // The finger's target reaches into the margin around a tab
-                // too slight to press on its own.
-                .padding(.leading, 29)
-                .padding(.top, 16)
-                .padding(.bottom, 8)
-                .contentShape(Rectangle())
-                .onTapGesture { openOverview() }
-                .gesture(CardSwipe(
-                    direction: .inward, moved: drag(by:), ended: { settle(after: $0, velocity: $1) }))
-                .padding(.bottom, -8)
-                .accessibilityElement()
-                .accessibilityLabel(String(localized: "Overview"))
-                .accessibilityValue(live.words)
-                .accessibilityAddTraits(.isButton)
-                .accessibilityAction { openOverview() }
-                .identified("chat.tab", label: String(localized: "Overview"), value: live.words)
-                // Reported on its own while the tab speaks, so a reader can
-                // tell the words from the handle at rest.
-                .background { if tabSpeaks { Color.clear.reported("chat.tab.words", label: live.words) } }
-                // It slides out from the screen's side; at the card's it fades,
-                // since a slide would take it across the card.
-                .transition(reducesMotion || riding ? .opacity : .move(edge: .trailing))
-        }
-    }
+        moreBarItem = UIBarButtonItem(
+            image: AmuxIcon.ellipsis.uiImage(size: 22),
+            menu: buildOverflowMenu()
+        )
+        moreBarItem.accessibilityIdentifier = "chat.more"
+        moreBarItem.accessibilityLabel = String(localized: "More")
+        moreBarItem.tintColor = design.ink.uiColor
+        navigationItem.rightBarButtonItems = [moreBarItem]
 
-    /// Something went live, or the person's turn came: the tab says so in
-    /// words for a few seconds, then keeps only its handle. The first time,
-    /// the card leans in with it to show what it is the edge of.
-    private func announce(_ live: AmuxWords.LiveWork?, after before: AmuxWords.LiveWork?) {
-        guard let live else { return }
-        guard before == nil || (live.needsYou && before?.needsYou == false) else { return }
-        speaking?.cancel()
-        speaking = Task {
-            withAnimation(Motion.standard) { tabSpeaks = true }
-            if !photographed, !reducesMotion, !voiceOver, !reveal.open, reveal.dragged == nil,
-               !plusOpen, !pickingSettings, OverviewLesson(defaults: .standard).begins(in: id.agent)
-            {
-                try? await Task.sleep(for: .milliseconds(600))
-                await leanIn()
+        // 1. Ground
+        groundView = GroundView(design: design)
+        view.addPinnedSubview(groundView)
+
+        // 2. Feed collection view
+        feedCoordinator = FeedCoordinator(
+            chat: chat,
+            phone: phone,
+            environment: makeCellEnvironment(),
+            attachments: makeAttachmentAccess()
+        )
+        feedCoordinator.openAgent = { [weak self] agent in
+            guard let self else { return }
+            if let go = self.chat.parts.feed.goTo.first(where: { $0.agent == agent })?.go {
+                self.phone.press(go)
+            } else {
+                self.phone.act(.card(self.id, .goTo(agent)))
             }
-            try? await Task.sleep(for: .seconds(4))
-            guard !Task.isCancelled, !photographed else { return }
-            withAnimation(Motion.standard) { tabSpeaks = false }
+        }
+        feedCoordinator.view.openFile = { [weak self] link in
+            guard let self else { return }
+            self.phone.act(.files(.agent(self.id), .open(link: link, aside: false)))
+        }
+        feedCoordinator.view.links = makeWebLinks()
+        view.addPinnedSubview(feedCoordinator.view)
+
+        // 3. Plus scrim
+        plusScrim.translatesAutoresizingMaskIntoConstraints = false
+        plusScrim.backgroundColor = UIColor.black.withAlphaComponent(0.22)
+        plusScrim.isAccessibilityElement = false
+        plusScrim.isHidden = true
+        plusScrim.addAction(UIAction { [weak self] _ in
+            guard let self else { return }
+            self.setPlusOpen(false)
+        }, for: .touchUpInside)
+        view.addPinnedSubview(plusScrim)
+
+        // 4. Floating scroll-to-newest buttons
+        scrollButtonHolder.translatesAutoresizingMaskIntoConstraints = false
+        scrollButtonHolder.backgroundColor = .clear
+        newActivityButton.accessibilityValue = "shown"
+        newActivityButton.onTap = { [weak self] in
+            guard let self else { return }
+            self.phone.act(.feed(self.id, .toNewest))
+        }
+        newActivityButton.isHidden = true
+        toNewestButton.accessibilityValue = "shown"
+        toNewestButton.onTap = { [weak self] in
+            guard let self else { return }
+            self.phone.act(.feed(self.id, .toNewest))
+        }
+        toNewestButton.isHidden = true
+        scrollButtonHolder.addSubview(newActivityButton)
+        scrollButtonHolder.addSubview(toNewestButton)
+        NSLayoutConstraint.activate([
+            newActivityButton.centerXAnchor.constraint(equalTo: scrollButtonHolder.centerXAnchor),
+            newActivityButton.topAnchor.constraint(equalTo: scrollButtonHolder.topAnchor),
+            newActivityButton.bottomAnchor.constraint(equalTo: scrollButtonHolder.bottomAnchor),
+            toNewestButton.centerXAnchor.constraint(equalTo: scrollButtonHolder.centerXAnchor),
+            toNewestButton.topAnchor.constraint(equalTo: scrollButtonHolder.topAnchor),
+            toNewestButton.bottomAnchor.constraint(equalTo: scrollButtonHolder.bottomAnchor),
+        ])
+        view.addSubview(scrollButtonHolder)
+
+        // 5. Parent header strip under top bar
+        parentHeaderHolder.translatesAutoresizingMaskIntoConstraints = false
+        parentHeaderHolder.backgroundColor = .clear
+        parentHeaderHolder.isHidden = true
+        view.addSubview(parentHeaderHolder)
+        NSLayoutConstraint.activate([
+            parentHeaderHolder.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
+            parentHeaderHolder.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: Space.margin),
+            parentHeaderHolder.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -Space.margin),
+        ])
+
+        // 6. Standing bottom container (keyboard-aware via keyboardLayoutGuide)
+        standingContainer.translatesAutoresizingMaskIntoConstraints = false
+        standingContainer.backgroundColor = .clear
+        view.addSubview(standingContainer)
+        NSLayoutConstraint.activate([
+            standingContainer.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 12),
+            standingContainer.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -12),
+            standingContainer.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor, constant: -10),
+            scrollButtonHolder.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            scrollButtonHolder.bottomAnchor.constraint(equalTo: standingContainer.topAnchor, constant: -10),
+        ])
+
+        heldCloseHolder.translatesAutoresizingMaskIntoConstraints = false
+        heldCloseHolder.isHidden = true
+
+        plusCardView.isHidden = true
+        plusCardView.onPickPhotos = { [weak self] in
+            guard let self else { return }
+            self.setPlusOpen(false)
+            self.dismissKeyboard()
+            self.onPickPhotos()
+        }
+        plusCardView.onPickFiles = { [weak self] in
+            guard let self else { return }
+            self.setPlusOpen(false)
+            self.dismissKeyboard()
+            self.onPickFiles()
+        }
+        plusCardView.onOpenPermissions = { [weak self] in
+            guard let self else { return }
+            self.setPlusOpen(false)
+            self.dismissKeyboard()
+            if let open = self.chat.parts.card?.runsOn.openPermissions, open.ready != nil {
+                self.phone.press(open)
+            } else if let settings = self.chat.parts.card?.runsOn.settings {
+                self.phone.press(settings)
+            }
+        }
+
+        askCardHolder.translatesAutoresizingMaskIntoConstraints = false
+        askCardHolder.isHidden = true
+
+        signInFootHolder.translatesAutoresizingMaskIntoConstraints = false
+        signInFootHolder.isHidden = true
+
+        startBlockStack.isHidden = true
+
+        slashRowsView.onPick = { [weak self] offer in
+            guard let self else { return }
+            self.composerBoxView.handle.finish()
+            self.phone.press(offer.pick)
+        }
+
+        nativeComposerView.isHidden = true
+
+        endedWrapper.translatesAutoresizingMaskIntoConstraints = false
+        endedWrapper.addPinnedSubview(
+            endedLabel, insets: UIEdgeInsets(top: 14, left: 16, bottom: 14, right: 16))
+        endedWrapper.isHidden = true
+        endedLabel.isAccessibilityElement = true
+        endedLabel.accessibilityIdentifier = "chat.ended"
+
+        composerBoxView.onTogglePlus = { [weak self] in
+            guard let self else { return }
+            self.dismissKeyboard()
+            self.setPlusOpen(!self.plusOpen)
+        }
+        composerBoxView.onOpenSettings = { [weak self] in
+            guard let self else { return }
+            self.dismissKeyboard()
+            self.setPlusOpen(false)
+            if let settings = self.chat.parts.card?.runsOn.settings {
+                self.phone.press(settings)
+            }
+        }
+        composerBoxView.onOpenReview = { [weak self] in
+            guard let self else { return }
+            self.dismissKeyboard()
+            if let review = self.chat.parts.card?.worksIn.review, review.ready != nil {
+                self.phone.press(review)
+            } else {
+                self.phone.act(.review(self.id, .open(nil)))
+            }
+        }
+        composerBoxView.onDiscardReview = { [weak self] in
+            guard let self else { return }
+            if let discard = self.chat.parts.review?.discard, discard.ready != nil {
+                self.phone.press(discard)
+            } else {
+                self.phone.act(.review(self.id, .askDiscard))
+            }
+        }
+
+        composerSectionStack.addArrangedSubview(signInFootHolder)
+        composerSectionStack.addArrangedSubview(startBlockStack)
+        composerSectionStack.addArrangedSubview(dockView)
+        composerSectionStack.addArrangedSubview(slashRowsView)
+        composerSectionStack.addArrangedSubview(nativeComposerView)
+        composerSectionStack.addArrangedSubview(endedWrapper)
+        composerSectionStack.addArrangedSubview(composerBoxView)
+
+        standingStack.addArrangedSubview(heldCloseHolder)
+        standingStack.addArrangedSubview(noticesStack)
+        standingStack.addArrangedSubview(plusCardView)
+        standingStack.addArrangedSubview(askCardHolder)
+        standingStack.addArrangedSubview(composerSectionStack)
+        standingContainer.addPinnedSubview(standingStack)
+
+        // 7. Overview drawer overlay
+        view.addPinnedSubview(overviewDrawer)
+        overviewDrawer.onClose = { [weak self] in self?.closeOverview() }
+        overviewDrawer.tabView.onTap = { [weak self] in self?.openOverview() }
+        overviewDrawer.tabView.onPanChanged = { [weak self] delta in self?.dragOverview(by: delta) }
+        overviewDrawer.tabView.onPanEnded = { [weak self] delta, vel in
+            self?.settleOverview(after: delta, velocity: vel)
+        }
+        overviewDrawer.onDismissPanChanged = { [weak self] delta in self?.dragOverview(by: delta) }
+        overviewDrawer.onDismissPanEnded = { [weak self] delta, vel in
+            self?.settleOverview(after: delta, velocity: vel)
+        }
+
+        // Right-edge screen swipe to reveal overview
+        edgePan = UIScreenEdgePanGestureRecognizer(target: self, action: #selector(handleEdgePan(_:)))
+        edgePan.edges = .right
+        edgePan.delegate = self
+        view.addGestureRecognizer(edgePan)
+
+        // Ensure first render is populated immediately
+        updateProperties()
+    }
+
+    public override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        syncNavigationPopGesture()
+        syncSettingsSheet()
+        syncDiscardDialog()
+        hasAppeared = true
+    }
+
+    public override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        navigationController?.interactivePopGestureRecognizer?.isEnabled = true
+        let composer = chat.composerStatic
+        if composer.dictation == .starting || composer.dictation == .listening {
+            phone.press(composer.dictate)
         }
     }
 
-    /// The card leans in with its tab and springs back, then again by less.
-    /// A finger on it takes it from wherever it is.
-    private func leanIn() async {
-        for (far, hold) in [(CGFloat(92), 620), (40, 320)] {
-            guard !Task.isCancelled, !reveal.open, reveal.dragged == nil else { return }
-            withAnimation(.easeOut(duration: 0.42)) { reveal.leaning = far }
-            try? await Task.sleep(for: .milliseconds(hold))
-            withAnimation(.snappy(duration: 0.5, extraBounce: 0.15)) { reveal.leaning = 0 }
-            try? await Task.sleep(for: .milliseconds(700))
+    public override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        let insets = computeFeedInsets()
+        if insets != lastFeedInsets {
+            lastFeedInsets = insets
+            updateFeed()
         }
+        updateAskMaxHeight()
+        syncOverviewDrawer(animated: false)
     }
 
-    private func openOverview() {
-        putDown += 1
-        hushTab()
-        slide(open: true, tellCore: true)
+    public override func applyAppearance() {
+        super.applyAppearance()
+        moreBarItem?.tintColor = design.ink.uiColor
+        setNeedsUpdateProperties()
     }
 
-    private func closeOverview() { slide(open: false, tellCore: true) }
+    // MARK: - Reactive UIKit State (`updateProperties`)
 
-    private func slide(open: Bool, tellCore: Bool) {
-        if open { OverviewLesson(defaults: .standard).learned() }
-        withAnimation(photographed || reducesMotion ? nil : .snappy(duration: 0.3)) {
-            reveal = OverviewReveal(open: open)
+    public override func updateProperties() {
+        super.updateProperties()
+        // Touch shared mirror collections so any relevant updates track naturally.
+        _ = mirror.shared.agents.count
+        _ = mirror.shared.pages.fleet
+
+        view.setAmuxReport("chat", value: agentName)
+
+        // Sync overview open state from core
+        if let cardOpen = chat.parts.card?.open, cardOpen != lastCardOpen {
+            lastCardOpen = cardOpen
+            if reveal.dragged == nil, reveal.open != cardOpen {
+                slideOverview(open: cardOpen, tellCore: false)
+            }
         }
-        if tellCore, chat.parts.card?.open != open {
-            phone.act(.card(id, open ? .open : .close))
+
+        if pickingSettings {
+            if plusOpen { plusOpen = false }
+            dismissKeyboard()
         }
+
+        updateHeaderBar()
+        updateParentHeader()
+        updateScrollButtons()
+        updateStandingDock()
+        updateFeed()
+        updateOverviewState()
+        syncSettingsSheet()
+        syncDiscardDialog()
     }
 
-    /// The person has the overview in hand: the tab has nothing left to say,
-    /// and the card no reason to lean in.
-    private func hushTab() {
-        speaking?.cancel()
-        tabSpeaks = false
-    }
-
-    /// The card follows the finger from wherever the finger took it, so one
-    /// that leans in does not jump back to the edge first.
-    private func drag(by moved: CGFloat) {
-        if reveal.dragged == nil {
-            putDown += 1
-            hushTab()
-            taken = place.shown
-            heldWork = Self.liveWork(chat.parts.card?.live)
-        }
-        reveal.dragged = taken + moved
-        reveal.leaning = 0
-    }
-
-    /// The finger lifted: the card settles open or shut from where it is.
-    private func settle(after moved: CGFloat, velocity: CGFloat) {
-        heldWork = nil
-        slide(
-            open: OverviewReveal.settles(
-                open: taken + moved, of: travel, wasOpen: reveal.open, velocity: velocity),
-            tellCore: true)
-    }
-
-    // MARK: - The header
-
-    /// The title pill's width at most: what the bar has left once the way
-    /// back and the trailing pill are drawn, and never more than 220.
-    private var titleWidth: CGFloat {
-        guard let screenWidth else { return Self.widestTitle }
-        return min(Self.widestTitle, max(Self.narrowestTitle, screenWidth - trailingWidth - Self.barSpends))
-    }
-
-    private static let widestTitle: CGFloat = 220
-    private static let narrowestTitle: CGFloat = 96
-    /// The bar's margins, the way back and the gaps between the three
-    /// pieces, measured on a 402-point phone.
-    private static let barSpends: CGFloat = 146
-
-    private var detached: Bool { chat.composerStatic.mode == .waiting(.detached) }
+    // MARK: - Header & Navigation Bar
 
     private var located: String {
         if let card = agentCard, !card.placeAndDevice.isEmpty { return card.placeAndDevice }
         return PlaceNames.host(host)
     }
 
-    /// Where the agent works, whether it is running or stopped: why it
-    /// stopped is the feed's last row, and a reply starts it again.
     private var placeLine: String {
         if detached, reachable { return String(localized: "\(host) · out of reach") }
         switch reach {
@@ -333,264 +512,272 @@ public struct ChatScreen: View {
         }
     }
 
-    /// The system's bar, as Slack and Messages use it: the system's way
-    /// back in a circle, who the chat is with in a pill beside it, and the
-    /// chat's own actions — its changes when it has any, and the menu —
-    /// sharing one pill at the trailing edge. Every pill is the bar's height.
-    @ToolbarContentBuilder
-    private var bar: some ToolbarContent {
-        ToolbarItem(placement: .topBarLeading) {
-            title
+    private func updateHeaderBar() {
+        titleButton.update(
+            agentName: agentName,
+            placeLine: placeLine,
+            dashed: detached || !reachable,
+            headerValue: detached ? "detached" : (reachable ? "live" : "away"),
+            overviewOpen: reveal.open
+        )
+
+        let changes = chat.parts.card?.worksIn.changes
+        if let changes {
+            changesButton.update(changes: changes)
         }
-        // Two items, which the bar sets on one piece of glass. One item
-        // holding both would be one button to the bar: VoiceOver read it
-        // out unnamed, and the menu inside it never opened for a tap.
-        if let card = chat.parts.card, let changes = card.worksIn.changes {
-            ToolbarItem(placement: .topBarTrailing) {
-                changesButton(changes, open: card.worksIn.review)
-                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { changesWidth = $0 }
-            }
+        let shouldShowChanges = changes != nil
+        if shouldShowChanges != showingChangesItem {
+            showingChangesItem = shouldShowChanges
+            navigationItem.rightBarButtonItems = shouldShowChanges
+                ? [moreBarItem, changesBarItem]
+                : [moreBarItem]
+            barChanged()
         }
-        ToolbarItem(placement: .topBarTrailing) {
-            overflow
-                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { moreWidth = $0 }
+        let overflowKey = OverflowMenuKey(
+            hasCard: chat.parts.card != nil,
+            openTerm: chat.parts.terminals?.open,
+            menu: agentView.menu
+        )
+        if overflowKey != lastOverflowKey {
+            lastOverflowKey = overflowKey
+            moreBarItem.menu = buildOverflowMenu()
         }
     }
 
-    /// The agent's name over where it runs; tapping it opens the overview,
-    /// as tapping a name in a chat app opens its details, and again takes it
-    /// away.
-    private var title: some View {
-        Button {
-            if reveal.open { closeOverview() } else { openOverview() }
-        } label: {
-            VStack(alignment: .leading, spacing: 0) {
-                HStack(spacing: 3) {
-                    Text(agentName)
-                        .designFont(.bodyEmphasis, design)
-                        .foregroundStyle(design.ink.color)
-                        .lineLimit(1)
-                    Icon(.chevronRight, size: 13, fixed: true)
-                        .foregroundStyle(design.inkFaint.color)
-                }
-                HStack(spacing: Space.xs) {
-                    if detached || !reachable {
-                        Icon(.circleDashed, size: 12)
-                            .foregroundStyle(design.inkFaint.color)
-                    }
-                    Text(placeLine)
-                        .designFont(.caption, design)
-                        .foregroundStyle(design.inkMuted.color)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                }
-            }
-            // The bar does not grow with the text: past the largest ordinary
-            // size the pill would no longer fit it.
-            .dynamicTypeSize(...DynamicTypeSize.xLarge)
-            .padding(.horizontal, Space.m)
-            .modifier(Capped(width: titleWidth))
-            .frame(height: 36)
+    private func buildOverflowMenu() -> UIMenu {
+        var actions: [UIAction] = []
+        if chat.parts.card != nil {
+            actions.append(UIAction(
+                title: String(localized: "Overview"),
+                image: AmuxIcon.info.uiImage(size: 18)
+            ) { [weak self] _ in
+                self?.choose { self?.openOverview() }
+            })
         }
-        .accessibilityLabel("\(agentName), \(placeLine)")
-        .accessibilityHint(reveal.open ? "Back to the chat" : "Opens the overview")
-        .identified("chat.title", label: agentName, value: agentName)
-        .identified(
-            "chat.header", label: placeLine,
-            value: detached ? "detached" : (reachable ? "live" : "away"))
+        if let openTerm = chat.parts.terminals?.open, openTerm.shown {
+            actions.append(UIAction(
+                title: String(localized: "Terminal"),
+                image: AmuxIcon.terminal.uiImage(size: 18),
+                attributes: openTerm.ready == nil ? [.disabled] : []
+            ) { [weak self] _ in
+                self?.choose { self?.phone.press(openTerm) }
+            })
+        }
+        if let menu = agentView.menu {
+            if menu.rename.shown {
+                let offer = menu.rename
+                actions.append(UIAction(
+                    title: String(localized: "Rename"),
+                    image: AmuxIcon.pencil.uiImage(size: 18),
+                    attributes: offer.ready == nil ? [.disabled] : []
+                ) { [weak self] _ in
+                    self?.choose { self?.phone.press(offer) }
+                })
+            }
+            if menu.unpin.shown {
+                let offer = menu.unpin
+                actions.append(UIAction(
+                    title: String(localized: "Unpin"),
+                    image: AmuxIcon.pinOff.uiImage(size: 18),
+                    attributes: offer.ready == nil ? [.disabled] : []
+                ) { [weak self] _ in
+                    self?.choose { self?.phone.press(offer) }
+                })
+            } else if menu.pin.shown {
+                let offer = menu.pin
+                actions.append(UIAction(
+                    title: String(localized: "Pin"),
+                    image: AmuxIcon.pin.uiImage(size: 18),
+                    attributes: offer.ready == nil ? [.disabled] : []
+                ) { [weak self] _ in
+                    self?.choose { self?.phone.press(offer) }
+                })
+            }
+            if menu.cancelSettle.shown {
+                let offer = menu.cancelSettle
+                actions.append(UIAction(
+                    title: String(localized: "Cancel Settle"),
+                    image: AmuxIcon.undo2.uiImage(size: 18),
+                    attributes: offer.ready == nil ? [.disabled] : []
+                ) { [weak self] _ in
+                    self?.choose { self?.phone.press(offer) }
+                })
+            } else if menu.putBack.shown {
+                let offer = menu.putBack
+                actions.append(UIAction(
+                    title: String(localized: "Un-settle"),
+                    image: AmuxIcon.archiveRestore.uiImage(size: 18),
+                    attributes: offer.ready == nil ? [.disabled] : []
+                ) { [weak self] _ in
+                    self?.choose { self?.phone.press(offer) }
+                })
+            } else if menu.settle.shown {
+                let offer = menu.settle
+                actions.append(UIAction(
+                    title: String(localized: "Settle"),
+                    image: AmuxIcon.settled.uiImage(size: 18),
+                    attributes: offer.ready == nil ? [.disabled] : []
+                ) { [weak self] _ in
+                    self?.choose { self?.phone.press(offer) }
+                })
+            }
+            if menu.delete.shown {
+                let offer = menu.delete
+                var attrs: UIMenuElement.Attributes = [.destructive]
+                if offer.ready == nil { attrs.insert(.disabled) }
+                actions.append(UIAction(
+                    title: String(localized: "Delete Agent"),
+                    image: AmuxIcon.trash.uiImage(size: 18),
+                    attributes: attrs
+                ) { [weak self] _ in
+                    self?.choose { self?.phone.press(offer) }
+                })
+            }
+        }
+        return UIMenu(children: actions)
     }
 
-    /// "+42 −7", which opens the review. What the counts are against is said
-    /// on the review page rather than here: a branch's name squeezed the
-    /// pill until neither read.
-    private func changesButton(_ changes: ChangeTotals, open: AmuxAppCore.Offer) -> some View {
-        Button {
-            putDown += 1
-            if open.ready != nil {
-                phone.press(open)
-            } else {
-                phone.act(.review(id, .open(nil)))
-            }
-        } label: {
-            HStack(spacing: Space.xs) {
-                Text(verbatim: "+\(changes.added)").foregroundStyle(design.added.color)
-                Text(verbatim: "\u{2212}\(changes.removed)").foregroundStyle(design.removed.color)
-            }
-            .designFont(.caption, design)
-            .monospacedDigit()
-            .dynamicTypeSize(...DynamicTypeSize.xLarge)
-            // Counts never break across lines: on a narrow phone the title
-            // beside them gives way instead.
-            .fixedSize()
-            .padding(.leading, Space.m)
-            .padding(.trailing, Space.xs)
-            .frame(height: 36)
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(ChatWords.changes(
-            files: Int(changes.files), added: changes.added, removed: changes.removed))
-        .accessibilityHint("Opens the review")
-        .identified("chat.changes", label: "+\(changes.added) \u{2212}\(changes.removed)")
-    }
-
-    /// The system's own menu, as the home's account menu is.
-    private var overflow: some View {
-        Menu {
-            if chat.parts.card != nil {
-                Button { choose { openOverview() } } label: {
-                    Label("Overview", icon: .info)
-                }
-            }
-            if let openTerm = chat.parts.terminals?.open, openTerm.shown {
-                Button { choose { phone.press(openTerm) } } label: { Label("Terminal", icon: .terminal) }
-                    .disabled(openTerm.ready == nil)
-            }
-            if let menu = agentView.menu {
-                if menu.rename.shown {
-                    Button { choose { phone.press(menu.rename) } } label: { Label("Rename", icon: .pencil) }
-                        .disabled(menu.rename.ready == nil)
-                }
-                if menu.unpin.shown {
-                    Button { choose { phone.press(menu.unpin) } } label: { Label("Unpin", icon: .pinOff) }
-                        .disabled(menu.unpin.ready == nil)
-                } else if menu.pin.shown {
-                    Button { choose { phone.press(menu.pin) } } label: { Label("Pin", icon: .pin) }
-                        .disabled(menu.pin.ready == nil)
-                }
-                if menu.cancelSettle.shown {
-                    Button { choose { phone.press(menu.cancelSettle) } } label: {
-                        Label("Cancel Settle", icon: .undo2)
-                    }
-                    .disabled(menu.cancelSettle.ready == nil)
-                } else if menu.putBack.shown {
-                    Button { choose { phone.press(menu.putBack) } } label: {
-                        Label("Un-settle", icon: .archiveRestore)
-                    }
-                    .disabled(menu.putBack.ready == nil)
-                } else if menu.settle.shown {
-                    Button { choose { phone.press(menu.settle) } } label: {
-                        Label("Settle", icon: .settled)
-                    }
-                    .disabled(menu.settle.ready == nil)
-                }
-                if menu.delete.shown {
-                    Button(role: .destructive) { choose { phone.press(menu.delete) } } label: {
-                        Label("Delete Agent", icon: .trash)
-                    }
-                    .disabled(menu.delete.ready == nil)
-                }
-            }
-        } label: {
-            Icon(.ellipsis, fixed: true)
-                .foregroundStyle(design.ink.color)
-                .accessibilityLabel("More")
-        }
-        .accessibilityLabel("More")
-        .identified("chat.more", label: String(localized: "More"))
-    }
-
-    /// A row of the menu, with the keyboard put down first: what each opens
-    /// is a page or a card the keyboard would cover.
     private func choose(_ action: () -> Void) {
-        putDown += 1
+        dismissKeyboard()
         action()
     }
 
-    // MARK: - The rows
-}
+    private func dismissKeyboard() {
+        composerBoxView.resignFieldFocus()
+        view.endEditing(true)
+    }
 
-/// Isolated scroll-to-newest buttons so feed-following toggles don't re-run ChatScreen.body.
-private struct ChatScrollButtons: View {
-    @Environment(\.design) private var design
-    @Environment(\.phone) private var phone
-    let chat: ChatMirror
-    let id: ChatId
+    // MARK: - Parent Header & Scroll Buttons
 
-    var body: some View {
-        let feed = chat.feedStanding
-        if feed.newActivity {
-            Button { phone.act(.feed(id, .toNewest)) } label: {
-                HStack(spacing: 6) {
-                    Icon(.arrowDown)
-                    Text("New activity")
+    private func updateParentHeader() {
+        if let parent = chat.parts.card?.parent {
+            parentHeaderHolder.isHidden = false
+            if let existing = parentHeaderView {
+                existing.update(parent: parent.card) { [weak self] in self?.phone.press(parent.go) }
+            } else {
+                let v = FamilyLineView(parent: parent.card, design: design) { [weak self] in
+                    self?.phone.press(parent.go)
                 }
-                .designFont(.bodyEmphasis, design)
-                .foregroundStyle(design.ink.color)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 8)
-                .frosted(Capsule(), as: .glass)
+                parentHeaderView = v
+                parentHeaderHolder.addPinnedSubview(v, insets: UIEdgeInsets(top: 0, left: 0, bottom: Space.s, right: 0))
             }
-            .buttonStyle(.amuxControl)
-            .padding(.bottom, 10)
-            .identified("chat.newActivity", label: String(localized: "New activity"), value: "shown")
-        } else if !feed.following {
-            Button { phone.act(.feed(id, .toNewest)) } label: {
-                Icon(.arrowDown)
-                    .designFont(.bodyEmphasis, design)
-                    .foregroundStyle(design.ink.color)
-                    .frame(width: 44, height: 44)
-                    .frosted(Circle(), as: .glass)
-            }
-            .buttonStyle(.amuxControl)
-            .padding(.bottom, 10)
-            .accessibilityLabel(String(localized: "Go to newest"))
-            .identified("chat.toNewest", label: String(localized: "Go to newest"), value: "shown")
+        } else {
+            parentHeaderHolder.isHidden = true
+            parentHeaderView?.removeFromSuperview()
+            parentHeaderView = nil
         }
     }
-}
 
-/// Isolated parent-agent strip so card updates don't re-run ChatScreen.body.
-private struct ChatParentHeader: View {
-    @Environment(\.phone) private var phone
-    let chat: ChatMirror
-
-    var body: some View {
-        Group {
-            if let parent = chat.parts.card?.parent {
-                FamilyLine(parent: parent.card) { phone.press(parent.go) }
-                    .padding(.horizontal, Space.margin)
-                    .padding(.bottom, Space.s)
-            }
-        }
-    }
-}
-
-/// Isolated transcript feed host so streaming updates never re-evaluate
-/// ChatScreen.body, ChatComposer, or the toolbar.
-private struct ChatFeedHost: View {
-    @Environment(\.phone) private var phone
-    let chat: ChatMirror
-    let id: ChatId
-
-    private var agentCard: FleetCard? { chat.parts.agent.card }
-    private var host: String { chat.hostName ?? agentCard?.host ?? "" }
-    private var reach: Reach { agentCard?.hostReach ?? .online(.local) }
-    private var reachable: Bool { reach.online }
-
-    private var ended: String? {
-        guard case .failed(let detail)? = agentCard?.exitCause, !detail.isEmpty else { return nil }
-        return ChatWords.exited(.failed(detail))
+    private func updateScrollButtons() {
+        let feed = chat.feedStanding
+        newActivityButton.isHidden = !feed.newActivity
+        toNewestButton.isHidden = feed.newActivity || feed.following
+        scrollButtonHolder.isHidden = newActivityButton.isHidden && toNewestButton.isHidden
     }
 
-    var body: some View {
-        TranscriptList(
-            chat: chat, notices: notices, landings: landings, ended: ended,
-            openAgent: { agent in
-                if let go = chat.parts.feed.goTo.first(where: { $0.agent == agent })?.go {
-                    phone.press(go)
-                } else {
-                    phone.act(.card(id, .goTo(agent)))
+    // MARK: - Feed
+
+    private func makeAttachmentAccess() -> AttachmentAccess {
+        AttachmentAccess(
+            bytes: { [weak self] blob in self?.phone.blob(blob.hash) },
+            failed: { [weak self] blob in
+                guard let self else { return false }
+                return self.chat.parts.bytes.contains { entry in
+                    guard entry.key == blob.hash, case .failed = entry.status else { return false }
+                    return true
                 }
             },
-            openFile: { link in phone.act(.files(.agent(id), .open(link: link, aside: false))) },
-            links: WebLinks(
-                open: { url in phone.act(.feed(id, .link(url.absoluteString))) },
-                previewDevice: chat.parts.previews?.device,
-                openAsPreview: { url in phone.act(.previews(id, .asPreview(url: url.absoluteString))) }))
-            .environment(\.chatHost, host)
+            open: { [weak self] blob in
+                guard let self else { return }
+                self.phone.act(.feed(self.id, .open(blob)))
+            },
+            openRound: { [weak self] sent, text in
+                guard let self else { return }
+                self.phone.act(.review(self.id, .openRound(sent: sent, text: text)))
+                self.onOpenReviewRound(sent, text)
+            }
+        )
     }
 
-    private var landings: [FeedLanding] {
+    private func makeWebLinks() -> WebLinks {
+        WebLinks(
+            open: { [weak self] url in
+                guard let self else { return }
+                self.phone.act(.feed(self.id, .link(url.absoluteString)))
+            },
+            previewDevice: chat.parts.previews?.device,
+            openAsPreview: { [weak self] url in
+                guard let self else { return }
+                self.phone.act(.previews(self.id, .asPreview(url: url.absoluteString)))
+            }
+        )
+    }
+
+    private func makeCellEnvironment() -> CellEnvironment {
+        let env = AmuxEnvironment.current
+        return CellEnvironment(
+            design: design,
+            photographed: env.photographed,
+            reducesMotion: env.reducesMotion,
+            reducesTransparency: env.reducesTransparency,
+            contentSizeCategory: traitCollection.preferredContentSizeCategory,
+            codeHighlighting: CodeHighlighting.shared,
+            chatHost: host,
+            photographedAt: env.photographedAt
+        )
+    }
+
+    private func computeFeedInsets() -> UIEdgeInsets {
+        let topHeader = parentHeaderHolder.isHidden ? 0 : parentHeaderHolder.bounds.height
+        let top = view.safeAreaInsets.top + topHeader
+        let standingTop = standingContainer.frame.minY
+        let bottom: CGFloat = standingTop > 0
+            ? max(view.safeAreaInsets.bottom, view.bounds.height - standingTop)
+            : view.safeAreaInsets.bottom
+        return UIEdgeInsets(top: top, left: 0, bottom: bottom, right: 0)
+    }
+
+    private func updateFeed() {
+        let feed = chat.parts.feed
+        let activity = feed.activity.map(Activity.init)
+        let live = feed.live
+        let agents = feed.agents
+        let openedAgents: [[UInt8]: OpenedAgent] = agents.agents.isEmpty
+            ? [:] : Dictionary(uniqueKeysWithValues: agents.agents.map { ($0.agent.agent, $0) })
+        let groupStates: [String: GroupState] = agents.groups.isEmpty
+            ? [:] : Dictionary(uniqueKeysWithValues: agents.groups.map { ($0.first, $0.state) })
+        let attachmentRevision = chat.parts.bytes.count { $0.status == .ready }
+        let endedText: String? = if case .failed(let detail)? = agentCard?.exitCause, !detail.isEmpty {
+            ChatWords.exited(.failed(detail))
+        } else {
+            nil
+        }
+        let standing = (activity != nil && live == nil) || endedText != nil
+
+        feedCoordinator.view.links = makeWebLinks()
+        feedCoordinator.update(
+            chat: chat,
+            phone: phone,
+            attachments: makeAttachmentAccess(),
+            notices: buildNotices(),
+            landings: buildLandings(),
+            standing: standing,
+            environment: makeCellEnvironment(),
+            revision: chat.revision,
+            orderRevision: chat.orderRevision,
+            attachmentRevision: attachmentRevision,
+            toNewest: Int(feed.toNewest),
+            openedAgents: openedAgents,
+            groupStates: groupStates,
+            activity: activity,
+            live: live,
+            ended: endedText,
+            subagents: agents.live,
+            insets: computeFeedInsets()
+        )
+    }
+
+    private func buildLandings() -> [FeedLanding] {
         let underway = chat.composerStatic.underway
         guard !underway.isEmpty else { return [] }
         return underway
@@ -598,17 +785,20 @@ private struct ChatFeedHost: View {
             .enumerated()
             .map { index, item in
                 FeedLanding(
-                    id: "chat.landing.\(index)", text: item.prompt.text,
+                    id: "chat.landing.\(index)",
+                    text: item.prompt.text,
                     state: ChatWords.underway(item.prompt.underway, host: host))
             }
     }
 
-    private var notices: [FeedNotice] {
+    private func buildNotices() -> [FeedNotice] {
         let feed = chat.feedStanding
+        let landings = buildLandings()
         var notices: [FeedNotice] = []
         switch feed.older {
         case .loading:
-            notices.append(FeedNotice(id: "chat.paging", text: String(localized: "Loading older messages…"), value: "fetching"))
+            notices.append(FeedNotice(
+                id: "chat.paging", text: String(localized: "Loading older messages…"), value: "fetching"))
         case .unreachable:
             notices.append(FeedNotice(
                 id: "chat.paging", text: String(localized: "Can’t reach \(host) for older messages"),
@@ -628,7 +818,8 @@ private struct ChatFeedHost: View {
                     value: "shown"))
             } else if feed.nothingYet, chat.composerStatic.mode == .send, !feed.hasActivity, landings.isEmpty {
                 notices.append(FeedNotice(
-                    id: "chat.blank", text: String(localized: "Nothing here yet. Write to the agent below to start."),
+                    id: "chat.blank",
+                    text: String(localized: "Nothing here yet. Write to the agent below to start."),
                     value: "shown"))
             }
         }
@@ -655,144 +846,258 @@ private struct ChatFeedHost: View {
         case .online, .away, .offline(.plain): "plain"
         }
     }
-}
 
-/// A notice above the oldest row, as the list draws it.
-struct FeedNotice: Hashable, Sendable {
-    let id: String
-    let text: String
-    let value: String
-}
+    // MARK: - Standing Bottom Dock
 
-/// A prompt of this client's on its way, drawn at the feed's end as it
-/// will stand once the agent has it, with what keeps it under it.
-struct FeedLanding: Hashable, Sendable {
-    let id: String
-    let text: [ProsePart]
-    let state: String?
-}
-
-/// What stands at the bottom of a chat, one thing at a time: settings over
-/// the composer, the plus card, the head ask docked where the composer was,
-/// a card saying why the agent cannot take a message, or the composer with
-/// the dock above it. The draft outlives all of them.
-private struct ChatStanding: View {
-    @Environment(\.design) private var design
-    @Environment(\.phone) private var phone
-    @Environment(\.photographed) private var photographed
-    let chat: ChatMirror
-    let id: ChatId
-    let host: String
-    @Binding var plusOpen: Bool
-    let putDown: Int
-    /// The most height an ask card docked here may take; past it the card's
-    /// content scrolls under its pinned buttons.
-    let askRoom: CGFloat?
-    let onPickPhotos: @MainActor () -> Void
-    let onPickFiles: @MainActor () -> Void
-
-    @State private var handle = CoreComposerHandle()
-    @State private var focused = false
-
-    private var composer: AmuxAppCore.ComposerView { chat.composerStatic }
-    private var agentCard: FleetCard? { chat.parts.agent.card }
-    private var picking: Bool { chat.parts.card?.picking != nil }
     private var isNative: Bool {
-        if case .native = composer.mode { true } else { false }
+        if case .native = chat.composerStatic.mode { true } else { false }
     }
 
-    var body: some View {
-        standing
-            .onChange(of: putDown) { focused = false }
-            .onChange(of: picking) { _, now in
-                if now {
-                    plusOpen = false
-                    focused = false
-                }
-            }
+    private var placeholder: String {
+        let composer = chat.composerStatic
+        let working = if case .send = composer.button { false } else { true }
+        let limit = composer.limit.map { ChatWords.limitReached($0, now: Date()) }
+        return ChatWords.placeholder(
+            composer.mode, wait: composer.wait, host: host, working: working, limit: limit, device: .phone)
     }
 
-    @ViewBuilder
-    private var standing: some View {
-        VStack(spacing: 8) {
-            if agentCard?.closeHeld == true { heldClose }
-            if let notice = composer.notice {
-                noticeLine(
-                    ChatWords.notice(notice, agent: agentCard?.providerName),
-                    dismiss: composer.putAwayNotice)
-            }
-            if let opening = chat.feedStanding.opening, let failed = opening.failed {
-                noticeLine(String(localized: "It couldn’t be opened: \(failed)"), dismiss: opening.putAway)
-            }
-            if let notRead = chat.feedStanding.notRead {
-                noticeLine(Self.notReadWords(notRead), dismiss: nil)
-            }
-            if let notDone = chat.parts.card?.notDone, !isNative {
-                noticeLine(
-                    notDone.why.map(ChatWords.refusal) ?? ChatWords.notConfirmed,
-                    dismiss: notDone.putAway)
-            }
-            if let card = chat.parts.card, card.picking != nil {
-                settingsCard(card)
-            } else if plusOpen {
-                PlusCard(
-                    runsOn: chat.parts.card?.runsOn,
-                    onPickPhotos: {
-                        plusOpen = false
-                        focused = false
-                        onPickPhotos()
-                    },
-                    onPickFiles: {
-                        plusOpen = false
-                        focused = false
-                        onPickFiles()
-                    },
-                    openPermissions: {
-                        plusOpen = false
-                        focused = false
-                        if let open = chat.parts.card?.runsOn.openPermissions, open.ready != nil {
-                            phone.press(open)
-                        } else if let settings = chat.parts.card?.runsOn.settings {
-                            phone.press(settings)
-                        }
-                    })
-                composerStack
-            } else if let asks = chat.parts.asks, asks.card.state != .dismissed {
-                HeightCap(cap: askRoom) {
-                    AskCardView(chat: id, asks: asks, stop: composer.stop)
-                }
+    private func setPlusOpen(_ open: Bool) {
+        guard plusOpen != open else { return }
+        plusOpen = open
+        Motion.animateStandard {
+            self.updateStandingDock()
+            self.view.layoutIfNeeded()
+        }
+    }
+
+    private func updateStandingDock() {
+        let composer = chat.composerStatic
+
+        // Held close banner
+        for subview in heldCloseHolder.subviews { subview.removeFromSuperview() }
+        if agentCard?.closeHeld == true {
+            heldCloseHolder.isHidden = false
+            heldCloseHolder.addPinnedSubview(makeHeldCloseView())
+        } else {
+            heldCloseHolder.isHidden = true
+        }
+
+        // Inline error notices
+        for subview in noticesStack.arrangedSubviews {
+            noticesStack.removeArrangedSubview(subview)
+            subview.removeFromSuperview()
+        }
+        if let notice = composer.notice {
+            noticesStack.addArrangedSubview(makeNoticeLine(
+                ChatWords.notice(notice, agent: agentCard?.providerName),
+                dismiss: composer.putAwayNotice))
+        }
+        if let opening = chat.feedStanding.opening, let failed = opening.failed {
+            noticesStack.addArrangedSubview(makeNoticeLine(
+                String(localized: "It couldn’t be opened: \(failed)"), dismiss: opening.putAway))
+        }
+        if let notRead = chat.feedStanding.notRead {
+            noticesStack.addArrangedSubview(makeNoticeLine(Self.notReadWords(notRead), dismiss: nil))
+        }
+        if let notDone = chat.parts.card?.notDone, !isNative {
+            noticesStack.addArrangedSubview(makeNoticeLine(
+                notDone.why.map(ChatWords.refusal) ?? ChatWords.notConfirmed,
+                dismiss: notDone.putAway))
+        }
+        noticesStack.isHidden = noticesStack.arrangedSubviews.isEmpty
+
+        // Plus scrim & card
+        plusScrim.isHidden = !plusOpen
+        plusCardView.isHidden = !plusOpen
+        if plusOpen {
+            plusCardView.update(runsOn: chat.parts.card?.runsOn)
+        }
+
+        // Ask card vs composer
+        let asks = chat.parts.asks
+        let activeAsk = !plusOpen && asks != nil && asks?.card.state != .dismissed
+        let dismissedAsk = !plusOpen && asks != nil && asks?.card.state == .dismissed
+
+        if let asks, activeAsk || dismissedAsk {
+            askCardHolder.isHidden = false
+            let maxH = activeAsk ? computeAskMaxHeight() : nil
+            if let existing = askCardView {
+                existing.update(chat: id, asks: asks, stop: composer.stop, maxHeight: maxH)
             } else {
-                if let asks = chat.parts.asks {
-                    AskCardView(chat: id, asks: asks, stop: composer.stop)
-                }
-                composerStack
+                let card = AskCardUIView(
+                    chat: id, asks: asks, stop: composer.stop, phone: phone, maxHeight: maxH, design: design)
+                askCardView = card
+                askCardHolder.addPinnedSubview(card)
             }
+        } else {
+            askCardHolder.isHidden = true
+            askCardView?.removeFromSuperview()
+            askCardView = nil
         }
-        .padding(.horizontal, 12)
-        .padding(.bottom, 10)
-        .animation(photographed ? nil : Motion.standard, value: plusOpen)
-        .animation(photographed ? nil : Motion.standard, value: picking)
+
+        let showComposerSection = !activeAsk
+        if !showComposerSection, !composerSectionStack.isHidden {
+            // A hidden field keeps the keyboard, and what is typed would go
+            // into a draft nobody can see under the ask.
+            composerBoxView.resignFieldFocus()
+        }
+        composerSectionStack.isHidden = !showComposerSection
+        if showComposerSection {
+            updateComposerSection(composer: composer)
+        }
     }
 
-    private func noticeLine(_ text: String, dismiss: AmuxAppCore.Offer?) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text(text)
-                .designFont(.detail, design)
-                .foregroundStyle(design.removed.color)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .identified("chat.notice", label: text)
-            if let dismiss, dismiss.ready != nil {
-                Button { phone.press(dismiss) } label: {
-                    Icon(.x, size: 12)
-                        .foregroundStyle(design.inkMuted.color)
-                        .thumbTarget(x: 12, y: 12)
-                }
-                .buttonStyle(.amuxControl)
-                .accessibilityLabel("Dismiss")
-                .reclaimingThumbTarget(x: 12, y: 12)
+    private func updateComposerSection(composer: AmuxAppCore.ComposerView) {
+        // Sign-in foot card
+        if let signIn = composer.signIn, !isNative, composer.mode != .ended {
+            signInFootHolder.isHidden = false
+            let title = ChatWords.needsSignIn(signIn.providerName)
+            let detail = ChatWords.signInDetail(signIn, host: host)
+            if let existing = signInFootCard {
+                existing.update(kind: "sign-in", title: title, detail: detail)
+            } else {
+                let card = FootCardView(kind: "sign-in", title: title, detail: detail, design: design)
+                signInFootCard = card
+                signInFootHolder.addPinnedSubview(card)
             }
+        } else {
+            signInFootHolder.isHidden = true
+            signInFootCard?.removeFromSuperview()
+            signInFootCard = nil
         }
-        .padding(.horizontal, 6)
+
+        // Start unknown block
+        for subview in startBlockStack.arrangedSubviews {
+            startBlockStack.removeArrangedSubview(subview)
+            subview.removeFromSuperview()
+        }
+        if let start = chat.parts.start {
+            startBlockStack.isHidden = false
+            startBlockStack.addArrangedSubview(FootCardView(
+                kind: "start-unknown",
+                title: ChatWords.startUnknown,
+                detail: ChatWords.startUnknownDetail(host: host),
+                design: design))
+            if start.tryAgain.shown || start.takeBack.shown {
+                var buttons: [UIView] = []
+                if start.tryAgain.shown {
+                    let offer = start.tryAgain
+                    let btn = ActionButton(
+                        String(localized: "Try again"), kind: .primary, fill: true,
+                        identifier: "chat.start.retry", design: design
+                    ) { [weak self] in self?.phone.press(offer) }
+                    btn.setEnabled(offer.ready != nil)
+                    buttons.append(btn)
+                }
+                if start.takeBack.shown {
+                    let offer = start.takeBack
+                    let btn = ActionButton(
+                        String(localized: "Cancel"), kind: .outline, fill: true,
+                        identifier: "chat.start.cancel", design: design
+                    ) { [weak self] in self?.phone.press(offer) }
+                    btn.setEnabled(offer.ready != nil)
+                    buttons.append(btn)
+                }
+                startBlockStack.addArrangedSubview(ButtonPairView(buttons))
+            }
+        } else {
+            startBlockStack.isHidden = true
+        }
+
+        // Dock & slash rows
+        if plusOpen {
+            dockView.isHidden = true
+        } else {
+            dockView.update(composer: composer, host: host)
+        }
+        slashRowsView.update(commands: composer.commands)
+
+        // Native vs ended vs regular composer
+        if isNative {
+            nativeComposerView.isHidden = false
+            nativeComposerView.update(chat: chat)
+            endedWrapper.isHidden = true
+            composerBoxView.isHidden = true
+        } else if composer.mode == .ended {
+            nativeComposerView.isHidden = true
+            endedWrapper.isHidden = false
+            let endedText = ChatWords.endedForGood(provider: agentCard?.providerName ?? "")
+            endedLabel.text = endedText
+            endedLabel.accessibilityLabel = endedText
+            composerBoxView.isHidden = true
+        } else {
+            nativeComposerView.isHidden = true
+            endedWrapper.isHidden = true
+            composerBoxView.isHidden = false
+            composerBoxView.update(chat: chat, placeholder: placeholder, plusOpen: plusOpen)
+        }
+    }
+
+    private func computeAskMaxHeight() -> CGFloat? {
+        guard view.bounds.height > 0 else { return nil }
+        let topHeader = parentHeaderHolder.isHidden ? 0 : parentHeaderHolder.bounds.height
+        let topEdge = view.safeAreaInsets.top + topHeader
+        let bottomEdge = standingContainer.frame.maxY > 0
+            ? standingContainer.frame.maxY
+            : (view.bounds.height - view.safeAreaInsets.bottom - 10)
+        return max(0, bottomEdge - topEdge - Self.feedGlimpse)
+    }
+
+    private func updateAskMaxHeight() {
+        guard let askCardView, let asks = chat.parts.asks, asks.card.state != .dismissed else { return }
+        askCardView.update(chat: id, asks: asks, stop: chat.composerStatic.stop, maxHeight: computeAskMaxHeight())
+    }
+
+    private func makeHeldCloseView() -> UIView {
+        let text = String(localized: "Settle held · sends when \(host) is back")
+        let frosted = FrostedView(finish: .panel, cornerRadius: design.metrics.floatRadius, design: design)
+        let icon = AmuxIconView(.clock, size: 18, tint: design.inkMuted.uiColor)
+        let label = AmuxLabel(text, role: .detail, ink: design.ink, lines: 0, design: design)
+        label.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        var items: [UIView] = [icon, label]
+        if let cancel = chat.parts.agent.menu?.cancelSettle, cancel.shown {
+            let btn = ActionButton(
+                String(localized: "Cancel"), kind: .outline, fill: false,
+                identifier: "chat.settleHeld.cancel", design: design
+            ) { [weak self] in self?.phone.press(cancel) }
+            btn.setEnabled(cancel.ready != nil)
+            items.append(btn)
+        }
+        let row = HStackView(
+            spacing: 10, alignment: .center,
+            insets: UIEdgeInsets(top: 8, left: 14, bottom: 8, right: 14),
+            arrangedSubviews: items
+        )
+        frosted.contentView.addPinnedSubview(row)
+        frosted.setAmuxReport("chat.settleHeld", label: text)
+        return frosted
+    }
+
+    private func makeNoticeLine(_ text: String, dismiss: AmuxAppCore.Offer?) -> UIView {
+        let label = AmuxLabel(text, role: .detail, ink: design.removed, lines: 0, design: design)
+        label.isAccessibilityElement = true
+        label.accessibilityIdentifier = "chat.notice"
+        label.accessibilityLabel = text
+        label.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        var items: [UIView] = [label]
+        if let dismiss, dismiss.ready != nil {
+            let xIcon = AmuxIconView(.x, size: 12, tint: design.inkMuted.uiColor)
+            let btn = AmuxButton(
+                identifier: "chat.notice.dismiss",
+                label: String(localized: "Dismiss"),
+                style: .control,
+                design: design,
+                content: xIcon
+            )
+            btn.constrainSize(width: 24, height: 24)
+            btn.onTap = { [weak self] in self?.phone.press(dismiss) }
+            items.append(btn)
+        }
+        return HStackView(
+            spacing: 8, alignment: .firstBaseline,
+            insets: UIEdgeInsets(top: 0, left: 6, bottom: 0, right: 6),
+            arrangedSubviews: items
+        )
     }
 
     private static func notReadWords(_ notRead: NotRead) -> String {
@@ -804,223 +1109,387 @@ private struct ChatStanding: View {
         }
     }
 
-    private func settingsCard(_ card: CardView) -> some View {
-        let runsOn = card.runsOn
-        let settings = SettingsView(
-            models: runsOn.models.map(\.choice),
-            efforts: runsOn.efforts.map(\.choice),
-            permissions: runsOn.permissions.map(\.choice),
-            modes: runsOn.modes.map(\.choice),
-            changeable: Changeability(
-                model: runsOn.models.contains { $0.pick.ready != nil },
-                effort: runsOn.efforts.contains { $0.pick.ready != nil },
-                permission: runsOn.permissions.contains { $0.pick.ready != nil },
-                mode: runsOn.modes.contains { $0.pick.ready != nil }),
-            commands: [])
-        let provider = agentCard.map { ProviderLabel(provider: $0.provider, name: $0.providerName) }
-        return SettingsCard(
-            view: settings, provider: provider,
-            change: { phone.act(.card(id, .set($0))) },
-            close: { phone.press(card.stopPicking) })
+    // MARK: - Overview Drawer, Tab & Lean-in Lesson
+
+    private static func liveWork(_ live: AmuxAppCore.LiveWork?) -> AmuxWords.LiveWork? {
+        guard let live else { return nil }
+        return switch live {
+        case .waiting(let name, let count): .waiting(name: name, count: Int(count))
+        case .tasks(let done, let total): .tasks(done: Int(done), total: Int(total))
+        case .subagents(let count): .subagents(Int(count))
+        case .background(let count): .background(Int(count))
+        }
     }
 
-    /// A close that has not gone yet, with the way to take it back.
-    private var heldClose: some View {
-        HStack(spacing: 10) {
-            Icon(.clock, size: 18)
-                .foregroundStyle(design.inkMuted.color)
-            Text(String(localized: "Settle held · sends when \(host) is back"))
-                .designFont(.detail, design)
-                .foregroundStyle(design.ink.color)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            if let cancel = chat.parts.agent.menu?.cancelSettle, cancel.shown {
-                Button { phone.press(cancel) } label: {
-                    ActionLabel(String(localized: "Cancel"), kind: .outline)
-                }
-                .buttonStyle(.amuxControl)
-                .disabled(cancel.ready == nil)
-                .identified("chat.settleHeld.cancel", label: String(localized: "Cancel"))
-            }
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 8)
-        .frosted(RoundedRectangle(cornerRadius: design.metrics.floatRadius, style: .continuous))
-        .identified("chat.settleHeld", label: String(localized: "Settle held · sends when \(host) is back"))
+    private var cardWidth: CGFloat {
+        let wideText = traitCollection.preferredContentSizeCategory >= .extraExtraLarge
+        let screenW = view.bounds.width > 0 ? view.bounds.width : 390
+        return min(wideText ? 380 : 346, screenW - 2 * OverviewDrawerView.inset)
     }
 
-    @ViewBuilder
-    private var composerStack: some View {
-        // A sign-in problem stands above a composer that still sends:
-        // sending is how someone who signed in elsewhere tries again. A
-        // provider subagent takes no messages, so it has no notice.
-        if let signIn = composer.signIn, !isNative, composer.mode != .ended {
-            FootCard(
-                kind: "sign-in", title: ChatWords.needsSignIn(signIn.providerName),
-                detail: ChatWords.signInDetail(signIn, host: host))
+    private var travel: CGFloat { cardWidth + OverviewDrawerView.inset }
+
+    private func updateOverviewState() {
+        guard let card = chat.parts.card else {
+            overviewDrawer.isHidden = true
+            overviewDrawer.setCard(nil)
+            overviewCardView = nil
+            return
         }
-        if let start = chat.parts.start {
-            VStack(alignment: .leading, spacing: 10) {
-                FootCard(
-                    kind: "start-unknown", title: ChatWords.startUnknown,
-                    detail: ChatWords.startUnknownDetail(host: host))
-                if start.tryAgain.shown || start.takeBack.shown {
-                    ButtonPair {
-                        if start.tryAgain.shown {
-                            choiceButton(
-                                String(localized: "Try again"), kind: .primary, id: "chat.start.retry",
-                                enabled: start.tryAgain.ready != nil
-                            ) { phone.press(start.tryAgain) }
-                        }
-                        if start.takeBack.shown {
-                            choiceButton(
-                                String(localized: "Cancel"), kind: .outline, id: "chat.start.cancel",
-                                enabled: start.takeBack.ready != nil
-                            ) { phone.press(start.takeBack) }
-                        }
-                    }
-                }
-            }
-        }
-        if !plusOpen {
-            ChatDock(composer: composer, host: host)
-        }
-        if !composer.commands.isEmpty {
-            SlashRows(commands: composer.commands) { offer in
-                handle.finish()
-                phone.press(offer.pick)
-            }
-        }
-        if isNative {
-            NativeComposer(chat: chat)
-        } else if composer.mode == .ended {
-            // Its program cannot reopen the conversation: there is nowhere
-            // to type, only what says so.
-            let ended = ChatWords.endedForGood(provider: agentCard?.providerName ?? "")
-            Text(ended)
-                .designFont(.detail, design)
-                .foregroundStyle(design.inkMuted.color)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 14)
-                .identified("chat.ended", label: ended)
+        overviewDrawer.isHidden = false
+        let room = view.bounds.height > 0 ? view.bounds.height - view.safeAreaInsets.top - view.safeAreaInsets.bottom - 18 : nil
+        if let existing = overviewCardView {
+            existing.update(chat: chat, card: card, room: room)
         } else {
-            ComposerBox(
-                chat: chat, id: id, placeholder: placeholder, plusOpen: plusOpen,
-                togglePlus: {
-                    focused = false
-                    plusOpen.toggle()
-                },
-                openSettings: {
-                    focused = false
-                    plusOpen = false
-                    if let settings = chat.parts.card?.runsOn.settings {
-                        phone.press(settings)
-                    }
-                },
-                openReview: {
-                    focused = false
-                    if let review = chat.parts.card?.worksIn.review, review.ready != nil {
-                        phone.press(review)
-                    } else {
-                        phone.act(.review(id, .open(nil)))
-                    }
-                },
-                handle: handle, focused: $focused)
+            let made = OverviewCardView(
+                chat: chat, card: card, phone: phone, room: room,
+                close: { [weak self] in self?.closeOverview() },
+                design: design
+            )
+            overviewCardView = made
+            overviewDrawer.setCard(made)
+        }
+
+        let live = Self.liveWork(card.live)
+        if live != lastLiveWork {
+            let before = lastLiveWork
+            lastLiveWork = live
+            announceLiveWork(live, after: before)
+        }
+        syncOverviewDrawer(animated: false)
+    }
+
+    private func syncOverviewDrawer(animated: Bool, duration: TimeInterval = 0.3, damping: CGFloat = 0.92) {
+        guard let card = chat.parts.card else { return }
+        let live = Self.liveWork(card.live) ?? heldWork
+        let shown = reveal.shown(of: travel)
+        let standingH = standingContainer.bounds.height > 0 ? standingContainer.bounds.height + 10 : 70
+        let tabVisible = !plusOpen && !pickingSettings && (!reveal.open || reveal.dragged != nil)
+        overviewDrawer.update(
+            shown: shown,
+            whole: travel,
+            open: reveal.open,
+            cardWidth: cardWidth,
+            tabHeight: standingH + 8,
+            live: live,
+            tabVisible: tabVisible,
+            tabSlim: !tabSpeaks || reveal.dragged != nil,
+            animated: animated,
+            duration: duration,
+            damping: damping
+        )
+        syncNavigationPopGesture()
+    }
+
+    private func syncNavigationPopGesture() {
+        navigationController?.interactivePopGestureRecognizer?.isEnabled = !reveal.open
+    }
+
+    private func announceLiveWork(_ live: AmuxWords.LiveWork?, after before: AmuxWords.LiveWork?) {
+        guard let live else { return }
+        guard before == nil || (live.needsYou && before?.needsYou == false) else { return }
+        speakingTask?.cancel()
+        speakingTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            self.tabSpeaks = true
+            self.syncOverviewDrawer(animated: true)
+            let env = AmuxEnvironment.current
+            if !env.photographed, !env.reducesMotion, !UIAccessibility.isVoiceOverRunning,
+               !self.reveal.open, self.reveal.dragged == nil,
+               !self.plusOpen, !self.pickingSettings,
+               OverviewLesson(defaults: .standard).begins(in: self.id.agent)
+            {
+                try? await Task.sleep(for: .milliseconds(600))
+                await self.leanIn()
+            }
+            try? await Task.sleep(for: .seconds(4))
+            guard !Task.isCancelled, !AmuxEnvironment.current.photographed else { return }
+            self.tabSpeaks = false
+            self.syncOverviewDrawer(animated: true)
         }
     }
 
-    private var placeholder: String {
-        let working = if case .send = composer.button { false } else { true }
-        let limit = composer.limit.map { ChatWords.limitReached($0, now: Date()) }
-        return ChatWords.placeholder(
-            composer.mode, wait: composer.wait, host: host, working: working, limit: limit, device: .phone)
+    private func leanIn() async {
+        for (far, hold) in [(CGFloat(92), 620), (CGFloat(40), 320)] {
+            guard !Task.isCancelled, !reveal.open, reveal.dragged == nil else { return }
+            reveal.leaning = far
+            syncOverviewDrawer(animated: true, duration: 0.42, damping: 1.0)
+            try? await Task.sleep(for: .milliseconds(hold))
+            guard !Task.isCancelled, !reveal.open, reveal.dragged == nil else { return }
+            reveal.leaning = 0
+            syncOverviewDrawer(animated: true, duration: 0.5, damping: 0.78)
+            try? await Task.sleep(for: .milliseconds(700))
+        }
+    }
+
+    private func openOverview() {
+        dismissKeyboard()
+        hushTab()
+        slideOverview(open: true, tellCore: true)
+    }
+
+    private func closeOverview() {
+        slideOverview(open: false, tellCore: true)
+    }
+
+    private func slideOverview(open: Bool, tellCore: Bool) {
+        if open { OverviewLesson(defaults: .standard).learned() }
+        reveal = OverviewReveal(open: open)
+        updateHeaderBar()
+        syncOverviewDrawer(animated: true, duration: 0.3, damping: 0.92)
+        if tellCore, chat.parts.card?.open != open {
+            phone.act(.card(id, open ? .open : .close))
+        }
+    }
+
+    private func hushTab() {
+        speakingTask?.cancel()
+        tabSpeaks = false
+    }
+
+    private func dragOverview(by moved: CGFloat) {
+        if reveal.dragged == nil {
+            dismissKeyboard()
+            hushTab()
+            taken = overviewDrawer.liveShown
+            heldWork = Self.liveWork(chat.parts.card?.live)
+        }
+        reveal.dragged = taken + moved
+        reveal.leaning = 0
+        syncOverviewDrawer(animated: false)
+    }
+
+    private func settleOverview(after moved: CGFloat, velocity: CGFloat) {
+        heldWork = nil
+        slideOverview(
+            open: OverviewReveal.settles(
+                open: taken + moved, of: travel, wasOpen: reveal.open, velocity: velocity),
+            tellCore: true)
+    }
+
+    @objc private func handleEdgePan(_ recognizer: UIScreenEdgePanGestureRecognizer) {
+        let moved = -recognizer.translation(in: view).x
+        let velocity = -recognizer.velocity(in: view).x
+        switch recognizer.state {
+        case .began, .changed:
+            dragOverview(by: moved)
+        case .ended, .cancelled:
+            settleOverview(after: moved, velocity: velocity)
+        default:
+            break
+        }
+    }
+
+    public func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        if gestureRecognizer === edgePan {
+            return !reveal.open && chat.parts.card != nil
+        }
+        return true
+    }
+
+    // MARK: - Native Sheets & Dialogs
+
+    private func syncSettingsSheet() {
+        if pickingSettings {
+            guard settingsController == nil, presentedViewController == nil, view.window != nil else { return }
+            let sheet = SettingsCardController(chat: chat, id: id, phone: phone, design: design)
+            settingsController = sheet
+            present(sheet, animated: hasAppeared && !AmuxEnvironment.current.motionDisabled)
+        } else if let sheet = settingsController, !sheet.isBeingDismissed {
+            settingsController = nil
+            sheet.dismiss(animated: !AmuxEnvironment.current.motionDisabled)
+        }
+    }
+
+    private func syncDiscardDialog() {
+        let review = chat.parts.review
+        let discardQuestion: (comments: UInt32, confirm: AmuxAppCore.Offer, cancel: AmuxAppCore.Offer)? =
+            if review?.page == nil, case .discard(let comments, let confirm, let cancel)? = review?.question {
+                (comments, confirm, cancel)
+            } else {
+                nil
+            }
+        let shouldShow = discardQuestion != nil
+        if shouldShow, !lastDiscardShown, let question = discardQuestion,
+           presentedViewController == nil, view.window != nil
+        {
+            lastDiscardShown = true
+            let alert = UIAlertController(
+                title: ChatWords.discardDrafts(question.comments),
+                message: ChatWords.discardDraftsDetail,
+                preferredStyle: .actionSheet
+            )
+            let confirmAction = UIAlertAction(
+                title: String(localized: "Discard Drafts"),
+                style: .destructive
+            ) { [weak self] _ in
+                self?.lastDiscardShown = false
+                self?.phone.press(question.confirm)
+            }
+            confirmAction.accessibilityIdentifier = "chat.review.discard.confirm"
+            alert.addAction(confirmAction)
+            alert.addAction(UIAlertAction(
+                title: String(localized: "Cancel"),
+                style: .cancel
+            ) { [weak self] _ in
+                self?.lastDiscardShown = false
+                self?.phone.press(question.cancel)
+            })
+            discardAlert = alert
+            present(alert, animated: !AmuxEnvironment.current.motionDisabled)
+        } else if !shouldShow {
+            lastDiscardShown = false
+            if let alert = discardAlert, !alert.isBeingDismissed {
+                discardAlert = nil
+                alert.dismiss(animated: !AmuxEnvironment.current.motionDisabled)
+            }
+        }
+    }
+}
+
+// MARK: - Navigation Bar Title & Changes Controls
+
+private final class ChatTitleButton: AmuxView {
+    var onTap: (@MainActor () -> Void)?
+
+    private let button: AmuxButton
+    private let nameLabel: AmuxLabel
+    private let dashedIcon: AmuxIconView
+    private let placeLabel: AmuxLabel
+
+    override init(design: Design = .app, frame: CGRect = .zero) {
+        self.nameLabel = AmuxLabel("", role: .bodyEmphasis, ink: design.ink, lines: 1, design: design)
+        self.dashedIcon = AmuxIconView(.circleDashed, size: 12, fixed: true, tint: design.inkFaint.uiColor)
+        self.placeLabel = AmuxLabel("", role: .caption, ink: design.inkMuted, lines: 1, design: design)
+        self.button = AmuxButton(identifier: "chat.title", label: "", style: .control, design: design)
+        super.init(design: design, frame: frame)
+        translatesAutoresizingMaskIntoConstraints = false
+        maximumContentSizeCategory = .extraLarge
+
+        nameLabel.lineBreakMode = .byTruncatingTail
+        placeLabel.lineBreakMode = .byTruncatingTail
+        dashedIcon.isHidden = true
+
+        let chev = AmuxIconView(.chevronRight, size: 13, fixed: true, tint: design.inkFaint.uiColor)
+        let topRow = HStackView(spacing: 3, alignment: .center, arrangedSubviews: [nameLabel, chev])
+        let bottomRow = HStackView(spacing: Space.xs, alignment: .center, arrangedSubviews: [dashedIcon, placeLabel])
+        let stack = VStackView(spacing: 0, alignment: .leading, arrangedSubviews: [topRow, bottomRow])
+        stack.maximumContentSizeCategory = .extraLarge
+
+        button.setContent(stack, insets: UIEdgeInsets(top: 0, left: Space.s, bottom: 0, right: Space.s))
+        button.onTap = { [weak self] in self?.onTap?() }
+        addPinnedSubview(button)
+        widthAnchor.constraint(lessThanOrEqualToConstant: 220).isActive = true
+    }
+
+    func update(
+        agentName: String,
+        placeLine: String,
+        dashed: Bool,
+        headerValue: String,
+        overviewOpen: Bool
+    ) {
+        nameLabel.text = agentName
+        dashedIcon.isHidden = !dashed
+        placeLabel.text = placeLine
+        button.accessibilityLabel = "\(agentName), \(placeLine)"
+        button.accessibilityValue = agentName
+        button.accessibilityHint = overviewOpen
+            ? String(localized: "Back to the chat")
+            : String(localized: "Opens the overview")
+        button.setAmuxReport("chat.title", label: agentName, value: agentName)
+        placeLabel.setAmuxReport("chat.header", label: placeLine, value: headerValue)
+    }
+}
+
+private final class ChatChangesButton: AmuxView {
+    var onTap: (@MainActor () -> Void)?
+
+    private let button: AmuxButton
+    private let addedLabel: AmuxLabel
+    private let removedLabel: AmuxLabel
+
+    override init(design: Design = .app, frame: CGRect = .zero) {
+        self.addedLabel = AmuxLabel("", role: .caption, ink: design.added, monospacedDigits: true, lines: 1, design: design)
+        self.removedLabel = AmuxLabel("", role: .caption, ink: design.removed, monospacedDigits: true, lines: 1, design: design)
+        self.button = AmuxButton(identifier: "chat.changes", label: "", style: .control, design: design)
+        super.init(design: design, frame: frame)
+        translatesAutoresizingMaskIntoConstraints = false
+        maximumContentSizeCategory = .extraLarge
+
+        addedLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
+        removedLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
+        let row = HStackView(
+            spacing: Space.xs,
+            alignment: .center,
+            insets: UIEdgeInsets(top: 0, left: Space.s, bottom: 0, right: Space.xs),
+            arrangedSubviews: [addedLabel, removedLabel]
+        )
+        button.setContent(row)
+        button.accessibilityHint = String(localized: "Opens the review")
+        button.onTap = { [weak self] in self?.onTap?() }
+        addPinnedSubview(button)
+        heightAnchor.constraint(equalToConstant: 36).isActive = true
+    }
+
+    func update(changes: ChangeTotals) {
+        let added = "+\(changes.added)"
+        let removed = "\u{2212}\(changes.removed)"
+        addedLabel.text = added
+        removedLabel.text = removed
+        button.accessibilityLabel = ChatWords.changes(
+            files: Int(changes.files), added: changes.added, removed: changes.removed)
+        button.setAmuxReport("chat.changes", label: "\(added) \(removed)")
     }
 }
 
 /// Who started this agent, one tap from its own chat, with a mark when it
-/// needs the person. The agents this one started dock above the composer.
-private struct FamilyLine: View {
-    @Environment(\.design) private var design
-    let parent: FleetCard
-    let open: () -> Void
+/// needs the person.
+private final class FamilyLineView: AmuxView {
+    private var openAction: @MainActor () -> Void
+    private let button: AmuxButton
+    private let dotView: NeedsYouDotView
+    private let arrowIcon: AmuxIconView
+    private let label: AmuxLabel
 
-    var body: some View {
-        HStack(spacing: 0) {
-            Button(action: open) {
-                HStack(spacing: 5) {
-                    if parent.familyAttention == .needsYou || parent.attention == .needsYou {
-                        NeedsYouDot()
-                    } else {
-                        Icon(.arrowUpLeft, size: 13)
-                            .foregroundStyle(design.inkFaint.color)
-                    }
-                    Text("From \(parent.name)")
-                        .designFont(.caption, design)
-                        .foregroundStyle(design.ink.color)
-                        .lineLimit(1)
-                }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 6)
-                .frosted(Capsule(), as: .glass)
-            }
-            .buttonStyle(.amuxControl)
-            .identified(
-                "chat.family.\(parent.name)", label: String(localized: "From \(parent.name)"),
-                value: parent.attention == .needsYou ? "needs-you" : nil)
-            Spacer(minLength: 0)
-        }
-        .identified("chat.family", value: "parent")
-    }
-}
-
-/// Lays its one subview out at its own height, never taller than `cap`.
-/// A frame with a maximum height grows to that maximum when it is offered
-/// more and centres what it holds, so a short docked card would float above
-/// the bottom with the feed pushed up behind it; this offers the subview at
-/// most `cap` and takes only the height it asks for.
-struct HeightCap: Layout {
-    let cap: CGFloat?
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        guard let subview = subviews.first else { return .zero }
-        return subview.sizeThatFits(capped(proposal))
+    init(parent: FleetCard, design: Design = .app, open: @escaping @MainActor () -> Void) {
+        self.openAction = open
+        self.dotView = NeedsYouDotView(design: design)
+        self.arrowIcon = AmuxIconView(.arrowUpLeft, size: 13, tint: design.inkFaint.uiColor)
+        self.label = AmuxLabel("", role: .caption, ink: design.ink, lines: 1, design: design)
+        let glass = FrostedView(finish: .glass, capsule: true, design: design)
+        let inner = HStackView(
+            spacing: 5,
+            alignment: .center,
+            insets: UIEdgeInsets(top: 6, left: 10, bottom: 6, right: 10),
+            arrangedSubviews: [dotView, arrowIcon, label]
+        )
+        glass.contentView.addPinnedSubview(inner)
+        self.button = AmuxButton(
+            identifier: "chat.family.\(parent.name)",
+            label: String(localized: "From \(parent.name)"),
+            style: .control,
+            design: design,
+            content: glass
+        )
+        super.init(design: design)
+        translatesAutoresizingMaskIntoConstraints = false
+        button.onTap = { [weak self] in self?.openAction() }
+        let row = HStackView(spacing: 0, alignment: .center, arrangedSubviews: [button, UIView()])
+        addPinnedSubview(row)
+        setAmuxReport("chat.family", value: "parent")
+        update(parent: parent, open: open)
     }
 
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
-    }
-
-    private func capped(_ proposal: ProposedViewSize) -> ProposedViewSize {
-        guard let cap else { return proposal }
-        return ProposedViewSize(width: proposal.width, height: min(proposal.height ?? cap, cap))
-    }
-}
-
-/// Lays its one subview out at its own width, never wider than `cap`.
-/// The system's bar asks an item how wide it would like to be without
-/// offering a width, and a frame with a maximum width passes that question
-/// straight to what it holds, so a pill capped by a frame still reported
-/// the full width of its longest line.
-struct WidthCap: Layout {
-    let cap: CGFloat
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        guard let subview = subviews.first else { return .zero }
-        let wanted = proposal.width ?? subview.sizeThatFits(.unspecified).width
-        return subview.sizeThatFits(ProposedViewSize(width: min(wanted, cap), height: proposal.height))
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
-    }
-}
-
-/// `WidthCap` as a modifier.
-struct Capped: ViewModifier {
-    let width: CGFloat
-
-    func body(content: Content) -> some View {
-        WidthCap(cap: width) { content }
+    func update(parent: FleetCard, open: @escaping @MainActor () -> Void) {
+        openAction = open
+        let needsYou = parent.familyAttention == .needsYou || parent.attention == .needsYou
+        dotView.isHidden = !needsYou
+        arrowIcon.isHidden = needsYou
+        let text = String(localized: "From \(parent.name)")
+        label.text = text
+        button.accessibilityIdentifier = "chat.family.\(parent.name)"
+        button.accessibilityLabel = text
+        button.accessibilityValue = parent.attention == .needsYou ? "needs-you" : nil
     }
 }

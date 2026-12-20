@@ -32,6 +32,12 @@ struct ChatColumn: Equatable {
         x = showsCard ? min(centred, room - taken - width) : centred
     }
 
+    init(x: CGFloat, width: CGFloat, showsCard: Bool) {
+        self.x = x
+        self.width = width
+        self.showsCard = showsCard
+    }
+
     /// How far the column's middle is from the room's.
     func shift(in room: CGFloat) -> CGFloat { x + width / 2 - room / 2 }
 }

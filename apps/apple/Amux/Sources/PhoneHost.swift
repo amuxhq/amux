@@ -9,7 +9,6 @@ import AmuxValues
 import Foundation
 import MetricKit
 import Observation
-import SwiftUI
 import UIKit
 import UserNotifications
 import os
@@ -272,9 +271,7 @@ final class PhoneHost {
         }
     }
 
-    func setScenePhase(_ scenePhase: ScenePhase) {
-        let isForeground = scenePhase != .background
-        let isActive = scenePhase == .active
+    func setSceneState(foreground isForeground: Bool, active isActive: Bool) {
         phone?.host(.active(isActive))
         phone?.host(.foreground(isForeground))
         if isForeground != foreground {

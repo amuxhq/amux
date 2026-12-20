@@ -1,6 +1,5 @@
 import AmuxValues
 import AppKit
-import SwiftUI
 import XCTest
 @testable import AmuxMacScreens
 
@@ -27,26 +26,27 @@ final class SyntaxContrast: XCTestCase {
                 }
                 return resolved
             }
-            let inset = colour(NSColor(Palette.inset))
+            let inset = colour(Palette.nsInset)
             // A kind given no colour takes the text's own, the label colour.
-            let inks = kinds.map { kind in ("\(kind)", colour(NSColor(Palette.syntax(kind) ?? .primary))) }
+            let inks = kinds.map { kind in ("\(kind)", colour(Palette.nsSyntax(kind) ?? .labelColor)) }
                 + [("plain", colour(.labelColor))]
             CodeContrast.assertEveryInkReads(
                 inks,
                 on: [
                     ("the inset", inset),
-                    ("an added line", colour(NSColor(Palette.added)).opacity(PatchText.wash).over(inset)),
-                    ("a removed line", colour(NSColor(Palette.removed)).opacity(PatchText.wash).over(inset)),
+                    ("an added line", colour(Palette.nsAdded).opacity(PatchText.wash).over(inset)),
+                    ("a removed line", colour(Palette.nsRemoved).opacity(PatchText.wash).over(inset)),
                 ],
                 in: name)
         }
     }
 
     /// Names take the text's own ink, and a diff fence a change's colours.
+    @MainActor
     func testNamesTakeTheInkAndADiffFenceAChangesColours() {
-        XCTAssertNil(Palette.syntax(.plain))
-        XCTAssertNil(Palette.syntax(.variable))
-        XCTAssertEqual(Palette.syntax(.inserted), Palette.added)
-        XCTAssertEqual(Palette.syntax(.deleted), Palette.removed)
+        XCTAssertNil(Palette.nsSyntax(.plain))
+        XCTAssertNil(Palette.nsSyntax(.variable))
+        XCTAssertEqual(Palette.nsSyntax(.inserted), Palette.nsAdded)
+        XCTAssertEqual(Palette.nsSyntax(.deleted), Palette.nsRemoved)
     }
 }

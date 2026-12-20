@@ -2,106 +2,226 @@ import AmuxAppCore
 import AmuxMirror
 import AmuxValues
 import AmuxWords
-import SwiftUI
+import AppKit
 
 /// The provider accounts beside the middle, while Usage is in front: the
 /// whole of what was used, then each account, those signed in to first.
-public struct UsageSidebarPart: View {
-    let mirror: DeskMirror
-    @Environment(\.desk) private var desk
+public final class UsageSidebarPartView: MacView {
+    private let mirror: DeskMirror
+    private let desk: DeskDoing
 
-    public init(mirror: DeskMirror) {
+    private let rootStack = MacVStackView(spacing: 0, alignment: .leading)
+    private let topBar: MacWindowBar
+    private let scrollView = NSScrollView()
+    private let documentView = MacView()
+    private let listStack = MacVStackView(spacing: 2, alignment: .leading)
+
+    public init(mirror: DeskMirror, desk: DeskDoing) {
         self.mirror = mirror
+        self.desk = desk
+
+        let title = MacLabel("Usage", size: .row, weight: .medium, color: Palette.nsTextSecondary, lines: 1)
+        let spacer = NSView()
+        spacer.translatesAutoresizingMaskIntoConstraints = false
+        spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        self.topBar = MacWindowBar(leading: 14, rule: false, arrangedSubviews: [title, spacer])
+
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+        setupViews()
     }
 
-    public var body: some View {
-        VStack(spacing: 0) {
-            WindowBar(leading: 14, rule: false) {
-                Text("Usage").font(.ui(.row, weight: .medium)).foregroundStyle(Palette.textSecondary)
-                Spacer()
-            }
-            if let page = mirror.shared.pages.usage {
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 2) {
-                        UsageRow(selected: page.open == nil, mark: overviewMark, words: overviewWords)
-                            .onTapGesture { if let open = page.open { desk.press(open.close) } }
-                            .accessibilityAddTraits(page.open == nil ? [.isButton, .isSelected] : .isButton)
-                            .padding(.top, 6)
-                        section("Accounts", page.accounts.filter(\.account.signedIn), open: page.open)
-                        // One nothing is signed in to now, kept for what was
-                        // used on it.
-                        section("Signed out", page.accounts.filter { !$0.account.signedIn }, open: page.open)
-                    }
-                    .padding(.horizontal, 8)
-                    .padding(.bottom, 8)
-                }
-            } else {
-                Spacer()
-            }
+    private func setupViews() {
+        scrollView.translatesAutoresizingMaskIntoConstraints = false
+        scrollView.drawsBackground = false
+        scrollView.borderType = .noBorder
+        scrollView.hasVerticalScroller = true
+        scrollView.hasHorizontalScroller = false
+        scrollView.autohidesScrollers = true
+        scrollView.scrollerStyle = .overlay
+        scrollView.setContentHuggingPriority(.defaultLow, for: .vertical)
+        scrollView.setContentCompressionResistancePriority(.defaultLow, for: .vertical)
+
+        documentView.translatesAutoresizingMaskIntoConstraints = false
+        listStack.edgeInsets = NSEdgeInsets(top: 0, left: 8, bottom: 8, right: 8)
+        documentView.addPinnedSubview(listStack)
+        scrollView.documentView = documentView
+
+        let clip = scrollView.contentView
+        NSLayoutConstraint.activate([
+            documentView.topAnchor.constraint(equalTo: clip.topAnchor),
+            documentView.leadingAnchor.constraint(equalTo: clip.leadingAnchor),
+            documentView.trailingAnchor.constraint(equalTo: clip.trailingAnchor),
+            documentView.widthAnchor.constraint(equalTo: clip.widthAnchor),
+        ])
+
+        rootStack.addArrangedSubview(topBar)
+        rootStack.addArrangedSubview(scrollView)
+        topBar.widthAnchor.constraint(equalTo: rootStack.widthAnchor).isActive = true
+        scrollView.widthAnchor.constraint(equalTo: rootStack.widthAnchor).isActive = true
+        addPinnedSubview(rootStack)
+    }
+
+    public override func updateProperties() {
+        for sub in listStack.arrangedSubviews {
+            listStack.removeArrangedSubview(sub)
+            sub.removeFromSuperview()
+        }
+
+        guard let page = mirror.shared.pages.usage else {
+            scrollView.isHidden = true
+            return
+        }
+        scrollView.isHidden = false
+
+        // Overview row
+        let overviewMark = MacIconView(.usage, size: 17, tint: Palette.nsTextSecondary, optical: false)
+        let overviewWords = MacLabel("Overview", size: .row, weight: .medium, color: Palette.nsText, lines: 1)
+        let overviewRow = UsageRowView(
+            selected: page.open == nil,
+            mark: overviewMark,
+            words: overviewWords,
+            accessibilityLabel: "Overview"
+        )
+        overviewRow.onSelect = { [desk] in
+            if let open = page.open { desk.press(open.close) }
+        }
+        let overviewWrap = NSView()
+        overviewWrap.translatesAutoresizingMaskIntoConstraints = false
+        overviewWrap.addPinnedSubview(overviewRow, insets: NSEdgeInsets(top: 6, left: 0, bottom: 0, right: 0))
+        listStack.addArrangedSubview(overviewWrap)
+        overviewWrap.widthAnchor.constraint(equalTo: listStack.widthAnchor, constant: -16).isActive = true
+
+        addSection("Accounts", page.accounts.filter(\.account.signedIn), open: page.open)
+        addSection("Signed out", page.accounts.filter { !$0.account.signedIn }, open: page.open)
+    }
+
+    private func addSection(_ title: String, _ lines: [AmuxAppCore.AccountLine], open: AccountPage?) {
+        guard !lines.isEmpty else { return }
+        let heading = MacSectionTitle(title)
+        listStack.addArrangedSubview(heading)
+        heading.widthAnchor.constraint(equalTo: listStack.widthAnchor, constant: -16).isActive = true
+
+        for line in lines {
+            let account = line.account
+            let selected = open?.account.key == account.key
+            let tile = ProviderTileView(provider: account.provider, name: account.providerName)
+            let words = makeAccountWords(account)
+            let leftText = account.tightestLimit.map { UsageWords.left($0) }
+            let a11y = [account.providerName, leftText, UsageWords.detail(account)]
+                .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ")
+            let row = UsageRowView(selected: selected, mark: tile, words: words, accessibilityLabel: a11y)
+            row.onSelect = { [desk] in desk.press(line.open) }
+            listStack.addArrangedSubview(row)
+            row.widthAnchor.constraint(equalTo: listStack.widthAnchor, constant: -16).isActive = true
         }
     }
 
-    private func words(_ account: UsageAccount) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            HStack(spacing: 6) {
-                Text(account.providerName).font(.ui(.row, weight: .medium)).foregroundStyle(Palette.text)
-                Spacer(minLength: 4)
-                if let tightest = account.tightestLimit {
-                    Text(UsageWords.left(tightest))
-                        .font(.ui(.meta)).monospacedDigit()
-                        .foregroundStyle(Palette.limit(tightest.standing, ink: Palette.textSecondary))
-                }
-            }
-            .frame(height: 20)
-            Text(UsageWords.detail(account))
-                .font(.ui(.meta)).foregroundStyle(Palette.textSecondary)
-                .lineLimit(1).truncationMode(.middle)
-                .frame(height: 16)
+    private func makeAccountWords(_ account: UsageAccount) -> NSView {
+        let nameLabel = MacLabel(account.providerName, size: .row, weight: .medium, color: Palette.nsText, lines: 1)
+        nameLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+
+        let topSpacer = NSView()
+        topSpacer.translatesAutoresizingMaskIntoConstraints = false
+        topSpacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        topSpacer.widthAnchor.constraint(greaterThanOrEqualToConstant: 4).isActive = true
+
+        var topViews: [NSView] = [nameLabel, topSpacer]
+        if let tightest = account.tightestLimit {
+            let leftLabel = MacLabel(
+                UsageWords.left(tightest),
+                size: .meta,
+                digits: true,
+                color: Palette.nsLimit(tightest.standing, ink: Palette.nsTextSecondary),
+                lines: 1
+            )
+            leftLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
+            topViews.append(leftLabel)
         }
-    }
+        let topRow = MacHStackView(spacing: 6, alignment: .centerY, arrangedSubviews: topViews)
+        topRow.constrainSize(height: 20)
 
-    private var overviewMark: some View {
-        Icon(.usage, size: 17, optical: false).foregroundStyle(Palette.textSecondary)
-    }
+        let detailLabel = MacLabel(
+            UsageWords.detail(account),
+            size: .meta,
+            color: Palette.nsTextSecondary,
+            lines: 1,
+            lineBreakMode: .byTruncatingMiddle
+        )
+        detailLabel.constrainSize(height: 16)
+        detailLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
-    private var overviewWords: some View {
-        Text("Overview").font(.ui(.row, weight: .medium)).foregroundStyle(Palette.text)
-    }
-
-    @ViewBuilder private func section(_ title: String, _ lines: [AmuxAppCore.AccountLine], open: AccountPage?) -> some View {
-        if !lines.isEmpty {
-            SectionTitle(text: title)
-            ForEach(lines, id: \.account.key) { line in
-                let account = line.account
-                let selected = open?.account.key == account.key
-                UsageRow(
-                    selected: selected, mark: ProviderTile(provider: account.provider, name: account.providerName),
-                    words: words(account))
-                .onTapGesture { desk.press(line.open) }
-                .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
-                .accessibilityAction { desk.press(line.open) }
-            }
-        }
+        let stack = MacVStackView(spacing: 2, alignment: .leading, arrangedSubviews: [topRow, detailLabel])
+        topRow.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+        detailLabel.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+        return stack
     }
 }
 
 /// What the accounts have left and what the agents used, in the middle.
-public struct UsagePart: View {
-    let mirror: DeskMirror
+public final class UsagePartView: MacView {
+    private let mirror: DeskMirror
+    private let desk: DeskDoing
 
-    public init(mirror: DeskMirror) {
+    private let loadingSpinner = NSProgressIndicator()
+    private var paneView: UsagePaneView?
+    private var clockTimer: Timer?
+
+    public init(mirror: DeskMirror, desk: DeskDoing) {
         self.mirror = mirror
+        self.desk = desk
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+
+        loadingSpinner.translatesAutoresizingMaskIntoConstraints = false
+        loadingSpinner.style = .spinning
+        loadingSpinner.controlSize = .small
+        loadingSpinner.isDisplayedWhenStopped = false
+        addSubview(loadingSpinner)
+        loadingSpinner.center(in: self)
     }
 
-    public var body: some View {
-        if let page = mirror.shared.pages.usage {
-            if page.loading {
-                ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                TimelineView(.everyMinute) { time in UsagePane(page: page, now: time.date) }
+    isolated deinit {
+        clockTimer?.invalidate()
+        clockTimer = nil
+    }
+
+    public override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window != nil {
+            clockTimer?.invalidate()
+            clockTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
+                MainActor.assumeIsolated { self?.setNeedsUpdateProperties() }
             }
         } else {
-            Color.clear
+            clockTimer?.invalidate()
+            clockTimer = nil
+        }
+    }
+
+    public override func updateProperties() {
+        guard let page = mirror.shared.pages.usage else {
+            loadingSpinner.stopAnimation(nil)
+            paneView?.removeFromSuperview()
+            paneView = nil
+            return
+        }
+
+        if page.loading {
+            paneView?.isHidden = true
+            loadingSpinner.startAnimation(nil)
+            return
+        }
+
+        loadingSpinner.stopAnimation(nil)
+        let now = Date()
+        if let paneView {
+            paneView.isHidden = false
+            paneView.update(page: page, now: now)
+        } else {
+            let pane = UsagePaneView(page: page, now: now, desk: desk)
+            addPinnedSubview(pane)
+            paneView = pane
         }
     }
 }

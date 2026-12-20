@@ -8,7 +8,6 @@ import AmuxWords
 import Foundation
 import Network
 import Observation
-import SwiftUI
 import UIKit
 import WebKit
 
@@ -408,75 +407,313 @@ private enum PhonePageScripts {
         forMainFrameOnly: false)
 }
 
-private struct HostedWebView: UIViewRepresentable {
-    let webView: WKWebView?
+/// One of a chat's pages (a live preview or an `.html` file), drawn natively
+/// in UIKit with direct `WKWebView` embedding.
+@MainActor
+final class CorePageController: AmuxViewController, UITextFieldDelegate {
+    private let chat: ChatMirror
+    private let chatId: ChatId
+    private let pageId: UInt64
+    private let phone: PhoneDoing
 
-    func makeUIView(context: Context) -> UIView {
-        let host = UIView()
-        host.backgroundColor = .clear
-        attach(webView, to: host)
-        return host
+    private let ground = GroundView()
+    private let mainStack = VStackView(spacing: 0, alignment: .fill)
+    private let placeholderView = PagePlaceholderView(
+        .waiting(String(localized: "Opening page")), identifier: "browser")
+
+    // Address bar
+    private let addressWrapper = UIView()
+    private let addressPill = UIView()
+    private let globeIcon = AmuxIconView(.globe, size: 15, tint: Design.app.inkFaint.uiColor)
+    private let addressField = UITextField()
+    private let labelBadge = AmuxLabel(role: .caption, ink: Design.app.inkFaint, lines: 1)
+
+    // Progress bar
+    private let progressContainer = UIView()
+    private let progressHairline = HairlineView()
+    private let progressFill = UIView()
+    private var progressWidthConstraint: NSLayoutConstraint?
+
+    // Banners
+    private let reloadedBanner = UIView()
+    private let reloadedLabel = AmuxLabel(role: .caption, ink: Design.app.ink, lines: 0)
+    private var reloadedDismiss: AmuxAppCore.Offer = .hidden
+
+    private let noticeBanner = UIView()
+    private let noticeTextView = UITextView()
+    private var noticeDismiss: AmuxAppCore.Offer = .hidden
+
+    // Content area (WKWebView + failure overlay)
+    private let contentArea = UIView()
+    private let webHost = UIView()
+    private let failureView = UIView()
+    private let failureIcon = AmuxIconView(.triangleAlert, size: 30, tint: Design.app.inkFaint.uiColor)
+    private let failureTitle = AmuxLabel(role: .sectionTitle, ink: Design.app.ink, alignment: .center)
+    private let failureDetail = AmuxLabel(role: .detail, ink: Design.app.inkMuted, alignment: .center)
+    private var failureRetryButton: ActionButton!
+
+    // Nav bar buttons
+    private var reloadBarItem: UIBarButtonItem!
+    private var moreButton: AmuxMenuButton!
+
+    private var currentReloadOffer: AmuxAppCore.Offer = .hidden
+    private var currentAddress = ""
+    private weak var mountedWebView: WKWebView?
+
+    init(chat: ChatMirror, id: ChatId, pageId: UInt64, phone: PhoneDoing) {
+        self.chat = chat
+        self.chatId = id
+        self.pageId = pageId
+        self.phone = phone
+        super.init(design: .app)
     }
 
-    func updateUIView(_ host: UIView, context: Context) {
-        attach(webView, to: host)
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        navigationItem.largeTitleDisplayMode = .never
+        setupChrome()
+        setupNavButtons()
+        setNeedsUpdateProperties()
     }
 
-    private func attach(_ webView: WKWebView?, to host: UIView) {
-        if let webView, webView.superview === host { return }
-        host.subviews.forEach { $0.removeFromSuperview() }
-        guard let webView else { return }
-        webView.translatesAutoresizingMaskIntoConstraints = false
-        host.addSubview(webView)
+    private func setupNavButtons() {
+        reloadBarItem = makeNavIconButton(
+            icon: .refreshCw, size: 22, identifier: "browser.reload",
+            label: String(localized: "Reload")
+        ) { [weak self] in
+            guard let self else { return }
+            self.phone.press(self.currentReloadOffer)
+        }
+        moreButton = AmuxMenuButton(
+            identifier: "browser.more",
+            label: String(localized: "More")
+        )
+        moreButton.setImage(
+            AmuxIcon.ellipsis.uiImage(size: 22).withRenderingMode(.alwaysTemplate),
+            for: .normal)
+        moreButton.tintColor = design.ink.uiColor
+        moreButton.constrainSize(width: 44, height: 44)
+        navigationItem.rightBarButtonItems = [
+            UIBarButtonItem(customView: moreButton),
+            reloadBarItem,
+        ]
+    }
+
+    private func setupChrome() {
+        view.addPinnedSubview(ground)
+        view.addSubview(mainStack)
         NSLayoutConstraint.activate([
-            webView.leadingAnchor.constraint(equalTo: host.leadingAnchor),
-            webView.trailingAnchor.constraint(equalTo: host.trailingAnchor),
-            webView.topAnchor.constraint(equalTo: host.topAnchor),
-            webView.bottomAnchor.constraint(equalTo: host.bottomAnchor),
+            mainStack.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
+            mainStack.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            mainStack.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            mainStack.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+        ])
+
+        // Address bar
+        addressWrapper.translatesAutoresizingMaskIntoConstraints = false
+        addressPill.translatesAutoresizingMaskIntoConstraints = false
+        addressPill.backgroundColor = design.sunken.uiColor
+        addressPill.layer.cornerRadius = design.metrics.controlRadius
+        addressPill.layer.cornerCurve = .continuous
+        addressWrapper.addSubview(addressPill)
+        addressPill.pin(
+            to: addressWrapper,
+            insets: UIEdgeInsets(
+                top: Space.s, left: design.metrics.gutter,
+                bottom: Space.s, right: design.metrics.gutter))
+        addressPill.heightAnchor.constraint(greaterThanOrEqualToConstant: 40).isActive = true
+
+        addressField.translatesAutoresizingMaskIntoConstraints = false
+        addressField.placeholder = String(localized: "Port or address")
+        addressField.font = design.uiFont(.body, traits: traitCollection)
+        addressField.textColor = design.ink.uiColor
+        addressField.keyboardType = .URL
+        addressField.autocapitalizationType = .none
+        addressField.autocorrectionType = .no
+        addressField.returnKeyType = .go
+        addressField.delegate = self
+        addressField.accessibilityIdentifier = "browser.address"
+        addressField.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        addressField.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+
+        labelBadge.setContentHuggingPriority(.required, for: .horizontal)
+        labelBadge.setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
+
+        let addressRow = HStackView(spacing: Space.s, alignment: .center)
+        addressRow.addArrangedSubview(globeIcon)
+        addressRow.addArrangedSubview(addressField)
+        addressRow.addArrangedSubview(labelBadge)
+        addressPill.addSubview(addressRow)
+        addressRow.pin(
+            to: addressPill,
+            insets: UIEdgeInsets(top: 6, left: Space.m, bottom: 6, right: Space.m))
+        mainStack.addArrangedSubview(addressWrapper)
+
+        // Progress bar
+        progressContainer.translatesAutoresizingMaskIntoConstraints = false
+        progressContainer.heightAnchor.constraint(equalToConstant: 2).isActive = true
+        progressContainer.addSubview(progressHairline)
+        NSLayoutConstraint.activate([
+            progressHairline.topAnchor.constraint(equalTo: progressContainer.topAnchor),
+            progressHairline.leadingAnchor.constraint(equalTo: progressContainer.leadingAnchor),
+            progressHairline.trailingAnchor.constraint(equalTo: progressContainer.trailingAnchor),
+        ])
+        progressFill.translatesAutoresizingMaskIntoConstraints = false
+        progressFill.backgroundColor = design.accent.uiColor
+        progressFill.isHidden = true
+        progressContainer.addSubview(progressFill)
+        let widthConstraint = progressFill.widthAnchor.constraint(equalToConstant: 0)
+        progressWidthConstraint = widthConstraint
+        NSLayoutConstraint.activate([
+            progressFill.topAnchor.constraint(equalTo: progressContainer.topAnchor),
+            progressFill.leadingAnchor.constraint(equalTo: progressContainer.leadingAnchor),
+            progressFill.heightAnchor.constraint(equalToConstant: 2),
+            widthConstraint,
+        ])
+        mainStack.addArrangedSubview(progressContainer)
+
+        // Reloaded banner
+        configureBanner(
+            reloadedBanner, icon: .refreshCw, content: reloadedLabel,
+            dismissId: "browser.reloaded.dismiss"
+        ) { [weak self] in
+            guard let self else { return }
+            self.phone.press(self.reloadedDismiss)
+        }
+        reloadedBanner.isHidden = true
+        mainStack.addArrangedSubview(reloadedBanner)
+
+        // Notice banner
+        noticeTextView.translatesAutoresizingMaskIntoConstraints = false
+        noticeTextView.isEditable = false
+        noticeTextView.isScrollEnabled = false
+        noticeTextView.backgroundColor = .clear
+        noticeTextView.textContainerInset = .zero
+        noticeTextView.textContainer.lineFragmentPadding = 0
+        noticeTextView.linkTextAttributes = [.foregroundColor: design.accent.uiColor]
+        configureBanner(
+            noticeBanner, icon: .triangleAlert, content: noticeTextView,
+            dismissId: "browser.notice.dismiss"
+        ) { [weak self] in
+            guard let self else { return }
+            self.phone.press(self.noticeDismiss)
+        }
+        noticeBanner.isHidden = true
+        mainStack.addArrangedSubview(noticeBanner)
+
+        // Content area
+        contentArea.translatesAutoresizingMaskIntoConstraints = false
+        webHost.translatesAutoresizingMaskIntoConstraints = false
+        webHost.backgroundColor = .clear
+        contentArea.addPinnedSubview(webHost)
+
+        // Failure overlay
+        failureView.translatesAutoresizingMaskIntoConstraints = false
+        failureView.backgroundColor = design.ground.uiColor
+        failureView.isHidden = true
+        let failStack = VStackView(spacing: Space.s, alignment: .center)
+        failStack.addArrangedSubview(failureIcon)
+        failStack.addArrangedSubview(failureTitle)
+        failStack.addArrangedSubview(failureDetail)
+        failureRetryButton = ActionButton(
+            String(localized: "Try Again"),
+            kind: .outline,
+            fill: false,
+            identifier: "browser.retry",
+            accessibilityLabel: String(localized: "Try Again"),
+            design: design
+        ) { [weak self] in
+            guard let self else { return }
+            self.phone.press(self.currentReloadOffer)
+        }
+        failStack.addArrangedSubview(failureRetryButton)
+        failStack.setCustomSpacing(Space.m, after: failureDetail)
+        failureView.addSubview(failStack)
+        NSLayoutConstraint.activate([
+            failStack.centerYAnchor.constraint(equalTo: failureView.centerYAnchor),
+            failStack.leadingAnchor.constraint(equalTo: failureView.leadingAnchor, constant: design.metrics.gutter * 2),
+            failStack.trailingAnchor.constraint(equalTo: failureView.trailingAnchor, constant: -design.metrics.gutter * 2),
+        ])
+        contentArea.addPinnedSubview(failureView)
+        mainStack.addArrangedSubview(contentArea)
+
+        // Placeholder
+        placeholderView.isHidden = true
+        view.addPinnedSubview(placeholderView)
+    }
+
+    private func configureBanner(
+        _ banner: UIView, icon: AmuxIcon, content: UIView,
+        dismissId: String, onDismiss: @escaping @MainActor () -> Void
+    ) {
+        banner.translatesAutoresizingMaskIntoConstraints = false
+        banner.backgroundColor = design.raised.uiColor
+        let row = HStackView(spacing: Space.s, alignment: .center)
+        let iconView = AmuxIconView(icon, size: 15, tint: design.inkMuted.uiColor)
+        let dismissIcon = AmuxIconView(.x, size: 15, tint: design.inkMuted.uiColor)
+        let dismiss = AmuxButton(
+            identifier: dismissId, label: String(localized: "Dismiss"), design: design, content: dismissIcon)
+        dismiss.onTap = onDismiss
+        dismiss.constrainSize(width: 32, height: 32)
+        row.addArrangedSubview(iconView)
+        row.addArrangedSubview(content)
+        row.addArrangedSubview(dismiss)
+        banner.addSubview(row)
+        row.pin(
+            to: banner,
+            insets: UIEdgeInsets(
+                top: Space.xs, left: design.metrics.gutter,
+                bottom: Space.xs, right: Space.s))
+        let hairline = HairlineView()
+        banner.addSubview(hairline)
+        NSLayoutConstraint.activate([
+            hairline.leadingAnchor.constraint(equalTo: banner.leadingAnchor),
+            hairline.trailingAnchor.constraint(equalTo: banner.trailingAnchor),
+            hairline.bottomAnchor.constraint(equalTo: banner.bottomAnchor),
         ])
     }
-}
 
-/// One of a chat's pages (a live preview or an `.html` file), drawn as the
-/// core says and reporting every gesture back to it.
-struct CorePageView: View {
-    @Environment(\.design) private var design
-    @Environment(\.phone) private var phone
-    let chat: ChatMirror
-    let id: ChatId
-    let pageId: UInt64
-
-    @State private var typing = ""
-    @FocusState private var editing: Bool
-
-    private var shown: PageView? {
-        chat.parts.previews?.pages.first { $0.id == pageId }
+    override func applyAppearance() {
+        super.applyAppearance()
+        addressField.font = design.uiFont(.body, traits: traitCollection)
     }
 
-    var body: some View {
-        if let shown {
-            let web = PhonePageWebs.shared.web(id, pageId)
-            content(shown: shown, web: web)
-                .onAppear {
-                    web.act = { phone.act(.previews(id, $0)) }
-                    web.follow(shown)
-                    typing = shown.address
-                }
-                .onChange(of: shown.go) { _, _ in
-                    web.act = { phone.act(.previews(id, $0)) }
-                    web.follow(shown)
-                }
-                .onChange(of: shown.kind) { _, _ in
-                    web.act = { phone.act(.previews(id, $0)) }
-                    web.follow(shown)
-                }
-        } else {
-            PagePlaceholder(.waiting(String(localized: "Opening page")), identifier: "browser")
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        let web = PhonePageWebs.shared.web(chatId, pageId)
+        if web.loading, web.progress < 1 {
+            progressWidthConstraint?.constant = progressContainer.bounds.width * max(0.08, web.progress)
         }
     }
 
-    @ViewBuilder
-    private func content(shown: PageView, web: PhonePageWeb) -> some View {
+    override func updateProperties() {
+        super.updateProperties()
+
+        guard let shown = chat.parts.previews?.pages.first(where: { $0.id == pageId }) else {
+            mainStack.isHidden = true
+            placeholderView.isHidden = false
+            return
+        }
+
+        mainStack.isHidden = false
+        placeholderView.isHidden = true
+
+        let web = PhonePageWebs.shared.web(chatId, pageId)
+        web.act = { [weak self] act in
+            guard let self else { return }
+            self.phone.act(.previews(self.chatId, act))
+        }
+        web.follow(shown)
+
+        if web.webView !== mountedWebView {
+            mountedWebView?.removeFromSuperview()
+            mountedWebView = web.webView
+            if let webView = web.webView {
+                webView.translatesAutoresizingMaskIntoConstraints = false
+                webHost.addPinnedSubview(webView)
+            }
+        }
+
         let device: String = switch shown.kind {
         case .preview(let device, _, _, _, _): device
         case .file: chat.parts.agent.card?.host ?? ""
@@ -485,192 +722,128 @@ struct CorePageView: View {
         case .preview(_, _, let label, _, _): label
         case .file(let name): name
         }
+
+        // The page's own title arrives once it has loaded.
+        let title = web.title.isEmpty ? label : web.title
+        if navigationItem.title != title {
+            navigationItem.title = title
+            barChanged()
+        }
+        currentReloadOffer = shown.reload
+        currentAddress = shown.address
+        if !addressField.isFirstResponder {
+            addressField.text = shown.address
+        }
+        addressField.accessibilityValue = shown.address
+
+        let showBadge = !label.isEmpty && label != shown.address && !addressField.isFirstResponder
+        labelBadge.isHidden = !showBadge
+        labelBadge.text = label
+        labelBadge.accessibilityLabel = String(localized: "Pages of \(label) on \(device)")
+
+        // Progress bar
+        let showProgress = web.loading && web.progress < 1
+        progressFill.isHidden = !showProgress
+        if showProgress {
+            progressWidthConstraint?.constant = progressContainer.bounds.width * max(0.08, web.progress)
+        }
+
+        // Reloaded banner
+        reloadedDismiss = shown.dismiss
+        if shown.reloaded {
+            let said = String(localized: "The connection to \(device) closed while amux was in the background, so the page loaded again.")
+            reloadedLabel.text = said
+            reloadedBanner.isHidden = false
+            reloadedBanner.setAmuxReport("browser.reloaded", value: said)
+        } else {
+            reloadedBanner.isHidden = true
+            reloadedBanner.amuxReport = nil
+        }
+
+        // Notice banner
+        noticeDismiss = shown.dismiss
+        if let called = shown.notice {
+            let prefix = previewNotice(
+                address: called, device: device, thisDevice: "iPhone", loopback: .thisDevice)
+            let learnMore = String(localized: "Learn more")
+            let full = NSMutableAttributedString(
+                string: "\(prefix) ",
+                attributes: [
+                    .font: design.uiFont(.caption, traits: traitCollection),
+                    .foregroundColor: design.ink.uiColor,
+                ])
+            full.append(NSAttributedString(
+                string: learnMore,
+                attributes: [
+                    .font: design.uiFont(.caption, traits: traitCollection),
+                    .foregroundColor: design.accent.uiColor,
+                    .link: previewGuide,
+                ]))
+            noticeTextView.attributedText = full
+            noticeBanner.isHidden = false
+            noticeBanner.setAmuxReport("browser.notice", value: called)
+        } else {
+            noticeBanner.isHidden = true
+            noticeBanner.amuxReport = nil
+        }
+
+        // Failure overlay
         let failure = shown.failure.map { problem($0, device: device) }
-        let reloadedText = shown.reloaded
-            ? String(localized: "The connection to \(device) closed while amux was in the background, so the page loaded again.")
-            : nil
+        if let failure {
+            webHost.alpha = 0
+            failureView.isHidden = false
+            failureIcon.icon = symbol(failure.kind)
+            failureTitle.text = failure.title
+            failureDetail.text = failure.detail
+            failureView.setAmuxReport("browser.failure", value: failure.title)
+        } else {
+            webHost.alpha = 1
+            failureView.isHidden = true
+            failureView.amuxReport = nil
+        }
+
+        // More menu
+        moreButton.setItems([
+            AmuxMenuItem(
+                title: String(localized: "Back"),
+                image: AmuxIcon.arrowLeft.uiImage(size: 16),
+                disabled: !web.canGoBack
+            ) { [weak web] in web?.goBack() },
+            AmuxMenuItem(
+                title: String(localized: "Forward"),
+                image: AmuxIcon.arrowRight.uiImage(size: 16),
+                disabled: !web.canGoForward
+            ) { [weak web] in web?.goForward() },
+            AmuxMenuItem(
+                title: String(localized: "Copy Address"),
+                image: AmuxIcon.copy.uiImage(size: 16),
+                disabled: shown.copyAddress.ready == nil
+            ) { [weak self] in
+                guard let self else { return }
+                self.phone.press(shown.copyAddress)
+            },
+        ])
+
         let reported = failure.map { "failed: \($0.title)" } ?? web.title
-
-        ZStack(alignment: .top) {
-            Ground()
-            VStack(spacing: 0) {
-                addressBar(shown: shown, label: label, device: device)
-                progressBar(web: web)
-                if let said = reloadedText {
-                    reloadedBanner(said, dismiss: shown.dismiss)
-                }
-                if let called = shown.notice {
-                    noticeBanner(called, device: device, dismiss: shown.dismiss)
-                }
-                ZStack {
-                    HostedWebView(webView: web.webView)
-                        .opacity(failure == nil ? 1 : 0)
-                        .ignoresSafeArea(edges: .bottom)
-                    if let failure {
-                        failedView(failure, reload: shown.reload)
-                    }
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
-        }
-        .navigationTitle(web.title.isEmpty ? label : web.title)
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbarRole(.editor)
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button { phone.press(shown.reload) } label: {
-                    AmuxIcon.refreshCw.image(size: 22).foregroundStyle(design.ink.color)
-                }
-                .accessibilityLabel("Reload")
-                .identified("browser.reload", label: String(localized: "Reload"))
-            }
-            ToolbarItem(placement: .topBarTrailing) {
-                Menu {
-                    Button { web.goBack() } label: {
-                        Label { Text("Back") } icon: { AmuxIcon.arrowLeft.image(size: 16) }
-                    }
-                    .disabled(!web.canGoBack)
-                    Button { web.goForward() } label: {
-                        Label { Text("Forward") } icon: { AmuxIcon.arrowRight.image(size: 16) }
-                    }
-                    .disabled(!web.canGoForward)
-                    Button { phone.press(shown.copyAddress) } label: {
-                        Label { Text("Copy Address") } icon: { AmuxIcon.copy.image(size: 16) }
-                    }
-                    .disabled(shown.copyAddress.ready == nil)
-                } label: {
-                    AmuxIcon.ellipsis.image(size: 22).foregroundStyle(design.ink.color)
-                }
-                .accessibilityLabel("More")
-                .identified("browser.more", label: String(localized: "More"))
-            }
-        }
-        .accessibilityElement(children: .contain)
-        .reported("browser", value: reported)
+        view.setAmuxReport("browser", value: reported)
     }
 
-    private func addressBar(shown: PageView, label: String, device: String) -> some View {
-        HStack(spacing: Space.s) {
-            AmuxIcon.globe.image(size: 15).foregroundStyle(design.inkFaint.color)
-            TextField(String(localized: "Port or address"), text: $typing)
-                .designFont(.body, design)
-                .foregroundStyle(design.ink.color)
-                .keyboardType(.URL)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .submitLabel(.go)
-                .focused($editing)
-                .onSubmit {
-                    phone.act(.previews(id, .go(page: pageId, typed: typing)))
-                    editing = false
-                }
-                .identified("browser.address", value: shown.address)
-            if !label.isEmpty, label != shown.address, !editing {
-                Text(verbatim: label)
-                    .designFont(.caption, design)
-                    .foregroundStyle(design.inkFaint.color)
-                    .lineLimit(1)
-                    .accessibilityLabel(String(localized: "Pages of \(label) on \(device)"))
-            }
-        }
-        .padding(.horizontal, Space.m)
-        .frame(minHeight: 40)
-        .background(
-            RoundedRectangle(cornerRadius: design.metrics.controlRadius, style: .continuous)
-                .fill(design.sunken.color))
-        .padding(.horizontal, design.metrics.gutter)
-        .padding(.vertical, Space.s)
-        .onChange(of: shown.address) { _, address in if !editing { typing = address } }
-        .onChange(of: editing) { _, now in if !now { typing = shown.address } }
+    // MARK: - UITextFieldDelegate
+
+    func textFieldDidBeginEditing(_ textField: UITextField) {
+        labelBadge.isHidden = true
     }
 
-    private func progressBar(web: PhonePageWeb) -> some View {
-        ZStack(alignment: .leading) {
-            Rectangle().fill(design.hairline.color).frame(height: design.metrics.hairline)
-            if web.loading, web.progress < 1 {
-                GeometryReader { proxy in
-                    Rectangle().fill(design.accent.color)
-                        .frame(width: proxy.size.width * max(0.08, web.progress), height: 2)
-                }
-            }
-        }
-        .frame(height: 2, alignment: .top)
+    func textFieldDidEndEditing(_ textField: UITextField) {
+        textField.text = currentAddress
+        setNeedsUpdateProperties()
     }
 
-    private func reloadedBanner(_ said: String, dismiss: AmuxAppCore.Offer) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: Space.s) {
-            AmuxIcon.refreshCw.image(size: 15).foregroundStyle(design.inkMuted.color)
-            Text(verbatim: said)
-                .designFont(.caption, design)
-                .foregroundStyle(design.ink.color)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            Button { phone.press(dismiss) } label: {
-                AmuxIcon.x.image(size: 15)
-                    .foregroundStyle(design.inkMuted.color)
-                    .frame(width: 32, height: 32)
-                    .contentShape(Rectangle())
-            }
-            .accessibilityLabel("Dismiss")
-            .identified("browser.reloaded.dismiss", label: String(localized: "Dismiss"))
-        }
-        .padding(.leading, design.metrics.gutter)
-        .padding(.trailing, Space.s)
-        .padding(.vertical, Space.xs)
-        .background(design.raised.color)
-        .overlay(alignment: .bottom) {
-            Rectangle().fill(design.hairline.color).frame(height: design.metrics.hairline)
-        }
-        .identified("browser.reloaded", value: said)
-    }
-
-    private func noticeBanner(_ called: String, device: String, dismiss: AmuxAppCore.Offer) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: Space.s) {
-            AmuxIcon.triangleAlert.image(size: 15).foregroundStyle(design.inkMuted.color)
-            Text("\(previewNotice(address: called, device: device, thisDevice: "iPhone", loopback: .thisDevice)) [Learn more](\(previewGuide.absoluteString))")
-                .designFont(.caption, design)
-                .foregroundStyle(design.ink.color)
-                .tint(design.accent.color)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            Button { phone.press(dismiss) } label: {
-                AmuxIcon.x.image(size: 15)
-                    .foregroundStyle(design.inkMuted.color)
-                    .frame(width: 32, height: 32)
-                    .contentShape(Rectangle())
-            }
-            .accessibilityLabel("Dismiss")
-            .identified("browser.notice.dismiss", label: String(localized: "Dismiss"))
-        }
-        .padding(.leading, design.metrics.gutter)
-        .padding(.trailing, Space.s)
-        .padding(.vertical, Space.xs)
-        .background(design.raised.color)
-        .overlay(alignment: .bottom) {
-            Rectangle().fill(design.hairline.color).frame(height: design.metrics.hairline)
-        }
-        .identified("browser.notice", value: called)
-    }
-
-    private func failedView(_ failure: PreviewFailure, reload: AmuxAppCore.Offer) -> some View {
-        VStack(spacing: Space.s) {
-            symbol(failure.kind).image(size: 30).foregroundStyle(design.inkFaint.color)
-            Text(verbatim: failure.title)
-                .designFont(.sectionTitle, design)
-                .foregroundStyle(design.ink.color)
-                .multilineTextAlignment(.center)
-            Text(verbatim: failure.detail)
-                .designFont(.detail, design)
-                .foregroundStyle(design.inkMuted.color)
-                .multilineTextAlignment(.center)
-            Button(String(localized: "Try Again")) { phone.press(reload) }
-                .buttonStyle(.bordered)
-                .tint(design.ink.color)
-                .padding(.top, Space.s)
-                .identified("browser.retry", label: String(localized: "Try Again"))
-        }
-        .padding(.horizontal, design.metrics.gutter * 2)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(design.ground.color)
-        .identified("browser.failure", value: failure.title)
+    func textFieldShouldReturn(_ textField: UITextField) -> Bool {
+        let typed = textField.text ?? ""
+        phone.act(.previews(chatId, .go(page: pageId, typed: typed)))
+        textField.resignFirstResponder()
+        return true
     }
 
     private func problem(_ why: PageProblem, device: String) -> PreviewFailure {

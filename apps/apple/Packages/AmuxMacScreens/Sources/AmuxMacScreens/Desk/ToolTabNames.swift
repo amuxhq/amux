@@ -1,7 +1,7 @@
 import AmuxAppCore
 import AmuxMirror
 import AmuxWords
-import SwiftUI
+import Foundation
 
 /// The tool window's tabs as the strip draws them: what each shows, by the
 /// words and glyph for it, and its close.

@@ -1,21 +1,21 @@
-shell |  | agents | 0,62,402,778
-chat |  | worker | 0,116,402,724
+shell |  | agents | 0,0,402,874
+chat |  | worker | 0,0,402,874
 chat.row.prompt | Run the soak. |  | 258,124,128,41
 chat.row.prompt | Also log the peak. |  | 227,177,159,41
-chat.row.turn-line | <volatile>
 chat.row.turn-line:1 | Worked for <t> | folded | 16,230,370,44
+chat.row.turn-line | <volatile>
 chat.row.prose | The run finished. | final | 16,289,370,33
 chat.prose.render |  | rendered | 16,289,370,21
+ | The run finished. |  | 16,289,370,21
 chat.field | <bar> | 
 chat.attach | <bar> | closed
 chat.model | <bar> | 
 chat.dictate | <bar> | idle
 chat.send | <bar> |  (disabled)
-chat.more | <bar> | 
-chat.header | <bar> | live
+_TtC9AmuxShellP33_FDA2910F666DAFBC58C360C84236BDD622CoreChatHost |  |  | 0,62,402,54
+BackButton | Back |  | 16,62,44,44
 chat.title | <bar> | worker
- | Run the soak. |  | 258,124,128,41
- | Also log the peak. |  | 227,177,159,41
- | Worked for <t> | folded | 16,230,370,44
- | The run finished. |  | 16,289,370,21
-BackButton | Agents |  | 16,62,44,44
+chat.header | <bar> | live
+chat.more | <bar> | 
+BackButton |  |  | 16,62,44,44
+Toolbar | Toolbar |  | 0,0,402,874

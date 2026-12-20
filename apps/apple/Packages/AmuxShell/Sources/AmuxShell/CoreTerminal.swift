@@ -6,46 +6,75 @@ import AmuxTerminal
 import AmuxValues
 import Foundation
 import Observation
-import SwiftUI
+import UIKit
 
 /// Bridges `ChatMirror`'s core terminal state (`TerminalsView` + `chat.terminal`)
-/// into `TerminalPage` / `TerminalGrid`.
-struct CoreTerminalPage: View {
-    @Environment(\.phone) private var phone
-    @Environment(\.colorScheme) private var scheme
-    let chat: ChatMirror
-    let id: ChatId
-    let viewId: UInt64
-    let toChat: () -> Void
+/// into `TerminalPageController` / `TerminalGridView`.
+@MainActor
+final class CoreTerminalPageController: AmuxViewController {
+    private let chat: ChatMirror
+    private let chatId: ChatId
+    private let viewId: UInt64
+    private let phone: PhoneDoing
+    private let surface: CoreTerminalSurface
+    private let terminalController: TerminalPageController
+    private var sentInitialAppearance = false
 
-    @State private var surface: CoreTerminalSurface?
-
-    var body: some View {
-        let surface = surface ?? makeSurface()
-        TerminalPage(
+    init(
+        chat: ChatMirror,
+        id: ChatId,
+        viewId: UInt64,
+        phone: PhoneDoing,
+        toChat: @escaping @MainActor () -> Void
+    ) {
+        self.chat = chat
+        self.chatId = id
+        self.viewId = viewId
+        self.phone = phone
+        let surface = CoreTerminalSurface(id: id, viewId: viewId, phone: phone)
+        surface.sync(chat: chat, id: id, viewId: viewId, phone: phone)
+        self.surface = surface
+        self.terminalController = TerminalPageController(
             surface: surface,
             openLink: { link in
                 phone.act(.terminals(id, .openLink(view: viewId, link: link.core)))
             },
             toChat: toChat
         )
-        .onAppear {
-            if self.surface == nil { self.surface = surface }
-            surface.sync(chat: chat, id: id, viewId: viewId, phone: phone)
-            phone.act(.terminals(id, .appearance(view: viewId, dark: scheme == .dark)))
-        }
-        .onChange(of: chat.parts.terminals) { _, _ in
-            surface.sync(chat: chat, id: id, viewId: viewId, phone: phone)
-        }
-        .onChange(of: chat.terminal) { _, _ in
-            surface.sync(chat: chat, id: id, viewId: viewId, phone: phone)
+        super.init(design: .app)
+    }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = design.ground.uiColor
+        addChild(terminalController)
+        terminalController.view.translatesAutoresizingMaskIntoConstraints = false
+        view.addPinnedSubview(terminalController.view)
+        terminalController.didMove(toParent: self)
+        setNeedsUpdateProperties()
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        if !sentInitialAppearance {
+            sentInitialAppearance = true
+            phone.act(.terminals(chatId, .appearance(view: viewId, dark: traitCollection.userInterfaceStyle == .dark)))
         }
     }
 
-    private func makeSurface() -> CoreTerminalSurface {
-        let s = CoreTerminalSurface(id: id, viewId: viewId, phone: phone)
-        s.sync(chat: chat, id: id, viewId: viewId, phone: phone)
-        return s
+    override func applyAppearance() {
+        super.applyAppearance()
+        if sentInitialAppearance {
+            phone.act(.terminals(chatId, .appearance(view: viewId, dark: traitCollection.userInterfaceStyle == .dark)))
+        }
+    }
+
+    override func updateProperties() {
+        super.updateProperties()
+        _ = chat.parts.terminals
+        _ = chat.terminal
+        surface.sync(chat: chat, id: chatId, viewId: viewId, phone: phone)
+        copyBar(from: terminalController)
     }
 }
 

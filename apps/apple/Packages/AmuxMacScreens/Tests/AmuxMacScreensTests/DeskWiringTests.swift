@@ -4,7 +4,6 @@ import AmuxMirror
 import AmuxValues
 import AmuxWords
 import AppKit
-import SwiftUI
 import XCTest
 
 @testable import AmuxMacScreens
@@ -13,11 +12,10 @@ import XCTest
 /// already exercised by `AmuxMacTests`: New Agent, Devices, Usage, Settings,
 /// Asks, Files, Onboarding, and Tools/Browser.
 ///
-/// Each test mounts the real SwiftUI screen from a core-generated `DeskScreens`
-/// fixture inside an off-display AppKit `NSWindow`/`NSHostingView` with a
-/// recording `DeskDoing`, dispatches real AppKit mouse clicks and text/field
-/// actions with zero sleeps, and asserts that the expected `DeskIntent`s reach
-/// the core.
+/// Each test mounts the real AppKit screen from a core-generated `DeskScreens`
+/// fixture inside an off-display `NSWindow` with a recording `DeskDoing`,
+/// dispatches real mouse events and text/field actions with zero sleeps, and
+/// asserts that the expected `DeskIntent`s reach the core.
 @MainActor
 final class DeskWiringTests: XCTestCase {
     override func setUp() async throws {
@@ -30,7 +28,7 @@ final class DeskWiringTests: XCTestCase {
         let mirror = DeskScreens.window("new-agent.claude")
         let page = try XCTUnwrap(mirror.shared.pages.newAgent)
         let host = HostWindow(size: CGSize(width: 960, height: 700))
-        host.mount(NewAgentPart(mirror: mirror))
+        host.mount { NewAgentPartView(mirror: mirror, desk: $0) }
 
         // Typing into the real AppKit MessageTextView (`NewAgentField`).
         let textView = try XCTUnwrap(host.views().compactMap { $0 as? MessageTextView }.first)
@@ -68,10 +66,8 @@ final class DeskWiringTests: XCTestCase {
             let row = try XCTUnwrap(devices.rows.first { $0.place == .ready })
             let host = HostWindow(size: CGSize(width: 1000, height: 700))
             host.mount(
-                HStack(spacing: 0) {
-                    DevicesSidebarPart(mirror: mirror).frame(width: 260)
-                    HostPage(row: row, now: Date())
-                })
+                sidebar: { DevicesSidebarPartView(mirror: mirror, desk: $0) },
+                detail: { HostPageView(row: row, now: Date(), desk: $0) })
 
             try host.clickInteractiveViews()
             if let addIntent = devices.addDevice.ready.map(DeskIntent.act) {
@@ -90,7 +86,7 @@ final class DeskWiringTests: XCTestCase {
             let devices = try XCTUnwrap(mirror.shared.pages.devices)
             let row = try XCTUnwrap(devices.rows.first { $0.place == .paired && $0.files.ready != nil })
             let host = HostWindow(size: CGSize(width: 800, height: 700))
-            host.mount(HostPage(row: row, now: Date()))
+            host.mount { HostPageView(row: row, now: Date(), desk: $0) }
 
             try host.clickInteractiveViews()
             if let newAgentIntent = row.newAgent.ready.map(DeskIntent.act) {
@@ -111,7 +107,7 @@ final class DeskWiringTests: XCTestCase {
                 return XCTFail("Expected .compare pairing stage, got \(pairing.stage)")
             }
             let host = HostWindow(size: CGSize(width: 800, height: 700))
-            host.mount(DevicesPart(mirror: mirror))
+            host.mount { DevicesPartView(mirror: mirror, desk: $0) }
 
             try host.clickInteractiveViews()
             let yesIntent = try XCTUnwrap(yes.ready.map(DeskIntent.act))
@@ -129,7 +125,7 @@ final class DeskWiringTests: XCTestCase {
             let mirror = DeskScreens.window("usage.overview")
             let page = try XCTUnwrap(mirror.shared.pages.usage)
             let host = HostWindow(size: CGSize(width: 900, height: 900))
-            host.mount(UsagePart(mirror: mirror))
+            host.mount { UsagePartView(mirror: mirror, desk: $0) }
 
             try host.clickInteractiveViews()
             let firstAccount = try XCTUnwrap(page.accounts.first { $0.account.signedIn && $0.open.ready != nil })
@@ -157,10 +153,8 @@ final class DeskWiringTests: XCTestCase {
             let open = try XCTUnwrap(page.open)
             let host = HostWindow(size: CGSize(width: 1000, height: 900))
             host.mount(
-                HStack(spacing: 0) {
-                    UsageSidebarPart(mirror: mirror).frame(width: 260)
-                    UsagePart(mirror: mirror)
-                })
+                sidebar: { UsageSidebarPartView(mirror: mirror, desk: $0) },
+                detail: { UsagePartView(mirror: mirror, desk: $0) })
 
             try host.clickInteractiveViews()
             if let reset = open.resets.first(where: { $0.redeem.ready != nil }) {
@@ -169,8 +163,9 @@ final class DeskWiringTests: XCTestCase {
             }
             if let closeIntent = open.close.ready.map(DeskIntent.act) {
                 host.sent.removeAll()
-                // Overview row sits at the top of the 260 pt sidebar directly under the 38 pt WindowBar.
-                try host.click(at: NSPoint(x: 130, y: 900 - 58))
+                let overview = try XCTUnwrap(host.views().first { $0.accessibilityLabel() == "Overview" }, "no Overview row")
+                let rect = overview.convert(overview.bounds, to: nil)
+                try host.click(at: NSPoint(x: rect.midX, y: rect.midY))
                 XCTAssertTrue(host.sent.contains(closeIntent), "Overview row did not send \(closeIntent): \(host.sent)")
             }
         }
@@ -183,24 +178,12 @@ final class DeskWiringTests: XCTestCase {
         let page = try XCTUnwrap(mirror.shared.pages.settings)
         let settings = try XCTUnwrap(page.settings)
         let host = HostWindow(size: CGSize(width: 540, height: 1400))
-        host.mount(SettingsPart(mirror: mirror))
-
-        // AccentSwitch draws a 34×20 capsule with `.onTapGesture` at the trailing
-        // edge of each SettingRow (x ≈ 540 - 24 - 14 - 17 = 485), while Buttons
-        // like "Add Repository…" create KeyViewProxies. Click down the switch
-        // column outside every KeyViewProxy so no NSOpenPanel is opened, then
-        // click the bottom "Save…" KeyViewProxy.
-        let buttonRects = host.views()
-            .filter { String(describing: type(of: $0)).contains("KeyViewProxy") }
-            .map { $0.convert($0.bounds, to: nil) }
-        for y in stride(from: CGFloat(1350), through: 250, by: -20) {
-            let point = NSPoint(x: 485, y: y)
-            if buttonRects.contains(where: { $0.insetBy(dx: -4, dy: -4).contains(point) }) { continue }
-            try host.click(at: point)
-        }
-        // Also click the compact bottom "Save…" export button (width < 80 avoids
-        // the wider "Add Repository…" button which opens NSOpenPanel).
-        try host.clickInteractiveViews { rect in rect.width < 80 }
+        // Adding a repository opens a folder panel, whose modal loop would
+        // stall the runner; the screen hands that choice to its caller.
+        var addedFolders = 0
+        host.mount { SettingsPartView(mirror: mirror, desk: $0, onAddFolders: { addedFolders += 1 }) }
+        try host.clickInteractiveViews()
+        XCTAssertEqual(addedFolders, 1, "Add Repository did not ask for folders")
 
         let switchCases: [(String, SwitchLine)] = [
             ("Keep this Mac awake", settings.keepAwake),
@@ -227,10 +210,9 @@ final class DeskWiringTests: XCTestCase {
             let chat = try XCTUnwrap(mirror.chat)
             let asks = try XCTUnwrap(chat.parts.asks)
             let host = HostWindow(size: CGSize(width: 720, height: 600))
-            host.mount(AskCardView(chat: chat.id, asks: asks, stop: chat.parts.composer.stop))
+            host.mount { AskCardView(chat: chat.id, asks: asks, stop: chat.parts.composer.stop, desk: $0) }
 
-            // Skip the narrow 26pt trailing split-menu chevron so no modal NSMenu opens.
-            try host.clickInteractiveViews { rect in rect.width > 34 }
+            try host.clickInteractiveViews()
             let mainIntent = try XCTUnwrap(asks.main?.press.ready.map(DeskIntent.act))
             let refusalIntent = try XCTUnwrap(asks.refusals.first?.press.ready.map(DeskIntent.act))
             XCTAssertTrue(host.sent.contains(mainIntent), "Primary ask button did not send \(mainIntent): \(host.sent)")
@@ -244,7 +226,7 @@ final class DeskWiringTests: XCTestCase {
             let asks = try XCTUnwrap(chat.parts.asks)
             let questions = try XCTUnwrap(asks.questions)
             let host = HostWindow(size: CGSize(width: 720, height: 640))
-            host.mount(AskCardView(chat: chat.id, asks: asks, stop: chat.parts.composer.stop))
+            host.mount { AskCardView(chat: chat.id, asks: asks, stop: chat.parts.composer.stop, desk: $0) }
 
             try host.clickInteractiveViews()
             let skipIntent = try XCTUnwrap(questions.skipAll.ready.map(DeskIntent.act))
@@ -269,10 +251,10 @@ final class DeskWiringTests: XCTestCase {
             let file = try XCTUnwrap(files.parts.open.first)
 
             let host = HostWindow(size: CGSize(width: 900, height: 700), held: held)
-            host.mount(ToolsPart(tools: tools, chat: chat, mirror: mirror))
+            host.mount { ToolsPartView(tools: tools, chat: chat, mirror: mirror, desk: $0) }
 
-            // Click every top-bar button (trailing-to-leading so CrumbPath's
-            // showFolders() runs after the file action buttons).
+            // Click every top-bar button, trailing to leading, so the crumb
+            // path's jump to the folder list comes after the file's own buttons.
             try host.clickInteractiveViews(reversed: true) { rect in rect.minY > 640 }
 
             if let findIntent = file.find.ready.map(DeskIntent.act) {
@@ -299,7 +281,7 @@ final class DeskWiringTests: XCTestCase {
             let chat = try XCTUnwrap(mirror.chat)
             let of = FilesOf.agent(chat.id)
             let host = HostWindow(size: CGSize(width: 900, height: 700))
-            host.mount(GoToFileOverlay(mirror: mirror))
+            host.mount { GoToFileOverlayView(mirror: mirror, desk: $0) }
 
             let field = try XCTUnwrap(host.views().compactMap { $0 as? NSTextField }.first { $0.isEditable })
             host.window.makeFirstResponder(field)
@@ -324,11 +306,13 @@ final class DeskWiringTests: XCTestCase {
             let step = try XCTUnwrap(setup.step)
             let nextIntent = try XCTUnwrap(step.next.ready.map(DeskIntent.act))
             let host = HostWindow(size: SetupWindowSize.size)
-            host.mount(SetupPart(setup: setup, pages: mirror.shared.pages))
+            Outside.current = Outside(open: { [host] in host.openedURLs.append($0) })
+            defer { Outside.current = .nowhere }
+            host.mount { SetupPartView(setup: setup, pages: mirror.shared.pages, desk: $0) }
 
             try host.clickInteractiveViews()
             XCTAssertTrue(host.sent.contains(nextIntent), "Get Started did not send \(nextIntent): \(host.sent)")
-            XCTAssertFalse(host.openedURLs.isEmpty, "Welcome links should route through OpenURLAction, not NSWorkspace")
+            XCTAssertFalse(host.openedURLs.isEmpty, "Welcome links should open through Outside, not NSWorkspace")
         }
 
         // Pair step: "Not now".
@@ -338,7 +322,7 @@ final class DeskWiringTests: XCTestCase {
             let step = try XCTUnwrap(setup.step)
             let laterIntent = try XCTUnwrap(step.later.ready.map(DeskIntent.act))
             let host = HostWindow(size: SetupWindowSize.size)
-            host.mount(SetupPart(setup: setup, pages: mirror.shared.pages))
+            host.mount { SetupPartView(setup: setup, pages: mirror.shared.pages, desk: $0) }
 
             try host.clickInteractiveViews()
             XCTAssertTrue(host.sent.contains(laterIntent), "Not now did not send \(laterIntent): \(host.sent)")
@@ -354,7 +338,7 @@ final class DeskWiringTests: XCTestCase {
             let tools = try XCTUnwrap(mirror.frame.tools)
             let chat = try XCTUnwrap(mirror.shared.chats[tools.chat])
             let host = HostWindow(size: CGSize(width: 600, height: 700))
-            host.mount(ToolsPart(tools: tools, chat: chat, mirror: mirror))
+            host.mount { ToolsPartView(tools: tools, chat: chat, mirror: mirror, desk: $0) }
 
             try host.clickInteractiveViews()
             for (title, offer) in [("Review", tools.review), (FilesWords.files, tools.files), ("Browser", tools.previews)] {
@@ -373,7 +357,7 @@ final class DeskWiringTests: XCTestCase {
             let chat = try XCTUnwrap(mirror.shared.chats[tools.chat])
             let page = try XCTUnwrap(chat.parts.previews?.pages.first)
             let host = HostWindow(size: CGSize(width: 720, height: 700))
-            host.mount(ToolsPart(tools: tools, chat: chat, mirror: mirror))
+            host.mount { ToolsPartView(tools: tools, chat: chat, mirror: mirror, desk: $0) }
 
             try host.clickInteractiveViews()
             if let reloadIntent = page.reload.ready.map(DeskIntent.act) {
@@ -437,7 +421,7 @@ final class DeskWiringTests: XCTestCase {
         let mirror = DeskScreens.window("files.quick-open")
         let chat = try XCTUnwrap(mirror.chat)
         let host = HostWindow(size: CGSize(width: 900, height: 700))
-        host.mount(ChatPart(chat: chat, mirror: mirror))
+        host.mount { ChatPartView(chat: chat, mirror: mirror, desk: $0) }
         host.flush()
 
         let feedView = try XCTUnwrap(host.views().compactMap { $0 as? ChatFeedView }.first)
@@ -485,8 +469,8 @@ private final class HostWindow {
         }
     }
 
-    func mount<V: View>(_ rootView: V) {
-        let doing = DeskDoing(
+    private var doing: DeskDoing {
+        DeskDoing(
             send: { [weak self] intent in self?.sent.append(intent) },
             blob: { [held] key in held?.pictures[key] ?? held?.files[key]?.bytes },
             file: { [held] key in
@@ -496,16 +480,36 @@ private final class HostWindow {
                         prose: { file.prose }, scopes: { file.scopes })
                 }
             })
-        let hosting = NSHostingView(
-            rootView: rootView
-                .frame(width: window.frame.width, height: window.frame.height)
-                .environment(\.desk, doing)
-                .environment(\.openURL, OpenURLAction { [weak self] url in
-                    self?.openedURLs.append(url)
-                    return .handled
-                }))
-        hosting.frame = CGRect(origin: .zero, size: window.frame.size)
-        window.contentView = hosting
+    }
+
+    /// Fills the window with one screen.
+    func mount(_ make: (DeskDoing) -> NSView) {
+        let root = make(doing)
+        root.translatesAutoresizingMaskIntoConstraints = true
+        root.autoresizingMask = [.width, .height]
+        show(root, frame: CGRect(origin: .zero, size: window.frame.size))
+    }
+
+    /// A 260 pt sidebar beside a detail pane, as the desk lays them out.
+    func mount(sidebar: (DeskDoing) -> NSView, detail: (DeskDoing) -> NSView) {
+        let size = window.frame.size
+        let root = NSView(frame: CGRect(origin: .zero, size: size))
+        let left = sidebar(doing)
+        let right = detail(doing)
+        for (view, frame) in [
+            (left, CGRect(x: 0, y: 0, width: 260, height: size.height)),
+            (right, CGRect(x: 260, y: 0, width: size.width - 260, height: size.height)),
+        ] {
+            view.translatesAutoresizingMaskIntoConstraints = true
+            view.frame = frame
+            root.addSubview(view)
+        }
+        show(root, frame: root.frame)
+    }
+
+    private func show(_ root: NSView, frame: CGRect) {
+        root.frame = frame
+        window.contentView = root
         window.orderBack(nil)
         flush()
     }
@@ -542,24 +546,43 @@ private final class HostWindow {
         flush()
     }
 
-    /// Clicks every laid-out SwiftUI interactive proxy (`KeyViewProxy`) in the
-    /// mounted `NSHostingView` whose window-coordinate frame satisfies `predicate`,
-    /// automatically skipping any proxy that overlaps a popup/menu button so no
-    /// modal `NSMenu` loop can block the test runner.
+    /// Clicks every control the screen draws whose window-coordinate frame
+    /// satisfies `predicate`: an `NSButton` by `performClick`, and any of
+    /// this kit's views that handle the mouse themselves by a real press and
+    /// release at its centre. Menu buttons, and anything overlapping one, are
+    /// skipped, as are text and the window's own drag ground, so no modal
+    /// tracking loop can stall the runner.
     func clickInteractiveViews(reversed: Bool = false, where predicate: (NSRect) -> Bool = { _ in true }) throws {
         flush()
         let all = views()
-        let menus = all.filter { view in
-            let name = String(describing: type(of: view))
-            return view is NSPopUpButton || name.contains("Popup") || name.contains("Menu")
-        }.map { $0.convert($0.bounds, to: nil) }
-        let found = all.filter { String(describing: type(of: $0)).contains("KeyViewProxy") }
-        let proxies = reversed ? Array(found.reversed()) : found
-        for proxy in proxies {
-            let rect = proxy.convert(proxy.bounds, to: nil)
+        let menus = all.filter { $0 is NSPopUpButton || $0 is MacMenuButton }.map { $0.convert($0.bounds, to: nil) }
+        let found = all.filter { view in
+            if view is NSButton { return !(view is NSPopUpButton) }
+            guard view is MacView, !(view is MacWindowGroundView), !(view is MacMenuButton),
+                  !(view is MacColumnEdge)
+            else { return false }
+            return Self.handlesMouse(type(of: view))
+        }
+        for view in reversed ? Array(found.reversed()) : found {
+            guard view.window != nil, !view.isHiddenOrHasHiddenAncestor else { continue }
+            let rect = view.convert(view.bounds, to: nil)
             guard rect.width > 0, rect.height > 0, predicate(rect) else { continue }
             guard !menus.contains(where: { $0.intersects(rect) }) else { continue }
-            try click(at: NSPoint(x: rect.midX, y: rect.midY))
+            if let button = view as? NSButton {
+                button.performClick(nil)
+                flush()
+            } else {
+                try click(at: NSPoint(x: rect.midX, y: rect.midY))
+            }
+        }
+    }
+
+    /// Whether a view class answers the mouse itself rather than leaving it
+    /// to `NSView`.
+    private static func handlesMouse(_ type: AnyClass) -> Bool {
+        let base: AnyClass = NSView.self
+        return [#selector(NSView.mouseDown(with:)), #selector(NSView.mouseUp(with:))].contains { selector in
+            class_getMethodImplementation(type, selector) != class_getMethodImplementation(base, selector)
         }
     }
 }

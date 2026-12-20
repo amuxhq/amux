@@ -5,7 +5,6 @@ import AmuxMacScreens
 import AmuxMirror
 import AmuxValues
 import AppKit
-import SwiftUI
 import XCTest
 
 /// What a key costs the main thread in the composer drawn from the app's
@@ -72,8 +71,10 @@ final class TypingBench: XCTestCase {
         }
         act(.feed(chat.id, .toNewest))
 
-        let composer = NSHostingView(rootView: ChatComposer(
-            chat, files: PickedFiles(), bytes: { desk.blob(ByteKey($0.hash)) }, act: act))
+        let composer = ChatComposerView(
+            chat,
+            desk: DeskDoing(
+                send: { if case .act(let one) = $0 { act(one) } }, blob: { desk.blob($0) }))
         composer.frame = NSRect(x: 0, y: 0, width: 720, height: 300)
         let window = NSWindow(
             contentRect: composer.frame, styleMask: [.titled], backing: .buffered, defer: false)

@@ -2,232 +2,554 @@ import AmuxAppCore
 import AmuxMirror
 import AmuxValues
 import AmuxWords
-import SwiftUI
+import AppKit
 
 /// The devices beside the middle, while Devices is in front: devices asking
 /// to pair, then the profile's devices as the core places them, this Mac,
 /// the ones it is paired with, the ones ready to pair, and at the foot one
 /// row for the ones put out of sight.
-public struct DevicesSidebarPart: View {
-    let mirror: DeskMirror
-    @Environment(\.desk) private var desk
-    @State private var showsIgnored = false
+public final class DevicesSidebarPartView: MacView {
+    private let mirror: DeskMirror
+    private let desk: DeskDoing
 
-    public init(mirror: DeskMirror) {
+    private let rootStack = MacVStackView(spacing: 0, alignment: .leading)
+    private let topBar: MacWindowBar
+    private let addButton: MacBarButton
+
+    private let listArea = NSView()
+    private let scrollView = NSScrollView()
+    private let documentView = MacView()
+    private let listStack = MacVStackView(spacing: 2, alignment: .leading)
+    private let loadingSpinner = NSProgressIndicator()
+
+    // Ignored footer
+    private let ignoredSection = MacVStackView(spacing: 2, alignment: .leading)
+    private let ignoredToggleButton: MacButton
+    private let ignoredCountLabel = MacLabel("0", size: .meta, digits: true, color: Palette.nsTextSecondary, lines: 1)
+    private let ignoredRowsStack = MacVStackView(spacing: 2, alignment: .leading)
+
+    private var showsIgnored = false
+    private var currentAddOffer: Offer = .hidden
+    private var rowCache: [String: HostRowView] = [:]
+    private var emptyIllustrationView: NSView?
+    private var clockTimer: Timer?
+
+    public init(
+        mirror: DeskMirror,
+        desk: DeskDoing,
+    ) {
         self.mirror = mirror
+        self.desk = desk
+
+        let titleLabel = MacLabel("Devices", size: .row, weight: .medium, color: Palette.nsTextSecondary, lines: 1)
+        let barSpacer = NSView()
+        barSpacer.translatesAutoresizingMaskIntoConstraints = false
+        barSpacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        self.addButton = MacBarButton(symbol: .plus, help: "Add a device")
+        self.topBar = MacWindowBar(leading: 14, rule: false, arrangedSubviews: [titleLabel, barSpacer, addButton])
+
+        let banIcon = MacIconView(.ban, size: 14, tint: Palette.nsTextSecondary)
+        let ignoredTitle = MacLabel("Ignored", size: .meta, color: Palette.nsTextSecondary, lines: 1)
+        let ignoredSpacer = NSView()
+        ignoredSpacer.translatesAutoresizingMaskIntoConstraints = false
+        ignoredSpacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        let ignoredHeader = MacHStackView(
+            spacing: 8,
+            alignment: .centerY,
+            insets: NSEdgeInsets(top: 0, left: 10, bottom: 0, right: 10),
+            arrangedSubviews: [banIcon, ignoredTitle, ignoredSpacer, ignoredCountLabel]
+        )
+        self.ignoredToggleButton = MacButton(label: "Ignored", cornerRadius: Radius.row, content: ignoredHeader)
+
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+        setupViews()
     }
 
-    public var body: some View {
-        let pages = mirror.shared.pages
-        VStack(spacing: 0) {
-            // Where the agents' bar starts its search, in its weight.
-            WindowBar(leading: 14, rule: false) {
-                Text("Devices").font(.ui(.row, weight: .medium)).foregroundStyle(Palette.textSecondary)
-                Spacer()
-                if let devices = pages.devices, devices.addDevice.shown {
-                    BarButton(symbol: .plus, help: "Add a device", disabled: devices.addDevice.ready == nil) {
-                        desk.press(devices.addDevice)
-                    }
-                    .whyNot(devices.addDevice.why)
-                }
+    isolated deinit {
+        clockTimer?.invalidate()
+        clockTimer = nil
+    }
+
+    public override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window != nil {
+            clockTimer?.invalidate()
+            clockTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
+                MainActor.assumeIsolated { self?.setNeedsUpdateProperties() }
             }
-            if let devices = pages.devices {
-                TimelineView(.everyMinute) { time in
-                    VStack(spacing: 0) {
-                        list(devices, around: pages.devicesAround, now: time.date)
-                        ignored(devices, now: time.date)
-                    }
-                }
-            } else {
-                Spacer()
-            }
+        } else {
+            clockTimer?.invalidate()
+            clockTimer = nil
         }
     }
 
-    private func list(_ devices: DevicesView, around: DevicesAround, now: Date) -> some View {
+    private func setupViews() {
+        addButton.onClick = { [weak self] in
+            guard let self else { return }
+            self.desk.press(self.currentAddOffer)
+        }
+
+        // Scrollable device list
+        listArea.translatesAutoresizingMaskIntoConstraints = false
+        listArea.setContentHuggingPriority(.defaultLow, for: .vertical)
+        listArea.setContentCompressionResistancePriority(.defaultLow, for: .vertical)
+
+        scrollView.translatesAutoresizingMaskIntoConstraints = false
+        scrollView.drawsBackground = false
+        scrollView.borderType = .noBorder
+        scrollView.hasVerticalScroller = true
+        scrollView.hasHorizontalScroller = false
+        scrollView.autohidesScrollers = true
+        scrollView.scrollerStyle = .overlay
+
+        documentView.translatesAutoresizingMaskIntoConstraints = false
+        listStack.edgeInsets = NSEdgeInsets(top: 0, left: 8, bottom: 8, right: 8)
+        documentView.addPinnedSubview(listStack)
+        scrollView.documentView = documentView
+        listArea.addPinnedSubview(scrollView)
+
+        let clip = scrollView.contentView
+        NSLayoutConstraint.activate([
+            documentView.topAnchor.constraint(equalTo: clip.topAnchor),
+            documentView.leadingAnchor.constraint(equalTo: clip.leadingAnchor),
+            documentView.trailingAnchor.constraint(equalTo: clip.trailingAnchor),
+            documentView.widthAnchor.constraint(equalTo: clip.widthAnchor),
+        ])
+
+        loadingSpinner.translatesAutoresizingMaskIntoConstraints = false
+        loadingSpinner.style = .spinning
+        loadingSpinner.controlSize = .small
+        loadingSpinner.isDisplayedWhenStopped = false
+        listArea.addSubview(loadingSpinner)
+        loadingSpinner.center(in: listArea)
+
+        // Ignored section
+        let hairline = MacHairlineView(axis: .horizontal)
+        ignoredToggleButton.constrainSize(height: 30)
+        ignoredToggleButton.onClick(owner: self) { view in
+            view.showsIgnored.toggle()
+            view.setNeedsUpdateProperties()
+        }
+        let toggleWrap = NSView()
+        toggleWrap.translatesAutoresizingMaskIntoConstraints = false
+        toggleWrap.addPinnedSubview(ignoredToggleButton, insets: NSEdgeInsets(top: 4, left: 8, bottom: 4, right: 8))
+
+        ignoredRowsStack.edgeInsets = NSEdgeInsets(top: 0, left: 8, bottom: 8, right: 8)
+
+        ignoredSection.addArrangedSubview(hairline)
+        ignoredSection.addArrangedSubview(toggleWrap)
+        ignoredSection.addArrangedSubview(ignoredRowsStack)
+        hairline.widthAnchor.constraint(equalTo: ignoredSection.widthAnchor).isActive = true
+        toggleWrap.widthAnchor.constraint(equalTo: ignoredSection.widthAnchor).isActive = true
+        ignoredRowsStack.widthAnchor.constraint(equalTo: ignoredSection.widthAnchor).isActive = true
+
+        rootStack.addArrangedSubview(topBar)
+        rootStack.addArrangedSubview(listArea)
+        rootStack.addArrangedSubview(ignoredSection)
+        topBar.widthAnchor.constraint(equalTo: rootStack.widthAnchor).isActive = true
+        listArea.widthAnchor.constraint(equalTo: rootStack.widthAnchor).isActive = true
+        ignoredSection.widthAnchor.constraint(equalTo: rootStack.widthAnchor).isActive = true
+        addPinnedSubview(rootStack)
+    }
+
+    public override func updateProperties() {
+        let pages = mirror.shared.pages
+        guard let devices = pages.devices else {
+            addButton.isHidden = true
+            listArea.isHidden = true
+            ignoredSection.isHidden = true
+            return
+        }
+        listArea.isHidden = false
+
+        currentAddOffer = devices.addDevice
+        addButton.isHidden = !devices.addDevice.shown
+        addButton.isEnabled = devices.addDevice.ready != nil
+        addButton.helpText = devices.addDevice.why.map(ChatWords.why) ?? "Add a device"
+
+        let now = Date()
+        let around = pages.devicesAround
         let rows = devices.rows
         let here = rows.filter { $0.place == .thisDevice }
         let paired = rows.filter { $0.place == .paired }
         let ready = rows.filter { $0.place == .ready }
-        return ScrollView {
-            LazyVStack(alignment: .leading, spacing: 2) {
-                ForEach(around.asks, id: \.token) { ask in
-                    PairingAskCard(ask: ask).padding(.top, 6)
-                }
-                ForEach(Array(around.failed.enumerated()), id: \.offset) { _, failed in
-                    AskFailedLine(failed: failed)
-                }
-                // This Mac's row says so itself.
-                ForEach(here, id: \.host) { row in item(row, open: devices.open, now: now).padding(.top, 6) }
-                if !paired.isEmpty {
-                    SectionTitle(text: "Paired", first: here.isEmpty)
-                    ForEach(paired, id: \.host) { row in item(row, open: devices.open, now: now) }
-                }
-                if !ready.isEmpty {
-                    SectionTitle(text: "Ready to pair", first: here.isEmpty && paired.isEmpty)
-                    ForEach(ready, id: \.host) { row in
-                        item(row, open: devices.open, now: now) {
-                            ActButton("Pair", row.pair).buttonStyle(PillButtonStyle(small: true))
-                        }
-                    }
-                }
-                if !devices.loading, !here.isEmpty, paired.isEmpty, ready.isEmpty {
-                    // Nothing paired yet: setup's picture of this Mac with
-                    // a phone's place beside it, still.
-                    VStack(spacing: 10) {
-                        SetupDrawing(scene: .welcome, at: SetupDrawing.held).frame(maxWidth: 220)
-                        Text("Devices you pair show up here.")
-                            .font(.ui(.meta))
-                            .foregroundStyle(Palette.textTertiary)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.horizontal, 9)
-                    .padding(.top, 22)
+        let ignored = rows.filter { $0.place == .ignored }
+
+        if devices.loading && rows.isEmpty {
+            loadingSpinner.startAnimation(nil)
+        } else {
+            loadingSpinner.stopAnimation(nil)
+        }
+
+        // Rebuild list items, reusing HostRowViews by "\(row.place) \(row.host)"
+        var nextKeys = Set<String>()
+        var views: [NSView] = []
+
+        for ask in around.asks {
+            let card = PairingAskCardView(ask: ask, desk: desk)
+            let wrap = NSView()
+            wrap.translatesAutoresizingMaskIntoConstraints = false
+            wrap.addPinnedSubview(card, insets: NSEdgeInsets(top: 6, left: 0, bottom: 0, right: 0))
+            views.append(wrap)
+        }
+        for failed in around.failed {
+            let line = AskFailedLineView(failed: failed, desk: desk)
+            views.append(line)
+        }
+
+        for row in here {
+            let item = hostRowView(for: row, open: devices.open, now: now, trailing: nil, keys: &nextKeys)
+            let wrap = NSView()
+            wrap.translatesAutoresizingMaskIntoConstraints = false
+            wrap.addPinnedSubview(item, insets: NSEdgeInsets(top: 6, left: 0, bottom: 0, right: 0))
+            views.append(wrap)
+        }
+
+        if !paired.isEmpty {
+            views.append(MacSectionTitle("Paired", first: here.isEmpty))
+            for row in paired {
+                views.append(hostRowView(for: row, open: devices.open, now: now, trailing: nil, keys: &nextKeys))
+            }
+        }
+
+        if !ready.isEmpty {
+            views.append(MacSectionTitle("Ready to pair", first: here.isEmpty && paired.isEmpty))
+            for row in ready {
+                let pairBtn = MacPillButton("Pair", style: .quiet, small: true)
+                pairBtn.apply(row.pair, desk: desk)
+                views.append(
+                    hostRowView(
+                        for: row, open: devices.open, now: now,
+                        trailing: row.pair.shown ? pairBtn : nil,
+                        keys: &nextKeys
+                    ))
+            }
+        }
+
+        if !devices.loading, !here.isEmpty, paired.isEmpty, ready.isEmpty {
+            views.append(makeEmptyPairedState())
+        }
+
+        for sub in listStack.arrangedSubviews {
+            listStack.removeArrangedSubview(sub)
+            sub.removeFromSuperview()
+        }
+        for v in views {
+            listStack.addArrangedSubview(v)
+            v.widthAnchor.constraint(equalTo: listStack.widthAnchor, constant: -16).isActive = true
+        }
+
+        // Ignored section at foot
+        if ignored.isEmpty {
+            ignoredSection.isHidden = true
+            for sub in ignoredRowsStack.arrangedSubviews {
+                ignoredRowsStack.removeArrangedSubview(sub)
+                sub.removeFromSuperview()
+            }
+        } else {
+            ignoredSection.isHidden = false
+            ignoredCountLabel.stringValue = "\(ignored.count)"
+            ignoredToggleButton.setAccessibilityLabel("Ignored, \(ignored.count)")
+            ignoredToggleButton.setAccessibilityValue(showsIgnored ? "Shown" : "Hidden")
+            ignoredRowsStack.isHidden = !showsIgnored
+            for sub in ignoredRowsStack.arrangedSubviews {
+                ignoredRowsStack.removeArrangedSubview(sub)
+                sub.removeFromSuperview()
+            }
+            if showsIgnored {
+                for row in ignored {
+                    let restoreBtn = MacPillButton("Restore", style: .quiet, small: true)
+                    restoreBtn.apply(row.restore, desk: desk)
+                    let item = hostRowView(
+                        for: row, open: devices.open, now: now,
+                        trailing: row.restore.shown ? restoreBtn : nil,
+                        keys: &nextKeys
+                    )
+                    ignoredRowsStack.addArrangedSubview(item)
+                    item.widthAnchor.constraint(equalTo: ignoredRowsStack.widthAnchor, constant: -16).isActive = true
                 }
             }
-            .padding(.horizontal, 8)
-            .padding(.bottom, 8)
         }
-        .overlay {
-            if devices.loading, rows.isEmpty { ProgressView().controlSize(.small) }
+
+        for key in Array(rowCache.keys) where !nextKeys.contains(key) {
+            rowCache.removeValue(forKey: key)
         }
     }
 
-    /// The ones put out of sight, one row until it is pressed.
-    @ViewBuilder private func ignored(_ devices: DevicesView, now: Date) -> some View {
-        let ignored = devices.rows.filter { $0.place == .ignored }
-        if !ignored.isEmpty {
-            VStack(spacing: 2) {
-                Rectangle().fill(Palette.line).frame(height: 1)
-                Button { showsIgnored.toggle() } label: {
-                    HStack(spacing: 8) {
-                        Icon(.ban, size: 14)
-                        Text("Ignored")
-                        Spacer()
-                        Text("\(ignored.count)").monospacedDigit()
-                    }
-                    .font(.ui(.meta))
-                    .foregroundStyle(Palette.textSecondary)
-                    .padding(.horizontal, 10)
-                    .frame(height: 30)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(HoverButtonStyle())
-                .padding(.horizontal, 8)
-                .padding(.vertical, 4)
-                .accessibilityLabel("Ignored, \(ignored.count)")
-                .accessibilityValue(showsIgnored ? "Shown" : "Hidden")
-                if showsIgnored {
-                    VStack(spacing: 2) {
-                        ForEach(ignored, id: \.host) { row in
-                            item(row, open: devices.open, now: now) {
-                                ActButton("Restore", row.restore).buttonStyle(PillButtonStyle(small: true))
-                            }
-                        }
-                    }
-                    .padding(.horizontal, 8)
-                    .padding(.bottom, 8)
-                }
-            }
-        }
-    }
-
-    private func item(
-        _ row: DeviceRow, open: ByteKey?, now: Date, @ViewBuilder trailing: () -> some View = { EmptyView() }
-    ) -> some View {
+    private func hostRowView(
+        for row: DeviceRow,
+        open: ByteKey?,
+        now: Date,
+        trailing: NSView?,
+        keys: inout Set<String>
+    ) -> HostRowView {
+        let key = "\(row.place) \(row.host)"
+        keys.insert(key)
         let selected = open == row.host
-        return HostRow(row: row, now: now, selected: selected, trailing: trailing)
-            // A lazy stack keeps the old row, dot, button and all, for a
-            // device that moves to another section under the same identity.
-            .id("\(row.place) \(row.host)")
-            .onTapGesture { desk.press(row.open) }
-            .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
-            .accessibilityAction { desk.press(row.open) }
-            .contextMenu {
-                menuItem("Pair", row.pair)
-                menuItem("Restore", row.restore)
-                menuItem("Ignore", row.ignore)
-                menuItem("Unpair…", row.unpair, role: .destructive)
-                menuItem("Remove", row.remove, role: .destructive)
+        let view: HostRowView
+        if let cached = rowCache[key] {
+            cached.update(row: row, now: now, selected: selected)
+            cached.setTrailing(trailing)
+            view = cached
+        } else {
+            let created = HostRowView(row: row, now: now, selected: selected, trailing: trailing)
+            rowCache[key] = created
+            view = created
+        }
+        view.onSelect = { [desk] in desk.press(row.open) }
+        view.buildContextMenu = { [desk] in
+            let menu = NSMenu()
+            for (title, offer) in [
+                ("Pair", row.pair),
+                ("Restore", row.restore),
+                ("Ignore", row.ignore),
+                ("Unpair…", row.unpair),
+                ("Remove", row.remove),
+            ] {
+                if let item = desk.menuItem(title, offer: offer) {
+                    menu.addItem(item)
+                }
             }
+            return menu.items.isEmpty ? nil : menu
+        }
+        return view
     }
 
-    @ViewBuilder private func menuItem(_ title: String, _ offer: Offer, role: ButtonRole? = nil) -> some View {
-        if offer.shown {
-            Button(title, role: role) { desk.press(offer) }.disabled(offer.ready == nil).whyNot(offer.why)
+    private func makeEmptyPairedState() -> NSView {
+        let stack = MacVStackView(
+            spacing: 10,
+            alignment: .centerX,
+            insets: NSEdgeInsets(top: 22, left: 9, bottom: 0, right: 9)
+        )
+        do {
+            let illustration: NSView
+            if let kept = emptyIllustrationView {
+                illustration = kept
+                illustration.removeFromSuperview()
+            } else {
+                illustration = SetupDrawingView(scene: .welcome, at: SetupDrawingView.held)
+                emptyIllustrationView = illustration
+                // As wide as it may be, up to 220 pt, and as tall as the
+                // drawing's 2:1 box. These stay with the drawing as it moves
+                // between rebuilds, so they are made with it.
+                let wide = illustration.widthAnchor.constraint(equalToConstant: 220)
+                wide.priority = .defaultHigh
+                NSLayoutConstraint.activate([
+                    illustration.widthAnchor.constraint(lessThanOrEqualToConstant: 220), wide,
+                    illustration.heightAnchor.constraint(equalTo: illustration.widthAnchor, multiplier: 0.5),
+                ])
+            }
+            stack.addArrangedSubview(illustration)
         }
+        let caption = MacLabel(
+            "Devices you pair show up here.",
+            size: .meta,
+            color: Palette.nsTextTertiary,
+            lines: 0,
+            alignment: .center
+        )
+        stack.addArrangedSubview(caption)
+        return stack
     }
+
 }
 
 /// The middle of Devices: a pairing while one is on screen, a machine being
 /// added over SSH, the device picked in the list, or how to add one; a
 /// device's files over all of it while they are looked through.
-public struct DevicesPart: View {
-    let mirror: DeskMirror
-    @Environment(\.desk) private var desk
+public final class DevicesPartView: MacView {
+    private enum MiddleKind: Equatable {
+        case none
+        case deviceFiles(FilesOf)
+        case pairing
+        case adding(ByteKey)
+        case host(ByteKey)
+        case addDevice
+    }
 
-    public init(mirror: DeskMirror) {
+    private let mirror: DeskMirror
+    private let desk: DeskDoing
+
+    private let rootStack = MacVStackView(spacing: 0, alignment: .leading)
+    private let problemLine: ProblemLineView
+    private let contentHost = NSView()
+
+    private var currentKind: MiddleKind = .none
+    private var currentContentView: NSView?
+    private let sheets = SheetSlot()
+    private var clockTimer: Timer?
+
+    public init(
+        mirror: DeskMirror,
+        desk: DeskDoing
+    ) {
         self.mirror = mirror
+        self.desk = desk
+        self.problemLine = ProblemLineView(desk: desk)
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+
+        contentHost.translatesAutoresizingMaskIntoConstraints = false
+        contentHost.setContentHuggingPriority(.defaultLow, for: .vertical)
+        contentHost.setContentCompressionResistancePriority(.defaultLow, for: .vertical)
+
+        problemLine.isHidden = true
+        rootStack.addArrangedSubview(problemLine)
+        rootStack.addArrangedSubview(contentHost)
+        problemLine.widthAnchor.constraint(equalTo: rootStack.widthAnchor).isActive = true
+        contentHost.widthAnchor.constraint(equalTo: rootStack.widthAnchor).isActive = true
+        addPinnedSubview(rootStack)
     }
 
-    public var body: some View {
+    isolated deinit {
+        clockTimer?.invalidate()
+        clockTimer = nil
+        dismissSheet()
+    }
+
+    public override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window != nil {
+            clockTimer?.invalidate()
+            clockTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
+                MainActor.assumeIsolated { self?.setNeedsUpdateProperties() }
+            }
+            setNeedsUpdateProperties()
+        } else {
+            clockTimer?.invalidate()
+            clockTimer = nil
+            dismissSheet()
+        }
+    }
+
+    public override func updateProperties() {
         if let device = mirror.frame.device {
-            DeviceFilesPart(device: device, mirror: mirror)
-        } else if let devices = mirror.shared.pages.devices {
-            VStack(spacing: 0) {
-                if let problem = devices.problem { ProblemLine(problem: problem) }
-                middle(devices)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            problemLine.isHidden = true
+            dismissSheet()
+            let kind = MiddleKind.deviceFiles(device.of)
+            if currentKind == kind, let files = currentContentView as? DeviceFilesPartView {
+                files.update(device: device, mirror: mirror)
+            } else {
+                mountContent(DeviceFilesPartView(device: device, mirror: mirror, desk: desk), kind: kind)
             }
-            .sheet(isPresented: desk.shown(devices.unpair != nil, putAway: devices.unpair?.cancel)) {
-                if let question = devices.unpair { UnpairSheet(question: question) }
+            return
+        }
+
+        guard let devices = mirror.shared.pages.devices else {
+            problemLine.isHidden = true
+            dismissSheet()
+            mountContent(nil, kind: .none)
+            return
+        }
+
+        if let problem = devices.problem {
+            problemLine.isHidden = false
+            problemLine.update(problem: problem)
+        } else {
+            problemLine.isHidden = true
+        }
+
+        let now = Date()
+        if let pairing = devices.pairing {
+            if currentKind == .pairing, let existing = currentContentView as? PairingStagePageView {
+                existing.update(pairing: pairing)
+            } else {
+                mountContent(PairingStagePageView(pairing: pairing, desk: desk), kind: .pairing)
             }
-            .sheet(isPresented: desk.shown(devices.choosing != nil, putAway: devices.choosing?.cancel)) {
-                if let choices = devices.choosing { AddMachineSheet(choices: choices, profile: devices.profile) }
+        } else if let adding = devices.adding {
+            let kind = MiddleKind.adding(devices.profile)
+            if currentKind == kind, let existing = currentContentView as? AddingPageView {
+                existing.update(adding: adding, profile: devices.profile)
+            } else {
+                mountContent(AddingPageView(adding: adding, profile: devices.profile, desk: desk), kind: kind)
+            }
+        } else if let open = devices.open, let row = devices.rows.first(where: { $0.host == open }) {
+            let kind = MiddleKind.host(row.host)
+            if currentKind == kind, let hostPage = currentContentView as? HostPageView {
+                hostPage.update(row: row, now: now)
+            } else {
+                let hostPage = HostPageView(row: row, now: now, desk: desk)
+                mountContent(hostPage, kind: kind)
             }
         } else {
-            Color.clear
+            if currentKind == .addDevice, let existing = currentContentView as? AddDevicePageView {
+                existing.update(devices: devices)
+            } else {
+                mountContent(AddDevicePageView(devices: devices, desk: desk), kind: .addDevice)
+            }
+        }
+
+        reconcileSheets(devices: devices)
+    }
+
+    private func mountContent(_ view: NSView?, kind: MiddleKind) {
+        currentContentView?.removeFromSuperview()
+        currentContentView = view
+        currentKind = kind
+        if let view {
+            contentHost.addPinnedSubview(view)
         }
     }
 
-    @ViewBuilder private func middle(_ devices: DevicesView) -> some View {
-        if let pairing = devices.pairing {
-            PairingStagePage(pairing: pairing)
-        } else if let adding = devices.adding {
-            AddingPage(adding: adding, profile: devices.profile)
-        } else if let open = devices.open, let row = devices.rows.first(where: { $0.host == open }) {
-            TimelineView(.everyMinute) { time in
-                HostPage(row: row, now: time.date)
-            }
-            .id(row.host)
+    private func reconcileSheets(devices: DevicesView) {
+        let desk = desk
+        if let question = devices.unpair {
+            sheets.show(
+                "unpair", on: window,
+                make: { UnpairSheetView(question: question, desk: desk) },
+                update: { $0.update(question: question) })
+        } else if let choices = devices.choosing {
+            let profile = devices.profile
+            sheets.show(
+                "choosing", on: window,
+                make: { AddMachineSheetView(choices: choices, profile: profile, desk: desk) },
+                update: { $0.update(choices: choices, profile: profile) })
         } else {
-            AddDevicePage(devices: devices)
+            sheets.dismiss()
         }
+    }
+
+    private func dismissSheet() {
+        sheets.dismiss()
     }
 }
 
 /// One line across the top of the middle: a change to the list that was not
 /// made, until it is put away.
-private struct ProblemLine: View {
-    let problem: DevicesProblem
-    @Environment(\.desk) private var desk
+private final class ProblemLineView: MacView {
+    private let desk: DeskDoing
+    private let iconView = MacIconView(.triangleAlert, size: 14, tint: Palette.nsFailure)
+    private let messageLabel = MacLabel("", size: .body, color: Palette.nsTextSecondary, lines: 0, selectable: true)
+    private let dismissButton: MacBarButton
+    private var currentPutAway: Offer = .hidden
 
-    var body: some View {
-        HStack(spacing: 8) {
-            Icon(.triangleAlert, size: 14).foregroundStyle(Palette.failure)
-            Text(words).foregroundStyle(Palette.textSecondary).textSelection(.enabled)
-            Spacer()
-            if problem.putAway.shown {
-                BarButton(symbol: .x, help: "Dismiss", size: 12) { desk.press(problem.putAway) }
-            }
+    init(desk: DeskDoing) {
+        self.desk = desk
+        self.dismissButton = MacBarButton(symbol: .x, help: "Dismiss", size: 12)
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+
+        dismissButton.onClick = { [weak self] in
+            guard let self else { return }
+            self.desk.press(self.currentPutAway)
         }
-        .font(.ui(.body))
-        .padding(.horizontal, 16)
-        .padding(.vertical, 8)
-        .background(Palette.hover)
+
+        let spacer = NSView()
+        spacer.translatesAutoresizingMaskIntoConstraints = false
+        spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
+
+        let row = MacHStackView(
+            spacing: 8,
+            alignment: .centerY,
+            insets: NSEdgeInsets(top: 8, left: 16, bottom: 8, right: 16),
+            arrangedSubviews: [iconView, messageLabel, spacer, dismissButton]
+        )
+        addPinnedSubview(row)
+        applyAppearance()
     }
 
-    private var words: String {
+    func update(problem: DevicesProblem) {
         let name = PlaceNames.host(problem.name)
         let what =
             switch problem.change {
@@ -235,6 +557,14 @@ private struct ProblemLine: View {
             case .restore: "\(name) wasn’t restored"
             case .remove: "\(name) wasn’t removed"
             }
-        return "\(what): \(NotTakenWords.why(problem.why))"
+        messageLabel.stringValue = "\(what): \(NotTakenWords.why(problem.why))"
+        currentPutAway = problem.putAway
+        dismissButton.isHidden = !problem.putAway.shown
+        dismissButton.isEnabled = problem.putAway.ready != nil
+    }
+
+    override func applyAppearance() {
+        super.applyAppearance()
+        layer?.backgroundColor = resolvedCGColor(Palette.nsHover)
     }
 }

@@ -1,47 +1,99 @@
 import AmuxDesign
 import AmuxWords
-import SwiftUI
+import UIKit
 
 /// A provider's mark at `size`, from the paths every client shares
-/// (`ProviderMarks`), or its name where the apps carry no mark. Claude's
-/// keeps its own colour, as people know it, and Antigravity's its own
-/// colours; any other is drawn in `ink`.
-struct ProviderMarkView: View {
-    @Environment(\.design) private var design
-    let provider: String
-    /// The name, said where there is no mark.
-    let name: String
-    var size: CGFloat = 13
-    var ink: Color?
+/// (`ProviderMarks`), or its name where the apps carry no mark.
+public final class ProviderMarkUIView: AmuxView {
+    public var provider: String {
+        didSet { if provider != oldValue { rebuild() } }
+    }
+    public var name: String {
+        didSet { if name != oldValue { rebuild() } }
+    }
+    public var markSize: CGFloat {
+        didSet { if markSize != oldValue { rebuild() } }
+    }
+    public var inkColor: UIColor? {
+        didSet { refresh() }
+    }
 
-    var body: some View {
-        if ProviderMarks.has(provider) {
-            // The shared drawing, in the mark's own colours where it has
-            // them; one fill of `ink` where it has none.
-            let fill = ink ?? design.inkFaint.color
-            Canvas { context, size in
-                let resolved = fill.resolve(in: context.environment).cgColor
-                context.withCGContext { cg in
-                    ProviderMarks.draw(provider, in: cg, side: size.width, ink: resolved)
-                }
-            }
-            .frame(width: size, height: size)
-            .accessibilityElement()
-            .accessibilityLabel(name)
+    private let drawView = MarkCanvasView()
+    private let fallbackLabel: AmuxLabel
+    private var sizeConstraints: [NSLayoutConstraint] = []
+
+    public init(
+        provider: String,
+        name: String,
+        size: CGFloat = 13,
+        ink: UIColor? = nil,
+        design: Design = .app
+    ) {
+        self.provider = provider
+        self.name = name
+        self.markSize = size
+        self.inkColor = ink
+        self.fallbackLabel = AmuxLabel(name, role: .caption, ink: design.inkFaint, lines: 1, design: design)
+        super.init(design: design)
+        translatesAutoresizingMaskIntoConstraints = false
+        backgroundColor = .clear
+        drawView.translatesAutoresizingMaskIntoConstraints = false
+        drawView.backgroundColor = .clear
+        addPinnedSubview(drawView)
+        addPinnedSubview(fallbackLabel)
+        rebuild()
+    }
+
+    private func rebuild() {
+        NSLayoutConstraint.deactivate(sizeConstraints)
+        sizeConstraints = []
+        let hasMark = ProviderMarks.has(provider)
+        drawView.isHidden = !hasMark
+        fallbackLabel.isHidden = hasMark
+        if hasMark {
+            sizeConstraints = [
+                widthAnchor.constraint(equalToConstant: markSize),
+                heightAnchor.constraint(equalToConstant: markSize),
+            ]
+            NSLayoutConstraint.activate(sizeConstraints)
+            isAccessibilityElement = true
+            accessibilityLabel = name
         } else {
-            Text(verbatim: name)
-                .designFont(.caption, design)
-                .foregroundStyle(ink ?? design.inkFaint.color)
-                .lineLimit(1)
+            isAccessibilityElement = false
+            fallbackLabel.text = name
+        }
+        refresh()
+    }
+
+    private func refresh() {
+        let color = inkColor ?? design.inkFaint.uiColor
+        fallbackLabel.textColor = color
+        drawView.provider = provider
+        drawView.resolvedInk = color.resolvedColor(with: traitCollection).cgColor
+        drawView.setNeedsDisplay()
+    }
+
+    public override func applyAppearance() {
+        super.applyAppearance()
+        refresh()
+    }
+
+    private final class MarkCanvasView: UIView {
+        var provider = ""
+        var resolvedInk: CGColor = UIColor.label.cgColor
+
+        override func draw(_ rect: CGRect) {
+            guard !provider.isEmpty, let cg = UIGraphicsGetCurrentContext() else { return }
+            ProviderMarks.draw(provider, in: cg, side: bounds.width, ink: resolvedInk)
         }
     }
-}
 
-extension ProviderMarkView {
     /// A colour given as 0xRRGGBB.
-    static func color(_ rgb: UInt32) -> Color {
-        Color(
-            red: Double((rgb >> 16) & 0xFF) / 255, green: Double((rgb >> 8) & 0xFF) / 255,
-            blue: Double(rgb & 0xFF) / 255)
+    public static func uiColor(_ rgb: UInt32) -> UIColor {
+        UIColor(
+            red: CGFloat((rgb >> 16) & 0xFF) / 255,
+            green: CGFloat((rgb >> 8) & 0xFF) / 255,
+            blue: CGFloat(rgb & 0xFF) / 255,
+            alpha: 1)
     }
 }

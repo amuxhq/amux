@@ -1,62 +1,47 @@
-shell |  | you | 0,62,402,778
-home |  | signed-out | 0,198,402,593
-hosts |  |  | 0,198,402,593
-you |  | ada@example.com | 0,132,402,708
-account.ada@example.com | ada, Signed out | selected | 30,157,342,61
-you.add | Add Account |  | 16,218,370,47
-you.subscription | Pro | Subscribed | 16,308,370,47
-you.remove | Remove from This Phone |  | 16,356,370,47
-you.appearance |  | system | 16,446,370,51
-you.appearance.light | Light | not chosen | 207,448,50,47
-you.appearance.dark | Dark | not chosen | 257,448,49,47
-you.appearance.system | System | chosen | 305,448,65,47
-you.shareUsage |  | on | 16,498,370,74
-you.autoReports |  | off | 16,572,370,74
-you.notifications | Notifications | Off | 16,646,370,47
+shell |  | you | 0,0,402,874
+home |  | signed-out | 0,0,402,874
+Agents |  |  | 0,62,402,183
+ | Agents |  | 16,126,118,44
+scopeBar |  |  | 16,245,370,36
+ | All |  | 16,245,123,36
+ | Needs you |  | 139,245,123,36
+ | Working |  | 263,245,123,36
+Toolbar | Toolbar |  | 0,0,402,874
+ | Agents |  | 111,795,94,54
+ | Devices |  | 197,795,94,54
+ | Agents |  | 111,795,94,54
+ | Devices |  | 197,795,94,54
+Toolbar | Toolbar |  | 0,0,402,874
+you |  | ada@example.com | 0,62,402,812
+ | Accounts |  | 16,140,370,17
+account.ada@example.com | ada, Signed out | selected | 16,165,370,61
+you.add | Add Account |  | 16,227,370,47
+ | ada |  | 16,292,370,17
+you.subscription | Pro | Subscribed | 16,317,370,47
+you.remove | Remove from This Phone |  | 16,364,370,47
+ | This phone |  | 16,429,370,17
+you.appearance |  | system | 16,454,370,51
+ | Appearance |  | 30,469,88,21
+you.appearance.light | Light | not chosen | 207,458,50,44
+you.appearance.dark | Dark | not chosen | 257,458,49,44
+you.appearance.system | System | chosen | 305,458,65,44
+you.shareUsage | Share Usage, Counts and choices. Never your chats, code, or file names. | on | 16,506,370,74
+you.autoReports | Send Automatic Reports, When amux catches its own bug or quits. Never your chats, code, or file names. | off | 16,580,370,74
+you.notifications | Notifications | Off | 16,655,370,47
 you.name | <volatile>
 you.fingerprint | <volatile>
-you.support | Contact Support |  | 16,868,370,47
-you.report | Report a Problem |  | 16,915,370,47
-you.dump | Export Diagnostics |  | 16,963,370,47
-you.help.caption |  |  | 16,1018,313,34
-you.close | Close |  | 342,82,40,36
- | New Agent |  | 319,791,62,62
- | desk-work, desk is offline, Reached through the relay., work |  | 0,198,402,89
- | Agents |  | 16,126,118,44
- | Switch account | ada | 20,66,36,36
- | All |  | 16,198,123,36
- | Needs you |  | 139,198,123,36
- | Working |  | 262,198,124,36
- | Search |  | 16,198,370,0
- | Agents |  | 111,795,94,54
- | Devices |  | 197,795,94,54
- | Agents |  | 111,795,94,54
- | Devices |  | 197,795,94,54
- | ACCOUNTS |  | 18,132,72,17
- | ada, Signed out |  | 30,157,342,61
- | Add Account |  | 16,219,370,47
- | ADA |  | 18,284,27,17
- | Pro, Subscribed |  | 16,309,370,47
- | Remove from This Phone |  | 16,356,370,47
- | THIS PHONE |  | 18,421,77,17
- | Appearance |  | 30,461,88,21
- | Light |  | 207,448,50,47
- | Dark |  | 257,448,49,47
- | System |  | 305,448,65,47
- | Share Usage, Counts and choices. Never your chats, code, or file names. | 1 | 30,506,342,56
- | Send Automatic Reports, When amux catches its own bug or quits. Never your chats, code, or file names. | 0 | 30,581,342,56
- | Notifications, Off |  | 16,647,370,47
- | Name, <device> |  | 16,694,370,47
- | Fingerprint, <key> |  | 14,754,344,76
- | HELP |  | 18,843,33,17
- | Contact Support |  | 16,868,370,47
- | Report a Problem |  | 16,915,370,47
- | Export Diagnostics |  | 16,963,370,47
- | A report includes a screenshot and this phone’s diagnostic dump. |  | 30,1018,285,34
+ | Help |  | 16,851,370,17
+you.support | Contact Support |  | 16,876,370,47
+you.report | Report a Problem |  | 16,923,370,47
+you.dump | Export Diagnostics |  | 16,971,370,47
+you.help.caption | A report includes a screenshot and this phone’s diagnostic dump. |  | 30,1026,342,34
+Settings |  |  | 0,78,402,54
  | Settings |  | 167,89,69,23
- | Close |  | 342,82,40,36
- | Signed in as another account |  | 48,403,306,20
- | You signed in as grace@example.com, not ada@example.com. |  | 48,431,306,38
- | Continue as grace@example.com |  | 34,489,334,48
+you.close | Close |  | 346,82,36,36
+Toolbar | Toolbar |  | 0,62,402,812
+ | Signed in as another account |  | 71,349,260,20
+ | You signed in as grace@example.com, not ada@example.com. |  | 71,377,260,58
+sign-in.keep | Continue as grace@example.com |  | 57,455,288,48
+sign-in.discard | Cancel |  | 57,511,288,48
  | Agents | selected | 111,795,94,54
  | Devices |  | 197,795,94,54

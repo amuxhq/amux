@@ -1,23 +1,20 @@
-shell |  | hosts | 0,62,402,778
-pair |  | comparing | 0,132,402,708
-pair.name |  | desk | 97,337,208,34
-pair.number | Number | <number> | 112,383,178,61
-pair.detail |  | Does desk show the same number? Confirm on both. | 37,456,328,42
+shell |  | hosts | 0,0,402,874
+Devices |  |  | 0,62,402,54
+ | Devices |  | 168,73,65,23
+Toolbar | Toolbar |  | 0,0,402,874
+ | Agents |  | 111,795,94,54
+ | Devices |  | 197,795,94,54
+ | Agents |  | 111,795,94,54
+ | Devices |  | 197,795,94,54
+Toolbar | Toolbar |  | 0,0,402,874
+pair |  | comparing | 0,62,402,812
+pair.name | Pairing with desk | desk | 97,333,208,34
+pair.number | Number | <number> | 16,383,370,53
+pair.detail | Does desk show the same number? Confirm on both. |  | 37,452,328,42
 pair.match | They Match |  | 16,748,370,44
-pair.close | Close |  | 20,82,40,36
- | Ready to pair |  | 16,180,370,40
- | desk, Nearby |  | 16,220,289,68
- | Pair desk |  | 315,232,57,44 (disabled)
- | Devices |  | 16,126,132,44
- | Agents |  | 111,795,94,54
- | Devices |  | 197,795,94,54
- | Agents |  | 111,795,94,54
- | Devices |  | 197,795,94,54
- | Pairing with desk |  | 97,337,208,34
- | Number | <number> | 112,387,178,53
- | Does desk show the same number? Confirm on both. |  | 37,456,328,42
- | They Match |  | 16,748,370,44
- | Nothing on desk? Open amux there. |  | 78,804,246,20
- | Close |  | 20,82,40,36
+ | Nothing on desk? Open amux there. |  | 16,804,370,20
+AmuxFeatures.PairScreen |  |  | 0,78,402,54
+pair.close | Close |  | 20,82,36,36
+Toolbar | Toolbar |  | 0,62,402,812
  | Agents |  | 111,795,94,54
  | Devices | selected | 197,795,94,54

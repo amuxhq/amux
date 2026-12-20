@@ -1,8 +1,7 @@
 import AmuxCore
 import AmuxDesign
 import AmuxWords
-import SwiftUI
-import UniformTypeIdentifiers
+import UIKit
 
 /// What a file's page asks of whoever pushed it.
 public struct FileActions {
@@ -17,8 +16,10 @@ public struct FileActions {
     let review: ((FilePage) -> Void)?
 
     public init(
-        open: @escaping (FileLink) -> Void = { _ in }, folder: @escaping (String) -> Void = { _ in },
-        addToMessage: ((FilePage, ClosedRange<Int>) -> Void)? = nil, review: ((FilePage) -> Void)? = nil
+        open: @escaping (FileLink) -> Void = { _ in },
+        folder: @escaping (String) -> Void = { _ in },
+        addToMessage: ((FilePage, ClosedRange<Int>) -> Void)? = nil,
+        review: ((FilePage) -> Void)? = nil
     ) {
         self.open = open
         self.folder = folder
@@ -34,218 +35,595 @@ public struct FileActions {
 ///
 /// A tap on a line's number picks it and a tap on another stretches to it;
 /// the foot then puts them in the agent's message.
-public struct FileScreen: View {
-    @Environment(\.design) private var design
-    @Environment(\.codeHighlighting) private var highlighting
-    @Environment(\.dynamicTypeSize) private var typeSize
-    @AppStorage(CodeSize.key) private var kept = 0.0
-    @Bindable var file: OpenFile
+public final class FileScreenController: AmuxViewController {
+    private let file: OpenFile
     /// What the agent changed in it.
-    let marks: FileMarks?
-    let subject: FilesSubject
-    let actions: FileActions
-    /// A picture opened to its full size.
-    @State private var preview: URL?
-    @State private var screen: CGFloat?
-    /// The function or type being read.
-    @State private var scope: String?
+    private var marks: FileMarks?
+    private let subject: FilesSubject
+    private var actions: FileActions
+    private let highlighting: CodeHighlighting
 
-    public init(file: OpenFile, marks: FileMarks? = nil, subject: FilesSubject, actions: FileActions = FileActions()) {
+    /// The function or type being read.
+    private var scope: String?
+    private var didStartRead = false
+    private var defaultsObserver: NSObjectProtocol?
+    private let previewCoordinator = AttachmentPreviewCoordinator()
+    private var lastProseSignature: Int?
+    private var lastImageDataCount: Int?
+    private var lastProblemShown: FilesProblem?
+
+    // Subviews
+    private lazy var groundView = GroundView(design: design)
+    private lazy var trailView = FileTrailView(design: design) { [weak self] crumb in
+        self?.actions.folder(crumb.path)
+    }
+
+    // About header (notReadAgain, Preview/Source switcher, cut notice)
+    private lazy var aboutStack = VStackView(
+        spacing: Space.s,
+        alignment: .fill,
+        insets: UIEdgeInsets(
+            top: Space.s, left: design.metrics.gutter,
+            bottom: Space.s, right: design.metrics.gutter)
+    )
+    private lazy var notReadAgainLabel: AmuxLabel = {
+        let label = AmuxLabel("", role: .caption, ink: design.removed, design: design)
+        label.accessibilityIdentifier = "file.notReadAgain"
+        return label
+    }()
+    private lazy var sourceSegmented: UISegmentedControl = {
+        let control = UISegmentedControl(items: [
+            String(localized: "Preview"),
+            String(localized: "Source"),
+        ])
+        control.translatesAutoresizingMaskIntoConstraints = false
+        control.accessibilityIdentifier = "file.view"
+        control.addAction(UIAction { [weak self, weak control] _ in
+            guard let self, let control else { return }
+            let showSource = control.selectedSegmentIndex == 1
+            self.file.source = showSource
+            control.accessibilityValue = showSource ? "source" : "preview"
+            self.setNeedsUpdateProperties()
+        }, for: .valueChanged)
+        return control
+    }()
+    private lazy var cutLabel: AmuxLabel = {
+        let label = AmuxLabel("", role: .caption, ink: design.inkMuted, design: design)
+        label.accessibilityIdentifier = "file.cut"
+        return label
+    }()
+
+    // Content modes
+    private let bodyContainer = UIView()
+    private lazy var fileTextView: FileTextView = {
+        let tv = FileTextView()
+        tv.onPinch = { [weak self] _ in self?.setNeedsUpdateProperties() }
+        return tv
+    }()
+
+    private let proseScrollView = UIScrollView()
+    private let proseRefresh = UIRefreshControl()
+    private lazy var proseHostView: FileProseHostView = {
+        let view = FileProseHostView()
+        view.onPinch = { [weak self] _ in self?.setNeedsUpdateProperties() }
+        return view
+    }()
+
+    private let imageContainer = UIView()
+    private let imageView = UIImageView()
+    private lazy var imageButton: AmuxButton = {
+        let btn = AmuxButton(identifier: "file.image", label: file.name, style: .push, design: design)
+        btn.onTap(owner: self) { controller in
+            guard case .image(_, let bytes)? = controller.file.page?.body,
+                  let url = Self.copied(bytes, name: controller.file.name)
+            else { return }
+            controller.previewCoordinator.reconcile(
+                url: url, from: controller, design: controller.design
+            ) {}
+        }
+        return btn
+    }()
+
+    private let otherScrollView = UIScrollView()
+    private let otherRefresh = UIRefreshControl()
+    private lazy var otherLabel: AmuxLabel = {
+        let label = AmuxLabel("", role: .body, ink: design.inkMuted, design: design)
+        label.accessibilityIdentifier = "file.other"
+        return label
+    }()
+
+    private let problemScrollView = UIScrollView()
+    private let problemRefresh = UIRefreshControl()
+    private let problemHolder = UIView()
+
+    private lazy var loadingView = FilesLoadingView(design: design)
+
+    // Bottom picked bar
+    private lazy var pickedBar = PickedBarView(
+        identifiers: (lines: "file.picked", clear: "file.unpick", act: "file.add"),
+        design: design,
+        onClear: { [weak self] in
+            self?.file.unpick()
+        },
+        onAct: { [weak self] in
+            guard let self, let lines = self.file.picked, let page = self.file.page else { return }
+            if let add = self.actions.addToMessage {
+                add(page, lines)
+            } else {
+                UIPasteboard.general.string = self.file.pickedText
+                self.file.unpick()
+            }
+        }
+    )
+
+    // Navigation chrome
+    private lazy var navTitleView = NavTitleView(title: file.name, subtitle: "", identifier: "file.title", design: design)
+    private lazy var reviewBarButton: UIBarButtonItem = makeNavIconButton(
+        icon: .review,
+        identifier: "file.review",
+        label: FilesWords.showInReview,
+        design: design
+    ) { [weak self] in
+        guard let self, let page = self.file.page else { return }
+        self.actions.review?(page)
+    }
+    private lazy var shareBarButton: UIBarButtonItem = makeNavIconButton(
+        icon: .share,
+        identifier: "file.share",
+        label: String(localized: "Share"),
+        design: design
+    ) { [weak self] in
+        guard let self, let shared = self.shared else { return }
+        self.presentShare(shared, barButtonItem: self.shareBarButton)
+    }
+    private lazy var moreBarButton: UIBarButtonItem = {
+        let item = UIBarButtonItem(image: AmuxIcon.ellipsis.uiImage(size: 22), menu: nil)
+        item.tintColor = design.ink.uiColor
+        item.accessibilityIdentifier = "file.more"
+        item.accessibilityLabel = String(localized: "More")
+        return item
+    }()
+
+    public init(
+        file: OpenFile,
+        marks: FileMarks? = nil,
+        subject: FilesSubject,
+        actions: FileActions = FileActions(),
+        highlighting: CodeHighlighting = .shared,
+        design: Design = .app
+    ) {
         self.file = file
         self.marks = marks
         self.subject = subject
         self.actions = actions
+        self.highlighting = highlighting
+        super.init(design: design)
+        navigationItem.largeTitleDisplayMode = .never
+        navigationItem.backButtonDisplayMode = .minimal
     }
 
-    public var body: some View {
-        ZStack(alignment: .top) {
-            Ground()
-            VStack(spacing: 0) {
-                if let crumbs = file.page?.crumbs, crumbs.count > 1 {
-                    FileTrail(crumbs: crumbs) { actions.folder($0.path) }
-                }
-                if file.page != nil {
-                    about
-                    content
-                } else if let problem = file.problem {
-                    ScrollView { FilesProblemNote(problem: problem, device: subject.device, folder: false) }
-                        .refreshable { await file.read() }
-                } else {
-                    FilesLoading()
-                }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    isolated deinit {
+        if let defaultsObserver {
+            NotificationCenter.default.removeObserver(defaultsObserver)
         }
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { screen = $0 }
-        .overlay(alignment: .bottom) { foot }
-        .backBar()
-        .toolbar { bar }
-        .attachmentPreview($preview)
-        .task { if file.page == nil, file.problem == nil { await file.read() } }
-        .accessibilityElement(children: .contain)
-        .reported("file", value: file.page?.path ?? (file.problem == nil ? "reading" : "problem"))
     }
 
-    // MARK: - The bar
+    public func update(marks: FileMarks?, actions: FileActions) {
+        self.marks = marks
+        self.actions = actions
+        if isViewLoaded {
+            setNeedsUpdateProperties()
+        }
+    }
 
     private var changed: LinesChanged? { marks?.changed.flatMap { $0.isCounted ? $0 : nil } }
     private var reading: String? { file.lines == nil ? nil : scope }
     private var reviews: Bool { changed != nil && actions.review != nil }
-
-    @ToolbarContentBuilder
-    private var bar: some ToolbarContent {
-        ToolbarItem(placement: .topBarLeading) {
-            BarTitle(title: file.name, screen: screen, buttons: shared == nil && !reviews ? 1 : 2) {
-                HStack(spacing: Space.s) {
-                    if let changed { Delta(added: changed.added, removed: changed.removed) }
-                    if let reading {
-                        Text(verbatim: reading)
-                    } else if changed == nil {
-                        Text(verbatim: subject.device)
-                    }
-                }
-            }
-            .accessibilityElement(children: .combine)
-            .accessibilityAddTraits(.isHeader)
-            .identified(
-                "file.title", label: file.name,
-                value: [changed.map { ReviewWords.delta($0.added, $0.removed) }, reading ?? (changed == nil ? subject.device : nil)]
-                    .compactMap { $0 }.joined(separator: " "))
-        }
-        // A changed file leads to its change; any other goes to another app.
-        if reviews, let page = file.page {
-            ToolbarItem(placement: .topBarTrailing) {
-                BarButton(.review, label: FilesWords.showInReview, identifier: "file.review") { actions.review?(page) }
-            }
-        } else if let shared {
-            ToolbarItem(placement: .topBarTrailing) { share(shared) { Icon(.share, fixed: true).foregroundStyle(design.ink.color) } }
-        }
-        ToolbarItem(placement: .topBarTrailing) { more }
-    }
-
     private var shared: SharedFile? { SharedFile(file) }
-
-    private func share(_ shared: SharedFile, @ViewBuilder label: () -> some View) -> some View {
-        ShareLink(item: shared, preview: SharePreview(file.name), label: label)
-            .accessibilityLabel("Share")
-            .identified("file.share", label: String(localized: "Share"))
+    private var codeSize: CGFloat {
+        CodeSize.drawn(UserDefaults.standard.double(forKey: CodeSize.key), traits: traitCollection)
     }
 
-    private var more: some View {
-        Menu {
-            Button { Task { await file.read() } } label: { Label(FilesWords.refresh, icon: .refreshCw) }
-            Button { UIPasteboard.general.string = file.path } label: { Label("Copy Path", icon: .copy) }
-            if reviews, let shared { share(shared) { Label("Share", icon: .share) } }
-        } label: {
-            Icon(.ellipsis, fixed: true)
-                .foregroundStyle(design.ink.color)
-                .accessibilityLabel("More")
-        }
-        .accessibilityLabel("More")
-        .identified("file.more", label: String(localized: "More"))
-    }
+    public override func viewDidLoad() {
+        super.viewDidLoad()
+        view.addPinnedSubview(groundView)
 
-    // MARK: - The file
+        navTitleView.accessibilityTraits = [.header]
+        navigationItem.titleView = navTitleView
 
-    /// What is not shown of it, and the switch between prose and its source.
-    @ViewBuilder
-    private var about: some View {
-        let cut = file.page.flatMap { $0.cut && file.text != nil ? $0 : nil }
-        if cut != nil || file.hasSource || file.problem != nil {
-            VStack(alignment: .leading, spacing: Space.s) {
-                if let problem = file.problem {
-                    Text(FilesWords.notReadAgain(problem, on: subject.device))
-                        .designFont(.caption, design)
-                        .foregroundStyle(design.removed.color)
-                        .identified("file.notReadAgain")
-                }
-                if file.hasSource {
-                    Picker(String(localized: "View"), selection: $file.source) {
-                        Text("Preview").tag(false)
-                        Text("Source").tag(true)
-                    }
-                    .pickerStyle(.segmented)
-                    .identified("file.view", value: file.source ? "source" : "preview")
-                }
-                if let cut {
-                    Text(FilesWords.cut(cut))
-                        .designFont(.caption, design)
-                        .foregroundStyle(design.inkMuted.color)
-                        .identified("file.cut")
-                }
+        setupHierarchy()
+
+        defaultsObserver = NotificationCenter.default.addObserver(
+            forName: UserDefaults.didChangeNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.setNeedsUpdateProperties()
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, design.metrics.gutter)
-            .padding(.vertical, Space.s)
+        }
+
+        setNeedsUpdateProperties()
+    }
+
+    public override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        if !didStartRead, file.page == nil, file.problem == nil {
+            didStartRead = true
+            Task { [weak self] in
+                await self?.file.read()
+            }
         }
     }
 
-    @ViewBuilder
-    private var content: some View {
-        let size = CodeSize.drawn(kept, at: typeSize)
-        if let lines = file.lines {
-            FileLines(
-                text: lines, file: file, marks: marks, size: size, design: design, type: typeSize,
-                highlighting: highlighting, scope: $scope)
-                .ignoresSafeArea(edges: .bottom)
-        } else if let prose = file.prose {
-            ScrollView {
-                FileProse(
-                    markdown: prose, theme: .of(design: design, dynamicTypeSize: typeSize, scale: size / CodeSize.drawn(0, at: typeSize)),
-                    highlighting: highlighting, size: size, open: actions.open)
-                    .padding(.horizontal, design.metrics.gutter)
-                    .padding(.vertical, Space.m)
+    public override func applyAppearance() {
+        super.applyAppearance()
+        lastProseSignature = nil
+        setNeedsUpdateProperties()
+    }
+
+    private func setupHierarchy() {
+        aboutStack.addArrangedSubview(notReadAgainLabel)
+        aboutStack.addArrangedSubview(sourceSegmented)
+        aboutStack.addArrangedSubview(cutLabel)
+        aboutStack.isHidden = true
+        trailView.isHidden = true
+
+        let topStack = VStackView(spacing: 0, alignment: .fill, arrangedSubviews: [trailView, aboutStack])
+        bodyContainer.translatesAutoresizingMaskIntoConstraints = false
+
+        // Lines
+        fileTextView.isHidden = true
+        bodyContainer.addPinnedSubview(fileTextView)
+
+        // Prose
+        proseScrollView.translatesAutoresizingMaskIntoConstraints = false
+        proseScrollView.alwaysBounceVertical = true
+        proseRefresh.addAction(UIAction { [weak self] _ in
+            guard let self else { return }
+            Task {
+                await self.file.read()
+                self.proseRefresh.endRefreshing()
             }
-            .refreshable { await file.read() }
-        } else if case .image(_, let bytes) = file.page?.body, let image = UIImage(data: bytes) {
-            Button { preview = Self.copied(bytes, name: file.name) } label: {
-                Image(uiImage: image).resizable().scaledToFit()
-                    .frame(maxWidth: min(image.size.width, 1200))
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }, for: .valueChanged)
+        proseScrollView.refreshControl = proseRefresh
+        let proseWrap = UIView()
+        proseWrap.translatesAutoresizingMaskIntoConstraints = false
+        proseWrap.addPinnedSubview(
+            proseHostView,
+            insets: UIEdgeInsets(
+                top: Space.m, left: design.metrics.gutter,
+                bottom: Space.m, right: design.metrics.gutter)
+        )
+        proseScrollView.addSubview(proseWrap)
+        NSLayoutConstraint.activate([
+            proseWrap.topAnchor.constraint(equalTo: proseScrollView.contentLayoutGuide.topAnchor),
+            proseWrap.bottomAnchor.constraint(equalTo: proseScrollView.contentLayoutGuide.bottomAnchor),
+            proseWrap.leadingAnchor.constraint(equalTo: proseScrollView.contentLayoutGuide.leadingAnchor),
+            proseWrap.trailingAnchor.constraint(equalTo: proseScrollView.contentLayoutGuide.trailingAnchor),
+            proseWrap.widthAnchor.constraint(equalTo: proseScrollView.frameLayoutGuide.widthAnchor),
+        ])
+        proseScrollView.isHidden = true
+        bodyContainer.addPinnedSubview(proseScrollView)
+
+        // Image
+        imageContainer.translatesAutoresizingMaskIntoConstraints = false
+        imageView.translatesAutoresizingMaskIntoConstraints = false
+        imageView.contentMode = .scaleAspectFit
+        let gutter = design.metrics.gutter
+        imageButton.setContent(
+            imageView,
+            insets: UIEdgeInsets(top: gutter, left: gutter, bottom: gutter, right: gutter)
+        )
+        imageContainer.addPinnedSubview(imageButton)
+        imageContainer.isHidden = true
+        bodyContainer.addPinnedSubview(imageContainer)
+
+        // Other (unshown binary / unsupported)
+        otherScrollView.translatesAutoresizingMaskIntoConstraints = false
+        otherScrollView.alwaysBounceVertical = true
+        otherRefresh.addAction(UIAction { [weak self] _ in
+            guard let self else { return }
+            Task {
+                await self.file.read()
+                self.otherRefresh.endRefreshing()
             }
-            .buttonStyle(.plain)
-            .padding(design.metrics.gutter)
-            .accessibilityLabel(file.name)
-            .identified("file.image", label: file.name)
-        } else if let page = file.page {
-            ScrollView {
-                Text(FilesWords.notShown(page))
-                    .designFont(.body, design)
-                    .foregroundStyle(design.inkMuted.color)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, design.metrics.gutter)
-                    .padding(.top, Space.m)
-                    .identified("file.other")
+        }, for: .valueChanged)
+        otherScrollView.refreshControl = otherRefresh
+        let otherWrap = UIView()
+        otherWrap.translatesAutoresizingMaskIntoConstraints = false
+        otherWrap.addPinnedSubview(
+            otherLabel,
+            insets: UIEdgeInsets(
+                top: Space.m, left: design.metrics.gutter,
+                bottom: Space.m, right: design.metrics.gutter)
+        )
+        otherScrollView.addSubview(otherWrap)
+        NSLayoutConstraint.activate([
+            otherWrap.topAnchor.constraint(equalTo: otherScrollView.contentLayoutGuide.topAnchor),
+            otherWrap.bottomAnchor.constraint(equalTo: otherScrollView.contentLayoutGuide.bottomAnchor),
+            otherWrap.leadingAnchor.constraint(equalTo: otherScrollView.contentLayoutGuide.leadingAnchor),
+            otherWrap.trailingAnchor.constraint(equalTo: otherScrollView.contentLayoutGuide.trailingAnchor),
+            otherWrap.widthAnchor.constraint(equalTo: otherScrollView.frameLayoutGuide.widthAnchor),
+        ])
+        otherScrollView.isHidden = true
+        bodyContainer.addPinnedSubview(otherScrollView)
+
+        // Problem
+        problemScrollView.translatesAutoresizingMaskIntoConstraints = false
+        problemScrollView.alwaysBounceVertical = true
+        problemRefresh.addAction(UIAction { [weak self] _ in
+            guard let self else { return }
+            Task {
+                await self.file.read()
+                self.problemRefresh.endRefreshing()
             }
-            .refreshable { await file.read() }
+        }, for: .valueChanged)
+        problemScrollView.refreshControl = problemRefresh
+        problemHolder.translatesAutoresizingMaskIntoConstraints = false
+        problemScrollView.addSubview(problemHolder)
+        NSLayoutConstraint.activate([
+            problemHolder.topAnchor.constraint(equalTo: problemScrollView.contentLayoutGuide.topAnchor),
+            problemHolder.bottomAnchor.constraint(equalTo: problemScrollView.contentLayoutGuide.bottomAnchor),
+            problemHolder.leadingAnchor.constraint(equalTo: problemScrollView.contentLayoutGuide.leadingAnchor),
+            problemHolder.trailingAnchor.constraint(equalTo: problemScrollView.contentLayoutGuide.trailingAnchor),
+            problemHolder.widthAnchor.constraint(equalTo: problemScrollView.frameLayoutGuide.widthAnchor),
+        ])
+        problemScrollView.isHidden = true
+        bodyContainer.addPinnedSubview(problemScrollView)
+
+        // Loading
+        loadingView.isHidden = true
+        bodyContainer.addSubview(loadingView)
+        NSLayoutConstraint.activate([
+            loadingView.topAnchor.constraint(equalTo: bodyContainer.topAnchor),
+            loadingView.leadingAnchor.constraint(equalTo: bodyContainer.leadingAnchor),
+            loadingView.trailingAnchor.constraint(equalTo: bodyContainer.trailingAnchor),
+        ])
+
+        view.addSubview(topStack)
+        view.addSubview(bodyContainer)
+        pickedBar.isHidden = true
+        view.addSubview(pickedBar)
+
+        NSLayoutConstraint.activate([
+            topStack.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
+            topStack.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            topStack.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+
+            bodyContainer.topAnchor.constraint(equalTo: topStack.bottomAnchor),
+            bodyContainer.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            bodyContainer.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            bodyContainer.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+
+            pickedBar.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            pickedBar.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            pickedBar.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor),
+        ])
+    }
+
+    public override func updateProperties() {
+        super.updateProperties()
+        let page = file.page
+        let problem = file.problem
+        let lines = file.lines
+        let prose = file.prose
+        let text = file.text
+        let hasSource = file.hasSource
+        let isSource = file.source
+        let picked = file.picked
+        let name = file.name
+
+        view.setAmuxReport("file", value: page?.path ?? (problem == nil ? "reading" : "problem"))
+
+        // Navigation bar title & buttons
+        updateTitle(name: name)
+        updateBarButtons(page: page)
+
+        // Breadcrumb trail
+        if let crumbs = page?.crumbs, crumbs.count > 1 {
+            trailView.isHidden = false
+            trailView.update(crumbs: crumbs)
+        } else {
+            trailView.isHidden = true
         }
-    }
 
-    /// What can be done with the lines picked.
-    private var foot: some View {
-        picked.frame(maxWidth: .infinity).modifier(FootFade(shown: file.picked != nil && file.lines != nil))
-    }
-
-    private static let picking = (lines: "file.picked", clear: "file.unpick", act: "file.add")
-
-    @ViewBuilder
-    private var picked: some View {
-        if let lines = file.picked, file.lines != nil, let page = file.page {
-            if let add = actions.addToMessage {
-                PickedBar(
-                    words: FilesWords.lines(lines), action: FilesWords.addToMessage, identifiers: Self.picking,
-                    clear: file.unpick
-                ) { add(page, lines) }
+        // About header
+        if page != nil {
+            let cut = page.flatMap { $0.cut && text != nil ? $0 : nil }
+            let showAbout = cut != nil || hasSource || problem != nil
+            aboutStack.isHidden = !showAbout
+            if let problem {
+                notReadAgainLabel.isHidden = false
+                notReadAgainLabel.text = FilesWords.notReadAgain(problem, on: subject.device)
             } else {
-                PickedBar(
-                    words: FilesWords.lines(lines), action: FilesWords.copy, identifiers: Self.picking,
-                    clear: file.unpick
-                ) {
-                    UIPasteboard.general.string = file.pickedText
-                    file.unpick()
-                }
+                notReadAgainLabel.isHidden = true
             }
+            sourceSegmented.isHidden = !hasSource
+            if hasSource {
+                let desired = isSource ? 1 : 0
+                if sourceSegmented.selectedSegmentIndex != desired {
+                    sourceSegmented.selectedSegmentIndex = desired
+                }
+                sourceSegmented.accessibilityValue = isSource ? "source" : "preview"
+            }
+            if let cut {
+                cutLabel.isHidden = false
+                cutLabel.text = FilesWords.cut(cut)
+            } else {
+                cutLabel.isHidden = true
+            }
+        } else {
+            aboutStack.isHidden = true
         }
+
+        // Content body
+        let size = codeSize
+        if page != nil {
+            problemScrollView.isHidden = true
+            loadingView.isHidden = true
+            if let lines {
+                fileTextView.isHidden = false
+                proseScrollView.isHidden = true
+                imageContainer.isHidden = true
+                otherScrollView.isHidden = true
+                fileTextView.show(
+                    text: lines,
+                    file: file,
+                    marks: marks,
+                    picked: picked,
+                    size: size,
+                    design: design,
+                    highlighting: highlighting
+                ) { [weak self] nextScope in
+                    guard let self, self.scope != nextScope else { return }
+                    self.scope = nextScope
+                    self.updateTitle(name: self.file.name)
+                }
+            } else if let prose {
+                fileTextView.isHidden = true
+                proseScrollView.isHidden = false
+                imageContainer.isHidden = true
+                otherScrollView.isHidden = true
+                var hasher = Hasher()
+                hasher.combine(prose.source)
+                hasher.combine(size)
+                hasher.combine(traitCollection.preferredContentSizeCategory)
+                let signature = hasher.finalize()
+                if signature != lastProseSignature {
+                    lastProseSignature = signature
+                    let baseSize = CodeSize.drawn(0, traits: traitCollection)
+                    let scale = baseSize > 0 ? size / baseSize : 1
+                    proseHostView.configure(
+                        markdown: prose,
+                        theme: .of(design: design, traits: traitCollection, scale: scale),
+                        highlighting: highlighting,
+                        size: size,
+                        open: actions.open
+                    )
+                }
+            } else if case .image(_, let bytes)? = page?.body, let image = UIImage(data: bytes) {
+                fileTextView.isHidden = true
+                proseScrollView.isHidden = true
+                imageContainer.isHidden = false
+                otherScrollView.isHidden = true
+                if lastImageDataCount != bytes.count || imageView.image == nil {
+                    lastImageDataCount = bytes.count
+                    imageView.image = image
+                }
+                imageButton.accessibilityLabel = name
+            } else if let page {
+                fileTextView.isHidden = true
+                proseScrollView.isHidden = true
+                imageContainer.isHidden = true
+                otherScrollView.isHidden = false
+                otherLabel.text = FilesWords.notShown(page)
+            }
+        } else if let problem {
+            fileTextView.isHidden = true
+            proseScrollView.isHidden = true
+            imageContainer.isHidden = true
+            otherScrollView.isHidden = true
+            loadingView.isHidden = true
+            problemScrollView.isHidden = false
+            if lastProblemShown != problem {
+                lastProblemShown = problem
+                for subview in problemHolder.subviews { subview.removeFromSuperview() }
+                let note = FilesProblemNoteView(problem: problem, device: subject.device, folder: false, design: design)
+                problemHolder.addPinnedSubview(note)
+            }
+        } else {
+            fileTextView.isHidden = true
+            proseScrollView.isHidden = true
+            imageContainer.isHidden = true
+            otherScrollView.isHidden = true
+            problemScrollView.isHidden = true
+            loadingView.isHidden = false
+        }
+
+        // Bottom picked bar
+        if let picked, lines != nil, page != nil {
+            pickedBar.isHidden = false
+            let actionTitle = actions.addToMessage != nil ? FilesWords.addToMessage : FilesWords.copy
+            pickedBar.update(words: FilesWords.lines(picked), action: actionTitle, enabled: true)
+        } else {
+            pickedBar.isHidden = true
+        }
+    }
+
+    private func updateTitle(name: String) {
+        let subtitleAttributed = NSMutableAttributedString()
+        let captionFont = design.uiFont(.caption, traits: traitCollection)
+        if let changed {
+            subtitleAttributed.append(
+                DeltaView.attributed(
+                    added: changed.added, removed: changed.removed,
+                    role: .caption, design: design, traits: traitCollection)
+            )
+        }
+        let trailingText = reading ?? (changed == nil ? subject.device : nil)
+        if let trailingText {
+            if subtitleAttributed.length > 0 {
+                subtitleAttributed.append(NSAttributedString(string: "  ", attributes: [.font: captionFont]))
+            }
+            subtitleAttributed.append(NSAttributedString(
+                string: trailingText,
+                attributes: [.font: captionFont, .foregroundColor: design.inkMuted.uiColor]
+            ))
+        }
+        let valueText = [
+            changed.map { ReviewWords.delta($0.added, $0.removed) },
+            trailingText,
+        ].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " ")
+
+        navTitleView.update(title: name, subtitle: valueText, attributedSubtitle: subtitleAttributed)
+        navTitleView.accessibilityLabel = name
+        navTitleView.accessibilityValue = valueText
+    }
+
+    private func updateBarButtons(page: FilePage?) {
+        var menuItems: [UIMenuElement] = [
+            UIAction(
+                title: FilesWords.refresh,
+                image: AmuxIcon.refreshCw.uiImage(size: 20)
+            ) { [weak self] _ in
+                guard let self else { return }
+                Task { await self.file.read() }
+            },
+            UIAction(
+                title: String(localized: "Copy Path"),
+                image: AmuxIcon.copy.uiImage(size: 20)
+            ) { [weak self] _ in
+                guard let self else { return }
+                UIPasteboard.general.string = self.file.path
+            },
+        ]
+        if reviews, let shared {
+            menuItems.append(
+                UIAction(
+                    title: String(localized: "Share"),
+                    image: AmuxIcon.share.uiImage(size: 20)
+                ) { [weak self] _ in
+                    guard let self else { return }
+                    self.presentShare(shared, barButtonItem: self.moreBarButton)
+                }
+            )
+        }
+        moreBarButton.menu = UIMenu(children: menuItems)
+
+        if reviews, page != nil {
+            navigationItem.rightBarButtonItems = [moreBarButton, reviewBarButton]
+        } else if shared != nil {
+            navigationItem.rightBarButtonItems = [moreBarButton, shareBarButton]
+        } else {
+            navigationItem.rightBarButtonItems = [moreBarButton]
+        }
+        barChanged()
+    }
+
+    private func presentShare(_ shared: SharedFile, barButtonItem: UIBarButtonItem) {
+        let item: Any = shared.temporaryFileURL() ?? shared.bytes
+        let sheet = UIActivityViewController(activityItems: [item], applicationActivities: nil)
+        sheet.popoverPresentationController?.barButtonItem = barButtonItem
+        present(sheet, animated: !AmuxEnvironment.current.motionDisabled)
     }
 
     /// A copy the system's viewer can open, in a folder of its own so two
@@ -264,7 +642,7 @@ public struct FileScreen: View {
 }
 
 /// The file as another app takes it, under its own name.
-struct SharedFile: Transferable {
+struct SharedFile {
     let name: String
     let bytes: Data
 
@@ -282,8 +660,15 @@ struct SharedFile: Transferable {
         }
     }
 
-    static var transferRepresentation: some TransferRepresentation {
-        DataRepresentation(exportedContentType: .data) { $0.bytes }
-            .suggestedFileName { $0.name }
+    func temporaryFileURL() -> URL? {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        let copy = folder.appending(path: name)
+        do {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try bytes.write(to: copy)
+            return copy
+        } catch {
+            return nil
+        }
     }
 }

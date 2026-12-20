@@ -1,6 +1,5 @@
 import Foundation
 import QuartzCore
-import SwiftUI
 import UIKit
 
 /// The window a query or a capture is about.
@@ -29,9 +28,9 @@ enum DoorWindow {
     /// root's environment does not reach a sheet, whose hosting reads the
     /// size from its traits again.
     @MainActor
-    static func wear(_ size: DynamicTypeSize) {
+    static func wear(_ size: UIContentSizeCategory) {
         for scene in UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }) {
-            scene.traitOverrides.preferredContentSizeCategory = UIContentSizeCategory(size)
+            scene.traitOverrides.preferredContentSizeCategory = size
         }
     }
 
@@ -59,8 +58,8 @@ enum DoorWindow {
         return ending || layer.sublayers?.contains(where: moving) ?? false
     }
 
-    /// The first text input inside a view, which is what a SwiftUI text field
-    /// actually is once it has been laid out.
+    /// The first text input inside a view: the view carrying a field's name
+    /// may hold the text input rather than be it.
     @MainActor
     static func textInput(in view: UIView) -> (any UIKeyInput & UIResponder)? {
         if let input = view as? (any UIKeyInput & UIResponder), writable(view) { return input }
@@ -102,10 +101,8 @@ enum DoorWindow {
 
     /// The text input that already has the keyboard.
     ///
-    /// A name declared on a SwiftUI screen reaches the accessibility tree as
-    /// an element rather than as a view, so a field cannot always be found by
-    /// the name the screen gave it. What has the keyboard can, and it is what
-    /// a keystroke or a paste would reach anyway.
+    /// What has the keyboard is what a keystroke or a paste would reach,
+    /// whatever the field was named.
     @MainActor
     static func focused(in view: UIView) -> (any UIKeyInput & UIResponder)? {
         if view.isFirstResponder, let input = view as? (any UIKeyInput & UIResponder) {

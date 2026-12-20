@@ -1,29 +1,69 @@
 import AmuxCore
-import AmuxValues
 import AmuxDesign
+import AmuxValues
 import AmuxWords
-import SwiftUI
+import UIKit
 
 extension Design {
     /// Words an agent wrote, as the inline runs the shared view layer read
-    /// them into, with their links underlined and their code in the mono face
-    /// a step under the size of `role`, the way the chat draws an agent's prose: muted,
-    /// or in the reading ink where the words around it are `muted`. A
-    /// question and its options come read this way too: a file name between
-    /// backticks is drawn as code and the backticks are not shown.
-    func inline(_ runs: [InlineRun], _ role: Role, muted: Bool = false) -> AttributedString {
-        var text = ProseText.attributed(runs)
-        let code = code(beside: role)
-        for run in text.runs {
-            if run.inlinePresentationIntent == .code {
-                text[run.range].font = code
-                text[run.range].foregroundColor = (muted ? ink : inkMuted).color
+    /// them into, rendered as an `NSAttributedString` with links underlined
+    /// and inline code in the mono face a step under `role`.
+    func inlineAttributed(
+        _ runs: [InlineRun],
+        _ role: Role,
+        traits: UITraitCollection,
+        muted: Bool = false
+    ) -> NSAttributedString {
+        let baseFont = uiFont(role, traits: traits)
+        let baseColor = (muted ? inkMuted : ink).uiColor
+        let codeFont = uiCode(beside: role, traits: traits)
+        let codeColor = (muted ? ink : inkMuted).uiColor
+        let out = NSMutableAttributedString()
+        for run in runs {
+            var attrs: [NSAttributedString.Key: Any] = [
+                .foregroundColor: run.code ? codeColor : baseColor,
+            ]
+            if run.code {
+                attrs[.font] = codeFont
+            } else {
+                let weight: UIFont.Weight? = run.strong ? .semibold : nil
+                attrs[.font] = (run.strong || run.emphasis)
+                    ? uiFont(role, traits: traits, weight: weight, italic: run.emphasis)
+                    : baseFont
             }
-            if run.link != nil {
-                text[run.range].foregroundColor = accent.color
-                text[run.range].underlineStyle = .single
+            if run.strikethrough {
+                attrs[.strikethroughStyle] = NSUnderlineStyle.single.rawValue
             }
+            if let link = run.link, let url = URL(string: link) {
+                attrs[.link] = url
+                attrs[.foregroundColor] = accent.uiColor
+                attrs[.underlineStyle] = NSUnderlineStyle.single.rawValue
+            }
+            out.append(NSAttributedString(string: run.text, attributes: attrs))
         }
-        return text
+        return out
+    }
+
+    /// Plain text with backtick-delimited inline code rendered in the mono face.
+    func withCodeAttributed(
+        _ text: String,
+        role: Role = .detail,
+        traits: UITraitCollection,
+        ink color: Ramp? = nil
+    ) -> NSAttributedString {
+        let baseFont = uiFont(role, traits: traits)
+        let baseColor = (color ?? inkMuted).uiColor
+        let codeFont = uiCode(beside: role, traits: traits)
+        let out = NSMutableAttributedString()
+        let parts = text.split(separator: "`", omittingEmptySubsequences: false)
+        for (index, part) in parts.enumerated() {
+            let isCode = index % 2 == 1 && index < parts.count - 1
+            let attrs: [NSAttributedString.Key: Any] = [
+                .font: isCode ? codeFont : baseFont,
+                .foregroundColor: isCode ? ink.uiColor : baseColor,
+            ]
+            out.append(NSAttributedString(string: String(part), attributes: attrs))
+        }
+        return out
     }
 }

@@ -1,20 +1,18 @@
-shell |  | agents | 0,62,402,778
-review |  | 1 drafts | 0,116,402,724
+shell |  | agents | 0,0,402,874
+review |  | 1 drafts | 0,0,402,874
 review.file | deploy.sh | open | 0,116,402,57
-review.line.l/deploy.sh/1/1 | #!/bin/sh |  | 0,173,402,21
-review.line.l/deploy.sh/2/2 | echo deploying |  | 0,194,402,21
-review.line.l/deploy.sh/3/0 | rsync build/ prod:/srv |  | 0,215,402,21
-review.line.l/deploy.sh/0/3 | rsync --delete build/ prod:/srv | commented | 0,236,402,21
+review.line.l/deploy.sh/1/1 | Line 1: #!/bin/sh |  | 0,173,402,21
+review.line.l/deploy.sh/2/2 | Line 2: echo deploying |  | 0,194,402,21
+review.line.l/deploy.sh/3/0 | Line 3, removed: rsync build/ prod:/srv |  | 0,215,402,21
+review.line.l/deploy.sh/0/3 | Line 3, added: rsync --delete build/ prod:/srv | commented | 0,236,402,21
 review.comment | Why --delete here? | Draft | 0,257,402,60
-review.line.l/deploy.sh/0/4 | echo done |  | 0,317,402,21
+review.line.l/deploy.sh/0/4 | Line 4, added: echo done |  | 0,317,402,21
+ | 1 comment |  | 64,797,79,21
 review.done | Write Message | 1 | 230,785,151,44
-review.summary | Since main, 1 file · +2 −1 · 1 draft, 0 of 1 read |  | 76,66,175,36
-review.files | Changes |  | 280,66,50,36
-review.more | More |  | 346,66,36,36
- | 1 comment |  | 64,796,79,21
- | Write Message |  | 230,785,151,44
- | Draft, Why --delete here? |  | 0,257,402,60
+Since main, 1 file · +2 −1 · 1 draft, 0 of 1 read |  |  | 0,62,402,54
 BackButton | Back |  | 16,62,44,44
- | Since main, 1 file · +2 −1 · 1 draft, 0 of 1 read |  | 76,66,175,36
- | Changes |  | 280,66,50,36
- | More |  | 346,66,36,36
+review.summary | Since main, 1 file · +2 −1 · 1 draft, 0 of 1 read |  | 131,62,139,44
+review.files | Changes |  | 294,66,36,36
+review.more | More |  | 346,66,36,36
+BackButton |  |  | 16,62,44,44
+Toolbar | Toolbar |  | 0,0,402,874

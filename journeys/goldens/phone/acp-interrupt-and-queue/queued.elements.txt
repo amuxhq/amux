@@ -1,37 +1,34 @@
-shell |  | agents | 0,62,402,778
-chat |  | soaker | 0,116,402,724
+shell |  | agents | 0,0,402,874
+chat |  | soaker | 0,0,402,874
 chat.row.prompt | Start the long job. |  | 228,124,158,41
-chat.row.turn-line |  |  | 16,177,370,44
 chat.row.turn-line:1 | Stopped after <t> |  | 16,177,370,44
+chat.row.turn-line |  |  | 16,189,112,20
 chat.row.prose | Starting the long job. | final | 16,236,370,33
 chat.prose.render |  | rendered | 16,236,370,21
+ | Starting the long job. |  | 16,236,370,21
 chat.row.prompt | Run the soak. |  | 258,269,128,41
 chat.row.prose | Running the soak. | streaming | 16,322,370,33
 chat.prose.render |  | rendered | 16,322,370,21
+ | Running the soak. |  | 16,322,370,21
 chat.activity | <volatile>
 chat.dock |  |  | 12,602,378,120
 chat.queued.0 | Then check the logs. | queued | 12,602,378,60
-chat.queued.0.withdraw | Withdraw |  | 344,610,40,44
+ | Then check the logs. |  | 58,612,150,21
+ | queued |  | 58,635,45,17
+chat.queued.0.withdraw | Withdraw |  | 342,610,44,44
 chat.queued.1 | And email me. | queued | 12,662,378,60
-chat.queued.1.withdraw | Withdraw |  | 344,670,40,44
+ | And email me. |  | 58,672,103,21
+ | queued |  | 58,695,45,17
+chat.queued.1.withdraw | Withdraw |  | 342,670,44,44
 chat.field | <bar> | 
 chat.attach | <bar> | closed
 chat.model | <bar> | 
 chat.dictate | <bar> | idle
 chat.stop | <bar> | 
-chat.more | <bar> | 
-chat.header | <bar> | live
+_TtC9AmuxShellP33_FDA2910F666DAFBC58C360C84236BDD622CoreChatHost |  |  | 0,62,402,54
+BackButton | Back |  | 16,62,44,44
 chat.title | <bar> | soaker
- | Then check the logs. |  | 58,612,150,21
- | queued |  | 58,634,45,17
- | Withdraw |  | 344,610,40,44
- | And email me. |  | 58,672,103,21
- | queued |  | 58,695,45,17
- | Withdraw |  | 344,670,40,44
- | Start the long job. |  | 228,124,158,41
- | Stopped after <t> |  | 16,177,370,44
- | Starting the long job. |  | 16,236,370,21
- | Run the soak. |  | 258,269,128,41
- | Running the soak. |  | 16,322,370,21
- | Working, <t> |  | 16,355,370,28
-BackButton | Agents |  | 16,62,44,44
+chat.header | <bar> | live
+chat.more | <bar> | 
+BackButton |  |  | 16,62,44,44
+Toolbar | Toolbar |  | 0,0,402,874

@@ -30,21 +30,23 @@ height, and centres the window buttons in it 17 points in, placing them again
 whenever the system lays them out anew (a resize, a change of key window,
 leaving full screen). Everything on the row is centred on their line, and the
 panel starts under the row and sits a few points in from the window's right
-and bottom edges. The row and the panel lay out the tool window's column with
-one view, `ToolColumn`, inside one inset, so the short divider in the row
-stands on the long one under it at any width. Three things the system offers are kept off on purpose:
+and bottom edges. The row and the panel take the tool window's column from
+the same sum of widths (`ColumnLayout`), so the short divider in the row
+stands on the long one under it at any width. Three things the system offers are kept off on purpose (`MacWindowChrome`):
 
 - **A toolbar**, even an empty one, though it is the only way the system
   makes a title bar taller: AppKit takes every press over a toolbar as the
   window's, so the row's buttons light up and do nothing, and on macOS 26 it
   lays its glass over the row.
-- **SwiftUI's `navigationTitle`**: it takes over the title bar and draws the
-  system's title and a band over the row. The window is named with
-  `windowTitle`, which sets the title the Window menu and Mission Control
-  read without drawing it, and the scene declares a hidden title bar.
-- **A drag gesture over the row**: it takes the row's buttons' presses too.
-  The row's empty parts let a press through to the frame under it, which
-  drags the window and answers a double-click as System Settings says.
+- **The system's title**: the window is titled "amux", which the Window menu
+  and Mission Control read, but the title is hidden and the title bar
+  transparent, with no separator, so the system draws no title or band over
+  the row.
+- **The window's own move**: a movable window takes every press over its
+  title bar as the start of a move, so the row's buttons would never see one.
+  The window is not movable by its title bar; the row's empty parts are the
+  frame's ground (`MacWindowGroundView`), which drags the window on a press
+  and answers a double-click as System Settings says.
 
 `TitleRowClicks` in the Mac tests holds these. One shape rule holds
 across the window:
@@ -73,7 +75,7 @@ panel, repository tiles, rows, tabs, chips, cards).
   Agent menu. It opens the agent's folder in the chosen editor (⌘O) and
   shows it in Finder (⌥⌘R) when the folder is on this Mac, then pins, settles, renames and deletes it. Rename and Delete ask in the window,
   whichever menu they came from.
-- **The tool window** opens on the tools the agent has (`ToolsPage`), each
+- **The tool window** opens on the tools the agent has (`ToolsPageView`), each
   with what it is for: Review, Files, Terminal and Browser.
   The last two say what they need where the agent's device offers none.
   Nothing opens until it is picked. Each tool opens in a tab, and every tab closes,
@@ -222,7 +224,7 @@ panel, repository tiles, rows, tabs, chips, cards).
   device, and New workspace as a switch (a git worktree on a new branch
   today). What stands in the way of starting, a device out of reach or a
   refusal in the host's words, is said just above the shelf.
-  The chip opens the place picker (`PlacePicker`): a search across the top,
+  The chip opens the place picker (`PlacePickerView`): a search across the top,
   the devices down the left and folders beside them, at one fixed size. It
   opens on the folders agents started in lately on every device in reach,
   newest first; a device shows its own, as its repositories, its recent
@@ -272,9 +274,8 @@ panel, repository tiles, rows, tabs, chips, cards).
   folded under its line has none. Code blocks are set
   into the window, a shade darker, with their language and Copy on a quiet
   header; inline code is the monospaced face in the secondary ink (the
-  prose's own in a quieter note), with no ground behind it (a square chip butts against
-  the letters beside it and breaks where a span wraps; a rounded one needs a
-  custom text renderer, which SwiftUI skips on selectable text). The feed fades out under
+  prose's own in a quieter note), with no ground behind it (a chip behind it
+  butts against the letters beside it and breaks where a span wraps). The feed fades out under
   the toolbar as it scrolls. Scrolled back, a round arrow over the foot of
   the feed returns to the newest row, and it reads **New activity** once
   rows have arrived meanwhile, as on the phone. Under the feed stands one
@@ -299,15 +300,20 @@ panel, repository tiles, rows, tabs, chips, cards).
   folder and no changes: they are its parent's to review.
   The card takes room from the column in order (`ChatColumn`): the column
   stays centred while both fit, slides left, then narrows with its composer,
-  and at 560 points the card goes instead. `ChatPane` works the column out
-  once and gives it to the feed, the composer and what floats over them, so
-  they slide together as the tools or the sidebar come and go. The feed never
-  takes a column from its own width, which passes through every width on the
-  way: the rule is not a straight line between two layouts, so the rows would
-  stray from the composer. Its lines break at once for the width they end at,
-  and then only move. The tools and the sidebar stand still and the chat's
-  edge uncovers them (`Uncovered`), under Reduce Motion too, where SwiftUI's
-  own move would fade them in over the chat.
+  and at 560 points the card goes instead. `ChatPartView` works the column
+  out once and gives it to the feed, the composer and what floats over them,
+  so they slide together as the tools or the sidebar come and go. The feed
+  never takes a column from its own width, which passes through every width
+  on the way: the rule is not a straight line between two layouts, so the
+  rows would stray from the composer. While the columns slide, the chat is
+  given the width it ends at (`FeedColumn`), so its lines break once and then
+  only move. The slide itself is the window's (`DeskScreenView`): opening or
+  shutting the tools or the sidebar, or widening the tools, moves every column
+  to its new place over a fifth of a second (another chat's tool window comes
+  at once), stepped on the view's display link, each column laid
+  out afresh at every step, since moving only its layer would leave what it
+  holds where it ends with the edges passing over it. It runs under Reduce
+  Motion too: it is a short move, and it shows where a pane came from.
 - **The chosen editor** (`FolderApps`) is the app the card's button, ⌘O and
   the Files tab open things in: one picked from the editors on this Mac that
   open folders, remembered; before that the first found, or Finder. Editors
@@ -333,8 +339,8 @@ panel, repository tiles, rows, tabs, chips, cards).
   expected one. Return and Escape answer only while no text field outside
   the card has the keys and the review's lines (which take both
   themselves) do not, so a search, a comment or a draft being typed never
-  allows or refuses anything; the window's first responder says which
-  field has them (`KeysReader`). Nor do they answer an ask that has only
+  allows or refuses anything; each view tells the core when it takes or
+  loses the keys (`FocusFollower`), so the core knows which has them. Nor do they answer an ask that has only
   just appeared, in the composer's place or after another: each takes them
   once it has stood for half a second with no key pressed, as in the
   terminal client. A question's options
@@ -378,7 +384,7 @@ panel, repository tiles, rows, tabs, chips, cards).
   efforts and the agent's modes on the right. A pick applies at once and
   the panel stays, so a model and its effort are chosen in one visit.
 - **Review**, one of the tool window's tools, draws the shared review page
-  (`ReviewPagePane`, [reviews](REVIEWS.md)): one snapshot of the agent's working tree, taken on its
+  (`ReviewPagePaneView`, [reviews](REVIEWS.md)): one snapshot of the agent's working tree, taken on its
   host, with the person's comments placed on their lines. Its bar switches
   between All changes and Since your last review once a round has been sent
   (with one view, it names what is compared, "Since main"), shows the
@@ -413,7 +419,7 @@ panel, repository tiles, rows, tabs, chips, cards).
   tools the window takes half of a 13-inch screen. It first opens at
   1280×820, and keeps the columns' widths across launches. It is the app's
   one window: no New Window or tabs, and ⌘N reopens it when closed.
-- **The review's map** (`ReviewMapPane`) lists the files by folder, in the
+- **The review's map** (`ReviewMapPaneView`) lists the files by folder, in the
   page's order, each opening to the functions the change touches in it; its
   field, ⌘F, finds files, functions and changed lines. It is a column where
   the pane has 800 points or more, unless the person hid it, and narrower a
@@ -453,12 +459,10 @@ frame in dark, near-white columns on a light grey frame in light — no hue
 in the ground, so colour is kept for meaning. What is lifted off the
 ground (the composer, the ask, cards, menus) steps up in lightness; what
 is set into it (code, a command) steps down. Text has four tiers of the
-app's own (`Palette.text`, `textSecondary`, `textTertiary`,
-`textQuaternary`), named directly where text is drawn. SwiftUI's
-`.secondary` and `.tertiary` are not used: they are fractions of whatever
-style is set above them, so under any single colour they turn into a
-translucent version of it. `textTiers()` at each screen's root only keeps
-system controls in step. The answer's prose is a touch softer than the
+app's own (`Palette.nsText`, `nsTextSecondary`, `nsTextTertiary`,
+`nsTextQuaternary`), named directly where text is drawn, each a colour that
+follows light and dark rather than a fraction of whatever is set above it.
+The answer's prose is a touch softer than the
 text tier. The action expected (send, a pill such as Allow, a switch or
 checkbox that is on) is drawn in the text's ink with the panel's ground on
 it, as the tools beside this app draw theirs, so a button never borrows a
@@ -476,16 +480,16 @@ provider's mark takes its own colour where the provider is chosen or
 named, the sidebar's rows among them. The palette is `Palette` in `Chrome.swift`.
 
 **Sizes** come from `Tokens.swift`: every text size is a step of `TextSize`
-(`Font.ui` and `Font.mono`), every corner radius a `Radius`, and every shadow one of two
+(`Faces.ui` and `Faces.mono`), every corner radius a `Radius`, and every shadow one of two
 `Elevation`s. The frame's geometry (the rail, the gap, the bar height,
 where the title row's buttons start), the columns' widths, the reading
 column and a round control's size are in `Metrics`. Change how a kind of
 text or surface reads there, not where it is drawn. The chat's composer
-and the New Agent page share one frame, `ComposerFrame`, with `RoundButton`
-and `ChipLabel` along its foot. Its field is `MessageTextView`, an AppKit
-text view: SwiftUI's editor takes no chips among its words, does not say
-where a file was dropped, and does not follow its caret when a line break is
-put in for it. The words are the core's: each edit is sent to it with the
+and the New Agent page share one frame, `ComposerFrameView`, with `RoundButtonView`
+and `ChipLabelView` along its foot. Its field is `MessageTextView`, an
+`NSTextView` whose chips are text attachments among its words, which knows
+where a file was dropped and follows its caret when a line break is put in
+for it. The words are the core's: each edit is sent to it with the
 revision it was made on, and the field takes the core's words back only
 when they differ from what it shows. A key restyles only the characters
 whose markdown style changed, since restyling the whole message had every
@@ -496,17 +500,17 @@ commands, both shipped with the app (`Faces.swift`, and `Resources/Fonts`
 with their licences). Conversations are set at 15 points and the rows and
 steps around them at 12 to 14, so the words being read are the largest on
 the screen. JetBrains Mono's ligatures are off: `!=` and `->` in an agent's
-code are the characters it wrote. Text takes a face only through `Font.ui`,
-`Font.mono` or `Faces`, which fall back to the system's if a file is missing.
+code are the characters it wrote. Text takes a face only through `Faces`
+(`ui`, `mono`, `code`), which falls back to the system's if a file is missing.
 
-The icons are the system's SF Symbols, drawn in the text's weight so a
-glyph sits with the words beside it. Screens name an icon by the app's
-own name (`Icon("git-branch")`), and `Icons.symbols` in `Chrome.swift`
-maps each to its symbol, so swapping a symbol is one line. An icon beside
-words is set a little low (`Icon`'s `optical`), halfway from the
-capitals' middle to the lowercase middle, because centring puts it on
-the capitals and it reads high beside lowercase words. An icon alone in
-a button is centred. The providers' marks are the only drawings: paths in
+The icons are the app's own set (`AmuxIcon`, in `AmuxWords`, shared with
+the iPhone), drawn from vector paths at any size and kept as template
+images (`Icons` in `Chrome.swift`); a view shows one through `MacIconView`,
+tinted in the text's colour. An icon beside words is set a little low
+(`MacIconView`'s `optical`), halfway from the capitals' middle to the
+lowercase middle, because centring puts it on the capitals and it reads
+high beside lowercase words. An icon alone in a button is centred. The
+providers' marks are drawn from paths too, in
 `AmuxWords/ProviderMarks.swift`, shared with the iPhone and drawn from the
 same path data on Android, with their licences in
 `ProviderMarks-NOTICE.txt` beside it. Claude's is drawn in its terracotta
@@ -524,32 +528,30 @@ whether it has the whole width, and the agents opened before and after the
 one in view — is the core's. The storybook puts a story anywhere by handing
 in the screen the core drew there.
 
-The feed is AppKit, as the phone's is UIKit (IOS.md, "The transcript is a
-UIKit leaf"): `ChatFeedView`, an `NSScrollView` whose flipped document
-places a hosting view only for the rows near the reader, each the same
-SwiftUI row. A row is measured by the view that draws it, once per row
-content at the column's width, and kept; the stacking and the holding of
-the reader's place are `FeedStack`, and whether the reader follows the
-newest row is `FeedFollowing`, both in `AmuxFeed` and shared with the
-phone. Only the reader's own wheel, trackpad, scroller or paging keys
-leave the bottom; every move the list makes itself (keeping the bottom,
-holding a place through a page landing above, the jump to the newest row)
-says nothing about where the reader is. The items are only the rows that
-draw, so a folded turn's steps cost a held row and nothing else. The app
-keeps the feeds of the six chats opened lately (`Feeds`), and the
-pane keeps those feeds in the window, the ones not shown standing past its
-edge rather than hidden (a hosting view shown again after hiding draws
-every row anew), so going back to a chat lays nothing out and the reader's
-place is where they left it. The core closes a chat that is not shown and
-opens it afresh when it comes back, so a kept feed takes the new chat and
-measures again only the rows that read differently. A chat past those six
-gets a new feed, which puts the reader back where the core says they left
-it. The pane has one identity across chats; its
-composer and ask are made anew per chat. A SwiftUI `LazyVStack` was the
-feed before: it re-laid the window's whole stack on every switch,
-estimated every row above the reader to place the bottom, and forgot the
-heights above the reader, so a page landing there moved the reader to the
-new top and asked for no more.
+The feed is AppKit, as the phone's is UIKit ([the iPhone app](IOS.md#the-transcript-list)):
+`ChatFeedView`, an `NSScrollView` whose flipped document places a native cell
+(`MacFeedCell`, in `NativeFeedCells.swift`, kept in a pool by kind) only for
+the rows near the reader. A row is measured by the cell that draws it, once
+per row content at the column's width, and kept; the stacking and the holding
+of the reader's place are `FeedStack`, and whether the reader follows the
+newest row is `FeedFollowing`, both in `AmuxFeed` and shared with the phone.
+Only the reader's own wheel, trackpad, scroller or paging keys leave the
+bottom; every move the list makes itself (keeping the bottom, holding a place
+through a page landing above, the jump to the newest row) says nothing about
+where the reader is. The items are only the rows that draw, so a folded
+turn's steps cost a held row and nothing else. The app keeps the feeds of the
+six chats opened lately (`Feeds`), and the chat keeps those feeds in the
+window, hidden when not shown, so going back to a chat lays nothing out and
+the reader's place is where they left it. The core closes a chat that is not
+shown and opens it afresh when it comes back, so a kept feed takes the new
+chat and measures again only the rows that read differently. A chat past
+those six gets a new feed, which puts the reader back where the core says
+they left it. The chat's view (`ChatPartView`) stays across chats, and its
+composer's field is bound to each chat in turn rather than made anew
+(`MessageFieldView`). A SwiftUI `LazyVStack` was the feed before: it re-laid
+the window's whole stack on every switch, estimated every row above the
+reader to place the bottom, and forgot the heights above the reader, so a
+page landing there moved the reader to the new top and asked for no more.
 
 **The message ruler** (`MessageRuler`) stands in the feed's left margin: a
 7-point mark for each message the person sent, 8 points apart, over the whole
@@ -601,9 +603,10 @@ the file the core holds, and steps between them in the view.
 With no file picked the folders fill the pane. With one they have a column of
 their own in a pane of 760 points or more, unless the person hid it, and float
 over the file otherwise. The folders, what a search finds and the review's map
-are one AppKit list, `DrawnList`, which draws its rows itself: a tree can be
+are one AppKit list, `DrawnListView`: a table view of one column whose rows
+are reused and draw themselves, so only the rows showing exist. A tree can be
 thousands of rows, and is laid out again with each letter typed. ⌘P opens the
-search over the window for the open chat's files (`FilesSearch`); Return opens
+search over the window for the open chat's files (`FilesSearchView`); Return opens
 what it finds in the Files tab, and with ⌘ in a tab of its own.
 
 A file the agent named has a dotted underline in the chat, and opens on the
@@ -625,7 +628,7 @@ part way through resumes there. Every step a screen shows is answered `shown`,
 and Escape or Not Now skips it. The window is 960 by 580 while it shows: the
 step's words and choices on the left, with Not Now, four dots for where the
 run is and the step's own action along the foot, and on the right one line
-drawing (`SetupDrawing`) that builds across the steps: the Mac with an agent
+drawing (`SetupDrawingView`) that builds across the steps: the Mac with an agent
 at work, the phone arriving and linking, the relay when signing in, the
 folders fanning in. The Mac's screen runs as a chat does: a prompt, steps
 landing under a dot that is always on the newest, a short reply, and the next
@@ -647,7 +650,7 @@ home's business, not a step.
 
 Steps left skipped show as "Finish Setting Up (n)" above the agent list,
 which walks them again or, dismissed, stops offering them. What is left to
-offer is a card at the foot of the agent list (`OfferCard`), one at a time, so
+offer is a card at the foot of the agent list (`OfferCardView`), one at a time, so
 it is in view whatever is open: "Start one from <phone>" until an agent has
 been started from the phone; then, once an agent has finished a turn on a
 Free account that has never subscribed, "Take your agents with you", whose Try
@@ -662,7 +665,7 @@ phone starts here opens with "Started from <phone>".
 
 Opened after a crash, the window asks whether to send a report of it: Send,
 Always Send, which also turns automatic reports on, or Don't Send
-(`app-core`'s crashes feature and `crashQuestion`). It does not ask when automatic reports are on,
+(`app-core`'s crashes feature; the words are `CrashWords`, in `AmuxWords`). It does not ask when automatic reports are on,
 since the report has gone ([reading a crash](DEBUGGING.md#reading-a-crash)).
 
 ## Settings
@@ -723,8 +726,125 @@ the core asks of it (open a link, read a file, post a notification, quit).
   light and dark, with the phone's checking code (`SyntaxContrast`).
 
 Screens, navigation and layout are the desktop's own; nothing from
-`AmuxFeatures` or `AmuxShell` is linked. The words are shared: rows and chats
-say what the phone says through `AmuxWords`.
+`AmuxDesign`, `AmuxFeatures` or `AmuxShell` is linked. The words are shared:
+rows and chats say what the phone says through `AmuxWords`.
+
+The app is AppKit throughout, built in code. Its entry point
+(`Mac/Sources/AmuxMacApp.swift`) installs the menu bar (`MenuBar`, every item
+one the core offers) and opens the main window (`MainWindowController`), and
+Settings (`SettingsWindowController`) when asked. The main window's content is
+`AppRootView`: amux being installed or reached (`LaunchScreenView`), then the
+window the core draws (`DeskWindowView`), which shows setting up while that is
+under way and otherwise `DeskScreenView` (`AmuxMacScreens/Desk/DeskScreen.swift`):
+the rail, the title row, and the list, the middle and the tools placed by
+hand in `layout()` from one sum of widths (`ColumnLayout`), with what stands
+over everything (alerts and sheets the core asks for) above them.
+
+## Writing a screen
+
+Every view in `AmuxMacScreens` has the same shape, the iPhone's in AppKit:
+
+- **Build once, then apply.** A view is a `MacView` (or a controller, a
+  `MacViewController`): flipped, so it lays out from the top left as the
+  phone does, and layer-backed. It makes its subviews once, in `init` (a
+  controller in `viewDidLoad`), and sets what they show in
+  `updateProperties()`. The values read there (the mirror's `Parts`,
+  `MacEnvironment`) are tracked, and a change to any of them runs
+  `updateProperties()` again at the next layout or the next turn of the main
+  loop, whichever comes first, once however many changed. AppKit has no such
+  pass of its own that works alike in the app's windows and in a test run
+  without a screen, so `MacView` drives it with `ObservationCycle`
+  (`AmuxMirror`); it runs while the view is in a window. Because it runs again for any change to what it read, it sets
+  values idempotently and keeps the views it made. A change between light
+  and dark calls `applyAppearance()`, for the `CGColor`s layers hold, which
+  `resolvedCGColor(_:)` resolves against the view's appearance.
+- **An action is an intent.** A click, a key or a menu item tells the core
+  through `DeskDoing` (`press(_:)` for an offer, `send(_:)` otherwise) and
+  does not change what the core decides itself; what follows comes back
+  through the mirror. A sheet or an alert stands while the core has one to show
+  (`SheetSlot`, `AlertSlot` in `AppKit/Presenting.swift`), and goes when it
+  no longer does.
+- **Offers decide controls.** A control drawn from an offer is gone when the
+  offer is hidden and dimmed, with its reason as its tooltip, when it is
+  disabled; `DeskDoing.menuItem(_:offer:)` builds a menu item the same way.
+- **Build from the primitives** in `AmuxMacScreens/AppKit/` and
+  `Chrome.swift`: `MacLabel` (a `TextSize` in the bundled faces and a
+  palette colour), `MacButton` (hover and press fills, a VoiceOver name and a
+  tooltip; `onClick(owner:)` holds its owner weakly), `MacBarButton` and
+  `MacPillButton`, `MacMenuButton` (pops an `NSMenu` built when it is
+  pressed), `MacIconView`, `MacVStackView` / `MacHStackView`,
+  `MacSurfaceView` and `MacHairlineView`, `MacWindowChrome` and
+  `MacWindowGroundView` for the frame, the colours in `Palette`, and the
+  sizes in `Tokens.swift` and `Metrics`. Motion the app steps itself frame by
+  frame uses `TimingCurve`.
+- **Open nothing directly.** Every opening outside the app, a web page, a
+  file or folder in another app, a file shown in Finder, goes through
+  `Outside.current` (`AppKit/Outside.swift`). It is `.nowhere` until the
+  app's `main` sets `.system`, so the tests, the storybook and the benches,
+  which press every button on the screens they draw, never open a page or an
+  app on the machine they run on.
+- **Lists** are drawn from the core's rows and keep their row views by id:
+  the sidebar's rows are views in a stack, updated in place and reordered
+  only when the order changes; a list that can run to thousands of rows (the
+  folders, a search, the review's map) is `DrawnListView`, a table view whose
+  rows draw themselves.
+
+`apps/apple/Tools/feature-lint.sh` (`just ios lint`, which covers the Mac's
+sources too) refuses SwiftUI and its bridges (`import SwiftUI`, the hosting
+views, the representables) anywhere under `apps/apple`. The rules against
+spinners and table views are the iPhone screens' only: the Mac keeps its
+small spinners where a wait is shown, and a table view is how its long lists
+reuse rows. The Mac's copy is not yet checked against the string catalogue.
+
+A screen, from the title row
+(`apps/apple/Packages/AmuxMacScreens/Sources/AmuxMacScreens/Desk/DeskScreen.swift`,
+trimmed): its buttons are made once and press the core's offers, and
+`updateProperties()` sets their glyphs, tooltips and whether they can be
+pressed from the frame.
+
+```swift
+// In init: built once.
+let menu = { mirror.frame.menu }
+sidebarButton.onClick = { desk.press(menu().sidebar) }
+backButton.onClick = { desk.press(menu().back) }
+
+// Run again whenever what it read changes.
+override func updateProperties() {
+    super.updateProperties()
+    let frame = mirror.frame
+    let menu = frame.menu
+    let open = frame.sidebar.on
+    sidebarButton.symbol = open ? .panelLeftClose : .panelLeftOpen
+    sidebarButton.helpText = open ? "Hide sidebar (⌃⌘S)" : "Show sidebar (⌃⌘S)"
+    backButton.helpText = menu.back.why.map(ChatWords.why) ?? "Back (⌘[)"
+    backButton.isEnabled = menu.back.ready != nil
+}
+```
+
+A list, from the agents sidebar
+(`apps/apple/Packages/AmuxMacScreens/Sources/AmuxMacScreens/Desk/DeskSidebar.swift`,
+trimmed): each agent's row is kept by its key and updated in place, its click
+presses the row's offer, and the stack is rebuilt only when the order moved.
+
+```swift
+for agentRow in rows {
+    let id = agentRow.row.card.agent
+    let view: FleetRowView
+    if let existing = cache[id] {
+        existing.update(row: agentRow.row, now: now, selected: side.lit == id, quick: quick(agentRow.menu), shape: shape)
+        view = existing
+    } else {
+        view = FleetRowView(row: agentRow.row, now: now, selected: side.lit == id, quick: quick(agentRow.menu), shape: shape)
+        cache[id] = view
+    }
+    let menu = agentRow.menu
+    view.onSelect = { [weak self] in self?.desk.press(menu.open) }
+    ordered.append(view)
+}
+if stack.arrangedSubviews != ordered {
+    // put `ordered` in the stack
+}
+```
 
 ## Building and running
 
@@ -792,9 +912,9 @@ With the app quit, the daemon has macOS open it
 notification, and quits when nobody is waiting any more, unless the person
 opened it meanwhile. Four things about that opening:
 
-- The scene's launch behaviour is what keeps the window away, and it cannot
-  stop macOS putting back the window of an app that last ended without
-  quitting, so it is opened fresh (`open -F`).
+- The app's delegate opens no window when `AMUX_OPENED_FOR_ASK` is set.
+  That cannot stop macOS putting back the windows of an app that last ended
+  without quitting, so it is opened fresh (`open -F`).
 - After such a launch macOS's own reopening, a click in the Dock, makes no
   window, so the app makes it.
 - An app already running is not opened again: that would bring back a window

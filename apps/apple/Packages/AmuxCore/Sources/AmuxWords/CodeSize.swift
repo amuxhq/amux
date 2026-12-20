@@ -30,7 +30,7 @@ public enum CodeSize {
         min(range.upperBound, max(range.lowerBound, size))
     }
 
-    /// The size now, for what is drawn outside SwiftUI.
+    /// The size now, as kept in the user's defaults.
     public static var current: Double {
         let kept = UserDefaults.standard.double(forKey: key)
         return kept == 0 ? usual : clamped(kept)

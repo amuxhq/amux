@@ -1,23 +1,17 @@
-shell |  | agents | 0,62,402,511
-terminal.switcher | work |  | 72,66,256,36
-terminal |  | connected | 0,116,402,457
+shell |  | agents | 0,0,402,874
+terminal |  | connected | 0,0,402,874
 terminal.grid | Terminal | work $ git status --short | 0,120,402,405
-terminal.key.tab | Tab |  | 8,529,52,40
-terminal.key.right | Right arrow |  | 64,529,52,40
-terminal.key.up | Up arrow |  | 119,529,52,40
-terminal.key.controlC | Control C |  | 175,529,52,40
-terminal.key.escape | Escape |  | 231,529,52,40
-terminal.key.control | Control |  | 287,529,52,40
-terminal.key.keyboard | Hide keyboard |  | 342,529,52,40
-terminal.more | More |  | 351,66,26,36
- | Terminal | work $ git status --short | 0,120,402,405
- | Tab |  | 6,527,56,44
- | Right arrow |  | 62,527,56,44
- | Up arrow |  | 117,527,56,44
- | Control C |  | 173,527,56,44
- | Escape |  | 229,527,56,44
- | Control |  | 285,527,56,44
- | Hide keyboard |  | 340,527,56,44
+terminal.key.tab | Tab |  | 8,527,52,44
+terminal.key.right | Right arrow |  | 64,527,52,44
+terminal.key.up | Up arrow |  | 119,527,52,44
+terminal.key.controlC | Control C |  | 175,527,52,44
+terminal.key.escape | Escape |  | 231,527,52,44
+terminal.key.control | Control |  | 287,527,52,44
+terminal.key.keyboard | Hide keyboard |  | 342,527,52,44
+work |  |  | 0,62,402,54
 BackButton | Back |  | 16,62,44,44
- | work |  | 72,66,256,36
- | More |  | 351,66,26,36
+terminal.switcher | work |  | 72,62,258,44
+terminal.more | More |  | 346,66,36,36
+BackButton |  |  | 16,62,44,44
+Toolbar | Toolbar |  | 0,0,402,874
+inputView |  |  | 0,573,402,301

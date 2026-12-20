@@ -40,13 +40,21 @@ enum Capture {
                     if empty[key] == nil {
                         empty[key] = await photograph(nil, story: story, size: size, appearance: appearance)
                     }
-                    guard let image = await photograph(story, story: story, size: size, appearance: appearance)
+                    var ambiguous: [String] = []
+                    guard
+                        let image = await photograph(
+                            story, story: story, size: size, appearance: appearance, ambiguous: &ambiguous)
                     else {
                         failed.append("\(file): no picture of the window")
                         continue
                     }
                     if let blank = empty[key], differing(image, blank) < drawnPixels {
                         failed.append("\(file): the window is empty")
+                    }
+                    // A view Auto Layout cannot place one way only lands
+                    // wherever the solver leaves it, and moves between runs.
+                    if !ambiguous.isEmpty {
+                        failed.append("\(file): ambiguous layout in \(ambiguous.joined(separator: ", "))")
                     }
                     try? image.write(to: out.appending(path: file))
                     index += "![\(file)](\(file))\n\n"
@@ -64,6 +72,16 @@ enum Capture {
     private static func photograph(
         _ drawn: Story?, story: Story, size: StorySize, appearance: NSAppearance.Name
     ) async -> CGImage? {
+        var ambiguous: [String] = []
+        return await photograph(drawn, story: story, size: size, appearance: appearance, ambiguous: &ambiguous)
+    }
+
+    /// The same, saying which kinds of view in it Auto Layout could not
+    /// place one way only.
+    private static func photograph(
+        _ drawn: Story?, story: Story, size: StorySize, appearance: NSAppearance.Name,
+        ambiguous: inout [String]
+    ) async -> CGImage? {
         let stage = OffDisplayWindow()
         defer { stage.dismiss() }
         stage.appearance = NSAppearance(named: appearance)
@@ -79,7 +97,21 @@ enum Capture {
             try? await Task.sleep(for: .milliseconds(400))
             await stage.press(press)
         }
-        return await stage.settled()
+        let image = await stage.settled()
+        // An ambiguous view leaves everything inside it ambiguous too, so
+        // each is named by the outermost one, with the views it stands in.
+        // AppKit's text views place their insides by frame and report them
+        // ambiguous all the same.
+        // A hidden view may be left unplaced until it is shown.
+        let found = (stage.contentView?.ambiguousLayoutDescendants() ?? []).filter { view in
+            !view.isHiddenOrHasHiddenAncestor && !sequence(first: view, next: \.superview).contains { $0 is NSText || $0 is NSTextField }
+                && !"\(type(of: view))".hasPrefix("NSTextIndicator") && !"\(type(of: view))".hasPrefix("NSTextInsertion")
+        }
+        let kinds = found.filter { view in !(view.superview?.hasAmbiguousLayout ?? false) }.map { view in
+            sequence(first: view, next: \.superview).prefix(4).map { "\(type(of: $0))" }.joined(separator: " < ")
+        }
+        ambiguous = Array(Set(kinds)).sorted()
+        return image
     }
 
     private static func differing(_ one: CGImage, _ other: CGImage) -> Int {

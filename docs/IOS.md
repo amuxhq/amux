@@ -2,7 +2,7 @@
 
 *For developers building, changing or testing the iPhone app.*
 
-The iPhone app is native SwiftUI, iPhone only, with iOS 26.0 as its minimum.
+The iPhone app is native UIKit, iPhone only, with iOS 26.0 as its minimum.
 It is a full amux installation in its own process: the daemon runs in the
 app, with one profile per account, and the chats and fleet are read from
 that in-process runtime through the same services and the same client
@@ -26,13 +26,13 @@ every command goes through `just ios <recipe>` (`just --list ios`).
 | `AmuxCore/AmuxWords` | How the Apple clients word and place those values: a fleet row's state (decided on the card) and second line, the chat's typed facts, how a run of tool steps folds and joins the rail, the agent's markdown blocks drawn as attributed text, places and ages. Shared with the [Mac app](MAC.md) so both say the same words, and free of the bridge so storybooks can link it |
 | `AmuxCore/AmuxTerminal` | The terminal both Apple apps draw: its screen kept from the core's updates, the 16 colours in light and dark, box drawing as shapes, the painter of cells, cursor, selection and command marks, the card a sent command makes in a message, and the `TerminalSurface` protocol an app's terminal page drives. Free of the bridge, so both storybooks draw it. How terminals work is [TERMINALS.md](TERMINALS.md) |
 | `AmuxCore/LaunchClock` | The one piece of C in the app: an image initialiser that marks the end of dynamic loading for the cold-start split |
-| `AmuxDesign` | Light and dark tokens, bundled faces, type scaling, glass, motion and thumb-target geometry |
-| `AmuxFeatures` | The screens, as functions of the state and actions they are handed, plus the registered UIKit leaves |
+| `AmuxDesign` | Light and dark tokens, bundled faces, type scaling, glass, motion and thumb-target geometry, and the UIKit primitives every screen is built from (`UIKit/`: `AmuxView`, `AmuxViewController`, `AmuxLabel`, `AmuxButton`, `AmuxMenuButton`, stacks, surfaces, `AmuxEnvironment`) |
+| `AmuxFeatures` | The screens: UIKit view controllers and views that read the core's mirror and tell the core what the person did through `PhoneDoing` |
 | `AmuxPush` | What opening a push takes: push keys in the keychain, opening and decoding what a daemon sealed, and the words a notification says. No Rust and none of the other packages, because the notification extension links it |
-| `AmuxMirror` | A native copy of the screen an app's Rust core decides, brought level in order by what the core hands over (`PhoneMirror`, `DeskMirror`, and the pages and chats every app shares in `SharedMirror` / `ChatMirror`), and the adapters for what a toolkit owns itself: the words being written (`CoreField`, over `NSTextView` and `UITextView`, input methods included), who has the keys (`FocusFollower`) and a stack of pages under a finger (`CoreStack`). Free of the bridge, so storybooks draw from it. `AmuxPhone` (`Phone`) and `AmuxDesk` (`Desk`) run `PhoneApp` and `DeskApp` with it, and `AmuxPhoneScreens` / `AmuxDeskScreens` hold screens those cores made at build time (`crates/phone-stories`, `crates/desk-stories`) for stories and tests |
-| `AmuxShell` | `PhoneShell` (driven by `PhoneMirror`): the two tabs (`Agents`, `Devices`) under `CoreStack`, sheets for New Agent / Settings / Accounts / Pairing, global alerts, and adapters for files, previews, terminals and usage |
+| `AmuxMirror` | A native copy of the screen an app's Rust core decides, brought level in order by what the core hands over (`PhoneMirror`, `DeskMirror`, and the pages and chats every app shares in `SharedMirror` / `ChatMirror`), each kept as observable parts (`Parts<Whole>`) so a view that read one part is updated when that part changes and for no other; and the adapters for what a toolkit owns itself: the words being written (`CoreField`, over `NSTextView` and `UITextView`, input methods included) and who has the keys (`FocusFollower`). Free of the bridge, so storybooks draw from it. `AmuxPhone` (`Phone`) and `AmuxDesk` (`Desk`) run `PhoneApp` and `DeskApp` with it, and `AmuxPhoneScreens` / `AmuxDeskScreens` hold screens those cores made at build time (`crates/phone-stories`, `crates/desk-stories`) for stories and tests |
+| `AmuxShell` | `PhoneShellController` (driven by `PhoneMirror`): the stack of pages over the two tabs (`Agents`, `Devices`), sheets for New Agent / Settings / Accounts / Pairing / a sign-in offer, global alerts, and the page controllers for files, previews, terminals and usage |
 | `AmuxTestSupport` | The driving door's protocol and the scripted account, App Store and chat stand-ins |
-| `apps/apple/Amux` | The app target: `AmuxApp` entry point, `RootView`, `PhoneHost` (which starts `PhoneApp` over the embedded installation and forwards lifecycle, pushes and local discovery), `PhonePlatformImpl` (which runs `Effect`s only iOS can carry out), report capture, and under `Debug/` the door server and visible tree |
+| `apps/apple/Amux` | The app target: `AppDelegate` and `SceneDelegate` (`AmuxApp.swift`), `RootController` (the shell, or the store's failure in its place), `PhoneHost` (which starts `PhoneApp` over the embedded installation and forwards lifecycle, pushes and local discovery), `PhonePlatformImpl` (which runs `Effect`s only iOS can carry out), report capture, and under `Debug/` the door server and visible tree |
 | `apps/apple/AmuxNotifications` | The notification service extension: opens a push on its way to the screen and writes what it says over the plain alert |
 
 `AmuxCore` links `app-bridge` via UniFFI (`AmuxBridge` / `AmuxAppCore` / `AmuxValues`): the
@@ -40,51 +40,161 @@ bridge's static library for the platform being built and the Swift bindings
 generated by `uniffi-bindgen`, both Buck2 outputs (see
 [building the bridge](EMBEDDED.md)).
 
-`apps/apple/Tools/feature-lint.sh`, run by `just ios lint`, holds
-`AmuxFeatures` to three rules: no UIKit outside a registered leaf, no
-platform conditionals, and no spinners. A screen waits by showing what it
-already has, marked as not yet confirmed, rather than covering it.
-`apps/apple/Tools/test-waits-lint.sh`, run beside it, refuses a Swift test
+## Writing a screen
+
+Every screen is UIKit built in code; the base classes refuse `init(coder:)`,
+so there are no storyboards or nibs. Every screen has the same shape:
+
+- **Build once, then apply.** A screen is an `AmuxViewController` (a part of
+  one, an `AmuxView`) that makes its views once, in `init` or `viewDidLoad`,
+  and sets what they show in `updateProperties()`. iOS 26 tracks the
+  `@Observable` values read there (the mirror's `Parts`, `AmuxEnvironment`)
+  and runs `updateProperties()` again when one of them changes, so a screen
+  neither subscribes to the core nor compares its screens itself. Because it
+  runs again for any change to what it read, it sets values idempotently: it
+  keeps the views it made, and checks before redoing anything costly, such as
+  applying a list's snapshot. A change of appearance, text size or contrast
+  calls `applyAppearance()`, for `CGColor`s, which do not follow the traits,
+  and runs `updateProperties()` again.
+- **An action is an intent.** A tap, a swipe or a menu item tells the core
+  what was done (`PhoneDoing.press(_:)` for an offer the core drew,
+  `send(_:)` otherwise) and does not change what the core decides itself;
+  what follows comes back through the mirror: a page pushed, a sheet raised, a row gone.
+  The shell pushes, pops and presents what the frame's `stack` and `sheet`
+  hold, reconciling them by their ids. Where a screen shows a page or sheet
+  of its own (a device's page in the Devices tab, a chat's settings card, a
+  question the core asks as an alert), it does so in `updateProperties()`
+  from what the core says is open, and tells the core when the person puts
+  it away. On a tap alone a screen presents only what the system owns (a
+  photo or document picker, a share sheet) or a view that changes nothing,
+  such as the review's map of files.
+- **Offers decide controls.** A control drawn from an `Offer` is hidden when
+  the offer is hidden, and disabled, saying why, when it is disabled. A screen
+  never works out for itself whether something can be done.
+- **Build from the primitives** in `AmuxDesign/Sources/AmuxDesign/UIKit/`:
+  `AmuxLabel` (a role of the type ramp, following Dynamic Type in the bundled
+  faces); `AmuxButton`, which requires an identifier and a VoiceOver name,
+  enforces a 44-point target and gives under the thumb, and whose
+  `onTap(owner:)` holds its owner weakly; `AmuxMenuButton` with `AmuxMenuItem`
+  rows, a `UIButton` whose primary action is its `UIMenu` and which carries
+  its own name and identifier, so VoiceOver and the accessibility audit read
+  a menu control as what it is; `VStackView` and `HStackView` (which can turn
+  vertical at accessibility sizes); `FieldRowView` and `RowGroupView` for
+  settings rows; `GroundView`, `SurfaceView`, `HairlineView` and
+  `FrostedView`, the glass or frosted panel that turns solid under Reduce
+  Transparency; and the layout helpers (`addPinnedSubview`, `pin`, `center`,
+  `constrainSize`). Icons are `AmuxIconView` (`AmuxFeatures/Icon.swift`).
+  Motion goes through `Motion.animateStandard` and `animateQuick`, which
+  finish at once when `AmuxEnvironment.current.motionDisabled` (Reduce
+  Motion, or a screen held still to be photographed).
+- **A list is a collection view** with a diffable data source: the system's
+  list layout (`UICollectionLayoutListConfiguration`) where rows take swipe
+  actions and context menus, or a layout of the screen's own where it
+  measures its rows ([the transcript](#the-transcript-list)). Items are ids,
+  and a cell takes its content from the latest values as it is configured; a
+  row whose values changed is reconfigured rather than replaced.
+- **Name what the door finds.** A control's `accessibilityIdentifier` is how
+  the door and the journeys find it. A container that is no VoiceOver element
+  says what it shows through `setAmuxReport(_:value:)`
+  (`AmuxReported.swift`), which the door reads beside the accessibility tree.
+- **Copy** is `String(localized:)` or a primitive's copy argument, checked
+  against the catalogue ([Copy](#copy)).
+
+`apps/apple/Tools/feature-lint.sh`, run by `just ios lint`, refuses SwiftUI
+and its bridges anywhere under `apps/apple` (`import SwiftUI`, the hosting
+controllers and views, the representables): a SwiftUI view inside a UIKit
+screen brings its own layout pass, its own idea of when to redraw and a
+second accessibility tree, and the seams between the two were where layout,
+input and lifetime bugs lived. In `AmuxFeatures` it also refuses spinners
+(`UIActivityIndicatorView`) and table views. A screen waits by showing what
+it already has, marked as not yet confirmed, rather than covering it with a
+symbol that says only "wait"; and with one kind of list, every list's rows,
+separators, swipes and selection behave alike. The lint first runs its rules
+against files written to break them, so a rule that can no longer fail says
+so. `apps/apple/Tools/test-waits-lint.sh`, run beside it, refuses a Swift test
 that yields a fixed number of times and hopes a task has finished: tests drive
 synchronous core turns or yield until a condition holds.
 
+A screen, from the shell (`apps/apple/Packages/AmuxShell/Sources/AmuxShell/PhoneShell.swift`,
+trimmed): the banner for an agent that could not be started is built once, its
+button presses the core's offer, and `updateProperties()` shows it from the
+frame.
+
+```swift
+// In viewDidLoad: built once.
+notMadeOpenButton = AmuxButton(
+    identifier: "not-made.open", label: String(localized: "Open"),
+    design: design, content: openLabel)
+notMadeOpenButton.onTap(owner: self) { vc in
+    vc.phone.press(vc.mirror.frame.offers.newAgent)
+}
+
+// Run again whenever what it read changes.
+public override func updateProperties() {
+    super.updateProperties()
+    let frame = mirror.frame
+    if let notMade = frame.notMade {
+        notMadeDetail.text = notMadeReason(notMade.why)
+        notMadeOpenButton.isHidden = frame.offers.newAgent.intent == nil
+        notMadeContainer.isHidden = false
+    } else {
+        notMadeContainer.isHidden = true
+    }
+}
+```
+
+A list, from the home (`apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/AgentsHome.swift`,
+trimmed): the system's list layout, with swipe actions made from each row's
+offers, and a snapshot applied from `updateProperties()` only when the items
+or a row's values changed.
+
+```swift
+var config = UICollectionLayoutListConfiguration(appearance: .plain)
+config.trailingSwipeActionsConfigurationProvider = { [weak self] indexPath in
+    self?.trailingSwipeActions(for: indexPath)  // the row's menu offers
+}
+let layout = UICollectionViewCompositionalLayout.list(using: config)
+
+// Later, with `items` and `toReconfigure` worked out from the mirror:
+if items != dataSource.snapshot().itemIdentifiers || !toReconfigure.isEmpty {
+    var snapshot = NSDiffableDataSourceSnapshot<ListSection, HomeListItem>()
+    snapshot.appendSections([.main])
+    snapshot.appendItems(items, toSection: .main)
+    snapshot.reconfigureItems(toReconfigure)
+    dataSource.apply(snapshot, animatingDifferences: hasAppliedInitialSnapshot && !motionDisabled)
+}
+```
+
 ## From the runtime to a screen
 
-The shell draws the tab somebody is looking at. A tab is built when it is
-first reached for and kept from then on, so coming back finds it as it was
-left; the home's rows, grouped in `RowGroup`, are built as they come near
-the screen. Both are what a cold launch's first frame is made of, and
-building both tabs and every row for a launch that showed one tab and
-ten rows was most of its time.
+The shell draws the tab somebody is looking at. A tab's view is loaded when
+it is first shown and kept from then on, so coming back finds it as it was
+left; the home's rows are collection-view cells, made as they come near the
+screen. Both are what a cold launch's first frame is made of, and building
+both tabs and every row for a launch that showed one tab and ten rows was
+most of its time.
 
-The tabs are the bottom page of one stack, `CoreStack`, and every page is
-pushed over them: it covers the tab bar, New Agent and the list's title bar,
-and a swipe back uncovers them together. That stack is a
-`UINavigationController`. SwiftUI's `.toolbar(.hidden, for: .tabBar)` brings
-the bar back only after the swipe has ended, and a tab's `NavigationStack`
-inside another SwiftUI stack loses its title bar, so each tab keeps a SwiftUI
-stack for its title bar alone and nothing is pushed on it. `app-phone` owns
-each tab's `StackPage` path, `PhoneMirror` mirrors the active tab's stack in
-`frame.stack`, and `PhoneShell` binds `CoreStack` to it (sending
-`PhoneIntent.leave` on pop). New Agent is a button of the app's own laid beside
-the tab bar (`NewAgentButton`), since the system moves the tabs to the leading
+The tabs are the bottom page of one stack, and every page is pushed over
+them: it covers the tab bar, New Agent and the list's title bar, and a swipe
+back uncovers them together. That stack is a `UINavigationController` whose
+root is the `UITabBarController`; each tab is a navigation controller of its
+own, for its title bar, and in Devices for a device's page too. `app-phone` owns the
+`StackPage` path, `PhoneMirror` mirrors it in `frame.stack`, and
+`PhoneShellController` brings the stack level with it in `updateProperties()`,
+keeping each page's controller by its `StackPage.id` so a page that stays is
+never rebuilt. A page the person pops with Back or a swipe is told to the core
+as `PhoneIntent.leave`. The stack's navigation bar shows while a page is
+pushed and hides when only the tabs are left; each page dresses it through its
+own navigation item. New Agent is a glass button of the app's own laid above
+the tab bar's trailing end, since the system moves the tabs to the leading
 edge for a prominent tab.
 
-Each page carries its own title bar (`PageController`), and the stack's own is
-kept out of sight. Two simpler arrangements do not hold up under a finger. One
-bar for the whole stack has to slide away as the tabs come back, and UIKit
-drops a bar's side margins as soon as it slides, so the back button and the
-title jump to the page's edge. A stack under each tab, with
-`hidesBottomBarWhenPushed`, floats the tab bar over the page, across the
-chat's reply box, for as long as the finger is down.
+The list holds its search field open while it is in use or narrowed
+(`hidesSearchBarWhenScrolling` off then), so a swipe back from a chat never
+folds it out of view.
 
-UIKit moves the tabs' view to slide it, and the list's title bar lays itself
-out afresh when it is moved: with the list at its top, a search field left
-open folds away and a small title is large again. A list scrolled further
-keeps its place. Holding the field open through `hidesSearchBarWhenScrolling`
-does not work, since SwiftUI sets it back.
-
-The fleet is the system's `List`, for the system's row actions: a row
+The fleet is a collection view in the system's list layout, for the system's
+row actions: a row
 swiped left settles (or, once settled, un-settles, beside Delete), swiped
 right pins, and held offers the same with Rename. The settled agents sit
 behind one row at the list's head, on a page of their own; a search finds
@@ -93,11 +203,11 @@ search field's scopes. The agents at work are last, a line each under a
 **Working** heading. Rows say no time, and only one that needs the person or
 finished with something they have not looked at has its name in full ink; a
 chat counts as looked at while it is on screen with the app in front. **Usage**, in the account menu beside **Settings**,
-pushes `UsageScreen`: what is left of each provider account, then what the
+pushes `UsageScreenController`: what is left of each provider account, then what the
 agents used, with an account's own page pushed from its row. Pushed pages keep the system's back button, chevron
 only, so its edge swipe follows the finger and can be changed mid-way.
 
-A chat's overview is a card over it (`OverviewCard`), listing what the Mac's
+A chat's overview is a card over it (`OverviewCardView`), listing what the Mac's
 card does: both read `ChatCard` in `AmuxWords`. `LiveWork`, beside it, decides
 whether the overview's tab shows and what it says: a subagent waiting for the
 person, else the agent's tasks while it works, its subagents still going, or
@@ -105,11 +215,11 @@ its background jobs. Changed files, servers and open terminals never bring the
 tab up, so a tab always means something is under way. The first time the tab
 shows in a chat the card leans in with it, to teach the drag; it does so in
 three chats at most, and never again once the overview has been opened
-(`OverviewLesson`). The tab, the card and the right edge are dragged with UIKit
-recognizers (`EdgeSwipe`, `CardSwipe`), because a SwiftUI drag beside the
-navigation bar's own pans is cancelled under the finger; while the card is open
-the system's swipe back is off, so the left edge puts the card away and not the
-chat.
+(`OverviewLesson`). The tab, the card and the screen's right edge each take a
+drag (`OverviewTabView`, `OverviewDrawerView`, and an edge pan on the chat in
+`ChatScreenController`), and the card settles open past a third of the way or on a quick
+flick (`OverviewReveal`); while the card is open the system's swipe back is
+off, so the left edge puts the card away and not the chat.
 
 `PhoneHost` starts one `PhoneApp` (`phone_start`, wrapped in `AmuxPhone.Phone`)
 per process under Application Support (`amux/installation`), reading the
@@ -231,7 +341,7 @@ Code is coloured by the shared view's pure-Rust highlighting, the terminal's
 own: fenced blocks in the agent's markdown and the patch on an edit card. A
 row's markdown arrives parsed by the shared view layer, the same blocks every
 client draws, and each code block asks `app-values` for its runs
-(`CodeHighlighting`, read from the environment) away from the main thread, and
+(`CodeHighlighting.shared`, carried into the chat's cells) away from the main thread, and
 draws them in the design's `syntax` colours (`Design.ink(_:)`, in `AmuxFeatures`:
 the design package holds the colours and no bridge values). Every answer is
 final on the first call and kept by content, so a block scrolled back into view
@@ -395,7 +505,7 @@ a machine's QR code holds, which the Camera app opens; the app reads the
 invitation's bytes only to refuse a malformed link before it becomes a screen,
 and hands the link whole to the runtime. The app claims `applinks:amux.sh` in its
 Associated Domains, so the web address opens the app when it is installed,
-whether it is running (`onContinueUserActivity`) or not; the payload stays in
+whether it is running (the scene delegate's `scene(_:continue:)`) or not; the payload stays in
 the fragment, which no web server sees. The same `/p#` page on another host
 (a self-hosted relay's site) reads the same way.
 
@@ -419,8 +529,9 @@ the account's address in front of the person deciding.
 Revoking is the page's last row and asks first,
 saying the phone stops reaching the machine and only pairing again brings it
 back. This phone's own name and fingerprint are in Settings, under This
-phone. Every route the shell can push has a built page; `RoutePagesTests`
-opens each one.
+phone. Every route the shell can push has a built page; `PhoneShellTests`
+mounts each group of screens from a screen the core made and presses its
+controls.
 
 ## Starting an agent
 
@@ -429,7 +540,7 @@ first, then the folders its agents worked in lately that are not among them,
 then where the person's chats outside amux ran there, all read from the host's entry in
 the inventory, and prefills where an agent worked last. The folder is chosen on
 its own page with one field, which searches them all, completes a path as it is
-typed, or starts from the host's folders from home (`FolderPicker`). A folder's
+typed, or starts from the host's folders from home (`CoreFolderPickerController`). A folder's
 menu keeps it among the host's repositories or lets it go; the host's entry
 then says so.
 
@@ -470,7 +581,7 @@ card.
 
 ## Terminals
 
-A terminal is a page over its agent's chat (`TerminalPage`), opened from the
+A terminal is a page over its agent's chat (`TerminalPageController`), opened from the
 chat's menu or from the notification of a finished command.
 [TERMINALS.md](TERMINALS.md) says how terminals work; this is what is the
 iPhone's own.
@@ -492,14 +603,14 @@ the chat.
 
 The folders, the search and the file pages of one agent, or of one device,
 draw one look through its files ([FILES.md](FILES.md)), driven by `app-core`
-and adapted for Swift views through `CoreFiles` (`AmuxShell`) and `FilesModel`
+and adapted for the views through `CoreFilesModel` (`AmuxShell`) and `FilesModel`
 (`AmuxWords`). Folder and file pages (`PhonePage.tool` / `PhonePage.deviceFiles`)
 are pushed on the core's stack over what opened them: the chat card, a device's
-page, the review, or another file. A folder's page (`FolderScreen`) pushes the
+page, the review, or another file. A folder's page (`FolderScreenController`) pushes the
 folders in it, its trail goes to the ones above, and the search at its foot
 covers the page while it is in use.
 
-A file's page (`FileScreen`) reads when it opens and when the person asks, and
+A file's page (`FileScreenController`) reads when it opens and when the person asks, and
 keeps showing the page read before meanwhile. Its code is one text view
 (`FileTextView`), so its words can be selected and searched across lines, and
 it lays out and colours only what is about to show. Only the numbers pick
@@ -513,7 +624,7 @@ pinch over any code (`CodePinch`) sets it for all three.
 
 ## Foreground, background and pushes
 
-`RootView` tells `PhoneHost` whether the scene is in the background. In
+`SceneDelegate` tells `PhoneHost` whether the scene is in the background. In
 front of somebody, the browser runs and the profile on screen lists every
 agent's source. Put away, the browser stops and forgets what it found, and
 only the chats a push opens keep a source. Coming back to the front starts
@@ -629,7 +740,7 @@ suites on the pinned simulator.
 
 A missing store is an ordinary empty cache and opens as an empty fleet. If
 the installation cannot start or its store cannot be used, the whole shell is
-replaced with `StoreFailureScreen`: the cause and one Relaunch action, with
+replaced with `StoreFailureController`: the cause and one Relaunch action, with
 no fleet or chat left usable behind it. Relaunch stops and starts the
 installation again.
 
@@ -638,10 +749,9 @@ installation again.
 Reporting is in every build, Release included. After a system screenshot,
 or from Report a Problem, the app freezes its own frame and opens a report
 over it; the person can mark rectangles and write a note. There is no shake
-gesture. The offer and the report are drawn over whichever surface is on
-top, a sheet included: the app hands them down as `ReportLayers`, every
-surface that can be on top carries `surface()`, and the last of those to
-appear draws them. `PhoneHost.beginReport()` freezes the frame and hands its
+gesture. The shell lays the offer and the report over its tabs and pages
+(`ReportOverlayView`), drawn from the core's report page; a question the
+report asks is an alert over whatever is presented on top. `PhoneHost.beginReport()` freezes the frame and hands its
 source to `PhoneCore` (`app-core`'s reports feature), which requests the
 profile's diagnostic dump and, on Send, asks `PhonePlatformImpl` to redact any
 hidden boxes out of `frame.png` (`Effect.readPicture`, answered via
@@ -659,7 +769,7 @@ A crash of the app itself is told by MetricKit (`PhoneCrashes` in `PhoneHost`)
 at the next launch and forwarded to `app-core`'s crashes feature. The app asks
 whether to send it, or sends it without asking when **Send Automatic Reports**
 is on; its answers are Send, Always Send, which turns that on, and Don't Send
-(`crashQuestion`, shared with the Mac app). What is sent is on
+(the same words as the Mac app's). What is sent is on
 [reading a crash](DEBUGGING.md#reading-a-crash).
 
 ## Building
@@ -760,12 +870,13 @@ purchases.
 By hand, `testnet ctl phone` speaks the door to the app on a leased
 simulator ([TestNet](TESTNET.md)).
 
-A sheet is a presentation of its own, and SwiftUI hands what a sheet's
-views declare up only as far as the sheet. So every surface that can be on
-top, the tabs and each sheet, carries `surface()`, which hands its
-elements to the door as well as drawing the report over the top one; a
-named element is looked for on the top surface first. A page the stack holds
-is hosted apart too and carries `page()`, which hands up its elements alone.
+The door reads the window's own view and accessibility tree
+(`VisibleTree` in `Amux/Debug/`), sheets and pushed pages included, so what
+it reports is what VoiceOver reaches, and it acts only on what a touch at that
+point would reach: a hidden tab or the page under a pushed one holds elements
+too, and is passed over. A container that is no VoiceOver element is reported
+by the `amuxReport` a screen gives it. Windows the system draws over the app,
+a menu or a dialog, are read too, topmost first.
 
 Two gestures have no in-process way in: drawing a box on a report, and
 swiping back from the screen's edge. They have no accessibility action
@@ -786,7 +897,7 @@ Use the cheapest test that can see the regression:
 
 | Layer | What it holds | Recipe |
 | --- | --- | --- |
-| Unit suites | Model state, decisions and projections, without rendering | `just ios unit` |
+| Unit suites | Model state, decisions and projections, without rendering; and each group of screens mounted from a screen the core made (`PhoneScreens`), its controls pressed, and the intents they send recorded (`PhoneShellTests`) | `just ios unit` |
 | Journeys | Real taps and typing, routing, persistence, where each element of a screen is drawn, and the machines on the other side | `just ios journey` |
 | Accessibility audit | Every control on every drawn state has a VoiceOver name and a 44 pt target | `just ios accessibility` |
 
@@ -807,28 +918,24 @@ time, and nobody reviewed pictures a nightly run made. A change to colour,
 spacing or type is therefore seen only by someone looking at the screen.
 
 The phone journeys draw the app's own frosted surfaces flat, as a person who
-turned Reduce Transparency on sees them (`Frosted` in
-`AmuxDesign/Glass.swift`): the journey driver turns the app's flag on at
+turned Reduce Transparency on sees them (`FrostedView`, in
+`AmuxDesign/UIKit/SurfaceView.swift`): the journey driver turns the app's flag on at
 every launch, including the reopens a story makes, so the picture each screen
 leaves for review shows the screen finished. The system's bars keep their
 glass there; a journey compares element geometry, never those pictures.
 
-### The component catalogue
+### Screens the core made
 
-The debug-only `ComponentCatalog` in `Amux/Debug/` supplies named examples to
-Xcode's previews. Each builds production views from typed values and a
-scripted chat with inert actions, on a fixed canvas, traits, locale and time
-zone. In Xcode's canvas (`Previews.swift` beside the catalogue) each family's
-gallery preview scrolls through every example of that family.
-
-Some examples are whole screens: the phone's storybook. A story is a screen a
-person reaches in one state that changes how that screen is put together
-(empty or busy, filtered, an ask taking over the chat, a sheet raised, large
-text); one piece in one variant is an ordinary example. The stories are the
-ones `tests/stories.json` gives the phone. That list is shared with the
-terminal's storybook, so the two clients show the same screens by the same
-names, and a story only one client has says why. Nothing checks that the
-catalogue draws every story the list gives the phone.
+The screens the unit suites mount are not built by hand. `crates/phone-stories`
+runs the phone's core in front of devices held in memory as the tests build,
+does what each story says to them (the fleet empty or busy, filtered, a chat
+with an ask, a review with comments, large text), and writes each screen as
+the bytes the bridge would hand the app. `PhoneScreens` (`AmuxPhoneScreens`)
+reads one into the same mirror the app keeps, without linking the bridge, and
+a test mounts the real controllers over it with a `PhoneDoing` that records
+what they send. A story is a screen a person reaches in one state that changes
+how that screen is put together; the list every client's storybook is held to
+is `tests/stories.json`, and nothing checks the phone's screens against it.
 
 ### Journeys
 
@@ -922,7 +1029,7 @@ At accessibility text sizes the phone reflows rather than cuts:
   48-point glimpse of the feed. Past that, its subject and choices scroll
   under its answer buttons, which stay pinned at the foot of the card. Two
   buttons that do not fit side by side stack.
-- A settings row (`FieldRow`) puts its value under its label and wraps it.
+- A settings row (`FieldRowView`) puts its value under its label and wraps it.
   The Appearance control goes under its label, one choice under another if
   it must, and never breaks a word.
 - An agent's row gives its second line two lines, and its place keeps one
@@ -940,8 +1047,12 @@ At accessibility text sizes the phone reflows rather than cuts:
 ## Copy
 
 [The copy standard](IOS_COPY.md) sets wording, case, terms and punctuation.
-`just ios lint` checks every Swift literal in the app and its packages
-against the English catalogue or an exact non-copy exemption. A copy change
+`just ios lint` runs `apps/apple/Tools/strings_lint.py`, which finds the copy
+in the app and its packages (`String(localized:)`, an `AmuxLabel`'s words, an
+`AmuxButton`'s or `AmuxMenuButton`'s `label:`, a menu item's title, an
+alert's title, message and buttons) and checks each against the English
+catalogue, `apps/apple/Amux/Resources/Localizable.xcstrings`, or an exact
+non-copy exemption. The Mac's screens are not checked yet. A copy change
 includes the journey geometry that names the words.
 
 ## The app icon
@@ -1010,89 +1121,68 @@ leave an agent asking on a host; check the lock screen says who and what, that a
 tap opens the chat, and that a restarted phone shows the plain alert until its
 first unlock.
 
-## Registered UIKit leaves
+## How the larger views work
 
-`RegisteredLeaves` in `AmuxFeatures` names the only places the screens
-package may contain UIKit. A leaf is one file under `Leaves/`, wrapped in one
-representable, named there and justified by a written measurement or
-argument; `feature-lint.sh` refuses UIKit anywhere else. A name with no file
-behind it is a candidate: the question was asked and answered without a
-leaf. Every name is a leaf.
+Most screens only lay out what the mirror holds. A few measure, draw or take
+input themselves, for reasons measured on a phone or argued from what they
+must do; each is described here with its reason.
 
-| Name | Status | Why |
-| --- | --- | --- |
-| `transcriptList` | Leaf, `Leaves/TranscriptList.swift` | A SwiftUI stack placed every drawn row again on every arrival, about 60 ms a frame under the stream; a lazy one could not hold the reader's place. Its heights are its own: UIKit's self-sizing cost most of a frame per arrival too |
-| `tokenTextField` | Leaf, `Leaves/TokenTextField.swift` | An attachment is a chip at the caret, one object among the words; SwiftUI's text editors cannot hold one |
-| `attachmentChips` | Leaf, `Leaves/AttachmentChips.swift` | A chip or picture standing in a line of words is a text attachment, which only UIKit's text system lays out; drawn inside the transcript's cells and the composer's field |
-| `reviewScrollView` | Leaf, `Leaves/ReviewScrollView.swift` | A 120-file, 18.6k-row review in SwiftUI `LazyVStack` + per-line `GeometryReader` dropped 40/40 frames on scroll (1.44 s work, 6 hitches) and froze 562 ms (930 ms max) on large jumps; the UIKit viewport canvas (`AmuxReview`) brings scroll to 1/40 dropped frames and jumps to 8.4 ms |
-| `menuButton` | Leaf, `Leaves/MenuButton.swift` | SwiftUI's `Menu` does not pass its name or identifier to the button VoiceOver reaches |
-| `workingMotion` | Leaf, `Leaves/WorkingMotion.swift` | The activity line's rule and the working marks, animated by SwiftUI, kept a phone's main thread about 16% busy with nothing arriving and froze while it was busy |
-| `fileLines` | Leaf, `Leaves/FileLines.swift` | A file of megabytes opens at a line far down it, with words selected and searched across lines. SwiftUI selects only within one `Text`, and a lazy stack guesses the height of every wrapped line above. Argued, not measured |
-| `codeStrips` | Leaf, `Leaves/CodeStrips.swift` | The review's code is drawn in strips that stay where they are in the page, so a scroll moves what is drawn and draws only what comes on screen. `ReviewPerfTests` measures it |
-| `codeType` | Leaf, `Leaves/CodeType.swift` | A pinch over code sets its size as the fingers move, and must not take the scroll's touches; it is UIKit's recognizer on the UIKit views that draw code. Argued, not measured |
-| `terminalGridView` | Leaf, `Leaves/TerminalGridView.swift` | A terminal takes every key as it is typed, tells a tap from a hold, a scroll and a pinch on one grid of cells, and draws a screen that changes many times a second. SwiftUI has no text input without a text field. Argued, not measured |
-| `attachmentPreview` | Leaf, `Leaves/AttachmentPreview.swift` | An opened attachment covers the screen and is pulled down to go. The system's preview draws the file in another process that keeps every drag from the app, and its own swipe down never fires for a picture; on a sheet, its pan took the sheet's swipe. So a picture is drawn by the app, zoomable, and other files keep the system's preview under a bar that takes the pull. Argued, not measured |
-
-A leaf costs a file outside the platform-neutral package, a representable to
-wrap it, a second layout system to keep in step with the design tokens, and a
-screen that cannot be captured the way every other screen is. Each section
-below says what would reopen its question.
-
-### The transcript is a UIKit leaf hosting SwiftUI rows
+### The transcript list
 
 The transcript is the longest list, the only one that grows while somebody
-reads it, and the one people scroll for minutes. Its rows are SwiftUI: one
-`ChatRowView` per row, drawn from the row's value and re-measured only when
-`ChatMirror.revisions` advances for that row. What holds them is
-a `UICollectionView` (`Leaves/TranscriptList.swift`), each cell a
-`UIHostingConfiguration` around the same row view, with the app's own
-environment (design, photographed, reduce flags, the driving door's
-identification) carried into the cell because a hosted cell sits under the
-window's traits rather than the screen's environment. The list's data is
-every row `ChatMirror` holds; nothing bounds what it draws, because it lays
-out only the cells in view.
+reads it, and the one people scroll for minutes. It is a `UICollectionView`
+(`FeedView`, in `AmuxFeatures/TranscriptList.swift`) with a layout of its own
+(`FeedLayout`) and a diffable data source over the rows `ChatMirror` holds,
+the notices around them, the activity line and a prompt on its way. Each row
+is a native cell of its kind (`NativeTranscriptCells.swift`: prose, a fold's
+line, a grid of steps, a prompt, a rule, a notice, the activity line),
+configured from the row's value and re-measured only when
+`ChatMirror.revisions` advances for that row. The cells read one
+`CellEnvironment` (the design, the reduce flags, the text size, the code
+highlighting, the chat's host, whether the screen is being photographed),
+handed down by the chat screen. The list's data is every row `ChatMirror`
+holds; nothing bounds what it draws, because it lays out only the cells in
+view.
 
-The rows' heights are the leaf's own, not UIKit's self-sizing. Its layout
+The rows' heights are the list's own, not UIKit's self-sizing. `FeedLayout`
 stacks the rows by height (the arithmetic is `FeedStack` in `AmuxFeed`, and
-when the reader follows is `FeedFollowing`, both shared with the Mac's
-feed), measures a row with one hidden hosting view
-when it first comes within a screen of view (as if photographed, so a row
-that loads anything on a background task is measured at its final
-shape), and forgets a height only when the model says that row was read
-again (its closing words are part of the row), its rail's join to the
-row below changes, the width changes or the environment does. Rows are measured one
-at a time, nearest the reader first, the rows below each moved by what
-it measured: at the estimate far more rows stand within a screen than fit
-once measured, and a finished turn's answer is a tall row. The heights
-stay with the chat's model (`MeasuredRows`, holding only rows the chat
-still holds), so opening the chat again measures only the rows that
-changed since. The list reports no safe
-area to its cells: it runs under the status bar, the header and the home
-indicator, and a hosted cell passing under them took their insets as
-padding and drew taller than it was placed, over the row below. UIKit's self-sizing was
-tried first and measured out: it measures from estimates on demand, keeps
-what it measured by index path, animates each result, and measures every
-cell on screen again whenever one moves, which under the stream at the
-window's cap (every arrival also drops the oldest row) cost most of a
-frame per arrival; and three times a row was drawn in another row's frame
-after rows landed above it. With heights known before a row is placed, an
-arrival is one insert and one re-stack.
+when the reader follows is `FeedFollowing`, both shared with the Mac's feed),
+measures a row when it first comes within a screen of view, with the cell
+showing it or else a cell of its kind kept off screen, and forgets a height
+only when the model says that row was read again (its closing words are part
+of the row), its rail's join to the row below changes, its pictures arrive,
+the width changes or the cells' environment does. Rows are measured one at a
+time, nearest the reader first, the rows below each moved by what it
+measured: at the estimate far more rows stand within a screen than fit once
+measured, and a finished turn's answer is a tall row. The heights stay with
+the chat (`MeasuredRows`, for the twelve chats opened last, holding only rows
+the chat still holds), so opening the chat again measures only the rows that
+changed since. The list reports no safe area to its cells: it runs under the
+status bar, the header and the home indicator, and a cell passing under them
+took their insets as padding and drew taller than it was placed, over the row
+below.
 
-It replaced two SwiftUI designs the phone's performance suite measured
-failing. A `LazyVStack` over every held row froze for over 90 s placing
-the whole list when a reader jumped to the top of about 1,100 rows, and
-forgot the heights it had measured when rows were inserted above, so no
-correction could hold the reader's place. A plain `VStack` over a bounded
-run of 240 rows kept the place, but placed all 240 rows again on every
-arrival: under `just ios perf`'s stream (fifty rows a second into the chat
-on screen) the main thread sat at 99.9%, about 60 ms of layout per frame,
-eighteen frames a second and a hitch time of 650-720 ms/s against a
-budget of 5, with the app's own code under 2% of the samples. The leaf
-lays out the visible cells, keeps the reader's place itself, and the
-suite's streaming numbers ([performance](PERFORMANCE.md), "The phone")
-are its measurement.
+UIKit's self-sizing was tried first and measured out: it measures from
+estimates on demand, keeps what it measured by index path, animates each
+result, and measures every cell on screen again whenever one moves, which
+under the stream at the window's cap (every arrival also drops the oldest
+row) cost most of a frame per arrival; and three times a row was drawn in
+another row's frame after rows landed above it. With heights known before a
+row is placed, an arrival is one insert and one re-stack.
 
-What the leaf owns, and what stays in `app-core` / `ChatMirror`:
+Two stacks of SwiftUI rows were measured failing before it. A `LazyVStack`
+over every held row froze for over 90 s placing the whole list when a reader
+jumped to the top of about 1,100 rows, and forgot the heights it had measured
+when rows were inserted above, so no correction could hold the reader's
+place. A plain `VStack` over a bounded run of 240 rows kept the place, but
+placed all 240 rows again on every arrival: under `just ios perf`'s stream
+(fifty rows a second into the chat on screen) the main thread sat at 99.9%,
+about 60 ms of layout per frame, eighteen frames a second and a hitch time of
+650-720 ms/s against a budget of 5. The list lays out only the visible cells
+and keeps the reader's place itself, and the suite's streaming numbers
+([performance](PERFORMANCE.md), "The phone") are its measurement.
+
+What the list owns, and what stays in `app-core` / `ChatMirror`:
 
 - The reader's place. On every change to the sequence while the reader is
   in history (a page landing, a notice above the oldest row coming or
@@ -1104,10 +1194,8 @@ What the leaf owns, and what stays in `app-core` / `ChatMirror`:
   the keyboard, a notice or a card changing the space under the rows. In
   history the same changes keep the reader's distance from the bottom, so
   the keyboard lifts the rows being read instead of covering them, except
-  under a finger. `ChatFeedTests` holds rows
-  still to the pixel under a landing page and under arrivals, holds the
-  bottom while following, and shows a streamed chat exactly as the same
-  rows open.
+  under a finger. `FeedFollowingTests` (in `AmuxCore`) holds these rules and
+  the stacking.
 - When heights change. Only at the start of a layout pass, with the move
   that answers them, before the cells are placed. UIKit asks for rows at
   other moments, among them while a finger moves the list, ahead of the
@@ -1130,39 +1218,35 @@ What the leaf owns, and what stays in `app-core` / `ChatMirror`:
   The list's own moves change neither. The core is told each time that changes
   via `PhoneIntent.act`. A cell among the first twenty coming on screen asks
   the core for the page before the oldest row.
-- Going to the newest row. `FeedView.toNewest` is bumped by `app-core` when
-  somebody asks for it (a send, a resume, a reset, the way back), never on an
-  arrival; the leaf goes to the bottom at once with the move that keeps
-  it, which is nothing when the list is already there.
-- What the door reads. Each hosted cell reports the elements it declared
-  to the leaf, which moves their frames from the cell to the window and
-  publishes the union in row order as the same preference the door reads
-  from every screen. Only rows with a cell (on screen or prepared) report.
+- Going to the newest row. The feed's `toNewest` counter is bumped by
+  `app-core` when somebody asks for it (a send, a resume, a reset, the way
+  back), never on an arrival; the list goes to the bottom at once with the
+  move that keeps it, which is nothing when the list is already there.
+- What the door reads. The cells' accessibility elements, read from the
+  window's tree like every other screen's; only rows with a cell (on screen
+  or prepared) are there.
 
-What would reopen it: SwiftUI's `List` or lazy stacks keeping visible
-content still when rows are inserted above, at the streaming budget.
-
-### The composer's field is a UIKit text view
+### The composer's field
 
 A draft's attachments stand in its words where they were put, as on the
 Mac: a paste, a photo or a file goes in at the caret as a chip, moves with
 the words typed around it, is copied and pasted back as the attachment it
 is (elsewhere it reads as its name in brackets), and goes with one
-backspace. SwiftUI's text editors bind a `String` or an `AttributedString`,
-and neither has an attribute that makes a run one object to the caret or
-draws an `NSTextAttachment`, so the field is a `UITextView`
-(`Leaves/TokenTextField.swift`) whose chips are text attachments
-(`Leaves/AttachmentChips.swift`). It grows to eight lines, then scrolls,
-keeping the caret in view as it grows. Putting a chip in and taking one out
-are each an undo step of their own.
+backspace. The field is a `UITextView` (`DraftTextView`, in
+`AmuxFeatures/TokenTextField.swift`) whose chips are text attachments
+(`IOSAttachmentChip`, in `AttachmentChips.swift`): the text system lays an
+attachment out among the words, the caret steps over it as one character,
+and undo, copying and selection treat it as the one thing it is. The field
+grows to eight lines, then scrolls, keeping the caret in view as it grows.
+Putting a chip in and taking one out are each an undo step of their own.
 
-The composer's field and the New Agent page's first message field are driven by
-`AmuxMirror.CoreField` over `UITextView` (with `DraftSurface` /
-`TokenTextField` for fixture/preview surfaces). A picked file's bytes are read
-off the main thread and handed to `PhoneApp.fileRead`, and the chip goes in at
-the caret. The chips' frames are reported back to SwiftUI, which lays an element
-over each one: VoiceOver reads a chip by its name and offers Remove on a target
-of at least 44 points, and the door finds a chip as `chat.attachment`.
+The composer's field and the New Agent page's first message field are driven
+by `AmuxMirror.CoreField` over their text views. A picked file's bytes are
+read off the main thread and handed to `PhoneApp.fileRead`, and the chip goes
+in at the caret. An overlay (`DraftChipOverlayView`) lays an element over each
+chip, where the text view says it stands: VoiceOver reads a chip by its name
+and offers Remove on a target of at least 44 points, and the door finds a chip
+as `chat.attachment`.
 
 A chip names the file cut in its middle, so the extension stays, with its
 size beside it in a fainter face. What it sends is a `Draft`: the words and
@@ -1178,75 +1262,65 @@ and a pasted text as a raised well in the monospaced face cut at eight
 lines, with "Show all N lines" to open it. A picture whose bytes have not
 arrived draws a placeholder of its size and is drawn again when they land.
 
-What would reopen it: SwiftUI's text editors drawing an attachment that the
-caret treats as one character.
+### The review page
 
-### Selecting a range in a diff is a UIKit hold
+The review's code is drawn, not laid out as views. `ReviewFeedView`
+(`AmuxFeatures/ReviewScrollView.swift`) is a scroll view that places its rows
+from one index of the files' sections (`ReviewSectionIndex`, in
+`AmuxReview`, shared with the Mac) and draws code, breaks, files' heads and
+notices with CoreText into strips 128 points tall that stay where they are in
+the page (`CodeStrips`), so a scroll moves what is drawn and draws only the
+strips it uncovers. Each strip is an 8-bit opaque layer the width of the
+screen, inside Metal's limit on a layer's size and clear of the blending a
+16-bit one costs. Only the comments, the comment being written and what
+stands above the files are views, made for the rows near the screen. On a
+120-file, 18.6k-row review, a lazy stack of row views measuring every line
+dropped 40 of 40 frames on a scroll and froze for 562 ms (930 ms at worst) on
+a large jump; the drawn page drops one frame in 40 and jumps in 8.4 ms.
 
-The review page lets a finger draw across a run of lines to comment on them,
-as text is selected: a line held for 0.3 s starts the selection, the
-selection follows the finger through the lines of the file it began in, and a
-finger held in the 56-point band at the list's top or bottom edge runs the
-list under it, faster the deeper in, stretching the selection as lines come
-under it. A tap selects one line and a tap on another line of the file
-stretches it; VoiceOver selects with an action on a line.
+The page lets a finger draw across a run of lines to comment on them, as text
+is selected: a line held for 0.3 s starts the selection, the selection follows
+the finger through the lines of the file it began in, and a finger held in the
+56-point band at the list's top or bottom edge runs the list under it, faster
+the deeper in, stretching the selection as lines come under it. A tap selects
+one line and a tap on another line of the file stretches it; VoiceOver selects
+with an action on a line. Because the page draws its own rows, it knows which
+line is under a finger from the rows' places, however far the reader has
+scrolled. A `UILongPressGestureRecognizer` fails as soon as the finger moves
+before the hold is up, which leaves the touch to the scroll view, and once
+held it reports where the finger is until it lifts.
 
-The page is a scroll view that draws its own rows (`ReviewFeedView`), so it
-knows which line is under a finger from the rows' places, however far the
-reader has scrolled. A `UILongPressGestureRecognizer` fails as soon as the
-finger moves before the hold is up, which leaves the touch to the scroll
-view, and once held it reports where the finger is until it lifts. SwiftUI's
-`LongPressGesture` sequenced before a zero-distance `DragGesture` kept a
-swipe that began on a line from scrolling the page at all, and reported no
-place until the finger moved, so a still hold selected nothing.
+Two fingers on code, in a file, a review or a terminal, set the size of all
+code on the phone as they move (`CodePinch`, a pinch recognizer on the views
+that draw code), without taking the scroll's touches.
 
-What would reopen it: SwiftUI's sequenced gesture leaving a scroll view's
-pan alone, which a swipe from a line on the review page shows at once.
+### Opened attachments
 
-### Menus are presented by a UIKit button
-
-Every control that opens a menu, the chat's More, the ask card's More and the
-review page's file list, is a `MenuButton`. SwiftUI's `Menu` presents through a UIKit button it lays over
-its own label, and that button is what VoiceOver and XCUITest reach. The name
-and identifier given to the `Menu` stay on SwiftUI's side and never reach it,
-so the accessibility audit read those controls as buttons with nothing to
-say. `accessibilityLabel`, `accessibilityRepresentation`, and a `Label` in
-place of a bare image were each tried on the `Menu`, and none reached the
-button.
-
-The leaf keeps that button but owns it: a `UIButton` that shows its `UIMenu`
-as its primary action, laid transparent over a label SwiftUI still draws and
-hides from accessibility, carrying the control's name and identifier itself.
-It gives under the thumb the way every other discrete control does. Its rows
-are plain values (a title, a symbol, whether it destroys, an action), so a
-screen still describes its menu from its state.
-
-What would reopen it: a SwiftUI `Menu` whose accessibility modifiers reach the
-button it presents through.
+An opened attachment covers the screen and is pulled down to go
+(`AttachmentViewer`). The system's preview draws a file in another process
+that keeps every drag from the app, and its own swipe down never fires for a
+picture; on a sheet, its pan took the sheet's swipe. So a picture is drawn by
+the app, zoomable, a video plays in the page, and other files keep
+the system's preview inside a page of the app's own, under its bar, and the
+page takes the pull.
 
 ### Working motion is run by Core Animation
 
-Two things move while nothing else changes: the rule under a working chat's
-activity line, and the mark beside each working agent. Drawn by SwiftUI on a
-timeline, every frame of either was an update of the view graph on the main
-thread. On an iPhone 14 Pro (`just ios perf --device`), a working chat with
-nothing arriving held the main thread at about 31%, while the moving rule
-also re-laid out the composer around it, and about 16% once the rule was a
-fixed one-point canvas capped at 60 Hz; home with a working fleet the same.
-A time profile put most of what was left in SwiftUI's own per-frame update
-rather than in the drawing. And the motion stopped whenever the main thread
-was busy, as it is for the moment a chat opens.
+The mark beside each working agent moves while nothing else changes. Redrawn
+on the main thread at every display frame, as the marks and the chat's
+activity line once were, the motion kept the main thread busy with nothing
+arriving: on an iPhone 14 Pro (`just ios perf --device`), a working chat held
+it at about 31%, and about 16% once the line was a fixed canvas capped at
+60 Hz; home with a working fleet the same. And the motion stopped whenever the
+main thread was busy, as it is for the moment a chat opens.
 
-The leaf runs the same curves as layer animations, which the render server
-plays without the app: `ActivityLine.segment(at:)` and `MarkMotion`'s
-functions are sampled at 120 a second over one period into keyframes, and
-each animation begins as far into its period as the wall clock is, so the
-motion is the one SwiftUI drew and every mark on a screen keeps the same
-phase. A reader who asked for less motion still sees which agents are at
-work: each mark keeps its shape and place and only fades in and out on its
-period, as the rule does. Only a camera gets a still picture, drawn by
-SwiftUI from the same functions. With the leaf, the main thread idles at about 2% in a working
-chat and 4% on home, and the motion keeps its pace while a chat opens.
-
-What would reopen it: a SwiftUI animation that runs without updating the view
-graph on every frame.
+`WorkingMotionView` (in `AmuxFeatures/WorkingMotion.swift`, drawn by
+`StateMarkView`) runs the marks as layer animations, which the render server
+plays without the app: `MarkMotion`'s functions are sampled at 120 a second
+over one period into keyframes, and each animation begins as far into its
+period as the wall clock is, so every mark on a screen keeps the same phase.
+A reader who asked for less motion still sees which agents are at work: each
+mark keeps its shape and place and only fades in and out on its period. A
+screen being photographed gets a still frame drawn from the same functions.
+The main thread idles at about 2% in a working chat and 4% on home, and the
+motion keeps its pace while a chat opens.

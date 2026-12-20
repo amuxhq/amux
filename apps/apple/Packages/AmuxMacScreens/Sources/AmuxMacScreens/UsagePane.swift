@@ -1,549 +1,1233 @@
 import AmuxAppCore
 import AmuxValues
 import AmuxWords
-import SwiftUI
+import AppKit
 
 /// The Usage page: what is left of every account and what every agent used,
 /// or the same of the one account open.
-struct UsagePane: View {
-    let page: AmuxAppCore.UsagePage
-    let now: Date
-    @Environment(\.desk) private var desk
+public final class UsagePaneView: MacView {
+    private let desk: DeskDoing
 
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 26) {
-                if let open = page.open {
-                    AccountLimits(open: open, now: now)
-                } else {
-                    let current = page.accounts.filter(\.account.signedIn)
-                    if !current.isEmpty {
-                        UsageGroup("Limits") {
-                            ForEach(current, id: \.account.key) { line in
-                                AccountRow(account: line.account, now: now) { desk.press(line.open) }
-                            }
-                        }
+    private let scrollView = NSScrollView()
+    private let documentView = MacView()
+    private let contentStack = MacVStackView(spacing: 26, alignment: .leading)
+
+    // Top limits area (either overview list or open account limits)
+    private let overviewGroup = MacTitledView("Limits")
+    private let accountLimitsView: AccountLimitsView
+
+    // Activity area
+    private let activitySection: ActivitySectionView
+
+    // Redeem confirmation alert tracking
+    private var currentPage: AmuxAppCore.UsagePage
+    private var currentNow: Date
+    private var presentedQuestionKey: String?
+    private var activeAlertWindow: NSWindow?
+
+    public init(page: AmuxAppCore.UsagePage, now: Date, desk: DeskDoing) {
+        self.desk = desk
+        self.currentPage = page
+        self.currentNow = now
+        self.accountLimitsView = AccountLimitsView(desk: desk)
+        self.activitySection = ActivitySectionView(desk: desk)
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+        setupViews()
+        update(page: page, now: now)
+    }
+
+    isolated deinit {
+        dismissRedeemAlert()
+    }
+
+    public override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window != nil {
+            reconcileRedeemAlert(currentPage.question)
+        } else {
+            dismissRedeemAlert()
+        }
+    }
+
+    private func setupViews() {
+        scrollView.translatesAutoresizingMaskIntoConstraints = false
+        scrollView.drawsBackground = false
+        scrollView.borderType = .noBorder
+        scrollView.hasVerticalScroller = true
+        scrollView.hasHorizontalScroller = false
+        scrollView.autohidesScrollers = true
+        scrollView.scrollerStyle = .overlay
+
+        documentView.translatesAutoresizingMaskIntoConstraints = false
+        scrollView.documentView = documentView
+        addPinnedSubview(scrollView)
+
+        let clip = scrollView.contentView
+        NSLayoutConstraint.activate([
+            documentView.topAnchor.constraint(equalTo: clip.topAnchor),
+            documentView.leadingAnchor.constraint(equalTo: clip.leadingAnchor),
+            documentView.trailingAnchor.constraint(equalTo: clip.trailingAnchor),
+            documentView.widthAnchor.constraint(equalTo: clip.widthAnchor),
+        ])
+
+        let column = NSView()
+        column.translatesAutoresizingMaskIntoConstraints = false
+        column.addPinnedSubview(contentStack)
+        documentView.addSubview(column)
+
+        let maxW = column.widthAnchor.constraint(lessThanOrEqualToConstant: 760)
+        let prefW = column.widthAnchor.constraint(equalTo: documentView.widthAnchor, constant: -(Metrics.gutter * 2))
+        prefW.priority = .defaultHigh
+        NSLayoutConstraint.activate([
+            maxW,
+            prefW,
+            column.centerXAnchor.constraint(equalTo: documentView.centerXAnchor),
+            column.leadingAnchor.constraint(greaterThanOrEqualTo: documentView.leadingAnchor, constant: Metrics.gutter),
+            column.trailingAnchor.constraint(lessThanOrEqualTo: documentView.trailingAnchor, constant: -Metrics.gutter),
+            column.topAnchor.constraint(equalTo: documentView.topAnchor, constant: 24),
+            column.bottomAnchor.constraint(equalTo: documentView.bottomAnchor, constant: -24),
+        ])
+
+        for section in [accountLimitsView, overviewGroup, activitySection] {
+            contentStack.addArrangedSubview(section)
+            section.widthAnchor.constraint(equalTo: contentStack.widthAnchor).isActive = true
+        }
+    }
+
+    public func update(page: AmuxAppCore.UsagePage, now: Date) {
+        currentPage = page
+        currentNow = now
+
+        if let open = page.open {
+            overviewGroup.isHidden = true
+            accountLimitsView.isHidden = false
+            accountLimitsView.update(open: open, now: now)
+        } else {
+            accountLimitsView.isHidden = true
+            let current = page.accounts.filter(\.account.signedIn)
+            if current.isEmpty {
+                overviewGroup.isHidden = true
+            } else {
+                overviewGroup.isHidden = false
+                let rows = current.map { line in
+                    AccountRowView(account: line.account, now: now) { [desk] in
+                        desk.press(line.open)
                     }
                 }
-                ActivitySection(page: page)
+                overviewGroup.update(title: "Limits", rows: rows)
             }
-            .font(.ui(.body))
-            .frame(maxWidth: 760, alignment: .leading)
-            .padding(.horizontal, Metrics.gutter)
-            .padding(.vertical, 24)
-            .frame(maxWidth: .infinity)
         }
-        .confirmationDialog(
-            "Redeem this reset?",
-            isPresented: Binding(
-                get: { page.question != nil },
-                set: { if !$0, let question = page.question { desk.press(question.no) } }),
-            presenting: page.question
-        ) { question in
-            Button("Redeem") { desk.press(question.yes) }.disabled(question.yes.ready == nil).whyNot(question.yes.why)
-            Button("Cancel", role: .cancel) { desk.press(question.no) }
-        } message: { question in
-            Text(UsageWords.redeemWarning(question.account))
-        }
-    }
-}
 
-/// A titled group of lines on one surface, as the device page has them.
-private struct UsageGroup<Content: View>: View {
-    let title: String
-    var note: String?
-    let content: Content
-
-    init(_ title: String, note: String? = nil, @ViewBuilder content: () -> Content) {
-        self.title = title
-        self.note = note
-        self.content = content()
+        activitySection.update(page: page)
+        reconcileRedeemAlert(page.question)
     }
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text(title).font(.ui(.meta, weight: .medium))
-                Spacer()
-                if let note { Text(note).font(.ui(.meta)) }
+    private func reconcileRedeemAlert(_ question: RedeemQuestion?) {
+        guard let question else {
+            dismissRedeemAlert()
+            return
+        }
+        let key = "\(question.account.key)|\(UsageWords.redeemWarning(question.account))"
+        guard presentedQuestionKey != key else { return }
+        guard let hostWindow = window else { return }
+        dismissRedeemAlert()
+        presentedQuestionKey = key
+
+        let alert = NSAlert()
+        alert.messageText = "Redeem this reset?"
+        alert.informativeText = UsageWords.redeemWarning(question.account)
+        let redeemBtn = alert.addButton(withTitle: "Redeem")
+        redeemBtn.isEnabled = question.yes.ready != nil
+        if let why = question.yes.why {
+            redeemBtn.toolTip = ChatWords.why(why)
+        }
+        alert.addButton(withTitle: "Cancel")
+
+        activeAlertWindow = alert.window
+        alert.beginSheetModal(for: hostWindow) { [weak self, desk] response in
+            MainActor.assumeIsolated {
+                self?.activeAlertWindow = nil
+                self?.presentedQuestionKey = nil
+                if response == .alertFirstButtonReturn {
+                    desk.press(question.yes)
+                } else {
+                    desk.press(question.no)
+                }
             }
-            .foregroundStyle(Palette.textSecondary)
-            .padding(.horizontal, 2)
-            Separated { content }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .usageCard()
         }
     }
-}
 
-extension View {
-    fileprivate func usageCard() -> some View {
-        background(RoundedRectangle(cornerRadius: Radius.card, style: .continuous).fill(Palette.card))
-            .overlay(RoundedRectangle(cornerRadius: Radius.card, style: .continuous).strokeBorder(Palette.line))
+    private func dismissRedeemAlert() {
+        presentedQuestionKey = nil
+        if let sheet = activeAlertWindow, let parent = sheet.sheetParent {
+            parent.endSheet(sheet)
+        }
+        activeAlertWindow = nil
     }
 }
 
 // MARK: - Limits
 
 /// An account on the overview: the window it is nearest running out of.
-private struct AccountRow: View {
-    let account: UsageAccount
-    let now: Date
-    let open: () -> Void
-    @State private var hovering = false
+private final class AccountRowView: MacView {
+    private let onOpen: @MainActor () -> Void
+    private var isHovered = false
+    private var isPressed = false
+    private var trackingArea: NSTrackingArea?
 
-    var body: some View {
-        Button(action: open) {
-            HStack(spacing: 12) {
-                ProviderTile(provider: account.provider, name: account.providerName)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(account.providerName).fontWeight(.medium)
-                    Text(UsageWords.detail(account)).font(.ui(.meta)).foregroundStyle(Palette.textSecondary)
-                        .lineLimit(1).truncationMode(.middle)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                if let tightest = account.tightestLimit {
-                    LimitLine(limit: tightest, now: now).frame(minWidth: 250, maxWidth: 340)
-                } else {
-                    Text(UsageWords.noLimits(account)).foregroundStyle(Palette.textTertiary)
-                }
-                Icon(.chevronRight, size: 14, optical: false).foregroundStyle(Palette.textQuaternary)
-            }
-            .padding(.leading, 14)
-            .padding(.trailing, 10)
-            .padding(.vertical, 12)
-            .background(hovering ? Palette.hover : .clear)
-            .contentShape(Rectangle())
+    init(account: UsageAccount, now: Date, open: @escaping @MainActor () -> Void) {
+        self.onOpen = open
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+
+        let tile = ProviderTileView(provider: account.provider, name: account.providerName)
+        let nameLabel = MacLabel(account.providerName, size: .body, weight: .medium, color: Palette.nsText, lines: 1)
+        let detailLabel = MacLabel(
+            UsageWords.detail(account),
+            size: .meta,
+            color: Palette.nsTextSecondary,
+            lines: 1,
+            lineBreakMode: .byTruncatingMiddle
+        )
+        detailLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+
+        let infoStack = MacVStackView(spacing: 2, alignment: .leading, arrangedSubviews: [nameLabel, detailLabel])
+        infoStack.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        infoStack.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+
+        let middleView: NSView
+        if let tightest = account.tightestLimit {
+            let line = LimitLineView(limit: tightest, now: now)
+            line.widthAnchor.constraint(greaterThanOrEqualToConstant: 250).isActive = true
+            line.widthAnchor.constraint(lessThanOrEqualToConstant: 340).isActive = true
+            // As wide as it may be where there is room, so the forecast
+            // under the meter keeps to one line.
+            let pref = line.widthAnchor.constraint(equalToConstant: 340)
+            pref.priority = .defaultHigh
+            pref.isActive = true
+            middleView = line
+        } else {
+            middleView = MacLabel(UsageWords.noLimits(account), size: .body, color: Palette.nsTextTertiary, lines: 1)
         }
-        .buttonStyle(.plain)
-        .onHover { hovering = $0 }
+
+        let chevron = MacIconView(.chevronRight, size: 14, tint: Palette.nsTextQuaternary, optical: false)
+
+        let row = MacHStackView(
+            spacing: 12,
+            alignment: .centerY,
+            insets: NSEdgeInsets(top: 12, left: 14, bottom: 12, right: 10),
+            arrangedSubviews: [tile, infoStack, middleView, chevron]
+        )
+        addPinnedSubview(row)
+
+        setAccessibilityElement(true)
+        setAccessibilityRole(.button)
+        setAccessibilityLabel("\(account.providerName), \(UsageWords.detail(account))")
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let trackingArea { removeTrackingArea(trackingArea) }
+        let area = NSTrackingArea(
+            rect: bounds,
+            options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(area)
+        trackingArea = area
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        super.mouseEntered(with: event)
+        isHovered = true
+        applyAppearance()
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        super.mouseExited(with: event)
+        isHovered = false
+        isPressed = false
+        applyAppearance()
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        isPressed = true
+        applyAppearance()
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        let wasPressed = isPressed
+        isPressed = false
+        applyAppearance()
+        if wasPressed && bounds.contains(convert(event.locationInWindow, from: nil)) {
+            onOpen()
+        }
+    }
+
+    override func accessibilityPerformPress() -> Bool {
+        onOpen()
+        return true
+    }
+
+    override func applyAppearance() {
+        super.applyAppearance()
+        let fill: NSColor? = isPressed ? Palette.nsPressed : (isHovered ? Palette.nsHover : nil)
+        layer?.backgroundColor = fill.map { resolvedCGColor($0) }
     }
 }
 
 /// The open account: who it is, every window, and the resets it can redeem.
-private struct AccountLimits: View {
-    let open: AccountPage
-    let now: Date
+private final class AccountLimitsView: MacView {
+    private let desk: DeskDoing
 
-    var body: some View {
+    private let stack = MacVStackView(spacing: 26, alignment: .leading)
+    private let providerIcon = MacIconView(.provider(""), size: 14, tint: Palette.nsTextSecondary, brand: true)
+    private let detailLabel = MacLabel("", size: .body, color: Palette.nsTextSecondary, lines: 1, selectable: true)
+    private let updatedLabel = MacLabel("", size: .meta, color: Palette.nsTextTertiary, lines: 1)
+    private let limitsGroup = MacTitledView("Limits")
+    private let resetsSection = MacVStackView(spacing: 8, alignment: .leading)
+    private let resetsGroup = MacTitledView("Resets to redeem")
+    private let standingHost = NSView()
+
+    init(desk: DeskDoing) {
+        self.desk = desk
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+
+        let spacer = NSView()
+        spacer.translatesAutoresizingMaskIntoConstraints = false
+        spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        spacer.widthAnchor.constraint(greaterThanOrEqualToConstant: 12).isActive = true
+
+        let header = MacHStackView(
+            spacing: 8,
+            alignment: .centerY,
+            arrangedSubviews: [providerIcon, detailLabel, spacer, updatedLabel]
+        )
+
+        standingHost.translatesAutoresizingMaskIntoConstraints = false
+        resetsSection.addArrangedSubview(resetsGroup)
+        resetsSection.addArrangedSubview(standingHost)
+        resetsGroup.widthAnchor.constraint(equalTo: resetsSection.widthAnchor).isActive = true
+        standingHost.widthAnchor.constraint(equalTo: resetsSection.widthAnchor).isActive = true
+
+        for view in [header, limitsGroup, resetsSection] {
+            stack.addArrangedSubview(view)
+            view.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+        }
+        addPinnedSubview(stack)
+    }
+
+    func update(open: AccountPage, now: Date) {
         let account = open.account
-        HStack(spacing: 8) {
-            if let mark = ProviderMark.glyph(account.provider) { Icon(mark, size: 14, brand: true) }
-            Text(UsageWords.detail(account)).textSelection(.enabled)
-            Spacer(minLength: 12)
-            if account.signedIn, let updated = UsageWords.updated(account, now: now) {
-                Text(updated).font(.ui(.meta)).foregroundStyle(Palette.textTertiary)
-            }
+        if let mark = ProviderMark.glyph(account.provider) {
+            providerIcon.glyph = mark
+            providerIcon.isHidden = false
+        } else {
+            providerIcon.isHidden = true
         }
-        .foregroundStyle(Palette.textSecondary)
+        detailLabel.stringValue = UsageWords.detail(account)
+        if account.signedIn, let updated = UsageWords.updated(account, now: now) {
+            updatedLabel.stringValue = updated
+            updatedLabel.isHidden = false
+        } else {
+            updatedLabel.isHidden = true
+        }
+
         if account.signedIn {
-            UsageGroup("Limits") {
-                if account.limits.isEmpty {
-                    Text(UsageWords.noLimits(account)).foregroundStyle(Palette.textSecondary)
-                        .padding(.horizontal, 14)
-                        .frame(minHeight: 40)
-                }
-                ForEach(Array(account.limits.enumerated()), id: \.offset) { _, limit in
-                    LimitLine(limit: limit, now: now).padding(.horizontal, 14).padding(.vertical, 12)
+            limitsGroup.isHidden = false
+            var rows: [NSView] = []
+            if account.limits.isEmpty {
+                let empty = MacLabel(UsageWords.noLimits(account), size: .body, color: Palette.nsTextSecondary, lines: 0)
+                let wrap = NSView()
+                wrap.translatesAutoresizingMaskIntoConstraints = false
+                wrap.constrainMinSize(height: 40)
+                wrap.addSubview(empty)
+                NSLayoutConstraint.activate([
+                    empty.leadingAnchor.constraint(equalTo: wrap.leadingAnchor, constant: 14),
+                    empty.trailingAnchor.constraint(lessThanOrEqualTo: wrap.trailingAnchor, constant: -14),
+                    empty.centerYAnchor.constraint(equalTo: wrap.centerYAnchor),
+                ])
+                rows.append(wrap)
+            } else {
+                for limit in account.limits {
+                    let line = LimitLineView(limit: limit, now: now)
+                    let wrap = NSView()
+                    wrap.translatesAutoresizingMaskIntoConstraints = false
+                    wrap.addPinnedSubview(line, insets: NSEdgeInsets(top: 12, left: 14, bottom: 12, right: 14))
+                    rows.append(wrap)
                 }
             }
+            limitsGroup.update(title: "Limits", rows: rows)
+        } else {
+            limitsGroup.isHidden = true
         }
+
         if !open.resets.isEmpty || open.redeem != nil {
-            VStack(alignment: .leading, spacing: 8) {
-                if !open.resets.isEmpty {
-                    UsageGroup("Resets to redeem") {
-                        ForEach(open.resets, id: \.reset.id) { line($0) }
-                    }
-                }
-                if let standing = open.redeem { standingLine(standing).padding(.horizontal, 2) }
+            resetsSection.isHidden = false
+            if !open.resets.isEmpty {
+                resetsGroup.isHidden = false
+                let rows = open.resets.map { makeResetRow($0, now: now) }
+                resetsGroup.update(title: "Resets to redeem", rows: rows)
+            } else {
+                resetsGroup.isHidden = true
             }
+            for sub in standingHost.subviews { sub.removeFromSuperview() }
+            if let standing = open.redeem {
+                standingHost.isHidden = false
+                let view = makeStandingView(standing)
+                standingHost.addPinnedSubview(view, insets: NSEdgeInsets(top: 0, left: 2, bottom: 0, right: 2))
+            } else {
+                standingHost.isHidden = true
+            }
+        } else {
+            resetsSection.isHidden = true
         }
     }
 
-    private func line(_ line: ResetLine) -> some View {
-        HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(UsageWords.reset(line.reset))
-                if let expires = UsageWords.expires(line.reset, now: now) {
-                    Text(expires).font(.ui(.meta)).foregroundStyle(Palette.textSecondary)
-                }
-            }
-            Spacer(minLength: 12)
-            ActButton("Redeem…", line.redeem)
-                .buttonStyle(PillButtonStyle(small: true))
-                .help(line.redeem == .disabled(.noDeviceSignedIn) ? "No device signed in to this account is in reach" : "")
+    private func makeResetRow(_ line: ResetLine, now: Date) -> NSView {
+        let title = MacLabel(UsageWords.reset(line.reset), size: .body, color: Palette.nsText, lines: 1)
+        var leftViews: [NSView] = [title]
+        if let expires = UsageWords.expires(line.reset, now: now) {
+            leftViews.append(MacLabel(expires, size: .meta, color: Palette.nsTextSecondary, lines: 1))
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
+        let leftStack = MacVStackView(spacing: 2, alignment: .leading, arrangedSubviews: leftViews)
+
+        let spacer = NSView()
+        spacer.translatesAutoresizingMaskIntoConstraints = false
+        spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        spacer.widthAnchor.constraint(greaterThanOrEqualToConstant: 12).isActive = true
+
+        let redeemButton = MacPillButton("Redeem…", style: .quiet, small: true)
+        redeemButton.apply(
+            line.redeem,
+            desk: desk,
+            defaultHelp: line.redeem == .disabled(.noDeviceSignedIn)
+                ? "No device signed in to this account is in reach" : nil
+        )
+        if line.redeem == .disabled(.noDeviceSignedIn) {
+            redeemButton.toolTip = "No device signed in to this account is in reach"
+        }
+
+        return MacHStackView(
+            spacing: 12,
+            alignment: .centerY,
+            insets: NSEdgeInsets(top: 10, left: 14, bottom: 10, right: 14),
+            arrangedSubviews: [leftStack, spacer, redeemButton]
+        )
     }
 
-    @ViewBuilder private func standingLine(_ standing: RedeemStanding) -> some View {
+    private func makeStandingView(_ standing: RedeemStanding) -> NSView {
         switch standing {
         case .underWay:
-            HStack(spacing: 8) {
-                ProgressView().controlSize(.small)
-                Text("Redeeming…").foregroundStyle(Palette.textSecondary)
-            }
+            let spinner = NSProgressIndicator()
+            spinner.translatesAutoresizingMaskIntoConstraints = false
+            spinner.style = .spinning
+            spinner.controlSize = .small
+            spinner.startAnimation(nil)
+            let label = MacLabel("Redeeming…", size: .body, color: Palette.nsTextSecondary, lines: 1)
+            return MacHStackView(spacing: 8, alignment: .centerY, arrangedSubviews: [spinner, label])
         case .came(let outcome):
-            Text(UsageWords.redeemed(outcome)).foregroundStyle(Palette.textSecondary)
+            return MacLabel(UsageWords.redeemed(outcome), size: .body, color: Palette.nsTextSecondary, lines: 0)
         case .mayHave:
-            Text("Its device didn’t answer, so it may have been redeemed. You can redeem again once what’s left has been read.")
-                .foregroundStyle(Palette.textSecondary)
-                .fixedSize(horizontal: false, vertical: true)
+            return MacLabel(
+                "Its device didn’t answer, so it may have been redeemed. You can redeem again once what’s left has been read.",
+                size: .body, color: Palette.nsTextSecondary, lines: 0
+            )
         case .failed(let words):
-            Text(words).foregroundStyle(Palette.failure).textSelection(.enabled)
+            return MacLabel(words, size: .body, color: Palette.nsFailure, lines: 0, selectable: true)
         }
     }
 }
 
 // MARK: - Activity
 
-private struct ActivitySection: View {
-    let page: AmuxAppCore.UsagePage
-    @Environment(\.desk) private var desk
+private final class ActivitySectionView: MacView {
+    private let desk: DeskDoing
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 10) {
-                Text("Activity").font(.ui(.title, weight: .semibold))
-                if let activity = page.activity, let missing = UsageWords.missing(Self.view(activity)) {
-                    Text(missing).font(.ui(.meta)).foregroundStyle(Palette.textSecondary).lineLimit(1)
-                        .help(activity.missing.map(PlaceNames.host).joined(separator: ", "))
+    private let stack = MacVStackView(spacing: 12, alignment: .leading)
+    private let titleLabel = MacLabel("Activity", size: .title, weight: .semibold, color: Palette.nsText, lines: 1)
+    private let missingLabel = MacLabel("", size: .meta, color: Palette.nsTextSecondary, lines: 1)
+    private let rangeControl = NSSegmentedControl()
+
+    private let tilesRow = MacHStackView(spacing: 10, alignment: .top)
+    private let tokensTile = UsageTileView(name: "Tokens")
+    private let workTile = UsageTileView(name: "Time working")
+    private let costTile = UsageTileView(name: "Value at API prices")
+
+    private let chartCard = UsageChartCardView()
+
+    private let listsStack = MacVStackView(spacing: 12, alignment: .leading)
+    private let modelsList = UsedListView(title: "By model")
+    private let reposList = UsedListView(title: "By repository")
+    private let agentsList = UsedListView(title: "Agents")
+
+    private let nothingCard = MacSurfaceView(
+        fill: Palette.nsCard, border: Palette.nsLine, borderWidth: 1, cornerRadius: Radius.card
+    )
+    private let nothingLabel = MacLabel("", size: .body, color: Palette.nsTextSecondary, lines: 0, alignment: .center)
+
+    private let askingLabel = MacLabel(
+        "Asking your devices…", size: .body, color: Palette.nsTextSecondary, lines: 1, alignment: .center
+    )
+    private let askingWrap = NSView()
+
+    private var currentRanges: [RangeLine] = []
+
+    init(desk: DeskDoing) {
+        self.desk = desk
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+
+        missingLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+
+        let spacer = NSView()
+        spacer.translatesAutoresizingMaskIntoConstraints = false
+        spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
+
+        rangeControl.translatesAutoresizingMaskIntoConstraints = false
+        rangeControl.segmentStyle = .rounded
+        rangeControl.trackingMode = .selectOne
+        rangeControl.target = self
+        rangeControl.action = #selector(rangePicked(_:))
+        rangeControl.setAccessibilityLabel("Range")
+
+        let header = MacHStackView(
+            spacing: 10,
+            alignment: .centerY,
+            arrangedSubviews: [titleLabel, missingLabel, spacer, rangeControl]
+        )
+
+        tilesRow.distribution = .fillEqually
+        tilesRow.addArrangedSubview(tokensTile)
+        tilesRow.addArrangedSubview(workTile)
+        tilesRow.addArrangedSubview(costTile)
+
+        listsStack.edgeInsets = NSEdgeInsets(top: 14, left: 0, bottom: 0, right: 0)
+        for list in [modelsList, reposList, agentsList] {
+            listsStack.addArrangedSubview(list)
+            list.widthAnchor.constraint(equalTo: listsStack.widthAnchor).isActive = true
+        }
+
+        nothingCard.constrainMinSize(height: 120)
+        nothingCard.addSubview(nothingLabel)
+        nothingLabel.center(in: nothingCard)
+        nothingLabel.leadingAnchor.constraint(greaterThanOrEqualTo: nothingCard.leadingAnchor, constant: 16).isActive = true
+        nothingLabel.trailingAnchor.constraint(lessThanOrEqualTo: nothingCard.trailingAnchor, constant: -16).isActive = true
+
+        askingWrap.translatesAutoresizingMaskIntoConstraints = false
+        askingWrap.constrainMinSize(height: 240)
+        askingWrap.addSubview(askingLabel)
+        askingLabel.center(in: askingWrap)
+
+        for view in [header, tilesRow, chartCard, listsStack, nothingCard, askingWrap] {
+            stack.addArrangedSubview(view)
+            view.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+        }
+        addPinnedSubview(stack)
+    }
+
+    @objc private func rangePicked(_ sender: NSSegmentedControl) {
+        let index = sender.selectedSegment
+        guard currentRanges.indices.contains(index) else { return }
+        desk.press(currentRanges[index].pick)
+    }
+
+    func update(page: AmuxAppCore.UsagePage) {
+        currentRanges = page.ranges
+        if rangeControl.segmentCount != page.ranges.count {
+            rangeControl.segmentCount = page.ranges.count
+        }
+        var selectedIndex = -1
+        for (index, line) in page.ranges.enumerated() {
+            rangeControl.setLabel(UsageWords.range(line.range), forSegment: index)
+            if line.picked { selectedIndex = index }
+        }
+        if selectedIndex >= 0, rangeControl.selectedSegment != selectedIndex {
+            rangeControl.selectedSegment = selectedIndex
+        }
+
+        guard let activity = page.activity else {
+            missingLabel.isHidden = true
+            tilesRow.isHidden = true
+            chartCard.isHidden = true
+            listsStack.isHidden = true
+            nothingCard.isHidden = true
+            askingWrap.isHidden = false
+            return
+        }
+
+        askingWrap.isHidden = true
+        let view = Self.view(activity)
+        if let missing = UsageWords.missing(view) {
+            missingLabel.stringValue = missing
+            missingLabel.toolTip = activity.missing.map(PlaceNames.host).joined(separator: ", ")
+            missingLabel.isHidden = false
+        } else {
+            missingLabel.isHidden = true
+        }
+
+        let summary = Self.summary(activity)
+        if activity.summed == .some {
+            nothingCard.isHidden = true
+            tilesRow.isHidden = false
+            chartCard.isHidden = false
+            listsStack.isHidden = false
+
+            tokensTile.update(figure: UsageWords.tokens(summary.used.tokens), note: UsageWords.cached(summary.used))
+            workTile.update(
+                figure: UsageWords.working(ms: summary.used.workMs),
+                note: summary.agents.isEmpty ? nil : UsageWords.across(agents: summary.agents.count)
+            )
+            costTile.update(figure: UsageWords.cost(summary.used), note: UsageWords.costNote(summary.used))
+
+            chartCard.update(chart: UsageChart(summary, range: activity.range))
+
+            modelsList.update(
+                lines: activity.models.map { model in
+                    UsedListView.Line(
+                        id: "\(model.provider)/\(model.name)",
+                        name: model.name,
+                        used: model.used,
+                        makeMark: {
+                            ProviderMark.glyph(model.provider).map {
+                                MacIconView($0, size: 14, tint: Palette.nsTextSecondary, brand: true)
+                            }
+                        }
+                    )
+                })
+
+            reposList.update(
+                lines: activity.repositories.map { of in
+                    UsedListView.Line(
+                        id: of.repository.key,
+                        name: of.repository.name,
+                        note: UsageWords.agents(Int(of.agents)),
+                        used: of.used,
+                        makeMark: { RepositoryTileView(repository: of.repository, size: 16) }
+                    )
+                })
+
+            if page.open != nil {
+                let desk = desk
+                let lines: [UsedListView.Line] = activity.agents.map { line in
+                    let agent = line.used
+                    let offer = line.open
+                    var open: (@MainActor () -> Void)?
+                    if offer.ready != nil { open = { desk.press(offer) } }
+                    let repository = agent.repository
+                    let deleted = agent.deleted
+                    return UsedListView.Line(
+                        id: "\(agent.agent.host)/\(agent.agent.agent)",
+                        name: agent.name,
+                        note: UsageWords.place(agent),
+                        used: agent.used,
+                        quiet: deleted,
+                        open: open,
+                        makeMark: { RepositoryTileView(repository: repository, size: 16, quiet: deleted) }
+                    )
                 }
-                Spacer()
-                Picker("Range", selection: range) {
-                    ForEach(page.ranges, id: \.range) { Text(UsageWords.range($0.range)).tag($0.range) }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .fixedSize()
-            }
-            if let activity = page.activity {
-                let summary = Self.summary(activity)
-                if activity.summed == .some {
-                    tiles(summary)
-                    ChartCard(chart: UsageChart(summary, range: activity.range))
-                    lists(activity).padding(.top, 14)
-                } else {
-                    Text(UsageWords.nothingUsed(Self.view(activity)))
-                        .foregroundStyle(Palette.textSecondary)
-                        .frame(maxWidth: .infinity, minHeight: 120)
-                        .usageCard()
-                }
+                agentsList.update(lines: lines)
             } else {
-                // The devices answer in a moment, and one out of reach only
-                // at the end of it.
-                Text("Asking your devices…")
-                    .foregroundStyle(Palette.textSecondary)
-                    .frame(maxWidth: .infinity, minHeight: 240)
+                agentsList.update(lines: [])
             }
+        } else {
+            tilesRow.isHidden = true
+            chartCard.isHidden = true
+            listsStack.isHidden = true
+            nothingCard.isHidden = false
+            nothingLabel.stringValue = UsageWords.nothingUsed(view)
         }
     }
 
-    /// The range picked, as the core has it; picking one presses its offer.
-    private var range: Binding<ActivityRange> {
-        Binding(
-            get: { page.ranges.first(where: \.picked)?.range ?? .week },
-            set: { range in
-                if let line = page.ranges.first(where: { $0.range == range }) { desk.press(line.pick) }
-            })
-    }
-
-    /// The page's activity in the shape the chart and the words take.
     private static func summary(_ activity: ActivityPage) -> ActivitySummary {
         ActivitySummary(
             used: activity.used, bars: activity.bars, providers: activity.providers, models: activity.models,
-            repositories: activity.repositories, agents: activity.agents.map(\.used))
+            repositories: activity.repositories, agents: activity.agents.map(\.used)
+        )
     }
 
     private static func view(_ activity: ActivityPage) -> ActivityView {
         ActivityView(
             range: activity.range, all: summary(activity), accounts: [], devices: activity.devices,
-            missing: activity.missing)
-    }
-
-    private func tiles(_ summary: ActivitySummary) -> some View {
-        HStack(spacing: 10) {
-            Tile(name: "Tokens", figure: UsageWords.tokens(summary.used.tokens), note: UsageWords.cached(summary.used))
-            Tile(
-                name: "Time working", figure: UsageWords.working(ms: summary.used.workMs),
-                note: summary.agents.isEmpty ? nil : UsageWords.across(agents: summary.agents.count))
-            Tile(
-                name: "Value at API prices", figure: UsageWords.cost(summary.used), note: UsageWords.costNote(summary.used))
-        }
-    }
-
-    @ViewBuilder private func lists(_ activity: ActivityPage) -> some View {
-        UsedList(
-            title: "By model",
-            lines: activity.models.map { model in
-                .init(id: "\(model.provider)/\(model.name)", name: model.name, used: model.used) {
-                    ProviderMark.glyph(model.provider).map { AnyView(Icon($0, size: 14, brand: true)) }
-                }
-            })
-        UsedList(
-            title: "By repository",
-            lines: activity.repositories.map { of in
-                .init(
-                    id: of.repository.key, name: of.repository.name, note: UsageWords.agents(Int(of.agents)),
-                    used: of.used
-                ) { AnyView(RepositoryTile(repository: of.repository, size: 16)) }
-            })
-        if page.open != nil {
-            UsedList(
-                title: "Agents",
-                lines: activity.agents.map { line in
-                    let agent = line.used
-                    return .init(
-                        id: "\(agent.agent.host)/\(agent.agent.agent)", name: agent.name, note: UsageWords.place(agent),
-                        used: agent.used, quiet: agent.deleted,
-                        open: line.open.ready == nil ? nil : { desk.press(line.open) }
-                    ) { AnyView(RepositoryTile(repository: agent.repository, size: 16, quiet: agent.deleted)) }
-                })
-        }
+            missing: activity.missing
+        )
     }
 }
 
-private struct Tile: View {
-    let name: String
-    let figure: String
-    let note: String?
+private final class UsageTileView: MacView {
+    private let card = MacSurfaceView(
+        fill: Palette.nsCard, border: Palette.nsLine, borderWidth: 1, cornerRadius: Radius.card
+    )
+    private let nameLabel: MacLabel
+    private let figureLabel = MacLabel("", size: .heading, weight: .semibold, color: Palette.nsText, lines: 1)
+    private let noteLabel = MacLabel(" ", size: .meta, color: Palette.nsTextTertiary, lines: 1)
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(name).font(.ui(.meta)).foregroundStyle(Palette.textSecondary)
-            Text(figure).font(.ui(.heading, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.7)
-            Text(note ?? " ").font(.ui(.meta)).foregroundStyle(Palette.textTertiary).lineLimit(1)
-        }
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .usageCard()
-        .accessibilityElement(children: .combine)
+    init(name: String) {
+        self.nameLabel = MacLabel(name, size: .meta, color: Palette.nsTextSecondary, lines: 1)
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+
+        figureLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        noteLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+
+        let stack = MacVStackView(
+            spacing: 4,
+            alignment: .leading,
+            insets: NSEdgeInsets(top: 14, left: 14, bottom: 14, right: 14),
+            arrangedSubviews: [nameLabel, figureLabel, noteLabel]
+        )
+        card.addPinnedSubview(stack)
+        addPinnedSubview(card)
+
+        setAccessibilityElement(true)
+        setAccessibilityRole(.group)
+    }
+
+    func update(figure: String, note: String?) {
+        figureLabel.stringValue = figure
+        noteLabel.stringValue = note ?? " "
+        let parts = [nameLabel.stringValue, figure, note].compactMap { $0 }.filter { !$0.isEmpty }
+        setAccessibilityLabel(parts.joined(separator: ", "))
     }
 }
 
 /// What was used, told apart by one thing: most first, the first few until
 /// the rest are asked for.
-private struct UsedList: View {
-    struct Line: Identifiable {
+private final class UsedListView: MacView {
+    struct Line {
         let id: String
         let name: String
-        var note: String?
+        var note: String? = nil
         let used: UsedView
-        var quiet = false
-        var open: (() -> Void)?
-        let mark: () -> AnyView?
+        var quiet: Bool = false
+        var open: (@MainActor () -> Void)? = nil
+        let makeMark: @MainActor () -> NSView?
     }
 
-    let title: String
-    let lines: [Line]
-    @State private var whole = false
     private static let few = 6
+    private let title: String
+    private let group: MacTitledView
+    private var lines: [Line] = []
+    private var whole = false
 
-    var body: some View {
-        if !lines.isEmpty {
-            UsageGroup(title) {
-                ForEach(whole ? lines : Array(lines.prefix(Self.few))) { UsedLine(line: $0) }
-                if lines.count > Self.few, !whole {
-                    Button { whole = true } label: {
-                        Text("Show all \(lines.count)").foregroundStyle(Palette.textSecondary)
-                            .padding(.horizontal, 14)
-                            .frame(maxWidth: .infinity, minHeight: 34, alignment: .leading)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
+    init(title: String) {
+        self.title = title
+        self.group = MacTitledView(title)
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+        addPinnedSubview(group)
+    }
+
+    func update(lines: [Line]) {
+        self.lines = lines
+        rebuild()
+    }
+
+    private func rebuild() {
+        guard !lines.isEmpty else {
+            isHidden = true
+            return
         }
+        isHidden = false
+        let shown = whole ? lines : Array(lines.prefix(Self.few))
+        var rows: [NSView] = shown.map { UsedLineView(line: $0) }
+        if lines.count > Self.few && !whole {
+            let label = MacLabel("Show all \(lines.count)", size: .body, color: Palette.nsTextSecondary, lines: 1)
+            let holder = NSView()
+            holder.translatesAutoresizingMaskIntoConstraints = false
+            holder.constrainMinSize(height: 34)
+            holder.addSubview(label)
+            NSLayoutConstraint.activate([
+                label.leadingAnchor.constraint(equalTo: holder.leadingAnchor, constant: 14),
+                label.trailingAnchor.constraint(lessThanOrEqualTo: holder.trailingAnchor, constant: -14),
+                label.centerYAnchor.constraint(equalTo: holder.centerYAnchor),
+            ])
+            let showAll = MacButton(label: "Show all \(lines.count)", cornerRadius: 0, content: holder)
+            showAll.onClick(owner: self) { view in
+                view.whole = true
+                view.rebuild()
+            }
+            rows.append(showAll)
+        }
+        group.update(title: title, rows: rows)
     }
 }
 
-private struct UsedLine: View {
-    let line: UsedList.Line
-    @State private var hovering = false
+private final class UsedLineView: MacView {
+    private let onOpen: (@MainActor () -> Void)?
+    private var isHovered = false
+    private var isPressed = false
+    private var trackingArea: NSTrackingArea?
 
-    var body: some View {
-        HStack(spacing: 10) {
-            Group { if let mark = line.mark() { mark } else { Color.clear } }.frame(width: 16, height: 16)
-            Text(line.name).lineLimit(1).truncationMode(.middle)
-                .foregroundStyle(line.quiet ? Palette.textSecondary : Palette.text)
-            if let note = line.note, !note.isEmpty {
-                Text(note).font(.ui(.meta)).foregroundStyle(Palette.textTertiary).lineLimit(1)
-            }
-            Spacer(minLength: 12)
-            Text(UsageWords.tokens(line.used.tokens)).monospacedDigit()
-            Text(UsageWords.cost(line.used)).monospacedDigit()
-                .foregroundStyle(line.used.costMicros == nil ? Palette.textTertiary : Palette.textSecondary)
-                .frame(width: 76, alignment: .trailing)
+    init(line: UsedListView.Line) {
+        self.onOpen = line.open
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+        constrainMinSize(height: 36)
+
+        let markBox = NSView()
+        markBox.translatesAutoresizingMaskIntoConstraints = false
+        markBox.constrainSize(width: 16, height: 16)
+        if let mark = line.makeMark() {
+            markBox.addSubview(mark)
+            mark.center(in: markBox)
         }
-        .padding(.horizontal, 14)
-        .frame(minHeight: 36)
-        .background(hovering && line.open != nil ? Palette.hover : .clear)
-        .contentShape(Rectangle())
-        .onHover { hovering = $0 }
-        .onTapGesture { line.open?() }
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(line.open == nil ? [] : .isButton)
+
+        let nameLabel = MacLabel(
+            line.name,
+            size: .body,
+            color: line.quiet ? Palette.nsTextSecondary : Palette.nsText,
+            lines: 1,
+            lineBreakMode: .byTruncatingMiddle
+        )
+        nameLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+
+        var views: [NSView] = [markBox, nameLabel]
+        if let note = line.note, !note.isEmpty {
+            let noteLabel = MacLabel(note, size: .meta, color: Palette.nsTextTertiary, lines: 1)
+            noteLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+            views.append(noteLabel)
+        }
+
+        let spacer = NSView()
+        spacer.translatesAutoresizingMaskIntoConstraints = false
+        spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        spacer.widthAnchor.constraint(greaterThanOrEqualToConstant: 12).isActive = true
+        views.append(spacer)
+
+        let tokensLabel = MacLabel(UsageWords.tokens(line.used.tokens), size: .body, digits: true, color: Palette.nsText, lines: 1)
+        tokensLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
+        views.append(tokensLabel)
+
+        let costLabel = MacLabel(
+            UsageWords.cost(line.used),
+            size: .body,
+            digits: true,
+            color: line.used.costMicros == nil ? Palette.nsTextTertiary : Palette.nsTextSecondary,
+            lines: 1,
+            alignment: .right
+        )
+        costLabel.constrainSize(width: 76)
+        views.append(costLabel)
+
+        let row = MacHStackView(
+            spacing: 10,
+            alignment: .centerY,
+            insets: NSEdgeInsets(top: 0, left: 14, bottom: 0, right: 14),
+            arrangedSubviews: views
+        )
+        addPinnedSubview(row)
+
+        setAccessibilityElement(true)
+        setAccessibilityRole(line.open == nil ? .group : .button)
+        let parts = [line.name, line.note, UsageWords.tokens(line.used.tokens), UsageWords.cost(line.used)]
+            .compactMap { $0 }.filter { !$0.isEmpty }
+        setAccessibilityLabel(parts.joined(separator: ", "))
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let trackingArea { removeTrackingArea(trackingArea) }
+        guard onOpen != nil else { return }
+        let area = NSTrackingArea(
+            rect: bounds,
+            options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(area)
+        trackingArea = area
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        super.mouseEntered(with: event)
+        isHovered = true
+        applyAppearance()
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        super.mouseExited(with: event)
+        isHovered = false
+        isPressed = false
+        applyAppearance()
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        guard onOpen != nil else { return }
+        isPressed = true
+        applyAppearance()
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        guard let onOpen else { return }
+        let wasPressed = isPressed
+        isPressed = false
+        applyAppearance()
+        if wasPressed && bounds.contains(convert(event.locationInWindow, from: nil)) {
+            onOpen()
+        }
+    }
+
+    override func accessibilityPerformPress() -> Bool {
+        guard let onOpen else { return false }
+        onOpen()
+        return true
+    }
+
+    override func applyAppearance() {
+        super.applyAppearance()
+        let fill: NSColor? =
+            if onOpen != nil && isPressed {
+                Palette.nsPressed
+            } else if onOpen != nil && isHovered {
+                Palette.nsHover
+            } else {
+                nil
+            }
+        layer?.backgroundColor = fill.map { resolvedCGColor($0) }
     }
 }
+
+// MARK: - Chart
 
 /// Tokens by day, or by hour for today, stacked by provider; a bar under
 /// the pointer says what it holds.
-private struct ChartCard: View {
-    let chart: UsageChart
-    @State private var hovered: Int?
-    private static let height: CGFloat = 170
-    private static let axis: CGFloat = 40
+private final class UsageChartCardView: MacView {
+    private static let plotHeight: CGFloat = 170
+    private static let axisWidth: CGFloat = 40
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 14) {
-                Text("Tokens").font(.ui(.meta)).foregroundStyle(Palette.textSecondary)
-                Spacer()
-                if chart.legend.count > 1 {
-                    ForEach(chart.legend) { key($0.name, $0.colour) }
-                }
-            }
-            HStack(alignment: .top, spacing: 8) {
-                plot
-                labels
-            }
-        }
-        .padding(14)
-        .usageCard()
+    private let card = MacSurfaceView(
+        fill: Palette.nsCard, border: Palette.nsLine, borderWidth: 1, cornerRadius: Radius.card
+    )
+    private let legendStack = MacHStackView(spacing: 14, alignment: .centerY)
+    private let plotView = ChartPlotView()
+    private let xAxisView = ChartXAxisView()
+    private let yAxisView = ChartYAxisView()
+
+    init() {
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+
+        let headerTitle = MacLabel("Tokens", size: .meta, color: Palette.nsTextSecondary, lines: 1)
+        let spacer = NSView()
+        spacer.translatesAutoresizingMaskIntoConstraints = false
+        spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        let header = MacHStackView(spacing: 14, alignment: .centerY, arrangedSubviews: [headerTitle, spacer, legendStack])
+
+        plotView.constrainSize(height: Self.plotHeight)
+        xAxisView.constrainSize(height: 14)
+        let leftColumn = MacVStackView(spacing: 6, alignment: .leading, arrangedSubviews: [plotView, xAxisView])
+        leftColumn.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        leftColumn.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        plotView.widthAnchor.constraint(equalTo: leftColumn.widthAnchor).isActive = true
+        xAxisView.widthAnchor.constraint(equalTo: leftColumn.widthAnchor).isActive = true
+
+        yAxisView.constrainSize(width: Self.axisWidth, height: Self.plotHeight)
+        let bodyRow = MacHStackView(spacing: 8, alignment: .top, arrangedSubviews: [leftColumn, yAxisView])
+
+        let root = MacVStackView(
+            spacing: 12,
+            alignment: .leading,
+            insets: NSEdgeInsets(top: 14, left: 14, bottom: 14, right: 14),
+            arrangedSubviews: [header, bodyRow]
+        )
+        header.widthAnchor.constraint(equalTo: root.widthAnchor, constant: -28).isActive = true
+        bodyRow.widthAnchor.constraint(equalTo: root.widthAnchor, constant: -28).isActive = true
+
+        card.addPinnedSubview(root)
+        addPinnedSubview(card)
     }
 
-    private var plot: some View {
-        VStack(spacing: 6) {
-            GeometryReader { room in
-                let slot = room.size.width / CGFloat(max(chart.bars.count, 1))
-                let width = min(28, max(3, slot * 0.62))
-                ZStack(alignment: .bottomLeading) {
-                    ForEach(chart.ticks) { tick in
-                        Rectangle().fill(tick.share == 0 ? Palette.text.opacity(0.18) : Palette.line)
-                            .frame(height: 1)
-                            .offset(y: -room.size.height * tick.share)
-                    }
-                    if let hovered, chart.bars.indices.contains(hovered) {
-                        Rectangle().fill(Palette.hover)
-                            .frame(width: slot)
-                            .offset(x: slot * CGFloat(hovered))
-                    }
-                    HStack(alignment: .bottom, spacing: 0) {
-                        ForEach(chart.bars) { bar in
-                            BarStack(parts: bar.parts, height: room.size.height)
-                                .frame(width: width)
-                                .frame(width: slot)
-                                .accessibilityElement()
-                                .accessibilityLabel(UsageWords.bar(bar))
-                        }
-                    }
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
-                .contentShape(Rectangle())
-                .onContinuousHover { phase in
-                    switch phase {
-                    case .active(let at): hovered = min(chart.bars.count - 1, max(0, Int(at.x / slot)))
-                    case .ended: hovered = nil
-                    }
-                }
-                .overlay(alignment: .topLeading) {
-                    if let hovered, chart.bars.indices.contains(hovered), !chart.bars[hovered].parts.isEmpty {
-                        let middle = slot * (CGFloat(hovered) + 0.5)
-                        let left = middle > room.size.width / 2
-                        BarCard(bar: chart.bars[hovered])
-                            .offset(x: left ? middle - slot / 2 - BarCard.width - 6 : middle + slot / 2 + 6)
-                            .allowsHitTesting(false)
-                    }
-                }
+    func update(chart: UsageChart) {
+        for sub in legendStack.arrangedSubviews {
+            legendStack.removeArrangedSubview(sub)
+            sub.removeFromSuperview()
+        }
+        if chart.legend.count > 1 {
+            for item in chart.legend {
+                let swatch = MacSurfaceView(fill: Palette.nsChart(item.colour), cornerRadius: 2.5)
+                swatch.constrainSize(width: 9, height: 9)
+                let label = MacLabel(item.name, size: .meta, color: Palette.nsTextSecondary, lines: 1)
+                let key = MacHStackView(spacing: 5, alignment: .centerY, arrangedSubviews: [swatch, label])
+                legendStack.addArrangedSubview(key)
             }
-            .frame(height: Self.height)
-            GeometryReader { room in
-                let slot = room.size.width / CGFloat(max(chart.bars.count, 1))
-                ForEach(Array(chart.bars.enumerated()), id: \.offset) { index, bar in
-                    if let label = bar.label {
-                        Text(label).fixedSize()
-                            .position(x: slot * (CGFloat(index) + 0.5), y: 7)
-                    }
-                }
-            }
-            .frame(height: 14)
-            .font(.ui(.caption))
-            .foregroundStyle(Palette.textTertiary)
-            .accessibilityHidden(true)
+        }
+        plotView.update(chart: chart)
+        xAxisView.update(chart: chart)
+        yAxisView.update(chart: chart)
+    }
+}
+
+private final class ChartPlotView: MacView {
+    private var chart: UsageChart?
+    private var hoveredIndex: Int?
+    private var trackingArea: NSTrackingArea?
+    private let hoverCard = BarCardView()
+
+    init() {
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+        hoverCard.isHidden = true
+        addSubview(hoverCard)
+    }
+
+    func update(chart: UsageChart) {
+        self.chart = chart
+        if let hovered = hoveredIndex, !chart.bars.indices.contains(hovered) {
+            hoveredIndex = nil
+        }
+        updateHoverCard()
+        needsDisplay = true
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let trackingArea { removeTrackingArea(trackingArea) }
+        let area = NSTrackingArea(
+            rect: bounds,
+            options: [.mouseMoved, .mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(area)
+        trackingArea = area
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        guard let chart, !chart.bars.isEmpty, bounds.width > 0 else { return }
+        let point = convert(event.locationInWindow, from: nil)
+        let slot = bounds.width / CGFloat(chart.bars.count)
+        let index = min(chart.bars.count - 1, max(0, Int(point.x / slot)))
+        if hoveredIndex != index {
+            hoveredIndex = index
+            updateHoverCard()
+            needsDisplay = true
         }
     }
 
-    private var labels: some View {
-        ZStack(alignment: .bottomLeading) {
-            ForEach(chart.ticks) { tick in
-                Text(tick.label).font(.ui(.caption)).foregroundStyle(Palette.textTertiary).monospacedDigit()
-                    .frame(height: 14)
-                    .offset(y: 7 - Self.height * tick.share)
-            }
+    override func mouseExited(with event: NSEvent) {
+        super.mouseExited(with: event)
+        if hoveredIndex != nil {
+            hoveredIndex = nil
+            updateHoverCard()
+            needsDisplay = true
         }
-        .frame(width: Self.axis, height: Self.height, alignment: .bottomLeading)
-        .accessibilityHidden(true)
     }
 
-    private func key(_ name: String, _ colour: UInt32) -> some View {
-        HStack(spacing: 5) {
-            RoundedRectangle(cornerRadius: 2.5, style: .continuous).fill(Palette.chart(colour)).frame(width: 9, height: 9)
-            Text(name).font(.ui(.meta)).foregroundStyle(Palette.textSecondary)
+    override func layout() {
+        super.layout()
+        updateHoverCard()
+    }
+
+    override func applyAppearance() {
+        super.applyAppearance()
+        needsDisplay = true
+    }
+
+    private func updateHoverCard() {
+        guard let chart, let hovered = hoveredIndex,
+              chart.bars.indices.contains(hovered),
+              !chart.bars[hovered].parts.isEmpty,
+              bounds.width > 0
+        else {
+            hoverCard.isHidden = true
+            return
+        }
+        let bar = chart.bars[hovered]
+        hoverCard.update(bar: bar)
+        hoverCard.layoutSubtreeIfNeeded()
+        let size = hoverCard.fittingSize
+        let slot = bounds.width / CGFloat(chart.bars.count)
+        let middle = slot * (CGFloat(hovered) + 0.5)
+        let placeLeft = middle > bounds.width / 2
+        let x = placeLeft ? middle - slot / 2 - BarCardView.width - 6 : middle + slot / 2 + 6
+        hoverCard.frame = NSRect(x: x, y: 0, width: BarCardView.width, height: size.height)
+        hoverCard.isHidden = false
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard let chart, bounds.width > 0, bounds.height > 0 else { return }
+        let slot = bounds.width / CGFloat(max(chart.bars.count, 1))
+        let barWidth = min(28, max(3, slot * 0.62))
+
+        // Horizontal grid ticks
+        for tick in chart.ticks {
+            let y = bounds.height - bounds.height * tick.share - 1
+            let color = tick.share == 0 ? Palette.nsText.withAlphaComponent(0.18) : Palette.nsLine
+            color.setFill()
+            NSRect(x: 0, y: max(0, y), width: bounds.width, height: 1).fill()
+        }
+
+        // Hovered column highlight
+        if let hovered = hoveredIndex, chart.bars.indices.contains(hovered) {
+            Palette.nsHover.setFill()
+            NSRect(x: slot * CGFloat(hovered), y: 0, width: slot, height: bounds.height).fill()
+        }
+
+        // Stacked bars (parts are bottom-to-top)
+        for (index, bar) in chart.bars.enumerated() where !bar.parts.isEmpty {
+            let x = slot * CGFloat(index) + (slot - barWidth) / 2
+            var currentBottom = bounds.height
+            for (partIndex, part) in bar.parts.enumerated() {
+                let isTop = partIndex == bar.parts.count - 1
+                let h = max(1.5, bounds.height * part.share - (isTop ? 0 : 2))
+                let y = currentBottom - h
+                let rect = NSRect(x: x, y: y, width: barWidth, height: h)
+                Palette.nsChart(part.colour).setFill()
+                if isTop {
+                    let path = topRoundedPath(rect: rect, radius: min(3, h / 2, barWidth / 2))
+                    path.fill()
+                } else {
+                    rect.fill()
+                }
+                currentBottom = y - 2
+            }
+        }
+    }
+
+    private func topRoundedPath(rect: NSRect, radius: CGFloat) -> NSBezierPath {
+        // View is flipped: top edge is minY, bottom edge is maxY.
+        let path = NSBezierPath()
+        path.move(to: NSPoint(x: rect.minX, y: rect.maxY))
+        path.line(to: NSPoint(x: rect.minX, y: rect.minY + radius))
+        path.appendArc(
+            withCenter: NSPoint(x: rect.minX + radius, y: rect.minY + radius),
+            radius: radius, startAngle: 180, endAngle: 270, clockwise: false
+        )
+        path.line(to: NSPoint(x: rect.maxX - radius, y: rect.minY))
+        path.appendArc(
+            withCenter: NSPoint(x: rect.maxX - radius, y: rect.minY + radius),
+            radius: radius, startAngle: 270, endAngle: 360, clockwise: false
+        )
+        path.line(to: NSPoint(x: rect.maxX, y: rect.maxY))
+        path.close()
+        return path
+    }
+}
+
+private final class ChartXAxisView: MacView {
+    private var chart: UsageChart?
+
+    init() {
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+        setAccessibilityElement(false)
+    }
+
+    func update(chart: UsageChart) {
+        self.chart = chart
+        needsDisplay = true
+    }
+
+    override func applyAppearance() {
+        super.applyAppearance()
+        needsDisplay = true
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard let chart, !chart.bars.isEmpty, bounds.width > 0 else { return }
+        let slot = bounds.width / CGFloat(chart.bars.count)
+        let attrs: [NSAttributedString.Key: Any] = [
+            .font: Faces.ui(.caption),
+            .foregroundColor: Palette.nsTextTertiary,
+        ]
+        for (index, bar) in chart.bars.enumerated() {
+            guard let label = bar.label else { continue }
+            let size = (label as NSString).size(withAttributes: attrs)
+            let x = slot * (CGFloat(index) + 0.5) - size.width / 2
+            let y = (bounds.height - size.height) / 2
+            (label as NSString).draw(at: NSPoint(x: x, y: y), withAttributes: attrs)
         }
     }
 }
 
-/// One bar, a gap of the card's ground between its parts, its top rounded.
-private struct BarStack: View {
-    let parts: [UsageChart.Part]
-    let height: CGFloat
+private final class ChartYAxisView: MacView {
+    private var chart: UsageChart?
 
-    var body: some View {
-        VStack(spacing: 2) {
-            ForEach(parts.reversed()) { part in
-                let top = part.id == parts.last?.id
-                UnevenRoundedRectangle(topLeadingRadius: top ? 3 : 0, topTrailingRadius: top ? 3 : 0, style: .continuous)
-                    .fill(Palette.chart(part.colour))
-                    .frame(height: max(1.5, height * part.share - (top ? 0 : 2)))
-            }
+    init() {
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+        setAccessibilityElement(false)
+    }
+
+    func update(chart: UsageChart) {
+        self.chart = chart
+        needsDisplay = true
+    }
+
+    override func applyAppearance() {
+        super.applyAppearance()
+        needsDisplay = true
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard let chart, bounds.height > 0 else { return }
+        let attrs: [NSAttributedString.Key: Any] = [
+            .font: Faces.ui(.caption, digits: true),
+            .foregroundColor: Palette.nsTextTertiary,
+        ]
+        for tick in chart.ticks {
+            let size = (tick.label as NSString).size(withAttributes: attrs)
+            let y = bounds.height - bounds.height * tick.share - size.height / 2
+            (tick.label as NSString).draw(at: NSPoint(x: 0, y: y), withAttributes: attrs)
         }
-        .frame(maxHeight: .infinity, alignment: .bottom)
     }
 }
 
 /// What the bar under the pointer holds.
-private struct BarCard: View {
+private final class BarCardView: MacView {
     static let width: CGFloat = 168
-    let bar: UsageChart.Bar
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            HStack {
-                Text(bar.title).fontWeight(.medium)
-                Spacer(minLength: 8)
-                Text(bar.tokens).monospacedDigit()
-            }
-            if bar.parts.count > 1 {
-                ForEach(bar.parts.reversed()) { part in
-                    HStack(spacing: 6) {
-                        RoundedRectangle(cornerRadius: 2.5, style: .continuous).fill(Palette.chart(part.colour))
-                            .frame(width: 8, height: 8)
-                        Text(part.name)
-                        Spacer(minLength: 8)
-                        Text(part.tokens).monospacedDigit()
-                    }
-                    .foregroundStyle(Palette.textSecondary)
-                }
-            } else if let only = bar.parts.first {
-                Text(only.name).foregroundStyle(Palette.textSecondary)
-            }
+    private let card = MacSurfaceView(
+        fill: Palette.nsCard, border: Palette.nsLine, borderWidth: 1, cornerRadius: Radius.well
+    )
+    private let stack = MacVStackView(spacing: 5, alignment: .leading, insets: NSEdgeInsets(top: 10, left: 10, bottom: 10, right: 10))
+
+    init() {
+        super.init(frame: .zero)
+        Elevation.raised.apply(to: layer)
+        card.addPinnedSubview(stack)
+        addPinnedSubview(card)
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    func update(bar: UsageChart.Bar) {
+        for sub in stack.arrangedSubviews {
+            stack.removeArrangedSubview(sub)
+            sub.removeFromSuperview()
         }
-        .font(.ui(.meta))
-        .padding(10)
-        .frame(width: Self.width)
-        .background(RoundedRectangle(cornerRadius: Radius.well, style: .continuous).fill(Palette.card))
-        .overlay(RoundedRectangle(cornerRadius: Radius.well, style: .continuous).strokeBorder(Palette.line))
-        .elevation(.raised)
+
+        let title = MacLabel(bar.title, size: .meta, weight: .medium, color: Palette.nsText, lines: 1)
+        let spacer = NSView()
+        spacer.translatesAutoresizingMaskIntoConstraints = false
+        spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        spacer.widthAnchor.constraint(greaterThanOrEqualToConstant: 8).isActive = true
+        let tokens = MacLabel(bar.tokens, size: .meta, digits: true, color: Palette.nsText, lines: 1)
+        let header = MacHStackView(spacing: 0, alignment: .centerY, arrangedSubviews: [title, spacer, tokens])
+        stack.addArrangedSubview(header)
+        header.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -20).isActive = true
+
+        if bar.parts.count > 1 {
+            for part in bar.parts.reversed() {
+                let swatch = MacSurfaceView(fill: Palette.nsChart(part.colour), cornerRadius: 2.5)
+                swatch.constrainSize(width: 8, height: 8)
+                let name = MacLabel(part.name, size: .meta, color: Palette.nsTextSecondary, lines: 1)
+                let pSpacer = NSView()
+                pSpacer.translatesAutoresizingMaskIntoConstraints = false
+                pSpacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
+                pSpacer.widthAnchor.constraint(greaterThanOrEqualToConstant: 8).isActive = true
+                let pTokens = MacLabel(part.tokens, size: .meta, digits: true, color: Palette.nsTextSecondary, lines: 1)
+                let row = MacHStackView(spacing: 6, alignment: .centerY, arrangedSubviews: [swatch, name, pSpacer, pTokens])
+                stack.addArrangedSubview(row)
+                row.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -20).isActive = true
+            }
+        } else if let only = bar.parts.first {
+            let onlyLabel = MacLabel(only.name, size: .meta, color: Palette.nsTextSecondary, lines: 1)
+            stack.addArrangedSubview(onlyLabel)
+        }
     }
 }

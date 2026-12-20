@@ -4,10 +4,8 @@ import AmuxWords
 import CoreGraphics
 import Foundation
 import ImageIO
-import SwiftUI
 
-/// How a drawn attachment reaches its bytes and opens. Rows sit several views
-/// below the chat that holds these, so they travel in the environment.
+/// How a drawn attachment reaches its bytes and opens.
 public struct AttachmentAccess: Sendable {
     /// The bytes where this phone holds them; asking starts the fetch, and
     /// the row is drawn again when they land.
@@ -29,11 +27,7 @@ public struct AttachmentAccess: Sendable {
         self.openRound = openRound
     }
 
-    static let none = AttachmentAccess(bytes: { _ in nil })
-}
-
-extension EnvironmentValues {
-    @Entry public var attachmentAccess: AttachmentAccess = .none
+    public static let none = AttachmentAccess(bytes: { _ in nil })
 }
 
 /// Decodes an image without reaching for a platform image type, once for each

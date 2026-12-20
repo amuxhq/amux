@@ -35,7 +35,7 @@ repository, and every git call it makes runs with one pinned configuration
 | Fetching, caching and following the row | [`crates/app-core/src/review/mod.rs`](../crates/app-core/src/review/mod.rs) ([the client](CLIENT.md#the-drivers)) |
 | The page as rows, what a break offers, what search finds, changed words, the chip | `review_page`, `anchor` and `review_chip` in [`crates/app-core/src/review/page.rs`](../crates/app-core/src/review/page.rs), [`diff_rows.rs`](../crates/app-core/src/review/diff_rows.rs), [`find.rs`](../crates/app-core/src/review/find.rs), [`scopes.rs`](../crates/ui-format/src/scopes.rs), [`changed_words.rs`](../crates/ui-format/src/changed_words.rs) |
 | The apps' page | `DeskApp` and `PhoneApp` in [`crates/app-bridge/src/core.rs`](../crates/app-bridge/src/core.rs) via UniFFI ([embedding](EMBEDDED.md)) |
-| Drawing it | the terminal's [`crates/tui/src/face/review.rs`](../crates/tui/src/face/review.rs) ([terminal](TERMINAL.md#the-review-page)), the Mac's `ReviewPagePane` and virtualized `ReviewFeedView` ([`ReviewScrollView.swift`](../apps/apple/Packages/AmuxMacScreens/Sources/AmuxMacScreens/ReviewScrollView.swift), [Mac](MAC.md#the-main-window)), the iPhone's `ReviewScreen` and `ReviewRows` ([selecting lines](IOS.md#selecting-a-range-in-a-diff-is-a-uikit-hold)), Android's `ReviewScreen` and `ReviewRows` ([selecting lines](ANDROID.md#visual-design-and-android-conventions)) |
+| Drawing it | the terminal's [`crates/tui/src/face/review.rs`](../crates/tui/src/face/review.rs) ([terminal](TERMINAL.md#the-review-page)), the Mac's `ReviewPagePaneView` and virtualized `ReviewFeedView` ([`ReviewScrollView.swift`](../apps/apple/Packages/AmuxMacScreens/Sources/AmuxMacScreens/ReviewScrollView.swift), [Mac](MAC.md#the-main-window)), the iPhone's `ReviewScreenController` and `ReviewRows.swift` ([selecting lines](IOS.md#the-review-page)), Android's `ReviewScreen` and `ReviewRows` ([selecting lines](ANDROID.md#visual-design-and-android-conventions)) |
 | Caps and their reasons | [parameters](PARAMETERS.md) |
 
 ## What a review is
@@ -602,14 +602,16 @@ Mac and the iPhone exactly as the rows are placed:
     opaque `CALayer` canvases (`RGBA8Uint` with pre-blended washes, avoiding
     AppKit's tiled `NSViewBackingLayer` / `ARGB16F` software compositing on
     wide Retina XDR panes), CoreText glyph/line caching, a pinned sticky file
-    header, and SwiftUI hosting only for visible interactive rows (breaks,
-    comments, and the comment writer).
-  - **iOS** (`Leaves/ReviewScrollView.swift`, `ReviewScreen.swift`) uses the
-    same virtualized `UIScrollView` + O(log F) `IOSReviewLayoutIndex` + pinned
-    sticky header architecture, its code drawn by CoreText in 8-bit opaque
-    `CALayer` strips 128 points tall that stay where they are in the document,
-    so a scroll draws only the strips it uncovers; with `UIHostingController` only for visible `above`
-    content, breaks, and comments, plus viewport-prioritized fetching.
+    header, and native AppKit views only for the comments and the comment
+    writer near the viewport; breaks are drawn on the canvas.
+  - **iOS** (`apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/ReviewScrollView.swift`,
+    `ReviewScreen.swift`) uses the same virtualized `UIScrollView` + O(log F)
+    `ReviewSectionIndex` (in `AmuxReview`, shared with the Mac) + pinned
+    sticky header architecture, its code and breaks drawn by CoreText in 8-bit
+    opaque `CALayer` strips 128 points tall that stay where they are in the
+    document (`CodeStrips`), so a scroll draws only the strips it uncovers;
+    native UIKit views only for the visible `above` content and comments, plus
+    viewport-prioritized fetching.
   - **Android** (`ReviewScreen.kt`, `ReviewRows.kt`, `CoreReview.kt`) uses
     an O(F) `ReviewSectionIndex` driving sectioned Compose `LazyColumn`
     `stickyHeader` + `items(count = ...)` intervals (~F intervals instead of N
@@ -625,7 +627,7 @@ Mac and the iPhone exactly as the rows are placed:
 - **What each client draws** is on its own page: the terminal's keys and
   layout ([terminal](TERMINAL.md#the-review-page)), the Mac's tool window
   ([Mac](MAC.md#the-main-window)), and the iPhone's line selection
-  ([iPhone](IOS.md#selecting-a-range-in-a-diff-is-a-uikit-hold)).
+  ([iPhone](IOS.md#the-review-page)).
 
 ## Rejected alternatives
 

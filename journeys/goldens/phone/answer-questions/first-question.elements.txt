@@ -1,41 +1,29 @@
-shell |  | agents | 0,62,402,778
-chat |  | asker | 0,116,402,724
-chat.row.prompt | Add a settings screen. |  | 197,81,189,41
-chat.row.question | Asking, 3 questions |  | 16,134,370,20
-ask | 3 questions | open | 12,168,378,662
-ask.more | More |  | 338,176,44,44
-ask.step.0 |  | open | 28,224,64,44
-ask.step.1 |  | open | 98,224,55,44
-ask.step.2 |  | open | 158,224,57,44
-ask.step.review |  |  | 221,224,66,44
-ask.question | How should the settings screen be laid out? |  | 28,280,319,21
-ask.preview | Sidebar |  | 28,313,346,93
-ask.option.0 | Sidebar |  | 28,418,346,84
-ask.option.1 | Stacked |  | 28,508,346,84
-ask.option.other |  |  | 28,598,346,48
-ask.addNote.0 | Add a note |  | 28,658,101,44
-ask.skip | Skip |  | 28,714,169,44
-ask.next | Next |  | 205,714,169,44 (disabled)
-ask.reply | Reply instead |  | 28,770,124,44
-chat.more | <bar> | 
-chat.header | <bar> | live
+shell |  | agents | 0,0,402,874
+chat |  | asker | 0,0,402,874
+chat.row.prompt | Add a settings screen. |  | 197,124,189,41
+chat.row.question | Asking, 3 questions |  | 16,177,370,20
+ask | 3 questions | open | 12,237,378,593
+ | 3 questions |  | 62,257,274,21
+ask.more | More |  | 338,245,44,44
+ask.step.0 | Layout | open | 28,293,64,44
+ask.step.1 | Entry | open | 98,293,55,44
+ask.step.2 | Order | open | 158,293,57,44
+ask.step.review | Review |  | 221,293,66,44
+ask.question | How should the settings screen be laid out? |  | 28,349,346,21
+ask.preview | Sidebar |  | 28,382,346,93
+ | Sidebar |  | 28,382,346,17
+ | Relay    │ Address  relay.amux.dev Theme    │ Keepalive <t> Keys     │ |  | 38,413,326,52
+ask.option.0 | Sidebar |  | 28,487,346,84
+ask.option.1 | Stacked |  | 28,577,346,65
+ask.option.other | Something else… |  | 28,647,346,48
+ask.addNote.0 | Add a note |  | 28,696,101,44
+ask.skip | Skip |  | 28,741,168,44
+ask.next | Next |  | 206,741,168,44 (disabled)
+ask.reply | Reply instead |  | 28,782,124,44
+_TtC9AmuxShellP33_FDA2910F666DAFBC58C360C84236BDD622CoreChatHost |  |  | 0,62,402,54
+BackButton | Back |  | 16,62,44,44
 chat.title | <bar> | asker
- | 3 questions |  | 62,188,90,21
- | More |  | 338,176,44,44
- | Layout |  | 28,224,64,44
- | Entry |  | 98,224,55,44
- | Order |  | 158,224,57,44
- | Review |  | 221,224,66,44
- | How should the settings screen be laid out? |  | 12,264,351,53
- | Sidebar |  | 28,313,46,17
- | Relay    │ Address  relay.amux.dev\nTheme    │ Keepalive <t>\nKeys     │ |  | 38,344,265,52
- | Sidebar, Sections on the left, the chosen one on the right. |  | 28,418,346,84
- | Stacked, One scrolling page, a heading per section. |  | 28,508,346,84
- | Something else… |  | 28,598,346,48
- | Add a note |  | 28,658,101,44
- | Skip |  | 28,714,169,44
- | Next |  | 205,714,169,44 (disabled)
- | Reply instead |  | 28,770,124,44
- | Add a settings screen. |  | 197,81,189,41
- | Asking, 3 questions |  | 16,134,370,20
-BackButton | Agents |  | 16,62,44,44
+chat.header | <bar> | live
+chat.more | <bar> | 
+BackButton |  |  | 16,62,44,44
+Toolbar | Toolbar |  | 0,0,402,874

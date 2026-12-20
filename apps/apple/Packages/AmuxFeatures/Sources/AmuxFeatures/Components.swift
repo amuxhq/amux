@@ -1,112 +1,46 @@
 import AmuxCore
 import AmuxDesign
 import AmuxWords
-import SwiftUI
+import UIKit
 
 /// One line of what a destructive act does: a check for what stays, a cross
 /// in the colour of what a change takes away for what goes.
-struct Consequence: View {
-    @Environment(\.design) private var design
-    let glyph: AmuxIcon
-    let kept: Bool
-    let text: String
-
-    init(_ glyph: AmuxIcon, kept: Bool, _ text: String) {
-        self.glyph = glyph
-        self.kept = kept
-        self.text = text
-    }
-
-    var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 9) {
-            Icon(glyph, size: 14)
-                .foregroundStyle(kept ? design.inkMuted.color : design.removed.color)
-                .frame(width: 14)
-            Text(text)
-                .designFont(.detail, design)
-                .foregroundStyle(design.inkMuted.color)
-                .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 0)
-        }
-        .accessibilityElement(children: .combine)
+final class ConsequenceView: AmuxView {
+    init(_ glyph: AmuxIcon, kept: Bool, _ text: String, design: Design = .app) {
+        super.init(design: design)
+        translatesAutoresizingMaskIntoConstraints = false
+        let icon = AmuxIconView(
+            glyph, size: 14, tint: kept ? design.inkMuted.uiColor : design.removed.uiColor)
+        let label = AmuxLabel(text, role: .detail, ink: design.inkMuted, design: design)
+        let row = HStackView(spacing: 9, alignment: .firstBaseline, arrangedSubviews: [icon, label])
+        addPinnedSubview(row)
+        isAccessibilityElement = true
+        accessibilityLabel = text
     }
 }
 
-/// The accent dot a list row carries beside its age while its agent is
-/// waiting on you.
-///
-/// Small and on the trailing edge, where a conversation list marks what is
-/// unread, rather than a disc in front of the name: a disc there needed a slot
-/// held open on every row that had nothing to show, and a list of calm agents
-/// became a column of gaps.
-public struct NeedsYouDot: View {
-    @Environment(\.design) private var design
-
-    public init() {}
-
-    public var body: some View {
-        Circle()
-            .fill(design.accent.color)
-            .frame(width: 8, height: 8)
-            .accessibilityHidden(true)
+/// The accent dot a list row or tab carries while something needs the person.
+public final class NeedsYouDotView: AmuxView {
+    public init(design: Design = .app) {
+        super.init(design: design)
+        translatesAutoresizingMaskIntoConstraints = false
+        isAccessibilityElement = false
+        constrainSize(width: 8, height: 8)
+        layer.cornerRadius = 4
+        backgroundColor = design.accent.uiColor
     }
 }
 
-/// A group of rows on one surface, hairline-separated.
-public struct RowGroup<Item: Identifiable, Content: View>: View {
-    @Environment(\.design) private var design
-    private let items: [Item]
-    private let prominence: Design.Prominence
-    private let row: (Item) -> Content
-
-    public init(
-        items: [Item],
-        prominence: Design.Prominence = .plain,
-        @ViewBuilder row: @escaping (Item) -> Content
-    ) {
-        self.items = items
-        self.prominence = prominence
-        self.row = row
-    }
-
-    public var body: some View {
-        Surface(prominence: prominence) {
-            LazyVStack(spacing: 0) {
-                ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
-                    row(item)
-                    if index < items.count - 1 {
-                        Rectangle()
-                            .fill(design.hairline.color)
-                            .frame(height: design.metrics.hairline)
-                            .padding(
-                                .leading,
-                                prominence == .subject
-                                    ? 13 : design.surfaces.separation == .rule ? 0 : 46)
-                    }
-                }
-            }
-        }
-    }
-}
-
-/// A settings-style row: a label, its current value, and somewhere to go.
-///
-/// Interaction stays outside this view so the same production presentation
-/// can be used for a button or for a fact that has nowhere deeper to open.
-public struct FieldRow: View {
-    @Environment(\.design) private var design
-    @Environment(\.dynamicTypeSize) private var typeSize
-    private let label: String
-    private let value: String?
-    private let mono: Bool
-    private let glyph: AmuxIcon?
-    private let chevron: Bool
-    private let tint: Color?
-    /// The provider whose mark leads the value, where the value names one.
-    private let mark: String?
-    /// Where a value too long for the row is cut: at its start for a path,
-    /// whose end says the most, and at its end for a title.
-    private let truncation: Text.TruncationMode
+/// Settings-style row: leading optional glyph, label, optional trailing value
+/// (with optional provider mark) and optional chevron. Stacks label over value
+/// at accessibility Dynamic Type sizes.
+public final class SettingsFieldRow: AmuxView {
+    private let iconView: AmuxIconView?
+    private let labelView: AmuxLabel
+    private let markView: ProviderMarkUIView?
+    private let valueLabel: AmuxLabel?
+    private let chevronView: AmuxIconView?
+    private let textStack: HStackView
 
     public init(
         label: String,
@@ -114,218 +48,340 @@ public struct FieldRow: View {
         mono: Bool = false,
         glyph: AmuxIcon? = nil,
         chevron: Bool = true,
-        tint: Color? = nil,
+        tint: UIColor? = nil,
         mark: String? = nil,
-        truncation: Text.TruncationMode = .head
+        truncation: NSLineBreakMode = .byTruncatingHead,
+        design: Design = .app
     ) {
-        self.label = label
-        self.value = value
-        self.mono = mono
-        self.glyph = glyph
-        self.chevron = chevron
-        self.tint = tint
-        self.mark = mark
-        self.truncation = truncation
-    }
+        self.iconView = glyph.map { AmuxIconView($0, size: 18, tint: design.inkMuted.uiColor) }
+        self.labelView = AmuxLabel(label, role: .body, ink: design.ink, design: design)
+        if let tint { labelView.textColor = tint }
+        labelView.setContentCompressionResistancePriority(.required, for: .horizontal)
+        labelView.setContentHuggingPriority(.defaultHigh, for: .horizontal)
 
-    @ViewBuilder private var leadingMark: some View {
         if let mark, ProviderMarks.has(mark) {
-            ProviderMarkView(provider: mark, name: value ?? mark, size: 15, ink: design.inkMuted.color)
-                .accessibilityHidden(true)
+            let mv = ProviderMarkUIView(provider: mark, name: value ?? mark, size: 15, ink: design.inkMuted.uiColor, design: design)
+            mv.isAccessibilityElement = false
+            self.markView = mv
+        } else {
+            self.markView = nil
         }
-    }
 
-    public var body: some View {
-        HStack(spacing: 10) {
-            if let glyph {
-                Icon(glyph, size: 18)
-                    .foregroundStyle(design.inkMuted.color)
-                    .frame(width: 20)
-            }
-            // At an accessibility text size a label and its value side by
-            // side leave neither room: the value goes under the label and
-            // wraps whole rather than being cut to a few characters.
-            if typeSize.isAccessibilitySize {
-                VStack(alignment: .leading, spacing: 2) {
-                    labelText
-                    if let value {
-                        HStack(spacing: 6) {
-                            leadingMark
-                            Text(value)
-                                .designFont(mono ? .mono : .body, design)
-                                .foregroundStyle(design.inkMuted.color)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
+        if let value {
+            let vl = AmuxLabel(value, role: mono ? .mono : .body, ink: design.inkMuted, lines: 1, design: design)
+            vl.lineBreakMode = truncation
+            vl.textAlignment = .right
+            vl.setContentHuggingPriority(.defaultLow, for: .horizontal)
+            self.valueLabel = vl
+        } else {
+            self.valueLabel = nil
+        }
+
+        self.chevronView = chevron ? AmuxIconView(.chevronRight, size: 14, tint: design.inkFaint.uiColor) : nil
+
+        var middleViews: [UIView] = [labelView]
+        if let valueLabel {
+            if let markView {
+                let valueCluster = HStackView(spacing: 6, alignment: .center, arrangedSubviews: [markView, valueLabel])
+                middleViews.append(valueCluster)
             } else {
-                labelText
-                Spacer(minLength: 10)
-                if let value {
-                    HStack(spacing: 6) {
-                        leadingMark
-                        Text(value)
-                            .designFont(mono ? .mono : .body, design)
-                            .foregroundStyle(design.inkMuted.color)
-                            .lineLimit(1)
-                            .truncationMode(truncation)
-                    }
-                }
-            }
-            if chevron {
-                Icon(.chevronRight, size: 14)
-                    .foregroundStyle(design.inkFaint.color)
+                middleViews.append(valueLabel)
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 13)
-        .frame(minHeight: 44)
-        .contentShape(Rectangle())
+        self.textStack = HStackView(
+            spacing: 10,
+            alignment: .center,
+            flipsAtAccessibilitySizes: true,
+            accessibilityAlignment: .leading,
+            accessibilitySpacing: 2,
+            arrangedSubviews: middleViews
+        )
+
+        super.init(design: design)
+        translatesAutoresizingMaskIntoConstraints = false
+        constrainMinSize(height: 44)
+
+        var outerViews: [UIView] = []
+        if let iconView {
+            let slot = UIView()
+            slot.translatesAutoresizingMaskIntoConstraints = false
+            slot.constrainSize(width: 20)
+            slot.addSubview(iconView)
+            iconView.center(in: slot)
+            outerViews.append(slot)
+        }
+        outerViews.append(textStack)
+        if let chevronView {
+            outerViews.append(chevronView)
+        }
+        let outer = HStackView(
+            spacing: 10,
+            alignment: .center,
+            insets: UIEdgeInsets(top: 13, left: 14, bottom: 13, right: 14),
+            arrangedSubviews: outerViews
+        )
+        addPinnedSubview(outer)
+        updateValueWrapping()
     }
 
-    private var labelText: some View {
-        Text(label)
-            .designFont(.body, design)
-            .foregroundStyle(tint ?? design.ink.color)
-            .fixedSize(horizontal: false, vertical: true)
+    public override func applyAppearance() {
+        super.applyAppearance()
+        updateValueWrapping()
+    }
+
+    private func updateValueWrapping() {
+        let accessible = traitCollection.preferredContentSizeCategory.isAccessibilityCategory
+        valueLabel?.numberOfLines = accessible ? 0 : 1
+        valueLabel?.textAlignment = accessible ? .natural : .right
     }
 }
 
-/// A section header. Quiet, uppercase, and never coloured — a heading is
-/// structure, not attention.
-public struct SectionHead: View {
-    @Environment(\.design) private var design
-    private let title: String
-    private let trailing: String?
-
-    public init(title: String, trailing: String? = nil) {
-        self.title = title
-        self.trailing = trailing
-    }
-
-    public var body: some View {
-        HStack {
-            Text(title.uppercased())
-                .designFont(.sectionTitle, design)
-                .foregroundStyle(design.inkFaint.color)
-            Spacer()
-            if let trailing {
-                Text(trailing)
-                    .designFont(.caption, design)
-                    .foregroundStyle(design.inkFaint.color)
-            }
+/// Quiet uppercase section heading.
+public final class SectionHeadView: AmuxView {
+    public init(title: String, trailing: String? = nil, design: Design = .app) {
+        super.init(design: design)
+        translatesAutoresizingMaskIntoConstraints = false
+        let titleLabel = AmuxLabel(title.uppercased(), role: .sectionTitle, ink: design.inkFaint, design: design)
+        var views: [UIView] = [titleLabel, UIView()]
+        if let trailing {
+            views.append(AmuxLabel(trailing, role: .caption, ink: design.inkFaint, design: design))
         }
-        .padding(.leading, 2)
-        .accessibilityElement(children: .combine)
+        let row = HStackView(
+            spacing: 8,
+            alignment: .center,
+            insets: UIEdgeInsets(top: 0, left: 2, bottom: 0, right: 0),
+            arrangedSubviews: views
+        )
+        addPinnedSubview(row)
+        isAccessibilityElement = true
+        accessibilityTraits = [.header]
+        accessibilityLabel = [title, trailing].compactMap { $0 }.joined(separator: ", ")
     }
 }
 
-/// A button. Four weights, and the outline exists so a refusal can sit beside
-/// an approval at the same size without looking like the same offer.
-public struct ActionLabel: View {
-    @Environment(\.design) private var design
-    private let title: String
-    private let kind: Kind
-    private let fill: Bool
+/// Four-weight action button matching `ActionLabel.Kind`.
+public enum ActionKind: Sendable {
+    case primary, destructive, quiet, outline, plain
+}
 
-    /// `primary` is ink, not accent. Three waiting agents on one screen means
-    /// three primary buttons, and filling those with the accent floods a
-    /// screen whose whole rule is that colour means attention. `destructive`
-    /// is the one press that cannot be undone, in the colour of what a change
-    /// takes away.
-    public enum Kind: Sendable { case primary, destructive, quiet, outline, plain }
+/// Styled `AmuxButton` pill/filled button for primary, destructive, quiet,
+/// outline, and plain actions.
+public final class ActionButton: AmuxView {
+    public let button: AmuxButton
+    private let pill = UIView()
+    private let titleLabel: AmuxLabel
+    private var kind: ActionKind
 
-    public init(_ title: String, kind: Kind = .primary, fill: Bool = false) {
-        self.title = title
+    public init(
+        _ title: String,
+        kind: ActionKind = .primary,
+        fill: Bool = false,
+        identifier: String,
+        accessibilityLabel: String? = nil,
+        design: Design = .app,
+        action: @escaping @MainActor () -> Void = {}
+    ) {
         self.kind = kind
-        self.fill = fill
+        self.titleLabel = AmuxLabel(title, role: .bodyEmphasis, ink: design.ink, lines: 1, alignment: .center, design: design)
+        self.button = AmuxButton(
+            identifier: identifier,
+            label: accessibilityLabel ?? title,
+            style: .control,
+            design: design
+        )
+        super.init(design: design)
+        translatesAutoresizingMaskIntoConstraints = false
+
+        pill.translatesAutoresizingMaskIntoConstraints = false
+        pill.layer.cornerRadius = design.metrics.controlRadius
+        pill.layer.cornerCurve = .continuous
+        pill.constrainMinSize(height: 44)
+        pill.addPinnedSubview(titleLabel, insets: UIEdgeInsets(top: 11, left: 16, bottom: 11, right: 16))
+        if !fill {
+            setContentHuggingPriority(.required, for: .horizontal)
+        }
+        button.setContent(pill)
+        button.onTap = action
+        addPinnedSubview(button)
+        applyAppearance()
     }
 
-    public var body: some View {
-        Text(title)
-            .designFont(.bodyEmphasis, design)
-            .foregroundStyle(foreground)
-            .lineLimit(1)
-            .padding(.horizontal, 16)
-            .padding(.vertical, 11)
-            .frame(maxWidth: fill ? .infinity : nil, minHeight: 44)
-            .background {
-                let shape = RoundedRectangle(
-                    cornerRadius: design.metrics.controlRadius, style: .continuous)
-                switch kind {
-                case .primary: shape.fill(design.ink.color)
-                case .destructive: shape.fill(design.removed.color)
-                case .quiet: shape.fill(design.sunken.color)
-                case .outline: shape.strokeBorder(design.hairline.color, lineWidth: 1)
-                case .plain: shape.fill(.clear)
-                }
-            }
+    public func setTitle(_ title: String, accessibilityLabel: String? = nil) {
+        titleLabel.text = title
+        button.accessibilityLabel = accessibilityLabel ?? title
     }
 
-    private var foreground: Color {
+    public func setEnabled(_ enabled: Bool) {
+        button.isEnabled = enabled
+    }
+
+    public func setKind(_ kind: ActionKind) {
+        guard self.kind != kind else { return }
+        self.kind = kind
+        applyAppearance()
+    }
+
+    public override func applyAppearance() {
+        super.applyAppearance()
         switch kind {
-        case .primary: design.ground.color
-        case .destructive: Color.white
-        case .quiet, .outline: design.ink.color
-        case .plain: design.accent.color
+        case .primary:
+            titleLabel.textColor = design.ground.uiColor
+            pill.backgroundColor = design.ink.uiColor
+            pill.layer.borderWidth = 0
+        case .destructive:
+            titleLabel.textColor = .white
+            pill.backgroundColor = design.removed.uiColor
+            pill.layer.borderWidth = 0
+        case .quiet:
+            titleLabel.textColor = design.ink.uiColor
+            pill.backgroundColor = design.sunken.uiColor
+            pill.layer.borderWidth = 0
+        case .outline:
+            titleLabel.textColor = design.ink.uiColor
+            pill.backgroundColor = .clear
+            pill.layer.borderWidth = 1
+            pill.layer.borderColor = design.hairline.uiColor.resolvedColor(with: traitCollection).cgColor
+        case .plain:
+            titleLabel.textColor = design.accent.uiColor
+            pill.backgroundColor = .clear
+            pill.layer.borderWidth = 0
         }
     }
 }
 
-/// A screen's primary action on glass above the home indicator.
-///
-/// Kept separate from the full-height screen so scrolling content can run
-/// behind it and every flow gets the same reachable geometry.
-public struct BottomAction<Content: View>: View {
-    @Environment(\.design) private var design
-    private let content: Content
-
-    public init(@ViewBuilder content: () -> Content) {
-        self.content = content()
-    }
-
-    public var body: some View {
-        VStack(spacing: 0) { content }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 12)
-            .frosted(RoundedRectangle(
-                cornerRadius: design.metrics.floatRadius,
-                style: .continuous))
-            .padding(.horizontal, 12)
-            .padding(.bottom, 10)
+/// Pair of equal-width buttons that automatically stack vertically at
+/// accessibility Dynamic Type sizes.
+final class ButtonPairView: HStackView {
+    init(_ buttons: [UIView]) {
+        super.init(
+            spacing: 10,
+            alignment: .fill,
+            distribution: .fillEqually,
+            flipsAtAccessibilitySizes: true,
+            accessibilityAlignment: .fill,
+            accessibilitySpacing: 8,
+            arrangedSubviews: buttons
+        )
     }
 }
 
-/// Supporting prose, one step down from the thing it explains.
-public struct Explain: View {
-    @Environment(\.design) private var design
-    private let text: String
+/// Floating frosted container pinned at the bottom of a screen above the home
+/// indicator.
+public final class BottomActionView: AmuxView {
+    public let frosted: FrostedView
+    public let stack = VStackView(spacing: 8)
 
-    public init(_ text: String) {
-        self.text = text
+    public init(design: Design = .app) {
+        self.frosted = FrostedView(finish: .panel, cornerRadius: design.metrics.floatRadius, design: design)
+        super.init(design: design)
+        translatesAutoresizingMaskIntoConstraints = false
+        frosted.contentView.addPinnedSubview(stack, insets: UIEdgeInsets(top: 12, left: 14, bottom: 12, right: 14))
+        addPinnedSubview(frosted, insets: UIEdgeInsets(top: 0, left: 12, bottom: 10, right: 12))
+    }
+}
+
+/// Supporting prose label, rendering backtick-delimited commands in mono.
+public final class ExplainLabel: AmuxView {
+    private let label = UILabel()
+    private var rawText: String
+
+    public init(_ text: String, design: Design = .app) {
+        self.rawText = text
+        super.init(design: design)
+        translatesAutoresizingMaskIntoConstraints = false
+        label.translatesAutoresizingMaskIntoConstraints = false
+        label.numberOfLines = 0
+        addPinnedSubview(label)
+        refresh()
     }
 
-    public var body: some View {
-        // An agent's own words name its commands between backticks.
-        Text(ChatWords.withCode(text))
-            .designFont(.detail, design)
-            .foregroundStyle(design.inkMuted.color)
-            .fixedSize(horizontal: false, vertical: true)
+    public var text: String {
+        get { rawText }
+        set {
+            guard newValue != rawText else { return }
+            rawText = newValue
+            refresh()
+        }
+    }
+
+    public override func applyAppearance() {
+        super.applyAppearance()
+        refresh()
+    }
+
+    private func refresh() {
+        label.attributedText = design.withCodeAttributed(rawText, role: .detail, traits: traitCollection)
+        accessibilityLabel = rawText
+    }
+}
+
+/// Radio indicator (chosen or unchosen).
+final class RadioView: AmuxView {
+    var chosen: Bool {
+        didSet { if chosen != oldValue { applyAppearance() } }
+    }
+    private let outerLayer = CAShapeLayer()
+    private let innerLayer = CAShapeLayer()
+
+    init(chosen: Bool, design: Design = .app) {
+        self.chosen = chosen
+        super.init(design: design)
+        translatesAutoresizingMaskIntoConstraints = false
+        isAccessibilityElement = false
+        constrainSize(width: 18, height: 18)
+        layer.addSublayer(outerLayer)
+        layer.addSublayer(innerLayer)
+        applyAppearance()
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        outerLayer.frame = bounds
+        outerLayer.path = CGPath(ellipseIn: bounds.insetBy(dx: 1.5, dy: 1.5), transform: nil)
+        innerLayer.frame = bounds
+        innerLayer.path = CGPath(ellipseIn: bounds.insetBy(dx: 5.5, dy: 5.5), transform: nil)
+    }
+
+    override func applyAppearance() {
+        super.applyAppearance()
+        let mark = design.ink.uiColor.resolvedColor(with: traitCollection).cgColor
+        let hairline = design.hairline.uiColor.resolvedColor(with: traitCollection).cgColor
+        outerLayer.fillColor = nil
+        outerLayer.strokeColor = chosen ? mark : hairline
+        outerLayer.lineWidth = chosen ? 2 : 1
+        innerLayer.fillColor = chosen ? mark : nil
+    }
+}
+
+/// Working indicator paired with a status message (replaces `WaitingLine` and
+/// `SigningIn`).
+final class WaitingLineView: AmuxView {
+    private let mark: StateMarkView
+    private let label: AmuxLabel
+
+    init(title: String, role: Design.Role = .bodyEmphasis, design: Design = .app) {
+        self.mark = StateMarkView(state: .working, design: design)
+        self.label = AmuxLabel(title, role: role, ink: design.ink, design: design)
+        super.init(design: design)
+        translatesAutoresizingMaskIntoConstraints = false
+        constrainMinSize(height: 44)
+        let row = HStackView(spacing: 8, alignment: .center, arrangedSubviews: [mark, label])
+        addSubview(row)
+        row.center(in: self)
+        row.leadingAnchor.constraint(greaterThanOrEqualTo: leadingAnchor).isActive = true
+        row.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor).isActive = true
+        isAccessibilityElement = true
+        accessibilityLabel = title
+    }
+
+    func setTitle(_ title: String) {
+        label.text = title
+        accessibilityLabel = title
     }
 }
 
 /// How a key is written where a person has to read it.
-///
-/// A fingerprint is sixty-four hex characters and the only thing anybody does
-/// with one is compare it against the same key written somewhere else, so how
-/// it is set is the whole of whether that comparison is possible.
 public enum Fingerprint {
-    /// In fours.
-    ///
-    /// An unbroken run of sixty-four is where an eye loses its place; in fours
-    /// the comparison is short hops. The characters and their order are
-    /// untouched, so what is on screen is still the fingerprint.
     public static func grouped(_ fingerprint: String) -> String {
         stride(from: 0, to: fingerprint.count, by: 4).map { start in
             String(Array(fingerprint)[start..<min(start + 4, fingerprint.count)])
@@ -333,32 +389,316 @@ public enum Fingerprint {
     }
 }
 
-/// One choice of several, chosen or not, in ink: choosing is not something
-/// waiting on you, so it does not take the accent.
-struct Radio: View {
-    @Environment(\.design) private var design
-    let chosen: Bool
+/// Plain pill/icon bar button helper for navigation bars.
+@MainActor
+public func makeNavIconButton(
+    icon: AmuxIcon,
+    size: CGFloat = 22,
+    identifier: String,
+    label: String,
+    design: Design = .app,
+    action: @escaping @MainActor () -> Void
+) -> UIBarButtonItem {
+    let item = UIBarButtonItem(
+        image: icon.uiImage(size: size),
+        primaryAction: UIAction { _ in action() }
+    )
+    item.accessibilityIdentifier = identifier
+    item.accessibilityLabel = label
+    item.tintColor = design.ink.uiColor
+    return item
+}
 
-    var body: some View {
-        let mark = design.ink.color
-        return ZStack {
-            Circle()
-                .strokeBorder(
-                    chosen ? mark : design.hairline.color, lineWidth: chosen ? 2 : 1)
-                .frame(width: 15, height: 15)
-            if chosen {
-                Circle().fill(mark).frame(width: 7, height: 7)
-            }
+/// A repository's tile: the first and last letter of its name in white on
+/// its colour, or a folder/agent icon when outside a repository.
+public final class RepositoryTileUIView: AmuxView {
+    private let label = UILabel()
+    private let iconView: AmuxIconView
+    private var tileSize: CGFloat
+
+    public init(
+        repository: Repository?,
+        native: Bool = false,
+        size: CGFloat = 16,
+        design: Design = .app
+    ) {
+        self.tileSize = size
+        self.iconView = AmuxIconView(native ? .agent : .folder, size: (size * 0.5) * 1.3, fixed: true, tint: design.inkMuted.uiColor)
+        super.init(design: design)
+        translatesAutoresizingMaskIntoConstraints = false
+        isAccessibilityElement = false
+        layer.cornerRadius = size * 0.25
+        layer.cornerCurve = .continuous
+        clipsToBounds = true
+        constrainSize(width: size, height: size)
+
+        label.translatesAutoresizingMaskIntoConstraints = false
+        label.textAlignment = .center
+        label.textColor = .white
+        let fontSize = max(7, size * 0.5)
+        let desc = UIFont.systemFont(ofSize: fontSize, weight: .bold).fontDescriptor.withDesign(.rounded)
+        label.font = desc.map { UIFont(descriptor: $0, size: fontSize) } ?? .systemFont(ofSize: fontSize, weight: .bold)
+        addPinnedSubview(label)
+        addSubview(iconView)
+        iconView.center(in: self)
+
+        update(repository: repository, native: native)
+    }
+
+    public func update(repository: Repository?, native: Bool = false) {
+        if let repository {
+            label.isHidden = false
+            iconView.isHidden = true
+            label.attributedText = NSAttributedString(
+                string: repository.mark.uppercased(),
+                attributes: [.kern: -0.2, .font: label.font as Any, .foregroundColor: UIColor.white]
+            )
+            backgroundColor = ProviderMarkUIView.uiColor(repository.colour)
+        } else {
+            label.isHidden = true
+            iconView.isHidden = false
+            iconView.icon = native ? .agent : .folder
+            backgroundColor = design.sunken.uiColor
         }
-        .frame(width: 18, height: 18)
     }
 }
 
-extension View {
-    /// A Toggle as one named switch to VoiceOver. On iOS 26 the UIKit switch a
-    /// Toggle draws is an accessibility element of its own, with no name,
-    /// beside the Toggle's named one; this stands a single switch in for both.
-    func oneSwitch(_ label: String, isOn: Binding<Bool>) -> some View {
-        accessibilityRepresentation { Toggle(label, isOn: isOn) }
+/// Account monogram / profile picture circle.
+public final class InitialsDiscView: AmuxView {
+    private let initialsLabel = UILabel()
+    private let imageView = UIImageView()
+    private var loadedURL: URL?
+    private var loadTask: Task<Void, Never>?
+
+    public init(
+        name: String,
+        pictureURL: URL?,
+        signedIn: Bool,
+        filled: Bool,
+        size: CGFloat = 30,
+        design: Design = .app
+    ) {
+        super.init(design: design)
+        translatesAutoresizingMaskIntoConstraints = false
+        isAccessibilityElement = false
+        layer.cornerRadius = size / 2
+        clipsToBounds = true
+        constrainSize(width: size, height: size)
+
+        initialsLabel.translatesAutoresizingMaskIntoConstraints = false
+        initialsLabel.textAlignment = .center
+        initialsLabel.font = .systemFont(ofSize: size * 0.36, weight: .semibold)
+        addPinnedSubview(initialsLabel)
+
+        imageView.translatesAutoresizingMaskIntoConstraints = false
+        imageView.contentMode = .scaleAspectFill
+        imageView.clipsToBounds = true
+        addPinnedSubview(imageView)
+
+        update(name: name, pictureURL: pictureURL, signedIn: signedIn, filled: filled)
+    }
+
+    public func update(name: String, pictureURL: URL?, signedIn: Bool, filled: Bool) {
+        initialsLabel.text = Self.initials(of: name)
+        initialsLabel.textColor = filled ? design.onAccent.uiColor : design.inkMuted.uiColor
+        backgroundColor = filled ? design.accent.uiColor : design.sunken.uiColor
+        alpha = signedIn ? 1 : 0.5
+        if pictureURL != loadedURL {
+            loadTask?.cancel()
+            loadedURL = pictureURL
+            imageView.image = nil
+            if let url = pictureURL {
+                loadTask = Task { [weak self] in
+                    guard let (data, _) = try? await URLSession.shared.data(from: url),
+                          !Task.isCancelled,
+                          let image = UIImage(data: data)
+                    else { return }
+                    self?.imageView.image = image
+                }
+            }
+        }
+    }
+
+    public static func initials(of name: String) -> String {
+        let words = name.split(separator: " ").prefix(2)
+        guard let first = words.first else { return "?" }
+        let letters = words.count > 1
+            ? words.compactMap(\.first).map(String.init).joined()
+            : String(first.prefix(2))
+        return letters.uppercased()
+    }
+}
+
+/// Something a list asks of the person, above its rows.
+struct CalloutItem: Identifiable {
+    let id: String
+    let glyph: AmuxIcon
+    let title: String
+    let detail: String?
+    let button: String?
+    let identifier: String?
+    let working: Bool
+    let action: @MainActor () -> Void
+    let dismiss: (@MainActor () -> Void)?
+
+    init(
+        id: String,
+        glyph: AmuxIcon,
+        title: String,
+        detail: String? = nil,
+        button: String? = nil,
+        identifier: String? = nil,
+        working: Bool = false,
+        dismiss: (@MainActor () -> Void)? = nil,
+        action: @escaping @MainActor () -> Void
+    ) {
+        self.id = id
+        self.glyph = glyph
+        self.title = title
+        self.detail = detail
+        self.button = button
+        self.identifier = identifier
+        self.working = working
+        self.dismiss = dismiss
+        self.action = action
+    }
+}
+
+/// Horizontal strip (or single full-width card) of callouts above a list.
+final class CalloutStripView: AmuxView {
+    private let scrollView = UIScrollView()
+    private let stack = HStackView(spacing: Space.s, alignment: .fill)
+    private var cardWidthConstraints: [NSLayoutConstraint] = []
+
+    override init(design: Design = .app, frame: CGRect = .zero) {
+        super.init(design: design, frame: frame)
+        translatesAutoresizingMaskIntoConstraints = false
+        scrollView.translatesAutoresizingMaskIntoConstraints = false
+        scrollView.showsHorizontalScrollIndicator = false
+        scrollView.alwaysBounceVertical = false
+        scrollView.clipsToBounds = false
+        addPinnedSubview(scrollView)
+        scrollView.addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.topAnchor.constraint(equalTo: scrollView.contentLayoutGuide.topAnchor),
+            stack.bottomAnchor.constraint(equalTo: scrollView.contentLayoutGuide.bottomAnchor),
+            stack.leadingAnchor.constraint(equalTo: scrollView.contentLayoutGuide.leadingAnchor, constant: Space.margin),
+            stack.trailingAnchor.constraint(equalTo: scrollView.contentLayoutGuide.trailingAnchor, constant: -Space.margin),
+            stack.heightAnchor.constraint(equalTo: scrollView.frameLayoutGuide.heightAnchor),
+        ])
+    }
+
+    func update(callouts: [CalloutItem]) {
+        for view in stack.arrangedSubviews {
+            stack.removeArrangedSubview(view)
+            view.removeFromSuperview()
+        }
+        cardWidthConstraints = []
+        let single = callouts.count == 1
+        scrollView.isScrollEnabled = !single
+        for callout in callouts {
+            let card = makeCard(callout)
+            stack.addArrangedSubview(card)
+            let width = card.widthAnchor.constraint(
+                equalTo: scrollView.frameLayoutGuide.widthAnchor,
+                multiplier: single ? 1.0 : 0.86,
+                constant: single ? -(Space.margin * 2) : -(Space.margin * 2 * 0.86)
+            )
+            width.isActive = true
+            cardWidthConstraints.append(width)
+        }
+    }
+
+    private func makeCard(_ callout: CalloutItem) -> UIView {
+        let surface = SurfaceView(always: true, design: design)
+        let titleLabel = AmuxLabel(callout.title, role: .bodyEmphasis, ink: design.ink, design: design)
+        var textViews: [UIView] = [titleLabel]
+        if let detail = callout.detail {
+            textViews.append(AmuxLabel(detail, role: .caption, ink: design.inkMuted, design: design))
+        }
+        let words = VStackView(spacing: 3, arrangedSubviews: textViews)
+
+        let leading: UIView
+        if callout.working {
+            leading = StateMarkView(state: .working, design: design)
+        } else {
+            leading = AmuxIconView(callout.glyph, size: 18, fixed: true, tint: design.inkMuted.uiColor)
+        }
+
+        var topRowViews: [UIView] = [leading, words]
+        if let dismiss = callout.dismiss {
+            let xIcon = AmuxIconView(.x, size: 14, fixed: true, tint: design.inkFaint.uiColor)
+            let dismissBtn = AmuxButton(
+                identifier: callout.identifier.map { "\($0).dismiss" } ?? "\(callout.id).dismiss",
+                label: String(localized: "Dismiss"),
+                style: .control,
+                design: design,
+                content: xIcon
+            )
+            dismissBtn.constrainSize(width: 28, height: 28)
+            dismissBtn.onTap = dismiss
+            topRowViews.append(dismissBtn)
+        }
+        let topRow = HStackView(spacing: 10, alignment: .top, arrangedSubviews: topRowViews)
+
+        if let buttonTitle = callout.button {
+            let btn = ActionButton(
+                buttonTitle,
+                kind: .primary,
+                fill: true,
+                identifier: callout.identifier.map { "\($0).buy" } ?? "\(callout.id).action",
+                accessibilityLabel: buttonTitle,
+                design: design,
+                action: callout.action
+            )
+            btn.setEnabled(!callout.working)
+            let inner = VStackView(
+                spacing: 12,
+                insets: UIEdgeInsets(top: 14, left: 14, bottom: 14, right: 14),
+                arrangedSubviews: [topRow, btn]
+            )
+            surface.contentView.addPinnedSubview(inner)
+            if let id = callout.identifier {
+                surface.accessibilityIdentifier = id
+                surface.accessibilityLabel = callout.title
+                surface.accessibilityValue = callout.detail
+            }
+            return surface
+        } else {
+            let inner = VStackView(
+                spacing: 0,
+                insets: UIEdgeInsets(top: 14, left: 14, bottom: 14, right: 14),
+                arrangedSubviews: [topRow]
+            )
+            if callout.dismiss != nil {
+                surface.contentView.addPinnedSubview(inner)
+                let tapBtn = AmuxButton(
+                    identifier: callout.identifier ?? callout.id,
+                    label: [callout.title, callout.detail].compactMap { $0 }.joined(separator: ", "),
+                    style: .row(cornerRadius: design.metrics.cardRadius),
+                    design: design
+                )
+                tapBtn.isEnabled = !callout.working
+                tapBtn.onTap = callout.action
+                tapBtn.accessibilityValue = callout.detail
+                // Place button behind the dismiss button so dismiss stays independently tappable.
+                surface.contentView.insertSubview(tapBtn, belowSubview: inner)
+                tapBtn.pin(to: surface.contentView)
+                return surface
+            } else {
+                let wholeButton = AmuxButton(
+                    identifier: callout.identifier ?? callout.id,
+                    label: [callout.title, callout.detail].compactMap { $0 }.joined(separator: ", "),
+                    style: .row(cornerRadius: design.metrics.cardRadius),
+                    design: design,
+                    content: inner
+                )
+                wholeButton.isEnabled = !callout.working
+                wholeButton.onTap = callout.action
+                wholeButton.accessibilityValue = callout.detail
+                surface.contentView.addPinnedSubview(wholeButton)
+                return surface
+            }
+        }
     }
 }

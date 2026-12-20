@@ -2,7 +2,7 @@ import AmuxAppCore
 import AmuxValues
 import AmuxWords
 import AppKit
-import SwiftUI
+import Observation
 
 /// Which file the page is at. Observed by the list of files alone, so the
 /// page scrolling past a head redraws nothing but the list.
@@ -104,83 +104,149 @@ final class Paced {
 /// finds names, definitions and changed lines. The file being read is lit
 /// and lists its definitions; the others do by their arrow. Pressing one
 /// asks the core to go there.
-struct ReviewMapPane: View {
-    let chat: ChatId
-    let files: [ReviewMapFile]
-    let page: ReviewPageView
-    let following: FollowedFile
-    @Binding var outlined: [String: Bool]
-    var ground = Palette.nsContent
-    /// Something in the list was gone to.
-    var went: @MainActor () -> Void = {}
-    @Environment(\.desk) private var desk
-    @State private var cursor: String?
-
+final class ReviewMapPaneView: MacView {
     static let column: CGFloat = 296
+
+    private let chat: ChatId
+    private var files: [ReviewMapFile]
+    private var page: ReviewPageView
+    private let following: FollowedFile
+    private let getOutlined: () -> [String: Bool]
+    private let setOutlined: (String, Bool) -> Void
+    private var ground: NSColor
+    private let desk: DeskDoing
+    private var went: @MainActor () -> Void
+
+    private var cursor: String?
+    private var lastSearchText = ""
+
+    private let findField: CoreFindFieldView
+    private let listView = DrawnListView()
+
+    init(
+        chat: ChatId,
+        files: [ReviewMapFile],
+        page: ReviewPageView,
+        following: FollowedFile,
+        getOutlined: @escaping () -> [String: Bool],
+        setOutlined: @escaping (String, Bool) -> Void,
+        ground: NSColor = Palette.nsContent,
+        desk: DeskDoing,
+        went: @escaping @MainActor () -> Void = {}
+    ) {
+        self.chat = chat
+        self.files = files
+        self.page = page
+        self.following = following
+        self.getOutlined = getOutlined
+        self.setOutlined = setOutlined
+        self.ground = ground
+        self.desk = desk
+        self.went = went
+        self.lastSearchText = page.search.words.text
+
+        self.findField = CoreFindFieldView(
+            field: .reviewSearch(chat),
+            given: page.search,
+            prompt: ChatWords.reviewSearch,
+            hint: "⌘F",
+            desk: desk
+        )
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+
+        findField.onMove = { [weak self] step in
+            guard let self else { return }
+            let found = self.searching ? self.page.found : nil
+            self.cursor = self.rows(found).rows.step(from: self.cursor, by: step)
+            self.refreshList()
+        }
+        findField.onEnter = { [weak self] _ in
+            guard let self else { return }
+            let found = self.searching ? self.page.found : nil
+            let currentRows = self.rows(found).rows
+            let row = currentRows.first { $0.id == self.cursor }
+                ?? (found == nil ? nil : currentRows.first(where: \.stops))
+            if let row { self.press(row) }
+        }
+        findField.onEscape = { [weak self] in
+            guard let self else { return }
+            self.desk.act(
+                fieldTyped(
+                    field: .reviewSearch(self.chat),
+                    words: AmuxAppCore.Words(text: "", files: []),
+                    rev: self.page.search.rev
+                )
+            )
+        }
+
+        let fieldHolder = NSView()
+        fieldHolder.translatesAutoresizingMaskIntoConstraints = false
+        fieldHolder.setContentHuggingPriority(.required, for: .vertical)
+        fieldHolder.addPinnedSubview(findField, inset: 8)
+
+        listView.setContentHuggingPriority(.defaultLow, for: .vertical)
+        let stack = MacFillVStackView(spacing: 0, arrangedSubviews: [fieldHolder, listView])
+        addPinnedSubview(stack)
+
+        setNeedsUpdateProperties()
+        updatePropertiesIfNeeded()
+    }
+
+    func update(files: [ReviewMapFile], page: ReviewPageView, ground: NSColor, went: (@MainActor () -> Void)? = nil) {
+        self.files = files
+        self.page = page
+        self.ground = ground
+        if let went { self.went = went }
+        if page.search.words.text != lastSearchText {
+            lastSearchText = page.search.words.text
+            cursor = nil
+        }
+        findField.update(given: page.search)
+        setNeedsUpdateProperties()
+        updatePropertiesIfNeeded()
+    }
+
+    override func updateProperties() {
+        super.updateProperties()
+        refreshList()
+    }
 
     private var searching: Bool { !page.search.words.text.trimmingCharacters(in: .whitespaces).isEmpty }
 
-    var body: some View {
+    private func refreshList() {
         let found = searching ? page.found : nil
-        VStack(spacing: 0) {
-            CoreFindField(
-                field: .reviewSearch(chat), given: page.search, prompt: ChatWords.reviewSearch, hint: "⌘F",
-                move: { cursor = rows(found).rows.step(from: cursor, by: $0) },
-                enter: { _ in
-                    let rows = rows(found).rows
-                    let row = rows.first { $0.id == cursor } ?? (found == nil ? nil : rows.first(where: \.stops))
-                    if let row { press(row) }
-                },
-                escape: { desk.act(fieldTyped(field: .reviewSearch(chat), words: AmuxAppCore.Words(text: "", files: []), rev: page.search.rev)) }
-            )
-            .padding(8)
-            Listed(pane: self, found: found, cursor: cursor)
-        }
-        .onChange(of: page.search.words.text) { cursor = nil }
-    }
+        let baseRows = rows(found).rows
+        let follows = found == nil
+        let currentFile = following.current
+        let currentDefinition = following.definition
 
-    /// The rows, which change as files open: a view of its own, so the field
-    /// over them is not made again with them.
-    private struct Listed: View {
-        let pane: ReviewMapPane
-        let found: ReviewFound?
-        let cursor: String?
-
-        var body: some View {
-            Lit(pane: pane, rows: pane.rows(found).rows, follows: found == nil, cursor: cursor)
-        }
-    }
-
-    /// The rows with the file and the definition being read marked, which
-    /// follow the page as it scrolls: marking one makes none of them again.
-    private struct Lit: View {
-        let pane: ReviewMapPane
-        let rows: [DrawnRow]
-        let follows: Bool
-        let cursor: String?
-
-        var body: some View {
-            DrawnList(
-                rows: marked, lit: follows ? pane.following.current : nil, cursor: cursor,
-                ground: pane.ground, label: "Changed files",
-                actions: DrawnListActions(
-                    press: { row, _ in pane.press(row) },
-                    twist: { row in pane.outlined[pane.path(row)] = row.open != true }))
-        }
-
-        private var marked: [DrawnRow] {
-            let following = pane.following
-            guard follows, let file = following.current, !following.definition.isEmpty,
-                let at = rows.firstIndex(where: { $0.id == file }), rows[at].open == true
-            else { return rows }
-            let said = ReviewMapPane.said(following.definition)
-            var rows = rows
-            for index in rows[(at + 1)...].indices {
-                guard rows[index].shape == .definition else { break }
-                if rows[index].said == said { rows[index].strong = true }
+        var marked = baseRows
+        if follows, let file = currentFile, !currentDefinition.isEmpty,
+            let at = marked.firstIndex(where: { $0.id == file }), marked[at].open == true
+        {
+            let said = Self.said(currentDefinition)
+            for index in marked[(at + 1)...].indices {
+                guard marked[index].shape == .definition else { break }
+                if marked[index].said == said { marked[index].strong = true }
             }
-            return rows
         }
+
+        listView.show(
+            marked,
+            lit: follows ? currentFile : nil,
+            cursor: cursor,
+            ground: ground,
+            label: "Changed files",
+            actions: DrawnListActions(
+                press: { [weak self] row, _ in self?.press(row) },
+                twist: { [weak self] row in
+                    guard let self else { return }
+                    self.setOutlined(self.path(row), row.open != true)
+                    self.refreshList()
+                }
+            )
+        )
     }
 
     /// What a definition's row says: every one it is in, and itself.
@@ -192,7 +258,7 @@ struct ReviewMapPane: View {
     }
 
     /// How tall the list is with nothing searched for.
-    var height: CGFloat { DrawnList.height(listed.rows) + 46 }
+    var height: CGFloat { DrawnListView.height(listed.rows) + 46 }
 
     private func path(_ row: DrawnRow) -> String { String(row.id.dropFirst(2)) }
 
@@ -204,6 +270,8 @@ struct ReviewMapPane: View {
     }
 
     private var listed: (rows: [DrawnRow], goes: [String: (path: String, row: String?)]) {
+        let outlined = getOutlined()
+        let openedFile = following.opened
         var rows: [DrawnRow] = []
         var goes: [String: (path: String, row: String?)] = [:]
         var folder = ""
@@ -214,7 +282,7 @@ struct ReviewMapPane: View {
                 folder = here
                 if !here.isEmpty { rows.append(.heading(here, id: "d/\(here)/\(here.count)")) }
             }
-            let open = file.outline.isEmpty ? nil : outlined[file.path] ?? ("f/\(file.path)" == following.opened)
+            let open = file.outline.isEmpty ? nil : outlined[file.path] ?? ("f/\(file.path)" == openedFile)
             var row = DrawnRow(
                 id: "f/\(file.path)", open: open,
                 name: [FoundRun(text: (file.path as NSString).lastPathComponent, lit: false)],

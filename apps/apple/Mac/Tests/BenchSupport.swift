@@ -1,5 +1,4 @@
 import AppKit
-import SwiftUI
 import XCTest
 
 /// The main thread's run loop, watched: each pass from waking to waiting
@@ -114,11 +113,10 @@ final class Stage {
     let window: NSWindow
     let host: NSView
 
-    init(_ view: some View, size: CGSize = CGSize(width: 900, height: 640)) {
-        let host = NSHostingView(
-            rootView: view
-                .frame(width: size.width, height: size.height)
-                .background(Color(nsColor: .windowBackgroundColor)))
+    init(_ view: NSView, size: CGSize = CGSize(width: 900, height: 640)) {
+        let host = view
+        host.translatesAutoresizingMaskIntoConstraints = true
+        host.autoresizingMask = [.width, .height]
         host.frame = CGRect(origin: .zero, size: size)
         window = OffDisplayWindow(contentRect: host.frame, styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false

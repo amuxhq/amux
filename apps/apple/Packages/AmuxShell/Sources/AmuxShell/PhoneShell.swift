@@ -5,41 +5,126 @@ import AmuxMirror
 import AmuxValues
 import AmuxWords
 import PhotosUI
-import SwiftUI
-import UniformTypeIdentifiers
 import UIKit
+import UniformTypeIdentifiers
 
-/// The iPhone app's shell, driven solely by `PhoneMirror` from `app-phone`:
-/// two tabs (`Agents`, `Devices`) under a UIKit `CoreStack`, sheets for
-/// New Agent / Settings / Accounts / Pairing, and global alerts/overlays.
-public struct PhoneShell: View {
-    @Environment(\.design) private var design
-    @Environment(\.colorScheme) private var scheme
-    @Environment(\.phone) private var phone
+/// The iPhone app's native UIKit shell, driven solely by `PhoneMirror` from
+/// `app-phone`: a root `UINavigationController` over a two-tab
+/// `UITabBarController` (`Agents`, `Devices`), native modal sheets for New
+/// Agent / Settings / Accounts / Pairing / Sign-In Offer, and global
+/// alerts/overlays.
+@MainActor
+public final class PhoneShellController: AmuxViewController,
+    UINavigationControllerDelegate,
+    UIAdaptivePresentationControllerDelegate
+{
     private let mirror: PhoneMirror
+    private let phone: PhoneDoing
 
-    public init(mirror: PhoneMirror) {
-        Design.app.dressNavigationBars()
+    private let outerNav: UINavigationController
+    private let tabsController: PhoneTabsController
+    private var stackControllers: [UInt64: UIViewController] = [:]
+    private var stackIDs: [UInt64] = []
+    private var reconcilingStack = false
+
+    // Overlays above outerNav
+    private let notMadeContainer = FrostedView(
+        finish: .panel, cornerRadius: Design.app.metrics.floatRadius, design: .app)
+    private let notMadeTitle = AmuxLabel(
+        String(localized: "Couldn’t start agent"), role: .bodyEmphasis, ink: Design.app.ink, design: .app)
+    private let notMadeDetail = AmuxLabel(
+        "", role: .caption, ink: Design.app.inkMuted, lines: 2, design: .app)
+    private var notMadeOpenButton: AmuxButton!
+    private let deleteAccountOverlay: DeleteAccountOverlayView
+    private let reportOverlay: ReportOverlayView
+
+    // Modal sheet tracking
+    private enum PresentedSheetKind: Equatable {
+        case coreSheet(UInt64)
+        case pairing
+        case signInOffer
+    }
+    private var presentedSheetKind: PresentedSheetKind?
+    private weak var presentedSheetNav: UINavigationController?
+    private weak var signInOfferController: SignInOfferController?
+
+    // Global alerts & coordinators
+    private let agentQuestionCoordinator = AgentQuestionCoordinator()
+    private let signInAlertCoordinator = SignInAlertCoordinator()
+    private weak var goneAlert: UIAlertController?
+    private var lastGoneKey: String?
+    private weak var crashesAlert: UIAlertController?
+    private var lastCrashesKey: String?
+    private var lastOpenPageIds: Set<PhonePageWebs.PageId> = []
+
+    public init(mirror: PhoneMirror, phone: PhoneDoing, design: Design = .app) {
+        design.dressNavigationBars()
         self.mirror = mirror
+        self.phone = phone
+        self.tabsController = PhoneTabsController(mirror: mirror, phone: phone, design: design)
+        self.outerNav = UINavigationController(rootViewController: tabsController)
+        self.deleteAccountOverlay = DeleteAccountOverlayView(phone: phone, design: design)
+        self.reportOverlay = ReportOverlayView(phone: phone, design: design)
+        super.init(design: design)
     }
 
-    private var frame: Parts<PhoneFrame> { mirror.frame }
-    private var pages: Parts<Pages> { mirror.shared.pages }
+    public override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = design.ground.uiColor
+        view.tintColor = design.accent.uiColor
 
-    public var body: some View {
-        let tab = frame.tab
-        let pathBinding = Binding<[StackPage]>(
-            get: { frame.stack },
-            set: { next in
-                let current = frame.stack
-                if next.count < current.count {
-                    for dropped in current.dropFirst(next.count).reversed() {
-                        phone.send(.leave(dropped.id))
-                    }
-                }
-            }
+        outerNav.delegate = self
+        outerNav.setNavigationBarHidden(true, animated: false)
+        addChild(outerNav)
+        outerNav.view.translatesAutoresizingMaskIntoConstraints = false
+        view.addPinnedSubview(outerNav.view)
+        outerNav.didMove(toParent: self)
+
+        setupNotMadeBanner()
+        view.addPinnedSubview(deleteAccountOverlay)
+        view.addPinnedSubview(reportOverlay)
+
+        setNeedsUpdateProperties()
+    }
+
+    private func setupNotMadeBanner() {
+        notMadeContainer.translatesAutoresizingMaskIntoConstraints = false
+        notMadeContainer.isHidden = true
+
+        let openLabel = AmuxLabel(String(localized: "Open"), role: .caption, ink: design.accent, lines: 1, design: design)
+        notMadeOpenButton = AmuxButton(
+            identifier: "not-made.open",
+            label: String(localized: "Open"),
+            design: design,
+            content: openLabel
         )
+        notMadeOpenButton.onTap(owner: self) { vc in
+            vc.phone.press(vc.mirror.frame.offers.newAgent)
+        }
+        notMadeOpenButton.setContentHuggingPriority(.required, for: .horizontal)
 
+        let textStack = VStackView(spacing: 2, arrangedSubviews: [notMadeTitle, notMadeDetail])
+        let row = HStackView(spacing: Space.s, alignment: .center)
+        row.addArrangedSubview(textStack)
+        row.addArrangedSubview(notMadeOpenButton)
+        notMadeContainer.contentView.addPinnedSubview(row, inset: Space.m)
+
+        view.addSubview(notMadeContainer)
+        NSLayoutConstraint.activate([
+            notMadeContainer.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: Space.m),
+            notMadeContainer.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -Space.m),
+            notMadeContainer.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -Space.m),
+        ])
+    }
+
+    public override func updateProperties() {
+        super.updateProperties()
+
+        let frame = mirror.frame
+        let pages = mirror.shared.pages
+        let tab = frame.tab
+
+        // 1. Shell status report for journeys & tests.
         let shellValue: String = if let sheet = frame.sheet {
             switch sheet.kind {
             case .settings, .accounts: "you"
@@ -48,54 +133,394 @@ public struct PhoneShell: View {
         } else {
             tab == .agents ? "agents" : "hosts"
         }
-        let topHasSheet = frame.sheet != nil || pages.devices?.pairing != nil
-        mainContent(pathBinding: pathBinding, tab: tab)
-            .agentQuestion(pages.agents)
-            .signInQuestions(
-                pages.account?.end,
-                shown: !topHasSheet && frame.gone == nil && pages.crashes == nil
-            )
-            .modifier(PhoneSheets(mirror: mirror, sheetView: sheetView))
-            .modifier(PhoneAlerts(mirror: mirror))
-            .onChange(of: openPageIds) { _, listed in
-                PhonePageWebs.shared.keep(listed)
-            }
-            .accessibilityElement(children: .contain)
-            .identified("shell", value: shellValue)
+        view.setAmuxReport("shell", value: shellValue)
+
+        // 2. Sync tabs & floating New Agent button.
+        tabsController.syncFromMirror()
+
+        // 3. Reconcile navigation stack (`frame.stack`).
+        reconcileStack(frame.stack)
+
+        // 4. Not-made banner.
+        if let notMade = frame.notMade {
+            let reason = notMadeReason(notMade.why)
+            notMadeDetail.text = reason
+            notMadeOpenButton.isHidden = frame.offers.newAgent.intent == nil
+            notMadeContainer.isHidden = false
+            notMadeContainer.setAmuxReport("not-made", value: reason)
+        } else {
+            notMadeContainer.isHidden = true
+            notMadeContainer.amuxReport = nil
+        }
+
+        // 5. Full-screen overlays.
+        deleteAccountOverlay.update(question: pages.accounts?.question)
+        reportOverlay.update(report: pages.report)
+
+        // 6. Keep WKWebView cache in sync with listed pages.
+        let listed = openPageIds()
+        if listed != lastOpenPageIds {
+            lastOpenPageIds = listed
+            PhonePageWebs.shared.keep(listed)
+        }
+
+        // 7. Reconcile modal sheets (core sheet, pairing sheet, sign-in offer sheet).
+        reconcileSheets(frame: frame, pages: pages)
+
+        // 8. Reconcile global alerts & coordinators.
+        reconcileGoneAlert(frame.gone)
+        reconcileCrashesAlert(pages.crashes, blockedByGone: frame.gone != nil)
+
+        let topPresenter: UIViewController = presentedSheetNav ?? outerNav
+        agentQuestionCoordinator.reconcile(
+            agents: pages.agents,
+            presenter: topPresenter,
+            phone: phone,
+            design: design
+        )
+        let hasSignInBlockingAlert = frame.gone != nil || pages.crashes != nil
+        let signInShown = !hasSignInBlockingAlert
+            && (frame.sheet == nil && pages.devices?.pairing == nil
+                ? true
+                : (frame.sheet != nil || pages.devices?.pairing != nil))
+        signInAlertCoordinator.reconcile(
+            end: pages.account?.end,
+            shown: signInShown,
+            presenter: topPresenter,
+            phone: phone
+        )
     }
 
-    private func mainContent(pathBinding: Binding<[StackPage]>, tab: AmuxAppCore.Tab) -> some View {
-        ZStack {
-            CoreStack(
-                place: tab,
-                title: Self.tabTitle(tab),
-                path: pathBinding,
-                root: PhoneTabs(mirror: mirror)
-            ) { item in
-                PhoneStackPage(mirror: mirror, item: item)
-            }
-            .ignoresSafeArea()
-            .surface()
+    // MARK: - Navigation Stack Reconciliation
 
-            if let notMade = frame.notMade {
-                VStack {
-                    Spacer()
-                    notMadeBanner(notMade)
-                        .padding(Space.m)
-                }
-            }
+    private func reconcileStack(_ stack: [StackPage]) {
+        let wantedIDs = stack.map(\.id)
+        // Only a change of pages sets the bar: while they stay, the page on
+        // top owns it (a folder hides it while searching).
+        guard wantedIDs != stackIDs else { return }
+        let shouldHideBar = stack.isEmpty
+        if outerNav.isNavigationBarHidden != shouldHideBar {
+            outerNav.setNavigationBarHidden(shouldHideBar, animated: false)
+        }
 
-            if let question = pages.accounts?.question {
-                DeleteAccountOverlay(question: question)
-            }
+        let oldIDs = stackIDs
+        stackIDs = wantedIDs
 
-            if let report = pages.report {
-                ReportScreen(report: report)
+        // Prune dropped controllers.
+        let wantedSet = Set(wantedIDs)
+        for key in Array(stackControllers.keys) where !wantedSet.contains(key) {
+            stackControllers.removeValue(forKey: key)
+        }
+
+        // Build target VC array reusing existing controllers by StackPage.id.
+        var targetVCs: [UIViewController] = [tabsController]
+        for item in stack {
+            let vc: UIViewController
+            if let existing = stackControllers[item.id] {
+                vc = existing
+            } else {
+                vc = makeStackController(for: item)
+                stackControllers[item.id] = vc
+            }
+            targetVCs.append(vc)
+        }
+
+        let animated = !AmuxEnvironment.current.motionDisabled
+            && view.window != nil
+            && !(oldIDs.isEmpty && wantedIDs.count > 1)
+
+        reconcilingStack = true
+        outerNav.setViewControllers(targetVCs, animated: animated)
+        reconcilingStack = false
+    }
+
+    public func navigationController(
+        _ navigationController: UINavigationController,
+        didShow viewController: UIViewController,
+        animated: Bool
+    ) {
+        guard navigationController === outerNav, !reconcilingStack else { return }
+        let liveCount = max(0, outerNav.viewControllers.count - 1)
+        if liveCount == 0 && !outerNav.isNavigationBarHidden {
+            outerNav.setNavigationBarHidden(true, animated: false)
+        }
+        if liveCount < stackIDs.count {
+            let dropped = Array(stackIDs.dropFirst(liveCount))
+            stackIDs = Array(stackIDs.prefix(liveCount))
+            for id in dropped {
+                stackControllers.removeValue(forKey: id)
+            }
+            for id in dropped.reversed() {
+                phone.send(.leave(id))
             }
         }
     }
 
-    private var openPageIds: Set<PhonePageWebs.PageId> {
+    private func makeStackController(for item: StackPage) -> UIViewController {
+        let leave: @MainActor () -> Void = { [weak self] in
+            self?.phone.send(.leave(item.id))
+        }
+        switch item.page {
+        case .chat(let chatId), .message(let chatId):
+            return CoreChatHostController(mirror: mirror, id: chatId, phone: phone, back: leave, design: design)
+        case .tool(let chatId, let tool):
+            return makeToolController(chatId: chatId, tool: tool, back: leave)
+        case .deviceFiles(let of, let tool):
+            return makeDeviceFilesController(of: of, tool: tool)
+        case .settled:
+            return AgentsHomeController(mirror: mirror, scope: .closed, phone: phone, design: design)
+        case .usage:
+            return CoreUsagePageController(mirror: mirror, phone: phone)
+        case .pro:
+            return PaywallController(mirror: mirror, phone: phone, close: leave, design: design)
+        case .newAgent:
+            return NewAgentController(mirror: mirror, phone: phone, close: leave, design: design)
+        case .settings:
+            return YouScreenController(mirror: mirror, phone: phone, close: leave, design: design)
+        }
+    }
+
+    private func makeToolController(
+        chatId: ChatId, tool: Tool, back: @escaping @MainActor () -> Void
+    ) -> UIViewController {
+        let chat = mirror.chat(chatId)
+        let device = chat?.parts.agent.card?.host ?? ""
+        let branch = chat?.parts.agent.card?.branch
+        let subject = FilesSubject(device: device, agent: true, branch: branch)
+        switch tool {
+        case .card:
+            return CoreChatHostController(mirror: mirror, id: chatId, phone: phone, back: back, design: design)
+        case .review:
+            return CoreReviewHostController(mirror: mirror, id: chatId, phone: phone, back: back, design: design)
+        case .files:
+            return CoreFolderPageController(mirror: mirror, of: .agent(chatId), asked: "", subject: subject, phone: phone)
+        case .folder(let path):
+            return CoreFolderPageController(mirror: mirror, of: .agent(chatId), asked: path, subject: subject, phone: phone)
+        case .file(let fileId):
+            return CoreFilePageController(mirror: mirror, of: .agent(chatId), fileId: fileId, subject: subject, phone: phone)
+        case .terminal(let viewId):
+            return CoreTerminalHostController(mirror: mirror, id: chatId, viewId: viewId, phone: phone, toChat: back, design: design)
+        case .page(let pageId):
+            return CorePageHostController(mirror: mirror, id: chatId, pageId: pageId, phone: phone, design: design)
+        }
+    }
+
+    private func makeDeviceFilesController(of: FilesOf, tool: Tool) -> UIViewController {
+        let deviceName: String = {
+            if case .device(_, let host) = of,
+               let row = mirror.shared.pages.devices?.rows.first(where: { $0.host == host }) {
+                return row.name
+            }
+            return ""
+        }()
+        let subject = FilesSubject(device: deviceName, agent: false)
+        switch tool {
+        case .files:
+            return CoreFolderPageController(mirror: mirror, of: of, asked: "", subject: subject, phone: phone)
+        case .folder(let path):
+            return CoreFolderPageController(mirror: mirror, of: of, asked: path, subject: subject, phone: phone)
+        case .file(let fileId):
+            return CoreFilePageController(mirror: mirror, of: of, fileId: fileId, subject: subject, phone: phone)
+        default:
+            return PagePlaceholderController(.waiting(String(localized: "Reading files")), identifier: "folder", design: design)
+        }
+    }
+
+    // MARK: - Modal Sheet Reconciliation
+
+    private func reconcileSheets(frame: Parts<PhoneFrame>, pages: Parts<Pages>) {
+        let wantedKind: PresentedSheetKind?
+        if let sheet = frame.sheet {
+            wantedKind = .coreSheet(sheet.id)
+        } else if pages.devices?.pairing != nil {
+            wantedKind = .pairing
+        } else if frame.offer, pages.account?.offer != nil {
+            wantedKind = .signInOffer
+        } else {
+            wantedKind = nil
+        }
+
+        if wantedKind == presentedSheetKind {
+            if case .signInOffer = wantedKind, let offer = pages.account?.offer {
+                signInOfferController?.update(offer: offer)
+            }
+            return
+        }
+
+        let animated = !AmuxEnvironment.current.motionDisabled && view.window != nil
+
+        // Dismiss existing sheet if changing or clearing.
+        if let existing = presentedSheetNav {
+            presentedSheetNav = nil
+            signInOfferController = nil
+            presentedSheetKind = nil
+            if !existing.isBeingDismissed {
+                existing.dismiss(animated: animated) { [weak self] in
+                    self?.setNeedsUpdateProperties()
+                }
+                return
+            }
+        }
+
+        guard let wantedKind, view.window != nil else {
+            presentedSheetKind = nil
+            return
+        }
+
+        // Wait if a system context menu or transient alert is still dismissing
+        // on outerNav, otherwise UIKit silently ignores present(_:animated:).
+        if outerNav.presentedViewController != nil {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
+                self?.setNeedsUpdateProperties()
+            }
+            return
+        }
+
+        let rootVC: UIViewController
+        var mediumDetent = false
+        var disableInteractiveDismiss = false
+
+        switch wantedKind {
+        case .coreSheet:
+            guard let sheet = frame.sheet else { return }
+            let dismiss: @MainActor () -> Void = { [weak self] in
+                guard let self, let current = self.mirror.frame.sheet else { return }
+                self.phone.press(current.putAway)
+            }
+            switch sheet.kind {
+            case .newAgent:
+                rootVC = NewAgentController(mirror: mirror, phone: phone, close: dismiss, design: design)
+            case .settings, .accounts:
+                rootVC = YouScreenController(mirror: mirror, phone: phone, close: dismiss, design: design)
+            }
+
+        case .pairing:
+            rootVC = PairScreenController(mirror: mirror, phone: phone, close: { [weak self] in
+                guard let self, let pairing = self.mirror.shared.pages.devices?.pairing else { return }
+                self.phone.press(pairing.putAway)
+            }, design: design)
+
+        case .signInOffer:
+            guard let offer = pages.account?.offer else { return }
+            let vc = SignInOfferController(offer: offer, phone: phone, design: design)
+            signInOfferController = vc
+            rootVC = vc
+            mediumDetent = true
+            disableInteractiveDismiss = true
+        }
+
+        let nav = UINavigationController(rootViewController: rootVC)
+        nav.view.tintColor = design.accent.uiColor
+        nav.presentationController?.delegate = self
+        nav.isModalInPresentation = disableInteractiveDismiss
+        if mediumDetent, let sheetPresentation = nav.sheetPresentationController {
+            sheetPresentation.detents = [.medium()]
+        }
+        presentedSheetKind = wantedKind
+        presentedSheetNav = nav
+        outerNav.present(nav, animated: animated)
+    }
+
+    public func presentationControllerDidDismiss(_ presentationController: UIPresentationController) {
+        let dismissed = presentedSheetKind
+        presentedSheetKind = nil
+        presentedSheetNav = nil
+        signInOfferController = nil
+        switch dismissed {
+        case .coreSheet:
+            if let sheet = mirror.frame.sheet { phone.press(sheet.putAway) }
+        case .pairing:
+            if let pairing = mirror.shared.pages.devices?.pairing { phone.press(pairing.putAway) }
+        case .signInOffer, nil:
+            break
+        }
+    }
+
+    // MARK: - Alerts
+
+    private func reconcileGoneAlert(_ gone: GoneAgent?) {
+        let key = gone.map { "\($0.name ?? ""):\($0.why)" }
+        if key == lastGoneKey { return }
+        lastGoneKey = key
+        if let existing = goneAlert, !existing.isBeingDismissed {
+            goneAlert = nil
+            existing.dismiss(animated: false)
+        }
+        guard let gone, view.window != nil else { return }
+        let title = (gone.name.flatMap { $0.isEmpty ? nil : $0 }) ?? String(localized: "Agent unavailable")
+        let message: String = switch gone.why {
+        case .deleted: String(localized: "This agent was deleted.")
+        case .unlinked: String(localized: "This device is no longer linked.")
+        }
+        let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: String(localized: "OK"), style: .default) { [weak self] _ in
+            self?.goneAlert = nil
+            self?.phone.press(gone.putAway)
+        })
+        goneAlert = alert
+        topPresenter().present(alert, animated: !AmuxEnvironment.current.motionDisabled)
+    }
+
+    private func reconcileCrashesAlert(_ crashes: CrashesView?, blockedByGone: Bool) {
+        let active = blockedByGone ? nil : crashes
+        let key = active.map { String(describing: $0) }
+        if key == lastCrashesKey { return }
+        lastCrashesKey = key
+        if let existing = crashesAlert, !existing.isBeingDismissed {
+            crashesAlert = nil
+            existing.dismiss(animated: false)
+        }
+        guard let active, view.window != nil else { return }
+        let message: String = switch active {
+        case .maySend:
+            String(localized: "Send a report so it can be fixed? It says where amux stopped, never your chats, code, or file names.")
+        case .notSent:
+            String(localized: "The crash report couldn’t be sent.")
+        }
+        let alert = UIAlertController(
+            title: String(localized: "amux quit unexpectedly"),
+            message: message,
+            preferredStyle: .alert
+        )
+        switch active {
+        case .maySend(_, let send, let alwaysSend, let dontSend):
+            alert.addAction(UIAlertAction(title: String(localized: "Send"), style: .default) { [weak self] _ in
+                self?.crashesAlert = nil
+                self?.phone.press(send)
+            })
+            alert.addAction(UIAlertAction(title: String(localized: "Always Send"), style: .default) { [weak self] _ in
+                self?.crashesAlert = nil
+                self?.phone.press(alwaysSend)
+            })
+            alert.addAction(UIAlertAction(title: String(localized: "Don’t Send"), style: .cancel) { [weak self] _ in
+                self?.crashesAlert = nil
+                self?.phone.press(dontSend)
+            })
+        case .notSent(_, let tryAgain, let dontSend):
+            alert.addAction(UIAlertAction(title: String(localized: "Try Again"), style: .default) { [weak self] _ in
+                self?.crashesAlert = nil
+                self?.phone.press(tryAgain)
+            })
+            alert.addAction(UIAlertAction(title: String(localized: "Don’t Send"), style: .cancel) { [weak self] _ in
+                self?.crashesAlert = nil
+                self?.phone.press(dontSend)
+            })
+        }
+        crashesAlert = alert
+        topPresenter().present(alert, animated: !AmuxEnvironment.current.motionDisabled)
+    }
+
+    private func topPresenter() -> UIViewController {
+        var top: UIViewController = presentedSheetNav ?? outerNav
+        while let next = top.presentedViewController, !next.isBeingDismissed {
+            top = next
+        }
+        return top
+    }
+
+    // MARK: - Helpers
+
+    private func openPageIds() -> Set<PhonePageWebs.PageId> {
         var result: Set<PhonePageWebs.PageId> = []
         for (chatId, chat) in mirror.shared.chats {
             for page in chat.parts.previews?.pages ?? [] {
@@ -103,68 +528,6 @@ public struct PhoneShell: View {
             }
         }
         return result
-    }
-
-    fileprivate static func tabTitle(_ tab: AmuxAppCore.Tab) -> String {
-        switch tab {
-        case .agents: String(localized: "Agents")
-        case .devices: String(localized: "Devices")
-        }
-    }
-
-    // MARK: - Sheets
-
-    @ViewBuilder
-    private func sheetView(_ sheet: SheetView) -> some View {
-        let dismiss: @MainActor () -> Void = { phone.press(sheet.putAway) }
-        switch sheet.kind {
-        case .newAgent:
-            if let page = pages.newAgent {
-                NewAgent(page: page, close: dismiss)
-            } else {
-                PagePlaceholder(.waiting(String(localized: "Starting agent")), identifier: "new-agent")
-            }
-        case .settings, .accounts:
-            if let accounts = pages.accounts {
-                YouScreen(
-                    accounts: accounts,
-                    offers: frame.offers,
-                    account: pages.account,
-                    settings: pages.settings,
-                    appearance: pages.appearance,
-                    notifications: pages.notifications,
-                    export: pages.export,
-                    close: dismiss
-                )
-            } else {
-                PagePlaceholder(.waiting(String(localized: "Loading settings")), identifier: "settings")
-            }
-        }
-    }
-
-    // MARK: - Banners & alerts
-
-    private func notMadeBanner(_ notMade: NotMade) -> some View {
-        let reason = notMadeReason(notMade.why)
-        return HStack(spacing: Space.s) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Couldn’t start agent")
-                    .designFont(.bodyEmphasis, design)
-                    .foregroundStyle(design.ink.color)
-                Text(verbatim: reason)
-                    .designFont(.caption, design)
-                    .foregroundStyle(design.inkMuted.color)
-                    .lineLimit(2)
-            }
-            Spacer(minLength: Space.s)
-            if frame.offers.newAgent.intent != nil {
-                Button("Open") { phone.press(frame.offers.newAgent) }
-                    .designFont(.caption, design)
-            }
-        }
-        .padding(Space.m)
-        .frosted(RoundedRectangle(cornerRadius: design.metrics.floatRadius, style: .continuous))
-        .identified("not-made", value: reason)
     }
 
     private func notMadeReason(_ why: WhyNot) -> String {
@@ -177,454 +540,444 @@ public struct PhoneShell: View {
     }
 }
 
-private struct PhoneSheets<SheetContent: View>: ViewModifier {
-    @Environment(\.design) private var design
-    @Environment(\.phone) private var phone
-    let mirror: PhoneMirror
-    let sheetView: (SheetView) -> SheetContent
+// MARK: - PhoneTabsController
 
-    func body(content: Content) -> some View {
-        let frame = mirror.frame
-        let pages = mirror.shared.pages
-        content
-            .sheet(
-                item: Binding<SheetItem?>(
-                    get: { frame.sheet.map(SheetItem.init) },
-                    set: { now in
-                        if now == nil, let sheet = frame.sheet {
-                            phone.press(sheet.putAway)
-                        }
-                    }
-                )
-            ) { item in
-                NavigationStack {
-                    sheetView(item.sheet)
-                }
-                .tint(design.accentColor)
-                .surface()
-                .signInQuestions(
-                    pages.account?.end,
-                    shown: frame.sheet != nil && frame.gone == nil && pages.crashes == nil
-                )
-            }
-            .sheet(
-                isPresented: Binding(
-                    get: { pages.devices?.pairing != nil && frame.sheet == nil },
-                    set: { now in
-                        if !now, let pairing = pages.devices?.pairing {
-                            phone.press(pairing.putAway)
-                        }
-                    }
-                )
-            ) {
-                if let pairing = pages.devices?.pairing {
-                    NavigationStack {
-                        PairScreen(pairing: pairing) {
-                            phone.press(pairing.putAway)
-                        }
-                    }
-                    .tint(design.accentColor)
-                    .surface()
-                    .signInQuestions(
-                        pages.account?.end,
-                        shown: frame.sheet == nil && pages.devices?.pairing != nil
-                            && frame.gone == nil && pages.crashes == nil
-                    )
-                }
-            }
-            .sheet(
-                isPresented: Binding(
-                    get: {
-                        frame.offer && pages.account?.offer != nil
-                            && frame.sheet == nil && pages.devices?.pairing == nil
-                    },
-                    set: { _ in }
-                )
-            ) {
-                if let offer = pages.account?.offer {
-                    NavigationStack {
-                        SignInOfferPanel(offer: offer)
-                    }
-                    .presentationDetents([.medium])
-                    .tint(design.accentColor)
-                    .surface()
-                    .interactiveDismissDisabled()
-                }
-            }
-    }
-}
+@MainActor
+private final class PhoneTabsController: UITabBarController, UITabBarControllerDelegate {
+    private let mirror: PhoneMirror
+    private let phone: PhoneDoing
+    private let design: Design
 
-private struct PhoneAlerts: ViewModifier {
-    @Environment(\.phone) private var phone
-    let mirror: PhoneMirror
+    private let agentsNav: UINavigationController
+    private let devicesNav: UINavigationController
 
-    func body(content: Content) -> some View {
-        let frame = mirror.frame
-        let pages = mirror.shared.pages
-        let gone = frame.gone
-        let crashes = pages.crashes
-        content
-            .alert(
-                goneTitle(gone),
-                isPresented: Binding(
-                    get: { gone != nil },
-                    set: { if !$0, let gone { phone.press(gone.putAway) } }
-                ),
-                presenting: gone
-            ) { gone in
-                Button("OK") { phone.press(gone.putAway) }
-            } message: { gone in
-                Text(goneMessage(gone))
-            }
-            .alert(
-                String(localized: "amux quit unexpectedly"),
-                isPresented: Binding(
-                    get: { crashes != nil && gone == nil },
-                    set: { if !$0, let crashes { dismiss(crashes) } }
-                ),
-                presenting: crashes
-            ) { crashes in
-                switch crashes {
-                case .maySend(_, let send, let alwaysSend, let dontSend):
-                    Button("Send") { phone.press(send) }
-                    Button("Always Send") { phone.press(alwaysSend) }
-                    Button("Don’t Send", role: .cancel) { phone.press(dontSend) }
-                case .notSent(_, let tryAgain, let dontSend):
-                    Button("Try Again") { phone.press(tryAgain) }
-                    Button("Don’t Send", role: .cancel) { phone.press(dontSend) }
-                }
-            } message: { crashes in
-                switch crashes {
-                case .maySend:
-                    Text("Send a report so it can be fixed? It says where amux stopped, never your chats, code, or file names.")
-                case .notSent:
-                    Text("The crash report couldn’t be sent.")
-                }
-            }
-    }
+    // Floating New Agent glass button
+    private let newAgentGlass: FrostedView
+    private let newAgentButton: AmuxButton
+    private var lastTabIconState: (tab: AmuxAppCore.Tab, agentsDot: Bool, devicesDot: Bool, style: UIUserInterfaceStyle)?
 
-    private func dismiss(_ crashes: CrashesView) {
-        switch crashes {
-        case .maySend(_, _, _, let dontSend): phone.press(dontSend)
-        case .notSent(_, _, let dontSend): phone.press(dontSend)
-        }
-    }
+    init(mirror: PhoneMirror, phone: PhoneDoing, design: Design) {
+        self.mirror = mirror
+        self.phone = phone
+        self.design = design
 
-    private func goneTitle(_ gone: GoneAgent?) -> String {
-        guard let gone else { return "" }
-        if let name = gone.name, !name.isEmpty { return name }
-        return String(localized: "Agent unavailable")
-    }
+        let agentsVC = AgentsHomeController(mirror: mirror, scope: .fleet, phone: phone, design: design)
+        self.agentsNav = UINavigationController(rootViewController: agentsVC)
+        agentsNav.view.tintColor = design.accent.uiColor
 
-    private func goneMessage(_ gone: GoneAgent) -> String {
-        switch gone.why {
-        case .deleted: String(localized: "This agent was deleted.")
-        case .unlinked: String(localized: "This device is no longer linked.")
-        }
-    }
-}
+        let hostsVC = HostsTabController(mirror: mirror, phone: phone, design: design)
+        self.devicesNav = UINavigationController(rootViewController: hostsVC)
+        devicesNav.view.tintColor = design.accent.uiColor
 
-private struct SheetItem: Identifiable {
-    let sheet: SheetView
-    var id: UInt64 { sheet.id }
-}
-
-/// Hosts `ChatScreen` with iOS photo & file pickers wired into `phone.picked`.
-private struct CoreChatHost: View {
-    @Environment(\.phone) private var phone
-    let mirror: PhoneMirror
-    let id: ChatId
-    let back: @MainActor () -> Void
-
-    @State private var pickingPhotos = false
-    @State private var pickingFiles = false
-    @State private var photoItem: PhotosPickerItem?
-    @State private var photoCount = 0
-
-    var body: some View {
-        Group {
-            if let chat = mirror.chat(id) {
-                ChatScreen(
-                    chat: chat,
-                    id: id,
-                    back: back,
-                    onPickPhotos: { pickingPhotos = true },
-                    onPickFiles: { pickingFiles = true }
-                )
-            } else {
-                PagePlaceholder(.waiting(String(localized: "Opening this chat")), identifier: "chat")
-            }
-        }
-        .photosPicker(isPresented: $pickingPhotos, selection: $photoItem, matching: .images)
-        .fileImporter(isPresented: $pickingFiles, allowedContentTypes: [.item]) { result in
-            guard case .success(let url) = result else { return }
-            let picked = phone.picked.file(url)
-            phone.act(.composer(id, .write(.attach(files: [picked], at: nil))))
-        }
-        .onChange(of: photoItem) { _, item in
-            guard let item else { return }
-            photoItem = nil
-            Task {
-                guard let data = try? await item.loadTransferable(type: Data.self) else { return }
-                photoCount += 1
-                let converted = PickedAttachment.photo(data, types: item.supportedContentTypes, index: photoCount)
-                let picked = phone.picked.bytes(converted.data, name: converted.name, mime: converted.mime)
-                phone.act(.composer(id, .write(.attach(files: [picked], at: nil))))
-            }
-        }
-    }
-}
-
-/// Isolated `Equatable` root view for `CoreStack` so pushing or popping pages
-/// on `frame.stack` does not reassign `root.rootView` or re-diff `AgentsHome`.
-private struct PhoneTabs: View, Equatable {
-    @Environment(\.design) private var design
-    @Environment(\.colorScheme) private var scheme
-    @Environment(\.phone) private var phone
-    let mirror: PhoneMirror
-
-    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.mirror === rhs.mirror
-    }
-
-    private var frame: Parts<PhoneFrame> { mirror.frame }
-    private var pages: Parts<Pages> { mirror.shared.pages }
-
-    var body: some View {
-        let selection = Binding<AmuxAppCore.Tab>(
-            get: { frame.tab },
-            set: { next in
-                if let tab = frame.tabs.first(where: { $0.tab == next }) {
-                    phone.press(tab.select)
-                } else {
-                    phone.send(.tab(next))
-                }
-            }
+        self.newAgentGlass = FrostedView(finish: .glass, capsule: true, design: design)
+        self.newAgentButton = AmuxButton(
+            identifier: "home.newAgent",
+            label: String(localized: "New Agent")
         )
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        delegate = self
+        tabBar.tintColor = design.ink.uiColor
+        viewControllers = [agentsNav, devicesNav]
+
+        setupNewAgentButton()
+        registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (self: Self, _) in
+            self.lastTabIconState = nil
+            self.syncFromMirror()
+        }
+        syncFromMirror()
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        view.bringSubviewToFront(newAgentGlass)
+    }
+
+    private func setupNewAgentButton() {
+        newAgentGlass.translatesAutoresizingMaskIntoConstraints = false
+        newAgentButton.translatesAutoresizingMaskIntoConstraints = false
+        let plusView = AmuxIconView(.plus, size: 22, tint: design.ink.uiColor)
+        let plusHolder = UIView()
+        plusHolder.translatesAutoresizingMaskIntoConstraints = false
+        plusHolder.addSubview(plusView)
+        plusView.center(in: plusHolder)
+        newAgentButton.setContent(plusHolder)
+        newAgentButton.onTap(owner: self) { vc in
+            vc.phone.press(vc.mirror.frame.offers.newAgent)
+        }
+        newAgentGlass.contentView.addPinnedSubview(newAgentButton)
+        view.addSubview(newAgentGlass)
+        NSLayoutConstraint.activate([
+            newAgentGlass.widthAnchor.constraint(equalToConstant: 56),
+            newAgentGlass.heightAnchor.constraint(equalToConstant: 56),
+            newAgentGlass.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -design.metrics.gutter),
+            newAgentGlass.bottomAnchor.constraint(equalTo: tabBar.topAnchor, constant: -14),
+        ])
+    }
+
+    func syncFromMirror() {
+        let frame = mirror.frame
+        let pages = mirror.shared.pages
+        let tab = frame.tab
+        let wantedIndex = tab == .agents ? 0 : 1
+        if selectedIndex != wantedIndex {
+            selectedIndex = wantedIndex
+        }
+
         let agentsNeedYou = (pages.fleet?.needYou ?? 0) > 0
         let devicesNew = pages.devicesAround.new
+        let style = traitCollection.userInterfaceStyle
 
-        TabView(selection: selection) {
-            SwiftUI.Tab(value: AmuxAppCore.Tab.agents) {
-                NavigationStack {
-                    AgentsHome(mirror: mirror, scope: .fleet)
-                }
-                .tint(design.accentColor)
-            } label: {
-                tabLabel(.agents, dot: agentsNeedYou)
-            }
-            .accessibilityValue(agentsNeedYou ? Text("Needs you") : Text(verbatim: ""))
+        let iconState = (tab: tab, agentsDot: agentsNeedYou, devicesDot: devicesNew, style: style)
+        if lastTabIconState.map({
+            $0.tab == iconState.tab && $0.agentsDot == iconState.agentsDot
+                && $0.devicesDot == iconState.devicesDot && $0.style == iconState.style
+        }) != true {
+            lastTabIconState = iconState
+            agentsNav.tabBarItem = UITabBarItem(
+                title: String(localized: "Agents"),
+                image: tabImage(.home, solid: false, dot: agentsNeedYou),
+                selectedImage: tabImage(.home, solid: true, dot: agentsNeedYou)
+            )
+            agentsNav.tabBarItem.accessibilityValue = agentsNeedYou ? String(localized: "Needs you") : ""
 
-            SwiftUI.Tab(value: AmuxAppCore.Tab.devices) {
-                NavigationStack {
-                    HostsTab(mirror: mirror)
-                        .navigationDestination(
-                            item: Binding<ByteKey?>(
-                                get: { pages.devices?.open },
-                                set: { next in
-                                    if next == nil, let devices = pages.devices {
-                                        phone.press(devices.addDevice)
-                                    }
-                                }
-                            )
-                        ) { host in
-                            HostPage(mirror: mirror, host: host) {
-                                if let devices = pages.devices {
-                                    phone.press(devices.addDevice)
-                                }
-                            }
-                        }
-                }
-                .tint(design.accentColor)
-            } label: {
-                tabLabel(.devices, dot: devicesNew)
-            }
-            .accessibilityValue(devicesNew ? Text("New") : Text(verbatim: ""))
+            devicesNav.tabBarItem = UITabBarItem(
+                title: String(localized: "Devices"),
+                image: tabImage(.devices, solid: false, dot: devicesNew),
+                selectedImage: tabImage(.devices, solid: true, dot: devicesNew)
+            )
+            devicesNav.tabBarItem.accessibilityValue = devicesNew ? String(localized: "New") : ""
         }
-        .overlay {
-            if frame.tab == .agents, frame.offers.newAgent.intent != nil, hasPairedDevice {
-                NewAgentButton { phone.press(frame.offers.newAgent) }
-            }
-        }
-        .tint(design.ink.color)
-        .page()
-    }
 
-    private var hasPairedDevice: Bool {
-        switch pages.fleet?.nothing {
+        let hasPairedDevice: Bool = switch pages.fleet?.nothing {
         case .none(let paired)?: paired
         case .unknown?: false
         case .noneFound?, nil: pages.fleet != nil
         }
+        let showNewAgent = tab == .agents && frame.offers.newAgent.intent != nil && hasPairedDevice
+        newAgentGlass.isHidden = !showNewAgent
     }
 
-    private func tabIcon(_ tab: AmuxAppCore.Tab) -> AmuxIcon {
-        switch tab {
-        case .agents: .home
-        case .devices: .devices
+    private func tabImage(_ icon: AmuxIcon, solid: Bool, dot: Bool) -> UIImage? {
+        let base = icon.uiImage(size: 26, solid: solid)
+        guard dot else { return base.withRenderingMode(.alwaysTemplate) }
+        let canvas = CGSize(width: 36, height: 28)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = AmuxIcon.pixelsPerPoint
+        format.opaque = false
+        let inkColor = design.ink.uiColor.resolvedColor(with: traitCollection)
+        let dotColor = design.accent.uiColor.resolvedColor(with: traitCollection)
+        let rendered = UIGraphicsImageRenderer(size: canvas, format: format).image { ctx in
+            let tinted = base.withTintColor(inkColor, renderingMode: .alwaysOriginal)
+            tinted.draw(in: CGRect(x: 5, y: 1, width: 26, height: 26))
+            let dotRect = CGRect(x: canvas.width - 8, y: 0, width: 8, height: 8)
+            ctx.cgContext.setFillColor(dotColor.cgColor)
+            ctx.cgContext.fillEllipse(in: dotRect)
         }
+        return rendered.withRenderingMode(.alwaysOriginal)
     }
 
-    private func tabLabel(_ tab: AmuxAppCore.Tab, dot: Bool) -> some View {
-        let solid = frame.tab == tab
-        let icon = tabIcon(tab)
-        return Label {
-            Text(PhoneShell.tabTitle(tab))
-        } icon: {
-            if dot { dotted(icon, solid: solid) } else { icon.image(size: 26, solid: solid) }
+    func tabBarController(
+        _ tabBarController: UITabBarController,
+        shouldSelect viewController: UIViewController
+    ) -> Bool {
+        let next: AmuxAppCore.Tab = (viewController === devicesNav) ? .devices : .agents
+        if let entry = mirror.frame.tabs.first(where: { $0.tab == next }) {
+            phone.press(entry.select)
+        } else {
+            phone.send(.tab(next))
         }
+        return true
     }
 
-    private func dotted(_ icon: AmuxIcon, solid: Bool) -> Image {
-        let drawn = icon.image(size: 26, solid: solid)
-            .foregroundStyle(design.ink.color)
-            .padding(.horizontal, 5)
-            .overlay(alignment: .topTrailing) { NeedsYouDot() }
-            .environment(\.design, design)
-            .environment(\.colorScheme, scheme)
-        let renderer = ImageRenderer(content: drawn)
-        renderer.scale = AmuxIcon.pixelsPerPoint
-        return Image(uiImage: (renderer.uiImage ?? UIImage()).withRenderingMode(.alwaysOriginal))
+    func tabBarController(
+        _ tabBarController: UITabBarController,
+        didSelect viewController: UIViewController
+    ) {
+        let next: AmuxAppCore.Tab = (viewController === devicesNav) ? .devices : .agents
+        if mirror.frame.tab != next {
+            if let entry = mirror.frame.tabs.first(where: { $0.tab == next }) {
+                phone.press(entry.select)
+            } else {
+                phone.send(.tab(next))
+            }
+        }
     }
 }
 
-/// Isolated `Equatable` stack page host for `CoreStack` so pages beneath a new
-/// push are not reassigned `hosting.rootView` when the stack changes.
-private struct PhoneStackPage: View, Equatable {
-    @Environment(\.design) private var design
-    @Environment(\.phone) private var phone
-    let mirror: PhoneMirror
-    let item: StackPage
+// MARK: - Core Stack Page Hosts (Reactive Chat Lookup + Native Pickers)
 
-    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.mirror === rhs.mirror && lhs.item == rhs.item
+/// Hosts `ChatScreenController` once `mirror.chat(id)` is available, and wires
+/// native `PHPickerViewController` + `UIDocumentPickerViewController` for
+/// chat attachments.
+@MainActor
+private final class CoreChatHostController: AmuxViewController,
+    PHPickerViewControllerDelegate,
+    UIDocumentPickerDelegate
+{
+    private let mirror: PhoneMirror
+    private let chatId: ChatId
+    private let phone: PhoneDoing
+    private let back: @MainActor () -> Void
+
+    private var chatController: ChatScreenController?
+    private let placeholder = PagePlaceholderView(
+        .waiting(String(localized: "Opening this chat")), identifier: "chat")
+    private var photoCount = 0
+
+    init(
+        mirror: PhoneMirror,
+        id: ChatId,
+        phone: PhoneDoing,
+        back: @escaping @MainActor () -> Void,
+        design: Design
+    ) {
+        self.mirror = mirror
+        self.chatId = id
+        self.phone = phone
+        self.back = back
+        super.init(design: design)
     }
 
-    private var frame: Parts<PhoneFrame> { mirror.frame }
-    private var pages: Parts<Pages> { mirror.shared.pages }
-
-    var body: some View {
-        content
-            .tint(design.accentColor)
-            .page()
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = design.ground.uiColor
+        view.addPinnedSubview(placeholder)
+        setNeedsUpdateProperties()
     }
 
-    @ViewBuilder private var content: some View {
-        let leave: @MainActor () -> Void = { phone.send(.leave(item.id)) }
-        switch item.page {
-        case .chat(let chatId), .message(let chatId):
-            CoreChatHost(mirror: mirror, id: chatId, back: leave)
-        case .tool(let chatId, let tool):
-            toolPage(chatId: chatId, tool: tool, back: leave)
-        case .deviceFiles(let of, let tool):
-            deviceFilesPage(of: of, tool: tool, back: leave)
-        case .settled:
-            AgentsHome(mirror: mirror, scope: .closed)
-        case .usage:
-            if let usage = pages.usage {
-                CoreUsagePage(usagePage: usage)
-            } else {
-                PagePlaceholder(.waiting(String(localized: "Reading usage")), identifier: "usage")
-            }
-        case .pro:
-            if let pro = pages.pro {
-                Paywall(pro: pro, close: leave)
-            } else {
-                PagePlaceholder(.waiting(String(localized: "Loading Pro")), identifier: "paywall")
-            }
-        case .newAgent:
-            if let page = pages.newAgent {
-                NewAgent(page: page, close: leave)
-            } else {
-                PagePlaceholder(.waiting(String(localized: "Starting agent")), identifier: "new-agent")
-            }
-        case .settings:
-            if let accounts = pages.accounts {
-                YouScreen(
-                    accounts: accounts,
-                    offers: frame.offers,
-                    account: pages.account,
-                    settings: pages.settings,
-                    appearance: pages.appearance,
-                    notifications: pages.notifications,
-                    export: pages.export,
-                    close: leave
-                )
-            } else {
-                PagePlaceholder(.waiting(String(localized: "Loading settings")), identifier: "settings")
+    override func updateProperties() {
+        super.updateProperties()
+        guard let chat = mirror.chat(chatId) else {
+            placeholder.isHidden = false
+            chatController?.view.isHidden = true
+            return
+        }
+        placeholder.isHidden = true
+        if chatController == nil {
+            let child = ChatScreenController(
+                chat: chat,
+                id: chatId,
+                mirror: mirror,
+                phone: phone,
+                back: back,
+                onPickPhotos: { [weak self] in self?.presentPhotoPicker() },
+                onPickFiles: { [weak self] in self?.presentFilePicker() },
+                design: design
+            )
+            addChild(child)
+            child.view.translatesAutoresizingMaskIntoConstraints = false
+            view.insertSubview(child.view, belowSubview: placeholder)
+            child.view.pin(to: view)
+            child.didMove(toParent: self)
+            chatController = child
+        }
+        chatController?.view.isHidden = false
+        if let child = chatController {
+            copyBar(from: child)
+        }
+    }
+
+    private func presentPhotoPicker() {
+        var config = PHPickerConfiguration(photoLibrary: .shared())
+        config.filter = .images
+        config.selectionLimit = 1
+        let picker = PHPickerViewController(configuration: config)
+        picker.delegate = self
+        present(picker, animated: !AmuxEnvironment.current.motionDisabled)
+    }
+
+    private func presentFilePicker() {
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.item], asCopy: true)
+        picker.delegate = self
+        present(picker, animated: !AmuxEnvironment.current.motionDisabled)
+    }
+
+    func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
+        picker.dismiss(animated: !AmuxEnvironment.current.motionDisabled)
+        guard let provider = results.first?.itemProvider else { return }
+        let types = provider.registeredContentTypes
+        let targetType = types.first(where: { $0.conforms(to: .image) }) ?? .image
+        provider.loadDataRepresentation(forTypeIdentifier: targetType.identifier) { [weak self] data, _ in
+            guard let data else { return }
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.photoCount += 1
+                let converted = PickedAttachment.photo(data, types: types, index: self.photoCount)
+                let picked = self.phone.picked.bytes(converted.data, name: converted.name, mime: converted.mime)
+                self.phone.act(.composer(self.chatId, .write(.attach(files: [picked], at: nil))))
             }
         }
     }
 
-    @ViewBuilder
-    private func toolPage(chatId: ChatId, tool: Tool, back: @escaping @MainActor () -> Void) -> some View {
-        let chat = mirror.chat(chatId)
-        let device = chat?.parts.agent.card?.host ?? ""
-        let branch = chat?.parts.agent.card?.branch
-        switch tool {
-        case .card:
-            CoreChatHost(mirror: mirror, id: chatId, back: back)
-        case .review:
-            if let chat {
-                ReviewScreen(chat: chat, id: chatId, back: back)
-            } else {
-                PagePlaceholder(.waiting(String(localized: "Reading changes")), identifier: "review")
-            }
-        case .files:
-            CoreFolderPage(
-                files: mirror.shared.files[.agent(chatId)],
-                of: .agent(chatId),
-                asked: "",
-                subject: FilesSubject(device: device, agent: true, branch: branch)
-            )
-        case .folder(let path):
-            CoreFolderPage(
-                files: mirror.shared.files[.agent(chatId)],
-                of: .agent(chatId),
-                asked: path,
-                subject: FilesSubject(device: device, agent: true, branch: branch)
-            )
-        case .file(let fileId):
-            CoreFilePage(
-                files: mirror.shared.files[.agent(chatId)],
-                of: .agent(chatId),
-                fileId: fileId,
-                subject: FilesSubject(device: device, agent: true, branch: branch)
-            )
-        case .terminal(let viewId):
-            if let chat {
-                CoreTerminalPage(chat: chat, id: chatId, viewId: viewId, toChat: back)
-            } else {
-                PagePlaceholder(.waiting(String(localized: "Opening terminal")), identifier: "terminal")
-            }
-        case .page(let pageId):
-            if let chat {
-                CorePageView(chat: chat, id: chatId, pageId: pageId)
-            } else {
-                PagePlaceholder(.waiting(String(localized: "Opening page")), identifier: "browser")
-            }
-        }
+    func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+        guard let url = urls.first else { return }
+        let picked = phone.picked.file(url)
+        phone.act(.composer(chatId, .write(.attach(files: [picked], at: nil))))
+    }
+}
+
+@MainActor
+private final class CoreReviewHostController: AmuxViewController {
+    private let mirror: PhoneMirror
+    private let chatId: ChatId
+    private let phone: PhoneDoing
+    private let back: @MainActor () -> Void
+    private var reviewController: ReviewScreenController?
+    private let placeholder = PagePlaceholderView(
+        .waiting(String(localized: "Reading changes")), identifier: "review")
+
+    init(
+        mirror: PhoneMirror, id: ChatId, phone: PhoneDoing,
+        back: @escaping @MainActor () -> Void, design: Design
+    ) {
+        self.mirror = mirror
+        self.chatId = id
+        self.phone = phone
+        self.back = back
+        super.init(design: design)
     }
 
-    @ViewBuilder
-    private func deviceFilesPage(of: FilesOf, tool: Tool, back: @escaping @MainActor () -> Void) -> some View {
-        let deviceName: String = {
-            if case .device(_, let host) = of,
-               let row = pages.devices?.rows.first(where: { $0.host == host }) {
-                return row.name
-            }
-            return ""
-        }()
-        let subject = FilesSubject(device: deviceName, agent: false)
-        switch tool {
-        case .files:
-            CoreFolderPage(files: mirror.shared.files[of], of: of, asked: "", subject: subject)
-        case .folder(let path):
-            CoreFolderPage(files: mirror.shared.files[of], of: of, asked: path, subject: subject)
-        case .file(let fileId):
-            CoreFilePage(files: mirror.shared.files[of], of: of, fileId: fileId, subject: subject)
-        default:
-            PagePlaceholder(.waiting(String(localized: "Reading files")), identifier: "folder")
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = design.ground.uiColor
+        view.addPinnedSubview(placeholder)
+        setNeedsUpdateProperties()
+    }
+
+    override func updateProperties() {
+        super.updateProperties()
+        guard let chat = mirror.chat(chatId) else {
+            placeholder.isHidden = false
+            reviewController?.view.isHidden = true
+            return
+        }
+        placeholder.isHidden = true
+        if reviewController == nil {
+            let child = ReviewScreenController(
+                chat: chat, id: chatId, phone: phone, back: back, design: design)
+            addChild(child)
+            child.view.translatesAutoresizingMaskIntoConstraints = false
+            view.insertSubview(child.view, belowSubview: placeholder)
+            child.view.pin(to: view)
+            child.didMove(toParent: self)
+            reviewController = child
+        }
+        reviewController?.view.isHidden = false
+        if let child = reviewController {
+            copyBar(from: child)
+        }
+    }
+}
+
+@MainActor
+private final class CoreTerminalHostController: AmuxViewController {
+    private let mirror: PhoneMirror
+    private let chatId: ChatId
+    private let viewId: UInt64
+    private let phone: PhoneDoing
+    private let toChat: @MainActor () -> Void
+    private var terminalController: CoreTerminalPageController?
+    private let placeholder = PagePlaceholderView(
+        .waiting(String(localized: "Opening terminal")), identifier: "terminal")
+
+    init(
+        mirror: PhoneMirror, id: ChatId, viewId: UInt64, phone: PhoneDoing,
+        toChat: @escaping @MainActor () -> Void, design: Design
+    ) {
+        self.mirror = mirror
+        self.chatId = id
+        self.viewId = viewId
+        self.phone = phone
+        self.toChat = toChat
+        super.init(design: design)
+    }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = design.ground.uiColor
+        view.addPinnedSubview(placeholder)
+        setNeedsUpdateProperties()
+    }
+
+    override func updateProperties() {
+        super.updateProperties()
+        guard let chat = mirror.chat(chatId) else {
+            placeholder.isHidden = false
+            terminalController?.view.isHidden = true
+            return
+        }
+        placeholder.isHidden = true
+        if terminalController == nil {
+            let child = CoreTerminalPageController(
+                chat: chat, id: chatId, viewId: viewId, phone: phone, toChat: toChat)
+            addChild(child)
+            child.view.translatesAutoresizingMaskIntoConstraints = false
+            view.insertSubview(child.view, belowSubview: placeholder)
+            child.view.pin(to: view)
+            child.didMove(toParent: self)
+            terminalController = child
+        }
+        terminalController?.view.isHidden = false
+        if let child = terminalController {
+            copyBar(from: child)
+        }
+    }
+}
+
+@MainActor
+private final class CorePageHostController: AmuxViewController {
+    private let mirror: PhoneMirror
+    private let chatId: ChatId
+    private let pageId: UInt64
+    private let phone: PhoneDoing
+    private var pageController: CorePageController?
+    private let placeholder = PagePlaceholderView(
+        .waiting(String(localized: "Opening page")), identifier: "browser")
+
+    init(mirror: PhoneMirror, id: ChatId, pageId: UInt64, phone: PhoneDoing, design: Design) {
+        self.mirror = mirror
+        self.chatId = id
+        self.pageId = pageId
+        self.phone = phone
+        super.init(design: design)
+    }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = design.ground.uiColor
+        view.addPinnedSubview(placeholder)
+        setNeedsUpdateProperties()
+    }
+
+    override func updateProperties() {
+        super.updateProperties()
+        guard let chat = mirror.chat(chatId) else {
+            placeholder.isHidden = false
+            pageController?.view.isHidden = true
+            return
+        }
+        placeholder.isHidden = true
+        if pageController == nil {
+            let child = CorePageController(chat: chat, id: chatId, pageId: pageId, phone: phone)
+            addChild(child)
+            child.view.translatesAutoresizingMaskIntoConstraints = false
+            view.insertSubview(child.view, belowSubview: placeholder)
+            child.view.pin(to: view)
+            child.didMove(toParent: self)
+            pageController = child
+        }
+        pageController?.view.isHidden = false
+        if let child = pageController {
+            copyBar(from: child)
         }
     }
 }

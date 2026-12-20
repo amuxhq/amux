@@ -1,7 +1,8 @@
 import AmuxCore
 import AmuxDesign
+import AmuxValues
 import AmuxWords
-import SwiftUI
+import UIKit
 
 /// What the Usage screen asks of whoever pushed it.
 public enum UsageAction: Equatable, Sendable {
@@ -12,469 +13,827 @@ public enum UsageAction: Equatable, Sendable {
 
 /// What is left of every provider account and what every agent used, or the
 /// same of one account, pushed from its row here.
-public struct UsageScreen: View {
-    @Environment(\.design) private var design
-    private let page: UsagePage
-    private let account: [UInt8]?
-    /// Whether an agent is still there to open.
-    private let opens: @MainActor (AgentKey) -> Bool
-    /// Redeems a reset, which cannot be undone, and says what came of it.
+public final class UsageScreenController: AmuxViewController {
+    private static let ranges: [ActivityRange] = [.today, .week, .month]
+    private static let fewRows = 5
+
+    private var page: AmuxWords.UsagePage
+    private var account: [UInt8]?
+    private var opens: @MainActor (AgentKey) -> Bool
     private let redeem: @MainActor (ResetView, UsageAccount) async -> String
-    private let actions: @MainActor (UsageAction) -> Void
-    @State private var confirming: ResetView?
-    @State private var redeeming = false
-    @State private var outcome: String?
+    private let action: @MainActor (UsageAction) -> Void
+
+    private var redeeming = false
+    private var outcome: String?
+    private var expandedSections: Set<String> = []
+    private var touchedChartBar: Int?
+
+    private let scrollView = UIScrollView()
+    private let contentStack = VStackView(spacing: Space.xxl)
+    private let rangeControl: UISegmentedControl
 
     public init(
-        page: UsagePage, account: [UInt8]? = nil, opens: @escaping @MainActor (AgentKey) -> Bool = { _ in true },
+        page: AmuxWords.UsagePage,
+        account: [UInt8]? = nil,
+        opens: @escaping @MainActor (AgentKey) -> Bool = { _ in true },
         redeem: @escaping @MainActor (ResetView, UsageAccount) async -> String = { _, _ in "" },
-        actions: @escaping @MainActor (UsageAction) -> Void
+        action: @escaping @MainActor (UsageAction) -> Void,
+        design: Design = .app
     ) {
         self.page = page
         self.account = account
         self.opens = opens
         self.redeem = redeem
-        self.actions = actions
+        self.action = action
+        self.rangeControl = UISegmentedControl(items: Self.ranges.map { UsageWords.range($0) })
+        super.init(design: design)
+        navigationItem.largeTitleDisplayMode = .never
+        navigationItem.backButtonDisplayMode = .minimal
     }
 
-    public var body: some View {
-        ZStack(alignment: .topLeading) {
-            Ground()
-            ScrollView {
-                VStack(alignment: .leading, spacing: Space.xxl) {
-                    if let account = page.account(account) {
-                        head(account.providerName, UsageWords.detail(account))
-                        if account.signedIn { limits(account) }
-                        if !account.resets.isEmpty || outcome != nil { resets(account) }
-                    } else {
-                        head(String(localized: "Usage"), nil)
-                        if !page.current.isEmpty { accounts }
-                    }
-                    UsageActivity(page: page, account: page.account(account)?.key, opens: opens, actions: actions)
-                }
-                .padding(.horizontal, design.metrics.gutter)
-                .padding(.top, Space.s)
-                .padding(.bottom, 40)
-            }
-            .scrollIndicators(.hidden)
-        }
-        .backBar()
-        .accessibilityElement(children: .contain)
-        .identified("usage", value: page.account(account)?.providerName ?? "")
+    public override func viewDidLoad() {
+        super.viewDidLoad()
+        let ground = GroundView(design: design)
+        view.addPinnedSubview(ground)
+
+        scrollView.translatesAutoresizingMaskIntoConstraints = false
+        scrollView.showsVerticalScrollIndicator = false
+        scrollView.alwaysBounceVertical = true
+        view.addPinnedSubview(scrollView)
+
+        scrollView.addSubview(contentStack)
+        NSLayoutConstraint.activate([
+            contentStack.topAnchor.constraint(equalTo: scrollView.contentLayoutGuide.topAnchor, constant: Space.s),
+            contentStack.bottomAnchor.constraint(equalTo: scrollView.contentLayoutGuide.bottomAnchor, constant: -40),
+            contentStack.leadingAnchor.constraint(
+                equalTo: scrollView.contentLayoutGuide.leadingAnchor, constant: design.metrics.gutter),
+            contentStack.trailingAnchor.constraint(
+                equalTo: scrollView.contentLayoutGuide.trailingAnchor, constant: -design.metrics.gutter),
+            contentStack.widthAnchor.constraint(
+                equalTo: scrollView.frameLayoutGuide.widthAnchor, constant: -(design.metrics.gutter * 2)),
+        ])
+
+        rangeControl.translatesAutoresizingMaskIntoConstraints = false
+        rangeControl.accessibilityIdentifier = "usage.range"
+        rangeControl.accessibilityLabel = String(localized: "Range")
+        rangeControl.addAction(UIAction { [weak self] _ in
+            guard let self else { return }
+            let index = self.rangeControl.selectedSegmentIndex
+            guard Self.ranges.indices.contains(index) else { return }
+            self.touchedChartBar = nil
+            self.action(.range(Self.ranges[index]))
+        }, for: .valueChanged)
+
+        view.isAccessibilityElement = false
+        rebuild()
     }
 
-    private func head(_ title: String, _ detail: String?) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(title).designFont(.screenTitle, design).foregroundStyle(design.ink.color)
-            if let detail {
-                Text(detail).designFont(.detail, design).foregroundStyle(design.inkMuted.color)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-    }
-
-    // MARK: - Limits
-
-    /// Each account by the window it is nearest running out of.
-    private var accounts: some View {
-        VStack(alignment: .leading, spacing: Space.xs) {
-            SectionHead(title: String(localized: "Limits"))
-            UsageRows(page.current) { account in
-                Button { actions(.openAccount(account.key)) } label: {
-                    VStack(alignment: .leading, spacing: Space.m) {
-                        HStack(spacing: 10) {
-                            ProviderMarkView(
-                                provider: account.provider, name: account.providerName, size: 18, ink: design.ink.color)
-                            VStack(alignment: .leading, spacing: 1) {
-                                Text(account.providerName).designFont(.bodyEmphasis, design)
-                                    .foregroundStyle(design.ink.color)
-                                Text(UsageWords.detail(account)).designFont(.caption, design)
-                                    .foregroundStyle(design.inkMuted.color).lineLimit(1).truncationMode(.middle)
-                            }
-                            Spacer(minLength: 8)
-                            Icon(.chevronRight, size: 14).foregroundStyle(design.inkFaint.color)
-                        }
-                        if let tightest = account.tightestLimit {
-                            LimitLine(limit: tightest, now: page.now)
-                        } else {
-                            Text(UsageWords.noLimits(account)).designFont(.detail, design)
-                                .foregroundStyle(design.inkMuted.color)
-                        }
-                    }
-                    .padding(.vertical, Space.m)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.amuxRow)
-                .identified("usage.account.\(account.provider)", label: account.providerName)
-            }
+    public override func applyAppearance() {
+        super.applyAppearance()
+        if isViewLoaded {
+            rebuild()
         }
     }
 
-    private func limits(_ account: UsageAccount) -> some View {
-        VStack(alignment: .leading, spacing: Space.s) {
-            SectionHead(
-                title: String(localized: "Limits"), trailing: UsageWords.updated(account, now: page.now))
-            if account.limits.isEmpty {
-                Text(UsageWords.noLimits(account)).designFont(.detail, design).foregroundStyle(design.inkMuted.color)
-            }
-            VStack(alignment: .leading, spacing: Space.l) {
-                ForEach(Array(account.limits.enumerated()), id: \.offset) { _, limit in
-                    LimitLine(limit: limit, now: page.now)
-                }
-            }
+    public func update(
+        page: AmuxWords.UsagePage,
+        account: [UInt8]? = nil,
+        opens: @escaping @MainActor (AgentKey) -> Bool
+    ) {
+        let rangeChanged = self.page.range != page.range || self.account != account
+        self.page = page
+        self.account = account
+        self.opens = opens
+        if rangeChanged {
+            touchedChartBar = nil
+        }
+        if isViewLoaded {
+            rebuild()
         }
     }
 
-    private func resets(_ account: UsageAccount) -> some View {
-        VStack(alignment: .leading, spacing: Space.xs) {
-            SectionHead(title: String(localized: "Resets to redeem"))
-            UsageRows(account.resets) { reset in
-                HStack(spacing: Space.m) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(UsageWords.reset(reset)).designFont(.body, design).foregroundStyle(design.ink.color)
-                        if let expires = UsageWords.expires(reset, now: page.now) {
-                            Text(expires).designFont(.caption, design).foregroundStyle(design.inkMuted.color)
-                        }
-                    }
-                    Spacer(minLength: 8)
-                    Button { confirming = reset } label: { ActionLabel(String(localized: "Redeem…"), kind: .quiet) }
-                        .buttonStyle(.amuxControl)
-                        .disabled(redeeming || account.redeemOn == nil)
-                        .opacity(account.redeemOn == nil ? 0.5 : 1)
-                        .identified("usage.redeem", label: String(localized: "Redeem…"))
-                }
-                .padding(.vertical, Space.s)
-            }
-            if account.redeemOn == nil {
-                Explain(String(localized: "No device signed in to this account is in reach."))
-            }
-            if let outcome { Explain(outcome).identified("usage.redeemed", value: outcome) }
+    // MARK: - Building sections
+
+    private func rebuild() {
+        let selected = page.account(account)
+        let reportValue = selected?.providerName ?? ""
+        view.accessibilityIdentifier = "usage"
+        view.accessibilityValue = reportValue
+        view.setAmuxReport("usage", value: reportValue)
+
+        // Detach persistent segmented control before clearing the stack so it stays intact.
+        rangeControl.removeFromSuperview()
+        for subview in contentStack.arrangedSubviews {
+            contentStack.removeArrangedSubview(subview)
+            subview.removeFromSuperview()
         }
-        .confirmationDialog(
-            String(localized: "Redeem this reset?"),
-            isPresented: Binding(get: { confirming != nil }, set: { if !$0 { confirming = nil } }),
-            titleVisibility: .visible, presenting: confirming
-        ) { reset in
-            Button(String(localized: "Redeem")) {
-                redeeming = true
-                outcome = nil
-                Task {
-                    outcome = await redeem(reset, account)
-                    redeeming = false
-                }
+
+        if let selected {
+            contentStack.addArrangedSubview(makeHeader(title: selected.providerName, detail: UsageWords.detail(selected)))
+            if selected.signedIn {
+                contentStack.addArrangedSubview(makeLimitsSection(selected))
             }
-            .identified("usage.redeem.confirm", label: String(localized: "Redeem"))
-            Button(String(localized: "Cancel"), role: .cancel) {}
-        } message: { _ in
-            Text(UsageWords.redeemWarning(account))
-        }
-    }
-}
-
-
-
-/// Rows with a hairline between each.
-private struct UsageRows<Item: Identifiable, Row: View>: View {
-    @Environment(\.design) private var design
-    let items: [Item]
-    let row: (Item) -> Row
-
-    init(_ items: [Item], @ViewBuilder row: @escaping (Item) -> Row) {
-        self.items = items
-        self.row = row
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
-                if index > 0 {
-                    Rectangle().fill(design.hairline.color).frame(height: design.metrics.hairline)
-                }
-                row(item)
+            if !selected.resets.isEmpty || outcome != nil {
+                contentStack.addArrangedSubview(makeResetsSection(selected))
+            }
+        } else {
+            contentStack.addArrangedSubview(makeHeader(title: String(localized: "Usage"), detail: nil))
+            if !page.current.isEmpty {
+                contentStack.addArrangedSubview(makeAccountsSection())
             }
         }
+        contentStack.addArrangedSubview(makeActivitySection(accountKey: selected?.key))
     }
-}
 
-// MARK: - Activity
+    private func makeHeader(title: String, detail: String?) -> UIView {
+        let titleLabel = AmuxLabel(title, role: .screenTitle, ink: design.ink, design: design)
+        var views: [UIView] = [titleLabel]
+        if let detail {
+            views.append(AmuxLabel(detail, role: .detail, ink: design.inkMuted, design: design))
+        }
+        return VStackView(spacing: 4, arrangedSubviews: views)
+    }
 
-private struct UsageActivity: View {
-    @Environment(\.design) private var design
-    let page: UsagePage
-    let account: [UInt8]?
-    let opens: @MainActor (AgentKey) -> Bool
-    let actions: @MainActor (UsageAction) -> Void
+    // MARK: - Limits & Accounts
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: Space.l) {
-            VStack(alignment: .leading, spacing: Space.s) {
-                SectionHead(
-                    title: String(localized: "Activity"), trailing: page.activity.flatMap(UsageWords.missing))
-                Picker(
-                    String(localized: "Range"),
-                    selection: Binding(get: { page.range }, set: { actions(.range($0)) })
-                ) {
-                    ForEach([ActivityRange.today, .week, .month], id: \.self) { Text(UsageWords.range($0)).tag($0) }
-                }
-                .pickerStyle(.segmented)
-                .identified("usage.range", value: UsageWords.range(page.range))
+    private func makeAccountsSection() -> UIView {
+        let head = SectionHeadView(title: String(localized: "Limits"), design: design)
+        let rowsStack = makeRuleSeparatedStack(page.current.map { makeAccountRow($0) })
+        return VStackView(spacing: Space.xs, arrangedSubviews: [head, rowsStack])
+    }
+
+    private func makeAccountRow(_ account: UsageAccount) -> UIView {
+        let mark = ProviderMarkUIView(
+            provider: account.provider,
+            name: account.providerName,
+            size: 18,
+            ink: design.ink.uiColor,
+            design: design
+        )
+        mark.isAccessibilityElement = false
+
+        let nameLabel = AmuxLabel(account.providerName, role: .bodyEmphasis, ink: design.ink, design: design)
+        let detailLabel = AmuxLabel(UsageWords.detail(account), role: .caption, ink: design.inkMuted, lines: 1, design: design)
+        detailLabel.lineBreakMode = .byTruncatingMiddle
+        let names = VStackView(spacing: 1, arrangedSubviews: [nameLabel, detailLabel])
+
+        let chevron = AmuxIconView(.chevronRight, size: 14, tint: design.inkFaint.uiColor)
+        let spacer = UIView()
+        spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        let topRow = HStackView(spacing: 10, alignment: .center, arrangedSubviews: [mark, names, spacer, chevron])
+
+        let bottomView: UIView
+        if let tightest = account.tightestLimit {
+            bottomView = LimitLineView(limit: tightest, now: page.now, design: design)
+        } else {
+            bottomView = AmuxLabel(UsageWords.noLimits(account), role: .detail, ink: design.inkMuted, design: design)
+        }
+
+        let inner = VStackView(
+            spacing: Space.m,
+            insets: UIEdgeInsets(top: Space.m, left: 0, bottom: Space.m, right: 0),
+            arrangedSubviews: [topRow, bottomView]
+        )
+        let button = AmuxButton(
+            identifier: "usage.account.\(account.provider)",
+            label: account.providerName,
+            style: .row(),
+            design: design,
+            content: inner
+        )
+        button.onTap(owner: self) { vc in
+            vc.action(.openAccount(account.key))
+        }
+        return button
+    }
+
+    private func makeLimitsSection(_ account: UsageAccount) -> UIView {
+        let head = SectionHeadView(
+            title: String(localized: "Limits"),
+            trailing: UsageWords.updated(account, now: page.now),
+            design: design
+        )
+        var views: [UIView] = [head]
+        if account.limits.isEmpty {
+            views.append(AmuxLabel(UsageWords.noLimits(account), role: .detail, ink: design.inkMuted, design: design))
+        } else {
+            let list = VStackView(
+                spacing: Space.l,
+                arrangedSubviews: account.limits.map { LimitLineView(limit: $0, now: page.now, design: design) }
+            )
+            views.append(list)
+        }
+        return VStackView(spacing: Space.s, arrangedSubviews: views)
+    }
+
+    private func makeResetsSection(_ account: UsageAccount) -> UIView {
+        let head = SectionHeadView(title: String(localized: "Resets to redeem"), design: design)
+        let rows = account.resets.map { reset -> UIView in
+            let titleLabel = AmuxLabel(UsageWords.reset(reset), role: .body, ink: design.ink, design: design)
+            var leftViews: [UIView] = [titleLabel]
+            if let expires = UsageWords.expires(reset, now: page.now) {
+                leftViews.append(AmuxLabel(expires, role: .caption, ink: design.inkMuted, design: design))
             }
-            if let activity = page.activity, let summary = page.summary(account) {
-                if summary.used.tokens > 0 {
-                    figures(summary)
-                    TokenChart(chart: UsageChart(summary, range: page.range))
-                    lists(summary).padding(.top, Space.l)
-                } else {
-                    Explain(UsageWords.nothingUsed(activity)).padding(.vertical, Space.xl)
+            let leftStack = VStackView(spacing: 2, arrangedSubviews: leftViews)
+            let redeemButton = ActionButton(
+                String(localized: "Redeem…"),
+                kind: .quiet,
+                fill: false,
+                identifier: "usage.redeem",
+                accessibilityLabel: String(localized: "Redeem…"),
+                design: design
+            )
+            let canRedeem = !redeeming && account.redeemOn != nil
+            redeemButton.setEnabled(canRedeem)
+            redeemButton.alpha = account.redeemOn == nil ? 0.5 : 1
+            redeemButton.button.onTap(owner: self) { [weak redeemButton] vc in
+                vc.confirmRedeem(reset: reset, account: account, sourceView: redeemButton)
+            }
+
+            let spacer = UIView()
+            spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
+            return HStackView(
+                spacing: Space.m,
+                alignment: .center,
+                insets: UIEdgeInsets(top: Space.s, left: 0, bottom: Space.s, right: 0),
+                flipsAtAccessibilitySizes: true,
+                accessibilityAlignment: .leading,
+                accessibilitySpacing: Space.s,
+                arrangedSubviews: [leftStack, spacer, redeemButton]
+            )
+        }
+        var views: [UIView] = [head, makeRuleSeparatedStack(rows)]
+        if account.redeemOn == nil {
+            views.append(ExplainLabel(String(localized: "No device signed in to this account is in reach."), design: design))
+        }
+        if let outcome {
+            let outcomeLabel = ExplainLabel(outcome, design: design)
+            outcomeLabel.isAccessibilityElement = true
+            outcomeLabel.accessibilityIdentifier = "usage.redeemed"
+            outcomeLabel.accessibilityValue = outcome
+            views.append(outcomeLabel)
+        }
+        return VStackView(spacing: Space.xs, arrangedSubviews: views)
+    }
+
+    private func confirmRedeem(reset: ResetView, account: UsageAccount, sourceView: UIView?) {
+        let alert = UIAlertController(
+            title: String(localized: "Redeem this reset?"),
+            message: UsageWords.redeemWarning(account),
+            preferredStyle: .actionSheet
+        )
+        let confirm = UIAlertAction(title: String(localized: "Redeem"), style: .default) { [weak self] _ in
+            guard let self else { return }
+            self.redeeming = true
+            self.outcome = nil
+            self.rebuild()
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                let result = await self.redeem(reset, account)
+                self.outcome = result
+                self.redeeming = false
+                self.rebuild()
+            }
+        }
+        confirm.accessibilityIdentifier = "usage.redeem.confirm"
+        confirm.accessibilityLabel = String(localized: "Redeem")
+        alert.addAction(confirm)
+        alert.addAction(UIAlertAction(title: String(localized: "Cancel"), style: .cancel))
+        if let popover = alert.popoverPresentationController {
+            popover.sourceView = sourceView ?? view
+            popover.sourceRect = sourceView?.bounds ?? CGRect(x: view.bounds.midX, y: view.bounds.midY, width: 1, height: 1)
+        }
+        present(alert, animated: !AmuxEnvironment.current.motionDisabled)
+    }
+
+    // MARK: - Activity
+
+    private func makeActivitySection(accountKey: [UInt8]?) -> UIView {
+        let head = SectionHeadView(
+            title: String(localized: "Activity"),
+            trailing: page.activity.flatMap(UsageWords.missing),
+            design: design
+        )
+        let selectedIndex = Self.ranges.firstIndex(of: page.range) ?? 1
+        if rangeControl.selectedSegmentIndex != selectedIndex {
+            rangeControl.selectedSegmentIndex = selectedIndex
+        }
+        rangeControl.accessibilityValue = UsageWords.range(page.range)
+        let headerGroup = VStackView(spacing: Space.s, arrangedSubviews: [head, rangeControl])
+
+        var views: [UIView] = [headerGroup]
+        if let activity = page.activity, let summary = page.summary(accountKey) {
+            if summary.used.tokens > 0 {
+                views.append(makeFiguresGrid(summary))
+                let chartView = TokenChartView(
+                    chart: UsageChart(summary, range: page.range),
+                    selectedBar: touchedChartBar,
+                    design: design
+                ) { [weak self] next in
+                    self?.touchedChartBar = next
                 }
+                views.append(chartView)
+                let lists = makeUsedLists(summary, showAgents: accountKey != nil)
+                let listsWrap = VStackView(
+                    spacing: 0,
+                    insets: UIEdgeInsets(top: Space.l, left: 0, bottom: 0, right: 0),
+                    arrangedSubviews: [lists]
+                )
+                views.append(listsWrap)
             } else {
-                // The devices answer in a moment, and one out of reach only
-                // at the end of it.
-                Explain(String(localized: "Asking your devices…")).padding(.vertical, Space.xl)
+                let empty = ExplainLabel(UsageWords.nothingUsed(activity), design: design)
+                views.append(VStackView(
+                    spacing: 0,
+                    insets: UIEdgeInsets(top: Space.xl, left: 0, bottom: Space.xl, right: 0),
+                    arrangedSubviews: [empty]
+                ))
             }
+        } else {
+            let asking = ExplainLabel(String(localized: "Asking your devices…"), design: design)
+            views.append(VStackView(
+                spacing: 0,
+                insets: UIEdgeInsets(top: Space.xl, left: 0, bottom: Space.xl, right: 0),
+                arrangedSubviews: [asking]
+            ))
         }
+        return VStackView(spacing: Space.l, arrangedSubviews: views)
     }
 
-    /// Two to a line, and one under another at the largest text sizes.
-    private func figures(_ summary: ActivitySummary) -> some View {
-        LazyVGrid(
-            columns: [GridItem(.adaptive(minimum: 150), spacing: Space.l, alignment: .topLeading)],
-            alignment: .leading, spacing: Space.l
-        ) {
-            figure(
-                String(localized: "Tokens"), UsageWords.tokens(summary.used.tokens), UsageWords.cached(summary.used))
-            figure(
-                String(localized: "Time working"), UsageWords.working(ms: summary.used.workMs),
-                summary.agents.isEmpty ? nil : UsageWords.across(agents: summary.agents.count))
-            figure(
-                String(localized: "Value at API prices"), UsageWords.cost(summary.used),
-                UsageWords.costNote(summary.used))
+    private func makeFiguresGrid(_ summary: ActivitySummary) -> UIView {
+        let tiles: [UIView] = [
+            makeFigureTile(
+                name: String(localized: "Tokens"),
+                figure: UsageWords.tokens(summary.used.tokens),
+                note: UsageWords.cached(summary.used)
+            ),
+            makeFigureTile(
+                name: String(localized: "Time working"),
+                figure: UsageWords.working(ms: summary.used.workMs),
+                note: summary.agents.isEmpty ? nil : UsageWords.across(agents: summary.agents.count)
+            ),
+            makeFigureTile(
+                name: String(localized: "Value at API prices"),
+                figure: UsageWords.cost(summary.used),
+                note: UsageWords.costNote(summary.used)
+            ),
+        ]
+        if traitCollection.preferredContentSizeCategory.isAccessibilityCategory {
+            return VStackView(spacing: Space.l, arrangedSubviews: tiles)
         }
+        let firstRow = HStackView(
+            spacing: Space.l,
+            alignment: .top,
+            distribution: .fillEqually,
+            arrangedSubviews: [tiles[0], tiles[1]]
+        )
+        let secondRow = HStackView(
+            spacing: Space.l,
+            alignment: .top,
+            distribution: .fillEqually,
+            arrangedSubviews: [tiles[2], UIView()]
+        )
+        return VStackView(spacing: Space.l, arrangedSubviews: [firstRow, secondRow])
     }
 
-    private func figure(_ name: String, _ figure: String, _ note: String?) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(name).designFont(.caption, design).foregroundStyle(design.inkMuted.color)
-            Text(figure).designFont(.screenTitle, design).foregroundStyle(design.ink.color)
-                .lineLimit(1).minimumScaleFactor(0.6)
-            if let note { Text(note).designFont(.caption, design).foregroundStyle(design.inkFaint.color) }
+    private func makeFigureTile(name: String, figure: String, note: String?) -> UIView {
+        let nameLabel = AmuxLabel(name, role: .caption, ink: design.inkMuted, design: design)
+        let valueLabel = AmuxLabel(figure, role: .screenTitle, ink: design.ink, lines: 1, design: design)
+        valueLabel.adjustsFontSizeToFitWidth = true
+        valueLabel.minimumScaleFactor = 0.6
+        var views: [UIView] = [nameLabel, valueLabel]
+        if let note {
+            views.append(AmuxLabel(note, role: .caption, ink: design.inkFaint, design: design))
         }
-        .accessibilityElement(children: .combine)
+        let stack = VStackView(spacing: 2, arrangedSubviews: views)
+        stack.isAccessibilityElement = true
+        stack.accessibilityLabel = [name, figure, note].compactMap { $0 }.joined(separator: ", ")
+        return stack
     }
 
-    private func lists(_ summary: ActivitySummary) -> some View {
-        VStack(alignment: .leading, spacing: Space.xl) {
-            UsedList(
-                title: String(localized: "By model"),
-                lines: summary.models.map { model in
-                    .init(
-                        id: "\(model.provider)/\(model.name)", name: model.name, used: model.used,
-                        mark: AnyView(ProviderMarkView(
-                            provider: model.provider, name: "", size: 16, ink: design.inkMuted.color)))
-                })
-            UsedList(
-                title: String(localized: "By repository"),
-                lines: summary.repositories.map { of in
-                    .init(
-                        id: of.repository.key, name: of.repository.name, note: UsageWords.agents(Int(of.agents)),
-                        used: of.used, mark: AnyView(RepositoryTileView(repository: of.repository, size: 18)))
-                })
-            if account != nil {
-                UsedList(
-                    title: String(localized: "Agents"),
-                    lines: summary.agents.map { agent in
-                        .init(
-                            id: "\(agent.agent.host)/\(agent.agent.agent)", name: agent.name,
-                            note: UsageWords.place(agent), used: agent.used,
-                            mark: AnyView(RepositoryTileView(repository: agent.repository, size: 18)),
-                            quiet: agent.deleted,
-                            open: !agent.deleted && opens(agent.agent) ? { actions(.openAgent(agent.agent)) } : nil)
-                    })
-            }
-        }
-    }
-}
-
-/// What was used, told apart by one thing: most first, the first few until
-/// the rest are asked for.
-private struct UsedList: View {
-    struct Line: Identifiable {
+    private struct UsedLine {
         let id: String
         let name: String
         var note: String?
         let used: UsedView
-        let mark: AnyView
+        let mark: UIView
         var quiet = false
-        var open: (() -> Void)?
+        var open: (@MainActor () -> Void)?
     }
 
-    @Environment(\.design) private var design
-    let title: String
-    let lines: [Line]
-    @State private var whole = false
-    private static let few = 5
-
-    var body: some View {
-        if !lines.isEmpty {
-            VStack(alignment: .leading, spacing: 0) {
-                SectionHead(title: title)
-                UsageRows(whole ? lines : Array(lines.prefix(Self.few))) { line in
-                    if let open = line.open {
-                        Button(action: open) { row(line) }.buttonStyle(.amuxRow)
-                    } else {
-                        row(line)
-                    }
+    private func makeUsedLists(_ summary: ActivitySummary, showAgents: Bool) -> UIView {
+        var sections: [UIView] = []
+        let modelLines = summary.models.map { model in
+            UsedLine(
+                id: "\(model.provider)/\(model.name)",
+                name: model.name,
+                used: model.used,
+                mark: ProviderMarkUIView(
+                    provider: model.provider,
+                    name: "",
+                    size: 16,
+                    ink: design.inkMuted.uiColor,
+                    design: design
+                )
+            )
+        }
+        if let section = makeUsedListSection(key: "models", title: String(localized: "By model"), lines: modelLines) {
+            sections.append(section)
+        }
+        let repoLines = summary.repositories.map { of in
+            UsedLine(
+                id: of.repository.key,
+                name: of.repository.name,
+                note: UsageWords.agents(Int(of.agents)),
+                used: of.used,
+                mark: RepositoryTileUIView(repository: of.repository, size: 18, design: design)
+            )
+        }
+        if let section = makeUsedListSection(key: "repos", title: String(localized: "By repository"), lines: repoLines) {
+            sections.append(section)
+        }
+        if showAgents {
+            var agentLines: [UsedLine] = []
+            for agent in summary.agents {
+                let canOpen = !agent.deleted && opens(agent.agent)
+                let openAction: (@MainActor () -> Void)?
+                if canOpen {
+                    let target = agent.agent
+                    openAction = { [weak self] in self?.action(.openAgent(target)) }
+                } else {
+                    openAction = nil
                 }
-                if lines.count > Self.few, !whole {
-                    Button { whole = true } label: {
-                        Text("Show all \(lines.count)").designFont(.detail, design)
-                            .foregroundStyle(design.inkMuted.color)
-                            .frame(minHeight: 44)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.amuxControl)
-                }
+                agentLines.append(UsedLine(
+                    id: "\(agent.agent.host)/\(agent.agent.agent)",
+                    name: agent.name,
+                    note: UsageWords.place(agent),
+                    used: agent.used,
+                    mark: RepositoryTileUIView(repository: agent.repository, size: 18, design: design),
+                    quiet: agent.deleted,
+                    open: openAction
+                ))
             }
+            if let section = makeUsedListSection(key: "agents", title: String(localized: "Agents"), lines: agentLines) {
+                sections.append(section)
+            }
+        }
+        return VStackView(spacing: Space.xl, arrangedSubviews: sections)
+    }
+
+    private func makeUsedListSection(key: String, title: String, lines: [UsedLine]) -> UIView? {
+        guard !lines.isEmpty else { return nil }
+        let head = SectionHeadView(title: title, design: design)
+        let expanded = expandedSections.contains(key)
+        let shown = expanded ? lines : Array(lines.prefix(Self.fewRows))
+        let rows = shown.map { makeUsedRow($0) }
+        var views: [UIView] = [head, makeRuleSeparatedStack(rows)]
+        if lines.count > Self.fewRows, !expanded {
+            let showAllTitle = String(localized: "Show all \(lines.count)")
+            let label = AmuxLabel(showAllTitle, role: .detail, ink: design.inkMuted, design: design)
+            let showAllButton = AmuxButton(
+                identifier: "usage.show-all.\(key)",
+                label: showAllTitle,
+                style: .control,
+                design: design,
+                content: label
+            )
+            showAllButton.constrainMinSize(height: 44)
+            showAllButton.onTap(owner: self) { vc in
+                vc.expandedSections.insert(key)
+                vc.rebuild()
+            }
+            views.append(HStackView(spacing: 0, alignment: .leading, arrangedSubviews: [showAllButton, UIView()]))
+        }
+        return VStackView(spacing: 0, arrangedSubviews: views)
+    }
+
+    private func makeUsedRow(_ line: UsedLine) -> UIView {
+        let markSlot = UIView()
+        markSlot.translatesAutoresizingMaskIntoConstraints = false
+        markSlot.constrainSize(width: 18)
+        line.mark.isAccessibilityElement = false
+        markSlot.addSubview(line.mark)
+        line.mark.center(in: markSlot)
+
+        let nameLabel = AmuxLabel(
+            line.name,
+            role: .body,
+            ink: line.quiet ? design.inkMuted : design.ink,
+            lines: 1,
+            design: design
+        )
+        nameLabel.lineBreakMode = .byTruncatingMiddle
+        var nameViews: [UIView] = [nameLabel]
+        if let note = line.note, !note.isEmpty {
+            let noteLabel = AmuxLabel(note, role: .caption, ink: design.inkFaint, lines: 1, design: design)
+            nameViews.append(noteLabel)
+        }
+        let nameStack = VStackView(spacing: 1, arrangedSubviews: nameViews)
+
+        let tokensText = UsageWords.tokens(line.used.tokens)
+        let costText = UsageWords.cost(line.used)
+        let tokensLabel = AmuxLabel(tokensText, role: .body, ink: design.ink, monospacedDigits: true, lines: 1, design: design)
+        let costLabel = AmuxLabel(costText, role: .caption, ink: design.inkMuted, monospacedDigits: true, lines: 1, design: design)
+        let numbersStack = VStackView(spacing: 1, alignment: .trailing, arrangedSubviews: [tokensLabel, costLabel])
+        numbersStack.setContentCompressionResistancePriority(.required, for: .horizontal)
+        numbersStack.setContentHuggingPriority(.required, for: .horizontal)
+
+        let spacer = UIView()
+        spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        let rowContent = HStackView(
+            spacing: 10,
+            alignment: .center,
+            insets: UIEdgeInsets(top: 9, left: 0, bottom: 9, right: 0),
+            arrangedSubviews: [markSlot, nameStack, spacer, numbersStack]
+        )
+        rowContent.constrainMinSize(height: 44)
+
+        let spoken = [line.name, line.note, tokensText, costText].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ")
+        if let open = line.open {
+            let button = AmuxButton(
+                identifier: "usage.agent.\(line.id)",
+                label: spoken,
+                style: .row(),
+                design: design,
+                content: rowContent
+            )
+            button.onTap = open
+            return button
+        } else {
+            rowContent.isAccessibilityElement = true
+            rowContent.accessibilityLabel = spoken
+            return rowContent
         }
     }
 
-    private func row(_ line: Line) -> some View {
-        HStack(spacing: 10) {
-            line.mark.frame(width: 18)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(line.name).designFont(.body, design)
-                    .foregroundStyle(line.quiet ? design.inkMuted.color : design.ink.color)
-                    .lineLimit(1).truncationMode(.middle)
-                if let note = line.note, !note.isEmpty {
-                    Text(note).designFont(.caption, design).foregroundStyle(design.inkFaint.color).lineLimit(1)
-                }
+    private func makeRuleSeparatedStack(_ rows: [UIView]) -> UIView {
+        let stack = VStackView(spacing: 0)
+        for (index, row) in rows.enumerated() {
+            if index > 0 {
+                stack.addArrangedSubview(HairlineView(axis: .horizontal, design: design))
             }
-            Spacer(minLength: 8)
-            VStack(alignment: .trailing, spacing: 1) {
-                Text(UsageWords.tokens(line.used.tokens)).designFont(.body, design)
-                    .foregroundStyle(design.ink.color)
-                Text(UsageWords.cost(line.used)).designFont(.caption, design)
-                    .foregroundStyle(design.inkMuted.color)
-            }
-            .monospacedDigit()
-            .fixedSize()
+            stack.addArrangedSubview(row)
         }
-        .padding(.vertical, 9)
-        .frame(minHeight: 44)
-        .contentShape(Rectangle())
-        .accessibilityElement(children: .combine)
+        return stack
     }
 }
 
+// MARK: - CoreGraphics TokenChartView
+
 /// Tokens by day, or by hour for today, stacked by provider. Touching a bar
 /// says what it holds where the legend was.
-private struct TokenChart: View {
-    @Environment(\.design) private var design
-    let chart: UsageChart
-    @State private var touched: Int?
-    private static let height: CGFloat = 170
+final class TokenChartView: AmuxView {
+    private static let plotHeight: CGFloat = 170
+    private static let daysHeight: CGFloat = 16
+    private static let tickColumnWidth: CGFloat = 36
 
-    private var bar: UsageChart.Bar? {
-        touched.flatMap { chart.bars.indices.contains($0) ? chart.bars[$0] : nil }
+    private let chart: UsageChart
+    private var touched: Int?
+    private let onSelectBar: (Int?) -> Void
+
+    private let legendContainer = VStackView(spacing: Space.xs, alignment: .leading)
+    private let plotCanvas: PlotCanvasView
+    private let ticksView: TicksColumnView
+
+    init(
+        chart: UsageChart,
+        selectedBar: Int?,
+        design: Design = .app,
+        onSelectBar: @escaping (Int?) -> Void = { _ in }
+    ) {
+        self.chart = chart
+        self.touched = selectedBar
+        self.onSelectBar = onSelectBar
+        self.plotCanvas = PlotCanvasView(chart: chart, touched: selectedBar, design: design)
+        self.ticksView = TicksColumnView(ticks: chart.ticks, plotHeight: Self.plotHeight, design: design)
+        super.init(design: design)
+        translatesAutoresizingMaskIntoConstraints = false
+
+        plotCanvas.onToggleIndex = { [weak self] index in
+            guard let self else { return }
+            self.touched = self.touched == index ? nil : index
+            self.plotCanvas.touched = self.touched
+            self.rebuildLegend()
+            self.onSelectBar(self.touched)
+        }
+        plotCanvas.constrainSize(height: Self.plotHeight + Space.xs + Self.daysHeight)
+        ticksView.constrainSize(width: Self.tickColumnWidth, height: Self.plotHeight)
+
+        let bodyRow = HStackView(
+            spacing: Space.s,
+            alignment: .top,
+            arrangedSubviews: [plotCanvas, ticksView]
+        )
+        let stack = VStackView(spacing: Space.m, arrangedSubviews: [legendContainer, bodyRow])
+        legendContainer.constrainMinSize(height: 18)
+        addPinnedSubview(stack)
+        rebuildLegend()
     }
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: Space.m) {
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: Space.m) { words }
-                VStack(alignment: .leading, spacing: Space.xs) { words }
+    override func applyAppearance() {
+        super.applyAppearance()
+        rebuildLegend()
+        plotCanvas.setNeedsDisplay()
+        ticksView.setNeedsDisplay()
+    }
+
+    private func rebuildLegend() {
+        for subview in legendContainer.arrangedSubviews {
+            legendContainer.removeArrangedSubview(subview)
+            subview.removeFromSuperview()
+        }
+        let selectedBar = touched.flatMap { chart.bars.indices.contains($0) ? chart.bars[$0] : nil }
+        var items: [UIView] = []
+        if let bar = selectedBar {
+            items.append(AmuxLabel("\(bar.title): \(bar.tokens)", role: .caption, ink: design.ink, design: design))
+        }
+        let parts = selectedBar?.parts ?? chart.legend
+        for part in parts {
+            let swatch = UIView()
+            swatch.translatesAutoresizingMaskIntoConstraints = false
+            swatch.backgroundColor = ProviderMarkUIView.uiColor(part.colour)
+            swatch.layer.cornerRadius = 3
+            swatch.layer.cornerCurve = .continuous
+            swatch.constrainSize(width: 10, height: 10)
+
+            let text = selectedBar == nil ? part.name : "\(part.name) \(part.tokens)"
+            let label = AmuxLabel(text, role: .caption, ink: design.inkMuted, design: design)
+            let item = HStackView(spacing: 5, alignment: .center, arrangedSubviews: [swatch, label])
+            item.isAccessibilityElement = true
+            item.accessibilityLabel = text
+            items.append(item)
+        }
+        if traitCollection.preferredContentSizeCategory.isAccessibilityCategory || items.count > 3 {
+            for item in items {
+                legendContainer.addArrangedSubview(item)
             }
-            .frame(minHeight: 18, alignment: .leading)
-            HStack(alignment: .top, spacing: Space.s) {
-                VStack(spacing: Space.xs) {
-                    plot.frame(height: Self.height)
-                    days.frame(height: 16)
+        } else {
+            let row = HStackView(spacing: Space.m, alignment: .center, arrangedSubviews: items + [UIView()])
+            legendContainer.addArrangedSubview(row)
+        }
+    }
+
+    private final class PlotCanvasView: AmuxView {
+        let chart: UsageChart
+        var touched: Int? {
+            didSet {
+                if touched != oldValue {
+                    setNeedsDisplay()
                 }
-                ticks
             }
         }
-    }
+        var onToggleIndex: ((Int) -> Void)?
+        private var cachedAccessibilityElements: [UIAccessibilityElement] = []
 
-    /// The providers, and while a bar is touched, its day and their tokens.
-    @ViewBuilder private var words: some View {
-        if let bar {
-            Text("\(bar.title): \(bar.tokens)").designFont(.caption, design).foregroundStyle(design.ink.color)
+        init(chart: UsageChart, touched: Int?, design: Design) {
+            self.chart = chart
+            self.touched = touched
+            super.init(design: design)
+            translatesAutoresizingMaskIntoConstraints = false
+            backgroundColor = .clear
+            isOpaque = false
+            isAccessibilityElement = false
+            let tap = UITapGestureRecognizer(target: self, action: #selector(handleTap(_:)))
+            addGestureRecognizer(tap)
         }
-        ForEach(bar.map(\.parts) ?? chart.legend) { part in
-            HStack(spacing: 5) {
-                RoundedRectangle(cornerRadius: 3, style: .continuous).fill(ProviderMarkView.color(part.colour))
-                    .frame(width: 10, height: 10)
-                Text(bar == nil ? part.name : "\(part.name) \(part.tokens)")
-                    .designFont(.caption, design).foregroundStyle(design.inkMuted.color)
+
+        override func applyAppearance() {
+            super.applyAppearance()
+            setNeedsDisplay()
+        }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            setNeedsDisplay()
+            rebuildAccessibilityElements()
+        }
+
+        @objc private func handleTap(_ gesture: UITapGestureRecognizer) {
+            guard !chart.bars.isEmpty, bounds.width > 0 else { return }
+            let location = gesture.location(in: self)
+            let slot = bounds.width / CGFloat(chart.bars.count)
+            let index = min(chart.bars.count - 1, max(0, Int(location.x / slot)))
+            onToggleIndex?(index)
+        }
+
+        override func draw(_ rect: CGRect) {
+            guard let ctx = UIGraphicsGetCurrentContext(), bounds.width > 0 else { return }
+            let plotHeight = TokenChartView.plotHeight
+            let hairline = design.metrics.hairline
+            let faintColor = design.inkFaint.uiColor.resolvedColor(with: traitCollection)
+            let lineColor = design.hairline.uiColor.resolvedColor(with: traitCollection)
+
+            // Horizontal tick grid lines
+            for tick in chart.ticks {
+                let y = plotHeight - plotHeight * CGFloat(tick.share) - hairline / 2
+                ctx.setFillColor((tick.share == 0 ? faintColor : lineColor).cgColor)
+                ctx.fill(CGRect(x: 0, y: max(0, y), width: bounds.width, height: hairline))
             }
-        }
-    }
 
-    private var plot: some View {
-        GeometryReader { room in
-            let slot = room.size.width / CGFloat(max(chart.bars.count, 1))
-            let width = min(26, max(3, slot * 0.62))
-            ZStack(alignment: .bottomLeading) {
-                ForEach(chart.ticks) { tick in
-                    Rectangle().fill(tick.share == 0 ? design.inkFaint.color : design.hairline.color)
-                        .frame(height: design.metrics.hairline)
-                        .offset(y: -room.size.height * tick.share)
-                }
-                HStack(alignment: .bottom, spacing: 0) {
-                    ForEach(Array(chart.bars.enumerated()), id: \.offset) { index, bar in
-                        stack(bar, height: room.size.height)
-                            .frame(width: width)
-                            .opacity(touched == nil || touched == index ? 1 : 0.4)
-                            .frame(width: slot)
-                            .accessibilityElement()
-                            .accessibilityLabel(UsageWords.bar(bar))
+            guard !chart.bars.isEmpty else { return }
+            let slot = bounds.width / CGFloat(chart.bars.count)
+            let barWidth = min(26, max(3, slot * 0.62))
+            let dayFont = UIFont.systemFont(ofSize: 11)
+            let dayAttrs: [NSAttributedString.Key: Any] = [
+                .font: dayFont,
+                .foregroundColor: faintColor,
+            ]
+
+            for (index, bar) in chart.bars.enumerated() {
+                let centerX = slot * (CGFloat(index) + 0.5)
+                let alpha: CGFloat = (touched == nil || touched == index) ? 1.0 : 0.4
+                var currentBottom = plotHeight
+                for (partIndex, part) in bar.parts.enumerated() {
+                    let isTop = partIndex == bar.parts.count - 1
+                    let rawHeight = plotHeight * CGFloat(part.share)
+                    let partHeight = max(1.5, rawHeight - (isTop ? 0 : 2))
+                    let partRect = CGRect(
+                        x: centerX - barWidth / 2,
+                        y: currentBottom - partHeight,
+                        width: barWidth,
+                        height: partHeight
+                    )
+                    let path: UIBezierPath
+                    if isTop {
+                        path = UIBezierPath(
+                            roundedRect: partRect,
+                            byRoundingCorners: [.topLeft, .topRight],
+                            cornerRadii: CGSize(width: 3, height: 3)
+                        )
+                    } else {
+                        path = UIBezierPath(rect: partRect)
                     }
+                    ctx.setFillColor(ProviderMarkUIView.uiColor(part.colour).withAlphaComponent(alpha).cgColor)
+                    ctx.addPath(path.cgPath)
+                    ctx.fillPath()
+                    currentBottom -= partHeight + 2
                 }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
-            .contentShape(Rectangle())
-            .onTapGesture(coordinateSpace: .local) { at in
-                let index = min(chart.bars.count - 1, max(0, Int(at.x / slot)))
-                touched = touched == index ? nil : index
-            }
-        }
-    }
 
-    /// A gap of the ground between its parts, its top rounded.
-    private func stack(_ bar: UsageChart.Bar, height: CGFloat) -> some View {
-        VStack(spacing: 2) {
-            ForEach(bar.parts.reversed()) { part in
-                let top = part.id == bar.parts.last?.id
-                UnevenRoundedRectangle(topLeadingRadius: top ? 3 : 0, topTrailingRadius: top ? 3 : 0, style: .continuous)
-                    .fill(ProviderMarkView.color(part.colour))
-                    .frame(height: max(1.5, height * part.share - (top ? 0 : 2)))
-            }
-        }
-        .frame(maxHeight: .infinity, alignment: .bottom)
-    }
-
-    private var days: some View {
-        GeometryReader { room in
-            let slot = room.size.width / CGFloat(max(chart.bars.count, 1))
-            ForEach(Array(chart.bars.enumerated()), id: \.offset) { index, bar in
                 if let label = bar.label {
-                    Text(label).font(.system(size: 11)).foregroundStyle(design.inkFaint.color).fixedSize()
-                        .position(x: slot * (CGFloat(index) + 0.5), y: 8)
+                    let text = NSString(string: label)
+                    let size = text.size(withAttributes: dayAttrs)
+                    let x = max(0, min(bounds.width - size.width, centerX - size.width / 2))
+                    let y = plotHeight + Space.xs + (TokenChartView.daysHeight - size.height) / 2
+                    text.draw(at: CGPoint(x: x, y: y), withAttributes: dayAttrs)
                 }
             }
         }
-        .accessibilityHidden(true)
+
+        private func rebuildAccessibilityElements() {
+            guard !chart.bars.isEmpty, bounds.width > 0 else {
+                cachedAccessibilityElements = []
+                accessibilityElements = []
+                return
+            }
+            let slot = bounds.width / CGFloat(chart.bars.count)
+            let elements = chart.bars.enumerated().map { index, bar -> UIAccessibilityElement in
+                let element = UIAccessibilityElement(accessibilityContainer: self)
+                element.accessibilityLabel = UsageWords.bar(bar)
+                element.accessibilityFrameInContainerSpace = CGRect(
+                    x: CGFloat(index) * slot,
+                    y: 0,
+                    width: slot,
+                    height: TokenChartView.plotHeight
+                )
+                return element
+            }
+            cachedAccessibilityElements = elements
+            accessibilityElements = elements
+        }
     }
 
-    private var ticks: some View {
-        ZStack(alignment: .bottomLeading) {
-            ForEach(chart.ticks) { tick in
-                Text(tick.label).font(.system(size: 11)).foregroundStyle(design.inkFaint.color).monospacedDigit()
-                    .frame(height: 14)
-                    .offset(y: 7 - Self.height * tick.share)
+    private final class TicksColumnView: AmuxView {
+        let ticks: [UsageChart.Tick]
+        let plotHeight: CGFloat
+
+        init(ticks: [UsageChart.Tick], plotHeight: CGFloat, design: Design) {
+            self.ticks = ticks
+            self.plotHeight = plotHeight
+            super.init(design: design)
+            translatesAutoresizingMaskIntoConstraints = false
+            backgroundColor = .clear
+            isOpaque = false
+            isAccessibilityElement = false
+            accessibilityElementsHidden = true
+        }
+
+        override func applyAppearance() {
+            super.applyAppearance()
+            setNeedsDisplay()
+        }
+
+        override func draw(_ rect: CGRect) {
+            let faintColor = design.inkFaint.uiColor.resolvedColor(with: traitCollection)
+            let font = UIFont.monospacedDigitSystemFont(ofSize: 11, weight: .regular)
+            let attrs: [NSAttributedString.Key: Any] = [
+                .font: font,
+                .foregroundColor: faintColor,
+            ]
+            for tick in ticks {
+                let text = NSString(string: tick.label)
+                let size = text.size(withAttributes: attrs)
+                let y = plotHeight - plotHeight * CGFloat(tick.share) - size.height / 2
+                text.draw(at: CGPoint(x: 0, y: max(0, min(plotHeight - size.height, y))), withAttributes: attrs)
             }
         }
-        .frame(width: 36, height: Self.height, alignment: .bottomLeading)
-        .accessibilityHidden(true)
     }
 }

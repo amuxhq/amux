@@ -1,32 +1,29 @@
-shell |  | agents | 0,62,402,778
-chat |  | asker | 0,116,402,724
+shell |  | agents | 0,0,402,874
+chat |  | asker | 0,0,402,874
 chat.row.prompt | Add a settings screen. |  | 197,124,189,41
-chat.row.turn-line | <volatile>
 chat.row.turn-line:1 | Worked for <t> | folded | 16,177,370,44
+chat.row.turn-line | <volatile>
 chat.row.prose | Thanks, I'll build it that way. | final | 16,236,370,33
 chat.prose.render |  | rendered | 16,236,370,21
+ | Thanks, I'll build it that way. |  | 16,236,370,21
 chat.row.prompt | Pick the palette too. |  | 211,269,175,41
-chat.row.turn-line | <volatile>
 chat.row.turn-line:2 | Worked for <t> | open | 16,322,370,44
+chat.row.turn-line | <volatile>
 chat.row.question | Replied instead |  | 16,381,370,20
+ | Replied: Let me see both palettes on the desk first. |  | 58,414,316,39
 chat.row.prose | I'll leave the palette for later. | final | 16,481,370,33
 chat.prose.render |  | rendered | 16,481,370,21
-chat.toNewest | Go to newest | shown | 179,676,44,54
+ | I'll leave the palette for later. |  | 16,481,370,21
+chat.toNewest | Go to newest | shown | 179,676,44,44
 chat.field | <bar> | 
 chat.attach | <bar> | closed
 chat.model | <bar> | 
 chat.dictate | <bar> | idle
 chat.send | <bar> |  (disabled)
-chat.more | <bar> | 
-chat.header | <bar> | live
+_TtC9AmuxShellP33_FDA2910F666DAFBC58C360C84236BDD622CoreChatHost |  |  | 0,62,402,54
+BackButton | Back |  | 16,62,44,44
 chat.title | <bar> | asker
- | Go to newest |  | 179,676,44,44
- | Add a settings screen. |  | 197,124,189,41
- | Worked for <t> | folded | 16,177,370,44
- | Thanks, I'll build it that way. |  | 16,236,370,21
- | Pick the palette too. |  | 211,269,175,41
- | Worked for <t> | open | 16,322,370,44
- | Replied instead |  | 16,381,370,20
- | Replied: Let me see both palettes on the desk first. |  | 58,414,316,39
- | I'll leave the palette for later. |  | 16,481,370,21
-BackButton | Agents |  | 16,62,44,44
+chat.header | <bar> | live
+chat.more | <bar> | 
+BackButton |  |  | 16,62,44,44
+Toolbar | Toolbar |  | 0,0,402,874

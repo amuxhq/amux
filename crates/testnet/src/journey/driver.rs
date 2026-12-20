@@ -163,10 +163,18 @@ pub(crate) trait Driver {
         Ok(())
     }
     /// The item a person reads as `label` in a menu, sheet or dialog the app
-    /// presented, once it is drawn.
+    /// presented, once it is drawn. A menu item with a subtitle reads it
+    /// after its title: "ada, 1 device".
     fn choose(&mut self, label: &str) -> Result<(), String> {
+        let subtitled = format!("{label}, ");
         self.wait(
-            |drawn| drawn.iter().any(|(_, element)| element["label"] == label),
+            |drawn| {
+                drawn.iter().any(|(_, element)| {
+                    element["label"]
+                        .as_str()
+                        .is_some_and(|read| read == label || read.starts_with(&subtitled))
+                })
+            },
             &format!("{label:?} presented"),
         )?;
         self.app(json!({"kind": "choose", "label": label}))?;

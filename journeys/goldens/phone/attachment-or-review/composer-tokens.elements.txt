@@ -1,22 +1,20 @@
-shell |  | agents | 0,62,402,778
-chat |  | reviewer | 0,116,402,724
+shell |  | agents | 0,0,402,874
+chat |  | reviewer | 0,0,402,874
 chat.blank | Nothing here yet. Write to the agent below to start. | shown | 16,124,370,56
-chat.review.chip | Review · 1 comment |  | 37,712,140,17
-chat.review.discard | Discard Drafts |  | 167,698,44,44
+chat.review.chip | Review · 1 comment |  | 37,711,140,17
+chat.review.discard | Discard Drafts |  | 172,697,44,44
 chat.field | <bar> | Please check  against
 chat.attachment | Pasted text · 12 lines |  | 130,752,158,21
-chat.attachment.remove | Remove |  | 255,740,45,45
+chat.attachment.remove | Remove |  | 267,752,21,21
 chat.attach | <bar> | closed
 chat.model | <bar> | 
 chat.dictate | <bar> | idle
 chat.send | <bar> | 
-chat.changes | +2 −1 |  | 280,66,50,36
-chat.more | <bar> | 
-chat.header | <bar> | live
+_TtC9AmuxShellP33_FDA2910F666DAFBC58C360C84236BDD622CoreChatHost |  |  | 0,62,402,54
+BackButton | Back |  | 16,62,44,44
 chat.title | <bar> | reviewer
- | Review · 1 comment |  | 37,704,140,33
- | Discard Drafts |  | 167,699,44,44
- | Remove Pasted text · 12 lines |  | 255,740,45,45
- | Nothing here yet. Write to the agent below to start. | shown | 16,124,370,56
-BackButton | Agents |  | 16,62,44,44
- | 1 file, 2 added, 1 removed |  | 292,76,34,17
+chat.header | <bar> | live
+chat.changes | +2 −1 |  | 284,66,46,36
+chat.more | <bar> | 
+BackButton |  |  | 16,62,44,44
+Toolbar | Toolbar |  | 0,0,402,874

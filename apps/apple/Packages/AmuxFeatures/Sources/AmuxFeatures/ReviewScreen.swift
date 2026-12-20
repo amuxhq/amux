@@ -3,7 +3,7 @@ import AmuxDesign
 import AmuxMirror
 import AmuxValues
 import AmuxWords
-import SwiftUI
+import UIKit
 
 /// The agent's review, read and commented on with a thumb.
 ///
@@ -20,96 +20,450 @@ import SwiftUI
 /// offers the comment. Tapping a comment edits or deletes it. Drafts wait on
 /// the agent's device and show as a chip in the chat's composer, which sends
 /// them with the next message: Write Message goes there.
-public struct ReviewScreen: View {
-    @Environment(\.design) private var design
-    @Environment(\.dynamicTypeSize) private var type
-    @Environment(\.phone) private var phone
-    @Environment(\.reportsIdentifiedElements) private var reportsElements
-    @Environment(\.reportedIdentifierPrefix) private var reportedPrefix
-    @Environment(\.reportsIdentifiedElementGeometry) private var reportsGeometry
-    @AppStorage(CodeSize.key) private var kept = 0.0
-
-    let chat: ChatMirror
-    let id: ChatId
-    let back: @MainActor () -> Void
-
-    @State private var mapping = false
-    @State private var hands = ReviewHands()
-    /// What the rows on screen are, for a driver.
-    @State private var reported = ReportedElements()
-    @State private var footHeight: CGFloat = 0
-    @State private var screen: CGFloat?
-
-    public init(chat: ChatMirror, id: ChatId, back: @escaping @MainActor () -> Void) {
-        self.chat = chat
-        self.id = id
-        self.back = back
-    }
-
+public final class ReviewScreenController: AmuxViewController {
     /// How long a line is held before the finger draws a selection from
     /// it, as text is selected.
     static let hold: Double = 0.3
 
-    public var body: some View {
-        let shown = chat.parts.review
-        Group {
-            if let round = shown?.round {
-                ReviewRoundContent(round: round, rows: chat.review, openReview: { phone.press(round.toReview) })
-                    .navigationTitle(ChatWords.reviewRound(round.number))
-                    .navigationBarTitleDisplayMode(.inline)
-                    .backBar()
-            } else if let shown, let page = shown.page {
-                pageBody(shown, page)
-            } else {
-                ZStack {
-                    Ground()
-                    PagePlaceholder(.waiting(ChatWords.reviewOpening), identifier: "review")
-                }
-                .backBar()
-                .accessibilityElement(children: .contain)
-                .reported("review", value: "opening")
-            }
+    private let chat: ChatMirror
+    private let id: ChatId
+    private let phone: PhoneDoing
+    private let back: @MainActor () -> Void
+
+    private let hands = ReviewHands()
+    private var defaultsObserver: NSObjectProtocol?
+    private var writingRev: UInt64?
+    private var wasWriting = false
+    private var currentWriting: ReviewWritingView?
+    private var currentPicked: ReviewPicked?
+    private var currentToMessage: AmuxAppCore.Offer?
+    private var presentedQuestion: ReviewQuestion?
+    private weak var questionAlert: UIAlertController?
+
+    // Subviews
+    private lazy var groundView = GroundView(design: design)
+    private lazy var openingPlaceholder = PagePlaceholderView(
+        .waiting(ChatWords.reviewOpening), identifier: "review", design: design)
+    private lazy var roundContentView = ReviewRoundContentView(design: design)
+    private lazy var feedView: ReviewFeedView = {
+        let view = ReviewFeedView(env: hostEnvironment)
+        view.onPinch = { [weak self] _ in self?.setNeedsUpdateProperties() }
+        return view
+    }()
+
+    // Foot container
+    private let footStack = VStackView(spacing: 6, alignment: .fill)
+    private lazy var noticeContainer: UIView = {
+        let frosted = FrostedView(
+            finish: .panel, cornerRadius: design.metrics.controlRadius, design: design)
+        frosted.contentView.addPinnedSubview(
+            noticeLabel,
+            insets: UIEdgeInsets(top: 10, left: 16, bottom: 10, right: 16)
+        )
+        let wrap = UIView()
+        wrap.translatesAutoresizingMaskIntoConstraints = false
+        wrap.addPinnedSubview(
+            frosted,
+            insets: UIEdgeInsets(top: 0, left: design.metrics.gutter, bottom: 0, right: design.metrics.gutter)
+        )
+        wrap.isAccessibilityElement = true
+        wrap.accessibilityIdentifier = "review.notice"
+        return wrap
+    }()
+    private lazy var noticeLabel = AmuxLabel("", role: .detail, ink: design.removed, design: design)
+    private lazy var commentFieldWrap: UIView = {
+        let wrap = UIView()
+        wrap.translatesAutoresizingMaskIntoConstraints = false
+        wrap.addPinnedSubview(commentFieldView, insets: UIEdgeInsets(top: 0, left: 0, bottom: Space.s, right: 0))
+        return wrap
+    }()
+    private lazy var commentFieldView = ReviewCommentFieldView(design: design)
+    private lazy var pickedBarView = PickedBarView(
+        identifiers: (lines: "review.selected", clear: "review.deselect", act: "review.commentOn"),
+        design: design,
+        onClear: { [weak self] in
+            guard let self else { return }
+            self.phone.act(.review(self.id, .unselect))
+        },
+        onAct: { [weak self] in
+            guard let self, let picked = self.currentPicked else { return }
+            self.phone.press(picked.comment)
+            Task { [weak self] in self?.hands.reveal(picked.last) }
         }
-        .confirmationDialog(
-            Self.questionTitle(shown?.question),
-            isPresented: phone.shown(shown?.question != nil, putAway: shown?.question.map(Self.questionCancel)),
-            titleVisibility: .visible,
-            presenting: shown?.question
-        ) { question in
-            switch question {
-            case .discard(_, let confirm, _):
-                Button(String(localized: "Discard Drafts"), role: .destructive) { phone.press(confirm) }
-                    .identified("review.discard.confirm", label: String(localized: "Discard Drafts"))
-            case .startOver(_, let confirm, _):
-                Button(String(localized: "Start Over"), role: .destructive) { phone.press(confirm) }
-                    .identified("review.startOver.confirm", label: String(localized: "Start Over"))
-            }
-        } message: { question in
-            switch question {
-            case .discard: Text(ChatWords.discardDraftsDetail)
-            case .startOver: Text(ChatWords.startOverDetail)
-            }
+    )
+    private lazy var waitingBarView = ReviewWaitingBarView(design: design) { [weak self] in
+        guard let self, let offer = self.currentToMessage else { return }
+        self.phone.press(offer)
+    }
+
+    // Navigation chrome
+    private lazy var navTitleView = NavTitleView(title: String(localized: "Review"), subtitle: "", design: design)
+    private lazy var titleButton: AmuxButton = {
+        let btn = AmuxButton(
+            identifier: "review.summary",
+            label: String(localized: "Review"),
+            style: .control,
+            design: design,
+            content: navTitleView
+        )
+        btn.accessibilityHint = String(localized: "Goes to the top")
+        btn.onTap(owner: self) { controller in
+            controller.hands.scrollToTop()
+        }
+        return btn
+    }()
+    private lazy var filesBarButton: UIBarButtonItem = makeNavIconButton(
+        icon: .list,
+        identifier: "review.files",
+        label: String(localized: "Changes"),
+        design: design
+    ) { [weak self] in
+        self?.presentMapSheet()
+    }
+    private lazy var moreBarButton: UIBarButtonItem = {
+        let item = UIBarButtonItem(image: AmuxIcon.ellipsis.uiImage(size: 22), menu: nil)
+        item.tintColor = design.ink.uiColor
+        item.accessibilityIdentifier = "review.more"
+        item.accessibilityLabel = String(localized: "More")
+        return item
+    }()
+
+    public init(
+        chat: ChatMirror,
+        id: ChatId,
+        phone: PhoneDoing,
+        back: @escaping @MainActor () -> Void,
+        design: Design = .app
+    ) {
+        self.chat = chat
+        self.id = id
+        self.phone = phone
+        self.back = back
+        super.init(design: design)
+        navigationItem.largeTitleDisplayMode = .never
+        navigationItem.backButtonDisplayMode = .minimal
+    }
+
+    isolated deinit {
+        if let defaultsObserver {
+            NotificationCenter.default.removeObserver(defaultsObserver)
         }
     }
 
-    private func pageBody(_ shown: ReviewShown, _ page: ReviewPageView) -> some View {
-        ZStack(alignment: .bottom) {
-            Ground()
-            content(page)
-            foot(shown, page)
-                .modifier(FootFade(shown: footHeight > 1))
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { footHeight = $0 }
-        }
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { screen = $0 }
-        .backBar()
-        .toolbar { bar(shown, page) }
-        .sheet(isPresented: $mapping) {
-            ReviewMapSheet(chat: chat, id: id, page: page, reading: hands.reading)
-                .surface()
-        }
-        .accessibilityElement(children: .contain)
-        .reported("review", value: page.header.map { "\($0.drafts) drafts" } ?? "opening")
+    private var hostEnvironment: ReviewHostEnvironment {
+        let kept = UserDefaults.standard.double(forKey: CodeSize.key)
+        return ReviewHostEnvironment(
+            design: design,
+            size: CodeSize.drawn(kept, traits: traitCollection),
+            contentSizeCategory: traitCollection.preferredContentSizeCategory
+        )
     }
+
+    public override func viewDidLoad() {
+        super.viewDidLoad()
+        view.addPinnedSubview(groundView)
+
+        openingPlaceholder.isHidden = true
+        view.addPinnedSubview(openingPlaceholder)
+
+        roundContentView.isHidden = true
+        view.addPinnedSubview(roundContentView)
+
+        feedView.isHidden = true
+        view.addPinnedSubview(feedView)
+
+        noticeContainer.isHidden = true
+        commentFieldWrap.isHidden = true
+        pickedBarView.isHidden = true
+        waitingBarView.isHidden = true
+        footStack.addArrangedSubview(noticeContainer)
+        footStack.addArrangedSubview(commentFieldWrap)
+        footStack.addArrangedSubview(pickedBarView)
+        footStack.addArrangedSubview(waitingBarView)
+        footStack.isHidden = true
+        view.addSubview(footStack)
+        NSLayoutConstraint.activate([
+            footStack.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            footStack.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            footStack.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor),
+        ])
+
+        commentFieldView.onTextChanged = { [weak self] now in
+            guard let self, let rev = self.writingRev, let writing = self.currentWriting,
+                  now != writing.field.words.text
+            else { return }
+            self.phone.act(fieldTyped(field: .reviewComment(self.id), words: AmuxAppCore.Words(text: now, files: []), rev: rev))
+        }
+        commentFieldView.onDelete = { [weak self] in
+            guard let self, let writing = self.currentWriting else { return }
+            self.phone.press(writing.delete)
+        }
+        commentFieldView.onCancel = { [weak self] in
+            guard let self, let writing = self.currentWriting else { return }
+            self.phone.press(writing.cancel)
+        }
+        commentFieldView.onSave = { [weak self] in
+            guard let self, let writing = self.currentWriting else { return }
+            self.phone.press(writing.save)
+        }
+
+        defaultsObserver = NotificationCenter.default.addObserver(
+            forName: UserDefaults.didChangeNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.setNeedsUpdateProperties()
+            }
+        }
+
+        setNeedsUpdateProperties()
+    }
+
+    public override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        let footHeight = footStack.isHidden ? 0 : footStack.bounds.height
+        if abs(feedView.footHeight - footHeight) >= 0.5 {
+            feedView.footHeight = footHeight
+        }
+    }
+
+    public override func updateProperties() {
+        super.updateProperties()
+        let shown = chat.parts.review
+        _ = chat.review
+        _ = chat.parts.agent
+
+        reconcileQuestion(shown?.question)
+
+        if let round = shown?.round {
+            openingPlaceholder.isHidden = true
+            feedView.isHidden = true
+            footStack.isHidden = true
+            roundContentView.isHidden = false
+            roundContentView.update(round: round, rows: chat.review) { [weak self] in
+                self?.phone.press(round.toReview)
+            }
+            navigationItem.titleView = nil
+            navigationItem.title = ChatWords.reviewRound(round.number)
+            navigationItem.rightBarButtonItems = nil
+            view.amuxReport = nil
+            barChanged()
+            return
+        }
+
+        roundContentView.isHidden = true
+
+        guard let shown, let page = shown.page else {
+            openingPlaceholder.isHidden = false
+            feedView.isHidden = true
+            footStack.isHidden = true
+            navigationItem.titleView = nil
+            navigationItem.title = nil
+            navigationItem.rightBarButtonItems = nil
+            view.setAmuxReport("review", value: "opening")
+            barChanged()
+            return
+        }
+
+        view.setAmuxReport("review", value: page.header.map { "\($0.drafts) drafts" } ?? "opening")
+
+        // Navigation bar
+        let subtitle = page.header.flatMap(Self.subtitle) ?? ""
+        navTitleView.update(title: String(localized: "Review"), subtitle: subtitle)
+        titleButton.accessibilityLabel = Self.titleWords(page)
+        navigationItem.title = nil
+        navigationItem.titleView = titleButton
+
+        if page.header != nil {
+            updateMoreMenu(shown: shown, page: page)
+            navigationItem.rightBarButtonItems = [moreBarButton, filesBarButton]
+        } else {
+            navigationItem.rightBarButtonItems = nil
+        }
+        barChanged()
+
+        // Page content
+        if page.opening, page.header == nil, page.banners.isEmpty {
+            openingPlaceholder.isHidden = false
+            feedView.isHidden = true
+        } else {
+            openingPlaceholder.isHidden = true
+            feedView.isHidden = false
+            let hasAbove = (page.header?.views.count ?? 0) > 1 || !page.banners.isEmpty || page.empty != nil
+            feedView.update(
+                chat: chat,
+                id: id,
+                page: page,
+                phone: phone,
+                env: hostEnvironment,
+                hasAbove: hasAbove,
+                aboveSignature: Self.aboveSignature(page),
+                footHeight: footStack.isHidden ? 0 : footStack.bounds.height,
+                hands: hands
+            )
+        }
+
+        // Foot
+        updateFoot(shown: shown, page: page)
+    }
+
+    private func updateFoot(shown: ReviewShown, page: ReviewPageView) {
+        let notice = Self.troubleText(shown, page)
+        if let notice {
+            noticeContainer.isHidden = false
+            noticeLabel.text = notice
+            noticeContainer.accessibilityLabel = notice
+        } else {
+            noticeContainer.isHidden = true
+        }
+
+        currentWriting = page.writing
+        currentPicked = page.picked
+        currentToMessage = page.toMessage
+
+        if let writing = page.writing {
+            commentFieldWrap.isHidden = false
+            pickedBarView.isHidden = true
+            waitingBarView.isHidden = true
+            let textToSync: String?
+            if writing.field.rev != writingRev {
+                writingRev = writing.field.rev
+                textToSync = writing.field.words.text
+            } else {
+                textToSync = nil
+            }
+            commentFieldView.configure(
+                on: Self.writingHeading(writing),
+                text: textToSync,
+                canDelete: writing.delete.shown
+            )
+            if !wasWriting {
+                wasWriting = true
+                commentFieldView.focus()
+            }
+        } else {
+            if wasWriting {
+                wasWriting = false
+                writingRev = nil
+                commentFieldView.resign()
+            }
+            commentFieldWrap.isHidden = true
+            if let picked = page.picked {
+                pickedBarView.isHidden = false
+                waitingBarView.isHidden = true
+                pickedBarView.update(
+                    words: pickedWords(picked),
+                    action: String(localized: "Comment"),
+                    enabled: picked.comment.ready != nil
+                )
+            } else if let drafts = page.header?.drafts, drafts > 0 {
+                pickedBarView.isHidden = true
+                waitingBarView.isHidden = false
+                waitingBarView.update(drafts: drafts, enabled: page.toMessage.ready != nil)
+            } else {
+                pickedBarView.isHidden = true
+                waitingBarView.isHidden = true
+            }
+        }
+
+        let anyFoot = !noticeContainer.isHidden
+            || !commentFieldWrap.isHidden
+            || !pickedBarView.isHidden
+            || !waitingBarView.isHidden
+        footStack.isHidden = !anyFoot
+    }
+
+    private func updateMoreMenu(shown: ReviewShown, page: ReviewPageView) {
+        var actions: [UIMenuElement] = []
+        if page.refresh.shown {
+            actions.append(UIAction(
+                title: String(localized: "Refresh"),
+                image: AmuxIcon.refreshCw.uiImage(size: 20),
+                attributes: page.refresh.ready == nil ? .disabled : []
+            ) { [weak self] _ in
+                self?.phone.press(page.refresh)
+            })
+        }
+        if shown.discard.shown {
+            var attrs: UIMenuElement.Attributes = [.destructive]
+            if shown.discard.ready == nil { attrs.insert(.disabled) }
+            actions.append(UIAction(
+                title: String(localized: "Discard Drafts"),
+                image: AmuxIcon.trash.uiImage(size: 20),
+                attributes: attrs
+            ) { [weak self] _ in
+                self?.phone.press(shown.discard)
+            })
+        }
+        if page.startOver.shown {
+            var attrs: UIMenuElement.Attributes = [.destructive]
+            if page.startOver.ready == nil { attrs.insert(.disabled) }
+            actions.append(UIAction(
+                title: String(localized: "Start Over"),
+                image: AmuxIcon.rotateCcw.uiImage(size: 20),
+                attributes: attrs
+            ) { [weak self] _ in
+                self?.phone.press(page.startOver)
+            })
+        }
+        moreBarButton.menu = UIMenu(children: actions)
+    }
+
+    private func presentMapSheet() {
+        let map = ReviewMapSheetController(
+            chat: chat, id: id, phone: phone, reading: hands.reading, design: design)
+        let nav = UINavigationController(rootViewController: map)
+        nav.sheetPresentationController?.prefersGrabberVisible = false
+        present(nav, animated: !AmuxEnvironment.current.motionDisabled)
+    }
+
+    private func reconcileQuestion(_ question: ReviewQuestion?) {
+        guard question != presentedQuestion else { return }
+        presentedQuestion = question
+
+        if let existing = questionAlert, !existing.isBeingDismissed {
+            existing.dismiss(animated: !AmuxEnvironment.current.motionDisabled)
+            questionAlert = nil
+        }
+
+        guard let question else { return }
+        let title = Self.questionTitle(question)
+        let message: String = switch question {
+        case .discard: ChatWords.discardDraftsDetail
+        case .startOver: ChatWords.startOverDetail
+        }
+        let alert = UIAlertController(title: title, message: message, preferredStyle: .actionSheet)
+        switch question {
+        case .discard(_, let confirm, _):
+            let action = UIAlertAction(title: String(localized: "Discard Drafts"), style: .destructive) { [weak self] _ in
+                self?.presentedQuestion = nil
+                self?.questionAlert = nil
+                self?.phone.press(confirm)
+            }
+            action.accessibilityIdentifier = "review.discard.confirm"
+            alert.addAction(action)
+        case .startOver(_, let confirm, _):
+            let action = UIAlertAction(title: String(localized: "Start Over"), style: .destructive) { [weak self] _ in
+                self?.presentedQuestion = nil
+                self?.questionAlert = nil
+                self?.phone.press(confirm)
+            }
+            action.accessibilityIdentifier = "review.startOver.confirm"
+            alert.addAction(action)
+        }
+        let cancelOffer = Self.questionCancel(question)
+        alert.addAction(UIAlertAction(title: String(localized: "Cancel"), style: .cancel) { [weak self] _ in
+            self?.presentedQuestion = nil
+            self?.questionAlert = nil
+            self?.phone.press(cancelOffer)
+        })
+        alert.popoverPresentationController?.sourceView = view
+        alert.popoverPresentationController?.sourceRect = CGRect(
+            x: view.bounds.midX, y: view.bounds.maxY - 44, width: 1, height: 1)
+        questionAlert = alert
+        present(alert, animated: !AmuxEnvironment.current.motionDisabled)
+    }
+
+    // MARK: - Helpers
 
     private static func questionTitle(_ question: ReviewQuestion?) -> String {
         switch question {
@@ -125,100 +479,21 @@ public struct ReviewScreen: View {
         }
     }
 
-    // MARK: - The bar
-
-    @ToolbarContentBuilder
-    private func bar(_ shown: ReviewShown, _ page: ReviewPageView) -> some ToolbarContent {
-        ToolbarItem(placement: .topBarLeading) { title(page) }
-        if page.header != nil {
-            ToolbarItem(placement: .topBarTrailing) {
-                BarButton(.list, label: String(localized: "Changes"), identifier: "review.files") { mapping = true }
-            }
-            ToolbarItem(placement: .topBarTrailing) { more(shown, page) }
-        }
-    }
-
-    /// "Review" over what it is against and how far the reader is: "Since
-    /// main · 2 of 9 read". A tap goes back to the top, as tapping a bar
-    /// does.
-    private func title(_ page: ReviewPageView) -> some View {
-        Button { hands.scrollToTop() } label: {
-            BarTitle(title: String(localized: "Review"), screen: screen, buttons: page.header == nil ? 0 : 2) {
-                if let header = page.header, let said = subtitle(header) { Text(verbatim: said) }
-            }
-        }
-        .accessibilityLabel(titleWords(page))
-        .accessibilityHint("Goes to the top")
-        .identified("review.summary", label: titleWords(page))
-    }
-
     /// With the two views to switch between, the switch already says what
     /// the change is against.
-    private func subtitle(_ header: ReviewHeader) -> String? {
+    private static func subtitle(_ header: ReviewHeader) -> String? {
         let read = ChatWords.reviewRead(header)
         if header.files == 0 { return header.views.count > 1 ? nil : ChatWords.reviewAgainst(header) }
         return header.views.count > 1 ? read : "\(ChatWords.reviewAgainst(header)) · \(read)"
     }
 
-    private func titleWords(_ page: ReviewPageView) -> String {
+    private static func titleWords(_ page: ReviewPageView) -> String {
         guard let header = page.header else { return String(localized: "Review") }
         return [ChatWords.reviewAgainst(header), ChatWords.reviewCounts(header), ChatWords.reviewRead(header)]
             .joined(separator: ", ")
     }
 
-    /// Refreshing, and the two that delete, each asked first.
-    private func more(_ shown: ReviewShown, _ page: ReviewPageView) -> some View {
-        Menu {
-            if page.refresh.shown {
-                Button { phone.press(page.refresh) } label: {
-                    Label(String(localized: "Refresh"), icon: .refreshCw)
-                }
-                .disabled(page.refresh.ready == nil)
-            }
-            if shown.discard.shown {
-                Button(role: .destructive) { phone.press(shown.discard) } label: {
-                    Label(String(localized: "Discard Drafts"), icon: .trash)
-                }
-                .disabled(shown.discard.ready == nil)
-            }
-            if page.startOver.shown {
-                Button(role: .destructive) { phone.press(page.startOver) } label: {
-                    Label(String(localized: "Start Over"), icon: .rotateCcw)
-                }
-                .disabled(page.startOver.ready == nil)
-            }
-        } label: {
-            Icon(.ellipsis, fixed: true)
-                .foregroundStyle(design.ink.color)
-                .accessibilityLabel("More")
-        }
-        .accessibilityLabel("More")
-        .identified("review.more", label: String(localized: "More"))
-    }
-
-    // MARK: - The page
-
-    @ViewBuilder
-    private func content(_ page: ReviewPageView) -> some View {
-        if page.opening, page.header == nil, page.banners.isEmpty {
-            PagePlaceholder(.waiting(ChatWords.reviewOpening), identifier: "review")
-        } else {
-            let hasRows = !chat.review.isEmpty
-            let hasAbove = (page.header?.views.count ?? 0) > 1 || !page.banners.isEmpty || page.empty != nil
-            ReviewFeed(
-                chat: chat, id: id, page: page,
-                env: ReviewHostEnvironment(
-                    design: design, dynamicTypeSize: type, size: CodeSize.drawn(kept, at: type),
-                    reportsElements: reportsElements, reportedPrefix: reportedPrefix, reportsGeometry: reportsGeometry),
-                aboveSignature: aboveSignature(page), footHeight: footHeight, hands: hands, reported: reported,
-                above: hasAbove ? { AnyView(self.above(page)) } : nil)
-                .ignoresSafeArea(edges: .bottom)
-                .accessibilityHidden(!hasRows && !hasAbove)
-                .preference(key: IdentifiedElements.self, value: reported.elements)
-        }
-    }
-
-    private func aboveSignature(_ page: ReviewPageView) -> Int {
+    private static func aboveSignature(_ page: ReviewPageView) -> Int {
         var hasher = Hasher()
         hasher.combine(page.header?.view)
         hasher.combine(page.header?.views)
@@ -227,94 +502,9 @@ public struct ReviewScreen: View {
         return hasher.finalize()
     }
 
-    /// What stands above the files: the switch between the views, what the
-    /// page says about itself, and why there is nothing to read.
-    @ViewBuilder
-    private func above(_ page: ReviewPageView) -> some View {
-        VStack(alignment: .leading, spacing: Space.s) {
-            if let header = page.header, header.views.count > 1 {
-                Picker(String(localized: "View"), selection: Binding(
-                    get: { header.view },
-                    set: { phone.act(.review(id, .view($0))) }
-                )) {
-                    ForEach(header.views, id: \.view) { tab in
-                        Text(ChatWords.reviewView(tab.view)).tag(tab.view)
-                    }
-                }
-                .pickerStyle(.segmented)
-                .identified("review.views", label: ChatWords.reviewView(header.view), value: header.view.rawValue)
-            }
-            ForEach(Array(page.banners.enumerated()), id: \.offset) { _, banner in
-                ReviewBannerCard(banner: banner) { act(on: banner, page: page) }
-            }
-            if let empty = page.empty { emptied(empty) }
-        }
-        .padding(.horizontal, design.metrics.gutter)
-        .padding(.vertical, Space.s)
-    }
-
-    private func act(on banner: ReviewBanner, page: ReviewPageView) {
-        switch banner {
-        case .changedSinceYouStarted, .changedSince, .snapshotFailed:
-            phone.press(page.refresh)
-        default: break
-        }
-    }
-
-    /// Nothing to review at all, or nothing since the last round, with all
-    /// changes on the switch above.
-    private func emptied(_ empty: ReviewEmpty) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(ChatWords.reviewEmpty(empty))
-                .designFont(.body, design)
-                .foregroundStyle(design.inkMuted.color)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .padding(.vertical, Space.m)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .contain)
-        .identified("review.empty", label: ChatWords.reviewEmpty(empty), value: empty.rawValue)
-    }
-
-    // MARK: - The foot
-
-    @ViewBuilder
-    private func foot(_ shown: ReviewShown, _ page: ReviewPageView) -> some View {
-        VStack(spacing: 6) {
-            if let notice = troubleText(shown, page) {
-                Text(notice)
-                    .designFont(.detail, design)
-                    .foregroundStyle(design.removed.color)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 10)
-                    .frosted(RoundedRectangle(cornerRadius: design.metrics.controlRadius, style: .continuous))
-                    .padding(.horizontal, design.metrics.gutter)
-                    .identified("review.notice", label: notice)
-            }
-            if let writing = page.writing {
-                CoreReviewCommentField(id: id, writing: writing)
-                    .padding(.bottom, Space.s)
-            } else if let picked = page.picked {
-                PickedBar(
-                    words: pickedWords(picked),
-                    action: String(localized: "Comment"),
-                    enabled: picked.comment.ready != nil,
-                    identifiers: ("review.selected", "review.deselect", "review.commentOn"),
-                    clear: { phone.act(.review(id, .unselect)) },
-                    act: {
-                        phone.press(picked.comment)
-                        Task { hands.reveal(picked.last) }
-                    })
-            } else if let drafts = page.header?.drafts, drafts > 0 {
-                waiting(drafts, toMessage: page.toMessage)
-            }
-        }
-    }
-
-    private func troubleText(_ shown: ReviewShown, _ page: ReviewPageView) -> String? {
-        if let trouble = shown.trouble { return Self.notDoneWords(trouble.why) }
-        if let failed = page.writing?.failed { return Self.notDoneWords(failed) }
+    private static func troubleText(_ shown: ReviewShown, _ page: ReviewPageView) -> String? {
+        if let trouble = shown.trouble { return notDoneWords(trouble.why) }
+        if let failed = page.writing?.failed { return notDoneWords(failed) }
         return nil
     }
 
@@ -326,40 +516,19 @@ public struct ReviewScreen: View {
         }
     }
 
-    /// The comments that go with the next message, and the way to it.
-    private func waiting(_ drafts: UInt32, toMessage: AmuxAppCore.Offer) -> some View {
-        HStack(spacing: 10) {
-            Icon(.messageSquareText, size: 20).foregroundStyle(design.accent.color)
-            Text(verbatim: ChatWords.reviewWaiting(drafts: drafts))
-                .designFont(.body, design)
-                .foregroundStyle(design.inkMuted.color)
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-            Spacer(minLength: Space.s)
-            Button { phone.press(toMessage) } label: {
-                Text(ChatWords.reviewWriteMessage)
-                    .designFont(.bodyEmphasis, design)
-                    .foregroundStyle(design.ground.color)
-                    .lineLimit(1)
-                    .fixedSize()
-                    .padding(.horizontal, 18)
-                    .frame(minHeight: 40)
-                    .background(Capsule().fill(design.ink.color))
-                    .frame(minHeight: 44)
-                    .contentShape(Rectangle())
+    private static func writingHeading(_ writing: ReviewWritingView) -> String {
+        switch writing.of {
+        case .new:
+            if let first = writing.first, let last = writing.last {
+                let count = Int(last >= first ? last - first + 1 : 1)
+                return ChatWords.commentOn(lines: count)
             }
-            .buttonStyle(.amuxControl)
-            .disabled(toMessage.ready == nil)
-            .accessibilityHint("Goes to the chat, where the next message sends the comments")
-            .identified("review.done", label: ChatWords.reviewWriteMessage, value: "\(drafts)")
+            return String(localized: "Comment on the File")
+        case .draft, .deleted:
+            return ChatWords.reviewCommentState(.draft)
+        case .sent(let round), .sentMeanwhile(let round):
+            return ChatWords.reviewCommentState(.sent(round: round))
         }
-        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-        .padding(.leading, 18)
-        .padding(.trailing, 5)
-        .padding(.vertical, 3)
-        .frosted(Capsule(), as: .glass)
-        .padding(.horizontal, design.metrics.gutter)
-        .padding(.bottom, Space.s)
     }
 
     /// "3 lines", the file's name for a comment on all of it, or why nothing
@@ -381,46 +550,63 @@ public struct ReviewScreen: View {
     }
 }
 
-/// Syncs `ReviewCommentField` with `ReviewWritingView` and dispatches
-/// `.reviewComment(id)` edits and save/cancel/delete offers to the core.
-private struct CoreReviewCommentField: View {
-    @Environment(\.phone) private var phone
-    let id: ChatId
-    let writing: ReviewWritingView
-    @State private var note = ""
-    @State private var rev: UInt64?
+/// The comments that go with the next message, and the way to it.
+private final class ReviewWaitingBarView: AmuxView {
+    private let frosted: FrostedView
+    private let wordsLabel: AmuxLabel
+    private let actionButton: AmuxButton
+    private let actionPill = UIView()
+    private let actionLabel: AmuxLabel
 
-    private var heading: String {
-        switch writing.of {
-        case .new:
-            if let first = writing.first, let last = writing.last {
-                let count = Int(last >= first ? last - first + 1 : 1)
-                return ChatWords.commentOn(lines: count)
-            }
-            return String(localized: "Comment on the File")
-        case .draft, .deleted:
-            return ChatWords.reviewCommentState(.draft)
-        case .sent(let round), .sentMeanwhile(let round):
-            return ChatWords.reviewCommentState(.sent(round: round))
-        }
+    init(design: Design = .app, onTap: @escaping @MainActor () -> Void) {
+        self.frosted = FrostedView(finish: .glass, capsule: true, design: design)
+        self.wordsLabel = AmuxLabel("", role: .body, ink: design.inkMuted, lines: 1, design: design)
+        self.actionLabel = AmuxLabel(
+            ChatWords.reviewWriteMessage, role: .bodyEmphasis, ink: design.ground,
+            lines: 1, design: design)
+        self.actionButton = AmuxButton(
+            identifier: "review.done",
+            label: ChatWords.reviewWriteMessage,
+            style: .control,
+            design: design
+        )
+        super.init(design: design)
+        translatesAutoresizingMaskIntoConstraints = false
+        maximumContentSizeCategory = .extraExtraExtraLarge
+
+        let icon = AmuxIconView(.messageSquareText, size: 20, tint: design.accent.uiColor)
+        wordsLabel.adjustsFontSizeToFitWidth = true
+        wordsLabel.minimumScaleFactor = 0.7
+
+        actionPill.translatesAutoresizingMaskIntoConstraints = false
+        actionPill.layer.cornerRadius = 20
+        actionPill.backgroundColor = design.ink.uiColor
+        actionPill.constrainMinSize(height: 40)
+        actionPill.addPinnedSubview(actionLabel, insets: UIEdgeInsets(top: 0, left: 18, bottom: 0, right: 18))
+        actionButton.setContent(actionPill, insets: UIEdgeInsets(top: 2, left: 0, bottom: 2, right: 0))
+        actionButton.accessibilityHint = String(
+            localized: "Goes to the chat, where the next message sends the comments")
+        actionButton.onTap = onTap
+
+        let row = HStackView(
+            spacing: 10,
+            alignment: .center,
+            insets: UIEdgeInsets(top: 3, left: 18, bottom: 3, right: 5),
+            arrangedSubviews: [icon, wordsLabel, UIView(), actionButton]
+        )
+        frosted.contentView.addPinnedSubview(row)
+        addPinnedSubview(
+            frosted,
+            insets: UIEdgeInsets(
+                top: 0, left: design.metrics.gutter,
+                bottom: Space.s, right: design.metrics.gutter)
+        )
     }
 
-    var body: some View {
-        ReviewCommentField(
-            on: heading,
-            remove: writing.delete.shown ? { phone.press(writing.delete) } : nil,
-            note: $note,
-            cancel: { phone.press(writing.cancel) },
-            save: { phone.press(writing.save) })
-            .onChange(of: writing.field.rev, initial: true) { _, now in
-                guard now != rev else { return }
-                rev = now
-                note = writing.field.words.text
-            }
-            .onChange(of: note) { _, now in
-                guard let rev, now != writing.field.words.text else { return }
-                phone.act(fieldTyped(field: .reviewComment(id), words: AmuxAppCore.Words(text: now, files: []), rev: rev))
-            }
+    func update(drafts: UInt32, enabled: Bool) {
+        wordsLabel.text = ChatWords.reviewWaiting(drafts: drafts)
+        actionButton.isEnabled = enabled
+        actionButton.accessibilityValue = "\(drafts)"
     }
 }
 
@@ -487,21 +673,5 @@ enum ReviewWords {
     /// A comment's id as the page's row key spells it.
     static func hex(_ bytes: [UInt8]) -> String {
         bytes.map { String(format: "%02x", $0) }.joined()
-    }
-}
-
-/// "+18 −28" in the diff's own green and red, leaving out a side that
-/// changed nothing.
-struct Delta: View {
-    @Environment(\.design) private var design
-    let added: UInt32
-    let removed: UInt32
-
-    var body: some View {
-        HStack(spacing: 4) {
-            if added > 0 { Text(verbatim: "+\(added)").foregroundStyle(design.added.color) }
-            if removed > 0 { Text(verbatim: "\u{2212}\(removed)").foregroundStyle(design.removed.color) }
-        }
-        .fixedSize()
     }
 }

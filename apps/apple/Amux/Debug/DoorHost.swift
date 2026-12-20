@@ -8,7 +8,6 @@ import AmuxShell
 import AmuxValues
 import Foundation
 import Observation
-import SwiftUI
 import UIKit
 import UserNotifications
 import WebKit
@@ -29,17 +28,9 @@ final class DoorHost {
     /// The appearance the driver asked for, worn over whatever the app or
     /// the phone would choose; nothing until it asks.
     private(set) var appearance: AmuxDesign.Appearance?
-    private(set) var typeSize: DynamicTypeSize = .large
+    private(set) var typeSize: UIContentSizeCategory = .large
     private(set) var reduceMotion = false
     private(set) var reduceTransparency = false
-    /// Whether identified elements report their frames: as the launch asked,
-    /// until the `geometry` verb says otherwise.
-    private(set) var elementGeometry = ProcessInfo.processInfo.arguments.contains(
-        "-\(Door.elementGeometryArgument)")
-    /// What the app's root declared: everything no surface handed over.
-    @ObservationIgnored var rootDeclared: [IdentifiedElement] = []
-    /// What each surface on screen, a sheet among them, declared.
-    let surfaces = SurfaceElements()
     let store = ScriptedPhoneStore()
     let signIn = ScriptedSignIn()
     @ObservationIgnored private var pendingMismatchSubject: String?
@@ -134,7 +125,7 @@ final class DoorHost {
             await wear(appearance)
             return .ack
         case .dynamicType(let name):
-            guard let size = DynamicTypeSize(doorName: name) else {
+            guard let size = UIContentSizeCategory(doorName: name) else {
                 return .error("no type size named \(name)")
             }
             typeSize = size
@@ -143,12 +134,10 @@ final class DoorHost {
         case .assist(let motion, let transparency):
             reduceMotion = motion
             reduceTransparency = transparency
+            AmuxEnvironment.current.reducesMotionOverride = motion ? true : nil
+            AmuxEnvironment.current.reducesTransparencyOverride = transparency ? true : nil
             return .ack
-        case .geometry(let on):
-            elementGeometry = on
-            for _ in 0..<3 where on && !declared.contains(where: { $0.frame != .zero }) {
-                await DoorFrames.next()
-            }
+        case .geometry:
             return .ack
         case .screenshot:
             NotificationCenter.default.post(
@@ -490,8 +479,18 @@ final class DoorHost {
 
     // MARK: - Reading and driving what is drawn
 
+    func applyAppearance() {
+        let style = worn?.uiInterfaceStyle ?? .unspecified
+        for scene in UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }) {
+            for window in scene.windows {
+                window.overrideUserInterfaceStyle = style
+            }
+        }
+    }
+
     private func wear(_ appearance: AmuxDesign.Appearance) async {
         self.appearance = appearance
+        applyAppearance()
         for _ in 0..<2 { await DoorFrames.next() }
     }
 
@@ -510,15 +509,11 @@ final class DoorHost {
         for _ in 0..<2 { await DoorFrames.next() }
     }
 
-    private var declared: [IdentifiedElement] {
-        rootDeclared + surfaces.stacked.flatMap { $0 }
-    }
-
-    private func declared(named identifier: String) -> IdentifiedElement? {
-        for surface in ([rootDeclared] + surfaces.stacked).reversed() {
-            if let found = surface.first(where: { $0.identifier == identifier }) { return found }
+    private func frame(of node: NSObject, in window: UIWindow) -> CGRect {
+        if let view = node as? UIView {
+            return view.convert(view.bounds, to: window)
         }
-        return nil
+        return window.convert(node.accessibilityFrame, from: nil)
     }
 
     private func currentScreenName() -> String {
@@ -558,23 +553,13 @@ final class DoorHost {
 
     private func query() -> DoorReply {
         guard let window = DoorWindow.current else { return .error("no window on screen") }
-        let declared = self.declared.map {
-            VisibleElement(
-                identifier: $0.identifier, label: $0.label, value: $0.value,
-                frame: VisibleFrame(
-                    x: $0.frame.origin.x, y: $0.frame.origin.y,
-                    width: $0.frame.width, height: $0.frame.height),
-                enabled: $0.enabled)
-        }
-        let named = Set(declared.map(\.identifier))
         let windows = [window] + DoorWindow.others
-        let leaves = (windows.flatMap(VisibleTree.elements(of:)) + windows.flatMap(TabSource.tabs(in:)))
-            .filter { !named.contains($0.identifier) }
+        let elements = windows.flatMap(VisibleTree.elements(of:)) + windows.flatMap(TabSource.tabs(in:))
         return .state(VisibleState(
             screen: currentScreenName(),
             typeSize: typeSize.doorName,
             voiceOver: UIAccessibility.isVoiceOverRunning,
-            elements: declared + leaves,
+            elements: elements,
             reconciled: mirror?.shared.pages.fleet != nil,
             unconfirmed: 0))
     }
@@ -602,11 +587,12 @@ final class DoorHost {
     }
 
     private func reveal(_ identifier: String) async {
-        guard let window = DoorWindow.current, let declared = declared(named: identifier) else { return }
-        let middle = CGPoint(x: declared.frame.midX, y: declared.frame.midY)
+        guard let window = DoorWindow.current, let node = element(named: identifier, in: window) else { return }
+        let rect = frame(of: node, in: window)
+        let middle = CGPoint(x: rect.midX, y: rect.midY)
         guard let list = VisibleTree.scroller(holding: middle, in: window) else { return }
         let clear = list.bounds.inset(by: list.adjustedContentInset)
-        let wanted = list.convert(declared.frame, from: window)
+        let wanted = list.convert(rect, from: window)
         guard !clear.contains(wanted) else { return }
         let inset = list.adjustedContentInset
         func moved(_ at: CGFloat, low: CGFloat, high: CGFloat, from: CGFloat, to: CGFloat,
@@ -626,33 +612,131 @@ final class DoorHost {
 
     private func tap(_ identifier: String, after: Double? = nil) async -> DoorReply {
         guard let window = DoorWindow.current else { return .error("no window on screen") }
-        let element = element(named: identifier, in: window)
-        guard element != nil || declared(named: identifier) != nil else {
+        let target = element(named: identifier, in: window)
+        let barItem = barButtonItem(named: identifier, in: window)
+        guard target != nil || barItem != nil else {
             return .error("no element named \(identifier)")
         }
         if let after { try? await Task.sleep(for: .seconds(after)) }
-        if element?.accessibilityActivate() == true { return .ack }
-        if let declared = declared(named: identifier),
-           let under = VisibleTree.element(
-               at: CGPoint(x: declared.frame.midX, y: declared.frame.midY), in: window,
-               saying: declared.label),
-           under.accessibilityActivate() {
-            return .ack
+        if let barItem, barItem.menu != nil, barItem.isEnabled, presentMenu(of: barItem) { return .ack }
+        if target?.accessibilityActivate() == true { return .ack }
+        if let barItem, activateBarItem(barItem) { return .ack }
+        if let view = target as? UIView, activateView(view, in: window) { return .ack }
+        if let target {
+            let rect = frame(of: target, in: window)
+            let mid = CGPoint(x: rect.midX, y: rect.midY)
+            if let under = VisibleTree.element(at: mid, in: window, saying: target.accessibilityLabel),
+               under.accessibilityActivate() {
+                return .ack
+            }
+            if let hit = window.hitTest(mid, with: nil), activateView(hit, in: window) {
+                return .ack
+            }
+            let hitDesc = window.hitTest(mid, with: nil).map { view in
+                sequence(first: view, next: \.superview).prefix(6)
+                    .map { String(describing: Swift.type(of: $0)) }.joined(separator: " in ")
+            }
+            return .error("\(identifier) did not activate (aimed at \(Int(mid.x)),\(Int(mid.y)), which reaches \(hitDesc ?? "nothing"))")
         }
-        if let label = declared(named: identifier)?.label,
-           let saying = VisibleTree.element(saying: label, in: window),
-           saying.accessibilityActivate() {
-            return .ack
+        return .error("\(identifier) did not activate")
+    }
+
+    /// Opens a bar button's menu as a finger on it does. Activating the
+    /// button's view reports success without presenting the menu, so the
+    /// menu is presented through the context-menu interaction the bar
+    /// gives the button.
+    private func presentMenu(of item: UIBarButtonItem) -> Bool {
+        let selector = NSSelectorFromString("_presentMenuAtLocation:")
+        guard let menu = MenuSource.interaction(of: item), let owner = menu.view, menu.responds(to: selector) else {
+            return false
         }
-        let aimed = declared(named: identifier).map { CGPoint(x: $0.frame.midX, y: $0.frame.midY) }
-        let hit = aimed.flatMap { window.hitTest($0, with: nil) }.map { view in
-            sequence(first: view, next: \.superview).prefix(6)
-                .map { String(describing: Swift.type(of: $0)) }.joined(separator: " in ")
+        typealias Present = @convention(c) (AnyObject, Selector, CGPoint) -> Void
+        let present = unsafeBitCast(menu.method(for: selector), to: Present.self)
+        present(menu, selector, CGPoint(x: owner.bounds.midX, y: owner.bounds.midY))
+        return true
+    }
+
+    private func activateBarItem(_ item: UIBarButtonItem) -> Bool {
+        guard item.isEnabled else { return false }
+        if let custom = item.customView {
+            if custom.accessibilityActivate() { return true }
+            if let button = custom as? UIButton {
+                if button.showsMenuAsPrimaryAction, button.menu != nil {
+                    button.performPrimaryAction()
+                    return true
+                }
+                button.sendActions(for: .touchUpInside)
+                return true
+            }
         }
-        let scrolled = aimed.flatMap { VisibleTree.scroller(holding: $0, in: window) }.map {
-            "; its list is at \(Int($0.contentOffset.y)) under an inset of \(Int($0.adjustedContentInset.top))"
-        } ?? ""
-        return .error("\(identifier) did not activate (aimed at \(aimed.map { "\(Int($0.x)),\(Int($0.y))" } ?? "nowhere"), which reaches \(hit ?? "nothing")\(scrolled))")
+        if item.menu != nil {
+            if let view = item.value(forKey: "view") as? UIControl {
+                view.performPrimaryAction()
+                return true
+            }
+            return true
+        }
+        if let action = item.primaryAction {
+            MenuSource.run(action, from: item)
+            return true
+        }
+        if let target = item.target, let sel = item.action {
+            _ = target.perform(sel, with: item)
+            return true
+        }
+        return false
+    }
+
+    private func activateView(_ view: UIView, in window: UIWindow) -> Bool {
+        if let control = sequence(first: view, next: \.superview).lazy
+            .compactMap({ $0 as? UIControl }).first {
+            guard control.isEnabled else { return false }
+            if let sw = control as? UISwitch {
+                sw.setOn(!sw.isOn, animated: true)
+                sw.sendActions(for: .valueChanged)
+                return true
+            }
+            if let seg = control as? UISegmentedControl {
+                seg.sendActions(for: .valueChanged)
+                return true
+            }
+            if let button = control as? UIButton, button.showsMenuAsPrimaryAction, button.menu != nil {
+                button.performPrimaryAction()
+                return true
+            }
+            control.sendActions(for: .touchUpInside)
+            return true
+        }
+        if let cell = sequence(first: view, next: \.superview).lazy
+            .compactMap({ $0 as? UICollectionViewCell }).first,
+           let parent = cell.superview,
+           let collection = sequence(first: parent, next: \.superview).lazy
+            .compactMap({ $0 as? UICollectionView }).first,
+           let indexPath = collection.indexPath(for: cell) {
+            collection.delegate?.collectionView?(collection, didSelectItemAt: indexPath)
+            return true
+        }
+        return false
+    }
+
+    private func barButtonItem(named identifier: String, in window: UIWindow) -> UIBarButtonItem? {
+        var queue: [UIView] = [window] + DoorWindow.others
+        while let view = queue.popLast() {
+            if view.isHidden || view.alpha == 0 { continue }
+            if let navBar = view as? UINavigationBar, let top = navBar.topItem {
+                let items = (top.leftBarButtonItems ?? []) + (top.rightBarButtonItems ?? [])
+                    + (top.leadingItemGroups + top.centerItemGroups + top.trailingItemGroups)
+                        .flatMap(\.barButtonItems)
+                if let found = items.first(where: {
+                    $0.accessibilityIdentifier == identifier
+                        || $0.customView?.accessibilityIdentifier == identifier
+                }) {
+                    return found
+                }
+            }
+            queue.append(contentsOf: view.subviews)
+        }
+        return nil
     }
 
     private func web(_ script: String) async -> DoorReply {
@@ -675,16 +759,16 @@ final class DoorHost {
 
     private func back() -> DoorReply {
         guard let window = DoorWindow.current else { return .error("no window on screen") }
-        guard let button = VisibleTree.find("BackButton", in: window) else {
-            return .error("no back button on screen")
-        }
-        if let control = sequence(first: button as? UIView, next: { $0?.superview }).lazy
+        if let button = VisibleTree.find("BackButton", in: window),
+           let control = sequence(first: button as? UIView, next: { $0?.superview }).lazy
             .compactMap({ $0 as? UIControl }).first {
             control.sendActions(for: .touchUpInside)
             return .ack
         }
+        // On a phone the bar does not always report its back button (the
+        // simulator does); a person's swipe back needs no button either.
         guard let stack = Self.deepestStack(from: window.rootViewController) else {
-            return .error("the back button did not activate and no stack is pushed")
+            return .error("no back button on screen and no page pushed")
         }
         stack.popViewController(animated: true)
         return .ack
@@ -725,9 +809,8 @@ final class DoorHost {
             return .ack
         }
         for window in windows {
-            guard let (button, action) = MenuSource.item(label, in: window) else { continue }
-            button.contextMenuInteraction?.dismissMenu()
-            MenuSource.run(action, from: button)
+            guard let (sender, action) = MenuSource.item(label, in: window) else { continue }
+            MenuSource.run(action, from: sender)
             return .ack
         }
         return .error("no dialog, tab or menu offers \(label)")
@@ -736,11 +819,13 @@ final class DoorHost {
     private func perform(_ action: String, on identifier: String) -> DoorReply {
         guard let window = DoorWindow.current else { return .error("no window on screen") }
         var candidates = [element(named: identifier, in: window)].compactMap { $0 }
-        if let declared = declared(named: identifier),
-           let under = VisibleTree.element(
-               at: CGPoint(x: declared.frame.midX, y: declared.frame.midY), in: window,
-               saying: declared.label) {
-            candidates.append(under)
+        if let first = candidates.first {
+            let rect = frame(of: first, in: window)
+            if let under = VisibleTree.element(
+                at: CGPoint(x: rect.midX, y: rect.midY), in: window,
+                saying: first.accessibilityLabel) {
+                candidates.append(under)
+            }
         }
         for candidate in candidates {
             guard let custom = candidate.accessibilityCustomActions?
@@ -776,10 +861,11 @@ final class DoorHost {
         guard let window = DoorWindow.current else { return .error("no window on screen") }
         let found: UIScrollView?
         if let identifier {
-            guard let declared = declared(named: identifier) else {
+            guard let node = element(named: identifier, in: window) else {
                 return .error("no element named \(identifier)")
             }
-            found = VisibleTree.list(holding: CGPoint(x: declared.frame.midX, y: declared.frame.midY), in: window)
+            let rect = frame(of: node, in: window)
+            found = VisibleTree.list(holding: CGPoint(x: rect.midX, y: rect.midY), in: window)
         } else {
             found = VisibleTree.list(in: window)
         }
@@ -858,22 +944,8 @@ final class DoorHost {
            let input = DoorWindow.textInput(in: view) {
             return input
         }
-        if let declared = declared(named: identifier),
-           let under = window.hitTest(
-               CGPoint(x: declared.frame.midX, y: declared.frame.midY), with: nil),
-           let input = DoorWindow.textInput(in: under) {
-            return input
-        }
         if let focused = DoorWindow.focused(in: window) { return focused }
         let inputs = DoorWindow.allTextViews(in: window)
-        if let declared = declared(named: identifier) {
-            let middle = CGPoint(x: declared.frame.midX, y: declared.frame.midY)
-            let drawn = inputs.last { input in
-                !input.isHidden && input.window != nil
-                    && input.convert(input.bounds, to: window).contains(middle)
-            }
-            if let drawn = drawn as? (any UIKeyInput & UIResponder) { return drawn }
-        }
         if inputs.count == 1, let sole = inputs.first as? (any UIKeyInput & UIResponder) {
             return sole
         }
@@ -885,35 +957,7 @@ final class DoorHost {
         for other in DoorWindow.others {
             if let found = VisibleTree.find(identifier, in: other) { return found }
         }
-        guard let declared = declared(named: identifier) else {
-            return nil
-        }
-        return window.hitTest(CGPoint(x: declared.frame.midX, y: declared.frame.midY), with: nil)
-    }
-}
-
-/// The root a debug build draws: the app, under the appearance and type size
-/// the door was asked for, reporting every element it declares.
-struct DrivenRoot<Content: View>: View {
-    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
-    @State private var host = DoorHost.shared
-    private let content: Content
-
-    init(@ViewBuilder content: () -> Content) {
-        self.content = content()
-    }
-
-    var body: some View {
-        content
-            .preferredColorScheme(host.worn?.colorScheme)
-            .dynamicTypeSize(host.typeSize)
-            .transformEnvironment(\.reducesMotion) { $0 = $0 || host.reduceMotion }
-            .transformEnvironment(\.reducesTransparency) { $0 = $0 || host.reduceTransparency }
-            .reportingIdentifiedElements(includeGeometry: !voiceOver && host.elementGeometry)
-            .environment(\.surfaceElements, host.surfaces)
-            .onPreferenceChange(IdentifiedElements.self) { declared in
-                Task { @MainActor in DoorHost.shared.rootDeclared = declared }
-            }
+        return nil
     }
 }
 

@@ -213,7 +213,16 @@ private final class DoorListener: @unchecked Sendable {
     }
 
     private func write(_ reply: DoorReply, to connection: Int32) {
-        guard var data = try? JSONEncoder().encode(reply) else { return }
+        // A reply that cannot be written as JSON says why, rather than
+        // leaving the driver to wait out its timeout for a line that never
+        // comes.
+        var data: Data
+        do {
+            data = try JSONEncoder().encode(reply)
+        } catch {
+            guard let refusal = try? JSONEncoder().encode(DoorReply.error("unwritable reply: \(error)")) else { return }
+            data = refusal
+        }
         data.append(0x0A)
         data.withUnsafeBytes { bytes in
             var written = 0

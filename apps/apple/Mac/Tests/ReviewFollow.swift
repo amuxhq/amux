@@ -1,7 +1,6 @@
 import AmuxAppCore
 import AmuxMirror
 import AppKit
-import SwiftUI
 import XCTest
 
 @testable import AmuxMacScreens

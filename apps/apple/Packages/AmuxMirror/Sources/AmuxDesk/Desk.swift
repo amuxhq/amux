@@ -22,6 +22,7 @@ public final class Desk {
     public let mirror: DeskMirror
     private let app: DeskApp
     private let platform: any DeskPlatform
+    private lazy var arrivals = Arrivals<DeskChanges> { [weak self] changes in self?.show(changes) }
 
     public init(_ app: DeskApp, platform: any DeskPlatform) {
         self.app = app
@@ -33,10 +34,10 @@ public final class Desk {
     }
 
     /// The person did something.
-    public func send(_ intent: DeskIntent) { show(app.send(intent: intent)) }
+    public func send(_ intent: DeskIntent) { arrivals.answered(app.send(intent: intent)) }
 
     /// The platform said something only it knows.
-    public func host(_ news: HostNews) { show(app.host(news: news)) }
+    public func host(_ news: HostNews) { arrivals.answered(app.host(news: news)) }
 
     /// A picture's or a file's bytes, once they are here.
     public func blob(_ hash: ByteKey) -> Data? { app.blob(hash: hash) }
@@ -76,7 +77,7 @@ public final class Desk {
                 DispatchQueue.main.async {
                     taking.withLock { $0 = false }
                     guard let self else { return }
-                    self.show(self.app.take())
+                    self.arrivals.take(self.app.take())
                 }
             }
         }

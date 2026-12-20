@@ -1,28 +1,24 @@
-shell |  | agents | 0,62,402,778
-chat |  | filer | 0,116,402,724
+shell |  | agents | 0,0,402,874
+chat |  | filer | 0,0,402,874
 chat.row.prompt | File the reconnect flake. |  | 182,124,204,41
 chat.row.run | Used 1 tool | folded | 16,165,370,44
 chat.row.form | linear needs details | folded | 16,195,370,44
-ask | linear needs details | open | 12,461,378,369
-ask.more | More |  | 338,469,44,44
-ask.field.title |  |  | 28,592,346,42
-ask.field.team |  |  | 275,646,99,34
-ask.field.estimate |  |  | 28,716,346,42
-ask.submit | Submit |  | 28,770,169,44 (disabled)
-ask.choice.1 | Decline |  | 205,770,169,44
-chat.more | <bar> | 
-chat.header | <bar> | live
+ask | linear needs details | open | 12,457,378,373
+ | linear needs details |  | 62,477,274,21
+ask.more | More |  | 338,465,44,44
+ | Linear needs a few details before it can create the issue. |  | 28,513,346,39
+ | Title * |  | 28,564,346,20
+ask.field.title | Title |  | 40,598,322,24
+ | Team * |  | 28,650,50,21
+ask.field.team | Team |  | 301,639,73,44
+ | Estimate |  | 28,690,346,20
+ask.field.estimate | Estimate |  | 40,723,322,24
+ask.submit | Submit |  | 28,770,168,44 (disabled)
+ask.choice.1 | Decline |  | 206,770,168,44
+_TtC9AmuxShellP33_FDA2910F666DAFBC58C360C84236BDD622CoreChatHost |  |  | 0,62,402,54
+BackButton | Back |  | 16,62,44,44
 chat.title | <bar> | filer
- | linear needs details |  | 62,481,150,21
- | More |  | 338,469,44,44
- | Linear needs a few details before it can create the issue. |  | 28,517,319,39
- | Title * |  | 28,568,39,20
- | Team * |  | 28,653,50,21
- | Team, Choose |  | 275,646,99,34
- | Estimate |  | 28,692,60,20
- | Submit |  | 28,770,169,44 (disabled)
- | Decline |  | 205,770,169,44
- | File the reconnect flake. |  | 182,124,204,41
- | Used 1 tool | folded | 16,177,370,20
- | linear needs details | folded | 16,207,370,20
-BackButton | Agents |  | 16,62,44,44
+chat.header | <bar> | live
+chat.more | <bar> | 
+BackButton |  |  | 16,62,44,44
+Toolbar | Toolbar |  | 0,0,402,874

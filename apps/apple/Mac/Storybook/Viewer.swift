@@ -1,7 +1,5 @@
 import AmuxMacStories
 import AppKit
-import Observation
-import SwiftUI
 
 /// Where the storybook was left, kept between runs.
 struct Place: Codable {
@@ -28,7 +26,6 @@ enum BookAppearance: String, CaseIterable, Codable {
 
 /// The stories, which one is on the stage and how it is drawn.
 @MainActor
-@Observable
 final class Book {
     let stories = Stories.all
     let shows: [String: String]
@@ -38,7 +35,7 @@ final class Book {
     var current: String { didSet { changed() } }
     var appearance: BookAppearance { didSet { changed() } }
     var size: StorySize { didSet { changed() } }
-    @ObservationIgnored var onChange: () -> Void = {}
+    var onChange: () -> Void = {}
 
     init(place: Place, opening: String?, listed: [ListedStory]) {
         shows = Dictionary(uniqueKeysWithValues: listed.map { ($0.name, $0.shows) })
@@ -80,59 +77,146 @@ final class Book {
     private func changed() { onChange() }
 }
 
-/// The window that picks what the stage shows.
-struct BookPanel: View {
-    @Bindable var book: Book
+/// The window that picks what the stage shows: what the rebuild last said,
+/// a filter, the stories by screen, what the one on show shows, and how it
+/// is drawn.
+@MainActor
+final class BookPanel: NSViewController, NSTableViewDataSource, NSTableViewDelegate, NSSearchFieldDelegate {
+    private let book: Book
+    private let status = NSTextField(wrappingLabelWithString: "")
+    private let statusBox = NSBox()
+    private let filter = NSSearchField()
+    private let table = NSTableView()
+    private let shows = NSTextField(wrappingLabelWithString: "")
+    private let appearance = NSSegmentedControl(
+        labels: BookAppearance.allCases.map(\.label), trackingMode: .selectOne, target: nil, action: nil)
+    private let size = NSSegmentedControl(
+        labels: StorySize.allCases.map { $0.rawValue.capitalized }, trackingMode: .selectOne, target: nil, action: nil)
 
-    var body: some View {
-        VStack(spacing: 0) {
-            if let status = book.status {
-                Text(status)
-                    .font(.callout)
-                    .textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(10)
-                    .background(.orange.opacity(0.25))
-            }
-            TextField("Filter", text: $book.query)
-                .textFieldStyle(.roundedBorder)
-                .padding(10)
-            List(selection: selection) {
-                ForEach(groups, id: \.self) { group in
-                    Section(group) {
-                        ForEach(book.visible.filter { $0.group == group }) { story in
-                            Text(story.name).tag(story.name)
-                        }
-                    }
-                }
-            }
-            .listStyle(.sidebar)
-            Divider()
-            VStack(alignment: .leading, spacing: 10) {
-                Text(book.shows[book.current] ?? "")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                Picker("Appearance", selection: $book.appearance) {
-                    ForEach(BookAppearance.allCases, id: \.self) { Text($0.label) }
-                }
-                .pickerStyle(.segmented)
-                Picker("Size", selection: $book.size) {
-                    ForEach(StorySize.allCases, id: \.self) { Text($0.rawValue.capitalized) }
-                }
-                .pickerStyle(.segmented)
-            }
-            .padding(10)
+    /// The list's rows: a screen's heading, then its stories.
+    private enum Row {
+        case group(String)
+        case story(Story)
+    }
+    private var rows: [Row] = []
+
+    init(book: Book) {
+        self.book = book
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("built in code") }
+
+    override func loadView() {
+        status.isSelectable = true
+        status.font = .preferredFont(forTextStyle: .callout)
+        statusBox.boxType = .custom
+        statusBox.borderWidth = 0
+        statusBox.fillColor = NSColor.systemOrange.withAlphaComponent(0.25)
+        statusBox.contentViewMargins = NSSize(width: 10, height: 10)
+        statusBox.contentView = status
+        filter.placeholderString = "Filter"
+        filter.delegate = self
+
+        let column = NSTableColumn(identifier: .init("story"))
+        table.addTableColumn(column)
+        table.headerView = nil
+        table.style = .sourceList
+        table.dataSource = self
+        table.delegate = self
+        let scroll = NSScrollView()
+        scroll.documentView = table
+        scroll.hasVerticalScroller = true
+        scroll.drawsBackground = false
+
+        shows.font = .preferredFont(forTextStyle: .callout)
+        shows.textColor = .secondaryLabelColor
+        for control in [appearance, size] {
+            control.target = self
+            control.action = #selector(picked(_:))
+            control.segmentDistribution = .fillEqually
+        }
+        let foot = NSStackView(views: [shows, appearance, size])
+        foot.orientation = .vertical
+        foot.alignment = .leading
+        foot.spacing = 10
+        foot.edgeInsets = NSEdgeInsets(top: 10, left: 10, bottom: 10, right: 10)
+        let filterRow = NSStackView(views: [filter])
+        filterRow.edgeInsets = NSEdgeInsets(top: 10, left: 10, bottom: 10, right: 10)
+
+        let stack = NSStackView(views: [statusBox, filterRow, scroll, foot])
+        stack.orientation = .vertical
+        stack.alignment = .width
+        stack.spacing = 0
+        stack.setHuggingPriority(.defaultLow, for: .vertical)
+        scroll.setContentHuggingPriority(.init(1), for: .vertical)
+        for view in [appearance, size] {
+            view.widthAnchor.constraint(equalTo: foot.widthAnchor, constant: -20).isActive = true
+        }
+        view = stack
+        refresh()
+    }
+
+    /// Draws the panel as the book now has it.
+    func refresh() {
+        statusBox.isHidden = book.status == nil
+        status.stringValue = book.status ?? ""
+        var seen = Set<String>()
+        let visible = book.visible
+        rows = visible.map(\.group).filter { seen.insert($0).inserted }.flatMap { group in
+            [Row.group(group)] + visible.filter { $0.group == group }.map(Row.story)
+        }
+        table.reloadData()
+        if let at = rows.firstIndex(where: { if case .story(let story) = $0 { story.name == book.current } else { false } }) {
+            table.selectRowIndexes([at], byExtendingSelection: false)
+            table.scrollRowToVisible(at)
+        }
+        shows.stringValue = book.shows[book.current] ?? ""
+        appearance.selectedSegment = BookAppearance.allCases.firstIndex(of: book.appearance) ?? 0
+        size.selectedSegment = StorySize.allCases.firstIndex(of: book.size) ?? 0
+    }
+
+    @objc private func picked(_ sender: NSSegmentedControl) {
+        if sender === appearance {
+            book.appearance = BookAppearance.allCases[sender.selectedSegment]
+        } else {
+            book.size = StorySize.allCases[sender.selectedSegment]
         }
     }
 
-    private var selection: Binding<String?> {
-        Binding(get: { book.current }, set: { if let name = $0 { book.current = name } })
+    func controlTextDidChange(_ note: Notification) {
+        book.query = filter.stringValue
+        refresh()
     }
 
-    private var groups: [String] {
-        var seen = Set<String>()
-        return book.visible.map(\.group).filter { seen.insert($0).inserted }
+    func numberOfRows(in tableView: NSTableView) -> Int { rows.count }
+
+    func tableView(_ tableView: NSTableView, isGroupRow row: Int) -> Bool {
+        if case .group = rows[row] { true } else { false }
+    }
+
+    func tableView(_ tableView: NSTableView, shouldSelectRow row: Int) -> Bool {
+        if case .story = rows[row] { true } else { false }
+    }
+
+    func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
+        let label = NSTextField(labelWithString: "")
+        switch rows[row] {
+        case .group(let group):
+            label.stringValue = group
+            label.font = .boldSystemFont(ofSize: NSFont.smallSystemFontSize)
+            label.textColor = .secondaryLabelColor
+        case .story(let story):
+            label.stringValue = story.name
+        }
+        return label
+    }
+
+    func tableViewSelectionDidChange(_ notification: Notification) {
+        let at = table.selectedRow
+        guard rows.indices.contains(at), case .story(let story) = rows[at], story.name != book.current else { return }
+        book.current = story.name
     }
 }
 
@@ -146,6 +230,7 @@ final class Viewer: NSObject, NSApplicationDelegate {
     private let background: Bool
     private let stage = NSWindow()
     private var panel: NSWindow?
+    private var bookPanel: BookPanel?
     private var poll: Timer?
 
     init(book: Book, placeFile: URL, statusFile: URL, background: Bool) {
@@ -164,9 +249,9 @@ final class Viewer: NSObject, NSApplicationDelegate {
         panel.isReleasedWhenClosed = false
         // Left to size itself, the window grows to hold every row rather than
         // letting the list scroll.
-        let host = NSHostingController(rootView: BookPanel(book: book))
-        host.sizingOptions = []
-        panel.contentViewController = host
+        let bookPanel = BookPanel(book: book)
+        panel.contentViewController = bookPanel
+        self.bookPanel = bookPanel
         panel.setContentSize(CGSize(width: 300, height: 640))
         panel.contentMinSize = CGSize(width: 260, height: 320)
         panel.contentMaxSize = CGSize(width: 420, height: 640)
@@ -211,6 +296,7 @@ final class Viewer: NSObject, NSApplicationDelegate {
     }
 
     private func draw() {
+        bookPanel?.refresh()
         stage.appearance = book.appearance.appearance
         stage.draw(book.story, size: book.size)
         if let data = try? JSONEncoder().encode(book.place) { try? data.write(to: placeFile) }
@@ -220,7 +306,10 @@ final class Viewer: NSObject, NSApplicationDelegate {
         let text = (try? String(contentsOf: statusFile, encoding: .utf8))?
             .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let status = text.isEmpty ? nil : text
-        if status != book.status { book.status = status }
+        if status != book.status {
+            book.status = status
+            bookPanel?.refresh()
+        }
     }
 
     private func menu() {

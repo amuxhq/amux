@@ -5,10 +5,6 @@
       "name": "desk",
       "lan": true,
       "bonjour": true,
-      "experiments": [
-        "workspaces",
-        "tunnels"
-      ],
       "repositories": [
         "notes"
       ],

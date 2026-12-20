@@ -1,5 +1,4 @@
 import AppKit
-import SwiftUI
 import XCTest
 
 @testable import AmuxMacScreens
@@ -47,7 +46,7 @@ final class TitleRowClicks: XCTestCase {
         // the press lands is checked: a drag or a zoom would bring the
         // window onto a display.
         let empty = NSPoint(x: 600, y: try buttonsLine(window))
-        XCTAssertTrue(window.contentView?.superview?.hitTest(empty) is WindowGround.GroundView)
+        XCTAssertTrue(window.contentView?.superview?.hitTest(empty) is MacWindowGroundView)
 
         // The window's buttons sit in the middle of the title row, as far
         // in from the left as from the top, not against the window's top

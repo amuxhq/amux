@@ -135,8 +135,8 @@ pub enum Input {
     /// The driver dials from now on, or no longer: its edge is up, or
     /// stopping.
     Dialling(crate::reach::Dialling),
-    /// The driver listens for direct links, or does not: a phone dials
-    /// out and is never dialled.
+    /// The driver listens for direct links, or does not: one that does
+    /// not dials out and is never dialled.
     Listening(bool),
     /// A call needs a link to the host now.
     Wanted {

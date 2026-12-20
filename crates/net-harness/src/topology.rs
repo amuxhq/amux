@@ -145,6 +145,11 @@ pub struct HostDecl {
     /// about a host coming back must not race a shorter clock.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent_grace_secs: Option<u64>,
+    /// The host's id, where a story needs it to sort before or after
+    /// another's (the lower id dials the link a crossed dial keeps); a
+    /// fresh one otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host_id: Option<uuid::Uuid>,
 }
 
 /// An agent a host's config adds: what people call it and what the fake

@@ -200,6 +200,25 @@ pub enum LinkCloseRequest {
 pub struct Registration {
     /// Receives the registry's requests to close this link.
     pub(crate) close_rx: mpsc::Receiver<LinkCloseRequest>,
+    /// The links this one displaced, closed when it is dropped.
+    pub(crate) displaced: Displaced,
+}
+
+/// The links a registration displaced: out of the registry already, so
+/// nothing new goes on them, and asked to close when this is dropped. The
+/// link that displaced them drops it once its core has heard it is up, so
+/// the core hears of the replacement before the links it replaced go and
+/// never reads the peer as unlinked in between: a core that did would
+/// dial the peer, and that dial would cross the link just accepted.
+#[derive(Default)]
+pub(crate) struct Displaced(Vec<mpsc::Sender<LinkCloseRequest>>);
+
+impl Drop for Displaced {
+    fn drop(&mut self) {
+        for close in self.0.drain(..) {
+            let _ = close.try_send(LinkCloseRequest::Superseded);
+        }
+    }
 }
 
 impl LinkRegistry {
@@ -207,9 +226,9 @@ impl LinkRegistry {
     /// other links learn `NeighborUp(peer)` if this is the first link to the
     /// peer, and this link receives the diff between `advertised_snapshot`
     /// (the neighbor set its handshake carried) and the current one. It
-    /// names the direct links it superseded, or refuses
-    /// it where the same runtime instance of the peer already holds a direct link
-    /// that wins against it.
+    /// hands back the direct links it superseded (see [`Displaced`]), or
+    /// refuses it where the same runtime instance of the peer already holds
+    /// a direct link that wins against it.
     pub(crate) async fn register_displacing(
         &self,
         link: LinkId,
@@ -257,7 +276,10 @@ impl LinkRegistry {
                 old.closed.notify_waiters();
             }
             self.registered.notify_waiters();
-            return Some(Registration { close_rx });
+            return Some(Registration {
+                close_rx,
+                displaced: Displaced::default(),
+            });
         }
         // The forwarding core settles which of two direct links to one peer
         // stays and what every link is told of its neighbors; it is asked
@@ -290,7 +312,7 @@ impl LinkRegistry {
                 && let Some(id) = state.writers.keys().find(|id| id.core() == *gone).copied()
                 && let Some(writer) = state.writers.remove(&id)
             {
-                displaced.push((id, writer));
+                displaced.push(writer);
             }
         }
         // A link admitted by a token is a relay's link to a host, which
@@ -342,15 +364,24 @@ impl LinkRegistry {
             },
         );
         drop(state);
-        for (_, writer) in displaced {
-            let _ = writer.close_tx.try_send(LinkCloseRequest::Superseded);
-            writer.closed.notify_waiters();
-        }
+        let displaced = Displaced(
+            displaced
+                .into_iter()
+                .map(|writer| {
+                    // Gone from the registry now; asked to close later.
+                    writer.closed.notify_waiters();
+                    writer.close_tx
+                })
+                .collect(),
+        );
         if let Some(old) = old {
             old.closed.notify_waiters();
         }
         self.registered.notify_waiters();
-        Some(Registration { close_rx })
+        Some(Registration {
+            close_rx,
+            displaced,
+        })
     }
 
     /// Removes a link; if it was the last link to its peer, other links
@@ -1035,7 +1066,7 @@ mod tests {
                 .close_rx;
 
             let (restarted_tx, _) = mpsc::channel(8);
-            let _registration = registry
+            let registration = registry
                 .register_displacing(
                     link(2, 2),
                     peer.clone(),
@@ -1046,8 +1077,15 @@ mod tests {
                 )
                 .await
                 .unwrap_or_else(|| panic!("{arriving:?} from a restart was refused by {held:?}"));
-            assert_eq!(dead_close.recv().await, Some(LinkCloseRequest::Superseded));
             assert_eq!(registry.links_per_peer().await, vec![(peer.id, 1)]);
+            // Asked to close only once the new link lets it go, after its
+            // core has heard it is up.
+            assert!(
+                dead_close.try_recv().is_err(),
+                "closed before its successor was heard"
+            );
+            drop(registration.displaced);
+            assert_eq!(dead_close.recv().await, Some(LinkCloseRequest::Superseded));
         }
     }
 

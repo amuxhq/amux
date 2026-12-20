@@ -57,7 +57,10 @@ impl Net {
                 ])?;
             }
         }
-        let profile = node::create_profile(&data_dir)?;
+        let profile = match decl.host_id {
+            Some(id) => node::create_profile_as(&data_dir, id)?,
+            None => node::create_profile(&data_dir)?,
+        };
         let host_id = profile;
         let front_door = data_dir.join("amux.sock");
         let config = dir.join("config.toml");

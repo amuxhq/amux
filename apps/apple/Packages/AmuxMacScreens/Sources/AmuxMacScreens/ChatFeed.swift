@@ -133,9 +133,9 @@ public final class ChatFeedView: NSScrollView, MacFileOpening {
     }
     private var itemsSignature: ItemsSignature?
 
-    /// Whether this feed is the active chat in front; inactive staged feeds
-    /// stay stacked behind it so Core Animation keeps their visible cells'
-    /// backing stores warm while releasing off-viewport margin cells.
+    /// Whether this feed is the chat in front. A feed kept for a chat
+    /// switched away from stops observing and keeps only the cells it last
+    /// showed, so switching back lays out nothing new.
     var isActive = true {
         didSet {
             guard isActive != oldValue else { return }
@@ -236,8 +236,8 @@ public final class ChatFeedView: NSScrollView, MacFileOpening {
         }
     }
 
-    /// Drops off-viewport margin cells when this feed moves behind the active
-    /// chat while keeping currently visible cells warm for instant switch-back.
+    /// Drops the margin cells outside the viewport when another chat comes
+    /// to the front, keeping the ones it showed for switching back.
     private func trimOffViewport() {
         guard laidOut else { return }
         let visible = inStack

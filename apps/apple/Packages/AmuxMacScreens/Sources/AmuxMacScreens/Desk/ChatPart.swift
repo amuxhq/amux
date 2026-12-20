@@ -193,20 +193,17 @@ public final class ChatPartView: MacView {
             dropped.isActive = false
             dropped.removeFromSuperview()
         }
-        // Keep inactive staged feeds in-bounds and unhidden behind the active
-        // feed's opaque ground via `layer.zPosition` so Core Animation retains
-        // their rasterised backing stores across chat switches instead of
-        // re-rasterising every glyph on every switch back.
+        // The chats behind are hidden, not left under the one in front:
+        // covered only by the front feed's ground, they showed through
+        // wherever that ground was not drawn, one chat's rows over another's.
+        // Switching back re-rasterises the returning feed's rows, which is
+        // the price of never drawing two chats at once.
         for other in stagedFeeds where other !== feed {
             other.isActive = false
-            if other.isHidden { other.isHidden = false }
-            if other.layer?.zPosition != 0 { other.layer?.zPosition = 0 }
-            if !other.isAccessibilityHidden() { other.setAccessibilityHidden(true) }
+            if !other.isHidden { other.isHidden = true }
         }
         feed.isActive = isSurfaceActive
         if feed.isHidden { feed.isHidden = false }
-        if feed.layer?.zPosition != 1 { feed.layer?.zPosition = 1 }
-        if feed.isAccessibilityHidden() { feed.setAccessibilityHidden(false) }
         if feed.frame != feedStage.bounds { feed.frame = feedStage.bounds }
     }
 

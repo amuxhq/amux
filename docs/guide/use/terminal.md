@@ -312,9 +312,10 @@ the page says so and `r` refreshes it.
 | `f` | The whole width, or beside the chat |
 | `q` | Back to the chat |
 
-While you have drafts, the message box shows `[review · 3 comments ✕]`:
-whatever you send next carries them to the agent, with your message as the
-summary. Click the ✕ to discard them instead. When the agent has changed
+While you have draft comments, a chip like `[review · 3 comments ✕]`
+appears inside the message box above your text. Your next message sends
+the comments with your text as the summary. Click the chip to reopen
+the review or the ✕ to discard the drafts. When the agent has changed
 code since you wrote them, the chip adds `written on older code`
 ([what that means](reviews.md#written-on-older-code)).
 

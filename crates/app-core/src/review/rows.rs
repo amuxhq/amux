@@ -58,7 +58,13 @@ impl ReviewRows {
     }
 
     pub fn iter(&self) -> impl Iterator<Item = &ReviewRow> {
-        self.0.iter().flat_map(|file| &*file.rows).map(|row| &**row)
+        self.shared().map(|row| &**row)
+    }
+
+    /// The rows as shared: a row that did not change between two hand-overs
+    /// is the same one in both.
+    pub fn shared(&self) -> impl Iterator<Item = &Arc<ReviewRow>> {
+        self.0.iter().flat_map(|file| &*file.rows)
     }
 
     /// The files in page order, each with its path.
@@ -79,7 +85,7 @@ impl ReviewRows {
         })
     }
 
-    pub(crate) fn is(&self, other: &Self) -> bool {
+    pub fn is(&self, other: &Self) -> bool {
         Arc::ptr_eq(&self.0, &other.0)
     }
 
@@ -143,7 +149,9 @@ impl ReviewRows {
         let rows = self.0.iter().flat_map(|file| file.rows.iter().cloned());
         let mut rows: Vec<Shared<ReviewRow>> = rows.map(Shared::from).collect();
         move_rows(&mut rows, moved);
-        let rows = rows.iter().map(|row| Arc::new((**row).clone()));
+        // A row nothing happened to stays the same one, so a client that
+        // keeps what it drew of each row draws only those that moved.
+        let rows = rows.into_iter().map(Arc::from);
         Self(Arc::new(vec![FileRows {
             path: String::new(),
             rows: rows.collect(),

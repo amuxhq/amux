@@ -9,7 +9,6 @@
   [x] Bring in 1 recent chat
       From the last 30 days. Writing to one continues a copy, and the original stays as it is.
 
-  [continue] [later]
 
 
 
@@ -31,4 +30,5 @@
 
 
 
-  ↑↓ move   enter continue   esc later
+
+  enter continue   ↑↓ move   esc later

@@ -31,4 +31,4 @@
   │ › Check last night's backup.                                                                           │
   ╰─────────────────────────────────────────────────────────────────────────────── claude-fake-1 (Medium) ─╯
 
-  ctrl+j newline   shift+tab permission   ctrl+a more
+  ctrl+j newline   shift+tab permission                                                          ctrl+a more

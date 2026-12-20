@@ -88,6 +88,8 @@ pub struct ChatAt {
     pub steps: Option<Steps>,
     /// A non-line review row (a gap or comment) walked to with the keyboard.
     pub review_row: Option<String>,
+    /// The arrows stretch the lines picked in the review.
+    pub review_marking: bool,
 }
 
 /// What Shift+Tab steps in a chat, as the agent's own key does: through

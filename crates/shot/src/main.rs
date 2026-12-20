@@ -32,6 +32,19 @@ enum Command {
         #[arg(long)]
         out: Option<PathBuf>,
     },
+    /// Time a large review at full size: drawing, walking, jumping,
+    /// scrolling and the mouse passing over it. Meaningful in a release
+    /// build (`just bench-review`).
+    BenchReview {
+        #[arg(long, default_value_t = 20)]
+        files: usize,
+        #[arg(long, default_value_t = 500)]
+        lines: usize,
+        #[arg(long, default_value_t = 150)]
+        width: u16,
+        #[arg(long, default_value_t = 42)]
+        height: u16,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, ValueEnum)]
@@ -90,6 +103,15 @@ fn run(cli: Cli) -> Result<(), ShotError> {
             let out = out.unwrap_or_else(|| json.with_file_name("frame.png"));
             write_png(&rasterize(&buffer, Theme::default())?, &out)?;
             println!("drew {}", out.display());
+            Ok(())
+        }
+        Command::BenchReview {
+            files,
+            lines,
+            width,
+            height,
+        } => {
+            print!("{}", shot::bench::review(files, lines, (width, height)));
             Ok(())
         }
     }

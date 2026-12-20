@@ -2,6 +2,7 @@
 //! the same buffers the component goldens compare, rasterized with
 //! vendored fonts so a reviewer sees what the text goldens describe.
 
+pub mod bench;
 pub mod goldens;
 pub mod seen;
 pub mod stories;

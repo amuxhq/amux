@@ -219,7 +219,7 @@ fn typing_into_files_search_filters_and_opens_a_file() {
     seen.code(KeyCode::Enter);
     let opened = seen.text();
     assert!(opened.contains("# relay"), "{opened}");
-    assert!(opened.contains("[refer]"), "{opened}");
+    assert!(opened.contains("a add to message"), "{opened}");
     seen.code(KeyCode::Esc);
     assert!(seen.frame().at != app_term::At::Home);
 }

@@ -31,4 +31,4 @@
   │ › Message lead                                                                                         │
   ╰─────────────────────────────────────────────────────────────────────────────── claude-fake-1 (Medium) ─╯
 
-  enter queue   ctrl+x interrupt   shift+tab permission   ctrl+a more
+  enter queue   ctrl+x interrupt   shift+tab permission                                          ctrl+a more

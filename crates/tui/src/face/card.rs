@@ -22,7 +22,8 @@ pub(super) fn draw(
     now_ms: i64,
 ) -> Vec<Spot> {
     let theme = face.theme();
-    let width = usize::from(area.width);
+    // The words' room: the pane less the space that keeps them off its rule.
+    let width = usize::from(area.width).saturating_sub(1);
     let Some(card) = face
         .screen
         .chats
@@ -33,8 +34,10 @@ pub(super) fn draw(
     };
     let mut lines: Vec<Line<'static>> = Vec::new();
     let mut clicks: Vec<(usize, Click)> = Vec::new();
+    // The rule beside the pane is the chat's to draw; a space keeps the
+    // words off it.
     let edge = |line: Line<'static>| {
-        let mut out = Line::from(Span::styled("│ ", theme.hairline()));
+        let mut out = Line::from(" ");
         out.spans.extend(line.spans);
         out
     };
@@ -45,11 +48,11 @@ pub(super) fn draw(
     } else {
         works.folder.clone()
     };
-    push(&mut place, folder, theme.muted(), width.saturating_sub(2));
+    push(&mut place, folder, theme.muted(), width);
     lines.push(edge(place));
     if let Some(branch) = &works.branch {
         let mut line = Line::default();
-        push(&mut line, branch, theme.faint(), width.saturating_sub(2));
+        push(&mut line, branch, theme.faint(), width);
         lines.push(edge(line));
     }
     if let Some(parent) = &card.parent {
@@ -58,7 +61,7 @@ pub(super) fn draw(
             &mut line,
             format!("started by {}", parent.card.name),
             theme.faint(),
-            width.saturating_sub(2),
+            width,
         );
         lines.push(edge(line));
         if let Some(go) = parent.go.ready() {

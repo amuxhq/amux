@@ -1,34 +1,34 @@
 
   reviewer │ /tmp/journey/aj-xxxxxxxx/net/desk/work · desk                                            [Home]
 
-  Review  Since main  0 of 1 read
-  [refresh] [start over] [send comments] [discard drafts]
-
-  ▾ deploy.sh  1 comment                                                                           +2 −1  ·
-     1   #!/bin/sh
-     2   echo deploying
-     3 - rsync build/ prod:/srv
-     3 + rsync --delete build/ prod:/srv
-         ▎ Draft
-         ▎ Why --delete here?
-         ▎ [edit] [delete]
-     4 + echo done
-
-
-
-
-
-
-
-
-
-
-
-
-
+  Review  Since main  0 of 1 read  ·  1 draft                                                f beside  esc ✕
+                                                                               │  / find in the change
+  ▾ deploy.sh  1 comment                                            +2 −1  ·   │
+     1   #!/bin/sh                                                             │  Changes
+     2   echo deploying                                                        │ ▌deploy.sh  ▎1        +2 −1
+     3 - rsync build/ prod:/srv                                                │
+     3 + rsync --delete build/ prod:/srv                                       │
+         ▎ Draft                                                               │
+         ▎ Why --delete here?                                                  │
+     4 + echo done                                                             │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
   ╭────────────────────────────────────────────────────────────────────────────────────────────────────────╮
-  │ [review · 1 comment ✕]                                                                                 │
+  │   [review · 1 comment ✕]                                                                               │
   │ › Please check [pasted-1 · 12 lines] against                                                           │
   ╰─────────────────────────────────────────────────────────────────────────────── claude-fake-1 (Medium) ─╯
 
-  ctrl+a more
+  Review  j/k move   ]/[ file   / find   w send 1 draft   f beside the chat   tab message        ctrl+a more

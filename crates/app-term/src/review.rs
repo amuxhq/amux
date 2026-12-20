@@ -13,6 +13,7 @@ pub(crate) fn key(
     body: &mut Body,
     chat: &ChatId,
     focus: &mut Option<String>,
+    marking: &mut bool,
     key: Key,
     cx: &mut Cx<'_>,
 ) -> bool {
@@ -43,8 +44,18 @@ pub(crate) fn key(
         return true;
     }
     let Some(page) = shown.page else {
+        // A sent round, read only: R goes back to the review as it is now.
+        if key.code == Code::Char('R')
+            && let Some(round) = &shown.round
+        {
+            press(body, &round.to_review, cx);
+            return true;
+        }
         return false;
     };
+    if page.picked.is_none() || focus.is_some() {
+        *marking = false;
+    }
     // A comment being written has every key but these, through its field.
     if page.writing.is_some() {
         match key.code {
@@ -89,6 +100,20 @@ pub(crate) fn key(
         })
     });
     match key.code {
+        // While marking, the arrows stretch what is picked over lines.
+        Code::Down | Code::Char('j') | Code::Up | Code::Char('k') if *marking => {
+            let forward = matches!(key.code, Code::Down | Code::Char('j'));
+            if let Some(to) = walk(forward, |row| matches!(row.of, ReviewRowOf::Line(_))) {
+                body.act(act(ReviewAct::Extend(rows[to].key.clone())), cx);
+            }
+            return true;
+        }
+        Code::Char('v') => {
+            if page.picked.is_some() && focus.is_none() {
+                *marking = !*marking;
+            }
+            return true;
+        }
         Code::Down | Code::Char('j') | Code::Up | Code::Char('k') => {
             let forward = matches!(key.code, Code::Down | Code::Char('j'));
             if let Some(to) = walk(forward, walkable) {
@@ -142,7 +167,10 @@ pub(crate) fn key(
             *focus = None;
             Some(ReviewAct::PreviousChange)
         }
-        Code::Char('c') => page.picked.as_ref().map(|_| ReviewAct::Comment),
+        Code::Char('c') => {
+            *marking = false;
+            page.picked.as_ref().map(|_| ReviewAct::Comment)
+        }
         // On a file's head Enter folds or opens it; on a gap it expands it;
         // on a comment it edits a draft or toggles a folded/outdated one;
         // on a line it comments.
@@ -188,6 +216,32 @@ pub(crate) fn key(
             }
             _ => None,
         },
+        // A few lines at both ends of hidden ones.
+        Code::Char('+') => {
+            if let Some(ReviewRowOf::Break(gap)) = at.map(|at| &rows[at].of) {
+                let ends = [gap.up.as_ref(), gap.down.as_ref()];
+                let lines: Vec<_> = match ends.iter().flatten().count() {
+                    0 => gap.all.iter().collect(),
+                    _ => ends.into_iter().flatten().collect(),
+                };
+                for lines in lines {
+                    body.act(
+                        act(ReviewAct::Lines {
+                            path: gap.path.clone(),
+                            start: lines.start,
+                            end: lines.end,
+                        }),
+                        cx,
+                    );
+                }
+            }
+            return true;
+        }
+        // Only the file's changes again.
+        Code::Char('-') => match at.map(|at| &rows[at].of) {
+            Some(ReviewRowOf::Break(gap)) => Some(ReviewAct::OnlyChanges(gap.path.clone())),
+            _ => picked_file.map(|file| ReviewAct::OnlyChanges(file.path)),
+        },
         Code::Char('x') => picked_file.map(|file| ReviewAct::Read {
             path: file.path,
             read: !file.read,
@@ -203,6 +257,10 @@ pub(crate) fn key(
         Code::Char('S') => return pressed(body, &page.start_over, cx),
         Code::Char('D') => return pressed(body, &shown.discard, cx),
         Code::Esc if focus.take().is_some() => return true,
+        Code::Esc if *marking => {
+            *marking = false;
+            Some(ReviewAct::Unselect)
+        }
         Code::Esc if page.picked.is_some() => Some(ReviewAct::Unselect),
         _ => return false,
     };
@@ -238,4 +296,44 @@ fn press(body: &mut Body, offer: &Offer, cx: &mut Cx<'_>) {
 fn pressed(body: &mut Body, offer: &Offer, cx: &mut Cx<'_>) -> bool {
     press(body, offer, cx);
     true
+}
+
+/// Goes to the first thing the review's search found: a file by its name,
+/// then a function or type, then a changed line.
+pub(crate) fn first_found(body: &mut Body, chat: &ChatId, cx: &mut Cx<'_>) {
+    let Some(pane) = body.pane(chat, cx.told()) else {
+        return;
+    };
+    let Some(page) = pane
+        .parts
+        .review
+        .as_ref()
+        .and_then(|shown| shown.page.as_ref())
+    else {
+        return;
+    };
+    let found = &page.found;
+    let to = found
+        .files
+        .first()
+        .map(|file| (file.path.clone(), None))
+        .or_else(|| {
+            found.definitions.first().map(|found| {
+                (
+                    found.path.clone(),
+                    Some(found.target.clone()).filter(|t| !t.is_empty()),
+                )
+            })
+        })
+        .or_else(|| {
+            found.lines.first().map(|found| {
+                (
+                    found.path.clone(),
+                    Some(found.target.clone()).filter(|t| !t.is_empty()),
+                )
+            })
+        });
+    if let Some((path, row)) = to {
+        body.act(Act::Review(chat.clone(), ReviewAct::GoTo { path, row }), cx);
+    }
 }

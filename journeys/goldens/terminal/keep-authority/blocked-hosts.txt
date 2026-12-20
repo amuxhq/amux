@@ -2,12 +2,12 @@
   Devices
 
   laptop     this device
-  desk       offline · this device is signed out  [unpair]
+  desk       offline · this device is signed out
 
   Add over SSH ─────────────────────────────────────────────────────────────────────────────────────────────
-  Other machine  ▎ user@host  [add]
+  Other machine  ▎ user@host
 
-  [add another device]
+  Add another device
 
 
 

@@ -31,4 +31,4 @@
   │   4. No  esc                                                                                           │
   ╰─────────────────────────────────────────────────────────────────────────────────────────────── Fake 1 ─╯
 
-  enter choose   esc back   ctrl+x stop   ctrl+a more
+  enter choose   esc back   ctrl+x stop                                                          ctrl+a more

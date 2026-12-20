@@ -31,4 +31,4 @@
   │ Claude runs this subagent · it takes no messages                                                       │
   ╰─────────────────────────────────────────────────────────────────────────────────────────────── Fake 1 ─╯
 
-  ctrl+x stop   ctrl+a more
+  ctrl+x stop                                                                                    ctrl+a more

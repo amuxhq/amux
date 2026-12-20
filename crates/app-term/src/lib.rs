@@ -127,6 +127,8 @@ pub enum Go {
     Tool(Tool),
     /// A tool's whole width, or back beside the chat.
     ToolSize,
+    /// The review at its whole width, its search taking what is typed.
+    FindInReview,
     CloseTool,
     Leave,
     CopyOnSelect(bool),

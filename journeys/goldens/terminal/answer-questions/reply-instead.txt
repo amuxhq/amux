@@ -28,7 +28,7 @@
   │ Your reply instead:                                                                                    │
   │ › ▎ Let me see both palettes on the desk first.                                                        │
   │                                                                                                        │
-  │ [send] [back]                                                                                          │
+  │   Sendb back                                                                                           │
   ╰─────────────────────────────────────────────────────────────────────────────── claude-fake-1 (Medium) ─╯
 
-  enter send   esc back   ctrl+x interrupt   ctrl+a more
+  enter send   esc back   ctrl+x interrupt                                                       ctrl+a more

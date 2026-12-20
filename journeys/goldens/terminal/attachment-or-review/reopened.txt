@@ -1,34 +1,34 @@
 
   reviewer │ main /tmp/journey/aj-xxxxxxxx/net/desk/work · desk                        [Diff +2 −1] │ [Home]
 
-                                                         Review  Since main  Since last review
-                                                         [refresh] [start over]
-
-                                                         ▾ deploy.sh  1 comment                           ·
-                                                                ▎ Sent in round 1 · line 3
-                                                                ▎   #!/bin/sh
-                                                                ▎   echo deploying
-                                                                ▎ - rsync build/ prod:/srv
-                                                                ▎ + rsync --delete build/ prod:/srv
-    Please check                              hh:mm             ▎ Why --delete here?
-    deploy log 0: rsync finished with status
-    0
-    deploy log 1: rsync finished with status
-    0
-    deploy log 2: rsync finished with status
-    0
-    deploy log 3: rsync finished with status
-    0
-    … 16 more lines [Show All]
-    against [review · 1 comment]
-
-
-    Worked for <t>
-
-    I read the review.
-
+                                                       │  Review  Since last review  ·  1 …    f full  esc ✕
+                                                       │
+                                                       │  ▾ deploy.sh  1 comment                          ·
+                                                       │         ▎ Sent in round 1 · line 3
+                                                       │         ▎   #!/bin/sh
+                                                       │         ▎   echo deploying
+                                                       │         ▎ - rsync build/ prod:/srv
+                                                       │         ▎ + rsync --delete build/ prod:/srv
+                                                       │         ▎ Why --delete here?
+    Please check                              hh:mm    │
+    deploy log 0: rsync finished with status           │
+    0                                                  │
+    deploy log 1: rsync finished with status           │
+    0                                                  │
+    deploy log 2: rsync finished with status           │
+    0                                                  │
+    deploy log 3: rsync finished with status           │
+    0                                                  │
+    … 16 more lines [Show All]                         │
+    against [review · 1 comment]                       │
+                                                       │
+                                                       │
+    Worked for 1s                                      │
+                                                       │
+    I read the review.                                 │
+                                                       │
   ╭────────────────────────────────────────────────────────────────────────────────────────────────────────╮
   │ › Message reviewer                                                                                     │
   ╰─────────────────────────────────────────────────────────────────────────────── claude-fake-1 (Medium) ─╯
 
-  shift+tab permission   ctrl+a more
+  shift+tab permission                                                                           ctrl+a more

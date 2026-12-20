@@ -28,7 +28,7 @@
   │   Theme ──────────                                                                                     │
   │     Palette  terminal                                                                                  │
   │                                                                                                        │
-  │ [next] [skip] [add a note] [reply instead]                                                             │
+  │ s skip   o add a note   w reply instead                                                                │
   ╰─────────────────────────────────────────────────────────────────────────────── claude-fake-1 (Medium) ─╯
 
-  ctrl+x interrupt   ctrl+a more
+  ctrl+x interrupt                                                                               ctrl+a more

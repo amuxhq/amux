@@ -223,10 +223,14 @@ pub(super) fn draw(
         }
         _ => {}
     }
-    let furthest = doc.lines.len().saturating_sub(height);
+    // The head (the folder, or the file's name and place) stays while the
+    // rest scrolls under it.
+    let pinned = doc.pinned.min(height);
+    let room = height - pinned;
+    let furthest = doc.lines.len().saturating_sub(pinned + room);
     let top = face.files.tops.entry((of, tool.clone())).or_default();
     if let Some(line) = jump_to {
-        *top = line.saturating_sub(3);
+        *top = line.saturating_sub(pinned + 3);
     }
     *top = (*top).min(furthest);
     let top = *top;
@@ -264,110 +268,98 @@ fn folder(
     doc.line();
     let view = pane.folders.iter().find(|folder| folder.at == *listing);
     let title = view.map_or("Files".to_owned(), |view| text::tilde(&view.shown));
-    doc.put(title, theme.bright()).put("  ", theme.muted());
-    doc.offer(
-        if pane.refresh.going {
-            "refreshing…"
-        } else {
-            "refresh"
-        },
-        &pane.refresh.press,
-    );
+    doc.put(title, theme.bright());
+    if pane.refresh.going {
+        doc.put("  refreshing…", theme.faint());
+    }
     let finder = Finder::In(listing.clone());
     let find = pane.finds.iter().find(|find| find.at == finder);
-    match find {
-        Some(find) => {
+    doc.pinned = doc.lines.len() + usize::from(find.is_some());
+    if let Some(find) = find {
+        doc.line();
+        let id = FieldId::FindFiles(of.clone(), finder.clone());
+        let editor = face.editor(&id);
+        let focused = face.screen.frame.field.as_ref() == Some(&id);
+        doc.field(id, editor, "files and folders", None, focused, false);
+        if let Some(problem) = &find.found.problem {
+            doc.blank()
+                .para(&problem_words(problem, true), 2, theme.warning());
+        }
+        doc.blank();
+        for found in find.found.files.iter().chain(&find.found.lately) {
             doc.line();
-            let id = FieldId::FindFiles(of.clone(), finder.clone());
-            let editor = face.editor(&id);
-            let focused = face.screen.frame.field.as_ref() == Some(&id);
-            doc.field(id, editor, "files and folders", None, focused, false);
-            doc.put(" ", theme.muted()).offer("close", &find.close);
-            if let Some(problem) = &find.found.problem {
-                doc.blank()
-                    .para(&problem_words(problem, true), 2, theme.warning());
+            let row = doc.lines.len() - 1;
+            let link = FileLink {
+                path: found.path.clone(),
+                line: None,
+                last_line: None,
+            };
+            let open = match found.folder {
+                true => FilesAct::Folder(found.path.clone()),
+                false => FilesAct::Open { link, aside: true },
+            };
+            let intent = act(open);
+            put_runs(doc, &found.name, theme.text(), theme.attention());
+            if !found.place.is_empty() {
+                doc.put("  ", theme.faint());
+                put_runs(doc, &found.place, theme.faint(), theme.attention());
             }
-            doc.blank();
-            for found in find.found.files.iter().chain(&find.found.lately) {
-                doc.line();
-                let row = doc.lines.len() - 1;
-                let link = FileLink {
-                    path: found.path.clone(),
-                    line: None,
-                    last_line: None,
-                };
-                let open = match found.folder {
-                    true => FilesAct::Folder(found.path.clone()),
-                    false => FilesAct::Open { link, aside: true },
-                };
-                let intent = act(open);
-                put_runs(doc, &found.name, theme.text(), theme.attention());
-                if !found.place.is_empty() {
-                    doc.put("  ", theme.faint());
-                    put_runs(doc, &found.place, theme.faint(), theme.attention());
+            if let Some(changed) = &found.changed {
+                doc.put(
+                    format!("  +{} −{}", changed.added, changed.removed),
+                    theme.muted(),
+                );
+            }
+            doc.press_line(intent.clone());
+            items.push((row, intent));
+        }
+        if !find.found.text.is_empty() {
+            doc.heading("In files");
+            for file_hit in &find.found.text {
+                doc.line().put(&file_hit.name, theme.bright());
+                if !file_hit.place.is_empty() {
+                    doc.put(format!("  {}", file_hit.place), theme.faint());
                 }
-                if let Some(changed) = &found.changed {
-                    doc.put(
-                        format!("  +{} −{}", changed.added, changed.removed),
-                        theme.muted(),
+                for hit in &file_hit.lines {
+                    doc.line();
+                    let row = doc.lines.len() - 1;
+                    doc.put(format!("  {:>4}  ", hit.line), theme.faint());
+                    put_runs(doc, &hit.runs, theme.text(), theme.attention());
+                    let link = FileLink {
+                        path: file_hit.path.clone(),
+                        line: Some(hit.line),
+                        last_line: None,
+                    };
+                    let intent = act(FilesAct::Open { link, aside: true });
+                    doc.press_line(intent.clone());
+                    items.push((row, intent));
+                }
+                if file_hit.more > 0 {
+                    doc.line();
+                    let row = doc.lines.len() - 1;
+                    let intent = act(FilesAct::Find(
+                        finder.clone(),
+                        FindAct::Whole(file_hit.path.clone()),
+                    ));
+                    doc.put("  ", theme.faint()).press(
+                        &format!("+{} more", file_hit.more),
+                        theme.attention(),
+                        intent.clone(),
                     );
-                }
-                doc.press_line(intent.clone());
-                items.push((row, intent));
-            }
-            if !find.found.text.is_empty() {
-                doc.heading("In files");
-                for file_hit in &find.found.text {
-                    doc.line().put(&file_hit.name, theme.bright());
-                    if !file_hit.place.is_empty() {
-                        doc.put(format!("  {}", file_hit.place), theme.faint());
-                    }
-                    for hit in &file_hit.lines {
-                        doc.line();
-                        let row = doc.lines.len() - 1;
-                        doc.put(format!("  {:>4}  ", hit.line), theme.faint());
-                        put_runs(doc, &hit.runs, theme.text(), theme.attention());
-                        let link = FileLink {
-                            path: file_hit.path.clone(),
-                            line: Some(hit.line),
-                            last_line: None,
-                        };
-                        let intent = act(FilesAct::Open { link, aside: true });
-                        doc.press_line(intent.clone());
-                        items.push((row, intent));
-                    }
-                    if file_hit.more > 0 {
-                        doc.line();
-                        let row = doc.lines.len() - 1;
-                        let intent = act(FilesAct::Find(
-                            finder.clone(),
-                            FindAct::Whole(file_hit.path.clone()),
-                        ));
-                        doc.put("  ", theme.faint()).press(
-                            &format!("+{} more", file_hit.more),
-                            theme.attention(),
-                            intent.clone(),
-                        );
-                        items.push((row, intent));
-                    }
+                    items.push((row, intent));
                 }
             }
-            if find.found.searching {
-                doc.blank().para("Searching…", 2, theme.faint());
-            } else if !find.found.words.trim().is_empty()
-                && find.found.files.is_empty()
-                && find.found.text.is_empty()
-                && find.found.problem.is_none()
-            {
-                doc.blank().para("Nothing matches.", 2, theme.faint());
-            }
-            return (true, items);
         }
-        None => {
-            let open = act(FilesAct::Find(finder, FindAct::Open));
-            doc.put(" ", theme.muted())
-                .press("[search]", theme.attention(), open);
+        if find.found.searching {
+            doc.blank().para("Searching…", 2, theme.faint());
+        } else if !find.found.words.trim().is_empty()
+            && find.found.files.is_empty()
+            && find.found.text.is_empty()
+            && find.found.problem.is_none()
+        {
+            doc.blank().para("Nothing matches.", 2, theme.faint());
         }
+        return (true, items);
     }
     if let Some(problem) = view.and_then(|view| view.not_again.as_ref()) {
         doc.blank()
@@ -467,16 +459,6 @@ fn file(
             theme.muted(),
         );
     }
-    doc.put("  ", theme.muted())
-        .offer("close", &file.close)
-        .offer("refer", &file.refer)
-        .offer("show the change", &file.show_change)
-        .offer("copy", &file.copy)
-        .offer("edit", &file.edit)
-        .offer("reveal", &file.reveal);
-    if file.search.is_none() {
-        doc.offer("find", &file.find);
-    }
     let place = file
         .crumbs
         .iter()
@@ -494,12 +476,12 @@ fn file(
         doc.line();
         let line_idx = doc.lines.len() - 1;
         doc.field(id, editor, "find in file", None, focused, false);
-        doc.put(" ", theme.muted()).offer("close", &search.close);
         Some((line_idx, query))
     } else {
         face.files.file_matches.remove(&(of.clone(), file.id));
         None
     };
+    doc.pinned = doc.lines.len();
     if let Some(problem) = &file.not_again {
         doc.blank()
             .para(&problem_words(problem, false), 2, theme.warning());
@@ -632,4 +614,63 @@ fn file(
         entry.lines = match_doc_lines;
     }
     jump_to
+}
+
+/// The keys for where the person is in the files, the most needed first.
+pub(super) fn hints(face: &Face, chat: &ChatId, tool: &Tool, full: bool) -> Vec<(String, String)> {
+    let mut keys: Vec<(String, String)> = Vec::new();
+    let mut add = |key: &str, words: &str| keys.push((key.to_owned(), words.to_owned()));
+    let size = if full { "beside the chat" } else { "full size" };
+    let of = FilesOf::Agent(chat.clone());
+    let Some(pane) = face.screen.files.get(&of) else {
+        add("esc", "close");
+        return keys;
+    };
+    match tool {
+        Tool::File(id) => {
+            let Some(file) = pane.open.iter().find(|file| file.id == *id) else {
+                add("esc", "close");
+                return keys;
+            };
+            add("j/k", "scroll");
+            if file.find.ready().is_some() {
+                add("/", "find");
+            }
+            if file.refer.ready().is_some() {
+                add("a", "add to message");
+            }
+            if file.show_change.ready().is_some() {
+                add("d", "its change");
+            }
+            if matches!(file.shows, FileShows::Not(_)) && file.again.ready().is_some() {
+                add("r", "try again");
+            }
+            add("tab", "message");
+            // The rarer ones come last, so a narrow row drops them first;
+            // ctrl+a lists them all.
+            if file.copy.ready().is_some() {
+                add("c", "copy");
+            }
+            if file.edit.ready().is_some() {
+                add("e", "edit");
+            }
+            if file.reveal.ready().is_some() {
+                add("o", "reveal");
+            }
+            if file.turn.ready().is_some() {
+                add("m", "page / source");
+            }
+        }
+        _ => {
+            add("enter", "open");
+            add("j/k", "move");
+            add("/", "find");
+            if pane.refresh.press.ready().is_some() {
+                add("r", "refresh");
+            }
+            add("f", size);
+            add("tab", "message");
+        }
+    }
+    keys
 }

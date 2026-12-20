@@ -85,6 +85,8 @@ struct Inside<A: App> {
     takes: u64,
     /// The next take is compared whatever `check_every` says.
     check_next: bool,
+    /// No take is compared: a benchmark times the app, not the check.
+    never_check: bool,
     /// What was handed over since the test last asked.
     handed: Tally,
 }
@@ -146,6 +148,7 @@ where
                 check_every: 1,
                 takes: 0,
                 check_next: false,
+                never_check: false,
                 handed: Tally::default(),
             })),
             screens: Kept::default(),
@@ -321,6 +324,16 @@ where
         self
     }
 
+    /// No take is compared with a screen built from nothing from now on, for
+    /// a benchmark, whose numbers would otherwise be the check's.
+    pub fn never_check(&mut self) -> &mut Self {
+        let mut inside = self.inside();
+        inside.never_check = true;
+        inside.unchecked = None;
+        drop(inside);
+        self
+    }
+
     /// The next take is compared with a screen built from nothing, however
     /// many went by unchecked and whether or not it changes anything.
     pub fn check_next_take(&mut self) -> &mut Self {
@@ -423,8 +436,9 @@ where
             self.takes += 1;
             self.takes.is_multiple_of(self.check_every)
         };
-        let checked = std::mem::take(&mut self.check_next) || sampled;
+        let checked = !self.never_check && (std::mem::take(&mut self.check_next) || sampled);
         match checked {
+            false if self.never_check => {}
             false => self.unchecked = Some(Self::check_copy),
             true => {
                 self.unchecked = None;

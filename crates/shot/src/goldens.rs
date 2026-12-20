@@ -1580,7 +1580,7 @@ fn asks(theme: Theme) -> Vec<(&'static str, &'static str, Box<Seen>)> {
         asking(theme, &[plan]),
     ));
     let mut seen = asking(theme, &[questions(vec![which_store()])]);
-    seen.click_on("[add a note]");
+    seen.click_on("o add a note");
     seen.typed("Keep it beside the journal");
     out.push((
         "ask_question_note",
@@ -1597,7 +1597,7 @@ fn asks(theme: Theme) -> Vec<(&'static str, &'static str, Box<Seen>)> {
         seen,
     ));
     let mut seen = asking(theme, &[questions(vec![which_store()])]);
-    seen.click_on("[reply instead]");
+    seen.click_on("w reply instead");
     seen.typed("Neither: keep it in memory for now.");
     out.push((
         "ask_question_reply",
@@ -1606,9 +1606,9 @@ fn asks(theme: Theme) -> Vec<(&'static str, &'static str, Box<Seen>)> {
     ));
     let mut seen = asking(theme, &[questions(vec![which_store(), when])]);
     seen.press('1');
-    seen.click_on("[add a note]");
+    seen.click_on("o add a note");
     seen.typed("Ask me again tomorrow");
-    seen.click_on("[skip]");
+    seen.click_on("s skip");
     out.push((
         "ask_questions_review_skipped",
         "The review after answering one question and skipping the next with a note on it: the skip reads skipped, and the answers go.",
@@ -1925,6 +1925,68 @@ fn screens(theme: Theme) -> Vec<(&'static str, &'static str, Box<Seen>)> {
     seen.w.settle();
     seen.chord('r');
     out.push(("review_first_look", "Review over a diff of two files: a new one, and one changed in two places with the lines between them hidden.", seen));
+    type Story = fn(Theme) -> crate::stories::Shown;
+    use crate::stories::chats;
+    let stories: [(&'static str, &'static str, Story); 7] = [
+        (
+            "review_beside",
+            "Review beside the chat, holding the keys: the rule beside it brightened, its size and close keys on the title, and the keys for the line the cursor is on below.",
+            chats::review_beside,
+        ),
+        (
+            "review_page",
+            "Review at full size with a draft comment: the title counts the draft, and the keys row offers sending it.",
+            chats::review_page,
+        ),
+        (
+            "review_since_last",
+            "Review on Since your last review: the two views to switch between, earlier comments sent, outdated and folded, and a draft on a new line.",
+            chats::review_since_last,
+        ),
+        (
+            "review_drafts_stale",
+            "The code changed under a draft: the review says so with r refresh, and the composer's chip says the comments were written on older code.",
+            chats::review_drafts_stale,
+        ),
+        (
+            "review_round",
+            "After a review is sent: the chat with the agent's answer to it.",
+            chats::review_round,
+        ),
+        (
+            "review_offer",
+            "The lines hidden between two changes: the ones above folded to a count, twenty more below.",
+            chats::review_offer,
+        ),
+        (
+            "files_refused",
+            "Files in a home folder, where some folders say why they have nothing to show and others are empty or still being read.",
+            chats::files_refused,
+        ),
+    ];
+    for (name, shows, story) in stories {
+        let mut seen = story(theme).seen;
+        seen.resize(SCREEN.0, 34);
+        out.push((name, shows, seen));
+    }
+    // Wide enough for the column beside the diff.
+    let wide: [(&'static str, &'static str, Story); 2] = [
+        (
+            "review_full",
+            "The review with the window to itself: the change's files beside the diff, each with the functions and types changed in it, the one being read marked.",
+            chats::review_full,
+        ),
+        (
+            "review_search",
+            "A search of the change from /: the files, functions and types, and changed lines found, beside the diff.",
+            chats::review_search,
+        ),
+    ];
+    for (name, shows, story) in wide {
+        let mut seen = story(theme).seen;
+        seen.resize(130, 34);
+        out.push((name, shows, seen));
+    }
     out
 }
 

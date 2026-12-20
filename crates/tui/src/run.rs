@@ -37,6 +37,8 @@ const TICK: Duration = Duration::from_secs(1);
 /// How often the screen is drawn again while a drag is held past the
 /// feed's edge, each frame scrolling it on.
 const EDGE_TICK: Duration = Duration::from_millis(50);
+/// How often the core hears the person is still at it while they go on.
+const TOUCHED_EVERY: Duration = Duration::from_secs(1);
 
 /// How the terminal client runs.
 pub struct TuiConfig {
@@ -310,6 +312,7 @@ async fn session(client: &mut Client, config: &TuiConfig) -> Result<bool> {
     let mut update = tokio::time::interval(LOOK_FOR_UPDATE);
     update.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     let mut updated = false;
+    let mut touched_at: Option<std::time::Instant> = None;
     while !client.over() {
         crate::terminal::write_begin_frame(terminal.backend_mut())?;
         terminal.draw(|frame| client.draw(frame))?;
@@ -318,10 +321,20 @@ async fn session(client: &mut Client, config: &TuiConfig) -> Result<bool> {
         tokio::select! {
             event = events.next() => match event {
                 Some(Ok(event)) => {
+                    use crossterm::event::{Event, MouseEvent, MouseEventKind};
+                    // Pressing, clicking and scrolling touch the app; the
+                    // mouse passing over it does not. Said now and then while
+                    // the person goes on, not on every key: each is a step of
+                    // the core.
                     let touched = !matches!(
                         event,
-                        crossterm::event::Event::FocusGained | crossterm::event::Event::FocusLost
-                    );
+                        Event::FocusGained
+                            | Event::FocusLost
+                            | Event::Mouse(MouseEvent {
+                                kind: MouseEventKind::Moved,
+                                ..
+                            })
+                    ) && touched_at.is_none_or(|at| at.elapsed() >= TOUCHED_EVERY);
                     client.input(event);
                     // Whatever input is already waiting (a trackpad's burst
                     // of wheel events) applies before the one redraw.
@@ -329,6 +342,7 @@ async fn session(client: &mut Client, config: &TuiConfig) -> Result<bool> {
                         client.input(event?);
                     }
                     if touched {
+                        touched_at = Some(std::time::Instant::now());
                         client.host_news(HostNews::Touched);
                     }
                 }

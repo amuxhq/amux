@@ -152,7 +152,8 @@ fn whole(id: &'static str, build: fn(Theme) -> Shown) -> Story {
     }
 }
 
-mod chats;
+pub(crate) mod chats;
+pub use chats::big_review;
 mod homes;
 mod pages;
 mod setup;
@@ -253,6 +254,7 @@ pub fn all() -> Vec<Story> {
         story("chat.permissions", chats::permissions),
         // Review.
         story("review.page", chats::review_page),
+        story("review.full", chats::review_full),
         story("review.since-last", chats::review_since_last),
         story("review.drafts-stale", chats::review_drafts_stale),
         story("review.empty", chats::review_empty),

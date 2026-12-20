@@ -28,10 +28,10 @@
 ..ffbbbbbbbbbbbbbbbbbbb....................................................................................f..
 ..ffffffaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa........................................................f..
 ..ff.......................................................................................................f..
-..ffffffffbffffffb.........................................................................................f..
+..ff..aaaagbbbbbbbb........................................................................................f..
 ..fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffbbbbbbbbbbbbbbbbbbbbbbfff..
 ..............................................................................................................
-..gggggbbbbbbbbgggbbbbbbbbggggggbbbbbbbbbbbbbggggggbbbbb......................................................
+..gggggbbbbbbbbgggbbbbbbbbggggggbbbbbbbbbb.......................................................ggggggbbbbb..
 --- legend
 a = {"fg": "5;15"}
 b = {"fg": "5;8"}

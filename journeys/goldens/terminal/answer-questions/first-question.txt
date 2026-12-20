@@ -28,7 +28,7 @@
   │   Theme    │ Keepalive 30s                                                                             │
   │   Keys     │                                                                                           │
   │                                                                                                        │
-  │ [next] [skip] [skip all] [add a note] [reply instead]                                                  │
+  │ s skip   a skip all   o add a note   w reply instead                                                   │
   ╰─────────────────────────────────────────────────────────────────────────────── claude-fake-1 (Medium) ─╯
 
-  ctrl+x interrupt   ctrl+a more
+  ctrl+x interrupt                                                                               ctrl+a more

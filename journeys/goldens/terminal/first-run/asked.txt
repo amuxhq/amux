@@ -8,9 +8,7 @@
      000 000
 
   Paired, it can run agents on this computer as you.
- ›[pair] [not now] [ignore]
-
-  [later]
+ ›Pair
 
 
 
@@ -31,4 +29,6 @@
 
 
 
-  ↑↓ move   enter press   esc later
+
+
+  enter pair   n not <a>   i ignore   ↑↓ move   esc later

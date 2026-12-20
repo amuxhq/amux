@@ -31,4 +31,4 @@
   │ › Message site-redesign                                                                                │
   ╰─────────────────────────────────────────────────────────────────────────────────────── Fable 5 (High) ─╯
 
-  shift+tab permission   ctrl+a more
+  shift+tab permission                                                                           ctrl+a more

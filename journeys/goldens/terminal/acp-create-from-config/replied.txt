@@ -31,4 +31,4 @@
   │ › Message helper                                                                                       │
   ╰────────────────────────────────────────────────────────────────────────────────── fake-model (Medium) ─╯
 
-  shift+tab mode   ctrl+a more
+  shift+tab mode                                                                                 ctrl+a more

@@ -20,6 +20,8 @@
 
 
 
+
+
     Read the store's migrations and list any that rewrite a table.                                   hh:mm
 
 
@@ -29,6 +31,4 @@
 
   Stop Read the store's migrations? Its parent carries on.
 
-  [stop] [cancel]
-
-  enter stop   esc cancel   ctrl+a more
+  enter stop   esc cancel                                                                        ctrl+a more

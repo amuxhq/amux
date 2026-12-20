@@ -44,14 +44,12 @@ pub(super) fn draw(doc: &mut Doc, view: &AccountsView, fields: &super::Fields<'_
         if line.signing_in {
             doc.put("  signing in…", theme.faint());
         }
-        doc.line()
-            .put("  ", theme.muted())
-            .offer("switch to it", &line.switch)
+        doc.offer("switch to it", &line.switch)
             .offer("sign in", &line.sign_in)
-            .offer("sign out", &line.sign_out)
             .offer("get Pro", &line.get_pro)
-            .offer("remove", &line.remove)
-            .offer("delete", &line.delete);
+            .careful("sign out", &line.sign_out)
+            .careful("remove", &line.remove)
+            .careful("delete", &line.delete);
     }
     doc.blank().line().offer("add an account", &view.add);
     let Some(question) = &view.question else {
@@ -70,7 +68,10 @@ pub(super) fn draw(doc: &mut Doc, view: &AccountsView, fields: &super::Fields<'_
                 MARGIN,
                 theme.warning(),
             );
-            doc.line().offer("remove", remove).offer("cancel", cancel);
+            doc.line()
+                .offer("remove", remove)
+                .offer("cancel", cancel)
+                .asks();
         }
         LeavingQuestion::Delete {
             email,
@@ -97,7 +98,10 @@ pub(super) fn draw(doc: &mut Doc, view: &AccountsView, fields: &super::Fields<'_
                 };
                 doc.para(&format!("Not deleted: {why}"), MARGIN, theme.warning());
             }
-            doc.line().offer("delete", delete).offer("cancel", cancel);
+            doc.line()
+                .offer("delete", delete)
+                .offer("cancel", cancel)
+                .asks();
         }
         LeavingQuestion::Renews {
             email,
@@ -112,7 +116,8 @@ pub(super) fn draw(doc: &mut Doc, view: &AccountsView, fields: &super::Fields<'_
             );
             doc.line()
                 .offer("stop it renewing", stop)
-                .offer("cancel", cancel);
+                .offer("cancel", cancel)
+                .asks();
         }
     }
 }

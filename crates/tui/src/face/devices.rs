@@ -128,7 +128,6 @@ pub(super) fn draw(
         "user@host",
         add_typed,
     );
-    doc.put("  ", theme.muted()).offer("add", &view.add_typed);
     if placed(DevicePlace::Ignored).next().is_some() {
         doc.heading("Ignored");
         for row in placed(DevicePlace::Ignored) {
@@ -189,7 +188,8 @@ pub(super) fn draw(
         }
         doc.line()
             .offer("unpair", &question.unpair)
-            .offer("cancel", &question.cancel);
+            .offer("cancel", &question.cancel)
+            .asks();
     }
     if let Some(pairing) = &view.pairing {
         doc.heading(&format!("Pairing with {}", pairing.name));
@@ -282,6 +282,10 @@ pub(super) fn draw(
             .offer("stop", &adding.stop)
             .offer("try again", &adding.again)
             .offer("close", &adding.put_away);
+        // Once it has failed, trying again is the question it leaves.
+        if adding.stop.ready().is_none() && adding.again.ready().is_some() {
+            doc.asks();
+        }
     }
 }
 
@@ -301,8 +305,8 @@ fn device(doc: &mut Doc, row: &DeviceRow, column: usize, now_ms: i64) {
         .offer("pair", &row.pair)
         .offer("ignore", &row.ignore)
         .offer("restore", &row.restore)
-        .offer("unpair", &row.unpair)
-        .offer("remove", &row.remove);
+        .careful("unpair", &row.unpair)
+        .careful("remove", &row.remove);
 }
 
 fn add_choices(doc: &mut Doc, profile: &ByteKey, choices: &AddChoices, fields: &super::Fields<'_>) {
@@ -347,7 +351,8 @@ fn add_choices(doc: &mut Doc, profile: &ByteKey, choices: &AddChoices, fields: &
     );
     doc.line()
         .offer("add device", &choices.add)
-        .offer("cancel", &choices.cancel);
+        .offer("cancel", &choices.cancel)
+        .asks();
 }
 
 fn add_tick(doc: &mut Doc, tick: &AddTick, words: &str) {
@@ -424,7 +429,7 @@ fn stage(doc: &mut Doc, name: &str, stage: &PairingStage) {
                 doc.para(&format!("Does {name} show {number}?"), MARGIN, theme.text());
             }
             others(doc, with);
-            doc.line().offer("they match", yes).offer("no", no);
+            doc.line().offer("they match", yes).offer("no", no).asks();
         }
         PairingStage::Waiting { number } => {
             if let Some(number) = number {
@@ -450,7 +455,8 @@ fn stage(doc: &mut Doc, name: &str, stage: &PairingStage) {
             doc.line()
                 .offer("try again", try_again)
                 .offer("get Pro", get_pro)
-                .offer("add over SSH", add_over_ssh);
+                .offer("add over SSH", add_over_ssh)
+                .asks();
         }
     }
 }
@@ -498,7 +504,8 @@ fn answers(doc: &mut Doc, ask: &AskView) {
     doc.line()
         .offer("pair", &ask.yes)
         .offer("not now", &ask.no)
-        .offer("ignore", &ask.ignore);
+        .offer("ignore", &ask.ignore)
+        .asks();
 }
 
 fn code(doc: &mut Doc, code: &CodeView) {

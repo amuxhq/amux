@@ -24,10 +24,10 @@
 
   ╭──────────────────────────────────────────────────────────────────────────────────────────────╮
   │ Your answer was not confirmed: the connection dropped before the agent replied.              │
-  │ [resend] [discard]                                                                           │
+  │ r resend   d discard                                                                         │
   ╰──────────────────────────────────────────────────────────────────────────────────────────────╯
 
-  ctrl+x interrupt   ctrl+a more
+  ctrl+x interrupt                                                                     ctrl+a more
 --- styles
 ....................................................................................................
 ..?????????????.............................................................................mmmmmm..
@@ -55,7 +55,7 @@
 ....................................................................................................
 ..aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa..
 ..aawwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww..............a..
-..aaaaaaaaaamaaaaaaaaam..........................................................................a..
+..aae??????????e???????????......................................................................a..
 ..aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa..
 ....................................................................................................
-..eeeeee?????????????eeeeee?????....................................................................
+..eeeeee??????????.....................................................................eeeeee?????..

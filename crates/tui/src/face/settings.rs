@@ -8,8 +8,9 @@ use app_term::{Go, TermIntent};
 
 use super::doc::{Doc, MARGIN};
 
-/// Where a row's value starts.
-const VALUE: usize = 46;
+/// Where a row's value starts: clear of the longest label, "Keep this
+/// computer awake while it's plugged in", by three columns.
+const VALUE: usize = 51;
 
 fn on_off(on: bool) -> &'static str {
     if on { "on" } else { "off" }
@@ -150,9 +151,8 @@ fn repositories(doc: &mut Doc, lines: &SettingLines, fields: &super::Fields<'_>)
         .put("Add a repository", theme.muted())
         .pad_to(VALUE.min(24));
     let add = lines.add_repository.ready().cloned().map(TermIntent::Act);
+    // Enter in the field adds it.
     fields.put(doc, FieldId::NewRepository, "a folder", add);
-    doc.put("  ", theme.muted())
-        .offer("add", &lines.add_repository);
 }
 
 fn improve(doc: &mut Doc, lines: &SettingLines, page: &SettingsPage) {
@@ -220,16 +220,13 @@ fn account(doc: &mut Doc, view: &AccountView) {
     if !plan.is_empty() {
         doc.pad_to(VALUE).put(plan, theme.muted());
     }
-    doc.line()
-        .put("  ", theme.muted())
-        .offer("sign in", &line.sign_in)
-        .offer("sign out", &line.sign_out)
-        .offer("get Pro", &line.get_pro)
-        .press(
-            "[accounts]",
-            theme.attention(),
-            TermIntent::Go(Go::Page(app_core::Page::Accounts)),
-        );
+    doc.action(
+        "accounts",
+        TermIntent::Go(Go::Page(app_core::Page::Accounts)),
+    )
+    .offer("sign in", &line.sign_in)
+    .offer("get Pro", &line.get_pro)
+    .careful("sign out", &line.sign_out);
     if let Some(signing) = &view.signing_in {
         match &signing.code {
             Some(code) => {

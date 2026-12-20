@@ -1,34 +1,34 @@
 
   reviewer │ /tmp/journey/aj-xxxxxxxx/net/desk/work · desk                                            [Home]
 
-                                                         Review  Since main  0 of 1 read
-                                                         [refresh] [start over] [send comments] [discard draf…
-
-                                                         ▾ deploy.sh  1 comment                    +2 −1  ·
-                                                            1   #!/bin/sh
-                                                            2   echo deploying
-                                                            3 - rsync build/ prod:/srv
-                                                            3 + rsync --delete build/ prod:/srv
-                                                                ▎ Draft
-                                                                ▎ Why --delete here?
-                                                                ▎ [edit] [delete]
-                                                            4 + echo done
- Nothing here yet. Write to the agent below to start.
-
-
-
-
-
-
-
-
-
-
-
-
+                                                       │  Review  Since main  ·  1 draft       f full  esc ✕
+                                                       │
+                                                       │  ▾ deploy.sh  1 comment                   +2 −1  ·
+                                                       │     1   #!/bin/sh
+                                                       │     2   echo deploying
+                                                       │     3 - rsync build/ prod:/srv
+                                                       │     3 + rsync --delete build/ prod:/srv
+                                                       │         ▎ Draft
+                                                       │         ▎ Why --delete here?
+                                                       │     4 + echo done
+                                                       │
+                                                       │
+ Nothing here yet. Write to the agent below to start.  │
+                                                       │
+                                                       │
+                                                       │
+                                                       │
+                                                       │
+                                                       │
+                                                       │
+                                                       │
+                                                       │
+                                                       │
+                                                       │
+                                                       │
   ╭────────────────────────────────────────────────────────────────────────────────────────────────────────╮
-  │ [review · 1 comment ✕]                                                                                 │
+  │   [review · 1 comment ✕]                                                                               │
   │ › Please check [pasted-1 · 12 lines] against                                                           │
   ╰─────────────────────────────────────────────────────────────────────────────── claude-fake-1 (Medium) ─╯
 
-  ctrl+j newline   shift+tab permission   ctrl+a more
+  ctrl+j newline   shift+tab permission                                                          ctrl+a more

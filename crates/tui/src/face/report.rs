@@ -4,7 +4,7 @@
 //! to draw under it, a drag under way, and which note the keys write.
 
 use app_core::reports::{Area, OpenReport, Records, ReportStanding, ReportView, ReportsAct};
-use app_core::{Act, FieldId};
+use app_core::{Act, FieldId, Offer};
 use app_term::TermIntent;
 use ratatui::Frame as Paint;
 use ratatui::buffer::Buffer;
@@ -123,7 +123,8 @@ pub(super) fn draw(
             doc.line()
                 .put("Report a problem with this screen? ", theme.text())
                 .offer("report", take)
-                .offer("no", no);
+                .offer("no", no)
+                .asks();
         }
         ReportView::Open(report) => {
             let buffer = paint.buffer_mut();
@@ -220,7 +221,8 @@ fn open(doc: &mut Doc, face: &ReportFace, report: &OpenReport, fields: &Fields<'
         doc.line()
             .put("Throw away what you wrote? ", theme.text())
             .offer("throw away", &question.yes)
-            .offer("go on writing", &question.no);
+            .offer("go on writing", &question.no)
+            .asks();
         doc.line()
             .put("y/enter throw away   n/esc go on writing", theme.muted());
         return;
@@ -232,9 +234,14 @@ fn open(doc: &mut Doc, face: &ReportFace, report: &OpenReport, fields: &Fields<'
             doc.put("enter keep the note   esc no note", theme.muted());
         }
         None => {
-            doc.offer("send", &report.send)
-                .offer("close", &report.close);
-            doc.put("  drag to mark", theme.faint());
+            let act = |offer: &Offer| offer.ready().cloned().map(TermIntent::Act);
+            if report.send.ready().is_some() {
+                doc.hint("enter", "send", act(&report.send));
+            }
+            if report.close.ready().is_some() {
+                doc.hint("esc", "close", act(&report.close));
+            }
+            doc.put("drag to mark", theme.faint());
         }
     }
 }

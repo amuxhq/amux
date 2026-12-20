@@ -649,7 +649,7 @@ impl Face {
     fn walked_field(&self) -> Option<FieldId> {
         match self.walked()? {
             doc::Stop::Field(id, _) => Some(id),
-            doc::Stop::Press(_) => None,
+            doc::Stop::Press(_) | doc::Stop::Row(_) => None,
         }
     }
 
@@ -716,8 +716,24 @@ impl Face {
             Code::Enter if !key.ctrl && !key.alt => {
                 return match walked {
                     Some(doc::Stop::Press(intent)) => Some(vec![intent.into()]),
+                    Some(doc::Stop::Row(actions)) => actions
+                        .iter()
+                        .find(|action| !action.careful)
+                        .map(|action| vec![action.intent.clone().into()]),
                     _ => None,
                 };
+            }
+            // A letter the row walked to says in the footer does its action.
+            Code::Char(c) if !key.ctrl && !key.alt => {
+                if let Some(doc::Stop::Row(actions)) = &walked {
+                    let keys = doc::row_keys(actions);
+                    if let Some((_, _, intent)) =
+                        keys.into_iter().find(|(key, ..)| *key == c.to_string())
+                    {
+                        return Some(vec![intent.into()]);
+                    }
+                }
+                return None;
             }
             _ => return None,
         }
@@ -1524,6 +1540,8 @@ impl Face {
             // repositories and recent chats) stay unwalked so Enter still
             // continues.
             page.walk = stops.iter().position(|stop| !page.stops.contains(stop));
+        } else if page.walk.is_none() {
+            page.walk = doc.asking;
         }
         page.stops = stops;
         page.walk = page
@@ -1543,13 +1561,38 @@ impl Face {
         match footer {
             Some(footer) => keys.lines.push(footer),
             None => {
-                let mut pairs = vec![("↑↓", "move", Key::plain(Code::Down))];
                 let setup = matches!(page.of, PageOf::Setup(_));
-                match (page.walk.is_some(), setup) {
-                    (true, _) => pairs.push(("enter", "press", Key::plain(Code::Enter))),
-                    (false, true) => pairs.push(("enter", "continue", Key::plain(Code::Enter))),
-                    (false, false) => {}
-                }
+                let walked = page.walk.and_then(|at| page.stops.get(at));
+                // A row walked to says what can be done with it, Enter first.
+                let row: Vec<(String, String, Key)> = match walked {
+                    Some(doc::Stop::Row(actions)) => doc::row_keys(actions)
+                        .into_iter()
+                        .map(|(key, words, _)| {
+                            let press = match key.as_str() {
+                                "enter" => Key::plain(Code::Enter),
+                                letter => Key::char(letter.chars().next().unwrap_or(' ')),
+                            };
+                            (key, words, press)
+                        })
+                        .collect(),
+                    Some(doc::Stop::Field(..)) => Vec::new(),
+                    Some(_) => vec![(
+                        "enter".to_owned(),
+                        "press".to_owned(),
+                        Key::plain(Code::Enter),
+                    )],
+                    None if setup => vec![(
+                        "enter".to_owned(),
+                        "continue".to_owned(),
+                        Key::plain(Code::Enter),
+                    )],
+                    None => Vec::new(),
+                };
+                let mut pairs: Vec<(&str, &str, Key)> = row
+                    .iter()
+                    .map(|(key, words, press)| (key.as_str(), words.as_str(), *press))
+                    .collect();
+                pairs.push(("↑↓", "move", Key::plain(Code::Down)));
                 let esc = if setup { "later" } else { "back" };
                 pairs.push(("esc", esc, Key::plain(Code::Esc)));
                 keys.line();
@@ -1557,9 +1600,9 @@ impl Face {
                     pairs.iter().map(|(key, word, _)| (*key, *word)).collect();
                 let line = keys.lines.last_mut().expect("a line was just made");
                 let drawn = crate::text::push_hints(line, &shown, width.saturating_sub(4), theme);
-                // Walking is the face's own, so only the way back is a click.
+                // Walking is the face's own, so it is no click; the rest are.
                 for (at, (from, to)) in drawn {
-                    if pairs[at].0 == "esc" {
+                    if pairs[at].0 != "↑↓" {
                         keys.spot(from, to, Click::Key(pairs[at].2));
                     }
                 }

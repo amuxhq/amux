@@ -31,4 +31,4 @@
   │ › Message tour                                                                                         │
   ╰─────────────────────────────────────────────────────────────────────────────── claude-fake-1 (Medium) ─╯
 
-  enter resume   ctrl+a more
+  enter resume                                                                                   ctrl+a more

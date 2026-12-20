@@ -28,6 +28,8 @@ use crate::text::{self, push};
 use crate::theme::Theme;
 
 const LEFT: usize = 2;
+/// The columns a tool leaves at its right.
+pub(super) const RIGHT_MARGIN: usize = RIGHT;
 
 /// Where the review is scrolled to, which is the face's to keep, and what
 /// the core was last told of it.
@@ -40,6 +42,7 @@ pub(crate) struct ReviewFace {
     /// The last non-line row walked to with the keyboard.
     last_focus: Option<String>,
     told: Option<(Option<ReviewSpot>, Vec<String>)>,
+    heights: Option<Heights>,
 }
 
 impl ReviewFace {
@@ -95,24 +98,6 @@ impl Laid {
             .push((row, (from, to), Click::Do(TermIntent::Act(act))));
     }
 
-    /// `[words]` on the last line where it is offered.
-    fn offer(&mut self, words: &str, offer: &Offer, width: usize, theme: Theme) {
-        let Some(line) = self.lines.last_mut() else {
-            return;
-        };
-        match offer {
-            Offer::Hidden => {}
-            Offer::Disabled(_) => push(line, format!("[{words}] "), theme.faint(), width),
-            Offer::Ready(act) => {
-                let from = text::line_width(line);
-                push(line, format!("[{words}]"), theme.attention(), width);
-                let to = text::line_width(line);
-                push(line, " ", theme.muted(), width);
-                self.click(from, to, act.clone());
-            }
-        }
-    }
-
     fn say(&mut self, words: &str, ink: Style, width: usize) {
         for part in text::wrap(words, width.saturating_sub(LEFT + RIGHT).max(1)) {
             let mut line = Line::from(Span::raw(" ".repeat(LEFT)));
@@ -122,7 +107,259 @@ impl Laid {
     }
 }
 
+/// The review: its diff, and at its whole width the change's files and
+/// what a search of it finds in a column beside.
 pub(super) fn draw(
+    face: &mut Face,
+    chat: &ChatId,
+    paint: &mut Paint<'_>,
+    area: Rect,
+) -> (Vec<Spot>, Vec<Out>) {
+    let full = matches!(&face.screen.frame.at, app_term::At::Chat(at) if at.tool.as_ref().is_some_and(|tool| tool.full));
+    let width = usize::from(area.width);
+    if !full || width < 100 || area.height < 4 {
+        return diff(face, chat, paint, area);
+    }
+    let column = (width / 4).clamp(30, 44) as u16;
+    let left = Rect {
+        width: area.width - column - 1,
+        ..area
+    };
+    let (mut spots, outs) = diff(face, chat, paint, left);
+    // Under the title row, whose right end holds the tool's own keys.
+    let right = Rect::new(left.x + left.width, area.y + 1, column + 1, area.height - 1);
+    spots.extend(changes(face, chat, paint, right));
+    (spots, outs)
+}
+
+/// The change's files with the functions and types changed in each, the
+/// one being read marked; or, while searching, what was found.
+fn changes(face: &mut Face, chat: &ChatId, paint: &mut Paint<'_>, area: Rect) -> Vec<Spot> {
+    let theme = face.theme();
+    let rule: Vec<Line<'static>> = (0..area.height)
+        .map(|_| Line::from(Span::styled("│", theme.hairline())))
+        .collect();
+    paint.render_widget(Paragraph::new(rule), Rect { width: 1, ..area });
+    let area = Rect {
+        x: area.x + 1,
+        width: area.width - 1,
+        ..area
+    };
+    let width = usize::from(area.width);
+    let Some(pane) = face.screen.chats.get(chat) else {
+        return Vec::new();
+    };
+    let Some(page) = pane
+        .parts
+        .review
+        .as_ref()
+        .and_then(|shown| shown.page.as_ref())
+    else {
+        return Vec::new();
+    };
+    let go = |path: &str, row: Option<&str>| {
+        TermIntent::Act(Act::Review(
+            chat.clone(),
+            ReviewAct::GoTo {
+                path: path.to_owned(),
+                row: row.filter(|row| !row.is_empty()).map(str::to_owned),
+            },
+        ))
+    };
+    let id = FieldId::ReviewSearch(chat.clone());
+    let searching = face.screen.frame.field.as_ref() == Some(&id);
+    let words = face
+        .editor(&id)
+        .map_or(String::new(), |editor| editor.text().to_owned());
+    let mut doc = super::doc::Doc::new(width, theme);
+    if searching || !words.trim().is_empty() {
+        doc.line();
+        doc.field(
+            id,
+            face.editor(&FieldId::ReviewSearch(chat.clone())),
+            "find in the change",
+            None,
+            searching,
+            false,
+        );
+    } else {
+        doc.line()
+            .put("/", theme.emphasis())
+            .put(" find in the change", theme.faint())
+            .press_line(TermIntent::Go(app_term::Go::FindInReview));
+    }
+    doc.blank();
+    let runs = |doc: &mut super::doc::Doc, runs: &[ui_format::find::FoundRun], base: Style| {
+        for run in runs {
+            doc.put(&run.text, if run.lit { theme.attention() } else { base });
+        }
+    };
+    // A file's lines in the diff's own colours, as its head says them; a
+    // function's quieter, under it.
+    let counts = |doc: &mut super::doc::Doc, added: u32, removed: u32, file: bool| {
+        let (plus, minus) = match file {
+            true => (theme.ok(), theme.error()),
+            false => (theme.faint(), theme.faint()),
+        };
+        let mut parts = Vec::new();
+        if added > 0 {
+            parts.push((format!("+{added}"), plus));
+        }
+        if removed > 0 {
+            parts.push((format!("−{removed}"), minus));
+        }
+        let wide = parts
+            .iter()
+            .map(|(words, _)| text::str_width(words))
+            .sum::<usize>()
+            + parts.len().saturating_sub(1);
+        doc.pad_to(width.saturating_sub(super::doc::MARGIN + wide));
+        for (at, (words, ink)) in parts.into_iter().enumerate() {
+            if at > 0 {
+                doc.put(" ", theme.faint());
+            }
+            doc.put(words, ink);
+        }
+    };
+    let mut current = None;
+    if !words.trim().is_empty() {
+        let found = &page.found;
+        if found.files.is_empty() && found.definitions.is_empty() && found.lines.is_empty() {
+            doc.line()
+                .put("Nothing in the change says that.", theme.faint());
+        }
+        if !found.files.is_empty() {
+            doc.line()
+                .put("Files", theme.muted().add_modifier(Modifier::BOLD));
+            for file in &found.files {
+                doc.line();
+                runs(&mut doc, &file.name, theme.text());
+                doc.put("  ", theme.faint());
+                runs(&mut doc, &file.folder, theme.faint());
+                counts(&mut doc, file.added, file.removed, true);
+                doc.press_line(go(&file.path, None));
+            }
+            doc.blank();
+        }
+        if !found.definitions.is_empty() {
+            doc.line().put(
+                "Functions and types",
+                theme.muted().add_modifier(Modifier::BOLD),
+            );
+            for found in &found.definitions {
+                doc.line();
+                if !found.word.is_empty() {
+                    doc.put(format!("{} ", found.word), theme.faint());
+                }
+                let base = if found.gone {
+                    theme.faint()
+                } else {
+                    theme.text()
+                };
+                runs(&mut doc, &found.name, base);
+                counts(&mut doc, found.added, found.removed, false);
+                doc.press_line(go(&found.path, Some(&found.target)));
+            }
+            doc.blank();
+        }
+        if !found.lines.is_empty() {
+            doc.line()
+                .put("Lines", theme.muted().add_modifier(Modifier::BOLD))
+                .put(format!("  {}", found.count), theme.faint());
+            for found in &found.lines {
+                doc.line();
+                let (mark, ink) = match found.added {
+                    true => ("+ ", theme.ok()),
+                    false => ("− ", theme.error()),
+                };
+                doc.put(mark, ink);
+                let text: Vec<_> = found
+                    .text
+                    .iter()
+                    .skip_while(|run| !run.lit && run.text.trim().is_empty())
+                    .cloned()
+                    .collect();
+                runs(&mut doc, &text, theme.text());
+                doc.press_line(go(&found.path, Some(&found.target)));
+            }
+        }
+    } else {
+        // The file the top of the diff is in.
+        let review = face.chats.get(chat).map(|chat| &chat.review);
+        let reading = review.and_then(|review| {
+            let heights = review.heights.as_ref()?;
+            let top = review.top;
+            let first = heights
+                .starts
+                .partition_point(|start| *start <= top)
+                .saturating_sub(1);
+            let head = heights
+                .heads
+                .partition_point(|head| *head <= first)
+                .checked_sub(1)?;
+            match &pane.review.iter().nth(heights.heads[head])?.of {
+                ReviewRowOf::File(file) => Some(file.path.clone()),
+                _ => None,
+            }
+        });
+        doc.line()
+            .put("Changes", theme.muted().add_modifier(Modifier::BOLD));
+        for file in pane.parts.review_map.iter() {
+            let here = reading.as_deref() == Some(file.path.as_str());
+            if here {
+                current = Some(doc.lines.len());
+            }
+            let (name, folder) = match file.path.rsplit_once('/') {
+                Some((folder, name)) => (name, folder),
+                None => (file.path.as_str(), ""),
+            };
+            doc.line();
+            let (mark, ink) = match (here, file.read) {
+                (true, _) => ("▌", theme.attention()),
+                (false, true) => ("✓", theme.ok()),
+                (false, false) => (" ", theme.faint()),
+            };
+            let line = doc.lines.last_mut().expect("a line was just made");
+            line.spans.clear();
+            line.spans.push(Span::styled(format!(" {mark}"), ink));
+            let ink = match (here, file.in_change) {
+                (true, _) => theme.bright(),
+                (false, true) => theme.text(),
+                (false, false) => theme.muted(),
+            };
+            doc.put(name, ink);
+            if !folder.is_empty() {
+                doc.put(format!("  {folder}"), theme.faint());
+            }
+            if file.comments > 0 {
+                doc.put(format!("  ▎{}", file.comments), theme.attention());
+            }
+            counts(&mut doc, file.added, file.removed, true);
+            doc.press_line(go(&file.path, None));
+            for entry in file.outline.iter() {
+                doc.line().put("  ", theme.faint());
+                if !entry.word.is_empty() {
+                    doc.put(format!("{} ", entry.word), theme.faint());
+                }
+                let ink = if entry.gone {
+                    theme.faint()
+                } else {
+                    theme.muted()
+                };
+                doc.put(&entry.name, ink);
+                counts(&mut doc, entry.added, entry.removed, false);
+                doc.press_line(go(&file.path, Some(&entry.target)));
+            }
+        }
+    }
+    // The file being read stays in sight.
+    let height = usize::from(area.height);
+    let top = current.map_or(0, |at| (at + 3).saturating_sub(height));
+    doc.paint(paint, area, top)
+}
+
+/// The diff, its title over it.
+fn diff(
     face: &mut Face,
     chat: &ChatId,
     paint: &mut Paint<'_>,
@@ -143,6 +380,29 @@ pub(super) fn draw(
         return (paint_laid(paint, area, laid, 0), Vec::new());
     };
     title(&mut laid, &shown, chat, width, theme);
+    let head = laid.lines.len();
+    let body = height.saturating_sub(head);
+    if let Some(said) = said(&shown, &pane) {
+        for (words, ink) in said {
+            laid.say(&words, ink, width);
+        }
+        let review = &mut face.chats.entry(chat.clone()).or_default().review;
+        let furthest = laid.lines.len().saturating_sub(head + body);
+        review.top = review.top.min(furthest);
+        let mut kept = Laid {
+            lines: laid.lines[..head].to_vec(),
+            spots: laid.spots.clone(),
+        };
+        kept.lines.extend(
+            laid.lines
+                .iter()
+                .skip(head + review.top)
+                .take(body)
+                .cloned(),
+        );
+        face.tool_gutters = vec![0; kept.lines.len()];
+        return (paint_laid(paint, area, kept, 0), Vec::new());
+    }
     let comment = FieldId::ReviewComment(chat.clone());
     let editor = face.editor(&comment).map(|editor| editor.text().to_owned());
     let caret = face.editor(&comment).map(|editor| editor.cursor_chars());
@@ -151,134 +411,151 @@ pub(super) fn draw(
         app_term::At::Chat(at) => at.review_row.clone(),
         _ => None,
     };
-    let head = laid.lines.len();
-    let mut starts: HashMap<String, usize> = HashMap::new();
-    let mut cursor = None;
-    // The lines of code, whose number and sign a drag over them leaves out.
-    let mut code_rows = std::collections::HashSet::new();
-    let mut gutter = 0;
-    if let Some(said) = said(&shown, &pane) {
-        for (words, ink) in said {
-            laid.say(&words, ink, width);
-        }
-    } else {
-        let draw = draws(&pane, &shown, width, theme);
-        let picked = shown.page.as_ref().and_then(|page| page.picked.as_ref());
-        let mut inside = false;
-        let under = shown
-            .page
-            .as_ref()
-            .and_then(|page| page.writing.as_ref())
-            .and_then(|writing| writing.under.clone());
-        for (at, row) in pane.review.iter().enumerate() {
-            if let Some(picked) = picked
-                && row.key == picked.first
-            {
-                inside = true;
-            }
-            let focused = focus.as_deref() == Some(row.key.as_str());
-            let drawn = draw.row(at, row, inside || focused);
-            starts.insert(row.key.clone(), laid.lines.len());
-            let code = matches!(row.of, ReviewRowOf::Line(_));
-            gutter = draw.gutter;
-            for line in drawn.lines {
-                if code {
-                    code_rows.insert(laid.lines.len());
-                }
-                laid.push(line);
-                if let Some(act) = &drawn.hit {
-                    laid.click(0, width, Act::Review(chat.clone(), act.clone()));
-                }
-            }
-            if let ReviewRowOf::File(file) = &row.of
-                && file.in_change
-                && shown.round.is_none()
-            {
-                let end = width.saturating_sub(RIGHT);
-                let read = ReviewAct::Read {
-                    path: file.path.clone(),
-                    read: !file.read,
-                };
-                laid.click(end.saturating_sub(3), end, Act::Review(chat.clone(), read));
-            }
-            if let ReviewRowOf::Comment(comment) = &row.of
-                && comment.state == ReviewCommentState::Draft
-                && !comment.folded
-                && let Some(offers) = shown
-                    .page
-                    .as_ref()
-                    .and_then(|page| page.comments.iter().find(|one| one.id == comment.id))
-                && offers.edit != Offer::Hidden
-            {
-                let mut line = Line::from(draw.bar(inside || focused));
-                line.spans.push(Span::raw(" ".repeat(draw.gutter - 2)));
-                push(&mut line, "▎ ", theme.attention(), width);
-                laid.push(line);
-                laid.offer("edit", &offers.edit, width, theme);
-                laid.offer("delete", &offers.delete, width, theme);
-            }
-            if let Some(picked) = picked
-                && row.key == picked.last
-            {
-                inside = false;
-                let mut line = Line::from(Span::raw(" ".repeat(draw.gutter)));
-                push(&mut line, "", theme.muted(), width);
-                laid.push(line);
-                laid.offer("comment", &picked.comment, width, theme);
-            }
-            if under.as_deref() == Some(row.key.as_str())
-                && let Some(page) = &shown.page
-                && let Some(view) = &page.writing
-            {
-                let at = write(&mut laid, view, editor.as_deref(), caret, &draw, theme);
-                if writing {
-                    cursor = Some(at);
-                }
-            }
-        }
-    }
+    let page = shown.page.as_ref();
     let review = &mut face.chats.entry(chat.clone()).or_default().review;
+    let heights = Heights::level(review.heights.take(), &pane.review, &shown, width, theme);
+    let draw = heights.draw(&shown, width, theme);
+    let rows: Vec<&ReviewRow> = pane.review.iter().collect();
+    let at = |key: &str| heights.index.get(key).copied();
+    // The comment being written opens under its row and moves the rest
+    // down.
+    let under = page
+        .and_then(|page| page.writing.as_ref())
+        .and_then(|writing| writing.under.as_deref())
+        .and_then(at);
+    let mut editor_laid = Laid {
+        lines: Vec::new(),
+        spots: Vec::new(),
+    };
+    let mut caret_at = None;
+    if under.is_some()
+        && let Some(view) = page.and_then(|page| page.writing.as_ref())
+    {
+        caret_at = Some(write(
+            &mut editor_laid,
+            view,
+            editor.as_deref(),
+            caret,
+            &draw,
+            theme,
+        ));
+    }
+    let extra = editor_laid.lines.len();
+    let start = |row: usize| {
+        heights.starts[row]
+            + if under.is_some_and(|under| row > under) {
+                extra
+            } else {
+                0
+            }
+    };
+    let total = start(rows.len());
     let mut outs = Vec::new();
-    if let Some(page) = &shown.page
+    if let Some(page) = page
         && let Some(jump) = &page.jump
         && jump.n != review.jumped
-        && let Some(start) = starts.get(&jump.row)
+        && let Some(row) = at(&jump.row)
     {
         review.jumped = jump.n;
-        review.top = (start - head.min(*start)).saturating_sub(jump.below.max(0) as usize);
+        review.top = start(row).saturating_sub(jump.below.max(0) as usize);
     }
-    let body = height.saturating_sub(head);
-    if focus != review.last_focus {
-        review.last_focus = focus.clone();
-        if let Some(start) = focus.as_deref().and_then(|key| starts.get(key)).copied() {
-            let line = start.saturating_sub(head);
-            review.top = review.top.min(line).max((line + 2).saturating_sub(body));
+    // The row walked to stays on screen: a gap or comment the keys rest on,
+    // or the last line picked.
+    let picked = page.and_then(|page| page.picked.as_ref());
+    let walked = focus
+        .clone()
+        .or_else(|| picked.map(|picked| picked.last.clone()));
+    if walked != review.last_focus {
+        review.last_focus = walked.clone();
+        if let Some(row) = walked.as_deref().and_then(at) {
+            let (from, to) = (start(row), start(row + 1));
+            let below = if under == Some(row) { extra } else { 0 };
+            review.top = review
+                .top
+                .min(from)
+                .max((to + below + 1).saturating_sub(body));
         }
     }
-    let furthest = laid.lines.len().saturating_sub(head + body);
-    review.top = review.top.min(furthest);
+    review.top = review.top.min(total.saturating_sub(body));
+    let top = review.top;
+    // The first row on screen: the last that starts at or above the top.
+    let first = (0..rows.len())
+        .collect::<Vec<_>>()
+        .partition_point(|row| start(*row) <= top)
+        .saturating_sub(1);
+    let span = |key: &str| {
+        let row = at(key)?;
+        Some(row)
+    };
+    let (pick_from, pick_to) = match picked {
+        Some(picked) => (span(&picked.first), span(&picked.last)),
+        None => (None, None),
+    };
+    let mut kept = Laid {
+        lines: laid.lines,
+        spots: laid.spots,
+    };
+    let mut gutters = vec![0u16; head];
+    let mut cursor = None;
+    let mut files = Vec::new();
+    let mut line = start(first);
+    for (row, shown_row) in rows.iter().enumerate().skip(first) {
+        if line >= top + body {
+            break;
+        }
+        let inside =
+            matches!((pick_from, pick_to), (Some(from), Some(to)) if (from..=to).contains(&row));
+        let focused = focus.as_deref() == Some(shown_row.key.as_str());
+        let drawn = draw.row(row, shown_row, inside || focused);
+        let code = matches!(shown_row.of, ReviewRowOf::Line(_));
+        let blank = usize::from(matches!(shown_row.of, ReviewRowOf::File(_)) && row > 0);
+        if let ReviewRowOf::File(file) = &shown_row.of
+            && line + blank >= top
+        {
+            files.push(file.path.clone());
+        }
+        for (index, drawn_line) in drawn.lines.into_iter().enumerate() {
+            if line >= top && line < top + body {
+                kept.push(drawn_line);
+                gutters.push(if code { draw.gutter as u16 } else { 0 });
+                if index >= blank {
+                    if let Some(act) = &drawn.hit {
+                        kept.click(0, width, Act::Review(chat.clone(), act.clone()));
+                    }
+                    if let ReviewRowOf::File(file) = &shown_row.of
+                        && file.in_change
+                        && shown.round.is_none()
+                    {
+                        let end = width.saturating_sub(RIGHT);
+                        let read = ReviewAct::Read {
+                            path: file.path.clone(),
+                            read: !file.read,
+                        };
+                        kept.click(end.saturating_sub(3), end, Act::Review(chat.clone(), read));
+                    }
+                }
+            }
+            line += 1;
+        }
+        if under == Some(row) {
+            for (index, editor_line) in editor_laid.lines.iter().enumerate() {
+                if line >= top && line < top + body {
+                    if writing && caret_at.is_some_and(|(at, _)| at == index) {
+                        cursor = caret_at.map(|(_, column)| (kept.lines.len(), column));
+                    }
+                    kept.push(editor_line.clone());
+                    gutters.push(0);
+                }
+                line += 1;
+            }
+        }
+    }
     // What is on screen, for the core to keep the reader's place and mark
     // what was looked at.
-    let top_row = starts
-        .iter()
-        .filter(|(_, start)| **start <= head + review.top)
-        .max_by_key(|(_, start)| **start)
-        .map(|(row, start)| ReviewSpot {
-            row: row.clone(),
-            below: (head + review.top - start) as i32,
-        });
-    let files: Vec<String> = pane
-        .review
-        .iter()
-        .filter_map(|row| match &row.of {
-            ReviewRowOf::File(file) => {
-                let start = *starts.get(&row.key)?;
-                (start >= head + review.top && start < head + review.top + body)
-                    .then(|| file.path.clone())
-            }
-            _ => None,
-        })
-        .collect();
+    let top_row = rows.get(first).map(|row| ReviewSpot {
+        row: row.key.clone(),
+        below: (top - start(first)) as i32,
+    });
     let reading = (top_row.clone(), files.clone());
     if shown.page.is_some() && review.told.as_ref() != Some(&reading) {
         review.told = Some(reading);
@@ -291,43 +568,123 @@ pub(super) fn draw(
             },
         )));
     }
-    let top = review.top;
-    // The title and what stands over the rows stay; the rows scroll.
-    let mut kept = Laid {
-        lines: laid.lines[..head].to_vec(),
-        spots: laid
-            .spots
-            .iter()
-            .filter(|(row, ..)| *row < head)
-            .cloned()
-            .collect(),
-    };
-    kept.lines
-        .extend(laid.lines.iter().skip(head + top).take(body).cloned());
-    kept.spots.extend(
-        laid.spots
-            .into_iter()
-            .filter(|(row, ..)| *row >= head + top && *row < head + top + body)
-            .map(|(row, columns, click)| (row - top, columns, click)),
-    );
-    let rows = (0..head).chain(head + top..head + top + body);
-    face.tool_gutters = rows
-        .map(|row| match code_rows.contains(&row) {
-            true => gutter as u16,
-            false => 0,
-        })
-        .collect();
+    review.heights = Some(heights);
+    face.tool_gutters = gutters;
     let spots = paint_laid(paint, area, kept, 0);
-    if let Some((row, column)) = cursor
-        && row >= head + top
-        && row < head + top + body
-    {
+    if let Some((row, column)) = cursor {
         paint.set_cursor_position(Position::new(
             area.x + column.min(width.saturating_sub(1)) as u16,
-            area.y + (row - top) as u16,
+            area.y + row as u16,
         ));
     }
     (spots, outs)
+}
+
+/// What each row of the review takes on screen, kept between frames: a row
+/// that did not change is not laid out again, and only the rows on screen
+/// are drawn.
+#[derive(Debug)]
+pub(crate) struct Heights {
+    rows: app_core::review::ReviewRows,
+    /// What a row's lines depend on: the width, the digits of the largest
+    /// line number, a sent round, and whether heads say what changed since
+    /// the last round.
+    made_for: (usize, usize, bool, bool),
+    /// Where each row starts, and after the last where the page ends.
+    starts: Vec<usize>,
+    index: HashMap<String, usize>,
+    /// The rows that are files' heads, in order.
+    heads: Vec<usize>,
+}
+
+impl Heights {
+    fn level(
+        was: Option<Heights>,
+        rows: &app_core::review::ReviewRows,
+        shown: &ReviewShown,
+        width: usize,
+        theme: Theme,
+    ) -> Heights {
+        let round = shown.round.is_some();
+        let since = since_rounds(shown);
+        let was = match was {
+            Some(was)
+                if was.rows.is(rows)
+                    && was.made_for.0 == width
+                    && was.made_for.2 == round
+                    && was.made_for.3 == since =>
+            {
+                return was;
+            }
+            was => was,
+        };
+        let digits = rows
+            .iter()
+            .filter_map(|row| match &row.of {
+                ReviewRowOf::Line(line) => line.new_line.or(line.old_line),
+                _ => None,
+            })
+            .max()
+            .unwrap_or(0)
+            .to_string()
+            .len()
+            .max(4);
+        let made_for = (width, digits, round, since);
+        let draw = Draw::new(digits, width, round, since, theme);
+        // A row the last page had is the same one when nothing about it
+        // moved; the last page is held until here, so no address is reused.
+        let kept: HashMap<*const ReviewRow, usize> = match &was {
+            Some(was) if was.made_for == made_for => was
+                .rows
+                .shared()
+                .zip(was.starts.windows(2))
+                .enumerate()
+                .filter(|(at, _)| *at > 0)
+                .map(|(_, (row, pair))| (std::sync::Arc::as_ptr(row), pair[1] - pair[0]))
+                .collect(),
+            _ => HashMap::new(),
+        };
+        let mut starts = Vec::with_capacity(kept.len() + 1);
+        let mut index = HashMap::with_capacity(kept.len());
+        let mut heads = Vec::new();
+        let mut line = 0;
+        for (at, row) in rows.shared().enumerate() {
+            starts.push(line);
+            index.insert(row.key.clone(), at);
+            if matches!(row.of, ReviewRowOf::File(_)) {
+                heads.push(at);
+            }
+            let lines = match kept.get(&std::sync::Arc::as_ptr(row)) {
+                Some(lines) if at > 0 => *lines,
+                _ => draw.row(at, row, false).lines.len(),
+            };
+            line += lines;
+        }
+        starts.push(line);
+        drop(was);
+        Heights {
+            rows: rows.clone(),
+            made_for,
+            starts,
+            index,
+            heads,
+        }
+    }
+
+    fn draw(&self, shown: &ReviewShown, width: usize, theme: Theme) -> Draw {
+        Draw::new(
+            self.made_for.1,
+            width,
+            shown.round.is_some(),
+            since_rounds(shown),
+            theme,
+        )
+    }
+}
+
+fn since_rounds(shown: &ReviewShown) -> bool {
+    let header = shown.page.as_ref().and_then(|page| page.header.as_ref());
+    header.is_some_and(|header| header.view == ReviewView::All && header.rounds > 0)
 }
 
 fn paint_laid(paint: &mut Paint<'_>, area: Rect, laid: Laid, top: usize) -> Vec<Spot> {
@@ -385,18 +742,29 @@ fn title(laid: &mut Laid, shown: &ReviewShown, chat: &ChatId, width: usize, them
             views.push((header.view, words));
         }
     }
+    // The tool's size and close keys sit at the right of this line, so
+    // what is said here stops short of them.
+    let room = width.saturating_sub(super::tools::CONTROLS);
+    // Where both views do not fit, the one shown stands alone; s switches.
+    let wide: usize = views
+        .iter()
+        .map(|(_, words)| 2 + text::str_width(words))
+        .sum();
+    if text::line_width(&line) + wide > room {
+        views.retain(|(view, _)| header.is_some_and(|header| header.view == *view));
+    }
     laid.push(line);
     let several = views.len() > 1;
     for (view, words) in views {
         let line = laid.lines.last_mut().expect("the title was just pushed");
-        push(line, "  ", theme.faint(), width);
+        push(line, "  ", theme.faint(), room);
         let from = text::line_width(line);
         let shown_now = header.is_some_and(|header| header.view == view);
         let ink = match several && shown_now {
             true => theme.text(),
             false => theme.muted(),
         };
-        push(line, words, ink, width);
+        push(line, words, ink, room);
         let to = text::line_width(line);
         if several && !shown_now {
             laid.spots.push((
@@ -409,37 +777,32 @@ fn title(laid: &mut Laid, shown: &ReviewShown, chat: &ChatId, width: usize, them
             ));
         }
     }
+    // The drafts waiting to be sent matter more than how many files are
+    // read.
+    let drafts = match drafts(shown) {
+        0 => String::new(),
+        n => counted(n as u32, "draft"),
+    };
+    let drafts_wide = match drafts.is_empty() {
+        true => 0,
+        false => 5 + text::str_width(&drafts),
+    };
     if let Some(header) = header.filter(|header| header.files > 0 && shown.round.is_none()) {
         let line = laid.lines.last_mut().expect("the title was just pushed");
-        push(
-            line,
-            format!("  {} of {} read", header.read, header.files),
-            theme.muted(),
-            width,
-        );
+        let read = format!("  {} of {} read", header.read, header.files);
+        if text::line_width(line) + text::str_width(&read) + drafts_wide <= room {
+            push(line, read, theme.muted(), width);
+        }
     }
-    laid.push(Line::from(Span::raw(" ".repeat(LEFT))));
-    if let Some(page) = &shown.page {
-        laid.offer("refresh", &page.refresh, width, theme);
-        laid.offer("start over", &page.start_over, width, theme);
-        laid.offer("send comments", &page.to_message, width, theme);
-    }
-    laid.offer("discard drafts", &shown.discard, width, theme);
-    if let Some(round) = &shown.round {
-        laid.offer("the review now", &round.to_review, width, theme);
+    if !drafts.is_empty() {
+        let line = laid.lines.last_mut().expect("the title was just pushed");
+        push(line, "  ·  ", theme.faint(), room);
+        push(line, drafts, theme.attention(), room);
     }
     if let Some(question) = &shown.question {
-        let (words, comments, confirm, cancel) = match question {
-            ReviewQuestion::Discard {
-                comments,
-                confirm,
-                cancel,
-            } => ("Discard", comments, confirm, cancel),
-            ReviewQuestion::StartOver {
-                comments,
-                confirm,
-                cancel,
-            } => ("Start over and discard", comments, confirm, cancel),
+        let (words, comments) = match question {
+            ReviewQuestion::Discard { comments, .. } => ("Discard", comments),
+            ReviewQuestion::StartOver { comments, .. } => ("Start over and discard", comments),
         };
         laid.say(
             &format!(
@@ -449,9 +812,6 @@ fn title(laid: &mut Laid, shown: &ReviewShown, chat: &ChatId, width: usize, them
             theme.warning(),
             width,
         );
-        laid.push(Line::from(Span::raw(" ".repeat(LEFT))));
-        laid.offer("yes", confirm, width, theme);
-        laid.offer("no", cancel, width, theme);
     }
     if let Some(trouble) = &shown.trouble {
         laid.say(
@@ -516,29 +876,17 @@ fn said(shown: &ReviewShown, pane: &ChatPane) -> Option<Vec<(String, Style)>> {
     })
 }
 
-fn draws(pane: &ChatPane, shown: &ReviewShown, width: usize, theme: Theme) -> Draw {
-    let digits = pane
-        .review
-        .iter()
-        .filter_map(|row| match &row.of {
-            ReviewRowOf::Line(line) => line.new_line.or(line.old_line),
-            _ => None,
-        })
-        .max()
-        .unwrap_or(0)
-        .to_string()
-        .len()
-        .max(4);
-    let header = shown.page.as_ref().and_then(|page| page.header.as_ref());
-    Draw {
-        width,
-        digits,
-        // The bar, the number, a space, the sign and a space.
-        gutter: LEFT + digits + 3,
-        theme,
-        round: shown.round.is_some(),
-        since_rounds: header
-            .is_some_and(|header| header.view == ReviewView::All && header.rounds > 0),
+impl Draw {
+    fn new(digits: usize, width: usize, round: bool, since_rounds: bool, theme: Theme) -> Draw {
+        Draw {
+            width,
+            digits,
+            // The bar, the number, a space, the sign and a space.
+            gutter: LEFT + digits + 3,
+            theme,
+            round,
+            since_rounds,
+        }
     }
 }
 
@@ -603,10 +951,6 @@ fn write(
         );
         laid.push(line);
     }
-    laid.push(Line::from(Span::raw(" ".repeat(indent + 2))));
-    laid.offer("save", &view.save, width, theme);
-    laid.offer("cancel", &view.cancel, width, theme);
-    laid.offer("delete", &view.delete, width, theme);
     at
 }
 
@@ -1073,4 +1417,155 @@ fn lines_words(start: u32, end: u32) -> String {
     } else {
         format!("lines {start}–{end}")
     }
+}
+
+/// The keys for where the person is in the review, the most needed first:
+/// what the row under the cursor offers, then the way on. Only what can be
+/// done now is said; `ctrl+a` lists the rest.
+pub(super) fn hints(pane: &ChatPane, at: &app_term::ChatAt, full: bool) -> Vec<(String, String)> {
+    let mut keys: Vec<(String, String)> = Vec::new();
+    let mut add = |key: &str, words: &str| keys.push((key.to_owned(), words.to_owned()));
+    let Some(shown) = pane.parts.review.as_ref() else {
+        return keys;
+    };
+    if let Some(question) = &shown.question {
+        let (words, comments) = match question {
+            ReviewQuestion::Discard { comments, .. } => ("discard", comments),
+            ReviewQuestion::StartOver { comments, .. } => ("start over and discard", comments),
+        };
+        add("y", &format!("{words} {}", counted(*comments, "draft")));
+        add("n", "keep them");
+        return keys;
+    }
+    let size = if full { "beside the chat" } else { "full size" };
+    let Some(page) = shown.page.as_ref() else {
+        add("j/k", "scroll");
+        if shown
+            .round
+            .as_ref()
+            .is_some_and(|round| round.to_review.ready().is_some())
+        {
+            add("R", "the review now");
+        }
+        add("esc", "close");
+        return keys;
+    };
+    if page.writing.is_some() {
+        add("enter", "save");
+        add("esc", "cancel");
+        return keys;
+    }
+    let drafts = match page.to_message.ready() {
+        Some(_) => drafts(shown),
+        None => 0,
+    };
+    let send = (drafts > 0).then(|| format!("send {}", counted(drafts as u32, "draft")));
+    let stale = page.refresh.ready().is_some() && !page.banners.is_empty();
+    if stale {
+        add("r", "refresh");
+    }
+    let row = |key: &str| pane.review.iter().find(|row| row.key == key);
+    let focused = at.review_row.as_deref().and_then(row);
+    if let Some(picked) = &page.picked
+        && focused.is_none()
+    {
+        let lines = picked_lines(pane, &picked.first, &picked.last);
+        if at.review_marking {
+            if picked.comment.ready().is_some() {
+                add(
+                    "c",
+                    &format!("comment on {}", counted(lines as u32, "line")),
+                );
+            }
+            add("j/k", "stretch");
+            add("esc", "clear");
+            return keys;
+        }
+        match row(&picked.last).map(|row| &row.of) {
+            Some(ReviewRowOf::File(head)) => {
+                add("enter", if head.folded { "open" } else { "fold" });
+                if head.in_change && shown.round.is_none() {
+                    add("x", if head.read { "unread" } else { "read" });
+                }
+                add("]/[", "file");
+            }
+            _ => {
+                if picked.comment.ready().is_some() {
+                    add("enter", "comment");
+                    add("v", "select lines");
+                }
+                add("J/K", "change");
+                add("]/[", "file");
+                if shown.round.is_none() {
+                    add("x", "read");
+                }
+            }
+        }
+    } else if let Some(focused) = focused {
+        match &focused.of {
+            ReviewRowOf::Break(gap) => {
+                if let Some((_, words)) = offer(gap) {
+                    add("enter", &words);
+                }
+                add("j/k", "move");
+                add("]/[", "file");
+            }
+            ReviewRowOf::Comment(comment) => {
+                let offers = page.comments.iter().find(|one| one.id == comment.id);
+                if comment.folded {
+                    add("enter", "open");
+                } else if matches!(comment.at, ReviewCommentAt::Outdated) {
+                    add("enter", "fold");
+                }
+                if offers.is_some_and(|offers| offers.edit.ready().is_some()) {
+                    add("e", "edit");
+                }
+                if offers.is_some_and(|offers| offers.delete.ready().is_some()) {
+                    add("d", "delete");
+                }
+                add("j/k", "move");
+            }
+            _ => add("j/k", "move"),
+        }
+    } else {
+        add("j/k", "move");
+        add("]/[", "file");
+        add("/", "find");
+    }
+    if let Some(send) = &send {
+        add("w", send);
+    }
+    if !stale {
+        add("f", size);
+    }
+    add("tab", "message");
+    keys
+}
+
+/// How many lines of code are picked, from `first` to `last`.
+fn picked_lines(pane: &ChatPane, first: &str, last: &str) -> usize {
+    let mut inside = false;
+    let mut lines = 0;
+    for row in pane.review.iter() {
+        if row.key == first {
+            inside = true;
+        }
+        if inside && matches!(row.of, ReviewRowOf::Line(_)) {
+            lines += 1;
+        }
+        if row.key == last {
+            break;
+        }
+    }
+    lines
+}
+
+/// The drafts written on the review and not yet sent.
+fn drafts(shown: &ReviewShown) -> usize {
+    shown.page.as_ref().map_or(0, |page| {
+        page.comments
+            .iter()
+            .filter(|comment| comment.edit != Offer::Hidden)
+            .count()
+    })
 }

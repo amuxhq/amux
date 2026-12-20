@@ -416,17 +416,57 @@ pub(super) fn leader_panel(face: &Face, paint: &mut Paint<'_>, area: Rect) {
         ("?".to_owned(), "keys"),
         ("d".to_owned(), "leave amux"),
     ]);
-    let rows: Vec<Line<'static>> = keys
-        .into_iter()
-        .map(|(key, words)| {
-            let mut line = Line::default();
-            push(&mut line, format!("{key:>3}  "), theme.emphasis(), 40);
-            push(&mut line, words, theme.text(), 40);
-            line
-        })
-        .collect();
+    // Beside them, every key of where the person is: the footer says the
+    // few for the row under the cursor, this says the rest.
+    let (title, here) = surface_keys(face);
+    let left_width = here
+        .iter()
+        .map(|(key, words)| text::str_width(key).max(5) + 2 + text::str_width(words))
+        .max()
+        .map_or(0, |wide| wide.max(text::str_width(title)) + 4);
+    let rows_count = keys.len().max(here.len() + usize::from(!here.is_empty()));
+    let mut rows: Vec<Line<'static>> = Vec::with_capacity(rows_count + 1);
+    for at in 0..rows_count + 1 {
+        let mut line = Line::default();
+        if !here.is_empty() {
+            match at {
+                0 => push(
+                    &mut line,
+                    title,
+                    theme
+                        .attention()
+                        .add_modifier(ratatui::style::Modifier::BOLD),
+                    80,
+                ),
+                _ => {
+                    if let Some((key, words)) = here.get(at - 1) {
+                        push(&mut line, format!("{key:>5}  "), theme.emphasis(), 80);
+                        push(&mut line, *words, theme.text(), 80);
+                    }
+                }
+            }
+            text::pad_to(&mut line, left_width);
+        }
+        match at {
+            0 => push(
+                &mut line,
+                format!("ctrl+{}, then", face.leader()),
+                theme
+                    .attention()
+                    .add_modifier(ratatui::style::Modifier::BOLD),
+                120,
+            ),
+            _ => {
+                if let Some((key, words)) = keys.get(at - 1) {
+                    push(&mut line, format!("{key:>3}  "), theme.emphasis(), 120);
+                    push(&mut line, *words, theme.text(), 120);
+                }
+            }
+        }
+        rows.push(line);
+    }
     let inner = crate::panel::content_width(&rows);
-    let lines = crate::panel::bordered("Leader", rows, inner, &[], None, theme);
+    let lines = crate::panel::bordered("Keys", rows, inner, &[], None, theme);
     let height = lines.len() as u16;
     let width = lines.iter().map(text::line_width).max().unwrap_or(0) as u16;
     let rect = Rect::new(
@@ -437,4 +477,95 @@ pub(super) fn leader_panel(face: &Face, paint: &mut Paint<'_>, area: Rect) {
     );
     paint.render_widget(Clear, rect);
     paint.render_widget(Paragraph::new(lines), rect);
+}
+
+/// Every key of the surface that has the keys, and its name.
+fn surface_keys(face: &Face) -> (&'static str, Vec<(&'static str, &'static str)>) {
+    use app_core::Tool;
+    use app_term::At;
+    // The leader holds the keys while its panel shows, so the surface is
+    // where the person is.
+    let tool = match &face.screen.frame.at {
+        At::Chat(at) => Some(at.tool.as_ref().map(|tool| tool.tool.clone())),
+        At::Home => None,
+        _ => return ("", Vec::new()),
+    };
+    match tool {
+        Some(Some(Tool::Review)) => (
+            "In the review",
+            vec![
+                ("enter", "comment, open or fold"),
+                ("j/k", "move"),
+                ("J/K", "next / previous change"),
+                ("]/[", "next / previous file"),
+                ("/", "find in the change"),
+                ("v", "select lines"),
+                ("c", "comment on the lines"),
+                ("e/d", "edit / delete a draft"),
+                ("x", "mark the file read"),
+                ("s", "since last review / all"),
+                ("w", "send the drafts"),
+                ("r", "refresh"),
+                ("S", "start over"),
+                ("D", "discard the drafts"),
+                ("f", "full size / beside"),
+                ("tab", "the message"),
+                ("esc", "close"),
+            ],
+        ),
+        Some(Some(Tool::File(_))) => (
+            "In the file",
+            vec![
+                ("j/k", "scroll"),
+                ("/", "find"),
+                ("a", "add to message"),
+                ("d", "its change"),
+                ("c", "copy"),
+                ("e", "edit"),
+                ("o", "reveal"),
+                ("m", "page / source"),
+                ("f", "full size / beside"),
+                ("tab", "the message"),
+                ("esc", "close"),
+            ],
+        ),
+        Some(Some(Tool::Files | Tool::Folder(_))) => (
+            "In the files",
+            vec![
+                ("enter", "open"),
+                ("j/k", "move"),
+                ("/", "find"),
+                ("r", "refresh"),
+                ("f", "full size / beside"),
+                ("tab", "the message"),
+                ("esc", "close"),
+            ],
+        ),
+        Some(_) => (
+            "In the chat",
+            vec![
+                ("enter", "send, or queue"),
+                ("ctrl+j", "new line"),
+                ("↑", "the last prompt"),
+                ("shift+tab", "permission"),
+                ("ctrl+x", "interrupt"),
+                ("ctrl+c", "clear the draft"),
+                ("pgup/dn", "scroll"),
+                ("tab", "the tool beside"),
+            ],
+        ),
+        None => (
+            "Home",
+            vec![
+                ("enter", "open"),
+                ("j/k", "move"),
+                ("/", "filter"),
+                ("n", "new agent"),
+                ("r", "rename"),
+                ("x", "settle / delete"),
+                ("p", "pin"),
+                ("h", "devices"),
+            ],
+        ),
+    }
 }

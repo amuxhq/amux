@@ -31,7 +31,7 @@ bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
 ..bbbbaaaaaaaaaaaaaaaaaaaaaaaaaa...........................................................................b..
 ..bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb..
 ..............................................................................................................
-..ccccccbbbbbbbbbbbcccccccccbbbbbbbbbbbbbbccccccbbbbb.........................................................
+..ccccccbbbbbbbbbbbcccccccccbbbbbbbbbbb..........................................................ccccccbbbbb..
 --- legend
 a = {"fg": "5;15"}
 b = {"fg": "5;8"}

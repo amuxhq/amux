@@ -31,4 +31,4 @@
   │ › Message soaker                                                                                       │
   ╰────────────────────────────────────────────────────────────────────────────────── fake-model (Medium) ─╯
 
-  backspace withdraw   ↑/↓ queued   esc back   ctrl+a more
+  backspace withdraw   ↑/↓ queued   esc back                                                     ctrl+a more

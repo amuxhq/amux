@@ -17,8 +17,9 @@ use crate::theme::Theme;
 /// Most lines the composer grows to before it scrolls.
 pub const COMPOSER_LINES: usize = 6;
 
-/// The words and files in order, each file as the core shows it.
-fn segments(editor: &Editor, chips: &[Chip]) -> Vec<Segment> {
+/// The words and files in order, each file as the core shows it and
+/// whether it is still on its way.
+fn segments(editor: &Editor, chips: &[Chip]) -> Vec<(Segment, bool)> {
     let mut out = Vec::new();
     let mut files = editor.files().iter();
     for (index, prose) in editor.text().split(FILE).enumerate() {
@@ -26,10 +27,10 @@ fn segments(editor: &Editor, chips: &[Chip]) -> Vec<Segment> {
             && let Some(file) = files.next()
             && let Some(chip) = chips.iter().find(|chip| chip.file == *file)
         {
-            out.push(Segment::Attachment(chip.view.clone()));
+            out.push((Segment::Attachment(chip.view.clone()), chip.attaching));
         }
         if !prose.is_empty() {
-            out.push(Segment::Text(prose.to_owned()));
+            out.push((Segment::Text(prose.to_owned()), false));
         }
     }
     out
@@ -53,13 +54,18 @@ struct Ink {
     quote: bool,
     rail: bool,
     chip: bool,
+    /// A chip whose file is still on its way.
+    attaching: bool,
     fold: bool,
 }
 
 impl Ink {
     fn style(self, theme: Theme) -> Style {
+        if self.attaching {
+            return theme.chip_raised().fg(theme.color(theme.tokens.warning));
+        }
         if self.chip {
-            return theme.chip();
+            return theme.chip_raised();
         }
         if self.rail || self.fold || self.mark {
             return theme.faint();
@@ -162,7 +168,7 @@ fn draft_rows(editor: &Editor, chips: &[Chip], room: usize) -> Vec<Vec<Cell>> {
     let mut at = 0usize;
     // Just after this row's last space: its cells and width to there.
     let mut after_space: Option<(usize, usize)> = None;
-    for segment in segments(editor, chips) {
+    for (segment, attaching) in segments(editor, chips) {
         match segment {
             Segment::Text(text) => {
                 for grapheme in text.graphemes(true) {
@@ -228,7 +234,13 @@ fn draft_rows(editor: &Editor, chips: &[Chip], room: usize) -> Vec<Vec<Cell>> {
                 }
             }
             Segment::Attachment(view) => {
-                let shown = text::ellipsize(&chip(&view), room);
+                let words = chip(&view);
+                // A file still on its way says so inside its chip.
+                let words = match attaching {
+                    true => format!("[⋯ {}", words.trim_start_matches('[')),
+                    false => words,
+                };
+                let shown = text::ellipsize(&words, room);
                 let width = text::str_width(&shown);
                 if used > 0 && used + width > room {
                     rows.push(Vec::new());
@@ -242,6 +254,7 @@ fn draft_rows(editor: &Editor, chips: &[Chip], room: usize) -> Vec<Vec<Cell>> {
                     chars: 1,
                     ink: Ink {
                         chip: true,
+                        attaching,
                         ..Ink::default()
                     },
                 });

@@ -7,7 +7,7 @@
 
   This computer ────────────────────────────────────────────────────────────────────────────────────────────
  ›Name      ▎ desk
-            as your phone will see it  [keep the old name]
+            as your phone will see it
 
 
   Agents ───────────────────────────────────────────────────────────────────────────────────────────────────
@@ -21,7 +21,6 @@
 
   amux counts how it's used, never what you write. Settings turns it off.
 
-  [continue]
 
 
 
@@ -31,4 +30,5 @@
 
 
 
-  ↑↓ move   enter press   esc later
+
+  ↑↓ move   esc later

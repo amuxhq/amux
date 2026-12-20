@@ -2,12 +2,12 @@
   Devices
 
   laptop     this device
-  desk •     local  [unpair]
+  desk •     local
 
   Add over SSH ─────────────────────────────────────────────────────────────────────────────────────────────
-  Other machine  ▎ user@host  [add]
+  Other machine  ▎ user@host
 
-  [add another device]
+  Add another device
 
 
 

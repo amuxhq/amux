@@ -978,6 +978,12 @@
       "clients": ["phone", "terminal", "mac"]
     },
     {
+      "name": "review.full",
+      "shows": "The review with the window to itself: the change's files beside the diff, each with the functions and types changed in it, the one being read marked.",
+      "clients": ["terminal"],
+      "why": "The Mac and phone review pages always have room for their file list; only the terminal's review shares the window with the chat."
+    },
+    {
       "name": "review.since-last",
       "shows": "The review page's next look, on Since your last review: the two views to switch between, earlier comments sent, outdated and folded, and a draft on a new line.",
       "clients": ["phone", "terminal", "mac"]

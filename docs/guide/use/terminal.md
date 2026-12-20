@@ -238,8 +238,15 @@ terminal, or pick the chat up on your phone, and it's still there.
 
 ### The leader key
 
+The line at the bottom shows the keys for where you are: in the review, the
+ones for the line or comment under the cursor; on a settings or devices row,
+what that row does. Click any of them to press it. Nothing on screen is a
+button you have to reach with the mouse: what a row can do is said there, once
+you move to it.
+
 In a chat, most of amux's own keys come after the leader, **Ctrl+A**. Press it
-and pause, and the keys it offers appear above the key line.
+and pause for a panel: on the left, every key where you are (the review, a
+file, the chat); on the right, the keys that follow Ctrl+A.
 
 | Keys | What they do |
 |---|---|
@@ -279,10 +286,12 @@ one at a time and end on a review of your answers.
 ## Reviewing changes
 
 Press Ctrl+A then `r`, or click `[Diff]` in the header, to open the review; a
-file in the overview opens it at that file. It opens beside the chat; `f`
-gives it the whole width, with the list of files at its side. [Reviewing
-changes](reviews.md) explains how comments, rounds and **Since your last
-review** work.
+file in the overview opens it at that file. It opens beside the chat, set
+apart by a line that brightens while the review has the keys; Tab hands the
+keys between the review and your message. `f` gives it the whole width, with
+the list of files and the functions changed in each at its side; click one to
+go there. [Reviewing changes](reviews.md) explains how comments, rounds and
+**Since your last review** work.
 
 The review holds still while you read: if the agent changes code meanwhile,
 the page says so and `r` refreshes it.
@@ -292,24 +301,24 @@ the page says so and `r` refreshes it.
 | `j` `k` | Next or previous line |
 | `J` `K` | Next or previous change |
 | `]` `[` | Next or previous file |
-| `h` | The list of files and the functions changed in them, and back |
-| `/` | Search the change: file names, functions and changed lines |
+| `/` | Search the change: file names, functions and changed lines, listed beside the review; Enter goes to the first, Esc back to the diff |
 | `x` | Mark the file read and go to the next, or unread |
 | `c` or Enter | Comment on the line; `c` on a file's heading comments on the whole file |
-| `v`, or Shift+↓ ↑ | Select several lines, then `c` to comment on all of them |
-| Enter on a draft | Change its words; empty them to delete it |
+| `v` | Select several lines: `j` `k` stretch the selection, then `c` comments on all of them |
+| Enter or `e` on a draft | Change its words; empty them to delete it |
 | `d` | Delete the comment under the cursor |
 | Enter on a file's heading | Fold or open the file |
 | Enter on hidden lines | Show the whole function, or all of them, or the next twenty, as the line says |
 | `+` on hidden lines | Show a few lines at both ends |
 | `-` | Show only the file's changes again |
-| `o` | Open the whole file, at this line; Esc comes back |
 | `s` | Switch between All changes and Since your last review |
 | `r` | Refresh to the code as it is now |
 | `D` | Discard your draft comments, asking first |
 | `S` | Start the review over, asking first |
 | `w` | Write the message your comments go with |
 | `f` | The whole width, or beside the chat |
+| Tab | The keys to your message, the review left open; Tab again comes back |
+| `R` on a review you sent | The review as it is now |
 | `q` | Back to the chat |
 
 While you have draft comments, a chip like `[review · 3 comments ✕]`
@@ -342,9 +351,11 @@ file.
 | `/` | Find a file by a few letters of its name, or text in any file |
 | `v`, or Shift+↓ ↑ | Select lines of the file |
 | `a` | Add the file, or the lines you selected, to your message |
+| `c` | Copy the lines you selected |
 | `d` | See what the agent changed in it, in the review |
+| `e` | Open it in your editor, when it's on this device |
 | `m` | Switch a markdown file between the page and its source |
-| `o` | Open a picture |
+| `o` | Show it in its folder, when it's on this device |
 | `r` | Refresh, to see files as they are now |
 | Esc, `q` | Back a step; close |
 

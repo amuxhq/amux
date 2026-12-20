@@ -50,8 +50,9 @@ open one if you want it.
 The list of files is a map of the change. Each file opens to the functions and
 types the change touches, with how many lines each gained and lost, and
 pressing one takes you there. On the Mac the list stays at the side when there's
-room, on a phone it's a button away, and in the terminal it's `h`. Search it
-for a file name, a function, or a word in the changed lines.
+room, on a phone it's a button away, and in the terminal it stands beside the
+review at full width (`f`). Search it for a file name, a function, or a word
+in the changed lines.
 
 ### Show more of the code
 

@@ -575,14 +575,19 @@ impl At<'_> {
     }
 
     /// `[words]`, for a click or Enter, and a letter where it has one.
+    /// What else can be done, said as its key: the card's own footer, each
+    /// pair a click too.
     fn offer(&mut self, letter: char, words: &str, offer: &Offer) {
+        let Offer::Ready(act) = offer else {
+            return;
+        };
         if self.doc.lines.is_empty() {
             self.doc.bare();
         }
-        self.doc.offer(words, offer);
-        if let Offer::Ready(act) = offer {
-            self.keys.push((letter, TermIntent::Act(act.clone())));
-        }
+        let intent = TermIntent::Act(act.clone());
+        self.doc
+            .press_hint(&letter.to_string(), words, intent.clone());
+        self.keys.push((letter, intent));
     }
 
     fn field(&mut self, field: AskField, placeholder: &str, enter: &Offer, secret: bool) {

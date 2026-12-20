@@ -107,6 +107,10 @@ struct Panes {
     tray: Option<usize>,
     /// A review gap or comment row walked to with the keyboard.
     review_row: Option<String>,
+    /// The arrows stretch what is picked in the review, rather than move.
+    marking: bool,
+    /// The review's search takes what is typed.
+    finding: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -221,6 +225,7 @@ impl Place {
             Go::Composer => self.give(Pane::Composer),
             Go::Tool(tool) => self.tool(tool),
             Go::ToolSize => self.full = !self.full,
+            Go::FindInReview => self.find_in_review(),
             Go::CloseTool => self.close_tool(),
             Go::Leave => self.ended = true,
             Go::Setting(setting) => {
@@ -297,6 +302,19 @@ impl Place {
         }
     }
 
+    fn find_in_review(&mut self) {
+        let Some(panes) = self.panes() else {
+            return;
+        };
+        if panes.tool != Some(Tool::Review) {
+            return;
+        }
+        panes.keys = Pane::Tool;
+        panes.finding = true;
+        panes.marking = false;
+        self.full = true;
+    }
+
     fn close_tool(&mut self) {
         let Some(panes) = self.panes() else {
             return;
@@ -304,6 +322,8 @@ impl Place {
         panes.tool = None;
         panes.keys = Pane::Composer;
         panes.review_row = None;
+        panes.marking = false;
+        panes.finding = false;
         self.full = false;
     }
 
@@ -798,10 +818,35 @@ impl Place {
         let panes = self.panes.entry(chat.clone()).or_default().clone();
         match (panes.tool, panes.keys) {
             (Some(tool), Pane::Tool) => {
+                // Tab hands the keys to the message, the tool left open.
+                if key.is(Code::Tab) {
+                    self.give(Pane::Composer);
+                    return;
+                }
+                if tool == Tool::Review && panes.finding {
+                    // What is typed is the search's; Esc goes back to the
+                    // diff, Enter to the first thing found.
+                    match key.code {
+                        Code::Esc => {}
+                        Code::Enter => crate::review::first_found(body, &chat, cx),
+                        _ => return,
+                    }
+                    if let Some(panes) = self.panes.get_mut(&chat) {
+                        panes.finding = false;
+                    }
+                    return;
+                }
+                if tool == Tool::Review && key.bare() == Some('/') {
+                    return self.find_in_review();
+                }
                 if tool == Tool::Review {
                     let mut focus = panes.review_row;
-                    let handled = crate::review::key(body, &chat, &mut focus, key, cx);
-                    self.panes.entry(chat.clone()).or_default().review_row = focus;
+                    let mut marking = panes.marking;
+                    let handled =
+                        crate::review::key(body, &chat, &mut focus, &mut marking, key, cx);
+                    let panes = self.panes.entry(chat.clone()).or_default();
+                    panes.review_row = focus;
+                    panes.marking = marking;
                     if handled {
                         return;
                     }
@@ -970,6 +1015,13 @@ impl Place {
                         press(body, &open.find, cx);
                         true
                     }
+                    Code::Char('a') => pressed(body, &open.refer, cx),
+                    Code::Char('d') => pressed(body, &open.show_change, cx),
+                    Code::Char('c') => pressed(body, &open.copy, cx),
+                    Code::Char('e') => pressed(body, &open.edit, cx),
+                    Code::Char('o') => pressed(body, &open.reveal, cx),
+                    Code::Char('m') => pressed(body, &open.turn, cx),
+                    Code::Char('r') => pressed(body, &open.again, cx),
                     _ => false,
                 }
             }
@@ -1045,6 +1097,16 @@ impl Place {
                     press(body, &card.runs_on.next, cx);
                 }
             }
+            // Tab hands the keys to the tool open beside the message.
+            Code::Tab if !key.ctrl && !key.alt => {
+                if self
+                    .panes
+                    .get(chat)
+                    .is_some_and(|panes| panes.tool.is_some())
+                {
+                    self.give(Pane::Tool);
+                }
+            }
             Code::Esc => self.back(body, cx),
             Code::Char('r') if self.selection.is_some() && !key.ctrl && !key.alt => {
                 let words = self.selection.take().unwrap_or_default();
@@ -1092,6 +1154,7 @@ impl Place {
                 panes.tray = None;
                 if matches!(act, Act::Review(..)) {
                     panes.review_row = None;
+                    panes.marking = false;
                 }
             }
             // A choice clicked in a list picks it, which closes the list.
@@ -1295,6 +1358,7 @@ impl Place {
             At::Page(page, _) => crate::At::Page(*page),
             At::Chat(chat) => {
                 let panes = self.panes.get(chat).cloned().unwrap_or_default();
+                let review_marking = panes.tool == Some(Tool::Review) && panes.marking;
                 let review_row = (panes.tool == Some(Tool::Review))
                     .then_some(panes.review_row)
                     .flatten()
@@ -1317,6 +1381,7 @@ impl Place {
                         },
                     ),
                     review_row,
+                    review_marking,
                 })
             }
         };
@@ -1402,8 +1467,11 @@ impl Place {
                     return match &panes.tool {
                         Some(Tool::Review) => {
                             let review = pane.parts.review.as_ref()?.page.as_ref()?;
-                            review.writing.as_ref()?;
-                            Some(FieldId::ReviewComment(chat.clone()))
+                            match (&review.writing, panes.finding) {
+                                (Some(_), _) => Some(FieldId::ReviewComment(chat.clone())),
+                                (None, true) => Some(FieldId::ReviewSearch(chat.clone())),
+                                (None, false) => None,
+                            }
                         }
                         Some(tool @ (Tool::Files | Tool::Folder(_))) => {
                             let listing = match tool {
@@ -1526,4 +1594,10 @@ fn press(body: &mut Body, offer: &Offer, cx: &mut Cx<'_>) {
     if let Offer::Ready(act) = offer {
         body.act(act.clone(), cx);
     }
+}
+
+/// Presses what is offered, and says the key was taken either way.
+fn pressed(body: &mut Body, offer: &Offer, cx: &mut Cx<'_>) -> bool {
+    press(body, offer, cx);
+    true
 }

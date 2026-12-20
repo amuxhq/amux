@@ -174,6 +174,12 @@ impl<T> Shared<T> {
     }
 }
 
+impl<T> From<Shared<T>> for Arc<T> {
+    fn from(value: Shared<T>) -> Self {
+        value.0
+    }
+}
+
 impl<T> From<Arc<T>> for Shared<T> {
     fn from(value: Arc<T>) -> Self {
         Self(value)

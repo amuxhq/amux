@@ -60,10 +60,7 @@ pub(super) fn draw(
         doc.para(&not_taken(&problem.why), MARGIN, theme.warning());
         doc.line().offer("ok", &problem.put_away);
     }
-    doc.blank();
-    doc.line()
-        .offer("continue", &step.next)
-        .offer("later", &step.later);
+    // Continuing and putting it off are Enter and Esc, said in the keys row.
 }
 
 /// `amux` and the four parts by name: the one on screen dotted, those

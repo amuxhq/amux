@@ -11,9 +11,7 @@
 
   The relay carries encrypted traffic. It can't read your chats or code.
 
-  [sign in]
-
-  [later]
+  Sign in
 
 
 
@@ -31,4 +29,6 @@
 
 
 
-  ↑↓ move   enter continue   esc later
+
+
+  enter continue   ↑↓ move   esc later

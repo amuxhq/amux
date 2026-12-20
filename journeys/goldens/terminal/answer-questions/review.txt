@@ -28,7 +28,7 @@
   │   Which section should come first?                                                                     │
   │     → skipped                                                                                          │
   │                                                                                                        │
-  │ [send answers] [reply instead] [back]                                                                  │
+  │ s send answers   w reply instead   b back                                                              │
   ╰─────────────────────────────────────────────────────────────────────────────── claude-fake-1 (Medium) ─╯
 
-  enter choose   ctrl+x interrupt   ctrl+a more
+  enter choose   ctrl+x interrupt                                                                ctrl+a more

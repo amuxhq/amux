@@ -28,10 +28,10 @@
 ..ffbbbbbbb.bbbbbbb.bbbbbb.bbbb.bbbbbb.....................................................................f..
 ..ffbbbbbbbbbbbbb..........................................................................................f..
 ..ff.......................................................................................................f..
-..ffggggggggggggggbfffffffffffffffbffffffb.................................................................f..
+..ffghhhhhhhhhhhhhbbbibbbbbbbbbbbbbbbbbibbbbbbbb...........................................................f..
 ..fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffbbbbbbbbbbbbbbbbbbbbbbfff..
 ..............................................................................................................
-..hhhhhbbbbbbbbbbhhhhhhbbbbbbbbbbbbbhhhhhhbbbbb...............................................................
+..iiiiibbbbbbbbbbiiiiiibbbbbbbbbb................................................................iiiiiibbbbb..
 --- legend
 a = {"fg": "5;15"}
 b = {"fg": "5;8"}
@@ -39,5 +39,6 @@ c = {"bg": "5;0"}
 d = {"bg": "5;0", "fg": "5;15"}
 e = {"bg": "5;0", "fg": "5;8"}
 f = {"fg": "5;14"}
-g = {"fg": "5;14", "reverse": true}
-h = {"bold": true, "fg": "5;15"}
+g = {"bold": true, "fg": "5;14", "reverse": true}
+h = {"fg": "5;14", "reverse": true}
+i = {"bold": true, "fg": "5;15"}

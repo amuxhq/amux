@@ -18,7 +18,7 @@ fn the_keys_reference_wraps_at_80_columns() {
 }
 
 #[test]
-fn a_long_settings_label_keeps_a_space_before_its_value() {
+fn a_long_settings_label_stands_clear_of_its_value() {
     let mut seen = Seen::at_home();
     seen.press(',');
     let text = seen.text();
@@ -27,7 +27,7 @@ fn a_long_settings_label_keeps_a_space_before_its_value() {
         .find(|line| line.contains("plugged in"))
         .unwrap_or_else(|| panic!("{text}"));
     assert!(
-        line.contains("plugged in on") || line.contains("plugged in off"),
+        line.contains("plugged in   on") || line.contains("plugged in   off"),
         "{line}"
     );
 }
@@ -53,7 +53,8 @@ fn adding_an_ssh_machine_shows_its_choices_and_confirms() {
     assert!(before.contains("Add over SSH"), "{before}");
     assert!(before.contains("gpu-box"), "{before}");
     assert!(before.contains("user@host"), "{before}");
-    seen.click_on("[add]");
+    // The row says its keys once walked to; a click along it adds too.
+    seen.click_on("gpu-box");
     let choosing = seen.text();
     assert!(choosing.contains("Add gpu-box over SSH"), "{choosing}");
     assert!(choosing.contains("Connect as"), "{choosing}");
@@ -61,9 +62,11 @@ fn adding_an_ssh_machine_shows_its_choices_and_confirms() {
         choosing.contains("Start amux when the machine restarts"),
         "{choosing}"
     );
-    assert!(choosing.contains("[add device]"), "{choosing}");
-    assert!(choosing.contains("[cancel]"), "{choosing}");
-    seen.click_on("[add device]");
+    // The choices ask to be answered, so they are walked to and the keys
+    // row says how.
+    assert!(choosing.contains("enter add device"), "{choosing}");
+    assert!(choosing.contains("c cancel"), "{choosing}");
+    seen.code(crossterm::event::KeyCode::Enter);
     let added = seen.text();
     assert!(added.contains("gpu-box was added."), "{added}");
 }
@@ -72,8 +75,9 @@ fn adding_an_ssh_machine_shows_its_choices_and_confirms() {
 fn settings_opens_the_accounts_page() {
     let mut seen = Seen::at_home();
     seen.press(',');
-    assert!(seen.shows("[accounts]"), "{}", seen.text());
-    seen.click_on("[accounts]");
+    // The account's row opens the accounts page, by a click along it or
+    // Enter once walked to.
+    seen.click_on("signed in");
     assert!(seen.shows("Accounts"), "{}", seen.text());
     seen.code(crossterm::event::KeyCode::Esc);
     assert_eq!(seen.frame().at, app_term::At::Home);

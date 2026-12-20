@@ -637,6 +637,15 @@ bench-tui *ARGS:
     export TESTNET_BINARIES CHAT_BENCH_TESTNET
     exec {{bounded}} 3600 "$bench" tui "$@"
 
+# Benchmark the terminal client's review: a large diff at full size, drawn, walked, scrolled and moused over.
+bench-review *ARGS:
+    #!/usr/bin/env sh
+    set -eu
+    if [ "${1-}" = -- ]; then shift; fi
+    release=--target-platforms=root//build/platforms:{{host_platform}}-testing-release
+    shot=$({{bounded}} 3600 scripts/built //crates/shot:amux-shot "$release")
+    exec {{bounded}} 1200 "$shot" bench-review "$@"
+
 # Benchmark the daemon's wire: bytes to open a chat here and on a copy, and a copy's catch-up.
 bench-wire *ARGS:
     #!/usr/bin/env sh

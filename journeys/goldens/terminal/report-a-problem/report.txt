@@ -31,4 +31,4 @@
 
   This device's records go with it.
 
-  [send] [close]   drag to mark
+  enter send   esc close   drag to mark

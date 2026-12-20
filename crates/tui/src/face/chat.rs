@@ -19,7 +19,7 @@ use app_core::{
 use app_term::{ChatAt, Code, Go, Key, Keys, TermIntent, TermScreen};
 use ratatui::Frame as Paint;
 use ratatui::layout::Rect;
-use ratatui::style::Style;
+use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Clear, Paragraph};
 use ui_state::Composer;
@@ -417,7 +417,8 @@ pub(super) fn draw(
     // The top: a blank line keeps the header off the terminal's edge.
     let mut top = Lines::default();
     top.push(Line::default());
-    header(&mut top, &pane, &name, width, theme);
+    // The header runs the whole width, over a pane beside the chat too.
+    header(&mut top, &pane, &name, full, theme);
     pairing_banner(&mut top, &face.screen.pages.devices_around, width, theme);
     top.push(Line::default());
 
@@ -457,6 +458,8 @@ pub(super) fn draw(
     let field = face.screen.frame.field.clone();
     let keys = face.screen.frame.keys.clone();
     let hint: Vec<(String, String)>;
+    // The pane with the keys, named ahead of its keys.
+    let mut label: Option<&str> = None;
     let ask_shown = pane
         .asks
         .as_ref()
@@ -475,21 +478,7 @@ pub(super) fn draw(
         let mut line = Line::from(Span::raw(" ".repeat(MARGIN)));
         push(&mut line, words, theme.attention(), width);
         bottom.push(line);
-        bottom.push(Line::default());
-        let mut line = Line::from(Span::raw(" ".repeat(MARGIN)));
-        let mut spots = Vec::new();
-        for (words, offer) in [("[stop]", &asked.stop), ("[cancel]", &asked.keep)] {
-            if let Some(act) = offer.ready() {
-                let from = text::line_width(&line);
-                push(&mut line, words, theme.text(), width);
-                spots.push(((from, text::line_width(&line)), act.clone()));
-                push(&mut line, " ", theme.text(), width);
-            }
-        }
-        bottom.push(line);
-        for (columns, act) in spots {
-            bottom.spot(Some(columns), Click::Do(TermIntent::Act(act)));
-        }
+        // The answer is a key, said (and clickable) in the keys row below.
         hint = more(&[("enter", "stop"), ("esc", "cancel")], leader);
     } else if let Some(asks) = ask_shown {
         let above = bottom.len();
@@ -658,6 +647,43 @@ pub(super) fn draw(
         hint = match (&keys, waiting_hint) {
             (Keys::Waiting(_), Some(pairs)) => more(pairs, leader),
             _ if focused => composer_hint(composer, &mode, editor.is_empty(), &pane, steps, leader),
+            (Keys::Tool(_, tool), _) => {
+                let full = at.tool.as_ref().is_some_and(|tool| tool.full);
+                let pairs = match tool {
+                    Tool::Review => super::review::hints(&pane, at, full),
+                    _ => super::files::hints(face, chat, tool, full),
+                };
+                label = Some(match tool {
+                    Tool::Review => "Review",
+                    _ => "Files",
+                });
+                let pairs: Vec<(&str, &str)> = pairs
+                    .iter()
+                    .map(|(key, word)| (key.as_str(), word.as_str()))
+                    .collect();
+                more(&pairs, leader)
+            }
+            (Keys::Field(FieldId::ReviewComment(_)), _) => {
+                label = Some("Review");
+                let full = at.tool.as_ref().is_some_and(|tool| tool.full);
+                let pairs = super::review::hints(&pane, at, full);
+                let pairs: Vec<(&str, &str)> = pairs
+                    .iter()
+                    .map(|(key, word)| (key.as_str(), word.as_str()))
+                    .collect();
+                more(&pairs, leader)
+            }
+            (Keys::Field(FieldId::ReviewSearch(_)), _) => {
+                label = Some("Find");
+                more(
+                    &[("enter", "go to the first"), ("esc", "back to the diff")],
+                    leader,
+                )
+            }
+            (Keys::Overview(_), _) => {
+                label = Some("Overview");
+                more(&[("esc", "back to the message")], leader)
+            }
             _ => more(&[], leader),
         };
     }
@@ -677,17 +703,48 @@ pub(super) fn draw(
                 }
                 None => hint,
             };
-            let pairs: Vec<(&str, &str)> = hint
+            let mut pairs: Vec<(&str, &str)> = hint
                 .iter()
                 .map(|(key, word)| (key.as_str(), word.as_str()))
                 .collect();
-            let room = width.saturating_sub(MARGIN);
+            if let Some(label) = label {
+                push(
+                    &mut line,
+                    label,
+                    theme.attention().add_modifier(Modifier::BOLD),
+                    full,
+                );
+                push(&mut line, "  ", theme.faint(), full);
+            }
+            // The way to more keys stands at the right end, where it always is.
+            let more = pairs
+                .last()
+                .filter(|(key, word)| key.starts_with("ctrl+") && *word == "more")
+                .copied();
+            if more.is_some() {
+                pairs.pop();
+            }
+            let more_width = more.map_or(0, |(key, word)| {
+                text::str_width(key) + 1 + text::str_width(word)
+            });
+            let room = full.saturating_sub(text::line_width(&line) + MARGIN + more_width + 3);
             let drawn = text::push_hints(&mut line, &pairs, room, theme);
+            let mut more_at = None;
+            if let Some((key, word)) = more {
+                let at = full.saturating_sub(MARGIN + more_width);
+                text::pad_to(&mut line, at);
+                push(&mut line, key, theme.emphasis(), full);
+                push(&mut line, format!(" {word}"), theme.faint(), full);
+                more_at = hint_key(key).map(|key| ((at, at + more_width), key));
+            }
             bottom.push(line);
             for (at, columns) in drawn {
                 if let Some(key) = hint_key(pairs[at].0) {
                     bottom.spot(Some(columns), Click::Key(key));
                 }
+            }
+            if let Some((columns, key)) = more_at {
+                bottom.spot(Some(columns), Click::Key(key));
             }
         }
     }
@@ -909,13 +966,16 @@ pub(super) fn draw(
         });
     };
     for spot in top.spots {
-        place(0, spot, width);
+        place(0, spot, full);
     }
     for spot in feed_spots {
         place(feed_top, spot, feed_width);
     }
+    // The keys' line runs the whole width, under a pane beside the chat too.
+    let keys_row = bottom.lines.len().saturating_sub(1);
     for spot in bottom.spots {
-        place(bottom_top, spot, width);
+        let wide = if spot.0 == keys_row { full } else { width };
+        place(bottom_top, spot, wide);
     }
     let mut lines = top.lines;
     lines.extend(feed_lines);
@@ -971,8 +1031,25 @@ pub(super) fn draw(
         } else {
             y + feed_height as u16
         };
-        let rect = Rect::new(x, y, pane_width as u16, bottom_edge.saturating_sub(y));
+        let mut rect = Rect::new(x, y, pane_width as u16, bottom_edge.saturating_sub(y));
         paint.render_widget(Clear, rect);
+        // A pane beside the chat is set apart by a rule, which brightens
+        // while the pane has the keys. A tool at full size needs none.
+        if pane_width < full && rect.width > 2 {
+            let ink = match keys {
+                Keys::Tool(..) | Keys::Overview(_) => theme.muted(),
+                _ => theme.hairline(),
+            };
+            let rule: Vec<Line<'static>> = (0..rect.height)
+                .map(|_| Line::from(Span::styled("│", ink)))
+                .collect();
+            paint.render_widget(Paragraph::new(rule), Rect { width: 1, ..rect });
+            rect = Rect {
+                x: rect.x + 1,
+                width: rect.width - 1,
+                ..rect
+            };
+        }
         let mut over = match &at.tool {
             Some(tool) => {
                 face.tool_at = Some((rect, chat.clone(), tool.tool.clone()));
@@ -1341,6 +1418,28 @@ fn edge_title(
     if let Some(notice) = &composer.notice {
         return Some((notice_words(notice), theme.error()));
     }
+    // Enter was pressed while a file was still on its way: the message goes
+    // once it is in, and says so.
+    if composer.send_once_attached == app_core::Offer::Disabled(app_core::Why::StillAttaching) {
+        let names: Vec<String> = composer
+            .chips
+            .iter()
+            .filter(|chip| chip.attaching)
+            .map(|chip| {
+                crate::chat::rows::chip(&chip.view)
+                    .trim_matches(['[', ']'])
+                    .split(" · ")
+                    .next()
+                    .unwrap_or_default()
+                    .to_owned()
+            })
+            .collect();
+        let what = match names.as_slice() {
+            [one] => format!("{one} is"),
+            _ => "the files are".to_owned(),
+        };
+        return Some((format!("Sends once {what} attached"), theme.muted()));
+    }
     if let Some(card) = card
         && let Some(words) = words::waiting_words(mode, host, card.host_reach)
     {
@@ -1492,14 +1591,16 @@ fn review_chip(
     width: usize,
     theme: Theme,
 ) -> Option<((usize, usize), (usize, usize))> {
-    const AT: usize = MARGIN + 2;
+    // Past the prompt's column, where the words under it start.
+    const AT: usize = MARGIN + 4;
     let words = match chip.comments {
         1 => "[review · 1 comment ".to_owned(),
         n => format!("[review · {n} comments "),
     };
-    let mut line = Line::from(Span::styled(words, theme.chip()));
-    let close = AT + text::line_width(&line);
-    line.spans.push(Span::styled("✕]", theme.chip()));
+    let mut line = Line::from(Span::raw("  "));
+    line.spans.push(Span::styled(words, theme.chip_raised()));
+    let close = AT + text::line_width(&line) - 2;
+    line.spans.push(Span::styled("✕]", theme.chip_raised()));
     let len = text::line_width(&line);
     if len > width {
         return None;
@@ -1601,6 +1702,7 @@ fn hint_key(name: &str) -> Option<Key> {
         "enter" => Code::Enter,
         "esc" => Code::Esc,
         "end" => Code::End,
+        "tab" => Code::Tab,
         name if name.chars().count() == 1 => Code::Char(name.chars().next()?),
         _ => return None,
     };
@@ -1668,7 +1770,7 @@ fn draw_ask(
             .iter()
             .filter_map(|stop| match stop {
                 super::doc::Stop::Field(id, _) => Some(id.clone()),
-                super::doc::Stop::Press(_) => None,
+                super::doc::Stop::Press(_) | super::doc::Stop::Row(_) => None,
             })
             .collect();
         let opened = ids

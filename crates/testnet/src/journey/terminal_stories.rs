@@ -728,7 +728,7 @@ fn reach_host(journey: &mut TerminalJourney) -> Proved {
     let pane = journey.launch("terminal", "laptop", &[])?;
     journey.wait(&pane, at_home, "home")?;
     journey.keys(&pane, &["h"])?;
-    journey.wait_terms(&pane, &["Ready to pair", "desk", "nearby", "[pair]"])?;
+    journey.wait_terms(&pane, &["Ready to pair", "desk", "nearby"])?;
     journey.frame(&pane, "found-not-paired")?;
     let hosts = journey.launch("devices", "laptop", &["devices"])?;
     let listing = journey.wait_terms(&hosts, &["AMUX_EXIT_0"])?;
@@ -1307,13 +1307,13 @@ fn answer_questions(journey: &mut TerminalJourney) -> Proved {
     journey.type_text(&pane, OTHER)?;
     journey.wait_terms(&pane, &[&format!("3. ▎ {OTHER}")])?;
     journey.keys(&pane, &["Enter"])?;
-    // The third is skipped by the key its button names.
-    journey.wait_terms(&pane, &[SKIPPED, "[skip]", "[reply instead]"])?;
+    // The third is skipped by the key the card names.
+    journey.wait_terms(&pane, &[SKIPPED, "s skip", "w reply instead"])?;
     journey.keys(&pane, &["s"])?;
     journey.wait_terms(
         &pane,
         &[
-            "[send answers]",
+            "s send answers",
             "→ Stacked",
             &format!("→ {OTHER}"),
             "→ skipped",
@@ -1335,9 +1335,9 @@ fn answer_questions(journey: &mut TerminalJourney) -> Proved {
     journey.keys(&pane, &["Enter"])?;
     journey.read_ask(
         &pane,
-        &["Which palette should it open in?", "[reply instead]"],
+        &["Which palette should it open in?", "w reply instead"],
     )?;
-    // Replied to by the key its button names.
+    // Replied to by the key the card names.
     journey.keys(&pane, &["w"])?;
     journey.type_text(&pane, QUESTION_REPLY)?;
     journey.wait_terms(&pane, &[&format!("▎ {QUESTION_REPLY}")])?;
@@ -2014,7 +2014,10 @@ fn report_a_problem(journey: &mut TerminalJourney) -> Proved {
     journey.wait_terms(&pane, &["The FAQ is rewritten."])?;
     let before = journey.capture(&pane)?;
     journey.keys(&pane, &["C-a", "b"])?;
-    journey.wait_terms(&pane, &["Report a problem", "What went wrong?", "[send]"])?;
+    journey.wait_terms(
+        &pane,
+        &["Report a problem", "What went wrong?", "enter send"],
+    )?;
     // A drag over the reply, as the terminal reports a mouse: press, move,
     // let go, in cells counted from one.
     let screen: Vec<&str> = before.lines().collect();
@@ -2045,9 +2048,9 @@ fn report_a_problem(journey: &mut TerminalJourney) -> Proved {
     journey.wait_terms(&pane, &["Not sent:", "A copy is on"])?;
     // Kept, the report stays open to be sent again; closed, the chat is back.
     // What was written is asked about before it goes, though a copy is kept.
-    journey.click(&pane, "[close]")?;
+    journey.click(&pane, "esc close")?;
     journey.wait_terms(&pane, &["Throw away what you wrote?"])?;
-    journey.click(&pane, "[throw away]")?;
+    journey.keys(&pane, &["y"])?;
     journey.wait(
         &pane,
         |frame| !frame.contains("Report a problem"),
@@ -2263,7 +2266,6 @@ fn first_run(journey: &mut TerminalJourney) -> Proved {
             "▎ desk",
             "as your phone will see it",
             "[ ] Send a report automatically when something goes wrong",
-            "[continue]",
             "2.1.283 (Claude Code) ✓ signed in",
             "codex-cli 0.157.0 ✓ signed in",
         ],
@@ -2327,7 +2329,7 @@ fn first_run(journey: &mut TerminalJourney) -> Proved {
     journey.keys(&pane, &["Escape"])?;
 
     // Signing in.
-    journey.wait_terms(&pane, &["Reach this computer from anywhere", "[sign in]"])?;
+    journey.wait_terms(&pane, &["Reach this computer from anywhere"])?;
     if on_a_mac {
         journey.frame(&pane, "sign-in")?;
     }
@@ -2370,7 +2372,7 @@ fn first_run(journey: &mut TerminalJourney) -> Proved {
     // Repositories next. Quit there; the next `amux` resumes at the first
     // step still to do. Connecting a phone was put off, and the steps done
     // and put off are not asked again.
-    journey.wait_terms(&pane, &["Where should agents work?", "[continue]"])?;
+    journey.wait_terms(&pane, &["Where should agents work?", "enter continue"])?;
     let midway = journey.request(
         Control::Onboarding {
             host: "desk".to_owned(),

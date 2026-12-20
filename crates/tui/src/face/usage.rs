@@ -53,7 +53,8 @@ pub(super) fn draw(doc: &mut Doc, page: &UsagePage, now_ms: i64) {
         doc.line()
             .put("  ", theme.muted())
             .offer("redeem", &question.yes)
-            .offer("cancel", &question.no);
+            .offer("cancel", &question.no)
+            .asks();
     }
 }
 

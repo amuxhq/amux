@@ -29,6 +29,50 @@ pub(crate) enum Stop {
     Press(TermIntent),
     /// A field: it takes the keys, and Enter in it presses what follows.
     Field(FieldId, Option<TermIntent>),
+    /// A row and what can be done with it, each said in the footer with its
+    /// key once the row is walked to: Enter does the first that is not
+    /// careful.
+    Row(Vec<RowAction>),
+}
+
+/// Something a row does, by its words.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct RowAction {
+    pub(crate) words: String,
+    pub(crate) intent: TermIntent,
+    /// It cannot be had back without asking (sign out, unpair, remove), so
+    /// it takes a letter of its own and never Enter.
+    pub(crate) careful: bool,
+}
+
+/// The keys of a row's actions: Enter for the first that is not careful,
+/// then a letter of each one's words that no other takes and the page does
+/// not walk with.
+pub(crate) fn row_keys(actions: &[RowAction]) -> Vec<(String, String, TermIntent)> {
+    let mut taken: Vec<char> = vec!['j', 'k', 'q'];
+    let mut out = Vec::new();
+    let enter = actions.iter().position(|action| !action.careful);
+    for (at, RowAction { words, intent, .. }) in actions.iter().enumerate() {
+        let key = match Some(at) == enter {
+            true => "enter".to_owned(),
+            false => {
+                let letter = words
+                    .chars()
+                    .filter(char::is_ascii_alphabetic)
+                    .map(|c| c.to_ascii_lowercase())
+                    .find(|c| !taken.contains(c));
+                match letter {
+                    Some(letter) => {
+                        taken.push(letter);
+                        letter.to_string()
+                    }
+                    None => continue,
+                }
+            }
+        };
+        out.push((key, words.clone(), intent.clone()));
+    }
+    out
 }
 
 /// What clicks along a doc's lines do: the line, its columns, the click.
@@ -45,6 +89,11 @@ pub(crate) struct Doc {
     caret: Option<(usize, usize)>,
     pub(crate) width: usize,
     pub(crate) theme: Theme,
+    /// Its first lines, which stay while the rest scrolls under them.
+    pub(crate) pinned: usize,
+    /// The first stop that asks something waiting for an answer, walked to
+    /// when nothing else is, so its keys are in the footer.
+    pub(crate) asking: Option<usize>,
 }
 
 impl Doc {
@@ -168,27 +217,106 @@ impl Doc {
         self
     }
 
-    /// `[words]`, pressed by a click or Enter where it is offered, faint
-    /// where it is not now, and nothing where there is nothing to press.
+    /// What the current row can do where it is offered, and nothing where
+    /// it is not now.
     pub(crate) fn offer(&mut self, words: &str, offer: &Offer) -> &mut Self {
-        let theme = self.theme;
         match offer {
-            Offer::Hidden => self,
-            Offer::Disabled(_) => self
-                .put(format!("[{words}]"), theme.faint())
-                .put(" ", theme.muted()),
-            Offer::Ready(act) => {
-                let from = self.at();
-                self.put(format!("[{words}]"), theme.attention());
-                let to = self.at();
-                let intent = TermIntent::Act(act.clone());
-                let row = self.lines.len().saturating_sub(1);
-                self.stops
-                    .push((row, Some(from), Stop::Press(intent.clone())));
-                self.spot(from, to, Click::Do(intent));
-                self.put(" ", theme.muted())
-            }
+            Offer::Ready(act) => self.act(words, TermIntent::Act(act.clone()), false),
+            Offer::Disabled(_) | Offer::Hidden => self,
         }
+    }
+
+    /// What the current row can do that cannot be had back without
+    /// asking: never Enter's.
+    pub(crate) fn careful(&mut self, words: &str, offer: &Offer) -> &mut Self {
+        match offer {
+            Offer::Ready(act) => self.act(words, TermIntent::Act(act.clone()), true),
+            Offer::Disabled(_) | Offer::Hidden => self,
+        }
+    }
+
+    /// Something the current row does. It is said in the footer with its
+    /// key once the row is walked to, not drawn on the row as a button; on
+    /// a line of its own, the line says the first action's words.
+    pub(crate) fn action(&mut self, words: &str, intent: TermIntent) -> &mut Self {
+        self.act(words, intent, false)
+    }
+
+    fn act(&mut self, words: &str, intent: TermIntent, careful: bool) -> &mut Self {
+        // On a line of its own, the row says what it does.
+        if self
+            .lines
+            .last()
+            .is_none_or(|line| line.spans.iter().all(|span| span.content.trim().is_empty()))
+        {
+            let theme = self.theme;
+            self.lines.pop();
+            self.line();
+            let mut letters = words.chars();
+            let said: String = letters
+                .next()
+                .map(|first| first.to_uppercase().chain(letters).collect())
+                .unwrap_or_default();
+            self.put(said, theme.text());
+        }
+        let row = self.lines.len().saturating_sub(1);
+        if !matches!(self.stops.last(), Some((at, _, Stop::Row(_))) if *at == row) {
+            self.stops.push((row, None, Stop::Row(Vec::new())));
+        }
+        let Some((_, _, Stop::Row(actions))) = self.stops.last_mut() else {
+            unreachable!("a row's stop was just made");
+        };
+        // A click along the row does what Enter does there, so a careful
+        // action is never one click away.
+        let clicks = !careful && actions.iter().all(|action| action.careful);
+        actions.push(RowAction {
+            words: words.to_owned(),
+            intent: intent.clone(),
+            careful,
+        });
+        if clicks {
+            let width = self.width;
+            self.spot(0, width, Click::Do(intent));
+        }
+        self
+    }
+
+    /// Marks the current line's actions as answering something asked, so
+    /// the page walks to them while nothing else is walked to.
+    pub(crate) fn asks(&mut self) -> &mut Self {
+        let row = self.lines.len().saturating_sub(1);
+        if self.asking.is_none() && self.stops.last().is_some_and(|(at, ..)| *at == row) {
+            self.asking = Some(self.stops.len() - 1);
+        }
+        self
+    }
+
+    /// A key and what it does, as [`Doc::hint`] draws it, that the arrows
+    /// also walk to and Enter presses there.
+    pub(crate) fn press_hint(&mut self, key: &str, words: &str, intent: TermIntent) -> &mut Self {
+        let theme = self.theme;
+        let row = self.lines.len().saturating_sub(1);
+        let from = self.at();
+        self.put(key, theme.emphasis())
+            .put(format!(" {words}"), theme.faint());
+        let to = self.at();
+        self.stops
+            .push((row, Some(from), Stop::Press(intent.clone())));
+        self.spot(from, to, Click::Do(intent));
+        self.put("   ", theme.faint())
+    }
+
+    /// A key and what it does, as the keys row says them; a click does it.
+    pub(crate) fn hint(&mut self, key: &str, words: &str, intent: Option<TermIntent>) -> &mut Self {
+        let theme = self.theme;
+        let from = self.at();
+        self.put(key, theme.emphasis())
+            .put(format!(" {words}"), theme.faint());
+        let to = self.at();
+        if let Some(intent) = intent {
+            self.spot(from, to, Click::Do(intent));
+        }
+        self.put("   ", theme.faint())
     }
 
     /// Words a click or Enter acts on, drawn as they are.
@@ -274,12 +402,18 @@ impl Doc {
         let Some(line) = self.lines.get_mut(row) else {
             return;
         };
+        // A key hint walked to is reversed whole: its key and its words, up
+        // to the gap before the next.
         if let Some(column) = column {
             let mut left = 0;
+            let mut inside = false;
             for span in &mut line.spans {
-                if left == column {
-                    span.style = span.style.add_modifier(Modifier::REVERSED);
+                inside |= left == column;
+                if inside && left > column && span.content.trim().is_empty() {
                     break;
+                }
+                if inside {
+                    span.style = span.style.add_modifier(Modifier::REVERSED);
                 }
                 left += text::str_width(&span.content);
             }
@@ -300,31 +434,45 @@ impl Doc {
     /// Paints the lines from `top`, `height` of them, at `area`.
     pub(crate) fn paint(self, paint: &mut Paint<'_>, area: Rect, top: usize) -> Vec<Spot> {
         let height = usize::from(area.height);
-        let shown = top..top + height;
+        let pinned = self.pinned.min(height);
+        // Where a line of the doc lands on screen: a pinned one where it is,
+        // the rest `top` further up, under them.
+        let at = |row: usize| match row < pinned {
+            true => Some(row),
+            false => (row >= pinned + top && row < top + height).then(|| row - top),
+        };
         let mut spots: Vec<Spot> = self
             .spots
             .into_iter()
-            .filter(|(row, _, _)| shown.contains(row))
-            .map(|(row, (from, to), click)| Spot {
-                area: Rect::new(
-                    area.x + from.min(usize::from(area.width)) as u16,
-                    area.y + (row - top) as u16,
-                    to.saturating_sub(from).min(usize::from(area.width)) as u16,
-                    1,
-                ),
-                click,
+            .filter_map(|(row, (from, to), click)| {
+                let y = at(row)?;
+                Some(Spot {
+                    area: Rect::new(
+                        area.x + from.min(usize::from(area.width)) as u16,
+                        area.y + y as u16,
+                        to.saturating_sub(from).min(usize::from(area.width)) as u16,
+                        1,
+                    ),
+                    click,
+                })
             })
             .collect();
         // A button placed after a field on the same line is found before
         // the field's full-width hit area.
         spots.sort_by_key(|spot| matches!(spot.click, Click::Field(_)));
-        if let Some((row, column)) = self.caret.filter(|(row, _)| shown.contains(row)) {
+        if let Some((y, column)) = self
+            .caret
+            .and_then(|(row, column)| Some((at(row)?, column)))
+        {
             paint.set_cursor_position(Position::new(
                 area.x + column.min(usize::from(area.width).saturating_sub(1)) as u16,
-                area.y + (row - top) as u16,
+                area.y + y as u16,
             ));
         }
-        let lines: Vec<Line<'static>> = self.lines.into_iter().skip(top).take(height).collect();
+        let mut lines: Vec<Line<'static>> = Vec::with_capacity(height);
+        let mut all = self.lines.into_iter();
+        lines.extend(all.by_ref().take(pinned));
+        lines.extend(all.skip(top).take(height - pinned));
         paint.render_widget(Paragraph::new(lines), area);
         spots
     }

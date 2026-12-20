@@ -712,6 +712,19 @@ pub fn review_page(theme: Theme) -> Shown {
     seen.into()
 }
 
+/// The review with the window to itself: the change's files beside the
+/// diff, each with the functions and types changed in it.
+pub fn review_full(theme: Theme) -> Shown {
+    let (mut seen, _) = reviewing(theme);
+    comment(
+        &mut seen,
+        "+    Duration::from_millis(100 << attempt.min(6))",
+        "Cap the wait: 6.4 s is long for a phone.",
+    );
+    seen.press('f');
+    seen.into()
+}
+
 pub fn review_since_last(theme: Theme) -> Shown {
     let (mut seen, agent) = reviewing(theme);
     comment(
@@ -801,10 +814,12 @@ pub fn review_offer(theme: Theme) -> Shown {
     seen.into()
 }
 
+/// A search of the change, from `/`: the review takes the window, and the
+/// column beside the diff lists the files, functions and lines found.
 pub fn review_search(theme: Theme) -> Shown {
     let (mut seen, _) = reviewing(theme);
-    let chat = seen.chat().expect("a chat is open");
-    seen.app.write_over(&FieldId::ReviewSearch(chat), "backoff");
+    seen.press('/');
+    seen.typed("backoff");
     seen.w.settle();
     seen.into()
 }
@@ -895,4 +910,39 @@ pub fn file_page(theme: Theme) -> Shown {
     };
     files(&mut seen, FilesAct::Open { link, aside: true });
     seen.into()
+}
+
+// --- benchmark ----------------------------------------------------------------
+
+/// A review of `files` files of `lines` changed lines each, open at full
+/// size in a terminal `size` big: the review benchmark's world. Each file
+/// keeps an unchanged head, then rewrites every other line, so the page
+/// has hunks, gaps and code to walk.
+pub fn big_review(files: usize, lines: usize, size: (u16, u16)) -> Seen {
+    let mut w = World::new(1);
+    let here = w.machine("studio");
+    let body = |changed: bool| {
+        let mut out = String::new();
+        for n in 0..lines {
+            let edited = changed && n % 2 == 1;
+            let call = if edited { "dial_with_retries" } else { "dial" };
+            out.push_str(&format!(
+                "    let value_{n} = link.{call}(attempt_{n}, Duration::from_millis({n}));\n"
+            ));
+        }
+        out
+    };
+    for f in 0..files {
+        here.write(&format!("relay/src/part_{f}.rs"), &body(false));
+    }
+    here.repo("relay");
+    for f in 0..files {
+        here.write(&format!("relay/src/part_{f}.rs"), &body(true));
+    }
+    let agent = here.agent_in("fix-relay", "~/relay");
+    let mut seen = term(w, here, Theme::default());
+    seen.resize(size.0, size.1);
+    seen.open(&agent);
+    a_turn(&mut seen, &agent);
+    seen
 }

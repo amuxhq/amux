@@ -31,4 +31,4 @@
   │ › Message soaker                                                                                       │
   ╰────────────────────────────────────────────────────────────────────────────────── fake-model (Medium) ─╯
 
-  enter queue   ctrl+x interrupt   shift+tab mode   ctrl+a more
+  enter queue   ctrl+x interrupt   shift+tab mode                                                ctrl+a more

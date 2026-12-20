@@ -27,7 +27,10 @@ public final class AmuxLabel: UILabel {
     }
     public var ink: Ramp {
         didSet {
-            if ink != oldValue { textColor = ink.uiColor }
+            if ink != oldValue {
+                textColor = ink.uiColor
+                if design.tracking(role) != 0 { applyText() }
+            }
         }
     }
 

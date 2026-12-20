@@ -33,7 +33,7 @@ public final class FilesPaneView: MacView {
     private var scope: [String] = []
     private var lastKeysAsked: UInt64?
 
-    private let rootStack = MacFillVStackView(spacing: 0)
+    private let rootStack = MacVStackView(spacing: 0, alignment: .width)
     private let barView: MacWindowBar
     private let backButton: MacBarButton
     private let crumbPathView = CrumbPathView()
@@ -52,8 +52,8 @@ public final class FilesPaneView: MacView {
     private let shareButton: MacBarButton
     private let foldersToggleButton: MacBarButton
 
-    private let stripsStack = MacFillVStackView(spacing: 0)
-    private let contentStack = MacFillHStackView(spacing: 0)
+    private let stripsStack = MacVStackView(spacing: 0, alignment: .width)
+    private let contentStack = MacHStackView(spacing: 0, alignment: .height)
     private let fileArea = MacView()
     private var fileBodyView: FileBodyView?
     private var fileBodyId: UInt64?
@@ -206,7 +206,7 @@ public final class FilesPaneView: MacView {
         if nowRoomy != roomy {
             roomy = nowRoomy
             if nowRoomy { floating = false }
-            syncAll()
+            setNeedsUpdateProperties()
         }
     }
 
@@ -557,6 +557,8 @@ final class CrumbPathView: MacView {
         addSubview(scopeLabel)
     }
 
+    private var folderWidths: [CGFloat] = []
+
     func update(crumbs: [FileCrumb], scope: [String]) {
         let crumbsChanged = self.crumbs != crumbs
         let scopeChanged = self.scope != scope
@@ -568,10 +570,12 @@ final class CrumbPathView: MacView {
         if crumbsChanged {
             for holder in folderHolders { holder.removeFromSuperview() }
             folderHolders = []
+            folderWidths = []
             for crumb in crumbs.dropLast() {
-                let holder = makeFolderSegment(crumb: crumb)
+                let (holder, width) = makeFolderSegment(crumb: crumb)
                 addSubview(holder)
                 folderHolders.append(holder)
+                folderWidths.append(width)
             }
             nameLabel.stringValue = crumbs.last?.name ?? ""
         }
@@ -580,7 +584,7 @@ final class CrumbPathView: MacView {
         needsLayout = true
     }
 
-    private func makeFolderSegment(crumb: FileCrumb) -> NSView {
+    private func makeFolderSegment(crumb: FileCrumb) -> (NSView, CGFloat) {
         let holder = NSView()
         holder.translatesAutoresizingMaskIntoConstraints = true
 
@@ -597,14 +601,13 @@ final class CrumbPathView: MacView {
         let slash = MacLabel("/", size: .body, color: Palette.nsTextQuaternary, lines: 1)
         let row = MacHStackView(spacing: Self.gap, alignment: .centerY, arrangedSubviews: [btn, slash])
         holder.addPinnedSubview(row)
-        return holder
+        let width = ceil((label.cell?.cellSize.width ?? 0) + Self.gap + (slash.cell?.cellSize.width ?? 0))
+        return (holder, width)
     }
 
     private func partWidths() -> [CGFloat] {
-        var widths: [CGFloat] = [ceil(ellipsisLabel.intrinsicContentSize.width)]
-        for holder in folderHolders {
-            widths.append(ceil(holder.fittingSize.width))
-        }
+        var widths: [CGFloat] = [ceil(ellipsisLabel.cell?.cellSize.width ?? 0)]
+        widths.append(contentsOf: folderWidths)
         // What the words take drawn, with the cell's own margins; a label's
         // intrinsic width can fall a few points short and cut the name.
         widths.append(ceil(nameLabel.cell?.cellSize.width ?? 0))
@@ -644,10 +647,7 @@ final class CrumbPathView: MacView {
     override func layout() {
         super.layout()
         let widths = partWidths()
-        // The folders measure true only once they are in the window, after
-        // the width was first asked for; asked again, the bar makes room.
         if whole(widths) != measured { invalidateIntrinsicContentSize() }
-        let folders = folderHolders.count
         let fit = fit(widths, in: bounds.width + 0.5)
         let h = bounds.height
 
@@ -656,7 +656,8 @@ final class CrumbPathView: MacView {
             let vh = min(h, max(ceil(view.intrinsicContentSize.height), 18))
             view.isHidden = !shown
             if shown {
-                view.frame = CGRect(x: x, y: ((h - vh) / 2).rounded(), width: max(0, width), height: vh)
+                let target = CGRect(x: x, y: ((h - vh) / 2).rounded(), width: max(0, width), height: vh)
+                if view.frame != target { view.frame = target }
                 x += width + Self.gap
             }
         }
@@ -668,8 +669,8 @@ final class CrumbPathView: MacView {
             holder.isHidden = !shown
             if shown {
                 let w = widths[at]
-                holder.frame = CGRect(x: x, y: 0, width: w, height: h)
-                holder.layoutSubtreeIfNeeded()
+                let target = CGRect(x: x, y: 0, width: w, height: h)
+                if holder.frame != target { holder.frame = target }
                 x += w + Self.gap
             }
         }
@@ -694,7 +695,7 @@ final class FoldersListView: MacView {
     private var cursor: String?
     private var lastSearchText: String?
 
-    private let stack = MacFillVStackView(spacing: 0)
+    private let stack = MacVStackView(spacing: 0, alignment: .width)
     private let fieldHolder = MacView()
     private var findField: CoreFindFieldView?
     private var findTriggerButton: MacButton?
@@ -1068,7 +1069,7 @@ private final class FileBodyView: MacView {
     private var lastShows: FileShows?
     private var searchTask: Task<Void, Never>?
 
-    private let rootStack = MacFillVStackView(spacing: 0)
+    private let rootStack = MacVStackView(spacing: 0, alignment: .width)
     private var searchBarView: FileSearchBarView?
     private let drawnContainer = MacView()
     private let spinner = NSProgressIndicator()

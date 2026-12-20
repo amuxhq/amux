@@ -70,8 +70,37 @@ public final class YouScreenController: AmuxViewController {
 
     private let scrollView = UIScrollView()
     private let contentStack = VStackView(spacing: 18)
+    private let accountListSlot = UIView()
+    private let selectedAccountSlot = UIView()
+    private let phoneSlot = UIView()
+    private let helpSlot = UIView()
     private let placeholder: PagePlaceholderView
     private var lastSnapshot: Snapshot?
+
+    private struct PhoneStructure: Equatable {
+        let hasAppearance: Bool
+        let hasLines: Bool
+        let hasNotifications: Bool
+        let deviceName: String
+        let deviceFingerprint: String
+        let accessible: Bool
+    }
+    private var lastPhoneStructure: PhoneStructure?
+    private var appearanceRowView: UIView?
+    private var appearanceButtons: [AmuxAppCore.Appearance: (button: AmuxButton, pill: UIView, label: AmuxLabel)] = [:]
+    private var currentAppearance: AppearanceView?
+    private var telemetrySwitch: UISwitch?
+    private var autoReportsSwitch: UISwitch?
+    private var telemetryFlip: AmuxAppCore.Offer = .hidden
+    private var autoReportsFlip: AmuxAppCore.Offer = .hidden
+    private var notificationsButton: AmuxButton?
+    private var notificationsField: SettingsFieldRow?
+    private var notificationsOffer: AmuxAppCore.Offer = .hidden
+
+    private var lastAccountsSlice: (accounts: AccountsView, account: AmuxAppCore.AccountView?)?
+    private var lastSelectedAccount: ProfileLine?
+    private var lastExport: ExportView?
+    private var hasRenderedHelp = false
 
     public init(
         mirror: PhoneMirror,
@@ -108,8 +137,17 @@ public final class YouScreenController: AmuxViewController {
         scrollView.translatesAutoresizingMaskIntoConstraints = false
         scrollView.alwaysBounceVertical = true
         view.addPinnedSubview(scrollView)
+        setContentScrollView(scrollView, for: [.top, .bottom])
 
         scrollView.addSubview(contentStack)
+        accountListSlot.isHidden = true
+        selectedAccountSlot.isHidden = true
+        phoneSlot.isHidden = true
+        helpSlot.isHidden = true
+        contentStack.addArrangedSubview(accountListSlot)
+        contentStack.addArrangedSubview(selectedAccountSlot)
+        contentStack.addArrangedSubview(phoneSlot)
+        contentStack.addArrangedSubview(helpSlot)
         NSLayoutConstraint.activate([
             contentStack.topAnchor.constraint(equalTo: scrollView.contentLayoutGuide.topAnchor, constant: 8),
             contentStack.bottomAnchor.constraint(equalTo: scrollView.contentLayoutGuide.bottomAnchor, constant: -34),
@@ -128,6 +166,10 @@ public final class YouScreenController: AmuxViewController {
 
     public override func applyAppearance() {
         super.applyAppearance()
+        lastAccountsSlice = nil
+        lastSelectedAccount = nil
+        lastPhoneStructure = nil
+        hasRenderedHelp = false
         if isViewLoaded, let lastSnapshot, let accounts = lastSnapshot.accounts {
             render(lastSnapshot, accounts: accounts)
         }
@@ -174,6 +216,16 @@ public final class YouScreenController: AmuxViewController {
 
     // MARK: - Rendering
 
+    private func replaceSlot(_ slot: UIView, with child: UIView?) {
+        for subview in slot.subviews { subview.removeFromSuperview() }
+        if let child {
+            slot.isHidden = false
+            slot.addPinnedSubview(child)
+        } else {
+            slot.isHidden = true
+        }
+    }
+
     private func render(_ snapshot: Snapshot, accounts: AccountsView) {
         let namedAccounts = accounts.accounts.filter(\.isNamed)
         let selectedAccount = namedAccounts.first(where: \.inFront)
@@ -182,31 +234,43 @@ public final class YouScreenController: AmuxViewController {
         view.accessibilityValue = reportValue
         view.setAmuxReport("you", value: reportValue)
 
-        for subview in contentStack.arrangedSubviews {
-            contentStack.removeArrangedSubview(subview)
-            subview.removeFromSuperview()
-        }
-
-        contentStack.addArrangedSubview(
-            makeAccountListSection(
-                accounts: accounts,
-                namedAccounts: namedAccounts,
-                account: snapshot.account
-            )
-        )
-        if let selected = selectedAccount {
-            contentStack.addArrangedSubview(makeAccountSection(selected))
-        }
-        if snapshot.appearance != nil || snapshot.settings != nil || snapshot.notifications != nil {
-            contentStack.addArrangedSubview(
-                makePhoneSection(
-                    appearance: snapshot.appearance,
-                    settings: snapshot.settings,
-                    notifications: snapshot.notifications
+        let accountsChanged = lastAccountsSlice.map {
+            $0.accounts != accounts || $0.account != snapshot.account
+        } ?? true
+        if accountsChanged {
+            lastAccountsSlice = (accounts, snapshot.account)
+            replaceSlot(
+                accountListSlot,
+                with: makeAccountListSection(
+                    accounts: accounts,
+                    namedAccounts: namedAccounts,
+                    account: snapshot.account
                 )
             )
         }
-        contentStack.addArrangedSubview(makeHelpSection(export: snapshot.export))
+
+        if selectedAccount != lastSelectedAccount || selectedAccountSlot.isHidden != (selectedAccount == nil) {
+            lastSelectedAccount = selectedAccount
+            replaceSlot(selectedAccountSlot, with: selectedAccount.map { makeAccountSection($0) })
+        }
+
+        if snapshot.appearance != nil || snapshot.settings != nil || snapshot.notifications != nil {
+            phoneSlot.isHidden = false
+            updatePhoneSection(
+                appearance: snapshot.appearance,
+                settings: snapshot.settings,
+                notifications: snapshot.notifications
+            )
+        } else {
+            lastPhoneStructure = nil
+            replaceSlot(phoneSlot, with: nil)
+        }
+
+        if !hasRenderedHelp || snapshot.export != lastExport {
+            hasRenderedHelp = true
+            lastExport = snapshot.export
+            replaceSlot(helpSlot, with: makeHelpSection(export: snapshot.export))
+        }
     }
 
     // MARK: - Accounts section
@@ -406,34 +470,56 @@ public final class YouScreenController: AmuxViewController {
 
     // MARK: - This phone section
 
-    private func makePhoneSection(
+    private func updatePhoneSection(
         appearance: AppearanceView?,
         settings: SettingsPage?,
         notifications: NotificationsView?
-    ) -> UIView {
-        let head = SectionHeadView(title: String(localized: "This phone"), design: design)
-        let rows = VStackView(spacing: 0)
+    ) {
         let lines = settings?.settings
         let deviceName = lines?.name.words.text ?? ""
         let deviceFingerprint = settings?.deviceFingerprint ?? ""
+        let structure = PhoneStructure(
+            hasAppearance: appearance != nil,
+            hasLines: lines != nil,
+            hasNotifications: notifications != nil,
+            deviceName: deviceName,
+            deviceFingerprint: deviceFingerprint,
+            accessible: traitCollection.preferredContentSizeCategory.isAccessibilityCategory
+        )
 
-        if let appearance {
-            rows.addArrangedSubview(makeAppearanceRow(appearance))
-        }
-        if let lines {
-            if appearance != nil { rows.addArrangedSubview(makeRule(inset: 14)) }
-            rows.addArrangedSubview(
-                makeSwitchRow(
+        if structure != lastPhoneStructure {
+            lastPhoneStructure = structure
+            appearanceRowView = nil
+            appearanceButtons.removeAll()
+            telemetrySwitch = nil
+            autoReportsSwitch = nil
+            notificationsButton = nil
+            notificationsField = nil
+
+            let head = SectionHeadView(title: String(localized: "This phone"), design: design)
+            let rows = VStackView(spacing: 0)
+
+            if let appearance {
+                let row = makeAppearanceRow(appearance)
+                appearanceRowView = row
+                rows.addArrangedSubview(row)
+            }
+            if let lines {
+                if appearance != nil { rows.addArrangedSubview(makeRule(inset: 14)) }
+                let (telemetryRow, telemetryToggle) = makeSwitchRow(
                     title: String(localized: "Share Usage"),
                     caption: String(localized: "Counts and choices. Never your chats, code, or file names."),
                     spoken: String(localized: "Share Usage, Counts and choices. Never your chats, code, or file names."),
                     line: lines.telemetry,
                     id: "you.shareUsage"
-                )
-            )
-            rows.addArrangedSubview(makeRule(inset: 14))
-            rows.addArrangedSubview(
-                makeSwitchRow(
+                ) { [weak self] in
+                    guard let self else { return }
+                    self.phone.press(self.telemetryFlip)
+                }
+                telemetrySwitch = telemetryToggle
+                rows.addArrangedSubview(telemetryRow)
+                rows.addArrangedSubview(makeRule(inset: 14))
+                let (reportsRow, reportsToggle) = makeSwitchRow(
                     title: String(localized: "Send Automatic Reports"),
                     caption: String(
                         localized: "When amux catches its own bug or quits. Never your chats, code, or file names."),
@@ -443,43 +529,95 @@ public final class YouScreenController: AmuxViewController {
                     ),
                     line: lines.autoReports,
                     id: "you.autoReports"
-                )
-            )
-        }
-        if let notifications {
-            if appearance != nil || lines != nil { rows.addArrangedSubview(makeRule(inset: 14)) }
-            rows.addArrangedSubview(
-                makePushRow(
-                    String(localized: "Notifications"),
-                    value: notifications.notifying == .allowed ? String(localized: "On") : String(localized: "Off"),
-                    id: "notifications"
                 ) { [weak self] in
-                    if notifications.turnOn.ready != nil {
-                        self?.phone.press(notifications.turnOn)
-                    }
+                    guard let self else { return }
+                    self.phone.press(self.autoReportsFlip)
                 }
-            )
-        }
-        if !deviceName.isEmpty {
-            rows.addArrangedSubview(makeRule(inset: 14))
-            let nameRow = SettingsFieldRow(
-                label: String(localized: "Name"),
-                value: deviceName,
-                chevron: false,
-                design: design
-            )
-            nameRow.isAccessibilityElement = true
-            nameRow.accessibilityIdentifier = "you.name"
-            nameRow.accessibilityLabel = String(localized: "Name")
-            nameRow.accessibilityValue = deviceName
-            rows.addArrangedSubview(nameRow)
-        }
-        if !deviceFingerprint.isEmpty {
-            rows.addArrangedSubview(makeRule(inset: 14))
-            rows.addArrangedSubview(makeFingerprintRow(deviceFingerprint))
+                autoReportsSwitch = reportsToggle
+                rows.addArrangedSubview(reportsRow)
+            }
+            if let notifications {
+                if appearance != nil || lines != nil { rows.addArrangedSubview(makeRule(inset: 14)) }
+                let value = notifications.notifying == .allowed ? String(localized: "On") : String(localized: "Off")
+                let field = SettingsFieldRow(label: String(localized: "Notifications"), value: value, design: design)
+                let button = AmuxButton(
+                    identifier: "you.notifications",
+                    label: String(localized: "Notifications"),
+                    style: .push,
+                    design: design,
+                    content: field
+                )
+                button.accessibilityValue = value
+                button.onTap = { [weak self] in
+                    guard let self, self.notificationsOffer.ready != nil else { return }
+                    self.phone.press(self.notificationsOffer)
+                }
+                notificationsField = field
+                notificationsButton = button
+                rows.addArrangedSubview(button)
+            }
+            if !deviceName.isEmpty {
+                rows.addArrangedSubview(makeRule(inset: 14))
+                let nameRow = SettingsFieldRow(
+                    label: String(localized: "Name"),
+                    value: deviceName,
+                    chevron: false,
+                    design: design
+                )
+                nameRow.isAccessibilityElement = true
+                nameRow.accessibilityIdentifier = "you.name"
+                nameRow.accessibilityLabel = String(localized: "Name")
+                nameRow.accessibilityValue = deviceName
+                rows.addArrangedSubview(nameRow)
+            }
+            if !deviceFingerprint.isEmpty {
+                rows.addArrangedSubview(makeRule(inset: 14))
+                rows.addArrangedSubview(makeFingerprintRow(deviceFingerprint))
+            }
+
+            replaceSlot(phoneSlot, with: VStackView(spacing: 8, arrangedSubviews: [head, rows]))
         }
 
-        return VStackView(spacing: 8, arrangedSubviews: [head, rows])
+        // Update dynamic controls in place without detaching switches or buttons.
+        if let appearance {
+            currentAppearance = appearance
+            let key = Self.appearanceKey(appearance.wearing)
+            appearanceRowView?.accessibilityValue = key
+            appearanceRowView?.setAmuxReport("you.appearance", value: key)
+            for (wanted, entry) in appearanceButtons {
+                let chosen = appearance.wearing == wanted
+                entry.label.ink = chosen ? design.ground : design.inkMuted
+                entry.pill.backgroundColor = chosen ? design.ink.uiColor : .clear
+                entry.button.accessibilityValue = chosen ? "chosen" : "not chosen"
+                if chosen {
+                    entry.button.accessibilityTraits.insert(.selected)
+                } else {
+                    entry.button.accessibilityTraits.remove(.selected)
+                }
+            }
+        }
+        if let lines {
+            telemetryFlip = lines.telemetry.flip
+            if let toggle = telemetrySwitch {
+                if toggle.isOn != lines.telemetry.on {
+                    toggle.setOn(lines.telemetry.on, animated: !AmuxEnvironment.current.motionDisabled)
+                }
+                toggle.isEnabled = lines.telemetry.flip.ready != nil
+            }
+            autoReportsFlip = lines.autoReports.flip
+            if let toggle = autoReportsSwitch {
+                if toggle.isOn != lines.autoReports.on {
+                    toggle.setOn(lines.autoReports.on, animated: !AmuxEnvironment.current.motionDisabled)
+                }
+                toggle.isEnabled = lines.autoReports.flip.ready != nil
+            }
+        }
+        if let notifications {
+            notificationsOffer = notifications.turnOn
+            let value = notifications.notifying == .allowed ? String(localized: "On") : String(localized: "Off")
+            notificationsField?.updateValue(value)
+            notificationsButton?.accessibilityValue = value
+        }
     }
 
     private func makeAppearanceRow(_ appearance: AppearanceView) -> UIView {
@@ -533,7 +671,6 @@ public final class YouScreenController: AmuxViewController {
         _ title: String, _ wanted: AmuxAppCore.Appearance, in view: AppearanceView
     ) -> UIView {
         let chosen = view.wearing == wanted
-        let choice = view.choices.first { $0.appearance == wanted }
         let label = AmuxLabel(
             title,
             role: .caption,
@@ -561,8 +698,11 @@ public final class YouScreenController: AmuxViewController {
             button.accessibilityTraits.insert(.selected)
         }
         button.onTap(owner: self) { vc in
-            if let choice { vc.phone.press(choice.choose) }
+            if let choice = vc.currentAppearance?.choices.first(where: { $0.appearance == wanted }) {
+                vc.phone.press(choice.choose)
+            }
         }
+        appearanceButtons[wanted] = (button, pill, label)
         return button
     }
 
@@ -579,8 +719,9 @@ public final class YouScreenController: AmuxViewController {
         caption: String,
         spoken: String,
         line: SwitchLine,
-        id: String
-    ) -> UIView {
+        id: String,
+        onToggle: @escaping @MainActor () -> Void
+    ) -> (UIView, UISwitch) {
         let titleLabel = AmuxLabel(title, role: .body, ink: design.ink, design: design)
         let captionLabel = AmuxLabel(caption, role: .caption, ink: design.inkMuted, design: design)
         let words = VStackView(spacing: 1, arrangedSubviews: [titleLabel, captionLabel])
@@ -593,8 +734,8 @@ public final class YouScreenController: AmuxViewController {
         toggle.isEnabled = line.flip.ready != nil
         toggle.setContentHuggingPriority(.required, for: .horizontal)
         toggle.setContentCompressionResistancePriority(.required, for: .horizontal)
-        toggle.addAction(UIAction { [weak self] _ in
-            self?.phone.press(line.flip)
+        toggle.addAction(UIAction { _ in
+            onToggle()
         }, for: .valueChanged)
 
         let row = HStackView(
@@ -607,7 +748,7 @@ public final class YouScreenController: AmuxViewController {
             arrangedSubviews: [words, toggle]
         )
         row.constrainMinSize(height: 44)
-        return SwitchRowView(content: row, toggle: toggle, identifier: id, label: spoken)
+        return (SwitchRowView(content: row, toggle: toggle, identifier: id, label: spoken), toggle)
     }
 
     private func makeFingerprintRow(_ key: String) -> UIView {

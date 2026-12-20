@@ -302,6 +302,7 @@ public final class PairScreenController: AmuxViewController {
         spacerRatio.priority = .defaultHigh
 
         view.addSubview(scrollView)
+        setContentScrollView(scrollView, for: [.top, .bottom])
         view.addSubview(footStack)
 
         NSLayoutConstraint.activate([

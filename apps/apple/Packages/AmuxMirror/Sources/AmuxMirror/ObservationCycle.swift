@@ -1,3 +1,4 @@
+import CoreFoundation
 import Dispatch
 import Foundation
 import Observation
@@ -9,9 +10,19 @@ import Observation
 /// `UIViewController.updateProperties()`. AppKit does not have an equivalent
 /// lifecycle hook that works uniformly in app windows and headless test
 /// runners, so Mac views and controllers drive their `updateProperties()` pass
-/// through `ObservationCycle` with the same per-part isolation and coalescing.
+/// through `ObservationCycle` with the same per-part isolation and coalescing:
+/// dirty cycles flush once on `.beforeWaiting` right before AppKit layout and
+/// Core Animation commit, so changed views draw in the same frame while
+/// unchanged observers never trigger spurious window layout passes.
 @MainActor
 public final class ObservationCycle {
+    /// Runs before `beforeWaiting` order-0 observers and Core Animation's
+    /// commit observer (order 2_000_000) so any view mutations triggered by
+    /// `updateProperties()` lay out and commit in the same frame.
+    private static let flushOrder: CFIndex = -1_000_000
+    private static var pending: [ObservationCycle] = []
+    private static var observerInstalled = false
+
     private var mounted = false
     private var dirty = true
     private var scheduled = false
@@ -45,8 +56,8 @@ public final class ObservationCycle {
         dirty = true
     }
 
-    /// Marks state dirty and schedules a coalesced update on the next main
-    /// run-loop turn.
+    /// Marks state dirty and schedules a coalesced update before the next
+    /// Core Animation commit.
     public func setNeedsUpdate() {
         dirty = true
         onInvalidate()
@@ -106,8 +117,36 @@ public final class ObservationCycle {
     private func scheduleIfNeeded() {
         guard mounted, dirty, !scheduled else { return }
         scheduled = true
-        DispatchQueue.main.async { [weak self] in
-            self?.updateIfNeeded()
+        Self.installObserverIfNeeded()
+        let wasEmpty = Self.pending.isEmpty
+        Self.pending.append(self)
+        if wasEmpty {
+            CFRunLoopWakeUp(CFRunLoopGetMain())
+        }
+    }
+
+    private static func installObserverIfNeeded() {
+        guard !observerInstalled else { return }
+        observerInstalled = true
+        let observer = CFRunLoopObserverCreateWithHandler(
+            nil, CFRunLoopActivity.beforeWaiting.rawValue, true, flushOrder
+        ) { _, _ in
+            MainActor.assumeIsolated {
+                flushPending()
+            }
+        }
+        CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes)
+    }
+
+    /// Flushes all pending dirty cycles synchronously. Called automatically on
+    /// `.beforeWaiting` before AppKit layout/commit, and by `MacView.layoutSubtreeIfNeeded()`.
+    public static func flushPending() {
+        while !pending.isEmpty {
+            let batch = pending
+            pending.removeAll(keepingCapacity: true)
+            for cycle in batch {
+                cycle.updateIfNeeded()
+            }
         }
     }
 }

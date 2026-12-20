@@ -1,26 +1,23 @@
 shell |  | agents | 0,0,402,874
 home |  | ready | 0,0,402,874
-home.callout.notifications | Get notified | When an agent needs you | 16,249,370,125
- | Get notified |  | 58,263,276,21
- | When an agent needs you |  | 58,287,276,17
-home.callout.notifications.dismiss | Dismiss |  | 336,255,44,44
-home.callout.notifications.buy | Turn On |  | 30,316,342,44
-home.row.<desk-work> | desk-work, Idle, work | idle | 0,382,402,82
-Agents |  |  | 0,62,402,183
-home.accounts | Switch account | ada | 22,68,32,32
+home.callout.notifications | Get notified |  | 16,256,326,60
+home.callout.notifications.dismiss | Dismiss |  | 342,256,44,60
+home.row.<desk-work> | desk-work, Idle, work | idle | 0,324,402,82
  | Agents |  | 16,126,118,44
-home.subtitle | Nothing needs you | Nothing needs you | 16,166,370,17
-scopeBar |  |  | 16,245,370,36
- | All |  | 16,245,123,36
- | Needs you |  | 139,245,123,36
- | Working |  | 263,245,123,36
-home.scope.needsYou | Needs you |  | 16,245,370,36
+home.subtitle | Nothing needs you | Nothing needs you | 16,170,129,20
+Agents |  |  | 0,62,402,190
+home.accounts | Switch account | ada | 22,68,32,32
+scopeBar |  |  | 16,252,370,36
+ | All |  | 16,252,123,36
+ | Needs you |  | 139,252,123,36
+ | Working |  | 263,252,123,36
+home.scope.needsYou | Needs you |  | 16,252,370,36
 Toolbar | Toolbar |  | 0,0,402,874
  | Agents |  | 111,795,94,54
  | Devices |  | 197,795,94,54
  | Agents |  | 111,795,94,54
  | Devices |  | 197,795,94,54
-home.newAgent | New Agent |  | 330,721,56,56
+home.newAgent | New Agent |  | 319,791,62,62
 Toolbar | Toolbar |  | 0,0,402,874
 report.screen |  | failed | 0,0,402,874
 Report a Problem |  |  | 0,62,402,54

@@ -77,13 +77,14 @@ final class NewAgentFieldView: MacView {
 
 /// The text view a ``NewAgentFieldView`` is made of.
 @MainActor
-final class NewAgentTextView: MessageTextView {
+final class NewAgentTextView: MessageTextView, SurfaceActiveAware {
     private let pages: Parts<Pages>
     private let desk: DeskDoing
     private var profile: ByteKey
     private var field: CoreField!
     private var mountedTarget: KeysTarget?
     private weak var mountedKeys: FocusFollower<KeysTarget>?
+    private var isSurfaceActive = true
 
     private var page: NewAgentView? { pages.newAgent }
 
@@ -138,9 +139,20 @@ final class NewAgentTextView: MessageTextView {
         }
     }
 
+    func setSurfaceActive(_ active: Bool) {
+        guard isSurfaceActive != active else { return }
+        isSurfaceActive = active
+        isEditable = active
+        if active {
+            syncKeysMount()
+        } else {
+            unmountKeys()
+        }
+    }
+
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        if window != nil {
+        if window != nil && isSurfaceActive {
             syncKeysMount()
         } else {
             unmountKeys()
@@ -174,7 +186,7 @@ final class NewAgentTextView: MessageTextView {
     }
 
     private func syncKeysMount() {
-        guard window != nil else {
+        guard window != nil, isSurfaceActive else {
             unmountKeys()
             return
         }

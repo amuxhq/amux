@@ -22,7 +22,7 @@ final class PreviewPaneView: MacView, NSTextFieldDelegate {
     private weak var registeredKeys: FocusFollower<KeysTarget>?
     private var registeredAddressTarget: KeysTarget?
 
-    private let rootStack = MacFillVStackView(spacing: 0)
+    private let rootStack = MacVStackView(spacing: 0, alignment: .width)
     private let barView = MacView()
     private let backButton: MacBarButton
     private let forwardButton: MacBarButton

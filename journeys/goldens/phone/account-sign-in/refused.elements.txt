@@ -1,11 +1,11 @@
 shell |  | you | 0,0,402,874
 home |  | signed-out | 0,0,402,874
- | Nothing found yet |  | 30,353,342,21
- | On your computer, open amux and choose Show QR Code, then scan it with this phone’s camera. That works on networks that keep devices apart. |  | 30,386,342,59
- | No amux there yet? |  | 30,456,135,20
- | Have an amux account? |  | 16,514,316,20
-Agents |  |  | 0,62,402,106
- | Agents |  | 16,118,118,44
+ | Nothing found yet |  | 30,359,342,21
+ | On your computer, open amux and choose Show QR Code, then scan it with this phone’s camera. That works on networks that keep devices apart. |  | 30,392,342,59
+ | No amux there yet? |  | 30,462,135,20
+ | Have an amux account? |  | 16,520,316,20
+ | Agents |  | 16,126,118,44
+Agents |  |  | 0,62,402,112
 Toolbar | Toolbar |  | 0,0,402,874
  | Agents |  | 111,795,94,54
  | Devices |  | 197,795,94,54

@@ -33,7 +33,43 @@ public final class AskCardUIView: AmuxView {
     /// focus or caret position when core echoes an updated `AsksView`.
     private var textFields: [FieldId: SyncedTextField] = [:]
     private var textViews: [FieldId: SyncedTextView] = [:]
+    private var formProblemLabels: [String: AmuxLabel] = [:]
+    private var questionOptionRows: [(button: AmuxButton, row: OptionRowView)] = []
     private var lastCardKey: String?
+    private var lastScrollStructure: ScrollStructure?
+
+    private struct ScrollStructure: Equatable {
+        let chat: ChatId
+        let cardKey: String
+        let cardState: CardState
+        let cardBody: AskBody
+        let mode: AskMode
+        let wholeDiff: Bool
+        let hasNote: Bool
+        let hasNoteField: Bool
+        let noteRequired: Bool?
+        let hasReply: Bool
+        let replyOffer: AmuxAppCore.Offer
+        let backOffer: AmuxAppCore.Offer
+        let othersOutcomes: [ChoiceOutcome]
+        let othersOffers: [AmuxAppCore.Offer]
+        let switchOn: Bool?
+        let switchWith: ChoiceOutcome?
+        let switchTurn: AmuxAppCore.Offer?
+        let mainOutcome: ChoiceOutcome?
+        let linkOnlyOn: String?
+        let questionStep: UInt32?
+        let questionReviewing: Bool?
+        let questionReviewOffer: AmuxAppCore.Offer?
+        let questionStepChips: [String]
+        let questionReviewEntries: [String]
+        let questionHasOther: Bool?
+        let questionSomethingElse: AmuxAppCore.Offer?
+        let questionHasNote: Bool?
+        let questionAddNote: AmuxAppCore.Offer?
+        let questionPreview: Int?
+        let formNonTextSignature: [String]
+    }
 
     private var card: AskCard { asks.card }
 
@@ -132,8 +168,11 @@ public final class AskCardUIView: AmuxView {
         self.maxHeight = maxHeight
         if keyChanged {
             wholeDiff = false
+            lastScrollStructure = nil
             textFields.removeAll()
             textViews.removeAll()
+            formProblemLabels.removeAll()
+            questionOptionRows.removeAll()
         }
         if dataChanged || keyChanged {
             rebuild()
@@ -144,6 +183,7 @@ public final class AskCardUIView: AmuxView {
 
     public override func applyAppearance() {
         super.applyAppearance()
+        lastScrollStructure = nil
         rebuild()
     }
 
@@ -237,9 +277,78 @@ public final class AskCardUIView: AmuxView {
         card.choices.firstIndex { $0.outcome == outcome } ?? 0
     }
 
-    /// The card is rebuilt whole; a field being typed into keeps the keyboard.
+    private func currentScrollStructure() -> ScrollStructure {
+        let qOffers: QuestionOffers?
+        let qPreview: Int?
+        var stepChipsSig: [String] = []
+        var reviewEntriesSig: [String] = []
+        if case .question(let questions) = card.body, let offers = asks.questions {
+            let step = Int(offers.step)
+            stepChipsSig = offers.each.enumerated().map { idx, item in
+                let state = (!offers.reviewing && idx == step) ? "current" : stepState(offers, index: idx)
+                return "\(idx):\(state):\(item.go)"
+            }
+            if offers.reviewing {
+                reviewEntriesSig = zip(questions, offers.each).map { question, item in
+                    "\(summaryWords(item.summary, question: question, item: item))|\(item.note?.words.text ?? "")|\(item.go)"
+                }
+                qOffers = nil
+                qPreview = nil
+            } else if questions.indices.contains(step), offers.each.indices.contains(step) {
+                qOffers = offers.each[step]
+                qPreview = previewed(questions[step], offers: offers.each[step])
+            } else {
+                qOffers = nil
+                qPreview = nil
+            }
+        } else {
+            qOffers = nil
+            qPreview = nil
+        }
+        let formSig: [String] = asks.form.enumerated().map { index, f in
+            switch f.entry {
+            case .text: return "text:\(index)"
+            case .toggle(let on, _): return "toggle:\(index):\(on)"
+            case .oneOf(let opts, _): return "oneOf:\(index):\(opts.map(\.picked))"
+            case .anyOf(let opts): return "anyOf:\(index):\(opts.map(\.picked))"
+            }
+        }
+        return ScrollStructure(
+            chat: chat,
+            cardKey: card.key,
+            cardState: card.state,
+            cardBody: card.body,
+            mode: asks.mode,
+            wholeDiff: wholeDiff,
+            hasNote: asks.note != nil,
+            hasNoteField: asks.note?.field != nil,
+            noteRequired: asks.note?.required,
+            hasReply: asks.replying != nil,
+            replyOffer: asks.reply,
+            backOffer: asks.back,
+            othersOutcomes: asks.others.map(\.outcome),
+            othersOffers: asks.others.map(\.press),
+            switchOn: asks.switch?.on,
+            switchWith: asks.switch?.with,
+            switchTurn: asks.switch?.turn,
+            mainOutcome: asks.main?.outcome,
+            linkOnlyOn: asks.link?.onlyOn,
+            questionStep: asks.questions?.step,
+            questionReviewing: asks.questions?.reviewing,
+            questionReviewOffer: asks.questions?.review,
+            questionStepChips: stepChipsSig,
+            questionReviewEntries: reviewEntriesSig,
+            questionHasOther: qOffers.map { $0.other != nil },
+            questionSomethingElse: qOffers?.somethingElse,
+            questionHasNote: qOffers.map { $0.note != nil },
+            questionAddNote: qOffers?.addNote,
+            questionPreview: qPreview,
+            formNonTextSignature: formSig
+        )
+    }
+
     private func rebuild() {
-        keepingFocus(rebuildContent)
+        rebuildContent()
     }
 
     private func rebuildContent() {
@@ -248,6 +357,7 @@ public final class AskCardUIView: AmuxView {
         setAmuxReport("ask", label: ChatWords.headline(card), value: stateName)
 
         if case .sending = card.state {
+            lastScrollStructure = nil
             sendingRow.isHidden = false
             mainStack.isHidden = true
             sendingLabel.text = String(localized: "Sending your answer · \(ChatWords.headline(card))")
@@ -269,13 +379,16 @@ public final class AskCardUIView: AmuxView {
             clearChildren(of: stateHolder)
         }
 
-        for subview in scrollContentStack.arrangedSubviews {
-            scrollContentStack.removeArrangedSubview(subview)
-            subview.removeFromSuperview()
-        }
         clearChildren(of: footerHolder)
 
         guard showsBody else {
+            lastScrollStructure = nil
+            for subview in scrollContentStack.arrangedSubviews {
+                scrollContentStack.removeArrangedSubview(subview)
+                subview.removeFromSuperview()
+            }
+            formProblemLabels.removeAll()
+            questionOptionRows.removeAll()
             scrollView.isHidden = true
             scrollView.superview?.isHidden = true
             footerHolder.isHidden = true
@@ -286,17 +399,34 @@ public final class AskCardUIView: AmuxView {
         scrollView.isHidden = false
         scrollView.superview?.isHidden = false
 
+        let structure = currentScrollStructure()
+        let structureChanged = structure != lastScrollStructure
+
+        if structureChanged {
+            lastScrollStructure = structure
+            formProblemLabels.removeAll()
+            questionOptionRows.removeAll()
+            for subview in scrollContentStack.arrangedSubviews {
+                scrollContentStack.removeArrangedSubview(subview)
+                subview.removeFromSuperview()
+            }
+            if case .question(let asked) = card.body, let questions = asks.questions {
+                buildQuestionContent(questions: asked, offers: questions)
+            } else {
+                buildStandardContent()
+            }
+        } else {
+            syncLiveInputsInPlace()
+        }
+
         if case .question(let asked) = card.body, let questions = asks.questions {
-            buildQuestionContent(questions: asked, offers: questions)
-            let footer = buildQuestionFooter(questions: asked, offers: questions)
-            if let footer {
+            if let footer = buildQuestionFooter(questions: asked, offers: questions) {
                 footerHolder.isHidden = false
                 replaceChildren(of: footerHolder, with: footer)
             } else {
                 footerHolder.isHidden = true
             }
         } else {
-            buildStandardContent()
             if let footer = buildStandardFooter() {
                 footerHolder.isHidden = false
                 replaceChildren(of: footerHolder, with: footer)
@@ -309,6 +439,50 @@ public final class AskCardUIView: AmuxView {
         scrollView.superview?.isHidden = scrollContentStack.arrangedSubviews.isEmpty
         updateScrollHeight(forWidth: bounds.width)
         setNeedsLayout()
+    }
+
+    private func syncLiveInputsInPlace() {
+        if let note = asks.note, let given = note.field {
+            textViews[field(.note)]?.sync(given: given)
+        }
+        if let reply = asks.replying {
+            textViews[field(.reply)]?.sync(given: reply.field)
+        }
+        if case .form(_, _, let asked) = card.body {
+            for (index, pair) in zip(asked, asks.form).enumerated() {
+                let (askedField, view) = pair
+                if case .text(let given) = view.entry {
+                    textFields[field(.form(UInt32(index)))]?.sync(given: given)
+                }
+                if let errLabel = formProblemLabels[askedField.name] {
+                    if let problem = view.problem, problem != .required {
+                        errLabel.text = ChatWords.fieldProblem(problem)
+                        errLabel.isHidden = false
+                    } else {
+                        errLabel.isHidden = true
+                    }
+                }
+            }
+        }
+        if case .question(let questions) = card.body, let offers = asks.questions, !offers.reviewing {
+            let step = Int(offers.step)
+            if questions.indices.contains(step), offers.each.indices.contains(step) {
+                let item = offers.each[step]
+                if let given = item.other {
+                    textFields[field(.other(UInt32(step)))]?.sync(given: given)
+                }
+                if let given = item.note {
+                    textViews[field(.questionNote(UInt32(step)))]?.sync(given: given)
+                }
+                for (pair, pick) in zip(questionOptionRows, item.options) {
+                    pair.row.setSelected(pick.picked)
+                    pair.button.isEnabled = pick.pick.ready != nil
+                    pair.button.accessibilityValue = pick.picked ? "selected" : nil
+                    let pickOffer = pick.pick
+                    pair.button.onTap = { [weak self] in self?.phone.press(pickOffer) }
+                }
+            }
+        }
     }
 
     private func replaceChildren(of container: UIView, with child: UIView) {
@@ -746,13 +920,17 @@ public final class AskCardUIView: AmuxView {
             stack.addArrangedSubview(tf)
         }
 
+        let errLabel = AmuxLabel("", role: .detail, ink: design.accent, lines: 0, design: design)
+        errLabel.isAccessibilityElement = true
+        errLabel.accessibilityIdentifier = "ask.field.\(field.name).problem"
         if let problem = view.problem, problem != .required {
-            let errLabel = AmuxLabel(
-                ChatWords.fieldProblem(problem), role: .detail, ink: design.accent, lines: 0, design: design)
-            errLabel.isAccessibilityElement = true
-            errLabel.accessibilityIdentifier = "ask.field.\(field.name).problem"
-            stack.addArrangedSubview(errLabel)
+            errLabel.text = ChatWords.fieldProblem(problem)
+            errLabel.isHidden = false
+        } else {
+            errLabel.isHidden = true
         }
+        formProblemLabels[field.name] = errLabel
+        stack.addArrangedSubview(errLabel)
         return stack
     }
 
@@ -1200,6 +1378,7 @@ public final class AskCardUIView: AmuxView {
             btn.accessibilityValue = pick.picked ? "selected" : nil
             let pickOffer = pick.pick
             btn.onTap = { [weak self] in self?.phone.press(pickOffer) }
+            questionOptionRows.append((btn, row))
             optionsStack.addArrangedSubview(btn)
         }
 
@@ -1527,7 +1706,8 @@ private final class ChoiceRowView: AmuxView {
 private final class OptionRowView: AmuxView {
     private let box = UIView()
     private let checkBox = UIView()
-    private let selected: Bool
+    private let checkIcon: AmuxIconView
+    private var selected: Bool
     private let multi: Bool
 
     init(
@@ -1541,6 +1721,7 @@ private final class OptionRowView: AmuxView {
     ) {
         self.selected = selected
         self.multi = multi
+        self.checkIcon = AmuxIconView(.check, size: 13, tint: design.raised.uiColor)
         super.init(design: design)
         translatesAutoresizingMaskIntoConstraints = false
 
@@ -1555,16 +1736,9 @@ private final class OptionRowView: AmuxView {
         checkBox.constrainSize(width: 18, height: 18)
         checkBox.layer.cornerRadius = multi ? 5 : 9
         checkBox.layer.cornerCurve = .continuous
-        if selected {
-            checkBox.backgroundColor = design.ink.uiColor
-            checkBox.layer.borderWidth = 0
-            let check = AmuxIconView(.check, size: 13, tint: design.raised.uiColor)
-            checkBox.addSubview(check)
-            check.center(in: checkBox)
-        } else {
-            checkBox.backgroundColor = .clear
-            checkBox.layer.borderWidth = 1.5
-        }
+        checkBox.addSubview(checkIcon)
+        checkIcon.center(in: checkBox)
+        applySelectionState()
 
         let titleLbl = UILabel()
         titleLbl.translatesAutoresizingMaskIntoConstraints = false
@@ -1615,6 +1789,24 @@ private final class OptionRowView: AmuxView {
         box.addPinnedSubview(row)
         addPinnedSubview(box)
         applyAppearance()
+    }
+
+    func setSelected(_ next: Bool) {
+        guard selected != next else { return }
+        selected = next
+        applySelectionState()
+        applyAppearance()
+    }
+
+    private func applySelectionState() {
+        checkIcon.isHidden = !selected
+        if selected {
+            checkBox.backgroundColor = design.ink.uiColor
+            checkBox.layer.borderWidth = 0
+        } else {
+            checkBox.backgroundColor = .clear
+            checkBox.layer.borderWidth = 1.5
+        }
     }
 
     override func applyAppearance() {

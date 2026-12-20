@@ -1,9 +1,9 @@
 shell |  | hosts | 0,0,402,874
 hosts |  | 1 offline | 0,0,402,874
-hosts.row.<desk> | desk, macOS · Offline · sign in to reach it | signed-out | 16,122,370,68
-Devices |  |  | 0,62,402,54
- | Devices |  | 168,66,65,22
- | 1 offline |  | 179,88,45,14
+hosts.row.<desk> | desk, macOS · Offline · sign in to reach it | signed-out | 16,204,370,68
+ | Devices |  | 16,126,132,44
+hosts.subtitle | 1 offline | 1 offline | 16,170,52,20
+Devices |  |  | 0,62,402,136
 Toolbar | Toolbar |  | 0,0,402,874
  | Agents |  | 111,795,94,54
  | Devices |  | 197,795,94,54

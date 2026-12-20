@@ -84,7 +84,12 @@ public final class ProviderMarkUIView: AmuxView {
 
         override func draw(_ rect: CGRect) {
             guard !provider.isEmpty, let cg = UIGraphicsGetCurrentContext() else { return }
-            ProviderMarks.draw(provider, in: cg, side: bounds.width, ink: resolvedInk)
+            let side = min(bounds.width, bounds.height)
+            guard side > 0 else { return }
+            cg.saveGState()
+            cg.translateBy(x: (bounds.width - side) / 2, y: (bounds.height - side) / 2)
+            ProviderMarks.draw(provider, in: cg, side: side, ink: resolvedInk)
+            cg.restoreGState()
         }
     }
 

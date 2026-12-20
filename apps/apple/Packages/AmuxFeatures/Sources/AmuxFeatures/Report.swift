@@ -163,9 +163,19 @@ final class ReportScreen: AmuxView {
     private var loadedPictureSource: UInt64?
     private var noteRev: UInt64?
     private var copiedReference = false
+    private var markRowOrder: [UInt32] = []
     private var markRowViews: [UInt32: ReportMarkNoteRowView] = [:]
+    private var markRuleViews: [UInt32: UIView] = [:]
     private var frameAspectConstraint: NSLayoutConstraint?
-    private var keyboardOverlap: CGFloat = 0
+
+    private struct NavBarKey: Equatable {
+        let isSent: Bool
+        let sending: Bool
+        let isNotSent: Bool
+        let close: AmuxAppCore.Offer
+        let send: AmuxAppCore.Offer
+    }
+    private var lastNavBarKey: NavBarKey?
 
     private weak var presentedQuestionAlert: UIAlertController?
     private var presentedQuestion: ThrowAwayQuestion?
@@ -238,19 +248,6 @@ final class ReportScreen: AmuxView {
 
         setupForm()
         setupSentView()
-
-        NotificationCenter.default.addObserver(
-            self,
-            selector: #selector(handleKeyboardNotification(_:)),
-            name: UIResponder.keyboardWillChangeFrameNotification,
-            object: nil
-        )
-        NotificationCenter.default.addObserver(
-            self,
-            selector: #selector(handleKeyboardNotification(_:)),
-            name: UIResponder.keyboardWillHideNotification,
-            object: nil
-        )
     }
 
     private func setupForm() {
@@ -262,7 +259,7 @@ final class ReportScreen: AmuxView {
             scrollView.topAnchor.constraint(equalTo: navBar.bottomAnchor),
             scrollView.leadingAnchor.constraint(equalTo: leadingAnchor),
             scrollView.trailingAnchor.constraint(equalTo: trailingAnchor),
-            scrollView.bottomAnchor.constraint(equalTo: bottomAnchor),
+            scrollView.bottomAnchor.constraint(equalTo: keyboardLayoutGuide.topAnchor),
         ])
 
         frameContainer.translatesAutoresizingMaskIntoConstraints = false
@@ -336,7 +333,14 @@ final class ReportScreen: AmuxView {
             loadedPictureSource = nil
             noteRev = nil
             copiedReference = false
+            lastNavBarKey = nil
+            markRowOrder.removeAll()
+            for subview in marksStack.arrangedSubviews {
+                marksStack.removeArrangedSubview(subview)
+                subview.removeFromSuperview()
+            }
             markRowViews.removeAll()
+            markRuleViews.removeAll()
             endEditing(true)
             return
         }
@@ -399,7 +403,7 @@ final class ReportScreen: AmuxView {
         frameView.update(extent: extent, scale: scale, marks: open.marks)
         frameView.isUserInteractionEnabled = !locked
 
-        marksStack.keepingFocus { updateMarks(open.marks, locked: locked) }
+        updateMarks(open.marks, locked: locked)
 
         if case .notSent(let why) = open.standing {
             let reason = PhoneNoticeWords.notTaken(why)
@@ -425,6 +429,12 @@ final class ReportScreen: AmuxView {
         let isSent: Bool = if case .sent = open.standing { true } else { false }
         let sending = open.standing == .sending
         let isNotSent: Bool = if case .notSent = open.standing { true } else { false }
+        let key = NavBarKey(
+            isSent: isSent, sending: sending, isNotSent: isNotSent,
+            close: open.close, send: open.send
+        )
+        guard key != lastNavBarKey else { return }
+        lastNavBarKey = key
 
         let closeTitle = isSent ? String(localized: "Close") : String(localized: "Cancel")
         navItem.leftBarButtonItem = makeNavIconButton(
@@ -482,35 +492,59 @@ final class ReportScreen: AmuxView {
         marksSurface.isHidden = marks.isEmpty
         marksSurface.isUserInteractionEnabled = !locked
 
-        let liveIds = Set(marks.map(\.id))
-        for id in Array(markRowViews.keys) where !liveIds.contains(id) {
-            markRowViews.removeValue(forKey: id)
-        }
-        for subview in marksStack.arrangedSubviews {
-            marksStack.removeArrangedSubview(subview)
-            subview.removeFromSuperview()
-        }
-        for (index, mark) in marks.enumerated() {
-            if index > 0 {
-                let ruleWrap = UIView()
-                ruleWrap.translatesAutoresizingMaskIntoConstraints = false
-                let hairline = HairlineView(axis: .horizontal, design: design)
-                ruleWrap.addSubview(hairline)
-                NSLayoutConstraint.activate([
-                    hairline.leadingAnchor.constraint(equalTo: ruleWrap.leadingAnchor, constant: 45),
-                    hairline.trailingAnchor.constraint(equalTo: ruleWrap.trailingAnchor),
-                    hairline.topAnchor.constraint(equalTo: ruleWrap.topAnchor),
-                    hairline.bottomAnchor.constraint(equalTo: ruleWrap.bottomAnchor),
-                ])
-                marksStack.addArrangedSubview(ruleWrap)
+        let nextIds = marks.map(\.id)
+        if nextIds != markRowOrder {
+            let liveIds = Set(nextIds)
+            for id in Array(markRowViews.keys) where !liveIds.contains(id) {
+                if let row = markRowViews.removeValue(forKey: id) {
+                    marksStack.removeArrangedSubview(row)
+                    row.removeFromSuperview()
+                }
+                if let rule = markRuleViews.removeValue(forKey: id) {
+                    marksStack.removeArrangedSubview(rule)
+                    rule.removeFromSuperview()
+                }
             }
-            let rowView = markRowViews[mark.id] ?? {
-                let created = ReportMarkNoteRowView(phone: phone, design: design)
-                markRowViews[mark.id] = created
-                return created
-            }()
-            rowView.update(at: index, mark: mark, locked: locked)
-            marksStack.addArrangedSubview(rowView)
+            var targetIndex = 0
+            for (index, mark) in marks.enumerated() {
+                if index > 0 {
+                    let rule = markRuleViews[mark.id] ?? {
+                        let ruleWrap = UIView()
+                        ruleWrap.translatesAutoresizingMaskIntoConstraints = false
+                        let hairline = HairlineView(axis: .horizontal, design: design)
+                        ruleWrap.addSubview(hairline)
+                        NSLayoutConstraint.activate([
+                            hairline.leadingAnchor.constraint(equalTo: ruleWrap.leadingAnchor, constant: 45),
+                            hairline.trailingAnchor.constraint(equalTo: ruleWrap.trailingAnchor),
+                            hairline.topAnchor.constraint(equalTo: ruleWrap.topAnchor),
+                            hairline.bottomAnchor.constraint(equalTo: ruleWrap.bottomAnchor),
+                        ])
+                        markRuleViews[mark.id] = ruleWrap
+                        return ruleWrap
+                    }()
+                    if marksStack.arrangedSubviews.count <= targetIndex || marksStack.arrangedSubviews[targetIndex] !== rule {
+                        marksStack.insertArrangedSubview(rule, at: targetIndex)
+                    }
+                    targetIndex += 1
+                } else if let staleRule = markRuleViews.removeValue(forKey: mark.id) {
+                    marksStack.removeArrangedSubview(staleRule)
+                    staleRule.removeFromSuperview()
+                }
+                let rowView = markRowViews[mark.id] ?? {
+                    let created = ReportMarkNoteRowView(phone: phone, design: design)
+                    markRowViews[mark.id] = created
+                    return created
+                }()
+                if marksStack.arrangedSubviews.count <= targetIndex || marksStack.arrangedSubviews[targetIndex] !== rowView {
+                    marksStack.insertArrangedSubview(rowView, at: targetIndex)
+                }
+                targetIndex += 1
+            }
+            markRowOrder = nextIds
+        }
+
+        for (index, mark) in marks.enumerated() {
+            markRowViews[mark.id]?.update(at: index, mark: mark, locked: locked)
         }
     }
 
@@ -574,20 +608,6 @@ final class ReportScreen: AmuxView {
             top = next
         }
         return top
-    }
-
-    @objc private func handleKeyboardNotification(_ notification: Notification) {
-        guard let info = notification.userInfo else { return }
-        if notification.name == UIResponder.keyboardWillHideNotification {
-            keyboardOverlap = 0
-        } else if let endFrame = info[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect {
-            let local = convert(endFrame, from: nil)
-            keyboardOverlap = max(0, bounds.maxY - local.minY)
-        }
-        if scrollView.contentInset.bottom != keyboardOverlap {
-            scrollView.contentInset.bottom = keyboardOverlap
-            scrollView.verticalScrollIndicatorInsets.bottom = keyboardOverlap
-        }
     }
 
     private static func extent(of size: FrameSize) -> CGSize {

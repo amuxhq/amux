@@ -156,9 +156,8 @@ final class ReviewFeedView: UIScrollView, UIScrollViewDelegate, UIGestureRecogni
     /// Lines being opened in a file: the row that keeps its place, and the
     /// lines shown before, so the new ones can be lit.
     private var opening: (path: String, hold: String, before: Set<String>)?
-    private var fresh: Set<String> = []
-    private var freshSince = ContinuousClock.now
-    private var freshTask: Task<Void, Never>?
+    private var freshOverlays: [UIView] = []
+    private var settleDeadline: ContinuousClock.Instant?
 
     // Drawing a selection with a held finger.
     private var dragSection: Int?
@@ -214,7 +213,6 @@ final class ReviewFeedView: UIScrollView, UIScrollViewDelegate, UIGestureRecogni
 
     deinit {
         edgeScroll?.cancel()
-        freshTask?.cancel()
         resting?.cancel()
     }
 
@@ -266,8 +264,9 @@ final class ReviewFeedView: UIScrollView, UIScrollViewDelegate, UIGestureRecogni
         said = nil
         resting?.cancel()
         resting = nil
+        settleDeadline = nil
         opening = nil
-        fresh = []
+        clearFreshOverlays()
         endDrag()
         lineCache.clear()
         sticky.isHidden = true
@@ -531,12 +530,21 @@ final class ReviewFeedView: UIScrollView, UIScrollViewDelegate, UIGestureRecogni
     }
 
     private func settle() {
-        resting?.cancel()
+        let deadline = ContinuousClock.now + Self.rest
+        settleDeadline = deadline
+        guard resting == nil else { return }
         resting = Task { @MainActor [weak self] in
-            try? await Task.sleep(for: Self.rest)
-            guard let self, !Task.isCancelled else { return }
-            resting = nil
-            tellReading()
+            while let self, !Task.isCancelled, let target = self.settleDeadline {
+                let remaining = ContinuousClock.now.duration(to: target)
+                if remaining <= .zero {
+                    self.settleDeadline = nil
+                    self.resting = nil
+                    self.tellReading()
+                    return
+                }
+                try? await Task.sleep(for: remaining)
+            }
+            self?.resting = nil
         }
     }
 
@@ -575,7 +583,7 @@ final class ReviewFeedView: UIScrollView, UIScrollViewDelegate, UIGestureRecogni
         waitingJump = nil
         goneTo = jump.n
         self.jump(to: rowTop - CGFloat(jump.below) - (isHead ? 0 : painter.headHeight))
-        if !isHead { flash(run(from: row.key)) }
+        if !isHead { flash(run(from: row.key), in: section) }
         settle()
     }
 
@@ -735,7 +743,6 @@ final class ReviewFeedView: UIScrollView, UIScrollViewDelegate, UIGestureRecogni
         context.setFillColor(painter.ink.ground)
         context.fill(rect)
         let selected = selected
-        let freshness = freshness
         index.forEachVisibleItem(in: rect.minY, maxY: rect.maxY, width: max(bounds.width, 1)) { item, frame in
             guard case .row(let at, let local, let global, let row) = item else { return }
             let section = index.sections[at]
@@ -744,7 +751,7 @@ final class ReviewFeedView: UIScrollView, UIScrollViewDelegate, UIGestureRecogni
             case .line(let line):
                 painter.draw(
                     line, key: row.key, revision: section.revision, dropping: section.dropping(local), in: frame,
-                    picked: picked, fresh: fresh.contains(row.key) ? freshness : 0, context)
+                    picked: picked, fresh: 0, context)
             case .break(let gap): painter.draw(gap, face: face(gap, painter), in: frame, hovered: nil, context)
             case .file(let head):
                 painter.draw(face(head, scope: [], painter), in: frame, picked: picked, hovered: nil, context)
@@ -757,11 +764,6 @@ final class ReviewFeedView: UIScrollView, UIScrollViewDelegate, UIGestureRecogni
 
     // MARK: - Lines just opened
 
-    private var freshness: CGFloat {
-        guard !fresh.isEmpty else { return 0 }
-        return max(0, 1 - CGFloat(freshSince.duration(to: .now) / Self.freshFor))
-    }
-
     private static func lines(of section: ReviewSectionIndex.Section) -> Set<String> {
         Set(section.rows.compactMap { if case .line = $0.of { $0.key } else { nil } })
     }
@@ -772,22 +774,58 @@ final class ReviewFeedView: UIScrollView, UIScrollViewDelegate, UIGestureRecogni
         let new = Self.lines(of: section).subtracting(opening.before)
         guard !new.isEmpty else { return }
         self.opening = nil
-        flash(new)
+        flash(new, in: section)
     }
 
-    private func flash(_ keys: Set<String>) {
-        fresh = keys
-        freshSince = .now
-        freshTask?.cancel()
-        freshTask = Task { [weak self] in
-            while !Task.isCancelled, let self, self.freshness > 0 {
-                self.strips.redraw()
-                try? await Task.sleep(for: .milliseconds(33))
-            }
-            guard !Task.isCancelled else { return }
-            self?.fresh = []
-            self?.strips.redraw()
+    private func clearFreshOverlays() {
+        for view in freshOverlays {
+            view.layer.removeAllAnimations()
+            view.removeFromSuperview()
         }
+        freshOverlays.removeAll()
+    }
+
+    private func flash(_ keys: Set<String>, in section: ReviewSectionIndex.Section) {
+        clearFreshOverlays()
+        guard !keys.isEmpty else { return }
+        let width = max(bounds.width, 1)
+        var bands: [CGRect] = []
+        for (localIndex, row) in section.rows.enumerated() where keys.contains(row.key) {
+            let y = section.top + section.localTops[localIndex]
+            let h = section.localHeights[localIndex]
+            guard h > 0 else { continue }
+            let rect = CGRect(x: 0, y: y, width: width, height: h)
+            if let last = bands.last, abs(last.maxY - rect.minY) <= 0.5 {
+                bands[bands.count - 1] = last.union(rect)
+            } else {
+                bands.append(rect)
+            }
+        }
+        guard !bands.isEmpty else { return }
+        let dark = traitCollection.userInterfaceStyle == .dark
+        let tint = env.design.ink.uiColor.withAlphaComponent(dark ? 0.14 : 0.08)
+        let views = bands.map { rect -> UIView in
+            let overlay = UIView(frame: rect)
+            overlay.backgroundColor = tint
+            overlay.isUserInteractionEnabled = false
+            insertSubview(overlay, belowSubview: sticky)
+            return overlay
+        }
+        freshOverlays = views
+        let duration = Double(Self.freshFor.components.seconds)
+            + Double(Self.freshFor.components.attoseconds) / 1e18
+        UIView.animate(
+            withDuration: duration,
+            delay: 0,
+            options: [.curveLinear, .allowUserInteraction],
+            animations: {
+                for overlay in views { overlay.alpha = 0 }
+            },
+            completion: { [weak self] _ in
+                for overlay in views { overlay.removeFromSuperview() }
+                self?.freshOverlays.removeAll { candidate in views.contains { $0 === candidate } }
+            }
+        )
     }
 
     // MARK: - A file's head

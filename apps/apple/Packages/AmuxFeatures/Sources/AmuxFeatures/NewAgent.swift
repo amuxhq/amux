@@ -50,10 +50,37 @@ public final class NewAgentController: AmuxViewController,
     private let bottomAction: BottomActionView
     private let placeholder: PagePlaceholderView
 
+    private struct PlaceKey: Equatable {
+        let profile: ByteKey
+        let devices: [DeviceChoice]
+        let folder: ChosenFolder?
+        let chooseFolder: AmuxAppCore.Offer
+        let newWorkspace: Bool?
+        let deviceGone: Bool
+        let folderNotChanged: WhyNot?
+    }
+
+    private struct AgentKey: Equatable {
+        let profile: ByteKey
+        let deviceName: String
+        let hasChosenDevice: Bool
+        let agents: [AgentChoice]
+        let gaveWay: String?
+    }
+
+    private struct FooterKey: Equatable {
+        let deviceName: String
+        let start: AmuxAppCore.Offer
+        let why: WhyNot?
+        let waiting: UInt32
+    }
+
     private var currentPage: NewAgentView?
     private var lastPage: NewAgentView?
+    private var lastPlaceKey: PlaceKey?
+    private var lastAgentKey: AgentKey?
+    private var lastFooterKey: FooterKey?
     private var nameRev: UInt64?
-    private var keyboardOverlap: CGFloat = 0
     private weak var pushedFolderPicker: CoreFolderPickerController?
     private weak var presentedFolderNav: UINavigationController?
 
@@ -108,7 +135,14 @@ public final class NewAgentController: AmuxViewController,
         scrollView.showsVerticalScrollIndicator = false
         scrollView.keyboardDismissMode = .interactive
         scrollView.alwaysBounceVertical = true
-        view.addPinnedSubview(scrollView)
+        view.addSubview(scrollView)
+        setContentScrollView(scrollView, for: [.top, .bottom])
+        NSLayoutConstraint.activate([
+            scrollView.topAnchor.constraint(equalTo: view.topAnchor),
+            scrollView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            scrollView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            scrollView.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor),
+        ])
 
         setupMessageSection()
         setupNameSection()
@@ -140,19 +174,6 @@ public final class NewAgentController: AmuxViewController,
         view.addPinnedSubview(placeholder)
         view.isAccessibilityElement = false
 
-        NotificationCenter.default.addObserver(
-            self,
-            selector: #selector(handleKeyboardNotification(_:)),
-            name: UIResponder.keyboardWillChangeFrameNotification,
-            object: nil
-        )
-        NotificationCenter.default.addObserver(
-            self,
-            selector: #selector(handleKeyboardNotification(_:)),
-            name: UIResponder.keyboardWillHideNotification,
-            object: nil
-        )
-
         setNeedsUpdateProperties()
     }
 
@@ -166,6 +187,9 @@ public final class NewAgentController: AmuxViewController,
         nameField.font = design.uiFont(.mono, traits: traitCollection)
         nameField.textColor = design.inkMuted.uiColor
         nameField.tintColor = design.accent.uiColor
+        lastPlaceKey = nil
+        lastAgentKey = nil
+        lastFooterKey = nil
         if let lastPage, isViewLoaded {
             renderStaticSections(lastPage)
         }
@@ -329,9 +353,41 @@ public final class NewAgentController: AmuxViewController,
     }
 
     private func renderStaticSections(_ page: NewAgentView) {
-        renderPlaceSection(page)
-        renderAgentSection(page)
-        renderFooter(page)
+        let deviceName = machineName(for: page)
+        let placeKey = PlaceKey(
+            profile: page.profile,
+            devices: page.devices,
+            folder: page.folder,
+            chooseFolder: page.chooseFolder,
+            newWorkspace: page.newWorkspace,
+            deviceGone: page.deviceGone,
+            folderNotChanged: page.folderNotChanged
+        )
+        if placeKey != lastPlaceKey {
+            lastPlaceKey = placeKey
+            renderPlaceSection(page)
+        }
+        let agentKey = AgentKey(
+            profile: page.profile,
+            deviceName: deviceName,
+            hasChosenDevice: page.devices.contains(where: \.chosen),
+            agents: page.agents,
+            gaveWay: page.gaveWay
+        )
+        if agentKey != lastAgentKey {
+            lastAgentKey = agentKey
+            renderAgentSection(page)
+        }
+        let footerKey = FooterKey(
+            deviceName: deviceName,
+            start: page.start,
+            why: page.why,
+            waiting: page.waiting
+        )
+        if footerKey != lastFooterKey {
+            lastFooterKey = footerKey
+            renderFooter(page)
+        }
     }
 
     private func machineName(for page: NewAgentView) -> String {
@@ -913,26 +969,10 @@ public final class NewAgentController: AmuxViewController,
         return true
     }
 
-    @objc private func handleKeyboardNotification(_ notification: Notification) {
-        guard let info = notification.userInfo else { return }
-        if notification.name == UIResponder.keyboardWillHideNotification {
-            keyboardOverlap = 0
-        } else if let endFrame = info[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect {
-            let local = view.convert(endFrame, from: nil)
-            let overlap = max(0, view.bounds.maxY - local.minY - view.safeAreaInsets.bottom)
-            keyboardOverlap = overlap
-        }
-        updateScrollInsets()
-        if messageTextView.isFirstResponder {
-            scrollSectionIntoView(messageSection)
-        } else if nameField.isFirstResponder {
-            scrollSectionIntoView(nameSection)
-        }
-    }
-
     private func updateScrollInsets() {
         let footHeight = bottomAction.isHidden ? 0 : bottomAction.bounds.height
-        let bottom = max(footHeight, keyboardOverlap)
+        let keyboardCovered = max(0, view.bounds.maxY - view.safeAreaInsets.bottom - scrollView.frame.maxY)
+        let bottom = max(0, footHeight - keyboardCovered)
         if scrollView.contentInset.bottom != bottom {
             scrollView.contentInset.bottom = bottom
             scrollView.verticalScrollIndicatorInsets.bottom = bottom
@@ -1149,12 +1189,40 @@ private final class CoreFileAttachment: NSTextAttachment, FilePiece {
 public final class CoreFolderPickerController: AmuxViewController {
     private static let tileSize: CGFloat = 30
 
+    private enum PickerItem: Hashable {
+        case problem(FilesProblem)
+        case retry(AmuxAppCore.Offer)
+        case heading(id: String, title: String)
+        case folderRow(group: Int, index: Int, row: PlaceRow, browsed: Bool, showRule: Bool)
+        case loading
+        case missing(String)
+        case emptyNote(String)
+        case browse(AmuxAppCore.Offer, topInset: CGFloat)
+    }
+
     private let mirror: PhoneMirror
     private let phone: PhoneDoing
     private var device: String
 
-    private let scrollView = UIScrollView()
-    private let listStack = VStackView(spacing: 0)
+    private lazy var collectionView: UICollectionView = {
+        let layout = UICollectionViewCompositionalLayout { _, _ in
+            let itemSize = NSCollectionLayoutSize(
+                widthDimension: .fractionalWidth(1.0),
+                heightDimension: .estimated(52)
+            )
+            let item = NSCollectionLayoutItem(layoutSize: itemSize)
+            let group = NSCollectionLayoutGroup.vertical(layoutSize: itemSize, subitems: [item])
+            return NSCollectionLayoutSection(group: group)
+        }
+        let cv = UICollectionView(frame: .zero, collectionViewLayout: layout)
+        cv.translatesAutoresizingMaskIntoConstraints = false
+        cv.backgroundColor = .clear
+        cv.showsVerticalScrollIndicator = false
+        cv.keyboardDismissMode = .interactive
+        cv.alwaysBounceVertical = true
+        return cv
+    }()
+    private var dataSource: UICollectionViewDiffableDataSource<Int, PickerItem>!
     private let bottomStack = VStackView(spacing: Space.s)
     private let useButtonHost = VStackView(spacing: 0)
     private let searchBar: SearchBarView
@@ -1199,20 +1267,16 @@ public final class CoreFolderPickerController: AmuxViewController {
         let ground = GroundView(design: design)
         view.addPinnedSubview(ground)
 
-        scrollView.translatesAutoresizingMaskIntoConstraints = false
-        scrollView.showsVerticalScrollIndicator = false
-        scrollView.keyboardDismissMode = .interactive
-        scrollView.alwaysBounceVertical = true
-        view.addPinnedSubview(scrollView)
-
-        scrollView.addSubview(listStack)
-        NSLayoutConstraint.activate([
-            listStack.topAnchor.constraint(equalTo: scrollView.contentLayoutGuide.topAnchor),
-            listStack.bottomAnchor.constraint(equalTo: scrollView.contentLayoutGuide.bottomAnchor, constant: -Space.m),
-            listStack.leadingAnchor.constraint(equalTo: scrollView.contentLayoutGuide.leadingAnchor),
-            listStack.trailingAnchor.constraint(equalTo: scrollView.contentLayoutGuide.trailingAnchor),
-            listStack.widthAnchor.constraint(equalTo: scrollView.frameLayoutGuide.widthAnchor),
-        ])
+        view.addPinnedSubview(collectionView)
+        setContentScrollView(collectionView, for: [.top, .bottom])
+        let hostReg = UICollectionView.CellRegistration<FolderPickerHostCell, PickerItem> { [weak self] cell, _, item in
+            guard let self else { return }
+            cell.setContent(self.makeView(for: item))
+        }
+        dataSource = UICollectionViewDiffableDataSource<Int, PickerItem>(collectionView: collectionView) {
+            collectionView, indexPath, item in
+            collectionView.dequeueConfiguredReusableCell(using: hostReg, for: indexPath, item: item)
+        }
 
         searchBar.onTextChanged = { [weak self] text in
             guard let self else { return }
@@ -1253,9 +1317,9 @@ public final class CoreFolderPickerController: AmuxViewController {
     public override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         let inset = bottomStack.bounds.height + Space.s
-        if scrollView.contentInset.bottom != inset {
-            scrollView.contentInset.bottom = inset
-            scrollView.verticalScrollIndicatorInsets.bottom = inset
+        if collectionView.contentInset.bottom != inset {
+            collectionView.contentInset.bottom = inset
+            collectionView.verticalScrollIndicatorInsets.bottom = inset
         }
     }
 
@@ -1271,7 +1335,7 @@ public final class CoreFolderPickerController: AmuxViewController {
     public override func applyAppearance() {
         super.applyAppearance()
         if isViewLoaded, let lastFolders {
-            render(lastFolders)
+            render(lastFolders, reloadCells: true)
         }
     }
 
@@ -1309,7 +1373,7 @@ public final class CoreFolderPickerController: AmuxViewController {
         ))
     }
 
-    private func render(_ folders: FoldersView) {
+    private func render(_ folders: FoldersView, reloadCells: Bool = false) {
         let walking = folders.inside != nil && !isTyped
         let title: String
         if walking, let inside = folders.inside {
@@ -1345,65 +1409,46 @@ public final class CoreFolderPickerController: AmuxViewController {
         view.accessibilityValue = reportValue
         view.setAmuxReport("new-agent.folder", value: reportValue)
 
-        // Rebuild listing
-        for subview in listStack.arrangedSubviews {
-            listStack.removeArrangedSubview(subview)
-            subview.removeFromSuperview()
-        }
+        // Rebuild listing via diffable collection view
+        var items: [PickerItem] = []
         let allEmpty = folders.groups.allSatisfy { $0.rows.isEmpty }
         if let problem = folders.problem {
-            listStack.addArrangedSubview(makeProblemNote(problem))
+            items.append(.problem(problem))
             if folders.askAgain.shown {
-                let retry = ActionButton(
-                    String(localized: "Try Again"),
-                    kind: .outline,
-                    fill: false,
-                    identifier: "new-agent.folder.retry",
-                    accessibilityLabel: String(localized: "Try Again"),
-                    design: design
-                ) { [weak self] in
-                    self?.phone.press(folders.askAgain)
-                }
-                listStack.addArrangedSubview(
-                    HStackView(
-                        spacing: 0,
-                        alignment: .leading,
-                        insets: UIEdgeInsets(top: Space.s, left: design.metrics.gutter, bottom: 0, right: design.metrics.gutter),
-                        arrangedSubviews: [retry, UIView()]
-                    )
-                )
+                items.append(.retry(folders.askAgain))
             }
         } else {
-            for group in folders.groups where !group.rows.isEmpty {
+            for (groupIndex, group) in folders.groups.enumerated() where !group.rows.isEmpty {
                 if let heading = groupHeading(group.of, inside: folders.inside) {
-                    listStack.addArrangedSubview(ListHeadingView(title: heading, design: design))
+                    items.append(.heading(id: "\(groupIndex):\(heading)", title: heading))
                 }
                 let browsed = group.of == .inside || FolderWords.isPath(searchText)
                 for (index, row) in group.rows.enumerated() {
-                    if index > 0 {
-                        listStack.addArrangedSubview(makeRowRule(leading: design.metrics.gutter + Self.tileSize + 14))
-                    }
-                    listStack.addArrangedSubview(
-                        FolderPickerRowView(row: row, browsed: browsed, phone: phone, design: design)
-                    )
+                    items.append(.folderRow(
+                        group: groupIndex, index: index, row: row, browsed: browsed, showRule: index > 0))
                 }
             }
             if folders.loading {
-                listStack.addArrangedSubview(makeLoadingRow())
+                items.append(.loading)
             } else if let missing = folders.missing {
-                let note = makeNote(FolderWords.missing(missing, on: device))
-                note.accessibilityIdentifier = "new-agent.folder.none"
-                listStack.addArrangedSubview(note)
+                items.append(.missing(missing))
             } else if allEmpty, isTyped || walking {
                 let text = walking || FolderWords.isPath(searchText) ? FolderWords.noFolders : FolderWords.unmatched
-                let note = makeNote(text)
-                note.accessibilityIdentifier = "new-agent.folder.none"
-                listStack.addArrangedSubview(note)
+                items.append(.emptyNote(text))
             }
         }
 
         if folders.browse.shown {
-            listStack.addArrangedSubview(makeBrowseRow(folders.browse, topInset: allEmpty ? 0 : 14))
+            items.append(.browse(folders.browse, topInset: allEmpty ? 0 : 14))
+        }
+
+        var snapshot = NSDiffableDataSourceSnapshot<Int, PickerItem>()
+        snapshot.appendSections([0])
+        snapshot.appendItems(items, toSection: 0)
+        if reloadCells {
+            dataSource.applySnapshotUsingReloadData(snapshot)
+        } else {
+            dataSource.apply(snapshot, animatingDifferences: false)
         }
 
         // Rebuild bottom Use button
@@ -1434,6 +1479,49 @@ public final class CoreFolderPickerController: AmuxViewController {
             )
         }
         view.setNeedsLayout()
+    }
+
+    private func makeView(for item: PickerItem) -> UIView {
+        switch item {
+        case .problem(let problem):
+            return makeProblemNote(problem)
+        case .retry(let offer):
+            let retry = ActionButton(
+                String(localized: "Try Again"),
+                kind: .outline,
+                fill: false,
+                identifier: "new-agent.folder.retry",
+                accessibilityLabel: String(localized: "Try Again"),
+                design: design
+            ) { [weak self] in
+                self?.phone.press(offer)
+            }
+            return HStackView(
+                spacing: 0,
+                alignment: .leading,
+                insets: UIEdgeInsets(top: Space.s, left: design.metrics.gutter, bottom: 0, right: design.metrics.gutter),
+                arrangedSubviews: [retry, UIView()]
+            )
+        case .heading(_, let title):
+            return ListHeadingView(title: title, design: design)
+        case .folderRow(_, _, let row, let browsed, let showRule):
+            let rowView = FolderPickerRowView(row: row, browsed: browsed, phone: phone, design: design)
+            guard showRule else { return rowView }
+            let rule = makeRowRule(leading: design.metrics.gutter + Self.tileSize + 14)
+            return VStackView(spacing: 0, arrangedSubviews: [rule, rowView])
+        case .loading:
+            return makeLoadingRow()
+        case .missing(let missing):
+            let note = makeNote(FolderWords.missing(missing, on: device))
+            note.accessibilityIdentifier = "new-agent.folder.none"
+            return note
+        case .emptyNote(let text):
+            let note = makeNote(text)
+            note.accessibilityIdentifier = "new-agent.folder.none"
+            return note
+        case .browse(let offer, let topInset):
+            return makeBrowseRow(offer, topInset: topInset)
+        }
     }
 
     private func groupHeading(_ of: FolderGroupOf, inside: FileCrumb?) -> String? {
@@ -1695,5 +1783,12 @@ private final class FolderPickerRowView: AmuxView, UIContextMenuInteractionDeleg
             }
             return UIMenu(children: actions)
         }
+    }
+}
+
+private final class FolderPickerHostCell: UICollectionViewCell {
+    func setContent(_ view: UIView) {
+        for subview in contentView.subviews { subview.removeFromSuperview() }
+        contentView.addPinnedSubview(view)
     }
 }

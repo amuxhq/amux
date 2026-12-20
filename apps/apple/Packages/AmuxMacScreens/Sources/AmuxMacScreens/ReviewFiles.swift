@@ -186,7 +186,7 @@ final class ReviewMapPaneView: MacView {
         fieldHolder.addPinnedSubview(findField, inset: 8)
 
         listView.setContentHuggingPriority(.defaultLow, for: .vertical)
-        let stack = MacFillVStackView(spacing: 0, arrangedSubviews: [fieldHolder, listView])
+        let stack = MacVStackView(spacing: 0, alignment: .width, arrangedSubviews: [fieldHolder, listView])
         addPinnedSubview(stack)
 
         setNeedsUpdateProperties()

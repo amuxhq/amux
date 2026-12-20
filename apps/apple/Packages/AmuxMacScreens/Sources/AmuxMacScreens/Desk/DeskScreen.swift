@@ -25,18 +25,18 @@ public final class DeskScreenView: MacView {
     /// hairlines between them.
     private let workspace = MacView()
     private let workspaceEdge = WorkspaceEdgeView()
-    private let sidebarSlot = MacSurfaceView(fill: Palette.nsSidebar, clipsToBounds: true)
-    private let detailSlot = MacSurfaceView(fill: Palette.nsContent, clipsToBounds: true)
+    private let sidebarSlot = MacSurfaceDeck<Rail>(ground: Palette.nsSidebar)
+    private let detailSlot = MacSurfaceDeck<DetailSurface>(ground: Palette.nsContent)
     private let inspectorSlot = MacSurfaceView(fill: Palette.nsContent, clipsToBounds: true)
     private let sidebarEdge: MacColumnEdge
     private let inspectorEdge: MacColumnEdge
     private let goToFile: GoToFileOverlayView
+    private let agentQuestions: AgentQuestionsObserverView
 
-    private var sidebarRail: Rail?
-    private var sidebarView: NSView?
-    private var detailKey: DetailKey?
-    private var detailView: NSView?
+    private weak var lastChat: ChatMirror?
     private var toolsView: ToolsPartView?
+    private var lastTools: ToolsView?
+    private weak var lastToolsChat: ChatMirror?
 
     private var chrome: MacWindowChrome?
     private var fullScreen = false
@@ -47,11 +47,8 @@ public final class DeskScreenView: MacView {
     private var shape: Shape?
     private var animateNextLayout = false
 
-    private let questions = AlertSlot()
-    private let questionSheets = SheetSlot()
-
-    private enum DetailKey: Equatable {
-        case chat(ChatId)
+    private enum DetailSurface: Hashable {
+        case chat
         case newAgent
         case devices
         case usage
@@ -86,6 +83,7 @@ public final class DeskScreenView: MacView {
         self.titleRow = TitleRowView(mirror: mirror, desk: desk)
         self.rail = DeskRailView(mirror: mirror, desk: desk)
         self.goToFile = GoToFileOverlayView(mirror: mirror, desk: desk)
+        self.agentQuestions = AgentQuestionsObserverView(mirror: mirror, desk: desk)
         var layoutSelf: (() -> Void)?
         self.sidebarEdge = MacColumnEdge(
             range: Metrics.sidebarRange,
@@ -122,12 +120,8 @@ public final class DeskScreenView: MacView {
         workspace.addSubview(inspectorEdge)
         addSubview(goToFile)
         goToFile.translatesAutoresizingMaskIntoConstraints = true
+        addSubview(agentQuestions)
         applyAppearance()
-    }
-
-    isolated deinit {
-        questions.dismiss()
-        questionSheets.dismiss()
     }
 
     public override func applyAppearance() {
@@ -145,11 +139,8 @@ public final class DeskScreenView: MacView {
                 self.titleRow.fullScreen = now
                 self.needsLayout = true
             }
-            setNeedsUpdateProperties()
         } else {
             chrome = nil
-            questions.dismiss()
-            questionSheets.dismiss()
             // A link holds the view it calls: the slide ends where it was
             // going rather than keep this view alive.
             if slide != nil { endSlide() }
@@ -163,8 +154,10 @@ public final class DeskScreenView: MacView {
         let frame = mirror.frame
         let tools = frame.tools
         let inspecting = tools?.open == true
+        let currentChat = frame.rail == .agents ? mirror.chat : nil
         let next = Shape(
-            sidebar: frame.sidebar.on, inspecting: inspecting, wide: tools?.wide == true, chat: mirror.chat?.id)
+            sidebar: frame.sidebar.on, inspecting: inspecting, wide: tools?.wide == true, chat: currentChat?.id)
+        let shapeChanged = shape != next
         if let shape, shape.chat == next.chat, shape != next {
             // Another chat comes with its own tool window, open or shut, at
             // once: only opening or shutting it slides. The slide runs under
@@ -175,77 +168,76 @@ public final class DeskScreenView: MacView {
         shape = next
 
         placeSidebar(frame.rail)
-        placeDetail(frame.rail)
+        placeDetail(frame.rail, chat: currentChat)
         placeTools(tools)
-        askAgentQuestions()
-        needsLayout = true
+        if shapeChanged {
+            needsLayout = true
+        }
     }
 
     private func placeSidebar(_ rail: Rail) {
-        guard sidebarRail != rail || sidebarView == nil else { return }
-        sidebarRail = rail
-        sidebarView?.removeFromSuperview()
-        let view: NSView =
+        guard sidebarSlot.activeKey != rail else { return }
+        sidebarSlot.show(rail) {
             switch rail {
             case .agents: DeskSidebarView(mirror: mirror, desk: desk)
             case .devices: DevicesSidebarPartView(mirror: mirror, desk: desk)
             case .usage: UsageSidebarPartView(mirror: mirror, desk: desk)
             }
-        sidebarSlot.addPinnedSubview(view)
-        sidebarView = view
+        }
     }
 
-    private func placeDetail(_ rail: Rail) {
-        let key: DetailKey =
+    private func placeDetail(_ rail: Rail, chat: ChatMirror?) {
+        let surface: DetailSurface =
             switch rail {
-            case .agents: mirror.chat.map { .chat($0.id) } ?? .newAgent
+            case .agents: chat != nil ? .chat : .newAgent
             case .devices: .devices
             case .usage: .usage
             }
-        if key == detailKey, detailView != nil {
-            if case .chat = key, let chat = mirror.chat, let part = detailView as? ChatPartView {
+        switch surface {
+        case .chat:
+            guard let chat else { return }
+            let view = detailSlot.show(.chat) {
+                ChatPartView(chat: chat, mirror: mirror, desk: desk, feeds: feeds)
+            }
+            if let part = view as? ChatPartView, lastChat !== chat {
                 part.update(chat: chat, mirror: mirror)
             }
-            return
+            lastChat = chat
+        case .newAgent:
+            _ = detailSlot.show(.newAgent) { NewAgentPartView(mirror: mirror, desk: desk) }
+        case .devices:
+            _ = detailSlot.show(.devices) { DevicesPartView(mirror: mirror, desk: desk) }
+        case .usage:
+            _ = detailSlot.show(.usage) { UsagePartView(mirror: mirror, desk: desk) }
         }
-        // A chat stays mounted from one to the next: its feeds are kept by
-        // `feeds`, and the part shows whichever is open.
-        if case .chat = key, case .chat? = detailKey, let chat = mirror.chat, let part = detailView as? ChatPartView {
-            detailKey = key
-            part.update(chat: chat, mirror: mirror)
-            return
-        }
-        detailKey = key
-        detailView?.removeFromSuperview()
-        let view: NSView
-        switch key {
-        case .chat:
-            guard let chat = mirror.chat else { return }
-            view = ChatPartView(chat: chat, mirror: mirror, desk: desk, feeds: feeds)
-        case .newAgent: view = NewAgentPartView(mirror: mirror, desk: desk)
-        case .devices: view = DevicesPartView(mirror: mirror, desk: desk)
-        case .usage: view = UsagePartView(mirror: mirror, desk: desk)
-        }
-        detailSlot.addPinnedSubview(view)
-        detailView = view
     }
 
     private func placeTools(_ tools: ToolsView?) {
         guard let tools, let chat = mirror.shared.chats[tools.chat] else {
             toolsView?.removeFromSuperview()
             toolsView = nil
+            lastTools = nil
+            lastToolsChat = nil
             return
         }
         // A shut tool window is not drawn: bringing its tabs up to date, or
         // making them for a chat just opened, waits until it opens.
-        guard tools.open else { return }
+        guard tools.open else {
+            toolsView?.setSurfaceActive(false)
+            return
+        }
         if let toolsView {
-            toolsView.update(tools: tools, chat: chat, mirror: mirror)
+            toolsView.setSurfaceActive(true)
+            if lastTools != tools || lastToolsChat !== chat {
+                toolsView.update(tools: tools, chat: chat, mirror: mirror)
+            }
         } else {
             let made = ToolsPartView(tools: tools, chat: chat, mirror: mirror, desk: desk)
             inspectorSlot.addPinnedSubview(made)
             toolsView = made
         }
+        lastTools = tools
+        lastToolsChat = chat
     }
 
     // MARK: - The columns
@@ -320,7 +312,7 @@ public final class DeskScreenView: MacView {
         if animateNextLayout {
             animateNextLayout = false
             for (view, on) in visible where on { view.isHidden = false }
-            (detailView as? ChatPartView)?.slidingTo = max(detailWidth, ColumnLayout.centre)
+            (detailSlot.activeContent as? ChatPartView)?.slidingTo = max(detailWidth, ColumnLayout.centre)
             slide = Slide(from: frames.map { $0.0.frame }, to: frames, start: CACurrentMediaTime())
             // A window on no display is never asked for a frame: there the
             // columns go straight where they end.
@@ -383,18 +375,55 @@ public final class DeskScreenView: MacView {
         slideLink = nil
         slide?.to.forEach { view, rect in if view.frame != rect { view.frame = rect } }
         slide = nil
-        (detailView as? ChatPartView)?.slidingTo = nil
+        (detailSlot.activeContent as? ChatPartView)?.slidingTo = nil
         let still = shape
         sidebarSlot.isHidden = !(still?.sidebar == true && reportedFits == true)
         detailSlot.isHidden = still?.wide == true && still?.inspecting == true
         inspectorSlot.isHidden = still?.inspecting != true
     }
 
-    // MARK: - Questions about an agent
+    /// What settling it cuts short, and whether its conversation can go on.
+    static func settling(_ card: FleetCard, _ warning: SettleWarning) -> String {
+        let cuts = ChatWords.closeCuts(name: card.name, warning)
+        let after =
+            ChatWords.settleEndsForGood(provider: card.providerName, warning)
+            ?? "Its chat and edits stay, and a message resumes it."
+        return [cuts, "Settling stops it now.", after].compactMap { $0 }.joined(separator: " ")
+    }
+}
 
-    /// What the core asks before it settles, renames or deletes an agent,
-    /// asked the same whichever menu asked for it.
-    private func askAgentQuestions() {
+/// Observes `mirror.shared.pages.agents?.question` in isolation so `DeskScreenView`
+/// does not re-run layout on every agent-list question/badge change.
+private final class AgentQuestionsObserverView: MacView {
+    private let mirror: DeskMirror
+    private let desk: DeskDoing
+    private let questions = AlertSlot()
+    private let questionSheets = SheetSlot()
+
+    init(mirror: DeskMirror, desk: DeskDoing) {
+        self.mirror = mirror
+        self.desk = desk
+        super.init(frame: .zero)
+        isHidden = true
+    }
+
+    isolated deinit {
+        questions.dismiss()
+        questionSheets.dismiss()
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window == nil {
+            questions.dismiss()
+            questionSheets.dismiss()
+        }
+    }
+
+    override func updateProperties() {
+        super.updateProperties()
         let pages = mirror.shared.pages
         let desk = desk
         switch pages.agents?.question {
@@ -403,7 +432,7 @@ public final class DeskScreenView: MacView {
             questions.show(
                 "settle|\(card.name)", on: window,
                 title: "Settle \(card.name)?",
-                message: Self.settling(card, warning),
+                message: DeskScreenView.settling(card, warning),
                 buttons: [
                     .init(title: "Settle", role: .destructive) { desk.press(settle) },
                     .init(title: "Cancel", role: .cancel) { desk.press(cancel) },
@@ -431,15 +460,6 @@ public final class DeskScreenView: MacView {
             questions.dismiss()
             questionSheets.dismiss()
         }
-    }
-
-    /// What settling it cuts short, and whether its conversation can go on.
-    static func settling(_ card: FleetCard, _ warning: SettleWarning) -> String {
-        let cuts = ChatWords.closeCuts(name: card.name, warning)
-        let after =
-            ChatWords.settleEndsForGood(provider: card.providerName, warning)
-            ?? "Its chat and edits stay, and a message resumes it."
-        return [cuts, "Settling stops it now.", after].compactMap { $0 }.joined(separator: " ")
     }
 }
 

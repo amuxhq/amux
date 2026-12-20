@@ -94,14 +94,14 @@ class MacFeedCell: NSView {
         wantsLayer = true
     }
 
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("not drawn from a nib") }
+
     override func makeBackingLayer() -> CALayer {
         let layer = super.makeBackingLayer()
         layer.contentsFormat = .RGBA8Uint
         return layer
     }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) { fatalError("not drawn from a nib") }
 
     func preferredHeight(forWidth width: CGFloat) -> CGFloat { 0 }
 
@@ -219,6 +219,12 @@ final class MacSelectableTextView: PreviewlessTextView, NativeTableCell {
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not drawn from a nib") }
+
+    override func makeBackingLayer() -> CALayer {
+        let layer = super.makeBackingLayer()
+        layer.contentsFormat = .RGBA8Uint
+        return layer
+    }
 
     private var suppressingSelection = false
 
@@ -545,6 +551,12 @@ private final class MacColorView: NSView {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not drawn from a nib") }
 
+    override func makeBackingLayer() -> CALayer {
+        let layer = super.makeBackingLayer()
+        layer.contentsFormat = .RGBA8Uint
+        return layer
+    }
+
     func setColor(_ color: NSColor) {
         self.color = color
         updateLayerColor()
@@ -584,6 +596,12 @@ class MacWellView: NSView {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not drawn from a nib") }
 
+    override func makeBackingLayer() -> CALayer {
+        let layer = super.makeBackingLayer()
+        layer.contentsFormat = .RGBA8Uint
+        return layer
+    }
+
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
         updateColors()
@@ -621,6 +639,12 @@ private final class MacWorkingDotView: NSView {
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not drawn from a nib") }
+
+    override func makeBackingLayer() -> CALayer {
+        let layer = super.makeBackingLayer()
+        layer.contentsFormat = .RGBA8Uint
+        return layer
+    }
 
     func startPulsing() {
         guard !pulsing else { return }
@@ -684,6 +708,12 @@ private final class MacRichTextSegmentView: NSView {
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not drawn from a nib") }
+
+    override func makeBackingLayer() -> CALayer {
+        let layer = super.makeBackingLayer()
+        layer.contentsFormat = .RGBA8Uint
+        return layer
+    }
 
     func configure(blocks newBlocks: [ProseBlock], quiet: Bool, markerColumn: CGFloat?) {
         let theme = MacFeedTypography.proseTheme(quiet: quiet)
@@ -920,6 +950,12 @@ private final class MacTableBlockView: NSView {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not drawn from a nib") }
 
+    override func makeBackingLayer() -> CALayer {
+        let layer = super.makeBackingLayer()
+        layer.contentsFormat = .RGBA8Uint
+        return layer
+    }
+
     func configure(alignments: [TableAlign], header: [[InlineRun]], rows: [[[InlineRun]]]) {
         if let last = lastData, last.0 == alignments && last.1 == header && last.2 == rows { return }
         lastData = (alignments, header, rows)
@@ -973,6 +1009,12 @@ private final class MacQuoteBlockView: NSView {
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not drawn from a nib") }
+
+    override func makeBackingLayer() -> CALayer {
+        let layer = super.makeBackingLayer()
+        layer.contentsFormat = .RGBA8Uint
+        return layer
+    }
 
     func configure(blocks: [ProseBlock], streaming: Bool, highlighting: CodeHighlighting) {
         inner.configure(blocks: blocks, streaming: streaming, quiet: true, highlighting: highlighting)
@@ -1179,6 +1221,12 @@ private final class MacAttachedView: NSView {
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not drawn from a nib") }
+
+    override func makeBackingLayer() -> CALayer {
+        let layer = super.makeBackingLayer()
+        layer.contentsFormat = .RGBA8Uint
+        return layer
+    }
 
     func preferredHeight(forWidth width: CGFloat) -> CGFloat {
         pictures?.size(within: width).height ?? chip?.measureHeight(forWidth: width) ?? 0
@@ -1917,6 +1965,12 @@ final class MacGridLineView: NSView {
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not drawn from a nib") }
+
+    override func makeBackingLayer() -> CALayer {
+        let layer = super.makeBackingLayer()
+        layer.contentsFormat = .RGBA8Uint
+        return layer
+    }
 
     deinit {
         liveTask?.cancel()

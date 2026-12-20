@@ -138,11 +138,20 @@ public final class DeskSidebarView: MacView {
 
     public override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        if window != nil {
+        syncActiveState()
+    }
+
+    public override func didChangeSurfaceActive(_ active: Bool) {
+        super.didChangeSurfaceActive(active)
+        syncActiveState()
+    }
+
+    private func syncActiveState() {
+        if window != nil && isSurfaceActive {
             let keys = MacEnvironment.current.keys
             registeredKeys = keys
             keys?.mount(.agents) { [weak self] in
-                guard let self, let window = self.window else { return false }
+                guard let self, self.isSurfaceActive, let window = self.window else { return false }
                 return window.makeFirstResponder(self)
             }
             startAgeTimer()
@@ -185,7 +194,10 @@ public final class DeskSidebarView: MacView {
         ageTimer?.invalidate()
         ageTimer = Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
-                self?.setNeedsUpdateProperties()
+                guard let self else { return }
+                let now = Date(timeIntervalSinceReferenceDate: floor(Date().timeIntervalSinceReferenceDate / 10) * 10)
+                for view in self.listedRowViews.values { view.refreshAge(now: now) }
+                for view in self.workingRowViews.values { view.refreshAge(now: now) }
             }
         }
     }
@@ -422,9 +434,11 @@ public final class DeskSidebarView: MacView {
         if let lit = side.lit, lit != lastLit {
             lastLit = lit
             if let target = listedRowViews[lit] {
-                scrollView.layoutSubtreeIfNeeded()
-                let rect = listDocView.convert(target.bounds, from: target)
-                listDocView.scrollToVisible(rect)
+                DispatchQueue.main.async { [weak self, weak target] in
+                    guard let self, let target, target.superview != nil else { return }
+                    let rect = self.listDocView.convert(target.bounds, from: target)
+                    self.listDocView.scrollToVisible(rect)
+                }
             }
         } else if side.lit == nil {
             lastLit = nil

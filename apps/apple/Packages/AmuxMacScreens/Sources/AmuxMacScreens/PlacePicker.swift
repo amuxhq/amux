@@ -168,11 +168,17 @@ final class PlacePickerView: MacView, NSTextFieldDelegate {
 
         deviceScroll.isHidden = !hasDeviceColumn
         deviceDivider.isHidden = !hasDeviceColumn
-        if hasDeviceColumn {
+        if hasDeviceColumn, folders.places != lastPlaces {
+            lastPlaces = folders.places
             rebuildDevices()
         }
 
-        rebuildFolders()
+        if let last = lastRenderedFolders, sameFolderStructure(last, folders) {
+            updateFolderLitStates()
+        } else {
+            lastRenderedFolders = folders
+            rebuildFolders()
+        }
         updateTakeBar()
         scrollToLitIfNeeded()
     }
@@ -223,6 +229,50 @@ final class PlacePickerView: MacView, NSTextFieldDelegate {
         rev = given.rev
         if searchField.stringValue != given.words.text {
             searchField.stringValue = given.words.text
+        }
+    }
+
+    private var lastPlaces: [FolderPlace]?
+    private var lastRenderedFolders: FoldersView?
+
+    private func sameFolderStructure(_ a: FoldersView, _ b: FoldersView) -> Bool {
+        guard a.inside == b.inside,
+              a.up == b.up,
+              a.browse == b.browse,
+              a.problem == b.problem,
+              a.askAgain == b.askAgain,
+              a.missing == b.missing,
+              a.loading == b.loading,
+              a.words.words.text.isEmpty == b.words.words.text.isEmpty,
+              a.places.first(where: \.shown)?.name == b.places.first(where: \.shown)?.name,
+              a.groups.count == b.groups.count
+        else { return false }
+        for (ga, gb) in zip(a.groups, b.groups) {
+            guard ga.of == gb.of, ga.rows.count == gb.rows.count else { return false }
+            for (ra, rb) in zip(ga.rows, gb.rows) {
+                guard ra.device == rb.device,
+                      ra.folder == rb.folder,
+                      ra.chosen == rb.chosen,
+                      ra.press == rb.press,
+                      ra.lookIn == rb.lookIn,
+                      ra.keep == rb.keep,
+                      ra.letGo == rb.letGo,
+                      ra.remove == rb.remove
+                else { return false }
+            }
+        }
+        return true
+    }
+
+    private func updateFolderLitStates() {
+        let lit = litId
+        for (id, view) in rowViewsById {
+            let isLit = (id == lit)
+            if let folderRow = view as? FolderRowView {
+                folderRow.setLit(isLit)
+            } else if let browseRow = view as? BrowseRowView {
+                browseRow.setLit(isLit)
+            }
         }
     }
 
@@ -602,10 +652,17 @@ private final class BrowseRowView: MacView {
         let button = MacButton(label: FilesWords.browse(name), cornerRadius: Radius.control, content: row)
         button.isActive = lit
         button.onClick = browse
+        self.button = button
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
         constrainSize(height: FolderRowView.height)
         addPinnedSubview(button)
+    }
+
+    private let button: MacButton
+
+    func setLit(_ lit: Bool) {
+        button.isActive = lit
     }
 }
 
@@ -619,6 +676,14 @@ private final class FolderRowView: MacView {
     private let button: MacButton
     private var lookInButton: MacBarButton?
     private var isHovered = false
+    private var isLit: Bool
+
+    func setLit(_ lit: Bool) {
+        guard isLit != lit else { return }
+        isLit = lit
+        button.isActive = lit
+        syncLookInVisibility()
+    }
 
     static func id(_ row: PlaceRow) -> String { "\(row.device.hashValue)/\(row.folder.path)" }
 
@@ -631,6 +696,7 @@ private final class FolderRowView: MacView {
     ) {
         self.row = row
         self.desk = desk
+        self.isLit = row.lit
         let folder = row.folder
         let online = row.press.ready != nil
 
@@ -736,7 +802,7 @@ private final class FolderRowView: MacView {
     }
 
     private func syncLookInVisibility() {
-        lookInButton?.isHidden = !(isHovered || row.lit)
+        lookInButton?.isHidden = !(isHovered || isLit)
     }
 
     override func menu(for event: NSEvent) -> NSMenu? {

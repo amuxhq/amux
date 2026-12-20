@@ -112,6 +112,22 @@ public final class TerminalPageController: AmuxViewController {
     private var header: TerminalHeader? { surface.terminal?.header }
     private var screenTitle: String { header.map { TerminalWords.name($0.item) } ?? String(localized: "Terminal") }
 
+    private struct SwitcherMenuKey: Equatable {
+        let terminals: [TerminalItem]
+        let activeId: String?
+    }
+
+    private struct MoreMenuKey: Equatable {
+        let id: String
+        let name: String
+        let state: TerminalRunState
+        let exited: Bool
+    }
+
+    private var lastSwitcherMenuKey: SwitcherMenuKey?
+    private var lastMoreMenuKey: MoreMenuKey?
+    private var hasBuiltMoreMenu = false
+
     public override func viewDidLoad() {
         super.viewDidLoad()
         view.addPinnedSubview(groundView)
@@ -401,6 +417,9 @@ public final class TerminalPageController: AmuxViewController {
     }
 
     private func updateSwitcherMenu(terminals: [TerminalItem], activeId: String?) {
+        let key = SwitcherMenuKey(terminals: terminals, activeId: activeId)
+        guard lastSwitcherMenuKey != key else { return }
+        lastSwitcherMenuKey = key
         let shellActions: [UIMenuElement] = terminals.map { item in
             UIAction(
                 title: TerminalWords.line(item),
@@ -425,6 +444,12 @@ public final class TerminalPageController: AmuxViewController {
     }
 
     private func updateMoreMenu(header: TerminalHeader?) {
+        let key = header.map {
+            MoreMenuKey(id: $0.id, name: $0.item.name, state: $0.item.state, exited: $0.exited)
+        }
+        guard !hasBuiltMoreMenu || lastMoreMenuKey != key else { return }
+        hasBuiltMoreMenu = true
+        lastMoreMenuKey = key
         var actions: [UIMenuElement] = [
             UIAction(
                 title: String(localized: "New Terminal"),

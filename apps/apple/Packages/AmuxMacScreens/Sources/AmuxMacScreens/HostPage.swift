@@ -52,6 +52,12 @@ public final class HostPageView: MacView {
     private let filesBtn = MacPillButton(FilesWords.browse, style: .quiet)
     private let unpairBtn = MacPillButton("Unpair…", style: .destructive)
 
+    private var lastRow: DeviceRow?
+    private var lastMinute: Int = -1
+    private var lastTools: [DeviceTool]?
+    private var lastAddresses: [String]?
+    private var factRowsCache: [String: (row: NSView, value: MacLabel)] = [:]
+
     public init(
         row: DeviceRow,
         now: Date,
@@ -137,6 +143,10 @@ public final class HostPageView: MacView {
     }
 
     public func update(row: DeviceRow, now: Date) {
+        let minute = Int(now.timeIntervalSince1970 / 60)
+        if lastRow == row && lastMinute == minute { return }
+        lastRow = row
+        lastMinute = minute
         let hostName = PlaceNames.host(row.name)
         let unpaired = row.place == .ready || row.place == .ignored
 
@@ -171,20 +181,24 @@ public final class HostPageView: MacView {
             // Coding tools
             if row.tools.isEmpty {
                 toolsGroup.isHidden = true
+                lastTools = nil
             } else {
                 toolsGroup.isHidden = false
-                let toolRows = row.tools.map { makeToolRow($0) }
-                toolsGroup.update(title: "Coding tools", rows: toolRows)
+                if row.tools != lastTools {
+                    lastTools = row.tools
+                    let toolRows = row.tools.map { makeToolRow($0) }
+                    toolsGroup.update(title: "Coding tools", rows: toolRows)
+                }
             }
 
             // Device facts
             let paired = DeviceWords.paired(row, now: now)
             let seen = DeviceWords.lastSeen(row, now: now)
             var factRows: [NSView] = []
-            if let paired { factRows.append(makeFactRow("Paired", paired)) }
-            if let seen { factRows.append(makeFactRow("Last seen", seen)) }
+            if let paired { factRows.append(cachedFactRow("Paired", paired)) }
+            if let seen { factRows.append(cachedFactRow("Last seen", seen)) }
             if let signedIn = row.signedIn {
-                factRows.append(makeFactRow("amux account", signedIn ? "Signed in" : "Not signed in", quiet: !signedIn))
+                factRows.append(cachedFactRow("amux account", signedIn ? "Signed in" : "Not signed in", quiet: !signedIn))
             }
             if factRows.isEmpty {
                 deviceGroup.isHidden = true
@@ -207,11 +221,15 @@ public final class HostPageView: MacView {
         // Addresses (shown for both unpaired and known when non-empty)
         if row.addresses.isEmpty {
             addressesGroup.isHidden = true
+            lastAddresses = nil
         } else {
             addressesGroup.isHidden = false
-            let title = row.addresses.count == 1 ? "Address" : "Addresses"
-            let rows = row.addresses.map { makeAddressRow($0) }
-            addressesGroup.update(title: title, rows: rows)
+            if row.addresses != lastAddresses {
+                lastAddresses = row.addresses
+                let title = row.addresses.count == 1 ? "Address" : "Addresses"
+                let rows = row.addresses.map { makeAddressRow($0) }
+                addressesGroup.update(title: title, rows: rows)
+            }
         }
     }
 
@@ -222,7 +240,12 @@ public final class HostPageView: MacView {
             .joined(separator: " · ")
     }
 
-    private func makeFactRow(_ label: String, _ value: String, quiet: Bool = false) -> NSView {
+    private func cachedFactRow(_ label: String, _ value: String, quiet: Bool = false) -> NSView {
+        if let existing = factRowsCache[label] {
+            existing.value.stringValue = value
+            existing.value.textColor = quiet ? Palette.nsTextTertiary : Palette.nsTextSecondary
+            return existing.row
+        }
         let left = MacLabel(label, size: .body, color: Palette.nsText, lines: 1)
         let right = MacLabel(
             value,
@@ -243,6 +266,7 @@ public final class HostPageView: MacView {
             arrangedSubviews: [left, spacer, right]
         )
         row.constrainMinSize(height: 36)
+        factRowsCache[label] = (row, right)
         return row
     }
 
@@ -307,10 +331,12 @@ public final class HostPageView: MacView {
     }
 }
 
-/// Lines with a hairline between each.
+/// Lines with a hairline between each, updating in place so kept rows (such as
+/// a focused text field) never leave the window when sibling rows change.
 final class MacSeparatedView: MacView {
-    private let stack = MacVStackView(spacing: 0, alignment: .leading)
+    private let stack = MacVStackView(spacing: 0, alignment: .width)
     private let inset: CGFloat
+    private var entries: [(row: NSView, divider: NSView?)] = []
 
     init(inset: CGFloat = 14, rows: [NSView] = []) {
         self.inset = inset
@@ -321,27 +347,109 @@ final class MacSeparatedView: MacView {
     }
 
     func setRows(_ rows: [NSView]) {
-        for sub in stack.arrangedSubviews {
-            stack.removeArrangedSubview(sub)
-            sub.removeFromSuperview()
+        if entries.count == rows.count, zip(entries, rows).allSatisfy({ $0.0.row === $0.1 }) {
+            return
         }
-        for (index, row) in rows.enumerated() {
-            if index > 0 {
-                let lineWrap = NSView()
-                lineWrap.translatesAutoresizingMaskIntoConstraints = false
-                let hairline = MacHairlineView(axis: .horizontal)
-                lineWrap.addPinnedSubview(hairline, insets: NSEdgeInsets(top: 0, left: inset, bottom: 0, right: 0))
-                stack.addArrangedSubview(lineWrap)
-                lineWrap.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+
+        // Remove entries whose row is no longer present or out of order,
+        // keeping surviving rows in-order untouched so focused fields keep focus.
+        let wantedIds = Set(rows.map(ObjectIdentifier.init))
+        var keptIndices: [ObjectIdentifier: Int] = [:]
+        var nextEntries: [(row: NSView, divider: NSView?)] = []
+        for entry in entries {
+            let id = ObjectIdentifier(entry.row)
+            if wantedIds.contains(id) {
+                keptIndices[id] = nextEntries.count
+                nextEntries.append(entry)
+            } else {
+                if let divider = entry.divider {
+                    stack.removeArrangedSubview(divider)
+                    divider.removeFromSuperview()
+                }
+                stack.removeArrangedSubview(entry.row)
+                entry.row.removeFromSuperview()
             }
-            stack.addArrangedSubview(row)
-            row.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
         }
+
+        // Check if surviving rows are in the same relative order as `rows`;
+        // if so we can insert new rows around them without removing kept rows.
+        var lastKept = -1
+        var orderPreserved = true
+        for row in rows {
+            if let pos = keptIndices[ObjectIdentifier(row)] {
+                if pos < lastKept {
+                    orderPreserved = false
+                    break
+                }
+                lastKept = pos
+            }
+        }
+
+        if !orderPreserved {
+            for entry in nextEntries {
+                if let divider = entry.divider {
+                    stack.removeArrangedSubview(divider)
+                    divider.removeFromSuperview()
+                }
+                stack.removeArrangedSubview(entry.row)
+                entry.row.removeFromSuperview()
+            }
+            nextEntries = []
+        }
+
+        var existingByRow: [ObjectIdentifier: (row: NSView, divider: NSView?)] = [:]
+        for entry in nextEntries { existingByRow[ObjectIdentifier(entry.row)] = entry }
+
+        var rebuilt: [(row: NSView, divider: NSView?)] = []
+        rebuilt.reserveCapacity(rows.count)
+        var arrangedIndex = 0
+        for (index, row) in rows.enumerated() {
+            let needsDivider = index > 0
+            if let existing = existingByRow[ObjectIdentifier(row)] {
+                var divider = existing.divider
+                if needsDivider && divider == nil {
+                    let made = makeDivider()
+                    stack.insertArrangedSubview(made, at: arrangedIndex)
+                    divider = made
+                    arrangedIndex += 1
+                } else if !needsDivider, let old = divider {
+                    stack.removeArrangedSubview(old)
+                    old.removeFromSuperview()
+                    divider = nil
+                } else if divider != nil {
+                    arrangedIndex += 1
+                }
+                // `row` is already at `arrangedIndex` in `stack`.
+                arrangedIndex += 1
+                rebuilt.append((row, divider))
+            } else {
+                var divider: NSView?
+                if needsDivider {
+                    let made = makeDivider()
+                    stack.insertArrangedSubview(made, at: arrangedIndex)
+                    divider = made
+                    arrangedIndex += 1
+                }
+                stack.insertArrangedSubview(row, at: arrangedIndex)
+                arrangedIndex += 1
+                rebuilt.append((row, divider))
+            }
+        }
+        entries = rebuilt
+    }
+
+    private func makeDivider() -> NSView {
+        let lineWrap = NSView()
+        lineWrap.translatesAutoresizingMaskIntoConstraints = false
+        let hairline = MacHairlineView(axis: .horizontal)
+        lineWrap.addPinnedSubview(hairline, insets: NSEdgeInsets(top: 0, left: inset, bottom: 0, right: 0))
+        return lineWrap
     }
 }
 
 /// A titled group of lines on one surface, split by hairlines, as a desktop
-/// settings pane groups them.
+/// settings pane groups them; an optional header note, footnote, and trailing
+/// control may accompany it.
 final class MacTitledView: MacView {
     private let titleLabel = MacLabel("", size: .meta, weight: .medium, color: Palette.nsTextSecondary, lines: 1)
     private let noteLabel = MacLabel("", size: .meta, color: Palette.nsTextSecondary, lines: 1)
@@ -353,8 +461,12 @@ final class MacTitledView: MacView {
         clipsToBounds: true
     )
     private let separated = MacSeparatedView()
+    private let footerRow = MacHStackView(spacing: 12, alignment: .firstBaseline)
+    private let footerLabel = MacLabel("", size: .meta, color: Palette.nsTextSecondary, lines: 0)
+    private let trailingView: NSView?
 
-    init(_ title: String, note: String? = nil, rows: [NSView] = []) {
+    init(_ title: String, note: String? = nil, footer: String? = nil, trailing: NSView? = nil, rows: [NSView] = []) {
+        self.trailingView = trailing
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
 
@@ -371,12 +483,39 @@ final class MacTitledView: MacView {
 
         card.addPinnedSubview(separated)
 
-        let stack = MacVStackView(spacing: 8, alignment: .leading, arrangedSubviews: [header, card])
-        header.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
-        card.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+        let footerSpacer = NSView()
+        footerSpacer.translatesAutoresizingMaskIntoConstraints = false
+        footerSpacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        footerRow.edgeInsets = NSEdgeInsets(top: 0, left: 2, bottom: 0, right: 2)
+        footerRow.addArrangedSubview(footerLabel)
+        footerRow.addArrangedSubview(footerSpacer)
+        if let trailing {
+            footerRow.addArrangedSubview(trailing)
+        }
+
+        let stack = MacVStackView(spacing: 8, alignment: .width, arrangedSubviews: [header, card, footerRow])
         addPinnedSubview(stack)
 
+        setFooter(footer)
         update(title: title, note: note, rows: rows)
+    }
+
+    func setTitle(_ title: String) {
+        titleLabel.stringValue = title
+    }
+
+    func setRows(_ rows: [NSView]) {
+        separated.setRows(rows)
+    }
+
+    func setFooter(_ footer: String?) {
+        if let footer, !footer.isEmpty {
+            footerLabel.stringValue = footer
+            footerLabel.isHidden = false
+        } else {
+            footerLabel.isHidden = true
+        }
+        footerRow.isHidden = footerLabel.isHidden && trailingView == nil
     }
 
     func update(title: String, note: String? = nil, rows: [NSView]) {
@@ -471,17 +610,24 @@ final class MacCopyButton: MacView {
 final class MacInlineLink: MacView {
     private let label = NSTextField(labelWithString: "")
     private let textSize: TextSize
-    private var titleText: String
+    private var isPressed = false
+    var title: String {
+        didSet {
+            setAccessibilityLabel(title)
+            applyAppearance()
+        }
+    }
     var onClick: (@MainActor () -> Void)?
     var isEnabled: Bool = true {
         didSet {
             alphaValue = isEnabled ? 1 : 0.45
             setAccessibilityEnabled(isEnabled)
+            window?.invalidateCursorRects(for: self)
         }
     }
 
     init(_ title: String, size: TextSize = .body, action: @escaping @MainActor () -> Void = {}) {
-        self.titleText = title
+        self.title = title
         self.textSize = size
         self.onClick = action
         super.init(frame: .zero)
@@ -499,15 +645,13 @@ final class MacInlineLink: MacView {
     }
 
     func update(title: String) {
-        titleText = title
-        setAccessibilityLabel(title)
-        applyAppearance()
+        self.title = title
     }
 
     override func applyAppearance() {
         super.applyAppearance()
         label.attributedStringValue = NSAttributedString(
-            string: titleText,
+            string: title,
             attributes: [
                 .font: Faces.ui(textSize),
                 .foregroundColor: Palette.nsText,
@@ -523,9 +667,18 @@ final class MacInlineLink: MacView {
         }
     }
 
+    override func mouseDown(with event: NSEvent) {
+        guard isEnabled else { return }
+        isPressed = true
+        alphaValue = 0.7
+    }
+
     override func mouseUp(with event: NSEvent) {
         guard isEnabled else { return }
-        if bounds.contains(convert(event.locationInWindow, from: nil)) {
+        let wasPressed = isPressed
+        isPressed = false
+        alphaValue = 1
+        if wasPressed && bounds.contains(convert(event.locationInWindow, from: nil)) {
             onClick?()
         }
     }

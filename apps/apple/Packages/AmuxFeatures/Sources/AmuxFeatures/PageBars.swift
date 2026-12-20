@@ -64,7 +64,7 @@ final class SearchBarView: AmuxView, UITextFieldDelegate {
             design: design,
             content: clearIcon
         )
-        self.closeContainer = FrostedView(finish: .glass, capsule: true, design: design)
+        self.closeContainer = FrostedView(finish: .glass, capsule: true, interactive: true, design: design)
         let closeIcon = AmuxIconView(.x, size: 20, fixed: true, tint: design.ink.uiColor)
         self.closeButton = AmuxButton(
             identifier: "\(identifier).close",
@@ -183,7 +183,7 @@ final class PickedBarView: AmuxView {
         onClear: @escaping @MainActor () -> Void,
         onAct: @escaping @MainActor () -> Void
     ) {
-        self.frosted = FrostedView(finish: .glass, capsule: true, design: design)
+        self.frosted = FrostedView(finish: .glass, capsule: true, interactive: true, design: design)
         let xIcon = AmuxIconView(.x, size: 20, fixed: true, tint: design.ink.uiColor)
         self.clearButton = AmuxButton(
             identifier: identifiers.clear,

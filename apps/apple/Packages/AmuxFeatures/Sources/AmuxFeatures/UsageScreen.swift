@@ -60,6 +60,7 @@ public final class UsageScreenController: AmuxViewController {
         scrollView.showsVerticalScrollIndicator = false
         scrollView.alwaysBounceVertical = true
         view.addPinnedSubview(scrollView)
+        setContentScrollView(scrollView, for: [.top, .bottom])
 
         scrollView.addSubview(contentStack)
         NSLayoutConstraint.activate([

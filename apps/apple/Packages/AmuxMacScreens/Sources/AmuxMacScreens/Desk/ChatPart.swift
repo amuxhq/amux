@@ -17,7 +17,7 @@ public final class ChatPartView: MacView {
 
     private let feedStage = FlippedStageView()
     private var stagedFeeds: [ChatFeedView] = []
-    private static let maxStagedFeeds = 6
+    private static let maxStagedFeeds = 3
 
     private let topFade = TopFadeView()
     private let toNewestView: ToNewestView
@@ -26,6 +26,7 @@ public final class ChatPartView: MacView {
 
     private var activeFeed: ChatFeedView?
     private var activeCoreChat: CoreChat?
+    private var lastCardWorthShowing: Bool?
 
     /// The width the chat is sliding to, while the desk animates its
     /// columns; nil at rest.
@@ -75,19 +76,22 @@ public final class ChatPartView: MacView {
         cardPartView.onHeightChanged = { [weak self] in
             self?.needsLayout = true
         }
-
-        updateProperties()
-        setNeedsUpdateProperties()
     }
 
     public func update(chat nextChat: ChatMirror, mirror nextMirror: DeskMirror) {
+        guard chat !== nextChat || mirror !== nextMirror else { return }
         chat = nextChat
         mirror = nextMirror
         footerView.update(chat: nextChat)
         cardPartView.update(chat: nextChat)
         setNeedsUpdateProperties()
-        updatePropertiesIfNeeded()
-        needsLayout = true
+    }
+
+    public override func didChangeSurfaceActive(_ active: Bool) {
+        super.didChangeSurfaceActive(active)
+        for feed in stagedFeeds {
+            feed.isActive = active && feed === activeFeed
+        }
     }
 
     public override func updateProperties() {
@@ -97,6 +101,7 @@ public final class ChatPartView: MacView {
         let host = chat.hostName.map { PlaceNames.host($0) } ?? "its device"
 
         let kept = feeds.kept(chat, desk: desk)
+        let feedChanged = activeFeed !== kept.feed
         activeCoreChat = kept.chat
         activeFeed = kept.feed
         toNewestView.update(chat: kept.chat)
@@ -106,7 +111,10 @@ public final class ChatPartView: MacView {
         let column = ChatColumn(room: bounds.width, card: cardWorthShowing)
         kept.feed.stand(in: FeedColumn(column))
         kept.feed.show(kept.chat, context: FeedContext(host: host, highlighting: .shared, actions: makeActions()))
-        needsLayout = true
+        if feedChanged || lastCardWorthShowing != cardWorthShowing {
+            lastCardWorthShowing = cardWorthShowing
+            needsLayout = true
+        }
     }
 
     public override func layout() {
@@ -123,23 +131,25 @@ public final class ChatPartView: MacView {
         let columnWidth = max(1, column.width)
 
         // Measure and place footer at the bottom of the reading column.
-        footerView.frame = NSRect(x: column.x, y: 0, width: columnWidth, height: footerView.frame.height)
         let footerHeight = footerView.height(forWidth: columnWidth)
         let footerBottomInset: CGFloat = 18
         let footerY = max(0, bounds.height - footerBottomInset - footerHeight)
-        footerView.frame = NSRect(x: column.x, y: footerY, width: columnWidth, height: footerHeight)
+        let footerFrame = NSRect(x: column.x, y: footerY, width: columnWidth, height: footerHeight)
+        if footerView.frame != footerFrame { footerView.frame = footerFrame }
 
         // Feed stage fills everything above the footer.
         let feedHeight = max(0, footerY)
-        feedStage.frame = NSRect(x: 0, y: 0, width: bounds.width, height: feedHeight)
+        let stageFrame = NSRect(x: 0, y: 0, width: bounds.width, height: feedHeight)
+        if feedStage.frame != stageFrame { feedStage.frame = stageFrame }
 
         if let activeFeed {
-            activeFeed.frame = feedStage.bounds
+            if activeFeed.frame != feedStage.bounds { activeFeed.frame = feedStage.bounds }
             activeFeed.stand(in: FeedColumn(column))
         }
 
         // Top 16pt fade over feed.
-        topFade.frame = NSRect(x: 0, y: 0, width: bounds.width, height: min(16, feedHeight))
+        let fadeFrame = NSRect(x: 0, y: 0, width: bounds.width, height: min(16, feedHeight))
+        if topFade.frame != fadeFrame { topFade.frame = fadeFrame }
 
         // ToNewest pill/arrow 10pt above feed bottom, centered on the reading column.
         toNewestView.updatePropertiesIfNeeded()
@@ -147,7 +157,8 @@ public final class ChatPartView: MacView {
             let size = toNewestView.intrinsicContentSize
             let x = (column.x + (column.width - size.width) / 2).rounded()
             let y = max(0, feedHeight - 10 - size.height)
-            toNewestView.frame = NSRect(x: x, y: y, width: size.width, height: size.height)
+            let target = NSRect(x: x, y: y, width: size.width, height: size.height)
+            if toNewestView.frame != target { toNewestView.frame = target }
         }
 
         // Floating right card when room allows.
@@ -155,20 +166,14 @@ public final class ChatPartView: MacView {
             cardPartView.isHidden = false
             let maxCardHeight = max(0, bounds.height - 2 * ChatColumn.inset)
             let cardWidth = ChatColumn.card
-            cardPartView.frame = NSRect(
-                x: bounds.width - ChatColumn.inset - cardWidth,
-                y: ChatColumn.inset,
-                width: cardWidth,
-                height: maxCardHeight
-            )
-            cardPartView.layoutSubtreeIfNeeded()
             let fitHeight = min(maxCardHeight, cardPartView.preferredHeight(forWidth: cardWidth))
-            cardPartView.frame = NSRect(
+            let cardFrame = NSRect(
                 x: bounds.width - ChatColumn.inset - cardWidth,
                 y: ChatColumn.inset,
                 width: cardWidth,
                 height: fitHeight
             )
+            if cardPartView.frame != cardFrame { cardPartView.frame = cardFrame }
         } else {
             cardPartView.isHidden = true
         }
@@ -184,13 +189,25 @@ public final class ChatPartView: MacView {
         stagedFeeds.removeAll { $0 === feed || $0.superview !== feedStage }
         stagedFeeds.append(feed)
         while stagedFeeds.count > Self.maxStagedFeeds {
-            stagedFeeds.removeFirst().removeFromSuperview()
+            let dropped = stagedFeeds.removeFirst()
+            dropped.isActive = false
+            dropped.removeFromSuperview()
         }
+        // Keep inactive staged feeds in-bounds and unhidden behind the active
+        // feed's opaque ground via `layer.zPosition` so Core Animation retains
+        // their rasterised backing stores across chat switches instead of
+        // re-rasterising every glyph on every switch back.
         for other in stagedFeeds where other !== feed {
-            other.isHidden = true
+            other.isActive = false
+            if other.isHidden { other.isHidden = false }
+            if other.layer?.zPosition != 0 { other.layer?.zPosition = 0 }
+            if !other.isAccessibilityHidden() { other.setAccessibilityHidden(true) }
         }
-        feed.isHidden = false
-        feed.frame = feedStage.bounds
+        feed.isActive = isSurfaceActive
+        if feed.isHidden { feed.isHidden = false }
+        if feed.layer?.zPosition != 1 { feed.layer?.zPosition = 1 }
+        if feed.isAccessibilityHidden() { feed.setAccessibilityHidden(false) }
+        if feed.frame != feedStage.bounds { feed.frame = feedStage.bounds }
     }
 
     /// What the rows open: another agent's chat, a link, a file the agent
@@ -242,6 +259,12 @@ public final class Feeds {
 @MainActor
 private final class FlippedStageView: NSView {
     nonisolated override var isFlipped: Bool { true }
+    override init(frame frameRect: NSRect = .zero) {
+        super.init(frame: frameRect)
+        wantsLayer = true
+    }
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
 }
 
 /// Top 16pt content-to-clear gradient so rows scrolling under the panel top
@@ -286,6 +309,9 @@ private final class ChatFooterView: MacView {
     private let noticesView: FeedNoticesView
     private let composerView: ChatComposerView
     private var asksView: AsksPartView?
+    private var cachedWidth: CGFloat = 0
+    private var cachedHeight: CGFloat?
+    private var showingAsks = false
 
     var onHeightChanged: (@MainActor () -> Void)?
 
@@ -297,32 +323,40 @@ private final class ChatFooterView: MacView {
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
 
-        noticesView.onHeightChanged = { [weak self] in self?.onHeightChanged?() }
-        composerView.onHeightChanged = { [weak self] in self?.onHeightChanged?() }
+        noticesView.onHeightChanged = { [weak self] in self?.invalidateHeight() }
+        composerView.onHeightChanged = { [weak self] in self?.invalidateHeight() }
 
         stack.addArrangedSubview(noticesView)
         stack.addArrangedSubview(composerView)
         addPinnedSubview(stack)
-
-        updateProperties()
-        setNeedsUpdateProperties()
     }
 
-    /// Its height at `width`. Its frame is the chat's to set, so the width
-    /// is held on the stack inside, to the same value, only while measuring.
+    private func invalidateHeight() {
+        cachedHeight = nil
+        onHeightChanged?()
+    }
+
+    /// Its height at `width`, cached until content or width changes.
     func height(forWidth width: CGFloat) -> CGFloat {
+        if let cachedHeight, abs(cachedWidth - width) <= 0.5 {
+            return cachedHeight
+        }
         let held = stack.widthAnchor.constraint(equalToConstant: width)
         held.isActive = true
         defer { held.isActive = false }
-        return ceil(stack.fittingSize.height)
+        let measured = ceil(stack.fittingSize.height)
+        cachedWidth = width
+        cachedHeight = measured
+        return measured
     }
 
     func update(chat next: ChatMirror) {
+        guard chat !== next else { return }
         chat = next
         noticesView.update(chat: next)
         composerView.update(chat: next)
+        cachedHeight = nil
         setNeedsUpdateProperties()
-        updatePropertiesIfNeeded()
     }
 
     override func updateProperties() {
@@ -333,17 +367,23 @@ private final class ChatFooterView: MacView {
                 asksView.update(chat: chat, asks: asks)
             } else {
                 let view = AsksPartView(chat: chat, asks: asks, desk: desk)
-                view.onHeightChanged = { [weak self] in self?.onHeightChanged?() }
+                view.onHeightChanged = { [weak self] in self?.invalidateHeight() }
                 stack.addArrangedSubview(view)
                 asksView = view
             }
+            showingAsks = true
+            invalidateHeight()
         } else {
             // Taken out rather than hidden: an answered card would otherwise keep its keys and its key-press timer live.
+            let wasShowingAsks = showingAsks || asksView != nil
             asksView?.removeFromSuperview()
             asksView = nil
             composerView.isHidden = false
+            showingAsks = false
+            if wasShowingAsks {
+                invalidateHeight()
+            }
         }
-        onHeightChanged?()
     }
 }
 
@@ -395,15 +435,12 @@ private final class FeedNoticesView: MacView {
         stack.addArrangedSubview(notReadLabel)
         stack.addArrangedSubview(openingRow)
         addPinnedSubview(stack)
-
-        updateProperties()
-        setNeedsUpdateProperties()
     }
 
     func update(chat next: ChatMirror) {
+        guard chat !== next else { return }
         chat = next
         setNeedsUpdateProperties()
-        updatePropertiesIfNeeded()
     }
 
     override func updateProperties() {

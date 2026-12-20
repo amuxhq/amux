@@ -87,11 +87,22 @@ final class CoreFindFieldView: MacView, NSTextFieldDelegate {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        if window != nil {
+        syncActiveState()
+    }
+
+    override func didChangeSurfaceActive(_ active: Bool) {
+        super.didChangeSurfaceActive(active)
+        syncActiveState()
+    }
+
+    private func syncActiveState() {
+        let active = window != nil && isSurfaceActive
+        textField.isEditable = active
+        if active {
             let keys = MacEnvironment.current.keys
             registeredKeys = keys
             keys?.mount(.field(fieldId)) { [weak self] in
-                guard let self, let window = self.window else { return false }
+                guard let self, self.isSurfaceActive, let window = self.window else { return false }
                 return window.makeFirstResponder(self.textField)
             }
         } else {

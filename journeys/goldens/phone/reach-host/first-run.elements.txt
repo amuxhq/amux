@@ -1,14 +1,13 @@
 shell |  | agents | 0,0,402,874
 home |  | signed-out | 0,0,402,874
-home.empty.firstRun | Pair your first device |  | 16,198,249,34
-home.empty.explain | amux runs agents on your devices. Pair one and its agents appear here. |  | 16,240,351,39
-home.localNetwork.primer | amux looks for your devices on this network, so iOS asks for local network access next. |  | 16,303,357,39
-home.localNetwork.look | Look for Devices |  | 16,352,161,44
- | Have an amux account? |  | 16,420,316,20
-home.empty.signIn | Sign In |  | 336,408,50,44
-Agents |  |  | 0,62,402,106
+home.empty.firstRun | Pair your first device |  | 16,204,249,34
+home.empty.explain | amux runs agents on your devices. Pair one and its agents appear here. |  | 16,246,351,39
+home.localNetwork.primer | amux looks for your devices on this network, so iOS asks for local network access next. |  | 16,309,357,39
+home.localNetwork.look | Look for Devices |  | 16,358,161,44
+ | Have an amux account? |  | 16,426,316,20
+home.empty.signIn | Sign In |  | 336,414,50,44
+Agents |  |  | 0,62,402,112
 home.accounts | Switch account |  | 22,68,32,32
- | Agents |  | 16,118,118,44
 Toolbar | Toolbar |  | 0,0,402,874
  | Agents |  | 111,795,94,54
  | Devices |  | 197,795,94,54

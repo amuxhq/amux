@@ -48,7 +48,6 @@ public final class SetupOfferCardView: MacView {
         startedHolder.pinHorizontal(to: stack)
 
         addPinnedSubview(stack)
-        updateProperties()
     }
 
     public override func updateProperties() {

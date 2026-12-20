@@ -76,7 +76,7 @@ final class ReviewRoundContentView: AmuxView, UICollectionViewDataSource {
     private var rows: [ReviewRow] = []
     private var files: [RoundFile] = []
     private var onOpenReview: (@MainActor () -> Void)?
-    private var defaultsObserver: NSObjectProtocol?
+    private var lastCodeSize: Double = AmuxEnvironment.current.codeSize
 
     private lazy var groundView = GroundView(design: design)
     private lazy var waitingPlaceholder = PagePlaceholderView(
@@ -111,7 +111,7 @@ final class ReviewRoundContentView: AmuxView, UICollectionViewDataSource {
         let label = AmuxLabel(
             ChatWords.reviewOpenReview, role: .bodyEmphasis, ink: design.ink,
             lines: 1, alignment: .center, design: design)
-        let glass = FrostedView(finish: .glass, capsule: true, design: design)
+        let glass = FrostedView(finish: .glass, capsule: true, interactive: true, design: design)
         glass.constrainSize(height: 50)
         glass.contentView.addPinnedSubview(label, insets: UIEdgeInsets(top: 0, left: 16, bottom: 0, right: 16))
         let btn = AmuxButton(
@@ -127,7 +127,7 @@ final class ReviewRoundContentView: AmuxView, UICollectionViewDataSource {
     }()
 
     private var codeSize: CGFloat {
-        CodeSize.drawn(UserDefaults.standard.double(forKey: CodeSize.key), traits: traitCollection)
+        CodeSize.drawn(AmuxEnvironment.current.codeSize, traits: traitCollection)
     }
 
     override init(design: Design = .app, frame: CGRect = .zero) {
@@ -152,19 +152,16 @@ final class ReviewRoundContentView: AmuxView, UICollectionViewDataSource {
             footButton.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -design.metrics.gutter),
             footButton.bottomAnchor.constraint(equalTo: safeAreaLayoutGuide.bottomAnchor, constant: -8),
         ])
-
-        defaultsObserver = NotificationCenter.default.addObserver(
-            forName: UserDefaults.didChangeNotification, object: nil, queue: .main
-        ) { [weak self] _ in
-            MainActor.assumeIsolated {
-                self?.collectionView.reloadData()
-            }
-        }
     }
 
-    isolated deinit {
-        if let defaultsObserver {
-            NotificationCenter.default.removeObserver(defaultsObserver)
+    override func updateProperties() {
+        super.updateProperties()
+        let current = AmuxEnvironment.current.codeSize
+        if current != lastCodeSize {
+            lastCodeSize = current
+            if !collectionView.isHidden {
+                collectionView.reloadData()
+            }
         }
     }
 

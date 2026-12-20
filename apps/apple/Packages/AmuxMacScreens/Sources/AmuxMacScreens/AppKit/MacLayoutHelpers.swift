@@ -184,17 +184,21 @@ open class MacVStackView: NSStackView {
 
 /// Horizontal `NSStackView` configured for leading-to-trailing layout.
 open class MacHStackView: NSStackView {
+    /// Whether every arranged view is as tall as the stack, inside its insets.
+    private let fills: Bool
+
     public init(
         spacing: CGFloat = 0,
         alignment: NSLayoutConstraint.Attribute = .centerY,
         insets: NSEdgeInsets = NSEdgeInsetsZero,
         arrangedSubviews: [NSView] = []
     ) {
+        fills = alignment == .height
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
         orientation = .horizontal
         self.spacing = spacing
-        self.alignment = alignment
+        self.alignment = fills ? .top : alignment
         self.edgeInsets = insets
         detachesHiddenViews = true
         for view in arrangedSubviews {
@@ -208,36 +212,43 @@ open class MacHStackView: NSStackView {
     /// often as a hidden view comes back.
     open override func didAddSubview(_ subview: NSView) {
         super.didAddSubview(subview)
-        let top = subview.topAnchor.constraint(greaterThanOrEqualTo: topAnchor, constant: edgeInsets.top)
-        top.identifier = Self.top
-        let bottom = subview.bottomAnchor.constraint(lessThanOrEqualTo: bottomAnchor, constant: -edgeInsets.bottom)
-        bottom.identifier = Self.bottom
+        if fills {
+            let height = subview.heightAnchor.constraint(
+                equalTo: heightAnchor, constant: -(edgeInsets.top + edgeInsets.bottom))
+            height.identifier = Self.fill
+            height.priority = .init(999)
+            height.isActive = true
+        } else {
+            let top = subview.topAnchor.constraint(greaterThanOrEqualTo: topAnchor, constant: edgeInsets.top)
+            top.identifier = Self.top
+            let bottom = subview.bottomAnchor.constraint(lessThanOrEqualTo: bottomAnchor, constant: -edgeInsets.bottom)
+            bottom.identifier = Self.bottom
+            NSLayoutConstraint.activate([top, bottom])
+            let noHeight = subview.heightAnchor.constraint(equalToConstant: 0)
+            noHeight.priority = NSLayoutConstraint.Priority(1)
+            subview.pullToNone(noHeight, as: Self.noHeight)
+        }
         // A spacer, or a holder with nothing in it, has no size of its own:
-        // its height could be anything between the insets, and its width
-        // could trade with any other view's. The weakest pull to none settles
-        // both without moving anything that has content, and leaves a spacer
-        // the room the rest do not take.
-        // A holder that asked to hug (a row's trailing place, empty for
-        // now) gives its room up before a spacer does.
+        // its width could trade with any other view's. The weakest pull to none
+        // settles it without moving anything that has content, and leaves a
+        // spacer the room the rest do not take.
         let noWidth = subview.widthAnchor.constraint(equalToConstant: 0)
-        let noHeight = subview.heightAnchor.constraint(equalToConstant: 0)
         noWidth.priority = NSLayoutConstraint.Priority(
             subview.contentHuggingPriority(for: .horizontal) > .defaultLow ? 2 : 1)
-        noHeight.priority = NSLayoutConstraint.Priority(1)
-        NSLayoutConstraint.activate([top, bottom])
         subview.pullToNone(noWidth, as: Self.noWidth)
-        subview.pullToNone(noHeight, as: Self.noHeight)
     }
 
     open override var edgeInsets: NSEdgeInsets {
         didSet {
             for constraint in constraints {
+                if constraint.identifier == Self.fill { constraint.constant = -(edgeInsets.top + edgeInsets.bottom) }
                 if constraint.identifier == Self.top { constraint.constant = edgeInsets.top }
                 if constraint.identifier == Self.bottom { constraint.constant = -edgeInsets.bottom }
             }
         }
     }
 
+    private static let fill = "MacHStackView.fill"
     private static let top = "MacHStackView.top"
     private static let bottom = "MacHStackView.bottom"
     private static let noWidth = "MacHStackView.noWidth"
@@ -257,21 +268,5 @@ extension NSView {
         guard !constraints.contains(where: { $0.identifier == name }) else { return }
         pull.identifier = name
         pull.isActive = true
-    }
-}
-
-public extension NSView {
-    /// Runs `rebuild`, which may take the field being typed into out of the
-    /// window and put it back. AppKit ends editing as a field leaves the
-    /// window; the field is handed back the keyboard and its selection if it
-    /// is back on screen.
-    func keepingFocus(_ rebuild: () -> Void) {
-        let editor = window?.firstResponder as? NSText
-        let field = (editor?.delegate as? NSTextField).flatMap { $0.isDescendant(of: self) ? $0 : nil }
-        let selection = editor?.selectedRange
-        rebuild()
-        guard let field, let window = field.window, field.currentEditor() == nil else { return }
-        window.makeFirstResponder(field)
-        if let selection { field.currentEditor()?.selectedRange = selection }
     }
 }

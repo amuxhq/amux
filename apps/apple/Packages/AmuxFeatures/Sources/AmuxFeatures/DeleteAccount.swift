@@ -16,6 +16,19 @@ public final class DeleteAccountOverlayView: AmuxView, UITextFieldDelegate {
     private let emailField = UITextField()
     private var bottomConstraint: NSLayoutConstraint?
 
+    // Persistent delete-mode subviews so typing in `emailField` never detaches
+    // the field or drops keyboard focus / IME composition.
+    private enum Mode: Equatable {
+        case none, remove, delete, renews
+    }
+    private var mode: Mode = .none
+    private var deleteFailedBox: VStackView?
+    private var deleteFailedBody: ExplainLabel?
+    private var deleteCancelBtn: ActionButton?
+    private var deleteConfirmBtn: ActionButton?
+    private var deleteCancelOffer: AmuxAppCore.Offer = .hidden
+    private var deleteConfirmOffer: AmuxAppCore.Offer = .hidden
+
     public init(phone: PhoneDoing, design: Design = .app) {
         self.phone = phone
         self.card = FrostedView(
@@ -62,6 +75,7 @@ public final class DeleteAccountOverlayView: AmuxView, UITextFieldDelegate {
         self.question = question
         guard let question else {
             emailRev = nil
+            mode = .none
             emailField.resignFirstResponder()
             isHidden = true
             return
@@ -71,16 +85,14 @@ public final class DeleteAccountOverlayView: AmuxView, UITextFieldDelegate {
             alpha = 0
             Motion.animateStandard { self.alpha = 1 }
         }
-        keepingFocus { rebuildCard(question) }
+        applyCard(question)
     }
 
-    private func rebuildCard(_ question: LeavingQuestion) {
-        for subview in contentStack.arrangedSubviews {
-            contentStack.removeArrangedSubview(subview)
-            subview.removeFromSuperview()
-        }
+    private func applyCard(_ question: LeavingQuestion) {
         switch question {
         case .remove(_, let email, let remove, let cancel):
+            mode = .remove
+            clearContentStack()
             card.accessibilityIdentifier = "remove"
             card.accessibilityValue = email
             let title = AmuxLabel(
@@ -105,33 +117,60 @@ public final class DeleteAccountOverlayView: AmuxView, UITextFieldDelegate {
         case .delete(_, let email, let typed, let failed, let delete, let cancel):
             card.accessibilityIdentifier = "delete"
             card.accessibilityValue = delete.working ? "deleting" : (failed != nil ? "failed" : "asking")
-            addDeleteHeader()
-            if let failed {
-                let reason = PhoneNoticeWords.deletion(failed)
+            if mode != .delete {
+                mode = .delete
+                clearContentStack()
+                addDeleteHeader()
+
                 let head = AmuxLabel(String(localized: "Nothing was deleted"), role: .bodyEmphasis, ink: design.ink, design: design)
-                let body = ExplainLabel(reason, design: design)
+                let body = ExplainLabel("", design: design)
                 let box = VStackView(spacing: 4, arrangedSubviews: [head, body])
                 box.isAccessibilityElement = true
                 box.accessibilityIdentifier = "delete.failed"
-                box.accessibilityLabel = "\(String(localized: "Nothing was deleted")), \(reason)"
-                box.accessibilityValue = reason
+                box.isHidden = true
+                deleteFailedBox = box
+                deleteFailedBody = body
                 contentStack.addArrangedSubview(box)
+
+                addEmailConfirmation()
+
+                let cancelBtn = ActionButton(
+                    String(localized: "Cancel"), kind: .outline, fill: true,
+                    identifier: "delete.cancel", design: design
+                ) { [weak self] in
+                    guard let self else { return }
+                    self.phone.press(self.deleteCancelOffer)
+                }
+                let deleteBtn = ActionButton(
+                    String(localized: "Delete"), kind: .destructive, fill: true,
+                    identifier: "delete.confirm", design: design
+                ) { [weak self] in
+                    guard let self else { return }
+                    self.phone.press(self.deleteConfirmOffer)
+                }
+                deleteCancelBtn = cancelBtn
+                deleteConfirmBtn = deleteBtn
+                contentStack.addArrangedSubview(ButtonPairView([cancelBtn, deleteBtn]))
             }
-            addEmailConfirmation(email: email, typed: typed, working: delete.working)
-            let cancelBtn = ActionButton(
-                String(localized: "Cancel"), kind: .outline, fill: true,
-                identifier: "delete.cancel", design: design
-            ) { [weak self] in self?.phone.press(cancel) }
-            cancelBtn.setEnabled(cancel.ready != nil)
-            let deleteBtn = ActionButton(
-                delete.working ? String(localized: "Deleting…") : String(localized: "Delete"),
-                kind: .destructive, fill: true,
-                identifier: "delete.confirm", design: design
-            ) { [weak self] in self?.phone.press(delete) }
-            deleteBtn.setEnabled(delete.ready != nil)
-            contentStack.addArrangedSubview(ButtonPairView([cancelBtn, deleteBtn]))
+            deleteCancelOffer = cancel
+            deleteConfirmOffer = delete
+            if let failed {
+                let reason = PhoneNoticeWords.deletion(failed)
+                deleteFailedBox?.isHidden = false
+                deleteFailedBody?.text = reason
+                deleteFailedBox?.accessibilityLabel = "\(String(localized: "Nothing was deleted")), \(reason)"
+                deleteFailedBox?.accessibilityValue = reason
+            } else {
+                deleteFailedBox?.isHidden = true
+            }
+            updateEmailConfirmation(email: email, typed: typed, working: delete.working)
+            deleteCancelBtn?.setEnabled(cancel.ready != nil)
+            deleteConfirmBtn?.setTitle(delete.working ? String(localized: "Deleting…") : String(localized: "Delete"))
+            deleteConfirmBtn?.setEnabled(delete.ready != nil)
 
         case .renews(_, _, let seller, let stop, let cancel):
+            mode = .renews
+            clearContentStack()
             card.accessibilityIdentifier = "delete"
             card.accessibilityValue = "blocked by \(PhoneNoticeWords.sellerName(seller))"
             addDeleteHeader()
@@ -157,6 +196,17 @@ public final class DeleteAccountOverlayView: AmuxView, UITextFieldDelegate {
         }
     }
 
+    private func clearContentStack() {
+        for subview in contentStack.arrangedSubviews {
+            contentStack.removeArrangedSubview(subview)
+            subview.removeFromSuperview()
+        }
+        deleteFailedBox = nil
+        deleteFailedBody = nil
+        deleteCancelBtn = nil
+        deleteConfirmBtn = nil
+    }
+
     private func addDeleteHeader() {
         let title = AmuxLabel(String(localized: "Delete this account?"), role: .screenTitle, ink: design.ink, design: design)
         let c1 = ConsequenceView(.check, kept: true, String(localized: "Your agents and files stay on your devices."), design: design)
@@ -166,18 +216,8 @@ public final class DeleteAccountOverlayView: AmuxView, UITextFieldDelegate {
         contentStack.addArrangedSubview(list)
     }
 
-    private func addEmailConfirmation(email: String, typed: Given, working: Bool) {
+    private func addEmailConfirmation() {
         let prompt = AmuxLabel(String(localized: "Type your email to confirm"), role: .caption, ink: design.inkFaint, design: design)
-        emailField.placeholder = email
-        emailField.font = design.uiFont(.mono, traits: traitCollection)
-        emailField.textColor = design.ink.uiColor
-        emailField.isEnabled = !working
-        if emailRev != typed.rev {
-            emailRev = typed.rev
-            emailField.text = typed.words.text
-        }
-        emailField.accessibilityValue = emailField.text
-
         let fieldBox = UIView()
         fieldBox.translatesAutoresizingMaskIntoConstraints = false
         fieldBox.backgroundColor = design.sunken.uiColor
@@ -188,6 +228,18 @@ public final class DeleteAccountOverlayView: AmuxView, UITextFieldDelegate {
 
         let group = VStackView(spacing: 8, arrangedSubviews: [prompt, fieldBox])
         contentStack.addArrangedSubview(group)
+    }
+
+    private func updateEmailConfirmation(email: String, typed: Given, working: Bool) {
+        emailField.placeholder = email
+        emailField.font = design.uiFont(.mono, traits: traitCollection)
+        emailField.textColor = design.ink.uiColor
+        emailField.isEnabled = !working
+        if emailRev != typed.rev {
+            emailRev = typed.rev
+            emailField.text = typed.words.text
+        }
+        emailField.accessibilityValue = emailField.text
     }
 
     private func emailChanged() {

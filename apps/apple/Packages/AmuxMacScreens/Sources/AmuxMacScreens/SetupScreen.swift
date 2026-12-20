@@ -671,7 +671,7 @@ private final class SetupWelcomeView: MacView {
         )
         let noteRow = MacHStackView(spacing: 4, alignment: .centerY, arrangedSubviews: [noteLabel])
         if let page = URL(string: "https://amux.sh/docs/understand/what-amux-sends") {
-            let link = InlineLinkButton("What amux sends", size: .meta) { Outside.current.open(page) }
+            let link = MacInlineLink("What amux sends", size: .meta) { Outside.current.open(page) }
             noteRow.addArrangedSubview(link)
         }
         let noteHolder = NSView()
@@ -793,7 +793,7 @@ private final class ReadyRowView: MacView {
             stateStack.addArrangedSubview(MacLabel("Not installed", size: .meta, color: Palette.nsTextTertiary, lines: 1))
             if let url = URL(string: urlString), !url.absoluteString.isEmpty {
                 stateStack.addArrangedSubview(MacLabel("·", size: .meta, color: Palette.nsTextTertiary, lines: 1))
-                let installLink = InlineLinkButton("Install…", size: .meta) { Outside.current.open(url) }
+                let installLink = MacInlineLink("Install…", size: .meta) { Outside.current.open(url) }
                 stateStack.addArrangedSubview(installLink)
             }
         case .signedOut(let hint):
@@ -976,7 +976,13 @@ private final class SetupPairPhoneView: MacView {
         update(pairing: pairing, paired: paired, account: account)
     }
 
+    private var lastPairState: (SetupPairing, String?, AmuxAppCore.AccountView?)?
+
     func update(pairing: SetupPairing, paired: String?, account: AmuxAppCore.AccountView?) {
+        if let last = lastPairState, last.0 == pairing, last.1 == paired, last.2 == account {
+            return
+        }
+        lastPairState = (pairing, paired, account)
         for subview in stack.arrangedSubviews {
             stack.removeArrangedSubview(subview)
             subview.removeFromSuperview()
@@ -1045,7 +1051,7 @@ private final class SetupPairPhoneView: MacView {
             codeRow.pinHorizontal(to: stack)
 
             if let toggle = pairing.showWayRound.ready {
-                let link = InlineLinkButton("Phone can’t find this Mac?", size: .meta) { [desk] in
+                let link = MacInlineLink("Phone can’t find this Mac?", size: .meta) { [desk] in
                     desk.act(toggle)
                 }
                 stack.setCustomSpacing(18, after: codeRow)
@@ -1683,7 +1689,7 @@ private final class FolderDropTargetView: MacView {
 
         let icon = MacIconView(.folder, size: 14, tint: Palette.nsTextSecondary)
         let label = MacLabel("Drop folders here, or", size: .meta, color: Palette.nsTextSecondary, lines: 1)
-        let chooseLink = InlineLinkButton("Choose…", size: .meta) { [weak self] in
+        let chooseLink = MacInlineLink("Choose…", size: .meta) { [weak self] in
             self?.onChoose?()
         }
 

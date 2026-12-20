@@ -38,7 +38,7 @@ public final class HostsTabController: AmuxViewController, UICollectionViewDeleg
         case ignored(ByteKey)
     }
 
-    private let largeSubtitleLabel: AmuxLabel
+    private let largeSubtitleView: LargeSubtitleView
     private lazy var collectionView: UICollectionView = {
         let view = UICollectionView(frame: .zero, collectionViewLayout: makeLayout())
         view.translatesAutoresizingMaskIntoConstraints = false
@@ -76,6 +76,7 @@ public final class HostsTabController: AmuxViewController, UICollectionViewDeleg
 
     private var lastEmptySight: Sight?
     private var hasRenderedEmpty = false
+    private var lastSubtitle: String?
 
     // Open-host navigation reconciliation
     private weak var pushedHostController: HostPageController?
@@ -98,10 +99,11 @@ public final class HostsTabController: AmuxViewController, UICollectionViewDeleg
         self.phone = phone
         self.showsIgnored = showsIgnored
         self.lastShowsIgnored = showsIgnored
-        self.largeSubtitleLabel = AmuxLabel("", role: .detail, ink: design.inkMuted, lines: 1, design: design)
+        self.largeSubtitleView = LargeSubtitleView(identifier: "hosts.subtitle", design: design)
         super.init(design: design)
         navigationItem.title = String(localized: "Devices")
         navigationItem.largeTitleDisplayMode = .always
+        navigationItem.largeSubtitleView = largeSubtitleView
     }
 
     deinit {
@@ -119,11 +121,9 @@ public final class HostsTabController: AmuxViewController, UICollectionViewDeleg
         view.isAccessibilityElement = false
         view.accessibilityIdentifier = "hosts"
 
-        largeSubtitleLabel.isAccessibilityElement = true
-        largeSubtitleLabel.accessibilityIdentifier = "hosts.subtitle"
-
         configureDataSource()
         view.addPinnedSubview(collectionView)
+        setContentScrollView(collectionView, for: [.top, .bottom])
 
         emptyScrollView.translatesAutoresizingMaskIntoConstraints = false
         emptyScrollView.showsVerticalScrollIndicator = false
@@ -151,6 +151,11 @@ public final class HostsTabController: AmuxViewController, UICollectionViewDeleg
         setNeedsUpdateProperties()
     }
 
+    public override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        navigationController?.navigationBar.prefersLargeTitles = true
+    }
+
     public override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         startMinuteTimerIfNeeded()
@@ -173,8 +178,6 @@ public final class HostsTabController: AmuxViewController, UICollectionViewDeleg
         let devices = mirror.shared.pages.devices
         let network = mirror.shared.pages.network
         _ = mirror.shared.pages.devicesAround
-        _ = mirror.shared.pages.fleet
-        _ = mirror.frame.tab
         let now = AmuxEnvironment.current.photographedAt ?? Date()
         _ = AmuxEnvironment.current.motionDisabled
 
@@ -190,10 +193,12 @@ public final class HostsTabController: AmuxViewController, UICollectionViewDeleg
         if let devices, !devices.loading, paired.isEmpty, ready.isEmpty, ignored.isEmpty {
             collectionView.isHidden = true
             emptyScrollView.isHidden = false
+            setContentScrollView(emptyScrollView, for: [.top, .bottom])
             updateEmpty(network: network)
         } else if devices != nil {
             emptyScrollView.isHidden = true
             collectionView.isHidden = false
+            setContentScrollView(collectionView, for: [.top, .bottom])
             updateList(paired: paired, ready: ready, ignored: ignored, network: network, now: now)
         } else {
             emptyScrollView.isHidden = true
@@ -216,19 +221,11 @@ public final class HostsTabController: AmuxViewController, UICollectionViewDeleg
     }
 
     private func updateSubtitle(_ sub: String) {
+        guard sub != lastSubtitle else { return }
+        lastSubtitle = sub
         navigationItem.subtitle = sub.isEmpty ? nil : sub
-        if sub.isEmpty {
-            if navigationItem.largeSubtitleView != nil {
-                navigationItem.largeSubtitleView = nil
-            }
-        } else {
-            largeSubtitleLabel.text = sub
-            largeSubtitleLabel.accessibilityLabel = sub
-            largeSubtitleLabel.accessibilityValue = sub
-            if navigationItem.largeSubtitleView !== largeSubtitleLabel {
-                navigationItem.largeSubtitleView = largeSubtitleLabel
-            }
-        }
+        largeSubtitleView.text = sub
+        navigationController?.navigationBar.setNeedsLayout()
     }
 
     /// "2 reachable · 1 needs Pro · 2 offline", and only the parts that are
@@ -538,7 +535,8 @@ public final class HostsTabController: AmuxViewController, UICollectionViewDeleg
         }
 
         guard let dataSource else { return }
-        let oldItems = Set(dataSource.snapshot().itemIdentifiers)
+        let oldSnapshot = dataSource.snapshot()
+        let oldItems = Set(oldSnapshot.itemIdentifiers)
         var toReconfigure: [Item] = []
 
         if oldItems.contains(.localNetworkRefused), snapshot.itemIdentifiers.contains(.localNetworkRefused),
@@ -564,6 +562,9 @@ public final class HostsTabController: AmuxViewController, UICollectionViewDeleg
                 toReconfigure.append(item)
             }
         }
+        let structuralChanged = oldSnapshot.sectionIdentifiers != snapshot.sectionIdentifiers
+            || oldSnapshot.itemIdentifiers != snapshot.itemIdentifiers
+        guard !hasAppliedListSnapshot || structuralChanged || !toReconfigure.isEmpty else { return }
         if !toReconfigure.isEmpty {
             snapshot.reconfigureItems(toReconfigure)
         }
@@ -827,6 +828,7 @@ final class DeviceRowView: AmuxView {
     private let chevronView: AmuxIconView
 
     private var trailingButton: AmuxButton?
+    private var trailingPillLabel: AmuxLabel?
 
     init(design: Design = .app) {
         self.iconView = AmuxIconView(.desktop, size: 20, tint: design.inkMuted.uiColor)
@@ -916,39 +918,47 @@ final class DeviceRowView: AmuxView {
         rowButton.accessibilityCustomActions = customActions.isEmpty ? nil : customActions
         rowButton.onTap = open
 
-        if let existing = trailingButton {
-            outerStack.removeArrangedSubview(existing)
-            existing.removeFromSuperview()
-            trailingButton = nil
-        }
-
         switch end {
         case .opens(let isNew):
             newDot.isHidden = !isNew
             chevronView.isHidden = false
+            trailingButton?.isHidden = true
 
         case .button(let title, let identifier, let enabled, let act):
             newDot.isHidden = true
             chevronView.isHidden = true
-            let pill = CapsulePillView(design: design)
-            pill.backgroundColor = design.sunken.uiColor
-            pill.constrainMinSize(height: 32)
-            let pillLabel = AmuxLabel(title, role: .detail, ink: design.ink, weight: .semibold, lines: 1, design: design)
-            pill.addPinnedSubview(pillLabel, insets: UIEdgeInsets(top: 0, left: 14, bottom: 0, right: 14))
-
-            let btn = AmuxButton(
-                identifier: identifier,
-                label: "\(title) \(name)",
-                style: .control,
-                design: design,
-                content: pill
-            )
+            let btn: AmuxButton
+            let pillLabel: AmuxLabel
+            if let existing = trailingButton, let existingLabel = trailingPillLabel {
+                btn = existing
+                pillLabel = existingLabel
+                btn.isHidden = false
+            } else {
+                let pill = CapsulePillView(design: design)
+                pill.backgroundColor = design.sunken.uiColor
+                pill.constrainMinSize(height: 32)
+                let label = AmuxLabel(title, role: .detail, ink: design.ink, weight: .semibold, lines: 1, design: design)
+                pill.addPinnedSubview(label, insets: UIEdgeInsets(top: 0, left: 14, bottom: 0, right: 14))
+                let created = AmuxButton(
+                    identifier: identifier,
+                    label: "\(title) \(name)",
+                    style: .control,
+                    design: design,
+                    content: pill
+                )
+                created.setContentHuggingPriority(.required, for: .horizontal)
+                created.setContentCompressionResistancePriority(.required, for: .horizontal)
+                outerStack.addArrangedSubview(created)
+                trailingButton = created
+                trailingPillLabel = label
+                btn = created
+                pillLabel = label
+            }
+            pillLabel.text = title
+            btn.accessibilityIdentifier = identifier
+            btn.accessibilityLabel = "\(title) \(name)"
             btn.isEnabled = enabled
             btn.onTap = act
-            btn.setContentHuggingPriority(.required, for: .horizontal)
-            btn.setContentCompressionResistancePriority(.required, for: .horizontal)
-            outerStack.addArrangedSubview(btn)
-            trailingButton = btn
         }
     }
 

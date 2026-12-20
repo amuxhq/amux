@@ -22,8 +22,13 @@ public final class UsagePaneView: MacView {
     // Redeem confirmation alert tracking
     private var currentPage: AmuxAppCore.UsagePage
     private var currentNow: Date
-    private var presentedQuestionKey: String?
-    private var activeAlertWindow: NSWindow?
+    private var lastAppliedPage: AmuxAppCore.UsagePage?
+    private var lastAppliedMinute: Int = -1
+    private var accountRowCache: [ByteKey: (account: UsageAccount, minute: Int, view: AccountRowView)] = [:]
+    private let redeemAlert = AlertSlot()
+    private var lastActivitySnapshot: (
+        ranges: [RangeLine], activity: ActivityPage?, hasOpen: Bool
+    )?
 
     public init(page: AmuxAppCore.UsagePage, now: Date, desk: DeskDoing) {
         self.desk = desk
@@ -43,7 +48,16 @@ public final class UsagePaneView: MacView {
 
     public override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        if window != nil {
+        if window != nil && isSurfaceActive {
+            reconcileRedeemAlert(currentPage.question)
+        } else {
+            dismissRedeemAlert()
+        }
+    }
+
+    public override func didChangeSurfaceActive(_ active: Bool) {
+        super.didChangeSurfaceActive(active)
+        if active && window != nil {
             reconcileRedeemAlert(currentPage.question)
         } else {
             dismissRedeemAlert()
@@ -98,6 +112,12 @@ public final class UsagePaneView: MacView {
     public func update(page: AmuxAppCore.UsagePage, now: Date) {
         currentPage = page
         currentNow = now
+        let minute = Int(now.timeIntervalSince1970 / 60)
+        if lastAppliedPage == page && lastAppliedMinute == minute {
+            return
+        }
+        lastAppliedPage = page
+        lastAppliedMinute = minute
 
         if let open = page.open {
             overviewGroup.isHidden = true
@@ -108,62 +128,69 @@ public final class UsagePaneView: MacView {
             let current = page.accounts.filter(\.account.signedIn)
             if current.isEmpty {
                 overviewGroup.isHidden = true
+                accountRowCache.removeAll()
             } else {
                 overviewGroup.isHidden = false
-                let rows = current.map { line in
-                    AccountRowView(account: line.account, now: now) { [desk] in
+                let liveKeys = Set(current.map(\.account.key))
+                for key in Array(accountRowCache.keys) where !liveKeys.contains(key) {
+                    accountRowCache.removeValue(forKey: key)
+                }
+                let rows: [AccountRowView] = current.map { line in
+                    let key = line.account.key
+                    if let cached = accountRowCache[key],
+                       cached.account == line.account,
+                       cached.minute == minute
+                    {
+                        cached.view.onOpen = { [desk] in desk.press(line.open) }
+                        return cached.view
+                    }
+                    let created = AccountRowView(account: line.account, now: now) { [desk] in
                         desk.press(line.open)
                     }
+                    accountRowCache[key] = (line.account, minute, created)
+                    return created
                 }
                 overviewGroup.update(title: "Limits", rows: rows)
             }
         }
 
-        activitySection.update(page: page)
+        let activitySnapshot = (ranges: page.ranges, activity: page.activity, hasOpen: page.open != nil)
+        let activityChanged = lastActivitySnapshot.map {
+            $0.ranges != activitySnapshot.ranges
+                || $0.activity != activitySnapshot.activity
+                || $0.hasOpen != activitySnapshot.hasOpen
+        } ?? true
+        if activityChanged {
+            lastActivitySnapshot = activitySnapshot
+            activitySection.update(page: page)
+        }
         reconcileRedeemAlert(page.question)
     }
 
     private func reconcileRedeemAlert(_ question: RedeemQuestion?) {
         guard let question else {
-            dismissRedeemAlert()
+            redeemAlert.dismiss()
             return
         }
+        let desk = desk
         let key = "\(question.account.key)|\(UsageWords.redeemWarning(question.account))"
-        guard presentedQuestionKey != key else { return }
-        guard let hostWindow = window else { return }
-        dismissRedeemAlert()
-        presentedQuestionKey = key
-
-        let alert = NSAlert()
-        alert.messageText = "Redeem this reset?"
-        alert.informativeText = UsageWords.redeemWarning(question.account)
-        let redeemBtn = alert.addButton(withTitle: "Redeem")
-        redeemBtn.isEnabled = question.yes.ready != nil
-        if let why = question.yes.why {
-            redeemBtn.toolTip = ChatWords.why(why)
-        }
-        alert.addButton(withTitle: "Cancel")
-
-        activeAlertWindow = alert.window
-        alert.beginSheetModal(for: hostWindow) { [weak self, desk] response in
-            MainActor.assumeIsolated {
-                self?.activeAlertWindow = nil
-                self?.presentedQuestionKey = nil
-                if response == .alertFirstButtonReturn {
-                    desk.press(question.yes)
-                } else {
-                    desk.press(question.no)
-                }
-            }
-        }
+        redeemAlert.show(
+            key, on: window,
+            title: "Redeem this reset?",
+            message: UsageWords.redeemWarning(question.account),
+            buttons: [
+                .init(
+                    title: "Redeem",
+                    isEnabled: question.yes.ready != nil,
+                    toolTip: question.yes.why.map(ChatWords.why)
+                ) { desk.press(question.yes) },
+                .init(title: "Cancel", role: .cancel) { desk.press(question.no) },
+            ]
+        )
     }
 
     private func dismissRedeemAlert() {
-        presentedQuestionKey = nil
-        if let sheet = activeAlertWindow, let parent = sheet.sheetParent {
-            parent.endSheet(sheet)
-        }
-        activeAlertWindow = nil
+        redeemAlert.dismiss()
     }
 }
 
@@ -171,7 +198,7 @@ public final class UsagePaneView: MacView {
 
 /// An account on the overview: the window it is nearest running out of.
 private final class AccountRowView: MacView {
-    private let onOpen: @MainActor () -> Void
+    var onOpen: @MainActor () -> Void
     private var isHovered = false
     private var isPressed = false
     private var trackingArea: NSTrackingArea?

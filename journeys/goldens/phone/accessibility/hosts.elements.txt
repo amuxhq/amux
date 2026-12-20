@@ -1,9 +1,9 @@
 shell |  | hosts | 0,0,402,874
 hosts |  | 1 reachable | 0,0,402,874
-hosts.row.<desk> | desk, macOS · Local | local | 16,143,370,116
-Devices |  |  | 0,62,402,54
- | Devices |  | 163,61,77,26
- | 1 reachable |  | 160,87,83,19
+hosts.row.<desk> | desk, macOS · Local | local | 16,270,370,116
+ | Devices |  | 16,124,198,66
+hosts.subtitle | 1 reachable | 1 reachable | 16,194,165,42
+Devices |  |  | 0,62,402,181
 Toolbar | Toolbar |  | 0,0,402,874
  | Agents |  | 111,795,94,54
  | Devices |  | 197,795,94,54

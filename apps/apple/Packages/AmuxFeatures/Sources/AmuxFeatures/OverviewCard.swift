@@ -33,6 +33,7 @@ public final class OverviewCardView: AmuxView, UIScrollViewDelegate, UIContextMe
     private var scrollHeightConstraint: NSLayoutConstraint!
     private var lastContentWidth: CGFloat = 0
     private var ageLabels: [JobAgeLabel] = []
+    private var isActive = true
 
     private var agentCard: FleetCard? { chat.parts.agent.card }
     private var shells: [AmuxAppCore.TerminalItem] { chat.parts.terminals?.shells ?? [] }
@@ -118,6 +119,14 @@ public final class OverviewCardView: AmuxView, UIScrollViewDelegate, UIContextMe
         self.room = room
         if changed {
             rebuild()
+        }
+    }
+
+    public func setActive(_ active: Bool) {
+        guard isActive != active else { return }
+        isActive = active
+        for label in ageLabels {
+            label.setActive(active)
         }
     }
 
@@ -981,6 +990,7 @@ private final class JobAgeLabel: AmuxView {
     private let index: Int
     private let label: AmuxLabel
     private var timerTask: Task<Void, Never>?
+    private var isActive = true
 
     init(startedAtMs: Int64, index: Int, design: Design = .app) {
         self.startedAtMs = startedAtMs
@@ -993,26 +1003,43 @@ private final class JobAgeLabel: AmuxView {
         addPinnedSubview(label)
         setAmuxReport("chat.overview.job.\(index).age.volatile")
         refresh()
-        start()
     }
 
     deinit {
         timerTask?.cancel()
     }
 
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        syncTimer()
+    }
+
+    func setActive(_ active: Bool) {
+        guard isActive != active else { return }
+        isActive = active
+        if active { refresh() }
+        syncTimer()
+    }
+
     func stop() {
+        isActive = false
         timerTask?.cancel()
         timerTask = nil
     }
 
-    private func start() {
-        guard !AmuxEnvironment.current.photographed else { return }
-        timerTask = Task { @MainActor [weak self] in
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(1))
-                guard !Task.isCancelled, let self else { break }
-                self.refresh()
+    private func syncTimer() {
+        if isActive, window != nil, !AmuxEnvironment.current.photographed {
+            guard timerTask == nil else { return }
+            timerTask = Task { @MainActor [weak self] in
+                while !Task.isCancelled {
+                    try? await Task.sleep(for: .seconds(1))
+                    guard !Task.isCancelled, let self else { break }
+                    self.refresh()
+                }
             }
+        } else {
+            timerTask?.cancel()
+            timerTask = nil
         }
     }
 

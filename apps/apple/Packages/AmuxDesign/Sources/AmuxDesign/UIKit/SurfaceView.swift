@@ -80,7 +80,12 @@ public final class FrostedView: AmuxView {
     }
     public var isCapsule: Bool {
         didSet {
-            if isCapsule != oldValue { setNeedsLayout() }
+            if isCapsule != oldValue { applyCornerRadius() }
+        }
+    }
+    public var isInteractive: Bool {
+        didSet {
+            if isInteractive != oldValue { setNeedsUpdateProperties() }
         }
     }
 
@@ -89,30 +94,32 @@ public final class FrostedView: AmuxView {
     private let borderLayer = CAShapeLayer()
     private var lastReducedTransparency: Bool?
     private var lastAppliedFinish: Frost?
+    private var lastAppliedInteractive: Bool?
 
     public init(
         finish: Frost = .panel,
         wash: Double = Glass.wash,
         cornerRadius: CGFloat = Design.app.metrics.cardRadius,
         capsule: Bool = false,
+        interactive: Bool = false,
         design: Design = .app
     ) {
         self.finish = finish
         self.wash = wash
         self.cornerRadius = cornerRadius
         self.isCapsule = capsule
+        self.isInteractive = interactive
         super.init(design: design)
         translatesAutoresizingMaskIntoConstraints = false
         layer.cornerCurve = .continuous
-        clipsToBounds = true
-
-        effectView.isUserInteractionEnabled = false
-        addPinnedSubview(effectView)
 
         washView.isUserInteractionEnabled = false
-        effectView.contentView.addPinnedSubview(washView)
+        washView.layer.cornerCurve = .continuous
+        washView.clipsToBounds = true
+        addPinnedSubview(washView)
 
-        addPinnedSubview(contentView)
+        addPinnedSubview(effectView)
+        effectView.contentView.addPinnedSubview(contentView)
 
         borderLayer.fillColor = nil
         layer.addSublayer(borderLayer)
@@ -135,9 +142,16 @@ public final class FrostedView: AmuxView {
     public override func layoutSubviews() {
         super.layoutSubviews()
         let radius = isCapsule ? bounds.height / 2 : cornerRadius
-        if layer.cornerRadius != radius {
+        let isNativeGlass = finish == .glass && !AmuxEnvironment.current.reducesTransparency
+        if isNativeGlass {
+            if layer.cornerRadius != 0 { layer.cornerRadius = 0 }
+            if effectView.layer.cornerRadius != 0 { effectView.layer.cornerRadius = 0 }
+        } else if layer.cornerRadius != radius {
             layer.cornerRadius = radius
             effectView.layer.cornerRadius = radius
+        }
+        if washView.layer.cornerRadius != radius {
+            washView.layer.cornerRadius = radius
         }
         borderLayer.frame = bounds
         let inset = design.metrics.hairline / 2
@@ -148,20 +162,23 @@ public final class FrostedView: AmuxView {
     }
 
     private func applyCornerRadius() {
-        let radius = isCapsule ? bounds.height / 2 : cornerRadius
-        layer.cornerRadius = radius
-        effectView.layer.cornerRadius = radius
-        effectView.layer.cornerCurve = .continuous
-        effectView.clipsToBounds = true
+        let config: UICornerConfiguration = isCapsule
+            ? .capsule()
+            : .corners(radius: .fixed(cornerRadius))
+        effectView.cornerConfiguration = config
+        washView.cornerConfiguration = config
         setNeedsLayout()
     }
 
     private func applySurface(reducedTransparency: Bool) {
         if reducedTransparency {
+            clipsToBounds = true
+            effectView.clipsToBounds = true
             if lastReducedTransparency != true {
                 effectView.effect = nil
             }
             backgroundColor = design.raised.uiColor
+            washView.isHidden = true
             washView.backgroundColor = .clear
             borderLayer.strokeColor = design.hairline.uiColor.resolvedColor(with: traitCollection).cgColor
             borderLayer.lineWidth = design.metrics.hairline
@@ -170,18 +187,36 @@ public final class FrostedView: AmuxView {
             backgroundColor = .clear
             switch finish {
             case .glass:
-                if lastReducedTransparency != false || lastAppliedFinish != .glass {
+                // Never clip a `UIGlassEffect` view or its parent: clipping
+                // slices off Liquid Glass's specular rim, lensing, and shadow.
+                clipsToBounds = false
+                effectView.clipsToBounds = false
+                layer.cornerRadius = 0
+                effectView.layer.cornerRadius = 0
+                if lastReducedTransparency != false
+                    || lastAppliedFinish != .glass
+                    || lastAppliedInteractive != isInteractive
+                {
                     let glass = UIGlassEffect(style: .regular)
-                    glass.isInteractive = false
+                    glass.isInteractive = isInteractive
                     effectView.effect = glass
                 }
-                washView.backgroundColor = design.ground.uiColor.withAlphaComponent(wash)
+                if wash > 0 {
+                    washView.isHidden = false
+                    washView.backgroundColor = design.ground.uiColor.withAlphaComponent(wash)
+                } else {
+                    washView.isHidden = true
+                    washView.backgroundColor = .clear
+                }
                 borderLayer.isHidden = true
             case .panel:
+                clipsToBounds = true
+                effectView.clipsToBounds = true
                 if lastReducedTransparency != false || lastAppliedFinish != .panel {
                     effectView.effect = UIBlurEffect(style: .systemMaterial)
                 }
-                washView.backgroundColor = design.raised.uiColor.withAlphaComponent(wash)
+                washView.isHidden = wash <= 0
+                washView.backgroundColor = wash > 0 ? design.raised.uiColor.withAlphaComponent(wash) : .clear
                 borderLayer.strokeColor = design.hairline.uiColor.resolvedColor(with: traitCollection).cgColor
                 borderLayer.lineWidth = design.metrics.hairline
                 borderLayer.isHidden = false
@@ -189,6 +224,7 @@ public final class FrostedView: AmuxView {
         }
         lastReducedTransparency = reducedTransparency
         lastAppliedFinish = finish
+        lastAppliedInteractive = isInteractive
     }
 }
 

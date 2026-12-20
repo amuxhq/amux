@@ -15,6 +15,10 @@ public final class UsageSidebarPartView: MacView {
     private let scrollView = NSScrollView()
     private let documentView = MacView()
     private let listStack = MacVStackView(spacing: 2, alignment: .leading)
+    private var lastAccounts: [AmuxAppCore.AccountLine]?
+    private var overviewRow: UsageRowView?
+    private var accountRowCache: [ByteKey: UsageRowView] = [:]
+    private var openCloseOffer: Offer?
 
     public init(mirror: DeskMirror, desk: DeskDoing) {
         self.mirror = mirror
@@ -63,32 +67,46 @@ public final class UsageSidebarPartView: MacView {
     }
 
     public override func updateProperties() {
-        for sub in listStack.arrangedSubviews {
-            listStack.removeArrangedSubview(sub)
-            sub.removeFromSuperview()
-        }
-
         guard let page = mirror.shared.pages.usage else {
             scrollView.isHidden = true
             return
         }
         scrollView.isHidden = false
+        openCloseOffer = page.open?.close
+        let openKey = page.open?.account.key
+
+        if page.accounts == lastAccounts, let overviewRow {
+            overviewRow.update(selected: openKey == nil)
+            for (key, row) in accountRowCache {
+                row.update(selected: openKey == key)
+            }
+            return
+        }
+        lastAccounts = page.accounts
+
+        for sub in listStack.arrangedSubviews {
+            listStack.removeArrangedSubview(sub)
+            sub.removeFromSuperview()
+        }
+        accountRowCache.removeAll()
 
         // Overview row
         let overviewMark = MacIconView(.usage, size: 17, tint: Palette.nsTextSecondary, optical: false)
         let overviewWords = MacLabel("Overview", size: .row, weight: .medium, color: Palette.nsText, lines: 1)
-        let overviewRow = UsageRowView(
-            selected: page.open == nil,
+        let overview = UsageRowView(
+            selected: openKey == nil,
             mark: overviewMark,
             words: overviewWords,
             accessibilityLabel: "Overview"
         )
-        overviewRow.onSelect = { [desk] in
-            if let open = page.open { desk.press(open.close) }
+        overview.onSelect = { [weak self] in
+            guard let self, let close = self.openCloseOffer else { return }
+            self.desk.press(close)
         }
+        self.overviewRow = overview
         let overviewWrap = NSView()
         overviewWrap.translatesAutoresizingMaskIntoConstraints = false
-        overviewWrap.addPinnedSubview(overviewRow, insets: NSEdgeInsets(top: 6, left: 0, bottom: 0, right: 0))
+        overviewWrap.addPinnedSubview(overview, insets: NSEdgeInsets(top: 6, left: 0, bottom: 0, right: 0))
         listStack.addArrangedSubview(overviewWrap)
         overviewWrap.widthAnchor.constraint(equalTo: listStack.widthAnchor, constant: -16).isActive = true
 
@@ -112,6 +130,7 @@ public final class UsageSidebarPartView: MacView {
                 .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ")
             let row = UsageRowView(selected: selected, mark: tile, words: words, accessibilityLabel: a11y)
             row.onSelect = { [desk] in desk.press(line.open) }
+            accountRowCache[account.key] = row
             listStack.addArrangedSubview(row)
             row.widthAnchor.constraint(equalTo: listStack.widthAnchor, constant: -16).isActive = true
         }
@@ -188,8 +207,17 @@ public final class UsagePartView: MacView {
 
     public override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        if window != nil {
-            clockTimer?.invalidate()
+        syncTimer()
+    }
+
+    public override func didChangeSurfaceActive(_ active: Bool) {
+        super.didChangeSurfaceActive(active)
+        syncTimer()
+    }
+
+    private func syncTimer() {
+        if window != nil && isSurfaceActive {
+            guard clockTimer == nil else { return }
             clockTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
                 MainActor.assumeIsolated { self?.setNeedsUpdateProperties() }
             }
@@ -202,8 +230,7 @@ public final class UsagePartView: MacView {
     public override func updateProperties() {
         guard let page = mirror.shared.pages.usage else {
             loadingSpinner.stopAnimation(nil)
-            paneView?.removeFromSuperview()
-            paneView = nil
+            paneView?.isHidden = true
             return
         }
 

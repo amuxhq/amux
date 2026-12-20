@@ -27,8 +27,7 @@ public final class ToolsPartView: MacView {
     private var mirror: DeskMirror
     private let desk: DeskDoing
 
-    private var tabCache: [TabCacheKey: NSView] = [:]
-    private weak var activeView: NSView?
+    private let deck = MacSurfaceDeck<TabCacheKey>(ground: Palette.nsContent)
     private let spinner = NSProgressIndicator()
 
     public init(tools: ToolsView, chat: ChatMirror, mirror: DeskMirror, desk: DeskDoing) {
@@ -39,22 +38,21 @@ public final class ToolsPartView: MacView {
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
 
+        addPinnedSubview(deck)
+
         spinner.translatesAutoresizingMaskIntoConstraints = false
         spinner.style = .spinning
         spinner.controlSize = .small
         addSubview(spinner)
         spinner.center(in: self)
-
-        setNeedsUpdateProperties()
-        updatePropertiesIfNeeded()
     }
 
     public func update(tools: ToolsView, chat: ChatMirror, mirror: DeskMirror) {
+        guard self.tools != tools || self.chat !== chat || self.mirror !== mirror else { return }
         self.tools = tools
         self.chat = chat
         self.mirror = mirror
         setNeedsUpdateProperties()
-        updatePropertiesIfNeeded()
     }
 
     override public func updateProperties() {
@@ -69,124 +67,91 @@ public final class ToolsPartView: MacView {
         // so a terminal or review comes back as it was left.
         let openTabIds = Set(currentTools.tabs.map(\.id))
         let chats = mirror.shared.chats
-        tabCache = tabCache.filter { key, view in
+        deck.prune { key in
             guard key.chat == currentChat.id else { return chats[key.chat] != nil }
-            let keep = openTabIds.contains(key.tab)
-            if !keep, view === activeView {
-                view.removeFromSuperview()
-                activeView = nil
-            }
-            return keep
+            return openTabIds.contains(key.tab)
         }
 
         let frontTab = currentTools.tabs.first(where: \.front)
         let tabId = frontTab?.id ?? 0
         let shows = frontTab?.shows
 
-        let nextView: NSView?
+        let shown: Bool
         switch shows {
         case .terminal(let view)?:
             let key = TabCacheKey(chat: currentChat.id, tab: tabId, kind: .terminal(view))
-            if let cached = tabCache[key] as? TerminalTabPartView {
-                cached.update(view: view, chat: currentChat)
-                nextView = cached
-            } else {
-                let made = TerminalTabPartView(view: view, chat: currentChat, desk: desk)
-                tabCache[key] = made
-                nextView = made
-            }
+            let tab = deck.show(key) { TerminalTabPartView(view: view, chat: currentChat, desk: desk) }
+            (tab as? TerminalTabPartView)?.update(view: view, chat: currentChat)
+            shown = true
 
         case .page(let page)?:
             let key = TabCacheKey(chat: currentChat.id, tab: tabId, kind: .page(page))
-            if let cached = tabCache[key] as? PageTabPartView {
-                cached.update(page: page, chat: currentChat)
-                nextView = cached
-            } else {
-                let made = PageTabPartView(page: page, chat: currentChat, desk: desk)
-                tabCache[key] = made
-                nextView = made
-            }
+            let tab = deck.show(key) { PageTabPartView(page: page, chat: currentChat, desk: desk) }
+            (tab as? PageTabPartView)?.update(page: page, chat: currentChat)
+            shown = true
 
         case .review?:
             let key = TabCacheKey(chat: currentChat.id, tab: tabId, kind: .review)
-            if let cached = tabCache[key] as? ReviewPagePaneView {
-                cached.update(chat: currentChat, wide: currentTools.wide, menu: menu, keysWanted: keysWanted)
-                nextView = cached
-            } else {
-                let made = ReviewPagePaneView(
+            let tab = deck.show(key) {
+                ReviewPagePaneView(
                     chat: currentChat, wide: currentTools.wide, menu: menu, keysWanted: keysWanted, desk: desk
                 )
-                tabCache[key] = made
-                nextView = made
             }
+            (tab as? ReviewPagePaneView)?.update(chat: currentChat, wide: currentTools.wide, menu: menu, keysWanted: keysWanted)
+            shown = true
 
         case .files?:
             let of = FilesOf.agent(currentChat.id)
             if let files = mirror.shared.files[of] {
                 let key = TabCacheKey(chat: currentChat.id, tab: tabId, kind: .files)
-                if let cached = tabCache[key] as? FilesPaneView {
-                    cached.update(
-                        of: of, files: files, alone: nil, device: currentTools.device, find: menu.find,
-                        keysWanted: keysWanted
-                    )
-                    nextView = cached
-                } else {
-                    let made = FilesPaneView(
+                let tab = deck.show(key) {
+                    FilesPaneView(
                         of: of, files: files, alone: nil, device: currentTools.device, find: menu.find,
                         keysWanted: keysWanted, desk: desk
                     )
-                    tabCache[key] = made
-                    nextView = made
                 }
+                (tab as? FilesPaneView)?.update(
+                    of: of, files: files, alone: nil, device: currentTools.device, find: menu.find,
+                    keysWanted: keysWanted
+                )
+                shown = true
             } else {
-                nextView = nil
+                shown = false
             }
 
         case .file(let id)?:
             let of = FilesOf.agent(currentChat.id)
             if let files = mirror.shared.files[of] {
                 let key = TabCacheKey(chat: currentChat.id, tab: tabId, kind: .file(id))
-                if let cached = tabCache[key] as? FilesPaneView {
-                    cached.update(
-                        of: of, files: files, alone: id, device: currentTools.device, find: menu.find,
-                        keysWanted: keysWanted
-                    )
-                    nextView = cached
-                } else {
-                    let made = FilesPaneView(
+                let tab = deck.show(key) {
+                    FilesPaneView(
                         of: of, files: files, alone: id, device: currentTools.device, find: menu.find,
                         keysWanted: keysWanted, desk: desk
                     )
-                    tabCache[key] = made
-                    nextView = made
                 }
+                (tab as? FilesPaneView)?.update(
+                    of: of, files: files, alone: id, device: currentTools.device, find: menu.find,
+                    keysWanted: keysWanted
+                )
+                shown = true
             } else {
-                nextView = nil
+                shown = false
             }
 
         case .choosing?, nil:
             let key = TabCacheKey(chat: currentChat.id, tab: tabId, kind: .choosing)
-            if let cached = tabCache[key] as? ToolsPageView {
-                cached.update(tools: currentTools, terminals: currentChat.parts.terminals)
-                nextView = cached
-            } else {
-                let made = ToolsPageView(tools: currentTools, terminals: currentChat.parts.terminals, desk: desk)
-                tabCache[key] = made
-                nextView = made
-            }
+            let tab = deck.show(key) { ToolsPageView(tools: currentTools, terminals: currentChat.parts.terminals, desk: desk) }
+            (tab as? ToolsPageView)?.update(tools: currentTools, terminals: currentChat.parts.terminals)
+            shown = true
         }
 
-        if let nextView {
+        if shown {
+            deck.isHidden = false
             spinner.stopAnimation(nil)
             spinner.isHidden = true
-            if activeView !== nextView {
-                activeView?.removeFromSuperview()
-                addPinnedSubview(nextView)
-                activeView = nextView
-            }
         } else {
-            activeView?.removeFromSuperview()
-            activeView = nil
+            deck.deactivateAll()
+            deck.isHidden = true
             spinner.isHidden = false
             spinner.startAnimation(nil)
         }

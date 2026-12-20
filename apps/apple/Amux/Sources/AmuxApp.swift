@@ -70,12 +70,35 @@ final class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationC
     ) -> Bool {
         UNUserNotificationCenter.current().delegate = self
         if Self.drawsItsOwnRoot { _ = host }
+        // Discard any disconnected scene sessions left over from an earlier
+        // app lifecycle so iOS creates a fresh SceneDelegate session.
+        for session in application.openSessions
+            where session.scene == nil && session.configuration.delegateClass != SceneDelegate.self
+        {
+            application.requestSceneSessionDestruction(session, options: nil)
+        }
+        // If iOS reconnects a persisted scene session whose archived delegate
+        // is not SceneDelegate, swap it immediately before UIKit asks the old
+        // delegate for restoration state.
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(sceneWillConnect(_:)),
+            name: UIScene.willConnectNotification, object: nil
+        )
         NotificationCenter.default.addObserver(
             forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main
         ) { [weak self] _ in
             MainActor.assumeIsolated { self?.suspending() }
         }
         return true
+    }
+
+    @objc private func sceneWillConnect(_ note: Notification) {
+        guard let windowScene = note.object as? UIWindowScene,
+              !(windowScene.delegate is SceneDelegate)
+        else { return }
+        let sceneDelegate = SceneDelegate()
+        windowScene.delegate = sceneDelegate
+        sceneDelegate.connect(windowScene)
     }
 
     func application(
@@ -165,6 +188,18 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         options connectionOptions: UIScene.ConnectionOptions
     ) {
         guard let windowScene = scene as? UIWindowScene else { return }
+        connect(
+            windowScene,
+            urlContexts: connectionOptions.urlContexts,
+            userActivities: connectionOptions.userActivities
+        )
+    }
+
+    func connect(
+        _ windowScene: UIWindowScene,
+        urlContexts: Set<UIOpenURLContext> = [],
+        userActivities: Set<NSUserActivity> = []
+    ) {
         let window = UIWindow(windowScene: windowScene)
         window.tintColor = Design.app.accent.uiColor
         if AppDelegate.drawsItsOwnRoot, let delegate = appDelegate {
@@ -176,10 +211,10 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
                 delegate.host.open(url: link)
             }
             #endif
-            for context in connectionOptions.urlContexts {
+            for context in urlContexts {
                 delegate.host.open(url: context.url)
             }
-            for activity in connectionOptions.userActivities
+            for activity in userActivities
                 where activity.activityType == NSUserActivityTypeBrowsingWeb {
                 if let url = activity.webpageURL {
                     delegate.host.open(url: url)

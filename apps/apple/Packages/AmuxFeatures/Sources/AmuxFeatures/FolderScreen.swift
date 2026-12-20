@@ -165,6 +165,7 @@ public final class FolderScreenController: AmuxViewController, UICollectionViewD
         view.addSubview(topBody)
         view.addSubview(foundListView)
         view.addSubview(searchBar)
+        setContentScrollView(collectionView, for: [.top, .bottom])
 
         NSLayoutConstraint.activate([
             topBody.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
@@ -457,9 +458,16 @@ private final class FolderRowCell: UICollectionViewCell, UIContextMenuInteractio
     static let reuseID = "FolderRowCell"
     private static let indent: CGFloat = 34
 
-    private var divider: HairlineView?
-    private var rowButton: AmuxButton?
-    private var plainContainer: UIView?
+    private var design: Design = .app
+    private var built = false
+    private var iconView: AmuxIconView!
+    private var nameLabel: AmuxLabel!
+    private var changedDot: UIView!
+    private var deltaView: DeltaView!
+    private var chevronWrap: UIView!
+    private var innerStack: HStackView!
+    private var rowButton: AmuxButton!
+    private var divider: HairlineView!
     private var menuProvider: (() -> UIMenu?)?
 
     override init(frame: CGRect) {
@@ -470,6 +478,88 @@ private final class FolderRowCell: UICollectionViewCell, UIContextMenuInteractio
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
+    private func buildIfNeeded(design: Design) {
+        guard !built else { return }
+        built = true
+        self.design = design
+
+        let icon = AmuxIconView(.file, size: 20, fixed: true, tint: design.inkMuted.uiColor)
+        let iconSlot = UIView()
+        iconSlot.translatesAutoresizingMaskIntoConstraints = false
+        iconSlot.constrainSize(width: Self.indent)
+        iconSlot.addSubview(icon)
+        NSLayoutConstraint.activate([
+            icon.leadingAnchor.constraint(equalTo: iconSlot.leadingAnchor),
+            icon.centerYAnchor.constraint(equalTo: iconSlot.centerYAnchor),
+        ])
+        iconView = icon
+
+        let name = AmuxLabel("", role: .body, ink: design.ink, lines: 1, design: design)
+        name.lineBreakMode = .byTruncatingMiddle
+        nameLabel = name
+
+        let dot = UIView()
+        dot.translatesAutoresizingMaskIntoConstraints = false
+        dot.backgroundColor = design.inkFaint.uiColor
+        dot.layer.cornerRadius = 3
+        dot.constrainSize(width: 6, height: 6)
+        dot.accessibilityLabel = String(localized: "Changed inside")
+        dot.isHidden = true
+        changedDot = dot
+
+        let spacer = UIView()
+        spacer.translatesAutoresizingMaskIntoConstraints = false
+        let nameRow = HStackView(spacing: 8, alignment: .center, arrangedSubviews: [name, dot, spacer])
+
+        let delta = DeltaView(added: 0, removed: 0, role: .detail, design: design)
+        delta.isHidden = true
+        deltaView = delta
+
+        let middleStack = HStackView(
+            spacing: 10,
+            alignment: .center,
+            flipsAtAccessibilitySizes: true,
+            accessibilityAlignment: .leading,
+            accessibilitySpacing: 2,
+            arrangedSubviews: [nameRow, delta]
+        )
+
+        let chevron = AmuxIconView(.chevronRight, size: 14, tint: design.inkFaint.uiColor)
+        let wrap = UIView()
+        wrap.translatesAutoresizingMaskIntoConstraints = false
+        wrap.addPinnedSubview(chevron, insets: UIEdgeInsets(top: 0, left: 10, bottom: 0, right: 0))
+        wrap.isHidden = true
+        chevronWrap = wrap
+
+        let inner = HStackView(
+            spacing: 0,
+            alignment: .center,
+            arrangedSubviews: [iconSlot, middleStack, wrap]
+        )
+        inner.constrainMinSize(height: 48)
+        innerStack = inner
+
+        let button = AmuxButton(
+            identifier: "folder.row",
+            label: "",
+            style: .push,
+            design: design,
+            content: inner
+        )
+        contentView.addPinnedSubview(button)
+        rowButton = button
+
+        let rule = HairlineView(axis: .horizontal, design: design)
+        contentView.addSubview(rule)
+        NSLayoutConstraint.activate([
+            rule.topAnchor.constraint(equalTo: contentView.topAnchor),
+            rule.leadingAnchor.constraint(
+                equalTo: contentView.leadingAnchor, constant: design.metrics.gutter + Self.indent),
+            rule.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
+        ])
+        divider = rule
+    }
+
     func configure(
         row: FolderRow,
         marks: Bool,
@@ -478,11 +568,8 @@ private final class FolderRowCell: UICollectionViewCell, UIContextMenuInteractio
         onTap: @escaping @MainActor () -> Void,
         contextMenu: @escaping () -> UIMenu?
     ) {
+        buildIfNeeded(design: design)
         menuProvider = contextMenu
-        for subview in contentView.subviews { subview.removeFromSuperview() }
-        rowButton = nil
-        plainContainer = nil
-        divider = nil
 
         let isFolder: Bool = if case .folder = row.of { true } else { false }
         let isInteractive: Bool = switch row.of {
@@ -493,103 +580,42 @@ private final class FolderRowCell: UICollectionViewCell, UIContextMenuInteractio
         let accessible = traitCollection.preferredContentSizeCategory.isAccessibilityCategory
         let vPad = UIFontMetrics(forTextStyle: .body).scaledValue(for: 5, compatibleWith: traitCollection)
 
-        let icon = AmuxIconView(
-            isFolder ? .folder : .file, size: 20, fixed: true,
-            tint: isPlain ? design.inkMuted.uiColor : design.inkFaint.uiColor)
-        let iconSlot = UIView()
-        iconSlot.translatesAutoresizingMaskIntoConstraints = false
-        iconSlot.constrainSize(width: Self.indent)
-        iconSlot.addSubview(icon)
-        NSLayoutConstraint.activate([
-            icon.leadingAnchor.constraint(equalTo: iconSlot.leadingAnchor),
-            icon.centerYAnchor.constraint(equalTo: iconSlot.centerYAnchor),
-        ])
-
-        let nameLabel = AmuxLabel(
-            row.name, role: .body, ink: isPlain ? design.ink : design.inkFaint,
-            lines: accessible ? 3 : 1, design: design)
-        nameLabel.lineBreakMode = .byTruncatingMiddle
-
-        var nameViews: [UIView] = [nameLabel]
-        if marks && row.changedInside {
-            let dot = UIView()
-            dot.translatesAutoresizingMaskIntoConstraints = false
-            dot.backgroundColor = design.inkFaint.uiColor
-            dot.layer.cornerRadius = 3
-            dot.constrainSize(width: 6, height: 6)
-            dot.accessibilityLabel = String(localized: "Changed inside")
-            nameViews.append(dot)
-        }
-        nameViews.append(UIView())
-        let nameRow = HStackView(spacing: 8, alignment: .center, arrangedSubviews: nameViews)
-
-        var middleViews: [UIView] = [nameRow]
+        iconView.icon = isFolder ? .folder : .file
+        iconView.tintColor = isPlain ? design.inkMuted.uiColor : design.inkFaint.uiColor
+        nameLabel.text = row.name
+        nameLabel.ink = isPlain ? design.ink : design.inkFaint
+        nameLabel.numberOfLines = accessible ? 3 : 1
+        changedDot.isHidden = !(marks && row.changedInside)
         if marks, let changed = row.changed {
-            let delta = DeltaView(added: changed.added, removed: changed.removed, role: .detail, design: design)
-            if !delta.isHidden { middleViews.append(delta) }
+            deltaView.update(added: changed.added, removed: changed.removed)
+        } else {
+            deltaView.update(added: 0, removed: 0)
         }
-        let middleStack = HStackView(
-            spacing: 10,
-            alignment: .center,
-            flipsAtAccessibilitySizes: true,
-            accessibilityAlignment: .leading,
-            accessibilitySpacing: 2,
-            arrangedSubviews: middleViews
-        )
+        chevronWrap.isHidden = !isFolder
+        innerStack.directionalLayoutMargins = NSDirectionalEdgeInsets(
+            top: vPad, leading: design.metrics.gutter,
+            bottom: vPad, trailing: design.metrics.gutter)
 
-        var outerViews: [UIView] = [iconSlot, middleStack]
-        if isFolder {
-            let chevron = AmuxIconView(.chevronRight, size: 14, tint: design.inkFaint.uiColor)
-            let wrap = UIView()
-            wrap.translatesAutoresizingMaskIntoConstraints = false
-            wrap.addPinnedSubview(chevron, insets: UIEdgeInsets(top: 0, left: 10, bottom: 0, right: 0))
-            outerViews.append(wrap)
-        }
-
-        let inner = HStackView(
-            spacing: 0,
-            alignment: .center,
-            insets: UIEdgeInsets(
-                top: vPad, left: design.metrics.gutter,
-                bottom: vPad, right: design.metrics.gutter),
-            arrangedSubviews: outerViews
-        )
-        inner.constrainMinSize(height: 48)
-
+        rowButton.isUserInteractionEnabled = isInteractive
+        rowButton.accessibilityLabel = row.name
         if isInteractive {
             let value: String = switch row.of {
             case .folder: "folder"
             case .file: row.changed.map { ReviewWords.delta($0.added, $0.removed) } ?? "file"
             default: ""
             }
-            let button = AmuxButton(
-                identifier: "folder.row",
-                label: row.name,
-                style: .push,
-                design: design,
-                content: inner
-            )
-            button.accessibilityValue = value
-            button.onTap = onTap
-            contentView.addPinnedSubview(button)
-            rowButton = button
+            rowButton.accessibilityIdentifier = "folder.row"
+            rowButton.accessibilityTraits = [.button]
+            rowButton.accessibilityValue = value
+            rowButton.onTap = onTap
         } else {
-            inner.isAccessibilityElement = true
-            inner.accessibilityLabel = row.name
-            contentView.addPinnedSubview(inner)
-            plainContainer = inner
+            rowButton.accessibilityIdentifier = nil
+            rowButton.accessibilityTraits = []
+            rowButton.accessibilityValue = nil
+            rowButton.onTap = nil
         }
 
-        if showDivider {
-            let rule = HairlineView(axis: .horizontal, design: design)
-            contentView.addSubview(rule)
-            NSLayoutConstraint.activate([
-                rule.topAnchor.constraint(equalTo: contentView.topAnchor),
-                rule.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: design.metrics.gutter + Self.indent),
-                rule.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
-            ])
-            divider = rule
-        }
+        divider.isHidden = !showDivider
     }
 
     func contextMenuInteraction(
@@ -786,10 +812,38 @@ final class FilesFoundListView: AmuxView {
         case more(String)
     }
 
+    private enum RowItem: Hashable {
+        case heading(id: String, title: String, count: String?)
+        case file(section: String, index: Int, file: FoundFile, showRule: Bool)
+        case textHeader(path: String, name: String, place: String, total: UInt32)
+        case textLine(path: String, line: FoundTextLine)
+        case textMore(path: String, more: UInt32)
+        case problem(FilesProblem)
+        case loading
+        case nothing
+    }
+
     private let subject: FilesSubject
     private let onAct: @MainActor (Act) -> Void
-    private let scrollView = UIScrollView()
-    private let stack = VStackView(spacing: 0, alignment: .fill)
+    private lazy var collectionView: UICollectionView = {
+        let layout = UICollectionViewCompositionalLayout { _, _ in
+            let itemSize = NSCollectionLayoutSize(
+                widthDimension: .fractionalWidth(1.0),
+                heightDimension: .estimated(48)
+            )
+            let item = NSCollectionLayoutItem(layoutSize: itemSize)
+            let group = NSCollectionLayoutGroup.vertical(layoutSize: itemSize, subitems: [item])
+            return NSCollectionLayoutSection(group: group)
+        }
+        let cv = UICollectionView(frame: .zero, collectionViewLayout: layout)
+        cv.translatesAutoresizingMaskIntoConstraints = false
+        cv.backgroundColor = .clear
+        cv.alwaysBounceVertical = true
+        cv.showsVerticalScrollIndicator = false
+        cv.keyboardDismissMode = .onDrag
+        return cv
+    }()
+    private var dataSource: UICollectionViewDiffableDataSource<Int, RowItem>!
     private var lastRenderedFound: FilesFound?
     private var lastRenderedWords: String?
     private var lastRenderedCategory: UIContentSizeCategory?
@@ -799,171 +853,171 @@ final class FilesFoundListView: AmuxView {
         self.onAct = act
         super.init(design: design)
         translatesAutoresizingMaskIntoConstraints = false
-        scrollView.translatesAutoresizingMaskIntoConstraints = false
-        scrollView.alwaysBounceVertical = true
-        scrollView.showsVerticalScrollIndicator = false
-        scrollView.keyboardDismissMode = .onDrag
-        scrollView.addSubview(stack)
-        NSLayoutConstraint.activate([
-            stack.topAnchor.constraint(equalTo: scrollView.contentLayoutGuide.topAnchor),
-            stack.bottomAnchor.constraint(equalTo: scrollView.contentLayoutGuide.bottomAnchor),
-            stack.leadingAnchor.constraint(equalTo: scrollView.contentLayoutGuide.leadingAnchor),
-            stack.trailingAnchor.constraint(equalTo: scrollView.contentLayoutGuide.trailingAnchor),
-            stack.widthAnchor.constraint(equalTo: scrollView.frameLayoutGuide.widthAnchor),
-        ])
-        addPinnedSubview(scrollView)
+        addPinnedSubview(collectionView)
+        configureDataSource()
     }
 
-    func setBottomInset(_ bottom: CGFloat) {
-        if scrollView.contentInset.bottom != bottom {
-            scrollView.contentInset.bottom = bottom
-            scrollView.verticalScrollIndicatorInsets.bottom = bottom
-        }
-    }
-
-    override func applyAppearance() {
-        super.applyAppearance()
-        lastRenderedCategory = nil
-    }
-
-    func update(found: FilesFound?, words: String) {
-        setAmuxReport("files.found", value: found?.words)
-        let category = traitCollection.preferredContentSizeCategory
-        guard found != lastRenderedFound || words != lastRenderedWords || category != lastRenderedCategory else {
-            return
-        }
-        lastRenderedFound = found
-        lastRenderedWords = words
-        lastRenderedCategory = category
-
-        for subview in stack.arrangedSubviews {
-            stack.removeArrangedSubview(subview)
-            subview.removeFromSuperview()
-        }
-
-        if let found {
-            if found.words.isEmpty {
-                addFileSection(title: FilesWords.changed, files: found.files)
-            } else {
-                let more = found.filesTotal > UInt32(found.files.count)
-                addFileSection(
-                    title: FilesWords.files,
-                    files: found.files,
-                    count: more ? FilesWords.count(found.filesTotal, more: found.filesMore) : nil
-                )
+    private func configureDataSource() {
+        let fileReg = UICollectionView.CellRegistration<FoundFileCell, RowItem> { [weak self] cell, _, item in
+            guard let self, case .file(_, _, let file, let showRule) = item else { return }
+            cell.configure(file: file, showRule: showRule, design: self.design) { [weak self] in
+                self?.onAct(.open(file))
             }
-            addFileSection(title: FilesWords.lately, files: found.lately)
-            if !found.text.isEmpty {
-                stack.addArrangedSubview(
-                    ListHeadingView(
-                        title: FilesWords.inFiles,
-                        count: FilesWords.count(found.linesTotal, more: found.linesMore),
-                        design: design
-                    )
-                )
-                for file in found.text {
-                    addTextMatches(file)
-                }
+        }
+        let lineReg = UICollectionView.CellRegistration<FoundLineCell, RowItem> { [weak self] cell, _, item in
+            guard let self, case .textLine(let path, let line) = item else { return }
+            cell.configure(line: line, design: self.design) { [weak self] in
+                self?.onAct(.line(path, line.line))
             }
-            if let problem = found.problem {
-                stack.addArrangedSubview(
-                    FilesProblemNoteView(problem: problem, device: subject.device, folder: true, design: design)
+        }
+        let hostReg = UICollectionView.CellRegistration<FoundHostCell, RowItem> { [weak self] cell, _, item in
+            guard let self else { return }
+            switch item {
+            case .heading(_, let title, let count):
+                cell.setContent(ListHeadingView(title: title, count: count, design: self.design))
+            case .textHeader(_, let name, let place, let total):
+                cell.setContent(self.makeTextHeader(name: name, place: place, total: total))
+            case .textMore(let path, let more):
+                cell.setContent(self.makeMoreButton(path: path, more: more))
+            case .problem(let problem):
+                cell.setContent(
+                    FilesProblemNoteView(problem: problem, device: self.subject.device, folder: true, design: self.design)
                 )
-            } else if found.searching {
-                stack.addArrangedSubview(FilesLoadingView(design: design))
-            } else if !found.words.isEmpty && found.files.isEmpty && found.text.isEmpty {
-                let nothing = AmuxLabel(FilesWords.nothing, role: .body, ink: design.inkMuted, design: design)
+            case .loading:
+                cell.setContent(FilesLoadingView(design: self.design))
+            case .nothing:
+                let nothing = AmuxLabel(FilesWords.nothing, role: .body, ink: self.design.inkMuted, design: self.design)
                 nothing.accessibilityIdentifier = "files.nothing"
                 let wrap = UIView()
                 wrap.translatesAutoresizingMaskIntoConstraints = false
                 wrap.addPinnedSubview(
                     nothing,
                     insets: UIEdgeInsets(
-                        top: Space.l, left: design.metrics.gutter,
-                        bottom: 0, right: design.metrics.gutter)
+                        top: Space.l, left: self.design.metrics.gutter,
+                        bottom: 0, right: self.design.metrics.gutter)
                 )
-                stack.addArrangedSubview(wrap)
+                cell.setContent(wrap)
+            case .file, .textLine:
+                break
+            }
+        }
+
+        dataSource = UICollectionViewDiffableDataSource<Int, RowItem>(collectionView: collectionView) {
+            collectionView, indexPath, item in
+            switch item {
+            case .file:
+                return collectionView.dequeueConfiguredReusableCell(using: fileReg, for: indexPath, item: item)
+            case .textLine:
+                return collectionView.dequeueConfiguredReusableCell(using: lineReg, for: indexPath, item: item)
+            default:
+                return collectionView.dequeueConfiguredReusableCell(using: hostReg, for: indexPath, item: item)
+            }
+        }
+    }
+
+    func setBottomInset(_ bottom: CGFloat) {
+        if collectionView.contentInset.bottom != bottom {
+            collectionView.contentInset.bottom = bottom
+            collectionView.verticalScrollIndicatorInsets.bottom = bottom
+        }
+    }
+
+    override func applyAppearance() {
+        super.applyAppearance()
+        let previousFound = lastRenderedFound
+        let previousWords = lastRenderedWords
+        lastRenderedCategory = nil
+        if let previousWords, previousFound != nil || !previousWords.isEmpty {
+            update(found: previousFound, words: previousWords, reloadCells: true)
+        }
+    }
+
+    func update(found: FilesFound?, words: String, reloadCells: Bool = false) {
+        setAmuxReport("files.found", value: found?.words)
+        let category = traitCollection.preferredContentSizeCategory
+        let categoryChanged = category != lastRenderedCategory
+        guard reloadCells || found != lastRenderedFound || words != lastRenderedWords || categoryChanged else {
+            return
+        }
+        let forceReload = reloadCells || (lastRenderedCategory != nil && categoryChanged)
+        lastRenderedFound = found
+        lastRenderedWords = words
+        lastRenderedCategory = category
+
+        var items: [RowItem] = []
+        if let found {
+            if found.words.isEmpty {
+                appendFileSection(id: "changed", title: FilesWords.changed, files: found.files, to: &items)
+            } else {
+                let more = found.filesTotal > UInt32(found.files.count)
+                appendFileSection(
+                    id: "files",
+                    title: FilesWords.files,
+                    files: found.files,
+                    count: more ? FilesWords.count(found.filesTotal, more: found.filesMore) : nil,
+                    to: &items
+                )
+            }
+            appendFileSection(id: "lately", title: FilesWords.lately, files: found.lately, to: &items)
+            if !found.text.isEmpty {
+                items.append(.heading(
+                    id: "inFiles",
+                    title: FilesWords.inFiles,
+                    count: FilesWords.count(found.linesTotal, more: found.linesMore)
+                ))
+                for file in found.text {
+                    let total = UInt32(file.lines.count) + file.more
+                    items.append(.textHeader(path: file.path, name: file.name, place: file.place, total: total))
+                    for line in file.lines {
+                        items.append(.textLine(path: file.path, line: line))
+                    }
+                    if file.more > 0 {
+                        items.append(.textMore(path: file.path, more: file.more))
+                    }
+                }
+            }
+            if let problem = found.problem {
+                items.append(.problem(problem))
+            } else if found.searching {
+                items.append(.loading)
+            } else if !found.words.isEmpty && found.files.isEmpty && found.text.isEmpty {
+                items.append(.nothing)
             }
         } else if !words.isEmpty {
-            stack.addArrangedSubview(FilesLoadingView(design: design))
+            items.append(.loading)
+        }
+
+        var snapshot = NSDiffableDataSourceSnapshot<Int, RowItem>()
+        snapshot.appendSections([0])
+        snapshot.appendItems(items, toSection: 0)
+        if forceReload {
+            dataSource.applySnapshotUsingReloadData(snapshot)
+        } else {
+            dataSource.apply(snapshot, animatingDifferences: false)
         }
     }
 
-    private func addFileSection(title: String, files: [FoundFile], count: String? = nil) {
+    private func appendFileSection(
+        id: String, title: String, files: [FoundFile], count: String? = nil, to items: inout [RowItem]
+    ) {
         guard !files.isEmpty else { return }
-        stack.addArrangedSubview(ListHeadingView(title: title, count: count, design: design))
-        let accessible = traitCollection.preferredContentSizeCategory.isAccessibilityCategory
+        items.append(.heading(id: id, title: title, count: count))
         for (index, file) in files.enumerated() {
-            if index > 0 {
-                let ruleWrap = UIView()
-                ruleWrap.translatesAutoresizingMaskIntoConstraints = false
-                let rule = HairlineView(axis: .horizontal, design: design)
-                ruleWrap.addSubview(rule)
-                NSLayoutConstraint.activate([
-                    rule.topAnchor.constraint(equalTo: ruleWrap.topAnchor),
-                    rule.bottomAnchor.constraint(equalTo: ruleWrap.bottomAnchor),
-                    rule.leadingAnchor.constraint(equalTo: ruleWrap.leadingAnchor, constant: design.metrics.gutter),
-                    rule.trailingAnchor.constraint(equalTo: ruleWrap.trailingAnchor),
-                ])
-                stack.addArrangedSubview(ruleWrap)
-            }
-            let nameLabel = UILabel()
-            nameLabel.translatesAutoresizingMaskIntoConstraints = false
-            nameLabel.numberOfLines = accessible ? 3 : 1
-            nameLabel.lineBreakMode = .byTruncatingMiddle
-            nameLabel.attributedText = LitText.attributed(file.name, role: .body, design: design, traits: traitCollection)
-
-            var textViews: [UIView] = [nameLabel]
-            if !file.place.allSatisfy({ $0.text.isEmpty }) {
-                let placeLabel = UILabel()
-                placeLabel.translatesAutoresizingMaskIntoConstraints = false
-                placeLabel.numberOfLines = 1
-                placeLabel.lineBreakMode = .byTruncatingMiddle
-                placeLabel.attributedText = LitText.attributed(
-                    file.place, role: .caption, ink: design.inkMuted, design: design, traits: traitCollection)
-                textViews.append(placeLabel)
-            }
-            let textStack = VStackView(spacing: 1, alignment: .fill, arrangedSubviews: textViews)
-            var rowViews: [UIView] = [textStack]
-            if let changed = file.changed {
-                let delta = DeltaView(added: changed.added, removed: changed.removed, role: .detail, design: design)
-                if !delta.isHidden { rowViews.append(delta) }
-            }
-            if file.folder {
-                rowViews.append(AmuxIconView(.chevronRight, size: 14, tint: design.inkFaint.uiColor))
-            }
-            let inner = HStackView(
-                spacing: 10,
-                alignment: .center,
-                insets: UIEdgeInsets(
-                    top: 6, left: design.metrics.gutter,
-                    bottom: 6, right: design.metrics.gutter),
-                arrangedSubviews: rowViews
-            )
-            let button = AmuxButton(
-                identifier: "files.found.file",
-                label: file.path,
-                style: .push,
-                design: design,
-                content: inner
-            )
-            button.constrainMinSize(height: 52)
-            button.onTap(owner: self) { view in view.onAct(.open(file)) }
-            stack.addArrangedSubview(button)
+            items.append(.file(section: id, index: index, file: file, showRule: index > 0))
         }
     }
 
-    private func addTextMatches(_ file: FoundText) {
-        let name = AmuxLabel(file.name, role: .detail, ink: design.ink, lines: 1, design: design)
-        name.setContentCompressionResistancePriority(.required, for: .horizontal)
-        name.setContentHuggingPriority(.required, for: .horizontal)
-        let place = AmuxLabel(file.place, role: .caption, ink: design.inkFaint, lines: 1, design: design)
-        place.lineBreakMode = .byTruncatingHead
-        let count = AmuxLabel(
-            (UInt32(file.lines.count) + file.more).formatted(),
+    private func makeTextHeader(name: String, place: String, total: UInt32) -> UIView {
+        let nameLabel = AmuxLabel(name, role: .detail, ink: design.ink, lines: 1, design: design)
+        nameLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
+        nameLabel.setContentHuggingPriority(.required, for: .horizontal)
+        let placeLabel = AmuxLabel(place, role: .caption, ink: design.inkFaint, lines: 1, design: design)
+        placeLabel.lineBreakMode = .byTruncatingHead
+        let countLabel = AmuxLabel(
+            total.formatted(),
             role: .caption, ink: design.inkFaint, monospacedDigits: true, lines: 1, design: design)
-        count.setContentCompressionResistancePriority(.required, for: .horizontal)
-        count.setContentHuggingPriority(.required, for: .horizontal)
+        countLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
+        countLabel.setContentHuggingPriority(.required, for: .horizontal)
 
         let header = HStackView(
             spacing: 8,
@@ -971,64 +1025,168 @@ final class FilesFoundListView: AmuxView {
             insets: UIEdgeInsets(
                 top: 12, left: design.metrics.gutter,
                 bottom: 4, right: design.metrics.gutter),
-            arrangedSubviews: [name, place, count]
+            arrangedSubviews: [nameLabel, placeLabel, countLabel]
         )
         header.isAccessibilityElement = true
         header.accessibilityTraits = [.header]
-        header.accessibilityLabel = [file.name, file.place, (UInt32(file.lines.count) + file.more).formatted()]
+        header.accessibilityLabel = [name, place, total.formatted()]
             .filter { !$0.isEmpty }.joined(separator: ", ")
-        stack.addArrangedSubview(header)
+        return header
+    }
 
-        for line in file.lines {
-            let number = AmuxLabel(
-                "\(line.line)", role: .monoSmall, ink: design.inkFaint,
-                lines: 1, alignment: .right, design: design)
-            number.constrainMinSize(width: 34)
-            number.setContentHuggingPriority(.required, for: .horizontal)
-            let textLabel = UILabel()
-            textLabel.translatesAutoresizingMaskIntoConstraints = false
-            textLabel.numberOfLines = 1
-            textLabel.lineBreakMode = .byTruncatingTail
-            textLabel.attributedText = LitText.attributed(line.runs, role: .monoSmall, design: design, traits: traitCollection)
+    private func makeMoreButton(path: String, more: UInt32) -> UIView {
+        let moreLabel = AmuxLabel(FilesWords.moreFound(more), role: .detail, ink: design.inkMuted, design: design)
+        let button = AmuxButton(
+            identifier: "files.found.more",
+            label: path,
+            style: .push,
+            design: design
+        )
+        button.setContent(
+            moreLabel,
+            insets: UIEdgeInsets(
+                top: 8, left: design.metrics.gutter + 44,
+                bottom: 8, right: design.metrics.gutter)
+        )
+        button.constrainMinSize(height: 40)
+        button.onTap(owner: self) { view in view.onAct(.more(path)) }
+        return button
+    }
+}
 
-            let inner = HStackView(
-                spacing: 10,
-                alignment: .firstBaseline,
-                insets: UIEdgeInsets(
-                    top: 8, left: design.metrics.gutter,
-                    bottom: 8, right: design.metrics.gutter),
-                arrangedSubviews: [number, textLabel]
-            )
-            let button = AmuxButton(
-                identifier: "files.found.line",
-                label: line.runs.map(\.text).joined(),
-                style: .push,
-                design: design,
-                content: inner
-            )
-            button.constrainMinSize(height: 40)
-            button.accessibilityValue = "\(line.line)"
-            button.onTap(owner: self) { view in view.onAct(.line(file.path, line.line)) }
-            stack.addArrangedSubview(button)
+private final class FoundFileCell: UICollectionViewCell {
+    private var built = false
+    private let nameLabel = UILabel()
+    private let placeLabel = UILabel()
+    private var deltaView: DeltaView!
+    private var chevronView: AmuxIconView!
+    private var button: AmuxButton!
+    private var rule: HairlineView!
+
+    private func buildIfNeeded(design: Design) {
+        guard !built else { return }
+        built = true
+
+        nameLabel.translatesAutoresizingMaskIntoConstraints = false
+        nameLabel.lineBreakMode = .byTruncatingMiddle
+        placeLabel.translatesAutoresizingMaskIntoConstraints = false
+        placeLabel.numberOfLines = 1
+        placeLabel.lineBreakMode = .byTruncatingMiddle
+
+        let textStack = VStackView(spacing: 1, alignment: .fill, arrangedSubviews: [nameLabel, placeLabel])
+        let delta = DeltaView(added: 0, removed: 0, role: .detail, design: design)
+        delta.isHidden = true
+        deltaView = delta
+
+        let chev = AmuxIconView(.chevronRight, size: 14, tint: design.inkFaint.uiColor)
+        chev.isHidden = true
+        chevronView = chev
+
+        let inner = HStackView(
+            spacing: 10,
+            alignment: .center,
+            insets: UIEdgeInsets(
+                top: 6, left: design.metrics.gutter,
+                bottom: 6, right: design.metrics.gutter),
+            arrangedSubviews: [textStack, delta, chev]
+        )
+        let btn = AmuxButton(
+            identifier: "files.found.file",
+            label: "",
+            style: .push,
+            design: design,
+            content: inner
+        )
+        btn.constrainMinSize(height: 52)
+        contentView.addPinnedSubview(btn)
+        button = btn
+
+        let hairline = HairlineView(axis: .horizontal, design: design)
+        contentView.addSubview(hairline)
+        NSLayoutConstraint.activate([
+            hairline.topAnchor.constraint(equalTo: contentView.topAnchor),
+            hairline.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: design.metrics.gutter),
+            hairline.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
+        ])
+        rule = hairline
+    }
+
+    func configure(file: FoundFile, showRule: Bool, design: Design, onTap: @escaping @MainActor () -> Void) {
+        buildIfNeeded(design: design)
+        let accessible = traitCollection.preferredContentSizeCategory.isAccessibilityCategory
+        nameLabel.numberOfLines = accessible ? 3 : 1
+        nameLabel.attributedText = LitText.attributed(file.name, role: .body, design: design, traits: traitCollection)
+
+        let hasPlace = !file.place.allSatisfy { $0.text.isEmpty }
+        placeLabel.isHidden = !hasPlace
+        if hasPlace {
+            placeLabel.attributedText = LitText.attributed(
+                file.place, role: .caption, ink: design.inkMuted, design: design, traits: traitCollection)
         }
-
-        if file.more > 0 {
-            let moreLabel = AmuxLabel(FilesWords.moreFound(file.more), role: .detail, ink: design.inkMuted, design: design)
-            let button = AmuxButton(
-                identifier: "files.found.more",
-                label: file.path,
-                style: .push,
-                design: design
-            )
-            button.setContent(
-                moreLabel,
-                insets: UIEdgeInsets(
-                    top: 8, left: design.metrics.gutter + 44,
-                    bottom: 8, right: design.metrics.gutter)
-            )
-            button.constrainMinSize(height: 40)
-            button.onTap(owner: self) { view in view.onAct(.more(file.path)) }
-            stack.addArrangedSubview(button)
+        if let changed = file.changed {
+            deltaView.update(added: changed.added, removed: changed.removed)
+        } else {
+            deltaView.update(added: 0, removed: 0)
         }
+        chevronView.isHidden = !file.folder
+        button.accessibilityLabel = file.path
+        button.onTap = onTap
+        rule.isHidden = !showRule
+    }
+}
+
+private final class FoundLineCell: UICollectionViewCell {
+    private var built = false
+    private var numberLabel: AmuxLabel!
+    private let textLabel = UILabel()
+    private var button: AmuxButton!
+
+    private func buildIfNeeded(design: Design) {
+        guard !built else { return }
+        built = true
+
+        let num = AmuxLabel("", role: .monoSmall, ink: design.inkFaint, lines: 1, alignment: .right, design: design)
+        num.constrainMinSize(width: 34)
+        num.setContentHuggingPriority(.required, for: .horizontal)
+        numberLabel = num
+
+        textLabel.translatesAutoresizingMaskIntoConstraints = false
+        textLabel.numberOfLines = 1
+        textLabel.lineBreakMode = .byTruncatingTail
+
+        let inner = HStackView(
+            spacing: 10,
+            alignment: .firstBaseline,
+            insets: UIEdgeInsets(
+                top: 8, left: design.metrics.gutter,
+                bottom: 8, right: design.metrics.gutter),
+            arrangedSubviews: [num, textLabel]
+        )
+        let btn = AmuxButton(
+            identifier: "files.found.line",
+            label: "",
+            style: .push,
+            design: design,
+            content: inner
+        )
+        btn.constrainMinSize(height: 40)
+        contentView.addPinnedSubview(btn)
+        button = btn
+    }
+
+    func configure(line: FoundTextLine, design: Design, onTap: @escaping @MainActor () -> Void) {
+        buildIfNeeded(design: design)
+        numberLabel.text = "\(line.line)"
+        textLabel.attributedText = LitText.attributed(line.runs, role: .monoSmall, design: design, traits: traitCollection)
+        button.accessibilityLabel = line.runs.map(\.text).joined()
+        button.accessibilityValue = "\(line.line)"
+        button.onTap = onTap
+    }
+}
+
+private final class FoundHostCell: UICollectionViewCell {
+    func setContent(_ view: UIView) {
+        for subview in contentView.subviews { subview.removeFromSuperview() }
+        contentView.addPinnedSubview(view)
     }
 }

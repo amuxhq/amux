@@ -21,7 +21,17 @@ public final class HostPageController: AmuxViewController {
     /// `viewDidDisappear` only emits `close()` on user-initiated pops.
     internal var isProgrammaticPop = false
 
+    private enum BodyMode: Equatable {
+        case none, gone, offered, content
+    }
+
     private let contentContainer = UIView()
+    private var bodyMode: BodyMode = .none
+    private var contentScroll: UIScrollView?
+    private var contentMainStack: VStackView?
+    private var contentReachLabel: AmuxLabel?
+    private var contentFactsGroup: RowGroupView?
+    private var offeredReachLabel: AmuxLabel?
     private weak var revokeAnchorView: UIView?
 
     private var lastRenderedRow: AmuxAppCore.DeviceRow?
@@ -109,18 +119,25 @@ public final class HostPageController: AmuxViewController {
 
         let minute = Int(now.timeIntervalSince1970 / 60)
         let sizeCategory = traitCollection.preferredContentSizeCategory
+        let onlyMinuteTicked = row != nil
+            && !lastRenderedWasNil
+            && lastRenderedRow == row
+            && lastRenderedContentSize == sizeCategory
+            && lastRenderedMinute != minute
         let needsRebuild: Bool
         if let row {
             needsRebuild =
                 lastRenderedWasNil
                 || lastRenderedRow != row
-                || lastRenderedMinute != minute
                 || lastRenderedContentSize != sizeCategory
         } else {
             needsRebuild = !lastRenderedWasNil || contentContainer.subviews.isEmpty
         }
 
-        if needsRebuild {
+        if onlyMinuteTicked, let row {
+            lastRenderedMinute = minute
+            refreshTimeSensitiveLabels(row: row, now: now)
+        } else if needsRebuild {
             lastRenderedRow = row
             lastRenderedWasNil = (row == nil)
             lastRenderedMinute = minute
@@ -145,17 +162,69 @@ public final class HostPageController: AmuxViewController {
 
     // MARK: - Body rendering
 
-    private func rebuildBody(row: AmuxAppCore.DeviceRow?, now: Date) {
+    private func refreshTimeSensitiveLabels(row: AmuxAppCore.DeviceRow, now: Date) {
+        switch bodyMode {
+        case .offered:
+            let reachText = [row.platform.name, DeviceWords.status(row, now: now)]
+                .compactMap { $0 }
+                .joined(separator: " · ")
+            offeredReachLabel?.text = reachText
+        case .content:
+            contentReachLabel?.text = DeviceWords.status(row, now: now)
+            if let factsGroup = contentFactsGroup {
+                let facts = self.facts(row, now: now)
+                factsGroup.setRows(facts.map { makeFactRow($0) })
+            }
+        case .none, .gone:
+            break
+        }
+    }
+
+    private func clearBodyContainer() {
         for subview in contentContainer.subviews {
             subview.removeFromSuperview()
         }
+        contentScroll = nil
+        contentMainStack = nil
+        contentReachLabel = nil
+        contentFactsGroup = nil
+        offeredReachLabel = nil
         revokeAnchorView = nil
+        bodyMode = .none
+    }
 
+    private func rebuildBody(row: AmuxAppCore.DeviceRow?, now: Date) {
         if let row, row.place == .ready || row.place == .ignored {
+            clearBodyContainer()
+            bodyMode = .offered
             buildOfferedView(row, now: now)
         } else if let row {
-            buildContentView(row, now: now)
+            if bodyMode != .content {
+                clearBodyContainer()
+                bodyMode = .content
+                let scroll = makeScrollView()
+                let mainStack = VStackView(
+                    spacing: 18,
+                    alignment: .fill,
+                    insets: UIEdgeInsets(
+                        top: 8, left: design.metrics.gutter, bottom: 40, right: design.metrics.gutter)
+                )
+                scroll.addSubview(mainStack)
+                NSLayoutConstraint.activate([
+                    mainStack.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor),
+                    mainStack.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor),
+                    mainStack.leadingAnchor.constraint(equalTo: scroll.contentLayoutGuide.leadingAnchor),
+                    mainStack.trailingAnchor.constraint(equalTo: scroll.contentLayoutGuide.trailingAnchor),
+                    mainStack.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor),
+                ])
+                contentContainer.addPinnedSubview(scroll)
+                contentScroll = scroll
+                contentMainStack = mainStack
+            }
+            populateContentView(row, now: now)
         } else {
+            clearBodyContainer()
+            bodyMode = .gone
             buildGoneView()
         }
     }
@@ -205,6 +274,7 @@ public final class HostPageController: AmuxViewController {
         let reachLabel = AmuxLabel(reachText, role: .detail, ink: design.inkMuted, alignment: .center, design: design)
         reachLabel.accessibilityIdentifier = "host.reach"
         reachLabel.accessibilityValue = row.line.name
+        offeredReachLabel = reachLabel
 
         let meaningText = row.line == .needsPro
             ? String(localized: "Only a relayed connection reaches it, and relayed connections need Pro.")
@@ -345,12 +415,17 @@ public final class HostPageController: AmuxViewController {
         ])
     }
 
-    private func buildContentView(_ row: AmuxAppCore.DeviceRow, now: Date) {
+    private func populateContentView(_ row: AmuxAppCore.DeviceRow, now: Date) {
+        guard let mainStack = contentMainStack else { return }
+        for subview in mainStack.arrangedSubviews {
+            mainStack.removeArrangedSubview(subview)
+            subview.removeFromSuperview()
+        }
+        revokeAnchorView = nil
+        contentFactsGroup = nil
+
         let name = PlaceNames.host(row.name)
         let facts = self.facts(row, now: now)
-
-        let scroll = makeScrollView()
-        contentContainer.addPinnedSubview(scroll)
 
         var sections: [UIView] = []
 
@@ -362,6 +437,7 @@ public final class HostPageController: AmuxViewController {
         let reachLabel = AmuxLabel(DeviceWords.status(row, now: now), role: .detail, ink: design.inkMuted, design: design)
         reachLabel.accessibilityIdentifier = "host.reach"
         reachLabel.accessibilityValue = row.line.name
+        contentReachLabel = reachLabel
 
         var headerViews: [UIView] = [nameLabel, reachLabel]
         if let meaning = DeviceWords.meaning(row) {
@@ -453,6 +529,7 @@ public final class HostPageController: AmuxViewController {
         if !facts.isEmpty {
             let group = RowGroupView(dividerInset: 14, design: design)
             group.setRows(facts.map { makeFactRow($0) })
+            contentFactsGroup = group
             sections.append(group)
         }
 
@@ -478,20 +555,9 @@ public final class HostPageController: AmuxViewController {
             sections.append(group)
         }
 
-        let mainStack = VStackView(
-            spacing: 18,
-            alignment: .fill,
-            insets: UIEdgeInsets(top: 8, left: design.metrics.gutter, bottom: 40, right: design.metrics.gutter),
-            arrangedSubviews: sections
-        )
-        scroll.addSubview(mainStack)
-        NSLayoutConstraint.activate([
-            mainStack.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor),
-            mainStack.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor),
-            mainStack.leadingAnchor.constraint(equalTo: scroll.contentLayoutGuide.leadingAnchor),
-            mainStack.trailingAnchor.constraint(equalTo: scroll.contentLayoutGuide.trailingAnchor),
-            mainStack.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor),
-        ])
+        for section in sections {
+            mainStack.addArrangedSubview(section)
+        }
     }
 
     private func makeScrollView() -> UIScrollView {
@@ -499,6 +565,7 @@ public final class HostPageController: AmuxViewController {
         scroll.translatesAutoresizingMaskIntoConstraints = false
         scroll.showsVerticalScrollIndicator = false
         scroll.alwaysBounceVertical = true
+        setContentScrollView(scroll, for: [.top, .bottom])
         return scroll
     }
 

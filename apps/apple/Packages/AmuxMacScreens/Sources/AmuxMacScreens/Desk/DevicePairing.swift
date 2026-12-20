@@ -8,10 +8,11 @@ import AppKit
 final class AddDevicePageView: MacView {
     private let desk: DeskDoing
     private var devices: DevicesView
+    private var lastDevices: DevicesView?
 
     private let scrollView = NSScrollView()
     private let documentView = MacView()
-    private let phoneGroup = MacTitledGroupView("Your phone")
+    private let phoneGroup = MacTitledView("Your phone")
     private var phoneCodeView: CodeOnShowView?
     private let phonePromptRow: NSView
     private let showCodeButton = MacPillButton("Show QR Code", style: .quiet)
@@ -106,6 +107,8 @@ final class AddDevicePageView: MacView {
     }
 
     func update(devices: DevicesView) {
+        if lastDevices == devices { return }
+        lastDevices = devices
         self.devices = devices
         if let code = devices.code {
             if let existing = phoneCodeView {
@@ -482,7 +485,7 @@ final class PairingAskCardView: MacView {
     private let actionRow = MacHStackView(spacing: 6, alignment: .centerY)
     private let matchButton = MacPillButton("They Match", style: .prominent, small: true)
     private let notNowButton = MacPillButton("Not Now", style: .quiet, small: true)
-    private let ignoreButton = InlineLinkButton("Ignore", size: .meta)
+    private let ignoreButton = MacInlineLink("Ignore", size: .meta)
 
     init(ask: AskView, desk: DeskDoing) {
         self.ask = ask

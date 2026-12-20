@@ -59,6 +59,21 @@ open class AmuxViewController: UIViewController {
     /// styling when appearance or Dynamic Type changes.
     open func applyAppearance() {}
 
+    /// Forwards `contentScrollView(for:)` through host wrapper controllers
+    /// so `UINavigationController` and `UITabBarController` track the
+    /// embedded screen's scroll view for large-title collapse and edge glass.
+    open override func contentScrollView(for edge: NSDirectionalRectEdge) -> UIScrollView? {
+        if let own = super.contentScrollView(for: edge) {
+            return own
+        }
+        for child in children where !child.view.isHidden {
+            if let scroll = child.contentScrollView(for: edge) {
+                return scroll
+            }
+        }
+        return nil
+    }
+
     /// A screen hosted inside another shows its bar through its host, which
     /// copies this screen's navigation item when the host updates. Call after
     /// changing the item, so a button that comes later reaches the bar.

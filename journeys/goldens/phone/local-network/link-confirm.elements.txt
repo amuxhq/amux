@@ -1,7 +1,6 @@
 shell |  | agents | 0,0,402,874
- | Have an amux account? |  | 16,431,316,20
-Agents |  |  | 0,62,402,106
- | Agents |  | 16,118,118,44
+ | Have an amux account? |  | 16,437,316,20
+Agents |  |  | 0,62,402,112
 Toolbar | Toolbar |  | 0,0,402,874
  | Agents |  | 111,795,94,54
  | Devices |  | 197,795,94,54

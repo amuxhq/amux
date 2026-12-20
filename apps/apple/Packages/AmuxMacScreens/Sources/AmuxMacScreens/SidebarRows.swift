@@ -101,6 +101,7 @@ final class NewAgentRowView: MacView {
 
     private var waiting: String?
     private var selected: Bool
+    private var hasApplied = false
     private var isHovered = false
     private var isPressed = false
     private var trackingArea: NSTrackingArea?
@@ -139,6 +140,8 @@ final class NewAgentRowView: MacView {
     }
 
     func update(waiting: String?, selected: Bool) {
+        if hasApplied && self.waiting == waiting && self.selected == selected { return }
+        hasApplied = true
         self.waiting = waiting
         self.selected = selected
         titleLabel.stringValue = waiting ?? "New agent"
@@ -280,6 +283,9 @@ final class FleetRowView: MacView {
 
     private var cardConstraints: [NSLayoutConstraint] = []
     private var slimConstraints: [NSLayoutConstraint] = []
+    private var appliedShape: Shape?
+    private var quickButtonsDirty = true
+    private var lastQuickSignature: [(AmuxIcon, String)] = []
 
     init(
         row: FleetRow,
@@ -390,6 +396,27 @@ final class FleetRowView: MacView {
         ]
     }
 
+    func refreshAge(now: Date) {
+        self.now = now
+        let face = FleetCardFace(row: row, now: now)
+        if shape == .card {
+            if let words = face.words {
+                wordsLabel.stringValue = words.text
+                wordsLabel.textColor = Self.color(words.tone)
+                wordsLabel.isHidden = false
+            } else {
+                wordsLabel.stringValue = ""
+                wordsLabel.isHidden = true
+            }
+            let a11yName = row.card.unseen ? "\(face.name), new" : face.name
+            let a11yParts = [face.place, a11yName, face.words?.text, face.status?.word]
+                .compactMap { $0 }
+                .filter { !$0.isEmpty }
+            setAccessibilityLabel(a11yParts.joined(separator: ", "))
+        }
+        toolTip = described(face: face)
+    }
+
     func update(
         row: FleetRow,
         now: Date,
@@ -397,6 +424,17 @@ final class FleetRowView: MacView {
         quick: [QuickAction] = [],
         shape: Shape = .card
     ) {
+        if appliedShape == shape && self.row == row && self.selected == selected {
+            self.quick = quick
+            self.quickButtonsDirty = true
+            if isHovered {
+                updateTrailing(face: FleetCardFace(row: row, now: now))
+            }
+            if self.now != now {
+                refreshAge(now: now)
+            }
+            return
+        }
         self.row = row
         self.now = now
         self.selected = selected
@@ -405,15 +443,18 @@ final class FleetRowView: MacView {
 
         let face = FleetCardFace(row: row, now: now)
         let isCard = shape == .card
-        cardStack.isHidden = !isCard
-        slimRow.isHidden = isCard
-        if isCard {
-            NSLayoutConstraint.deactivate(slimConstraints)
-            NSLayoutConstraint.activate(cardConstraints)
-        } else {
-            NSLayoutConstraint.deactivate(cardConstraints)
-            slimHeightConstraint?.constant = shape == .working ? Self.line : 36
-            NSLayoutConstraint.activate(slimConstraints)
+        if appliedShape != shape {
+            appliedShape = shape
+            cardStack.isHidden = !isCard
+            slimRow.isHidden = isCard
+            if isCard {
+                NSLayoutConstraint.deactivate(slimConstraints)
+                NSLayoutConstraint.activate(cardConstraints)
+            } else {
+                NSLayoutConstraint.deactivate(cardConstraints)
+                slimHeightConstraint?.constant = shape == .working ? Self.line : 36
+                NSLayoutConstraint.activate(slimConstraints)
+            }
         }
 
         if isCard {
@@ -459,7 +500,7 @@ final class FleetRowView: MacView {
                 : selected ? Palette.nsText : Palette.nsTextSecondary
         }
 
-        rebuildQuickButtons()
+        quickButtonsDirty = true
         updateTrailing(face: face)
 
         toolTip = described(face: face)
@@ -470,18 +511,28 @@ final class FleetRowView: MacView {
         applyAppearance()
     }
 
-    private func rebuildQuickButtons() {
+    private func syncQuickButtons() {
+        guard quickButtonsDirty else { return }
+        quickButtonsDirty = false
+        let sig = quick.map { ($0.symbol, $0.help) }
+        let sameShape = sig.count == lastQuickSignature.count
+            && zip(sig, lastQuickSignature).allSatisfy { $0.0 == $1.0 && $0.1 == $1.1 }
+        if sameShape, quickStack.arrangedSubviews.count == quick.count {
+            for (view, action) in zip(quickStack.arrangedSubviews, quick) {
+                (view as? MacButton)?.onClick = action.action
+            }
+            return
+        }
+        lastQuickSignature = sig
         for view in quickStack.arrangedSubviews {
             quickStack.removeArrangedSubview(view)
             view.removeFromSuperview()
         }
         for action in quick {
             let icon = MacIconView(action.symbol, size: 13, tint: Palette.nsTextSecondary)
-            let holder = NSView()
-            holder.translatesAutoresizingMaskIntoConstraints = false
-            holder.addSubview(icon)
-            icon.center(in: holder)
-            let btn = MacButton(label: action.help, help: action.help, cornerRadius: Radius.row, content: holder)
+            let btn = MacButton(label: action.help, help: action.help, cornerRadius: Radius.row)
+            btn.addSubview(icon)
+            icon.center(in: btn)
             btn.constrainSize(width: 20, height: 18)
             btn.onClick = action.action
             quickStack.addArrangedSubview(btn)
@@ -490,29 +541,41 @@ final class FleetRowView: MacView {
 
     private func updateTrailing(face: FleetCardFace) {
         let host = shape == .card ? cardTrailingHost : slimTrailingHost
-        for sub in cardTrailingHost.subviews { sub.removeFromSuperview() }
-        for sub in slimTrailingHost.subviews { sub.removeFromSuperview() }
+        let otherHost = shape == .card ? slimTrailingHost : cardTrailingHost
+        for sub in otherHost.subviews { sub.removeFromSuperview() }
 
         let showTrailing = shape != .working || isHovered
-        guard showTrailing else { return }
+        guard showTrailing else {
+            for sub in host.subviews { sub.removeFromSuperview() }
+            return
+        }
 
         if isHovered && !quick.isEmpty {
-            host.addSubview(quickStack)
-            quickStack.pin(to: host)
+            syncQuickButtons()
+            if statusBadge.superview === host { statusBadge.removeFromSuperview() }
+            if quickStack.superview !== host {
+                host.addSubview(quickStack)
+                quickStack.pin(to: host)
+            }
         } else if let status = face.status {
+            if quickStack.superview === host { quickStack.removeFromSuperview() }
             statusBadge.update(
                 icon: Self.icon(status.mark),
                 color: Self.color(status.tone),
                 ring: status.mark == .needsYou,
                 word: status.word
             )
-            host.addSubview(statusBadge)
-            NSLayoutConstraint.activate([
-                statusBadge.topAnchor.constraint(equalTo: host.topAnchor, constant: -3),
-                statusBadge.bottomAnchor.constraint(equalTo: host.bottomAnchor, constant: 3),
-                statusBadge.leadingAnchor.constraint(equalTo: host.leadingAnchor),
-                statusBadge.trailingAnchor.constraint(equalTo: host.trailingAnchor, constant: 5),
-            ])
+            if statusBadge.superview !== host {
+                host.addSubview(statusBadge)
+                NSLayoutConstraint.activate([
+                    statusBadge.topAnchor.constraint(equalTo: host.topAnchor, constant: -3),
+                    statusBadge.bottomAnchor.constraint(equalTo: host.bottomAnchor, constant: 3),
+                    statusBadge.leadingAnchor.constraint(equalTo: host.leadingAnchor),
+                    statusBadge.trailingAnchor.constraint(equalTo: host.trailingAnchor, constant: 5),
+                ])
+            }
+        } else {
+            for sub in host.subviews { sub.removeFromSuperview() }
         }
     }
 

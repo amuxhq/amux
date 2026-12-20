@@ -124,6 +124,10 @@ public final class SettingsFieldRow: AmuxView {
         updateValueWrapping()
     }
 
+    public func updateValue(_ value: String) {
+        valueLabel?.text = value
+    }
+
     public override func applyAppearance() {
         super.applyAppearance()
         updateValueWrapping()
@@ -506,15 +510,18 @@ public final class InitialsDiscView: AmuxView {
         if pictureURL != loadedURL {
             loadTask?.cancel()
             loadedURL = pictureURL
-            imageView.image = nil
             if let url = pictureURL {
-                loadTask = Task { [weak self] in
-                    guard let (data, _) = try? await URLSession.shared.data(from: url),
-                          !Task.isCancelled,
-                          let image = UIImage(data: data)
-                    else { return }
-                    self?.imageView.image = image
+                if let cached = AccountPictureCache.shared.image(for: url) {
+                    imageView.image = cached
+                } else {
+                    imageView.image = nil
+                    loadTask = Task { [weak self] in
+                        guard let image = await AccountPictureCache.shared.load(url), !Task.isCancelled else { return }
+                        self?.imageView.image = image
+                    }
                 }
+            } else {
+                imageView.image = nil
             }
         }
     }
@@ -526,6 +533,35 @@ public final class InitialsDiscView: AmuxView {
             ? words.compactMap(\.first).map(String.init).joined()
             : String(first.prefix(2))
         return letters.uppercased()
+    }
+}
+
+/// Shared in-memory cache of downloaded account profile pictures used by
+/// `InitialsDiscView` and the home account menu renderer.
+@MainActor
+final class AccountPictureCache {
+    static let shared = AccountPictureCache()
+
+    private var images: [URL: UIImage] = [:]
+    private var attempted: Set<URL> = []
+
+    func hasAttempted(_ url: URL) -> Bool {
+        attempted.contains(url)
+    }
+
+    func image(for url: URL) -> UIImage? {
+        images[url]
+    }
+
+    func load(_ url: URL) async -> UIImage? {
+        if let existing = images[url] { return existing }
+        attempted.insert(url)
+        guard let (data, _) = try? await URLSession.shared.data(from: url),
+              !Task.isCancelled,
+              let image = UIImage(data: data)
+        else { return nil }
+        images[url] = image
+        return image
     }
 }
 
@@ -610,95 +646,212 @@ final class CalloutStripView: AmuxView {
     }
 
     private func makeCard(_ callout: CalloutItem) -> UIView {
-        let surface = SurfaceView(always: true, design: design)
-        let titleLabel = AmuxLabel(callout.title, role: .bodyEmphasis, ink: design.ink, design: design)
+        let id = callout.identifier ?? "home.callout.\(callout.id)"
+
+        let leadingSlot = UIView()
+        leadingSlot.translatesAutoresizingMaskIntoConstraints = false
+        leadingSlot.constrainSize(width: 24, height: 24)
+        let leading: UIView = callout.working
+            ? StateMarkView(state: .working, design: design)
+            : AmuxIconView(callout.glyph, size: 23, fixed: true, tint: design.inkMuted.uiColor)
+        leadingSlot.addSubview(leading)
+        leading.center(in: leadingSlot)
+
+        let titleLabel = AmuxLabel(callout.title, role: .bodyEmphasis, ink: design.ink, lines: 1, design: design)
         var textViews: [UIView] = [titleLabel]
         if let detail = callout.detail {
-            textViews.append(AmuxLabel(detail, role: .caption, ink: design.inkMuted, design: design))
+            textViews.append(AmuxLabel(detail, role: .caption, ink: design.inkMuted, lines: 1, design: design))
         }
-        let words = VStackView(spacing: 3, arrangedSubviews: textViews)
+        let words = VStackView(spacing: Space.xxs, alignment: .leading, arrangedSubviews: textViews)
+        words.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        words.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
-        let leading: UIView
-        if callout.working {
-            leading = StateMarkView(state: .working, design: design)
+        let trailing: UIView
+        if let buttonTitle = callout.button {
+            let pill = UIView()
+            pill.translatesAutoresizingMaskIntoConstraints = false
+            pill.backgroundColor = design.accent.uiColor
+            pill.layer.cornerRadius = 15
+            pill.layer.cornerCurve = .continuous
+            pill.constrainSize(height: 30)
+            let pillLabel = AmuxLabel(
+                buttonTitle,
+                role: .caption,
+                ink: design.onAccent,
+                weight: .semibold,
+                lines: 1,
+                design: design
+            )
+            pill.addPinnedSubview(pillLabel, insets: UIEdgeInsets(top: 0, left: Space.m, bottom: 0, right: Space.m))
+            pill.setContentHuggingPriority(.required, for: .horizontal)
+            pill.setContentCompressionResistancePriority(.required, for: .horizontal)
+            trailing = pill
         } else {
-            leading = AmuxIconView(callout.glyph, size: 18, fixed: true, tint: design.inkMuted.uiColor)
+            let chevron = AmuxIconView(.chevronRight, size: 16, fixed: true, tint: design.inkFaint.uiColor)
+            chevron.setContentHuggingPriority(.required, for: .horizontal)
+            chevron.setContentCompressionResistancePriority(.required, for: .horizontal)
+            trailing = chevron
         }
 
-        var topRowViews: [UIView] = [leading, words]
+        let face = HStackView(
+            spacing: Space.m,
+            alignment: .center,
+            insets: UIEdgeInsets(
+                top: Space.s,
+                left: Space.m,
+                bottom: Space.s,
+                right: callout.dismiss == nil ? Space.m : 0
+            ),
+            arrangedSubviews: [leadingSlot, words, trailing]
+        )
+        face.constrainMinSize(height: 60)
+
+        let faceButton = AmuxButton(
+            identifier: id,
+            label: callout.title,
+            style: .control,
+            design: design,
+            content: face
+        )
+        faceButton.isEnabled = !callout.working
+        faceButton.accessibilityValue = callout.working ? "working" : nil
+        faceButton.onTap = {
+            guard !callout.working else { return }
+            callout.action()
+        }
+
+        let container = UIView()
+        container.translatesAutoresizingMaskIntoConstraints = false
+        container.backgroundColor = design.sunken.uiColor
+        container.layer.cornerRadius = design.metrics.controlRadius
+        container.layer.cornerCurve = .continuous
+        container.clipsToBounds = true
+        container.constrainMinSize(height: 60)
+
         if let dismiss = callout.dismiss {
-            let xIcon = AmuxIconView(.x, size: 14, fixed: true, tint: design.inkFaint.uiColor)
+            let xIcon = AmuxIconView(.x, size: 16, fixed: true, tint: design.inkFaint.uiColor)
+            let xHolder = UIView()
+            xHolder.translatesAutoresizingMaskIntoConstraints = false
+            xHolder.addSubview(xIcon)
+            xIcon.center(in: xHolder)
             let dismissBtn = AmuxButton(
-                identifier: callout.identifier.map { "\($0).dismiss" } ?? "\(callout.id).dismiss",
+                identifier: "\(id).dismiss",
                 label: String(localized: "Dismiss"),
                 style: .control,
                 design: design,
-                content: xIcon
+                content: xHolder
             )
-            dismissBtn.constrainSize(width: 28, height: 28)
+            dismissBtn.constrainSize(width: 44, height: 60)
             dismissBtn.onTap = dismiss
-            topRowViews.append(dismissBtn)
-        }
-        let topRow = HStackView(spacing: 10, alignment: .top, arrangedSubviews: topRowViews)
-
-        if let buttonTitle = callout.button {
-            let btn = ActionButton(
-                buttonTitle,
-                kind: .primary,
-                fill: true,
-                identifier: callout.identifier.map { "\($0).buy" } ?? "\(callout.id).action",
-                accessibilityLabel: buttonTitle,
-                design: design,
-                action: callout.action
-            )
-            btn.setEnabled(!callout.working)
-            let inner = VStackView(
-                spacing: 12,
-                insets: UIEdgeInsets(top: 14, left: 14, bottom: 14, right: 14),
-                arrangedSubviews: [topRow, btn]
-            )
-            surface.contentView.addPinnedSubview(inner)
-            if let id = callout.identifier {
-                surface.accessibilityIdentifier = id
-                surface.accessibilityLabel = callout.title
-                surface.accessibilityValue = callout.detail
-            }
-            return surface
+            let row = HStackView(spacing: 0, alignment: .fill, arrangedSubviews: [faceButton, dismissBtn])
+            container.addPinnedSubview(row)
         } else {
-            let inner = VStackView(
-                spacing: 0,
-                insets: UIEdgeInsets(top: 14, left: 14, bottom: 14, right: 14),
-                arrangedSubviews: [topRow]
-            )
-            if callout.dismiss != nil {
-                surface.contentView.addPinnedSubview(inner)
-                let tapBtn = AmuxButton(
-                    identifier: callout.identifier ?? callout.id,
-                    label: [callout.title, callout.detail].compactMap { $0 }.joined(separator: ", "),
-                    style: .row(cornerRadius: design.metrics.cardRadius),
-                    design: design
-                )
-                tapBtn.isEnabled = !callout.working
-                tapBtn.onTap = callout.action
-                tapBtn.accessibilityValue = callout.detail
-                // Place button behind the dismiss button so dismiss stays independently tappable.
-                surface.contentView.insertSubview(tapBtn, belowSubview: inner)
-                tapBtn.pin(to: surface.contentView)
-                return surface
-            } else {
-                let wholeButton = AmuxButton(
-                    identifier: callout.identifier ?? callout.id,
-                    label: [callout.title, callout.detail].compactMap { $0 }.joined(separator: ", "),
-                    style: .row(cornerRadius: design.metrics.cardRadius),
-                    design: design,
-                    content: inner
-                )
-                wholeButton.isEnabled = !callout.working
-                wholeButton.onTap = callout.action
-                wholeButton.accessibilityValue = callout.detail
-                surface.contentView.addPinnedSubview(wholeButton)
-                return surface
-            }
+            container.addPinnedSubview(faceButton)
         }
+        return container
+    }
+}
+
+/// A tab's subtitle view under its large navigation title, in the list's
+/// preview type and a breath below the title.
+///
+/// Kept attached to `navigationItem.largeSubtitleView` whether or not there
+/// is text to show: adding or removing `largeSubtitleView` while a screen is
+/// up leaves `UINavigationBar` laid out for the old height, clipping the top
+/// of the large title when a line appears or collapsing to an inline title
+/// when it disappears.
+final class LargeSubtitleView: AmuxView {
+    private let label: AmuxLabel
+    private let identifier: String
+    private var topConstraint: NSLayoutConstraint!
+    private var bottomConstraint: NSLayoutConstraint!
+    private var emptyHeightConstraint: NSLayoutConstraint!
+    private var currentText: String = ""
+
+    init(identifier: String, design: Design = .app) {
+        self.identifier = identifier
+        self.label = AmuxLabel("", role: .detail, ink: design.inkMuted, lines: 1, design: design)
+        super.init(design: design)
+        translatesAutoresizingMaskIntoConstraints = false
+        isAccessibilityElement = false
+        label.translatesAutoresizingMaskIntoConstraints = false
+        label.isHidden = true
+        label.isAccessibilityElement = false
+        label.accessibilityIdentifier = identifier
+        addSubview(label)
+
+        topConstraint = label.topAnchor.constraint(equalTo: topAnchor)
+        bottomConstraint = label.bottomAnchor.constraint(equalTo: bottomAnchor)
+        emptyHeightConstraint = heightAnchor.constraint(equalToConstant: 0)
+        NSLayoutConstraint.activate([
+            label.leadingAnchor.constraint(equalTo: leadingAnchor),
+            label.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor),
+            emptyHeightConstraint,
+        ])
+    }
+
+    var text: String {
+        get { currentText }
+        set {
+            guard newValue != currentText else { return }
+            currentText = newValue
+            refresh()
+        }
+    }
+
+    override var intrinsicContentSize: CGSize {
+        guard !currentText.isEmpty else {
+            return CGSize(width: UIView.noIntrinsicMetric, height: 0)
+        }
+        let labelSize = label.intrinsicContentSize
+        return CGSize(
+            width: labelSize.width,
+            height: labelSize.height + gap
+        )
+    }
+
+    override func sizeThatFits(_ size: CGSize) -> CGSize {
+        guard !currentText.isEmpty else { return CGSize(width: size.width, height: 0) }
+        let labelSize = label.sizeThatFits(size)
+        return CGSize(width: labelSize.width, height: labelSize.height + gap)
+    }
+
+    override func applyAppearance() {
+        super.applyAppearance()
+        refresh()
+    }
+
+    /// The breath below the large title. The bar caps its subtitle at
+    /// xxLarge while the title above keeps growing, so at xxLarge+ the line
+    /// steps further away.
+    private var gap: CGFloat {
+        traitCollection.preferredContentSizeCategory >= .extraExtraLarge ? Space.m : Space.xs
+    }
+
+    private func refresh() {
+        if currentText.isEmpty {
+            label.isHidden = true
+            label.text = ""
+            label.isAccessibilityElement = false
+            label.accessibilityLabel = nil
+            label.accessibilityValue = nil
+            label.amuxReport = nil
+            topConstraint.isActive = false
+            bottomConstraint.isActive = false
+            emptyHeightConstraint.isActive = true
+        } else {
+            emptyHeightConstraint.isActive = false
+            topConstraint.constant = gap
+            topConstraint.isActive = true
+            bottomConstraint.isActive = true
+            label.isHidden = false
+            label.text = currentText
+            label.isAccessibilityElement = true
+            label.accessibilityLabel = currentText
+            label.accessibilityValue = currentText
+            label.setAmuxReport(identifier, label: currentText, value: currentText)
+        }
+        invalidateIntrinsicContentSize()
+        sizeToFit()
     }
 }

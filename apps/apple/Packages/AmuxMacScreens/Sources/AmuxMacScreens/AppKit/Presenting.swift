@@ -75,6 +75,8 @@ final class AlertSlot {
         enum Role { case plain, cancel, destructive }
         let title: String
         var role: Role = .plain
+        var isEnabled: Bool = true
+        var toolTip: String? = nil
         let action: @MainActor () -> Void
     }
 
@@ -100,6 +102,8 @@ final class AlertSlot {
         let ordered = buttons.filter { $0.role != .cancel } + buttons.filter { $0.role == .cancel }
         for button in ordered {
             let made = alert.addButton(withTitle: button.title)
+            made.isEnabled = button.isEnabled
+            made.toolTip = button.toolTip
             switch button.role {
             case .cancel: made.keyEquivalent = "\u{1b}"
             case .destructive: made.hasDestructiveAction = true

@@ -712,12 +712,12 @@ public final class AgentsHomeController: AmuxViewController {
 
     private func applySearch(list: AgentListView?, shown: Bool, narrowed: Bool) {
         if shown {
-            if navigationItem.searchController !== searchController {
-                navigationItem.searchController = searchController
-            }
             // Keep the search bar pinned while active or narrowed so swiping
             // back from a chat never collapses it out of view.
             navigationItem.hidesSearchBarWhenScrolling = !searchController.isActive && !narrowed
+            if navigationItem.searchController !== searchController {
+                navigationItem.searchController = searchController
+            }
 
             if let list {
                 let rev = list.search.rev
@@ -822,8 +822,12 @@ public final class AgentsHomeController: AmuxViewController {
     // MARK: - Fleet List Mode
 
     private func showBlank() {
-        collectionView.isHidden = true
+        // Keep the empty collectionView visible as the contentScrollView while
+        // loading so UINavigationBar still collapses pull-to-reveal search on
+        // the initial viewWillAppear instead of expanding it open.
+        collectionView.isHidden = false
         emptyScrollView.isHidden = true
+        setContentScrollView(collectionView, for: [.top, .bottom])
     }
 
     private func showFleetList(

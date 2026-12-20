@@ -99,7 +99,6 @@ public final class ChatScreenController: AmuxViewController, UIGestureRecognizer
     private var groundView: GroundView!
     private var feedCoordinator: FeedCoordinator!
     private let plusScrim = UIControl()
-    private let scrollButtonHolder = UIView()
     private let newActivityButton: AmuxButton
     private let toNewestButton: AmuxButton
     private let parentHeaderHolder = UIView()
@@ -284,9 +283,9 @@ public final class ChatScreenController: AmuxViewController, UIGestureRecognizer
         }, for: .touchUpInside)
         view.addPinnedSubview(plusScrim)
 
-        // 4. Floating scroll-to-newest buttons
-        scrollButtonHolder.translatesAutoresizingMaskIntoConstraints = false
-        scrollButtonHolder.backgroundColor = .clear
+        // 4. Floating scroll-to-newest buttons (mounted directly on `view` so
+        // each button's own bounds govern hit-testing without an intervening
+        // zero-width wrapper).
         newActivityButton.accessibilityValue = "shown"
         newActivityButton.onTap = { [weak self] in
             guard let self else { return }
@@ -299,17 +298,8 @@ public final class ChatScreenController: AmuxViewController, UIGestureRecognizer
             self.phone.act(.feed(self.id, .toNewest))
         }
         toNewestButton.isHidden = true
-        scrollButtonHolder.addSubview(newActivityButton)
-        scrollButtonHolder.addSubview(toNewestButton)
-        NSLayoutConstraint.activate([
-            newActivityButton.centerXAnchor.constraint(equalTo: scrollButtonHolder.centerXAnchor),
-            newActivityButton.topAnchor.constraint(equalTo: scrollButtonHolder.topAnchor),
-            newActivityButton.bottomAnchor.constraint(equalTo: scrollButtonHolder.bottomAnchor),
-            toNewestButton.centerXAnchor.constraint(equalTo: scrollButtonHolder.centerXAnchor),
-            toNewestButton.topAnchor.constraint(equalTo: scrollButtonHolder.topAnchor),
-            toNewestButton.bottomAnchor.constraint(equalTo: scrollButtonHolder.bottomAnchor),
-        ])
-        view.addSubview(scrollButtonHolder)
+        view.addSubview(newActivityButton)
+        view.addSubview(toNewestButton)
 
         // 5. Parent header strip under top bar
         parentHeaderHolder.translatesAutoresizingMaskIntoConstraints = false
@@ -330,8 +320,10 @@ public final class ChatScreenController: AmuxViewController, UIGestureRecognizer
             standingContainer.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 12),
             standingContainer.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -12),
             standingContainer.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor, constant: -10),
-            scrollButtonHolder.centerXAnchor.constraint(equalTo: view.centerXAnchor),
-            scrollButtonHolder.bottomAnchor.constraint(equalTo: standingContainer.topAnchor, constant: -10),
+            newActivityButton.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            newActivityButton.bottomAnchor.constraint(equalTo: standingContainer.topAnchor, constant: -10),
+            toNewestButton.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            toNewestButton.bottomAnchor.constraint(equalTo: standingContainer.topAnchor, constant: -10),
         ])
 
         heldCloseHolder.translatesAutoresizingMaskIntoConstraints = false
@@ -695,7 +687,6 @@ public final class ChatScreenController: AmuxViewController, UIGestureRecognizer
         let feed = chat.feedStanding
         newActivityButton.isHidden = !feed.newActivity
         toNewestButton.isHidden = feed.newActivity || feed.following
-        scrollButtonHolder.isHidden = newActivityButton.isHidden && toNewestButton.isHidden
     }
 
     // MARK: - Feed

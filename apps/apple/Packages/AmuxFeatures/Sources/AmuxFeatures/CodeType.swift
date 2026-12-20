@@ -38,7 +38,11 @@ final class CodePinch: UIPinchGestureRecognizer {
         self.init(size: size) { size, _ in CodePinch.keep(size) }
     }
 
-    static func keep(_ size: CGFloat) { UserDefaults.standard.set(Double(size), forKey: CodeSize.key) }
+    static func keep(_ size: CGFloat) {
+        let value = Double(size)
+        UserDefaults.standard.set(value, forKey: CodeSize.key)
+        AmuxEnvironment.current.codeSize = value
+    }
 
     @objc private func pinched() {
         switch state {

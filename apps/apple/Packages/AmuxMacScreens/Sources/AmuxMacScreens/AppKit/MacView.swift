@@ -1,15 +1,29 @@
 import AmuxMirror
 import AppKit
 
+/// Implemented by non-`MacView` views (such as `NSScrollView` or `NSTextView`
+/// subclasses) that need to pause timers, observation, focus, or editability
+/// when their enclosing kept surface moves behind the active surface.
+@MainActor
+public protocol SurfaceActiveAware: AnyObject {
+    func setSurfaceActive(_ active: Bool)
+}
+
 /// Base `NSView` for amux Mac screens: flipped top-left coordinates
-/// (`isFlipped = true`), layer-backed (`wantsLayer = true`), automatic
-/// `CALayer` appearance refresh, and `@Observable` `Parts<Whole>` tracking via
+/// (`isFlipped = true`), layer-backed (`wantsLayer = true`) with 8-bit
+/// `RGBA8Uint` backing layers, automatic `CALayer` appearance refresh,
+/// kept-surface active gating, and `@Observable` `Parts<Whole>` tracking via
 /// `updateProperties()` — matching UIKit's iOS 26 lifecycle.
-open class MacView: NSView {
+open class MacView: NSView, SurfaceActiveAware {
     private lazy var observation = ObservationCycle(
-        onInvalidate: { [weak self] in self?.needsLayout = true },
         run: { [weak self] in self?.updateProperties() }
     )
+
+    /// Whether this view's enclosing surface is currently active in front.
+    /// Inactive surfaces stay mounted behind an opaque ground so Core
+    /// Animation retains their backing stores while pausing observation,
+    /// timers, hit testing, and focus.
+    public private(set) var isSurfaceActive: Bool = true
 
     public override init(frame frameRect: NSRect = .zero) {
         super.init(frame: frameRect)
@@ -19,6 +33,12 @@ open class MacView: NSView {
     @available(*, unavailable)
     public required init?(coder: NSCoder) {
         fatalError("init(coder:) is not supported; build views in code")
+    }
+
+    open override func makeBackingLayer() -> CALayer {
+        let layer = super.makeBackingLayer()
+        layer.contentsFormat = .RGBA8Uint
+        return layer
     }
 
     // AppKit asks this constantly while it lays out and draws; isolated, each
@@ -31,11 +51,26 @@ open class MacView: NSView {
     /// should not take a second click.
     open override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
+    open override func hitTest(_ point: NSPoint) -> NSView? {
+        guard isSurfaceActive else { return nil }
+        return super.hitTest(point)
+    }
+
     open override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         if window != nil {
+            let active = inheritedSurfaceActive()
+            if isSurfaceActive != active {
+                isSurfaceActive = active
+                didChangeSurfaceActive(active)
+                propagateSurfaceActive(active)
+            }
             applyAppearance()
-            observation.mount()
+            if isSurfaceActive {
+                observation.mount()
+            } else {
+                observation.unmount()
+            }
         } else {
             observation.unmount()
         }
@@ -46,9 +81,62 @@ open class MacView: NSView {
         applyAppearance()
     }
 
+    open override func layoutSubtreeIfNeeded() {
+        ObservationCycle.flushPending()
+        super.layoutSubtreeIfNeeded()
+    }
+
     open override func layout() {
-        observation.updateIfNeeded()
+        if isSurfaceActive {
+            observation.updateIfNeeded()
+        }
         super.layout()
+    }
+
+    /// Updates active state for this view and all descendants.
+    open func setSurfaceActive(_ active: Bool) {
+        guard isSurfaceActive != active else { return }
+        isSurfaceActive = active
+        if window != nil {
+            if active {
+                observation.mount()
+            } else {
+                observation.unmount()
+            }
+        }
+        didChangeSurfaceActive(active)
+        propagateSurfaceActive(active)
+    }
+
+    /// Override to pause/resume timers, dismiss popovers/sheets, or mount/unmount
+    /// focus targets when this view's enclosing surface becomes active or inactive.
+    open func didChangeSurfaceActive(_ active: Bool) {}
+
+    /// Override in containers that cache inactive subviews so activating the
+    /// container only activates its currently visible child.
+    open func propagateSurfaceActive(_ active: Bool) {
+        propagateSurfaceActive(active, in: self)
+    }
+
+    private func inheritedSurfaceActive() -> Bool {
+        var view = superview
+        while let current = view {
+            if let mac = current as? MacView {
+                return mac.isSurfaceActive
+            }
+            view = current.superview
+        }
+        return true
+    }
+
+    private func propagateSurfaceActive(_ active: Bool, in root: NSView) {
+        for child in root.subviews {
+            if let aware = child as? any SurfaceActiveAware {
+                aware.setSurfaceActive(active)
+            } else {
+                propagateSurfaceActive(active, in: child)
+            }
+        }
     }
 
     /// Override to refresh `CGColor` layer backgrounds, borders, or shadows
@@ -60,10 +148,12 @@ open class MacView: NSView {
     open func updateProperties() {}
 
     public func setNeedsUpdateProperties() {
+        needsLayout = true
         observation.setNeedsUpdate()
     }
 
     public func updatePropertiesIfNeeded() {
+        guard isSurfaceActive else { return }
         observation.updateIfNeeded()
     }
 
@@ -78,88 +168,114 @@ open class MacView: NSView {
     }
 }
 
-/// Base `NSViewController` for amux Mac screens.
-///
-/// Screens build subviews once in `viewDidLoad()` and apply reactive state
-/// idempotently in `updateProperties()`.
-open class MacViewController: NSViewController {
-    private lazy var observation = ObservationCycle(
-        onInvalidate: { [weak self] in self?.viewIfLoaded?.needsLayout = true },
-        run: { [weak self] in self?.updateProperties() }
-    )
+/// Hosts keyed surfaces stacked in-bounds behind an opaque ground so switching
+/// back to a visited surface reuses its laid-out views and Core Animation
+/// backing stores without re-rasterising, while pausing observation, timers,
+/// focus, hit testing, and accessibility on inactive surfaces.
+@MainActor
+final class MacSurfaceDeck<Key: Hashable>: MacView {
+    private let ground: NSColor
+    private var entries: [Key: (wrapper: MacSurfaceView, content: NSView)] = [:]
+    private(set) var activeKey: Key?
 
-    public init() {
-        super.init(nibName: nil, bundle: nil)
+    init(ground: NSColor) {
+        self.ground = ground
+        super.init(frame: .zero)
+        layer?.masksToBounds = true
+        applyAppearance()
     }
 
-    @available(*, unavailable)
-    public required init?(coder: NSCoder) {
-        fatalError("init(coder:) is not supported; build view controllers in code")
+    var activeContent: NSView? {
+        activeKey.flatMap { entries[$0]?.content }
     }
 
-    open override func loadView() {
-        view = ControllerRootView { [weak self] attached in
-            guard let self else { return }
-            if attached {
-                self.applyAppearance()
-                self.observation.mount()
-            } else {
-                self.observation.unmount()
+    func content(for key: Key) -> NSView? {
+        entries[key]?.content
+    }
+
+    @discardableResult
+    func show(_ key: Key, make: () -> NSView) -> NSView {
+        let entry: (wrapper: MacSurfaceView, content: NSView)
+        if let existing = entries[key] {
+            entry = existing
+        } else {
+            let content = make()
+            let wrapper = MacSurfaceView(fill: ground, clipsToBounds: true)
+            wrapper.translatesAutoresizingMaskIntoConstraints = true
+            wrapper.frame = bounds
+            wrapper.addPinnedSubview(content)
+            addSubview(wrapper)
+            entry = (wrapper, content)
+            entries[key] = entry
+        }
+
+        if entry.wrapper.frame != bounds {
+            entry.wrapper.frame = bounds
+        }
+        if activeKey != key {
+            if let oldKey = activeKey, let old = entries[oldKey] {
+                deactivate(old.wrapper)
             }
-        } onAppearance: { [weak self] in
-            self?.applyAppearance()
-        } onLayout: { [weak self] in
-            self?.observation.updateIfNeeded()
+            activeKey = key
+        }
+        for (otherKey, other) in entries where otherKey != key {
+            deactivate(other.wrapper)
+        }
+        activate(entry.wrapper)
+        return entry.content
+    }
+
+    func deactivateAll() {
+        activeKey = nil
+        for (_, entry) in entries {
+            deactivate(entry.wrapper)
         }
     }
 
-    open func applyAppearance() {}
-
-    open func updateProperties() {}
-
-    public func setNeedsUpdateProperties() {
-        observation.setNeedsUpdate()
+    func prune(keeping predicate: (Key) -> Bool) {
+        for (key, entry) in entries where !predicate(key) {
+            deactivate(entry.wrapper)
+            entry.wrapper.removeFromSuperview()
+            entries.removeValue(forKey: key)
+            if activeKey == key { activeKey = nil }
+        }
     }
 
-    public func updatePropertiesIfNeeded() {
-        observation.updateIfNeeded()
+    override func layout() {
+        super.layout()
+        if let activeKey, let entry = entries[activeKey], entry.wrapper.frame != bounds {
+            entry.wrapper.frame = bounds
+        }
     }
 
-    private final class ControllerRootView: NSView {
-        let onWindow: (Bool) -> Void
-        let onAppearance: () -> Void
-        let onLayout: () -> Void
+    override func applyAppearance() {
+        super.applyAppearance()
+        layer?.backgroundColor = resolvedCGColor(ground)
+    }
 
-        init(
-            onWindow: @escaping (Bool) -> Void,
-            onAppearance: @escaping () -> Void,
-            onLayout: @escaping () -> Void
-        ) {
-            self.onWindow = onWindow
-            self.onAppearance = onAppearance
-            self.onLayout = onLayout
-            super.init(frame: .zero)
-            wantsLayer = true
+    override func propagateSurfaceActive(_ active: Bool) {
+        for (key, entry) in entries {
+            if active && key == activeKey {
+                activate(entry.wrapper)
+            } else {
+                deactivate(entry.wrapper)
+            }
         }
+    }
 
-        @available(*, unavailable)
-        required init?(coder: NSCoder) { fatalError() }
+    private func activate(_ wrapper: MacSurfaceView) {
+        if wrapper.isHidden { wrapper.isHidden = false }
+        if wrapper.layer?.zPosition != 1 { wrapper.layer?.zPosition = 1 }
+        if wrapper.isAccessibilityHidden() { wrapper.setAccessibilityHidden(false) }
+        wrapper.setSurfaceActive(isSurfaceActive)
+    }
 
-        override var isFlipped: Bool { true }
-
-        override func viewDidMoveToWindow() {
-            super.viewDidMoveToWindow()
-            onWindow(window != nil)
+    private func deactivate(_ wrapper: MacSurfaceView) {
+        if let responder = window?.firstResponder as? NSView, responder.isDescendant(of: wrapper) {
+            window?.makeFirstResponder(nil)
         }
-
-        override func viewDidChangeEffectiveAppearance() {
-            super.viewDidChangeEffectiveAppearance()
-            onAppearance()
-        }
-
-        override func layout() {
-            onLayout()
-            super.layout()
-        }
+        if wrapper.layer?.zPosition != 0 { wrapper.layer?.zPosition = 0 }
+        if !wrapper.isAccessibilityHidden() { wrapper.setAccessibilityHidden(true) }
+        wrapper.setSurfaceActive(false)
     }
 }

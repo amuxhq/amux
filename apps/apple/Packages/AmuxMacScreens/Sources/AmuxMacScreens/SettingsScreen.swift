@@ -24,7 +24,7 @@ public final class SettingsScreenView: MacView {
     )
 
     // This Mac (persistent rows so the device name field keeps focus/selection)
-    private let thisMacGroup = SettingsGroupView("This Mac")
+    private let thisMacGroup = MacTitledView("This Mac")
     private let nameField: SettingsNameField
     private let nameRow: SettingRowView
     private let startAtLoginSwitch = AccentSwitchView(title: "Start amux when you log in")
@@ -34,24 +34,24 @@ public final class SettingsScreenView: MacView {
     private var showingStartAtLogin: Bool?
 
     // Repositories
-    private let reposGroup: SettingsGroupView
+    private let reposGroup: MacTitledView
     private let addRepoButton = MacPillButton("Add Repository…", style: .quiet, small: true)
 
     // Help improve amux
-    private let improveGroup = SettingsGroupView("Help improve amux")
+    private let improveGroup = MacTitledView("Help improve amux")
     private let telemetrySwitch = AccentSwitchView(title: "Send usage counts")
     private let autoReportsSwitch = AccentSwitchView(title: "Send reports")
     private let nightlySwitch = AccentSwitchView(title: "Nightly builds")
 
     // Accounts
-    private let accountsGroup: SettingsGroupView
+    private let accountsGroup: MacTitledView
     private let addAccountButton = MacPillButton("Add Account…", style: .quiet, small: true)
 
     // Experiments
-    private let experimentsGroup = SettingsGroupView("Experiments")
+    private let experimentsGroup = MacTitledView("Experiments")
 
     // Troubleshooting
-    private let troubleshootingGroup = SettingsGroupView("Troubleshooting")
+    private let troubleshootingGroup = MacTitledView("Troubleshooting")
 
     // Page-level problem line
     private let problemRow = MacHStackView(spacing: 8, alignment: .firstBaseline)
@@ -59,11 +59,16 @@ public final class SettingsScreenView: MacView {
     private let problemDismissButton: MacButton
     private var currentProblemPutAway: Offer = .hidden
 
+    // Cached snapshots to avoid tearing down rows on unrelated updates (e.g. typing device name)
+    private var lastRepos: ([RepositoryLine], [String])?
+    private var lastAccountsSignature: ([ProfileLine], SigningInView?)?
+    private var lastExperiments: [ExperimentLine]?
+    private var lastExport: ExportView?
+
     // Alert state
     private var currentPage: SettingsPage?
     private var currentAccounts: AccountsView?
-    private var activeAlertKey: String?
-    private var activeAlertWindow: NSWindow?
+    private let alerts = AlertSlot()
 
     public init(
         page: SettingsPage?,
@@ -97,12 +102,12 @@ public final class SettingsScreenView: MacView {
             control: keepAwakeSwitch
         )
 
-        self.reposGroup = SettingsGroupView(
+        self.reposGroup = MacTitledView(
             "Repositories",
             footer: "Agents work in these, whether you start them here or from your phone.",
             trailing: addRepoButton
         )
-        self.accountsGroup = SettingsGroupView("Accounts", trailing: addAccountButton)
+        self.accountsGroup = MacTitledView("Accounts", trailing: addAccountButton)
 
         let dismissIcon = MacIconView(.x, size: 11, tint: Palette.nsTextSecondary)
         let dismissHolder = NSView()
@@ -279,18 +284,22 @@ public final class SettingsScreenView: MacView {
         applySwitch(keepAwakeSwitch, line: settings.keepAwake)
 
         // 2. Repositories
-        var repoRows: [NSView] = []
-        if settings.repositories.isEmpty && settings.adding.isEmpty {
-            repoRows.append(SettingRowView("No repositories yet", control: nil))
-        } else {
-            for line in settings.repositories {
-                repoRows.append(RepositoryRowView(path: line.path, remove: line.remove, desk: desk))
+        let reposNow = (settings.repositories, settings.adding)
+        if lastRepos.map({ $0.0 != reposNow.0 || $0.1 != reposNow.1 }) ?? true {
+            lastRepos = reposNow
+            var repoRows: [NSView] = []
+            if settings.repositories.isEmpty && settings.adding.isEmpty {
+                repoRows.append(SettingRowView("No repositories yet", control: nil))
+            } else {
+                for line in settings.repositories {
+                    repoRows.append(RepositoryRowView(path: line.path, remove: line.remove, desk: desk))
+                }
+                for path in settings.adding {
+                    repoRows.append(RepositoryRowView(path: path, remove: nil, desk: desk))
+                }
             }
-            for path in settings.adding {
-                repoRows.append(RepositoryRowView(path: path, remove: nil, desk: desk))
-            }
+            reposGroup.setRows(repoRows)
         }
-        reposGroup.setRows(repoRows)
 
         // 3. Help improve amux
         improveGroup.setFooter(
@@ -309,65 +318,77 @@ public final class SettingsScreenView: MacView {
             addAccountButton.isHidden = true
         }
         let profileLines = accounts?.accounts ?? account.map { [$0.account] } ?? []
-        if profileLines.isEmpty {
-            accountsGroup.setRows([SettingRowView("Waiting for amux…", control: nil)])
-        } else {
-            let rows = profileLines.map { line -> NSView in
-                let signing: SigningInView? =
-                    (line.signingIn || (line.inFront && account?.signingIn != nil)) ? account?.signingIn : nil
-                return AccountLineView(line: line, signing: signing, desk: desk)
+        let signingNow = account?.signingIn
+        if lastAccountsSignature.map({ $0.0 != profileLines || $0.1 != signingNow }) ?? true {
+            lastAccountsSignature = (profileLines, signingNow)
+            if profileLines.isEmpty {
+                accountsGroup.setRows([SettingRowView("Waiting for amux…", control: nil)])
+            } else {
+                let rows = profileLines.map { line -> NSView in
+                    let signing: SigningInView? =
+                        (line.signingIn || (line.inFront && signingNow != nil)) ? signingNow : nil
+                    return AccountLineView(line: line, signing: signing, desk: desk)
+                }
+                accountsGroup.setRows(rows)
             }
-            accountsGroup.setRows(rows)
         }
 
         // 5. Experiments
         if settings.experiments.isEmpty {
             experimentsGroup.isHidden = true
+            lastExperiments = nil
         } else {
             experimentsGroup.isHidden = false
-            experimentsGroup.setFooter(
-                settings.experiments.contains(where: \.applying)
-                    ? "amux restarts to apply the change. Agents keep running."
-                    : nil
-            )
-            let expRows = settings.experiments.map { experiment -> NSView in
-                let control: NSView
-                if experiment.applying {
-                    let spinner = NSProgressIndicator()
-                    spinner.translatesAutoresizingMaskIntoConstraints = false
-                    spinner.style = .spinning
-                    spinner.controlSize = .small
-                    spinner.startAnimation(nil)
-                    let label = MacLabel("Applying…", size: .body, color: Palette.nsTextSecondary, lines: 1)
-                    control = MacHStackView(spacing: 6, alignment: .centerY, arrangedSubviews: [spinner, label])
-                } else {
-                    let toggle = AccentSwitchView(title: experiment.name.capitalizedFirst)
-                    applySwitch(toggle, line: experiment.switch)
-                    control = toggle
+            if settings.experiments != lastExperiments {
+                lastExperiments = settings.experiments
+                experimentsGroup.setFooter(
+                    settings.experiments.contains(where: \.applying)
+                        ? "amux restarts to apply the change. Agents keep running."
+                        : nil
+                )
+                let expRows = settings.experiments.map { experiment -> NSView in
+                    let control: NSView
+                    if experiment.applying {
+                        let spinner = NSProgressIndicator()
+                        spinner.translatesAutoresizingMaskIntoConstraints = false
+                        spinner.style = .spinning
+                        spinner.controlSize = .small
+                        spinner.startAnimation(nil)
+                        let label = MacLabel("Applying…", size: .body, color: Palette.nsTextSecondary, lines: 1)
+                        control = MacHStackView(spacing: 6, alignment: .centerY, arrangedSubviews: [spinner, label])
+                    } else {
+                        let toggle = AccentSwitchView(title: experiment.name.capitalizedFirst)
+                        applySwitch(toggle, line: experiment.switch)
+                        control = toggle
+                    }
+                    return SettingRowView(experiment.name.capitalizedFirst, note: experiment.description, control: control)
                 }
-                return SettingRowView(experiment.name.capitalizedFirst, note: experiment.description, control: control)
+                experimentsGroup.setRows(expRows)
             }
-            experimentsGroup.setRows(expRows)
         }
 
         // 6. Troubleshooting
         if let export {
             troubleshootingGroup.isHidden = false
-            let saveBtn = MacPillButton("Save…", style: .quiet, small: true)
-            saveBtn.apply(export.export, desk: desk)
-            var rows: [NSView] = [
-                SettingRowView(
-                    "Save amux’s records",
-                    note: "A file of what amux noted, to send with a problem you report.",
-                    control: saveBtn
-                ),
-            ]
-            if let failed = export.failed {
-                rows.append(SettingRowView("The records weren’t saved", note: NoticeWords.notTaken(failed), control: nil))
+            if export != lastExport {
+                lastExport = export
+                let saveBtn = MacPillButton("Save…", style: .quiet, small: true)
+                saveBtn.apply(export.export, desk: desk)
+                var rows: [NSView] = [
+                    SettingRowView(
+                        "Save amux’s records",
+                        note: "A file of what amux noted, to send with a problem you report.",
+                        control: saveBtn
+                    ),
+                ]
+                if let failed = export.failed {
+                    rows.append(SettingRowView("The records weren’t saved", note: NoticeWords.notTaken(failed), control: nil))
+                }
+                troubleshootingGroup.setRows(rows)
             }
-            troubleshootingGroup.setRows(rows)
         } else {
             troubleshootingGroup.isHidden = true
+            lastExport = nil
         }
 
         // 7. Page problem
@@ -391,101 +412,51 @@ public final class SettingsScreenView: MacView {
     }
 
     private func reconcileAlerts() {
-        guard let hostWindow = window else { return }
-
+        let desk = desk
         if let nightly = currentPage?.nightlyQuestion {
-            let key = "nightly"
-            guard activeAlertKey != key else { return }
-            dismissAlert()
-            activeAlertKey = key
-
-            let alert = NSAlert()
-            alert.messageText = "Turn on nightly builds?"
-            alert.informativeText = "Nightly builds send usage counts and reports automatically, so both turn on."
-            alert.addButton(withTitle: "Turn On")
-            alert.addButton(withTitle: "Cancel")
-            activeAlertWindow = alert.window
-            alert.beginSheetModal(for: hostWindow) { [weak self, desk] response in
-                MainActor.assumeIsolated {
-                    self?.activeAlertWindow = nil
-                    self?.activeAlertKey = nil
-                    if response == .alertFirstButtonReturn {
-                        desk.press(nightly.yes)
-                    } else {
-                        desk.press(nightly.no)
-                    }
-                }
-            }
+            alerts.show(
+                "nightly", on: window,
+                title: "Turn on nightly builds?",
+                message: "Nightly builds send usage counts and reports automatically, so both turn on.",
+                buttons: [
+                    .init(title: "Turn On") { desk.press(nightly.yes) },
+                    .init(title: "Cancel", role: .cancel) { desk.press(nightly.no) },
+                ])
             return
         }
 
         if let question = currentAccounts?.question {
             switch question {
             case .remove(_, let email, let remove, let cancel):
-                let key = "remove|\(email)"
-                guard activeAlertKey != key else { return }
-                dismissAlert()
-                activeAlertKey = key
-
-                let alert = NSAlert()
-                alert.messageText = email.isEmpty ? "Remove this account?" : "Remove \(email)?"
-                alert.informativeText = "This Mac forgets the account’s devices. The account and its agents stay."
-                let removeBtn = alert.addButton(withTitle: "Remove")
-                removeBtn.hasDestructiveAction = true
-                alert.addButton(withTitle: "Cancel")
-                activeAlertWindow = alert.window
-                alert.beginSheetModal(for: hostWindow) { [weak self, desk] response in
-                    MainActor.assumeIsolated {
-                        self?.activeAlertWindow = nil
-                        self?.activeAlertKey = nil
-                        if response == .alertFirstButtonReturn {
-                            desk.press(remove)
-                        } else {
-                            desk.press(cancel)
-                        }
-                    }
-                }
+                alerts.show(
+                    "remove|\(email)", on: window,
+                    title: email.isEmpty ? "Remove this account?" : "Remove \(email)?",
+                    message: "This Mac forgets the account’s devices. The account and its agents stay.",
+                    buttons: [
+                        .init(title: "Remove", role: .destructive) { desk.press(remove) },
+                        .init(title: "Cancel", role: .cancel) { desk.press(cancel) },
+                    ])
                 return
-
             case .renews(_, let email, let at, let stop, let cancel):
-                let key = "renews|\(email)"
-                guard activeAlertKey != key else { return }
-                dismissAlert()
-                activeAlertKey = key
-
-                let alert = NSAlert()
-                alert.messageText = email.isEmpty ? "The subscription renews" : "\(email)’s subscription renews"
-                alert.informativeText = "Nothing is deleted while a subscription renews. Stop it on \(NoticeWords.seller(at)) first."
-                alert.addButton(withTitle: "Stop Renewing…")
-                alert.addButton(withTitle: "Cancel")
-                activeAlertWindow = alert.window
-                alert.beginSheetModal(for: hostWindow) { [weak self, desk] response in
-                    MainActor.assumeIsolated {
-                        self?.activeAlertWindow = nil
-                        self?.activeAlertKey = nil
-                        if response == .alertFirstButtonReturn {
-                            desk.press(stop)
-                        } else {
-                            desk.press(cancel)
-                        }
-                    }
-                }
+                alerts.show(
+                    "renews|\(email)", on: window,
+                    title: email.isEmpty ? "The subscription renews" : "\(email)’s subscription renews",
+                    message: "Nothing is deleted while a subscription renews. Stop it on \(NoticeWords.seller(at)) first.",
+                    buttons: [
+                        .init(title: "Stop Renewing…") { desk.press(stop) },
+                        .init(title: "Cancel", role: .cancel) { desk.press(cancel) },
+                    ])
                 return
-
             case .delete:
                 break
             }
         }
 
-        dismissAlert()
+        alerts.dismiss()
     }
 
     private func dismissAlert() {
-        activeAlertKey = nil
-        if let sheet = activeAlertWindow, let parent = sheet.sheetParent {
-            parent.endSheet(sheet)
-        }
-        activeAlertWindow = nil
+        alerts.dismiss()
     }
 }
 
@@ -555,70 +526,7 @@ private final class SettingsNameField: NSTextField, NSTextFieldDelegate {
     }
 }
 
-// MARK: - Group & rows
-
-/// A titled group of settings on one card, split by hairlines, as the
-/// host page groups its facts; a footnote and an action may follow it.
-private final class SettingsGroupView: MacView {
-    private let titleLabel: MacLabel
-    private let card = MacSurfaceView(
-        fill: Palette.nsCard,
-        border: Palette.nsLine,
-        borderWidth: 1,
-        cornerRadius: Radius.card,
-        clipsToBounds: true
-    )
-    private let separated = MacSeparatedView()
-    private let footerRow = MacHStackView(spacing: 12, alignment: .firstBaseline)
-    private let footerLabel = MacLabel("", size: .meta, color: Palette.nsTextSecondary, lines: 0)
-    private let trailingView: NSView?
-
-    init(_ title: String, footer: String? = nil, trailing: NSView? = nil) {
-        self.titleLabel = MacLabel(title, size: .meta, weight: .medium, color: Palette.nsTextSecondary, lines: 1)
-        self.trailingView = trailing
-        super.init(frame: .zero)
-        translatesAutoresizingMaskIntoConstraints = false
-
-        let titleWrap = NSView()
-        titleWrap.translatesAutoresizingMaskIntoConstraints = false
-        titleWrap.addPinnedSubview(titleLabel, insets: NSEdgeInsets(top: 0, left: 2, bottom: 0, right: 0))
-
-        card.addPinnedSubview(separated)
-
-        let spacer = NSView()
-        spacer.translatesAutoresizingMaskIntoConstraints = false
-        spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
-
-        footerRow.edgeInsets = NSEdgeInsets(top: 0, left: 2, bottom: 0, right: 2)
-        footerRow.addArrangedSubview(footerLabel)
-        footerRow.addArrangedSubview(spacer)
-        if let trailing {
-            footerRow.addArrangedSubview(trailing)
-        }
-
-        let stack = MacVStackView(spacing: 8, alignment: .leading, arrangedSubviews: [titleWrap, card, footerRow])
-        titleWrap.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
-        card.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
-        footerRow.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
-        addPinnedSubview(stack)
-
-        setFooter(footer)
-    }
-
-    func setRows(_ rows: [NSView]) {
-        separated.setRows(rows)
-    }
-
-    func setFooter(_ footer: String?) {
-        if let footer, !footer.isEmpty {
-            footerLabel.stringValue = footer
-            footerLabel.isHidden = false
-        } else {
-            footerLabel.isHidden = true
-        }
-        footerRow.isHidden = footerLabel.isHidden && trailingView == nil
-    }
-}
+// MARK: - Rows
 
 /// One setting: its title over a quiet note on the left, its control on
 /// the right, centred against both.

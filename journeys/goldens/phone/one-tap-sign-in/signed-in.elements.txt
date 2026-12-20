@@ -1,10 +1,8 @@
 shell |  | you | 0,0,402,874
 home |  | ready | 0,0,402,874
- | Get notified |  | 58,198,276,21
- | When an agent needs you |  | 58,222,276,17
- | No agents yet |  | 16,339,168,34
-Agents |  |  | 0,62,402,106
- | Agents |  | 16,118,118,44
+ | No agents yet |  | 16,280,168,34
+ | Agents |  | 16,126,118,44
+Agents |  |  | 0,62,402,112
 Toolbar | Toolbar |  | 0,0,402,874
  | Agents |  | 111,795,94,54
  | Devices |  | 197,795,94,54

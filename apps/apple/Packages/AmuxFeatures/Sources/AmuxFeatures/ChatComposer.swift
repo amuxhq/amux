@@ -13,21 +13,6 @@ public enum AttachChoice: String, Equatable, Sendable {
     case file
 }
 
-/// A message being written, to an agent or for one not started yet.
-@MainActor
-public protocol DraftSurface: AnyObject {
-    /// The words, each attachment at its place among them.
-    var message: Draft { get set }
-    /// Takes a file or a picture to go with the message, for the field to
-    /// place; nil when it is refused, which the screen says.
-    func take(_ data: Data, name: String, mime: String, image: Bool) -> DraftAttachment?
-    /// Whether words pasted at once stand as one attachment rather than in
-    /// the line.
-    func pastesAsAttachment(_ words: String) -> Bool
-    /// An attachment's bytes, once they are here.
-    func bytes(of blob: BlobRef) -> Data?
-}
-
 // MARK: - Model Pill
 
 /// What the composer says it runs: the provider's mark, then the model in
@@ -320,6 +305,10 @@ final class ComposerBoxView: AmuxView {
     private var textHeightConstraint: NSLayoutConstraint!
     private var lastPrimaryAction: (@MainActor () -> Void)?
     private var lastDictateOffer: AmuxAppCore.Offer = .hidden
+    private var lastComposerStatic: AmuxAppCore.ComposerView?
+    private var lastPlaceholder: String?
+    private var lastChatId: ChatId?
+    private var hasAppliedPlusState = false
 
     init(chat: ChatMirror, id: ChatId, phone: PhoneDoing, design: Design = .app) {
         self.chat = chat
@@ -482,60 +471,79 @@ final class ComposerBoxView: AmuxView {
 
     func update(chat: ChatMirror, placeholder: String, plusOpen: Bool) {
         self.chat = chat
+        let oldPlusOpen = self.plusOpen
         self.plusOpen = plusOpen
         let composer = chat.composerStatic
 
-        textView.placeholder = placeholder
-        textView.bind(chat)
-        let plainText = (composer.field?.words.text ?? "").replacingOccurrences(of: "\u{FFFC}", with: "")
-        textView.setAmuxReport("chat.field", label: placeholder, value: plainText)
-        refreshTextHeight()
+        let composerChanged = lastComposerStatic != composer || lastPlaceholder != placeholder || lastChatId != chat.id
+        if composerChanged {
+            lastComposerStatic = composer
+            lastPlaceholder = placeholder
+            lastChatId = chat.id
+
+            textView.placeholder = placeholder
+            textView.bind(chat)
+            let rawText = composer.field?.words.text ?? ""
+            textView.setLazyAmuxReport("chat.field", value: rawText.contains("\u{FFFC}") ? rawText.replacingOccurrences(of: "\u{FFFC}", with: "") : rawText) { placeholder }
+            refreshTextHeight()
+        }
 
         // Dictation line
-        if let sentence = Self.dictationSentence(composer.dictation) {
-            dictationStack.isHidden = false
-            dictationSentenceLabel.text = sentence
-            dictationSettingsButton.isHidden = composer.dictation != .denied
-            dictationStack.setAmuxReport(
-                "chat.dictation", label: sentence, value: Self.dictationPhaseName(composer.dictation))
-        } else {
-            dictationStack.isHidden = true
-            dictationStack.amuxReport = nil
-        }
-
-        // Above field (review chip + attaching)
-        let attaching = composer.chips.contains(where: \.attaching)
-        if let chip = composer.comments {
-            reviewChipHolder.isHidden = false
-            if let existing = reviewChipView {
-                existing.update(chip: chip)
+        if composerChanged {
+            if let sentence = Self.dictationSentence(composer.dictation) {
+                dictationStack.isHidden = false
+                dictationSentenceLabel.text = sentence
+                dictationSettingsButton.isHidden = composer.dictation != .denied
+                dictationStack.setAmuxReport(
+                    "chat.dictation", label: sentence, value: Self.dictationPhaseName(composer.dictation))
             } else {
-                let chipView = ReviewChipUIView(
-                    chip: chip,
-                    design: design,
-                    open: { [weak self] in self?.onOpenReview?() },
-                    discard: { [weak self] in self?.onDiscardReview?() }
-                )
-                reviewChipView = chipView
-                reviewChipHolder.addPinnedSubview(chipView)
+                dictationStack.isHidden = true
+                dictationStack.amuxReport = nil
             }
-        } else {
-            reviewChipHolder.isHidden = true
-            reviewChipView?.removeFromSuperview()
-            reviewChipView = nil
-        }
-        attachingLabel.isHidden = !attaching
-        aboveFieldStack.isHidden = !attaching && composer.comments == nil
 
-        // Plus button rotation
-        let targetTransform = plusOpen ? CGAffineTransform(rotationAngle: .pi / 4) : .identity
-        Motion.animateQuick {
-            self.plusIconView.transform = targetTransform
+            // Above field (review chip + attaching)
+            let attaching = composer.chips.contains(where: \.attaching)
+            if let chip = composer.comments {
+                reviewChipHolder.isHidden = false
+                if let existing = reviewChipView {
+                    existing.update(chip: chip)
+                } else {
+                    let chipView = ReviewChipUIView(
+                        chip: chip,
+                        design: design,
+                        open: { [weak self] in self?.onOpenReview?() },
+                        discard: { [weak self] in self?.onDiscardReview?() }
+                    )
+                    reviewChipView = chipView
+                    reviewChipHolder.addPinnedSubview(chipView)
+                }
+            } else {
+                reviewChipHolder.isHidden = true
+                reviewChipView?.removeFromSuperview()
+                reviewChipView = nil
+            }
+            attachingLabel.isHidden = !attaching
+            aboveFieldStack.isHidden = !attaching && composer.comments == nil
         }
-        plusButton.accessibilityValue = plusOpen ? "open" : "closed"
+
+        // Plus button rotation — only animate when `plusOpen` actually flips.
+        if oldPlusOpen != plusOpen || !hasAppliedPlusState {
+            hasAppliedPlusState = true
+            let targetTransform = plusOpen ? CGAffineTransform(rotationAngle: .pi / 4) : .identity
+            if oldPlusOpen != plusOpen {
+                Motion.animateQuick {
+                    self.plusIconView.transform = targetTransform
+                }
+            } else {
+                plusIconView.transform = targetTransform
+            }
+            plusButton.accessibilityValue = plusOpen ? "open" : "closed"
+        }
 
         // Model pill
         updateModelChip()
+
+        guard composerChanged else { return }
 
         // Dictate button
         let dictating = composer.dictation == .starting || composer.dictation == .listening

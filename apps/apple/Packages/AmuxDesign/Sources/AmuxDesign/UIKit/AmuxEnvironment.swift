@@ -19,6 +19,7 @@ public final class AmuxEnvironment {
     public var photographedAt: Date? = nil
     public var reducesMotionOverride: Bool? = nil
     public var reducesTransparencyOverride: Bool? = nil
+    public var codeSize: Double = UserDefaults.standard.double(forKey: "codeTextSize")
 
     private var systemReducesMotion: Bool
     private var systemReducesTransparency: Bool

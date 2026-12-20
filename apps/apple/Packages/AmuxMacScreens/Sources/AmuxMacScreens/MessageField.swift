@@ -8,7 +8,7 @@ import AppKit
 /// the chat switches so switching chats does not tear down and recreate the
 /// text view.
 @MainActor
-final class MessageFieldView: MessageTextView {
+final class MessageFieldView: MessageTextView, SurfaceActiveAware {
     private var chat: ChatMirror
     private let files: PickedFiles
     private let bytes: (BlobRef) -> Data?
@@ -16,6 +16,7 @@ final class MessageFieldView: MessageTextView {
     private var field: CoreField!
     private var mountedTarget: KeysTarget?
     private weak var mountedKeys: FocusFollower<KeysTarget>?
+    private var isSurfaceActive = true
 
     private var composer: AmuxAppCore.ComposerView { chat.composerStatic }
 
@@ -77,9 +78,20 @@ final class MessageFieldView: MessageTextView {
         }
     }
 
+    func setSurfaceActive(_ active: Bool) {
+        guard isSurfaceActive != active else { return }
+        isSurfaceActive = active
+        isEditable = active
+        if active {
+            syncKeysMount()
+        } else {
+            unmountKeys()
+        }
+    }
+
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        if window != nil {
+        if window != nil && isSurfaceActive {
             syncKeysMount()
         } else {
             unmountKeys()
@@ -113,7 +125,7 @@ final class MessageFieldView: MessageTextView {
     }
 
     private func syncKeysMount() {
-        guard window != nil else {
+        guard window != nil, isSurfaceActive else {
             unmountKeys()
             return
         }

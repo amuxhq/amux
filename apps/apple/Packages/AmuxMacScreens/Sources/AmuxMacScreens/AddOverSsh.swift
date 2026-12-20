@@ -4,73 +4,6 @@ import AmuxValues
 import AmuxWords
 import AppKit
 
-/// A titled group of rows on one surface, split by hairlines inset 14 pt on
-/// the leading edge.
-final class MacTitledGroupView: MacView {
-    private let titleLabel: MacLabel
-    private let card = MacSurfaceView(
-        fill: Palette.nsCard,
-        border: Palette.nsLine,
-        borderWidth: 1,
-        cornerRadius: Radius.card
-    )
-    private let rowsStack = MacVStackView(spacing: 0, alignment: .leading)
-
-    init(_ title: String, rows: [NSView] = []) {
-        self.titleLabel = MacLabel(title, size: .meta, weight: .medium, color: Palette.nsTextSecondary, lines: 1)
-        super.init(frame: .zero)
-        translatesAutoresizingMaskIntoConstraints = false
-
-        let titleHolder = NSView()
-        titleHolder.translatesAutoresizingMaskIntoConstraints = false
-        titleHolder.addSubview(titleLabel)
-        NSLayoutConstraint.activate([
-            titleLabel.topAnchor.constraint(equalTo: titleHolder.topAnchor),
-            titleLabel.leadingAnchor.constraint(equalTo: titleHolder.leadingAnchor, constant: 2),
-            titleLabel.trailingAnchor.constraint(lessThanOrEqualTo: titleHolder.trailingAnchor),
-            titleLabel.bottomAnchor.constraint(equalTo: titleHolder.bottomAnchor),
-        ])
-
-        card.addPinnedSubview(rowsStack)
-
-        let stack = MacVStackView(spacing: 8, alignment: .leading, arrangedSubviews: [titleHolder, card])
-        addPinnedSubview(stack)
-        titleHolder.pinHorizontal(to: stack)
-        card.pinHorizontal(to: stack)
-
-        setRows(rows)
-    }
-
-    func setTitle(_ title: String) {
-        titleLabel.stringValue = title
-    }
-
-    func setRows(_ rows: [NSView]) {
-        for existing in rowsStack.arrangedSubviews {
-            rowsStack.removeArrangedSubview(existing)
-            existing.removeFromSuperview()
-        }
-        for (index, row) in rows.enumerated() {
-            if index > 0 {
-                let dividerHolder = NSView()
-                dividerHolder.translatesAutoresizingMaskIntoConstraints = false
-                let hairline = MacHairlineView(axis: .horizontal)
-                dividerHolder.addSubview(hairline)
-                NSLayoutConstraint.activate([
-                    hairline.topAnchor.constraint(equalTo: dividerHolder.topAnchor),
-                    hairline.leadingAnchor.constraint(equalTo: dividerHolder.leadingAnchor, constant: 14),
-                    hairline.trailingAnchor.constraint(equalTo: dividerHolder.trailingAnchor),
-                    hairline.bottomAnchor.constraint(equalTo: dividerHolder.bottomAnchor),
-                ])
-                rowsStack.addArrangedSubview(dividerHolder)
-                dividerHolder.pinHorizontal(to: rowsStack)
-            }
-            rowsStack.addArrangedSubview(row)
-            row.pinHorizontal(to: rowsStack)
-        }
-    }
-}
-
 /// The machines SSH reaches from this Mac that amux can be put on, and a
 /// field for one that is not listed.
 final class SshGroupView: MacView {
@@ -78,7 +11,7 @@ final class SshGroupView: MacView {
     private var devices: DevicesView
     private var profile: ByteKey
 
-    private let group = MacTitledGroupView("Add over SSH")
+    private let group = MacTitledView("Add over SSH")
     private let manualRow: NSView
     private var manualField: SshFieldView
     private let manualAddButton = MacPillButton("Add…", style: .quiet)
@@ -86,6 +19,7 @@ final class SshGroupView: MacView {
     /// when no machine is offered.
     private var lastOfferKeys: [String]?
     private var offerRows: [SshOfferRowView] = []
+    private var offerRowCache: [String: SshOfferRowView] = [:]
 
     init(devices: DevicesView, desk: DeskDoing) {
         self.devices = devices
@@ -149,12 +83,24 @@ final class SshGroupView: MacView {
     func update(devices: DevicesView) {
         self.devices = devices
         let targets = devices.ssh.map(\.target)
-        if targets != lastOfferKeys || devices.profile != profile {
+        let profileChanged = devices.profile != profile
+        if profileChanged {
             profile = devices.profile
+            offerRowCache.removeAll()
+        }
+        if targets != lastOfferKeys || profileChanged {
             lastOfferKeys = targets
-            offerRows = devices.ssh.map { SshOfferRowView(machine: $0, desk: desk) }
-            // The typed address stays in focus as discovered machines come and go.
-            group.keepingFocus { group.setRows(offerRows + [manualRow]) }
+            offerRows = devices.ssh.map { machine in
+                if let cached = offerRowCache[machine.target] {
+                    cached.update(machine: machine)
+                    return cached
+                }
+                let created = SshOfferRowView(machine: machine, desk: desk)
+                offerRowCache[machine.target] = created
+                return created
+            }
+            // `MacSeparatedView` updates in place so `manualRow` never leaves the window.
+            group.setRows(offerRows + [manualRow])
         } else {
             for (row, machine) in zip(offerRows, devices.ssh) {
                 row.update(machine: machine)

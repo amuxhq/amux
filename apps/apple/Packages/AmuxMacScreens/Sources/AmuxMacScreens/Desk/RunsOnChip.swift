@@ -56,7 +56,16 @@ final class RunsOnChipView: MacView, NSPopoverDelegate {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        if window == nil {
+        if window == nil || !isSurfaceActive {
+            closePopover(notifyCore: false)
+        } else {
+            syncPopover()
+        }
+    }
+
+    override func didChangeSurfaceActive(_ active: Bool) {
+        super.didChangeSurfaceActive(active)
+        if !active || window == nil {
             closePopover(notifyCore: false)
         } else {
             syncPopover()

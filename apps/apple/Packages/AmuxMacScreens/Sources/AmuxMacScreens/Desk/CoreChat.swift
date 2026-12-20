@@ -18,6 +18,12 @@ public final class CoreChat: ChatSurface {
     /// the reader moves the list.
     @ObservationIgnored public private(set) var heldRow: String?
     @ObservationIgnored private var placed: (revision: Int, ids: [String], at: [String: Int])?
+    @ObservationIgnored private var cachedOpenedSource: [OpenedAgent] = []
+    @ObservationIgnored private var cachedOpenedMap: [[UInt8]: OpenedAgent] = [:]
+    @ObservationIgnored private var cachedGroupsSource: [GroupView] = []
+    @ObservationIgnored private var cachedGroupsMap: [String: GroupState] = [:]
+    @ObservationIgnored private var cachedMarksSource: [AmuxAppCore.MessageMark] = []
+    @ObservationIgnored private var cachedMarks: [AmuxValues.MessageMark] = []
 
     public init(_ chat: ChatMirror, desk: DeskDoing) {
         self.chat = chat
@@ -51,7 +57,14 @@ public final class CoreChat: ChatSurface {
         return chat.rows[at + 1]
     }
 
+    public func rowId(above id: String) -> String? {
+        guard let at = places.at[id], at > 0 else { return nil }
+        return chat.rows[at - 1].id
+    }
+
     public var revision: Int { chat.revision }
+    public var orderRevision: Int { chat.orderRevision }
+    public var lastChangedIds: [String]? { chat.lastChangedIds }
     public func revision(of id: String) -> Int { chat.revisions[id] ?? 0 }
 
     /// Moves when any picture's or file's bytes arrive, so the rows that
@@ -89,14 +102,22 @@ public final class CoreChat: ChatSurface {
 
     public var openedAgents: [[UInt8]: OpenedAgent] {
         let agents = feed.agents.agents
-        guard !agents.isEmpty else { return [:] }
-        return Dictionary(agents.map { ($0.agent.agent, $0) }, uniquingKeysWith: { _, last in last })
+        if agents == cachedOpenedSource { return cachedOpenedMap }
+        cachedOpenedSource = agents
+        cachedOpenedMap = agents.isEmpty
+            ? [:]
+            : Dictionary(agents.map { ($0.agent.agent, $0) }, uniquingKeysWith: { _, last in last })
+        return cachedOpenedMap
     }
 
     public var groupStates: [String: GroupState] {
         let groups = feed.agents.groups
-        guard !groups.isEmpty else { return [:] }
-        return Dictionary(groups.map { ($0.first, $0.state) }, uniquingKeysWith: { _, last in last })
+        if groups == cachedGroupsSource { return cachedGroupsMap }
+        cachedGroupsSource = groups
+        cachedGroupsMap = groups.isEmpty
+            ? [:]
+            : Dictionary(groups.map { ($0.first, $0.state) }, uniquingKeysWith: { _, last in last })
+        return cachedGroupsMap
     }
 
     public var liveSubagents: GroupState { feed.agents.live }
@@ -141,7 +162,9 @@ public final class CoreChat: ChatSurface {
     public var hasOlder: Bool { feed.hasOlder }
     public func reachedTop() { send(.older) }
     public var landing: [SentPrompt] {
-        chat.parts.composer.underway
+        let underway = chat.parts.composer.underway
+        guard !underway.isEmpty else { return [] }
+        return underway
             .filter { $0.prompt.lands == .feed && !$0.discard.shown }
             .map(\.prompt)
     }
@@ -149,7 +172,11 @@ public final class CoreChat: ChatSurface {
     // MARK: The person's messages
 
     public var marks: [AmuxValues.MessageMark] {
-        chat.parts.ruler.marks.map { AmuxValues.MessageMark(order: $0.order, row: $0.row) }
+        let raw = chat.parts.ruler.marks
+        if raw == cachedMarksSource { return cachedMarks }
+        cachedMarksSource = raw
+        cachedMarks = raw.map { AmuxValues.MessageMark(order: $0.order, row: $0.row) }
+        return cachedMarks
     }
 
     public var messageRead: UInt64? { chat.parts.ruler.at }

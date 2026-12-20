@@ -1793,10 +1793,12 @@ final class IOSProseCell: IOSFeedCell, IOSMessageActionsProviding {
         }
         partViews = next
 
-        bodyView.setAmuxReport(
+        bodyView.setLazyAmuxReport(
             "chat.row.prose",
-            label: ChatWords.text(of: parts),
-            value: streaming ? "streaming" : (workingNote ? "working-note" : "final"))
+            value: streaming ? "streaming" : (workingNote ? "working-note" : "final")
+        ) {
+            ChatWords.text(of: parts)
+        }
 
         if let closing = row.closing {
             hasClosing = true
@@ -2507,12 +2509,43 @@ final class IOSActivityCell: IOSFeedCell {
         label.attributedText = nil
     }
 
+    private var still = false
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window == nil {
+            ticking?.cancel()
+            ticking = nil
+        } else if shown != nil && !still && ticking == nil {
+            refresh()
+            startTicking()
+        }
+    }
+
+    private func startTicking() {
+        ticking?.cancel()
+        ticking = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(1))
+                guard !Task.isCancelled, let self else { break }
+                self.refresh()
+            }
+        }
+    }
+
     func configure(
         activity: Activity?, ended: String?, subagents: GroupState?, still: Bool, at clock: Date? = nil,
         theme: IOSFeedTheme
     ) {
+        if let shown, shown.activity == activity, shown.subagents == subagents,
+           self.ended == ended, self.still == still, self.clock == clock,
+           currentTheme === theme, activity != nil
+        {
+            return
+        }
         currentTheme = theme
         self.clock = clock
+        self.still = still
         ticking?.cancel()
         ticking = nil
         markView.isHidden = true
@@ -2542,16 +2575,10 @@ final class IOSActivityCell: IOSFeedCell {
         dotView.isHidden = false
         dotView.show(ink: theme.inkMutedColor, still: still)
         refresh()
-        // The time counts up while the row stands; a still frame keeps the
-        // time it was drawn with.
-        if !still {
-            ticking = Task { @MainActor [weak self] in
-                while !Task.isCancelled {
-                    try? await Task.sleep(for: .seconds(1))
-                    guard !Task.isCancelled, let self else { break }
-                    self.refresh()
-                }
-            }
+        // The time counts up while the row stands in a window; a still frame
+        // keeps the time it was drawn with.
+        if !still && window != nil {
+            startTicking()
         }
     }
 
@@ -2895,14 +2922,8 @@ private final class IOSGridLineView: UIView {
             addSubview(below.view)
         }
 
-        if spec.live != nil && !spec.still {
-            ticking = Task { @MainActor [weak self] in
-                while !Task.isCancelled {
-                    try? await Task.sleep(for: .seconds(1))
-                    guard !Task.isCancelled, let self else { break }
-                    self.tick()
-                }
-            }
+        if spec.live != nil && !spec.still && window != nil {
+            startGridTicking()
         }
 
         headline.onActivate = spec.opens ? { [weak self] in self?.spec?.toggle?() }
@@ -2921,6 +2942,28 @@ private final class IOSGridLineView: UIView {
         // Read from the top down, whichever of them was made first.
         let contents: [UIView?] = [tailTrimLabel, tailEarlierLabel, tailTextView, detailLabel, detailTextView, belowView]
         accessibilityElements = [headline] + contents.compactMap { $0 }.filter { !$0.isHidden }
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window == nil {
+            ticking?.cancel()
+            ticking = nil
+        } else if let spec, spec.live != nil && !spec.still && ticking == nil {
+            tick()
+            startGridTicking()
+        }
+    }
+
+    private func startGridTicking() {
+        ticking?.cancel()
+        ticking = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(1))
+                guard !Task.isCancelled, let self else { break }
+                self.tick()
+            }
+        }
     }
 
     @discardableResult

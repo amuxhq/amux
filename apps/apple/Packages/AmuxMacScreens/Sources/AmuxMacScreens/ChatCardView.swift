@@ -20,6 +20,8 @@ public final class ChatCardView: MacView {
         insets: NSEdgeInsets(top: 4, left: 4, bottom: 4, right: 4)
     )
     private var heightConstraint: NSLayoutConstraint?
+    private var cachedHeightWidth: CGFloat = 0
+    private var cachedPreferredHeight: CGFloat?
     private var lastCard: CardView?
     private var lastOpenFolder: Offer?
     private let stoppingAlert = AlertSlot()
@@ -66,19 +68,27 @@ public final class ChatCardView: MacView {
     }
 
     public func preferredHeight(forWidth width: CGFloat) -> CGFloat {
+        if let cached = cachedPreferredHeight, abs(cachedHeightWidth - width) <= 0.5 {
+            return cached
+        }
+        rowsStack.frame.size.width = width
         rowsStack.layoutSubtreeIfNeeded()
-        let measured = rowsStack.fittingSize.height
-        return max(38, ceil(measured))
+        let measured = max(38, ceil(rowsStack.fittingSize.height))
+        cachedHeightWidth = width
+        cachedPreferredHeight = measured
+        return measured
     }
 
     public override func layout() {
         super.layout()
-        refreshPreferredHeight()
+        if bounds.width > 1, abs(bounds.width - cachedHeightWidth) > 0.5 {
+            refreshPreferredHeight()
+        }
     }
 
     public override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        if window != nil {
+        if window != nil && isSurfaceActive {
             syncStoppingAlert()
         } else {
             // A sheet left on a window this card no longer shows would answer for a chat that is gone.
@@ -86,11 +96,19 @@ public final class ChatCardView: MacView {
         }
     }
 
+    public override func didChangeSurfaceActive(_ active: Bool) {
+        super.didChangeSurfaceActive(active)
+        if active && window != nil {
+            syncStoppingAlert()
+        } else {
+            stoppingAlert.dismiss()
+        }
+    }
+
     private func refreshPreferredHeight() {
         let width = bounds.width > 1 ? bounds.width : ChatColumn.card
-        rowsStack.frame.size.width = width
-        rowsStack.layoutSubtreeIfNeeded()
-        let next = max(38, ceil(rowsStack.fittingSize.height))
+        cachedPreferredHeight = nil
+        let next = preferredHeight(forWidth: width)
         if let heightConstraint, abs(heightConstraint.constant - next) > 0.5 {
             heightConstraint.constant = next
             invalidateIntrinsicContentSize()
@@ -707,7 +725,18 @@ private final class BackgroundRowView: MacView {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        if window != nil {
+        if window != nil && isSurfaceActive {
+            startTimerIfNeeded()
+        } else {
+            timer?.invalidate()
+            timer = nil
+        }
+    }
+
+    override func didChangeSurfaceActive(_ active: Bool) {
+        super.didChangeSurfaceActive(active)
+        if active && window != nil {
+            refreshElapsed()
             startTimerIfNeeded()
         } else {
             timer?.invalidate()

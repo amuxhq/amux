@@ -40,6 +40,19 @@ public final class ChatComposerView: MacView {
     private let endedLabel = MacLabel("", size: .meta, color: Palette.nsTextSecondary, lines: 0, lineBreakMode: .byWordWrapping)
     private let endedWrapper = NSView()
 
+    private struct LayoutSignature: Equatable {
+        var notice: String?
+        var noticeDismiss: Bool
+        var signIn: Bool
+        var lostCount: Int
+        var queueCount: Int
+        var commandsCount: Int
+        var hasComments: Bool
+        var hasField: Bool
+        var ended: Bool
+    }
+    private var lastLayoutSignature: LayoutSignature?
+
     public var onHeightChanged: (@MainActor () -> Void)?
 
     /// - Parameters:
@@ -106,7 +119,7 @@ public final class ChatComposerView: MacView {
         self.lostList = LostListView(act: act)
         self.fieldView = MessageFieldView(chat, files: files, bytes: bytes, act: act)
         self.fieldScroll = MessageScrollView(fieldView, lines: 2...12)
-        self.attachButton = AttachButtonView(field: fieldHandle, message: "Attach files for \(chat.parts.agent.name)")
+        self.attachButton = AttachButtonView(field: fieldHandle, message: "")
         self.runsOnHost = ComposerRunsOnHostView(chat: chat, desk: self.desk)
 
         let controlsSpacer = NSView()
@@ -155,9 +168,6 @@ public final class ChatComposerView: MacView {
             rootStack.addArrangedSubview(section)
         }
         addPinnedSubview(rootStack)
-
-        updateProperties()
-        setNeedsUpdateProperties()
     }
 
     public convenience init(_ chat: ChatMirror, desk: DeskDoing) {
@@ -167,13 +177,14 @@ public final class ChatComposerView: MacView {
     /// Rebinds to `chat` in place when switching chats so the composer and its
     /// `MessageFieldView` are not torn down and recreated.
     public func update(chat next: ChatMirror) {
+        guard chat !== next else { return }
         chat = next
         runsOnHost.update(chat: next)
         setNeedsUpdateProperties()
-        updatePropertiesIfNeeded()
     }
 
     public override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        guard isSurfaceActive else { return false }
         let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
         if flags == .command, event.charactersIgnoringModifiers == ".",
             let ready = chat.composerStatic.stop.ready
@@ -293,6 +304,22 @@ public final class ChatComposerView: MacView {
             composerFrame.isHidden = true
             endedWrapper.isHidden = true
         }
+
+        let sig = LayoutSignature(
+            notice: composer.notice.map { ChatWords.notice($0, agent: providerName) },
+            noticeDismiss: composer.putAwayNotice.shown,
+            signIn: composer.signIn != nil,
+            lostCount: underway.count,
+            queueCount: composer.queue.count,
+            commandsCount: composer.commands.count,
+            hasComments: composer.comments != nil,
+            hasField: composer.field != nil,
+            ended: composer.mode == .ended
+        )
+        if sig != lastLayoutSignature {
+            lastLayoutSignature = sig
+            onHeightChanged?()
+        }
     }
 
     private func press(_ ready: Act) {
@@ -319,14 +346,12 @@ private final class ComposerRunsOnHostView: MacView {
         self.desk = desk
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
-        setNeedsUpdateProperties()
-        updatePropertiesIfNeeded()
     }
 
     func update(chat next: ChatMirror) {
+        guard chat !== next else { return }
         chat = next
         setNeedsUpdateProperties()
-        updatePropertiesIfNeeded()
     }
 
     override func updateProperties() {

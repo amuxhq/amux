@@ -72,15 +72,11 @@ final class ToNewestView: MacView {
         addSubview(arrowButton)
         pillButton.center(in: self)
         arrowButton.center(in: self)
-
-        applyOffer()
-        setNeedsUpdateProperties()
     }
 
     func update(chat: any ChatSurface) {
         guard self.chat !== chat else { return }
         self.chat = chat
-        applyOffer()
         setNeedsUpdateProperties()
     }
 

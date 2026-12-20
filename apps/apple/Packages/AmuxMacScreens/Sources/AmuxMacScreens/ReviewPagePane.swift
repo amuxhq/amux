@@ -44,7 +44,7 @@ final class ReviewPagePaneView: MacView {
 
     private var roundPaneView: ReviewRoundPaneView?
 
-    private let pageStack = MacFillVStackView(spacing: 0)
+    private let pageStack = MacVStackView(spacing: 0, alignment: .width)
     private let barView = MacWindowBar(leading: 8)
     private let viewSwitchHolder = MacView()
     private let viewSwitchLabel = MacLabel("", size: .body, weight: .medium, lines: 1)
@@ -59,8 +59,8 @@ final class ReviewPagePaneView: MacView {
     private let listToggleButton: MacBarButton
     private let moreMenuButton: MacMenuButton
 
-    private let bannersStack = MacFillVStackView(spacing: 0)
-    private let splitStack = MacFillHStackView(spacing: 0)
+    private let bannersStack = MacVStackView(spacing: 0, alignment: .width)
+    private let splitStack = MacHStackView(spacing: 0, alignment: .height)
     private let mainArea = MacView()
     private let emptyOpeningSpinner = NSProgressIndicator()
     private let emptyOpeningLabel = MacLabel(ChatWords.reviewOpening, size: .meta, color: Palette.nsTextSecondary, lines: 1)
@@ -300,7 +300,7 @@ final class ReviewPagePaneView: MacView {
         if nowRoomy != roomy {
             roomy = nowRoomy
             if nowRoomy { floating = false }
-            syncAll()
+            setNeedsUpdateProperties()
         }
     }
 
@@ -735,7 +735,7 @@ final class ReviewRoundPaneView: MacView {
     private let desk: DeskDoing
     private var codeSize: CGFloat
 
-    private let rootStack = MacFillVStackView(spacing: 0)
+    private let rootStack = MacVStackView(spacing: 0, alignment: .width)
     private let barView = MacWindowBar(leading: 12)
     private let titleLabel = MacLabel("", size: .body, weight: .medium, lines: 1)
     private let openReviewButton = MacPillButton(
@@ -1336,7 +1336,7 @@ final class ReviewCommentCardView: MacView {
     private var trackingArea: NSTrackingArea?
 
     private let cardSurface = MacSurfaceView(fill: Palette.nsRaised, border: Palette.nsLine, borderWidth: 1, cornerRadius: Radius.well)
-    private let stack = MacFillVStackView(spacing: 6, insets: NSEdgeInsets(top: 10, left: 10, bottom: 10, right: 10))
+    private let stack = MacVStackView(spacing: 6, alignment: .width, insets: NSEdgeInsets(top: 10, left: 10, bottom: 10, right: 10))
 
     private let headingRow = MacView()
     private let chevronIcon = MacIconView(.chevronDown, size: 11, tint: Palette.nsTextTertiary)
@@ -1587,7 +1587,7 @@ final class ReviewCommentEditorView: MacView, NSTextViewDelegate {
     private var lastGivenText = ""
 
     private let cardSurface = MacSurfaceView(fill: Palette.nsCard, border: Palette.nsAccent, borderWidth: 1, cornerRadius: Radius.card)
-    private let stack = MacFillVStackView(spacing: 6, insets: NSEdgeInsets(top: 10, left: 10, bottom: 10, right: 10))
+    private let stack = MacVStackView(spacing: 6, alignment: .width, insets: NSEdgeInsets(top: 10, left: 10, bottom: 10, right: 10))
     private let noteLabel = MacLabel("", size: .meta, color: Palette.nsTextSecondary, lines: 0, lineBreakMode: .byWordWrapping)
     private let snippetWell = MacSurfaceView(fill: Palette.nsInset, cornerRadius: Radius.well, clipsToBounds: true)
     private let snippetView = PaintedRowsView()

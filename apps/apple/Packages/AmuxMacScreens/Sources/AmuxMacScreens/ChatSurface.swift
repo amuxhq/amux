@@ -17,10 +17,18 @@ public protocol ChatSurface: AnyObject {
     func row(_ id: String) -> Row?
     /// The row below this one.
     func row(below id: String) -> Row?
+    /// The id of the row immediately above this one, if any.
+    func rowId(above id: String) -> String?
     /// Moves whenever a row may draw differently. A row read since the
     /// feed last looked has a later revision of its own, and is measured
     /// again; one never drawn has none.
     var revision: Int { get }
+    /// Moves only when rows are added or removed, not when an existing row's
+    /// body changes in place (streaming prose).
+    var orderRevision: Int { get }
+    /// Row ids inserted or changed in the most recent revision step, for O(1)
+    /// single-step streaming updates; nil means fall back to scanning.
+    var lastChangedIds: [String]? { get }
     func revision(of id: String) -> Int
     /// Moves when any picture's or file's bytes arrive, so rows showing
     /// attachments draw them.
@@ -126,4 +134,13 @@ public protocol ChatSurface: AnyObject {
     var takesReplies: Bool { get }
     /// Quotes `words` in the composer, the reply to be typed after them.
     func reply(quoting words: String)
+}
+
+public extension ChatSurface {
+    func rowId(above id: String) -> String? {
+        guard let idx = ids.firstIndex(of: id), idx > 0 else { return nil }
+        return ids[idx - 1]
+    }
+    var orderRevision: Int { revision }
+    var lastChangedIds: [String]? { nil }
 }

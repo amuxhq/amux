@@ -11,7 +11,7 @@ fileprivate typealias PaintedSelection = AmuxValues.TerminalSelection
 fileprivate typealias CoreLine = AmuxAppCore.TerminalLine
 fileprivate typealias CoreMark = AmuxAppCore.TerminalMarkView
 
-final class TerminalGridView: NSView, @preconcurrency NSTextInputClient {
+final class TerminalGridView: NSView, @preconcurrency NSTextInputClient, SurfaceActiveAware {
     static let gutter: CGFloat = 16
 
     var act: @MainActor (TerminalsAct) -> Void = { _ in }
@@ -48,17 +48,58 @@ final class TerminalGridView: NSView, @preconcurrency NSTextInputClient {
     private var askedWord = false
     private var composing = ""
     private var wheel: CGFloat = 0
-    private var blinkShown = true
-    private var blink: Timer?
+    private var isSurfaceActive = true
+    private let cursorView = TerminalCursorView()
+    private var cursorRectInGrid: CGRect = .zero
+
+    override init(frame frameRect: NSRect = .zero) {
+        super.init(frame: frameRect)
+        wantsLayer = true
+        cursorView.drawCursor = { [weak self] cg in
+            guard let self, self.screen != nil else { return }
+            cg.setShouldSmoothFonts(false)
+            cg.translateBy(x: -self.cursorRectInGrid.minX, y: -self.cursorRectInGrid.minY)
+            var pic = self.picture(rows: self.visibleRows)
+            pic.selection = self.selection
+            pic.hovered = self.hovered
+            pic.composing = self.composing
+            TerminalPainter(
+                picture: pic, metrics: self.metrics, theme: self.theme, gutter: Self.gutter,
+                focused: self.isFocused, on: cg
+            ).drawCursorOnly()
+        }
+        addSubview(cursorView)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("not drawn from a nib") }
+
+    override func makeBackingLayer() -> CALayer {
+        let layer = super.makeBackingLayer()
+        layer.contentsFormat = .RGBA8Uint
+        return layer
+    }
 
     nonisolated override var isFlipped: Bool { true }
-    override var acceptsFirstResponder: Bool { true }
+    override var acceptsFirstResponder: Bool { isSurfaceActive }
     nonisolated override var isOpaque: Bool { true }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     isolated deinit {
-        blink?.invalidate()
         NotificationCenter.default.removeObserver(self)
+    }
+
+    func setSurfaceActive(_ active: Bool) {
+        guard isSurfaceActive != active else { return }
+        isSurfaceActive = active
+        if active && window != nil {
+            mount()
+            updateCursorLayer()
+        } else {
+            keys?.unmount(target)
+            cursorView.layer?.removeAllAnimations()
+            cursorView.isHidden = true
+        }
     }
 
     func show(view: UInt64, screen: TerminalScreenView?, lines: [AmuxAppCore.TerminalLine], fontSize: CGFloat, dark: Bool) {
@@ -90,6 +131,7 @@ final class TerminalGridView: NSView, @preconcurrency NSTextInputClient {
             act(.appearance(view: view, dark: dark))
         }
         needsDisplay = true
+        updateCursorLayer()
     }
 
     static func metrics(_ size: CGFloat) -> TerminalMetrics {
@@ -103,9 +145,9 @@ final class TerminalGridView: NSView, @preconcurrency NSTextInputClient {
     /// Offers the core a place to put the keys while the grid is in a
     /// window.
     private func mount() {
-        guard window != nil else { return }
+        guard window != nil, isSurfaceActive else { return }
         keys?.mount(target) { [weak self] in
-            guard let self, let window = self.window else { return false }
+            guard let self, self.isSurfaceActive, let window = self.window else { return false }
             return window.makeFirstResponder(self)
         }
     }
@@ -115,6 +157,7 @@ final class TerminalGridView: NSView, @preconcurrency NSTextInputClient {
     override func layout() {
         super.layout()
         measure()
+        updateCursorLayer()
     }
 
     override func viewDidMoveToWindow() {
@@ -127,33 +170,23 @@ final class TerminalGridView: NSView, @preconcurrency NSTextInputClient {
             NotificationCenter.default.addObserver(
                 self, selector: #selector(keyChanged), name: name, object: window)
         }
-        blink?.invalidate()
-        blink = nil
-        if window != nil {
-            blink = Timer.scheduledTimer(withTimeInterval: 0.55, repeats: true) { [weak self] _ in
-                MainActor.assumeIsolated { self?.blinked() }
-            }
+        if window != nil && isSurfaceActive {
             mount()
+            updateCursorLayer()
         } else {
+            if window == nil { isFirstResponder = false }
             keys?.unmount(target)
+            cursorView.layer?.removeAllAnimations()
+            cursorView.isHidden = true
         }
-    }
-
-    private func blinked() {
-        guard isFocused, screen?.cursor?.blinking == true else {
-            if !blinkShown { blinkShown = true; needsDisplay = true }
-            return
-        }
-        blinkShown.toggle()
-        needsDisplay = true
     }
 
     @objc private func keyChanged() {
-        blinkShown = true
-        needsDisplay = true
+        updateCursorLayer()
     }
 
-    private var isFocused: Bool { window?.isKeyWindow == true && window?.firstResponder === self }
+    private var isFirstResponder = false
+    private var isFocused: Bool { window?.isKeyWindow == true && isFirstResponder }
 
     /// A shell is made, and attached, at the size of the place it is drawn
     /// in: the core hears it for each view, and again as it changes.
@@ -181,15 +214,53 @@ final class TerminalGridView: NSView, @preconcurrency NSTextInputClient {
         picture.selection = selection
         picture.hovered = hovered
         picture.composing = composing
-        if !blinkShown { picture.cursor = nil }
+        // The cursor renders on its own `CALayer` so blinking runs on the GPU
+        // without redrawing the terminal grid twice a second.
+        if composing.isEmpty { picture.cursor = nil }
         TerminalPainter(
             picture: picture, metrics: metrics, theme: theme, gutter: Self.gutter, focused: isFocused, on: cg
         ).draw(bounds.size)
     }
 
+    private func updateCursorLayer() {
+        guard window != nil, isSurfaceActive, screen != nil, bounds.width > 1, bounds.height > 1 else {
+            cursorView.layer?.removeAllAnimations()
+            cursorView.isHidden = true
+            return
+        }
+        var pic = picture(rows: visibleRows)
+        pic.composing = composing
+        guard let rect = TerminalPainter.cursorRect(picture: pic, metrics: metrics, gutter: Self.gutter) else {
+            cursorView.layer?.removeAllAnimations()
+            cursorView.isHidden = true
+            return
+        }
+        cursorRectInGrid = rect
+        cursorView.isHidden = false
+        if cursorView.frame != rect {
+            cursorView.frame = rect
+        }
+        cursorView.needsDisplay = true
+
+        let shouldBlink = isFocused && screen?.cursor?.blinking == true
+        if shouldBlink {
+            let anim = CAKeyframeAnimation(keyPath: "opacity")
+            anim.values = [1.0, 0.0]
+            anim.keyTimes = [0.0, 0.5]
+            anim.calculationMode = .discrete
+            anim.duration = 1.1
+            anim.repeatCount = .infinity
+            cursorView.layer?.add(anim, forKey: "amux.cursor.blink")
+        } else {
+            cursorView.layer?.removeAnimation(forKey: "amux.cursor.blink")
+            cursorView.layer?.opacity = 1
+        }
+    }
+
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
         needsDisplay = true
+        updateCursorLayer()
     }
 
     // MARK: - The screen and its history
@@ -242,12 +313,14 @@ final class TerminalGridView: NSView, @preconcurrency NSTextInputClient {
             }
         }
         needsDisplay = true
+        updateCursorLayer()
     }
 
     private func follow() {
         guard scrolledTo != nil else { return }
         scrolledTo = nil
         needsDisplay = true
+        updateCursorLayer()
     }
 
     /// The command a row belongs to: its mark's row, at or above it.
@@ -284,19 +357,27 @@ final class TerminalGridView: NSView, @preconcurrency NSTextInputClient {
     // MARK: - The keyboard
 
     override func becomeFirstResponder() -> Bool {
-        act(.focus(view: view, focused: true))
-        keys?.took(target)
-        blinkShown = true
-        needsDisplay = true
-        return super.becomeFirstResponder()
+        let ok = super.becomeFirstResponder()
+        if ok {
+            isFirstResponder = true
+            act(.focus(view: view, focused: true))
+            keys?.took(target)
+            updateCursorLayer()
+        }
+        return ok
     }
 
     override func resignFirstResponder() -> Bool {
-        act(.focus(view: view, focused: false))
-        keys?.lost(target)
-        composing = ""
-        needsDisplay = true
-        return super.resignFirstResponder()
+        let ok = super.resignFirstResponder()
+        if ok {
+            isFirstResponder = false
+            act(.focus(view: view, focused: false))
+            keys?.lost(target)
+            composing = ""
+            needsDisplay = true
+            updateCursorLayer()
+        }
+        return ok
     }
 
     private func press(_ press: AmuxAppCore.TerminalKeyPress) { act(.key(view: view, press: press)) }
@@ -327,10 +408,10 @@ final class TerminalGridView: NSView, @preconcurrency NSTextInputClient {
 
     /// Typing goes to the screen: the view follows it, the selection goes.
     private func typed() {
-        blinkShown = true
         selection = nil
         follow()
         needsDisplay = true
+        updateCursorLayer()
     }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
@@ -355,11 +436,13 @@ final class TerminalGridView: NSView, @preconcurrency NSTextInputClient {
         let text = (string as? NSAttributedString)?.string ?? string as? String ?? ""
         if !text.isEmpty { press(.text(text: text)) }
         needsDisplay = true
+        updateCursorLayer()
     }
 
     func setMarkedText(_ string: Any, selectedRange: NSRange, replacementRange: NSRange) {
         composing = (string as? NSAttributedString)?.string ?? string as? String ?? ""
         needsDisplay = true
+        updateCursorLayer()
     }
 
     /// What was composing stands as typed.
@@ -691,5 +774,34 @@ extension TerminalTheme {
         var theme = appearance(dark: dark)
         if !dark { theme.background = TerminalColour(hex: 0xFCFCFC) }
         return theme
+    }
+}
+
+/// Overlay view rendering only the terminal cursor cell on its own 8-bit layer
+/// so cursor blinking runs purely on the GPU via `CAKeyframeAnimation`.
+@MainActor
+private final class TerminalCursorView: NSView {
+    var drawCursor: (@MainActor (CGContext) -> Void)?
+
+    override init(frame frameRect: NSRect = .zero) {
+        super.init(frame: frameRect)
+        wantsLayer = true
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("not drawn from a nib") }
+
+    nonisolated override var isFlipped: Bool { true }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override func makeBackingLayer() -> CALayer {
+        let layer = super.makeBackingLayer()
+        layer.contentsFormat = .RGBA8Uint
+        return layer
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard let cg = NSGraphicsContext.current?.cgContext else { return }
+        drawCursor?(cg)
     }
 }

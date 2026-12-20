@@ -32,10 +32,39 @@ public final class ReviewMapSheetController: AmuxViewController {
         let turned: Set<String>
     }
     private var lastRenderState: RenderState?
+    private var needsReloadData = false
+
+    private enum ListItem: Hashable {
+        case folder(index: Int, path: String)
+        case file(ReviewMapFile, open: Bool?)
+        case definition(path: String, ReviewOutlineEntry)
+        case nothing
+        case heading(id: String, title: String, count: String?)
+        case foundFile(ReviewFoundFile)
+        case foundDefinition(ReviewFoundDefinition)
+        case foundLinePath(index: Int, path: String)
+        case foundLine(index: Int, ReviewFoundLine)
+    }
 
     private lazy var groundView = GroundView(design: design)
-    private let scrollView = UIScrollView()
-    private let contentStack = VStackView(spacing: 0, alignment: .fill)
+    private lazy var collectionView: UICollectionView = {
+        let layout = UICollectionViewCompositionalLayout { _, _ in
+            let itemSize = NSCollectionLayoutSize(
+                widthDimension: .fractionalWidth(1.0),
+                heightDimension: .estimated(46)
+            )
+            let item = NSCollectionLayoutItem(layoutSize: itemSize)
+            let group = NSCollectionLayoutGroup.vertical(layoutSize: itemSize, subitems: [item])
+            return NSCollectionLayoutSection(group: group)
+        }
+        let cv = UICollectionView(frame: .zero, collectionViewLayout: layout)
+        cv.translatesAutoresizingMaskIntoConstraints = false
+        cv.backgroundColor = .clear
+        cv.alwaysBounceVertical = true
+        cv.keyboardDismissMode = .onDrag
+        return cv
+    }()
+    private var dataSource: UICollectionViewDiffableDataSource<Int, ListItem>!
     private lazy var searchBar = SearchBarView(
         prompt: ChatWords.reviewSearch, identifier: "review.map.search", design: design)
     private lazy var titleLabel = AmuxLabel(
@@ -44,7 +73,7 @@ public final class ReviewMapSheetController: AmuxViewController {
     private lazy var subtitleLabel = AmuxLabel(
         "", role: .caption, ink: design.inkMuted, monospacedDigits: true,
         lines: 1, alignment: .center, design: design)
-    private var fileRowsByPath: [String: UIView] = [:]
+    private var readingItem: ListItem?
 
     public init(
         chat: ChatMirror,
@@ -76,23 +105,20 @@ public final class ReviewMapSheetController: AmuxViewController {
 
     public override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
-        if !didScrollToReading, !hasQuery, let reading, let target = fileRowsByPath[reading] {
+        if !didScrollToReading, !hasQuery, let readingItem,
+           let indexPath = dataSource.indexPath(for: readingItem)
+        {
             didScrollToReading = true
-            view.layoutIfNeeded()
-            let rect = target.convert(target.bounds, to: scrollView)
-            let centeredY = rect.midY - scrollView.bounds.height / 2
-            let minY = -scrollView.adjustedContentInset.top
-            let maxY = max(minY, scrollView.contentSize.height - scrollView.bounds.height + scrollView.adjustedContentInset.bottom)
-            scrollView.setContentOffset(CGPoint(x: 0, y: min(maxY, max(minY, centeredY))), animated: false)
+            collectionView.scrollToItem(at: indexPath, at: .centeredVertically, animated: false)
         }
     }
 
     public override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         let barHeight = searchBar.bounds.height
-        if scrollView.contentInset.bottom != barHeight + Space.m {
-            scrollView.contentInset.bottom = barHeight + Space.m
-            scrollView.verticalScrollIndicatorInsets.bottom = barHeight
+        if collectionView.contentInset.bottom != barHeight + Space.m {
+            collectionView.contentInset.bottom = barHeight + Space.m
+            collectionView.verticalScrollIndicatorInsets.bottom = barHeight
         }
     }
 
@@ -106,6 +132,7 @@ public final class ReviewMapSheetController: AmuxViewController {
         navigationItem.scrollEdgeAppearance = appearance
         navigationItem.compactAppearance = appearance
         lastRenderState = nil
+        needsReloadData = true
         setNeedsUpdateProperties()
     }
 
@@ -127,19 +154,17 @@ public final class ReviewMapSheetController: AmuxViewController {
     }
 
     private func setupHierarchy() {
-        scrollView.translatesAutoresizingMaskIntoConstraints = false
-        scrollView.alwaysBounceVertical = true
-        scrollView.keyboardDismissMode = .onDrag
-        scrollView.addSubview(contentStack)
-        NSLayoutConstraint.activate([
-            contentStack.topAnchor.constraint(equalTo: scrollView.contentLayoutGuide.topAnchor),
-            contentStack.bottomAnchor.constraint(equalTo: scrollView.contentLayoutGuide.bottomAnchor),
-            contentStack.leadingAnchor.constraint(equalTo: scrollView.contentLayoutGuide.leadingAnchor),
-            contentStack.trailingAnchor.constraint(equalTo: scrollView.contentLayoutGuide.trailingAnchor),
-            contentStack.widthAnchor.constraint(equalTo: scrollView.frameLayoutGuide.widthAnchor),
-        ])
+        view.addPinnedSubview(collectionView)
+        setContentScrollView(collectionView, for: [.top, .bottom])
+        let hostReg = UICollectionView.CellRegistration<ReviewMapHostCell, ListItem> { [weak self] cell, _, item in
+            guard let self else { return }
+            cell.setContent(self.makeView(for: item))
+        }
+        dataSource = UICollectionViewDiffableDataSource<Int, ListItem>(collectionView: collectionView) {
+            collectionView, indexPath, item in
+            collectionView.dequeueConfiguredReusableCell(using: hostReg, for: indexPath, item: item)
+        }
 
-        view.addPinnedSubview(scrollView)
         view.addSubview(searchBar)
         NSLayoutConstraint.activate([
             searchBar.leadingAnchor.constraint(equalTo: view.leadingAnchor),
@@ -206,10 +231,13 @@ public final class ReviewMapSheetController: AmuxViewController {
             mapFiles: hasQuery ? [] : mapFiles,
             turned: hasQuery ? [] : turned
         )
+        let categoryChanged = lastRenderState.map { $0.category != state.category } ?? false
         guard state != lastRenderState else { return }
         lastRenderState = state
+        let reload = needsReloadData || categoryChanged
+        needsReloadData = false
 
-        rebuildContent(page: page, mapFiles: mapFiles)
+        rebuildContent(page: page, mapFiles: mapFiles, reloadCells: reload)
     }
 
     private func leave(path: String, row: String?) {
@@ -219,26 +247,22 @@ public final class ReviewMapSheetController: AmuxViewController {
 
     // MARK: - The map & results
 
-    private enum MapItem {
-        case folder(String)
-        case file(ReviewMapFile, open: Bool?)
-        case definition(path: String, ReviewOutlineEntry)
-    }
-
     private func opens(_ file: ReviewMapFile) -> Bool { (file.path == reading) != turned.contains(file.path) }
 
-    private func mapItems(from files: [ReviewMapFile]) -> [MapItem] {
-        var items: [MapItem] = []
+    private func mapItems(from files: [ReviewMapFile]) -> [ListItem] {
+        var items: [ListItem] = []
         var folder = ""
-        for file in files {
+        for (index, file) in files.enumerated() {
             let cut = file.path.lastIndex(of: "/")
             let here = cut.map { String(file.path[..<$0]) } ?? ""
             if here != folder {
                 folder = here
-                if !here.isEmpty { items.append(.folder(here)) }
+                if !here.isEmpty { items.append(.folder(index: index, path: here)) }
             }
             let open = file.outline.isEmpty ? nil : opens(file)
-            items.append(.file(file, open: open))
+            let fileItem: ListItem = .file(file, open: open)
+            if file.path == reading { readingItem = fileItem }
+            items.append(fileItem)
             if open == true {
                 items += file.outline.map { .definition(path: file.path, $0) }
             }
@@ -246,30 +270,69 @@ public final class ReviewMapSheetController: AmuxViewController {
         return items
     }
 
-    private func rebuildContent(page: ReviewPageView?, mapFiles: [ReviewMapFile]) {
-        for subview in contentStack.arrangedSubviews {
-            contentStack.removeArrangedSubview(subview)
-            subview.removeFromSuperview()
-        }
-        fileRowsByPath.removeAll()
-
+    private func rebuildContent(page: ReviewPageView?, mapFiles: [ReviewMapFile], reloadCells: Bool = false) {
+        readingItem = nil
+        let items: [ListItem]
         if hasQuery {
             if let found = page?.found {
-                buildResults(found)
+                items = resultItems(found)
+            } else {
+                items = []
             }
         } else {
-            for item in mapItems(from: mapFiles) {
-                switch item {
-                case .folder(let path):
-                    contentStack.addArrangedSubview(makeFolderRow(path))
-                case .file(let file, let open):
-                    let row = makeFileRow(file, open: open)
-                    fileRowsByPath[file.path] = row
-                    contentStack.addArrangedSubview(row)
-                case .definition(let path, let entry):
-                    contentStack.addArrangedSubview(makeDefinitionRow(entry, of: path))
-                }
-            }
+            items = mapItems(from: mapFiles)
+        }
+        var snapshot = NSDiffableDataSourceSnapshot<Int, ListItem>()
+        snapshot.appendSections([0])
+        snapshot.appendItems(items, toSection: 0)
+        if reloadCells {
+            dataSource.applySnapshotUsingReloadData(snapshot)
+        } else {
+            dataSource.apply(snapshot, animatingDifferences: false)
+        }
+    }
+
+    private func makeView(for item: ListItem) -> UIView {
+        switch item {
+        case .folder(_, let path):
+            return makeFolderRow(path)
+        case .file(let file, let open):
+            return makeFileRow(file, open: open)
+        case .definition(let path, let entry):
+            return makeDefinitionRow(entry, of: path)
+        case .nothing:
+            let label = AmuxLabel(ChatWords.reviewNothingFound, role: .body, ink: design.inkMuted, design: design)
+            label.accessibilityIdentifier = "review.map.nothing"
+            label.accessibilityLabel = ChatWords.reviewNothingFound
+            let wrap = UIView()
+            wrap.translatesAutoresizingMaskIntoConstraints = false
+            wrap.addPinnedSubview(
+                label,
+                insets: UIEdgeInsets(
+                    top: 18, left: design.metrics.gutter,
+                    bottom: 0, right: design.metrics.gutter)
+            )
+            return wrap
+        case .heading(_, let title, let count):
+            return ListHeadingView(title: title, count: count, design: design)
+        case .foundFile(let file):
+            return makeFoundFileRow(file)
+        case .foundDefinition(let entry):
+            return makeFoundDefinitionRow(entry)
+        case .foundLinePath(_, let path):
+            let pathLabel = AmuxLabel(path, role: .caption, ink: design.inkFaint, lines: 1, design: design)
+            pathLabel.lineBreakMode = .byTruncatingHead
+            let wrap = UIView()
+            wrap.translatesAutoresizingMaskIntoConstraints = false
+            wrap.addPinnedSubview(
+                pathLabel,
+                insets: UIEdgeInsets(
+                    top: 8, left: design.metrics.gutter,
+                    bottom: 0, right: design.metrics.gutter)
+            )
+            return wrap
+        case .foundLine(_, let line):
+            return makeFoundLineRow(line)
         }
     }
 
@@ -447,122 +510,99 @@ public final class ReviewMapSheetController: AmuxViewController {
 
     // MARK: - Search results
 
-    private func buildResults(_ found: ReviewFound) {
+    private func resultItems(_ found: ReviewFound) -> [ListItem] {
         if found.files.isEmpty, found.definitions.isEmpty, found.lines.isEmpty {
-            let label = AmuxLabel(ChatWords.reviewNothingFound, role: .body, ink: design.inkMuted, design: design)
-            label.accessibilityIdentifier = "review.map.nothing"
-            label.accessibilityLabel = ChatWords.reviewNothingFound
-            let wrap = UIView()
-            wrap.translatesAutoresizingMaskIntoConstraints = false
-            wrap.addPinnedSubview(
-                label,
-                insets: UIEdgeInsets(
-                    top: 18, left: design.metrics.gutter,
-                    bottom: 0, right: design.metrics.gutter)
-            )
-            contentStack.addArrangedSubview(wrap)
-            return
+            return [.nothing]
         }
-
+        var items: [ListItem] = []
         if !found.files.isEmpty {
-            contentStack.addArrangedSubview(ListHeadingView(title: ChatWords.reviewFoundFiles, design: design))
-            for file in found.files {
-                let nameLabel = UILabel()
-                nameLabel.translatesAutoresizingMaskIntoConstraints = false
-                nameLabel.numberOfLines = 1
-                nameLabel.attributedText = LitText.attributed(file.name, role: .body, design: design, traits: traitCollection)
-
-                let folderLabel = UILabel()
-                folderLabel.translatesAutoresizingMaskIntoConstraints = false
-                folderLabel.numberOfLines = 1
-                folderLabel.lineBreakMode = .byTruncatingHead
-                folderLabel.attributedText = LitText.attributed(
-                    file.folder, role: .caption, ink: design.inkFaint, design: design, traits: traitCollection)
-
-                let wordsStack = VStackView(spacing: 1, alignment: .fill, arrangedSubviews: [nameLabel, folderLabel])
-                let delta = DeltaView(added: file.added, removed: file.removed, role: .detail, design: design)
-                let content = HStackView(
-                    spacing: 10,
-                    alignment: .center,
-                    insets: UIEdgeInsets(top: 8, left: 0, bottom: 8, right: 0),
-                    arrangedSubviews: delta.isHidden ? [wordsStack] : [wordsStack, delta]
-                )
-                contentStack.addArrangedSubview(
-                    makeResultRow(path: file.path, target: nil, key: "f/\(file.path)", label: file.path, content: content)
-                )
-            }
+            items.append(.heading(id: "files", title: ChatWords.reviewFoundFiles, count: nil))
+            items += found.files.map { .foundFile($0) }
         }
-
         if !found.definitions.isEmpty {
-            contentStack.addArrangedSubview(ListHeadingView(title: ChatWords.reviewFoundDefinitions, design: design))
-            for entry in found.definitions {
-                var headViews: [UIView] = []
-                if !entry.word.isEmpty {
-                    let word = AmuxLabel(entry.word, role: .body, ink: design.inkFaint, lines: 1, design: design)
-                    word.setContentHuggingPriority(.required, for: .horizontal)
-                    headViews.append(word)
-                }
-                let nameLabel = UILabel()
-                nameLabel.translatesAutoresizingMaskIntoConstraints = false
-                nameLabel.numberOfLines = 1
-                nameLabel.attributedText = LitText.attributed(entry.name, role: .body, design: design, traits: traitCollection)
-                headViews.append(nameLabel)
-                let headRow = HStackView(spacing: 5, alignment: .firstBaseline, arrangedSubviews: headViews)
-
-                let pathLabel = AmuxLabel(entry.path, role: .caption, ink: design.inkFaint, lines: 1, design: design)
-                pathLabel.lineBreakMode = .byTruncatingHead
-
-                let wordsStack = VStackView(spacing: 1, alignment: .fill, arrangedSubviews: [headRow, pathLabel])
-                let delta = DeltaView(added: entry.added, removed: entry.removed, role: .detail, design: design)
-                let content = HStackView(
-                    spacing: 10,
-                    alignment: .center,
-                    insets: UIEdgeInsets(top: 8, left: 0, bottom: 8, right: 0),
-                    arrangedSubviews: delta.isHidden ? [wordsStack] : [wordsStack, delta]
-                )
-                contentStack.addArrangedSubview(
-                    makeResultRow(path: entry.path, target: entry.target, key: entry.target, label: entry.path, content: content)
-                )
-            }
+            items.append(.heading(id: "definitions", title: ChatWords.reviewFoundDefinitions, count: nil))
+            items += found.definitions.map { .foundDefinition($0) }
         }
-
         if !found.lines.isEmpty {
-            contentStack.addArrangedSubview(
-                ListHeadingView(title: ChatWords.reviewFoundLines, count: "\(found.count)", design: design)
-            )
+            items.append(.heading(id: "lines", title: ChatWords.reviewFoundLines, count: "\(found.count)"))
             for (at, line) in found.lines.enumerated() {
                 if at == 0 || found.lines[at - 1].path != line.path {
-                    let pathLabel = AmuxLabel(line.path, role: .caption, ink: design.inkFaint, lines: 1, design: design)
-                    pathLabel.lineBreakMode = .byTruncatingHead
-                    let wrap = UIView()
-                    wrap.translatesAutoresizingMaskIntoConstraints = false
-                    wrap.addPinnedSubview(
-                        pathLabel,
-                        insets: UIEdgeInsets(
-                            top: 8, left: design.metrics.gutter,
-                            bottom: 0, right: design.metrics.gutter)
-                    )
-                    contentStack.addArrangedSubview(wrap)
+                    items.append(.foundLinePath(index: at, path: line.path))
                 }
-                let sign = AmuxLabel(
-                    line.added ? "+" : "\u{2212}",
-                    role: .monoSmall,
-                    ink: line.added ? design.added : design.removed,
-                    lines: 1,
-                    design: design
-                )
-                sign.setContentHuggingPriority(.required, for: .horizontal)
-                let textLabel = UILabel()
-                textLabel.translatesAutoresizingMaskIntoConstraints = false
-                textLabel.numberOfLines = 1
-                textLabel.attributedText = LitText.attributed(line.text, role: .monoSmall, design: design, traits: traitCollection)
-                let content = HStackView(spacing: 8, alignment: .center, arrangedSubviews: [sign, textLabel])
-                content.constrainMinSize(height: 40)
-                contentStack.addArrangedSubview(
-                    makeResultRow(path: line.path, target: line.target, key: line.target, label: line.path, content: content)
-                )
+                items.append(.foundLine(index: at, line))
             }
         }
+        return items
+    }
+
+    private func makeFoundFileRow(_ file: ReviewFoundFile) -> UIView {
+        let nameLabel = UILabel()
+        nameLabel.translatesAutoresizingMaskIntoConstraints = false
+        nameLabel.numberOfLines = 1
+        nameLabel.attributedText = LitText.attributed(file.name, role: .body, design: design, traits: traitCollection)
+
+        let folderLabel = UILabel()
+        folderLabel.translatesAutoresizingMaskIntoConstraints = false
+        folderLabel.numberOfLines = 1
+        folderLabel.lineBreakMode = .byTruncatingHead
+        folderLabel.attributedText = LitText.attributed(
+            file.folder, role: .caption, ink: design.inkFaint, design: design, traits: traitCollection)
+
+        let wordsStack = VStackView(spacing: 1, alignment: .fill, arrangedSubviews: [nameLabel, folderLabel])
+        let delta = DeltaView(added: file.added, removed: file.removed, role: .detail, design: design)
+        let content = HStackView(
+            spacing: 10,
+            alignment: .center,
+            insets: UIEdgeInsets(top: 8, left: 0, bottom: 8, right: 0),
+            arrangedSubviews: delta.isHidden ? [wordsStack] : [wordsStack, delta]
+        )
+        return makeResultRow(path: file.path, target: nil, key: "f/\(file.path)", label: file.path, content: content)
+    }
+
+    private func makeFoundDefinitionRow(_ entry: ReviewFoundDefinition) -> UIView {
+        var headViews: [UIView] = []
+        if !entry.word.isEmpty {
+            let word = AmuxLabel(entry.word, role: .body, ink: design.inkFaint, lines: 1, design: design)
+            word.setContentHuggingPriority(.required, for: .horizontal)
+            headViews.append(word)
+        }
+        let nameLabel = UILabel()
+        nameLabel.translatesAutoresizingMaskIntoConstraints = false
+        nameLabel.numberOfLines = 1
+        nameLabel.attributedText = LitText.attributed(entry.name, role: .body, design: design, traits: traitCollection)
+        headViews.append(nameLabel)
+        let headRow = HStackView(spacing: 5, alignment: .firstBaseline, arrangedSubviews: headViews)
+
+        let pathLabel = AmuxLabel(entry.path, role: .caption, ink: design.inkFaint, lines: 1, design: design)
+        pathLabel.lineBreakMode = .byTruncatingHead
+
+        let wordsStack = VStackView(spacing: 1, alignment: .fill, arrangedSubviews: [headRow, pathLabel])
+        let delta = DeltaView(added: entry.added, removed: entry.removed, role: .detail, design: design)
+        let content = HStackView(
+            spacing: 10,
+            alignment: .center,
+            insets: UIEdgeInsets(top: 8, left: 0, bottom: 8, right: 0),
+            arrangedSubviews: delta.isHidden ? [wordsStack] : [wordsStack, delta]
+        )
+        return makeResultRow(path: entry.path, target: entry.target, key: entry.target, label: entry.path, content: content)
+    }
+
+    private func makeFoundLineRow(_ line: ReviewFoundLine) -> UIView {
+        let sign = AmuxLabel(
+            line.added ? "+" : "\u{2212}",
+            role: .monoSmall,
+            ink: line.added ? design.added : design.removed,
+            lines: 1,
+            design: design
+        )
+        sign.setContentHuggingPriority(.required, for: .horizontal)
+        let textLabel = UILabel()
+        textLabel.translatesAutoresizingMaskIntoConstraints = false
+        textLabel.numberOfLines = 1
+        textLabel.attributedText = LitText.attributed(line.text, role: .monoSmall, design: design, traits: traitCollection)
+        let content = HStackView(spacing: 8, alignment: .center, arrangedSubviews: [sign, textLabel])
+        content.constrainMinSize(height: 40)
+        return makeResultRow(path: line.path, target: line.target, key: line.target, label: line.path, content: content)
     }
 
     private func makeResultRow(
@@ -586,5 +626,12 @@ public final class ReviewMapSheetController: AmuxViewController {
             controller.leave(path: path, row: target)
         }
         return btn
+    }
+}
+
+private final class ReviewMapHostCell: UICollectionViewCell {
+    func setContent(_ view: UIView) {
+        for subview in contentView.subviews { subview.removeFromSuperview() }
+        contentView.addPinnedSubview(view)
     }
 }

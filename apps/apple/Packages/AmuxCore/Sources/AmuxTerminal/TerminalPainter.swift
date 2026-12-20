@@ -338,6 +338,31 @@ public struct TerminalPainter {
         cg.fill(CGRect(x: left, y: y(index) + metrics.baseline + 2, width: right - left, height: 1))
     }
 
+    /// The cursor's bounding rectangle in grid coordinates, or `nil` when no
+    /// visible cursor is on screen or IME composition is active.
+    public static func cursorRect(
+        picture: TerminalPicture, metrics: TerminalMetrics, gutter: CGFloat
+    ) -> CGRect? {
+        guard picture.composing.isEmpty, let cursor = picture.cursor,
+              Int(cursor.line) < picture.lines.count
+        else { return nil }
+        let line = Int(cursor.line)
+        let spans = picture.lines[line].spans
+        let under = spans.first { cursor.column >= $0.column && cursor.column < $0.column + $0.cells }
+        let cells = under.map { $0.text.count == Int($0.cells) ? 1 : Int($0.cells) } ?? 1
+        let column = cells > 1 ? Int(under!.column) : Int(cursor.column)
+        let left = (gutter + CGFloat(column) * metrics.cell.width).rounded()
+        let right = (gutter + CGFloat(column + cells) * metrics.cell.width).rounded()
+        return CGRect(x: left, y: CGFloat(line) * metrics.cell.height, width: right - left, height: metrics.cell.height)
+    }
+
+    /// Draws only the cursor into a context whose origin is the grid origin
+    /// (translated to the cursor layer's origin by the caller).
+    public func drawCursorOnly() {
+        guard picture.composing.isEmpty else { return }
+        drawCursor()
+    }
+
     private func drawCursor() {
         guard let cursor = picture.cursor, Int(cursor.line) < picture.lines.count else { return }
         let line = Int(cursor.line)

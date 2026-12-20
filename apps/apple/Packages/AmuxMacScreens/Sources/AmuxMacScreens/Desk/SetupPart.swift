@@ -22,7 +22,6 @@ public final class SetupPartView: MacView {
         self.desk = desk
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
-        updateProperties()
     }
 
     public func update(setup: SetupView) {

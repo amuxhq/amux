@@ -53,8 +53,6 @@ final class OverEverythingView: MacView {
         if window == nil {
             alerts.dismiss()
             sheets.dismiss()
-        } else {
-            setNeedsUpdateProperties()
         }
     }
 

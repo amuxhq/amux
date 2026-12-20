@@ -160,13 +160,13 @@ final class ToolStripView: MacView {
             let fitting = endView.fittingSize
             endWidth = max(fitting.width, 0)
             let endHeight = min(height, fitting.height > 0 ? fitting.height : height)
-            endView.frame = CGRect(
+            let target = CGRect(
                 x: bounds.width - endWidth,
                 y: ((height - endHeight) / 2).rounded(),
                 width: endWidth,
                 height: endHeight
             )
-            endView.layoutSubtreeIfNeeded()
+            if endView.frame != target { endView.frame = target }
         }
 
         let areaWidth = max(0, bounds.width - leadingPad - (endWidth > 0 ? endWidth + endGap : 0))

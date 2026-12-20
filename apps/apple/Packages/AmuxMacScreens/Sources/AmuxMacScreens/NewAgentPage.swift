@@ -59,6 +59,9 @@ final class NewAgentPageView: MacView, NSPopoverDelegate {
     private var modelPopover: NSPopover?
     private var modelPickerView: ModelPickerView?
     private var closingModelProgrammatically = false
+    private var lastHeadingFolder: String?
+    private var cachedHeadingNeededHeight: CGFloat = 0
+    private var lastNotesKey: String?
 
     init(page: NewAgentView, pages: Parts<Pages>, desk: DeskDoing) {
         self.page = page
@@ -272,13 +275,23 @@ final class NewAgentPageView: MacView, NSPopoverDelegate {
         }
         super.layout()
         // Hide the heading when a tall composer leaves no vertical room, matching ViewThatFits.
-        let needed = headingLabel.fittingSize.height + 32
-        headingLabel.isHidden = openingBox.bounds.height < needed
+        headingLabel.isHidden = openingBox.bounds.height < cachedHeadingNeededHeight
     }
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        if window == nil {
+        if window == nil || !isSurfaceActive {
+            closePlacePopover(notifyCore: false)
+            closeModelPopover(notifyCore: false)
+        } else {
+            syncPlacePopover()
+            syncModelPopover()
+        }
+    }
+
+    override func didChangeSurfaceActive(_ active: Bool) {
+        super.didChangeSurfaceActive(active)
+        if !active || window == nil {
             closePlacePopover(notifyCore: false)
             closeModelPopover(notifyCore: false)
         } else {
@@ -340,14 +353,17 @@ final class NewAgentPageView: MacView, NSPopoverDelegate {
     }
 
     private func updateHeading() {
+        let folderName = page.folder?.name
+        guard folderName != lastHeadingFolder || cachedHeadingNeededHeight == 0 else { return }
+        lastHeadingFolder = folderName
         let regular: [NSAttributedString.Key: Any] = [
             .font: Faces.ui(.heading, weight: .regular),
             .foregroundColor: Palette.nsText,
         ]
-        if let folder = page.folder {
+        if let folderName {
             let out = NSMutableAttributedString(string: "What should we build in ", attributes: regular)
             out.append(NSAttributedString(
-                string: folder.name,
+                string: folderName,
                 attributes: [
                     .font: Faces.ui(.heading, weight: .semibold),
                     .foregroundColor: Palette.nsText,
@@ -358,6 +374,7 @@ final class NewAgentPageView: MacView, NSPopoverDelegate {
         } else {
             headingLabel.attributedStringValue = NSAttributedString(string: "What should we build?", attributes: regular)
         }
+        cachedHeadingNeededHeight = ceil(headingLabel.cell?.cellSize.height ?? 28) + 32
     }
 
     private func updateShelf() {
@@ -475,6 +492,16 @@ final class NewAgentPageView: MacView, NSPopoverDelegate {
     }
 
     private func updateNotes() {
+        let key = [
+            "\(page.putAway)", "\(String(describing: page.why))", "\(String(describing: page.unattached))",
+            "\(page.gaveWay ?? "")", "\(String(describing: page.folderNotChanged))", "\(page.waiting)",
+            "\(page.start)", "\(page.deviceGone)", "\(deviceName ?? "")",
+            "\(agent?.name ?? "")", "\(String(describing: agent?.signedOut))", "\(String(describing: agent?.offered))",
+            "\(String(describing: page.nameProblem))",
+        ].joined(separator: "|")
+        guard key != lastNotesKey else { return }
+        lastNotesKey = key
+
         for subview in notesStack.arrangedSubviews {
             notesStack.removeArrangedSubview(subview)
             subview.removeFromSuperview()

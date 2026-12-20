@@ -46,7 +46,6 @@ public final class FileScreenController: AmuxViewController {
     /// The function or type being read.
     private var scope: String?
     private var didStartRead = false
-    private var defaultsObserver: NSObjectProtocol?
     private let previewCoordinator = AttachmentPreviewCoordinator()
     private var lastProseSignature: Int?
     private var lastImageDataCount: Int?
@@ -202,12 +201,6 @@ public final class FileScreenController: AmuxViewController {
         navigationItem.backButtonDisplayMode = .minimal
     }
 
-    isolated deinit {
-        if let defaultsObserver {
-            NotificationCenter.default.removeObserver(defaultsObserver)
-        }
-    }
-
     public func update(marks: FileMarks?, actions: FileActions) {
         self.marks = marks
         self.actions = actions
@@ -221,7 +214,7 @@ public final class FileScreenController: AmuxViewController {
     private var reviews: Bool { changed != nil && actions.review != nil }
     private var shared: SharedFile? { SharedFile(file) }
     private var codeSize: CGFloat {
-        CodeSize.drawn(UserDefaults.standard.double(forKey: CodeSize.key), traits: traitCollection)
+        CodeSize.drawn(AmuxEnvironment.current.codeSize, traits: traitCollection)
     }
 
     public override func viewDidLoad() {
@@ -232,14 +225,6 @@ public final class FileScreenController: AmuxViewController {
         navigationItem.titleView = navTitleView
 
         setupHierarchy()
-
-        defaultsObserver = NotificationCenter.default.addObserver(
-            forName: UserDefaults.didChangeNotification, object: nil, queue: .main
-        ) { [weak self] _ in
-            MainActor.assumeIsolated {
-                self?.setNeedsUpdateProperties()
-            }
-        }
 
         setNeedsUpdateProperties()
     }
@@ -500,16 +485,30 @@ public final class FileScreenController: AmuxViewController {
                         open: actions.open
                     )
                 }
-            } else if case .image(_, let bytes)? = page?.body, let image = UIImage(data: bytes) {
-                fileTextView.isHidden = true
-                proseScrollView.isHidden = true
-                imageContainer.isHidden = false
-                otherScrollView.isHidden = true
+            } else if case .image(_, let bytes)? = page?.body {
+                let image: UIImage?
                 if lastImageDataCount != bytes.count || imageView.image == nil {
-                    lastImageDataCount = bytes.count
-                    imageView.image = image
+                    image = UIImage(data: bytes)
+                    if let image {
+                        lastImageDataCount = bytes.count
+                        imageView.image = image
+                    }
+                } else {
+                    image = imageView.image
                 }
-                imageButton.accessibilityLabel = name
+                if image != nil {
+                    fileTextView.isHidden = true
+                    proseScrollView.isHidden = true
+                    imageContainer.isHidden = false
+                    otherScrollView.isHidden = true
+                    imageButton.accessibilityLabel = name
+                } else if let page {
+                    fileTextView.isHidden = true
+                    proseScrollView.isHidden = true
+                    imageContainer.isHidden = true
+                    otherScrollView.isHidden = false
+                    otherLabel.text = FilesWords.notShown(page)
+                }
             } else if let page {
                 fileTextView.isHidden = true
                 proseScrollView.isHidden = true

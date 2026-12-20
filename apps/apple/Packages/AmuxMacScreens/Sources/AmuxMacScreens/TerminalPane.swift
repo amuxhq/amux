@@ -15,7 +15,7 @@ final class TerminalPaneView: MacView {
     private var lines: [AmuxAppCore.TerminalLine]
     private let desk: DeskDoing
 
-    private let rootStack = MacFillVStackView(spacing: 0)
+    private let rootStack = MacVStackView(spacing: 0, alignment: .width)
     private let barView = MacView()
     private let underLabel = MacLabel("", size: .meta, color: Palette.nsTextSecondary, lines: 1, lineBreakMode: .byTruncatingHead)
     private let multiDeviceIcon = MacIconView(.devices, size: 14, tint: Palette.nsTextTertiary)

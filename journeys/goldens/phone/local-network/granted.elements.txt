@@ -1,10 +1,10 @@
 shell |  | hosts | 0,0,402,874
 hosts |  |  | 0,0,402,874
-hosts.row.<desk> | desk, Nearby | nearby | 16,160,289,68
-hosts.pair.<desk> | Pair desk |  | 315,172,57,44
-hosts.ready | Ready to pair | 1 | 16,116,370,34
-Devices |  |  | 0,62,402,54
- | Devices |  | 168,73,65,23
+hosts.row.<desk> | desk, Nearby | nearby | 16,218,289,68
+hosts.pair.<desk> | Pair desk |  | 315,230,57,44
+hosts.ready | Ready to pair | 1 | 16,174,370,34
+ | Devices |  | 16,126,132,44
+Devices |  |  | 0,62,402,112
 Toolbar | Toolbar |  | 0,0,402,874
  | Agents |  | 111,795,94,54
  | Devices |  | 197,795,94,54

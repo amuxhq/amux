@@ -8,7 +8,9 @@ import AppKit
 /// kept.
 public final class SettingsPartView: MacView {
     private let mirror: DeskMirror
-    private let screenView: SettingsScreenView
+    private let desk: DeskDoing
+    private let onAddFolders: (@MainActor () -> Void)?
+    private var screenView: SettingsScreenView?
 
     public init(
         mirror: DeskMirror,
@@ -16,27 +18,32 @@ public final class SettingsPartView: MacView {
         onAddFolders: (@MainActor () -> Void)? = nil
     ) {
         self.mirror = mirror
-        let pages = mirror.shared.pages
-        self.screenView = SettingsScreenView(
-            page: pages.settings,
-            accounts: pages.accounts,
-            account: pages.account,
-            export: pages.export,
-            desk: desk,
-            onAddFolders: onAddFolders
-        )
+        self.desk = desk
+        self.onAddFolders = onAddFolders
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
-        addPinnedSubview(screenView)
     }
 
     public override func updateProperties() {
         let pages = mirror.shared.pages
-        screenView.update(
-            page: pages.settings,
-            accounts: pages.accounts,
-            account: pages.account,
-            export: pages.export
-        )
+        if let screenView {
+            screenView.update(
+                page: pages.settings,
+                accounts: pages.accounts,
+                account: pages.account,
+                export: pages.export
+            )
+        } else {
+            let made = SettingsScreenView(
+                page: pages.settings,
+                accounts: pages.accounts,
+                account: pages.account,
+                export: pages.export,
+                desk: desk,
+                onAddFolders: onAddFolders
+            )
+            addPinnedSubview(made)
+            screenView = made
+        }
     }
 }

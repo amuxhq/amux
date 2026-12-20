@@ -563,13 +563,21 @@ private final class PhoneTabsController: UITabBarController, UITabBarControllerD
 
         let agentsVC = AgentsHomeController(mirror: mirror, scope: .fleet, phone: phone, design: design)
         self.agentsNav = UINavigationController(rootViewController: agentsVC)
+        agentsNav.navigationBar.prefersLargeTitles = true
         agentsNav.view.tintColor = design.accent.uiColor
 
         let hostsVC = HostsTabController(mirror: mirror, phone: phone, design: design)
         self.devicesNav = UINavigationController(rootViewController: hostsVC)
+        devicesNav.navigationBar.prefersLargeTitles = true
         devicesNav.view.tintColor = design.accent.uiColor
 
-        self.newAgentGlass = FrostedView(finish: .glass, capsule: true, design: design)
+        self.newAgentGlass = FrostedView(
+            finish: .glass,
+            wash: 0,
+            capsule: true,
+            interactive: true,
+            design: design
+        )
         self.newAgentButton = AmuxButton(
             identifier: "home.newAgent",
             label: String(localized: "New Agent")
@@ -604,7 +612,7 @@ private final class PhoneTabsController: UITabBarController, UITabBarControllerD
     private func setupNewAgentButton() {
         newAgentGlass.translatesAutoresizingMaskIntoConstraints = false
         newAgentButton.translatesAutoresizingMaskIntoConstraints = false
-        let plusView = AmuxIconView(.plus, size: 22, tint: design.ink.uiColor)
+        let plusView = AmuxIconView(.plus, size: 26, fixed: true, tint: design.ink.uiColor)
         let plusHolder = UIView()
         plusHolder.translatesAutoresizingMaskIntoConstraints = false
         plusHolder.addSubview(plusView)
@@ -615,11 +623,13 @@ private final class PhoneTabsController: UITabBarController, UITabBarControllerD
         }
         newAgentGlass.contentView.addPinnedSubview(newAgentButton)
         view.addSubview(newAgentGlass)
+        // Level with iOS 26's floating tab bar pill: 62 pt tall, 21 pt from
+        // the bottom-trailing edges, matching the original SwiftUI placement.
         NSLayoutConstraint.activate([
-            newAgentGlass.widthAnchor.constraint(equalToConstant: 56),
-            newAgentGlass.heightAnchor.constraint(equalToConstant: 56),
-            newAgentGlass.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -design.metrics.gutter),
-            newAgentGlass.bottomAnchor.constraint(equalTo: tabBar.topAnchor, constant: -14),
+            newAgentGlass.widthAnchor.constraint(equalToConstant: 62),
+            newAgentGlass.heightAnchor.constraint(equalToConstant: 62),
+            newAgentGlass.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -21),
+            newAgentGlass.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -21),
         ])
     }
 

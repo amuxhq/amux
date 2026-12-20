@@ -343,13 +343,11 @@ final class MacBarButton: MacView {
             tint: active ? Palette.nsText : Palette.nsTextSecondary,
             optical: false
         )
-        let holder = NSView()
-        holder.translatesAutoresizingMaskIntoConstraints = false
-        holder.addSubview(iconView)
-        iconView.center(in: holder)
-        self.button = MacButton(label: help, help: help, cornerRadius: Radius.row, content: holder)
+        self.button = MacButton(label: help, help: help, cornerRadius: Radius.row)
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
+        button.addSubview(iconView)
+        iconView.center(in: button)
         button.isEnabled = !disabled
         button.onClick = action
         addPinnedSubview(button)
@@ -413,19 +411,17 @@ final class MacPillButton: MacView {
         self.joined = joined
         let weight: NSFont.Weight = (style == .prominent || style == .accent || style == .prominentDestructive) ? .medium : .regular
         self.label = MacLabel(title, size: small ? .meta : .body, weight: weight, lines: 1)
-        let holder = NSView()
-        holder.translatesAutoresizingMaskIntoConstraints = false
-        holder.addSubview(label)
-        let hPad: CGFloat = small ? 10 : 12
-        NSLayoutConstraint.activate([
-            label.leadingAnchor.constraint(equalTo: holder.leadingAnchor, constant: hPad),
-            label.trailingAnchor.constraint(equalTo: holder.trailingAnchor, constant: -hPad),
-            label.centerYAnchor.constraint(equalTo: holder.centerYAnchor),
-        ])
         let radius = small ? Radius.row : Radius.control
-        self.button = MacButton(label: title, help: help, cornerRadius: radius, content: holder)
+        self.button = MacButton(label: title, help: help, cornerRadius: radius)
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
+        let hPad: CGFloat = small ? 10 : 12
+        button.addSubview(label)
+        NSLayoutConstraint.activate([
+            label.leadingAnchor.constraint(equalTo: button.leadingAnchor, constant: hPad),
+            label.trailingAnchor.constraint(equalTo: button.trailingAnchor, constant: -hPad),
+            label.centerYAnchor.constraint(equalTo: button.centerYAnchor),
+        ])
         button.onClick = action
         addPinnedSubview(button)
         constrainSize(height: small ? 24 : 28)

@@ -31,7 +31,6 @@ public final class ReviewScreenController: AmuxViewController {
     private let back: @MainActor () -> Void
 
     private let hands = ReviewHands()
-    private var defaultsObserver: NSObjectProtocol?
     private var writingRev: UInt64?
     private var wasWriting = false
     private var currentWriting: ReviewWritingView?
@@ -144,17 +143,10 @@ public final class ReviewScreenController: AmuxViewController {
         navigationItem.backButtonDisplayMode = .minimal
     }
 
-    isolated deinit {
-        if let defaultsObserver {
-            NotificationCenter.default.removeObserver(defaultsObserver)
-        }
-    }
-
     private var hostEnvironment: ReviewHostEnvironment {
-        let kept = UserDefaults.standard.double(forKey: CodeSize.key)
-        return ReviewHostEnvironment(
+        ReviewHostEnvironment(
             design: design,
-            size: CodeSize.drawn(kept, traits: traitCollection),
+            size: CodeSize.drawn(AmuxEnvironment.current.codeSize, traits: traitCollection),
             contentSizeCategory: traitCollection.preferredContentSizeCategory
         )
     }
@@ -171,6 +163,7 @@ public final class ReviewScreenController: AmuxViewController {
 
         feedView.isHidden = true
         view.addPinnedSubview(feedView)
+        setContentScrollView(feedView, for: [.top, .bottom])
 
         noticeContainer.isHidden = true
         commentFieldWrap.isHidden = true
@@ -207,14 +200,6 @@ public final class ReviewScreenController: AmuxViewController {
             self.phone.press(writing.save)
         }
 
-        defaultsObserver = NotificationCenter.default.addObserver(
-            forName: UserDefaults.didChangeNotification, object: nil, queue: .main
-        ) { [weak self] _ in
-            MainActor.assumeIsolated {
-                self?.setNeedsUpdateProperties()
-            }
-        }
-
         setNeedsUpdateProperties()
     }
 
@@ -230,7 +215,6 @@ public final class ReviewScreenController: AmuxViewController {
         super.updateProperties()
         let shown = chat.parts.review
         _ = chat.review
-        _ = chat.parts.agent
 
         reconcileQuestion(shown?.question)
 
@@ -559,7 +543,7 @@ private final class ReviewWaitingBarView: AmuxView {
     private let actionLabel: AmuxLabel
 
     init(design: Design = .app, onTap: @escaping @MainActor () -> Void) {
-        self.frosted = FrostedView(finish: .glass, capsule: true, design: design)
+        self.frosted = FrostedView(finish: .glass, capsule: true, interactive: true, design: design)
         self.wordsLabel = AmuxLabel("", role: .body, ink: design.inkMuted, lines: 1, design: design)
         self.actionLabel = AmuxLabel(
             ChatWords.reviewWriteMessage, role: .bodyEmphasis, ink: design.ground,

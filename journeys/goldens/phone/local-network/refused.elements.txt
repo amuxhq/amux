@@ -1,12 +1,12 @@
 shell |  | hosts | 0,0,402,874
 hosts |  |  | 0,0,402,874
-hosts.localNetwork.refused |  | amux can’t see this network | 16,146,370,157
- | amux can’t see this network |  | 16,146,341,34
- | Nobody let amux look at the network this phone is on, so no device on it can be found. Turn on Local Network for amux in Settings. |  | 16,190,370,59
-hosts.localNetwork.settings | Open Settings |  | 16,259,141,44
-hosts.empty.howToPair | Open amux on a device on this network to pair it, or scan the code it shows with the Camera app. |  | 16,321,370,39
-Devices |  |  | 0,62,402,54
- | Devices |  | 168,73,65,23
+hosts.localNetwork.refused |  | amux can’t see this network | 16,204,370,157
+ | amux can’t see this network |  | 16,204,341,34
+ | Nobody let amux look at the network this phone is on, so no device on it can be found. Turn on Local Network for amux in Settings. |  | 16,248,370,59
+hosts.localNetwork.settings | Open Settings |  | 16,317,141,44
+hosts.empty.howToPair | Open amux on a device on this network to pair it, or scan the code it shows with the Camera app. |  | 16,379,370,39
+ | Devices |  | 16,126,132,44
+Devices |  |  | 0,62,402,112
 Toolbar | Toolbar |  | 0,0,402,874
  | Agents |  | 111,795,94,54
  | Devices |  | 197,795,94,54

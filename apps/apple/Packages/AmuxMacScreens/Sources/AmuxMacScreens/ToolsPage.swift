@@ -15,7 +15,7 @@ public final class ToolsPageView: MacView {
 
     private let scrollView = NSScrollView()
     private let documentContainer = CenteringDocumentView()
-    private let rowsStack = MacFillVStackView(spacing: 8)
+    private let rowsStack = MacVStackView(spacing: 8, alignment: .width)
 
     private let reviewRow = ToolRowCardView()
     private let filesRow = ToolRowCardView()
@@ -96,6 +96,7 @@ public final class ToolsPageView: MacView {
             open: openAction(tools.previews), terminals: [], desk: desk
         )
 
+        documentContainer.invalidate()
         needsLayout = true
     }
 
@@ -124,8 +125,14 @@ private final class CenteringDocumentView: NSView {
     private weak var contentView: NSView?
     private var widthConstraint: NSLayoutConstraint?
     private var topConstraint: NSLayoutConstraint?
+    private var lastViewport: NSSize = .zero
+    private var dirty = true
 
     nonisolated override var isFlipped: Bool { true }
+
+    func invalidate() {
+        dirty = true
+    }
 
     func setContentView(_ view: NSView) {
         contentView = view
@@ -139,16 +146,19 @@ private final class CenteringDocumentView: NSView {
         ])
         widthConstraint = width
         topConstraint = top
+        dirty = true
     }
 
     func layoutInViewport(_ viewport: NSSize) {
         guard let contentView, viewport.width > 0 else { return }
+        guard dirty || lastViewport != viewport else { return }
+        dirty = false
+        lastViewport = viewport
         let pad: CGFloat = 24
         let contentWidth = max(80, min(360, viewport.width - pad * 2))
         if widthConstraint?.constant != contentWidth {
             widthConstraint?.constant = contentWidth
         }
-        layoutSubtreeIfNeeded()
         let contentHeight = max(contentView.fittingSize.height, 0)
         let docHeight = max(viewport.height, contentHeight + pad * 2)
         let y = contentHeight + pad * 2 < viewport.height
@@ -170,12 +180,13 @@ private final class ToolRowCardView: MacView {
     /// Where the words start, after the mark.
     private static let inset: CGFloat = 14 + 20 + 12
 
-    private let stack = MacFillVStackView(spacing: 0)
+    private let stack = MacVStackView(spacing: 0, alignment: .width)
     private let mainButton: MacButton
     private let iconView = MacIconView(.review, size: 18, tint: Palette.nsTextSecondary)
     private let titleLabel = MacLabel("", size: .body, weight: .medium, lines: 1)
     private let detailLabel = MacLabel("", size: .meta, color: Palette.nsTextSecondary, lines: 0, lineBreakMode: .byWordWrapping)
-    private let terminalsContainer = MacFillVStackView(spacing: 0)
+    private let terminalsContainer = MacVStackView(spacing: 0, alignment: .width)
+    private var lastTerminals: [AmuxAppCore.TerminalItem]?
 
     init() {
         let iconBox = NSView()
@@ -223,6 +234,8 @@ private final class ToolRowCardView: MacView {
         mainButton.alphaValue = 1 // Keep crisp tertiary text rather than double-dimming.
         mainButton.onClick = open
 
+        guard terminals != lastTerminals else { return }
+        lastTerminals = terminals
         for child in terminalsContainer.arrangedSubviews {
             terminalsContainer.removeArrangedSubview(child)
             child.removeFromSuperview()
@@ -303,103 +316,5 @@ private final class OpenTerminalRowView: MacView {
         button.onClick = { desk.press(terminal.show) }
         addPinnedSubview(button)
         constrainSize(height: 32)
-    }
-}
-
-/// Vertical `MacVStackView` whose arranged subviews stretch to the stack's
-/// inner width, including across hide/show cycles with `detachesHiddenViews`.
-final class MacFillVStackView: MacVStackView {
-    private let tracked = NSHashTable<NSView>.weakObjects()
-    private let constraintsByView = NSMapTable<NSView, NSLayoutConstraint>.weakToStrongObjects()
-
-    init(spacing: CGFloat = 0, insets: NSEdgeInsets = NSEdgeInsetsZero, arrangedSubviews: [NSView] = []) {
-        super.init(spacing: spacing, alignment: .leading, insets: insets, arrangedSubviews: [])
-        for view in arrangedSubviews {
-            addArrangedSubview(view)
-        }
-    }
-
-    override func addArrangedSubview(_ view: NSView) {
-        tracked.add(view)
-        super.addArrangedSubview(view)
-        ensureFillConstraint(for: view)
-    }
-
-    override func insertArrangedSubview(_ view: NSView, at index: Int) {
-        tracked.add(view)
-        super.insertArrangedSubview(view, at: index)
-        ensureFillConstraint(for: view)
-    }
-
-    override func removeArrangedSubview(_ view: NSView) {
-        tracked.remove(view)
-        constraintsByView.object(forKey: view)?.isActive = false
-        constraintsByView.removeObject(forKey: view)
-        super.removeArrangedSubview(view)
-    }
-
-    override func didAddSubview(_ subview: NSView) {
-        super.didAddSubview(subview)
-        if tracked.contains(subview) {
-            ensureFillConstraint(for: subview)
-        }
-    }
-
-    private func ensureFillConstraint(for view: NSView) {
-        guard view.superview === self else { return }
-        if let existing = constraintsByView.object(forKey: view), existing.isActive { return }
-        let c = view.widthAnchor.constraint(equalTo: widthAnchor, constant: -(edgeInsets.left + edgeInsets.right))
-        c.priority = .init(999)
-        c.isActive = true
-        constraintsByView.setObject(c, forKey: view)
-    }
-}
-
-/// Horizontal `MacHStackView` whose arranged subviews stretch to the stack's
-/// inner height, including across hide/show cycles with `detachesHiddenViews`.
-final class MacFillHStackView: MacHStackView {
-    private let tracked = NSHashTable<NSView>.weakObjects()
-    private let constraintsByView = NSMapTable<NSView, NSLayoutConstraint>.weakToStrongObjects()
-
-    init(spacing: CGFloat = 0, insets: NSEdgeInsets = NSEdgeInsetsZero, arrangedSubviews: [NSView] = []) {
-        super.init(spacing: spacing, alignment: .top, insets: insets, arrangedSubviews: [])
-        for view in arrangedSubviews {
-            addArrangedSubview(view)
-        }
-    }
-
-    override func addArrangedSubview(_ view: NSView) {
-        tracked.add(view)
-        super.addArrangedSubview(view)
-        ensureFillConstraint(for: view)
-    }
-
-    override func insertArrangedSubview(_ view: NSView, at index: Int) {
-        tracked.add(view)
-        super.insertArrangedSubview(view, at: index)
-        ensureFillConstraint(for: view)
-    }
-
-    override func removeArrangedSubview(_ view: NSView) {
-        tracked.remove(view)
-        constraintsByView.object(forKey: view)?.isActive = false
-        constraintsByView.removeObject(forKey: view)
-        super.removeArrangedSubview(view)
-    }
-
-    override func didAddSubview(_ subview: NSView) {
-        super.didAddSubview(subview)
-        if tracked.contains(subview) {
-            ensureFillConstraint(for: subview)
-        }
-    }
-
-    private func ensureFillConstraint(for view: NSView) {
-        guard view.superview === self else { return }
-        if let existing = constraintsByView.object(forKey: view), existing.isActive { return }
-        let c = view.heightAnchor.constraint(equalTo: heightAnchor, constant: -(edgeInsets.top + edgeInsets.bottom))
-        c.priority = .init(999)
-        c.isActive = true
-        constraintsByView.setObject(c, forKey: view)
     }
 }

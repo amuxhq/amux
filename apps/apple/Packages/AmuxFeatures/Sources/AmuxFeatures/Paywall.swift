@@ -116,6 +116,7 @@ public final class PaywallController: AmuxViewController {
         scrollView.showsVerticalScrollIndicator = false
         scrollView.alwaysBounceVertical = true
         view.addPinnedSubview(scrollView)
+        setContentScrollView(scrollView, for: [.top, .bottom])
 
         contentStack.addArrangedSubview(makeHeading())
         contentStack.addArrangedSubview(bodyContainer)

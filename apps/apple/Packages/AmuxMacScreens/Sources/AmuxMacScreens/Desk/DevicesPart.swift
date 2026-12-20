@@ -31,7 +31,15 @@ public final class DevicesSidebarPartView: MacView {
     private var showsIgnored = false
     private var currentAddOffer: Offer = .hidden
     private var rowCache: [String: HostRowView] = [:]
+    private var hereWrappers: [String: NSView] = [:]
+    private let pairedSectionTitle = MacSectionTitle("Paired")
+    private let readySectionTitle = MacSectionTitle("Ready to pair")
     private var emptyIllustrationView: NSView?
+    private var emptyPairedStateView: NSView?
+    private var lastDevicesSnapshot: DevicesView?
+    private var lastAroundSnapshot: DevicesAround?
+    private var lastShowsIgnored: Bool?
+    private var lastRenderedMinute: Int = -1
     private var clockTimer: Timer?
 
     public init(
@@ -73,8 +81,17 @@ public final class DevicesSidebarPartView: MacView {
 
     public override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        if window != nil {
-            clockTimer?.invalidate()
+        syncTimer()
+    }
+
+    public override func didChangeSurfaceActive(_ active: Bool) {
+        super.didChangeSurfaceActive(active)
+        syncTimer()
+    }
+
+    private func syncTimer() {
+        if window != nil && isSurfaceActive {
+            guard clockTimer == nil else { return }
             clockTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
                 MainActor.assumeIsolated { self?.setNeedsUpdateProperties() }
             }
@@ -163,13 +180,26 @@ public final class DevicesSidebarPartView: MacView {
         }
         listArea.isHidden = false
 
+        let now = Date()
+        let minute = Int(now.timeIntervalSince1970 / 60)
+        let around = pages.devicesAround
+        if lastDevicesSnapshot == devices,
+           lastAroundSnapshot == around,
+           lastShowsIgnored == showsIgnored,
+           lastRenderedMinute == minute
+        {
+            return
+        }
+        lastDevicesSnapshot = devices
+        lastAroundSnapshot = around
+        lastShowsIgnored = showsIgnored
+        lastRenderedMinute = minute
+
         currentAddOffer = devices.addDevice
         addButton.isHidden = !devices.addDevice.shown
         addButton.isEnabled = devices.addDevice.ready != nil
         addButton.helpText = devices.addDevice.why.map(ChatWords.why) ?? "Add a device"
 
-        let now = Date()
-        let around = pages.devicesAround
         let rows = devices.rows
         let here = rows.filter { $0.place == .thisDevice }
         let paired = rows.filter { $0.place == .paired }
@@ -200,21 +230,29 @@ public final class DevicesSidebarPartView: MacView {
 
         for row in here {
             let item = hostRowView(for: row, open: devices.open, now: now, trailing: nil, keys: &nextKeys)
-            let wrap = NSView()
-            wrap.translatesAutoresizingMaskIntoConstraints = false
-            wrap.addPinnedSubview(item, insets: NSEdgeInsets(top: 6, left: 0, bottom: 0, right: 0))
+            let key = "\(row.place) \(row.host)"
+            let wrap: NSView
+            if let existing = hereWrappers[key] {
+                wrap = existing
+            } else {
+                let made = NSView()
+                made.translatesAutoresizingMaskIntoConstraints = false
+                made.addPinnedSubview(item, insets: NSEdgeInsets(top: 6, left: 0, bottom: 0, right: 0))
+                hereWrappers[key] = made
+                wrap = made
+            }
             views.append(wrap)
         }
 
         if !paired.isEmpty {
-            views.append(MacSectionTitle("Paired", first: here.isEmpty))
+            views.append(pairedSectionTitle)
             for row in paired {
                 views.append(hostRowView(for: row, open: devices.open, now: now, trailing: nil, keys: &nextKeys))
             }
         }
 
         if !ready.isEmpty {
-            views.append(MacSectionTitle("Ready to pair", first: here.isEmpty && paired.isEmpty))
+            views.append(readySectionTitle)
             for row in ready {
                 let pairBtn = MacPillButton("Pair", style: .quiet, small: true)
                 pairBtn.apply(row.pair, desk: desk)
@@ -231,13 +269,15 @@ public final class DevicesSidebarPartView: MacView {
             views.append(makeEmptyPairedState())
         }
 
-        for sub in listStack.arrangedSubviews {
-            listStack.removeArrangedSubview(sub)
-            sub.removeFromSuperview()
-        }
-        for v in views {
-            listStack.addArrangedSubview(v)
-            v.widthAnchor.constraint(equalTo: listStack.widthAnchor, constant: -16).isActive = true
+        if listStack.arrangedSubviews != views {
+            for sub in listStack.arrangedSubviews {
+                listStack.removeArrangedSubview(sub)
+                sub.removeFromSuperview()
+            }
+            for v in views {
+                listStack.addArrangedSubview(v)
+                v.widthAnchor.constraint(equalTo: listStack.widthAnchor, constant: -16).isActive = true
+            }
         }
 
         // Ignored section at foot
@@ -274,6 +314,7 @@ public final class DevicesSidebarPartView: MacView {
 
         for key in Array(rowCache.keys) where !nextKeys.contains(key) {
             rowCache.removeValue(forKey: key)
+            hereWrappers.removeValue(forKey: key)
         }
     }
 
@@ -317,6 +358,9 @@ public final class DevicesSidebarPartView: MacView {
     }
 
     private func makeEmptyPairedState() -> NSView {
+        if let existing = emptyPairedStateView {
+            return existing
+        }
         let stack = MacVStackView(
             spacing: 10,
             alignment: .centerX,
@@ -350,6 +394,7 @@ public final class DevicesSidebarPartView: MacView {
             alignment: .center
         )
         stack.addArrangedSubview(caption)
+        emptyPairedStateView = stack
         return stack
     }
 
@@ -377,6 +422,8 @@ public final class DevicesPartView: MacView {
 
     private var currentKind: MiddleKind = .none
     private var currentContentView: NSView?
+    private var cachedHostPage: HostPageView?
+    private var cachedAddDevicePage: AddDevicePageView?
     private let sheets = SheetSlot()
     private var clockTimer: Timer?
 
@@ -410,12 +457,21 @@ public final class DevicesPartView: MacView {
 
     public override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        if window != nil {
-            clockTimer?.invalidate()
-            clockTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
-                MainActor.assumeIsolated { self?.setNeedsUpdateProperties() }
+        syncActiveState()
+    }
+
+    public override func didChangeSurfaceActive(_ active: Bool) {
+        super.didChangeSurfaceActive(active)
+        syncActiveState()
+    }
+
+    private func syncActiveState() {
+        if window != nil && isSurfaceActive {
+            if clockTimer == nil {
+                clockTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
+                    MainActor.assumeIsolated { self?.setNeedsUpdateProperties() }
+                }
             }
-            setNeedsUpdateProperties()
         } else {
             clockTimer?.invalidate()
             clockTimer = nil
@@ -425,6 +481,7 @@ public final class DevicesPartView: MacView {
 
     public override func updateProperties() {
         if let device = mirror.frame.device {
+            contentHost.isHidden = false
             problemLine.isHidden = true
             dismissSheet()
             let kind = MiddleKind.deviceFiles(device.of)
@@ -438,10 +495,11 @@ public final class DevicesPartView: MacView {
 
         guard let devices = mirror.shared.pages.devices else {
             problemLine.isHidden = true
+            contentHost.isHidden = true
             dismissSheet()
-            mountContent(nil, kind: .none)
             return
         }
+        contentHost.isHidden = false
 
         if let problem = devices.problem {
             problemLine.isHidden = false
@@ -468,15 +526,26 @@ public final class DevicesPartView: MacView {
             let kind = MiddleKind.host(row.host)
             if currentKind == kind, let hostPage = currentContentView as? HostPageView {
                 hostPage.update(row: row, now: now)
+            } else if let cached = cachedHostPage {
+                cached.update(row: row, now: now)
+                mountContent(cached, kind: kind)
             } else {
                 let hostPage = HostPageView(row: row, now: now, desk: desk)
+                cachedHostPage = hostPage
                 mountContent(hostPage, kind: kind)
             }
+        } else if devices.loading && devices.rows.isEmpty {
+            contentHost.isHidden = true
         } else {
             if currentKind == .addDevice, let existing = currentContentView as? AddDevicePageView {
                 existing.update(devices: devices)
+            } else if let cached = cachedAddDevicePage {
+                cached.update(devices: devices)
+                mountContent(cached, kind: .addDevice)
             } else {
-                mountContent(AddDevicePageView(devices: devices, desk: desk), kind: .addDevice)
+                let addPage = AddDevicePageView(devices: devices, desk: desk)
+                cachedAddDevicePage = addPage
+                mountContent(addPage, kind: .addDevice)
             }
         }
 

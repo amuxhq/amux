@@ -571,7 +571,7 @@ final class ModelPickerView: MacView, NSTextFieldDelegate {
             if litModel != next {
                 litModel = next
                 litSide = nil
-                rebuildModelsColumn()
+                updateModelLitStates()
                 rebuildSideColumn()
                 scrollLitModelIntoView()
             }
@@ -580,7 +580,7 @@ final class ModelPickerView: MacView, NSTextFieldDelegate {
             guard !rows.isEmpty else { return }
             let from = litSide ?? sideCurrent ?? -step
             litSide = (from + step).clamped(to: 0...(rows.count - 1))
-            rebuildSideColumn()
+            updateSideLitStates()
         }
     }
 

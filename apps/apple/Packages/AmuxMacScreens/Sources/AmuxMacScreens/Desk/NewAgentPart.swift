@@ -15,7 +15,6 @@ public final class NewAgentPartView: MacView {
         self.desk = desk
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
-        updateProperties()
     }
 
     public override func updateProperties() {

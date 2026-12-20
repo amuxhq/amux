@@ -84,6 +84,11 @@ final class CorePhoneChat: IOSFeedContext {
         return chat.rows[at + 1]
     }
 
+    func rowId(above id: String) -> String? {
+        guard let at = places.at[id], at > 0 else { return nil }
+        return chat.rows[at - 1].id
+    }
+
     func revision(of id: String) -> Int { chat.revisions[id] ?? 0 }
 
     func isExpanded(_ id: String) -> Bool { feed.expanded.contains(id) }
@@ -432,6 +437,7 @@ final class FeedCoordinator: NSObject, UICollectionViewDelegate {
     private let layout = FeedLayout()
     private var theme: IOSFeedTheme
     private var scratchCells: [IOSFeedCellKind: IOSFeedCell] = [:]
+    private var freshlyConfigured: Set<ListItem> = []
     private var measured: MeasuredRows
     private var moving = false
     private var lastOpenedAgents: [[UInt8]: OpenedAgent] = [:]
@@ -615,12 +621,15 @@ final class FeedCoordinator: NSObject, UICollectionViewDelegate {
         let kind = IOSFeedCellKind.of(item, feed: feed)
         let height: CGFloat
         if let live = liveCell(for: item, kind: kind) {
-            applyContent(to: live, for: item)
+            if freshlyConfigured.remove(item) == nil {
+                applyContent(to: live, for: item)
+            }
             height = live.preferredHeight(forWidth: width)
         } else {
             let scratch = scratchCell(for: kind)
             applyContent(to: scratch, for: item)
             height = scratch.preferredHeight(forWidth: width)
+            scratch.prepareForReuse()
         }
         if let row {
             measured.keep(
@@ -829,6 +838,7 @@ final class FeedCoordinator: NSObject, UICollectionViewDelegate {
                     let needed = IOSFeedCellKind.of(item, feed: feed)
                     if cell.cellKind == needed {
                         configureCell(cell, for: item)
+                        freshlyConfigured.insert(item)
                     } else {
                         reloadItems.append(item)
                     }
@@ -840,6 +850,7 @@ final class FeedCoordinator: NSObject, UICollectionViewDelegate {
                 dataSource.apply(snapshot, animatingDifferences: false)
             }
             if remeasure { replace() }
+            freshlyConfigured.removeAll(keepingCapacity: true)
         }
         if jumps.jumpRequested(toNewest) { scrollToNewest() }
     }
@@ -865,14 +876,9 @@ final class FeedCoordinator: NSObject, UICollectionViewDelegate {
                 }
             }
         }
-        if !changedRows.isEmpty {
-            var prevRow: String?
-            for item in items {
-                guard case .row(let id) = item else { continue }
-                if let prevRow, changedRows.contains(id) {
-                    candidates.insert(prevRow)
-                }
-                prevRow = id
+        for id in changedRows {
+            if let above = feed.rowId(above: id) {
+                candidates.insert(above)
             }
         }
         var moved: [String] = []

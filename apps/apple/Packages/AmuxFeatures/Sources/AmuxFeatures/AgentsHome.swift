@@ -37,7 +37,7 @@ public final class AgentsHomeController: AmuxViewController {
     private let emptyContentStack = VStackView(spacing: 0, alignment: .fill)
 
     // Navigation bar items
-    private let largeSubtitleLabel: AmuxLabel
+    private let largeSubtitleView: LargeSubtitleView
     private var accountButton: AmuxMenuButton?
     private var accountBarItem: UIBarButtonItem?
     private var accountDiscView: InitialsDiscView?
@@ -109,7 +109,7 @@ public final class AgentsHomeController: AmuxViewController {
         self.scope = scope
         self.phone = phone
         self.groundView = GroundView(design: design)
-        self.largeSubtitleLabel = AmuxLabel("", role: .caption, ink: design.inkMuted, lines: 1, design: design)
+        self.largeSubtitleView = LargeSubtitleView(identifier: "home.subtitle", design: design)
         super.init(design: design)
     }
 
@@ -132,6 +132,7 @@ public final class AgentsHomeController: AmuxViewController {
         configureNavigationChrome()
         configureCollectionView()
         configureEmptyScrollView()
+        setContentScrollView(collectionView, for: [.top, .bottom])
 
         setNeedsUpdateProperties()
     }
@@ -173,9 +174,9 @@ public final class AgentsHomeController: AmuxViewController {
             ? String(localized: "Agents")
             : String(localized: "Settled")
         navigationItem.largeTitleDisplayMode = scope == .fleet ? .always : .never
-
-        largeSubtitleLabel.isAccessibilityElement = true
-        largeSubtitleLabel.accessibilityIdentifier = "home.subtitle"
+        if scope == .fleet {
+            navigationItem.largeSubtitleView = largeSubtitleView
+        }
 
         if scope == .fleet {
             let disc = InitialsDiscView(
@@ -529,22 +530,9 @@ public final class AgentsHomeController: AmuxViewController {
     private func applySubtitle(_ sub: String) {
         guard sub != lastSubtitle else { return }
         lastSubtitle = sub
-        if sub.isEmpty {
-            navigationItem.subtitle = nil
-            navigationItem.largeSubtitleView = nil
-            largeSubtitleLabel.text = ""
-            largeSubtitleLabel.accessibilityLabel = nil
-            largeSubtitleLabel.accessibilityValue = nil
-            largeSubtitleLabel.amuxReport = nil
-        } else {
-            navigationItem.subtitle = sub
-            largeSubtitleLabel.text = sub
-            largeSubtitleLabel.accessibilityLabel = sub
-            largeSubtitleLabel.accessibilityValue = sub
-            largeSubtitleLabel.setAmuxReport("home.subtitle", label: sub, value: sub)
-            largeSubtitleLabel.sizeToFit()
-            navigationItem.largeSubtitleView = largeSubtitleLabel
-        }
+        navigationItem.subtitle = sub.isEmpty ? nil : sub
+        largeSubtitleView.text = sub
+        navigationController?.navigationBar.setNeedsLayout()
     }
 
     // MARK: - Account Menu
@@ -853,6 +841,7 @@ public final class AgentsHomeController: AmuxViewController {
     ) {
         collectionView.isHidden = false
         emptyScrollView.isHidden = true
+        setContentScrollView(collectionView, for: [.top, .bottom])
         lastEmptySignature = nil
 
         let strip = callouts(account: account, devices: devices, notifications: notifications)
@@ -1106,6 +1095,7 @@ public final class AgentsHomeController: AmuxViewController {
     ) {
         collectionView.isHidden = true
         emptyScrollView.isHidden = false
+        setContentScrollView(emptyScrollView, for: [.top, .bottom])
 
         let stripKey = calloutSignatures(account: account, devices: devices, notifications: notifications)
         let signature = EmptySignature.noAgents(
@@ -1184,6 +1174,7 @@ public final class AgentsHomeController: AmuxViewController {
     ) {
         collectionView.isHidden = true
         emptyScrollView.isHidden = false
+        setContentScrollView(emptyScrollView, for: [.top, .bottom])
 
         let ready = devices?.rows.filter { $0.place == .ready } ?? []
         let signedIn = account?.account.isSignedIn == true
@@ -2430,7 +2421,9 @@ private class GroundListCell: UICollectionViewListCell {
 
     override func updateConfiguration(using state: UICellConfigurationState) {
         var bg = UIBackgroundConfiguration.clear()
-        bg.backgroundColor = cellDesign.ground.uiColor
+        bg.backgroundColor = (state.isHighlighted || state.isSelected)
+            ? cellDesign.sunken.uiColor
+            : cellDesign.ground.uiColor
         backgroundConfiguration = bg
     }
 }
@@ -2444,12 +2437,14 @@ private final class AgentRowCell: GroundListCell {
     private let placeLabel = AmuxLabel("", role: .caption, ink: Design.app.inkMuted, lines: 1, design: .app)
     private let pinIcon = AmuxIconView(.pin, size: 12, tint: Design.app.inkFaint.uiColor)
     private let statusSlot = UIView()
+    private var statusSlotWidthConstraint: NSLayoutConstraint!
     private let statusCircle = UIView()
     private let statusIcon = AmuxIconView(.needsYou, size: 14, tint: Design.app.accent.uiColor)
     private let stateMark = StateMarkView(state: .idle, design: .app)
     private let nameLabel = AmuxLabel("", role: .identifier, ink: Design.app.ink, lines: 1, design: .app)
     private let thirdRow: HStackView
     private let wordsLabel = UILabel()
+    private let thirdSpacer = UIView()
     private let providerMark = ProviderMarkUIView(provider: "", name: "", size: 13, design: .app)
     private let hairline = HairlineView(axis: .horizontal, design: .app)
 
@@ -2467,7 +2462,11 @@ private final class AgentRowCell: GroundListCell {
 
         statusSlot.translatesAutoresizingMaskIntoConstraints = false
         statusSlot.isAccessibilityElement = false
-        statusSlot.constrainSize(width: 22, height: 22)
+        statusSlotWidthConstraint = statusSlot.widthAnchor.constraint(equalToConstant: 14)
+        NSLayoutConstraint.activate([
+            statusSlotWidthConstraint,
+            statusSlot.heightAnchor.constraint(equalToConstant: 22),
+        ])
 
         statusCircle.translatesAutoresizingMaskIntoConstraints = false
         statusCircle.layer.cornerRadius = 11
@@ -2496,10 +2495,16 @@ private final class AgentRowCell: GroundListCell {
         wordsLabel.setContentHuggingPriority(.defaultLow, for: .horizontal)
         wordsLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
+        thirdSpacer.translatesAutoresizingMaskIntoConstraints = false
+        thirdSpacer.setContentHuggingPriority(.fittingSizeLevel, for: .horizontal)
+        thirdSpacer.setContentCompressionResistancePriority(.fittingSizeLevel, for: .horizontal)
+        thirdSpacer.isHidden = true
+
         providerMark.setContentHuggingPriority(.required, for: .horizontal)
         providerMark.setContentCompressionResistancePriority(.required, for: .horizontal)
 
         thirdRow.addArrangedSubview(wordsLabel)
+        thirdRow.addArrangedSubview(thirdSpacer)
         thirdRow.addArrangedSubview(providerMark)
 
         let stack = VStackView(
@@ -2562,6 +2567,8 @@ private final class AgentRowCell: GroundListCell {
 
         if let status = face.status {
             statusSlot.isHidden = false
+            let needsBadge = status.mark == .needsYou
+            statusSlotWidthConstraint.constant = needsBadge ? 22 : 14
             let color = Self.toneColor(status.tone, design: design)
             if status.mark == .working {
                 statusCircle.isHidden = true
@@ -2573,8 +2580,8 @@ private final class AgentRowCell: GroundListCell {
                 statusIcon.isHidden = false
                 statusIcon.icon = Self.statusIcon(status.mark)
                 statusIcon.tintColor = color
-                statusCircle.isHidden = status.mark != .needsYou
-                if status.mark == .needsYou {
+                statusCircle.isHidden = !needsBadge
+                if needsBadge {
                     statusCircle.backgroundColor = color.withAlphaComponent(0.14)
                 }
             }
@@ -2631,11 +2638,13 @@ private final class AgentRowCell: GroundListCell {
     private func applyWords(face: FleetCardFace, row: FleetRow, key: String, design: Design) {
         guard let words = face.words else {
             wordsLabel.isHidden = true
+            thirdSpacer.isHidden = false
             wordsLabel.attributedText = nil
             wordsLabel.amuxReport = nil
             return
         }
         wordsLabel.isHidden = false
+        thirdSpacer.isHidden = true
         wordsLabel.numberOfLines = (row.state.needsYou || traitCollection.preferredContentSizeCategory.isAccessibilityCategory) ? 2 : 1
 
         let baseFont = design.uiFont(.detail, traits: traitCollection)
@@ -3374,35 +3383,29 @@ private final class AccountDiscCache {
         let style: UIUserInterfaceStyle
     }
 
-    private var pictures: [URL: UIImage] = [:]
-    private var attempted: Set<URL> = []
     private var drawn: [ByteKey: (key: DrawnKey, image: UIImage)] = [:]
 
     func hasAttempted(_ url: URL) -> Bool {
-        attempted.contains(url)
+        AccountPictureCache.shared.hasAttempted(url)
     }
 
     func hasImage(for url: URL) -> Bool {
-        pictures[url] != nil
+        AccountPictureCache.shared.image(for: url) != nil
     }
 
     func load(_ urls: [URL]) async -> Bool {
         var loadedAny = false
-        for url in urls where !attempted.contains(url) {
-            attempted.insert(url)
-            guard let (data, _) = try? await URLSession.shared.data(from: url),
-                  !Task.isCancelled,
-                  let image = UIImage(data: data)
-            else { continue }
-            pictures[url] = image
-            loadedAny = true
+        for url in urls where !AccountPictureCache.shared.hasAttempted(url) {
+            if await AccountPictureCache.shared.load(url) != nil {
+                loadedAny = true
+            }
         }
         return loadedAny
     }
 
     func image(for line: ProfileLine, design: Design, traits: UITraitCollection) -> UIImage {
         let url = line.pictureURL
-        let picture = url.flatMap { pictures[$0] }
+        let picture = url.flatMap { AccountPictureCache.shared.image(for: $0) }
         let key = DrawnKey(
             initials: InitialsDiscView.initials(of: line.displayName),
             picture: picture == nil ? nil : url,

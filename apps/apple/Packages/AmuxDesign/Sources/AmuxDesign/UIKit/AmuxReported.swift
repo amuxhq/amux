@@ -27,8 +27,18 @@ public struct AmuxReport: Equatable, Sendable {
 private nonisolated(unsafe) var amuxReportKey: UInt8 = 0
 
 private final class AmuxReportBox: NSObject {
-    let report: AmuxReport
-    init(_ report: AmuxReport) { self.report = report }
+    private let resolve: @MainActor () -> AmuxReport
+
+    init(_ report: AmuxReport) {
+        self.resolve = { report }
+    }
+
+    init(lazy resolve: @escaping @MainActor () -> AmuxReport) {
+        self.resolve = resolve
+    }
+
+    @MainActor
+    var report: AmuxReport { resolve() }
 }
 
 public extension UIView {
@@ -54,6 +64,21 @@ public extension UIView {
     ) {
         amuxReport = AmuxReport(
             identifier: identifier, label: label, value: value, enabled: enabled)
+    }
+
+    /// Defers formatting `label` until `amuxReport` is actually read (for
+    /// example by `VisibleTree` in UI tests), avoiding string allocations on
+    /// hot streaming paths.
+    func setLazyAmuxReport(
+        _ identifier: String,
+        value: String? = nil,
+        enabled: Bool = true,
+        label: @escaping @MainActor () -> String?
+    ) {
+        let box = AmuxReportBox {
+            AmuxReport(identifier: identifier, label: label(), value: value, enabled: enabled)
+        }
+        objc_setAssociatedObject(self, &amuxReportKey, box, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
     }
 }
 

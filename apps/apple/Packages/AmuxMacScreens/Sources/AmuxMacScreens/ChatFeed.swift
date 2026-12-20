@@ -115,8 +115,56 @@ public final class ChatFeedView: NSScrollView, MacFileOpening {
     private var jumped: Int?
     private var glide: Glide?
 
+    /// Coalesces observation invalidations on the main run loop without
+    /// allocating a `Task` per streaming step.
+    private var observeGeneration: UInt64 = 0
+    private var updateScheduled = false
+
+    /// Cached structural inputs for `items(of:)` so streaming updates to an
+    /// existing row skip allocating and comparing the whole `[FeedItem]` array.
+    private struct ItemsSignature: Equatable {
+        var orderRevision: Int
+        var hasOlderNotice: Bool
+        var showLoading: Bool
+        var nothingYet: Bool
+        var askedKey: String?
+        var landingCount: Int
+        var showActivity: Bool
+    }
+    private var itemsSignature: ItemsSignature?
+
+    /// Whether this feed is the active chat in front; inactive staged feeds
+    /// stay stacked behind it so Core Animation keeps their visible cells'
+    /// backing stores warm while releasing off-viewport margin cells.
+    var isActive = true {
+        didSet {
+            guard isActive != oldValue else { return }
+            if !isActive {
+                observeGeneration &+= 1
+                updateScheduled = false
+                endGlide()
+                trimOffViewport()
+            } else {
+                // Keep the switch frame focused on already-warm viewport cells;
+                // refill off-viewport margin cells right after the frame paints.
+                deferMargin = true
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, self.isActive, self.deferMargin else { return }
+                    self.deferMargin = false
+                    self.place()
+                }
+                if chat != nil {
+                    observe()
+                    update()
+                }
+            }
+        }
+    }
+    private var deferMargin = false
+
     public init() {
         super.init(frame: .zero)
+        wantsLayer = true
         drawsBackground = false
         hasVerticalScroller = true
         hasHorizontalScroller = false
@@ -159,9 +207,50 @@ public final class ChatFeedView: NSScrollView, MacFileOpening {
         return layer
     }
 
+    public override func hitTest(_ point: NSPoint) -> NSView? {
+        isActive ? super.hitTest(point) : nil
+    }
+
+    public override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        applyBackgroundColor()
+    }
+
     public override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        if window == nil { endGlide() }
+        if window == nil {
+            observeGeneration &+= 1
+            updateScheduled = false
+            endGlide()
+        } else {
+            applyBackgroundColor()
+            if isActive, chat != nil {
+                observe()
+            }
+        }
+    }
+
+    private func applyBackgroundColor() {
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            layer?.backgroundColor = Palette.nsContent.cgColor
+        }
+    }
+
+    /// Drops off-viewport margin cells when this feed moves behind the active
+    /// chat while keeping currently visible cells warm for instant switch-back.
+    private func trimOffViewport() {
+        guard laidOut else { return }
+        let visible = inStack
+        var kept = Set<FeedItem>()
+        for index in stack.indices(meeting: visible) {
+            if stack.frames[index].height > 0 {
+                kept.insert(stack.items[index])
+            }
+        }
+        for (item, cell) in cells where !kept.contains(item) {
+            cells[item] = nil
+            recycle(cell)
+        }
     }
 
     /// The chat it draws and what its rows read from around it. A feed
@@ -205,6 +294,7 @@ public final class ChatFeedView: NSScrollView, MacFileOpening {
     private func again(_ chat: any ChatSurface, was: any ChatSurface) {
         var changed: Set<FeedItem> = []
         for case .row(let id) in stack.items {
+            guard stack.measured(.row(id)) || cells[.row(id)] != nil else { continue }
             let oldRow = was.row(id)
             let newRow = chat.row(id)
             let openedChanged = newRow.map { was.opened(by: $0) != chat.opened(by: $0) } ?? false
@@ -222,6 +312,7 @@ public final class ChatFeedView: NSScrollView, MacFileOpening {
         self.chat = chat
         ruler.chat = chat
         revision = chat.revision
+        itemsSignature = nil
         attachmentRevision = chat.attachmentRevision
         openedAgents = chat.openedAgents
         groupStates = chat.groupStates
@@ -233,8 +324,10 @@ public final class ChatFeedView: NSScrollView, MacFileOpening {
                 grid.rebind(chat: chat, openAgent: context.actions.openAgent)
             }
         }
-        observe()
-        update()
+        if isActive {
+            observe()
+            update()
+        }
     }
 
     // MARK: - Watching the chat
@@ -243,7 +336,9 @@ public final class ChatFeedView: NSScrollView, MacFileOpening {
     /// is watched by its cell, which draws it; the feed hears of it from
     /// the chat's revision, and measures it again.
     private func observe() {
-        guard let chat else { return }
+        guard isActive, let chat else { return }
+        observeGeneration &+= 1
+        let token = observeGeneration
         withObservationTracking {
             _ = chat.ids
             _ = chat.revision
@@ -265,9 +360,21 @@ public final class ChatFeedView: NSScrollView, MacFileOpening {
             _ = chat.messageRead
             _ = chat.jump
         } onChange: { [weak self] in
-            Task { @MainActor [weak self] in
-                self?.observe()
-                self?.update()
+            let notify: @MainActor () -> Void = {
+                guard let self, self.isActive, self.observeGeneration == token, !self.updateScheduled else { return }
+                self.updateScheduled = true
+                DispatchQueue.main.async { [weak self] in
+                    guard let self else { return }
+                    self.updateScheduled = false
+                    guard self.isActive, self.observeGeneration == token else { return }
+                    self.observe()
+                    self.update()
+                }
+            }
+            if Thread.isMainThread {
+                MainActor.assumeIsolated(notify)
+            } else {
+                DispatchQueue.main.async { MainActor.assumeIsolated(notify) }
             }
         }
     }
@@ -294,21 +401,52 @@ public final class ChatFeedView: NSScrollView, MacFileOpening {
     }
 
     private func update() {
-        guard let chat else { return }
+        guard let chat, isActive else { return }
         // The reader's place, read from the frames as they stand on screen
         // before anything here moves them.
         let held = keepsBottom ? nil : hold()
-        let items = items(of: chat)
+        let activity = chat.activity
+        let running = chat.live
+        let currentLanding = chat.landing
+        let currentOlder = chat.olderNotice
+        let sig = ItemsSignature(
+            orderRevision: chat.orderRevision,
+            hasOlderNotice: currentOlder != nil,
+            showLoading: chat.empty && chat.loadingHint,
+            nothingYet: chat.nothingYet,
+            askedKey: chat.ask?.itemKey,
+            landingCount: currentLanding.count,
+            showActivity: activity != nil && running == nil
+        )
+        let previousItems = stack.items
+        let items: [FeedItem]
+        let itemsChanged: Bool
+        if sig == itemsSignature {
+            items = previousItems
+            itemsChanged = false
+        } else {
+            itemsSignature = sig
+            items = self.items(of: chat)
+            itemsChanged = items != previousItems
+        }
         var redrawn: Set<FeedItem> = []
         var changedRows: Set<String> = []
         let now = chat.revision
         if let last = revision, last != now {
-            // Every row read since the last look, however many changes
-            // that took: the model stamps each row as it reads it.
-            for case .row(let id) in items where chat.revision(of: id) > last {
-                stack.forget(.row(id))
-                changedRows.insert(id)
-                redrawn.insert(.row(id))
+            if now == last + 1, let fast = chat.lastChangedIds {
+                for id in fast where id != sig.askedKey {
+                    stack.forget(.row(id))
+                    changedRows.insert(id)
+                    redrawn.insert(.row(id))
+                }
+            } else {
+                // Every row read since the last look, however many changes
+                // that took: the model stamps each row as it reads it.
+                for case .row(let id) in items where chat.revision(of: id) > last {
+                    stack.forget(.row(id))
+                    changedRows.insert(id)
+                    redrawn.insert(.row(id))
+                }
             }
         }
         revision = now
@@ -347,20 +485,18 @@ public final class ChatFeedView: NSScrollView, MacFileOpening {
                 }
             }
         }
-        if chat.olderNotice != older {
-            older = chat.olderNotice
+        if currentOlder != older {
+            older = currentOlder
             stack.forget(.older)
             redrawn.insert(.older)
         }
-        if chat.landing != landing {
-            for index in chat.landing.indices where index >= landing.count || landing[index] != chat.landing[index] {
+        if currentLanding != landing {
+            for index in currentLanding.indices where index >= landing.count || landing[index] != currentLanding[index] {
                 stack.forget(.landing(index))
                 redrawn.insert(.landing(index))
             }
-            landing = chat.landing
+            landing = currentLanding
         }
-        let activity = chat.activity
-        let running = chat.live
         if running != live {
             for id in [live?.row, running?.row].compactMap({ $0 }) {
                 stack.forget(.row(id))
@@ -369,8 +505,6 @@ public final class ChatFeedView: NSScrollView, MacFileOpening {
             }
             live = running
         }
-        let previousItems = stack.items
-        let itemsChanged = items != previousItems
         let tailAppend: Bool = {
             guard itemsChanged, items.count >= previousItems.count else { return false }
             for i in previousItems.indices where items[i] != previousItems[i] { return false }
@@ -394,12 +528,13 @@ public final class ChatFeedView: NSScrollView, MacFileOpening {
             shownActivity = standaloneActivity
             shownBackgroundJobs = bgJobs
             shownSubagents = subagents
-            if items.contains(.activity) { redrawn.insert(.activity) }
+            if sig.showActivity { redrawn.insert(.activity) }
         }
         for item in redrawn where cells[item] != nil {
             reconfigureCell(for: item, chat: chat)
         }
-        if chat.marks != marks { marks = chat.marks }
+        let nowMarks = chat.marks
+        if nowMarks != marks { marks = nowMarks }
         let toEnd = jumps.jumpRequested(chat.toNewest)
         guard laidOut else {
             needsLayout = true
@@ -439,14 +574,9 @@ public final class ChatFeedView: NSScrollView, MacFileOpening {
                 }
             }
         }
-        if !changedRows.isEmpty {
-            var prevRow: String?
-            for item in items {
-                guard case .row(let id) = item else { continue }
-                if let prevRow, changedRows.contains(id) {
-                    candidates.insert(prevRow)
-                }
-                prevRow = id
+        for id in changedRows {
+            if let above = chat.rowId(above: id) {
+                candidates.insert(above)
             }
         }
         guard !candidates.isEmpty else { return [] }
@@ -625,7 +755,7 @@ public final class ChatFeedView: NSScrollView, MacFileOpening {
     /// Gives every item near the view a native cell at its frame, and puts
     /// aside those of items gone from near it.
     private func place() {
-        let near = inStack.insetBy(dx: 0, dy: -Self.margin)
+        let near = deferMargin ? inStack : inStack.insetBy(dx: 0, dy: -Self.margin)
         var shown = Set<FeedItem>()
         for index in stack.indices(meeting: near) {
             let frame = stack.frames[index]

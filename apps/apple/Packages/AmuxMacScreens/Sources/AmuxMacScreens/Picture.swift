@@ -3,6 +3,8 @@ import AppKit
 
 /// An account's circular picture, or its rounded initial while there is none.
 final class ProfilePictureView: MacView {
+    private static let imageCache = NSCache<NSURL, NSImage>()
+
     private let imageView = NSImageView()
     private let initialLabel = NSTextField(labelWithString: "?")
     private var size: CGFloat
@@ -69,11 +71,17 @@ final class ProfilePictureView: MacView {
         imageView.isHidden = true
 
         guard let url else { return }
+        if let cached = Self.imageCache.object(forKey: url as NSURL) {
+            imageView.image = cached
+            imageView.isHidden = false
+            return
+        }
         loadTask = Task { [weak self] in
             guard let (data, _) = try? await URLSession.shared.data(from: url),
                   !Task.isCancelled,
                   let image = NSImage(data: data)
             else { return }
+            Self.imageCache.setObject(image, forKey: url as NSURL)
             self?.imageView.image = image
             self?.imageView.isHidden = false
         }

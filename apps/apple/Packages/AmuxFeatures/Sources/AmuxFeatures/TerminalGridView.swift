@@ -31,7 +31,7 @@ final class TerminalGridView: UIScrollView, UIScrollViewDelegate, UIGestureRecog
     static let gutter: CGFloat = 10
     /// What all code on the phone is read at, a terminal among it.
     private static func kept(for traits: UITraitCollection) -> CGFloat {
-        CodeSize.drawn(UserDefaults.standard.double(forKey: CodeSize.key), traits: traits)
+        CodeSize.drawn(AmuxEnvironment.current.codeSize, traits: traits)
     }
 
     var surface: (any TerminalSurface)?
@@ -43,6 +43,7 @@ final class TerminalGridView: UIScrollView, UIScrollViewDelegate, UIGestureRecog
     var keyboardOnGlass: (Bool) -> Void = { _ in }
 
     private let canvas = Canvas()
+    private let cursorOverlay = CursorOverlay()
     private var screen: TerminalScreen?
     private var theme = TerminalTheme.dark
     private var textSize: CGFloat
@@ -50,8 +51,7 @@ final class TerminalGridView: UIScrollView, UIScrollViewDelegate, UIGestureRecog
     private var grid: (cols: Int, rows: Int)?
     /// The view stays at the screen as it moves, until a finger scrolls back.
     private var following = true
-    private var blinkShown = true
-    private var blink: Timer?
+    private var cursorBlinkActive = false
 
     // Selecting.
     private var selection: TerminalSelection?
@@ -100,6 +100,11 @@ final class TerminalGridView: UIScrollView, UIScrollViewDelegate, UIGestureRecog
         canvas.contentMode = .redraw
         canvas.owner = self
         addSubview(canvas)
+        cursorOverlay.isOpaque = false
+        cursorOverlay.backgroundColor = .clear
+        cursorOverlay.isUserInteractionEnabled = false
+        cursorOverlay.isHidden = true
+        canvas.addSubview(cursorOverlay)
         for handle in [handles.start, handles.end] {
             handle.isHidden = true
             addSubview(handle)
@@ -168,6 +173,7 @@ final class TerminalGridView: UIScrollView, UIScrollViewDelegate, UIGestureRecog
     private func moved() {
         guard let screen, let header = screen.header, bounds.width > 1 else {
             canvas.setNeedsDisplay()
+            syncCursor()
             return
         }
         screen.shown = rows
@@ -184,6 +190,7 @@ final class TerminalGridView: UIScrollView, UIScrollViewDelegate, UIGestureRecog
         }
         placeHandles()
         canvas.setNeedsDisplay()
+        syncCursor()
     }
 
     override var accessibilityValue: String? {
@@ -243,6 +250,7 @@ final class TerminalGridView: UIScrollView, UIScrollViewDelegate, UIGestureRecog
             canvas.frame = bounds
             canvas.setNeedsDisplay()
             if resized, !pinching { measure() }
+            syncCursor()
         }
     }
 
@@ -276,7 +284,7 @@ final class TerminalGridView: UIScrollView, UIScrollViewDelegate, UIGestureRecog
         var picture = TerminalPicture(screen, from: first, rows: Int(count))
         picture.selection = selection
         picture.composing = composing
-        if !blinkShown { picture.cursor = nil }
+        picture.cursor = nil
         cg.translateBy(x: -contentOffset.x, y: -above)
         TerminalPainter(
             picture: picture, metrics: metrics, theme: theme, gutter: Self.gutter, focused: isFirstResponder, on: cg
@@ -285,26 +293,75 @@ final class TerminalGridView: UIScrollView, UIScrollViewDelegate, UIGestureRecog
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
-        blink?.invalidate()
-        blink = nil
-        guard window != nil else { return }
+        guard window != nil else {
+            stopCursorBlink()
+            return
+        }
         // Set elsewhere since, as a file's page also does.
         let current = Self.kept(for: traitCollection)
         if textSize != current {
             textSize = current
-            metrics = Self.metrics(textSize)
+            metrics = Self.metrics(current)
             measure()
         }
-        blink = Timer.scheduledTimer(withTimeInterval: 0.55, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.blinked() }
+        syncCursor()
+    }
+
+    private func syncCursor(restartBlink: Bool = false) {
+        guard let screen, bounds.width > 1, bounds.height > 1 else {
+            cursorOverlay.isHidden = true
+            stopCursorBlink()
+            return
+        }
+        let (first, above) = top
+        let last = screen.scrollback + UInt64(screen.lines.count)
+        let count = min(UInt64(rows + 2), last > first ? last - first : 0)
+        var picture = TerminalPicture(screen, from: first, rows: Int(count))
+        picture.selection = selection
+        picture.composing = composing
+        guard let rect = TerminalPainter.cursorRect(picture: picture, metrics: metrics, gutter: Self.gutter) else {
+            cursorOverlay.isHidden = true
+            stopCursorBlink()
+            return
+        }
+        let frame = rect.offsetBy(dx: -contentOffset.x, dy: -above)
+        cursorOverlay.isHidden = false
+        cursorOverlay.frame = frame
+        cursorOverlay.configure(
+            picture: picture, metrics: metrics, theme: theme,
+            gutter: Self.gutter, focused: isFirstResponder, origin: rect.origin)
+
+        let blinks = window != nil
+            && isFirstResponder
+            && screen.header?.cursor?.blinking == true
+            && !AmuxEnvironment.current.photographed
+        if blinks {
+            if !cursorBlinkActive || restartBlink {
+                startCursorBlink()
+            }
+        } else {
+            stopCursorBlink()
         }
     }
 
-    private func blinked() {
-        let blinks = isFirstResponder && screen?.header?.cursor?.blinking == true
-        guard blinks || !blinkShown else { return }
-        blinkShown = blinks ? !blinkShown : true
-        canvas.setNeedsDisplay()
+    private func startCursorBlink() {
+        cursorBlinkActive = true
+        let anim = CAKeyframeAnimation(keyPath: "opacity")
+        anim.values = [1.0, 0.0, 1.0]
+        anim.keyTimes = [0.0, 0.5, 1.0]
+        anim.calculationMode = .discrete
+        anim.duration = 1.1
+        anim.repeatCount = .infinity
+        cursorOverlay.layer.removeAnimation(forKey: "amux.cursorBlink")
+        cursorOverlay.layer.opacity = 1.0
+        cursorOverlay.layer.add(anim, forKey: "amux.cursorBlink")
+    }
+
+    private func stopCursorBlink() {
+        guard cursorBlinkActive else { return }
+        cursorBlinkActive = false
+        cursorOverlay.layer.removeAnimation(forKey: "amux.cursorBlink")
+        cursorOverlay.layer.opacity = 1.0
     }
 
     // MARK: - Scrolling
@@ -317,6 +374,7 @@ final class TerminalGridView: UIScrollView, UIScrollViewDelegate, UIGestureRecog
         }
         placeHandles()
         canvas.setNeedsDisplay()
+        syncCursor()
     }
 
     func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) { if programScrolls { centre() } }
@@ -622,7 +680,7 @@ final class TerminalGridView: UIScrollView, UIScrollViewDelegate, UIGestureRecog
         if took {
             surface?.focusTerminal(true)
             keyboardMoved(true)
-            canvas.setNeedsDisplay()
+            syncCursor(restartBlink: true)
         }
         return took
     }
@@ -635,13 +693,13 @@ final class TerminalGridView: UIScrollView, UIScrollViewDelegate, UIGestureRecog
             surface?.focusTerminal(false)
             keyboardMoved(false)
             canvas.setNeedsDisplay()
+            syncCursor()
         }
         return left
     }
 
     /// Typing goes to the screen: the view follows it, the selection goes.
     func typed() {
-        blinkShown = true
         select(nil)
         menu.dismissMenu()
         if !following, !programScrolls {
@@ -649,6 +707,7 @@ final class TerminalGridView: UIScrollView, UIScrollViewDelegate, UIGestureRecog
             setContentOffset(CGPoint(x: contentOffset.x, y: followOffset), animated: false)
         }
         canvas.setNeedsDisplay()
+        syncCursor(restartBlink: true)
     }
 
     private func press(_ press: TerminalKeyPress) {
@@ -710,6 +769,44 @@ final class TerminalGridView: UIScrollView, UIScrollViewDelegate, UIGestureRecog
 
         // Touches go to the scroll view.
         override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? { nil }
+    }
+
+    /// Draws only the terminal cursor on its own layer so blinking runs on
+    /// the compositor without redrawing the grid.
+    private final class CursorOverlay: UIView {
+        private var picture: TerminalPicture?
+        private var metrics: TerminalMetrics?
+        private var theme: TerminalTheme?
+        private var gutter: CGFloat = 0
+        private var cursorFocused = false
+        private var origin: CGPoint = .zero
+
+        func configure(
+            picture: TerminalPicture,
+            metrics: TerminalMetrics,
+            theme: TerminalTheme,
+            gutter: CGFloat,
+            focused: Bool,
+            origin: CGPoint
+        ) {
+            self.picture = picture
+            self.metrics = metrics
+            self.theme = theme
+            self.gutter = gutter
+            self.cursorFocused = focused
+            self.origin = origin
+            setNeedsDisplay()
+        }
+
+        override func draw(_ rect: CGRect) {
+            guard let cg = UIGraphicsGetCurrentContext(),
+                  let picture, let metrics, let theme
+            else { return }
+            cg.translateBy(x: -origin.x, y: -origin.y)
+            TerminalPainter(
+                picture: picture, metrics: metrics, theme: theme, gutter: gutter, focused: cursorFocused, on: cg
+            ).drawCursorOnly()
+        }
     }
 }
 
@@ -811,6 +908,7 @@ extension TerminalGridView: UITextInput {
         composing.removeLast()
         caret = length
         canvas.setNeedsDisplay()
+        if composing.isEmpty { syncCursor() }
     }
 
     func setMarkedText(_ markedText: String?, selectedRange: NSRange) {

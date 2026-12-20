@@ -25,7 +25,7 @@ public final class FilesSearchView: MacView, NSTextFieldDelegate {
     private let panelSurface = MacSurfaceView(
         fill: Palette.nsCard, border: Palette.nsLine, borderWidth: 1, cornerRadius: Radius.panel, clipsToBounds: true
     )
-    private let panelStack = MacFillVStackView(spacing: 0)
+    private let panelStack = MacVStackView(spacing: 0, alignment: .width)
     let textField = NSTextField()
     private let deviceLabel = MacLabel("", size: .meta, color: Palette.nsTextTertiary, lines: 1)
     private let divider = MacHairlineView(axis: .horizontal)

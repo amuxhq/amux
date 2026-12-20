@@ -70,6 +70,31 @@ public final class ChatScreenController: AmuxViewController, UIGestureRecognizer
         let menu: AgentMenu?
     }
 
+    private struct HeldCloseKey: Equatable {
+        let held: Bool
+        let host: String
+        let cancel: AmuxAppCore.Offer?
+    }
+
+    private struct InlineNoticeKey: Equatable {
+        let text: String
+        let dismiss: AmuxAppCore.Offer?
+    }
+
+    private struct StartBlockKey: Equatable {
+        let host: String
+        let tryAgain: AmuxAppCore.Offer
+        let takeBack: AmuxAppCore.Offer
+    }
+
+    private var lastHeldCloseKey: HeldCloseKey?
+    private var lastInlineNoticesKey: [InlineNoticeKey] = []
+    private var lastStartBlockKey: StartBlockKey?
+    private var lastAgentList: [OpenedAgent] = []
+    private var cachedOpenedAgents: [[UInt8]: OpenedAgent] = [:]
+    private var lastGroupList: [GroupView] = []
+    private var cachedGroupStates: [String: GroupState] = [:]
+
     // Primary subviews
     private var groundView: GroundView!
     private var feedCoordinator: FeedCoordinator!
@@ -151,7 +176,7 @@ public final class ChatScreenController: AmuxViewController, UIGestureRecognizer
             insets: UIEdgeInsets(top: 8, left: 14, bottom: 8, right: 14),
             arrangedSubviews: [newActIcon, newActLbl]
         )
-        let newActGlass = FrostedView(finish: .glass, capsule: true, design: design)
+        let newActGlass = FrostedView(finish: .glass, capsule: true, interactive: true, design: design)
         newActGlass.contentView.addPinnedSubview(newActRow)
         self.newActivityButton = AmuxButton(
             identifier: "chat.newActivity",
@@ -162,7 +187,7 @@ public final class ChatScreenController: AmuxViewController, UIGestureRecognizer
         )
 
         let toNewIcon = AmuxIconView(.arrowDown, size: 18, tint: design.ink.uiColor)
-        let toNewGlass = FrostedView(finish: .glass, capsule: true, design: design)
+        let toNewGlass = FrostedView(finish: .glass, capsule: true, interactive: true, design: design)
         toNewGlass.constrainSize(width: 44, height: 44)
         toNewGlass.contentView.addSubview(toNewIcon)
         toNewIcon.center(in: toNewGlass.contentView)
@@ -246,6 +271,7 @@ public final class ChatScreenController: AmuxViewController, UIGestureRecognizer
         }
         feedCoordinator.view.links = makeWebLinks()
         view.addPinnedSubview(feedCoordinator.view)
+        setContentScrollView(feedCoordinator.view, for: [.top, .bottom])
 
         // 3. Plus scrim
         plusScrim.translatesAutoresizingMaskIntoConstraints = false
@@ -310,6 +336,7 @@ public final class ChatScreenController: AmuxViewController, UIGestureRecognizer
 
         heldCloseHolder.translatesAutoresizingMaskIntoConstraints = false
         heldCloseHolder.isHidden = true
+        noticesStack.isHidden = true
 
         plusCardView.isHidden = true
         plusCardView.onPickPhotos = { [weak self] in
@@ -423,8 +450,7 @@ public final class ChatScreenController: AmuxViewController, UIGestureRecognizer
         edgePan.delegate = self
         view.addGestureRecognizer(edgePan)
 
-        // Ensure first render is populated immediately
-        updateProperties()
+        setNeedsUpdateProperties()
     }
 
     public override func viewDidAppear(_ animated: Bool) {
@@ -465,9 +491,6 @@ public final class ChatScreenController: AmuxViewController, UIGestureRecognizer
 
     public override func updateProperties() {
         super.updateProperties()
-        // Touch shared mirror collections so any relevant updates track naturally.
-        _ = mirror.shared.agents.count
-        _ = mirror.shared.pages.fleet
 
         view.setAmuxReport("chat", value: agentName)
 
@@ -742,10 +765,16 @@ public final class ChatScreenController: AmuxViewController, UIGestureRecognizer
         let activity = feed.activity.map(Activity.init)
         let live = feed.live
         let agents = feed.agents
-        let openedAgents: [[UInt8]: OpenedAgent] = agents.agents.isEmpty
-            ? [:] : Dictionary(uniqueKeysWithValues: agents.agents.map { ($0.agent.agent, $0) })
-        let groupStates: [String: GroupState] = agents.groups.isEmpty
-            ? [:] : Dictionary(uniqueKeysWithValues: agents.groups.map { ($0.first, $0.state) })
+        if agents.agents != lastAgentList {
+            lastAgentList = agents.agents
+            cachedOpenedAgents = agents.agents.isEmpty
+                ? [:] : Dictionary(uniqueKeysWithValues: agents.agents.map { ($0.agent.agent, $0) })
+        }
+        if agents.groups != lastGroupList {
+            lastGroupList = agents.groups
+            cachedGroupStates = agents.groups.isEmpty
+                ? [:] : Dictionary(uniqueKeysWithValues: agents.groups.map { ($0.first, $0.state) })
+        }
         let attachmentRevision = chat.parts.bytes.count { $0.status == .ready }
         let endedText: String? = if case .failed(let detail)? = agentCard?.exitCause, !detail.isEmpty {
             ChatWords.exited(.failed(detail))
@@ -753,22 +782,23 @@ public final class ChatScreenController: AmuxViewController, UIGestureRecognizer
             nil
         }
         let standing = (activity != nil && live == nil) || endedText != nil
+        let landings = buildLandings()
 
         feedCoordinator.view.links = makeWebLinks()
         feedCoordinator.update(
             chat: chat,
             phone: phone,
             attachments: makeAttachmentAccess(),
-            notices: buildNotices(),
-            landings: buildLandings(),
+            notices: buildNotices(landings: landings),
+            landings: landings,
             standing: standing,
             environment: makeCellEnvironment(),
             revision: chat.revision,
             orderRevision: chat.orderRevision,
             attachmentRevision: attachmentRevision,
             toNewest: Int(feed.toNewest),
-            openedAgents: openedAgents,
-            groupStates: groupStates,
+            openedAgents: cachedOpenedAgents,
+            groupStates: cachedGroupStates,
             activity: activity,
             live: live,
             ended: endedText,
@@ -791,9 +821,8 @@ public final class ChatScreenController: AmuxViewController, UIGestureRecognizer
             }
     }
 
-    private func buildNotices() -> [FeedNotice] {
+    private func buildNotices(landings: [FeedLanding]) -> [FeedNotice] {
         let feed = chat.feedStanding
-        let landings = buildLandings()
         var notices: [FeedNotice] = []
         switch feed.older {
         case .loading:
@@ -874,37 +903,53 @@ public final class ChatScreenController: AmuxViewController, UIGestureRecognizer
         let composer = chat.composerStatic
 
         // Held close banner
-        for subview in heldCloseHolder.subviews { subview.removeFromSuperview() }
-        if agentCard?.closeHeld == true {
-            heldCloseHolder.isHidden = false
-            heldCloseHolder.addPinnedSubview(makeHeldCloseView())
-        } else {
-            heldCloseHolder.isHidden = true
+        let heldKey = HeldCloseKey(
+            held: agentCard?.closeHeld == true,
+            host: host,
+            cancel: chat.parts.agent.menu?.cancelSettle
+        )
+        if heldKey != lastHeldCloseKey {
+            lastHeldCloseKey = heldKey
+            for subview in heldCloseHolder.subviews { subview.removeFromSuperview() }
+            if heldKey.held {
+                heldCloseHolder.isHidden = false
+                heldCloseHolder.addPinnedSubview(makeHeldCloseView())
+            } else {
+                heldCloseHolder.isHidden = true
+            }
         }
 
         // Inline error notices
-        for subview in noticesStack.arrangedSubviews {
-            noticesStack.removeArrangedSubview(subview)
-            subview.removeFromSuperview()
-        }
+        var inlineNotices: [InlineNoticeKey] = []
         if let notice = composer.notice {
-            noticesStack.addArrangedSubview(makeNoticeLine(
-                ChatWords.notice(notice, agent: agentCard?.providerName),
+            inlineNotices.append(InlineNoticeKey(
+                text: ChatWords.notice(notice, agent: agentCard?.providerName),
                 dismiss: composer.putAwayNotice))
         }
         if let opening = chat.feedStanding.opening, let failed = opening.failed {
-            noticesStack.addArrangedSubview(makeNoticeLine(
-                String(localized: "It couldn’t be opened: \(failed)"), dismiss: opening.putAway))
+            inlineNotices.append(InlineNoticeKey(
+                text: String(localized: "It couldn’t be opened: \(failed)"),
+                dismiss: opening.putAway))
         }
         if let notRead = chat.feedStanding.notRead {
-            noticesStack.addArrangedSubview(makeNoticeLine(Self.notReadWords(notRead), dismiss: nil))
+            inlineNotices.append(InlineNoticeKey(text: Self.notReadWords(notRead), dismiss: nil))
         }
         if let notDone = chat.parts.card?.notDone, !isNative {
-            noticesStack.addArrangedSubview(makeNoticeLine(
-                notDone.why.map(ChatWords.refusal) ?? ChatWords.notConfirmed,
+            inlineNotices.append(InlineNoticeKey(
+                text: notDone.why.map(ChatWords.refusal) ?? ChatWords.notConfirmed,
                 dismiss: notDone.putAway))
         }
-        noticesStack.isHidden = noticesStack.arrangedSubviews.isEmpty
+        if inlineNotices != lastInlineNoticesKey {
+            lastInlineNoticesKey = inlineNotices
+            for subview in noticesStack.arrangedSubviews {
+                noticesStack.removeArrangedSubview(subview)
+                subview.removeFromSuperview()
+            }
+            for item in inlineNotices {
+                noticesStack.addArrangedSubview(makeNoticeLine(item.text, dismiss: item.dismiss))
+            }
+            noticesStack.isHidden = inlineNotices.isEmpty
+        }
 
         // Plus scrim & card
         plusScrim.isHidden = !plusOpen
@@ -967,41 +1012,47 @@ public final class ChatScreenController: AmuxViewController, UIGestureRecognizer
         }
 
         // Start unknown block
-        for subview in startBlockStack.arrangedSubviews {
-            startBlockStack.removeArrangedSubview(subview)
-            subview.removeFromSuperview()
+        let startKey = chat.parts.start.map {
+            StartBlockKey(host: host, tryAgain: $0.tryAgain, takeBack: $0.takeBack)
         }
-        if let start = chat.parts.start {
-            startBlockStack.isHidden = false
-            startBlockStack.addArrangedSubview(FootCardView(
-                kind: "start-unknown",
-                title: ChatWords.startUnknown,
-                detail: ChatWords.startUnknownDetail(host: host),
-                design: design))
-            if start.tryAgain.shown || start.takeBack.shown {
-                var buttons: [UIView] = []
-                if start.tryAgain.shown {
-                    let offer = start.tryAgain
-                    let btn = ActionButton(
-                        String(localized: "Try again"), kind: .primary, fill: true,
-                        identifier: "chat.start.retry", design: design
-                    ) { [weak self] in self?.phone.press(offer) }
-                    btn.setEnabled(offer.ready != nil)
-                    buttons.append(btn)
-                }
-                if start.takeBack.shown {
-                    let offer = start.takeBack
-                    let btn = ActionButton(
-                        String(localized: "Cancel"), kind: .outline, fill: true,
-                        identifier: "chat.start.cancel", design: design
-                    ) { [weak self] in self?.phone.press(offer) }
-                    btn.setEnabled(offer.ready != nil)
-                    buttons.append(btn)
-                }
-                startBlockStack.addArrangedSubview(ButtonPairView(buttons))
+        if startKey != lastStartBlockKey {
+            lastStartBlockKey = startKey
+            for subview in startBlockStack.arrangedSubviews {
+                startBlockStack.removeArrangedSubview(subview)
+                subview.removeFromSuperview()
             }
-        } else {
-            startBlockStack.isHidden = true
+            if let start = chat.parts.start {
+                startBlockStack.isHidden = false
+                startBlockStack.addArrangedSubview(FootCardView(
+                    kind: "start-unknown",
+                    title: ChatWords.startUnknown,
+                    detail: ChatWords.startUnknownDetail(host: host),
+                    design: design))
+                if start.tryAgain.shown || start.takeBack.shown {
+                    var buttons: [UIView] = []
+                    if start.tryAgain.shown {
+                        let offer = start.tryAgain
+                        let btn = ActionButton(
+                            String(localized: "Try again"), kind: .primary, fill: true,
+                            identifier: "chat.start.retry", design: design
+                        ) { [weak self] in self?.phone.press(offer) }
+                        btn.setEnabled(offer.ready != nil)
+                        buttons.append(btn)
+                    }
+                    if start.takeBack.shown {
+                        let offer = start.takeBack
+                        let btn = ActionButton(
+                            String(localized: "Cancel"), kind: .outline, fill: true,
+                            identifier: "chat.start.cancel", design: design
+                        ) { [weak self] in self?.phone.press(offer) }
+                        btn.setEnabled(offer.ready != nil)
+                        buttons.append(btn)
+                    }
+                    startBlockStack.addArrangedSubview(ButtonPairView(buttons))
+                }
+            } else {
+                startBlockStack.isHidden = true
+            }
         }
 
         // Dock & slash rows
@@ -1129,17 +1180,16 @@ public final class ChatScreenController: AmuxViewController, UIGestureRecognizer
 
     private var travel: CGFloat { cardWidth + OverviewDrawerView.inset }
 
-    private func updateOverviewState() {
-        guard let card = chat.parts.card else {
-            overviewDrawer.isHidden = true
-            overviewDrawer.setCard(nil)
-            overviewCardView = nil
-            return
-        }
-        overviewDrawer.isHidden = false
+    private var isOverviewVisible: Bool {
+        reveal.open || reveal.dragged != nil || reveal.leaning > 0
+    }
+
+    private func ensureOverviewCard() {
+        guard let card = chat.parts.card else { return }
         let room = view.bounds.height > 0 ? view.bounds.height - view.safeAreaInsets.top - view.safeAreaInsets.bottom - 18 : nil
         if let existing = overviewCardView {
             existing.update(chat: chat, card: card, room: room)
+            existing.setActive(true)
         } else {
             let made = OverviewCardView(
                 chat: chat, card: card, phone: phone, room: room,
@@ -1148,6 +1198,21 @@ public final class ChatScreenController: AmuxViewController, UIGestureRecognizer
             )
             overviewCardView = made
             overviewDrawer.setCard(made)
+        }
+    }
+
+    private func updateOverviewState() {
+        guard let card = chat.parts.card else {
+            overviewDrawer.isHidden = true
+            overviewDrawer.setCard(nil)
+            overviewCardView = nil
+            return
+        }
+        overviewDrawer.isHidden = false
+        if isOverviewVisible {
+            ensureOverviewCard()
+        } else {
+            overviewCardView?.setActive(false)
         }
 
         let live = Self.liveWork(card.live)
@@ -1213,10 +1278,12 @@ public final class ChatScreenController: AmuxViewController, UIGestureRecognizer
         for (far, hold) in [(CGFloat(92), 620), (CGFloat(40), 320)] {
             guard !Task.isCancelled, !reveal.open, reveal.dragged == nil else { return }
             reveal.leaning = far
+            ensureOverviewCard()
             syncOverviewDrawer(animated: true, duration: 0.42, damping: 1.0)
             try? await Task.sleep(for: .milliseconds(hold))
             guard !Task.isCancelled, !reveal.open, reveal.dragged == nil else { return }
             reveal.leaning = 0
+            overviewCardView?.setActive(false)
             syncOverviewDrawer(animated: true, duration: 0.5, damping: 0.78)
             try? await Task.sleep(for: .milliseconds(700))
         }
@@ -1235,6 +1302,11 @@ public final class ChatScreenController: AmuxViewController, UIGestureRecognizer
     private func slideOverview(open: Bool, tellCore: Bool) {
         if open { OverviewLesson(defaults: .standard).learned() }
         reveal = OverviewReveal(open: open)
+        if open {
+            ensureOverviewCard()
+        } else {
+            overviewCardView?.setActive(false)
+        }
         updateHeaderBar()
         syncOverviewDrawer(animated: true, duration: 0.3, damping: 0.92)
         if tellCore, chat.parts.card?.open != open {
@@ -1253,6 +1325,7 @@ public final class ChatScreenController: AmuxViewController, UIGestureRecognizer
             hushTab()
             taken = overviewDrawer.liveShown
             heldWork = Self.liveWork(chat.parts.card?.live)
+            ensureOverviewCard()
         }
         reveal.dragged = taken + moved
         reveal.leaning = 0
@@ -1457,7 +1530,7 @@ private final class FamilyLineView: AmuxView {
         self.dotView = NeedsYouDotView(design: design)
         self.arrowIcon = AmuxIconView(.arrowUpLeft, size: 13, tint: design.inkFaint.uiColor)
         self.label = AmuxLabel("", role: .caption, ink: design.ink, lines: 1, design: design)
-        let glass = FrostedView(finish: .glass, capsule: true, design: design)
+        let glass = FrostedView(finish: .glass, capsule: true, interactive: true, design: design)
         let inner = HStackView(
             spacing: 5,
             alignment: .center,

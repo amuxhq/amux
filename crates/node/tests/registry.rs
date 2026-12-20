@@ -892,6 +892,14 @@ async fn resume_writes_the_next_spec_and_waits_for_a_dying_process() {
 /// host follow by the family rule, stopped and deleted once its row is
 /// gone. A child on another host is that host's to follow: this host
 /// leaves its row alone.
+// quarantine:
+//   since: 2026-12-20
+//   main: d369c3cd57
+//   platforms: macos
+//   rate: 1/7 under --load (3x repeat in local flake log)
+//   repro: just flaky --load --ignored //crates/node:integration registry::delete_aborts_first_and_its_children_here_follow 20
+//   symptom: agent directory still exists immediately after draft clears on delete
+#[ignore = "quarantine: agent directory still exists immediately after draft clears on delete"]
 #[tokio::test(flavor = "multi_thread")]
 async fn delete_aborts_first_and_its_children_here_follow() {
     let install = Install::new();

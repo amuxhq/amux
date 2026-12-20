@@ -86,13 +86,15 @@ impl FileLock {
         }
     }
 
-    /// Replaces the file's contents with `bytes`, on disk before this
-    /// returns, keeping the lock.
+    /// Replaces the file's contents with `bytes`, keeping the lock.
+    ///
+    /// Does not fsync: a lock file is ephemeral (the lock dies with its
+    /// holder on power loss), and an unbuffered `write_all` makes the bytes
+    /// visible to other processes through the OS page cache immediately.
     pub fn write_data(&mut self, bytes: &[u8]) -> io::Result<()> {
         self.file.set_len(0)?;
         self.file.seek(SeekFrom::Start(0))?;
-        self.file.write_all(bytes)?;
-        self.file.sync_all()
+        self.file.write_all(bytes)
     }
 
     /// The locked file, for a holder that hands it to a successor.

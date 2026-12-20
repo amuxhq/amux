@@ -699,9 +699,11 @@ pub async fn start(
     };
     // Before anything is served: a peer must never see this run's
     // revisions under the previous generation.
-    let (generation, last_run) = Generation::start(&data_dir, &boot_id, crate::version())
-        .await
-        .map_err(StartError::Generation)?;
+    let runs_agents = edge.runs_agents;
+    let (generation, last_run) =
+        Generation::start(&data_dir, &boot_id, crate::version(), runs_agents)
+            .await
+            .map_err(StartError::Generation)?;
 
     let onboarding = Arc::new(crate::onboarding::Onboarding::open(&data_dir));
     let launch_experiments = launch.experiments.clone();
@@ -774,10 +776,14 @@ pub async fn start(
     for entry in listed {
         let profile = entry.id;
         let runtime = installation.open(profile)?;
-        let look = runtime
-            .look()
-            .await
-            .map_err(|error| StartError::Sweep { profile, error })?;
+        let look = if runs_agents {
+            runtime
+                .look()
+                .await
+                .map_err(|error| StartError::Sweep { profile, error })?
+        } else {
+            Looked::default()
+        };
         opened.push((entry, runtime, look));
     }
 

@@ -201,16 +201,19 @@ pub fn spawn_ssh_add(target: &str, asking: &Asking) -> Result<SshChildIo> {
 /// be found, then amux, told that it is new. The installer is read whole
 /// before any of it runs, so a download cut short runs nothing, and what it
 /// prints goes to the error stream: the messages have the output to
-/// themselves.
+/// themselves. It runs on the shell's own PATH: given the one with the
+/// install directories added, it would find its directory already there and
+/// leave the shell's startup files alone, so `amux` would not be found by
+/// the person logging in later.
 fn add_command() -> String {
     let path = INSTALL_DIRS.join(":");
     format!(
-        "sh -c 'PATH=\"$PATH:{path}\"; \
+        "sh -c 'own=\"$PATH\"; PATH=\"$PATH:{path}\"; \
          if ! command -v amux >/dev/null 2>&1; then \
          echo \"{INSTALLING}\" >&2; \
          if command -v curl >/dev/null 2>&1; then script=$(curl -fsSL {INSTALL_URL} </dev/null); \
          else script=$(wget -qO- {INSTALL_URL} </dev/null); fi || exit 1; \
-         printf \"%s\\n\" \"$script\" | sh >&2 || exit 1; \
+         printf \"%s\\n\" \"$script\" | PATH=\"$own\" sh >&2 || exit 1; \
          set -- \"$@\" --installed; fi; \
          exec amux \"$@\"' amux {}",
         ADD_ARGS.join(" ")

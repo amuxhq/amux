@@ -111,4 +111,27 @@ final class UIKitPrimitivesTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(row1.bounds.height, 44)
         window.isHidden = true
     }
+
+    func testFrostedViewPanelAndGlassPreserveContentSize() {
+        for finish in [Frost.panel, Frost.glass] {
+            let frosted = FrostedView(finish: finish, cornerRadius: 20)
+            let label = AmuxLabel("Message", role: .body)
+            frosted.contentView.addPinnedSubview(label, inset: Space.m)
+
+            let vc = AmuxViewController()
+            vc.view.addSubview(frosted)
+            frosted.pinHorizontal(to: vc.view, leading: Space.l, trailing: Space.l)
+            frosted.topAnchor.constraint(equalTo: vc.view.safeAreaLayoutGuide.topAnchor, constant: Space.l).isActive = true
+
+            let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+            window.rootViewController = vc
+            window.makeKeyAndVisible()
+            vc.view.layoutIfNeeded()
+
+            XCTAssertGreaterThanOrEqual(frosted.bounds.width, 300, "FrostedView(\(finish)) collapsed width: \(frosted.bounds)")
+            XCTAssertGreaterThanOrEqual(frosted.bounds.height, 40, "FrostedView(\(finish)) collapsed height: \(frosted.bounds)")
+            XCTAssertTrue(vc.view.ambiguousLayoutDescendants().isEmpty)
+            window.isHidden = true
+        }
+    }
 }

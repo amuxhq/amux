@@ -234,6 +234,20 @@ final class FeedView: UICollectionView, IOSFileOpening {
         super.layoutSubviews()
     }
 
+    /// Pre-measures the visible window before a diffable snapshot is applied
+    /// so `UICollectionView` lays out newly appended or resized rows at their
+    /// real heights on the first pass instead of using 60 pt estimates and
+    /// invalidating layout mid-`layoutSubviews()`.
+    func settleBeforeApply(keepingBottom: Bool, holding held: FeedCoordinator.Held?) {
+        guard bounds.width > 0, let layout = collectionViewLayout as? FeedLayout else { return }
+        while true {
+            layout.stackIfStale()
+            if keepingBottom { keepBottom() }
+            if let held { restore?(held) }
+            guard layout.measureRow(around: bounds, upward: keepingBottom) else { break }
+        }
+    }
+
     private func settle(keepingBottom: Bool, holding held: FeedCoordinator.Held?) {
         guard let layout = collectionViewLayout as? FeedLayout else { return }
         var changed = false
@@ -929,17 +943,22 @@ final class FeedCoordinator: NSObject, UICollectionViewDelegate {
     }
 
     private func replace() {
-        let held = view.keepsBottom ? nil : hold()
-        layout.invalidateLayout()
-        view.layoutIfNeeded()
-        if let held {
-            restore(held)
+        let keepsBottom = view.keepsBottom
+        let held = keepsBottom ? nil : hold()
+        UIView.performWithoutAnimation {
+            view.settleBeforeApply(keepingBottom: keepsBottom, holding: held)
+            layout.invalidateLayout()
             view.layoutIfNeeded()
+            if let held {
+                restore(held)
+                view.layoutIfNeeded()
+            }
         }
     }
 
     private func apply(_ items: [ListItem], reconfiguring reconfigure: [ListItem] = [], pruned: Bool = true) {
-        let held = view.keepsBottom ? nil : hold()
+        let keepsBottom = view.keepsBottom
+        let held = keepsBottom ? nil : hold()
         self.items = items
         if pruned { measured.keep(only: items) }
         layout.items = items
@@ -963,11 +982,14 @@ final class FeedCoordinator: NSObject, UICollectionViewDelegate {
             }
             if !toReload.isEmpty { snapshot.reloadItems(toReload) }
         }
-        dataSource.apply(snapshot, animatingDifferences: false)
-        view.layoutIfNeeded()
-        if let held {
-            restore(held)
+        UIView.performWithoutAnimation {
+            view.settleBeforeApply(keepingBottom: keepsBottom, holding: held)
+            dataSource.apply(snapshot, animatingDifferences: false)
             view.layoutIfNeeded()
+            if let held {
+                restore(held)
+                view.layoutIfNeeded()
+            }
         }
     }
 

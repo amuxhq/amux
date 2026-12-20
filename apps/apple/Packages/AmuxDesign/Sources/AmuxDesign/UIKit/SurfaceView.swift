@@ -114,6 +114,7 @@ public final class FrostedView: AmuxView {
         layer.cornerCurve = .continuous
 
         addPinnedSubview(effectView)
+        washView.translatesAutoresizingMaskIntoConstraints = false
         washView.isUserInteractionEnabled = false
         washView.layer.cornerCurve = .continuous
         washView.clipsToBounds = true

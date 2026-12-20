@@ -782,11 +782,16 @@ private final class CoreChatHostController: AmuxViewController,
         super.viewDidLoad()
         view.backgroundColor = design.ground.uiColor
         view.addPinnedSubview(placeholder)
+        mountChatIfReady()
         setNeedsUpdateProperties()
     }
 
     override func updateProperties() {
         super.updateProperties()
+        mountChatIfReady()
+    }
+
+    private func mountChatIfReady() {
         guard let chat = mirror.chat(chatId) else {
             placeholder.isHidden = false
             chatController?.view.isHidden = true
@@ -810,6 +815,9 @@ private final class CoreChatHostController: AmuxViewController,
             child.view.pin(to: view)
             child.didMove(toParent: self)
             chatController = child
+            if let scroll = child.contentScrollView(for: .top) {
+                setContentScrollView(scroll, for: [.top, .bottom])
+            }
         }
         chatController?.view.isHidden = false
         if let child = chatController {
@@ -881,11 +889,16 @@ private final class CoreReviewHostController: AmuxViewController {
         super.viewDidLoad()
         view.backgroundColor = design.ground.uiColor
         view.addPinnedSubview(placeholder)
+        mountReviewIfReady()
         setNeedsUpdateProperties()
     }
 
     override func updateProperties() {
         super.updateProperties()
+        mountReviewIfReady()
+    }
+
+    private func mountReviewIfReady() {
         guard let chat = mirror.chat(chatId) else {
             placeholder.isHidden = false
             reviewController?.view.isHidden = true
@@ -901,6 +914,9 @@ private final class CoreReviewHostController: AmuxViewController {
             child.view.pin(to: view)
             child.didMove(toParent: self)
             reviewController = child
+            if let scroll = child.contentScrollView(for: .top) {
+                setContentScrollView(scroll, for: [.top, .bottom])
+            }
         }
         reviewController?.view.isHidden = false
         if let child = reviewController {

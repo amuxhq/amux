@@ -140,7 +140,9 @@ impl Feed {
                 && live.is_none()
                 && matches!(composer.mode, ui_state::Composer::Send),
             live,
-            activity: working.as_ref().map(|activity| crate::activity_notice(activity, &agents.live)),
+            activity: working
+                .as_ref()
+                .map(|activity| crate::activity_notice(activity, &agents.live)),
             go_to: (agents.agents.iter())
                 .map(|opened| AgentGo {
                     agent: opened.agent.clone(),

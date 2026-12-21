@@ -11,7 +11,7 @@ ask.choice.1 | Always allow Bash In this project, from now on |  | 28,426,346,23
 ask.choice.0 | Allow |  | 28,671,346,68
 ask.deny | Deny… |  | 28,746,346,68
 _TtC9AmuxShellP33_FDA2910F666DAFBC58C360C84236BDD622CoreChatHost |  |  | 0,62,402,54
-BackButton | Back |  | 16,62,44,44
+BackButton | Agents |  | 16,62,44,44
 chat.title | <bar> | decision-claude
 chat.header | <bar> | live
 chat.more | <bar> | 

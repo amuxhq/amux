@@ -98,8 +98,7 @@ public final class ChatScreenController: AmuxViewController, UIGestureRecognizer
     // Primary subviews
     private var groundView: GroundView!
     private var feedCoordinator: FeedCoordinator!
-    private let headerFade: EdgeFadeView
-    private let footFade: EdgeFadeView
+    private let footFade: FootFadeView
     private let plusScrim = UIControl()
     private let newActivityButton: AmuxButton
     private let toNewestButton: AmuxButton
@@ -200,8 +199,7 @@ public final class ChatScreenController: AmuxViewController, UIGestureRecognizer
             content: toNewGlass
         )
 
-        self.headerFade = EdgeFadeView(edge: .top, fade: 20, design: design)
-        self.footFade = EdgeFadeView(edge: .bottom, fade: 40, design: design)
+        self.footFade = FootFadeView(fade: 40, design: design)
         self.plusCardView = PlusCardView(design: design)
         self.dockView = ChatDockView(phone: phone, design: design)
         self.slashRowsView = SlashRowsView(design: design)
@@ -278,7 +276,6 @@ public final class ChatScreenController: AmuxViewController, UIGestureRecognizer
         feedCoordinator.view.links = makeWebLinks()
         view.addPinnedSubview(feedCoordinator.view)
         setContentScrollView(feedCoordinator.view, for: [.top, .bottom])
-        view.addSubview(headerFade)
         view.addSubview(footFade)
 
         // 3. Plus scrim
@@ -478,7 +475,7 @@ public final class ChatScreenController: AmuxViewController, UIGestureRecognizer
             lastFeedInsets = insets
             updateFeed()
         }
-        placeFades(insets)
+        placeFootFade()
         updateAskMaxHeight()
         syncOverviewDrawer(animated: false)
     }
@@ -761,12 +758,9 @@ public final class ChatScreenController: AmuxViewController, UIGestureRecognizer
         return UIEdgeInsets(top: top, left: 0, bottom: bottom, right: 0)
     }
 
-    /// The header's fade ends where the first row rests, so it dims nothing
-    /// at the top, and is short enough to be solid behind the title's second
-    /// line; the foot's is solid by the reply box's lower corners.
-    private func placeFades(_ insets: UIEdgeInsets) {
+    /// Solid by the reply box's lower corners.
+    private func placeFootFade() {
         let size = view.bounds.size
-        headerFade.frame = CGRect(x: 0, y: 0, width: size.width, height: insets.top + FeedCoordinator.lead)
         let top = max(standingContainer.frame.minY, standingContainer.frame.maxY - 56)
         footFade.frame = CGRect(x: 0, y: top, width: size.width, height: max(0, size.height - top))
     }

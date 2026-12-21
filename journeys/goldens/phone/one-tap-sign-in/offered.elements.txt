@@ -9,7 +9,6 @@ Toolbar | Toolbar |  | 0,0,402,874
  | Devices |  | 197,795,94,54
  | Agents |  | 111,795,94,54
  | Devices |  | 197,795,94,54
-Toolbar | Toolbar |  | 0,0,402,874
 sign-in-offer |  | offered | 8,415,386,451
 sign-in-offer.title | Sign in as ada@example.com? |  | 23,498,355,33
  | desk offers its account, so with Pro this phone can reach it through the relay. |  | 23,542,355,37

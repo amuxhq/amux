@@ -429,8 +429,6 @@ final class MeasuredRows {
 @MainActor
 final class FeedCoordinator: NSObject, UICollectionViewDelegate {
     typealias Held = FeedStack<ListItem>.Place
-    /// Between the header and the first row at rest.
-    static let lead: CGFloat = 8
     let feed: CorePhoneChat
     let view: FeedView
     var openAgent: @MainActor (AgentKey) -> Void = { _ in }
@@ -482,8 +480,7 @@ final class FeedCoordinator: NSObject, UICollectionViewDelegate {
         view.alwaysBounceVertical = true
         view.keyboardDismissMode = .interactive
         view.contentInsetAdjustmentBehavior = .never
-        // The chat draws its own (`EdgeFadeView`).
-        view.topEdgeEffect.isHidden = true
+        view.topEdgeEffect.style = .soft
         view.selfSizingInvalidation = .disabled
         view.allowsSelection = false
         view.delegate = self
@@ -716,7 +713,7 @@ final class FeedCoordinator: NSObject, UICollectionViewDelegate {
             self.insets = insets
             moving = true
             view.contentInset = UIEdgeInsets(
-                top: insets.top + Self.lead, left: 0, bottom: insets.bottom, right: 0)
+                top: insets.top + 8, left: 0, bottom: insets.bottom, right: 0)
             if let y = FeedFollowing.offset(
                 afterInsetGrew: grown, at: view.contentOffset.y, top: -view.adjustedContentInset.top,
                 bottom: view.bottomOffset, following: feed.following, touched: view.isTracking)

@@ -16,7 +16,7 @@ ask.reply.back | Back |  | 334,654,44,44
 ask.reply.text | Reply in your own words | Let me see both palettes on the desk first. | 28,696,346,62
 ask.reply.send | Send reply |  | 28,770,346,44
 _TtC9AmuxShellP33_FDA2910F666DAFBC58C360C84236BDD622CoreChatHost |  |  | 0,62,402,54
-BackButton | Back |  | 16,62,44,44
+BackButton | Agents |  | 16,62,44,44
 chat.title | <bar> | asker
 chat.header | <bar> | live
 chat.more | <bar> | 

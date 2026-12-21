@@ -10,7 +10,7 @@ chat.model | <bar> |
 chat.dictate | <bar> | idle
 chat.stop | <bar> | 
 _TtC9AmuxShellP33_FDA2910F666DAFBC58C360C84236BDD622CoreChatHost |  |  | 0,62,402,54
-BackButton | Back |  | 16,62,44,44
+BackButton | Agents |  | 16,62,44,44
 chat.title | <bar> | planner-codex
 chat.header | <bar> | live
 chat.more | <bar> | 

@@ -174,18 +174,21 @@ screen. Both are what a cold launch's first frame is made of, and building
 both tabs and every row for a launch that showed one tab and ten rows was
 most of its time.
 
-The tabs are the bottom page of one stack, and every page is pushed over
-them: it covers the tab bar, New Agent and the list's title bar, and a swipe
-back uncovers them together. That stack is a `UINavigationController` whose
-root is the `UITabBarController`; each tab is a navigation controller of its
-own, for its title bar, and in Devices for a device's page too. `app-phone` owns the
-`StackPage` path, `PhoneMirror` mirrors it in `frame.stack`, and
-`PhoneShellController` brings the stack level with it in `updateProperties()`,
-keeping each page's controller by its `StackPage.id` so a page that stays is
-never rebuilt. A page the person pops with Back or a swipe is told to the core
-as `PhoneIntent.leave`. The stack's navigation bar shows while a page is
-pushed and hides when only the tabs are left; each page dresses it through its
-own navigation item. New Agent is a glass button of the app's own laid above
+Each tab is a `UINavigationController` of its own in a `UITabBarController`, and
+every page is pushed on the tab it was opened from, over the list's title bar.
+`app-phone` keeps a `StackPage` path for each tab, `PhoneMirror` mirrors the
+shown tab's in `frame.stack`, and `PhoneShellController` brings that tab's
+navigation controller level with it in `updateProperties()`, keeping each page's
+controller by its `StackPage.id` so a page that stays is never rebuilt. A page
+the person pops with Back or a swipe is told to the core as `PhoneIntent.leave`.
+
+The tab bar goes away while a page is pushed, through `setTabBarHidden` and not
+`hidesBottomBarWhenPushed`. When a navigation or tab bar appears or disappears as
+part of a push, UIKit drops the navigation bar's scroll edge effect until the
+push ends. A chat opens already scrolled, so its rows showed sharp behind the
+title for as long as the page slid in. Keep the navigation bar shown throughout
+too: one stack around the tabs, with its bar hidden over them, did the same.
+New Agent is a glass button of the app's own laid above
 the tab bar's trailing end, since the system moves the tabs to the leading
 edge for a prominent tab.
 
@@ -207,11 +210,8 @@ pushes `UsageScreenController`: what is left of each provider account, then what
 agents used, with an account's own page pushed from its row. Pushed pages keep the system's back button, chevron
 only, so its edge swipe follows the finger and can be changed mid-way.
 
-A chat fades its own rows out under its header and its reply box
-(`EdgeFadeView`) and turns the system's scroll edge effect off. A chat opens
-already scrolled, and UIKit takes that effect off while a page is pushed and
-puts it back when the push ends, so rows showed sharp behind the title as the
-page slid in. A page that opens at its top keeps the system's effect.
+Rows under a chat's title are blurred by the system's scroll edge effect; those
+under its reply box, which is no bar, fade out through `FootFadeView`.
 
 A chat's overview is a card over it (`OverviewCardView`), listing what the Mac's
 card does: both read `ChatCard` in `AmuxWords`. `LiveWork`, beside it, decides

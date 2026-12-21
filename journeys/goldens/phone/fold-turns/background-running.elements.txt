@@ -32,7 +32,7 @@ chat.dictate | <bar> | idle
 chat.send | <bar> |  (disabled)
 chat.tab | Overview | 1 in background | 358,666,44,64
 _TtC9AmuxShellP33_FDA2910F666DAFBC58C360C84236BDD622CoreChatHost |  |  | 0,62,402,54
-BackButton | Back |  | 16,62,44,44
+BackButton | Agents |  | 16,62,44,44
 chat.title | <bar> | tour
 chat.header | <bar> | live
 chat.more | <bar> | 

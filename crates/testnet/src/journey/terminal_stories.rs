@@ -1692,7 +1692,11 @@ fn composer_limits(journey: &mut TerminalJourney) -> Proved {
     let pane = journey.launch("terminal", "laptop", &[])?;
     // At a usage limit the composer says so, and sending still works.
     journey.open_chat(&pane, "limited")?;
-    journey.wait_terms(&pane, &["Usage limit reached · resets"])?;
+    journey.wait(
+        &pane,
+        |frame| at_rest(frame, &["Usage limit reached · resets"]) && offered(frame),
+        "the limit over the composer, with what the agent offers",
+    )?;
     journey.frame(&pane, "limit")?;
     journey.type_text(&pane, "Try again.")?;
     journey.keys(&pane, &["Enter"])?;

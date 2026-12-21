@@ -624,18 +624,21 @@ final class PhoneShellTests: XCTestCase {
         let offsetBefore = cv.contentOffset.y
         let gapBefore = firstCellBefore.minY - barBefore.maxY
 
-        // Pop from UIKit's side, as Back and a swipe do.
+        // Push a chat onto outerNav, then pop via outerNav.popViewController
+        // (matching the Back button / swipe-back path on a phone).
+        let outerNav = try XCTUnwrap(host.findViewController(UINavigationController.self))
         let (chatId, _) = try firstChat(in: PhoneScreens.phone("chat.conversation"))
         mirror.frame.set(\.stack, [StackPage(id: 1, page: .chat(chatId))])
         host.flush()
-        XCTAssertEqual(agentsNav.viewControllers.count, 2, "the chat is pushed on its own tab")
-        XCTAssertTrue(tabs.isTabBarHidden, "a pushed chat covers the tab bar")
+        XCTAssertFalse(outerNav.isNavigationBarHidden)
 
-        agentsNav.popViewController(animated: false)
-        mirror.frame.set(\.stack, [])
+        outerNav.popViewController(animated: false)
         host.flush()
-        XCTAssertEqual(agentsNav.viewControllers.count, 1)
-        XCTAssertFalse(tabs.isTabBarHidden, "the tab bar is back with the tabs")
+        // Shown throughout, or the chat's title loses its blur mid-push; it
+        // lets touches through to the tab's own bar.
+        XCTAssertFalse(outerNav.isNavigationBarHidden)
+        let account = CGPoint(x: 38, y: outerNav.navigationBar.bounds.midY)
+        XCTAssertNil(outerNav.navigationBar.hitTest(account, with: nil))
 
         let barAfter = agentsNav.navigationBar.convert(agentsNav.navigationBar.bounds, to: host.window)
         let firstCellAfter = try XCTUnwrap(
@@ -654,62 +657,6 @@ final class PhoneShellTests: XCTestCase {
         XCTAssertLessThanOrEqual(searchAfter, 1, "Expected pull-to-reveal search bar to stay collapsed after chat pop:\n\(diag)")
         XCTAssertLessThanOrEqual(abs(gapBefore), 8, "Unexpected gap between Agents bar and first row before push:\n\(diag)")
         XCTAssertLessThanOrEqual(abs(gapAfter), 8, "Unexpected gap between Agents bar and first row after pop:\n\(diag)")
-    }
-
-    func testListKeepsItsFootWhileAChatHidesTheTabBar() throws {
-        let (changes, _) = PhoneScreens.visit("iphone")
-        let mirror = PhoneMirror.starting()
-        let host = PhoneHost()
-        host.mount { doing in PhoneShellController(mirror: mirror, phone: doing) }
-        mirror.adopt(changes[0])
-        host.flush()
-
-        let tabs = try XCTUnwrap(host.findViewController(UITabBarController.self))
-        let agentsNav = try XCTUnwrap(tabs.viewControllers?.first as? UINavigationController)
-        let home = try XCTUnwrap(agentsNav.viewControllers.first as? AgentsHomeController)
-        let footBefore = home.view.safeAreaInsets.bottom
-
-        let (chatId, _) = try firstChat(in: PhoneScreens.phone("chat.conversation"))
-        mirror.frame.set(\.stack, [StackPage(id: 1, page: .chat(chatId))])
-        host.flush()
-        let chat = try XCTUnwrap(agentsNav.topViewController)
-        XCTAssertLessThan(chat.view.safeAreaInsets.bottom, footBefore, "the chat has the tab bar's room")
-        XCTAssertEqual(home.view.safeAreaInsets.bottom, footBefore, accuracy: 0.5, "the list keeps it too")
-
-        mirror.frame.set(\.stack, [])
-        host.flush()
-        XCTAssertEqual(home.view.safeAreaInsets.bottom, footBefore, accuracy: 0.5)
-    }
-
-    func testEachTabKeepsItsOwnPages() throws {
-        let (changes, _) = PhoneScreens.visit("iphone")
-        let mirror = PhoneMirror.starting()
-        let host = PhoneHost()
-        host.mount { doing in PhoneShellController(mirror: mirror, phone: doing) }
-        mirror.adopt(changes[0])
-        host.flush()
-
-        let tabs = try XCTUnwrap(host.findViewController(UITabBarController.self))
-        let navs = try XCTUnwrap(tabs.viewControllers as? [UINavigationController])
-        let (chatId, _) = try firstChat(in: PhoneScreens.phone("chat.conversation"))
-        mirror.frame.set(\.tab, .devices)
-        mirror.frame.set(\.stack, [StackPage(id: 1, page: .chat(chatId))])
-        host.flush()
-        let onDevices = try XCTUnwrap(navs[1].topViewController)
-        XCTAssertEqual(navs[1].viewControllers.count, 2)
-        XCTAssertEqual(navs[0].viewControllers.count, 1)
-
-        // A notice opens a chat on the other tab, and the first is gone back to.
-        mirror.frame.set(\.tab, .agents)
-        mirror.frame.set(\.stack, [])
-        host.flush()
-        XCTAssertFalse(tabs.isTabBarHidden)
-        mirror.frame.set(\.tab, .devices)
-        mirror.frame.set(\.stack, [StackPage(id: 1, page: .chat(chatId))])
-        host.flush()
-        XCTAssertTrue(navs[1].topViewController === onDevices)
-        XCTAssertTrue(tabs.isTabBarHidden)
-        XCTAssertFalse(host.sent.contains { if case .leave = $0 { true } else { false } }, "no page was left")
     }
 
     func testChatScrollToNewestButtonIsHitTestableAndSendsToNewest() throws {

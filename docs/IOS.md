@@ -174,20 +174,26 @@ screen. Both are what a cold launch's first frame is made of, and building
 both tabs and every row for a launch that showed one tab and ten rows was
 most of its time.
 
-Each tab is a `UINavigationController` of its own in a `UITabBarController`, and
-every page is pushed on the tab it was opened from, over the list's title bar.
-`app-phone` keeps a `StackPage` path for each tab, `PhoneMirror` mirrors the
-shown tab's in `frame.stack`, and `PhoneShellController` brings that tab's
-navigation controller level with it in `updateProperties()`, keeping each page's
-controller by its `StackPage.id` so a page that stays is never rebuilt. A page
-the person pops with Back or a swipe is told to the core as `PhoneIntent.leave`.
+The tabs are the bottom page of one stack, and every page is pushed over
+them: it covers the tab bar, New Agent and the list's title bar, and a swipe
+back uncovers them together. That stack is a `UINavigationController` whose
+root is the `UITabBarController`; each tab is a navigation controller of its
+own, for its title bar, and in Devices for a device's page too. `app-phone` owns the
+`StackPage` path, `PhoneMirror` mirrors it in `frame.stack`, and
+`PhoneShellController` brings the stack level with it in `updateProperties()`,
+keeping each page's controller by its `StackPage.id` so a page that stays is
+never rebuilt. A page the person pops with Back or a swipe is told to the core
+as `PhoneIntent.leave`. Each page dresses the stack's navigation bar through its
+own navigation item.
 
-The tab bar goes away while a page is pushed, through `setTabBarHidden` and not
-`hidesBottomBarWhenPushed`. When a navigation or tab bar appears or disappears as
-part of a push, UIKit drops the navigation bar's scroll edge effect until the
-push ends. A chat opens already scrolled, so its rows showed sharp behind the
-title for as long as the page slid in. Keep the navigation bar shown throughout
-too: one stack around the tabs, with its bar hidden over them, did the same.
+The stack's navigation bar is never hidden, and stands empty over the tabs
+(`StackBar`). When a navigation or tab bar appears or disappears as part of a
+push, UIKit drops the navigation bar's scroll edge effect until the push ends. A
+chat opens already scrolled, so its rows showed sharp behind the title for as
+long as the page slid in. `hidesBottomBarWhenPushed` and an unanimated
+`setTabBarHidden` do the same; an animated one keeps the blur, but the tab bar
+then fades on its own clock instead of moving with its page.
+
 New Agent is a glass button of the app's own laid above
 the tab bar's trailing end, since the system moves the tabs to the leading
 edge for a prominent tab.

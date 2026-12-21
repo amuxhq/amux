@@ -5,6 +5,6 @@ paywall.explanation | Pro relays connections when your phone and device aren’t
 paywall.subscribed | Pro is on for this account, A subscription bought in the App Store or on amux.sh carries over across your devices., Your other devices follow within a few minutes. | pro | 16,282,370,122
 paywall.manage | Manage Subscription |  | 26,774,350,44
 AmuxFeatures.Paywall |  |  | 0,62,402,54
-BackButton | Agents |  | 16,62,44,44
+BackButton | Back |  | 16,62,44,44
 BackButton |  |  | 16,62,44,44
 Toolbar | Toolbar |  | 0,0,402,874

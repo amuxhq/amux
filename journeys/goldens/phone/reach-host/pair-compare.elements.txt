@@ -6,6 +6,8 @@ Toolbar | Toolbar |  | 0,0,402,874
  | Devices |  | 197,795,94,54
  | Agents |  | 111,795,94,54
  | Devices |  | 197,795,94,54
+AmuxFeatures.PairScreen |  |  | 0,62,402,54
+Toolbar | Toolbar |  | 0,0,402,874
 pair |  | comparing | 0,62,402,812
 pair.name | Pairing with desk | desk | 97,333,208,34
 pair.number | Number | <number> | 16,383,370,53

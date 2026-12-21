@@ -1306,7 +1306,7 @@ final class ReviewFeedView: NSScrollView {
     // MARK: - The keys
 
     /// The arrows pick a line at a time, Shift with them stretching what is
-    /// picked; Return begins a comment on it, and Escape lets it go.
+    /// picked; Return begins a comment on it.
     override func keyDown(with event: NSEvent) {
         let shift = event.modifierFlags.contains(.shift)
         switch event.keyCode {
@@ -1314,7 +1314,6 @@ final class ReviewFeedView: NSScrollView {
             moveSelection(by: event.keyCode == 125 ? 1 : -1, extending: shift)
         case 36 where page?.picked?.comment.ready != nil, 76 where page?.picked?.comment.ready != nil:
             if let comment = page?.picked?.comment { input?.desk.press(comment) }
-        case 53 where page?.picked != nil: send(.unselect)
         default: super.keyDown(with: event)
         }
     }

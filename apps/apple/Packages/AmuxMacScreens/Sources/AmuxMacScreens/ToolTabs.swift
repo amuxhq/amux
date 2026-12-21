@@ -34,16 +34,18 @@ enum TabRow {
     static let narrowest: CGFloat = 104
     static let widest: CGFloat = 200
 
-    /// The room `count` tabs take at their narrowest.
-    static func least(_ count: Int) -> CGFloat { max(0, CGFloat(count) * (narrowest + gap) - gap) }
+    /// The room tabs of these widths take side by side.
+    static func whole(_ widths: [CGFloat]) -> CGFloat {
+        widths.reduce(0, +) + gap * CGFloat(max(0, widths.count - 1))
+    }
 
-    /// How far a strip of `count` tabs at their narrowest scrolls to have
-    /// the one at `index` wholly in `room`: no further than it must from
-    /// where it is, so a tab in view stays under the pointer that chose it.
-    static func offset(showing index: Int, of count: Int, in room: CGFloat, from now: CGFloat) -> CGFloat {
-        let start = CGFloat(index) * (narrowest + gap)
-        let shown = min(max(now, start + narrowest - room), start)
-        return max(0, min(shown, least(count) - room))
+    /// How far a strip of tabs too wide for `room` scrolls to have the one
+    /// at `index` wholly in it: no further than it must from where it is, so
+    /// a tab in view stays under the pointer that chose it.
+    static func offset(showing index: Int, of widths: [CGFloat], in room: CGFloat, from now: CGFloat) -> CGFloat {
+        let start = widths[..<index].reduce(0) { $0 + $1 + gap }
+        let shown = min(max(now, start + widths[index] - room), start)
+        return max(0, min(shown, whole(widths) - room))
     }
 
     /// The tabs' widths in `room`, from the ones they would have.
@@ -51,8 +53,9 @@ enum TabRow {
         let ideal = ideal.map { min($0, widest) }
         var left = room - gap * CGFloat(max(0, ideal.count - 1))
         guard ideal.reduce(0, +) > left else { return ideal }
-        // Scrolling: all one width, so where each lies is known.
-        guard least(ideal.count) < room else { return ideal.map { _ in narrowest } }
+        // Past this the strip scrolls.
+        let least = ideal.map { min($0, narrowest) }
+        guard whole(least) < room else { return least }
         // The narrowest first: each has an even share of what is left, and
         // what it doesn't need goes to the wider ones after it.
         var widths = ideal
@@ -81,6 +84,7 @@ final class ToolStripView: MacView {
     private var selectAction: @MainActor (UInt64) -> Void = { _ in }
     private var newTabAction: @MainActor () -> Void = {}
     private var tabViews: [ToolTabView] = []
+    private var widths: [CGFloat] = []
     private var lastLayoutRoom: CGFloat = 0
 
     init(endView: NSView? = nil) {
@@ -172,17 +176,16 @@ final class ToolStripView: MacView {
         let areaWidth = max(0, bounds.width - leadingPad - (endWidth > 0 ? endWidth + endGap : 0))
         let plusSpace: CGFloat = tabs.isEmpty ? 0 : 32
         let room = max(0, areaWidth - plusSpace)
-        let least = TabRow.least(tabs.count)
         let ideals = tabViews.map { $0.idealWidth() }
-        let widths = TabRow.widths(ideals, in: room)
+        widths = TabRow.widths(ideals, in: room)
 
         var x: CGFloat = 0
         for (tabView, width) in zip(tabViews, widths) {
             tabView.frame = CGRect(x: x, y: 0, width: width, height: 28)
             x += width + TabRow.gap
         }
-        let contentWidth = max(0, x - (tabs.isEmpty ? 0 : TabRow.gap))
-        let scrolls = least > room
+        let contentWidth = TabRow.whole(widths)
+        let scrolls = contentWidth > room
         let scrollWidth = scrolls ? room : min(room, contentWidth)
 
         scrollView.frame = CGRect(x: leadingPad, y: ((height - 28) / 2).rounded(), width: scrollWidth, height: 28)
@@ -210,11 +213,11 @@ final class ToolStripView: MacView {
 
     private func revealSelected() {
         let room = scrollView.bounds.width
-        guard room > 0, TabRow.least(tabs.count) > room,
+        guard room > 0, widths.count == tabs.count, TabRow.whole(widths) > room,
             let at = tabs.firstIndex(where: { $0.id == selected })
         else { return }
         let current = scrollView.offset
-        let target = TabRow.offset(showing: at, of: tabs.count, in: room, from: current)
+        let target = TabRow.offset(showing: at, of: widths, in: room, from: current)
         if abs(target - current) >= 0.5 { scrollView.offset = target }
     }
 }
@@ -355,18 +358,11 @@ final class ToolTabView: MacView {
         if spinner != nil || !iconView.isHidden {
             width += 14 + 6
         }
-        // What the labels' cells draw in, padding included; a single-line
-        // label's intrinsic width comes out a few points short of it, and
-        // the title would be cut.
-        width += Self.drawn(titleLabel) + 6
+        width += ceil(titleLabel.intrinsicContentSize.width) + 6
         if !failedLabel.isHidden {
-            width += Self.drawn(failedLabel) + 6
+            width += ceil(failedLabel.intrinsicContentSize.width) + 6
         }
         return width
-    }
-
-    private static func drawn(_ label: NSTextField) -> CGFloat {
-        ceil(label.cell?.cellSize.width ?? label.intrinsicContentSize.width)
     }
 
     override func layout() {
@@ -387,14 +383,16 @@ final class ToolTabView: MacView {
         right -= 18 + 6
 
         if !failedLabel.isHidden {
-            let fw = Self.drawn(failedLabel)
+            let fw = ceil(failedLabel.intrinsicContentSize.width)
             let fh = ceil(failedLabel.intrinsicContentSize.height)
-            failedLabel.frame = CGRect(x: right - fw, y: ((h - fh) / 2).rounded(), width: fw, height: fh)
+            failedLabel.frame = failedLabel.frame(
+                forAlignmentRect: CGRect(x: right - fw, y: ((h - fh) / 2).rounded(), width: fw, height: fh))
             right -= fw + 6
         }
 
         let th = ceil(titleLabel.intrinsicContentSize.height)
-        titleLabel.frame = CGRect(x: x, y: ((h - th) / 2).rounded(), width: max(0, right - x), height: th)
+        titleLabel.frame = titleLabel.frame(
+            forAlignmentRect: CGRect(x: x, y: ((h - th) / 2).rounded(), width: max(0, right - x), height: th))
     }
 
     override func updateTrackingAreas() {

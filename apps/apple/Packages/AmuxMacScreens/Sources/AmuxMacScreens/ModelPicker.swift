@@ -168,7 +168,7 @@ private final class HoverAimController {
 @MainActor
 final class ModelPickerView: MacView, NSTextFieldDelegate {
     /// A provider the agent could be, for a new agent; none once it runs.
-    struct ProviderItem: Identifiable {
+    struct ProviderItem: Identifiable, Equatable {
         /// The provider's id, as its host lists it.
         let provider: String
         let name: String
@@ -228,6 +228,7 @@ final class ModelPickerView: MacView, NSTextFieldDelegate {
     private let modelScrollView = PickerScrollView()
     private let modelListStack = MacVStackView(spacing: 2, alignment: .width)
     private var modelRowViews: [String: PickerRowView] = [:]
+    private var providerRowViews: [String: PickerRowView] = [:]
 
     private let sideColumnView = NSView()
     private let sideScrollView = PickerScrollView()
@@ -275,8 +276,14 @@ final class ModelPickerView: MacView, NSTextFieldDelegate {
         provider: String?? = nil,
         settings: SettingsView?
     ) {
-        if let providers { self.providers = providers }
-        if let provider { self.provider = provider }
+        let nextProviders = providers ?? self.providers
+        let nextProvider = provider ?? self.provider
+        // The page says itself again for things the picker does not show, and
+        // rows made anew lose the pointer over them.
+        guard nextProviders != self.providers || nextProvider != self.provider || settings != self.settings || previewing
+        else { return }
+        self.providers = nextProviders
+        self.provider = nextProvider
         self.settings = settings
         syncAimGeometry()
         rebuildAll()
@@ -560,7 +567,7 @@ final class ModelPickerView: MacView, NSTextFieldDelegate {
                 litAgent = next
                 litModel = nil
                 litSide = nil
-                rebuildAll()
+                showLitProvider()
             }
         case .model:
             let ids = modelIds
@@ -632,6 +639,8 @@ final class ModelPickerView: MacView, NSTextFieldDelegate {
 
     private func scrollLitModelIntoView() {
         guard let litModel, let row = modelRowViews[litModel] else { return }
+        // Rows just made have no place to scroll to until they are laid out.
+        modelScrollView.layoutSubtreeIfNeeded()
         row.scrollToVisible(row.bounds)
     }
 
@@ -643,8 +652,17 @@ final class ModelPickerView: MacView, NSTextFieldDelegate {
         rebuildSideColumn()
     }
 
+    /// Lights the provider under the pointer or the keys, and lists its
+    /// models beside it.
+    private func showLitProvider() {
+        for (id, row) in providerRowViews { row.isLit = id == litAgent }
+        rebuildModelsColumn()
+        rebuildSideColumn()
+    }
+
     private func rebuildProviderColumn() {
         clearStack(providerListStack)
+        providerRowViews.removeAll(keepingCapacity: true)
         guard hasProviders else { return }
         for item in providers {
             let iconBox = NSView()
@@ -661,25 +679,28 @@ final class ModelPickerView: MacView, NSTextFieldDelegate {
                 let noteLabel = MacLabel(note, size: .caption, color: Palette.nsTextTertiary, lines: 0, lineBreakMode: .byWordWrapping)
                 labelStack.addArrangedSubview(noteLabel)
             }
-            let content = MacHStackView(spacing: 8, alignment: .top, arrangedSubviews: [iconBox, labelStack])
+            let content = NSView()
+            content.translatesAutoresizingMaskIntoConstraints = false
+            content.addPinnedSubview(labelStack, insets: NSEdgeInsets(top: 0, left: 14 + 8, bottom: 0, right: 0))
+            content.addSubview(iconBox)
+            iconBox.leadingAnchor.constraint(equalTo: content.leadingAnchor).isActive = true
+            iconBox.centre(on: nameLabel).isActive = true
             let row = PickerRowView(
                 selected: item.provider == provider,
                 lit: item.provider == litAgent,
                 enabled: true,
-                check: true,
+                checkOn: nameLabel,
                 content: content,
                 onHover: { [weak self] inside in
                     guard inside, let self else { return }
                     self.aim.hoverProvider(item.provider) { [weak self] hovered in
                         guard let self else { return }
-                        let changed = self.litAgent != hovered
-                        if changed {
-                            self.litModel = nil
-                            self.litSide = nil
-                        }
-                        self.litAgent = hovered
                         self.column = .agent
-                        self.rebuildAll()
+                        guard self.litAgent != hovered else { return }
+                        self.litAgent = hovered
+                        self.litModel = nil
+                        self.litSide = nil
+                        self.showLitProvider()
                     }
                 },
                 onPick: { [weak self] in
@@ -691,6 +712,7 @@ final class ModelPickerView: MacView, NSTextFieldDelegate {
                     self.rebuildAll()
                 }
             )
+            providerRowViews[item.provider] = row
             providerListStack.addArrangedSubview(row)
         }
     }
@@ -722,7 +744,7 @@ final class ModelPickerView: MacView, NSTextFieldDelegate {
                 selected: choice.current && !previewing,
                 lit: choice.value == litModel,
                 enabled: view?.changeable.model == true,
-                check: true,
+                checkOn: nameLabel,
                 content: stack,
                 onHover: { [weak self] inside in
                     guard inside, let self else { return }
@@ -758,7 +780,7 @@ final class ModelPickerView: MacView, NSTextFieldDelegate {
                 selected: false,
                 lit: litModel == Self.olderRow,
                 enabled: true,
-                check: false,
+                checkOn: nil,
                 content: content,
                 onHover: { [weak self] inside in
                     guard inside, let self else { return }
@@ -805,12 +827,13 @@ final class ModelPickerView: MacView, NSTextFieldDelegate {
                 sideListStack.addArrangedSubview(head)
             }
             let enabled = isPickable(row)
+            let (label, line) = sideLabelView(row)
             let viewRow = PickerRowView(
                 selected: sideSelected(row),
                 lit: litSide == index,
                 enabled: enabled,
-                check: true,
-                content: sideLabelView(row),
+                checkOn: line,
+                content: label,
                 onHover: { [weak self] inside in
                     guard let self else { return }
                     if inside {
@@ -887,10 +910,12 @@ final class ModelPickerView: MacView, NSTextFieldDelegate {
         }
     }
 
-    private func sideLabelView(_ row: SideRow) -> NSView {
+    /// What a row says, and the first line of it.
+    private func sideLabelView(_ row: SideRow) -> (NSView, MacLabel) {
         switch row {
         case .effort(let effort):
-            return MacLabel(ChatWords.effort(effort.value), size: .body, color: Palette.nsText, lines: 1)
+            let label = MacLabel(ChatWords.effort(effort.value), size: .body, color: Palette.nsText, lines: 1)
+            return (label, label)
         case .permission(let permission):
             let detail = ChatWords.permissionDetail(permission)
             var titleItems: [NSView] = []
@@ -914,9 +939,10 @@ final class ModelPickerView: MacView, NSTextFieldDelegate {
                 detailLabel.cell?.wraps = true
                 stack.addArrangedSubview(detailLabel)
             }
-            return stack
+            return (stack, title)
         case .mode(let mode):
-            return MacLabel(ChatWords.mode(mode), size: .body, color: Palette.nsText, lines: 1)
+            let label = MacLabel(ChatWords.mode(mode), size: .body, color: Palette.nsText, lines: 1)
+            return (label, label)
         }
     }
 
@@ -1006,7 +1032,7 @@ private final class PickerRowView: MacView {
         selected: Bool,
         lit: Bool,
         enabled: Bool,
-        check: Bool,
+        checkOn line: MacLabel?,
         content: NSView,
         onHover: @escaping @MainActor (Bool) -> Void,
         onPick: @escaping @MainActor () -> Void
@@ -1022,20 +1048,15 @@ private final class PickerRowView: MacView {
         layer?.cornerCurve = .continuous
         alphaValue = enabled ? 1 : 0.5
 
-        content.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        var items: [NSView] = [content]
-        if check {
+        addPinnedSubview(
+            content, insets: NSEdgeInsets(top: 6, left: 8, bottom: 6, right: line == nil ? 8 : 8 + 12 + 8))
+        if let line {
             let checkIcon = MacIconView(.check, size: 12, tint: Palette.nsAccent)
-            checkIcon.alphaValue = selected ? 1 : 0
-            items.append(checkIcon)
+            checkIcon.isHidden = !selected
+            addSubview(checkIcon)
+            checkIcon.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8).isActive = true
+            checkIcon.centre(on: line).isActive = true
         }
-        let row = MacHStackView(
-            spacing: 8,
-            alignment: .centerY,
-            insets: NSEdgeInsets(top: 6, left: 8, bottom: 6, right: 8),
-            arrangedSubviews: items
-        )
-        addPinnedSubview(row)
 
         setAccessibilityElement(true)
         setAccessibilityRole(.button)
@@ -1067,9 +1088,18 @@ private final class PickerRowView: MacView {
         onHover(false)
     }
 
+    private var isPressed = false {
+        didSet { applyAppearance() }
+    }
+
     override func mouseDown(with event: NSEvent) {
-        guard isEnabled else { return }
-        onPick()
+        isPressed = isEnabled
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        let wasPressed = isPressed
+        isPressed = false
+        if wasPressed, bounds.contains(convert(event.locationInWindow, from: nil)) { onPick() }
     }
 
     override func accessibilityPerformPress() -> Bool {
@@ -1080,6 +1110,7 @@ private final class PickerRowView: MacView {
 
     override func applyAppearance() {
         super.applyAppearance()
-        layer?.backgroundColor = (isLit && isEnabled) ? resolvedCGColor(Palette.nsHover) : nil
+        layer?.backgroundColor =
+            isPressed ? resolvedCGColor(Palette.nsPressed) : (isLit && isEnabled) ? resolvedCGColor(Palette.nsHover) : nil
     }
 }

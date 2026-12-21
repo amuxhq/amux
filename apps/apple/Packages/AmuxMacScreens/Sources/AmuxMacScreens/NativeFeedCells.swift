@@ -456,6 +456,17 @@ private final class MacCodeScrollView: NSScrollView {
     }
 }
 
+extension NSTextField {
+    /// One line of text in more than one face, cut short the way the label
+    /// is: attributed text that names no paragraph style is not.
+    fileprivate func showOneLine(_ text: NSMutableAttributedString) {
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.lineBreakMode = lineBreakMode
+        text.addAttribute(.paragraphStyle, value: paragraph, range: NSRange(location: 0, length: text.length))
+        attributedStringValue = text
+    }
+}
+
 /// Single-line non-editable label configured for AppKit cells (avoids
 /// `NSTextField(labelWithString:)`'s internal `sizeToFit()` pass).
 @MainActor
@@ -1860,7 +1871,7 @@ final class MacNoticeCell: MacFeedCell {
                 .foregroundColor: Palette.nsTextTertiary,
             ]))
         }
-        label.attributedStringValue = out
+        label.showOneLine(out)
     }
 
     override func preferredHeight(forWidth width: CGFloat) -> CGFloat {
@@ -2267,7 +2278,7 @@ final class MacGridLineView: NSView {
                 .foregroundColor: Palette.nsTextTertiary,
             ]))
         }
-        headerLabel.attributedStringValue = out
+        headerLabel.showOneLine(out)
         cachedHeaderWidth = headerLabel.wordsWidth
     }
 

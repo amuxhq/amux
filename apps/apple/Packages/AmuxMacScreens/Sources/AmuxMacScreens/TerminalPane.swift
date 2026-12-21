@@ -36,7 +36,7 @@ final class TerminalPaneView: MacView {
     private let comingSpinner = NSProgressIndicator()
     private let failedStack = MacVStackView(spacing: 10, alignment: .centerX)
     private let failedLabel = MacLabel("", size: .body, color: Palette.nsTextSecondary, lines: 0, lineBreakMode: .byWordWrapping, alignment: .center)
-    private let tryAgainButton = MacPillButton("Try Again", style: .quiet)
+    private let tryAgainButton = MacPillButton("Try Again", style: .prominent)
 
     private let exitedBanner = MacSurfaceView(fill: Palette.nsWell)
     private let exitedLabel = MacLabel("", size: .meta, color: Palette.nsTextSecondary, lines: 1)

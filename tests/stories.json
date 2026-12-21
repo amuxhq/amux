@@ -978,6 +978,12 @@
       "clients": ["phone", "terminal", "mac"]
     },
     {
+      "name": "review.picked",
+      "shows": "Lines picked on the review page, and the bar that comments on them or lets them go.",
+      "clients": ["mac"],
+      "why": "The other storybooks do not picture a selection yet; they show the comment being written on one."
+    },
+    {
       "name": "review.full",
       "shows": "The review with the window to itself: the change's files beside the diff, each with the functions and types changed in it, the one being read marked.",
       "clients": ["terminal"],

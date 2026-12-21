@@ -851,8 +851,8 @@ final class CorePageController: AmuxViewController, UITextFieldDelegate {
         case .nothingListening(let port):
             PreviewFailure(
                 kind: .nothingListening,
-                title: String(localized: "Nothing is listening on port \(port)"),
-                detail: String(localized: "Start a server on port \(port) on \(device) and try again."))
+                title: String(localized: "Nothing is listening on port \(String(port))"),
+                detail: String(localized: "Start a server on port \(String(port)) on \(device) and try again."))
         case .planLapsed:
             PreviewFailure(
                 kind: .planLapsed,

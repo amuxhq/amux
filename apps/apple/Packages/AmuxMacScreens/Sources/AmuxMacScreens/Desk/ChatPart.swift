@@ -27,6 +27,7 @@ public final class ChatPartView: MacView {
     private var activeFeed: ChatFeedView?
     private var activeCoreChat: CoreChat?
     private var lastCardWorthShowing: Bool?
+    private var lastShowsCard: (chat: ChatId, shows: Bool)?
 
     /// The width the chat is sliding to, while the desk animates its
     /// columns; nil at rest.
@@ -160,6 +161,13 @@ public final class ChatPartView: MacView {
             let target = NSRect(x: x, y: y, width: size.width, height: size.height)
             if toNewestView.frame != target { toNewestView.frame = target }
         }
+
+        // The card coming or going, and the column making way for it, ease
+        // in: a window being resized would otherwise jump at that width.
+        if let last = lastShowsCard, last.chat == chat.id, last.shows != column.showsCard, slidingTo == nil {
+            crossFade(0.12)
+        }
+        lastShowsCard = (chat.id, column.showsCard)
 
         // Floating right card when room allows.
         if column.showsCard {
@@ -298,7 +306,7 @@ private final class TopFadeView: MacView {
 /// agent waits on in the composer's place, or the composer. Isolated in its
 /// own `MacView` so ask changes do not re-evaluate `ChatPartView`'s feed.
 @MainActor
-private final class ChatFooterView: MacView {
+private final class ChatFooterView: MacView, WrappedTextHost {
     private var chat: ChatMirror
     private let desk: DeskDoing
 
@@ -333,15 +341,14 @@ private final class ChatFooterView: MacView {
         onHeightChanged?()
     }
 
+    func wrappedTextChanged() { invalidateHeight() }
+
     /// Its height at `width`, cached until content or width changes.
     func height(forWidth width: CGFloat) -> CGFloat {
         if let cachedHeight, abs(cachedWidth - width) <= 0.5 {
             return cachedHeight
         }
-        let held = stack.widthAnchor.constraint(equalToConstant: width)
-        held.isActive = true
-        defer { held.isActive = false }
-        let measured = ceil(stack.fittingSize.height)
+        let measured = stack.fittingHeight(forWidth: width)
         cachedWidth = width
         cachedHeight = measured
         return measured

@@ -98,14 +98,15 @@ final class AlertSlot {
         alert.messageText = title
         alert.informativeText = message
         // The cancelling button goes last, where the system puts it, and
-        // answers Escape.
+        // answers Escape. Alone it keeps Return, which the system gives the
+        // first button and answers for Escape too.
         let ordered = buttons.filter { $0.role != .cancel } + buttons.filter { $0.role == .cancel }
         for button in ordered {
             let made = alert.addButton(withTitle: button.title)
             made.isEnabled = button.isEnabled
             made.toolTip = button.toolTip
             switch button.role {
-            case .cancel: made.keyEquivalent = "\u{1b}"
+            case .cancel: if ordered.count > 1 { made.keyEquivalent = "\u{1b}" }
             case .destructive: made.hasDestructiveAction = true
             case .plain: break
             }

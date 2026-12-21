@@ -94,6 +94,21 @@ public extension NSView {
         return constraints
     }
 
+    /// The height the view needs at `width`, with its wrapped text as tall as
+    /// that leaves it.
+    ///
+    /// AppKit gives no view a new width while the window is being laid out,
+    /// so text in it that has not been laid out at `width` answers for the
+    /// width before. A view measured then is a `WrappedTextHost`, told to
+    /// measure again once the text has its width.
+    func fittingHeight(forWidth width: CGFloat) -> CGFloat {
+        let held = widthAnchor.constraint(equalToConstant: width)
+        held.isActive = true
+        defer { held.isActive = false }
+        layoutSubtreeIfNeeded()
+        return ceil(fittingSize.height)
+    }
+
     /// Walks the view subtree and returns any views reporting ambiguous Auto
     /// Layout constraints.
     func ambiguousLayoutDescendants() -> [NSView] {
@@ -106,6 +121,13 @@ public extension NSView {
         }
         return found
     }
+}
+
+/// A view that sizes something by hand from how tall its content is.
+@MainActor
+protocol WrappedTextHost: NSView {
+    /// Text inside wrapped at another width, and may be another height.
+    func wrappedTextChanged()
 }
 
 /// Vertical `NSStackView` configured for top-to-bottom layout with Auto Layout.

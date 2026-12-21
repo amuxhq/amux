@@ -159,7 +159,7 @@ private final class CenteringDocumentView: NSView {
         if widthConstraint?.constant != contentWidth {
             widthConstraint?.constant = contentWidth
         }
-        let contentHeight = max(contentView.fittingSize.height, 0)
+        let contentHeight = contentView.fittingHeight(forWidth: contentWidth)
         let docHeight = max(viewport.height, contentHeight + pad * 2)
         let y = contentHeight + pad * 2 < viewport.height
             ? ((viewport.height - contentHeight) / 2).rounded()
@@ -231,7 +231,6 @@ private final class ToolRowCardView: MacView {
         detailLabel.stringValue = detail
         mainButton.setAccessibilityLabel(title)
         mainButton.isEnabled = open != nil
-        mainButton.alphaValue = 1 // Keep crisp tertiary text rather than double-dimming.
         mainButton.onClick = open
 
         guard terminals != lastTerminals else { return }

@@ -302,30 +302,21 @@ private final class PhoneNotifiedView: MacView {
         }
         let begin = CACurrentMediaTime() + 0.5
 
-        let opacity = CABasicAnimation(keyPath: "opacity")
-        opacity.fromValue = 0.0
-        opacity.toValue = 1.0
-        opacity.duration = 0.35
-        opacity.beginTime = begin
-        opacity.fillMode = .backwards
-
-        let drop = CASpringAnimation(keyPath: "transform.translation.y")
-        drop.fromValue = -18.0
-        drop.toValue = 0.0
-        drop.damping = 14
-        drop.stiffness = 180
-        drop.duration = 0.5
-        drop.beginTime = begin
-        drop.fillMode = .backwards
-
-        let scale = CASpringAnimation(keyPath: "transform.scale")
-        scale.fromValue = 0.92
-        scale.toValue = 1.0
-        scale.damping = 14
-        scale.stiffness = 180
-        scale.duration = 0.5
-        scale.beginTime = begin
-        scale.fillMode = .backwards
+        // Settles in about half a second with hardly any overshoot.
+        func spring(_ keyPath: String, from: Double, to: Double) -> CASpringAnimation {
+            let spring = CASpringAnimation(keyPath: keyPath)
+            spring.fromValue = from
+            spring.toValue = to
+            spring.stiffness = 158
+            spring.damping = 20
+            spring.duration = spring.settlingDuration
+            spring.beginTime = begin
+            spring.fillMode = .backwards
+            return spring
+        }
+        let opacity = spring("opacity", from: 0, to: 1)
+        let drop = spring("transform.translation.y", from: -18, to: 0)
+        let scale = spring("transform.scale", from: 0.92, to: 1)
 
         bannerLayer.add(opacity, forKey: "amux.notify.opacity")
         bannerLayer.add(drop, forKey: "amux.notify.drop")

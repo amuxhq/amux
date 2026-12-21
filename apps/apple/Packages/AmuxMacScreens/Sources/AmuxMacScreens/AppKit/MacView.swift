@@ -20,10 +20,15 @@ open class MacView: NSView, SurfaceActiveAware {
     )
 
     /// Whether this view's enclosing surface is currently active in front.
-    /// Inactive surfaces stay mounted behind an opaque ground so Core
-    /// Animation retains their backing stores while pausing observation,
-    /// timers, hit testing, and focus.
+    /// Inactive surfaces stay mounted, hidden, so their views are as they
+    /// were left, while observation, timers and focus pause.
     public private(set) var isSurfaceActive: Bool = true
+
+    /// The shadow the view casts. AppKit clears a shadow set on the layer
+    /// itself when the view joins a window, so it is put on again then.
+    var elevation: Elevation? {
+        didSet { elevation?.apply(to: layer) }
+    }
 
     public override init(frame frameRect: NSRect = .zero) {
         super.init(frame: frameRect)
@@ -66,6 +71,7 @@ open class MacView: NSView, SurfaceActiveAware {
                 propagateSurfaceActive(active)
             }
             applyAppearance()
+            elevation?.apply(to: layer)
             if isSurfaceActive {
                 observation.mount()
             } else {
@@ -168,10 +174,9 @@ open class MacView: NSView, SurfaceActiveAware {
     }
 }
 
-/// Hosts keyed surfaces stacked in-bounds behind an opaque ground so switching
-/// back to a visited surface reuses its laid-out views and Core Animation
-/// backing stores without re-rasterising, while pausing observation, timers,
-/// focus, hit testing, and accessibility on inactive surfaces.
+/// Hosts keyed surfaces, the active one showing and the rest hidden, so
+/// switching back to a visited surface finds its views laid out and as they
+/// were left, while observation, timers and focus pause on the others.
 @MainActor
 final class MacSurfaceDeck<Key: Hashable>: MacView {
     private let ground: NSColor
@@ -275,6 +280,9 @@ final class MacSurfaceDeck<Key: Hashable>: MacView {
             window?.makeFirstResponder(nil)
         }
         if wrapper.layer?.zPosition != 0 { wrapper.layer?.zPosition = 0 }
+        // Tooltips and pointer tracking go by a view's place, not by what
+        // covers it: a page left showing behind would answer for this one.
+        wrapper.isHidden = true
         if !wrapper.isAccessibilityHidden() { wrapper.setAccessibilityHidden(true) }
         wrapper.setSurfaceActive(false)
     }

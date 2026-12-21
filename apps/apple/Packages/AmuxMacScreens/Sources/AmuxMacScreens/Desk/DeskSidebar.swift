@@ -57,6 +57,9 @@ public final class DeskSidebarView: MacView {
     private var workingScrollHeightConstraint: NSLayoutConstraint?
     private var workingRowViews: [AgentKey: FleetRowView] = [:]
     private var lastWorkingCount = 0
+    private var lastWorkingFolded: Bool?
+    /// The rows at work are on their way open or shut, and hold until then.
+    private var workingMoves = false
 
     // Foot row
     private let footRow: FootRowView
@@ -403,12 +406,20 @@ public final class DeskSidebarView: MacView {
             workingSection.isHidden = false
             currentWorkingFoldOffer = working.fold
             workingHeading.update(count: Int(working.count), open: !working.folded)
-            reconcileRows(atWork, into: workingStack, cache: &workingRowViews, shape: .working, side: side, now: now)
+            let turned = lastWorkingFolded.map { $0 != working.folded } ?? false
+            lastWorkingFolded = working.folded
+            if turned { workingMoves = true }
+            // Folded, its rows are still there to be covered.
+            if !(workingMoves && atWork.isEmpty) {
+                reconcileRows(atWork, into: workingStack, cache: &workingRowViews, shape: .working, side: side, now: now)
+                workingScrollView.isHidden = atWork.isEmpty
+            }
             lastWorkingCount = atWork.count
-            workingScrollView.isHidden = atWork.isEmpty
-            updateWorkingScrollHeight()
+            if turned { moveWorkingScroll() } else { updateWorkingScrollHeight() }
         } else {
             workingSection.isHidden = true
+            lastWorkingFolded = nil
+            workingMoves = false
             lastWorkingCount = 0
             reconcileRows([], into: workingStack, cache: &workingRowViews, shape: .working, side: side, now: now)
         }
@@ -479,15 +490,33 @@ public final class DeskSidebarView: MacView {
         searchFieldProfile = nil
     }
 
-    private func updateWorkingScrollHeight() {
-        guard lastWorkingCount > 0 else {
-            workingScrollHeightConstraint?.constant = 0
-            return
-        }
+    private var workingScrollHeight: CGFloat {
+        guard lastWorkingCount > 0 else { return 0 }
         let under: CGFloat = 6
         let tall = CGFloat(lastWorkingCount) * (FleetRowView.line + 2) - 2 + under
         let cap = max(bounds.height / 3, FleetRowView.line + under)
-        workingScrollHeightConstraint?.constant = min(tall, cap)
+        return min(tall, cap)
+    }
+
+    private func updateWorkingScrollHeight() {
+        guard !workingMoves else { return }
+        workingScrollHeightConstraint?.constant = workingScrollHeight
+    }
+
+    /// Opens or shuts the rows at work under their heading.
+    private func moveWorkingScroll() {
+        let height = workingScrollHeight
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.2
+            context.timingFunction = CAMediaTimingFunction(controlPoints: 0.2, 0.9, 0.3, 1)
+            workingScrollHeightConstraint?.animator().constant = height
+        } completionHandler: { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, self.workingScrollHeight == height else { return }
+                self.workingMoves = false
+                self.setNeedsUpdateProperties()
+            }
+        }
     }
 
     private func reconcileRows(

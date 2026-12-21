@@ -151,6 +151,7 @@ final class CodeOnShowView: MacView {
     private let waitingView = WaitingWordsView()
     private let othersTick = OthersTickView(what: .pair)
     private let closeButton = MacPillButton("Hide Code", style: .quiet, small: true)
+    private let right = MacVStackView(spacing: 4, alignment: .leading)
 
     init(code: CodeView, size: CGFloat, desk: DeskDoing) {
         self.code = code
@@ -169,14 +170,10 @@ final class CodeOnShowView: MacView {
             self.desk.press(self.code.close)
         }
 
-        let right = MacVStackView(
-            spacing: 4,
-            alignment: .leading,
-            arrangedSubviews: [statusLabel, detailLabel, waitingView, othersTick, closeButton]
-        )
-        right.setCustomSpacing(10, after: detailLabel)
-        right.setCustomSpacing(10, after: othersTick)
-        right.setCustomSpacing(10, after: waitingView)
+        for view in [statusLabel, detailLabel, waitingView, othersTick, closeButton] { right.addArrangedSubview(view) }
+        right.setCustomSpacing(14, after: detailLabel)
+        right.setCustomSpacing(14, after: othersTick)
+        right.setCustomSpacing(14, after: waitingView)
         right.widthAnchor.constraint(lessThanOrEqualToConstant: 260).isActive = true
 
         let row = MacHStackView(spacing: 24, alignment: .centerY, arrangedSubviews: [qrCode, right])
@@ -216,6 +213,7 @@ final class CodeOnShowView: MacView {
             )
         }
 
+        right.setCustomSpacing(code.paired == nil ? 4 : 14, after: statusLabel)
         closeButton.title = code.paired == nil ? "Hide Code" : "Done"
         closeButton.isHidden = !code.close.shown
         closeButton.isEnabled = code.close.ready != nil
@@ -250,6 +248,7 @@ final class PairingStagePageView: MacView {
     }
 
     func update(pairing: PairingView) {
+        if pairing == self.pairing, askedView != nil || pageView != nil { return }
         self.pairing = pairing
         let name = PlaceNames.host(pairing.name)
 
@@ -403,6 +402,7 @@ final class PairingStagePageView: MacView {
 final class AskedPageView: MacView {
     private let desk: DeskDoing
     private var ask: AskView
+    private var shown = false
     private let pageView: PairingPageView
 
     init(ask: AskView, desk: DeskDoing) {
@@ -416,6 +416,8 @@ final class AskedPageView: MacView {
     }
 
     func update(ask: AskView) {
+        if shown, ask == self.ask { return }
+        shown = true
         self.ask = ask
         let name = PlaceNames.host(ask.name)
         pageView.update(icon: HostWords.symbol(ask.platform))

@@ -601,18 +601,15 @@ final class CrumbPathView: MacView {
         let slash = MacLabel("/", size: .body, color: Palette.nsTextQuaternary, lines: 1)
         let row = MacHStackView(spacing: Self.gap, alignment: .centerY, arrangedSubviews: [btn, slash])
         holder.addPinnedSubview(row)
-        let width = ceil((label.cell?.cellSize.width ?? 0) + Self.gap + (slash.cell?.cellSize.width ?? 0))
-        return (holder, width)
+        return (holder, Self.width(label) + Self.gap + Self.width(slash))
     }
 
+    /// The words alone, without the margins a label draws them in.
+    private static func width(_ label: MacLabel) -> CGFloat { ceil(label.intrinsicContentSize.width) }
+
     private func partWidths() -> [CGFloat] {
-        var widths: [CGFloat] = [ceil(ellipsisLabel.cell?.cellSize.width ?? 0)]
-        widths.append(contentsOf: folderWidths)
-        // What the words take drawn, with the cell's own margins; a label's
-        // intrinsic width can fall a few points short and cut the name.
-        widths.append(ceil(nameLabel.cell?.cellSize.width ?? 0))
-        widths.append(scopeLabel.stringValue.isEmpty ? 0 : ceil(scopeLabel.cell?.cellSize.width ?? 0))
-        return widths
+        [Self.width(ellipsisLabel)] + folderWidths
+            + [Self.width(nameLabel), scopeLabel.stringValue.isEmpty ? 0 : Self.width(scopeLabel)]
     }
 
     private func fit(_ widths: [CGFloat], in room: CGFloat) -> (dropped: Int, name: CGFloat, place: CGFloat) {
@@ -656,7 +653,8 @@ final class CrumbPathView: MacView {
             let vh = min(h, max(ceil(view.intrinsicContentSize.height), 18))
             view.isHidden = !shown
             if shown {
-                let target = CGRect(x: x, y: ((h - vh) / 2).rounded(), width: max(0, width), height: vh)
+                let target = view.frame(
+                    forAlignmentRect: CGRect(x: x, y: ((h - vh) / 2).rounded(), width: max(0, width), height: vh))
                 if view.frame != target { view.frame = target }
                 x += width + Self.gap
             }
@@ -853,6 +851,7 @@ final class FoldersListView: MacView {
         // Body
         if found == nil, let problem = FilesRows.whole(files.rows[.tree] ?? []) {
             listView.isHidden = true
+            if let problemNoteView, problemNoteView.problem == problem, problemNoteView.device == device { return }
             problemNoteView?.removeFromSuperview()
             let note = FilesProblemNoteView(problem: problem, device: device, folder: true) { [weak self] in
                 guard let self else { return }
@@ -1002,7 +1001,12 @@ enum FilesRows {
 
 /// Why there is nothing to show, where it would have been.
 final class FilesProblemNoteView: MacView {
+    let problem: FilesProblem
+    let device: String
+
     init(problem: FilesProblem, device: String, folder: Bool, again: @escaping @MainActor () -> Void) {
+        self.problem = problem
+        self.device = device
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
         let icon = MacIconView(Self.symbol(problem, folder: folder), size: 22, tint: Palette.nsTextTertiary)
@@ -1075,6 +1079,7 @@ private final class FileBodyView: MacView {
     private let spinner = NSProgressIndicator()
     private let noteLabel = MacLabel("", size: .body, color: Palette.nsTextSecondary, lines: 0, lineBreakMode: .byWordWrapping, alignment: .center)
     private var pictureScrollView: NSScrollView?
+    private var drawnPicture: ByteKey?
     private var problemNoteView: FilesProblemNoteView?
     private let pickedBar = BottomBarView()
     private let copyButton = MacPillButton(FilesWords.copy, style: .quiet, small: true)
@@ -1220,8 +1225,7 @@ private final class FileBodyView: MacView {
         kept.lines.isHidden = true
         kept.prose.isHidden = true
         pictureScrollView?.isHidden = true
-        problemNoteView?.removeFromSuperview()
-        problemNoteView = nil
+        problemNoteView?.isHidden = true
     }
 
     private func showSpinner() {
@@ -1247,7 +1251,6 @@ private final class FileBodyView: MacView {
                 view.pick = { line, stretch in
                     currentDesk.act(.files(currentOf, .file(currentFile.id, .pick(line: UInt32(line), stretch: stretch))))
                 }
-                view.unpick = { currentDesk.press(currentFile.letGo) }
                 view.reached = { [weak self] line, into in
                     guard let self else { return }
                     self.kept.paced.run {
@@ -1292,7 +1295,9 @@ private final class FileBodyView: MacView {
                 showSpinner()
             }
         case .picture(let content, _):
-            if let bytes = desk.file(content)?.bytes(), let image = NSImage(data: bytes) {
+            if content == drawnPicture {
+                pictureScrollView?.isHidden = false
+            } else if let bytes = desk.file(content)?.bytes(), let image = NSImage(data: bytes) {
                 let scroll: NSScrollView
                 if let existing = pictureScrollView {
                     scroll = existing
@@ -1308,8 +1313,8 @@ private final class FileBodyView: MacView {
                     scroll.pin(to: drawnContainer)
                     pictureScrollView = scroll
                 }
-                let doc = PictureDocumentView(image: image, label: file.name)
-                scroll.documentView = doc
+                scroll.documentView = PictureDocumentView(image: image, label: file.name)
+                drawnPicture = content
                 scroll.isHidden = false
             } else {
                 showSpinner()
@@ -1321,8 +1326,14 @@ private final class FileBodyView: MacView {
             noteLabel.stringValue = String(localized: "There is no preview of this file (\(FilesPaneView.bytes(file.size))).")
             noteLabel.isHidden = false
         case .not(let problem):
-            let note = FilesProblemNoteView(problem: problem, device: device, folder: false) { [desk, offer = file.again] in
-                desk.press(offer)
+            if let problemNoteView, problemNoteView.problem == problem, problemNoteView.device == device {
+                problemNoteView.isHidden = false
+                return
+            }
+            problemNoteView?.removeFromSuperview()
+            let note = FilesProblemNoteView(problem: problem, device: device, folder: false) { [weak self] in
+                guard let self else { return }
+                desk.press(file.again)
             }
             drawnContainer.addSubview(note, positioned: .below, relativeTo: pickedBar)
             note.pin(to: drawnContainer)
@@ -1335,6 +1346,7 @@ private final class FileBodyView: MacView {
     private func syncPicked() {
         if let lines = file.picked, case .lines = file.shows {
             pickedBar.words = FilesWords.lines(Int(lines.first)...Int(lines.last))
+            pickedBar.clear = { [desk, offer = file.letGo] in desk.press(offer) }
             copyButton.isHidden = !file.copy.shown
             copyButton.isEnabled = file.copy.ready != nil
             copyButton.toolTip = file.copy.why.map(ChatWords.why)
@@ -1543,7 +1555,6 @@ final class FileTextView: NSScrollView {
     let numbered = NumberedLines()
     let words: NSTextView
     var pick: (_ line: Int, _ extending: Bool) -> Void = { _, _ in }
-    var unpick: () -> Void = {}
     /// The line at the top moved, and how far below the top it begins.
     var reached: (_ line: Int, _ below: CGFloat) -> Void = { _, _ in }
 
@@ -1583,11 +1594,6 @@ final class FileTextView: NSScrollView {
         words.textContainerInset = NSSize(width: 0, height: Self.margin)
         words.setAccessibilityIdentifier("file.lines")
         words.pick = { [weak self] line, extending in self?.pick(line, extending) }
-        words.escape = { [weak self] in
-            guard let self, shown?.picked != nil else { return false }
-            unpick()
-            return true
-        }
         drawsBackground = false
         hasVerticalScroller = true
         autohidesScrollers = true
@@ -1723,6 +1729,14 @@ final class FileTextView: NSScrollView {
         guard let rect = numbered.rect(ofLine: line) else { return }
         let top = line == 1 && going.below == 0
             ? 0 : rect.minY + Self.margin - contentView.bounds.height * going.under - going.below
+        // And the page it opens on: the text is only as tall as what is laid
+        // out, which would stop the scroll short.
+        if let container = words.textContainer {
+            numbered.ensureLayout(
+                forBoundingRect: NSRect(
+                    x: 0, y: max(0, top), width: contentView.bounds.width, height: contentView.bounds.height),
+                in: container)
+        }
         words.sizeToFit()
         contentView.scroll(
             to: NSPoint(x: 0, y: max(0, min(top, max(0, words.frame.height - contentView.bounds.height)))))
@@ -1746,7 +1760,6 @@ final class FileTextView: NSScrollView {
 /// picks more.
 private final class FileWords: PreviewlessTextView {
     var pick: (_ line: Int, _ extending: Bool) -> Void = { _, _ in }
-    var escape: () -> Bool = { false }
 
     private var numbered: NumberedLines? { layoutManager as? NumberedLines }
 
@@ -1774,10 +1787,6 @@ private final class FileWords: PreviewlessTextView {
         if line(event) == nil { super.mouseMoved(with: event) } else { NSCursor.arrow.set() }
     }
 
-    override func keyDown(with event: NSEvent) {
-        if event.keyCode == 53, escape() { return }
-        super.keyDown(with: event)
-    }
 }
 
 // MARK: - Prose

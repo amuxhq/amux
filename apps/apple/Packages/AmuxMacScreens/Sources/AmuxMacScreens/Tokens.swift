@@ -96,13 +96,13 @@ enum Elevation {
         }
     }
 
-    /// Applies this elevation shadow to a Core Animation layer.
+    /// Applies this shadow to the layer of a flipped view, falling below it.
     @MainActor
     func apply(to layer: CALayer?) {
         guard let layer else { return }
         layer.shadowColor = NSColor.black.cgColor
         layer.shadowOpacity = opacity
         layer.shadowRadius = radius
-        layer.shadowOffset = CGSize(width: 0, height: -y)
+        layer.shadowOffset = CGSize(width: 0, height: y)
     }
 }

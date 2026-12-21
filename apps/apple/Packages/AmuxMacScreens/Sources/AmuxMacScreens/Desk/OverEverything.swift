@@ -236,17 +236,16 @@ private final class NotMadeBannerView: MacSurfaceView {
         closeButton.hoverFill = nil
         closeButton.pressedFill = nil
         super.init(fill: Palette.nsRaised, border: Palette.nsLine, borderWidth: 1, cornerRadius: Radius.card)
-        Elevation.raised.apply(to: layer)
+        elevation = .raised
 
         let alert = MacIconView(.triangleAlert, size: 14, tint: Palette.nsFailure)
         let words = MacVStackView(spacing: 2, alignment: .leading, arrangedSubviews: [title, why])
         words.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        let row = MacHStackView(
-            spacing: 10, alignment: .top,
-            insets: NSEdgeInsets(top: 11, left: 14, bottom: 11, right: 14),
-            arrangedSubviews: [alert, words, openButton, closeButton])
-        row.setCustomSpacing(8, after: words)
-        addPinnedSubview(row)
+        let actions = MacHStackView(spacing: 6, arrangedSubviews: [openButton, closeButton])
+        addPinnedSubview(
+            MacNoticeRow(
+                mark: alert, words: words, line: title, actions: [actions], spacing: 10,
+                insets: NSEdgeInsets(top: 11, left: 14, bottom: 11, right: 10)))
 
         openButton.onClick = { [weak self] in
             guard let self else { return }

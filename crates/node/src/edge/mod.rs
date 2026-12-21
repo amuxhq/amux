@@ -830,8 +830,9 @@ impl Edge {
     /// at the peer's idle timeout while the phone sleeps, and the phone,
     /// whose timers do not count the time it sleeps, would find it dead only
     /// when it next wrote to it, the link through the relay not even then
-    /// until the relay link came back. A goodbye also tells each peer this
-    /// host dials it as it returns, so the peer does not dial across it.
+    /// until the relay link came back. The goodbye says the host is going to
+    /// sleep, so each peer leaves the dial to it as it wakes rather than
+    /// dial a host that cannot answer, then cross its dial when it does.
     pub async fn suspend(&self) {
         let mut suspended = self.suspended.lock().await;
         if std::mem::replace(&mut *suspended, true) {
@@ -847,7 +848,7 @@ impl Edge {
             .await;
         self.channels
             .link_registry()
-            .send_link_close_to_all(wire::LinkCloseReason::UserShutdown)
+            .send_link_close_to_all(wire::LinkCloseReason::Suspended)
             .await;
         tokio::time::sleep(LINK_CLOSE_FLUSH).await;
         self.reachability.release_links().await;

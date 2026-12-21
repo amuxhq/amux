@@ -151,6 +151,13 @@ enum Pause {
     /// whatever the dial carried, a returning host's catch-up among it.
     /// Its link coming or an attempt's deadline passing ends it.
     Expecting,
+    /// The host said goodbye as it went to sleep, and dials every host it
+    /// trusts as it wakes. Dialled meanwhile, it answers nothing (its
+    /// sockets are closed), and the dial left out when it wakes would
+    /// cross its own and could turn its first flight away. Only its link
+    /// coming, or word that it is back (a peer's arrival notice or list),
+    /// ends it: no deadline does.
+    Asleep,
 }
 
 /// What one attempt dials.
@@ -192,9 +199,9 @@ impl Reach {
     /// this one is, or said goodbye as it stopped. This host does not dial
     /// it meanwhile, so a call waits for that link.
     pub fn expecting(&self, host: HostId) -> bool {
-        self.hosts
-            .get(&host)
-            .is_some_and(|reaching| reaching.pause == Some(Pause::Expecting))
+        self.hosts.get(&host).is_some_and(|reaching| {
+            matches!(reaching.pause, Some(Pause::Expecting | Pause::Asleep))
+        })
     }
 
     /// The attempt out to `host`, if one is.
@@ -522,6 +529,24 @@ impl Daemon {
         }
     }
 
+    /// `host` closed its last link of its own here saying it is going to
+    /// sleep: it is not dialled until it links again or is heard to be
+    /// back (see [`Pause::Asleep`]).
+    pub(crate) fn expect_wake(&mut self, host: HostId, out: &mut Vec<Output>) {
+        let linked = self
+            .routing
+            .links
+            .routes_to(host)
+            .iter()
+            .any(|route| route.is_direct());
+        if !self.wanted(host) || linked {
+            return;
+        }
+        self.abandon(host, out);
+        self.cancel(TimerId::Retry(host), out);
+        self.routing.reach.hosts.entry(host).or_default().pause = Some(Pause::Asleep);
+    }
+
     /// A peer says `host`, which nothing reached, has just arrived there.
     /// The newcomer was handed the peer's list of who was there, this host
     /// among them, and dials each it trusts, so this host waits as long as
@@ -546,7 +571,7 @@ impl Daemon {
     pub(crate) fn listed(&mut self, hosts: &BTreeSet<HostId>, out: &mut Vec<Output>) {
         for host in hosts {
             if let Some(reaching) = self.routing.reach.hosts.get_mut(host)
-                && reaching.pause == Some(Pause::Expecting)
+                && matches!(reaching.pause, Some(Pause::Expecting | Pause::Asleep))
             {
                 reaching.pause = None;
                 self.cancel(TimerId::Retry(*host), out);

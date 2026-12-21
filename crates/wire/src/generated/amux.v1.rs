@@ -465,6 +465,9 @@ pub enum LinkCloseReason {
     /// will, reading Host.version.
     VersionMismatch = 4,
     UserRevoked = 5,
+    /// The far end is about to sleep (an app sent to the background): it
+    /// dials every host it trusts as it wakes, so nothing dials it meanwhile.
+    Suspended = 6,
 }
 impl LinkCloseReason {
     /// String value of the enum field names used in the ProtoBuf definition.
@@ -479,6 +482,7 @@ impl LinkCloseReason {
             Self::ProtocolError => "LINK_CLOSE_REASON_PROTOCOL_ERROR",
             Self::VersionMismatch => "LINK_CLOSE_REASON_VERSION_MISMATCH",
             Self::UserRevoked => "LINK_CLOSE_REASON_USER_REVOKED",
+            Self::Suspended => "LINK_CLOSE_REASON_SUSPENDED",
         }
     }
     /// Creates an enum from field names used in the ProtoBuf definition.
@@ -490,6 +494,7 @@ impl LinkCloseReason {
             "LINK_CLOSE_REASON_PROTOCOL_ERROR" => Some(Self::ProtocolError),
             "LINK_CLOSE_REASON_VERSION_MISMATCH" => Some(Self::VersionMismatch),
             "LINK_CLOSE_REASON_USER_REVOKED" => Some(Self::UserRevoked),
+            "LINK_CLOSE_REASON_SUSPENDED" => Some(Self::Suspended),
             _ => None,
         }
     }

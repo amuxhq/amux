@@ -162,6 +162,9 @@ enum LinkCloseReason {
   // will, reading Host.version.
   LINK_CLOSE_REASON_VERSION_MISMATCH = 4;
   LINK_CLOSE_REASON_USER_REVOKED = 5;
+  // The far end is about to sleep (an app sent to the background): it
+  // dials every host it trusts as it wakes, so nothing dials it meanwhile.
+  LINK_CLOSE_REASON_SUSPENDED = 6;
 }
 
 message Host {

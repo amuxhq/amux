@@ -119,13 +119,13 @@ impl Feed {
             (state.revision(), told.fleet_revision(&chat.profile)),
             || crate::chat_agents(state, fleet),
         );
-        let activity = state.activity();
         let rows = self.rows(chat, told)?;
         let asked = crate::ask_card(state).map(|card| card.item_key);
         let landing = !crate::prompts_underway(state).is_empty();
         let newest = crate::newest_row(&rows, asked.as_deref(), landing);
         // As the composer has it: none while the device is out of reach, as
-        // the last phase heard may be over.
+        // the last phase heard may be over. The activity line reads it too, so
+        // a device out of reach shows neither the live mark nor a line.
         let composer = crate::composer(state);
         let working = composer.activity;
         let live = crate::live_row(working.as_ref(), newest, &agents.live);
@@ -140,7 +140,9 @@ impl Feed {
                 && live.is_none()
                 && matches!(composer.mode, ui_state::Composer::Send),
             live,
-            activity: activity.map(|activity| crate::activity_notice(&activity, &agents.live)),
+            activity: working
+                .as_ref()
+                .map(|activity| crate::activity_notice(activity, &agents.live)),
             go_to: (agents.agents.iter())
                 .map(|opened| AgentGo {
                     agent: opened.agent.clone(),

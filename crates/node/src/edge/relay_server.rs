@@ -188,6 +188,7 @@ impl CloudLinkServer {
             self.inner.identity.host_id,
             Some(quic),
         )?;
+        endpoint.socket.serve_accounts();
         self.inner.relaying.forward_on(endpoint.socket.clone());
         let streams = Streams::default();
         let tasks = vec![

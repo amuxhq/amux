@@ -319,6 +319,120 @@ async fn route_relay_signing_out_closes_the_links_the_relay_carried_until_signin
     net.shutdown().await.unwrap();
 }
 
+/// A phone and a laptop at home, both signed in to one paid account, the
+/// relay far away and the phone finding nothing by discovery. The phone's
+/// app closes, and opens again: its first flight goes out on the LAN and
+/// through the relay at once, and resumes its link on the LAN. The laptop
+/// answers the handshake on the LAN, where the phone sent it, though its
+/// route still went through the relay for the last link: answered there,
+/// the handshake reached the phone after the packets the laptop sent on
+/// the LAN once the link was up there, which the phone dropped, unable yet
+/// to read them, and the catch-up waited out a retransmit. The copy of the
+/// first flight the relay delivers late moves nothing: the reopened link
+/// never touches the relay either way, and stays on the LAN for longer
+/// than a path's probe, a missed one and the one sent again after it.
+async fn a_phone_opened_again_at_home(laptop_sorts_first: bool) {
+    let (laptop, phone) = {
+        let (a, b) = (uuid::Uuid::new_v4(), uuid::Uuid::new_v4());
+        match laptop_sorts_first {
+            true => (a.min(b), a.max(b)),
+            false => (a.max(b), a.min(b)),
+        }
+    };
+    let topology = Topology::new()
+        .relay(&["ada"])
+        .host_decl(HostDecl {
+            account: Some("ada".to_owned()),
+            host_id: Some(laptop),
+            ..lan_host("laptop", "home")
+        })
+        .host_decl(HostDecl {
+            account: Some("ada".to_owned()),
+            host_id: Some(phone),
+            discovery: false,
+            ..lan_host("phone", "home")
+        });
+    let mut net = Net::start(topology).await.unwrap();
+    let relay_one_way = Duration::from_millis(50);
+    net.set_net_faults(
+        "relay",
+        net_harness::Faults {
+            delay: relay_one_way,
+            ..net_harness::Faults::default()
+        },
+    )
+    .unwrap();
+    pair(&net, "phone", "laptop").await;
+    carried_by(&net, "phone", "laptop", PathKind::Lan).await;
+    carried_by(&net, "laptop", "phone", PathKind::Lan).await;
+    net.stop_daemon("phone").await.unwrap();
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    let marks = [
+        ("phone", "laptop", net.link_log("phone").unwrap().len()),
+        ("laptop", "phone", net.link_log("laptop").unwrap().len()),
+    ];
+    net.restart_daemon("phone").await.unwrap();
+    let caught_up = logged(
+        &net,
+        "phone",
+        "laptop",
+        LinkTransition::CaughtUp,
+        marks[0].2,
+    )
+    .await;
+    let ms = caught_up
+        .first_packet_to_catch_up_ms
+        .expect("the catch-up timed");
+    // Well short of a retransmit, which takes the best part of a second.
+    assert!(
+        u128::from(ms) < 4 * relay_one_way.as_millis(),
+        "caught up {ms} ms after the first packet: {caught_up:?}"
+    );
+    carried_by(&net, "phone", "laptop", PathKind::Lan).await;
+    carried_by(&net, "laptop", "phone", PathKind::Lan).await;
+    let probe_missed_and_sent_again = Duration::from_secs(9);
+    let on_the_lan_both_ways = || async {
+        [("phone", "laptop"), ("laptop", "phone")]
+            .into_iter()
+            .all(|(host, peer)| net.carrying_path(host, peer).unwrap() == Some(PathKind::Lan))
+    };
+    net_harness::holds_for(
+        "the link on the LAN both ways",
+        2 * probe_missed_and_sent_again,
+        on_the_lan_both_ways,
+    )
+    .await
+    .unwrap();
+    for (host, peer, mark) in marks {
+        let peer_id = host_id(&net, peer);
+        let relayed: Vec<_> = net
+            .link_log(host)
+            .unwrap()
+            .into_iter()
+            .skip(mark)
+            .filter(|line| line.peer == peer_id && line.path == PathKind::RelayUdp)
+            .collect();
+        assert!(
+            relayed.is_empty(),
+            "{host}'s link to {peer} touched the relay: {relayed:?}"
+        );
+    }
+    net.shutdown().await.unwrap();
+}
+
+/// The laptop's id sorts below the phone's, as the two real ones did.
+#[tokio::test(flavor = "multi_thread")]
+async fn route_lan_a_phone_opened_again_at_home_catches_up_and_stays_on_the_lan() {
+    a_phone_opened_again_at_home(true).await;
+}
+
+/// The phone's id sorts below the laptop's: which of two crossed dials
+/// wins goes the other way.
+#[tokio::test(flavor = "multi_thread")]
+async fn route_lan_a_phone_sorting_first_opened_again_at_home_stays_on_the_lan() {
+    a_phone_opened_again_at_home(false).await;
+}
+
 /// Signing out takes away only what the relay does for a machine: two
 /// paid hosts on one network link directly, and once the laptop signs out
 /// their link stays up on the LAN, the desk stays online at the laptop, and
@@ -1279,9 +1393,13 @@ async fn a_killed_laptop_that_resumes_is_not_dialled_back() {
     )
     .unwrap();
     net.kill_daemon("laptop").await.unwrap();
-    // The killed process's connections close as their tasks wind down,
-    // after the kill returns.
-    tokio::time::sleep(Duration::from_secs(1)).await;
+    // The killed host shares this test's process, so its connections close
+    // after the kill returns, and each then answers whatever still reaches
+    // it with its close again, for three QUIC probe timeouts: over two
+    // seconds at this round trip. A killed process would say nothing, and
+    // the desk rightly dials a host that closed its link, so the network
+    // comes back only once they are past that.
+    tokio::time::sleep(Duration::from_secs(4)).await;
     net.set_net_faults("laptop", slow).unwrap();
     let desk_mark = net.link_log("desk").unwrap().len();
     let mark = net.link_log("laptop").unwrap().len();
@@ -1291,12 +1409,12 @@ async fn a_killed_laptop_that_resumes_is_not_dialled_back() {
     // A dial the desk made as the laptop's link reached it would be up by
     // now, a round trip after that.
     tokio::time::sleep(Duration::from_millis(4 * round_trip as u64)).await;
-    let ups: Vec<_> = net.link_log("desk").unwrap()[desk_mark..]
+    let log = net.link_log("desk").unwrap()[desk_mark..].to_vec();
+    let ups = log
         .iter()
         .filter(|line| line.peer == laptop && line.event == LinkTransition::Up)
-        .copied()
-        .collect();
-    assert_eq!(ups.len(), 1, "the desk's links up to the laptop: {ups:?}");
+        .count();
+    assert_eq!(ups, 1, "the desk's links up to the laptop: {log:#?}");
     let caught_up = logged(&net, "laptop", "desk", LinkTransition::CaughtUp, mark).await;
     assert_eq!(
         caught_up.early_data,
@@ -1389,20 +1507,27 @@ async fn relaunch_after_a_kill_links_every_time() {
         tokio::time::sleep(Duration::from_secs(3)).await;
     }
     carried_by(&net, "laptop", "desk", PathKind::Punched).await;
-    // The desk holds each killed process's link until it times out, and
-    // the one path to the laptop carries them all: the dead links going
-    // down, here the first after the punch, leave the live one punched.
+    // The desk holds a killed process's link until the next launch's
+    // replaces it or it times out, and the one path to the laptop carries
+    // them all: the dead links going down leave the live one punched. One
+    // goes here after the punch, unless every one has gone by now.
     let laptop = host_id(&net, "laptop");
-    until("a dead process's link to time out at the desk", || async {
-        let last = net
+    until("a dead process's link to go down at the desk", || async {
+        let log: Vec<_> = net
             .link_log("desk")
             .unwrap()
             .into_iter()
-            .rev()
-            .find(|line| line.peer == laptop && line.event != LinkTransition::CaughtUp);
+            .filter(|line| line.peer == laptop)
+            .collect();
+        let count = |event| log.iter().filter(|line| line.event == event).count();
+        let held = count(LinkTransition::Up) - count(LinkTransition::Down);
+        let last = log
+            .iter()
+            .rfind(|line| line.event != LinkTransition::CaughtUp);
         match last {
+            _ if held == 1 => Ok(()),
             Some(line) if line.event == LinkTransition::Down => Ok(()),
-            other => Err(format!("{other:?}")),
+            other => Err(format!("{held} links held, last {other:?}")),
         }
     })
     .await

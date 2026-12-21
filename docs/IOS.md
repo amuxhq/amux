@@ -637,8 +637,9 @@ is put away and the system is about to suspend it (and when a push that woke it
 in the background is done, if nobody has brought the app to the front while it
 waited), and Woken when a push wakes it in the background. `PhoneHost` hands
 them over one at a time, in the order it decided them, so coming to the front
-just after a suspend dials everything again rather than being overtaken by it. Suspending says goodbye on every link,
-closes them and the relay link, stops dialling and takes no connection
+just after a suspend dials everything again rather than being overtaken by it. Suspending closes every link saying the phone
+is going to sleep (`LINK_CLOSE_REASON_SUSPENDED`), so no peer dials it until it
+links again or is heard to be back, then closes the relay link, stops dialling and takes no connection
 until it runs again, so a host that redials the phone at once on a path of
 its own is refused rather than given a link the phone sleeps holding; then
 it makes every profile's store whole on the drive before it returns, under

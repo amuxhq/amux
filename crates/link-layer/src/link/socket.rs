@@ -28,9 +28,11 @@ use quinn::udp::{RecvMeta, Transmit};
 use quinn::{AsyncUdpSocket, UdpPoller};
 pub use socket_core::{
     Account, FORWARD_HEADER, HostKey, MAX_DATAGRAM, Malformed, PacketKind, encode_delivered,
-    encode_forwarded, encode_probe, encode_probe_answer, parse,
+    encode_forwarded, encode_probe, encode_probe_answer, encode_sent, parse,
 };
-use socket_core::{Again, Arrival, Heard, NoPath, Peer, Peers, Transmit as Sends, Wire, WireTo};
+use socket_core::{
+    Again, Arrival, Header, Heard, NoPath, Peer, Peers, Transmit as Sends, Wire, WireTo,
+};
 use tokio::sync::mpsc;
 use tokio::time::Instant;
 
@@ -60,13 +62,6 @@ pub trait Datagrams: Send + Sync + 'static {
     fn rebind(&self) -> io::Result<bool> {
         Ok(false)
     }
-}
-
-/// Whether a QUIC packet is an Initial: one of the first a handshake
-/// sends, either way.
-fn handshake(packet: &[u8]) -> bool {
-    // A long header with the fixed bit set and the Initial type (QUIC v1).
-    packet.first().is_some_and(|first| first & 0xf0 == 0xc0)
 }
 
 /// How many packets that arrived on byte-stream paths may wait for quinn,
@@ -464,7 +459,7 @@ impl LinkSocket {
 
     /// Sends a first flight again on the path that now carries it.
     fn send_again(&self, again: Again) {
-        let wire = self.lock().peers.wire(again.peer, again.path);
+        let wire = self.lock().peers.quic_wire(again.peer, again.path);
         for packet in &again.sent {
             if let Err(error) = wire
                 .map_err(no_path)
@@ -493,6 +488,12 @@ impl LinkSocket {
     /// relay or through a paired daemon.
     pub fn forwarded_kind(&self, link: LinkId) -> Option<PathKind> {
         self.lock().peers.forwarded_kind(link)
+    }
+
+    /// Makes this a relay's socket; see
+    /// [`socket_core::Peers::serve_accounts`].
+    pub fn serve_accounts(&self) {
+        self.lock().peers.serve_accounts();
     }
 
     /// Makes this the socket of a forwarder: a packet sent to it to
@@ -600,12 +601,16 @@ impl LinkSocket {
     /// the forwarding header when it goes to a forwarder.
     fn put(&self, wire: Wire, packet: &[u8]) -> io::Result<()> {
         let behind;
-        let datagram = match wire.behind {
-            Some(host) => {
+        let datagram = match (wire.behind, wire.signed) {
+            (Some(host), _) => {
                 behind = encode_forwarded(host, packet);
                 &behind[..]
             }
-            None => packet,
+            (None, true) => {
+                behind = encode_sent(self.own, packet);
+                &behind[..]
+            }
+            (None, false) => packet,
         };
         match wire.to {
             WireTo::Udp(addr) => self.substrate().send_to(datagram, addr),
@@ -651,17 +656,41 @@ impl LinkSocket {
     /// in `datagram` are returned.
     fn arrive(&self, arrival: Arrival, datagram: &[u8]) -> Option<(SocketAddr, usize)> {
         match parse(datagram).ok()? {
-            PacketKind::Quic(_) => {
+            PacketKind::Quic(packet) => {
                 let now = self.now_ms();
                 let heard = {
                     let mut state = self.lock();
-                    let heard = state.peers.arrived_quic(arrival, now);
+                    let heard = state.peers.arrived_quic(arrival, Header::of(packet), now);
                     if let Some(event) = heard.event {
                         state.tell(event);
                     }
                     heard
                 };
                 Some((self.heard(heard), 0))
+            }
+            PacketKind::Sent { host, payload } => {
+                let PacketKind::Quic(packet) = parse(payload).ok()? else {
+                    return None;
+                };
+                let now = self.now_ms();
+                let heard = {
+                    let mut state = self.lock();
+                    let heard = match arrival {
+                        Arrival::Udp(addr) => {
+                            state
+                                .peers
+                                .arrived_sent(addr, host, Header::of(packet), now)
+                        }
+                        Arrival::Framed(_) => {
+                            state.peers.arrived_quic(arrival, Header::of(packet), now)
+                        }
+                    };
+                    if let Some(event) = heard.event {
+                        state.tell(event);
+                    }
+                    heard
+                };
+                Some((self.heard(heard), FORWARD_HEADER))
             }
             PacketKind::Probe { from, nonce } => {
                 self.lock().peers.probed_from(from, arrival);
@@ -693,7 +722,7 @@ impl LinkSocket {
                         let heard =
                             state
                                 .peers
-                                .arrived_delivered(arrival, host, handshake(payload), now);
+                                .arrived_delivered(arrival, host, Header::of(payload), now);
                         if let Some(event) = heard.event {
                             state.tell(event);
                         }
@@ -712,7 +741,9 @@ impl LinkSocket {
                     self.answered(ProbeAnswered { from, nonce });
                     None
                 }
-                PacketKind::Forwarded { .. } | PacketKind::Delivered { .. } => None,
+                PacketKind::Forwarded { .. }
+                | PacketKind::Delivered { .. }
+                | PacketKind::Sent { .. } => None,
             },
         }
     }
@@ -1413,8 +1444,17 @@ mod tests {
             })
         );
 
+        let sent = encode_sent(host, QUIC);
+        assert_eq!(
+            parse(&sent),
+            Ok(PacketKind::Sent {
+                host,
+                payload: QUIC
+            })
+        );
+
         assert_eq!(parse(&[]), Err(Malformed::Empty));
-        assert_eq!(parse(&[0x04, 0]), Err(Malformed::UnknownKind(0x04)));
+        assert_eq!(parse(&[0x05, 0]), Err(Malformed::UnknownKind(0x05)));
         // A header with nothing behind it, and probes of the wrong length.
         assert_eq!(parse(&forwarded[..FORWARD_HEADER]), Err(Malformed::Length));
         assert_eq!(
@@ -1510,12 +1550,87 @@ mod tests {
         assert!(socket.name(dial, peer), "and its handshake names it");
     }
 
+    /// A host's packets name it, so they reach its stand-in from any of
+    /// its addresses, however it was last heard: its path machine can move
+    /// the link to a new one, and a connection it begins from somewhere new
+    /// is heard where quinn knows it. A packet naming no one from the same
+    /// address is a stranger's.
+    #[test]
+    fn socket_hears_a_host_naming_itself_from_any_address() {
+        let (fake, socket, _own) = fake_socket();
+        let peer = HostId::new_v4();
+        let (first, second): (SocketAddr, SocketAddr) = (
+            "127.0.0.1:7000".parse().unwrap(),
+            "192.168.1.9:7000".parse().unwrap(),
+        );
+        socket.set_carrying(peer, Path::Direct(first));
+        let stand_in = socket.stand_in(peer);
+
+        fake.push(second, &encode_sent(peer, QUIC));
+        assert_eq!(receive(&socket), Some((stand_in, QUIC.to_vec())));
+        // What it sends from there naming no one, as a packet for this
+        // host to forward does, is its too.
+        fake.push(second, QUIC);
+        assert_eq!(receive(&socket).map(|(at, _)| at), Some(stand_in));
+
+        // Never heard of before, a host is known from its first packet.
+        let stranger = HostId::new_v4();
+        let third: SocketAddr = "192.168.1.10:7000".parse().unwrap();
+        fake.push(third, &encode_sent(stranger, QUIC));
+        assert_eq!(
+            receive(&socket).map(|(at, _)| at),
+            Some(socket.stand_in(stranger))
+        );
+    }
+
+    /// The relay reads only raw QUIC from a host: what goes to it goes raw
+    /// even once its stand-in is named for its host.
+    #[test]
+    fn socket_sends_the_relay_raw_quic() {
+        let (fake, socket, _own) = fake_socket();
+        let relay_addr: SocketAddr = "198.51.100.1:443".parse().unwrap();
+        let via = socket.stand_in_at(relay_addr);
+        socket.add_forwarding(LinkId(5), via, PathKind::RelayUdp);
+        let relay = HostId::new_v4();
+        assert!(socket.name(via, relay));
+        socket.try_send(&transmit(via, QUIC)).unwrap();
+        assert_eq!(fake.take_sent(), vec![(relay_addr, QUIC.to_vec())]);
+
+        // A redial once its link went finds the relay named at its address.
+        socket.remove_forwarding(LinkId(5));
+        let again = socket.stand_in_at(relay_addr);
+        assert_eq!(socket.peer_of(again), Some(relay));
+        socket.try_send(&transmit(again, QUIC)).unwrap();
+        assert_eq!(fake.take_sent(), vec![(relay_addr, QUIC.to_vec())]);
+    }
+
+    /// A relay names its peers by account as well, so a packet naming its
+    /// sender is heard there as any packet from its address.
+    #[test]
+    fn socket_of_a_relay_hears_a_named_packet_by_its_address() {
+        let (fake, socket, _own) = fake_socket();
+        socket.serve_accounts();
+        let peer = HostId::new_v4();
+        let from: SocketAddr = "192.168.1.9:7000".parse().unwrap();
+        socket.set_carrying(peer, Path::Direct(from));
+        fake.push(from, &encode_sent(HostId::new_v4(), QUIC));
+        assert_eq!(
+            receive(&socket).map(|(at, _)| at),
+            Some(socket.stand_in(peer)),
+            "the address names the sender"
+        );
+        socket
+            .try_send(&transmit(socket.stand_in(peer), QUIC))
+            .unwrap();
+        assert_eq!(fake.take_sent(), vec![(from, QUIC.to_vec())], "sent raw");
+    }
+
     /// A first flight's route collapses to the path the peer answers on,
     /// even one the flight did not name: a host known at another address,
     /// or a flight that found no candidate at all.
     #[test]
     fn socket_carries_a_first_flight_where_the_peer_answers() {
-        let (fake, socket, _own) = fake_socket();
+        let (fake, socket, own) = fake_socket();
         let peer = HostId::new_v4();
         let (named, elsewhere): (SocketAddr, SocketAddr) = (
             "192.168.1.9:7000".parse().unwrap(),
@@ -1537,7 +1652,7 @@ mod tests {
         socket
             .try_send(&transmit(socket.stand_in(peer), QUIC))
             .unwrap();
-        assert_eq!(fake.take_sent(), vec![(elsewhere, QUIC.to_vec())]);
+        assert_eq!(fake.take_sent(), vec![(elsewhere, encode_sent(own, QUIC))]);
     }
 
     /// The path a first flight settles on is only the first to answer:
@@ -1545,7 +1660,7 @@ mod tests {
     /// on every candidate again rather than only where it was turned away.
     #[test]
     fn socket_trusts_a_first_flights_path_only_once_a_link_comes_up_on_it() {
-        let (fake, socket, _own) = fake_socket();
+        let (fake, socket, own) = fake_socket();
         let peer = HostId::new_v4();
         let (refusing, real): (SocketAddr, SocketAddr) = (
             "192.168.1.9:7000".parse().unwrap(),
@@ -1564,7 +1679,7 @@ mod tests {
         fake.take_sent();
         socket.dial_on_all(peer, vec![Path::Direct(real)], false);
         socket.try_send(&transmit(stand_in, QUIC)).unwrap();
-        assert_eq!(fake.take_sent(), vec![(real, QUIC.to_vec())]);
+        assert_eq!(fake.take_sent(), vec![(real, encode_sent(own, QUIC))]);
 
         fake.push(real, QUIC);
         receive(&socket);
@@ -1608,7 +1723,7 @@ mod tests {
 
     #[test]
     fn socket_stand_ins_map_both_ways() {
-        let (fake, socket, _own) = fake_socket();
+        let (fake, socket, own) = fake_socket();
         let (a, b) = (HostId::new_v4(), HostId::new_v4());
         let stand_in_a = socket.stand_in(a);
         assert_eq!(socket.stand_in(a), stand_in_a, "a stand-in is stable");
@@ -1619,7 +1734,7 @@ mod tests {
         let lan: SocketAddr = "192.0.2.10:5000".parse().unwrap();
         socket.set_carrying(a, Path::Direct(lan));
         socket.try_send(&transmit(stand_in_a, QUIC)).unwrap();
-        assert_eq!(fake.take_sent(), vec![(lan, QUIC.to_vec())]);
+        assert_eq!(fake.take_sent(), vec![(lan, encode_sent(own, QUIC))]);
 
         // Inward: a's packet from that path comes back from the stand-in.
         fake.push(lan, QUIC);
@@ -1770,7 +1885,7 @@ mod tests {
     /// named afresh where it is heard, as before.
     #[test]
     fn socket_keeps_a_dialled_hosts_stand_in_when_its_crossing_link_is_named() {
-        let (fake, socket, _own) = fake_socket();
+        let (fake, socket, own) = fake_socket();
         let desk = HostId::new_v4();
         let at: SocketAddr = "192.168.1.9:7000".parse().unwrap();
         fake.push(at, QUIC);
@@ -1786,7 +1901,7 @@ mod tests {
         socket.try_send(&transmit(crossing, QUIC)).unwrap();
         assert_eq!(
             fake.take_sent(),
-            vec![(at, QUIC.to_vec())],
+            vec![(at, encode_sent(own, QUIC))],
             "the crossing link still reaches it"
         );
 
@@ -1970,7 +2085,7 @@ mod tests {
 
     #[test]
     fn socket_names_a_host_afresh_at_a_new_address() {
-        let (fake, socket, _own) = fake_socket();
+        let (fake, socket, own) = fake_socket();
         let (old, new): (SocketAddr, SocketAddr) = (
             "192.0.2.50:5000".parse().unwrap(),
             "203.0.113.7:6100".parse().unwrap(),
@@ -1991,7 +2106,7 @@ mod tests {
         }
         assert_eq!(
             fake.take_sent(),
-            vec![(new, QUIC.to_vec()), (new, QUIC.to_vec())]
+            vec![(new, encode_sent(own, QUIC)), (new, encode_sent(own, QUIC))]
         );
         fake.push(new, QUIC);
         assert_eq!(receive(&socket).unwrap().0, moved);
@@ -2017,7 +2132,7 @@ mod tests {
     /// from it elsewhere names it there; its next link takes that back.
     #[test]
     fn socket_releases_a_host_whose_last_link_went() {
-        let (fake, socket, _own) = fake_socket();
+        let (fake, socket, own) = fake_socket();
         let (old, new): (SocketAddr, SocketAddr) = (
             "192.0.2.50:5000".parse().unwrap(),
             "192.0.2.51:5000".parse().unwrap(),
@@ -2029,7 +2144,7 @@ mod tests {
         socket.release(desk);
         assert_eq!(socket.trusted_route(desk), None, "no dial trusts it");
         socket.try_send(&transmit(dialled, QUIC)).unwrap();
-        assert_eq!(fake.take_sent(), vec![(old, QUIC.to_vec())]);
+        assert_eq!(fake.take_sent(), vec![(old, encode_sent(own, QUIC))]);
         socket.reclaim(desk);
         assert_eq!(socket.trusted_route(desk), Some(Path::Direct(old)));
 
@@ -2040,6 +2155,96 @@ mod tests {
         let (moved, _) = receive(&socket).unwrap();
         assert!(socket.name(moved, desk), "named afresh where it came from");
         assert_eq!(socket.trusted_route(desk), Some(Path::Direct(new)));
+    }
+
+    /// A QUIC v1 Initial from the side whose connection id is `scid`.
+    fn initial(scid: u8) -> Vec<u8> {
+        vec![0xc3, 0, 0, 0, 1, 1, 0xaa, 1, scid, 0]
+    }
+
+    /// A phone opened again sends its first flight on the LAN and through
+    /// the relay at once, while this host still carries it through the
+    /// relay for its last link. The LAN copy, first to arrive, is answered
+    /// on the LAN; the relay copy behind it moves nothing, and the
+    /// handshake is answered on both paths its copies came on, the
+    /// connection's own packets on the LAN alone. The next connection it
+    /// begins is a connection beginning again.
+    #[test]
+    fn socket_answers_a_connection_where_it_began_and_its_late_copies_move_nothing() {
+        let (fake, socket, own) = fake_socket();
+        let relay: SocketAddr = "198.51.100.1:443".parse().unwrap();
+        socket.add_forwarding(LinkId(5), socket.stand_in_at(relay), PathKind::RelayUdp);
+        let phone = HostId::new_v4();
+        let lan: SocketAddr = "192.168.1.9:7000".parse().unwrap();
+        socket.set_carrying(phone, Path::Forwarded(LinkId(5)));
+        let stand_in = socket.stand_in(phone);
+        let mut events = socket.path_events();
+        while events.try_recv().is_ok() {}
+
+        fake.push(lan, &encode_sent(phone, &initial(1)));
+        assert_eq!(receive(&socket).map(|(at, _)| at), Some(stand_in));
+        assert_eq!(socket.carrying(phone), Some(Path::Direct(lan)));
+        assert!(matches!(
+            events.try_recv(),
+            Ok(PathEvent::Moved { path: Path::Direct(at), .. }) if at == lan
+        ));
+
+        fake.push(relay, &encode_delivered(phone, &initial(1)));
+        assert_eq!(receive(&socket).map(|(at, _)| at), Some(stand_in));
+        assert_eq!(
+            socket.carrying(phone),
+            Some(Path::Direct(lan)),
+            "a late copy"
+        );
+        assert!(
+            !std::iter::from_fn(|| events.try_recv().ok())
+                .any(|event| matches!(event, PathEvent::Moved { .. })),
+            "nothing told of a move"
+        );
+
+        let handshake = [0xe0, 0, 0, 0, 1];
+        socket.try_send(&transmit(stand_in, &handshake)).unwrap();
+        assert_eq!(
+            fake.take_sent(),
+            vec![
+                (lan, encode_sent(own, &handshake)),
+                (relay, encode_forwarded(phone, &handshake)),
+            ]
+        );
+        socket.try_send(&transmit(stand_in, QUIC)).unwrap();
+        assert_eq!(fake.take_sent(), vec![(lan, encode_sent(own, QUIC))]);
+
+        socket.set_carrying(phone, Path::Forwarded(LinkId(5)));
+        fake.push(lan, &encode_sent(phone, &initial(2)));
+        receive(&socket);
+        assert_eq!(socket.carrying(phone), Some(Path::Direct(lan)), "a new one");
+    }
+
+    /// A host heard at an address it never had has moved there: its packets
+    /// follow, and the path machine hears of it. One heard at another of
+    /// the addresses it is known by has only chosen a path of its own.
+    #[test]
+    fn socket_follows_a_host_to_a_new_address_and_not_between_its_known_ones() {
+        let (fake, socket, _) = fake_socket();
+        let phone = HostId::new_v4();
+        let [first, second]: [SocketAddr; 2] =
+            ["203.0.113.9:7000", "203.0.113.9:7001"].map(|addr| addr.parse().unwrap());
+        socket.set_carrying(phone, Path::Direct(first));
+        let mut events = socket.path_events();
+        let mut moved = || {
+            std::iter::from_fn(|| events.try_recv().ok())
+                .any(|event| matches!(event, PathEvent::Moved { .. }))
+        };
+
+        fake.push(second, &encode_sent(phone, QUIC));
+        receive(&socket);
+        assert_eq!(socket.carrying(phone), Some(Path::Direct(second)));
+        assert!(moved(), "the path machine hears where the host went");
+
+        fake.push(first, &encode_sent(phone, QUIC));
+        receive(&socket);
+        assert_eq!(socket.carrying(phone), Some(Path::Direct(second)));
+        assert!(!moved());
     }
 
     /// A link to the relay over TCP whose stream ends before QUIC closes
@@ -2171,10 +2376,10 @@ mod tests {
     /// over UDP.
     #[test]
     fn socket_names_a_host_back_over_udp_once_its_byte_stream_goes() {
-        let (fake, socket, _own) = fake_socket();
+        let (fake, socket, own) = fake_socket();
         let stream = Arc::new(Recorded::default());
         let path = socket.add_framed(stream.clone());
-        socket.deliver_framed(path, QUIC.to_vec());
+        socket.deliver_framed(path, encode_sent(own, QUIC));
         let (on_stream, _) = receive(&socket).unwrap();
         let host = HostId::new_v4();
         assert!(socket.name(on_stream, host));
@@ -2189,7 +2394,7 @@ mod tests {
         assert_eq!(socket.stand_in(host), over_udp);
         assert_eq!(socket.address_of(over_udp), Some(back));
         socket.try_send(&transmit(on_stream, QUIC)).unwrap();
-        assert_eq!(fake.take_sent(), vec![(back, QUIC.to_vec())]);
+        assert_eq!(fake.take_sent(), vec![(back, encode_sent(own, QUIC))]);
         fake.push(back, QUIC);
         assert_eq!(receive(&socket).unwrap().0, over_udp);
     }
@@ -2295,7 +2500,7 @@ mod tests {
 
     #[test]
     fn socket_sends_on_all_until_one_carries() {
-        let (fake, socket, _own) = fake_socket();
+        let (fake, socket, own) = fake_socket();
         let peer = HostId::new_v4();
         let lan: SocketAddr = "192.0.2.10:5000".parse().unwrap();
         let public: SocketAddr = "203.0.113.5:5000".parse().unwrap();
@@ -2321,8 +2526,8 @@ mod tests {
         assert_eq!(
             fake.take_sent(),
             vec![
-                (lan, QUIC.to_vec()),
-                (public, QUIC.to_vec()),
+                (lan, encode_sent(own, QUIC)),
+                (public, encode_sent(own, QUIC)),
                 (relay, encode_forwarded(peer, QUIC)),
             ]
         );
@@ -2342,16 +2547,16 @@ mod tests {
         fake.push(public, QUIC);
         assert_eq!(receive(&socket).unwrap().0, stand_in);
         socket.try_send(&transmit(stand_in, QUIC)).unwrap();
-        assert_eq!(fake.take_sent(), vec![(public, QUIC.to_vec())]);
+        assert_eq!(fake.take_sent(), vec![(public, encode_sent(own, QUIC))]);
         fake.push(lan, QUIC);
         assert_eq!(receive(&socket).unwrap().0, stand_in);
         socket.try_send(&transmit(stand_in, QUIC)).unwrap();
-        assert_eq!(fake.take_sent(), vec![(public, QUIC.to_vec())]);
+        assert_eq!(fake.take_sent(), vec![(public, encode_sent(own, QUIC))]);
 
         // A path chosen by hand carries it the same way.
         socket.set_carrying(peer, Path::Direct(lan));
         socket.try_send(&transmit(stand_in, QUIC)).unwrap();
-        assert_eq!(fake.take_sent(), vec![(lan, QUIC.to_vec())]);
+        assert_eq!(fake.take_sent(), vec![(lan, encode_sent(own, QUIC))]);
     }
 
     /// A relay dial moves the forwarding link from the attempt that said
@@ -2392,7 +2597,7 @@ mod tests {
     /// retransmit.
     #[test]
     fn socket_sends_a_first_flight_again_where_an_arrival_moves_it() {
-        let (fake, socket, _own) = fake_socket();
+        let (fake, socket, own) = fake_socket();
         let peer = HostId::new_v4();
         let (relay, punched): (SocketAddr, SocketAddr) = (
             "[2001:db8::1]:9001".parse().unwrap(),
@@ -2413,23 +2618,29 @@ mod tests {
             fake.take_sent(),
             vec![(punched, encode_probe_answer(socket.own, 1).to_vec())]
         );
-        fake.push(punched, QUIC);
+        fake.push(punched, &encode_sent(peer, QUIC));
         assert_eq!(receive(&socket).unwrap().0, stand_in);
-        assert_eq!(fake.take_sent(), vec![(punched, b"\x40first".to_vec())]);
+        assert_eq!(
+            fake.take_sent(),
+            vec![(punched, encode_sent(own, b"\x40first"))]
+        );
         socket.try_send(&transmit(stand_in, QUIC)).unwrap();
-        assert_eq!(fake.take_sent(), vec![(punched, QUIC.to_vec())]);
+        assert_eq!(fake.take_sent(), vec![(punched, encode_sent(own, QUIC))]);
     }
 
     /// An arrival on a path the flight already took sends nothing twice.
     #[test]
     fn socket_sends_no_first_flight_again_where_it_already_went() {
-        let (fake, socket, _own) = fake_socket();
+        let (fake, socket, own) = fake_socket();
         let peer = HostId::new_v4();
         let lan: SocketAddr = "192.0.2.10:5000".parse().unwrap();
         let stand_in = socket.stand_in(peer);
         socket.send_on_all(peer, vec![Path::Direct(lan)], true);
         socket.try_send(&transmit(stand_in, b"\x40first")).unwrap();
-        assert_eq!(fake.take_sent(), vec![(lan, b"\x40first".to_vec())]);
+        assert_eq!(
+            fake.take_sent(),
+            vec![(lan, encode_sent(own, b"\x40first"))]
+        );
         fake.push(lan, QUIC);
         assert_eq!(receive(&socket).unwrap().0, stand_in);
         assert_eq!(fake.take_sent(), Vec::new());
@@ -2437,7 +2648,7 @@ mod tests {
 
     #[test]
     fn socket_sends_a_first_flight_through_a_relay_that_joins_late() {
-        let (fake, socket, _own) = fake_socket();
+        let (fake, socket, own) = fake_socket();
         let peer = HostId::new_v4();
         let lan: SocketAddr = "192.0.2.10:5000".parse().unwrap();
         let relay: SocketAddr = "198.51.100.1:443".parse().unwrap();
@@ -2462,7 +2673,10 @@ mod tests {
         socket.try_send(&transmit(stand_in, QUIC)).unwrap();
         assert_eq!(
             fake.take_sent(),
-            vec![(lan, QUIC.to_vec()), (relay, encode_forwarded(peer, QUIC))]
+            vec![
+                (lan, encode_sent(own, QUIC)),
+                (relay, encode_forwarded(peer, QUIC))
+            ]
         );
 
         // Admitted, the relay's link is named afresh; the route follows.
@@ -2471,7 +2685,10 @@ mod tests {
         socket.try_send(&transmit(stand_in, QUIC)).unwrap();
         assert_eq!(
             fake.take_sent(),
-            vec![(lan, QUIC.to_vec()), (relay, encode_forwarded(peer, QUIC))]
+            vec![
+                (lan, encode_sent(own, QUIC)),
+                (relay, encode_forwarded(peer, QUIC))
+            ]
         );
 
         // The host answers through the relay first: the relay carries it.
@@ -2718,11 +2935,18 @@ mod tests {
         // The dead address got the same first flight.
         let mut buf = [0; 2048];
         let (len, _) = dead.recv_from(&mut buf).await.unwrap();
-        assert!(matches!(parse(&buf[..len]), Ok(PacketKind::Quic(_))));
+        assert!(matches!(
+            parse(&buf[..len]),
+            Ok(PacketKind::Sent { host, .. }) if host == client_identity.host_id
+        ));
 
-        // The server heard an unnamed dialler; the handshake names it.
+        // The dialler's packets named it: the server heard it at its
+        // stand-in from the first.
         let dialler = server.remote_address();
-        assert_eq!(server_socket.peer_of(dialler), None);
+        assert_eq!(
+            server_socket.peer_of(dialler),
+            Some(client_identity.host_id)
+        );
         assert!(server_socket.name(dialler, client_identity.host_id));
         assert_eq!(server_socket.stand_in(client_identity.host_id), dialler);
         assert_eq!(client.remote_address(), stand_in);
@@ -2906,10 +3130,9 @@ mod tests {
         assert!(refused.elapsed() >= IDLE);
     }
 
-    /// The dialler's network changes under a link it holds: quinn moves
-    /// the accepting side's connection to the stand-in the dialler's new
-    /// address maps to, packets go on both ways, and naming the dialler
-    /// there carries it at the new address under either stand-in.
+    /// The dialler's network changes under a link it holds: its packets
+    /// from the new address still name it, so the accepting side's socket
+    /// carries it there, and quinn sees nothing change.
     #[tokio::test]
     async fn socket_accepting_side_keeps_a_peer_that_rebinds() {
         let link = loopback(crate::identity::quic_transport_config(Default::default())).await;
@@ -2925,15 +3148,12 @@ mod tests {
             .rebind_abstract(link.client_socket.clone())
             .unwrap();
         assert_eq!(round_trip(&link, b"after").await, b"after");
-        let moved = link.server.remote_address();
-        assert_ne!(moved, first, "quinn moved the connection");
-        assert_eq!(link.server_socket.address_of(moved), Some(new_addr));
-
-        assert!(link.server_socket.name(moved, dialler));
-        assert_eq!(link.server_socket.stand_in(dialler), moved);
+        assert_eq!(
+            link.server.remote_address(),
+            first,
+            "the dialler's packets name it: quinn hears it where it did"
+        );
         assert_eq!(link.server_socket.address_of(first), Some(new_addr));
-        assert_eq!(round_trip(&link, b"named again").await, b"named again");
-        assert_eq!(link.server.remote_address(), moved);
         assert_eq!(link.server.close_reason(), None);
     }
 

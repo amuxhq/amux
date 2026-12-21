@@ -29,7 +29,7 @@ public final class OverviewCardView: AmuxView, UIScrollViewDelegate, UIContextMe
     private let cardSurface = UIView()
     private let scrollView = UIScrollView()
     private let rowsStack = VStackView(spacing: 0)
-    private let fadeMaskLayer = CAGradientLayer()
+    private let fade = FadeOutView()
     private var scrollHeightConstraint: NSLayoutConstraint!
     private var lastContentWidth: CGFloat = 0
     private var ageLabels: [JobAgeLabel] = []
@@ -86,7 +86,8 @@ public final class OverviewCardView: AmuxView, UIScrollViewDelegate, UIContextMe
         scrollView.showsHorizontalScrollIndicator = false
         scrollView.alwaysBounceVertical = false
         scrollView.delegate = self
-        cardSurface.addPinnedSubview(scrollView)
+        cardSurface.addPinnedSubview(fade)
+        fade.addPinnedSubview(scrollView)
 
         scrollHeightConstraint = scrollView.heightAnchor.constraint(equalToConstant: 44)
         scrollHeightConstraint.priority = .defaultHigh
@@ -103,10 +104,6 @@ public final class OverviewCardView: AmuxView, UIScrollViewDelegate, UIContextMe
             rowsStack.trailingAnchor.constraint(equalTo: scrollView.contentLayoutGuide.trailingAnchor),
             rowsStack.widthAnchor.constraint(equalTo: scrollView.frameLayoutGuide.widthAnchor),
         ])
-
-        fadeMaskLayer.startPoint = CGPoint(x: 0.5, y: 0)
-        fadeMaskLayer.endPoint = CGPoint(x: 0.5, y: 1)
-        scrollView.layer.mask = fadeMaskLayer
 
         updateSurfaceColors()
         rebuild()
@@ -150,7 +147,6 @@ public final class OverviewCardView: AmuxView, UIScrollViewDelegate, UIContextMe
             lastContentWidth = width
             updateHeight(forWidth: width)
         }
-        updateFadeMask()
     }
 
     public override func systemLayoutSizeFitting(
@@ -192,28 +188,8 @@ public final class OverviewCardView: AmuxView, UIScrollViewDelegate, UIContextMe
         let hasMore = scrollView.contentOffset.y + scrollView.bounds.height < scrollView.contentSize.height - 6
         if hasMore != more {
             more = hasMore
-            updateFadeMask()
+            fade.fades = hasMore
         }
-    }
-
-    private func updateFadeMask() {
-        let h = scrollView.bounds.height
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        fadeMaskLayer.frame = scrollView.bounds
-        if more, h > 56 {
-            let stop = NSNumber(value: Double((h - 56) / h))
-            fadeMaskLayer.colors = [
-                UIColor.black.cgColor,
-                UIColor.black.cgColor,
-                UIColor.clear.cgColor,
-            ]
-            fadeMaskLayer.locations = [0, stop, 1]
-        } else {
-            fadeMaskLayer.colors = [UIColor.black.cgColor, UIColor.black.cgColor]
-            fadeMaskLayer.locations = [0, 1]
-        }
-        CATransaction.commit()
     }
 
     // MARK: - Rebuild rows
@@ -1046,5 +1022,45 @@ private final class JobAgeLabel: AmuxView {
     private func refresh() {
         let now = AmuxEnvironment.current.photographedAt ?? Date()
         label.text = ChatWords.ran(since: startedAtMs, now: now)
+    }
+}
+
+/// Holds the card's scrolling rows and fades their foot while more lie
+/// below. The mask is sized in this view's own layout, where its bounds are
+/// final: sized from the card's, it was laid out before the rows' view and
+/// hid every row of a card shown for the first time. It sits outside the
+/// scroll view, whose mask would move with the rows as they scroll.
+private final class FadeOutView: UIView {
+    var fades = false {
+        didSet { if fades != oldValue { setNeedsLayout() } }
+    }
+
+    private let gradient = CAGradientLayer()
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        translatesAutoresizingMaskIntoConstraints = false
+        gradient.startPoint = CGPoint(x: 0.5, y: 0)
+        gradient.endPoint = CGPoint(x: 0.5, y: 1)
+        layer.mask = gradient
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("not drawn from a nib") }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let h = bounds.height
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        gradient.frame = bounds
+        if fades, h > 56 {
+            gradient.colors = [UIColor.black.cgColor, UIColor.black.cgColor, UIColor.clear.cgColor]
+            gradient.locations = [0, NSNumber(value: Double((h - 56) / h)), 1]
+        } else {
+            gradient.colors = [UIColor.black.cgColor, UIColor.black.cgColor]
+            gradient.locations = [0, 1]
+        }
+        CATransaction.commit()
     }
 }

@@ -16,9 +16,18 @@
 //! out; the node's link socket does the sending, and the models explore
 //! these same decisions over a world of their own.
 //!
-//! The socket's own datagrams (the forwarding header, probes and their
-//! answers) are told apart from QUIC by the fixed bit, which QUIC sets on
-//! every packet unless the peer agreed to grease it; [`parse`] reads them.
+//! The socket's own datagrams (the forwarding header, the sender header,
+//! probes and their answers) are told apart from QUIC by the fixed bit,
+//! which QUIC sets on every packet unless the peer agreed to grease it;
+//! [`parse`] reads them.
+//!
+//! A daemon sends its QUIC packets to a host's own address behind a header
+//! naming itself, as a forwarder names the sender of what it delivers. A
+//! packet from a host is then the host's from the first, whichever of its
+//! addresses it left from and whichever path it took, so quinn hears every
+//! packet of a connection at the one stand-in it knows the host by. Raw
+//! QUIC is left to whoever has no host to name yet (a pairing's first
+//! contact) and to the relay, which names its peers by account too.
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fmt::Debug;
@@ -43,6 +52,7 @@ const KIND_FORWARDED: u8 = 0x00;
 const KIND_PROBE: u8 = 0x01;
 const KIND_PROBE_ANSWER: u8 = 0x02;
 const KIND_DELIVERED: u8 = 0x03;
+const KIND_SENT: u8 = 0x04;
 
 /// The bytes forwarding adds in front of a QUIC packet: the kind and a
 /// host id, the same on the way to a forwarder and from it.
@@ -63,6 +73,11 @@ pub enum PacketKind<'a> {
     /// since a daemon both forwards for its paired hosts and sends through
     /// them, so where a packet arrives from cannot say which it is.
     Delivered {
+        host: HostId,
+        payload: &'a [u8],
+    },
+    /// A QUIC packet `host` sent straight to this socket.
+    Sent {
         host: HostId,
         payload: &'a [u8],
     },
@@ -92,15 +107,15 @@ pub fn parse(datagram: &[u8]) -> Result<PacketKind<'_>, Malformed> {
         return Ok(PacketKind::Quic(datagram));
     }
     match first {
-        KIND_FORWARDED | KIND_DELIVERED => {
+        KIND_FORWARDED | KIND_DELIVERED | KIND_SENT => {
             if datagram.len() <= FORWARD_HEADER {
                 return Err(Malformed::Length);
             }
             let (host, payload) = (host_at(datagram), &datagram[FORWARD_HEADER..]);
-            Ok(if first == KIND_FORWARDED {
-                PacketKind::Forwarded { host, payload }
-            } else {
-                PacketKind::Delivered { host, payload }
+            Ok(match first {
+                KIND_FORWARDED => PacketKind::Forwarded { host, payload },
+                KIND_DELIVERED => PacketKind::Delivered { host, payload },
+                _ => PacketKind::Sent { host, payload },
             })
         }
         KIND_PROBE | KIND_PROBE_ANSWER => {
@@ -133,6 +148,11 @@ pub fn encode_delivered(sender: HostId, payload: &[u8]) -> Vec<u8> {
     encode_behind_header(KIND_DELIVERED, sender, payload)
 }
 
+/// A QUIC packet `sender` sends straight to a host's address.
+pub fn encode_sent(sender: HostId, payload: &[u8]) -> Vec<u8> {
+    encode_behind_header(KIND_SENT, sender, payload)
+}
+
 fn encode_behind_header(kind: u8, host: HostId, payload: &[u8]) -> Vec<u8> {
     let mut datagram = Vec::with_capacity(FORWARD_HEADER + payload.len());
     datagram.push(kind);
@@ -156,6 +176,72 @@ fn encode_probe_kind(kind: u8, from: HostId, nonce: u64) -> [u8; PROBE_LEN] {
     datagram[17..].copy_from_slice(&nonce.to_be_bytes());
     datagram
 }
+
+/// Which connection a QUIC Initial belongs to: its sender's connection id,
+/// which every Initial and Handshake packet of one side of a handshake
+/// carries unchanged (the destination id changes once the other side
+/// answers). Packets of a handshake are sent on several paths at once and
+/// again when lost, and one side's first message may span several
+/// Initials, so many Initials say the same thing: one connection began.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct ConnectionKey {
+    len: u8,
+    id: [u8; 20],
+}
+
+impl ConnectionKey {
+    /// A connection known by `id`, up to QUIC's twenty bytes: what a model
+    /// whose packets are not QUIC's names its connections by.
+    pub fn new(id: &[u8]) -> Option<Self> {
+        let mut key = Self {
+            len: u8::try_from(id.len()).ok()?,
+            id: [0; 20],
+        };
+        key.id.get_mut(..id.len())?.copy_from_slice(id);
+        Some(key)
+    }
+}
+
+/// The connection a QUIC packet opens or answers, if it is an Initial.
+pub fn initial_of(packet: &[u8]) -> Option<ConnectionKey> {
+    // A long header with the fixed bit set and the Initial type (QUIC v1),
+    // the version, then each connection id behind its length.
+    if packet.first()? & 0xf0 != 0xc0 {
+        return None;
+    }
+    let dcid_len = usize::from(*packet.get(5)?);
+    let at = 6 + dcid_len;
+    let len = usize::from(*packet.get(at)?);
+    ConnectionKey::new(packet.get(at + 1..at + 1 + len)?)
+}
+
+/// Whether a QUIC packet has a long header: one of a handshake's, or the
+/// early data a resumed one carries, rather than the connection's own.
+fn long_header(packet: &[u8]) -> bool {
+    packet.first().is_some_and(|first| first & 0x80 != 0)
+}
+
+/// What the socket reads of an arriving QUIC packet's header.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Header {
+    /// The connection it opens or answers, if it is an Initial.
+    pub initial: Option<ConnectionKey>,
+    /// A long header: one of a handshake's, or a resumed one's early data.
+    pub long: bool,
+}
+
+impl Header {
+    pub fn of(packet: &[u8]) -> Self {
+        Self {
+            initial: initial_of(packet),
+            long: long_header(packet),
+        }
+    }
+}
+
+/// How many of a host's connections the socket remembers having seen
+/// begin, so a late copy of an Initial is known for one.
+const KEPT_CONNECTIONS: usize = 8;
 
 /// How long a peer the socket learned of only from what arrived is kept
 /// without being named or heard from. Every link's keepalives arrive more
@@ -302,6 +388,15 @@ impl Route {
     }
 }
 
+/// Whether two paths lead to one place: the same address, however named,
+/// or the same forwarding link or byte stream.
+fn same_place(a: Path, b: Path) -> bool {
+    match (a, b) {
+        (Path::Direct(a) | Path::Punched(a), Path::Direct(b) | Path::Punched(b)) => a == b,
+        (a, b) => a == b,
+    }
+}
+
 /// A path that is a network address of the peer's own, rather than a
 /// forwarder or a byte stream.
 fn addressed(path: Path) -> bool {
@@ -324,6 +419,14 @@ struct PeerState {
     /// The host's last link went: its route still sends what its closing
     /// connection has left, but no dial trusts it.
     released: bool,
+    /// The connections of the host's whose Initials arrived, newest last.
+    connections: VecDeque<ConnectionKey>,
+    /// Every path the newest connection's Initials arrived on: its
+    /// handshake is answered on each, as well as on the route. The host
+    /// sent on all of them at once and cannot know which reaches it; a
+    /// path that brings its packets may not take this host's, and the
+    /// handshake must not wait on one.
+    answer_on: Vec<Path>,
 }
 
 /// A link's first flight, while no one path carries it yet.
@@ -393,8 +496,9 @@ pub enum PathEvent<K> {
         peer: HostId,
         path: Path,
     },
-    /// A handshake from `peer` through a forwarder took its packets off the
-    /// path carrying them and onto `path`.
+    /// `path` now carries `peer`'s packets in place of the path that did: a
+    /// connection from it began there, or it moved to that address. What
+    /// the path machine knew of the paths before says nothing of them now.
     Moved {
         peer: HostId,
         path: Path,
@@ -408,6 +512,9 @@ pub struct Wire {
     /// Sent to a forwarder for it to forward to this host: the datagram
     /// goes behind the forwarding header naming it.
     pub behind: Option<HostId>,
+    /// Sent straight to a host: the datagram goes behind the header naming
+    /// this host as its sender.
+    pub signed: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -501,6 +608,15 @@ pub struct Peers<K> {
     /// The stand-ins connections dialled to this host are shaking hands
     /// at, while they do.
     handshaking: HashMap<SocketAddr, Handshaking>,
+    /// Whether QUIC packets to a host's address name this host, and a
+    /// packet naming its sender is taken as that host's: a daemon's
+    /// socket, not the relay's (see [`Peers::serve_accounts`]).
+    signing: bool,
+    /// The hosts that are relays, known as one is named or as it becomes a
+    /// forwarder, and never forgotten: packets to it always go raw, a
+    /// redial's too, which finds it named by its address before any
+    /// forwarding link through it is up again.
+    relays: HashSet<HostKey>,
 }
 
 /// The connections shaking hands at one stand-in.
@@ -530,6 +646,8 @@ impl<K> Default for Peers<K> {
             reported: HashMap::new(),
             dialled: HashMap::new(),
             handshaking: HashMap::new(),
+            signing: true,
+            relays: HashSet::new(),
         }
     }
 }
@@ -562,10 +680,22 @@ impl<K: Hash> Hash for Peers<K> {
         sorted(self.reported.iter()).hash(state);
         sorted(self.dialled.iter()).hash(state);
         sorted(self.handshaking.iter()).hash(state);
+        self.signing.hash(state);
+        let mut relays: Vec<_> = self.relays.iter().collect();
+        relays.sort();
+        relays.hash(state);
     }
 }
 
 impl<K: Forwarding> Peers<K> {
+    /// Makes these the peers of a relay's socket, which names each by the
+    /// account its link signed in to as well as its host: a packet naming
+    /// its sender is heard as any raw packet from its address, to be named
+    /// once its link is admitted, and what goes to a host goes raw.
+    pub fn serve_accounts(&mut self) {
+        self.signing = false;
+    }
+
     /// The address quinn dials and hears `host` at. It changes only when
     /// the host is named afresh at a stand-in it was first heard at
     /// unnamed; the earlier one keeps reaching it.
@@ -718,7 +848,20 @@ impl<K: Forwarding> Peers<K> {
             self.unlearn_addresses(host);
         }
         self.set_route(host, Route::Carrying(path), now_ms);
+        self.note_relay(stand_in);
         true
+    }
+
+    /// Remembers the host behind `stand_in` for a relay, if a link to the
+    /// relay reaches it there.
+    fn note_relay(&mut self, stand_in: SocketAddr) {
+        let relayed = self
+            .forwarding
+            .values()
+            .any(|(via, kind)| *via == stand_in && kind.relayed());
+        if relayed && let Some(Peer::Host(host)) = self.by_stand_in.get(&stand_in).copied() {
+            self.relays.insert(host);
+        }
     }
 
     /// `host`'s last link went. Its route stays, so what the closing
@@ -1002,6 +1145,7 @@ impl<K: Forwarding> Peers<K> {
             }
         }
         let previous = self.forwarding.insert(link, (via, kind));
+        self.note_relay(via);
         if previous.is_none() {
             events.push(PathEvent::ForwardingUp { link, kind });
         }
@@ -1080,18 +1224,47 @@ impl<K: Forwarding> Peers<K> {
             Route::Unset => Transmit::Nowhere,
             Route::Carrying(path) => {
                 let path = *path;
-                Transmit::One(self.wire(peer, path))
+                let also: Vec<Path> = if long_header(contents) {
+                    held.answer_on
+                        .iter()
+                        .copied()
+                        .filter(|answer| !same_place(*answer, path))
+                        .collect()
+                } else {
+                    Vec::new()
+                };
+                if also.is_empty() {
+                    return Transmit::One(self.quic_wire(peer, path));
+                }
+                Transmit::All(
+                    std::iter::once(path)
+                        .chain(also)
+                        .map(|path| self.quic_wire(peer, path))
+                        .collect(),
+                )
             }
             Route::All(paths) => {
                 let paths = paths.clone();
                 Transmit::All(
                     paths
                         .into_iter()
-                        .map(|path| self.wire(peer, path))
+                        .map(|path| self.quic_wire(peer, path))
                         .collect(),
                 )
             }
         }
+    }
+
+    /// Where one of quinn's packets for `peer` on `path` goes: as
+    /// [`Peers::wire`] says, behind the header naming this host when it
+    /// goes straight to a host's address. Never to the relay, which names
+    /// its peers by the account their link signed in to and reads only
+    /// raw QUIC from them.
+    pub fn quic_wire(&self, peer: Peer, path: Path) -> Result<Wire, NoPath> {
+        let signed = self.signing
+            && matches!(peer, Peer::Host(host) if !self.relays.contains(&host))
+            && addressed(path);
+        self.wire(peer, path).map(|wire| Wire { signed, ..wire })
     }
 
     /// Where a datagram for the peer behind `stand_in` goes as it is, not
@@ -1118,8 +1291,13 @@ impl<K: Forwarding> Peers<K> {
             Path::Direct(addr) | Path::Punched(addr) => Ok(Wire {
                 to: WireTo::Udp(addr),
                 behind: None,
+                signed: false,
             }),
-            Path::Framed(id) => self.framed_wire(id).map(|to| Wire { to, behind: None }),
+            Path::Framed(id) => self.framed_wire(id).map(|to| Wire {
+                to,
+                behind: None,
+                signed: false,
+            }),
             Path::Forwarded(link) => {
                 let Peer::Host(host) = peer else {
                     return Err(NoPath(
@@ -1148,6 +1326,7 @@ impl<K: Forwarding> Peers<K> {
                 Ok(Wire {
                     to,
                     behind: Some(host.host),
+                    signed: false,
                 })
             }
         }
@@ -1161,11 +1340,13 @@ impl<K: Forwarding> Peers<K> {
         }
     }
 
-    /// A QUIC packet arrived straight from an address or on a byte stream.
-    /// While the sender's first flight goes out on every candidate, the
-    /// path it came on carries it from now on; a flight that never named
-    /// that path goes again on it.
-    pub fn arrived_quic(&mut self, arrival: Arrival, now_ms: u64) -> Heard<K> {
+    /// A QUIC packet arrived straight from an address or on a byte stream,
+    /// with no header naming its sender. While the sender's first flight
+    /// goes out on every candidate, the path it came on carries it from now
+    /// on; a flight that never named that path goes again on it. An
+    /// Initial from a known host is heard as [`Peers::connection_began`]
+    /// says.
+    pub fn arrived_quic(&mut self, arrival: Arrival, header: Header, now_ms: u64) -> Heard<K> {
         let stand_in = self.heard_from(arrival, now_ms);
         let peer = self.sender(arrival);
         let path = match arrival {
@@ -1175,7 +1356,13 @@ impl<K: Forwarding> Peers<K> {
         let again = self
             .carried_by(peer, path)
             .map(|sent| Again { peer, path, sent });
-        let event = self.arrived(peer, path, now_ms);
+        let mut event = self.arrived(peer, path, now_ms);
+        if let Peer::Host(host) = peer
+            && let Some(initial) = header.initial
+            && let Some(moved) = self.connection_began(host, path, initial)
+        {
+            event = moved.or(event);
+        }
         Heard {
             stand_in,
             again,
@@ -1183,54 +1370,187 @@ impl<K: Forwarding> Peers<K> {
         }
     }
 
+    /// A QUIC packet arrived from `addr` behind the header naming `host`
+    /// as its sender: the host's, at the stand-in it is known by, whatever
+    /// address it left from. A relay hears it as a raw packet from the
+    /// address (see [`Peers::serve_accounts`]).
+    ///
+    /// One of the connection's own packets from an address the host was
+    /// never heard at takes its packets there: its NAT gave it a new port,
+    /// or it moved, and quinn, hearing it at the same stand-in, cannot
+    /// follow it as it would a new address. The path machine hears of the
+    /// move, so it probes the address it now sends to. An address already
+    /// the host's moves nothing, since both sides choose their own path
+    /// among those, and nor do handshake packets: a first flight's copies
+    /// leave from every address the host has at once.
+    ///
+    /// A packet naming another host, from an address where this host
+    /// dialled a host it has a connection of its own to, is the dialled
+    /// host's: whoever answers there answers that dial, and its handshake
+    /// says who it is. A machine that took the address over (a LAN address
+    /// given out again) is turned away by its key at once, rather than
+    /// left for the dial's deadline to find nothing answered.
+    pub fn arrived_sent(
+        &mut self,
+        addr: SocketAddr,
+        host: HostId,
+        header: Header,
+        now_ms: u64,
+    ) -> Heard<K> {
+        if !self.signing {
+            return self.arrived_quic(Arrival::Udp(addr), header, now_ms);
+        }
+        let claimed = HostKey::from(host);
+        let host = match self.by_addr.get(&addr) {
+            Some(owner)
+                if *owner != claimed
+                    && self
+                        .peers
+                        .get(&Peer::Host(*owner))
+                        .is_some_and(|held| self.dialled.contains_key(&held.stand_in)) =>
+            {
+                *owner
+            }
+            _ => claimed,
+        };
+        // Packets it sends for this host to forward name no sender: they
+        // are its from here on too.
+        let path = Path::Direct(addr);
+        let new = self.by_addr.get(&addr) != Some(&host);
+        if new {
+            self.learn(host, path);
+        }
+        self.sweep(now_ms);
+        let stand_in = self.heard(Peer::Host(host), now_ms, Expiry::Silent);
+        let mut heard = self.arrived_from(host, path, stand_in, header.initial, now_ms);
+        let held = self.peers.get_mut(&Peer::Host(host)).expect("stand-in");
+        if new
+            && !header.long
+            && let Route::Carrying(carrying) = held.route
+            && addressed(carrying)
+            && !same_place(carrying, path)
+        {
+            held.route = Route::Carrying(path);
+            if self.reporting {
+                heard.event = Some(PathEvent::Moved {
+                    peer: host.host,
+                    path,
+                });
+            }
+        }
+        heard
+    }
+
     /// A QUIC packet `host` sent arrived through a forwarder. A link
     /// someone dialled to us through a forwarder is answered the way it
-    /// came until a route is chosen. So is a handshake through a forwarder
-    /// while another path carries the peer: the route is its last link's,
-    /// and a host started afresh (an app opened again) may know no path to
-    /// this one but the forwarder, while its last link, dead, has yet to
-    /// time out here. The path machine hears of the move, and moves the link
-    /// back once the other path answers: the handshake may as well be the
-    /// end of one whose link is already up, resumed, and on a better path.
+    /// came until a route is chosen, and a connection beginning through it
+    /// is heard as [`Peers::connection_began`] says.
     pub fn arrived_delivered(
         &mut self,
         arrival: Arrival,
         host: HostId,
-        handshake: bool,
+        header: Header,
         now_ms: u64,
     ) -> Heard<K> {
         let host = HostKey::from(host);
         self.sweep(now_ms);
         let stand_in = self.heard(Peer::Host(host), now_ms, Expiry::Silent);
-        let mut again = None;
-        let mut event = None;
-        if let Some(link) = self.forwarder_of(arrival) {
-            let path = Path::Forwarded(link);
-            again = self.carried_by(Peer::Host(host), path).map(|sent| Again {
-                peer: Peer::Host(host),
-                path,
-                sent,
-            });
-            event = self.arrived(Peer::Host(host), path, now_ms);
-            let peer = self.peers.get_mut(&Peer::Host(host)).expect("stand-in");
-            match peer.route {
-                Route::Unset => peer.route = Route::Carrying(path),
-                Route::Carrying(carrying) if carrying != path && handshake => {
-                    self.set_route(host, Route::Carrying(path), now_ms);
-                    if self.reporting {
-                        event = Some(PathEvent::Moved {
-                            peer: host.host,
-                            path,
-                        });
-                    }
-                }
-                _ => {}
-            }
+        let Some(link) = self.forwarder_of(arrival) else {
+            return Heard {
+                stand_in,
+                again: None,
+                event: None,
+            };
+        };
+        let path = Path::Forwarded(link);
+        let heard = self.arrived_from(host, path, stand_in, header.initial, now_ms);
+        let peer = self.peers.get_mut(&Peer::Host(host)).expect("stand-in");
+        if peer.route == Route::Unset {
+            peer.route = Route::Carrying(path);
+        }
+        heard
+    }
+
+    /// A packet the host itself named arrived on `path`.
+    fn arrived_from(
+        &mut self,
+        host: HostKey,
+        path: Path,
+        stand_in: SocketAddr,
+        initial: Option<ConnectionKey>,
+        now_ms: u64,
+    ) -> Heard<K> {
+        let peer = Peer::Host(host);
+        let again = self
+            .carried_by(peer, path)
+            .map(|sent| Again { peer, path, sent });
+        let mut event = self.arrived(peer, path, now_ms);
+        if let Some(initial) = initial
+            && let Some(moved) = self.connection_began(host, path, initial)
+        {
+            event = moved.or(event);
         }
         Heard {
             stand_in,
             again,
             event,
+        }
+    }
+
+    /// An Initial of `host`'s connection `initial` arrived on `path`. The
+    /// first of a connection not seen before is a connection beginning,
+    /// and it is answered the way it came: the route may be what this
+    /// host's own dial left, or the last link's, dead but yet to time out
+    /// here (a phone opened again), and an answer sent there would reach
+    /// the host after the packets that follow it here, which the host
+    /// cannot read before the handshake. The path machine hears of the
+    /// move, and moves the link back once the other path answers. Its
+    /// handshake is also answered on every path its Initials arrive on.
+    ///
+    /// Later Initials of a connection already seen (the copies a first
+    /// flight sends on every path, retransmissions, the rest of a first
+    /// message too long for one packet) move nothing: a copy arriving late
+    /// on a slower path is not where the host is.
+    ///
+    /// Answers None for an Initial that began nothing, and the event to
+    /// report for one that did, if any.
+    fn connection_began(
+        &mut self,
+        host: HostKey,
+        path: Path,
+        initial: ConnectionKey,
+    ) -> Option<Option<PathEvent<K>>> {
+        let reporting = self.reporting;
+        let held = self.peers.get_mut(&Peer::Host(host))?;
+        if held.connections.contains(&initial) {
+            if !held
+                .answer_on
+                .iter()
+                .any(|answer| same_place(*answer, path))
+            {
+                held.answer_on.push(path);
+            }
+            return None;
+        }
+        if held.connections.len() >= KEPT_CONNECTIONS {
+            held.connections.pop_front();
+        }
+        held.connections.push_back(initial);
+        held.answer_on = vec![path];
+        match held.route {
+            Route::Unset => {
+                held.route = Route::Carrying(path);
+                Some(None)
+            }
+            Route::Carrying(carrying) if !same_place(carrying, path) => {
+                held.route = Route::Carrying(path);
+                held.flight = None;
+                Some(reporting.then_some(PathEvent::Moved {
+                    peer: host.host,
+                    path,
+                }))
+            }
+            _ => Some(None),
         }
     }
 
@@ -1326,6 +1646,8 @@ impl<K: Forwarding> Peers<K> {
                     expiry,
                     flight: None,
                     released: false,
+                    connections: VecDeque::new(),
+                    answer_on: Vec::new(),
                 },
             );
         }

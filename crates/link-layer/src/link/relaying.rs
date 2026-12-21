@@ -754,6 +754,7 @@ mod tests {
         let net = Arc::new(Net::default());
         let socket = LinkSocket::bind(net.clone(), relay).unwrap();
         let relaying = Relaying::new(relay);
+        socket.serve_accounts();
         relaying.forward_on(socket.clone());
         let user = relay_core::UserId([7; 16]);
         let stayer = HostId::new_v4();
@@ -982,6 +983,7 @@ mod tests {
         let net = Arc::new(Net::default());
         let socket = LinkSocket::bind(net.clone(), relay).unwrap();
         let relaying = Relaying::new(relay);
+        socket.serve_accounts();
         relaying.forward_on(socket.clone());
         let user = relay_core::UserId([7; 16]);
         let (desk, phone) = (HostId::new_v4(), HostId::new_v4());
@@ -1114,6 +1116,7 @@ mod tests {
         let net = Arc::new(Net::default());
         let socket = LinkSocket::bind(net.clone(), relay).unwrap();
         let relaying = Relaying::new(relay);
+        socket.serve_accounts();
         relaying.forward_on(socket.clone());
         let user = relay_core::UserId([7; 16]);
         let (desk, phone) = (HostId::new_v4(), HostId::new_v4());
@@ -1171,6 +1174,7 @@ mod tests {
         let net = Arc::new(Net::default());
         let socket = LinkSocket::bind(net.clone(), relay).unwrap();
         let relaying = Relaying::new(relay);
+        socket.serve_accounts();
         relaying.forward_on(socket.clone());
         let (owner, other) = (relay_core::UserId([1; 16]), relay_core::UserId([2; 16]));
         let key = |user: relay_core::UserId, host| HostKey {
@@ -1311,6 +1315,7 @@ mod tests {
         );
         let relay_addr = relay_endpoint.local_addr().unwrap();
         let relaying = Relaying::new(relay.host_id);
+        relay_endpoint.socket.serve_accounts();
         relaying.forward_on(relay_endpoint.socket.clone());
         let user = relay_core::UserId([9; 16]);
         let mut ends = Vec::new();

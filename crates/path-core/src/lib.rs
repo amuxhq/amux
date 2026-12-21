@@ -18,9 +18,14 @@
 //!   and among paths of one kind the carrying path stays: the link moves
 //!   only to a better kind, and never leaves a working path within
 //!   [`HOLD_DOWN_MS`] of starting to carry on it.
-//! - While the link is direct, every forwarding path is kept ready: probed
-//!   again whenever it has not been heard from for [`PROBE_INTERVAL_MS`],
-//!   so falling back costs no round trip of validation.
+//! - Every path is probed every [`PROBE_INTERVAL_MS`] while the link is
+//!   up, the one carrying it too, however busy: packets arriving on a path
+//!   say only that the peer reaches this host there, not that this host
+//!   reaches the peer. So while the link is direct, every forwarding path
+//!   is kept ready, and falling back costs no round trip of validation.
+//! - A path fails only when two probes in a row go unanswered, the second
+//!   sent as soon as the first times out: a single lost probe, as a busy
+//!   Wi-Fi network loses now and then, moves nothing.
 //! - An address stays a candidate however long it goes unanswered: it is
 //!   probed again every [`PROBE_INTERVAL_MS`], so a link that left it for
 //!   the relay returns once it answers. Only the peer no longer listing it
@@ -51,11 +56,13 @@ pub use wire::ForwardRefusal;
 /// to a better one, so two working paths never trade the link back and
 /// forth.
 pub const HOLD_DOWN_MS: u64 = 3_000;
-/// How long a probe waits for its answer before the path counts as failed.
+/// How long a probe waits for its answer before it counts as missed.
 pub const PROBE_TIMEOUT_MS: u64 = 2_000;
-/// How long a path may go unheard while the link is up before it is probed
-/// again, whether it answered last or not.
+/// How long after a path's last probe, answered or not, it is probed again
+/// while the link is up.
 pub const PROBE_INTERVAL_MS: u64 = 5_000;
+/// How many probes in a row a path misses before it counts as failed.
+pub const MISSES_TO_FAIL: u8 = 2;
 
 /// A byte-stream path (SSH, a framed TCP connection, an in-process pipe),
 /// named by the driver as it registers it.
@@ -213,7 +220,12 @@ struct PathState {
     probe_deadline_ms: Option<u64>,
     /// When the last probe went.
     probed_ms: Option<u64>,
-    /// A probe timed out since it was last heard.
+    /// When a probe on it was last answered.
+    answered_ms: Option<u64>,
+    /// Probes in a row that went unanswered.
+    misses: u8,
+    /// [`MISSES_TO_FAIL`] probes in a row timed out since it was last
+    /// heard.
     failed: bool,
     /// The network changed since it was last heard.
     stale: bool,
@@ -338,6 +350,7 @@ impl Paths {
                 for state in self.paths.values_mut() {
                     state.stale = true;
                     state.probe_deadline_ms = None;
+                    state.misses = 0;
                 }
             }
             Input::Tick { now_ms } => self.now_ms = self.now_ms.max(now_ms),
@@ -468,19 +481,26 @@ impl Paths {
             && state.probe_deadline_ms.is_some()
         {
             state.heard_ms = Some(now_ms);
+            state.answered_ms = Some(now_ms);
             state.rtt_ms = Some(rtt_ms);
             state.probe_deadline_ms = None;
+            state.misses = 0;
             state.failed = false;
             state.stale = false;
         }
     }
 
-    /// A probe went unanswered. The path stays, to be probed again after
-    /// the interval: an outage of any length ends with the path back.
+    /// A probe went unanswered: the first miss in a row is probed again at
+    /// once, and the second fails the path. The path stays, to be probed
+    /// again after the interval: an outage of any length ends with the
+    /// path back.
     fn timed_out(&mut self, key: Key) {
         if let Some(state) = self.paths.get_mut(&key) {
             state.probe_deadline_ms = None;
-            state.failed = true;
+            state.misses = state.misses.saturating_add(1);
+            if state.misses >= MISSES_TO_FAIL {
+                state.failed = true;
+            }
         }
     }
 
@@ -533,6 +553,7 @@ impl Paths {
         for state in self.paths.values_mut() {
             state.stale = true;
             state.probe_deadline_ms = None;
+            state.misses = 0;
         }
         if self.link_up {
             let keys: Vec<Key> = self.paths.keys().copied().collect();
@@ -623,12 +644,17 @@ impl Paths {
         }
     }
 
-    /// When a path next wants a probe, if none is in flight.
+    /// When a path next wants a probe, if none is in flight: at once after
+    /// a first miss, otherwise the interval after its last probe or
+    /// answer. Packets arriving on it do not put it off.
     fn probe_due(&self, state: &PathState) -> Option<u64> {
         if state.probe_deadline_ms.is_some() {
             return None;
         }
-        let last = state.heard_ms.max(state.probed_ms)?;
+        if state.misses > 0 && !state.failed {
+            return Some(self.now_ms);
+        }
+        let last = state.answered_ms.max(state.probed_ms)?;
         Some(last + PROBE_INTERVAL_MS)
     }
 
@@ -896,8 +922,9 @@ mod tests {
         for now_ms in (1_000..30_000).step_by(1_000) {
             step(
                 &mut paths,
-                Input::PacketArrived {
+                Input::ProbeAnswered {
                     path: Path::Direct(lan()),
+                    rtt_ms: 40,
                 },
             );
             step(
@@ -911,6 +938,35 @@ mod tests {
             assert_eq!(carry(&out), None, "moved at {now_ms} ms");
         }
         assert_eq!(paths.carrying(), Some(&Path::Direct(lan())));
+    }
+
+    /// Packets arriving on the carrying path do not put off its probes:
+    /// they say the peer reaches this host there, not that this host
+    /// reaches the peer. Two probes missed in a row move the link.
+    #[test]
+    fn the_carrying_path_is_probed_however_busy_and_left_after_two_misses() {
+        let mut paths = up(true);
+        answer(&mut paths, Path::Direct(lan()), 40);
+        assert_eq!(paths.carrying(), Some(&Path::Direct(lan())));
+        let mut probed = Vec::new();
+        for now_ms in (500..=PROBE_INTERVAL_MS + 2 * PROBE_TIMEOUT_MS).step_by(500) {
+            step(
+                &mut paths,
+                Input::PacketArrived {
+                    path: Path::Direct(lan()),
+                },
+            );
+            let out = tick(&mut paths, now_ms);
+            if probes(&out).contains(&Path::Direct(lan())) {
+                probed.push(now_ms);
+            }
+        }
+        assert_eq!(
+            probed,
+            vec![PROBE_INTERVAL_MS, PROBE_INTERVAL_MS + PROBE_TIMEOUT_MS],
+            "probed on schedule, and again at once after one miss"
+        );
+        assert_ne!(paths.carrying(), Some(&Path::Direct(lan())));
     }
 
     #[test]
@@ -1019,6 +1075,16 @@ mod tests {
         );
 
         let out = tick(&mut paths, PROBE_INTERVAL_MS + PROBE_TIMEOUT_MS);
+        assert_eq!(
+            paths.carrying(),
+            Some(&Path::Punched(public())),
+            "one probe missed moves nothing"
+        );
+        assert!(
+            probes(&out).contains(&Path::Punched(public())),
+            "and is sent again at once"
+        );
+        let out = tick(&mut paths, PROBE_INTERVAL_MS + 2 * PROBE_TIMEOUT_MS);
         assert!(
             out.contains(&Output::DropCandidate { addr: public() }),
             "the path stopped answering: {out:?}"

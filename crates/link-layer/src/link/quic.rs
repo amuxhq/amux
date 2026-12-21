@@ -123,11 +123,17 @@ impl LinkEndpoint {
     /// An endpoint on a dual-stack socket of its own at `bind`.
     #[cfg(any(test, feature = "testing"))]
     pub fn bind(bind: SocketAddr, server: Option<quinn::ServerConfig>) -> io::Result<Self> {
-        Self::new(
-            LinkSocket::bind_dual_stack(bind, None)?,
-            HostId::new_v4(),
-            server,
-        )
+        Self::bind_as(bind, HostId::new_v4(), server)
+    }
+
+    /// [`LinkEndpoint::bind`] as the host `own`, which the packets it sends
+    /// a host name as their sender: the host its identity says it is.
+    pub fn bind_as(
+        bind: SocketAddr,
+        own: HostId,
+        server: Option<quinn::ServerConfig>,
+    ) -> io::Result<Self> {
+        Self::new(LinkSocket::bind_dual_stack(bind, None)?, own, server)
     }
 
     /// Dials whoever answers at `addr`, keeping the tokens it gives for
@@ -1528,7 +1534,7 @@ mod tests {
 
     struct LoopbackPair {
         _client_endpoint: LinkEndpoint,
-        _server_endpoint: quinn::Endpoint,
+        _server_endpoint: LinkEndpoint,
         client: Arc<QuicCarrier>,
         server: Arc<QuicCarrier>,
     }
@@ -1544,13 +1550,23 @@ mod tests {
                 &crate::link::resumption::SessionTickets::in_memory(16),
             )
             .unwrap();
-        let server_endpoint =
-            bare_endpoint(Some(server_config), "127.0.0.1:0".parse().unwrap()).unwrap();
-        let client_endpoint = LinkEndpoint::bind("127.0.0.1:0".parse().unwrap(), None).unwrap();
+        let server_endpoint = LinkEndpoint::bind_as(
+            "127.0.0.1:0".parse().unwrap(),
+            server_identity.host_id,
+            Some(server_config),
+        )
+        .unwrap();
+        let client_endpoint = LinkEndpoint::bind_as(
+            "127.0.0.1:0".parse().unwrap(),
+            client_identity.host_id,
+            None,
+        )
+        .unwrap();
         let server_addr = server_endpoint.local_addr().unwrap();
 
         let accept = async {
             server_endpoint
+                .endpoint
                 .accept()
                 .await
                 .expect("server endpoint closed")
@@ -1631,13 +1647,20 @@ mod tests {
                 &crate::link::resumption::SessionTickets::in_memory(16),
             )
             .unwrap();
-        let server = LinkEndpoint::bind("[::]:0".parse().unwrap(), Some(server_config)).unwrap();
+        let server = LinkEndpoint::bind_as(
+            "[::]:0".parse().unwrap(),
+            server_identity.host_id,
+            Some(server_config),
+        )
+        .unwrap();
         let port = server.local_addr().unwrap().port();
         for (client_bind, server_addr) in [
             ("127.0.0.1:0", SocketAddr::from(([127, 0, 0, 1], port))),
             ("[::1]:0", SocketAddr::new("::1".parse().unwrap(), port)),
         ] {
-            let client = LinkEndpoint::bind(client_bind.parse().unwrap(), None).unwrap();
+            let client =
+                LinkEndpoint::bind_as(client_bind.parse().unwrap(), client_identity.host_id, None)
+                    .unwrap();
             let accept = async {
                 server
                     .endpoint

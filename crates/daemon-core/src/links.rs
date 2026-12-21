@@ -291,8 +291,10 @@ impl Daemon {
         registry.links.remove(&link);
         registry.channels.retain(|_, channel| channel.link != link);
         self.catalogue_link_down(link, peer);
-        if reason == wire::LinkCloseReason::UserShutdown {
-            self.expect_return(peer, out);
+        match reason {
+            wire::LinkCloseReason::UserShutdown => self.expect_return(peer, out),
+            wire::LinkCloseReason::Suspended => self.expect_wake(peer, out),
+            _ => {}
         }
         self.routes_moved(before, out);
     }

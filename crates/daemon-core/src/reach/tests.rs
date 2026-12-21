@@ -717,6 +717,26 @@ fn a_host_that_said_goodbye_and_came_back_is_not_dialled_after_the_wait() {
     assert!(!daemon.reach().expecting(DESK));
 }
 
+#[test]
+fn a_host_that_went_to_sleep_is_not_dialled_until_it_links_again() {
+    let mut daemon = linked_to_the_desk();
+    let out = closed(&mut daemon, 1, wire::LinkCloseReason::Suspended);
+    assert!(dials(&out).is_empty(), "the desk sleeps: {out:?}");
+    assert_eq!(
+        armed(&out, TimerId::Retry(DESK)),
+        None,
+        "no deadline wakes it"
+    );
+    assert!(daemon.reach().expecting(DESK));
+    let out = step(&mut daemon, Input::Wanted { host: DESK });
+    assert!(dials(&out).is_empty(), "a call waits for the desk's link");
+
+    at(&mut daemon, 60_000 + 10 * ATTEMPT_DEADLINE_MS);
+    assert_eq!(daemon.reach().attempt(DESK), None);
+    up(&mut daemon, 2, DESK, CarrierKind::Direct);
+    assert!(!daemon.reach().expecting(DESK));
+}
+
 /// The peer on `link` says `host` has just arrived where it is.
 fn arrived(daemon: &mut Daemon, link: u64, host: HostId) -> Vec<Output> {
     step(

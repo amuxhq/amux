@@ -22,7 +22,7 @@ public enum HomeScope: Equatable, Sendable {
 /// The title, its subtitle and the buttons beside it are the system
 /// navigation bar's: a large title that shrinks as the list scrolls, with
 /// glass buttons, the way a chat app's list reads.
-public final class AgentsHomeController: AmuxViewController {
+public final class AgentsHomeController: TabPageController {
     private let mirror: PhoneMirror
     private let scope: HomeScope
     private let phone: PhoneDoing
@@ -453,9 +453,6 @@ public final class AgentsHomeController: AmuxViewController {
             )
         }
 
-        // Search controller & scope bar
-        applySearch(list: list, shown: scope == .fleet && any, narrowed: narrowed)
-
         // Route between fleet list, empty states, and blank loading
         if scope == .closed || any {
             showFleetList(
@@ -509,6 +506,10 @@ public final class AgentsHomeController: AmuxViewController {
         } else {
             showBlank()
         }
+
+        // After the rows: UIKit folds a search field away as it is attached to
+        // a list with something in it, and leaves it open over an empty one.
+        applySearch(list: list, shown: scope == .fleet && any, narrowed: narrowed)
     }
 
     private func gateValue(_ account: AmuxAppCore.AccountView?) -> String {
@@ -3056,6 +3057,13 @@ private final class NothingClosedCell: UICollectionViewCell {
     }
 }
 
+/// How many agents stand behind Settled or under Working, the one way both
+/// rows draw it.
+@MainActor
+private func fleetCountLabel() -> AmuxLabel {
+    AmuxLabel("", role: .caption, ink: Design.app.inkMuted, monospacedDigits: true, design: .app)
+}
+
 /// Link to the Settled page at the head of the fleet (`home.settled`).
 private final class ClosedLinkCell: GroundListCell {
     private let icon = AmuxIconView(.archive, size: 20, tint: Design.app.inkMuted.uiColor)
@@ -3065,7 +3073,7 @@ private final class ClosedLinkCell: GroundListCell {
         ink: Design.app.inkMuted,
         design: .app
     )
-    private let countLabel = AmuxLabel("", role: .caption, ink: Design.app.inkMuted, design: .app)
+    private let countLabel = fleetCountLabel()
     private let hairline = HairlineView(axis: .horizontal, design: .app)
     private var onOpen: (@MainActor () -> Void)?
 
@@ -3139,13 +3147,7 @@ private final class WorkingHeadingCell: GroundListCell {
         ink: Design.app.inkMuted,
         design: .app
     )
-    private let countLabel = AmuxLabel(
-        "",
-        role: .caption,
-        ink: Design.app.inkMuted,
-        monospacedDigits: true,
-        design: .app
-    )
+    private let countLabel = fleetCountLabel()
     private var onTap: (@MainActor () -> Void)?
 
     override init(frame: CGRect) {

@@ -6,6 +6,6 @@ paywall.unconfirmed | Your purchase is saved, and the app retries confirmation w
 paywall.buy | Retry | unconfirmed unreachable | 26,720,350,44
 paywall.restore | Restore Purchases |  | 26,774,350,44
 AmuxFeatures.Paywall |  |  | 0,62,402,54
-BackButton | Back |  | 16,62,44,44
+BackButton | Agents |  | 16,62,44,44
 BackButton |  |  | 16,62,44,44
 Toolbar | Toolbar |  | 0,0,402,874

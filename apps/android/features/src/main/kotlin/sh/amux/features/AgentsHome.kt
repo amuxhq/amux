@@ -1205,7 +1205,7 @@ internal fun SettledHeadRow(
             )
             Text(
                 text = count.toString(),
-                style = AmuxTheme.typography.caption,
+                style = AmuxTheme.typography.caption.copy(fontFeatureSettings = "tnum"),
                 color = colors.inkMuted,
             )
         }

@@ -9,8 +9,8 @@ import UIKit
 import UniformTypeIdentifiers
 
 /// The iPhone app's native UIKit shell, driven solely by `PhoneMirror` from
-/// `app-phone`: a root `UINavigationController` over a two-tab
-/// `UITabBarController` (`Agents`, `Devices`), native modal sheets for New
+/// `app-phone`: a two-tab `UITabBarController` (`Agents`, `Devices`) whose tabs
+/// each keep their own `UINavigationController`, native modal sheets for New
 /// Agent / Settings / Accounts / Pairing / Sign-In Offer, and global
 /// alerts/overlays.
 @MainActor
@@ -21,13 +21,17 @@ public final class PhoneShellController: AmuxViewController,
     private let mirror: PhoneMirror
     private let phone: PhoneDoing
 
-    private let outerNav: UINavigationController
     private let tabsController: PhoneTabsController
     private var stackControllers: [UInt64: UIViewController] = [:]
-    private var stackIDs: [UInt64] = []
+    /// The pages each tab's navigation controller was last given.
+    private var stackIDs: [AmuxAppCore.Tab: [UInt64]] = [:]
+    /// Pages that have been on their navigation controller, and so are left
+    /// when they are off it. A tab shown for the first time first reports its
+    /// list alone, its pages still queued behind it.
+    private var arrivedIDs: Set<UInt64> = []
     private var reconcilingStack = false
 
-    // Overlays above outerNav
+    // Overlays above the tabs
     private let notMadeContainer = FrostedView(
         finish: .panel, cornerRadius: Design.app.metrics.floatRadius, design: .app)
     private let notMadeTitle = AmuxLabel(
@@ -62,7 +66,6 @@ public final class PhoneShellController: AmuxViewController,
         self.mirror = mirror
         self.phone = phone
         self.tabsController = PhoneTabsController(mirror: mirror, phone: phone, design: design)
-        self.outerNav = UINavigationController(rootViewController: tabsController)
         self.deleteAccountOverlay = DeleteAccountOverlayView(phone: phone, design: design)
         self.reportOverlay = ReportOverlayView(phone: phone, design: design)
         super.init(design: design)
@@ -73,12 +76,12 @@ public final class PhoneShellController: AmuxViewController,
         view.backgroundColor = design.ground.uiColor
         view.tintColor = design.accent.uiColor
 
-        outerNav.delegate = self
-        outerNav.setNavigationBarHidden(true, animated: false)
-        addChild(outerNav)
-        outerNav.view.translatesAutoresizingMaskIntoConstraints = false
-        view.addPinnedSubview(outerNav.view)
-        outerNav.didMove(toParent: self)
+        tabsController.agentsNav.delegate = self
+        tabsController.devicesNav.delegate = self
+        addChild(tabsController)
+        tabsController.view.translatesAutoresizingMaskIntoConstraints = false
+        view.addPinnedSubview(tabsController.view)
+        tabsController.didMove(toParent: self)
 
         setupNotMadeBanner()
         view.addPinnedSubview(deleteAccountOverlay)
@@ -139,7 +142,7 @@ public final class PhoneShellController: AmuxViewController,
         tabsController.syncFromMirror()
 
         // 3. Reconcile navigation stack (`frame.stack`).
-        reconcileStack(frame.stack)
+        reconcileStack(frame.stack, on: tab)
 
         // 4. Not-made banner.
         if let notMade = frame.notMade {
@@ -171,7 +174,7 @@ public final class PhoneShellController: AmuxViewController,
         reconcileGoneAlert(frame.gone)
         reconcileCrashesAlert(pages.crashes, blockedByGone: frame.gone != nil)
 
-        let topPresenter: UIViewController = presentedSheetNav ?? outerNav
+        let topPresenter: UIViewController = presentedSheetNav ?? tabsController
         agentQuestionCoordinator.reconcile(
             agents: pages.agents,
             presenter: topPresenter,
@@ -193,45 +196,86 @@ public final class PhoneShellController: AmuxViewController,
 
     // MARK: - Navigation Stack Reconciliation
 
-    private func reconcileStack(_ stack: [StackPage]) {
+    /// Brings the shown tab's navigation controller level with the core, which
+    /// keeps a stack for each tab and publishes the one on show. The other tab
+    /// keeps its pages as they were left.
+    private func reconcileStack(_ stack: [StackPage], on tab: AmuxAppCore.Tab) {
+        let nav = tabsController.navigation(for: tab)
         let wantedIDs = stack.map(\.id)
+        let oldIDs = stackIDs[tab] ?? []
+        let canAnimate = !AmuxEnvironment.current.motionDisabled && view.window != nil
         // Only a change of pages updates the stack: while they stay, the page
-        // on top owns the bar (a folder hides it while searching). Showing and
-        // hiding outerNav's bar across pushes/pops is handled in
-        // PhoneTabsController.viewWillAppear/viewWillDisappear so it animates
-        // with the transition coordinator instead of shifting the nested tab
-        // navigation bar during or after a pop.
-        guard wantedIDs != stackIDs else { return }
-
-        let oldIDs = stackIDs
-        stackIDs = wantedIDs
-
-        // Prune dropped controllers.
-        let wantedSet = Set(wantedIDs)
-        for key in Array(stackControllers.keys) where !wantedSet.contains(key) {
-            stackControllers.removeValue(forKey: key)
+        // on top owns the bar (a folder hides it while searching).
+        guard wantedIDs != oldIDs else {
+            // Back and a swipe are `willShow`'s, until they are settled.
+            if let leaving = nav.transitionCoordinator, leaving.isInteractive || leaving.isCancelled { return }
+            tabsController.setBarHidden(!pagesKept(on: tab).isEmpty, animated: false)
+            return
         }
 
-        // Build target VC array reusing existing controllers by StackPage.id.
-        var targetVCs: [UIViewController] = [tabsController]
-        for item in stack {
-            let vc: UIViewController
-            if let existing = stackControllers[item.id] {
-                vc = existing
-            } else {
-                vc = makeStackController(for: item)
-                stackControllers[item.id] = vc
-            }
-            targetVCs.append(vc)
+        // What the tab itself stands on: its list, and a device's page.
+        let pushed = Set(stackControllers.values.map(ObjectIdentifier.init))
+        let foot = nav.viewControllers.prefix { !pushed.contains(ObjectIdentifier($0)) }
+
+        stackIDs[tab] = wantedIDs
+        for id in oldIDs where !wantedIDs.contains(id) {
+            stackControllers.removeValue(forKey: id)
+            arrivedIDs.remove(id)
         }
 
-        let animated = !AmuxEnvironment.current.motionDisabled
-            && view.window != nil
-            && !(oldIDs.isEmpty && wantedIDs.count > 1)
+        let pages = stack.map { item in
+            if let existing = stackControllers[item.id] { return existing }
+            let made = makeStackController(for: item)
+            made.navigationItem.largeTitleDisplayMode = .never
+            stackControllers[item.id] = made
+            return made
+        }
+
+        let animated = canAnimate && !(oldIDs.isEmpty && wantedIDs.count > 1)
 
         reconcilingStack = true
-        outerNav.setViewControllers(targetVCs, animated: animated)
+        nav.setViewControllers(foot + pages, animated: animated)
+        // After the push is under way: before it, UIKit lays the list out once
+        // more on its way out and unfolds its search field.
+        tabsController.setBarHidden(!stack.isEmpty, animated: animated)
         reconcilingStack = false
+        noteArrivals(on: tab)
+    }
+
+    /// The tab's pages without those Back or a swipe has taken off it.
+    private func pagesKept(on tab: AmuxAppCore.Tab) -> [UInt64] {
+        let live = tabsController.navigation(for: tab).viewControllers
+        return (stackIDs[tab] ?? []).filter { id in
+            !arrivedIDs.contains(id) || live.contains { $0 === stackControllers[id] }
+        }
+    }
+
+    private func noteArrivals(on tab: AmuxAppCore.Tab) {
+        let live = tabsController.navigation(for: tab).viewControllers
+        for id in stackIDs[tab] ?? [] where live.contains(where: { $0 === stackControllers[id] }) {
+            arrivedIDs.insert(id)
+        }
+    }
+
+    public func navigationController(
+        _ navigationController: UINavigationController,
+        willShow viewController: UIViewController,
+        animated: Bool
+    ) {
+        guard !reconcilingStack, navigationController === tabsController.selectedViewController,
+              !stackControllers.values.contains(where: { $0 === viewController }),
+              tabsController.isTabBarHidden
+        else { return }
+        guard let transition = navigationController.transitionCoordinator, transition.isInteractive else {
+            tabsController.setBarHidden(false, animated: animated && !AmuxEnvironment.current.motionDisabled)
+            return
+        }
+        // Once the swipe is let go: before then the bar would stand over the
+        // page the finger still holds.
+        transition.notifyWhenInteractionChanges { [weak self] context in
+            guard !context.isCancelled else { return }
+            self?.tabsController.setBarHidden(false, animated: !AmuxEnvironment.current.motionDisabled)
+        }
     }
 
     public func navigationController(
@@ -239,20 +283,17 @@ public final class PhoneShellController: AmuxViewController,
         didShow viewController: UIViewController,
         animated: Bool
     ) {
-        guard navigationController === outerNav, !reconcilingStack else { return }
-        let liveCount = max(0, outerNav.viewControllers.count - 1)
-        if liveCount == 0 && !outerNav.isNavigationBarHidden {
-            outerNav.setNavigationBarHidden(true, animated: false)
-        }
-        if liveCount < stackIDs.count {
-            let dropped = Array(stackIDs.dropFirst(liveCount))
-            stackIDs = Array(stackIDs.prefix(liveCount))
-            for id in dropped {
-                stackControllers.removeValue(forKey: id)
-            }
-            for id in dropped.reversed() {
-                phone.send(.leave(id))
-            }
+        guard !reconcilingStack else { return }
+        let tab = tabsController.tab(of: navigationController)
+        let ids = stackIDs[tab] ?? []
+        noteArrivals(on: tab)
+        let kept = pagesKept(on: tab)
+        guard kept.count < ids.count else { return }
+        stackIDs[tab] = kept
+        for id in ids.reversed() where !kept.contains(id) {
+            stackControllers.removeValue(forKey: id)
+            arrivedIDs.remove(id)
+            phone.send(.leave(id))
         }
     }
 
@@ -368,8 +409,8 @@ public final class PhoneShellController: AmuxViewController,
         }
 
         // Wait if a system context menu or transient alert is still dismissing
-        // on outerNav, otherwise UIKit silently ignores present(_:animated:).
-        if outerNav.presentedViewController != nil {
+        // on the tabs, otherwise UIKit silently ignores present(_:animated:).
+        if tabsController.presentedViewController != nil {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
                 self?.setNeedsUpdateProperties()
             }
@@ -418,7 +459,7 @@ public final class PhoneShellController: AmuxViewController,
         }
         presentedSheetKind = wantedKind
         presentedSheetNav = nav
-        outerNav.present(nav, animated: animated)
+        tabsController.present(nav, animated: animated)
     }
 
     public func presentationControllerDidDismiss(_ presentationController: UIPresentationController) {
@@ -511,7 +552,7 @@ public final class PhoneShellController: AmuxViewController,
     }
 
     private func topPresenter() -> UIViewController {
-        var top: UIViewController = presentedSheetNav ?? outerNav
+        var top: UIViewController = presentedSheetNav ?? tabsController
         while let next = top.presentedViewController, !next.isBeingDismissed {
             top = next
         }
@@ -548,8 +589,8 @@ private final class PhoneTabsController: UITabBarController, UITabBarControllerD
     private let phone: PhoneDoing
     private let design: Design
 
-    private let agentsNav: UINavigationController
-    private let devicesNav: UINavigationController
+    let agentsNav: UINavigationController
+    let devicesNav: UINavigationController
 
     // Floating New Agent glass button
     private let newAgentGlass: FrostedView
@@ -604,24 +645,30 @@ private final class PhoneTabsController: UITabBarController, UITabBarControllerD
         syncFromMirror()
     }
 
-    override func viewWillAppear(_ animated: Bool) {
-        super.viewWillAppear(animated)
-        let anim = animated && !AmuxEnvironment.current.motionDisabled
-        navigationController?.setNavigationBarHidden(true, animated: anim)
-        transitionCoordinator?.notifyWhenInteractionChanges { [weak self] context in
-            guard context.isCancelled, let self,
-                  let nav = self.navigationController,
-                  nav.topViewController !== self
-            else { return }
-            nav.setNavigationBarHidden(false, animated: true)
-        }
+    func navigation(for tab: AmuxAppCore.Tab) -> UINavigationController {
+        tab == .agents ? agentsNav : devicesNav
     }
 
-    override func viewWillDisappear(_ animated: Bool) {
-        super.viewWillDisappear(animated)
-        if let nav = navigationController, nav.topViewController !== self {
-            let anim = animated && !AmuxEnvironment.current.motionDisabled
-            nav.setNavigationBarHidden(false, animated: anim)
+    func tab(of navigation: UINavigationController) -> AmuxAppCore.Tab {
+        navigation === devicesNav ? .devices : .agents
+    }
+
+    /// Takes the tab bar and New Agent off for a pushed page, and back.
+    ///
+    /// Not `hidesBottomBarWhenPushed`: with a bar animating as part of the
+    /// push, UIKit drops the navigation bar's scroll edge effect until the push
+    /// ends, and a chat, which opens already scrolled, shows its rows sharp
+    /// behind the title.
+    func setBarHidden(_ hidden: Bool, animated: Bool) {
+        guard hidden != isTabBarHidden else { return }
+        setTabBarHidden(hidden, animated: animated)
+        // As the system does its tabs: the icon goes at once and the glass
+        // melts, so neither is read over the page sliding past.
+        let alpha: CGFloat = hidden ? 0 : 1
+        if hidden { newAgentButton.alpha = 0 }
+        UIView.animate(withDuration: !animated ? 0 : hidden ? 0.15 : 0.2, delay: animated && !hidden ? 0.15 : 0) {
+            self.newAgentButton.alpha = alpha
+            self.newAgentGlass.alpha = alpha
         }
     }
 

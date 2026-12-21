@@ -98,6 +98,7 @@ public final class ChatScreenController: AmuxViewController, UIGestureRecognizer
     // Primary subviews
     private var groundView: GroundView!
     private var feedCoordinator: FeedCoordinator!
+    private let footFade: FootFadeView
     private let plusScrim = UIControl()
     private let newActivityButton: AmuxButton
     private let toNewestButton: AmuxButton
@@ -198,6 +199,7 @@ public final class ChatScreenController: AmuxViewController, UIGestureRecognizer
             content: toNewGlass
         )
 
+        self.footFade = FootFadeView(fade: 40, design: design)
         self.plusCardView = PlusCardView(design: design)
         self.dockView = ChatDockView(phone: phone, design: design)
         self.slashRowsView = SlashRowsView(design: design)
@@ -244,6 +246,9 @@ public final class ChatScreenController: AmuxViewController, UIGestureRecognizer
         moreBarItem.accessibilityLabel = String(localized: "More")
         moreBarItem.tintColor = design.ink.uiColor
         navigationItem.rightBarButtonItems = [moreBarItem]
+        // Before the push, or the title comes in empty and grows, its words
+        // cut short, while the page slides.
+        updateHeaderBar()
 
         // 1. Ground
         groundView = GroundView(design: design)
@@ -271,6 +276,7 @@ public final class ChatScreenController: AmuxViewController, UIGestureRecognizer
         feedCoordinator.view.links = makeWebLinks()
         view.addPinnedSubview(feedCoordinator.view)
         setContentScrollView(feedCoordinator.view, for: [.top, .bottom])
+        view.addSubview(footFade)
 
         // 3. Plus scrim
         plusScrim.translatesAutoresizingMaskIntoConstraints = false
@@ -469,6 +475,7 @@ public final class ChatScreenController: AmuxViewController, UIGestureRecognizer
             lastFeedInsets = insets
             updateFeed()
         }
+        placeFootFade()
         updateAskMaxHeight()
         syncOverviewDrawer(animated: false)
     }
@@ -749,6 +756,13 @@ public final class ChatScreenController: AmuxViewController, UIGestureRecognizer
             ? max(view.safeAreaInsets.bottom, view.bounds.height - standingTop)
             : view.safeAreaInsets.bottom
         return UIEdgeInsets(top: top, left: 0, bottom: bottom, right: 0)
+    }
+
+    /// Solid by the reply box's lower corners.
+    private func placeFootFade() {
+        let size = view.bounds.size
+        let top = max(standingContainer.frame.minY, standingContainer.frame.maxY - 56)
+        footFade.frame = CGRect(x: 0, y: top, width: size.width, height: max(0, size.height - top))
     }
 
     private func updateFeed() {

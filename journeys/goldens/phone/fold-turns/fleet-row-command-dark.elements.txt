@@ -20,6 +20,5 @@ Toolbar | Toolbar |  | 0,0,402,874
  | Agents |  | 111,795,94,54
  | Devices |  | 197,795,94,54
 home.newAgent | New Agent |  | 319,791,62,62
-Toolbar | Toolbar |  | 0,0,402,874
  | Agents | selected | 111,795,94,54
  | Devices |  | 197,795,94,54

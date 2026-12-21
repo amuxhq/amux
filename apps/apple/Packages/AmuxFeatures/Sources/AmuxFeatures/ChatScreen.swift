@@ -200,7 +200,7 @@ public final class ChatScreenController: AmuxViewController, UIGestureRecognizer
             content: toNewGlass
         )
 
-        self.headerFade = EdgeFadeView(edge: .top, fade: 28, design: design)
+        self.headerFade = EdgeFadeView(edge: .top, fade: 20, design: design)
         self.footFade = EdgeFadeView(edge: .bottom, fade: 40, design: design)
         self.plusCardView = PlusCardView(design: design)
         self.dockView = ChatDockView(phone: phone, design: design)
@@ -762,7 +762,8 @@ public final class ChatScreenController: AmuxViewController, UIGestureRecognizer
     }
 
     /// The header's fade ends where the first row rests, so it dims nothing
-    /// at the top; the foot's is solid by the reply box's lower corners.
+    /// at the top, and is short enough to be solid behind the title's second
+    /// line; the foot's is solid by the reply box's lower corners.
     private func placeFades(_ insets: UIEdgeInsets) {
         let size = view.bounds.size
         headerFade.frame = CGRect(x: 0, y: 0, width: size.width, height: insets.top + FeedCoordinator.lead)

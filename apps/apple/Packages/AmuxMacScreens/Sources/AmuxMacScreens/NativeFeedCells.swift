@@ -2476,8 +2476,7 @@ final class MacGridCell: MacFeedCell {
     private var activeLineCount = 0
     private var inlineProse: MacProseBlockListView?
     private var inlineProseWell: MacWellView?
-    private var inlineImageView: NSImageView?
-    private var inlineImageAspect: CGFloat = 1
+    private var inlineImage: MacAttachedView?
     private var inlinePrompt: MacPromptCell?
     private var inlineFold: MacFoldLineCell?
     private var inlineRule: MacRuleCell?
@@ -2523,9 +2522,9 @@ final class MacGridCell: MacFeedCell {
             inlineProseWell?.removeFromSuperview()
             inlineProseWell = nil
         }
-        if inlineImageView != nil {
-            inlineImageView?.removeFromSuperview()
-            inlineImageView = nil
+        if inlineImage != nil {
+            inlineImage?.removeFromSuperview()
+            inlineImage = nil
         }
         if inlinePrompt != nil {
             inlinePrompt?.prepareForReuse()
@@ -2885,16 +2884,10 @@ final class MacGridCell: MacFeedCell {
                 glyph: .image, rail: rail, verb: generated ? "Generated image" : "Image",
                 subject: path.isEmpty ? image?.name ?? "" : path,
                 meta: image.map { ChatWords.bytes($0.size) } ?? "", live: live))
-            if let image, let data = chat.bytes(of: image), let picture = NSImage(data: data) {
-                let iv = NSImageView(image: picture)
-                iv.imageScaling = .scaleProportionallyUpOrDown
-                iv.wantsLayer = true
-                iv.layer?.cornerRadius = Radius.well
-                iv.layer?.masksToBounds = true
-                addSubview(iv)
-                inlineImageView = iv
-                let sz = picture.size
-                inlineImageAspect = (sz.width > 0 && sz.height > 0) ? (sz.height / sz.width) : 0.75
+            if let image {
+                let attached = MacAttachedView(.image(image), links: links)
+                addSubview(attached)
+                inlineImage = attached
             }
 
         case .slashOutput(let command, let args, let output):
@@ -3066,10 +3059,8 @@ final class MacGridCell: MacFeedCell {
         } else if let prose = inlineProse {
             y += prose.preferredHeight(forWidth: width) + 14
         }
-        if inlineImageView != nil {
-            let maxW = min(420, max(1, width - GridLine.text))
-            let imgH = min(320, maxW * inlineImageAspect)
-            y += 6 + imgH + 10
+        if let inlineImage {
+            y += 6 + inlineImage.preferredHeight(forWidth: max(1, width - GridLine.text)) + 10
         }
         if let p = inlinePrompt { y += p.preferredHeight(forWidth: width) }
         if let f = inlineFold { y += f.preferredHeight(forWidth: width) }
@@ -3102,13 +3093,12 @@ final class MacGridCell: MacFeedCell {
             prose.stand(at: CGRect(x: 0, y: y, width: w, height: ph))
             y += ph + 14
         }
-        if let iv = inlineImageView {
+        if let inlineImage {
             y += 6
-            let maxW = min(420, max(1, w - GridLine.text))
-            let imgH = min(320, maxW * inlineImageAspect)
-            let imgW = min(maxW, imgH / max(0.01, inlineImageAspect))
-            iv.frame = CGRect(x: GridLine.text, y: y, width: imgW, height: imgH)
-            y += imgH + 10
+            let imageW = max(1, w - GridLine.text)
+            let h = inlineImage.preferredHeight(forWidth: imageW)
+            inlineImage.frame = CGRect(x: GridLine.text, y: y, width: imageW, height: h)
+            y += h + 10
         }
         if let p = inlinePrompt {
             let h = p.preferredHeight(forWidth: w)

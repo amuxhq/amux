@@ -40,7 +40,6 @@ final class CorePhoneChat: IOSFeedContext {
     /// the reader moves the list.
     private(set) var heldRow: String?
     private var placed: (revision: Int, ids: [String], at: [String: Int])?
-    private var fetched: Set<[UInt8]> = []
 
     init(chat: ChatMirror, phone: PhoneDoing, attachments: AttachmentAccess? = nil) {
         self.chat = chat
@@ -54,7 +53,6 @@ final class CorePhoneChat: IOSFeedContext {
         if chat !== next {
             if chat.id != next.id {
                 heldRow = nil
-                fetched.removeAll()
             }
             chat = next
             placed = nil
@@ -120,9 +118,7 @@ final class CorePhoneChat: IOSFeedContext {
 
     func bytes(of blob: BlobRef) -> Data? {
         if let data = attachments?.bytes(blob) ?? phone.blob(blob.hash) { return data }
-        if fetched.insert(blob.hash).inserted,
-           !chat.parts.bytes.contains(where: { $0.key == blob.hash })
-        {
+        if !chat.parts.bytes.contains(where: { $0.key == blob.hash }) {
             report(.fetch(blob.hash))
         }
         return nil

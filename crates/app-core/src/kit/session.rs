@@ -389,6 +389,7 @@ impl SessionFollow {
             // The agent's host answers, so a read that failed while it
             // could not be reached is worth making again.
             self.ask_for_catalogue_again();
+            self.fetch_failed_again(now, flight);
         }
         if lagged {
             // The daemon closes it and serves a fresh tail at once.
@@ -698,6 +699,17 @@ impl SessionFollow {
         self.set_blob(now, flight, hash.to_vec(), Blob::Fetching, false);
     }
 
+    /// Reads again the attachments whose bytes could not be read, so a
+    /// picture on screen comes in by itself once its host answers.
+    fn fetch_failed_again(&mut self, now: Ms, flight: &mut Flight) {
+        let failed = self.blobs.iter();
+        let failed = failed.filter(|(_, entry)| matches!(entry.blob, Blob::Failed(_)));
+        let failed: Vec<Vec<u8>> = failed.map(|(hash, _)| hash.clone()).collect();
+        for hash in failed {
+            self.fetch(now, flight, &hash);
+        }
+    }
+
     /// Holds bytes this app already has: a picture just attached is drawn
     /// from here rather than read back from the host it went to.
     pub(super) fn keep(&mut self, now: Ms, flight: &mut Flight, hash: Vec<u8>, bytes: Arc<[u8]>) {
@@ -952,6 +964,7 @@ mod tests {
     use super::*;
     use crate::kit::app::Output;
     use crate::kit::calls::Response;
+    use crate::kit::failure::{Failure, NotSent};
 
     fn test_session() -> SessionFollow {
         let chat = ChatId {
@@ -1003,6 +1016,36 @@ mod tests {
             }],
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn a_picture_that_could_not_be_read_is_read_again_once_the_host_answers() {
+        let mut session = test_session();
+        let mut flight = Flight::default();
+        let mut catalogues = Catalogues::new();
+        session.set_want(1, &mut flight, wide());
+        let hash = vec![10; 32];
+        let item = session_event::Of::Item(item_with_blob(1, hash.clone()));
+        session.event(2, &mut flight, SessionEvent { of: Some(item) });
+
+        session.fetch(3, &mut flight, &hash);
+        let call = flight
+            .drain()
+            .find_map(|output| match output {
+                Output::Call { call, .. } => Some(call),
+                _ => None,
+            })
+            .expect("GetBlob call");
+        flight.answered(call, Err(Failure::NotSent(NotSent::Unreachable)));
+        session.hear(4, &mut flight, &mut catalogues);
+        assert!(matches!(session.blob(&hash), Some(Blob::Failed(_))));
+
+        let caught_up = session_event::Of::CaughtUp(wire::CaughtUp { revision: 0 });
+        let caught_up = SessionEvent {
+            of: Some(caught_up),
+        };
+        session.event(5, &mut flight, caught_up);
+        assert!(matches!(session.blob(&hash), Some(Blob::Fetching)));
     }
 
     #[test]

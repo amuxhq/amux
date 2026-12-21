@@ -175,11 +175,12 @@ enum Icons {
         return image
     }
 
-    /// Draws an icon in a flipped view in `tint`, centred in its box.
-    static func draw(_ image: NSImage, in box: NSRect, tint: NSColor) {
+    /// Draws an icon in a flipped view in `tint`, centred in its box: at its
+    /// own size where there is room, or as large as the box when it `fills`.
+    static func draw(_ image: NSImage, in box: NSRect, tint: NSColor, fills: Bool = false) {
         let size = image.size
         guard let context = NSGraphicsContext.current?.cgContext, size.width > 0, size.height > 0 else { return }
-        let scale = min(box.width / size.width, box.height / size.height)
+        let scale = min(fills ? .infinity : 1, box.width / size.width, box.height / size.height)
         let drawn = NSSize(width: size.width * scale, height: size.height * scale)
         var rect = NSRect(
             x: box.midX - drawn.width / 2, y: box.midY - drawn.height / 2, width: drawn.width, height: drawn.height)
@@ -287,14 +288,14 @@ final class MacIconView: MacView {
         switch glyph {
         case .icon(let icon):
             let img = Icons.image(icon, solid: solid)
-            Icons.draw(img, in: box, tint: tint)
+            Icons.draw(img, in: box, tint: tint, fills: true)
         case .provider(let provider) where brand && ProviderMarks.spotted(provider):
             let img = Icons.mark(provider, coloured: true)
             img.draw(in: box)
         case .provider(let provider):
             let img = Icons.mark(provider, coloured: false)
             let colour = (brand ? Palette.nsBrand(provider) : nil) ?? tint
-            Icons.draw(img, in: box, tint: colour)
+            Icons.draw(img, in: box, tint: colour, fills: true)
         }
     }
 }

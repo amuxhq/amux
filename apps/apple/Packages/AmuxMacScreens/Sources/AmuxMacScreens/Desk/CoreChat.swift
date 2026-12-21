@@ -77,7 +77,18 @@ public final class CoreChat: ChatSurface {
         attachmentRevision
     }
 
-    public func bytes(of blob: BlobRef) -> Data? { desk.blob(blob.hash) }
+    /// The bytes if they are here. If they were never asked for, they are
+    /// now, and ``attachmentRevision`` moves when they land.
+    public func bytes(of blob: BlobRef) -> Data? {
+        if let data = desk.blob(blob.hash) { return data }
+        if blob.size <= Thumbnails.limit, !chat.parts.bytes.contains(where: { $0.key == blob.hash }) {
+            // Rows ask while they are being drawn, and the core answers an
+            // act at once with every change it holds, which would land in
+            // the middle of the drawing.
+            DispatchQueue.main.async { [self] in send(.fetch(blob.hash)) }
+        }
+        return nil
+    }
 
     public func isExpanded(_ id: String) -> Bool { feed.expanded.contains(id) }
 

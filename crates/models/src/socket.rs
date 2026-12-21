@@ -35,8 +35,9 @@ use std::fmt;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 
 use socket_core::{
-    Arrival, Forwarding, Heard, HostId, LinkId, NoPath, PacketKind, Path, Peer, Peers, Transmit,
-    Wire, WireTo, encode_delivered, encode_forwarded, encode_probe, encode_probe_answer, parse,
+    Arrival, ConnectionKey, Forwarding, Header, Heard, HostId, LinkId, NoPath, PacketKind, Path,
+    Peer, Peers, Transmit, Wire, WireTo, encode_delivered, encode_forwarded, encode_probe,
+    encode_probe_answer, encode_sent, parse,
 };
 
 use crate::{Machine, Property};
@@ -127,9 +128,15 @@ fn read_quic(bytes: &[u8]) -> Option<(u8, Quic)> {
     Some((*bytes.get(1)?, kind))
 }
 
-/// Whether a QUIC packet is a handshake's, as the node reads its header.
-fn handshake(bytes: &[u8]) -> bool {
-    bytes.first().is_some_and(|first| first & 0xf0 == 0xc0)
+/// What the node reads of a QUIC packet's header.
+fn header(bytes: &[u8]) -> Header {
+    let read = read_quic(bytes);
+    Header {
+        initial: read
+            .filter(|(_, kind)| *kind == Quic::Initial)
+            .map(|(conn, _)| ConnectionKey::new(&[conn]).expect("one byte")),
+        long: bytes.first().is_some_and(|first| first & 0x80 != 0),
+    }
 }
 
 /// One datagram on the wire, with the process that truly sent what it
@@ -302,9 +309,10 @@ impl State {
         let WireTo::Udp(to) = wire.to else {
             unreachable!("no byte streams here");
         };
-        let bytes = match wire.behind {
-            Some(host) => encode_forwarded(host, bytes),
-            None => bytes.to_vec(),
+        let bytes = match (wire.behind, wire.signed) {
+            (Some(host), _) => encode_forwarded(host, bytes),
+            (None, true) => encode_sent(who.id(), bytes),
+            (None, false) => bytes.to_vec(),
         };
         let from = self.side(who).addr;
         self.send(Datagram { from, to, bytes });
@@ -332,7 +340,7 @@ impl State {
     fn heard(&mut self, who: Who, heard: Heard<Relayed>) -> SocketAddr {
         if let Some(again) = heard.again {
             self.sent_again = true;
-            let wire = self.side(who).peers.wire(again.peer, again.path);
+            let wire = self.side(who).peers.quic_wire(again.peer, again.path);
             if let Ok(wire) = wire {
                 for bytes in &again.sent {
                     self.record_flight(who, bytes, wire);
@@ -424,12 +432,24 @@ impl State {
         let arrival = Arrival::Udp(from);
         match parse(bytes) {
             Ok(PacketKind::Quic(packet)) => {
-                let heard = self.side_mut(who).peers.arrived_quic(arrival, handshake(packet), now);
+                let heard = self
+                    .side_mut(who)
+                    .peers
+                    .arrived_quic(arrival, header(packet), now);
                 let stand_in = self.heard(who, heard);
                 self.endpoint(who, stand_in, packet);
             }
-            Ok(PacketKind::Probe { from: host, nonce }) => {
-                self.side_mut(who).peers.probed_from(host, arrival);
+            Ok(PacketKind::Sent { host, payload }) => {
+                if let Ok(PacketKind::Quic(packet)) = parse(payload) {
+                    let heard =
+                        self.side_mut(who)
+                            .peers
+                            .arrived_sent(from, host, header(packet), now);
+                    let stand_in = self.heard(who, heard);
+                    self.endpoint(who, stand_in, packet);
+                }
+            }
+            Ok(PacketKind::Probe { nonce, .. }) => {
                 let own = self.side(who).addr;
                 self.send(Datagram {
                     from: own,
@@ -437,9 +457,8 @@ impl State {
                     bytes: encode_probe_answer(who.id(), nonce).to_vec(),
                 });
             }
-            Ok(PacketKind::ProbeAnswer { from: host, nonce }) => {
+            Ok(PacketKind::ProbeAnswer { nonce, .. }) => {
                 let side = self.side_mut(who);
-                side.peers.probed_from(host, arrival);
                 if nonce == u64::from(side.round) {
                     side.answered.insert(Path::Direct(from));
                 }
@@ -449,7 +468,7 @@ impl State {
                     let heard = self.side_mut(who).peers.arrived_delivered(
                         arrival,
                         host,
-                        handshake(packet),
+                        header(packet),
                         now,
                     );
                     let stand_in = self.heard(who, heard);
@@ -615,6 +634,9 @@ fn short(kind: PacketKind<'_>) -> String {
         }
         PacketKind::Delivered { host, payload } => {
             format!("from {} {:?}", name(host), parse(payload).map(short))
+        }
+        PacketKind::Sent { host, payload } => {
+            format!("sent by {} {:?}", name(host), parse(payload).map(short))
         }
         PacketKind::Probe { from, .. } => format!("probe from {}", name(from)),
         PacketKind::ProbeAnswer { from, .. } => format!("answer from {}", name(from)),
@@ -1034,10 +1056,11 @@ impl Machine for SocketModel {
                     for who in [Who::Laptop, Who::Desk] {
                         if s.relay.at.contains_key(&who) {
                             let now = s.now_ms;
-                            let heard = s
-                                .side_mut(who)
-                                .peers
-                                .arrived_quic(Arrival::Udp(RELAY_ADDR), false, now);
+                            let heard = s.side_mut(who).peers.arrived_quic(
+                                Arrival::Udp(RELAY_ADDR),
+                                header(&[0x40]),
+                                now,
+                            );
                             s.heard(who, heard);
                         }
                     }
@@ -1052,7 +1075,11 @@ impl Machine for SocketModel {
                     s.now_ms += step;
                     if s.relay.at.contains_key(&Who::Desk) {
                         let now = s.now_ms;
-                        let heard = s.desk.peers.arrived_quic(Arrival::Udp(RELAY_ADDR), false, now);
+                        let heard = s.desk.peers.arrived_quic(
+                            Arrival::Udp(RELAY_ADDR),
+                            header(&[0x40]),
+                            now,
+                        );
                         s.heard(Who::Desk, heard);
                     }
                 }
@@ -1191,7 +1218,7 @@ impl Machine for SocketModel {
                     }
                     let peer = conn.server.id();
                     match side.peers.carrying(peer) {
-                        Some(path) => match side.peers.wire(Peer::Host(peer.into()), path) {
+                        Some(path) => match side.peers.quic_wire(Peer::Host(peer.into()), path) {
                             Ok(wire) => conn.sent_on.contains(&wire),
                             Err(NoPath(_)) => true,
                         },

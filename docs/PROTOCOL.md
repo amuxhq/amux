@@ -559,6 +559,29 @@ in every packet's first byte; ours clear it and name their kind there:
 | `0x01` Probe | kind, the sender's host id, an 8-byte nonce | does this path reach you? |
 | `0x02` Probe answer | kind, the answerer's host id, the nonce | it does |
 | `0x03` Delivered | kind, the sender's host id, a QUIC packet | from a forwarder: this came from that host |
+| `0x04` Sent | kind, the sender's host id, a QUIC packet | straight from that host |
+
+A daemon sends every QUIC packet bound straight for another host's address as
+Sent, naming itself, so the receiver knows whose it is from the first packet,
+whichever of the sender's addresses it left from and whichever path it took:
+quinn hears every packet of a connection at the one stand-in it knows the host
+by, a first flight's copies arriving on several paths included, and a host
+whose NAT gives it a new port is followed there by its packets (a connection's
+own packet from a new address moves the host's packets to it; a handshake's do
+not, since a first flight leaves from every address at once). Raw QUIC is left
+to the relay, which names its peers by the account their link signed in to and
+reads a Sent packet as any packet from its address, and to whoever has no host
+to name yet (a pairing's first contact).
+
+An Initial from a connection the socket has not seen begin (it reads the
+sender's connection id, which every Initial and Handshake packet of one side
+carries) is answered on the path it came on, even while the host's packets go
+elsewhere for its last link, and its handshake is answered on every path its
+Initials arrive on: a first flight goes out on every path at once, and a path
+that brings the host's packets may not take this host's back. The path machine
+hears that the connection began and probes its paths afresh. A later Initial
+of the same connection (a copy on a slower path, a retransmission, the rest of
+a first message too long for one packet) moves nothing.
 
 A byte-stream path carries the same datagrams, each behind a two-byte
 big-endian length, so a frame holds at most 65,535 bytes. Each path gathers
@@ -569,8 +592,11 @@ profile (`crates/path-core`, driven by `crates/link-layer/src/link/paths.rs`). I
 candidates are the addresses discovery finds, the addresses the peer lists
 (below), the last address that worked, the address the relay observed the peer
 at, and every forwarding link that reaches the peer. While the link is up the
-machine probes each candidate every five seconds; a probe unanswered within
-two seconds marks the path failed, and only an answered probe lets a path
+machine probes each candidate every five seconds, the one carrying the link
+too however busy it is: packets arriving on a path say the peer reaches this
+host there, not that this host reaches the peer. A probe unanswered within
+two seconds is sent again at once, and a second miss in a row marks the path
+failed, so one lost probe moves nothing. Only an answered probe lets a path
 carry the link, whose packets arriving on another path only prompt a probe
 there. Among working paths, one that skips the forwarders beats a forwarded
 one, then the lowest round trip, then IPv6 over IPv4. The link moves off a

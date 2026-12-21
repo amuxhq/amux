@@ -1655,8 +1655,9 @@ mod tests {
         let traces = crate::link::link_log::captured::log();
         let dialler = DeviceIdentity::for_test(HostId::new_v4());
         let listener = DeviceIdentity::for_test(HostId::new_v4());
-        let server = LinkEndpoint::bind(
+        let server = LinkEndpoint::bind_as(
             "127.0.0.1:0".parse().unwrap(),
+            listener.host_id,
             Some(
                 listener
                     .quic_server_config(
@@ -1667,7 +1668,8 @@ mod tests {
             ),
         )
         .unwrap();
-        let client = LinkEndpoint::bind("127.0.0.1:0".parse().unwrap(), None).unwrap();
+        let client =
+            LinkEndpoint::bind_as("127.0.0.1:0".parse().unwrap(), dialler.host_id, None).unwrap();
         let accept = async {
             let connection = server.endpoint.accept().await.unwrap().await.unwrap();
             let from = server.address_of(connection.remote_address());
@@ -1724,8 +1726,9 @@ mod tests {
 
         let dialler = DeviceIdentity::for_test(HostId::new_v4());
         let listener = DeviceIdentity::for_test(HostId::new_v4());
-        let server = LinkEndpoint::bind(
+        let server = LinkEndpoint::bind_as(
             "127.0.0.1:0".parse().unwrap(),
+            listener.host_id,
             Some(
                 listener
                     .quic_server_config(
@@ -1736,7 +1739,8 @@ mod tests {
             ),
         )
         .unwrap();
-        let client = LinkEndpoint::bind("127.0.0.1:0".parse().unwrap(), None).unwrap();
+        let client =
+            LinkEndpoint::bind_as("127.0.0.1:0".parse().unwrap(), dialler.host_id, None).unwrap();
         let accept = async {
             let connection = server.endpoint.accept().await.unwrap().await.unwrap();
             let from = server.address_of(connection.remote_address());

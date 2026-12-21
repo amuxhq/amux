@@ -15,7 +15,7 @@ ask.review.2 | Order · Which section should come first?, Skipped | skipped | 28
 ask.send | Send answers |  | 28,741,346,44
 ask.reply | Reply instead |  | 28,782,124,44
 _TtC9AmuxShellP33_FDA2910F666DAFBC58C360C84236BDD622CoreChatHost |  |  | 0,62,402,54
-BackButton | Agents |  | 16,62,44,44
+BackButton | Back |  | 16,62,44,44
 chat.title | <bar> | asker
 chat.header | <bar> | live
 chat.more | <bar> | 

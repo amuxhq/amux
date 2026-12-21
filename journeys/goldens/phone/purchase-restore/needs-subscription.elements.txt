@@ -5,6 +5,8 @@ Toolbar | Toolbar |  | 0,0,402,874
  | Devices |  | 197,795,94,54
  | Agents |  | 111,795,94,54
  | Devices | New | 197,795,94,54
+AmuxFeatures.PairScreen |  |  | 0,62,402,54
+Toolbar | Toolbar |  | 0,0,402,874
 pair |  | ended | 0,62,402,812
 pair.name | Not paired with desk | desk | 76,349,250,34
 pair.detail | Only a relayed connection reaches desk, and relayed connections need Pro. |  | 37,395,329,42

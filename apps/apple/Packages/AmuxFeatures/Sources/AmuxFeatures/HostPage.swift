@@ -11,7 +11,7 @@ import UIKit
 /// A paired one says when it was paired and last seen, what it runs, and its
 /// coding tools, and can be unpaired: the last row, which asks first. One
 /// nobody paired says why to pair it, with Ignore in plain sight.
-public final class HostPageController: TabPageController {
+public final class HostPageController: AmuxViewController {
     private let mirror: PhoneMirror
     public let host: ByteKey
     private let phone: PhoneDoing

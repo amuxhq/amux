@@ -6,6 +6,8 @@ Toolbar | Toolbar |  | 0,0,402,874
  | Devices |  | 197,795,94,54
  | Agents |  | 111,795,94,54
  | Devices |  | 197,795,94,54
+AmuxFeatures.PairScreen |  |  | 0,62,402,54
+Toolbar | Toolbar |  | 0,0,402,874
 pair |  | comparing | 0,62,402,812
 pair.name | Pair with desk? | desk | 108,368,186,34
 pair.detail | You scanned its code. This phone can then run agents there as you. |  | 31,414,341,42

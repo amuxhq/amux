@@ -22,7 +22,7 @@ public enum HomeScope: Equatable, Sendable {
 /// The title, its subtitle and the buttons beside it are the system
 /// navigation bar's: a large title that shrinks as the list scrolls, with
 /// glass buttons, the way a chat app's list reads.
-public final class AgentsHomeController: TabPageController {
+public final class AgentsHomeController: AmuxViewController {
     private let mirror: PhoneMirror
     private let scope: HomeScope
     private let phone: PhoneDoing

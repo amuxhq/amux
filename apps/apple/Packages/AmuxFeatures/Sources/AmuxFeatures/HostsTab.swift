@@ -12,7 +12,7 @@ import UIKit
 /// because that explains latency a person would otherwise blame on the app:
 /// a relay hop feels different from a link on the same desk. One that cannot
 /// be reached says since when, or why.
-public final class HostsTabController: TabPageController, UICollectionViewDelegate {
+public final class HostsTabController: AmuxViewController, UICollectionViewDelegate {
     private let mirror: PhoneMirror
     private let phone: PhoneDoing
     private var showsIgnored: Bool
@@ -763,10 +763,7 @@ public final class HostsTabController: TabPageController, UICollectionViewDelega
         }
 
         guard let nav = navigationController else { return }
-        guard let foot = nav.viewControllers.firstIndex(of: self) else { return }
-        // Pages the shell has pushed over the tab stay where they are.
-        let above = nav.viewControllers[(foot + 1)...].filter { $0 !== pushedHostController }
-        let animated = !AmuxEnvironment.current.motionDisabled && above.isEmpty
+        let animated = !AmuxEnvironment.current.motionDisabled
 
         if let open {
             if pushedHost == open,
@@ -787,11 +784,17 @@ public final class HostsTabController: TabPageController, UICollectionViewDelega
             )
             pushedHost = open
             pushedHostController = page
-            nav.setViewControllers(nav.viewControllers[...foot] + [page] + above, animated: animated)
+            if nav.topViewController === self {
+                nav.pushViewController(page, animated: animated)
+            } else if let idx = nav.viewControllers.firstIndex(of: self) {
+                var vcs = Array(nav.viewControllers[...idx])
+                vcs.append(page)
+                nav.setViewControllers(vcs, animated: animated)
+            }
         } else {
             if let existing = pushedHostController, nav.viewControllers.contains(existing) {
                 existing.isProgrammaticPop = true
-                nav.setViewControllers(nav.viewControllers[...foot] + above, animated: animated)
+                nav.popToViewController(self, animated: animated)
             }
             pushedHost = nil
             pushedHostController = nil

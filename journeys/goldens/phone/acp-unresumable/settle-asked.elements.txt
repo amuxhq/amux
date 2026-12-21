@@ -12,7 +12,7 @@ chat.model | <bar> |
 chat.dictate | <bar> | idle
 chat.send | <bar> |  (disabled)
 _TtC12AmuxFeaturesP33_F541B4406077FF924640AD005617016B28AgentQuestionSheet |  |  | 0,62,402,54
-BackButton | Agents |  | 16,62,44,44
+BackButton | Back |  | 16,62,44,44
 chat.title | <bar> | oneshot
 chat.header | <bar> | live
 chat.more | <bar> | 

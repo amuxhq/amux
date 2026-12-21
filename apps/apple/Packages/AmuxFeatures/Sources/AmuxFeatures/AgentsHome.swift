@@ -3056,6 +3056,13 @@ private final class NothingClosedCell: UICollectionViewCell {
     }
 }
 
+/// How many agents stand behind Settled or under Working, the one way both
+/// rows draw it.
+@MainActor
+private func fleetCountLabel() -> AmuxLabel {
+    AmuxLabel("", role: .caption, ink: Design.app.inkMuted, monospacedDigits: true, design: .app)
+}
+
 /// Link to the Settled page at the head of the fleet (`home.settled`).
 private final class ClosedLinkCell: GroundListCell {
     private let icon = AmuxIconView(.archive, size: 20, tint: Design.app.inkMuted.uiColor)
@@ -3065,7 +3072,7 @@ private final class ClosedLinkCell: GroundListCell {
         ink: Design.app.inkMuted,
         design: .app
     )
-    private let countLabel = AmuxLabel("", role: .caption, ink: Design.app.inkMuted, design: .app)
+    private let countLabel = fleetCountLabel()
     private let hairline = HairlineView(axis: .horizontal, design: .app)
     private var onOpen: (@MainActor () -> Void)?
 
@@ -3139,13 +3146,7 @@ private final class WorkingHeadingCell: GroundListCell {
         ink: Design.app.inkMuted,
         design: .app
     )
-    private let countLabel = AmuxLabel(
-        "",
-        role: .caption,
-        ink: Design.app.inkMuted,
-        monospacedDigits: true,
-        design: .app
-    )
+    private let countLabel = fleetCountLabel()
     private var onTap: (@MainActor () -> Void)?
 
     override init(frame: CGRect) {

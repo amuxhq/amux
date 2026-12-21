@@ -30,6 +30,7 @@ public final class ChatComposerView: MacView {
     private let commandList = CommandListView()
     private let reviewChipWrapper = NSView()
     private let reviewChip = ChipLabelView(icon: .icon(.messageSquareText), text: nil, menu: false)
+    private let discardReview: MacButton
     private let fieldView: MessageFieldView
     private let fieldScroll: MessageScrollView<MessageFieldView>
     private let attachButton: AttachButtonView
@@ -77,22 +78,17 @@ public final class ChatComposerView: MacView {
             picked: files
         )
 
-        let dismissIcon = MacIconView(.x, size: 11, tint: Palette.nsTextSecondary, optical: false)
-        let dismissHolder = NSView()
-        dismissHolder.translatesAutoresizingMaskIntoConstraints = false
-        dismissHolder.addSubview(dismissIcon)
-        dismissIcon.center(in: dismissHolder)
-        dismissHolder.constrainSize(width: 20, height: 20)
-        self.noticeDismiss = MacButton(label: "Dismiss", help: "Dismiss", cornerRadius: 4, content: dismissHolder)
+        self.noticeDismiss = Self.crossButton("Dismiss")
+        self.discardReview = Self.crossButton("Discard Drafts")
         noticeRow.translatesAutoresizingMaskIntoConstraints = false
         noticeLabel.translatesAutoresizingMaskIntoConstraints = false
         noticeDismiss.translatesAutoresizingMaskIntoConstraints = false
         noticeRow.addSubview(noticeLabel)
         noticeRow.addSubview(noticeDismiss)
         noticeLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        // Dismiss sits at the trailing edge, centred on the notice's first
-        // line however many lines it wraps to; the row is as tall as the
-        // taller of the two.
+        // Dismiss is centred on the notice's first line however many lines it
+        // wraps to. What it takes presses on reaches past its glyph, over the
+        // row's own edges, so the glyph ends where the composer does.
         let capHeight = noticeLabel.font?.capHeight ?? 0
         let labelTop = noticeLabel.topAnchor.constraint(equalTo: noticeRow.topAnchor)
         labelTop.priority = .defaultHigh
@@ -103,8 +99,6 @@ public final class ChatComposerView: MacView {
             noticeLabel.trailingAnchor.constraint(lessThanOrEqualTo: noticeDismiss.leadingAnchor, constant: -8),
             noticeDismiss.centerYAnchor.constraint(
                 equalTo: noticeLabel.firstBaselineAnchor, constant: -capHeight / 2),
-            noticeDismiss.topAnchor.constraint(greaterThanOrEqualTo: noticeRow.topAnchor),
-            noticeDismiss.bottomAnchor.constraint(lessThanOrEqualTo: noticeRow.bottomAnchor),
         ]
         NSLayoutConstraint.activate(withDismiss + [
             noticeLabel.leadingAnchor.constraint(equalTo: noticeRow.leadingAnchor),
@@ -112,7 +106,7 @@ public final class ChatComposerView: MacView {
             noticeLabel.topAnchor.constraint(greaterThanOrEqualTo: noticeRow.topAnchor),
             labelTop,
             noticeLabel.bottomAnchor.constraint(lessThanOrEqualTo: noticeRow.bottomAnchor),
-            noticeDismiss.trailingAnchor.constraint(equalTo: noticeRow.trailingAnchor),
+            noticeDismiss.trailingAnchor.constraint(equalTo: noticeRow.trailingAnchor, constant: 4.5),
             shortest,
         ])
 
@@ -151,11 +145,14 @@ public final class ChatComposerView: MacView {
 
         reviewChipWrapper.translatesAutoresizingMaskIntoConstraints = false
         reviewChipWrapper.addSubview(reviewChip)
+        reviewChipWrapper.addSubview(discardReview)
         NSLayoutConstraint.activate([
             reviewChip.leadingAnchor.constraint(equalTo: reviewChipWrapper.leadingAnchor, constant: 8),
             reviewChip.topAnchor.constraint(equalTo: reviewChipWrapper.topAnchor, constant: 8),
             reviewChip.bottomAnchor.constraint(equalTo: reviewChipWrapper.bottomAnchor),
-            reviewChip.trailingAnchor.constraint(lessThanOrEqualTo: reviewChipWrapper.trailingAnchor, constant: -8),
+            discardReview.leadingAnchor.constraint(equalTo: reviewChip.trailingAnchor, constant: -4),
+            discardReview.centerYAnchor.constraint(equalTo: reviewChip.centerYAnchor),
+            discardReview.trailingAnchor.constraint(lessThanOrEqualTo: reviewChipWrapper.trailingAnchor, constant: -8),
         ])
 
         composerFrame.aboveContainer.addArrangedSubview(commandList)
@@ -168,6 +165,16 @@ public final class ChatComposerView: MacView {
             rootStack.addArrangedSubview(section)
         }
         addPinnedSubview(rootStack)
+    }
+
+    private static func crossButton(_ label: String) -> MacButton {
+        let icon = MacIconView(.x, size: 11, tint: Palette.nsTextSecondary, optical: false)
+        let holder = NSView()
+        holder.translatesAutoresizingMaskIntoConstraints = false
+        holder.addSubview(icon)
+        icon.center(in: holder)
+        holder.constrainSize(width: 20, height: 20)
+        return MacButton(label: label, help: label, cornerRadius: 4, content: holder)
     }
 
     public convenience init(_ chat: ChatMirror, desk: DeskDoing) {
@@ -270,6 +277,7 @@ public final class ChatComposerView: MacView {
                     tint: Palette.nsTextSecondary,
                     menu: false
                 )
+                discardReview.apply(chat.parts.review?.discard ?? .hidden, desk: desk, defaultHelp: "Discard Drafts…")
                 reviewChipWrapper.isHidden = false
             } else {
                 reviewChipWrapper.isHidden = true

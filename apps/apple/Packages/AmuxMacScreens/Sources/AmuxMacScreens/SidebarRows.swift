@@ -607,6 +607,16 @@ final class FleetRowView: MacView {
         applyAppearance()
     }
 
+    /// A row taken out from under the pointer is not told the pointer left.
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        guard window == nil, isHovered || isPressed else { return }
+        isHovered = false
+        isPressed = false
+        updateTrailing(face: FleetCardFace(row: row, now: now))
+        applyAppearance()
+    }
+
     override func mouseDown(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
         if quickStack.superview != nil, quickStack.frame.contains(convert(point, to: quickStack.superview)) {
@@ -829,8 +839,8 @@ final class WorkingHeadingView: MacView {
 /// idle sidebar holds rows, not an empty box. Return, the down arrow and
 /// Escape go to what it searches, where it says what they do; Escape
 /// otherwise clears it.
-final class SearchFieldView: MacView, NSTextFieldDelegate {
-    let textField = NSTextField()
+final class SearchFieldView: MacView, FieldFocusDelegate {
+    let textField = MacTextField()
     private let searchIcon = MacIconView(.search, size: 15, tint: Palette.nsTextSecondary)
     private let clearButton: MacButton
     private let hintLabel: MacLabel
@@ -975,7 +985,7 @@ final class SearchFieldView: MacView, NSTextFieldDelegate {
         hintLabel.isHidden = !empty || isFocused || (hint ?? "").isEmpty
     }
 
-    func controlTextDidBeginEditing(_ obj: Notification) {
+    func fieldTookFocus() {
         isFocused = true
         updateAccessories()
         applyAppearance()

@@ -218,9 +218,13 @@ public final class UsagePartView: MacView {
     private func syncTimer() {
         if window != nil && isSurfaceActive {
             guard clockTimer == nil else { return }
-            clockTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
+            // On the minute, when what the page says of the time changes.
+            let minute = Date(timeIntervalSinceReferenceDate: (Date.now.timeIntervalSinceReferenceDate / 60).rounded(.up) * 60)
+            let timer = Timer(fire: minute, interval: 60, repeats: true) { [weak self] _ in
                 MainActor.assumeIsolated { self?.setNeedsUpdateProperties() }
             }
+            RunLoop.main.add(timer, forMode: .common)
+            clockTimer = timer
         } else {
             clockTimer?.invalidate()
             clockTimer = nil

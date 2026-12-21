@@ -16,7 +16,11 @@ use crate::{AddStepState, Device, Offer, Why, ssh_offers};
 
 #[derive(Debug, Default)]
 pub(super) struct Ssh {
+    /// Whether the list has been asked for since the page came on screen.
+    looked: bool,
     asking: Option<Asked<ListSshMachinesResponse>>,
+    /// Kept while the page is away, so it comes back with its machines on
+    /// it, until a new answer takes its place.
     listed: Option<ListSshMachinesResponse>,
     adding: Option<Adding>,
     reply: Field,
@@ -252,20 +256,25 @@ impl Ssh {
 
     pub fn settle(&mut self, profile: &ProfileId, shown: bool, cx: &mut Cx<'_>) -> Option<News> {
         if !shown {
+            self.looked = false;
             self.asking = None;
-            self.listed = None;
             self.choosing = None;
             self.typed.clear();
             self.stop();
             return None;
         }
-        if self.listed.is_none() && self.asking.is_none() {
+        if !self.looked {
+            self.looked = true;
             let list = wire::ListSshMachinesRequest::default();
             self.asking = Some(cx.profile(profile).ask(list));
         }
         if let Some(landed) = cx.landed(&mut self.asking) {
-            // Where the machines cannot be read, there are none to offer.
-            self.listed = Some(landed.unwrap_or_default());
+            // Where the machines cannot be read, those read before stand;
+            // with none read, there are none to offer.
+            match landed {
+                Ok(listed) => self.listed = Some(listed),
+                Err(_) => _ = self.listed.get_or_insert_default(),
+            }
         }
         let adding = self.adding.as_mut()?;
         let talk = adding.talk.as_mut()?;

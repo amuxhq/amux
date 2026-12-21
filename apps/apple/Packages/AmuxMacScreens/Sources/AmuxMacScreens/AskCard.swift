@@ -28,7 +28,7 @@ public final class AskCardView: MacView {
     private let headerTitle = MacLabel("", size: .meta, weight: .medium, color: Palette.nsTextSecondary, lines: 1)
     private let headerPosition = MacLabel("", size: .meta, weight: .medium, color: Palette.nsTextTertiary, lines: 1)
 
-    private let contentStack = MacVStackView(spacing: 12, alignment: .width)
+    private let contentStack = MacVStackView(spacing: 16, alignment: .width)
     private let switchCheckbox = NSButton(checkboxWithTitle: "", target: nil, action: nil)
     private let stateContainer = MacVStackView(spacing: 6, alignment: .width)
     private let buttonsContainer = MacVStackView(spacing: 8, alignment: .width)
@@ -68,7 +68,7 @@ public final class AskCardView: MacView {
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
         layer?.masksToBounds = false
-        Elevation.floating.apply(to: surfaceView.layer)
+        surfaceView.elevation = .floating
 
         addPinnedSubview(surfaceView)
         surfaceView.addPinnedSubview(rootStack)
@@ -368,7 +368,7 @@ public final class AskCardView: MacView {
                 existing.removeFromSuperview()
                 return existing
             }
-            let view = GivenFieldView(field: id, given: given, prompt: prompt, desk: desk)
+            let view = GivenFieldView(field: id, given: given, prompt: prompt, size: .prose, desk: desk)
             view.onSubmit = onSubmit
             keptFields[id] = view
             return view
@@ -533,7 +533,7 @@ public final class AskCardView: MacView {
             iconWrap.translatesAutoresizingMaskIntoConstraints = false
             iconWrap.addSubview(icon)
             NSLayoutConstraint.activate([
-                icon.topAnchor.constraint(equalTo: iconWrap.topAnchor, constant: 2),
+                icon.topAnchor.constraint(equalTo: iconWrap.topAnchor, constant: 1),
                 icon.leadingAnchor.constraint(equalTo: iconWrap.leadingAnchor),
                 icon.trailingAnchor.constraint(equalTo: iconWrap.trailingAnchor),
                 icon.bottomAnchor.constraint(lessThanOrEqualTo: iconWrap.bottomAnchor),
@@ -559,6 +559,7 @@ public final class AskCardView: MacView {
                 content: rowContent
             )
             button.hoverFill = Palette.nsHover
+            button.disabledAlpha = 0.4
             button.isEnabled = offer.pick.ready != nil
             button.onClick = { [desk] in desk.press(offer.pick) }
 
@@ -890,7 +891,9 @@ public final class AskCardView: MacView {
         }
         menuButton.button.normalFill = Palette.nsPrimary
         menuButton.button.hoverFill = Palette.nsPrimary.withAlphaComponent(0.85)
-        menuButton.button.pressedFill = Palette.nsPrimary.withAlphaComponent(0.75)
+        menuButton.button.pressedFill = nil
+        menuButton.button.pressedAlpha = 0.75
+        menuButton.button.disabledAlpha = 0.45
         menuButton.button.layer?.maskedCorners = [.layerMaxXMinYCorner, .layerMaxXMaxYCorner]
         menuButton.isEnabled = card.state != .sending
         return menuButton
@@ -1007,6 +1010,9 @@ private final class AskHintedPillButton: MacView {
         row.pinHorizontal(to: holder)
         row.centerYAnchor.constraint(equalTo: holder.centerYAnchor).isActive = true
         self.button = MacButton(label: title, help: help, cornerRadius: Radius.control, content: holder)
+        button.pressedFill = nil
+        button.pressedAlpha = 0.75
+        button.disabledAlpha = 0.45
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
         button.onClick = action
@@ -1029,13 +1035,11 @@ private final class AskHintedPillButton: MacView {
             hintLabel?.textColor = Palette.nsOnPrimary.withAlphaComponent(0.6)
             button.normalFill = Palette.nsPrimary
             button.hoverFill = Palette.nsPrimary.withAlphaComponent(0.85)
-            button.pressedFill = Palette.nsPrimary.withAlphaComponent(0.75)
         } else {
             titleLabel.textColor = Palette.nsText
             hintLabel?.textColor = Palette.nsText.withAlphaComponent(0.6)
             button.normalFill = Palette.nsText.withAlphaComponent(0.065)
             button.hoverFill = Palette.nsText.withAlphaComponent(0.10)
-            button.pressedFill = Palette.nsText.withAlphaComponent(0.14)
         }
     }
 }
@@ -1055,7 +1059,7 @@ private final class AskSecureGivenFieldView: NSSecureTextField, NSTextFieldDeleg
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
         placeholderString = prompt
-        font = Faces.ui(.body)
+        font = Faces.ui(.prose)
         textColor = Palette.nsText
         isBezeled = true
         bezelStyle = .roundedBezel

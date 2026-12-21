@@ -43,17 +43,19 @@ final class AmuxMacScreensTests: XCTestCase {
         XCTAssertEqual(TabRow.widths([90, 340], in: 400), [90, 200], "nor than the widest a tab goes")
         XCTAssertEqual(TabRow.widths([90, 200, 200], in: 398), [90, 150, 150], "short titles stay whole")
         XCTAssertEqual(TabRow.widths([200, 200], in: 100), [104, 104], "never narrower than a title reads at")
+        XCTAssertEqual(TabRow.widths([90, 200], in: 100), [90, 104], "nor wider than its own")
         XCTAssertEqual(TabRow.widths([], in: 100), [])
     }
 
     func testACrowdedStripScrollsNoFurtherThanTheOpenTabNeeds() {
         // Ten tabs take 1076 points; 264 show two and a bit.
-        XCTAssertEqual(TabRow.offset(showing: 9, of: 10, in: 264, from: 0), 812, "the last, to the end")
-        XCTAssertEqual(TabRow.offset(showing: 4, of: 10, in: 264, from: 0), 272, "its far edge comes into view")
-        XCTAssertEqual(TabRow.offset(showing: 4, of: 10, in: 264, from: 300), 300, "one in view stays put")
-        XCTAssertEqual(TabRow.offset(showing: 0, of: 10, in: 264, from: 812), 0)
-        XCTAssertEqual(TabRow.offset(showing: 9, of: 10, in: 444, from: 812), 632, "a wider strip leaves no gap")
-        XCTAssertEqual(TabRow.widths([90, 200, 200], in: 320), [104, 104, 104], "all one width once it scrolls")
+        let ten = [CGFloat](repeating: 104, count: 10)
+        XCTAssertEqual(TabRow.offset(showing: 9, of: ten, in: 264, from: 0), 812, "the last, to the end")
+        XCTAssertEqual(TabRow.offset(showing: 4, of: ten, in: 264, from: 0), 272, "its far edge comes into view")
+        XCTAssertEqual(TabRow.offset(showing: 4, of: ten, in: 264, from: 300), 300, "one in view stays put")
+        XCTAssertEqual(TabRow.offset(showing: 0, of: ten, in: 264, from: 812), 0)
+        XCTAssertEqual(TabRow.offset(showing: 9, of: ten, in: 444, from: 812), 632, "a wider strip leaves no gap")
+        XCTAssertEqual(TabRow.widths([90, 200, 200], in: 300), [90, 104, 104], "each at its narrowest once it scrolls")
     }
 
     // MARK: - PatchText & StepTail & ExploreVerb

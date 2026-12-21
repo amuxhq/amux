@@ -41,7 +41,7 @@ public final class SetupDrawingView: MacView {
     private var transitionStartTime: TimeInterval = 0
     private static let transitionDuration: TimeInterval = 0.7
 
-    private var tickTimer: Timer?
+    private var frames: CADisplayLink?
 
     public init(scene: SetupScene, at moment: TimeInterval? = nil) {
         self.scene = scene
@@ -50,11 +50,6 @@ public final class SetupDrawingView: MacView {
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
         setAccessibilityElement(false)
-    }
-
-    isolated deinit {
-        tickTimer?.invalidate()
-        tickTimer = nil
     }
 
     public func update(scene newScene: SetupScene, animated: Bool = true) {
@@ -99,21 +94,20 @@ public final class SetupDrawingView: MacView {
     private func syncTimer() {
         let needsTick = window != nil && (effectiveMoment == nil || transitionTargetState != nil)
         if needsTick {
-            guard tickTimer == nil else { return }
-            let timer = Timer(timeInterval: 1.0 / 60.0, repeats: true) { [weak self] _ in
-                MainActor.assumeIsolated {
-                    self?.tick()
-                }
-            }
-            RunLoop.main.add(timer, forMode: .common)
-            tickTimer = timer
+            guard frames == nil else { return }
+            // Stands still while the window cannot be seen. It keeps this
+            // view until stopped, which leaving the window does.
+            let link = displayLink(target: self, selector: #selector(tick))
+            link.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: 60, preferred: 60)
+            link.add(to: .main, forMode: .common)
+            frames = link
         } else {
-            tickTimer?.invalidate()
-            tickTimer = nil
+            frames?.invalidate()
+            frames = nil
         }
     }
 
-    private func tick() {
+    @objc private func tick() {
         if let start = transitionStartState, let target = transitionTargetState {
             let elapsed = Date().timeIntervalSinceReferenceDate - transitionStartTime
             let raw = min(max(elapsed / Self.transitionDuration, 0), 1)

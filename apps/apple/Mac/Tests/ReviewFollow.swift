@@ -72,6 +72,77 @@ final class ReviewFollow: XCTestCase {
         XCTAssertEqual(following.current, "f/5.rs")
     }
 
+    /// Lines picked are let go by Escape, whether the keys are on the code or
+    /// nowhere, and by the bar's cross. The comments waiting above the
+    /// message are discarded by theirs, once, after asking.
+    func testWhatIsPickedAndWhatWaitsCanBeLetGo() async throws {
+        let desk = try await LiveDesk(steps: #"{"text": {"chunks": ["Ready."]}}, "turn_end""#)
+        self.desk = desk
+        let binary = URL(filePath: "/usr/bin/git")
+        let git = [
+            "-c", "user.name=T", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "-C",
+            desk.folder.path,
+        ]
+        ScratchDaemon.run(binary, git + ["init", "-q", "-b", "main"], environment: [:])
+        ScratchDaemon.run(binary, git + ["commit", "-q", "--allow-empty", "-m", "Begin"], environment: [:])
+        try "let x = 1;\nlet y = 2;\n".write(
+            to: desk.folder.appending(path: "a.rs"), atomically: true, encoding: .utf8)
+        let chat = try await desk.startAgent(inRepository: true)
+        let window = try await desk.window(size: CGSize(width: 1400, height: 760))
+        try await desk.idle(chat)
+        desk.send(.tools(chat.id, .open(.review)))
+        let feed = try await desk.value("the review drawn") {
+            views(under: window.contentView).lazy.compactMap { $0 as? ReviewFeedView }.first { $0.window != nil }
+        }
+        let line = try await desk.value("a line of code") {
+            chat.review.first { if case .line = $0.of { true } else { false } }?.key
+        }
+        func picked() -> Bool { chat.parts.review?.page?.picked != nil }
+        func cross(_ label: String) throws -> MacButton {
+            try XCTUnwrap(
+                views(under: window.contentView).lazy.compactMap { $0 as? MacButton }
+                    .first { $0.accessibilityLabel() == label && !$0.isHiddenOrHasHiddenAncestor }, label)
+        }
+        func pickLine() async throws {
+            desk.send(.act(.review(chat.id, .select(line))))
+            try await until("a line picked") { picked() }
+            try await settle()
+        }
+
+        for holder in [feed, nil] {
+            try await pickLine()
+            XCTAssertTrue(window.makeFirstResponder(holder))
+            escape(window)
+            try await until("Escape lets it go") { !picked() }
+        }
+        try await pickLine()
+        XCTAssertTrue(try cross("Cancel").accessibilityPerformPress())
+        try await until("the cross lets it go") { !picked() }
+
+        desk.send(.act(.review(chat.id, .commentOn(line))))
+        let writing = try await desk.value("a comment begun") { chat.parts.review?.page?.writing }
+        desk.type("Why?", into: .reviewComment(chat.id), given: writing.field)
+        let save = try await desk.value("its words") { chat.parts.review?.page?.writing?.save.ready }
+        desk.send(.act(save))
+        try await until("one comment waiting") { chat.composerStatic.comments?.comments == 1 }
+        try await settle()
+        XCTAssertTrue(try cross("Discard Drafts").accessibilityPerformPress())
+        let sheet = try await desk.value("it asks first") { window.attachedSheet }
+        XCTAssertEqual(window.sheets.count, 1)
+        let discard = try XCTUnwrap(
+            views(under: sheet.contentView).lazy.compactMap { $0 as? NSButton }.first { $0.title == "Discard Drafts" })
+        discard.performClick(nil)
+        try await until("none waiting") { chat.composerStatic.comments == nil }
+    }
+
+    private func escape(_ window: NSWindow) {
+        window.sendEvent(
+            NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: window.windowNumber, context: nil, characters: "\u{1b}",
+                charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53)!)
+    }
+
     /// Clicks the list's row for `file`, found by what it says aloud.
     private func pick(_ file: String, in window: NSWindow) async throws {
         let row = try XCTUnwrap(

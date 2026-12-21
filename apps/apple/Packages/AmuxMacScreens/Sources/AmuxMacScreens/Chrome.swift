@@ -179,7 +179,7 @@ enum Icons {
     static func draw(_ image: NSImage, in box: NSRect, tint: NSColor) {
         let size = image.size
         guard let context = NSGraphicsContext.current?.cgContext, size.width > 0, size.height > 0 else { return }
-        let scale = min(1, box.width / size.width, box.height / size.height)
+        let scale = min(box.width / size.width, box.height / size.height)
         let drawn = NSSize(width: size.width * scale, height: size.height * scale)
         var rect = NSRect(
             x: box.midX - drawn.width / 2, y: box.midY - drawn.height / 2, width: drawn.width, height: drawn.height)
@@ -344,6 +344,7 @@ final class MacBarButton: MacView {
             optical: false
         )
         self.button = MacButton(label: help, help: help, cornerRadius: Radius.row)
+        button.disabledAlpha = 0.4
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
         button.addSubview(iconView)
@@ -357,7 +358,6 @@ final class MacBarButton: MacView {
 
     private func updateStyle() {
         iconView.tint = active ? Palette.nsText : Palette.nsTextSecondary
-        iconView.alphaValue = isEnabled ? 1 : 0.4
     }
 }
 
@@ -413,13 +413,22 @@ final class MacPillButton: MacView {
         self.label = MacLabel(title, size: small ? .meta : .body, weight: weight, lines: 1)
         let radius = small ? Radius.row : Radius.control
         self.button = MacButton(label: title, help: help, cornerRadius: radius)
+        button.pressedFill = nil
+        button.pressedAlpha = 0.75
+        button.disabledAlpha = 0.45
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
         let hPad: CGFloat = small ? 10 : 12
         button.addSubview(label)
+        // As wide as its words ask, with them in the middle where it is
+        // given more.
+        label.setContentHuggingPriority(.defaultHigh, for: .horizontal)
+        let snug = label.leadingAnchor.constraint(equalTo: button.leadingAnchor, constant: hPad)
+        snug.priority = .defaultLow
         NSLayoutConstraint.activate([
-            label.leadingAnchor.constraint(equalTo: button.leadingAnchor, constant: hPad),
-            label.trailingAnchor.constraint(equalTo: button.trailingAnchor, constant: -hPad),
+            snug,
+            label.leadingAnchor.constraint(greaterThanOrEqualTo: button.leadingAnchor, constant: hPad),
+            label.centerXAnchor.constraint(equalTo: button.centerXAnchor),
             label.centerYAnchor.constraint(equalTo: button.centerYAnchor),
         ])
         button.onClick = action
@@ -442,27 +451,22 @@ final class MacPillButton: MacView {
             label.textColor = Palette.nsText
             button.normalFill = Palette.nsText.withAlphaComponent(0.065)
             button.hoverFill = Palette.nsText.withAlphaComponent(0.10)
-            button.pressedFill = Palette.nsText.withAlphaComponent(0.14)
         case .prominent:
             label.textColor = Palette.nsOnPrimary
             button.normalFill = Palette.nsPrimary
             button.hoverFill = Palette.nsPrimary.withAlphaComponent(0.85)
-            button.pressedFill = Palette.nsPrimary.withAlphaComponent(0.75)
         case .accent:
             label.textColor = .white
             button.normalFill = Palette.nsAccent
             button.hoverFill = Palette.nsAccent.withAlphaComponent(0.85)
-            button.pressedFill = Palette.nsAccent.withAlphaComponent(0.75)
         case .destructive:
             label.textColor = Palette.nsFailure
             button.normalFill = Palette.nsText.withAlphaComponent(0.065)
             button.hoverFill = Palette.nsText.withAlphaComponent(0.10)
-            button.pressedFill = Palette.nsText.withAlphaComponent(0.14)
         case .prominentDestructive:
             label.textColor = .white
             button.normalFill = Palette.nsFailure
             button.hoverFill = Palette.nsFailure.withAlphaComponent(0.85)
-            button.pressedFill = Palette.nsFailure.withAlphaComponent(0.75)
         }
     }
 }
@@ -508,7 +512,6 @@ final class MacColumnEdge: MacView {
     init(
         range: ClosedRange<CGFloat>,
         trailing: Bool = false,
-        gap: Bool = false,
         getWidth: @escaping () -> CGFloat,
         setWidth: @escaping (CGFloat) -> Void
     ) {
@@ -517,20 +520,27 @@ final class MacColumnEdge: MacView {
         self.getWidth = getWidth
         self.setWidth = setWidth
         super.init(frame: .zero)
-        translatesAutoresizingMaskIntoConstraints = false
-        constrainSize(width: gap ? Metrics.gap : 1)
-        if !gap {
-            addPinnedSubview(line)
-        }
+        line.removeConstraints(line.constraints)
+        line.translatesAutoresizingMaskIntoConstraints = true
+        addSubview(line)
+    }
+
+    /// How far to each side of its line the edge is grabbed. The view is
+    /// that much wider than the line, since the window clips the resize
+    /// cursor to it.
+    static let grab: CGFloat = 4
+
+    override func layout() {
+        super.layout()
+        line.frame = NSRect(x: Self.grab, y: 0, width: 1, height: bounds.height)
     }
 
     override func hitTest(_ point: NSPoint) -> NSView? {
-        let local = convert(point, from: superview)
-        return bounds.insetBy(dx: -4, dy: 0).contains(local) ? self : nil
+        super.hitTest(point) == nil ? nil : self
     }
 
     override func resetCursorRects() {
-        addCursorRect(bounds.insetBy(dx: -4, dy: 0), cursor: .resizeLeftRight)
+        addCursorRect(bounds, cursor: .resizeLeftRight)
     }
 
     override func mouseDown(with event: NSEvent) {

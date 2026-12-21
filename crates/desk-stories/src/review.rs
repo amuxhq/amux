@@ -12,6 +12,7 @@ use crate::desk::{Desk, PICTURE, Screens};
 
 pub fn write(screens: &Screens) {
     page(screens);
+    picked(screens);
     since_last(screens);
     drafts_stale(screens);
     empty(screens);
@@ -51,6 +52,20 @@ fn page(screens: &Screens) {
     assert_eq!(notes(&desk), [TIMEOUT_ASKED]);
     assert!(review_page(&desk).writing.is_some());
     desk.write(screens, "review.page");
+}
+
+/// Two lines picked to comment on.
+fn picked(screens: &Screens) {
+    let mut desk = relay_fix(false);
+    open(&mut desk);
+    for path in [WORDS, HELLO, LINK] {
+        mark_read(&mut desk, path);
+    }
+    let (first, last) = (row(&desk, DIAL), row(&desk, SETTLED));
+    review(&mut desk, ReviewAct::Select(first));
+    review(&mut desk, ReviewAct::Extend(last));
+    assert!(review_page(&desk).picked.is_some());
+    desk.write(screens, "review.picked");
 }
 
 /// The next look after a round: the comments sent then, one outdated by

@@ -27,8 +27,8 @@ final class NewAgentPageView: MacView, NSPopoverDelegate {
     private var columnLeadingConstraint: NSLayoutConstraint!
     private var columnWidthConstraint: NSLayoutConstraint!
 
-    private let openingBox = MacView()
-    private let headingLabel = MacLabel("", size: .heading, color: Palette.nsText, lines: 0, alignment: .center)
+    private let headingLabel: MacLabel
+    private let openingBox: OpeningView
 
     private let notesStack = MacVStackView(spacing: 6, alignment: .leading)
     private let notesHolder = NSView()
@@ -59,14 +59,16 @@ final class NewAgentPageView: MacView, NSPopoverDelegate {
     private var modelPopover: NSPopover?
     private var modelPickerView: ModelPickerView?
     private var closingModelProgrammatically = false
-    private var lastHeadingFolder: String?
-    private var cachedHeadingNeededHeight: CGFloat = 0
+    private var lastHeadingFolder: String??
     private var lastNotesKey: String?
 
     init(page: NewAgentView, pages: Parts<Pages>, desk: DeskDoing) {
         self.page = page
         self.pages = pages
         self.desk = desk
+        let heading = MacLabel("", size: .heading, color: Palette.nsText, lines: 0, alignment: .center)
+        self.headingLabel = heading
+        self.openingBox = OpeningView(heading: heading)
 
         // Place chip
         placeFolderBox.translatesAutoresizingMaskIntoConstraints = false
@@ -153,15 +155,6 @@ final class NewAgentPageView: MacView, NSPopoverDelegate {
             columnContainer.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -18),
             columnLeadingConstraint,
             columnWidthConstraint,
-        ])
-
-        // Opening heading (fills remaining height above notes/composer)
-        openingBox.translatesAutoresizingMaskIntoConstraints = false
-        openingBox.addSubview(headingLabel)
-        NSLayoutConstraint.activate([
-            headingLabel.centerYAnchor.constraint(equalTo: openingBox.centerYAnchor),
-            headingLabel.leadingAnchor.constraint(equalTo: openingBox.leadingAnchor),
-            headingLabel.trailingAnchor.constraint(equalTo: openingBox.trailingAnchor),
         ])
 
         // Notes above shelf
@@ -274,8 +267,6 @@ final class NewAgentPageView: MacView, NSPopoverDelegate {
             columnWidthConstraint.constant = column.width
         }
         super.layout()
-        // Hide the heading when a tall composer leaves no vertical room, matching ViewThatFits.
-        headingLabel.isHidden = openingBox.bounds.height < cachedHeadingNeededHeight
     }
 
     override func viewDidMoveToWindow() {
@@ -354,8 +345,8 @@ final class NewAgentPageView: MacView, NSPopoverDelegate {
 
     private func updateHeading() {
         let folderName = page.folder?.name
-        guard folderName != lastHeadingFolder || cachedHeadingNeededHeight == 0 else { return }
-        lastHeadingFolder = folderName
+        guard lastHeadingFolder != .some(folderName) else { return }
+        lastHeadingFolder = .some(folderName)
         let regular: [NSAttributedString.Key: Any] = [
             .font: Faces.ui(.heading, weight: .regular),
             .foregroundColor: Palette.nsText,
@@ -374,7 +365,6 @@ final class NewAgentPageView: MacView, NSPopoverDelegate {
         } else {
             headingLabel.attributedStringValue = NSAttributedString(string: "What should we build?", attributes: regular)
         }
-        cachedHeadingNeededHeight = ceil(headingLabel.cell?.cellSize.height ?? 28) + 32
     }
 
     private func updateShelf() {
@@ -780,15 +770,17 @@ final class NewAgentPageView: MacView, NSPopoverDelegate {
         }
     }
 
-    func popoverDidClose(_ notification: Notification) {
+    func popoverWillClose(_ notification: Notification) {
         guard let closed = notification.object as? NSPopover else { return }
         if closed === placePopover {
+            placeChipButton.ignorePressUnderWay()
             placePopover = nil
             placePickerView = nil
             if !closingPlaceProgrammatically, let close = page.folders?.close {
                 desk.press(close)
             }
         } else if closed === modelPopover {
+            agentChipButton.ignorePressUnderWay()
             modelPopover = nil
             modelPickerView = nil
             if !closingModelProgrammatically {
@@ -813,6 +805,29 @@ final class NewAgentPageView: MacView, NSPopoverDelegate {
         case .noImages: "This agent takes no images."
         case .failed(let why): "\(file.name) is not attached: \(why)"
         }
+    }
+}
+
+/// The page's opening words in the middle of what the composer leaves over
+/// it, gone when a tall draft leaves them no room.
+private final class OpeningView: MacView {
+    private let heading: MacLabel
+
+    init(heading: MacLabel) {
+        self.heading = heading
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+        addSubview(heading)
+        NSLayoutConstraint.activate([
+            heading.centerYAnchor.constraint(equalTo: centerYAnchor),
+            heading.leadingAnchor.constraint(equalTo: leadingAnchor),
+            heading.trailingAnchor.constraint(equalTo: trailingAnchor),
+        ])
+    }
+
+    override func layout() {
+        super.layout()
+        heading.isHidden = bounds.height < heading.frame.height + 32
     }
 }
 

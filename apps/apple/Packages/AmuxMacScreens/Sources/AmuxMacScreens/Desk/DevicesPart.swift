@@ -30,6 +30,9 @@ public final class DevicesSidebarPartView: MacView {
 
     private var showsIgnored = false
     private var currentAddOffer: Offer = .hidden
+    private var askCards: [(wrap: NSView, card: PairingAskCardView)] = []
+    private var failedLines: [AskFailedLineView] = []
+    private var trailingButtons: [String: MacPillButton] = [:]
     private var rowCache: [String: HostRowView] = [:]
     private var hereWrappers: [String: NSView] = [:]
     private let pairedSectionTitle = MacSectionTitle("Paired")
@@ -216,16 +219,27 @@ public final class DevicesSidebarPartView: MacView {
         var nextKeys = Set<String>()
         var views: [NSView] = []
 
-        for ask in around.asks {
-            let card = PairingAskCardView(ask: ask, desk: desk)
-            let wrap = NSView()
-            wrap.translatesAutoresizingMaskIntoConstraints = false
-            wrap.addPinnedSubview(card, insets: NSEdgeInsets(top: 6, left: 0, bottom: 0, right: 0))
-            views.append(wrap)
+        askCards.removeLast(max(0, askCards.count - around.asks.count))
+        for (at, ask) in around.asks.enumerated() {
+            if at < askCards.count {
+                askCards[at].card.update(ask: ask)
+            } else {
+                let card = PairingAskCardView(ask: ask, desk: desk)
+                let wrap = NSView()
+                wrap.translatesAutoresizingMaskIntoConstraints = false
+                wrap.addPinnedSubview(card, insets: NSEdgeInsets(top: 6, left: 0, bottom: 0, right: 0))
+                askCards.append((wrap, card))
+            }
+            views.append(askCards[at].wrap)
         }
-        for failed in around.failed {
-            let line = AskFailedLineView(failed: failed, desk: desk)
-            views.append(line)
+        failedLines.removeLast(max(0, failedLines.count - around.failed.count))
+        for (at, failed) in around.failed.enumerated() {
+            if at < failedLines.count {
+                failedLines[at].update(failed: failed)
+            } else {
+                failedLines.append(AskFailedLineView(failed: failed, desk: desk))
+            }
+            views.append(failedLines[at])
         }
 
         for row in here {
@@ -254,7 +268,7 @@ public final class DevicesSidebarPartView: MacView {
         if !ready.isEmpty {
             views.append(readySectionTitle)
             for row in ready {
-                let pairBtn = MacPillButton("Pair", style: .quiet, small: true)
+                let pairBtn = trailingButton("Pair", for: row)
                 pairBtn.apply(row.pair, desk: desk)
                 views.append(
                     hostRowView(
@@ -293,19 +307,25 @@ public final class DevicesSidebarPartView: MacView {
             ignoredToggleButton.setAccessibilityLabel("Ignored, \(ignored.count)")
             ignoredToggleButton.setAccessibilityValue(showsIgnored ? "Shown" : "Hidden")
             ignoredRowsStack.isHidden = !showsIgnored
-            for sub in ignoredRowsStack.arrangedSubviews {
-                ignoredRowsStack.removeArrangedSubview(sub)
-                sub.removeFromSuperview()
-            }
+            var shown: [NSView] = []
             if showsIgnored {
                 for row in ignored {
-                    let restoreBtn = MacPillButton("Restore", style: .quiet, small: true)
+                    let restoreBtn = trailingButton("Restore", for: row)
                     restoreBtn.apply(row.restore, desk: desk)
                     let item = hostRowView(
                         for: row, open: devices.open, now: now,
                         trailing: row.restore.shown ? restoreBtn : nil,
                         keys: &nextKeys
                     )
+                    shown.append(item)
+                }
+            }
+            if ignoredRowsStack.arrangedSubviews != shown {
+                for sub in ignoredRowsStack.arrangedSubviews {
+                    ignoredRowsStack.removeArrangedSubview(sub)
+                    sub.removeFromSuperview()
+                }
+                for item in shown {
                     ignoredRowsStack.addArrangedSubview(item)
                     item.widthAnchor.constraint(equalTo: ignoredRowsStack.widthAnchor, constant: -16).isActive = true
                 }
@@ -314,8 +334,17 @@ public final class DevicesSidebarPartView: MacView {
 
         for key in Array(rowCache.keys) where !nextKeys.contains(key) {
             rowCache.removeValue(forKey: key)
+            trailingButtons.removeValue(forKey: key)
             hereWrappers.removeValue(forKey: key)
         }
+    }
+
+    private func trailingButton(_ title: String, for row: DeviceRow) -> MacPillButton {
+        let key = "\(row.place) \(row.host)"
+        if let kept = trailingButtons[key] { return kept }
+        let made = MacPillButton(title, style: .quiet, small: true)
+        trailingButtons[key] = made
+        return made
     }
 
     private func hostRowView(

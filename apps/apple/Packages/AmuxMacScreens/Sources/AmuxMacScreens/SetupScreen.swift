@@ -16,7 +16,7 @@ public enum SetupWindowSize {
 /// the run is and the step's own action along the bottom; on the right one
 /// line drawing that builds across the steps. Escape is Not Now and Return
 /// the step's action, as on the terminal.
-public final class SetupScreenView: MacView {
+public final class SetupScreenView: MacWindowGroundView {
     private let desk: DeskDoing
     private var step: SetupStepView
     private var profile: ByteKey
@@ -38,6 +38,7 @@ public final class SetupScreenView: MacView {
     private var repositoriesView: SetupRepositoriesView?
     private let problemView: SetupProblemView
     private let buttonsBar: SetupButtonsBar
+    private let leftColumn = MacView()
 
     private let drawingPanel = MacView()
     private let drawingHairline = MacHairlineView(axis: .vertical)
@@ -63,7 +64,6 @@ public final class SetupScreenView: MacView {
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
 
-        let leftColumn = MacView()
         leftColumn.translatesAutoresizingMaskIntoConstraints = false
         leftColumn.widthAnchor.constraint(greaterThanOrEqualToConstant: 440).isActive = true
 
@@ -151,6 +151,7 @@ public final class SetupScreenView: MacView {
 
     public func update(step: SetupStepView, profile: ByteKey, account: AmuxAppCore.AccountView?) {
         let stepChanged = self.step.step != step.step
+        if stepChanged { leftColumn.crossFade() }
         self.step = step
         self.profile = profile
         self.account = account
@@ -224,14 +225,6 @@ public final class SetupScreenView: MacView {
         if stepChanged {
             scrollView.contentView.setBoundsOrigin(.zero)
             scrollView.reflectScrolledClipView(scrollView.contentView)
-            if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
-                let fade = CABasicAnimation(keyPath: "opacity")
-                fade.fromValue = 0.0
-                fade.toValue = 1.0
-                fade.duration = 0.25
-                fade.timingFunction = CAMediaTimingFunction(name: .easeOut)
-                wordsColumn.layer?.add(fade, forKey: "amux.setup.stepFade")
-            }
         }
     }
 
@@ -271,6 +264,11 @@ public final class SetupScreenView: MacView {
             || (mods == .command && event.charactersIgnoringModifiers == ".")
         let isReturn = (event.keyCode == 36 || event.keyCode == 76) && mods.isEmpty
 
+        // Escape while the Mac is being named puts its name back; the field
+        // hears it after this.
+        if isEscape, let editor = window?.firstResponder as? NSText, editor.isDescendant(of: self) {
+            return super.performKeyEquivalent(with: event)
+        }
         if isEscape {
             if let cancelOffer = currentCancelOffer(), cancelOffer.ready != nil {
                 desk.press(cancelOffer)
@@ -430,6 +428,13 @@ private final class SetupButtonsBar: MacView {
     private let dots = SetupDotsView()
     private let spinner = NSProgressIndicator()
     private let primaryStack = MacHStackView(spacing: 8, alignment: .centerY)
+    private var primaryButtons: [PrimaryButton] = []
+
+    private struct PrimaryButton: Equatable {
+        let title: String
+        let style: MacPillButton.Style
+        let offer: Offer
+    }
 
     init(step: SetupStepView, account: AmuxAppCore.AccountView?, desk: DeskDoing) {
         self.step = step
@@ -495,43 +500,44 @@ private final class SetupButtonsBar: MacView {
             spinner.stopAnimation(nil)
         }
 
-        for subview in primaryStack.arrangedSubviews {
-            primaryStack.removeArrangedSubview(subview)
-            subview.removeFromSuperview()
-        }
-
-        switch step.screen {
-        case .welcome:
-            addButton("Get Started", style: .prominent, offer: step.next)
-        case .keepReachable, .repositories:
-            addButton("Continue", style: .prominent, offer: step.next)
-        case .pairPhone:
-            break
-        case .signIn(let signIn):
-            if let signing = account?.signingIn {
-                addButton("Cancel", style: .quiet, offer: signing.cancel)
-            } else {
-                switch signIn.offer {
-                case .received(_, _, _, _, _, let accept, let decline)?:
-                    addButton("Use Another Account", style: .quiet, offer: decline)
-                    addButton("Continue", style: .prominent, offer: accept)
-                case .mayMake(_, let device, _, let make, _)?:
-                    addButton("Sign in \(device)", style: .prominent, offer: make)
-                case nil:
-                    addButton("Sign In…", style: .prominent, offer: signIn.signIn)
-                }
+        let buttons = primary(for: step, account: account).filter(\.offer.shown)
+        guard buttons != primaryButtons else { return }
+        primaryButtons = buttons
+        for subview in primaryStack.arrangedSubviews { subview.removeFromSuperview() }
+        for primary in buttons {
+            let button = MacPillButton(primary.title, style: primary.style) { [weak self] in
+                self?.desk.press(primary.offer)
             }
+            button.isEnabled = primary.offer.ready != nil
+            button.toolTip = primary.offer.why.map(ChatWords.why)
+            primaryStack.addArrangedSubview(button)
         }
     }
 
-    private func addButton(_ title: String, style: MacPillButton.Style, offer: Offer) {
-        guard offer.shown else { return }
-        let button = MacPillButton(title, style: style) { [weak self] in
-            self?.desk.press(offer)
+    private func primary(for step: SetupStepView, account: AmuxAppCore.AccountView?) -> [PrimaryButton] {
+        switch step.screen {
+        case .welcome:
+            return [PrimaryButton(title: "Get Started", style: .prominent, offer: step.next)]
+        case .keepReachable, .repositories:
+            return [PrimaryButton(title: "Continue", style: .prominent, offer: step.next)]
+        case .pairPhone:
+            return []
+        case .signIn(let signIn):
+            if let signing = account?.signingIn {
+                return [PrimaryButton(title: "Cancel", style: .quiet, offer: signing.cancel)]
+            }
+            switch signIn.offer {
+            case .received(_, _, _, _, _, let accept, let decline)?:
+                return [
+                    PrimaryButton(title: "Use Another Account", style: .quiet, offer: decline),
+                    PrimaryButton(title: "Continue", style: .prominent, offer: accept),
+                ]
+            case .mayMake(_, let device, _, let make, _)?:
+                return [PrimaryButton(title: "Sign in \(device)", style: .prominent, offer: make)]
+            case nil:
+                return [PrimaryButton(title: "Sign In…", style: .prominent, offer: signIn.signIn)]
+            }
         }
-        button.isEnabled = offer.ready != nil
-        button.toolTip = offer.why.map(ChatWords.why)
-        primaryStack.addArrangedSubview(button)
     }
 }
 
@@ -653,8 +659,11 @@ private final class SetupWelcomeView: MacView {
         )
 
         let topRule = MacHairlineView(axis: .horizontal)
-        let listContainer = MacVStackView(spacing: 0, alignment: .leading, arrangedSubviews: [topRule, machineRow, agentsStack])
-        topRule.pinHorizontal(to: listContainer)
+        let listContainer = MacVStackView(spacing: 0, alignment: .leading, arrangedSubviews: [machineRow, agentsStack])
+        // Drawn over the first row, as each row's own rule is over its foot.
+        machineRow.addSubview(topRule)
+        topRule.pinHorizontal(to: machineRow)
+        topRule.topAnchor.constraint(equalTo: machineRow.topAnchor).isActive = true
         machineRow.pinHorizontal(to: listContainer)
         agentsStack.pinHorizontal(to: listContainer)
 
@@ -780,7 +789,7 @@ private final class ReadyRowView: MacView {
     func update(agent: SetupReadiness) {
         let installed: Bool = if case .notInstalled = agent.state { false } else { true }
         iconView.glyph = ProviderMark.glyph(agent.provider) ?? .icon(.agent)
-        iconView.alphaValue = installed ? 1 : 0.5
+        iconView.alphaValue = installed ? 1 : 0.72
         nameLabel.stringValue = agent.name
         detailLabel.stringValue = !installed ? "Optional" : (agent.version.isEmpty ? "Installed" : agent.version)
 
@@ -788,11 +797,13 @@ private final class ReadyRowView: MacView {
             stateStack.removeArrangedSubview(subview)
             subview.removeFromSuperview()
         }
+        stateStack.spacing = 5
         switch agent.state {
         case .notInstalled(let urlString):
+            stateStack.spacing = 0
             stateStack.addArrangedSubview(MacLabel("Not installed", size: .meta, color: Palette.nsTextTertiary, lines: 1))
             if let url = URL(string: urlString), !url.absoluteString.isEmpty {
-                stateStack.addArrangedSubview(MacLabel("·", size: .meta, color: Palette.nsTextTertiary, lines: 1))
+                stateStack.addArrangedSubview(MacLabel(" · ", size: .meta, color: Palette.nsTextTertiary, lines: 1))
                 let installLink = MacInlineLink("Install…", size: .meta) { Outside.current.open(url) }
                 stateStack.addArrangedSubview(installLink)
             }
@@ -811,7 +822,7 @@ private final class ReadyRowView: MacView {
 
 /// This Mac's name, the one every paired device sees, written in place.
 /// Escape puts back the name it had.
-private final class MachineNameRowView: MacView, NSTextFieldDelegate {
+private final class MachineNameRowView: MacView, FieldFocusDelegate {
     private let desk: DeskDoing
     private var keepOffer: Offer
     private var profile: ByteKey
@@ -821,7 +832,7 @@ private final class MachineNameRowView: MacView, NSTextFieldDelegate {
     private weak var registeredKeys: FocusFollower<KeysTarget>?
 
     private let fieldBox = MacSurfaceView(cornerRadius: Radius.control)
-    private let textField = NSTextField()
+    private let textField = MacTextField()
 
     init(name: Given, keep: Offer, profile: ByteKey, desk: DeskDoing) {
         self.keepOffer = keep
@@ -879,6 +890,7 @@ private final class MachineNameRowView: MacView, NSTextFieldDelegate {
             insets: NSEdgeInsets(top: 8, left: 2, bottom: 8, right: 2),
             arrangedSubviews: [iconBox, textStack]
         )
+        textStack.trailingAnchor.constraint(equalTo: row.trailingAnchor, constant: -22).isActive = true
         let hairline = MacHairlineView(axis: .horizontal)
         addPinnedSubview(row)
         addSubview(hairline)
@@ -933,7 +945,7 @@ private final class MachineNameRowView: MacView, NSTextFieldDelegate {
         fieldBox.borderWidth = isFocused ? 1 : 0
     }
 
-    func controlTextDidBeginEditing(_ obj: Notification) {
+    func fieldTookFocus() {
         isFocused = true
         updateFocusChrome()
         (registeredKeys ?? MacEnvironment.current.keys)?.took(.field(.setupName(profile)))
@@ -976,13 +988,16 @@ private final class SetupPairPhoneView: MacView {
         update(pairing: pairing, paired: paired, account: account)
     }
 
-    private var lastPairState: (SetupPairing, String?, AmuxAppCore.AccountView?)?
+    private var lastPairState: (SetupPairing, String?, String?)?
+    private var codeViews: [CGFloat: PairingCodeView] = [:]
 
     func update(pairing: SetupPairing, paired: String?, account: AmuxAppCore.AccountView?) {
-        if let last = lastPairState, last.0 == pairing, last.1 == paired, last.2 == account {
+        let email = account?.account.email
+        if let last = lastPairState, last.0 == pairing, last.1 == paired, last.2 == email {
             return
         }
-        lastPairState = (pairing, paired, account)
+        lastPairState = (pairing, paired, email)
+        crossFade(0.2)
         for subview in stack.arrangedSubviews {
             stack.removeArrangedSubview(subview)
             subview.removeFromSuperview()
@@ -1230,7 +1245,9 @@ private final class SetupPairPhoneView: MacView {
     }
 
     private func makeCodeRow(link: String?, joining: String?, size: CGFloat, detail: String) -> NSView {
-        let qr = PairingCodeView(link: link, joining: joining != nil, size: size)
+        let qr = codeViews[size] ?? PairingCodeView(size: size)
+        codeViews[size] = qr
+        qr.update(link: link, joining: joining != nil)
         let right = MacVStackView(spacing: 4, alignment: .leading)
         right.widthAnchor.constraint(lessThanOrEqualToConstant: 260).isActive = true
         if let joining {
@@ -1309,6 +1326,7 @@ private final class SetupKeepReachableView: MacView {
 private final class SetupSignInView: MacView {
     private let desk: DeskDoing
     private let stack = MacVStackView(spacing: 0, alignment: .leading)
+    private var shown: (SetupSignIn, SetupOrder, String?, SigningInView?)?
 
     init(
         signIn: SetupSignIn,
@@ -1325,6 +1343,9 @@ private final class SetupSignInView: MacView {
     }
 
     func update(signIn: SetupSignIn, order: SetupOrder, paired: String?, account: AmuxAppCore.AccountView?) {
+        let signing = account?.signingIn
+        if let shown, shown.0 == signIn, shown.1 == order, shown.2 == paired, shown.3 == signing { return }
+        shown = (signIn, order, paired, signing)
         for subview in stack.arrangedSubviews {
             stack.removeArrangedSubview(subview)
             subview.removeFromSuperview()
@@ -1499,6 +1520,8 @@ private final class SetupRepositoriesView: MacView {
     private let listScroll = NSScrollView()
     private let listDoc = MacView()
     private let listStack = MacVStackView(spacing: 0, alignment: .leading)
+    private var rows: [String: SetupRepositoryRowView] = [:]
+    private var shownRows: [SetupRepository]?
     private var listHeightConstraint: NSLayoutConstraint!
     private let dropTarget: FolderDropTargetView
     private let bringInCheckbox = MacCheckboxView(title: "", detail: "")
@@ -1569,37 +1592,9 @@ private final class SetupRepositoriesView: MacView {
         self.repositories = repositories
         self.profile = profile
 
-        for subview in listStack.arrangedSubviews {
-            listStack.removeArrangedSubview(subview)
-            subview.removeFromSuperview()
-        }
-
-        if repositories.rows.isEmpty {
-            let empty = MacLabel(
-                "Nothing yet. Drop a folder below.",
-                size: .body,
-                color: Palette.nsTextSecondary,
-                lines: 0
-            )
-            let holder = NSView()
-            holder.translatesAutoresizingMaskIntoConstraints = false
-            holder.addPinnedSubview(empty, inset: 14)
-            listStack.addArrangedSubview(holder)
-            holder.pinHorizontal(to: listStack)
-            listHeightConstraint.constant = 46
-        } else {
-            for (index, row) in repositories.rows.enumerated() {
-                let item = makeRepoRow(row)
-                listStack.addArrangedSubview(item)
-                item.pinHorizontal(to: listStack)
-                if index + 1 < repositories.rows.count {
-                    let hairline = MacHairlineView(axis: .horizontal)
-                    listStack.addArrangedSubview(hairline)
-                    hairline.pinHorizontal(to: listStack)
-                }
-            }
-            let estimated = CGFloat(repositories.rows.count) * 52
-            listHeightConstraint.constant = min(200, max(52, estimated))
+        if repositories.rows != shownRows {
+            shownRows = repositories.rows
+            showRows(repositories.rows)
         }
 
         if let bringIn = repositories.bringIn {
@@ -1617,36 +1612,28 @@ private final class SetupRepositoriesView: MacView {
         }
     }
 
-    private func makeRepoRow(_ row: SetupRepository) -> NSView {
-        let tile = RepositoryTileView(repository: row.mark, size: 22)
-        let name = MacLabel((row.path as NSString).lastPathComponent, size: .body, color: Palette.nsText, lines: 1)
-        let parent = MacLabel(
-            tilde((row.path as NSString).deletingLastPathComponent),
-            size: .meta,
-            color: Palette.nsTextSecondary,
-            lines: 1,
-            lineBreakMode: .byTruncatingHead
-        )
-        let textStack = MacVStackView(spacing: 1, alignment: .leading, arrangedSubviews: [name, parent])
-        textStack.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        textStack.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        let content = MacHStackView(spacing: 10, alignment: .centerY, arrangedSubviews: [tile, textStack])
-        content.toolTip = row.path
-
-        let checkbox = MacCheckboxView(
-            label: (row.path as NSString).lastPathComponent,
-            content: content,
-            isOn: row.tick.on,
-            trailing: true
-        ) { [desk] _ in
-            desk.press(row.tick.turn)
+    private func showRows(_ next: [SetupRepository]) {
+        let kept = rows
+        rows = [:]
+        for view in listStack.arrangedSubviews { listStack.removeArrangedSubview(view) }
+        for view in listStack.subviews where !(view is SetupRepositoryRowView) { view.removeFromSuperview() }
+        for (path, view) in kept where !next.contains(where: { $0.path == path }) { view.removeFromSuperview() }
+        for row in next {
+            let view = kept[row.path] ?? SetupRepositoryRowView(row, desk: desk)
+            view.update(row, last: row.path == next.last?.path)
+            rows[row.path] = view
+            listStack.addArrangedSubview(view)
+            view.pinHorizontal(to: listStack)
         }
-        checkbox.isEnabled = row.tick.turn.ready != nil
-
-        let holder = NSView()
-        holder.translatesAutoresizingMaskIntoConstraints = false
-        holder.addPinnedSubview(checkbox, insets: NSEdgeInsets(top: 8, left: 14, bottom: 8, right: 14))
-        return holder
+        if next.isEmpty {
+            let empty = MacLabel("Nothing yet. Drop a folder below.", size: .body, color: Palette.nsTextSecondary, lines: 1)
+            let holder = NSView()
+            holder.translatesAutoresizingMaskIntoConstraints = false
+            holder.addPinnedSubview(empty, inset: 14)
+            listStack.addArrangedSubview(holder)
+            holder.pinHorizontal(to: listStack)
+        }
+        listHeightConstraint.constant = min(200, ceil(listStack.fittingSize.height))
     }
 
     private func chooseFolders() {
@@ -1664,6 +1651,54 @@ private final class SetupRepositoriesView: MacView {
         for folder in folders {
             desk.act(.setup(profile, .addFolder(folder.resolvingSymlinksInPath().standardizedFileURL.path)))
         }
+    }
+}
+
+/// A repository agents have worked in, and whether new ones are offered it.
+private final class SetupRepositoryRowView: MacView {
+    private let desk: DeskDoing
+    private var row: SetupRepository
+    private let tile: RepositoryTileView
+    private let checkbox: MacCheckboxView
+    private let hairline = MacHairlineView(axis: .horizontal)
+
+    init(_ row: SetupRepository, desk: DeskDoing) {
+        self.row = row
+        self.desk = desk
+        let folder = (row.path as NSString).lastPathComponent
+        tile = RepositoryTileView(repository: row.mark, size: 22)
+        let name = MacLabel(folder, size: .body, color: Palette.nsText, lines: 1)
+        let parent = MacLabel(
+            tilde((row.path as NSString).deletingLastPathComponent),
+            size: .meta,
+            color: Palette.nsTextSecondary,
+            lines: 1,
+            lineBreakMode: .byTruncatingHead
+        )
+        let words = MacVStackView(spacing: 1, alignment: .leading, arrangedSubviews: [name, parent])
+        words.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        words.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        let content = MacHStackView(spacing: 10, alignment: .centerY, arrangedSubviews: [tile, words])
+        content.toolTip = row.path
+        checkbox = MacCheckboxView(label: folder, content: content, isOn: row.tick.on, trailing: true)
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+        checkbox.onToggle = { [weak self] _ in
+            guard let self else { return }
+            self.desk.press(self.row.tick.turn)
+        }
+        addPinnedSubview(checkbox, insets: NSEdgeInsets(top: 8, left: 14, bottom: 8, right: 14))
+        addSubview(hairline)
+        hairline.pinHorizontal(to: self)
+        hairline.bottomAnchor.constraint(equalTo: bottomAnchor).isActive = true
+    }
+
+    func update(_ row: SetupRepository, last: Bool) {
+        self.row = row
+        tile.update(repository: row.mark)
+        checkbox.isOn = row.tick.on
+        checkbox.isEnabled = row.tick.turn.ready != nil
+        hairline.isHidden = last
     }
 }
 

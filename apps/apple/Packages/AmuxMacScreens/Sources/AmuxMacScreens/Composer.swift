@@ -112,7 +112,7 @@ final class ComposerFrameView: MacView {
             wordsContainer, insets: NSEdgeInsets(top: 14, left: 16, bottom: 4, right: 16))
 
         let controlsRow = MacHStackView(
-            spacing: 4,
+            spacing: 6,
             alignment: .centerY,
             arrangedSubviews: [controlsStack, actionContainer]
         )
@@ -202,7 +202,7 @@ final class ComposerFrameView: MacView {
         cardLayerView.layer?.shadowColor = NSColor.black.cgColor
         cardLayerView.layer?.shadowOpacity = isDark ? 0 : 0.06
         cardLayerView.layer?.shadowRadius = 10
-        cardLayerView.layer?.shadowOffset = CGSize(width: 0, height: -3)
+        cardLayerView.layer?.shadowOffset = CGSize(width: 0, height: 3)
     }
 }
 
@@ -328,19 +328,23 @@ final class RoundButtonView: MacView {
         }
     }
 
+    /// A press on it when it has nothing to do is a press on the composer,
+    /// which takes the keys.
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        enabled ? super.hitTest(point) : nil
+    }
+
     override func mouseDown(with event: NSEvent) {
-        guard enabled else { return }
         isPressed = true
         applyAppearance()
     }
 
     override func mouseUp(with event: NSEvent) {
-        guard enabled else { return }
         let wasPressed = isPressed
         isPressed = false
         applyAppearance()
         let point = convert(event.locationInWindow, from: nil)
-        if wasPressed && bounds.contains(point) {
+        if enabled && wasPressed && bounds.contains(point) {
             action()
         }
     }

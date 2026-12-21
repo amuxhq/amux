@@ -7,7 +7,7 @@ import AppKit
 /// what it changed, then what it has under way, each part under a heading
 /// that folds it.
 @MainActor
-public final class ChatCardView: MacView {
+public final class ChatCardView: MacView, WrappedTextHost {
     private var card: CardView
     private var openFolder: Offer
     private let desk: DeskDoing
@@ -42,7 +42,7 @@ public final class ChatCardView: MacView {
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
         layer?.masksToBounds = false
-        Elevation.floating.apply(to: layer)
+        elevation = .floating
 
         addPinnedSubview(clipSurface)
         scrollView.setContent(rowsStack)
@@ -71,12 +71,16 @@ public final class ChatCardView: MacView {
         if let cached = cachedPreferredHeight, abs(cachedHeightWidth - width) <= 0.5 {
             return cached
         }
-        rowsStack.frame.size.width = width
-        rowsStack.layoutSubtreeIfNeeded()
-        let measured = max(38, ceil(rowsStack.fittingSize.height))
+        let measured = max(38, rowsStack.fittingHeight(forWidth: width))
         cachedHeightWidth = width
         cachedPreferredHeight = measured
         return measured
+    }
+
+    func wrappedTextChanged() {
+        cachedPreferredHeight = nil
+        cachedHeightWidth = 0
+        needsLayout = true
     }
 
     public override func layout() {
@@ -137,31 +141,27 @@ public final class ChatCardView: MacView {
     private func rebuildRows() {
         lastCard = card
         lastOpenFolder = openFolder
-        for view in rowsStack.arrangedSubviews {
-            rowsStack.removeArrangedSubview(view)
-            view.removeFromSuperview()
-        }
-
-        rowsStack.addArrangedSubview(makeHeadRow())
+        var rows = Rows(kept: keptRows)
+        rows.add("head", Head(worksIn: card.worksIn, open: openFolder)) { makeHeadRow() }
         if card.worksIn.reviews {
-            rowsStack.addArrangedSubview(makeChangesRow())
+            rows.add("changes", card.worksIn) { makeChangesRow() }
         }
         if let parent = card.parent {
-            rowsStack.addArrangedSubview(makeStartedByRow(parent))
+            rows.add("parent", parent) { makeStartedByRow(parent) }
         }
         if let notDone = card.notDone {
-            rowsStack.addArrangedSubview(NotDoneRowView(notDone: notDone, desk: desk))
+            rows.add("not done", notDone) { NotDoneRowView(notDone: notDone, desk: desk) }
         }
         if card.stopAgent.shown {
-            let label = MacLabel("Stop This Agent", size: .body, color: Palette.nsText, lines: 1)
-            let row = CardRowView(
-                icon: .square,
-                content: [label],
-                enabled: card.stopAgent.ready != nil,
-                help: card.stopAgent.why.map(ChatWords.why),
-                open: { [desk, offer = card.stopAgent] in desk.press(offer) }
-            )
-            rowsStack.addArrangedSubview(row)
+            rows.add("stop", card.stopAgent) {
+                CardRowView(
+                    icon: .square,
+                    content: [MacLabel("Stop This Agent", size: .body, color: Palette.nsText, lines: 1)],
+                    enabled: card.stopAgent.ready != nil,
+                    help: card.stopAgent.why.map(ChatWords.why),
+                    open: { [desk, offer = card.stopAgent] in desk.press(offer) }
+                )
+            }
         }
 
         for (at, line) in card.sections.enumerated() {
@@ -169,24 +169,83 @@ public final class ChatCardView: MacView {
             // as one list, with no rule between them.
             let follows = line.folded && at > 0 && card.sections[at - 1].folded
             if !follows {
-                rowsStack.addArrangedSubview(makeSectionDivider())
+                rows.add("rule \(line.section)", true) { makeSectionDivider() }
             }
-            rowsStack.addArrangedSubview(
+            let current = line.section == .tasks ? card.tasks?.current : nil
+            rows.add("section \(line.section)", SectionHead(line: line, count: count(line), current: current)) {
                 SectionHeadView(
                     title: Self.title(line.section),
                     count: count(line),
                     urgent: line.urgent,
-                    current: line.section == .tasks ? card.tasks?.current : nil,
+                    current: current,
                     folded: line.folded,
                     fold: line.fold,
                     desk: desk
                 )
-            )
+            }
             if !line.folded {
-                appendSectionContent(line.section)
+                addSection(line.section, to: &rows)
             }
         }
+        rows.show(in: rowsStack)
+        keptRows = rows.now
         refreshPreferredHeight()
+    }
+
+    private var keptRows: [String: Rows.Row] = [:]
+
+    private struct Head: Equatable {
+        let worksIn: WorksIn
+        let open: Offer
+    }
+
+    private struct SectionHead: Equatable {
+        let line: SectionLine
+        let count: String
+        let current: String?
+    }
+
+    private struct TaskRow: Equatable {
+        let task: TaskLine
+        let current: String
+    }
+
+    /// The rows as they are to be, taking each one that says the same as
+    /// before from those on show: a row made anew loses the pointer over it,
+    /// and what it opened.
+    private struct Rows {
+        struct Row {
+            let says: any Equatable
+            let view: NSView
+        }
+
+        let kept: [String: Row]
+        private(set) var now: [String: Row] = [:]
+        private var order: [NSView] = []
+
+        init(kept: [String: Row]) { self.kept = kept }
+
+        mutating func add<Says: Equatable>(_ name: String, _ says: Says, make: () -> NSView) {
+            // Two servers may go by one name.
+            var name = name
+            while now[name] != nil { name += "+" }
+            let row =
+                if let old = kept[name], old.says as? Says == says { old } else { Row(says: says, view: make()) }
+            now[name] = row
+            order.append(row.view)
+        }
+
+        func show(in stack: MacVStackView) {
+            let staying = Set(order.map(ObjectIdentifier.init))
+            for view in stack.arrangedSubviews where !staying.contains(ObjectIdentifier(view)) {
+                stack.removeArrangedSubview(view)
+                view.removeFromSuperview()
+            }
+            for (at, view) in order.enumerated() {
+                let shown = stack.arrangedSubviews
+                if at >= shown.count || shown[at] !== view { stack.insertArrangedSubview(view, at: at) }
+            }
+        }
     }
 
     private func makeSectionDivider() -> NSView {
@@ -197,27 +256,31 @@ public final class ChatCardView: MacView {
         return wrap
     }
 
-    private func appendSectionContent(_ section: AmuxAppCore.Section) {
+    private func addSection(_ section: AmuxAppCore.Section, to rows: inout Rows) {
         switch section {
         case .tasks:
             if let tasks = card.tasks {
-                for task in tasks.entries {
-                    rowsStack.addArrangedSubview(TaskRowView(task: task, current: tasks.current))
+                for (at, task) in tasks.entries.enumerated() {
+                    rows.add("task \(at)", TaskRow(task: task, current: tasks.current)) {
+                        TaskRowView(task: task, current: tasks.current)
+                    }
                 }
             }
         case .background:
             for server in card.servers {
-                rowsStack.addArrangedSubview(ServerRowView(server: server))
+                rows.add("server \(server.name)", server) { ServerRowView(server: server) }
             }
             for job in card.jobs {
-                rowsStack.addArrangedSubview(BackgroundRowView(job: job, desk: desk))
+                rows.add("job \(job.startedAtMs) \(job.words)", job) { BackgroundRowView(job: job, desk: desk) }
             }
         case .subagents:
             for subagent in card.subagents {
-                rowsStack.addArrangedSubview(SubagentRowView(subagent: subagent, desk: desk))
+                rows.add("subagent \(subagent.card.agent)", subagent) {
+                    SubagentRowView(subagent: subagent, desk: desk)
+                }
             }
             if !card.over.isEmpty {
-                rowsStack.addArrangedSubview(OverRowView(over: card.over, desk: desk))
+                rows.add("over", card.over) { OverRowView(over: card.over, desk: desk) }
             }
         }
     }
@@ -378,10 +441,14 @@ private final class CardScrollView: NSScrollView {
     func setContent(_ content: NSView) {
         flippedDocument.addPinnedSubview(content)
         flippedDocument.translatesAutoresizingMaskIntoConstraints = false
+        // Gives way to the width the rows are measured at, which the scroll
+        // view may not have been given yet.
+        let trailing = flippedDocument.trailingAnchor.constraint(equalTo: contentView.trailingAnchor)
+        trailing.priority = .init(999)
         NSLayoutConstraint.activate([
             flippedDocument.topAnchor.constraint(equalTo: contentView.topAnchor),
             flippedDocument.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
-            flippedDocument.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
+            trailing,
         ])
     }
 
@@ -445,12 +512,9 @@ private final class NotDoneRowView: MacView {
         let icon = CardIconView(.triangleAlert, size: 13, tint: Palette.nsCaution)
         let text = MacLabel(Self.words(for: notDone), size: .meta, color: Palette.nsText, lines: 0, lineBreakMode: .byWordWrapping)
         text.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        let spacer = NSView()
-        spacer.translatesAutoresizingMaskIntoConstraints = false
-        spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        spacer.constrainMinSize(width: 4)
+        text.setContentHuggingPriority(.defaultLow, for: .horizontal)
 
-        var items: [NSView] = [icon, text, spacer]
+        var actions: [NSView] = []
         if notDone.putAway.shown {
             let closeIcon = MacIconView(.x, size: 11, tint: Palette.nsTextSecondary, optical: false)
             let holder = NSView()
@@ -460,15 +524,12 @@ private final class NotDoneRowView: MacView {
             holder.constrainSize(width: 18, height: 18)
             let button = MacButton(label: "Dismiss", help: "Dismiss", cornerRadius: Radius.row, content: holder)
             button.apply(notDone.putAway, desk: desk, defaultHelp: "Dismiss")
-            items.append(button)
+            actions.append(button)
         }
-        let row = MacHStackView(
-            spacing: 8,
-            alignment: .top,
-            insets: NSEdgeInsets(top: 6, left: 8, bottom: 6, right: 8),
-            arrangedSubviews: items
-        )
-        addPinnedSubview(row)
+        addPinnedSubview(
+            MacNoticeRow(
+                mark: icon, words: text, line: text, actions: actions,
+                insets: NSEdgeInsets(top: 6, left: 8, bottom: 6, right: 8)))
     }
 
     private static func words(for notDone: NotDoneView) -> String {
@@ -654,6 +715,7 @@ private final class BackgroundRowView: MacView {
         stopButton.normalFill = Palette.nsWell
         stopButton.hoverFill = Palette.nsPressed
         stopButton.constrainSize(height: 22)
+        stopButton.disabledAlpha = 0.4
         stopButton.isEnabled = job.stop.ready != nil
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
@@ -948,7 +1010,8 @@ private final class SubagentRowView: MacView {
         let row = MacHStackView(
             spacing: 8,
             alignment: .centerY,
-            insets: NSEdgeInsets(top: 0, left: 8, bottom: 0, right: 8),
+            // The mark is round, so its edge sits further out than a glyph's.
+            insets: NSEdgeInsets(top: 0, left: 8, bottom: 0, right: subagent.standing == .waiting ? 4 : 8),
             arrangedSubviews: items
         )
         row.constrainSize(height: CardRowView.height)

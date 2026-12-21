@@ -269,7 +269,7 @@ public final class DeskScreenView: MacView {
 
         ground.frame = bounds
         titleRow.frame = NSRect(x: 0, y: 0, width: size.width - Metrics.gap, height: Metrics.titleRow)
-        titleRow.place(columns, sidebar: shows, inspecting: inspecting)
+        titleRow.place(columns, sidebar: shows, inspecting: inspecting, sliding: animateNextLayout)
         rail.frame = NSRect(
             x: 0, y: Metrics.titleRow, width: Metrics.rail, height: size.height - Metrics.titleRow - Metrics.gap)
         let window = NSRect(
@@ -279,7 +279,7 @@ public final class DeskScreenView: MacView {
         workspace.frame = window
         // Straddling the edge, so it reads on the frame's side too.
         workspaceEdge.frame = window.insetBy(dx: -0.5, dy: -0.5)
-        goToFile.frame = bounds
+        goToFile.frame = NSRect(x: 0, y: 0, width: bounds.width - Metrics.gap, height: bounds.height)
 
         let room = window.width
         let height = window.height
@@ -288,11 +288,12 @@ public final class DeskScreenView: MacView {
 
         var frames: [(NSView, NSRect)] = []
         frames.append((sidebarSlot, NSRect(x: 0, y: 0, width: max(0, columns.sidebar - 1), height: height)))
-        frames.append((sidebarEdge, NSRect(x: sidebarWidth - 1, y: 0, width: 1, height: height)))
+        let grab = MacColumnEdge.grab
+        frames.append((sidebarEdge, NSRect(x: sidebarWidth - 1 - grab, y: 0, width: 1 + 2 * grab, height: height)))
         let detailWidth = columns.wide ? 0 : room - sidebarWidth - inspectorWidth
         frames.append((detailSlot, NSRect(x: sidebarWidth, y: 0, width: max(detailWidth, ColumnLayout.centre), height: height)))
         let toolsX = room - inspectorWidth
-        frames.append((inspectorEdge, NSRect(x: toolsX, y: 0, width: 1, height: height)))
+        frames.append((inspectorEdge, NSRect(x: toolsX - grab, y: 0, width: 1 + 2 * grab, height: height)))
         let inspectorX = columns.wide ? toolsX : toolsX + 1
         frames.append((inspectorSlot, NSRect(x: inspectorX, y: 0, width: max(0, room - inspectorX), height: height)))
 
@@ -313,7 +314,18 @@ public final class DeskScreenView: MacView {
             animateNextLayout = false
             for (view, on) in visible where on { view.isHidden = false }
             (detailSlot.activeContent as? ChatPartView)?.slidingTo = max(detailWidth, ColumnLayout.centre)
-            slide = Slide(from: frames.map { $0.0.frame }, to: frames, start: CACurrentMediaTime())
+            var from = frames.map(\.0.frame)
+            // The tools stand still at their width while the chat's edge
+            // passes over them, rather than lay out a terminal or a review
+            // at every width between.
+            if let tools = frames.firstIndex(where: { $0.0 === inspectorSlot }), !columns.wide {
+                if from[tools].width == 0 {
+                    from[tools] = frames[tools].1
+                } else if !inspecting {
+                    frames[tools].1 = from[tools]
+                }
+            }
+            slide = Slide(from: from, to: frames, start: CACurrentMediaTime())
             // A window on no display is never asked for a frame: there the
             // columns go straight where they end.
             if slideLink == nil, self.window?.screen != nil {
@@ -349,9 +361,9 @@ public final class DeskScreenView: MacView {
     private static let slideTime: CFTimeInterval = 0.2
     private static let slideCurve = TimingCurve(x1: 0.2, y1: 0.9, x2: 0.3, y2: 1)
 
-    /// One frame of the slide. Each column is laid out at every step, as
-    /// it is drawn; moving only its layer would leave what it holds where
-    /// it ends, with the edges passing over it.
+    /// One frame of the slide. The chat is laid out at every step, as it is
+    /// drawn; moving only its layer would leave what it holds where it ends,
+    /// with the edges passing over it.
     @objc private func slideFrame(_ link: CADisplayLink) {
         guard let slide else { return }
         let gone = (link.targetTimestamp - slide.start) / Self.slideTime
@@ -364,6 +376,7 @@ public final class DeskScreenView: MacView {
                 height: from.height + (to.height - from.height) * along)
             if view.frame != rect { view.frame = rect }
         }
+        titleRow.slide(along)
         guard gone >= 1 else { return }
         endSlide()
     }
@@ -375,6 +388,7 @@ public final class DeskScreenView: MacView {
         slideLink = nil
         slide?.to.forEach { view, rect in if view.frame != rect { view.frame = rect } }
         slide = nil
+        titleRow.slide(1)
         (detailSlot.activeContent as? ChatPartView)?.slidingTo = nil
         let still = shape
         sidebarSlot.isHidden = !(still?.sidebar == true && reportedFits == true)
@@ -392,13 +406,17 @@ public final class DeskScreenView: MacView {
     }
 }
 
-/// Observes `mirror.shared.pages.agents?.question` in isolation so `DeskScreenView`
-/// does not re-run layout on every agent-list question/badge change.
+/// Asks what the agent list and the open chat's review want answered. The
+/// review's is asked here because both its page and the chat's composer can
+/// raise it, and either may be on screen without the other. Observed in
+/// isolation so `DeskScreenView` does not re-run layout on every question or
+/// badge change.
 private final class AgentQuestionsObserverView: MacView {
     private let mirror: DeskMirror
     private let desk: DeskDoing
     private let questions = AlertSlot()
     private let questionSheets = SheetSlot()
+    private let reviewQuestions = AlertSlot()
 
     init(mirror: DeskMirror, desk: DeskDoing) {
         self.mirror = mirror
@@ -410,6 +428,7 @@ private final class AgentQuestionsObserverView: MacView {
     isolated deinit {
         questions.dismiss()
         questionSheets.dismiss()
+        reviewQuestions.dismiss()
     }
 
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
@@ -419,11 +438,13 @@ private final class AgentQuestionsObserverView: MacView {
         if window == nil {
             questions.dismiss()
             questionSheets.dismiss()
+            reviewQuestions.dismiss()
         }
     }
 
     override func updateProperties() {
         super.updateProperties()
+        askOfReview()
         let pages = mirror.shared.pages
         let desk = desk
         switch pages.agents?.question {
@@ -461,6 +482,28 @@ private final class AgentQuestionsObserverView: MacView {
             questionSheets.dismiss()
         }
     }
+
+    private func askOfReview() {
+        let desk = desk
+        let ask = { [reviewQuestions, window] (key: String, title: String, detail: String, verb: String, confirm: Offer, cancel: Offer) in
+            reviewQuestions.show(
+                key, on: window, title: title, message: detail,
+                buttons: [
+                    .init(title: verb, role: .destructive) { desk.press(confirm) },
+                    .init(title: "Cancel", role: .cancel) { desk.press(cancel) },
+                ])
+        }
+        switch mirror.chat?.parts.review?.question {
+        case .discard(let comments, let confirm, let cancel)?:
+            ask(
+                "discard-\(comments)", ChatWords.discardDrafts(comments), ChatWords.discardDraftsDetail,
+                "Discard Drafts", confirm, cancel)
+        case .startOver(_, let confirm, let cancel)?:
+            ask("startOver", ChatWords.startOverQuestion, ChatWords.startOverDetail, "Start Over", confirm, cancel)
+        case nil:
+            reviewQuestions.dismiss()
+        }
+    }
 }
 
 /// The workspace's edge, drawn over it so it is not clipped by its corner.
@@ -495,7 +538,7 @@ private final class TitleRowView: MacWindowGroundView {
     private let backButton = MacBarButton(symbol: .arrowLeft, help: "Back (⌘[)")
     private let forwardButton = MacBarButton(symbol: .arrowRight, help: "Forward (⌘])")
     private let name: TitleNameView
-    private let restart = MacPillButton("Restart to Update", style: .accent)
+    private let restart = MacPillButton("Restart to Update", style: .accent, small: true)
     private let divider = MacHairlineView(axis: .vertical)
     private let strip: ToolStripView
     private let wideButton = MacBarButton(symbol: .maximize2, help: "Expand tools (⇧⌥⌘I)")
@@ -532,11 +575,49 @@ private final class TitleRowView: MacWindowGroundView {
         restart.onClick = { if let update = mirror.shared.pages.update { desk.press(update.restart) } }
     }
 
-    func place(_ columns: ColumnLayout, sidebar: Bool, inspecting: Bool) {
+    func place(_ columns: ColumnLayout, sidebar: Bool, inspecting: Bool, sliding: Bool) {
+        if sliding {
+            let moving: [NSView] = [name, restart, divider, strip]
+            slideFrom = moving.filter { !$0.isHidden }.map { ($0, $0.frame) }
+            along = 0
+        }
         self.columns = columns
-        self.showsSidebar = sidebar
+        if showsSidebar != sidebar {
+            self.showsSidebar = sidebar
+            setNeedsUpdateProperties()
+        }
         self.inspecting = inspecting
         needsLayout = true
+    }
+
+    /// Where the row's parts were when the columns began to slide, and how
+    /// far they have come since: they keep over the columns they belong to.
+    private var slideFrom: [(NSView, NSRect)] = []
+    private var along: CGFloat = 1
+
+    func slide(_ along: CGFloat) {
+        guard self.along != along else { return }
+        self.along = along
+        if along >= 1 { slideFrom = [] }
+        needsLayout = true
+    }
+
+    /// Puts a part where it goes, or on its way there. One that was not
+    /// showing fades in where it stays.
+    private func put(_ view: NSView, at rect: NSRect) {
+        guard along < 1 else {
+            view.alphaValue = 1
+            view.frame = rect
+            return
+        }
+        guard let from = slideFrom.first(where: { $0.0 === view })?.1 else {
+            view.alphaValue = along
+            view.frame = rect
+            return
+        }
+        view.frame = NSRect(
+            x: (from.minX + (rect.minX - from.minX) * along).rounded(), y: rect.minY,
+            width: (from.width + (rect.width - from.width) * along).rounded(), height: rect.height)
     }
 
     /// The room the window's buttons, the sidebar toggle and history take.
@@ -546,7 +627,7 @@ private final class TitleRowView: MacWindowGroundView {
         super.updateProperties()
         let frame = mirror.frame
         let menu = frame.menu
-        let open = frame.sidebar.on
+        let open = showsSidebar
         sidebarButton.symbol = open ? .panelLeftClose : .panelLeftOpen
         sidebarButton.helpText = open ? "Hide sidebar (⌃⌘S)" : "Show sidebar (⌃⌘S)"
         backButton.helpText = menu.back.why.map(ChatWords.why) ?? "Back (⌘[)"
@@ -600,8 +681,8 @@ private final class TitleRowView: MacWindowGroundView {
         toggleAlone.isHidden = !strip.isHidden || !mirror.frame.menu.tools.shown
         if !strip.isHidden && !wide {
             let column = columns.inspector
-            divider.frame = NSRect(x: width - column, y: (height - 16) / 2, width: 1, height: 16)
-            strip.frame = NSRect(x: width - column + 1, y: (height - 28) / 2, width: column - 1 - 4, height: 28)
+            put(divider, at: NSRect(x: width - column, y: (height - 16) / 2, width: 1, height: 16))
+            put(strip, at: NSRect(x: width - column + 1, y: (height - 28) / 2, width: column - 1 - 4, height: 28))
             right = width - column
         } else if strip.isHidden {
             if !toggleAlone.isHidden {
@@ -612,24 +693,38 @@ private final class TitleRowView: MacWindowGroundView {
         if !restart.isHidden {
             let size = restart.fittingSize
             let restartX = (wide ? width - 10 - size.width : right - 10 - size.width)
-            restart.frame = NSRect(x: restartX, y: ((height - size.height) / 2).rounded(), width: size.width, height: size.height)
+            put(
+                restart,
+                at: NSRect(x: restartX, y: ((height - size.height) / 2).rounded(), width: size.width, height: size.height))
             right = restartX
         }
 
         if wide {
             let nameWidth = min(420, name.fittingSize.width, max(0, right - left - 18))
             name.behindTools = true
-            name.frame = NSRect(x: left + 10, y: 0, width: nameWidth, height: height)
+            put(name, at: NSRect(x: left + 10, y: 0, width: nameWidth, height: height))
             let dividerX = left + 10 + nameWidth + 8
             if !strip.isHidden {
-                let stripEnd = restart.isHidden ? width : restart.frame.minX - 10
-                divider.frame = NSRect(x: dividerX, y: (height - 16) / 2, width: 1, height: 16)
-                strip.frame = NSRect(x: dividerX + 1, y: (height - 28) / 2, width: max(0, stripEnd - dividerX - 1 - 4), height: 28)
+                let stripEnd = restart.isHidden ? width : right - 10
+                put(divider, at: NSRect(x: dividerX, y: (height - 16) / 2, width: 1, height: 16))
+                put(
+                    strip,
+                    at: NSRect(
+                        x: dividerX + 1, y: (height - 28) / 2, width: max(0, stripEnd - dividerX - 1 - 4), height: 28))
             }
         } else {
             name.behindTools = false
             let trailing: CGFloat = 6
-            name.frame = NSRect(x: left + 10, y: 0, width: max(0, right - left - 10 - trailing), height: height)
+            put(name, at: NSRect(x: left + 10, y: 0, width: max(0, right - left - 10 - trailing), height: height))
+        }
+
+        // The tools' tabs fade where they were as the chat covers the tools.
+        if strip.isHidden, along < 1 {
+            for (view, from) in slideFrom where view === strip || view === divider {
+                view.isHidden = false
+                view.alphaValue = 1 - along
+                view.frame = from
+            }
         }
     }
 }
@@ -679,7 +774,6 @@ private final class TitleNameView: MacView {
         let label = MacHStackView(
             spacing: 4, insets: NSEdgeInsets(top: 0, left: 6, bottom: 0, right: 6),
             arrangedSubviews: [agentName, waits, chevron])
-        label.setCustomSpacing(6, after: agentName)
         menuButton = MacMenuButton(label: "", content: label)
         super.init(frame: .zero)
 
@@ -689,8 +783,6 @@ private final class TitleNameView: MacView {
         for view in [page, tile, place, placeSlash, parentButton, parentSlash, menuButton, hostTag] {
             row.addArrangedSubview(view)
         }
-        // The menu pulls back over the gap, so its hover reaches the name.
-        row.setCustomSpacing(0, after: parentSlash)
         row.setCustomSpacing(10, after: menuButton)
         for view in [place, parentButton] {
             view.setContentCompressionResistancePriority(.defaultLow - 1, for: .horizontal)
@@ -753,6 +845,9 @@ private final class TitleNameView: MacView {
             parentSlash.isHidden = true
             openParent = nil
         }
+        // The menu pulls back over the gap, so its hover reaches the name.
+        row.setCustomSpacing(agent.parent == nil ? 0 : 6, after: placeSlash)
+        row.setCustomSpacing(0, after: parentSlash)
         menuButton.isHidden = false
         agentName.stringValue = agent.name
         menuButton.button.setAccessibilityLabel(agent.name)
@@ -825,7 +920,9 @@ private final class RailTileView: MacView {
     private let title: String
     private let icon: MacIconView
     private let button: MacButton
-    private let dot = MacSurfaceView(fill: Palette.nsAccent, border: Palette.nsFrame, borderWidth: 1.5, cornerRadius: 4)
+    /// The dot's core and the ring of frame that lifts it off the tile.
+    private let dot = MacSurfaceView(
+        fill: Palette.nsAccent, border: Palette.nsFrame, borderWidth: 1.5, cornerRadius: 4.75)
 
     init(symbol: AmuxIcon, title: String, shortcut: Int?, action: @escaping @MainActor () -> Void) {
         self.title = title
@@ -844,7 +941,7 @@ private final class RailTileView: MacView {
         constrainSize(width: Metrics.railButton, height: Metrics.railButton)
         // A dot and nothing to read: the list says how many.
         addSubview(dot)
-        dot.frame = NSRect(x: Metrics.railButton - 5 - 8, y: 5, width: 8, height: 8)
+        dot.frame = NSRect(x: Metrics.railButton - 5 - 8.75, y: 4.25, width: 9.5, height: 9.5)
         dot.translatesAutoresizingMaskIntoConstraints = true
         dot.isHidden = true
     }

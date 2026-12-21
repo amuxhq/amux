@@ -14,7 +14,7 @@ import AppKit
 /// Return takes it, Tab looks in it, and with nothing typed so does the
 /// right arrow, the left one going back up.
 @MainActor
-final class PlacePickerView: MacView, NSTextFieldDelegate {
+final class PlacePickerView: MacView, FieldFocusDelegate {
     static let height: CGFloat = 400
     static let deviceWidth: CGFloat = 158
     static let folderWidth: CGFloat = 402
@@ -29,7 +29,7 @@ final class PlacePickerView: MacView, NSTextFieldDelegate {
     private var focusedOnce = false
     private weak var registeredKeys: FocusFollower<KeysTarget>?
 
-    private let searchField = NSTextField()
+    private let searchField = MacTextField()
     private let deviceScroll = PlaceScrollView()
     private let deviceStack = MacVStackView(
         spacing: 1,
@@ -115,7 +115,7 @@ final class PlacePickerView: MacView, NSTextFieldDelegate {
         folderScroll.setContent(folderStack)
 
         takeBar.translatesAutoresizingMaskIntoConstraints = false
-        takeBar.constrainSize(height: 44)
+        takeBar.constrainSize(height: 45)
         let takeRule = MacHairlineView(axis: .horizontal)
         takeButton.onClick = { [weak self] in
             guard let self, let take = self.folders.take else { return }
@@ -128,7 +128,7 @@ final class PlacePickerView: MacView, NSTextFieldDelegate {
             takeRule.leadingAnchor.constraint(equalTo: takeBar.leadingAnchor),
             takeRule.trailingAnchor.constraint(equalTo: takeBar.trailingAnchor),
             takeButton.trailingAnchor.constraint(equalTo: takeBar.trailingAnchor, constant: -10),
-            takeButton.centerYAnchor.constraint(equalTo: takeBar.centerYAnchor),
+            takeButton.centerYAnchor.constraint(equalTo: takeBar.centerYAnchor, constant: 0.5),
         ])
 
         let folderColStack = MacVStackView(spacing: 0, alignment: .width, arrangedSubviews: [folderScroll, takeBar])
@@ -453,7 +453,7 @@ final class PlacePickerView: MacView, NSTextFieldDelegate {
 
     // MARK: - NSTextFieldDelegate
 
-    func controlTextDidBeginEditing(_ obj: Notification) {
+    func fieldTookFocus() {
         (registeredKeys ?? MacEnvironment.current.keys)?.took(.field(.newAgentFolder(profile)))
     }
 
@@ -715,7 +715,7 @@ private final class FolderRowView: MacView {
 
         let nameLabel = MacLabel("", size: .body, color: Palette.nsText, lines: 1)
         nameLabel.attributedStringValue = PlacePickerView.litAttributedString(folder.name)
-        nameLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
+        nameLabel.setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
 
         var items: [NSView] = [leadingMark, nameLabel]
 
@@ -734,6 +734,7 @@ private final class FolderRowView: MacView {
         let spacer = NSView()
         spacer.translatesAutoresizingMaskIntoConstraints = false
         spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        spacer.constrainMinSize(width: 6)
         items.append(spacer)
 
         if let device {
@@ -764,6 +765,7 @@ private final class FolderRowView: MacView {
         translatesAutoresizingMaskIntoConstraints = false
         constrainSize(height: Self.height)
 
+        button.disabledAlpha = 0.5
         button.isEnabled = online
         button.isActive = row.lit
         button.setAccessibilitySelected(row.chosen)
@@ -794,7 +796,7 @@ private final class FolderRowView: MacView {
             lookInButton = lookBtn
             addSubview(lookBtn)
             NSLayoutConstraint.activate([
-                lookBtn.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -2),
+                lookBtn.trailingAnchor.constraint(equalTo: trailingAnchor),
                 lookBtn.centerYAnchor.constraint(equalTo: centerYAnchor),
             ])
             syncLookInVisibility()

@@ -35,7 +35,6 @@ final class ReviewPagePaneView: MacView {
     }
     private var roomy = false
     private var lastKeysAsked: UInt64?
-    private let questionAlert = AlertSlot()
 
     // Root views
     private let openingView = MacView()
@@ -86,6 +85,8 @@ final class ReviewPagePaneView: MacView {
     private var currentHeader: ReviewHeader?
     private var currentShown: ReviewShown?
     private var currentPage: ReviewPageView?
+    private var shownBanners: [ReviewBanner] = []
+    private var shownNotes: CentreNotes?
 
     init(chat: ChatMirror, wide: Bool, menu: MenuView, keysWanted: KeysWanted?, desk: DeskDoing) {
         self.chat = chat
@@ -124,7 +125,6 @@ final class ReviewPagePaneView: MacView {
         translatesAutoresizingMaskIntoConstraints = false
         setupViews()
         applyAppearance()
-        handleKeysWanted()
         setNeedsUpdateProperties()
         updatePropertiesIfNeeded()
     }
@@ -180,8 +180,7 @@ final class ReviewPagePaneView: MacView {
         readLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
 
         refreshButton.onClick = { [weak self] in
-            guard let self, let page = self.currentPage else { return }
-            self.desk.press(page.refresh)
+            self?.refresh()
         }
         listToggleButton.onClick = { [weak self] in
             guard let self else { return }
@@ -200,6 +199,7 @@ final class ReviewPagePaneView: MacView {
         ] as [NSView] {
             barView.contentStack.addArrangedSubview(item)
         }
+        barView.contentStack.setCustomSpacing(barView.contentStack.spacing + 4, after: readLabel)
 
         // Main area
         mainArea.translatesAutoresizingMaskIntoConstraints = false
@@ -288,12 +288,6 @@ final class ReviewPagePaneView: MacView {
         layer?.backgroundColor = resolvedCGColor(Palette.nsContent)
     }
 
-    override func viewDidMoveToWindow() {
-        super.viewDidMoveToWindow()
-        // A sheet left on a window this pane no longer shows would answer for a review that is gone; it comes back with the pane if the core still asks.
-        if window == nil { questionAlert.dismiss() }
-    }
-
     override func layout() {
         super.layout()
         let nowRoomy = bounds.width >= Self.room
@@ -302,6 +296,7 @@ final class ReviewPagePaneView: MacView {
             if nowRoomy { floating = false }
             setNeedsUpdateProperties()
         }
+        handleKeysWanted()
     }
 
     override func updateProperties() {
@@ -310,10 +305,12 @@ final class ReviewPagePaneView: MacView {
     }
 
     private func handleKeysWanted() {
-        guard let keysWanted, keysWanted.asked != lastKeysAsked else { return }
+        // Which list has the search field follows from the width.
+        guard bounds.width > 0, let keysWanted, keysWanted.asked != lastKeysAsked else { return }
         lastKeysAsked = keysWanted.asked
         guard keysWanted.target == .field(.reviewSearch(chat.id)) else { return }
         if roomy { column = true } else { floating = true }
+        setNeedsUpdateProperties()
     }
 
     private func syncAll() {
@@ -323,8 +320,6 @@ final class ReviewPagePaneView: MacView {
         let codeSize = CGFloat(CodeSize.clamped(MacEnvironment.current.codeSize))
         let keys = MacEnvironment.current.keys
         currentShown = shown
-
-        syncQuestionAlert(shown?.question)
 
         if let round = shown?.round {
             openingSpinner.stopAnimation(nil)
@@ -382,7 +377,6 @@ final class ReviewPagePaneView: MacView {
                 : ChatWords.reviewAgainst(header)
             viewSwitchChevron.isHidden = !multiView
             viewSwitchButton.isEnabled = multiView
-            viewSwitchButton.button.alphaValue = 1
             viewSwitchButton.button.hoverFill = multiView ? Palette.nsHover : nil
             viewSwitchButton.button.pressedFill = multiView ? Palette.nsPressed : nil
 
@@ -454,63 +448,85 @@ final class ReviewPagePaneView: MacView {
     }
 
     private func syncBanners(page: ReviewPageView) {
+        let banners = page.header == nil ? [] : page.banners
+        bannersStack.isHidden = banners.isEmpty
+        guard banners != shownBanners else { return }
+        shownBanners = banners
         for sub in bannersStack.arrangedSubviews {
             bannersStack.removeArrangedSubview(sub)
             sub.removeFromSuperview()
         }
-        guard page.header != nil, !page.banners.isEmpty else {
-            bannersStack.isHidden = true
-            return
+        for banner in banners {
+            bannersStack.addArrangedSubview(ReviewBannerView(banner: banner) { [weak self] in self?.refresh() })
         }
-        bannersStack.isHidden = false
-        for banner in page.banners {
-            let row = ReviewBannerView(banner: banner) { [desk, offer = page.refresh] in desk.press(offer) }
-            bannersStack.addArrangedSubview(row)
+    }
+
+    private func refresh() {
+        guard let currentPage else { return }
+        desk.press(currentPage.refresh)
+    }
+
+    /// What the page says in its middle when it has no files to show.
+    private enum CentreNotes: Equatable {
+        case banners([ReviewBanner])
+        case empty(ReviewEmpty)
+    }
+
+    private func syncCentre(_ notes: CentreNotes?) {
+        centerNotesStack.isHidden = notes == nil
+        guard notes != shownNotes else { return }
+        shownNotes = notes
+        for sub in centerNotesStack.arrangedSubviews {
+            centerNotesStack.removeArrangedSubview(sub)
+            sub.removeFromSuperview()
+        }
+        switch notes {
+        case .banners(let banners):
+            for banner in banners {
+                let note = CentreNoteView(
+                    symbol: ReviewBannerView.symbol(banner),
+                    text: ChatWords.reviewBanner(banner),
+                    action: ChatWords.reviewBannerAction(banner)
+                ) { [weak self] in self?.refresh() }
+                centerNotesStack.addArrangedSubview(note)
+            }
+        case .empty(let empty):
+            let note = CentreNoteView(
+                symbol: empty == .nothing ? .circleCheck : .diff,
+                text: ChatWords.reviewEmpty(empty),
+                action: empty == .nothingSince ? ChatWords.reviewView(.all) : nil
+            ) { [weak self] in
+                guard let self else { return }
+                desk.act(.review(chat.id, .view(.all)))
+            }
+            centerNotesStack.addArrangedSubview(note)
+        case nil: break
         }
     }
 
     private func syncContent(
         page: ReviewPageView, rows: [ReviewRow], codeSize: CGFloat, keys: FocusFollower<KeysTarget>?
     ) {
-        for sub in centerNotesStack.arrangedSubviews {
-            centerNotesStack.removeArrangedSubview(sub)
-            sub.removeFromSuperview()
-        }
-
         if page.header == nil {
             kept.feed.isHidden = true
             if page.opening {
-                centerNotesStack.isHidden = true
+                syncCentre(nil)
                 emptyOpeningBox.isHidden = false
                 emptyOpeningSpinner.startAnimation(nil)
             } else {
                 emptyOpeningSpinner.stopAnimation(nil)
                 emptyOpeningBox.isHidden = true
-                centerNotesStack.isHidden = false
-                for banner in page.banners {
-                    let note = CentreNoteView(
-                        symbol: ReviewBannerView.symbol(banner),
-                        text: ChatWords.reviewBanner(banner),
-                        action: ChatWords.reviewBannerAction(banner)
-                    ) { [desk, offer = page.refresh] in desk.press(offer) }
-                    centerNotesStack.addArrangedSubview(note)
-                }
+                syncCentre(.banners(page.banners))
             }
         } else if rows.isEmpty, let empty = page.empty {
             kept.feed.isHidden = true
             emptyOpeningSpinner.stopAnimation(nil)
             emptyOpeningBox.isHidden = true
-            centerNotesStack.isHidden = false
-            let note = CentreNoteView(
-                symbol: empty == .nothing ? .circleCheck : .diff,
-                text: ChatWords.reviewEmpty(empty),
-                action: empty == .nothingSince ? ChatWords.reviewView(.all) : nil
-            ) { [desk, chatId = chat.id] in desk.act(.review(chatId, .view(.all))) }
-            centerNotesStack.addArrangedSubview(note)
+            syncCentre(.empty(empty))
         } else {
             emptyOpeningSpinner.stopAnimation(nil)
             emptyOpeningBox.isHidden = true
-            centerNotesStack.isHidden = true
+            syncCentre(nil)
             kept.feed.isHidden = false
             kept.feed.show(
                 ReviewFeedInput(
@@ -523,9 +539,12 @@ final class ReviewPagePaneView: MacView {
     private func syncFoot(
         page: ReviewPageView, rows: [ReviewRow], codeSize: CGFloat, keys: FocusFollower<KeysTarget>?
     ) {
-        if let writing = page.writing, writing.under == nil {
-            floatingFooterWriter.isHidden = false
-            floatingFooterWriter.update(chat: chat.id, writing: writing, desk: desk, keys: keys, codeSize: codeSize)
+        if let writing = page.writing {
+            // One written under its lines is in the page itself.
+            floatingFooterWriter.isHidden = writing.under != nil
+            if writing.under == nil {
+                floatingFooterWriter.update(chat: chat.id, writing: writing, desk: desk, keys: keys, codeSize: codeSize)
+            }
             pickedBar.isHidden = true
             waitingBar.isHidden = true
         } else if let picked = page.picked {
@@ -533,6 +552,7 @@ final class ReviewPagePaneView: MacView {
             waitingBar.isHidden = true
             pickedBar.isHidden = false
             pickedBar.words = pickedWords(picked, rows: rows)
+            pickedBar.clear = { [desk, id = chat.id] in desk.act(.review(id, .unselect)) }
             pickedCommentButton.isHidden = !picked.comment.shown
             pickedCommentButton.isEnabled = picked.comment.ready != nil
             pickedCommentButton.toolTip = picked.comment.why.map(ChatWords.why)
@@ -657,57 +677,12 @@ final class ReviewPagePaneView: MacView {
         return nsMenu
     }
 
-    private func syncQuestionAlert(_ question: ReviewQuestion?) {
-        guard let question else { return questionAlert.dismiss() }
-        let key: String = switch question {
-        case .discard(let count, _, _): "discard-\(count)"
-        case .startOver: "startOver"
-        }
-        let desk = self.desk
-        questionAlert.show(
-            key, on: window, title: Self.title(question), message: Self.detail(question),
-            buttons: [
-                .init(title: Self.verb(question), role: .destructive) { desk.press(Self.confirm(question)) },
-                .init(title: "Cancel", role: .cancel) { desk.press(Self.cancel(question)) },
-            ])
-    }
-
     static func unopened(_ banners: [ReviewBanner]) -> String {
         switch banners.first {
         case .notARepository?: "Not a git repository"
         case .unreachable?: "The device can’t be reached"
         case .snapshotFailed?: "No snapshot of the changes"
         default: "No review"
-        }
-    }
-
-    private static func title(_ question: ReviewQuestion) -> String {
-        switch question {
-        case .discard(let comments, _, _): ChatWords.discardDrafts(comments)
-        case .startOver: ChatWords.startOverQuestion
-        }
-    }
-
-    private static func detail(_ question: ReviewQuestion) -> String {
-        switch question {
-        case .discard: ChatWords.discardDraftsDetail
-        case .startOver: ChatWords.startOverDetail
-        }
-    }
-
-    private static func verb(_ question: ReviewQuestion) -> String {
-        if case .discard = question { "Discard Drafts" } else { "Start Over" }
-    }
-
-    private static func confirm(_ question: ReviewQuestion) -> Offer {
-        switch question {
-        case .discard(_, let confirm, _), .startOver(_, let confirm, _): confirm
-        }
-    }
-
-    private static func cancel(_ question: ReviewQuestion) -> Offer {
-        switch question {
-        case .discard(_, _, let cancel), .startOver(_, _, let cancel): cancel
         }
     }
 }
@@ -793,6 +768,7 @@ final class ReviewRoundPaneView: MacView {
     }
 
     func update(round: ReviewRoundView, rows: [ReviewRow], codeSize: CGFloat) {
+        guard round != self.round || rows != self.rows || codeSize != self.codeSize else { return }
         self.round = round
         self.rows = rows
         self.codeSize = codeSize
@@ -838,7 +814,7 @@ final class ReviewRoundPaneView: MacView {
             }
             for file in RoundFile.of(rows) {
                 if let head = file.head {
-                    items.append(.fixed(ReviewRoundHeaderView(path: head.path, from: head.oldPath, inChange: head.inChange), height: 34))
+                    items.append(.head(ReviewRoundHeaderView(path: head.path, from: head.oldPath, inChange: head.inChange)))
                 }
                 for part in file.parts {
                     switch part {
@@ -859,16 +835,19 @@ final class ReviewRoundPaneView: MacView {
     }
 }
 
+/// The files of a round down the page. The name of the file being read stays
+/// at the top until the next one's pushes it off.
 private final class FlippedRoundDocumentView: NSView {
     enum Item {
         case autoLayout(NSView)
-        case fixed(NSView, height: CGFloat)
+        case head(ReviewRoundHeaderView)
         case comment(ReviewCommentCardView)
         case painted(PaintedRowsView)
 
         var view: NSView {
             switch self {
-            case .autoLayout(let v), .fixed(let v, _): v
+            case .autoLayout(let v): v
+            case .head(let v): v
             case .comment(let v): v
             case .painted(let v): v
             }
@@ -876,6 +855,7 @@ private final class FlippedRoundDocumentView: NSView {
     }
 
     private var items: [Item] = []
+    private var heads: [(view: ReviewRoundHeaderView, y: CGFloat)] = []
     private var laidWidth: CGFloat = 0
     nonisolated override var isFlipped: Bool { true }
 
@@ -902,20 +882,41 @@ private final class FlippedRoundDocumentView: NSView {
         items = next
         for item in items {
             item.view.translatesAutoresizingMaskIntoConstraints = true
-            addSubview(item.view)
+            // Code passes under the names.
+            if case .head = item { addSubview(item.view) } else { addSubview(item.view, positioned: .below, relativeTo: nil) }
+        }
+    }
+
+    override func viewDidMoveToSuperview() {
+        super.viewDidMoveToSuperview()
+        NotificationCenter.default.removeObserver(self, name: NSView.boundsDidChangeNotification, object: nil)
+        guard let clip = superview as? NSClipView else { return }
+        clip.postsBoundsChangedNotifications = true
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(placeHeads), name: NSView.boundsDidChangeNotification, object: clip)
+    }
+
+    @objc private func placeHeads() {
+        let top = superview?.bounds.minY ?? 0
+        for (index, head) in heads.enumerated() {
+            let end = index + 1 < heads.count ? heads[index + 1].y : frame.height
+            head.view.setFrameOrigin(
+                NSPoint(x: 0, y: max(head.y, min(top, end - ReviewRoundHeaderView.height))))
         }
     }
 
     func layoutForWidth(_ width: CGFloat) {
         guard width > 0 else { return }
         laidWidth = width
+        heads = []
         var y: CGFloat = 0
         for item in items {
             let h: CGFloat
             switch item {
-            case .fixed(let v, let height):
-                h = height
-                v.frame = CGRect(x: 0, y: y, width: width, height: h)
+            case .head(let head):
+                h = ReviewRoundHeaderView.height
+                head.frame = CGRect(x: 0, y: y, width: width, height: h)
+                heads.append((head, y))
             case .comment(let card):
                 h = card.preferredHeight(forWidth: width)
                 card.frame = CGRect(x: 0, y: y, width: width, height: h)
@@ -924,34 +925,29 @@ private final class FlippedRoundDocumentView: NSView {
                 painted.frame = CGRect(x: 0, y: y, width: width, height: h)
             case .autoLayout(let v):
                 v.frame = CGRect(x: 0, y: y, width: width, height: 10)
-                v.layoutSubtreeIfNeeded()
-                h = max(v.fittingSize.height, 24)
+                h = max(v.fittingHeight(forWidth: width), 24)
                 v.frame = CGRect(x: 0, y: y, width: width, height: h)
             }
             y += h
         }
         frame = CGRect(x: 0, y: 0, width: width, height: y + 12)
+        placeHeads()
     }
 }
 
 /// File header inside a sent review round (replaces `RoundRows` header + `FileName`).
 final class ReviewRoundHeaderView: MacView {
-    private let nameLabel = NSTextField()
+    static let height: CGFloat = 34
+
+    private let nameLabel = MacLabel("", size: .meta, lines: 1, lineBreakMode: .byTruncatingHead)
     private let outsideLabel = MacLabel(ChatWords.reviewOutsideChange, size: .meta, color: Palette.nsTextTertiary, lines: 1)
     private let hairline = MacHairlineView(axis: .horizontal)
 
     init(path: String, from: String?, inChange: Bool) {
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
-        constrainSize(height: 34)
+        constrainSize(height: Self.height)
 
-        nameLabel.translatesAutoresizingMaskIntoConstraints = false
-        nameLabel.isEditable = false
-        nameLabel.isSelectable = false
-        nameLabel.isBordered = false
-        nameLabel.drawsBackground = false
-        nameLabel.maximumNumberOfLines = 1
-        nameLabel.cell?.lineBreakMode = .byTruncatingHead
         nameLabel.attributedStringValue = Self.attributedFileName(path: path, from: from)
         nameLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
@@ -1071,7 +1067,7 @@ final class FloatingListView: MacView {
         shadowBox.translatesAutoresizingMaskIntoConstraints = false
         shadowBox.layer?.cornerRadius = Radius.card
         shadowBox.layer?.cornerCurve = .continuous
-        Elevation.floating.apply(to: shadowBox.layer)
+        shadowBox.elevation = .floating
 
         cardSurface.addPinnedSubview(content)
         shadowBox.addPinnedSubview(cardSurface)
@@ -1100,18 +1096,33 @@ final class FloatingListView: MacView {
         }
     }
 
-    override func cancelOperation(_ sender: Any?) {
-        onClose()
+    // The keys may be anywhere in the window when the list is up.
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        let mods = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        if event.keyCode == 53, mods.isEmpty, isSurfaceActive, !isHiddenOrHasHiddenAncestor {
+            onClose()
+            return true
+        }
+        return super.performKeyEquivalent(with: event)
     }
 }
 
 /// What can be done with what is picked or waiting, over the foot of a
-/// page of code.
+/// page of code. What is picked can be let go, by its cross or Escape.
 final class BottomBarView: MacView {
     private let card = MacSurfaceView(fill: Palette.nsCard, border: Palette.nsLine, borderWidth: 1, cornerRadius: Radius.card)
     private let stack = MacHStackView(spacing: 6, alignment: .centerY, insets: NSEdgeInsets(top: 6, left: 6, bottom: 6, right: 6))
     private let wordsLabel = MacLabel("", size: .body, digits: true, color: Palette.nsTextSecondary, lines: 1)
+    private let clearButton: MacButton
     private var buttonViews: [NSView] = []
+
+    /// Lets go of what is picked; without it the bar offers no way out.
+    var clear: (@MainActor () -> Void)? {
+        didSet {
+            clearButton.isHidden = clear == nil
+            clearButton.onClick = clear
+        }
+    }
 
     var words: String {
         get { wordsLabel.stringValue }
@@ -1119,9 +1130,19 @@ final class BottomBarView: MacView {
     }
 
     init(words: String = "", buttons: [NSView] = []) {
+        let cross = MacIconView(.x, size: 13, tint: Palette.nsTextSecondary, optical: false)
+        let crossHolder = NSView()
+        crossHolder.translatesAutoresizingMaskIntoConstraints = false
+        crossHolder.addSubview(cross)
+        cross.center(in: crossHolder)
+        crossHolder.constrainSize(width: 24, height: 24)
+        clearButton = MacButton(label: "Cancel", help: "Cancel (Esc)", content: crossHolder)
+        clearButton.isHidden = true
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
-        Elevation.floating.apply(to: layer)
+        elevation = .floating
+        stack.addArrangedSubview(clearButton)
+        stack.setCustomSpacing(0, after: clearButton)
 
         let labelHolder = NSView()
         labelHolder.translatesAutoresizingMaskIntoConstraints = false
@@ -1144,6 +1165,24 @@ final class BottomBarView: MacView {
             stack.addArrangedSubview(view)
         }
     }
+
+    // The keys may be on the code, or nowhere once the person has been in
+    // another tab. A field being typed in, and anything outside the page,
+    // keeps Escape for itself.
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        let mods = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        if event.keyCode == 53, mods.isEmpty, let clear, isSurfaceActive, !isHiddenOrHasHiddenAncestor, hasKeys {
+            clear()
+            return true
+        }
+        return super.performKeyEquivalent(with: event)
+    }
+
+    private var hasKeys: Bool {
+        guard let holder = window?.firstResponder as? NSView else { return true }
+        if (holder as? NSTextView)?.isEditable == true { return false }
+        return superview.map(holder.isDescendant(of:)) ?? false
+    }
 }
 
 /// Something the page says above the files, with what can be done about it.
@@ -1157,20 +1196,13 @@ final class ReviewBannerView: MacView {
         let tone: NSColor = if case .snapshotFailed = banner { Palette.nsFailure } else { Palette.nsTextSecondary }
         let icon = MacIconView(Self.symbol(banner), size: 13, tint: tone)
         let label = MacLabel(ChatWords.reviewBanner(banner), size: .meta, color: Palette.nsTextSecondary, lines: 0, lineBreakMode: .byWordWrapping)
-        let spacer = NSView()
-        spacer.translatesAutoresizingMaskIntoConstraints = false
-        spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
-
-        var items: [NSView] = [icon, label, spacer]
-        if let actionTitle = ChatWords.reviewBannerAction(banner) {
-            items.append(MacPillButton(actionTitle, style: .quiet, small: true, action: act))
+        let actions = ChatWords.reviewBannerAction(banner).map {
+            [MacPillButton($0, style: .quiet, small: true, action: act)]
         }
-        let row = MacHStackView(
-            spacing: 8, alignment: .centerY,
-            insets: NSEdgeInsets(top: 8, left: 12, bottom: 8, right: 12),
-            arrangedSubviews: items
-        )
-        addPinnedSubview(row)
+        addPinnedSubview(
+            MacNoticeRow(
+                mark: icon, words: label, line: label, actions: actions ?? [],
+                insets: NSEdgeInsets(top: 8, left: 12, bottom: 8, right: 12)))
         addSubview(hairline)
         NSLayoutConstraint.activate([
             hairline.leadingAnchor.constraint(equalTo: leadingAnchor),
@@ -1356,7 +1388,7 @@ final class ReviewCommentCardView: MacView {
     override init(frame frameRect: NSRect = .zero) {
         let chevHolder = NSView()
         chevHolder.translatesAutoresizingMaskIntoConstraints = false
-        chevHolder.constrainSize(width: 12, height: 16)
+        chevHolder.constrainSize(width: 12, height: 14)
         chevHolder.addSubview(chevronIcon)
         chevronIcon.center(in: chevHolder)
         self.chevronButton = MacButton(label: "Toggle comment", cornerRadius: 0, content: chevHolder)
@@ -1366,7 +1398,7 @@ final class ReviewCommentCardView: MacView {
         let editIcon = MacIconView(.pencil, size: 12, tint: Palette.nsTextSecondary)
         let editHolder = NSView()
         editHolder.translatesAutoresizingMaskIntoConstraints = false
-        editHolder.constrainSize(width: 18, height: 18)
+        editHolder.constrainSize(width: 16, height: 14)
         editHolder.addSubview(editIcon)
         editIcon.center(in: editHolder)
         self.editButton = MacButton(label: "Edit", help: "Edit", cornerRadius: Radius.tag, content: editHolder)
@@ -1374,7 +1406,7 @@ final class ReviewCommentCardView: MacView {
         let delIcon = MacIconView(.trash, size: 12, tint: Palette.nsTextSecondary)
         let delHolder = NSView()
         delHolder.translatesAutoresizingMaskIntoConstraints = false
-        delHolder.constrainSize(width: 18, height: 18)
+        delHolder.constrainSize(width: 16, height: 14)
         delHolder.addSubview(delIcon)
         delIcon.center(in: delHolder)
         self.deleteButton = MacButton(label: "Delete", help: "Delete", cornerRadius: Radius.tag, content: delHolder)
@@ -1471,12 +1503,12 @@ final class ReviewCommentCardView: MacView {
         let contentWidth = max(40, width - 40) // 10*2 outer + 10*2 inner
         var h: CGFloat = 8 + 20 // 4*2 outer + 10*2 inner
         var visibleCount = 1 // headingRow
-        h += 18
+        h += wordsLabel.intrinsicContentSize.height
 
         if !comment.folded {
             if !comment.scope.isEmpty {
                 visibleCount += 1
-                h += 16
+                h += scopeLabel.intrinsicContentSize.height
             }
             if !comment.snippet.isEmpty {
                 visibleCount += 1
@@ -1634,7 +1666,11 @@ final class ReviewCommentEditorView: MacView, NSTextViewDelegate {
         textView.isVerticallyResizable = true
         textView.isHorizontallyResizable = false
         textView.autoresizingMask = [.width]
-        textView.textContainerInset = NSSize(width: 0, height: 2)
+        textView.textContainerInset = .zero
+        textView.isAutomaticQuoteSubstitutionEnabled = false
+        textView.isAutomaticDashSubstitutionEnabled = false
+        textView.isAutomaticSpellingCorrectionEnabled = false
+        textView.isAutomaticTextReplacementEnabled = false
         textView.textContainer?.lineFragmentPadding = 0
         textView.textContainer?.widthTracksTextView = true
         textView.delegate = self
@@ -1752,6 +1788,12 @@ final class ReviewCommentEditorView: MacView, NSTextViewDelegate {
         }
     }
 
+    override func didChangeSurfaceActive(_ active: Bool) {
+        super.didChangeSurfaceActive(active)
+        guard active, let chat else { return }
+        remountKeys(chat: chat, keys: registeredKeys)
+    }
+
     private func remountKeys(chat: ChatId, keys: FocusFollower<KeysTarget>?) {
         unmountKeys()
         guard window != nil else { return }
@@ -1760,7 +1802,7 @@ final class ReviewCommentEditorView: MacView, NSTextViewDelegate {
         registeredKeys = resolved
         registeredTarget = target
         resolved?.mount(target) { [weak self] in
-            guard let self, let window = self.window else { return false }
+            guard let self, isSurfaceActive, let window = self.window else { return false }
             let ok = window.makeFirstResponder(self.textView)
             if ok {
                 let end = self.textView.string.utf16.count
@@ -1804,7 +1846,7 @@ final class ReviewCommentEditorView: MacView, NSTextViewDelegate {
 
     private static var singleLineHeight: CGFloat {
         let font = Faces.ui(.body)
-        return ceil(font.ascender - font.descender + font.leading) + 6
+        return ceil(font.ascender - font.descender + font.leading)
     }
 
     private func measuredTextHeight(forContentWidth contentWidth: CGFloat) -> CGFloat {
@@ -1817,7 +1859,7 @@ final class ReviewCommentEditorView: MacView, NSTextViewDelegate {
             tc.containerSize = NSSize(width: contentWidth, height: CGFloat.greatestFiniteMagnitude)
         }
         lm.ensureLayout(for: tc)
-        let used = ceil(lm.usedRect(for: tc).height) + 6
+        let used = ceil(lm.usedRect(for: tc).height)
         return min(maxH, max(lineH, used))
     }
 

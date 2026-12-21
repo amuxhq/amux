@@ -12,13 +12,13 @@ public final class GivenFieldView: NSTextField, NSTextFieldDelegate {
     private var lastGivenText = ""
     public var onSubmit: (@MainActor () -> Void)?
 
-    public init(field: FieldId, given: Given, prompt: String, desk: DeskDoing) {
+    init(field: FieldId, given: Given, prompt: String, size: TextSize = .body, desk: DeskDoing) {
         self.fieldId = field
         self.desk = desk
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
         placeholderString = prompt
-        font = Faces.ui(.body)
+        font = Faces.ui(size)
         textColor = Palette.nsText
         isBezeled = true
         bezelStyle = .roundedBezel

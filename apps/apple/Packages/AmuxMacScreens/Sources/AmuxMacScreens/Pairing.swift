@@ -38,7 +38,7 @@ final class MacCheckboxView: MacView {
     private let box = MacSurfaceView(cornerRadius: 4)
     private let checkIcon = MacIconView(.check, size: 11, tint: Palette.nsContent, optical: false)
     private let titleLabel: MacLabel?
-    private let detailLabel: MacLabel?
+    private let detailLabel = MacLabel("", size: .meta, color: Palette.nsTextSecondary, lines: 0)
     private let trailing: Bool
 
     init(
@@ -53,22 +53,15 @@ final class MacCheckboxView: MacView {
         self.onToggle = onToggle
         let titleLbl = MacLabel(title, size: .body, color: Palette.nsText, lines: 0)
         self.titleLabel = titleLbl
-        let detailLbl: MacLabel?
-        if let detail, !detail.isEmpty {
-            detailLbl = MacLabel(detail, size: .meta, color: Palette.nsTextSecondary, lines: 0)
-        } else {
-            detailLbl = nil
-        }
-        self.detailLabel = detailLbl
 
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
 
         let textStack = MacVStackView(spacing: 2, alignment: .leading)
         textStack.addArrangedSubview(titleLbl)
-        if let detailLbl {
-            textStack.addArrangedSubview(detailLbl)
-        }
+        textStack.addArrangedSubview(detailLabel)
+        detailLabel.stringValue = detail ?? ""
+        detailLabel.isHidden = (detail ?? "").isEmpty
 
         configureLayout(content: textStack, trailing: trailing)
         setAccessibilityElement(true)
@@ -88,7 +81,6 @@ final class MacCheckboxView: MacView {
         self.trailing = trailing
         self.onToggle = onToggle
         self.titleLabel = nil
-        self.detailLabel = nil
 
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
@@ -129,10 +121,8 @@ final class MacCheckboxView: MacView {
     func update(title: String, detail: String? = nil, isOn: Bool, enabled: Bool = true) {
         titleLabel?.stringValue = title
         setAccessibilityLabel(title)
-        if let detailLabel {
-            detailLabel.stringValue = detail ?? ""
-            detailLabel.isHidden = (detail ?? "").isEmpty
-        }
+        detailLabel.stringValue = detail ?? ""
+        detailLabel.isHidden = (detail ?? "").isEmpty
         self.isOn = isOn
         self.isEnabled = enabled
     }
@@ -338,7 +328,7 @@ final class PairingCodeView: MacView {
         addPinnedSubview(card)
 
         joiningBadge.constrainSize(width: 44, height: 44)
-        Elevation.raised.apply(to: joiningBadge.layer)
+        joiningBadge.elevation = .raised
         joiningSpinner.translatesAutoresizingMaskIntoConstraints = false
         joiningSpinner.style = .spinning
         joiningSpinner.controlSize = .small
@@ -359,6 +349,7 @@ final class PairingCodeView: MacView {
             currentLink = link
             qrView.cgImage = link.flatMap(Self.qrImage)
         }
+        if joining != currentJoining { crossFade(0.2) }
         currentJoining = joining
 
         let hasQR = qrView.cgImage != nil

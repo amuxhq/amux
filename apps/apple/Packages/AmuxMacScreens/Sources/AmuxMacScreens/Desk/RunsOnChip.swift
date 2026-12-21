@@ -172,7 +172,8 @@ final class RunsOnChipView: MacView, NSPopoverDelegate {
         }
     }
 
-    func popoverDidClose(_ notification: Notification) {
+    func popoverWillClose(_ notification: Notification) {
+        button.ignorePressUnderWay()
         popover = nil
         pickerView = nil
         if !closingProgrammatically {

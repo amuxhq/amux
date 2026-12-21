@@ -222,6 +222,7 @@ public final class SettingsScreenView: MacView {
             formStack.addArrangedSubview(section)
             section.widthAnchor.constraint(equalTo: formStack.widthAnchor, constant: -48).isActive = true
         }
+        for group in [thisMacGroup, troubleshootingGroup] { space(after: group) }
 
         // Unread empty state
         let unreadTitle = MacLabel("amux isn’t running", size: .title, weight: .semibold, color: Palette.nsText, lines: 1)
@@ -242,6 +243,12 @@ public final class SettingsScreenView: MacView {
         connectingView.addArrangedSubview(connectingLabel)
         addSubview(connectingView)
         connectingView.center(in: self)
+    }
+
+    /// A card with nothing under it stands further from the next title than
+    /// a footnote does, so each group reads as one.
+    private func space(after group: MacTitledView) {
+        formStack.setCustomSpacing(formStack.spacing + (group.hasFooter ? 0 : 8), after: group)
     }
 
     public func update(
@@ -311,6 +318,8 @@ public final class SettingsScreenView: MacView {
         applySwitch(autoReportsSwitch, line: settings.autoReports)
         applySwitch(nightlySwitch, line: settings.nightly)
 
+        space(after: improveGroup)
+
         // 4. Accounts
         if let accounts {
             addAccountButton.apply(accounts.add, desk: desk)
@@ -346,6 +355,7 @@ public final class SettingsScreenView: MacView {
                         ? "amux restarts to apply the change. Agents keep running."
                         : nil
                 )
+                space(after: experimentsGroup)
                 let expRows = settings.experiments.map { experiment -> NSView in
                     let control: NSView
                     if experiment.applying {
@@ -614,7 +624,8 @@ private final class RepositoryRowView: MacView {
             let btn = MacButton(label: label, help: label, cornerRadius: Radius.row, content: holder)
             btn.constrainSize(width: 24, height: 24)
             btn.apply(remove, desk: desk, defaultHelp: label)
-            btn.alphaValue = 0
+            btn.disabledAlpha = 0.4
+            btn.restingAlpha = 0
             removeButton = btn
             trailing = btn
         } else {
@@ -656,12 +667,12 @@ private final class RepositoryRowView: MacView {
 
     override func mouseEntered(with event: NSEvent) {
         super.mouseEntered(with: event)
-        removeButton?.alphaValue = removeButton?.isEnabled == true ? 1 : 0.4
+        removeButton?.restingAlpha = 1
     }
 
     override func mouseExited(with event: NSEvent) {
         super.mouseExited(with: event)
-        removeButton?.alphaValue = 0
+        removeButton?.restingAlpha = 0
     }
 }
 
@@ -803,7 +814,7 @@ final class AccentSwitchView: MacView {
         knobLayer.shadowColor = NSColor.black.cgColor
         knobLayer.shadowOpacity = 0.2
         knobLayer.shadowRadius = 1
-        knobLayer.shadowOffset = CGSize(width: 0, height: -0.5)
+        knobLayer.shadowOffset = CGSize(width: 0, height: 0.5)
         layer?.addSublayer(knobLayer)
 
         setAccessibilityElement(true)

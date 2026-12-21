@@ -60,6 +60,10 @@ public final class SetupOfferCardView: MacView {
             return
         }
 
+        // From the view it stands in, since this one grows and shrinks with
+        // its cards.
+        if home.cards.last?.card != shownCardKind { (superview ?? self).crossFade() }
+
         if let finish = home.finish {
             if let finishRow {
                 finishRow.isHidden = false

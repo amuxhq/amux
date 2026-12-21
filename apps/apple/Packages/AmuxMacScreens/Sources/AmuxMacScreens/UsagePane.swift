@@ -220,19 +220,20 @@ private final class AccountRowView: MacView {
         detailLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
         let infoStack = MacVStackView(spacing: 2, alignment: .leading, arrangedSubviews: [nameLabel, detailLabel])
-        infoStack.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        infoStack.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        // The words take the room left over, so what follows ends every row.
+        infoStack.setHuggingPriority(.init(1), for: .horizontal)
 
         let middleView: NSView
+        var meterShare: NSLayoutConstraint?
         if let tightest = account.tightestLimit {
             let line = LimitLineView(limit: tightest, now: now)
             line.widthAnchor.constraint(greaterThanOrEqualToConstant: 250).isActive = true
             line.widthAnchor.constraint(lessThanOrEqualToConstant: 340).isActive = true
-            // As wide as it may be where there is room, so the forecast
-            // under the meter keeps to one line.
-            let pref = line.widthAnchor.constraint(equalToConstant: 340)
-            pref.priority = .defaultHigh
-            pref.isActive = true
+            // By the row's width alone, so the meters line up whatever the
+            // account's address and forecast take.
+            let share = line.widthAnchor.constraint(equalTo: widthAnchor, multiplier: 0.5)
+            share.priority = .init(500)
+            meterShare = share
             middleView = line
         } else {
             middleView = MacLabel(UsageWords.noLimits(account), size: .body, color: Palette.nsTextTertiary, lines: 1)
@@ -247,6 +248,7 @@ private final class AccountRowView: MacView {
             arrangedSubviews: [tile, infoStack, middleView, chevron]
         )
         addPinnedSubview(row)
+        meterShare?.isActive = true
 
         setAccessibilityElement(true)
         setAccessibilityRole(.button)
@@ -479,14 +481,14 @@ private final class ActivitySectionView: MacView {
     private let missingLabel = MacLabel("", size: .meta, color: Palette.nsTextSecondary, lines: 1)
     private let rangeControl = NSSegmentedControl()
 
-    private let tilesRow = MacHStackView(spacing: 10, alignment: .top)
+    private let tilesRow = MacHStackView(spacing: 10, alignment: .height)
     private let tokensTile = UsageTileView(name: "Tokens")
     private let workTile = UsageTileView(name: "Time working")
     private let costTile = UsageTileView(name: "Value at API prices")
 
     private let chartCard = UsageChartCardView()
 
-    private let listsStack = MacVStackView(spacing: 12, alignment: .leading)
+    private let listsStack = MacVStackView(spacing: 26, alignment: .leading)
     private let modelsList = UsedListView(title: "By model")
     private let reposList = UsedListView(title: "By repository")
     private let agentsList = UsedListView(title: "Agents")
@@ -517,6 +519,8 @@ private final class ActivitySectionView: MacView {
         rangeControl.translatesAutoresizingMaskIntoConstraints = false
         rangeControl.segmentStyle = .rounded
         rangeControl.trackingMode = .selectOne
+        rangeControl.segmentDistribution = .fillEqually
+        rangeControl.constrainSize(width: 216)
         rangeControl.target = self
         rangeControl.action = #selector(rangePicked(_:))
         rangeControl.setAccessibilityLabel("Range")
@@ -620,7 +624,7 @@ private final class ActivitySectionView: MacView {
                         used: model.used,
                         makeMark: {
                             ProviderMark.glyph(model.provider).map {
-                                MacIconView($0, size: 14, tint: Palette.nsTextSecondary, brand: true)
+                                MacIconView($0, size: 14, tint: Palette.nsText, brand: true)
                             }
                         }
                     )
@@ -693,7 +697,7 @@ private final class UsageTileView: MacView {
     private let noteLabel = MacLabel(" ", size: .meta, color: Palette.nsTextTertiary, lines: 1)
 
     init(name: String) {
-        self.nameLabel = MacLabel(name, size: .meta, color: Palette.nsTextSecondary, lines: 1)
+        self.nameLabel = MacLabel(name, size: .meta, color: Palette.nsTextSecondary, lines: 0)
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
 
@@ -702,7 +706,7 @@ private final class UsageTileView: MacView {
 
         let stack = MacVStackView(
             spacing: 4,
-            alignment: .leading,
+            alignment: .width,
             insets: NSEdgeInsets(top: 14, left: 14, bottom: 14, right: 14),
             arrangedSubviews: [nameLabel, figureLabel, noteLabel]
         )
@@ -1115,6 +1119,18 @@ private final class ChartPlotView: MacView {
         }
     }
 
+    /// Each bar speaks for itself, as it does under the pointer.
+    override func accessibilityChildren() -> [Any]? {
+        guard let chart, let window, !chart.bars.isEmpty else { return nil }
+        let slot = bounds.width / CGFloat(chart.bars.count)
+        return chart.bars.enumerated().map { index, bar in
+            let column = NSRect(x: slot * CGFloat(index), y: 0, width: slot, height: bounds.height)
+            return NSAccessibilityElement.element(
+                withRole: .staticText, frame: window.convertToScreen(convert(column, to: nil)),
+                label: UsageWords.bar(bar), parent: self)
+        }
+    }
+
     private func topRoundedPath(rect: NSRect, radius: CGFloat) -> NSBezierPath {
         // View is flipped: top edge is minY, bottom edge is maxY.
         let path = NSBezierPath()
@@ -1215,7 +1231,7 @@ private final class BarCardView: MacView {
 
     init() {
         super.init(frame: .zero)
-        Elevation.raised.apply(to: layer)
+        elevation = .raised
         card.addPinnedSubview(stack)
         addPinnedSubview(card)
     }

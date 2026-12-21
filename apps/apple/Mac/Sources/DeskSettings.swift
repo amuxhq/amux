@@ -14,7 +14,7 @@ final class SettingsWindowController: NSWindowController {
         self.app = app
         let window = PlainTextWindow(
             contentRect: NSRect(x: 0, y: 0, width: 480, height: 240),
-            styleMask: [.titled, .closable],
+            styleMask: [.titled, .closable, .resizable],
             backing: .buffered,
             defer: false)
         window.identifier = NSUserInterfaceItemIdentifier(MacApp.settingsWindow)
@@ -41,6 +41,10 @@ final class SettingsWindowController: NSWindowController {
         root.addPinnedSubview(part)
         window.contentView = root
         root.layoutSubtreeIfNeeded()
-        window.setContentSize(root.fittingSize)
+        // One width, and as tall as the person makes it.
+        let least = root.fittingSize
+        window.contentMinSize = least
+        window.contentMaxSize = NSSize(width: least.width, height: .greatestFiniteMagnitude)
+        window.setContentSize(NSSize(width: least.width, height: max(least.height, window.contentLayoutRect.height)))
     }
 }

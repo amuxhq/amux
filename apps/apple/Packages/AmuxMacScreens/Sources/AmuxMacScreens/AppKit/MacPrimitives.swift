@@ -80,7 +80,12 @@ enum MacPalette {
 
 /// Non-editable AppKit label bound to the Mac app's bundled `Faces` and
 /// `MacPalette`.
-final class MacLabel: NSTextField {
+class MacLabel: NSTextField {
+    override class var cellClass: AnyClass? {
+        get { MiddleTextCell.self }
+        set {}
+    }
+
     init(
         _ text: String = "",
         size: TextSize = .body,
@@ -118,6 +123,64 @@ final class MacLabel: NSTextField {
     @available(*, unavailable)
     required init?(coder: NSCoder) {
         fatalError("init(coder:) is not supported")
+    }
+
+    /// Text that wraps is as tall as its width makes it, which the views
+    /// around it that measured it need to know.
+    override func setFrameSize(_ newSize: NSSize) {
+        let changed = newSize.width != frame.width
+        super.setFrameSize(newSize)
+        guard changed, maximumNumberOfLines != 1 else { return }
+        invalidateIntrinsicContentSize()
+        var above = superview
+        while let view = above {
+            (view as? any WrappedTextHost)?.wrappedTextChanged()
+            above = view.superview
+        }
+    }
+
+    /// Attributed text with no paragraph style of its own is laid out by
+    /// AppKit's default one, which ignores the label's alignment and how it
+    /// breaks its lines; it is given the label's here.
+    override var attributedStringValue: NSAttributedString {
+        get { super.attributedStringValue }
+        set {
+            let paragraph = NSMutableParagraphStyle()
+            paragraph.alignment = alignment
+            if maximumNumberOfLines == 1, let cell { paragraph.lineBreakMode = cell.lineBreakMode }
+            let styled = NSMutableAttributedString(attributedString: newValue)
+            newValue.enumerateAttribute(
+                .paragraphStyle, in: NSRange(location: 0, length: newValue.length)
+            ) { style, range, _ in
+                if style == nil { styled.addAttribute(.paragraphStyle, value: paragraph, range: range) }
+            }
+            super.attributedStringValue = styled
+        }
+    }
+}
+
+/// Draws one line of text in the middle of a frame taller than it; AppKit's
+/// own keeps to the top.
+private final class MiddleTextCell: NSTextFieldCell {
+    override func drawInterior(withFrame cellFrame: NSRect, in controlView: NSView) {
+        super.drawInterior(withFrame: middle(of: cellFrame), in: controlView)
+    }
+
+    override func select(
+        withFrame rect: NSRect, in controlView: NSView, editor textObj: NSText, delegate: Any?, start selStart: Int,
+        length selLength: Int
+    ) {
+        super.select(
+            withFrame: middle(of: rect), in: controlView, editor: textObj, delegate: delegate, start: selStart,
+            length: selLength)
+    }
+
+    private func middle(of frame: NSRect) -> NSRect {
+        guard (controlView as? NSTextField)?.maximumNumberOfLines == 1 else { return frame }
+        let spare = frame.height - cellSize(forBounds: frame).height
+        guard spare > 0 else { return frame }
+        let top = (spare / 2).rounded()
+        return NSRect(x: frame.minX, y: frame.minY + top, width: frame.width, height: frame.height - spare)
     }
 }
 
@@ -198,10 +261,23 @@ final class MacButton: MacView {
     var onClick: (@MainActor () -> Void)?
     var isEnabled: Bool = true {
         didSet {
-            alphaValue = isEnabled ? 1 : 0.4
             setAccessibilityEnabled(isEnabled)
             updateFill()
         }
+    }
+    /// How strongly the whole button is drawn while it cannot be pressed.
+    /// Rows and chips keep their ink, since their words still say something.
+    var disabledAlpha: CGFloat = 1 {
+        didSet { updateFill() }
+    }
+    /// How strongly the whole button is drawn when nothing dims it: 0 for one
+    /// that shows only under the pointer.
+    var restingAlpha: CGFloat = 1 {
+        didSet { updateFill() }
+    }
+    /// How strongly the whole button is drawn while it is held down.
+    var pressedAlpha: CGFloat = 1 {
+        didSet { updateFill() }
     }
     var isActive: Bool = false {
         didSet { updateFill() }
@@ -320,9 +396,19 @@ final class MacButton: MacView {
         isPressed = false
         updateFill()
         let point = convert(event.locationInWindow, from: nil)
-        if wasPressed && bounds.contains(point) {
+        if wasPressed && bounds.contains(point) && event.eventNumber != ignoredPress {
             onClick?()
         }
+    }
+
+    private var ignoredPress: Int?
+
+    /// Keeps the press now under way from being a click. A press outside a
+    /// popover closes it, and one on the button that opened it would open it
+    /// again.
+    func ignorePressUnderWay() {
+        guard let event = NSApp.currentEvent, event.type == .leftMouseDown else { return }
+        ignoredPress = event.eventNumber
     }
 
     override func accessibilityPerformPress() -> Bool {
@@ -351,6 +437,8 @@ final class MacButton: MacView {
                 normalFill
             }
         layer?.backgroundColor = color.map { resolvedCGColor($0) }
+        let alpha = restingAlpha * (isEnabled ? (isPressed ? pressedAlpha : 1) : disabledAlpha)
+        if alphaValue != alpha { alphaValue = alpha }
     }
 }
 
@@ -513,9 +601,8 @@ final class MacWindowChrome {
 
 /// Frame backdrop view: drags the window on press and performs the System
 /// Settings double-click title bar action (zoom / minimize / none).
-class MacWindowGroundView: MacView {
-
-    override func mouseDown(with event: NSEvent) {
+public class MacWindowGroundView: MacView {
+    public override func mouseDown(with event: NSEvent) {
         guard let window else { return }
         if event.clickCount == 2 {
             switch UserDefaults.standard.string(forKey: "AppleActionOnDoubleClick") {

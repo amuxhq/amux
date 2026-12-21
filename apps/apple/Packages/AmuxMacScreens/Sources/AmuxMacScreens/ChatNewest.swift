@@ -62,8 +62,8 @@ final class ToNewestView: MacView {
 
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
-        Elevation.raised.apply(to: pillButton.layer)
-        Elevation.raised.apply(to: arrowButton.layer)
+        pillButton.elevation = .raised
+        arrowButton.elevation = .raised
 
         pillButton.onClick(owner: self) { view in view.chat.jumpToNewest() }
         arrowButton.onClick(owner: self) { view in view.chat.jumpToNewest() }

@@ -178,6 +178,7 @@ public enum Stories {
         desk("chat.turns-fleet-row-command"),
         composer,
         desk("review.page"),
+        desk("review.picked"),
         desk("review.since-last"),
         desk("review.drafts-stale"),
         desk("review.empty"),

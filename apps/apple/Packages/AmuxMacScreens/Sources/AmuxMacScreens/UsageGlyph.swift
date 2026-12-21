@@ -196,7 +196,7 @@ final class UsagePopoverView: MacView {
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
         constrainSize(width: Self.width)
-        Elevation.floating.apply(to: layer)
+        elevation = .floating
 
         scrollView.translatesAutoresizingMaskIntoConstraints = false
         scrollView.drawsBackground = false
@@ -274,8 +274,7 @@ final class UsagePopoverView: MacView {
             section.widthAnchor.constraint(equalTo: listStack.widthAnchor).isActive = true
         }
 
-        layoutSubtreeIfNeeded()
-        let contentHeight = listStack.fittingSize.height
+        let contentHeight = listStack.fittingHeight(forWidth: Self.width)
         scrollHeightConstraint?.constant = min(contentHeight, maxListHeight)
     }
 
@@ -289,7 +288,7 @@ final class UsagePopoverView: MacView {
 
             var headerViews: [NSView] = []
             if let mark = ProviderMark.glyph(account.provider) {
-                headerViews.append(MacIconView(mark, size: 14, tint: Palette.nsTextSecondary, brand: true))
+                headerViews.append(MacIconView(mark, size: 14, tint: Palette.nsText, brand: true))
             }
             let providerLabel = MacLabel(account.providerName, size: .body, weight: .medium, color: Palette.nsText, lines: 1)
             providerLabel.setContentCompressionResistancePriority(.required, for: .horizontal)

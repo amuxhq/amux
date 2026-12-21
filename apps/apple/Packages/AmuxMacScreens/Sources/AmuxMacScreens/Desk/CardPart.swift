@@ -5,7 +5,8 @@ import AmuxWords
 import AppKit
 
 /// What goes on around the chat, beside it where there is room: drawn to fit
-/// the room it is given.
+/// the room it is given. The chat beside it knows whether there is any, and
+/// hides it.
 @MainActor
 public final class CardPartView: MacView {
     private static let maxCachedCards = 3
@@ -40,7 +41,6 @@ public final class CardPartView: MacView {
         guard let card = chat.parts.card else {
             activeCardView?.setSurfaceActive(false)
             activeCardView?.isHidden = true
-            isHidden = true
             return
         }
 
@@ -76,7 +76,6 @@ public final class CardPartView: MacView {
         if target.isHidden { target.isHidden = false }
         target.setSurfaceActive(isSurfaceActive)
         activeCardView = target
-        if isHidden { isHidden = false }
         if swapped {
             onHeightChanged?()
         }

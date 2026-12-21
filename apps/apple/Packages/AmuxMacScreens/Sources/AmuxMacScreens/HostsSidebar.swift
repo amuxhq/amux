@@ -96,6 +96,7 @@ final class HostRowView: MacView {
     }
 
     func setTrailing(_ view: NSView?) {
+        if let view, view.superview === trailingHost { return }
         for sub in trailingHost.subviews { sub.removeFromSuperview() }
         if let view {
             trailingHost.isHidden = false
@@ -111,13 +112,20 @@ final class HostRowView: MacView {
     }
 
     private func updateFittedStatus() {
-        guard let fallback = fallbackStatusText, statusLabel.bounds.width > 0 else {
-            statusLabel.stringValue = fullStatusText
-            return
+        let fitting: String
+        if let fallback = fallbackStatusText, bounds.width > 0 {
+            // The room beside the tile, not the label's own width, which is
+            // only as wide as what it says now.
+            var room = bounds.width - 10 - 28 - 10 - 10 - 10
+            if !newDot.isHidden { room -= 7 + 10 }
+            if !trailingHost.isHidden { room -= trailingHost.fittingSize.width + 10 }
+            let font = statusLabel.font ?? Faces.ui(.meta)
+            let full = (fullStatusText as NSString).size(withAttributes: [.font: font]).width
+            fitting = full <= room ? fullStatusText : fallback
+        } else {
+            fitting = fullStatusText
         }
-        let font = statusLabel.font ?? Faces.ui(.meta)
-        let fullWidth = (fullStatusText as NSString).size(withAttributes: [.font: font]).width
-        statusLabel.stringValue = fullWidth <= statusLabel.bounds.width + 1 ? fullStatusText : fallback
+        if statusLabel.stringValue != fitting { statusLabel.stringValue = fitting }
     }
 
     override func updateTrackingAreas() {

@@ -831,6 +831,27 @@ impl Two {
 }
 
 #[test]
+fn the_list_comes_back_with_its_ssh_machines_and_then_any_new_one() {
+    let names = |two: &Two| -> Vec<String> {
+        let machines = &page(&two.here).ssh;
+        machines.iter().map(|ssh| ssh.name.clone()).collect()
+    };
+    let mut two = over_ssh(&[]);
+    assert_eq!(names(&two), ["studio"]);
+
+    two.go_here(DeskIntent::OpenPage(Page::Usage));
+    let attic = two.w.machine("attic");
+    two.w.reaches_over_ssh(two.laptop, attic, &[]);
+    two.here.press_stale(DeskIntent::OpenPage(Page::Devices));
+    assert_eq!(names(&two), ["studio"], "before the answer comes");
+
+    two.w.settle();
+    let mut now = names(&two);
+    now.sort();
+    assert_eq!(now, ["attic", "studio"]);
+}
+
+#[test]
 fn a_machine_ssh_reaches_is_offered_and_added_step_by_step() {
     let mut two = over_ssh(&[]);
     two.adds_the_studio();

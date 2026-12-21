@@ -439,16 +439,35 @@ private final class MessagePeekOverlayView: MacView {
     func hide() {
         order = nil
         pendingSlide = false
-        shown = false
-        cardView.isHidden = true
+        leave()
         setNeedsUpdateProperties()
+    }
+
+    /// The card goes the way it came.
+    private func leave() {
+        guard shown else { return }
+        shown = false
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
+            cardView.isHidden = true
+            return
+        }
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.1
+            context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            cardView.animator().frame = cardView.frame.offsetBy(dx: -3, dy: 0)
+            cardView.animator().alphaValue = 0
+        } completionHandler: { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, !self.shown else { return }
+                self.cardView.isHidden = true
+            }
+        }
     }
 
     override func updateProperties() {
         super.updateProperties()
         guard let order, let card = read(order) else {
-            shown = false
-            cardView.isHidden = true
+            leave()
             return
         }
         cardView.configure(card)
@@ -461,8 +480,13 @@ private final class MessagePeekOverlayView: MacView {
                 cardView.frame = target
                 cardView.alphaValue = 1
             } else {
-                cardView.frame = target.offsetBy(dx: -3, dy: 0)
-                cardView.alphaValue = 0
+                // Through the animator, which would otherwise go on taking
+                // the last card away.
+                NSAnimationContext.runAnimationGroup { context in
+                    context.duration = 0
+                    cardView.animator().frame = target.offsetBy(dx: -3, dy: 0)
+                    cardView.animator().alphaValue = 0
+                }
                 NSAnimationContext.runAnimationGroup { context in
                     context.duration = 0.1
                     context.timingFunction = CAMediaTimingFunction(name: .easeOut)
@@ -509,7 +533,7 @@ private final class MessagePeekCardView: MacView {
         layer?.cornerRadius = Radius.card
         layer?.cornerCurve = .continuous
         layer?.borderWidth = 1
-        Elevation.floating.apply(to: layer)
+        elevation = .floating
 
         titleLabel.cell?.wraps = true
         titleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)

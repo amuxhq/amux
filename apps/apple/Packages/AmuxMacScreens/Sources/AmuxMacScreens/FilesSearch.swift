@@ -8,7 +8,7 @@ import AppKit
 /// core has that search open: a field over the window and what it finds
 /// under it. With nothing typed it lists what the agent changed and what
 /// was opened lately. A click outside it, or Escape, closes it.
-public final class FilesSearchView: MacView, NSTextFieldDelegate {
+public final class FilesSearchView: MacView, FieldFocusDelegate {
     private var of: FilesOf
     private var find: FindView
     private var device: String
@@ -26,7 +26,7 @@ public final class FilesSearchView: MacView, NSTextFieldDelegate {
         fill: Palette.nsCard, border: Palette.nsLine, borderWidth: 1, cornerRadius: Radius.panel, clipsToBounds: true
     )
     private let panelStack = MacVStackView(spacing: 0, alignment: .width)
-    let textField = NSTextField()
+    let textField = MacTextField()
     private let deviceLabel = MacLabel("", size: .meta, color: Palette.nsTextTertiary, lines: 1)
     private let divider = MacHairlineView(axis: .horizontal)
     private let listView = DrawnListView()
@@ -58,7 +58,7 @@ public final class FilesSearchView: MacView, NSTextFieldDelegate {
         shadowBox.translatesAutoresizingMaskIntoConstraints = false
         shadowBox.layer?.cornerRadius = Radius.panel
         shadowBox.layer?.cornerCurve = .continuous
-        Elevation.floating.apply(to: shadowBox.layer)
+        shadowBox.elevation = .floating
 
         let iconView = MacIconView(.search, size: 16, tint: Palette.nsTextTertiary)
 
@@ -186,7 +186,7 @@ public final class FilesSearchView: MacView, NSTextFieldDelegate {
 
     // MARK: - NSTextFieldDelegate
 
-    public func controlTextDidBeginEditing(_ obj: Notification) {
+    func fieldTookFocus() {
         (registeredKeys ?? MacEnvironment.current.keys)?.took(.field(fieldId))
     }
 
@@ -214,10 +214,9 @@ public final class FilesSearchView: MacView, NSTextFieldDelegate {
             cursor = currentRows.step(from: activeCursor, by: -1)
             syncAll()
             return true
-        case #selector(NSResponder.insertNewline(_:)):
+        case #selector(NSResponder.insertNewline(_:)), .noCommand where NSApp.currentEvent?.isCommandReturn == true:
             if let row = currentRows.first(where: { $0.id == activeCursor }) {
-                let aside = NSApp.currentEvent?.modifierFlags.contains(.command) ?? false
-                press(row, aside)
+                press(row, NSApp.currentEvent?.isCommandReturn == true)
             }
             return true
         case #selector(NSResponder.cancelOperation(_:)):

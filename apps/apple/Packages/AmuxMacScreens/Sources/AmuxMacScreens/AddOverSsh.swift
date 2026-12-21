@@ -452,7 +452,8 @@ final class AddingPageView: MacView {
     private var questionView: SshQuestionFieldView?
     private var shownQuestionText: String?
     private var shownQuestionSecret: Bool?
-    private let endStack = MacVStackView(spacing: 12, alignment: .leading)
+    private let endStack = MacVStackView(spacing: 20, alignment: .leading)
+    private var shownEnd: AddingView?
 
     init(adding: AddingView, profile: ByteKey, desk: DeskDoing) {
         self.adding = adding
@@ -578,6 +579,12 @@ final class AddingPageView: MacView {
     }
 
     private func rebuildEnd(_ adding: AddingView) {
+        if let shownEnd, shownEnd.end == adding.end, shownEnd.name == adding.name, shownEnd.stop == adding.stop,
+            shownEnd.again == adding.again, shownEnd.putAway == adding.putAway
+        {
+            return
+        }
+        shownEnd = adding
         for subview in endStack.arrangedSubviews {
             endStack.removeArrangedSubview(subview)
             subview.removeFromSuperview()
@@ -590,8 +597,10 @@ final class AddingPageView: MacView {
                 color: Palette.nsText,
                 lines: 0
             )
-            endStack.addArrangedSubview(pairedLabel)
-            pairedLabel.pinHorizontal(to: endStack)
+            let lines = MacVStackView(spacing: 8, alignment: .leading, arrangedSubviews: [pairedLabel])
+            endStack.addArrangedSubview(lines)
+            lines.pinHorizontal(to: endStack)
+            pairedLabel.pinHorizontal(to: lines)
 
             if !runThere.isEmpty {
                 let note = MacLabel(
@@ -600,10 +609,9 @@ final class AddingPageView: MacView {
                     color: Palette.nsTextSecondary,
                     lines: 0
                 )
-                endStack.addArrangedSubview(note)
-                note.pinHorizontal(to: endStack)
-                let cmd = MacCommandView(runThere)
-                endStack.addArrangedSubview(cmd)
+                lines.addArrangedSubview(note)
+                note.pinHorizontal(to: lines)
+                lines.addArrangedSubview(MacCommandView(runThere))
             }
             if adding.putAway.shown {
                 let done = MacPillButton("Done", style: .prominent) { [weak self] in
@@ -782,7 +790,7 @@ private final class StepRowView: MacView {
 
 /// What ssh asks, in its own words, and where to answer it. The core keeps
 /// the answer until it goes to ssh, and keeps it nowhere after.
-private final class SshQuestionFieldView: MacView, NSTextFieldDelegate {
+private final class SshQuestionFieldView: MacView, FieldFocusDelegate {
     private let desk: DeskDoing
     private var profile: ByteKey
     private var question: SshQuestionView
@@ -798,7 +806,7 @@ private final class SshQuestionFieldView: MacView, NSTextFieldDelegate {
         self.question = question
         self.profile = profile
         self.desk = desk
-        self.textField = question.secret ? NSSecureTextField() : NSTextField()
+        self.textField = question.secret ? MacSecureTextField() : MacTextField()
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
 
@@ -864,7 +872,7 @@ private final class SshQuestionFieldView: MacView, NSTextFieldDelegate {
         }
     }
 
-    func controlTextDidBeginEditing(_ obj: Notification) {
+    func fieldTookFocus() {
         (registeredKeys ?? MacEnvironment.current.keys)?.took(.field(.sshReply(profile)))
     }
 
@@ -891,7 +899,7 @@ private final class SshQuestionFieldView: MacView, NSTextFieldDelegate {
 
 /// A plain borderless SSH field whose words the core keeps, wired to
 /// `MacEnvironment.current.keys`.
-private final class SshFieldView: NSTextField, NSTextFieldDelegate {
+private final class SshFieldView: MacTextField, FieldFocusDelegate {
     private var fieldId: FieldId
     private let desk: DeskDoing
     private var rev: UInt64?
@@ -964,7 +972,7 @@ private final class SshFieldView: NSTextField, NSTextFieldDelegate {
         }
     }
 
-    func controlTextDidBeginEditing(_ obj: Notification) {
+    func fieldTookFocus() {
         (registeredKeys ?? MacEnvironment.current.keys)?.took(.field(fieldId))
     }
 

@@ -7,7 +7,7 @@ import AppKit
 /// A search field whose words the core keeps (`Given`), wired directly to
 /// `MacEnvironment.current.keys` for programmatic focus and forwarding Up/Down,
 /// Return (with modifiers), and Escape to the list beneath it.
-final class CoreFindFieldView: MacView, NSTextFieldDelegate {
+final class CoreFindFieldView: MacView, FieldFocusDelegate {
     private let fieldId: FieldId
     private let desk: DeskDoing
     private var rev: UInt64?
@@ -18,7 +18,7 @@ final class CoreFindFieldView: MacView, NSTextFieldDelegate {
     var onEscape: @MainActor () -> Void = {}
 
     private let iconView = MacIconView(.search, size: 14, tint: Palette.nsTextTertiary)
-    let textField = NSTextField()
+    let textField = MacTextField()
     private let clearButton: MacButton
     private let hintLabel: MacLabel
     private var hintText: String
@@ -95,6 +95,12 @@ final class CoreFindFieldView: MacView, NSTextFieldDelegate {
         syncActiveState()
     }
 
+    // Asked for while hidden, the keys come once the field shows.
+    override func viewDidUnhide() {
+        super.viewDidUnhide()
+        syncActiveState()
+    }
+
     private func syncActiveState() {
         let active = window != nil && isSurfaceActive
         textField.isEditable = active
@@ -102,7 +108,7 @@ final class CoreFindFieldView: MacView, NSTextFieldDelegate {
             let keys = MacEnvironment.current.keys
             registeredKeys = keys
             keys?.mount(.field(fieldId)) { [weak self] in
-                guard let self, self.isSurfaceActive, let window = self.window else { return false }
+                guard let self, isSurfaceActive, !isHiddenOrHasHiddenAncestor, let window else { return false }
                 return window.makeFirstResponder(self.textField)
             }
         } else {
@@ -146,7 +152,7 @@ final class CoreFindFieldView: MacView, NSTextFieldDelegate {
         desk.act(fieldTyped(field: fieldId, words: AmuxAppCore.Words(text: "", files: []), rev: rev))
     }
 
-    func controlTextDidBeginEditing(_ obj: Notification) {
+    func fieldTookFocus() {
         (registeredKeys ?? MacEnvironment.current.keys)?.took(.field(fieldId))
     }
 
@@ -172,6 +178,9 @@ final class CoreFindFieldView: MacView, NSTextFieldDelegate {
             onMove(-1)
             return true
         case #selector(NSResponder.insertNewline(_:)):
+            onEnter(NSApp.currentEvent?.modifierFlags ?? [])
+            return true
+        case .noCommand where NSApp.currentEvent?.isCommandReturn == true:
             onEnter(NSApp.currentEvent?.modifierFlags ?? [])
             return true
         case #selector(NSResponder.cancelOperation(_:)):

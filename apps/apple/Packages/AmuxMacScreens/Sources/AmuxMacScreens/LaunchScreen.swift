@@ -9,7 +9,7 @@ public enum LaunchState: Equatable, Sendable {
 
 /// amux installing, attaching, or not to be reached: the app's icon over a
 /// line saying which, and when it cannot be reached, why and Try Again.
-public final class LaunchScreenView: MacView {
+public final class LaunchScreenView: MacWindowGroundView {
     private var state: LaunchState
     private var updateReady: Bool
     private let retry: @MainActor () -> Void

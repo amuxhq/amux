@@ -140,11 +140,14 @@ public final class HostPageView: MacView {
             contentStack.addArrangedSubview(section)
             section.widthAnchor.constraint(equalTo: contentStack.widthAnchor).isActive = true
         }
+        // An unpaired device's addresses belong to what is offered of it.
+        contentStack.setCustomSpacing(16, after: offeredStack)
     }
 
     public func update(row: DeviceRow, now: Date) {
         let minute = Int(now.timeIntervalSince1970 / 60)
         if lastRow == row && lastMinute == minute { return }
+        if let lastRow, lastRow.host != row.host { documentView.scroll(.zero) }
         lastRow = row
         lastMinute = minute
         let hostName = PlaceNames.host(row.name)
@@ -461,12 +464,15 @@ final class MacTitledView: MacView {
         clipsToBounds: true
     )
     private let separated = MacSeparatedView()
-    private let footerRow = MacHStackView(spacing: 12, alignment: .firstBaseline)
+    private let footerRow: MacNoticeRow
     private let footerLabel = MacLabel("", size: .meta, color: Palette.nsTextSecondary, lines: 0)
     private let trailingView: NSView?
 
     init(_ title: String, note: String? = nil, footer: String? = nil, trailing: NSView? = nil, rows: [NSView] = []) {
         self.trailingView = trailing
+        self.footerRow = MacNoticeRow(
+            words: footerLabel, line: footerLabel, actions: trailing.map { [$0] } ?? [], spacing: 12,
+            insets: NSEdgeInsets(top: 0, left: 2, bottom: 0, right: 2))
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
 
@@ -483,16 +489,6 @@ final class MacTitledView: MacView {
 
         card.addPinnedSubview(separated)
 
-        let footerSpacer = NSView()
-        footerSpacer.translatesAutoresizingMaskIntoConstraints = false
-        footerSpacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        footerRow.edgeInsets = NSEdgeInsets(top: 0, left: 2, bottom: 0, right: 2)
-        footerRow.addArrangedSubview(footerLabel)
-        footerRow.addArrangedSubview(footerSpacer)
-        if let trailing {
-            footerRow.addArrangedSubview(trailing)
-        }
-
         let stack = MacVStackView(spacing: 8, alignment: .width, arrangedSubviews: [header, card, footerRow])
         addPinnedSubview(stack)
 
@@ -504,18 +500,16 @@ final class MacTitledView: MacView {
         titleLabel.stringValue = title
     }
 
+    /// Whether a footnote or a control ends the group, under its card.
+    var hasFooter: Bool { !footerRow.isHidden }
+
     func setRows(_ rows: [NSView]) {
         separated.setRows(rows)
     }
 
     func setFooter(_ footer: String?) {
-        if let footer, !footer.isEmpty {
-            footerLabel.stringValue = footer
-            footerLabel.isHidden = false
-        } else {
-            footerLabel.isHidden = true
-        }
-        footerRow.isHidden = footerLabel.isHidden && trailingView == nil
+        footerLabel.stringValue = footer ?? ""
+        footerRow.isHidden = footerLabel.stringValue.isEmpty && trailingView == nil
     }
 
     func update(title: String, note: String? = nil, rows: [NSView]) {

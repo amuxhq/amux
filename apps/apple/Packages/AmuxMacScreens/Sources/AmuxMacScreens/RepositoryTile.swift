@@ -49,6 +49,13 @@ final class RepositoryTileView: MacView {
         update(repository: repository, native: native, quiet: quiet)
     }
 
+    /// A tile the size of an icon beside words is set a little low, as icons
+    /// are.
+    override var alignmentRectInsets: NSEdgeInsets {
+        let drop: CGFloat = tileSize <= 16 ? 1 : 0
+        return NSEdgeInsets(top: -drop, left: 0, bottom: drop, right: 0)
+    }
+
     func update(repository: Repository?, native: Bool = false, quiet: Bool = false) {
         currentRepository = repository
         currentNative = native

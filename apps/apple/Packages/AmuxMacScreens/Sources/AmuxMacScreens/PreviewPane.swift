@@ -11,7 +11,7 @@ import WebKit
 /// from the chat. A bar with back, forward, reload, the address and a menu;
 /// under it, while a load runs, a hairline of progress; then the page, or
 /// in its place why it did not load.
-final class PreviewPaneView: MacView, NSTextFieldDelegate {
+final class PreviewPaneView: MacView, FieldFocusDelegate {
     private var chat: ChatId
     private var page: PageView
     private var device: String?
@@ -28,7 +28,7 @@ final class PreviewPaneView: MacView, NSTextFieldDelegate {
     private let forwardButton: MacBarButton
     private let reloadButton: MacBarButton
     private let addressSurface = MacSurfaceView(fill: Palette.nsHover, cornerRadius: Radius.control)
-    let addressField = NSTextField()
+    let addressField = MacTextField()
     private let workspaceLabel = MacLabel("", size: .meta, color: Palette.nsTextTertiary, lines: 1)
     private let moreMenuButton: MacMenuButton
 
@@ -55,7 +55,7 @@ final class PreviewPaneView: MacView, NSTextFieldDelegate {
         self.forwardButton = MacBarButton(symbol: .chevronRight, help: "Forward", disabled: !web.canGoForward)
         self.reloadButton = MacBarButton(symbol: .refreshCw, help: "Reload", size: 14)
 
-        let moreIcon = MacIconView(.ellipsis, size: 16, tint: Palette.nsTextSecondary, optical: false)
+        let moreIcon = MacIconView(.ellipsis, size: 16, tint: Palette.nsText, optical: false)
         let moreHolder = NSView()
         moreHolder.translatesAutoresizingMaskIntoConstraints = false
         moreHolder.constrainSize(width: 28, height: 26)
@@ -350,7 +350,7 @@ final class PreviewPaneView: MacView, NSTextFieldDelegate {
 
     // MARK: - NSTextFieldDelegate
 
-    func controlTextDidBeginEditing(_ obj: Notification) {
+    func fieldTookFocus() {
         editing = true
         (registeredKeys ?? MacEnvironment.current.keys)?.took(.address(chat, page.id))
     }
@@ -375,18 +375,11 @@ final class PreviewPaneView: MacView, NSTextFieldDelegate {
 /// again after the app was away.
 final class PreviewNoticeView: MacView {
     private let iconView = MacIconView(.triangleAlert, size: 13, tint: Palette.nsCaution)
-    private let textLabel = MacLabel("", size: .meta, color: Palette.nsText, lines: 0, lineBreakMode: .byWordWrapping)
-    private let learnMoreButton: MacButton
-    private let learnMoreLabel = MacLabel("Learn more", size: .meta, color: Palette.nsAccent, lines: 1)
+    private let textLabel = LinkedLabel("", size: .meta, color: Palette.nsText, lines: 0, lineBreakMode: .byWordWrapping)
     private let dismissButton: MacButton
     private let hairline = MacHairlineView(axis: .horizontal, color: Palette.nsLine, thickness: 0.5)
 
     init() {
-        self.learnMoreButton = MacButton(label: "Learn more", cornerRadius: Radius.tag, content: learnMoreLabel)
-        learnMoreButton.hoverFill = nil
-        learnMoreButton.pressedFill = nil
-        learnMoreButton.onClick = { Outside.current.open(previewGuide) }
-
         let closeIcon = MacIconView(.x, size: 12, tint: Palette.nsTextSecondary, optical: false)
         let closeHolder = NSView()
         closeHolder.translatesAutoresizingMaskIntoConstraints = false
@@ -398,16 +391,10 @@ final class PreviewNoticeView: MacView {
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
 
-        let wordsStack = MacVStackView(spacing: 2, alignment: .leading, arrangedSubviews: [textLabel, learnMoreButton])
-        wordsStack.setContentHuggingPriority(.defaultLow, for: .horizontal)
-
-        let row = MacHStackView(
-            spacing: 8,
-            alignment: .top,
-            insets: NSEdgeInsets(top: 8, left: 12, bottom: 8, right: 12),
-            arrangedSubviews: [iconView, wordsStack, dismissButton]
-        )
-        addPinnedSubview(row)
+        addPinnedSubview(
+            MacNoticeRow(
+                mark: iconView, words: textLabel, line: textLabel, actions: [dismissButton],
+                insets: NSEdgeInsets(top: 8, left: 12, bottom: 8, right: 12)))
         addSubview(hairline)
         NSLayoutConstraint.activate([
             hairline.leadingAnchor.constraint(equalTo: leadingAnchor),
@@ -418,8 +405,7 @@ final class PreviewNoticeView: MacView {
     }
 
     func configure(words: String, learnMore: Bool, dismiss: Offer, desk: DeskDoing) {
-        textLabel.stringValue = words
-        learnMoreButton.isHidden = !learnMore
+        textLabel.show(words, link: learnMore ? ("Learn more", previewGuide) : nil)
         dismissButton.apply(dismiss, desk: desk, defaultHelp: "Dismiss")
     }
 
@@ -429,9 +415,75 @@ final class PreviewNoticeView: MacView {
     }
 }
 
+/// Words that may end in a link, which runs on after them.
+private final class LinkedLabel: MacLabel {
+    private var link: URL?
+    private var linked = NSRange(location: 0, length: 0)
+
+    func show(_ words: String, link: (title: String, url: URL)?) {
+        self.link = link?.url
+        guard let link else {
+            linked = NSRange(location: 0, length: 0)
+            stringValue = words
+            return
+        }
+        let font = font ?? Faces.ui(.meta)
+        let text = NSMutableAttributedString(
+            string: words + " ", attributes: [.font: font, .foregroundColor: Palette.nsText])
+        linked = NSRange(location: text.length, length: (link.title as NSString).length)
+        text.append(NSAttributedString(string: link.title, attributes: [.font: font, .foregroundColor: Palette.nsAccent]))
+        attributedStringValue = text
+        window?.invalidateCursorRects(for: self)
+        setAccessibilityCustomActions([
+            NSAccessibilityCustomAction(name: link.title) {
+                Outside.current.open(link.url)
+                return true
+            }
+        ])
+    }
+
+    /// Where the link's words are, a part for each line they are on.
+    private var linkRects: [NSRect] {
+        guard link != nil, let cell else { return [] }
+        let area = cell.titleRect(forBounds: bounds)
+        let storage = NSTextStorage(attributedString: attributedStringValue)
+        let layout = NSLayoutManager()
+        let container = NSTextContainer(size: NSSize(width: area.width, height: .greatestFiniteMagnitude))
+        // The margin a label's cell draws its words in.
+        container.lineFragmentPadding = 2
+        layout.addTextContainer(container)
+        storage.addLayoutManager(layout)
+        var rects: [NSRect] = []
+        let glyphs = layout.glyphRange(forCharacterRange: linked, actualCharacterRange: nil)
+        layout.enumerateEnclosingRects(
+            forGlyphRange: glyphs, withinSelectedGlyphRange: NSRange(location: NSNotFound, length: 0), in: container
+        ) { rect, _ in rects.append(rect.offsetBy(dx: area.minX, dy: area.minY)) }
+        return rects
+    }
+
+    override func resetCursorRects() {
+        super.resetCursorRects()
+        for rect in linkRects { addCursorRect(rect, cursor: .pointingHand) }
+    }
+
+    // Taken here, so the mouse coming up is told here too.
+    override func mouseDown(with event: NSEvent) {
+        if !over(event) { super.mouseDown(with: event) }
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        if let link, over(event) { Outside.current.open(link) } else { super.mouseUp(with: event) }
+    }
+
+    private func over(_ event: NSEvent) -> Bool {
+        let point = convert(event.locationInWindow, from: nil)
+        return linkRects.contains { $0.contains(point) }
+    }
+}
+
 /// Why a page did not load, in place of WebKit's error page.
 final class PreviewFailureView: MacView {
-    private let retryButton = MacPillButton("Try Again", style: .quiet)
+    private let retryButton = MacPillButton("Try Again", style: .prominent)
     private let messageView: ToolMessageView
 
     init() {
@@ -464,10 +516,10 @@ final class PreviewFailureView: MacView {
         switch failure {
         case .nothingListening(let port):
             (
-                String(localized: "Nothing is running on port \(port)"),
+                String(localized: "Nothing is running on port \(String(port))"),
                 String(
                     localized:
-                        "Nothing on \(device) is listening on localhost:\(port). Start the server there, or ask the agent to, then reload."
+                        "Nothing on \(device) is listening on localhost:\(String(port)). Start the server there, or ask the agent to, then reload."
                 )
             )
         case .planLapsed:

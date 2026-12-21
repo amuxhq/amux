@@ -145,11 +145,12 @@ final class ReviewFollow: XCTestCase {
 
     /// Clicks the list's row for `file`, found by what it says aloud.
     private func pick(_ file: String, in window: NSWindow) async throws {
-        let row = try XCTUnwrap(
+        let row = try await XCTUnwrap(desk).value("the list's row for \(file)") {
             views(under: window.contentView).first {
                 $0.window != nil && $0.isAccessibilityElement()
                     && $0.accessibilityLabel()?.hasPrefix("\(file),") == true
-            }, "the list's row for \(file)")
+            }
+        }
         let frame = row.convert(row.bounds, to: nil)
         try await click(window, at: NSPoint(x: frame.midX, y: frame.midY))
     }

@@ -237,6 +237,38 @@ final class DeskWiringTests: XCTestCase {
         }
     }
 
+    // MARK: - Pictures
+
+    func testAPictureDrawnAsksForItsBytes() throws {
+        let chat = try XCTUnwrap(DeskScreens.window("chat.picture-answer").chat)
+        let host = HostWindow(size: CGSize(width: 480, height: 360))
+        let new = BlobRef(hash: Array("never asked for".utf8), name: "shot.png", mime: "image/png", size: 3)
+        let large = BlobRef(hash: Array("too large".utf8), name: "raw.png", mime: "image/png", size: Thumbnails.limit + 1)
+        let asked = try XCTUnwrap(chat.parts.bytes.first)
+        var core: CoreChat?
+        host.mount {
+            let chat = CoreChat(chat, desk: $0)
+            core = chat
+            return MacPictureView(
+                new, box: NSSize(width: 280, height: 200), fills: false, links: MessageLinks(bytes: chat.bytes))
+        }
+        let picture = try XCTUnwrap(host.views().compactMap { $0 as? MacPictureView }.first)
+        host.sent.removeAll()
+        picture.display()
+        host.flush()
+        // Its size and its drawing may each ask: the core heeds the first.
+        let fetch = DeskIntent.act(.feed(chat.id, .fetch(new.hash)))
+        XCTAssertFalse(host.sent.isEmpty)
+        XCTAssertTrue(host.sent.allSatisfy { $0 == fetch }, "\(host.sent)")
+
+        // One already asked for, or too large to draw, is left alone.
+        host.sent.removeAll()
+        _ = core?.bytes(of: BlobRef(hash: asked.key, name: "asked.png", mime: "image/png", size: 3))
+        _ = core?.bytes(of: large)
+        host.flush()
+        XCTAssertEqual(host.sent, [])
+    }
+
     // MARK: - 6. Files
 
     func testFilesPaneAndQuickOpenSendCoreIntents() throws {

@@ -20,6 +20,12 @@ import sh.amux.appphone.PhonePart
 import sh.amux.appphone.StackPage
 import sh.amux.appcore.Act
 import sh.amux.appcore.CardAct
+import sh.amux.appcore.FeedAct
+import sh.amux.appcore.FeedMovedView
+import sh.amux.appcore.Placement
+import sh.amux.appcore.PlacedRow
+import sh.amux.appcore.RowKind
+import sh.amux.appcore.SharedMoved
 import sh.amux.appcore.AskField
 import sh.amux.appcore.AsksAct
 import sh.amux.appcore.AskMode
@@ -44,6 +50,10 @@ import sh.amux.appcore.ReviewRowOf
 import sh.amux.features.SettingsTags
 import sh.amux.appcore.NewAgentAct
 import sh.amux.uiformat.FileLink
+import sh.amux.uiformat.AttachmentView
+import sh.amux.uiformat.ProsePart
+import sh.amux.wire.BlobRef
+import sh.amux.wire.ByteKey
 import sh.amux.appcore.FolderRowOf
 import sh.amux.appcore.ComposerAct
 import sh.amux.appcore.MessageAct
@@ -130,6 +140,35 @@ class PhoneShellTest {
         assertEquals(chat.id, typed.last().v1)
         val write = typed.last().v2 as ComposerAct.Write
         assertEquals("hello", (write.v1 as MessageAct.Typed).words.text)
+    }
+
+    @Test
+    fun aPictureOnScreenAsksForItsBytes() {
+        val mirror = chatOnTop { it.rows.size > 20 }
+        val chat = mirror.shared.chats.getValue((mirror.frame.stack.value.last().page as PhonePage.Chat).v1)
+        val picture = BlobRef(hash = ByteKey.of(1, 2, 3), name = "shot.png", mime = "image/png", size = 3uL)
+        val row = chat.rows.last().copy(
+            id = "a-picture",
+            kind = RowKind.Prompt(listOf(ProsePart.Attachment(AttachmentView.Image(picture))), steered = false),
+            placement = Placement.Own,
+        )
+        val placed = FeedMovedView(
+            removed = emptyList(),
+            inserted = listOf(PlacedRow(chat.rows.size.toUInt(), row)),
+            changed = emptyList(),
+        )
+        mirror.apply(
+            PhoneChanges(
+                opened = null,
+                frame = emptyList(),
+                shared = listOf(SharedMoved.Rows(chat.id, placed)),
+                effects = emptyList(),
+            ),
+        )
+        draw(mirror)
+        compose.waitForIdle()
+        val fetch = PhoneIntent.Act(Act.Feed(chat.id, FeedAct.Fetch(picture.hash)))
+        assertEquals(1, sent.count { it == fetch })
     }
 
     /** The chat on top, with what [also] holds of its mirror. */

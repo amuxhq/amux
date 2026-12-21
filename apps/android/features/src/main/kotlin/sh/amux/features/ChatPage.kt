@@ -390,14 +390,21 @@ private fun ChatFeed(
     val rows = chat.rows
     val feed = chat.feed.value
     val readyBytes = chat.bytes.value
-    val imageBytes: (BlobRef) -> ByteArray? = remember(blob, readyBytes) {
+    val tell by rememberUpdatedState(act)
+    val imageBytes: (BlobRef) -> ByteArray? = remember(id, blob, readyBytes) {
         // Fresh lookup object per bytes snapshot so rememberDecodedImage
         // (keyed on revision = imageBytes) retries pending blobs once they land.
         object : (BlobRef) -> ByteArray? {
-            override fun invoke(ref: BlobRef): ByteArray? = blob(ref.hash)
+            override fun invoke(ref: BlobRef): ByteArray? {
+                blob(ref.hash)?.let { return it }
+                // A picture on screen whose bytes nobody asked for yet.
+                if (drawsPicture(ref) && readyBytes.none { it.key == ref.hash }) {
+                    tell(Act.Feed(id, FeedAct.Fetch(ref.hash)))
+                }
+                return null
+            }
         }
     }
-    val tell by rememberUpdatedState(act)
     val agents = remember(feed.agents) { feed.agents.agents.associateBy { it.agent.agent } }
     val groups = remember(feed.agents) { feed.agents.groups.associate { it.first to it.state } }
     val host = chat.agent.value.card?.host.orEmpty()

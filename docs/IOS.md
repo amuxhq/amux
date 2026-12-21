@@ -207,6 +207,12 @@ pushes `UsageScreenController`: what is left of each provider account, then what
 agents used, with an account's own page pushed from its row. Pushed pages keep the system's back button, chevron
 only, so its edge swipe follows the finger and can be changed mid-way.
 
+A chat fades its own rows out under its header and its reply box
+(`EdgeFadeView`) and turns the system's scroll edge effect off. A chat opens
+already scrolled, and UIKit takes that effect off while a page is pushed and
+puts it back when the push ends, so rows showed sharp behind the title as the
+page slid in. A page that opens at its top keeps the system's effect.
+
 A chat's overview is a card over it (`OverviewCardView`), listing what the Mac's
 card does: both read `ChatCard` in `AmuxWords`. `LiveWork`, beside it, decides
 whether the overview's tab shows and what it says: a subagent waiting for the

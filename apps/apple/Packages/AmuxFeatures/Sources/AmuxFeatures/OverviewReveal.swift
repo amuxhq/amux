@@ -330,6 +330,8 @@ final class OverviewDrawerView: AmuxView, UIGestureRecognizerDelegate {
     private var cardWidth: CGFloat = 346
     private var tabHeight: CGFloat = 80
     private var tabHidden: Bool = true
+    /// Slides still moving the card.
+    private var slides = 0
 
     override init(design: Design = .app, frame: CGRect = .zero) {
         self.tabView = OverviewTabView(design: design)
@@ -395,8 +397,10 @@ final class OverviewDrawerView: AmuxView, UIGestureRecognizerDelegate {
         self.isOpen = open
         self.cardWidth = cardWidth
         self.tabHeight = tabHeight
-        self.shown = min(max(shown, 0), self.whole)
-        self.place.shown = self.shown
+        let shown = min(max(shown, 0), self.whole)
+        if shown > 0, cardHolder.isHidden { standCardShut() }
+        self.shown = shown
+        self.place.shown = shown
 
         let showTab = tabVisible && live != nil
         self.tabHidden = !showTab
@@ -424,13 +428,16 @@ final class OverviewDrawerView: AmuxView, UIGestureRecognizerDelegate {
         let applyLayout = {
             self.positionSubviews()
         }
-        let finish: (Bool) -> Void = { _ in
-            if self.shown <= 0 {
+        // The chat updates again while the card slides away, and only the end
+        // of the slide may hide it.
+        let finish = {
+            if self.shown <= 0, self.slides == 0 {
                 self.cardHolder.isHidden = true
             }
         }
 
         if animated && !AmuxEnvironment.current.motionDisabled {
+            slides += 1
             UIView.animate(
                 withDuration: duration,
                 delay: 0,
@@ -438,17 +445,32 @@ final class OverviewDrawerView: AmuxView, UIGestureRecognizerDelegate {
                 initialSpringVelocity: 0,
                 options: [.allowUserInteraction, .beginFromCurrentState],
                 animations: applyLayout,
-                completion: finish
+                completion: { _ in
+                    self.slides -= 1
+                    finish()
+                }
             )
         } else {
             applyLayout()
-            finish(true)
+            finish()
         }
     }
 
     override func layoutSubviews() {
         super.layoutSubviews()
         positionSubviews()
+    }
+
+    /// Lays the card out off the right edge, so a slide moves it in from
+    /// there whole. A card just made has no frame, and one that was away
+    /// may have changed height; animated from that, it grows out of the
+    /// screen's top corner instead.
+    private func standCardShut() {
+        UIView.performWithoutAnimation {
+            shown = 0
+            positionSubviews()
+            cardHolder.layoutIfNeeded()
+        }
     }
 
     private func positionSubviews() {

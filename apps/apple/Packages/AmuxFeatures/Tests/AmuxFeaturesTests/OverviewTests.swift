@@ -1,5 +1,7 @@
+import AmuxDesign
 import AmuxValues
 import AmuxWords
+import UIKit
 import XCTest
 
 @testable import AmuxFeatures
@@ -101,6 +103,52 @@ final class OverviewRevealTests: XCTestCase {
         XCTAssertFalse(settles(200, from: true))
         XCTAssertTrue(settles(20, from: false, at: 800), "a flick inward opens it")
         XCTAssertFalse(settles(340, from: true, at: -800), "a flick outward shuts it")
+    }
+}
+
+/// The card slides in from the screen's right edge and back out to it.
+@MainActor
+final class OverviewDrawerTests: XCTestCase {
+    private final class Card: UIView {
+        override func systemLayoutSizeFitting(
+            _ targetSize: CGSize, withHorizontalFittingPriority: UILayoutPriority,
+            verticalFittingPriority: UILayoutPriority
+        ) -> CGSize {
+            CGSize(width: targetSize.width, height: 300)
+        }
+    }
+
+    private func slide(_ drawer: OverviewDrawerView, open: Bool, animated: Bool = true) {
+        drawer.update(
+            shown: open ? 358 : 0, whole: 358, open: open, cardWidth: 346, tabHeight: 80,
+            live: nil, tabVisible: false, tabSlim: true, animated: animated)
+    }
+
+    func testTheFirstSlideComesInFromTheSideAndTheLastIsNotCutShort() throws {
+        AmuxEnvironment.current.reducesMotionOverride = false
+        defer { AmuxEnvironment.current.reducesMotionOverride = nil }
+        let controller = UIViewController()
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+        window.rootViewController = controller
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+        let drawer = OverviewDrawerView()
+        controller.view.addPinnedSubview(drawer)
+        controller.view.layoutIfNeeded()
+
+        let card = Card()
+        drawer.setCard(card)
+        slide(drawer, open: true)
+        let holder = try XCTUnwrap(card.superview)
+        let position = try XCTUnwrap(holder.layer.animation(forKey: "position") as? CABasicAnimation)
+        let from = try XCTUnwrap(position.fromValue as? CGPoint)
+        XCTAssertEqual(from.x, 358, accuracy: 0.5)
+        XCTAssertEqual(from.y, 0, accuracy: 0.5)
+        XCTAssertNil(holder.layer.animation(forKey: "bounds.size"), "it comes in at its own size")
+
+        slide(drawer, open: false)
+        slide(drawer, open: false, animated: false)
+        XCTAssertFalse(holder.isHidden, "an update during the slide out leaves the card to finish it")
     }
 }
 

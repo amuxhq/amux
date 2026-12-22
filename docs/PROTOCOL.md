@@ -581,7 +581,9 @@ Initials arrive on: a first flight goes out on every path at once, and a path
 that brings the host's packets may not take this host's back. The path machine
 hears that the connection began and probes its paths afresh. A later Initial
 of the same connection (a copy on a slower path, a retransmission, the rest of
-a first message too long for one packet) moves nothing.
+a first message too long for one packet) moves nothing, and nor does one that
+answers this host's own dial: a host's last run, refusing the dial at an
+address it has left, says nothing of where the host dialled in from.
 
 A byte-stream path carries the same datagrams, each behind a two-byte
 big-endian length, so a frame holds at most 65,535 bytes. Each path gathers

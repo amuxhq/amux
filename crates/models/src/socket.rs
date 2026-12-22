@@ -35,9 +35,9 @@ use std::fmt;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 
 use socket_core::{
-    Arrival, ConnectionKey, Forwarding, Header, Heard, HostId, LinkId, NoPath, PacketKind, Path,
-    Peer, Peers, Transmit, Wire, WireTo, encode_delivered, encode_forwarded, encode_probe,
-    encode_probe_answer, encode_sent, parse,
+    Arrival, Forwarding, Header, Heard, HostId, LinkId, NoPath, PacketKind, Path, Peer, Peers,
+    Transmit, Wire, WireTo, encode_delivered, encode_forwarded, encode_probe, encode_probe_answer,
+    encode_sent, parse,
 };
 
 use crate::{Machine, Property};
@@ -93,8 +93,9 @@ impl Who {
 }
 
 /// What a cut-down QUIC packet is. Its bytes are what quinn would hand the
-/// socket: the first byte as QUIC's (an Initial's long header, or a short
-/// one), then the connection and the kind.
+/// socket, as far as the socket reads them: a first flight and its answer
+/// are Initials naming both ends' connection ids, and the rest is a short
+/// header, then the connection.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 enum Quic {
     /// A dial's first flight.
@@ -105,37 +106,26 @@ enum Quic {
     Data,
 }
 
+/// The id a first flight is addressed to, made up by the dialler.
+const NO_ONE_YET: u8 = 0xff;
+/// Set in the id a connection's server chose for its end.
+const SERVER_END: u8 = 0x80;
+
 fn quic(conn: u8, kind: Quic) -> Vec<u8> {
-    let first = match kind {
-        Quic::Initial => 0xc0,
-        Quic::Answer | Quic::Data => 0x40,
+    let (to, from) = match kind {
+        Quic::Initial => (NO_ONE_YET, conn),
+        Quic::Answer => (conn, conn | SERVER_END),
+        Quic::Data => return vec![0x40, conn],
     };
-    let kind = match kind {
-        Quic::Initial => 0,
-        Quic::Answer => 1,
-        Quic::Data => 2,
-    };
-    vec![first, conn, kind]
+    vec![0xc0, 0, 0, 0, 1, 1, to, 1, from]
 }
 
 fn read_quic(bytes: &[u8]) -> Option<(u8, Quic)> {
-    let kind = match bytes.get(2)? {
-        0 => Quic::Initial,
-        1 => Quic::Answer,
-        2 => Quic::Data,
-        _ => return None,
-    };
-    Some((*bytes.get(1)?, kind))
-}
-
-/// What the node reads of a QUIC packet's header.
-fn header(bytes: &[u8]) -> Header {
-    let read = read_quic(bytes);
-    Header {
-        initial: read
-            .filter(|(_, kind)| *kind == Quic::Initial)
-            .map(|(conn, _)| ConnectionKey::new(&[conn]).expect("one byte")),
-        long: bytes.first().is_some_and(|first| first & 0x80 != 0),
+    match *bytes {
+        [0xc0, _, _, _, _, _, NO_ONE_YET, _, conn] => Some((conn, Quic::Initial)),
+        [0xc0, _, _, _, _, _, conn, _, _] => Some((conn, Quic::Answer)),
+        [0x40, conn] => Some((conn, Quic::Data)),
+        _ => None,
     }
 }
 
@@ -435,7 +425,7 @@ impl State {
                 let heard = self
                     .side_mut(who)
                     .peers
-                    .arrived_quic(arrival, header(packet), now);
+                    .arrived_quic(arrival, Header::of(packet), now);
                 let stand_in = self.heard(who, heard);
                 self.endpoint(who, stand_in, packet);
             }
@@ -444,7 +434,7 @@ impl State {
                     let heard =
                         self.side_mut(who)
                             .peers
-                            .arrived_sent(from, host, header(packet), now);
+                            .arrived_sent(from, host, Header::of(packet), now);
                     let stand_in = self.heard(who, heard);
                     self.endpoint(who, stand_in, packet);
                 }
@@ -468,7 +458,7 @@ impl State {
                     let heard = self.side_mut(who).peers.arrived_delivered(
                         arrival,
                         host,
-                        header(packet),
+                        Header::of(packet),
                         now,
                     );
                     let stand_in = self.heard(who, heard);
@@ -1059,7 +1049,7 @@ impl Machine for SocketModel {
                             let now = s.now_ms;
                             let heard = s.side_mut(who).peers.arrived_quic(
                                 Arrival::Udp(RELAY_ADDR),
-                                header(&[0x40]),
+                                Header::of(&[0x40]),
                                 now,
                             );
                             s.heard(who, heard);
@@ -1078,7 +1068,7 @@ impl Machine for SocketModel {
                         let now = s.now_ms;
                         let heard = s.desk.peers.arrived_quic(
                             Arrival::Udp(RELAY_ADDR),
-                            header(&[0x40]),
+                            Header::of(&[0x40]),
                             now,
                         );
                         s.heard(Who::Desk, heard);

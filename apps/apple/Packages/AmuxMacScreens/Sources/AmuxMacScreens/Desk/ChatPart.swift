@@ -458,8 +458,8 @@ private final class FeedNoticesView: MacView {
         lastNotRead = notRead
         lastOpening = opening
 
-        if let problem {
-            problemLabel.stringValue = ChatWords.problem(problem)
+        if let words = problem.flatMap(ChatWords.problem) {
+            problemLabel.stringValue = words
             problemLabel.isHidden = false
         } else {
             problemLabel.isHidden = true

@@ -481,6 +481,15 @@ public enum ChatWords {
         text(of: parts.map(\.segment))
     }
 
+    /// Its words on one line, for a row that has only one.
+    public static func line(of parts: [ProsePart]) -> String {
+        line(of: parts.map(\.segment))
+    }
+
+    public static func line(of segments: [Segment]) -> String {
+        text(of: segments).split(whereSeparator: \.isWhitespace).joined(separator: " ")
+    }
+
     public static func spoken(of parts: [ProsePart]) -> String {
         spoken(of: parts.map(\.segment))
     }
@@ -1313,15 +1322,6 @@ public enum ChatWords {
         command.source.isEmpty
             ? command.name
             : String(localized: "\(command.name), from \(command.source)")
-    }
-
-    /// The plus menu's permissions row: the current permission after the
-    /// name.
-    public static func permissionsItem(_ settings: SettingsView) -> String {
-        guard let current = settings.permissions.first(where: { $0.current }) else {
-            return String(localized: "Permissions")
-        }
-        return String(localized: "Permissions · \(permission(current))")
     }
 
     /// The answer to a new agent's start was lost: what its chat says above

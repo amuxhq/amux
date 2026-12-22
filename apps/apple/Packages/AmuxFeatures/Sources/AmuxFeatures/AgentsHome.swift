@@ -2434,7 +2434,7 @@ private class GroundListCell: UICollectionViewListCell {
 }
 
 /// Three-line agent card cell (`FleetCardFace`):
-/// 1. Repository tile + place/device + optional pin + trailing status mark (`StateMarkView` / status glyph)
+/// 1. Repository tile + place/device + optional pin + trailing status glyph
 /// 2. Agent name (full ink when needing attention or unseen, dimmed otherwise)
 /// 3. Agent's own words (with inline mono code span) + trailing provider mark
 private final class AgentRowCell: GroundListCell {
@@ -2445,7 +2445,6 @@ private final class AgentRowCell: GroundListCell {
     private var statusSlotWidthConstraint: NSLayoutConstraint!
     private let statusCircle = UIView()
     private let statusIcon = AmuxIconView(.needsYou, size: 14, tint: Design.app.accent.uiColor)
-    private let stateMark = StateMarkView(state: .idle, design: .app)
     private let nameLabel = AmuxLabel("", role: .identifier, ink: Design.app.ink, lines: 1, design: .app)
     private let thirdRow: HStackView
     private let wordsLabel = UILabel()
@@ -2480,9 +2479,6 @@ private final class AgentRowCell: GroundListCell {
 
         statusSlot.addSubview(statusIcon)
         statusIcon.center(in: statusSlot)
-
-        statusSlot.addSubview(stateMark)
-        stateMark.center(in: statusSlot)
 
         let topSpacer = UIView()
         topSpacer.translatesAutoresizingMaskIntoConstraints = false
@@ -2575,20 +2571,11 @@ private final class AgentRowCell: GroundListCell {
             let needsBadge = status.mark == .needsYou
             statusSlotWidthConstraint.constant = needsBadge ? 22 : 14
             let color = Self.toneColor(status.tone, design: design)
-            if status.mark == .working {
-                statusCircle.isHidden = true
-                statusIcon.isHidden = true
-                stateMark.isHidden = false
-                stateMark.state = state
-            } else {
-                stateMark.isHidden = true
-                statusIcon.isHidden = false
-                statusIcon.icon = Self.statusIcon(status.mark)
-                statusIcon.tintColor = color
-                statusCircle.isHidden = !needsBadge
-                if needsBadge {
-                    statusCircle.backgroundColor = color.withAlphaComponent(0.14)
-                }
+            statusIcon.icon = Self.statusIcon(status.mark)
+            statusIcon.tintColor = color
+            statusCircle.isHidden = !needsBadge
+            if needsBadge {
+                statusCircle.backgroundColor = color.withAlphaComponent(0.14)
             }
         } else {
             statusSlot.isHidden = true

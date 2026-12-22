@@ -527,6 +527,7 @@ public final class DeskSidebarView: MacView {
         side: SidebarView,
         now: Date
     ) {
+        let before = stack.arrangedSubviews
         let keep = Set(rows.map(\.row.card.agent))
         for (id, view) in cache where !keep.contains(id) {
             stack.removeArrangedSubview(view)
@@ -561,14 +562,21 @@ public final class DeskSidebarView: MacView {
             ordered.append(view)
         }
 
-        if stack.arrangedSubviews != ordered {
-            for existing in stack.arrangedSubviews {
-                stack.removeArrangedSubview(existing)
-                existing.removeFromSuperview()
-            }
-            for view in ordered {
-                stack.addArrangedSubview(view)
+        // Rows move within the stack and are never taken out of it, which
+        // would lose the pointer over one and a press under way.
+        for (index, view) in ordered.enumerated() {
+            let arranged = stack.arrangedSubviews
+            if index < arranged.count, arranged[index] === view { continue }
+            let new = view.superview !== stack
+            stack.insertArrangedSubview(view, at: index)
+            if new {
                 view.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -16).isActive = true
+            }
+        }
+        if before != ordered {
+            DispatchQueue.main.async { [weak self] in
+                self?.layoutSubtreeIfNeeded()
+                for view in ordered { view.findPointer() }
             }
         }
     }

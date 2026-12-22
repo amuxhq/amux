@@ -170,7 +170,7 @@ private fun Waiting(composer: ComposerView, host: String, press: (Offer) -> Unit
             queue.forEachIndexed { index, queued ->
                 if (index > 0) AmuxHairline()
                 DockTrayRow(
-                    text = ChatWords.text(queued.row.text),
+                    text = ChatWords.line(queued.row.text),
                     state = ChatWords.queued(queued.row),
                     warn = false,
                     icon = AmuxIcon.Clock,
@@ -199,7 +199,7 @@ private fun Waiting(composer: ComposerView, host: String, press: (Offer) -> Unit
                 val prompt = going.prompt
                 val lost = prompt.underway is Underway.MayNotHaveArrived
                 DockTrayRow(
-                    text = ChatWords.text(prompt.text),
+                    text = ChatWords.line(prompt.text),
                     // On its way to the queue, it reads as queued already.
                     state = ChatWords.underway(prompt.underway, host = host) ?: ChatWords.QUEUED,
                     warn = lost,

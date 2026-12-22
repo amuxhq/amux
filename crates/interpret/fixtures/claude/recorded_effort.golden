@@ -5,10 +5,11 @@ snapshot STARTING queue=[] working_on=- at=0 conversation=? model_name=? sign_in
 effect write "{\"request\":{\"subtype\":\"get_settings\"},\"request_id\":\"amux-1\",\"type\":\"control_request\"}"
 effect catalogue 3cf8a87d models=[opus{low/medium/high/xhigh/max},*fable{low/medium/high/xhigh/max},sonnet{low/medium/high/xhigh/max},haiku{low/medium/high/xhigh/max},claude-haiku-4-5-20251001,claude-sonnet-5{low/medium/high/xhigh/max},claude-opus-5{low/medium/high/xhigh/max},claude-fable-5{low/medium/high/xhigh/max},claude-opus-4-8{low/medium/high/xhigh/max},claude-opus-4-7{low/medium/high/xhigh/max},claude-opus-4-6{low/medium/high/max},claude-sonnet-4-6{low/medium/high/max}] commands=47 permissions=[default,acceptEdits,auto,bypassPermissions] modes=[default,plan{plans holds after=acceptEdits else=default}]
 snapshot catalogue 3cf8a87d
+snapshot settings model=? effort=? permission=default mode=default
 snapshot IDLE queue=[] working_on=- at=1793423347672 conversation=? model_name=? sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] servers=[]
 usage at=1793423347672 account="<REDACTED_IDENTIFIER>" plan="Ultra" org="<REDACTED_IDENTIFIER>"
 ## 4 recorded 3: fact Stream type=control_response
-snapshot settings model=claude-sonnet-5-5 effort=low permission=? mode=?
+snapshot settings model=claude-sonnet-5-5 effort=low permission=default mode=default
 snapshot IDLE queue=[] working_on=- at=1793423347680 conversation=? model_name="Sonnet 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] servers=[]
 ## 6 recorded 5: input 0xbc33b00846dd455287f769962790a749
 effect reply 0xbc33b00846dd455287f769962790a749 accepted
@@ -19,7 +20,6 @@ snapshot WORKING queue=[] working_on=- at=1793423347783 conversation=? model_nam
 turn 1 open at=1793423347783 opened_by=[bc33b008-46dd-4552-87f7-69962790a749]
 ## 12 recorded 11: fact Stream type=system subtype=init uuid=c1ddf116-945b-498c-b54d-807f12c83ac3
 item boundary:1 boundary final at=1793423347818 text="" BOUNDARY_KIND_STARTED
-snapshot settings model=claude-sonnet-5-5 effort=low permission=default mode=default
 snapshot WORKING queue=[] working_on=- at=1793423347818 conversation=318f11ad-b5f3-4681-8bb2-b14fbc4c7708 model_name="Sonnet 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 17 recorded 16: fact Stream type=stream_event uuid=a9cda1d3-a98d-4f90-ad6d-c4c2c8b5fae8
 snapshot WORKING queue=[] working_on=- at=1793423349303 conversation=318f11ad-b5f3-4681-8bb2-b14fbc4c7708 model_name="Sonnet 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=19533/? tasks=? active=[] servers=[amux:TOOL_SERVER_STATUS_READY]

@@ -362,24 +362,8 @@ fn its_settings_open_at_the_first_list_there_is_and_are_put_away() {
     let put_away = desk.card().stop_picking.clone();
     desk.press(&put_away);
     assert_eq!(desk.card().picking, None);
-}
-
-#[test]
-fn each_list_of_settings_opens_by_itself() {
-    let desk = at_the_desk();
-    assert_eq!(
-        desk.card().runs_on.open_efforts,
-        Offer::Hidden,
-        "nothing in it"
-    );
-    let mut desk = with_offers(desk);
-    let efforts = desk.card().runs_on.open_efforts.clone();
-    desk.press(&efforts);
-    assert_eq!(desk.card().picking, Some(AgentSetting::Effort));
-    let permissions = desk.card().runs_on.open_permissions.clone();
-    desk.press(&permissions);
-    assert_eq!(desk.card().picking, Some(AgentSetting::Permission));
-    desk.press(&permissions);
+    desk.press(&settings);
+    desk.press(&settings);
     assert_eq!(desk.card().picking, None, "pressed again, it closes");
 }
 

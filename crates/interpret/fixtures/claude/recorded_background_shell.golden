@@ -5,10 +5,11 @@ snapshot STARTING queue=[] working_on=- at=0 conversation=? model_name=? sign_in
 effect write "{\"request\":{\"subtype\":\"get_settings\"},\"request_id\":\"amux-1\",\"type\":\"control_request\"}"
 effect catalogue 3cf8a87d models=[opus{low/medium/high/xhigh/max},*fable{low/medium/high/xhigh/max},sonnet{low/medium/high/xhigh/max},haiku{low/medium/high/xhigh/max},claude-haiku-4-5-20251001,claude-sonnet-5{low/medium/high/xhigh/max},claude-opus-5{low/medium/high/xhigh/max},claude-fable-5{low/medium/high/xhigh/max},claude-opus-4-8{low/medium/high/xhigh/max},claude-opus-4-7{low/medium/high/xhigh/max},claude-opus-4-6{low/medium/high/max},claude-sonnet-4-6{low/medium/high/max}] commands=47 permissions=[default,acceptEdits,auto,bypassPermissions] modes=[default,plan{plans holds after=acceptEdits else=default}]
 snapshot catalogue 3cf8a87d
+snapshot settings model=? effort=? permission=default mode=default
 snapshot IDLE queue=[] working_on=- at=1793423923618 conversation=? model_name=? sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] servers=[]
 usage at=1793423923618 account="<REDACTED_IDENTIFIER>" plan="Ultra" org="<REDACTED_IDENTIFIER>"
 ## 4 recorded 3: fact Stream type=control_response
-snapshot settings model=claude-haiku-5-5 effort=high permission=? mode=?
+snapshot settings model=claude-haiku-5-5 effort=high permission=default mode=default
 snapshot IDLE queue=[] working_on=- at=1793423923632 conversation=? model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] servers=[]
 ## 6 recorded 5: input 0x0e42bc1041584c0f92429d1945f8362e
 effect reply 0x0e42bc1041584c0f92429d1945f8362e accepted
@@ -19,7 +20,6 @@ snapshot WORKING queue=[] working_on=- at=1793423923716 conversation=? model_nam
 turn 1 open at=1793423923716 opened_by=[0e42bc10-4158-4c0f-9242-9d1945f8362e]
 ## 12 recorded 11: fact Stream type=system subtype=init uuid=530ac0c2-3e95-4831-bcbb-c0caf8c99583
 item boundary:1 boundary final at=1793423924431 text="" BOUNDARY_KIND_STARTED
-snapshot settings model=claude-haiku-5-5 effort=high permission=default mode=default
 snapshot WORKING queue=[] working_on=- at=1793423924431 conversation=2f1c4ccb-aff3-4983-81a0-537906d0d577 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 18 recorded 17: fact Stream type=stream_event uuid=b75dd689-9c90-4fe6-a703-cec1323255f9
 snapshot WORKING queue=[] working_on=- at=1793423925290 conversation=2f1c4ccb-aff3-4983-81a0-537906d0d577 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=20443/? tasks=? active=[] servers=[amux:TOOL_SERVER_STATUS_READY]

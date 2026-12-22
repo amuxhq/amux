@@ -924,8 +924,7 @@ private final class SshFieldView: MacTextField, FieldFocusDelegate {
         isBordered = false
         drawsBackground = false
         focusRingType = .none
-        cell?.usesSingleLineMode = true
-        cell?.isScrollable = true
+        keepToOneLine()
         delegate = self
         update(field: field, given: given)
     }
@@ -981,6 +980,7 @@ private final class SshFieldView: MacTextField, FieldFocusDelegate {
     }
 
     func controlTextDidChange(_ obj: Notification) {
+        joinLines()
         guard let rev else { return }
         let now = stringValue
         guard now != lastGivenText else { return }

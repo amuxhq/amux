@@ -30,7 +30,8 @@ pub fn write(screens: &Screens) {
     let mut desk = Desk::open("fix-login");
     desk.say("Why does signing in twice fail?");
     write("composer-working", &desk);
-    desk.say("And does it fail on the phone too?");
+    desk.say("And does it fail on the phone too?\n\nIt did last week.");
+    desk.say("Check the tests that cover signing in as well.");
     desk.type_words("If so, start with");
     write("composer-queued", &desk);
     desk.agent_does(&[Step::Exit { code: 1 }]);

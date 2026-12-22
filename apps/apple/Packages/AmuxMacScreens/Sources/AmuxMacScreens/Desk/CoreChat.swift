@@ -261,11 +261,12 @@ extension ChatWords {
         }
     }
 
-    /// Why a chat is not current, said under its rows.
-    static func problem(_ problem: ChatProblem) -> String {
+    /// Why a chat is not current, said under its rows; nil when there is
+    /// nothing the person does not know.
+    static func problem(_ problem: ChatProblem) -> String? {
         switch problem {
         case .exitedAway(let exit, let host, let away):
-            return "\(exited(exit)) \(Self.away(host, away))"
+            return [exited(exit), Self.away(host, away)].compactMap(\.self).joined(separator: " ")
         case .exited(let exit):
             return exited(exit)
         case .hostAway(let host, let reason):
@@ -281,10 +282,10 @@ extension ChatWords {
         }
     }
 
-    private static func exited(_ exit: AgentExit) -> String {
+    private static func exited(_ exit: AgentExit) -> String? {
         switch exit {
         case .failed(let detail): detail.isEmpty ? "The agent ended." : "The agent ended: \(detail)"
-        case .settled: "The agent is settled."
+        case .settled: nil
         case .finished: "The agent finished."
         case .stopped: "The agent stopped."
         }

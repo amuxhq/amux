@@ -590,19 +590,31 @@ final class FleetRowView: MacView {
         )
         addTrackingArea(area)
         trackingArea = area
+        findPointer()
+    }
+
+    /// Looks for the pointer over the row. AppKit tells a row that moved
+    /// under a pointer at rest nothing until the pointer crosses its edge.
+    func findPointer() {
+        guard NSApp.isActive, let window else { return }
+        hover(visibleRect.contains(convert(window.mouseLocationOutsideOfEventStream, from: nil)))
     }
 
     override func mouseEntered(with event: NSEvent) {
         super.mouseEntered(with: event)
-        isHovered = true
-        updateTrailing(face: FleetCardFace(row: row, now: now))
-        applyAppearance()
+        hover(true)
     }
 
     override func mouseExited(with event: NSEvent) {
         super.mouseExited(with: event)
-        isHovered = false
         isPressed = false
+        hover(false)
+        applyAppearance()
+    }
+
+    private func hover(_ over: Bool) {
+        guard over != isHovered else { return }
+        isHovered = over
         updateTrailing(face: FleetCardFace(row: row, now: now))
         applyAppearance()
     }

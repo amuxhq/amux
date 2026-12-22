@@ -22,9 +22,9 @@ use wire::{
 use super::answers::{AnswerShape, Decided, ToolDecisionState};
 use super::conversation::{Thread as _, ran_subagents, results};
 use super::items::{
-    JobInput, PLAN_TOOL, QUESTION_TOOL, SHELL_TOOL, auto_models, blocks_text, item_body, job_kind,
-    message_text, offered_commands, offered_models, old_source, permission_scopes, plan_ask,
-    question_ask, split_tool_name, tool_input,
+    ClaudeMode, JobInput, PLAN_TOOL, QUESTION_TOOL, SHELL_TOOL, auto_models, blocks_text,
+    item_body, job_kind, message_text, offered_commands, offered_models, old_source,
+    permission_scopes, plan_ask, question_ask, split_tool_name, tool_input,
 };
 use super::{AskMeta, Request, State, StreamingCall, TaskState, streamed};
 use crate::shared::{json_as_written, without_terminal_codes};
@@ -1613,6 +1613,14 @@ impl State {
         if let Some(Ok(initialized)) = response.result::<InitializationResult>() {
             self.models = offered_models(&initialized.models);
             self.auto_models = Some(auto_models(&initialized.models));
+            // Started on no permission of amux's, Claude's own settings
+            // chose one, and this answer is the first to say which.
+            if self.mode == ClaudeMode::default()
+                && let Some(mode) = &initialized.current_permission_mode
+                && let Some(mode) = written(mode.as_str())
+            {
+                self.mode.seen(&mode);
+            }
             self.commands_listed(emit, ok, &initialized.commands);
             let account = &initialized.account;
             self.shared.usage().account(super::usage::account(account));

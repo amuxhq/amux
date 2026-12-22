@@ -7,12 +7,6 @@ import AmuxValues
 import AmuxWords
 import UIKit
 
-/// What the plus offers.
-public enum AttachChoice: String, Equatable, Sendable {
-    case photo
-    case file
-}
-
 // MARK: - Model Pill
 
 /// What the composer says it runs: the provider's mark, then the model in
@@ -264,7 +258,8 @@ final class ComposerBoxView: AmuxView {
         !hasMessage && working ? .interrupt : .send
     }
 
-    var onTogglePlus: (@MainActor () -> Void)?
+    var onPickPhotos: (@MainActor () -> Void)?
+    var onPickFiles: (@MainActor () -> Void)?
     var onOpenSettings: (@MainActor () -> Void)?
     var onOpenReview: (@MainActor () -> Void)?
     var onDiscardReview: (@MainActor () -> Void)?
@@ -276,7 +271,6 @@ final class ComposerBoxView: AmuxView {
     private var chat: ChatMirror
     private let id: ChatId
     private let phone: PhoneDoing
-    private var plusOpen = false
 
     private let frosted: FrostedView
     private let mainStack = VStackView(spacing: 10)
@@ -291,8 +285,7 @@ final class ComposerBoxView: AmuxView {
     private let chipOverlay: DraftChipOverlayView
     private let accessibilityModelHolder = UIView()
     private let controlsRow = HStackView(spacing: ComposerBoxView.gap, alignment: .center)
-    private let plusIconView: AmuxIconView
-    private let plusButton: AmuxButton
+    private let plusButton: AmuxMenuButton
     private let inlineModelHolder = UIView()
     private let modelButton: AmuxButton
     private let modelPill: ModelPillView
@@ -308,7 +301,6 @@ final class ComposerBoxView: AmuxView {
     private var lastComposerStatic: AmuxAppCore.ComposerView?
     private var lastPlaceholder: String?
     private var lastChatId: ChatId?
-    private var hasAppliedPlusState = false
 
     init(chat: ChatMirror, id: ChatId, phone: PhoneDoing, design: Design = .app) {
         self.chat = chat
@@ -327,7 +319,7 @@ final class ComposerBoxView: AmuxView {
             content: settingsLbl
         )
         self.attachingLabel = AmuxLabel(String(localized: "Attaching…"), role: .caption, ink: design.inkFaint, design: design)
-        self.plusIconView = AmuxIconView(.plus, size: 21, tint: design.ink.uiColor)
+        let plusIconView = AmuxIconView(.plus, size: 21, tint: design.ink.uiColor)
         let plusCircle = UIView()
         plusCircle.translatesAutoresizingMaskIntoConstraints = false
         plusCircle.backgroundColor = design.sunken.uiColor
@@ -335,10 +327,9 @@ final class ComposerBoxView: AmuxView {
         plusCircle.constrainSize(width: Self.round, height: Self.round)
         plusCircle.addSubview(plusIconView)
         plusIconView.center(in: plusCircle)
-        self.plusButton = AmuxButton(
+        self.plusButton = AmuxMenuButton(
             identifier: "chat.attach",
             label: String(localized: "Attach"),
-            style: .control,
             design: design,
             content: plusCircle
         )
@@ -406,7 +397,20 @@ final class ComposerBoxView: AmuxView {
 
         // Controls row
         plusButton.constrainSize(width: Self.round, height: Self.round)
-        plusButton.onTap = { [weak self] in self?.onTogglePlus?() }
+        plusButton.setItems([
+            AmuxMenuItem(
+                title: String(localized: "Photo"),
+                image: AmuxIcon.image.uiImage(size: 16)
+            ) { [weak self] in
+                self?.onPickPhotos?()
+            },
+            AmuxMenuItem(
+                title: String(localized: "File"),
+                image: AmuxIcon.file.uiImage(size: 16)
+            ) { [weak self] in
+                self?.onPickFiles?()
+            },
+        ])
 
         modelButton.setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
         modelButton.setContentHuggingPriority(.required, for: .horizontal)
@@ -469,10 +473,8 @@ final class ComposerBoxView: AmuxView {
         textView.resignFirstResponder()
     }
 
-    func update(chat: ChatMirror, placeholder: String, plusOpen: Bool) {
+    func update(chat: ChatMirror, placeholder: String) {
         self.chat = chat
-        let oldPlusOpen = self.plusOpen
-        self.plusOpen = plusOpen
         let composer = chat.composerStatic
 
         let composerChanged = lastComposerStatic != composer || lastPlaceholder != placeholder || lastChatId != chat.id
@@ -524,20 +526,6 @@ final class ComposerBoxView: AmuxView {
             }
             attachingLabel.isHidden = !attaching
             aboveFieldStack.isHidden = !attaching && composer.comments == nil
-        }
-
-        // Plus button rotation — only animate when `plusOpen` actually flips.
-        if oldPlusOpen != plusOpen || !hasAppliedPlusState {
-            hasAppliedPlusState = true
-            let targetTransform = plusOpen ? CGAffineTransform(rotationAngle: .pi / 4) : .identity
-            if oldPlusOpen != plusOpen {
-                Motion.animateQuick {
-                    self.plusIconView.transform = targetTransform
-                }
-            } else {
-                plusIconView.transform = targetTransform
-            }
-            plusButton.accessibilityValue = plusOpen ? "open" : "closed"
         }
 
         // Model pill
@@ -967,7 +955,7 @@ final class ChatDockView: AmuxView {
             ) { [weak self] in self?.phone.press(offer) })
         }
         return makeTrayRow(
-            text: ChatWords.text(of: row.text),
+            text: ChatWords.line(of: row.text),
             state: ChatWords.queued(row),
             warn: false,
             id: id,
@@ -997,7 +985,7 @@ final class ChatDockView: AmuxView {
             ) { [weak self] in self?.phone.press(offer) })
         }
         return makeTrayRow(
-            text: ChatWords.text(of: prompt.text),
+            text: ChatWords.line(of: prompt.text),
             state: ChatWords.underway(prompt.underway, host: host) ?? String(localized: "queued"),
             warn: lost,
             id: id,
@@ -1042,112 +1030,6 @@ final class ChatDockView: AmuxView {
         let btn = AmuxButton(identifier: id, label: title, style: .control, design: design, content: icon)
         btn.constrainSize(width: 40, height: 44)
         btn.isEnabled = enabled
-        btn.onTap = action
-        return btn
-    }
-}
-
-// MARK: - Plus Card
-
-final class PlusCardView: AmuxView {
-    var onPickPhotos: (@MainActor () -> Void)?
-    var onPickFiles: (@MainActor () -> Void)?
-    var onOpenPermissions: (@MainActor () -> Void)?
-
-    private let frosted: FrostedView
-    private let stack = VStackView(spacing: 10)
-    private let permissionsHolder = UIView()
-
-    override init(design: Design = .app, frame: CGRect = .zero) {
-        self.frosted = FrostedView(finish: .panel, cornerRadius: design.metrics.floatRadius, design: design)
-        super.init(design: design, frame: frame)
-        translatesAutoresizingMaskIntoConstraints = false
-        addPinnedSubview(frosted)
-
-        let photoTile = makeTile(String(localized: "Photo"), icon: .image, id: "chat.attach.photo") { [weak self] in
-            self?.onPickPhotos?()
-        }
-        let fileTile = makeTile(String(localized: "File"), icon: .file, id: "chat.attach.file") { [weak self] in
-            self?.onPickFiles?()
-        }
-        let tilesRow = HStackView(
-            spacing: 10, alignment: .fill, distribution: .fillEqually,
-            arrangedSubviews: [photoTile, fileTile]
-        )
-
-        permissionsHolder.translatesAutoresizingMaskIntoConstraints = false
-        permissionsHolder.isHidden = true
-
-        stack.isLayoutMarginsRelativeArrangement = true
-        stack.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 10, leading: 10, bottom: 10, trailing: 10)
-        stack.addArrangedSubview(tilesRow)
-        stack.addArrangedSubview(permissionsHolder)
-        frosted.contentView.addPinnedSubview(stack)
-        setAmuxReport("chat.plus")
-    }
-
-    func update(runsOn: RunsOn?) {
-        for subview in permissionsHolder.subviews { subview.removeFromSuperview() }
-        guard let runsOn, !runsOn.permissions.isEmpty else {
-            permissionsHolder.isHidden = true
-            return
-        }
-        permissionsHolder.isHidden = false
-        let current = runsOn.permissions.first { $0.choice.current }.map { ChatWords.permission($0.choice) }
-        let label = current.map { String(localized: "Permissions · \($0)") } ?? String(localized: "Permissions")
-
-        let lockIcon = AmuxIconView(.lock, size: 21, tint: design.ink.uiColor)
-        let lockSlot = UIView()
-        lockSlot.translatesAutoresizingMaskIntoConstraints = false
-        lockSlot.constrainSize(width: 20)
-        lockSlot.addSubview(lockIcon)
-        lockIcon.center(in: lockSlot)
-
-        let titleLbl = AmuxLabel(String(localized: "Permissions"), role: .body, ink: design.ink, lines: 1, design: design)
-        titleLbl.setContentCompressionResistancePriority(.required, for: .horizontal)
-
-        var items: [UIView] = [lockSlot, titleLbl, UIView()]
-        if let current {
-            let valLbl = AmuxLabel(current, role: .monoSmall, ink: design.inkMuted, lines: 1, design: design)
-            items.append(valLbl)
-        }
-        items.append(AmuxIconView(.chevronRight, size: 16, tint: design.inkFaint.uiColor))
-
-        let row = HStackView(
-            spacing: 12,
-            alignment: .center,
-            insets: UIEdgeInsets(top: 0, left: 16, bottom: 0, right: 16),
-            arrangedSubviews: items
-        )
-        row.constrainMinSize(height: 52)
-        let box = UIView()
-        box.translatesAutoresizingMaskIntoConstraints = false
-        box.backgroundColor = design.sunken.uiColor
-        box.layer.cornerRadius = design.metrics.controlRadius
-        box.layer.cornerCurve = .continuous
-        box.addPinnedSubview(row)
-
-        let btn = AmuxButton(identifier: "chat.permissions", label: label, style: .control, design: design, content: box)
-        btn.onTap = { [weak self] in self?.onOpenPermissions?() }
-        permissionsHolder.addPinnedSubview(btn)
-    }
-
-    private func makeTile(
-        _ title: String, icon: AmuxIcon, id: String, action: @escaping @MainActor () -> Void
-    ) -> UIView {
-        let glyph = AmuxIconView(icon, size: 29, tint: design.ink.uiColor)
-        let label = AmuxLabel(title, role: .detail, ink: design.inkMuted, lines: 1, alignment: .center, design: design)
-        let content = VStackView(spacing: 8, alignment: .center, arrangedSubviews: [glyph, label])
-        let box = UIView()
-        box.translatesAutoresizingMaskIntoConstraints = false
-        box.backgroundColor = design.sunken.uiColor
-        box.layer.cornerRadius = design.metrics.controlRadius
-        box.layer.cornerCurve = .continuous
-        box.constrainMinSize(height: 84)
-        box.addSubview(content)
-        content.center(in: box)
-
-        let btn = AmuxButton(identifier: id, label: title, style: .control, design: design, content: box)
         btn.onTap = action
         return btn
     }

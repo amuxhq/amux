@@ -24,10 +24,9 @@ struct FeedLanding: Hashable, Sendable {
 /// One agent's chat.
 ///
 /// The rows run full height under the navigation bar that names the agent
-/// and where it runs. Exactly one thing stands at the bottom: the plus card
-/// over the composer, the head ask docked where the composer was, a card
-/// saying why the agent cannot take a message, or the composer with the dock
-/// above it. Settings opens as a native sheet over the chat. The draft
+/// and where it runs. Exactly one thing stands at the bottom: the head
+/// ask docked where the composer was, a card saying why the agent cannot take
+/// a message, or the composer with the dock above it. Settings opens as a native sheet over the chat. The draft
 /// outlives all of them.
 public final class ChatScreenController: AmuxViewController, UIGestureRecognizerDelegate {
     /// How much of the chat a docked ask card always leaves showing above
@@ -45,7 +44,6 @@ public final class ChatScreenController: AmuxViewController, UIGestureRecognizer
     private let onOpenReviewRound: @MainActor (SentReviewRef, String) -> Void
 
     // Local UI state
-    private var plusOpen = false
     private var reveal = OverviewReveal()
     private var tabSpeaks = false
     private var speakingTask: Task<Void, Never>?
@@ -99,7 +97,6 @@ public final class ChatScreenController: AmuxViewController, UIGestureRecognizer
     private var groundView: GroundView!
     private var feedCoordinator: FeedCoordinator!
     private let footFade: FootFadeView
-    private let plusScrim = UIControl()
     private let newActivityButton: AmuxButton
     private let toNewestButton: AmuxButton
     private let parentHeaderHolder = UIView()
@@ -110,7 +107,6 @@ public final class ChatScreenController: AmuxViewController, UIGestureRecognizer
     private let standingStack = VStackView(spacing: 8)
     private let heldCloseHolder = UIView()
     private let noticesStack = VStackView(spacing: 8)
-    private let plusCardView: PlusCardView
     private let askCardHolder = UIView()
     private var askCardView: AskCardUIView?
     private let composerSectionStack = VStackView(spacing: 8)
@@ -200,7 +196,6 @@ public final class ChatScreenController: AmuxViewController, UIGestureRecognizer
         )
 
         self.footFade = FootFadeView(fade: 40, design: design)
-        self.plusCardView = PlusCardView(design: design)
         self.dockView = ChatDockView(phone: phone, design: design)
         self.slashRowsView = SlashRowsView(design: design)
         self.nativeComposerView = NativeComposerView(phone: phone, design: design)
@@ -278,18 +273,7 @@ public final class ChatScreenController: AmuxViewController, UIGestureRecognizer
         setContentScrollView(feedCoordinator.view, for: [.top, .bottom])
         view.addSubview(footFade)
 
-        // 3. Plus scrim
-        plusScrim.translatesAutoresizingMaskIntoConstraints = false
-        plusScrim.backgroundColor = UIColor.black.withAlphaComponent(0.22)
-        plusScrim.isAccessibilityElement = false
-        plusScrim.isHidden = true
-        plusScrim.addAction(UIAction { [weak self] _ in
-            guard let self else { return }
-            self.setPlusOpen(false)
-        }, for: .touchUpInside)
-        view.addPinnedSubview(plusScrim)
-
-        // 4. Floating scroll-to-newest buttons (mounted directly on `view` so
+        // 3. Floating scroll-to-newest buttons (mounted directly on `view` so
         // each button's own bounds govern hit-testing without an intervening
         // zero-width wrapper).
         newActivityButton.accessibilityValue = "shown"
@@ -307,7 +291,7 @@ public final class ChatScreenController: AmuxViewController, UIGestureRecognizer
         view.addSubview(newActivityButton)
         view.addSubview(toNewestButton)
 
-        // 5. Parent header strip under top bar
+        // 4. Parent header strip under top bar
         parentHeaderHolder.translatesAutoresizingMaskIntoConstraints = false
         parentHeaderHolder.backgroundColor = .clear
         parentHeaderHolder.isHidden = true
@@ -318,7 +302,7 @@ public final class ChatScreenController: AmuxViewController, UIGestureRecognizer
             parentHeaderHolder.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -Space.margin),
         ])
 
-        // 6. Standing bottom container (keyboard-aware via keyboardLayoutGuide)
+        // 5. Standing bottom container (keyboard-aware via keyboardLayoutGuide)
         standingContainer.translatesAutoresizingMaskIntoConstraints = false
         standingContainer.backgroundColor = .clear
         view.addSubview(standingContainer)
@@ -335,30 +319,6 @@ public final class ChatScreenController: AmuxViewController, UIGestureRecognizer
         heldCloseHolder.translatesAutoresizingMaskIntoConstraints = false
         heldCloseHolder.isHidden = true
         noticesStack.isHidden = true
-
-        plusCardView.isHidden = true
-        plusCardView.onPickPhotos = { [weak self] in
-            guard let self else { return }
-            self.setPlusOpen(false)
-            self.dismissKeyboard()
-            self.onPickPhotos()
-        }
-        plusCardView.onPickFiles = { [weak self] in
-            guard let self else { return }
-            self.setPlusOpen(false)
-            self.dismissKeyboard()
-            self.onPickFiles()
-        }
-        plusCardView.onOpenPermissions = { [weak self] in
-            guard let self else { return }
-            self.setPlusOpen(false)
-            self.dismissKeyboard()
-            if let open = self.chat.parts.card?.runsOn.openPermissions, open.ready != nil {
-                self.phone.press(open)
-            } else if let settings = self.chat.parts.card?.runsOn.settings {
-                self.phone.press(settings)
-            }
-        }
 
         askCardHolder.translatesAutoresizingMaskIntoConstraints = false
         askCardHolder.isHidden = true
@@ -383,15 +343,19 @@ public final class ChatScreenController: AmuxViewController, UIGestureRecognizer
         endedLabel.isAccessibilityElement = true
         endedLabel.accessibilityIdentifier = "chat.ended"
 
-        composerBoxView.onTogglePlus = { [weak self] in
+        composerBoxView.onPickPhotos = { [weak self] in
             guard let self else { return }
             self.dismissKeyboard()
-            self.setPlusOpen(!self.plusOpen)
+            self.onPickPhotos()
+        }
+        composerBoxView.onPickFiles = { [weak self] in
+            guard let self else { return }
+            self.dismissKeyboard()
+            self.onPickFiles()
         }
         composerBoxView.onOpenSettings = { [weak self] in
             guard let self else { return }
             self.dismissKeyboard()
-            self.setPlusOpen(false)
             if let settings = self.chat.parts.card?.runsOn.settings {
                 self.phone.press(settings)
             }
@@ -424,12 +388,11 @@ public final class ChatScreenController: AmuxViewController, UIGestureRecognizer
 
         standingStack.addArrangedSubview(heldCloseHolder)
         standingStack.addArrangedSubview(noticesStack)
-        standingStack.addArrangedSubview(plusCardView)
         standingStack.addArrangedSubview(askCardHolder)
         standingStack.addArrangedSubview(composerSectionStack)
         standingContainer.addPinnedSubview(standingStack)
 
-        // 7. Overview drawer overlay
+        // 6. Overview drawer overlay
         view.addPinnedSubview(overviewDrawer)
         overviewDrawer.onClose = { [weak self] in self?.closeOverview() }
         overviewDrawer.tabView.onTap = { [weak self] in self?.openOverview() }
@@ -502,7 +465,6 @@ public final class ChatScreenController: AmuxViewController, UIGestureRecognizer
         }
 
         if pickingSettings {
-            if plusOpen { plusOpen = false }
             dismissKeyboard()
         }
 
@@ -895,15 +857,6 @@ public final class ChatScreenController: AmuxViewController, UIGestureRecognizer
             composer.mode, wait: composer.wait, host: host, working: working, limit: limit, device: .phone)
     }
 
-    private func setPlusOpen(_ open: Bool) {
-        guard plusOpen != open else { return }
-        plusOpen = open
-        Motion.animateStandard {
-            self.updateStandingDock()
-            self.view.layoutIfNeeded()
-        }
-    }
-
     private func updateStandingDock() {
         let composer = chat.composerStatic
 
@@ -956,17 +909,10 @@ public final class ChatScreenController: AmuxViewController, UIGestureRecognizer
             noticesStack.isHidden = inlineNotices.isEmpty
         }
 
-        // Plus scrim & card
-        plusScrim.isHidden = !plusOpen
-        plusCardView.isHidden = !plusOpen
-        if plusOpen {
-            plusCardView.update(runsOn: chat.parts.card?.runsOn)
-        }
-
         // Ask card vs composer
         let asks = chat.parts.asks
-        let activeAsk = !plusOpen && asks != nil && asks?.card.state != .dismissed
-        let dismissedAsk = !plusOpen && asks != nil && asks?.card.state == .dismissed
+        let activeAsk = asks != nil && asks?.card.state != .dismissed
+        let dismissedAsk = asks != nil && asks?.card.state == .dismissed
 
         if let asks, activeAsk || dismissedAsk {
             askCardHolder.isHidden = false
@@ -1061,11 +1007,7 @@ public final class ChatScreenController: AmuxViewController, UIGestureRecognizer
         }
 
         // Dock & slash rows
-        if plusOpen {
-            dockView.isHidden = true
-        } else {
-            dockView.update(composer: composer, host: host)
-        }
+        dockView.update(composer: composer, host: host)
         slashRowsView.update(commands: composer.commands)
 
         // Native vs ended vs regular composer
@@ -1085,7 +1027,7 @@ public final class ChatScreenController: AmuxViewController, UIGestureRecognizer
             nativeComposerView.isHidden = true
             endedWrapper.isHidden = true
             composerBoxView.isHidden = false
-            composerBoxView.update(chat: chat, placeholder: placeholder, plusOpen: plusOpen)
+            composerBoxView.update(chat: chat, placeholder: placeholder)
         }
     }
 
@@ -1234,7 +1176,7 @@ public final class ChatScreenController: AmuxViewController, UIGestureRecognizer
         let live = Self.liveWork(card.live) ?? heldWork
         let shown = reveal.shown(of: travel)
         let standingH = standingContainer.bounds.height > 0 ? standingContainer.bounds.height + 10 : 70
-        let tabVisible = !plusOpen && !pickingSettings && (!reveal.open || reveal.dragged != nil)
+        let tabVisible = !pickingSettings && (!reveal.open || reveal.dragged != nil)
         overviewDrawer.update(
             shown: shown,
             whole: travel,
@@ -1266,7 +1208,7 @@ public final class ChatScreenController: AmuxViewController, UIGestureRecognizer
             let env = AmuxEnvironment.current
             if !env.photographed, !env.reducesMotion, !UIAccessibility.isVoiceOverRunning,
                !self.reveal.open, self.reveal.dragged == nil,
-               !self.plusOpen, !self.pickingSettings,
+               !self.pickingSettings,
                OverviewLesson(defaults: .standard).begins(in: self.id.agent)
             {
                 try? await Task.sleep(for: .milliseconds(600))

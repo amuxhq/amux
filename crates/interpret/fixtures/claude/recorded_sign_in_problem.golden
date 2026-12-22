@@ -5,10 +5,11 @@ snapshot STARTING queue=[] working_on=- at=0 conversation=? model_name=? sign_in
 effect write "{\"request\":{\"subtype\":\"get_settings\"},\"request_id\":\"amux-1\",\"type\":\"control_request\"}"
 effect catalogue 2810d3a5 models=[*opus{low/medium/high/xhigh/max},claude-fable-5-1[1m]{low/medium/high/xhigh/max},sonnet{low/medium/high/xhigh/max},haiku{low/medium/high/xhigh/max}] commands=41 permissions=[default,acceptEdits,auto,bypassPermissions] modes=[default,plan{plans holds after=acceptEdits else=default}]
 snapshot catalogue 2810d3a5
+snapshot settings model=? effort=? permission=default mode=default
 snapshot IDLE queue=[] working_on=- at=1793423942987 conversation=? model_name=? sign_in=SIGNED_IN - background=? asks=[] context=? tasks=? active=[] servers=[]
 usage at=1793423942987 account="" plan="API key"
 ## 4 recorded 3: fact Stream type=control_response
-snapshot settings model=claude-haiku-5-5 effort=high permission=? mode=?
+snapshot settings model=claude-haiku-5-5 effort=high permission=default mode=default
 snapshot IDLE queue=[] working_on=- at=1793423943023 conversation=? model_name="Haiku 5.5" sign_in=SIGNED_IN - background=? asks=[] context=? tasks=? active=[] servers=[]
 ## 6 recorded 5: input 0x012a0341f2c34d34bd6a4d0c512e77fe
 effect reply 0x012a0341f2c34d34bd6a4d0c512e77fe accepted
@@ -19,7 +20,6 @@ snapshot WORKING queue=[] working_on=- at=1793423943031 conversation=? model_nam
 turn 1 open at=1793423943031 opened_by=[012a0341-f2c3-4d34-bd6a-4d0c512e77fe]
 ## 12 recorded 11: fact Stream type=system subtype=init uuid=03a97b50-22aa-4fc0-bddb-1a0bd5cffd1b
 item boundary:1 boundary final at=1793423943364 text="" BOUNDARY_KIND_STARTED
-snapshot settings model=claude-haiku-5-5 effort=high permission=default mode=default
 snapshot WORKING queue=[] working_on=- at=1793423943364 conversation=9d6d3c5a-bb67-4ba9-8267-0f81a376941d model_name="Haiku 5.5" sign_in=SIGNED_IN - background=? asks=[] context=? tasks=? active=[] servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 16 recorded 15: fact Stream type=system subtype=commands_changed uuid=89eaf134-5ef0-479f-965e-626508da6284
 effect catalogue 036ec138 models=[*opus{low/medium/high/xhigh/max},claude-fable-5-1[1m]{low/medium/high/xhigh/max},sonnet{low/medium/high/xhigh/max},haiku{low/medium/high/xhigh/max}] commands=41 permissions=[default,acceptEdits,auto,bypassPermissions] modes=[default,plan{plans holds after=acceptEdits else=default}]

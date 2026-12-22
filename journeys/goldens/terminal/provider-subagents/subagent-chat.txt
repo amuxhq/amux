@@ -1,5 +1,7 @@
 
-  Survey the redraw paths │ /tmp/journey/aj-xxxxxxxx/net/desk/work · desk                   settled │ [Home]
+  Survey the redraw paths │ /tmp/journey/aj-xxxxxxxx/net/desk/work · desk                             [Home]
+
+
 
 
 
@@ -24,8 +26,6 @@
 
     Two paths redraw the screen: the 30 ms tick while anything animates, and every inventory event from the
     daemon.
-
-  settled ──────────────────────────────────────────────────────────────────────────────────────────────────
 
   ╭────────────────────────────────────────────────────────────────────────────────────────────────────────╮
   │ Claude runs this subagent · it takes no messages                                                       │

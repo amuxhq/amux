@@ -19,7 +19,6 @@ import sh.amux.wire.BlobRef
 import sh.amux.wire.BoundaryKind
 import sh.amux.appcore.CallPhase
 import sh.amux.appcore.CardState
-import sh.amux.appcore.Changeability
 import sh.amux.appcore.Choice
 import sh.amux.appcore.ChoiceOutcome
 import sh.amux.appcore.CommandView
@@ -71,7 +70,6 @@ import sh.amux.uiformat.ProsePart
 import sh.amux.uiformat.Segment
 import sh.amux.uiformat.SentReviewRef
 import sh.amux.appcore.ServerView
-import sh.amux.appcore.SettingsView
 import sh.amux.wire.SignInState
 import sh.amux.appcore.SignInView
 import sh.amux.appcore.TaskLine
@@ -371,19 +369,6 @@ class ChatWordsTest {
         )
         assertEquals("Switch to Accept edits", ChatWords.choice(switching))
         assertEquals("Switch to Accept edits", ChatWords.scopeRow(switching).title)
-        assertEquals(
-            "Permissions · Accept edits",
-            ChatWords.permissionsItem(
-                SettingsView(
-                    models = emptyList(),
-                    efforts = emptyList(),
-                    permissions = listOf(permission("acceptEdits", "Accept edits", current = true)),
-                    modes = emptyList(),
-                    changeable = Changeability(true, true, true, false),
-                    commands = emptyList(),
-                ),
-            ),
-        )
     }
 
     @Test

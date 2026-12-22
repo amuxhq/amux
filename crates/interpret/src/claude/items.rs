@@ -83,13 +83,18 @@ pub(crate) struct ClaudeMode {
 }
 
 impl ClaudeMode {
-    /// What is known of Claude's mode before it says: nothing, unless its
-    /// arguments start it planning, when the permission to go back to is
-    /// the one the start chose (`settings`, the spec's), which Claude's
-    /// own report of plan does not say.
+    /// Claude's mode before it says: the one its arguments start it in,
+    /// since Claude reports its mode only once a first message arrives and
+    /// an agent may wait for one for good. Started planning, the permission
+    /// to go back to is the one the start chose (`settings`, the spec's),
+    /// which Claude's own report of plan does not say.
     pub(crate) fn at_launch(args: &[String], settings: Option<&wire::AgentSettings>) -> Self {
-        if launched_permission(args).as_deref() != Some(PLAN) {
-            return Self::default();
+        let launched = launched_permission(args);
+        if launched.as_deref() != Some(PLAN) {
+            return Self {
+                permission: launched,
+                planning: false,
+            };
         }
         Self {
             permission: settings

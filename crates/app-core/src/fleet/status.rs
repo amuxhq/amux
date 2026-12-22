@@ -100,7 +100,8 @@ pub enum ChatProblem {
         host: Option<String>,
         away: AwayReason,
     },
-    /// Agent exited while its host is reachable.
+    /// Agent exited while its host is reachable. Never one that is settled:
+    /// the person did that, so there is nothing to tell them.
     Exited(AgentExit),
     /// Host is away / offline while the agent is not exited.
     HostAway {
@@ -137,6 +138,7 @@ pub fn chat_problem(state: &SessionState, reach: Reach, host: Option<&str>) -> O
         let exit = AgentExit::of(&cause, settled);
         return match AwayReason::of(reach) {
             Some(away) => Some(ChatProblem::ExitedAway { exit, host, away }),
+            None if exit == AgentExit::Settled => None,
             None => Some(ChatProblem::Exited(exit)),
         };
     }

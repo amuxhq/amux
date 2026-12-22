@@ -69,8 +69,7 @@ public final class FilesSearchView: MacView, FieldFocusDelegate {
         textField.font = Faces.ui(.proseHeading3)
         textField.textColor = Palette.nsText
         textField.placeholderString = FilesWords.search
-        textField.cell?.usesSingleLineMode = true
-        textField.cell?.isScrollable = true
+        textField.keepToOneLine()
         textField.delegate = self
         textField.setContentHuggingPriority(.defaultLow, for: .horizontal)
         textField.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -195,6 +194,7 @@ public final class FilesSearchView: MacView, FieldFocusDelegate {
     }
 
     public func controlTextDidChange(_ obj: Notification) {
+        textField.joinLines()
         cursor = nil
         guard let rev else { return }
         let now = textField.stringValue

@@ -1,5 +1,7 @@
 
-  helper │ /tmp/journey/aj-xxxxxxxx/net/desk/work                                           settled │ [Home]
+  helper │ /tmp/journey/aj-xxxxxxxx/net/desk/work                                                     [Home]
+
+
 
 
 
@@ -24,8 +26,6 @@
     Worked for <t>
 
     Ready when you are.
-
-  settled ──────────────────────────────────────────────────────────────────────────────────────────────────
 
   ╭─ Enter resumes ────────────────────────────────────────────────────────────────────────────────────────╮
   │ › Message helper                                                                                       │

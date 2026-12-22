@@ -24,8 +24,7 @@ public final class ChatComposerView: MacView {
     private let noticeDismiss: MacButton
 
     private let signInNotice = ComposerSignInNoticeView()
-    private let lostList: LostListView
-    private let queueList = QueueListView()
+    private lazy var waitingList = WaitingListView { [weak self] ready in self?.press(ready) }
 
     private let commandList = CommandListView()
     private let reviewChipWrapper = NSView()
@@ -110,7 +109,6 @@ public final class ChatComposerView: MacView {
             shortest,
         ])
 
-        self.lostList = LostListView(act: act)
         self.fieldView = MessageFieldView(chat, files: files, bytes: bytes, act: act)
         self.fieldScroll = MessageScrollView(fieldView, lines: 2...12)
         self.attachButton = AttachButtonView(field: fieldHandle, message: "")
@@ -161,7 +159,7 @@ public final class ChatComposerView: MacView {
         endedWrapper.translatesAutoresizingMaskIntoConstraints = false
         endedWrapper.addPinnedSubview(endedLabel, insets: NSEdgeInsets(top: 8, left: 0, bottom: 8, right: 0))
 
-        for section in [noticeRow, signInNotice, lostList, queueList, composerFrame, endedWrapper] {
+        for section in [noticeRow, signInNotice, waitingList, composerFrame, endedWrapper] {
             rootStack.addArrangedSubview(section)
         }
         addPinnedSubview(rootStack)
@@ -239,25 +237,8 @@ public final class ChatComposerView: MacView {
             signInNotice.isHidden = true
         }
 
-        // Lost / underway list
         let underway = composer.underway.filter { $0.prompt.lands == .queue || $0.discard.shown }
-        if underway.isEmpty {
-            lostList.isHidden = true
-        } else {
-            lostList.update(lost: underway, host: host)
-            lostList.isHidden = false
-        }
-
-        // Queue list
-        if composer.queue.isEmpty {
-            queueList.isHidden = true
-        } else {
-            queueList.update(
-                queue: composer.queue.map {
-                    QueueListView.Item(row: $0.row, sendNow: press($0.sendNow), takeBack: press($0.withdraw))
-                })
-            queueList.isHidden = false
-        }
+        waitingList.update(WaitingListView.rows(queue: composer.queue, underway: underway, host: host))
 
         // Writing area vs ended notice
         if composer.field != nil {

@@ -1,7 +1,7 @@
 //! The words a chat says around its rows: how an agent ended, what stands
 //! in the way of sending, and the notices over its composer.
 
-use app_core::{ExitCause, FREE_PLAN_AWAY, Reach, RowKind};
+use app_core::{AgentExit, FREE_PLAN_AWAY, Reach, RowKind};
 use ratatui::text::{Line, Span};
 use ui_state::{Composer, JobStop};
 
@@ -10,21 +10,16 @@ use super::feed;
 use crate::text::{self, push};
 use crate::theme::Theme;
 
-fn exit_badge_words(exit: &app_core::AgentExit) -> String {
+/// "finished", "stopped", or why it failed ("Claude exited: exit code 1"):
+/// how an exited agent ended. None for one the person settled, which they
+/// know; why one failed is said even so.
+pub(crate) fn exit_words(exit: &AgentExit) -> Option<String> {
     match exit {
-        app_core::AgentExit::Failed { detail } => detail.clone(),
-        app_core::AgentExit::Settled => "settled".to_owned(),
-        app_core::AgentExit::Finished => "finished".to_owned(),
-        app_core::AgentExit::Stopped => "stopped".to_owned(),
+        AgentExit::Failed { detail } => Some(detail.clone()),
+        AgentExit::Settled => None,
+        AgentExit::Finished => Some("finished".to_owned()),
+        AgentExit::Stopped => Some("stopped".to_owned()),
     }
-}
-
-/// "finished", "stopped", "settled", or why it failed ("Claude exited:
-/// exit code 1"): how an exited agent's feed ends. An agent the person
-/// settled says so, since that is what they did; why one failed outranks
-/// it, and nobody stopped one that failed, so it is not said to be stopped.
-pub(crate) fn exit_words(cause: &ExitCause, settled: bool) -> String {
-    exit_badge_words(&app_core::AgentExit::of(cause, settled))
 }
 
 /// Whether the feed already says `words`, how the agent ended: the newest

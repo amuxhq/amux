@@ -267,28 +267,24 @@ fn problem_words(problem: &ChatProblem, theme: Theme) -> (String, Style) {
             app_core::AwayReason::Offline => format!("{host} away · not current"),
         }
     };
-    let ended = |exit: &app_core::AgentExit| match exit {
-        app_core::AgentExit::Failed { detail } => detail.clone(),
-        app_core::AgentExit::Settled => "settled".to_owned(),
-        app_core::AgentExit::Finished => "finished".to_owned(),
-        app_core::AgentExit::Stopped => "stopped".to_owned(),
-    };
     match problem {
         ChatProblem::ExitedAway {
             exit,
             host,
             away: why,
         } => {
-            let word = match exit {
-                app_core::AgentExit::Failed { .. } => "ended".to_owned(),
-                exit => ended(exit),
+            let away = away(host.as_deref(), *why);
+            let ended = match exit {
+                app_core::AgentExit::Failed { .. } => Some("ended".to_owned()),
+                exit => words::exit_words(exit),
             };
-            (
-                format!("{word} · {}", away(host.as_deref(), *why)),
-                theme.warning(),
-            )
+            let words = match ended {
+                Some(ended) => format!("{ended} · {away}"),
+                None => away,
+            };
+            (words, theme.warning())
         }
-        ChatProblem::Exited(exit) => (ended(exit), theme.faint()),
+        ChatProblem::Exited(exit) => (words::exit_words(exit).unwrap_or_default(), theme.faint()),
         ChatProblem::HostAway { host, away: why } => (away(host.as_deref(), *why), theme.warning()),
         ChatProblem::Detached { host } => (
             away(host.as_deref(), app_core::AwayReason::Offline),
@@ -1258,8 +1254,11 @@ fn tail(pane: &ChatPane, host: &str, width: usize, theme: Theme) -> Vec<Line<'st
     }
     if let Some(card) = &pane.agent.card
         && let Some(cause) = &card.exit_cause
+        && let Some(words) = words::exit_words(&app_core::AgentExit::of(
+            cause,
+            card.state == RowState::Settled,
+        ))
     {
-        let words = words::exit_words(cause, card.state == RowState::Settled);
         let rows: Vec<app_core::Row> = pane
             .rows
             .iter()

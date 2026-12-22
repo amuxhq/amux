@@ -141,12 +141,11 @@ final class MacLinkButton: MacView {
     init(
         _ title: String,
         size: TextSize = .meta,
-        help: String? = nil,
         action: @escaping @MainActor () -> Void = {}
     ) {
         self.title = title
         self.label = MacLabel(title, size: size, color: Palette.nsAccent, lines: 1)
-        self.button = MacButton(label: title, help: help, cornerRadius: 4, content: label)
+        self.button = MacButton(label: title, cornerRadius: 4, content: label)
         button.hoverFill = nil
         button.pressedFill = nil
         super.init(frame: .zero)
@@ -179,128 +178,109 @@ final class MacLinkButton: MacView {
     }
 }
 
-/// Messages this Mac sent that may not have reached the agent: each can be
-/// sent again or put away, as the core offers.
+/// Messages the agent has not taken yet, over the composer: those queued
+/// behind its turn, then those still on their way or perhaps lost. Each is one
+/// line, so the marks, words and choices line up down the list.
 @MainActor
-final class LostListView: MacView {
-    private let stack = MacVStackView(
-        spacing: 4,
-        alignment: .width,
-        insets: NSEdgeInsets(top: 8, left: 12, bottom: 8, right: 12)
-    )
-    private let act: @MainActor (Act) -> Void
-    private var lastLost: [UnderwayView] = []
-    private var lastHost = ""
+final class WaitingListView: MacView {
+    struct Row: Equatable {
+        let words: String
+        let state: String
+        /// It may not have arrived.
+        var lost = false
+        let choices: [Choice]
+    }
 
-    init(lost: [UnderwayView] = [], host: String = "", act: @escaping @MainActor (Act) -> Void) {
-        self.act = act
+    struct Choice: Equatable {
+        let title: String
+        let offer: Offer
+    }
+
+    private let stack = MacVStackView(
+        spacing: 0,
+        alignment: .width,
+        insets: NSEdgeInsets(top: 4, left: 14, bottom: 4, right: 6)
+    )
+    private let press: @MainActor (Act) -> Void
+    private var rows: [Row] = []
+
+    init(press: @escaping @MainActor (Act) -> Void) {
+        self.press = press
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
         layer?.cornerRadius = Radius.card
         layer?.cornerCurve = .continuous
         addPinnedSubview(stack)
         applyAppearance()
-        update(lost: lost, host: host)
     }
 
-    func update(lost: [UnderwayView], host: String) {
-        guard lost != lastLost || host != lastHost else { return }
-        lastLost = lost
-        lastHost = host
+    static func rows(queue: [QueuedView], underway: [UnderwayView], host: String) -> [Row] {
+        queue.map { one in
+            Row(
+                words: ChatWords.line(of: one.row.text), state: ChatWords.queued(one.row),
+                choices: shown([("Send Now", one.sendNow), ("Take Back", one.withdraw)]))
+        }
+            + underway.map { one in
+                Row(
+                    words: ChatWords.line(of: one.prompt.text),
+                    state: ChatWords.underway(one.prompt.underway, host: host) ?? "queued",
+                    lost: one.prompt.underway == .mayNotHaveArrived,
+                    choices: shown([("Send Again", one.resend), ("Discard", one.discard)]))
+            }
+    }
+
+    private static func shown(_ offers: [(String, Offer)]) -> [Choice] {
+        offers.filter { $0.1.shown }.map { Choice(title: $0.0, offer: $0.1) }
+    }
+
+    /// Built again only for a change, or a choice would be taken from under
+    /// the pointer with every word the agent writes.
+    func update(_ next: [Row]) {
+        isHidden = next.isEmpty
+        guard next != rows else { return }
+        rows = next
         for view in stack.arrangedSubviews {
             stack.removeArrangedSubview(view)
             view.removeFromSuperview()
         }
-        for one in lost {
-            let isLost = one.prompt.underway == .mayNotHaveArrived
-            let icon = MacIconView(
-                isLost ? .circleAlert : .clock, size: 12, tint: isLost ? Palette.nsFailure : Palette.nsTextTertiary)
-            let words = MacLabel(ChatWords.text(of: one.prompt.text), size: .meta, color: Palette.nsText, lines: 1)
-            words.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-            let status = MacLabel(
-                ChatWords.underway(one.prompt.underway, host: host) ?? "queued",
-                size: .meta, color: Palette.nsTextTertiary, lines: 1)
-            status.setContentCompressionResistancePriority(.required, for: .horizontal)
-            let spacer = NSView()
-            spacer.translatesAutoresizingMaskIntoConstraints = false
-            spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        for row in next { stack.addArrangedSubview(line(row)) }
+    }
 
-            var items: [NSView] = [icon, words, status, spacer]
-            if one.resend.shown {
-                let resend = MacLinkButton("Send Again", help: one.resend.why.map(ChatWords.why)) { [act] in
-                    if let ready = one.resend.ready { act(ready) }
-                }
-                resend.isEnabled = one.resend.ready != nil
-                items.append(resend)
-            }
-            if one.discard.shown {
-                let discard = MacLinkButton("Discard", help: one.discard.why.map(ChatWords.why)) { [act] in
-                    if let ready = one.discard.ready { act(ready) }
-                }
-                discard.isEnabled = one.discard.ready != nil
-                items.append(discard)
-            }
-            let row = MacHStackView(spacing: 8, alignment: .centerY, arrangedSubviews: items)
-            stack.addArrangedSubview(row)
+    private func line(_ row: Row) -> NSView {
+        let icon = MacIconView(
+            row.lost ? .circleAlert : .clock, size: 13, tint: row.lost ? Palette.nsFailure : Palette.nsTextTertiary)
+        let words = MacLabel(row.words, size: .body, color: Palette.nsText, lines: 1)
+        words.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        // Takes what is left, so the choices stand at the right edge.
+        let spacer = NSView()
+        spacer.translatesAutoresizingMaskIntoConstraints = false
+        spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        let state = MacLabel(row.state, size: .meta, color: Palette.nsTextTertiary, lines: 1)
+        state.setContentCompressionResistancePriority(.required, for: .horizontal)
+
+        let choices = MacHStackView(spacing: 0, alignment: .centerY, arrangedSubviews: row.choices.map(button))
+        let line = MacHStackView(spacing: 8, alignment: .centerY, arrangedSubviews: [icon, words, spacer, state, choices])
+        line.constrainSize(height: 28)
+        return line
+    }
+
+    private func button(_ choice: Choice) -> NSView {
+        let label = MacLabel(choice.title, size: .meta, color: Palette.nsTextSecondary, lines: 1)
+        let button = MacButton(
+            label: choice.title, help: choice.offer.why.map(ChatWords.why), cornerRadius: Radius.tag)
+        button.addSubview(label)
+        label.center(in: button)
+        button.widthAnchor.constraint(equalTo: label.widthAnchor, constant: 16).isActive = true
+        button.constrainSize(height: 22)
+        button.disabledAlpha = 0.4
+        button.isEnabled = choice.offer.ready != nil
+        button.onHoverChanged = { [weak label] over in
+            label?.textColor = over ? Palette.nsText : Palette.nsTextSecondary
         }
-    }
-
-    override func applyAppearance() {
-        super.applyAppearance()
-        layer?.backgroundColor = resolvedCGColor(Palette.nsWell)
-    }
-}
-
-/// Prompts waiting their turn, each to take back or send now.
-@MainActor
-final class QueueListView: MacView {
-    struct Item {
-        let row: QueuedRow
-        let sendNow: (@MainActor () -> Void)?
-        let takeBack: (@MainActor () -> Void)?
-    }
-
-    private let stack = MacVStackView(
-        spacing: 4,
-        alignment: .width,
-        insets: NSEdgeInsets(top: 8, left: 12, bottom: 8, right: 12)
-    )
-
-    init(queue: [Item] = []) {
-        super.init(frame: .zero)
-        translatesAutoresizingMaskIntoConstraints = false
-        layer?.cornerRadius = Radius.card
-        layer?.cornerCurve = .continuous
-        addPinnedSubview(stack)
-        applyAppearance()
-        update(queue: queue)
-    }
-
-    func update(queue: [Item]) {
-        for view in stack.arrangedSubviews {
-            stack.removeArrangedSubview(view)
-            view.removeFromSuperview()
+        button.onClick = { [press] in
+            if let ready = choice.offer.ready { press(ready) }
         }
-        for queued in queue {
-            let icon = MacIconView(.clock, size: 12, tint: Palette.nsTextTertiary)
-            let words = MacLabel(ChatWords.text(of: queued.row.text), size: .meta, color: Palette.nsText, lines: 1)
-            words.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-            let status = MacLabel(ChatWords.queued(queued.row), size: .meta, color: Palette.nsTextTertiary, lines: 1)
-            status.setContentCompressionResistancePriority(.required, for: .horizontal)
-            let spacer = NSView()
-            spacer.translatesAutoresizingMaskIntoConstraints = false
-            spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
-
-            var items: [NSView] = [icon, words, status, spacer]
-            if let sendNow = queued.sendNow {
-                items.append(MacLinkButton("Send Now", action: sendNow))
-            }
-            if let takeBack = queued.takeBack {
-                items.append(MacLinkButton("Take Back", action: takeBack))
-            }
-            let row = MacHStackView(spacing: 8, alignment: .centerY, arrangedSubviews: items)
-            stack.addArrangedSubview(row)
-        }
+        return button
     }
 
     override func applyAppearance() {

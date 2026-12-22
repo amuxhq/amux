@@ -607,6 +607,14 @@ object ChatWords {
             }
         }
 
+    /** Its words on one line, for a row that has only one. */
+    @JvmName("lineOfParts")
+    fun line(parts: List<ProsePart>): String = onOneLine(text(parts))
+
+    fun line(segments: List<Segment>): String = onOneLine(text(segments))
+
+    private fun onOneLine(words: String): String = words.trim().replace(Regex("\\s+"), " ")
+
     fun text(segments: List<Segment>): String =
         segments.joinToString("") { segment ->
             when (segment) {
@@ -1403,12 +1411,6 @@ object ChatWords {
     /** A command as TalkBack speaks it: its name, then where it comes from. */
     fun command(command: CommandView): String =
         if (command.source.isEmpty()) command.name else "${command.name}, from ${command.source}"
-
-    /** The plus menu's permissions row: the current permission after the name. */
-    fun permissionsItem(settings: SettingsView): String {
-        val current = settings.permissions.firstOrNull { it.current } ?: return "Permissions"
-        return "Permissions · ${permission(current)}"
-    }
 
     /**
      * The answer to a new agent's start was lost: what its chat says above

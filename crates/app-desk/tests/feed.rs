@@ -1,12 +1,13 @@
 //! Reading what an agent said and did.
 
 use app_core::feed::{FeedAct, NotRead, Spot};
+use app_core::fleet::FleetAct;
 use app_core::kit::{Effect, Kind, Offer, Older};
-use app_core::{Act, AwayReason, ChatProblem, ComposerWait, Gone, RowKind, TurnLine};
+use app_core::{Act, AwayReason, ChatProblem, ComposerWait, Gone, RowKind, RowState, TurnLine};
 use app_desk::{DeskCore, DeskIntent};
 use app_world::Step;
 use ui_format::{AttachmentView, ProsePart};
-use wire::BlobRef;
+use wire::{BlobRef, ByteKey};
 
 use crate::support::{
     Desk, at_a_long_chat, at_the_desk, far_away, far_away_after_a_long_chat, text, tool,
@@ -622,6 +623,22 @@ fn a_chat_of_an_agent_that_exited_stays_up_and_says_how_it_ended() {
         "{problem:?}"
     );
     assert!(matches!(desk.composer().restart, Offer::Ready(_)));
+}
+
+#[test]
+fn a_chat_whose_agent_was_settled_does_not_say_so() {
+    let mut desk = at_the_desk();
+    desk.say("hello");
+    desk.agent_says("hi");
+    let profile = ByteKey(desk.chat.profile.clone());
+    let settle = FleetAct::Settle(desk.agent.clone());
+    desk.app.press_stale(Act::Fleet(profile, settle));
+    desk.w.settle();
+    let chat = desk.chat.clone();
+    desk.open(&chat);
+    let card = desk.pane().agent.card.clone();
+    assert_eq!(card.map(|card| card.state), Some(RowState::Settled));
+    assert_eq!(desk.pane().feed.problem, None);
 }
 
 #[test]

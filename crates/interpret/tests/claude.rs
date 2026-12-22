@@ -3411,6 +3411,43 @@ fn mode_taken(id: Value) -> Event {
         "response": {"subtype": "success", "request_id": id}}))
 }
 
+/// Claude names its permission mode only once a first message arrives, so an
+/// agent started without one says the permission it was started on from the
+/// start, and what Claude reports later stands over it.
+#[test]
+fn an_agent_with_no_message_yet_says_the_permission_it_started_on() {
+    let spec = |permission: Option<&str>| wire::AgentSpec {
+        agent_id: b"agent".to_vec(),
+        incarnation: 1,
+        config: Some(wire::EffectiveConfig {
+            settings: Some(wire::AgentSettings {
+                permission: permission.map(str::to_owned),
+                ..Default::default()
+            }),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let mut answer = initialized(&["compact"]);
+    answer["response"]["response"]["current_permission_mode"] = json!("acceptEdits");
+
+    let (mut state, _) = Claude::initial(&spec(Some("auto")));
+    let ready = Claude::step(&mut state, stream(answer.clone()));
+    assert_eq!(said_settings(&ready), some("auto", "default"));
+    let init = Claude::step(
+        &mut state,
+        stream(
+            json!({"type": "system", "subtype": "init", "uuid": "i", "session_id": "s", "model": "claude-root", "permissionMode": "default"}),
+        ),
+    );
+    assert_eq!(said_settings(&init), some("default", "default"));
+
+    // Started on none, it is on the one Claude's own settings chose.
+    let (mut state, _) = Claude::initial(&spec(None));
+    let ready = Claude::step(&mut state, stream(answer));
+    assert_eq!(said_settings(&ready), some("acceptEdits", "default"));
+}
+
 /// Claude holds plan and its permission in one setting. Claude
 /// started planning reports the permission it was started with; approving
 /// the plan goes back to it, or to the switch the ask offered, which is

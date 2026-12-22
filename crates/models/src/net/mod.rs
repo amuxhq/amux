@@ -26,6 +26,7 @@ pub use agent_core::Spawn;
 pub use cores::{Alive, AsValues, Cores, Ground};
 use daemon_core::payload::ClientRequest;
 use daemon_core::{AgentId, Create, HostId};
+pub(crate) use env::workspace_done;
 pub use env::{
     ClientCall, Dbg, Failure, Journal, Lane, Net, Process, START_MS, address_of, journal_end,
     peer_message, wire_error,

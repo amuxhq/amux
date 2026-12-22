@@ -1033,7 +1033,8 @@ impl Machine for SocketModel {
                 let lost = parse(&datagram.bytes).ok().and_then(|kind| match kind {
                     PacketKind::Quic(packet) => read_quic(packet),
                     PacketKind::Forwarded { payload, .. }
-                    | PacketKind::Delivered { payload, .. } => read_quic(payload),
+                    | PacketKind::Delivered { payload, .. }
+                    | PacketKind::Sent { payload, .. } => read_quic(payload),
                     _ => None,
                 });
                 if let Some((id, _)) = lost

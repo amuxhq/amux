@@ -326,6 +326,7 @@ CRATES = {
             "//crates/net-harness:net-harness",
             "//crates/patience:patience",
             "//crates/provider-fakes:provider-fakes",
+            "//crates/store:store",
             "//crates/ui-state:ui-state",
             "//third-party/rust:futures-util",
             "//third-party/rust:tempfile",

@@ -30,6 +30,7 @@ futures-util = { workspace = true }
 ui-state = { workspace = true }
 patience = { workspace = true }
 provider-fakes = { workspace = true }
+store = { workspace = true }
 tempfile = { workspace = true }
 net-harness = { workspace = true }
 tracing = { workspace = true }

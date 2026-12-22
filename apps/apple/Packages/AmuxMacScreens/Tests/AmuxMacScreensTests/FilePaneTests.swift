@@ -57,6 +57,19 @@ final class FilePaneTests: XCTestCase {
         }
     }
 
+    /// A scroll bar that takes room comes and goes as a file about as tall
+    /// as its page is laid out, and each time the words wrap anew: laying
+    /// them out has to end all the same.
+    func testAFileAboutAsTallAsItsPageOpensWithAScrollBarThatTakesRoom() {
+        let long = "    let name = something_long_enough_to_wrap(at, the, width, of, this, pane, and, again);\n"
+        for count in 1...40 {
+            for line in [long, "short\n"] {
+                let view = shown(lines(String(repeating: line, count: count)), scrollers: .legacy)
+                XCTAssertEqual(view.contentView.bounds.minY, 0, "\(count) lines")
+            }
+        }
+    }
+
     func testReadingTheFileAgainKeepsTheReadersPlace() throws {
         let view = shown(lines(text(2000), top: 900))
         view.show(lines(text(2000) + "one more\n", top: 900))

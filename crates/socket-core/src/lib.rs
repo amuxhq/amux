@@ -190,9 +190,8 @@ pub struct ConnectionKey {
 }
 
 impl ConnectionKey {
-    /// A connection known by `id`, up to QUIC's twenty bytes: what a model
-    /// whose packets are not QUIC's names its connections by.
-    pub fn new(id: &[u8]) -> Option<Self> {
+    /// A connection known by `id`, up to QUIC's twenty bytes.
+    fn new(id: &[u8]) -> Option<Self> {
         let mut key = Self {
             len: u8::try_from(id.len()).ok()?,
             id: [0; 20],
@@ -202,8 +201,18 @@ impl ConnectionKey {
     }
 }
 
-/// The connection a QUIC packet opens or answers, if it is an Initial.
-pub fn initial_of(packet: &[u8]) -> Option<ConnectionKey> {
+/// The two ends of the connection an Initial opens or answers, each by the
+/// connection id it chose.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Initial {
+    pub from: ConnectionKey,
+    /// The id a side answering was given; one a dial's first Initial makes
+    /// up, since it has heard from no one yet.
+    pub to: Option<ConnectionKey>,
+}
+
+/// Whose connection a QUIC packet opens or answers, if it is an Initial.
+pub fn initial_of(packet: &[u8]) -> Option<Initial> {
     // A long header with the fixed bit set and the Initial type (QUIC v1),
     // the version, then each connection id behind its length.
     if packet.first()? & 0xf0 != 0xc0 {
@@ -212,7 +221,10 @@ pub fn initial_of(packet: &[u8]) -> Option<ConnectionKey> {
     let dcid_len = usize::from(*packet.get(5)?);
     let at = 6 + dcid_len;
     let len = usize::from(*packet.get(at)?);
-    ConnectionKey::new(packet.get(at + 1..at + 1 + len)?)
+    Some(Initial {
+        from: ConnectionKey::new(packet.get(at + 1..at + 1 + len)?)?,
+        to: ConnectionKey::new(&packet[6..at]),
+    })
 }
 
 /// Whether a QUIC packet has a long header: one of a handshake's, or the
@@ -225,7 +237,7 @@ fn long_header(packet: &[u8]) -> bool {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Header {
     /// The connection it opens or answers, if it is an Initial.
-    pub initial: Option<ConnectionKey>,
+    pub initial: Option<Initial>,
     /// A long header: one of a handshake's, or a resumed one's early data.
     pub long: bool,
 }
@@ -421,6 +433,9 @@ struct PeerState {
     released: bool,
     /// The connections of the host's whose Initials arrived, newest last.
     connections: VecDeque<ConnectionKey>,
+    /// This host's ends of its connections with the host, newest last: an
+    /// Initial addressed to one answers it.
+    ours: VecDeque<ConnectionKey>,
     /// Every path the newest connection's Initials arrived on: its
     /// handshake is answered on each, as well as on the route. The host
     /// sent on all of them at once and cannot know which reaches it; a
@@ -1220,6 +1235,14 @@ impl<K: Forwarding> Peers<K> {
         if let Some(flight) = &mut held.flight {
             flight.keep(contents);
         }
+        if let Some(Initial { from, .. }) = initial_of(contents)
+            && !held.ours.contains(&from)
+        {
+            if held.ours.len() >= KEPT_CONNECTIONS {
+                held.ours.pop_front();
+            }
+            held.ours.push_back(from);
+        }
         match &held.route {
             Route::Unset => Transmit::Nowhere,
             Route::Carrying(path) => {
@@ -1477,7 +1500,7 @@ impl<K: Forwarding> Peers<K> {
         host: HostKey,
         path: Path,
         stand_in: SocketAddr,
-        initial: Option<ConnectionKey>,
+        initial: Option<Initial>,
         now_ms: u64,
     ) -> Heard<K> {
         let peer = Peer::Host(host);
@@ -1510,7 +1533,10 @@ impl<K: Forwarding> Peers<K> {
     /// Later Initials of a connection already seen (the copies a first
     /// flight sends on every path, retransmissions, the rest of a first
     /// message too long for one packet) move nothing: a copy arriving late
-    /// on a slower path is not where the host is.
+    /// on a slower path is not where the host is. Nor does an Initial
+    /// answering this host's own dial: the host's last run, refusing the
+    /// dial at an address it has since left, would take the route back
+    /// there from where the host has just dialled in.
     ///
     /// Answers None for an Initial that began nothing, and the event to
     /// report for one that did, if any.
@@ -1518,11 +1544,11 @@ impl<K: Forwarding> Peers<K> {
         &mut self,
         host: HostKey,
         path: Path,
-        initial: ConnectionKey,
+        Initial { from, to }: Initial,
     ) -> Option<Option<PathEvent<K>>> {
         let reporting = self.reporting;
         let held = self.peers.get_mut(&Peer::Host(host))?;
-        if held.connections.contains(&initial) {
+        if held.connections.contains(&from) {
             if !held
                 .answer_on
                 .iter()
@@ -1532,10 +1558,13 @@ impl<K: Forwarding> Peers<K> {
             }
             return None;
         }
+        if to.is_some_and(|to| held.ours.contains(&to)) {
+            return None;
+        }
         if held.connections.len() >= KEPT_CONNECTIONS {
             held.connections.pop_front();
         }
-        held.connections.push_back(initial);
+        held.connections.push_back(from);
         held.answer_on = vec![path];
         match held.route {
             Route::Unset => {
@@ -1647,6 +1676,7 @@ impl<K: Forwarding> Peers<K> {
                     flight: None,
                     released: false,
                     connections: VecDeque::new(),
+                    ours: VecDeque::new(),
                     answer_on: Vec::new(),
                 },
             );

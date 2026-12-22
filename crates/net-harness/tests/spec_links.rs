@@ -1119,6 +1119,26 @@ async fn linked_through_a_slow_network() -> Net {
     linked_through_a_slow_network_as(undiscovered("desk"), undiscovered("laptop")).await
 }
 
+/// [`linked_through_a_slow_network`], with the laptop's id below the desk's:
+/// where the two dial each other at once, the laptop's link stays. A desk
+/// redialling the laptop as it launches can always cross the launch's first
+/// flight, a laptop on a new port too: the desk's dial follows it to where
+/// it is heard from.
+async fn linked_where_the_laptops_dial_wins() -> Net {
+    let (a, b) = (uuid::Uuid::new_v4(), uuid::Uuid::new_v4());
+    linked_through_a_slow_network_as(
+        HostDecl {
+            host_id: Some(a.max(b)),
+            ..undiscovered("desk")
+        },
+        HostDecl {
+            host_id: Some(a.min(b)),
+            ..undiscovered("laptop")
+        },
+    )
+    .await
+}
+
 /// [`linked_through_a_slow_network`], with the desk and the laptop declared
 /// as given.
 async fn linked_through_a_slow_network_as(desk: HostDecl, laptop: HostDecl) -> Net {
@@ -1312,13 +1332,14 @@ async fn resume_accepted_catches_up_within_one_round_trip() {
 /// their fleet keeps the app open.
 #[tokio::test(flavor = "multi_thread")]
 async fn resume_every_relaunch_with_the_ticket_the_last_one_kept() {
-    let mut net = linked_through_a_slow_network().await;
+    let mut net = linked_where_the_laptops_dial_wins().await;
     let round_trip = 2 * ONE_WAY.as_millis();
     for relaunch in 1..=2 {
         until_the_laptop_keeps_a_ticket_and_a_token_from_the_desk(&net).await;
         net.stop_daemon("laptop").await.unwrap();
         // The laptop comes back on another port, so the desk, redialling it,
-        // cannot cross the laptop's first flight with a link of its own.
+        // reaches it no sooner than the laptop's first flight reaches the
+        // desk.
         let laptop = net.host("laptop").unwrap().clone();
         std::fs::remove_file(
             node::profile_dir(&laptop.data_dir, laptop.profile).join(node::LAN_PORT_FILE),
@@ -1659,7 +1680,7 @@ fn tickets_beneath(dir: &std::path::Path) -> usize {
 /// completes. The session is reached as on any launch.
 #[tokio::test(flavor = "multi_thread")]
 async fn resume_rejected_resends_the_early_calls_after_the_handshake() {
-    let mut net = linked_through_a_slow_network().await;
+    let mut net = linked_where_the_laptops_dial_wins().await;
     net.stop_daemon("laptop").await.unwrap();
     net.stop_daemon("desk").await.unwrap();
     let desk = net.host("desk").unwrap().clone();
@@ -1669,8 +1690,8 @@ async fn resume_rejected_resends_the_early_calls_after_the_handshake() {
     .unwrap();
     net.restart_daemon("desk").await.unwrap();
     // The laptop comes back on another port, so the desk, redialling it
-    // since its own launch, cannot bring a link up before the laptop's
-    // first flight does.
+    // since its own launch, reaches it no sooner than the laptop's first
+    // flight reaches the desk.
     let laptop = net.host("laptop").unwrap().clone();
     std::fs::remove_file(
         node::profile_dir(&laptop.data_dir, laptop.profile).join(node::LAN_PORT_FILE),
@@ -1679,10 +1700,14 @@ async fn resume_rejected_resends_the_early_calls_after_the_handshake() {
     let mark = net.link_log("laptop").unwrap().len();
     net.restart_daemon("laptop").await.unwrap();
 
-    let up = logged(&net, "laptop", "desk", LinkTransition::Up, mark).await;
-    assert!(!up.resumed, "the desk holds no ticket to resume: {up:?}");
-    assert_eq!(up.early_data, node::link_log::EarlyData::Rejected);
+    // The link the first flight brought up, whichever link was up first: one
+    // the desk dialled may be, for the moment before the laptop's takes its
+    // place.
     let caught_up = logged(&net, "laptop", "desk", LinkTransition::CaughtUp, mark).await;
+    assert!(
+        !caught_up.resumed,
+        "the desk holds no ticket to resume: {caught_up:?}"
+    );
     assert_eq!(caught_up.early_data, node::link_log::EarlyData::Rejected);
     let ms = caught_up
         .first_packet_to_catch_up_ms
@@ -1698,14 +1723,13 @@ async fn resume_rejected_resends_the_early_calls_after_the_handshake() {
 /// issued: the laptop's next launch still resumes with 0-RTT accepted.
 #[tokio::test(flavor = "multi_thread")]
 async fn resume_after_host_restart_still_resumes() {
-    let mut net = linked_through_a_slow_network().await;
+    let mut net = linked_where_the_laptops_dial_wins().await;
     net.stop_daemon("laptop").await.unwrap();
     net.stop_daemon("desk").await.unwrap();
     net.restart_daemon("desk").await.unwrap();
     // The laptop comes back on another port, so the desk, redialling it
-    // since its own launch, cannot cross the laptop's first flight with a
-    // link of its own: one that won the crossing would leave the flight's
-    // early calls unanswered, and the launch would resume nothing.
+    // since its own launch, reaches it no sooner than the laptop's first
+    // flight reaches the desk.
     let laptop = net.host("laptop").unwrap().clone();
     std::fs::remove_file(
         node::profile_dir(&laptop.data_dir, laptop.profile).join(node::LAN_PORT_FILE),

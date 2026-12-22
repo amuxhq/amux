@@ -776,10 +776,8 @@ impl Daemon {
             return Err(MessageRefusal::Stale);
         }
         if row.lifecycle == Lifecycle::Exited as i32 {
-            return match message.wakes.judge(&row) {
-                Ok(()) => Ok(Some(Stage::Resuming)),
-                Err(refusal) => Err(MessageRefusal::Rejected(refused(refusal))),
-            };
+            self.may_wake(message, &row)?;
+            return Ok(Some(Stage::Resuming));
         }
         // Live with no process: any message resumes it, a child's report
         // included, since nobody stopped it.
@@ -787,6 +785,37 @@ impl Daemon {
             return Ok(Some(Stage::Resuming));
         }
         Ok(Some(self.offer(agent, message, out)))
+    }
+
+    /// Whether the message may resume `row`, exited. One the recipient's
+    /// parent sent before it ended may not: the recipient stopped with its
+    /// parent, and once resumed nothing would stop it again.
+    fn may_wake(&self, message: &Message, row: &store::AgentRow) -> Result<(), MessageRefusal> {
+        message
+            .wakes
+            .judge(row)
+            .map_err(|refusal| MessageRefusal::Rejected(refused(refusal)))?;
+        let from = match message
+            .envelope
+            .from
+            .as_ref()
+            .and_then(|from| from.value.as_ref())
+        {
+            Some(sender::Value::Agent(sender)) => sender.agent.as_ref(),
+            _ => None,
+        };
+        let Some(parent) = row.parent.as_ref().filter(|parent| {
+            from.is_some_and(|from| from.host_id == parent.host && from.agent_id == parent.agent)
+        }) else {
+            return Ok(());
+        };
+        let ended = self
+            .parent_ended(parent, row.parent_incarnation)
+            .map_err(|error| MessageRefusal::Store(error.to_string()))?;
+        match (ended, AgentId::from_slice(&parent.agent)) {
+            (Some(_), Some(parent)) => Err(MessageRefusal::Resume(Refusal::ParentEnded(parent))),
+            _ => Ok(()),
+        }
     }
 
     /// Whether a child's report for the recipient's `incarnation` is for
@@ -1020,8 +1049,7 @@ impl Daemon {
         if current.stage != Stage::Verdict || current.message.envelope.id != input_id {
             return;
         }
-        let wakes = current.message.wakes;
-        let envelope = current.message.envelope.clone();
+        let message = current.message.clone();
         match verdict.and_then(|verdict| verdict.of) {
             None => self.conclude(agent, Err(MessageRefusal::Lost), out),
             Some(send_input_response::Of::Accepted(_)) => self.await_acceptance(agent, out),
@@ -1035,24 +1063,20 @@ impl Daemon {
                 // A child's report resumes only a recipient that suspended,
                 // which its row says once its exit is read: it waits for
                 // that, and begins again against the row.
-                if wakes == Wakes::Never {
+                if message.wakes == Wakes::Never {
                     self.set_stage(agent, Stage::Connecting);
                     self.arm_after(TimerId::Lane(agent), self.settings.stop_deadline_ms, out);
                     return;
                 }
                 let judged = match self.store.agent(&self.own_key(agent)) {
-                    Ok(Some(row)) => wakes.judge(&row),
-                    _ => Err(Refused::Exited),
+                    Ok(Some(row)) => self.may_wake(&message, &row),
+                    _ => Err(MessageRefusal::Rejected(refused(Refused::Exited))),
                 };
                 if let Err(refusal) = judged {
-                    return self.conclude(
-                        agent,
-                        Err(MessageRefusal::Rejected(refused(refusal))),
-                        out,
-                    );
+                    return self.conclude(agent, Err(refusal), out);
                 }
                 self.set_stage(agent, Stage::Resuming);
-                self.resume_with(agent, &envelope, out);
+                self.resume_with(agent, &message.envelope, out);
             }
             Some(send_input_response::Of::Rejected(rejected)) => {
                 self.conclude(agent, Err(MessageRefusal::Rejected(rejected)), out)
@@ -1393,6 +1417,83 @@ mod tests {
                 "the row waits for the turn that takes the message"
             );
         }
+    }
+
+    /// A child's process ends without saying why, and its parent messages
+    /// it before that end is recorded; then the parent is killed. The child
+    /// follows it, and the message, begun again against the exited child,
+    /// starts nothing: no one would be left to stop it.
+    #[test]
+    fn a_parents_message_resumes_no_child_once_the_parent_has_ended() {
+        let dir = tempfile::tempdir().expect("a temporary directory");
+        let mut daemon = daemon(&dir);
+        let parent = AgentRow::new(daemon.own_key(PARENT), 1, "/src");
+        daemon.store.put_agent(&parent).unwrap();
+        let mut child = AgentRow::new(daemon.own_key(CHILD), 1, "/src");
+        child.parent = Some(daemon.own_key(PARENT));
+        child.owes_report = false;
+        daemon.store.put_agent(&child).unwrap();
+        for agent in [PARENT, CHILD] {
+            step(&mut daemon, Input::Adopted { agent });
+            step(&mut daemon, Input::AgentHello { agent });
+        }
+        step(&mut daemon, Input::Swept);
+        let exited = |agent| Input::ControlClosed {
+            agent,
+            ended: crate::Ended::Exited,
+        };
+        step(&mut daemon, exited(CHILD));
+        let agent = |id: AgentId| AgentRef {
+            host_id: OWN.to_vec(),
+            agent_id: id.0.to_vec(),
+        };
+        let envelope = Envelope {
+            id: b"carry on".to_vec(),
+            to: Some(agent(CHILD)),
+            from: Some(Sender {
+                value: Some(sender::Value::Agent(AgentSender {
+                    agent: Some(agent(PARENT)),
+                    name: String::new(),
+                })),
+            }),
+            ..Envelope::default()
+        };
+        let call = CallId(1);
+        step(
+            &mut daemon,
+            Input::ClientCall {
+                call,
+                request: ClientRequest::SendMessage {
+                    envelope: Box::new(envelope),
+                },
+            },
+        );
+        step(
+            &mut daemon,
+            Input::ClientCall {
+                call: CallId(2),
+                request: ClientRequest::KillAgent { agent: PARENT },
+            },
+        );
+        step(&mut daemon, exited(PARENT));
+        let out = step(
+            &mut daemon,
+            Input::Timer {
+                id: TimerId::Grace(CHILD),
+            },
+        );
+        assert!(!resumed(&out, CHILD), "{out:?}");
+        assert!(
+            out.contains(&Output::EndCall {
+                call,
+                status: Status::Failed(CallError::Message(MessageRefusal::Resume(
+                    Refusal::ParentEnded(PARENT)
+                ))),
+            }),
+            "{out:?}"
+        );
+        let row = daemon.store.agent(&daemon.own_key(CHILD)).unwrap().unwrap();
+        assert_eq!(row.lifecycle, wire::Lifecycle::Exited as i32);
     }
 
     #[test]

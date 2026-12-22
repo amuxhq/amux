@@ -62,9 +62,10 @@ const PUNCH: SocketAddr = addr([203, 0, 113, 20]);
 const STALE: SocketAddr = addr([10, 9, 9, 20]);
 
 /// How many times time may pass after the world stops changing: enough for
-/// a lost probe to time out, its path to be probed again after the
-/// interval, and the hold-down to pass.
-const REST_TICKS: u8 = 8;
+/// the carrying path to come due, miss the two probes in a row that fail it
+/// and lose the link to another, while every other path's own probes and
+/// timeouts take their turns between.
+const REST_TICKS: u8 = 10;
 /// How many times time may pass while the local address is silent: enough
 /// for [`LONG_OUTAGE_PROBES`] probes on it to time out with the relay's
 /// probes between them.

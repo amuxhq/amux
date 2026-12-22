@@ -69,7 +69,7 @@ impl Daemon {
     /// kept from before may be stale; and a missing row means deleted only
     /// for this host's own agents, since another host's row may simply not
     /// have arrived yet.
-    pub(super) fn parent_ended(
+    pub(crate) fn parent_ended(
         &self,
         parent: &AgentKey,
         calling: u32,

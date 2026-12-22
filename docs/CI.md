@@ -50,7 +50,7 @@ See [Release](RELEASE.md#nightly-builds) for manifest signing and distribution.
 | `Windows (build)` (`windows-build`) | `nova` self-hosted runner | `just check-windows`, refresh `platform` target AC mtimes after `buck2 kill`, push the `platform` closure one-way to Hetzner S3 via `forge push-s3 --since`, and upload cross-compiled `forge.exe` |
 | `Windows` (`windows-test`) | `windows-latest` + Hetzner S3 | Download `forge.exe`, start `forge.py ci-windows`, and run `FORGE_ENDPOINT=grpc://127.0.0.1:$port just test-windows --include platform` with zero local compiles and zero Tailscale |
 
-Stable releases check coverage via `scripts/ci_green.py covered REV JOB...`: `just amux release` requires passing `linux` (`ci.yml`), `mac` (`verify.yml`), and `windows` (`verify.yml`); `just ios release` requires passing `iphone` (`verify.yml`). Targeted reruns of individual lanes (`gh workflow run verify.yml --ref main -f jobs=windows`) combine on the same commit SHA.
+Stable releases check coverage via `scripts/ci_green.py covered REV JOB...`: `just amux release` requires passing `linux` (`ci.yml`), `mac` (`verify.yml`), and `windows` (`verify.yml`); `just ios release` requires passing `iphone` (`verify.yml`). Targeted reruns of individual lanes (`gh workflow run verify.yml --ref main -f jobs=windows`) combine on the same commit SHA. Blacksmith bills every run: to try something on a clean Mac, add `-f mac_runner=xcode-27`, GitHub's own image, which is slower and free for this repository.
 
 ### The macOS jobs
 

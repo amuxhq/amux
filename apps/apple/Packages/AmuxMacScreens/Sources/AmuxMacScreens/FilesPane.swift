@@ -1596,11 +1596,18 @@ final class FileTextView: NSScrollView {
         words.pick = { [weak self] line, extending in self?.pick(line, extending) }
         drawsBackground = false
         hasVerticalScroller = true
-        autohidesScrollers = true
+        autohidesScrollers = scrollerStyle == .overlay
         documentView = words
         contentView.postsBoundsChangedNotifications = true
         NotificationCenter.default.addObserver(
             self, selector: #selector(scrolled), name: NSView.boundsDidChangeNotification, object: contentView)
+    }
+
+    /// A scroll bar that takes room stays. The words are only as tall as what
+    /// is laid out of them, and a bar that came and went with their height
+    /// would change their width, lay them out anew and never settle.
+    override var scrollerStyle: NSScroller.Style {
+        didSet { autohidesScrollers = scrollerStyle == .overlay }
     }
 
     @available(*, unavailable)

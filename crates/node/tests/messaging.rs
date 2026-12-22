@@ -555,8 +555,9 @@ async fn start_resuming(install: &Install) -> (Daemon, Arc<ProfileRuntime>) {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_child_answering_exiting_to_its_parents_message_is_resumed_with_it() {
     let install = Install::new();
-    let parent = SyntheticAgent::new(&install, "parent", SEGMENTS);
+    let mut parent = SyntheticAgent::new(&install, "parent", SEGMENTS);
     parent.register(&install);
+    parent.go_live();
     let mut child = SyntheticAgent::new(&install, "child", SEGMENTS);
     child.parent = Some(parent.key(&install));
     child.register(&install);

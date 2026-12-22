@@ -50,6 +50,10 @@ PREPARED = "AMUX_SIMULATOR_UDID"
 FALLBACK_DEVICE = "amux-iphone-1"
 RUNTIME = "com.apple.CoreSimulator.SimRuntime.iOS-27-2"
 TIMEOUT = 1500
+# A Mac suite takes seconds. The worker ends an action after ten minutes and
+# keeps nothing it printed, so a suite that hangs is ended well before that,
+# while it can still say which test it was in and where.
+MAC_TIMEOUT = 300
 # What xcodebuild says when it gave up waiting for CoreSimulator to list the
 # destination, and how many times it is asked in all.
 NOT_FOUND = "Unable to find a device matching the provided destination"
@@ -155,7 +159,17 @@ def failures(result: Path) -> list[str]:
     return lines
 
 
+def stacks() -> str:
+    """Where every Mac test process is now: what a hung test waits on."""
+    found = subprocess.run(["pgrep", "-x", "xctest"], capture_output=True, text=True)
+    return "\n".join(
+        subprocess.run(["sample", pid, "2", "-mayDie"], capture_output=True, text=True, timeout=60).stdout
+        for pid in found.stdout.split())
+
+
 def run_tests(arguments, destination: str) -> int:
+    mac = arguments.sdk == "macosx"
+    hung = ""
     scratch = Path(tempfile.mkdtemp(prefix="amux-xctest-", dir="/tmp"))
     try:
         plan = xctestrun(arguments, scratch)
@@ -167,12 +181,15 @@ def run_tests(arguments, destination: str) -> int:
             command = ["xcodebuild", "test-without-building", "-xctestrun", str(plan),
                        "-destination", destination, "-resultBundlePath", str(result)]
             with log.open("w") as sink:
+                running = subprocess.Popen(command, stdout=sink, stderr=subprocess.STDOUT,
+                                           stdin=subprocess.DEVNULL, env=environment)
                 try:
-                    status = subprocess.run(command, stdout=sink, stderr=subprocess.STDOUT,
-                                            stdin=subprocess.DEVNULL, env=environment,
-                                            timeout=TIMEOUT).returncode
+                    status = running.wait(timeout=MAC_TIMEOUT if mac else TIMEOUT)
                 except subprocess.TimeoutExpired:
                     status = None
+                    hung = stacks() if mac else ""
+                    running.kill()
+                    running.wait()
             counts = summary(result)
             total = counts.get("totalTestCount", 0)
             if (status not in (0, None) and total == 0 and attempt < ATTEMPTS
@@ -195,6 +212,9 @@ def run_tests(arguments, destination: str) -> int:
             print("no test ran")
         print("--- xcodebuild's log, last 80 lines ---")
         print("\n".join(log.read_text(errors="replace").splitlines()[-80:]))
+        if hung:
+            print("--- where the test process was ---")
+            print("\n".join(hung.splitlines()[:400]))
         return 1
     finally:
         shutil.rmtree(scratch, ignore_errors=True)

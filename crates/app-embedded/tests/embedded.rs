@@ -717,18 +717,8 @@ async fn a_phone_links_to_its_desk_again_once_its_browser_finds_the_desk_back() 
     net.shutdown().await.unwrap();
 }
 
-/// The phone's node runs no experiment and cannot switch one on, yet it
-/// keeps the workspace a desk running the workspaces experiment puts on
-/// its rows: the phone's fleet holds it, and deleting the agent warns that
-/// its worktree goes.
-// quarantine:
-//   since: 2026-12-19
-//   main: 591d568e67
-//   platforms: linux, macos
-//   rate: failed on round 1/20 under --load (and 2/2 on Linux)
-//   repro: just flaky --load --ignored //crates/app-embedded:integration embedded::a_phone_asks_a_desk_what_deleting_a_workspace_agent_would_take 20
-//   symptom: preview_delete returned None instead of DeleteWarning::Goes
-#[ignore = "quarantine: preview_delete returned None instead of DeleteWarning::Goes"]
+/// The phone asks the desk what a delete takes, and is told that an agent
+/// the desk made a worktree for takes the worktree with it.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_phone_asks_a_desk_what_deleting_a_workspace_agent_would_take() {
     let net = Net::start_with(
@@ -778,9 +768,30 @@ async fn a_phone_asks_a_desk_what_deleting_a_workspace_agent_would_take() {
     let agent = ui_state::agent_key(&created);
     let worktree = std::path::PathBuf::from(&created.folder);
     app.eventually("the desk's workspace on the phone's row", |app| {
-        app.agent_row(&agent).is_some() && worktree.exists()
+        app.agent_row(&agent).is_some()
     })
     .await;
+    // The desk answers the create before it makes the worktree, and the
+    // worktree counts as the desk's own only once it is made and marked.
+    let runtime = net.runtime("desk").unwrap();
+    let key = store::AgentKey::new(created.host_id.clone(), created.agent_id.clone());
+    until("the worktree made", || {
+        let (runtime, key) = (runtime.clone(), key.clone());
+        async move {
+            match runtime
+                .read_store(move |store| store.is_creating(&key).unwrap())
+                .await
+            {
+                Ok(false) => Ok(()),
+                Ok(true) => Err("still creating".to_owned()),
+                Err(error) => Err(error.to_string()),
+            }
+        }
+    })
+    .await
+    .unwrap();
+    drop(runtime);
+    assert!(worktree.exists());
     let warning = app.delete_warning(&agent).await;
     assert!(
         matches!(warning, Some(ui_state::DeleteWarning::Goes(_))),

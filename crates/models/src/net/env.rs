@@ -2533,64 +2533,7 @@ impl<C: Cores> Transition<'_, C> {
                     ..spec.clone()
                 })
             })),
-            Job::Workspace(job) => {
-                use daemon_core::workspaces::{
-                    Key, Kind, PlanRefusal, Removal, Resolved, WorkspaceDone, WorkspaceJob,
-                };
-                match job {
-                    WorkspaceJob::Owned => JobResult::Workspace(WorkspaceDone::Owned(Vec::new())),
-                    WorkspaceJob::Resolve { folder } => {
-                        JobResult::Workspace(WorkspaceDone::Resolved {
-                            resolved: Resolved {
-                                workspace: Key {
-                                    kind: Kind::Folder,
-                                    id: folder.clone(),
-                                },
-                                made_here: false,
-                            },
-                            folder,
-                        })
-                    }
-                    WorkspaceJob::Plan { .. } => JobResult::Workspace(WorkspaceDone::Planned(Err(
-                        PlanRefusal::Refused(wire::Error {
-                            code: wire::ErrorCode::FailedPrecondition as i32,
-                            message: "no repository here".to_owned(),
-                            details: Vec::new(),
-                        }),
-                    ))),
-                    WorkspaceJob::TakeClaim { workspace } => {
-                        JobResult::Workspace(WorkspaceDone::Claimed {
-                            workspace,
-                            result: Ok(()),
-                        })
-                    }
-                    WorkspaceJob::ReleaseClaim { .. } => return None,
-                    WorkspaceJob::Make { workspace, .. } => {
-                        JobResult::Workspace(WorkspaceDone::Made {
-                            workspace,
-                            result: Ok(()),
-                        })
-                    }
-                    WorkspaceJob::Start { workspace } => {
-                        JobResult::Workspace(WorkspaceDone::Started {
-                            workspace,
-                            result: Ok(()),
-                        })
-                    }
-                    WorkspaceJob::StopWhenUnheld { workspace } => {
-                        JobResult::Workspace(WorkspaceDone::Stopped {
-                            workspace,
-                            result: Ok(()),
-                        })
-                    }
-                    WorkspaceJob::Delete { workspace, .. } => {
-                        JobResult::Workspace(WorkspaceDone::Deleted {
-                            workspace,
-                            removal: Removal::Removed,
-                        })
-                    }
-                }
-            }
+            Job::Workspace(job) => return workspace_done(job),
             Job::Review(daemon_core::reviews::Job::Moved {
                 agent, snapshot, ..
             }) => JobResult::Review(daemon_core::reviews::Done::Moved {
@@ -3218,6 +3161,58 @@ fn agent_input(input: &agent_core::Input) -> &'static str {
         In::WriteFailed { .. } => "WriteFailed",
         In::JobDone { .. } => "JobDone",
     }
+}
+
+/// What a world with no repositories answers a workspace job with: every
+/// folder is a workspace of its own that nobody made, and what is asked of
+/// one is done. None for a job the driver never answers.
+pub(crate) fn workspace_done(job: daemon_core::workspaces::WorkspaceJob) -> Option<JobResult> {
+    use daemon_core::workspaces::{
+        Key, Kind, PlanRefusal, Removal, Resolved, WorkspaceDone, WorkspaceJob,
+    };
+    Some(match job {
+        WorkspaceJob::Owned => JobResult::Workspace(WorkspaceDone::Owned(Vec::new())),
+        WorkspaceJob::Resolve { folder } => JobResult::Workspace(WorkspaceDone::Resolved {
+            resolved: Resolved {
+                workspace: Key {
+                    kind: Kind::Folder,
+                    id: folder.clone(),
+                },
+                made_here: false,
+            },
+            folder,
+        }),
+        WorkspaceJob::Plan { .. } => JobResult::Workspace(WorkspaceDone::Planned(Err(
+            PlanRefusal::Refused(wire::Error {
+                code: wire::ErrorCode::FailedPrecondition as i32,
+                message: "no repository here".to_owned(),
+                details: Vec::new(),
+            }),
+        ))),
+        WorkspaceJob::TakeClaim { workspace } => JobResult::Workspace(WorkspaceDone::Claimed {
+            workspace,
+            result: Ok(()),
+        }),
+        WorkspaceJob::ReleaseClaim { .. } => return None,
+        WorkspaceJob::Make { workspace, .. } => JobResult::Workspace(WorkspaceDone::Made {
+            workspace,
+            result: Ok(()),
+        }),
+        WorkspaceJob::Start { workspace } => JobResult::Workspace(WorkspaceDone::Started {
+            workspace,
+            result: Ok(()),
+        }),
+        WorkspaceJob::StopWhenUnheld { workspace } => {
+            JobResult::Workspace(WorkspaceDone::Stopped {
+                workspace,
+                result: Ok(()),
+            })
+        }
+        WorkspaceJob::Delete { workspace, .. } => JobResult::Workspace(WorkspaceDone::Deleted {
+            workspace,
+            removal: Removal::Removed,
+        }),
+    })
 }
 
 fn job_kind(job: &Job) -> &'static str {

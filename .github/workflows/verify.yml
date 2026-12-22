@@ -17,6 +17,10 @@ on:
         description: "Lanes to run: all, or comma-separated subset of mac, iphone, windows"
         type: string
         default: all
+      mac_runner:
+        description: "Runner for the mac and iphone lanes instead of Blacksmith's, such as GitHub's own xcode-27"
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -77,7 +81,7 @@ jobs:
     name: macOS
     needs: plan
     if: needs.plan.outputs.mac == 'true'
-    runs-on: ${{ format('{0}{1}', vars.MACOS_RUNNER || 'blacksmith-6vcpu-macos-27', inputs.scheduled == true && startsWith(vars.MACOS_RUNNER || 'blacksmith-6vcpu-macos-27', 'blacksmith-') && ';scheduling=flex' || '') }}
+    runs-on: ${{ format('{0}{1}', inputs.mac_runner || vars.MACOS_RUNNER || 'blacksmith-6vcpu-macos-27', inputs.scheduled == true && startsWith(inputs.mac_runner || vars.MACOS_RUNNER || 'blacksmith-6vcpu-macos-27', 'blacksmith-') && ';scheduling=flex' || '') }}
     timeout-minutes: 90
     env:
       AMUX_TEST_THREADS: "1"
@@ -162,7 +166,7 @@ jobs:
     name: iPhone
     needs: plan
     if: needs.plan.outputs.iphone == 'true'
-    runs-on: ${{ format('{0}{1}', vars.MACOS_RUNNER || 'blacksmith-6vcpu-macos-27', inputs.scheduled == true && startsWith(vars.MACOS_RUNNER || 'blacksmith-6vcpu-macos-27', 'blacksmith-') && ';scheduling=flex' || '') }}
+    runs-on: ${{ format('{0}{1}', inputs.mac_runner || vars.MACOS_RUNNER || 'blacksmith-6vcpu-macos-27', inputs.scheduled == true && startsWith(inputs.mac_runner || vars.MACOS_RUNNER || 'blacksmith-6vcpu-macos-27', 'blacksmith-') && ';scheduling=flex' || '') }}
     timeout-minutes: 100
     env:
       FORGE_S3_ENDPOINT: ${{ vars.S3_CACHE_ENDPOINT }}

@@ -2159,7 +2159,42 @@ mod tests {
 
     /// A QUIC v1 Initial from the side whose connection id is `scid`.
     fn initial(scid: u8) -> Vec<u8> {
-        vec![0xc3, 0, 0, 0, 1, 1, 0xaa, 1, scid, 0]
+        initial_to(0xaa, scid)
+    }
+
+    /// The same, addressed to the side whose connection id is `dcid`.
+    fn initial_to(dcid: u8, scid: u8) -> Vec<u8> {
+        vec![0xc3, 0, 0, 0, 1, 1, dcid, 1, scid, 0]
+    }
+
+    /// A laptop started again on another port dials in while this host is
+    /// still dialling it where its last run was. That run, on its way out,
+    /// refuses the dial from there, which moves nothing: the laptop's
+    /// packets keep going where it dialled in from.
+    #[test]
+    fn socket_stays_with_a_host_dialling_in_when_its_last_run_refuses_a_dial() {
+        let (fake, socket, own) = fake_socket();
+        let laptop = HostId::new_v4();
+        let left: SocketAddr = "192.168.1.9:7000".parse().unwrap();
+        let now: SocketAddr = "192.168.1.9:7001".parse().unwrap();
+        let stand_in = socket.dial_on_all(laptop, vec![Path::Direct(left)], false);
+        let _dial = socket.hold_dial(stand_in);
+        socket.try_send(&transmit(stand_in, &initial(1))).unwrap();
+
+        fake.push(now, &encode_sent(laptop, &initial(2)));
+        receive(&socket);
+        assert_eq!(socket.carrying(laptop), Some(Path::Direct(now)));
+
+        fake.push(left, &encode_sent(laptop, &initial_to(1, 3)));
+        assert_eq!(
+            receive(&socket).map(|(at, _)| at),
+            Some(stand_in),
+            "the dial hears it was refused"
+        );
+        assert_eq!(socket.carrying(laptop), Some(Path::Direct(now)));
+        fake.take_sent();
+        socket.try_send(&transmit(stand_in, QUIC)).unwrap();
+        assert_eq!(fake.take_sent(), vec![(now, encode_sent(own, QUIC))]);
     }
 
     /// A phone opened again sends its first flight on the LAN and through

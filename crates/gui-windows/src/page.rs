@@ -557,6 +557,14 @@ impl Page {
         let Some(view) = self.view.borrow().clone() else {
             return;
         };
+        // SAFETY: asks a view of our own.
+        let at = text(|to| unsafe { view.web.Source(to) });
+        let stood = self.standing.borrow().address.clone();
+        let to = match to {
+            // A view made anew after the browser died has been nowhere.
+            Go::Again if at == "about:blank" && !stood.is_empty() => Go::To(stood),
+            to => to,
+        };
         // SAFETY: calls on a view of our own.
         let went = unsafe {
             match &to {

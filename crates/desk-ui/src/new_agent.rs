@@ -219,7 +219,7 @@ fn composer(
     pictures: &Pictures,
     mac: bool,
 ) -> El<Do> {
-    let here = pictures.among(page.chips.iter().filter_map(|it| pictured(&it.view)));
+    let here = pictures.all().among(page.chips.iter().filter_map(|it| pictured(&it.view)));
     let written = message_field(("new agent", &page.profile), to, &page.field)
         .placeholder(said::PROMPT)
         .on(Key::Enter, offer(&page.enter).ready().cloned());

@@ -447,7 +447,7 @@ fn code_rows(of: &Of<'_>, page: &ReviewPageView) -> El<Do> {
     .picks(move |pick| Some(act(&chosen, picks(&pick)?)))
     .keys(move |press| keys(press, &keyed, comment.as_ref()));
     if let Some(jump) = jump {
-        list = list.starts(jump.to);
+        list = list.starts(move |_| jump.to);
     }
     list.el().name("The changes")
 }

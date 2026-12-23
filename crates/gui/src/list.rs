@@ -157,7 +157,6 @@ pub(crate) struct How {
     steps: bool,
     about: f32,
     line: f32,
-    starts: Option<To>,
     go: Option<Go>,
     fades: Option<(f32, Shade)>,
 }
@@ -169,7 +168,6 @@ const PLAIN: How = How {
     steps: false,
     about: 60.0,
     line: 0.0,
-    starts: None,
     go: None,
     fades: None,
 };
@@ -179,6 +177,7 @@ type Describes<A, T> = dyn Fn(&[T], usize) -> Box<dyn AnyPart<A>>;
 
 type Keys<A> = dyn Fn(&KeyPress) -> Option<A>;
 type Tells<A, T> = dyn Fn(Reading<'_, T>) -> Vec<A>;
+type Starts<T> = dyn Fn(&[T]) -> To;
 type Picks<A, T> = dyn Fn(Pick<'_, T>) -> Option<A>;
 
 /// A list being described. [`List::el`] makes it an element.
@@ -192,6 +191,7 @@ pub struct List<A, T> {
     keys: Option<Box<Keys<A>>>,
     tells: Option<Box<Tells<A, T>>>,
     picks: Option<Box<Picks<A, T>>>,
+    starts: Option<Box<Starts<T>>>,
     how: How,
     from: &'static Location<'static>,
 }
@@ -265,6 +265,7 @@ where
         keys: None,
         tells: None,
         picks: None,
+        starts: None,
         how: PLAIN,
         from: Location::caller(),
     }
@@ -313,8 +314,9 @@ impl<A: 'static, T: PartialEq + 'static> List<A, T> {
     }
 
     /// Where it opens, if that is not its start, or its end where it follows.
-    pub fn starts(mut self, to: To) -> Self {
-        self.how.starts = Some(to);
+    /// Asked once, as it opens.
+    pub fn starts(mut self, to: impl Fn(&[T]) -> To + 'static) -> Self {
+        self.starts = Some(Box::new(to));
         self
     }
 
@@ -395,6 +397,7 @@ pub(crate) trait Listed<A> {
     fn is_head(&self, at: usize) -> bool;
     fn is_notice(&self, at: usize) -> bool;
     fn how(&self) -> &How;
+    fn starts(&self) -> Option<To>;
     fn takes_keys(&self) -> bool;
     fn key(&self, press: &KeyPress) -> Option<A>;
     fn tells(&self) -> bool;
@@ -448,6 +451,11 @@ impl<A: 'static, T: PartialEq + 'static> Listed<A> for List<A, T> {
 
     fn how(&self) -> &How {
         &self.how
+    }
+
+    fn starts(&self) -> Option<To> {
+        let starts = self.starts.as_ref()?;
+        Some(starts(self.rows.rows()))
     }
 
     fn takes_keys(&self) -> bool {
@@ -529,6 +537,9 @@ impl<A> Listed<A> for One {
     }
     fn how(&self) -> &How {
         &PLAIN
+    }
+    fn starts(&self) -> Option<To> {
+        None
     }
     fn takes_keys(&self) -> bool {
         false
@@ -1856,7 +1867,7 @@ impl<A: 'static> Roll<A> {
         let how = self.list.how().clone();
         if !self.opened {
             self.opened = true;
-            match how.starts {
+            match self.list.starts() {
                 Some(To::Row { row, at, .. }) => {
                     if let Some(at_row) = self.find(row) {
                         self.following = false;

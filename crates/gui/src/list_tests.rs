@@ -488,7 +488,7 @@ fn the_newest_is_gone_to_once_for_each_number_and_not_on_the_first_look() {
             number: 7,
             to: To::End,
         };
-        chat(list).starts(row).go(Some(go))
+        chat(list).starts(move |_| row).go(Some(go))
     }
     let screen = shown(many(0..50, 20.0), at_ten);
     assert_eq!(screen.row(10), 0);
@@ -968,10 +968,10 @@ fn a_row_comes_a_third_of_the_way_down_or_only_as_far_as_it_must() {
 #[test]
 fn a_file_opens_on_the_line_named_or_where_it_was_left() {
     fn named(list: List<Do, Rc<Line>>) -> List<Do, Rc<Line>> {
-        list.starts(to(1500, Spot::Third, false))
+        list.starts(|_| to(1500, Spot::Third, false))
     }
     fn left(list: List<Do, Rc<Line>>) -> List<Do, Rc<Line>> {
-        list.starts(to(900, Spot::Line(-7.0), false))
+        list.starts(|_| to(900, Spot::Line(-7.0), false))
     }
     assert_eq!(shown(many(0..2000, 18.0), named).row(1500), 100);
     let screen = shown(many(0..2000, 18.0), left);

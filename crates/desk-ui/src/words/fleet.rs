@@ -41,7 +41,12 @@ pub fn folder(path: &str) -> String {
 
 /// An agent nobody named has no name until its device has made it.
 pub fn name(card: &FleetCard) -> &str {
-    match &*card.name {
+    called(&card.name)
+}
+
+/// The same of its name alone.
+pub fn called(name: &str) -> &str {
+    match name {
         "" => "New agent",
         name => name,
     }

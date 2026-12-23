@@ -23,8 +23,8 @@ use gui::window::accesskit::Role;
 use gui::window::{Key, KeyPress, Modifiers};
 
 use crate::controls::{
-    AnswersBy, Controls, Tone, UNUSABLE, answer, button, chip, faded, field_frame, small_button, spinner,
-    typed_in,
+    AnswersBy, Controls, Tone, UNUSABLE, answer, button, chip, faded, field_frame, small_button,
+    spinner, typed_in,
 };
 use crate::fields::line_field;
 use crate::forms::tick;

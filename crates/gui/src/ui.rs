@@ -2254,8 +2254,14 @@ impl<A: Clone + 'static> Ui<A> {
             }
             if self.ringed && self.focus == Some(node.id) {
                 let ring = Some((2.0, self.theme.ring));
-                let radii = style.radii.map(|radius| radius + 2.0);
-                brush.shape(place.at.inset(-2.0), radii, [Shade::CLEAR; 2], ring);
+                // A page fills the pane it is in, which would cut off a ring
+                // around it: its own is over its edge.
+                let out = match node.is {
+                    Is::Page(_) => 0.0,
+                    _ => 2.0,
+                };
+                let radii = style.radii.map(|radius| radius + out);
+                brush.shape(place.at.inset(-out), radii, [Shade::CLEAR; 2], ring);
             }
         }
         while let Some(last) = borders.pop() {

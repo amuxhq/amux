@@ -593,6 +593,20 @@ fn what_is_over_a_page_is_in_a_layer_of_its_own_and_takes_the_press() {
 }
 
 #[test]
+fn the_keyboards_ring_around_a_page_is_over_it() {
+    let turns = shown(|_| layers([page(9)]));
+    key(&turns, Key::Tab);
+    let frame = turns.frame(Time::ZERO);
+    let [.., Layer::Page(page), Layer::Paint(over)] = &frame.layers[..] else {
+        panic!("{:?}", frame.layers)
+    };
+    let What::Shape(ring) = &over[0].what else {
+        panic!("{over:?}")
+    };
+    assert_eq!(ring.at.rect, page.at);
+}
+
+#[test]
 fn a_screen_reader_hears_controls_by_name_and_presses_them() {
     use crate::window::accesskit::{Action, ActionRequest, Role, TreeId};
     fn view(made: &Made) -> El<Do> {

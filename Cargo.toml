@@ -33,6 +33,7 @@ members = [
     "crates/ghostty-vt",
     "crates/git-facts",
     "crates/gui",
+    "crates/gui-windows",
     "crates/highlight",
     "crates/installer",
     "crates/interpret",
@@ -131,6 +132,7 @@ preview = { path = "crates/preview" }
 ghostty-vt = { path = "crates/ghostty-vt" }
 git-facts = { path = "crates/git-facts" }
 gui = { path = "crates/gui" }
+gui-windows = { path = "crates/gui-windows" }
 highlight = { path = "crates/highlight" }
 ui-code = { path = "crates/ui-code" }
 ui-state = { path = "crates/ui-state" }
@@ -187,6 +189,55 @@ windows-sys = { version = "0.61.2", features = [
     "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging",
 ] }
+# The Windows API as objects, for the desktop app's window: Direct3D,
+# DirectWrite, DirectComposition, text services and the rest are COM, which
+# windows-sys leaves as bare tables. The version WebView2's and AccessKit's
+# crates are on, so an interface is one type to all three.
+windows = { version = "0.62", features = [
+    "Win32_Foundation",
+    "Win32_Globalization",
+    "Win32_Graphics_Direct2D",
+    "Win32_Graphics_Direct2D_Common",
+    "Win32_Graphics_Direct3D",
+    "Win32_Graphics_Direct3D11",
+    "Win32_Graphics_Direct3D_Fxc",
+    "Win32_Graphics_DirectComposition",
+    "Win32_Graphics_DirectManipulation",
+    "Win32_Graphics_DirectWrite",
+    "Win32_Graphics_Dwm",
+    "Win32_Graphics_Dxgi",
+    "Win32_Graphics_Dxgi_Common",
+    "Win32_Graphics_Gdi",
+    "Win32_Graphics_Imaging",
+    "Win32_Security",
+    "Win32_System_Com",
+    "Win32_System_Com_StructuredStorage",
+    "Win32_System_DataExchange",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Memory",
+    "Win32_System_Ole",
+    "Win32_System_Power",
+    "Win32_System_Registry",
+    "Win32_System_RemoteDesktop",
+    "Win32_System_SystemServices",
+    "Win32_System_Threading",
+    "Win32_System_Variant",
+    "Win32_UI_Accessibility",
+    "Win32_UI_Controls",
+    "Win32_UI_HiDpi",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Input_Pointer",
+    "Win32_UI_Shell",
+    "Win32_UI_TextServices",
+    "Win32_UI_WindowsAndMessaging",
+] }
+# What `windows`' own `implement` writes names this crate.
+windows-core = "0.62"
+windows-numerics = "0.3"
+# WebView2, with Microsoft's loader linked in.
+webview2-com = "0.39.1"
+# Tells Narrator what `accesskit` holds.
+accesskit_windows = "0.35"
 signal-hook = "0.3"
 clap = { version = "4", features = ["derive", "env"] }
 serde = { version = "1", features = ["derive"] }

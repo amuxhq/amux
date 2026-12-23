@@ -661,6 +661,22 @@ CRATES = {
         "optional": {},
         "dev": []
     },
+    "gui-windows": {
+        "version": "0.1.0",
+        "deps": [],
+        "when": {
+            "cfg(windows)": [
+                "//crates/gui:gui",
+                "//third-party/rust:accesskit_windows",
+                "//third-party/rust:webview2-com",
+                "//third-party/rust:windows",
+                "//third-party/rust:windows-core",
+                "//third-party/rust:windows-numerics"
+            ]
+        },
+        "optional": {},
+        "dev": []
+    },
     "highlight": {
         "version": "0.1.0",
         "deps": [],

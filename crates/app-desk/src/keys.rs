@@ -171,15 +171,7 @@ impl Place {
         let words = self.target(Owed::Words, body, cx.told());
         if words != self.keys.words {
             let nowhere = cx.keys().at().is_none() && cx.keys().wanted().is_none();
-            // Only the person opens a field in an ask, and from the list of
-            // agents too its answers have their keys.
-            let opened = match (&self.keys.words, &words) {
-                (Some(KeysTarget::Ask(was)), Some(KeysTarget::Field(FieldId::Ask(now, ..)))) => {
-                    was == now && cx.keys().at() == Some(&KeysTarget::Agents)
-                }
-                _ => false,
-            };
-            if (nowhere || opened) && words.is_some() {
+            if nowhere && words.is_some() {
                 owed = owed.or(Some((Owed::Words, moved)));
             }
             self.keys.words = words;

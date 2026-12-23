@@ -1037,11 +1037,12 @@ fn an_answer_of_ones_own_is_asked_for_first() {
 }
 
 #[test]
-fn a_note_opened_from_the_list_of_agents_takes_the_keys() {
+fn a_note_opened_by_its_key_takes_the_keys_from_the_list_of_agents() {
     let mut desk = while_it_works();
     desk.asked("one", to_run("ls"));
     desk.app.click_into(Some(KeysTarget::Agents));
-    desk.answer(|ask| ask.refusals[1].press.clone());
+    desk.w.advance(READ_MS);
+    desk.answer(|ask| ask.by_escape.clone());
     let note = KeysTarget::Field(desk.ask_field(AskField::Note));
     assert_eq!(desk.app.keys(), Some(note));
 }

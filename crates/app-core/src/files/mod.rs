@@ -129,6 +129,8 @@ pub enum FilesAct {
 pub enum FindAct {
     Open,
     Typed(Edit),
+    /// Takes away the words searched for, from the field too.
+    Clear,
     /// Shows every line found in this file.
     Whole(String),
     /// Chooses the next of what is listed, or the one before.

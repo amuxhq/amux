@@ -16,7 +16,7 @@ use gui::window::Key;
 use super::listing::{Row, Shape, Twist, plain};
 use super::{Of, near};
 use crate::Do;
-use crate::fields::{emptied, line_field, search};
+use crate::fields::{line_field, search};
 use crate::theme::*;
 use crate::words::review as say;
 
@@ -58,7 +58,7 @@ pub(super) fn files(of: &Of<'_>, page: &ReviewPageView) -> (El<Do>, f32) {
         let chat = chat.clone();
         move |edit| Act::Review(chat.clone(), ReviewAct::Search(edit))
     };
-    let clear = act(ReviewAct::Search(emptied(given)));
+    let clear = act(ReviewAct::ClearSearch);
     let away = match searching {
         true => clear.clone(),
         false => of.tools_do(ToolsAct::Over(false)),
@@ -135,7 +135,8 @@ fn listed(of: &Of<'_>, page: &ReviewPageView, rows: Vec<At>) -> El<Do> {
         move |rows, at| shown.row(&rows[at].1),
         Row::el,
     );
-    let list = list.about(26.0).pages().steps().go(go);
+    let under = |At(_, is): &At| usize::from(matches!(is, Is::Entry(..)));
+    let list = list.about(26.0).pages().steps().under(under).go(go);
     list.el().pad_xy(0.0, 6.0).name("Changed files")
 }
 
@@ -262,8 +263,11 @@ fn found(of: &Of<'_>, page: &ReviewPageView) -> El<Do> {
         },
         Row::el,
     );
-    let list = list.about(26.0).pages().steps().go(chosen.map(near));
-    list.el().pad_xy(0.0, 6.0).name("Found in the changes")
+    let list = list.about(26.0).pages().steps().from_start();
+    list.go(chosen.map(near))
+        .el()
+        .pad_xy(0.0, 6.0)
+        .name("Found in the changes")
 }
 
 fn found_row(is: &Is, found: &SharedFound, chat: &ChatId) -> Row {

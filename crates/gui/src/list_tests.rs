@@ -1367,6 +1367,24 @@ fn the_arrows_go_on_from_a_row_pressed_to_the_next_that_can_be() {
     assert_eq!(at(&screen), None);
 }
 
+#[test]
+fn left_goes_to_the_row_that_one_is_under() {
+    let mut lines = many(0..60, 20.0);
+    for at in [3, 7, 8, 40] {
+        lines[at].folded = Some((false, 0.0));
+    }
+    let mut screen = shown(lines, |list| {
+        list.steps().under(|line| usize::from(line.id % 10 != 3))
+    });
+    let at = |screen: &Screen| screen.ui(|ui| ui.focused());
+    let button = |screen: &Screen, name: &str| screen.ui(|ui| ui.named(name).map(|it| it.id));
+    screen.press("fold 8");
+    screen.key(Key::Left);
+    assert_eq!(at(&screen), button(&screen, "fold 3").ok());
+    screen.key(Key::Left);
+    assert_eq!(at(&screen), button(&screen, "fold 3").ok(), "under none");
+}
+
 // Rows as elements.
 
 /// Counts the presses on it.

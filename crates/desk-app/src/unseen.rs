@@ -34,7 +34,8 @@ points.
   press NAME        presses the control of this name; second NAME or X,Y, for its menu
   open NAME         opens the agent of this name, in sight in the list or not
   choose NAME       chooses from the menu that opened, else the menu bar
-  click X,Y         move X,Y          scroll X,Y BY [TIMES [WORDS]]
+  click X,Y [HELD]  as in click 40,300 shift
+  move X,Y          scroll X,Y BY [TIMES [WORDS]]
   drag X,Y X,Y      presses at the first and lets go at the second
                     BY is up, or down where it is below nothing. A scroll
                     goes on, a frame apart, so many times, or until WORDS are
@@ -249,7 +250,11 @@ impl Player {
             film.step(step);
         }
         match does {
-            "press" => self.press(self.named(rest)?.centre(), Button::Main),
+            "press" => self.press(
+                self.named(rest)?.centre(),
+                Button::Main,
+                Modifiers::default(),
+            ),
             "open" => {
                 let running = self.desk.running.get().expect("it was waited for");
                 let screen = running.core.borrow().screen.clone();
@@ -261,9 +266,12 @@ impl Player {
             }
             "second" => {
                 let at = place(rest).or_else(|_| Ok::<_, String>(self.named(rest)?.centre()));
-                self.press(at?, Button::Second);
+                self.press(at?, Button::Second, Modifiers::default());
             }
-            "click" => self.press(place(rest)?, Button::Main),
+            "click" => {
+                let (at, keys) = rest.split_once(' ').unwrap_or((rest, ""));
+                self.press(place(at)?, Button::Main, held(keys)?);
+            }
             "move" => self.input(Input::Moved(self.pixels(place(rest)?))),
             "choose" => self.choose(rest)?,
             "drag" => {
@@ -470,12 +478,12 @@ impl Player {
         }
     }
 
-    fn press(&self, at: Point, button: Button) {
+    fn press(&self, at: Point, button: Button, modifiers: Modifiers) {
         let press = Press {
             at: self.pixels(at),
             button,
             clicks: 1,
-            modifiers: Modifiers::default(),
+            modifiers,
         };
         if let Under::Page(_) = self.pane().under(press.at) {
             return self.window().press_page(at.x.into(), at.y.into());
@@ -598,6 +606,15 @@ fn pair(text: &str, between: char) -> Option<(f32, f32)> {
 fn place(text: &str) -> Result<Point, String> {
     let (x, y) = pair(text, ',').ok_or("a place is X,Y")?;
     Ok(point(x, y))
+}
+
+/// "shift", or "cmd+shift", or nothing.
+fn held(text: &str) -> Result<Modifiers, String> {
+    match text.trim() {
+        "" => Ok(Modifiers::default()),
+        // Any key will do to be held with.
+        keys => Ok(key(&format!("{keys}+a"))?.modifiers),
+    }
 }
 
 fn key(text: &str) -> Result<KeyPress, String> {

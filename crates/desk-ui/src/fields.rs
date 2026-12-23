@@ -39,16 +39,6 @@ pub fn line_field<I: Into<DeskIntent>>(
     })
 }
 
-/// Takes away all that is written in a field.
-pub fn emptied(given: &kit::Given) -> kit::Edit {
-    kit::Edit {
-        rev: given.rev,
-        start: 0,
-        end: given.words.text.encode_utf16().count() as u32,
-        words: kit::Words::default(),
-    }
-}
-
 /// A search over what is beneath it, with a way to empty it. `hint` is the
 /// keys that lead here, while nothing is written.
 #[track_caller]

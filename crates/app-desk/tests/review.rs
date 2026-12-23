@@ -788,6 +788,16 @@ fn folds_and_the_view_picked_hold_over_a_refresh_and_opened_lines_do_not() {
     assert!(!on.file("a.txt").contains(&" line 1".to_owned()));
 }
 
+#[test]
+fn what_changed_since_the_last_round_is_shown_from_a_file_that_did_not() {
+    let mut on = after_a_round();
+    on.does(ReviewAct::View(ReviewView::All));
+    on.looks_at("+changed 30");
+    on.does(ReviewAct::View(ReviewView::SinceLast));
+    assert_eq!(on.header().view, ReviewView::SinceLast);
+    assert!(!on.reads().contains(&"# a.txt".to_owned()));
+}
+
 // --- finding the way ----------------------------------------------------------
 
 #[test]
@@ -923,6 +933,18 @@ fn a_search_finds_files_functions_and_changed_lines() {
     on.searches("login");
     let files = on.page().found.files.iter().map(|file| file.path.clone());
     assert_eq!(files.collect::<Vec<_>>(), ["login.rs"]);
+}
+
+#[test]
+fn a_search_cleared_leaves_nothing_in_its_field() {
+    let mut on = in_rust();
+    on.opens();
+    on.searches("check");
+    on.does(ReviewAct::ClearSearch);
+    let field = FieldId::ReviewSearch(on.chat.clone());
+    assert_eq!(on.app.written(&field).text, "");
+    on.searches("login");
+    assert_eq!(on.page().search.words.text, "login");
 }
 
 #[test]

@@ -1659,10 +1659,10 @@ impl<A: Clone + 'static> Ui<A> {
                 self.act(button, aside, came);
             }
         } else if held == Modifiers::default()
-            && matches!(press.key, Key::Up | Key::Down)
+            && matches!(press.key, Key::Up | Key::Down | Key::Left)
             && self.stepped().is_some()
         {
-            if let Some(next) = self.step_to(press.key == Key::Up) {
+            if let Some(next) = self.step_to(press.key) {
                 self.focus(Some(next), true);
                 self.reveal(next);
                 self.dirty = true;

@@ -182,8 +182,8 @@ worked, one line saying how it went, and the agent's last reply. The line reads
 `Worked for 1m 31s ›` for a turn that ran to its end, `Stopped after 40s ›` for
 one you stopped, `Failed after 3s ›` in red for one that failed, with why under
 the reply, and `Ended after 3m ›` for one cut short when the agent's program
-exited. Click the line to open the turn: what the agent said along the way and the steps it
-took appear between the line and the reply, which moves down to make room
+exited. Click the line to open the turn: what the agent said along the way,
+messages other agents sent it and the steps it took appear between the line and the reply, which moves down to make room
 while the line stays where it is. Click it again to fold it. A line without
 `›` has nothing more to show. A turn that
 finishes while you're scrolled up reading stays open, so nothing folds away

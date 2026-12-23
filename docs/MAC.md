@@ -255,7 +255,7 @@ panel, repository tiles, rows, tabs, chips, cards).
   it: it waits in the new chat's composer, with the reason.
 - **The chat** fills the centre down a 736-point reading column. The
   prompt is a bubble on the right; the answer is prose on the ground, not
-  in a bubble. A finished turn reads answer first: the prompt, any steers,
+  in a bubble. A finished turn reads answer first: the prompt, a person's steers,
   a "Worked for …" line, then the agent's final words, with the steps
   folded under the line; the line says how the turn ended, and a failure's
   words sit under the final words, or under the line when there are none. The fold is the shared feed's

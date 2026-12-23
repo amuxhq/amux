@@ -1,6 +1,5 @@
 == feed, folded
      2 prompt:7031 Prompt { text: [Text("Start one agent that runs sleep 97, then wait for it.")], steered: false }
-     5 um-1 Prompt { text: [Text("I stopped the agent Lovelace you started; it will not answer. Stop waiting for it and go on without it.")], steered: false }
      2 turn-line:1 ── Worked ›
      6 msg-1 Prose { text: [Text("Stopped waiting.")], streaming: false, working_note: false }
 == feed, every turn open

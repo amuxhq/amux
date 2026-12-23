@@ -522,9 +522,10 @@ set holds; `settle_fold` (below), which every client calls before it reads the f
 group to its current newest member, so a growing run stays open while the window trims it. What the client holds survives both merges and trims, and a hold whose step left the window opens
 the run again when it pages back in.
 
-**Finished turns fold.** A finished turn draws, as Codex's desktop app draws one, what opened it, any steers it
-took (as plain bubbles), its line (`TurnLine`: how long it took and how it ended, `Completed`, `Stopped`, `Failed`
-or ended with its provider) and its final message. Nothing else of it draws, however the turn went. A turn that
+**Finished turns fold.** A finished turn draws, as Codex's desktop app draws one, what opened it, what a person
+sent into it as it ran (`from_person`, as plain bubbles), its line (`TurnLine`: how long it took and how it ended, `Completed`, `Stopped`, `Failed`
+or ended with its provider) and its final message. Nothing else of it draws, however the turn went: what other agents
+sent into it is part of its work, since an agent working with others takes dozens of messages in one turn. A turn that
 failed or whose provider exited closes with words, which the feed hands over ready to draw as `closing` (the
 words, and whether the turn failed) on the row they draw under: the final message, or the line when the turn left
 none, opened or not. Which words, and where, is the feed's; a client draws `closing` under the row that carries it
@@ -813,7 +814,7 @@ turn's earlier work lets it go back into the gap.
 
 The feed draws the running turn's gap as one row, `RowKind::EarlierWork { turn, open, loading, unreachable,
 failed }` (id `earlier-work:<turn>`), worded "Earlier work" with no count (the runtime counts items, not the
-steps and runs a reader sees): under what opened the turn and the steers from its earlier work (plain bubbles),
+steps and runs a reader sees): under what opened the turn and a person's steers from its earlier work (plain bubbles; other agents' messages are among the work),
 above its newest items. A client opens and closes it as it does a turn's line (`toggle_turn_id(turn)` on a feed
 chat), and the same rules hold: the row stays where it is, reading open at once and `loading` until the work is
 whole; each page's rows go in under it, above the newest items, without moving anything on screen; closing

@@ -197,7 +197,11 @@ fn deletes(
     let set = |said: &str, set| span(said.to_owned(), set, SECONDARY);
     let spans = match around {
         Some(((before, after), branch)) => {
-            vec![set(before, BODY), set(branch, SMALL_CODE), set(after, BODY)]
+            vec![
+                set(before, BODY),
+                set(branch, SMALL_CODE).whole(),
+                set(after, BODY),
+            ]
         }
         None => vec![set(&said, BODY)],
     };

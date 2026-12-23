@@ -51,8 +51,40 @@ unpacks it, and the core is told its version. The core says when to start again:
 when the person presses the button, or once the app was left alone behind
 others for ten minutes with nothing half written, and it opens again on the
 chat it had. The newer app takes this one's place as this one quits, whoever
-made it quit. What differs by system is two functions, `replaceable` and
-`put_in_place`. On Windows nothing is replaced yet.
+made it quit. What differs by system is `replaceable` and `put_in_place`, and
+on Windows how the app came to be there at all.
+
+**On Windows the download is the app.** A person gets one program, `Amux.exe`
+for x64, which every PC runs. Started from anywhere but its own place, it
+installs itself and goes on from there (`desk-app/src/installed.rs`):
+
+- Its place is `%LOCALAPPDATA%\Programs\Amux`, so no administrator is asked. It
+  writes itself there anew instead of copying, since a copy keeps the mark of a
+  download and Windows would ask about the app again. It adds a line to the
+  Start menu and an entry to Installed apps. An older download opened later
+  installs nothing and opens the app that is there.
+- What the app keeps is in `%LOCALAPPDATA%\sh.amux.desk`. Never `Amux` there:
+  that is `amux`, the daemon's own folder with the agents' records, since
+  Windows takes the two names for one.
+- Only a release installs itself, and none with `AMUX_CONFIG` set. A build being
+  worked on says version 0.1.0 and runs where it is.
+- Where the place cannot be written, it says so and runs where it is, without
+  updates.
+- A program that runs cannot be replaced, nor renamed over, but it can have a
+  second name. So the old file is given one, `Amux.old.<n>`, and the new one is
+  renamed over the first. A machine that stops at any moment has the old app or
+  the new one, whole. The next start removes what is left.
+- A newer download opened while the app runs takes its place the same way, and
+  the app that runs then offers to start again.
+- On an Arm PC the first update is the Arm build of the same version. Until then
+  the x64 one runs emulated.
+- Removing it takes away the app, its files, its line and its entry. `amux`, the
+  agents and their records stay, as the question says: agents may be at work,
+  and other devices reach them. A box in the question, never ticked beforehand,
+  has `amux uninstall --delete-data` remove those too.
+
+The program is not signed, so the browser and Windows warn about the download.
+Smart App Control, where it is on, does not let it run at all.
 
 **What the app adds.** `desk_ui::FromApp` is what the screens are given beside
 the core's value: how the window stands, the columns' widths, the moment, and
@@ -262,6 +294,11 @@ agent may be at work for hours, and putting up even the smallest frame fifteen
 times a second takes 3 % of a core. The dot is drawn once, and Core Animation
 or DirectComposition changes how strong it is. *Revisit if* something has to
 breathe under something else: there it holds still.
+
+**The Windows app installs itself**, instead of coming in an installer. An
+installer would be one more unsigned program to warn about, and would still
+leave replacing a running app to us. *Revisit if* the app comes to need
+something only an administrator may install.
 
 **One thread, no lock**, instead of a core shared between threads. There is
 nobody to share with, and no second copy of the screen to keep level.

@@ -22,7 +22,8 @@ use crate::{app, page};
 /// Starts the app without running it: [`turn`] does that a little at a time.
 /// It is none that a second start would find.
 pub fn start(app: Rc<dyn Life>) {
-    app::prepare(app);
+    let keeps = std::env::temp_dir().join(format!("{} unseen", app.name()));
+    app::prepare(app, &keeps);
 }
 
 /// Dark or light, whatever the system is in.

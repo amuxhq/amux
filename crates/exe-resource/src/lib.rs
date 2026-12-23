@@ -65,7 +65,7 @@ pub const PROGRAMS: &[Program] = &[
     },
     Program {
         name: "desk-app",
-        description: "amux desk",
+        description: "Amux",
         icon: &[
             include_bytes!("../icon/desk/16.png"),
             include_bytes!("../icon/desk/32.png"),
@@ -85,7 +85,8 @@ pub fn program(name: &str) -> Option<Program> {
         .find(|program| program.name == name)
 }
 
-/// The application manifest every program carries.
+/// The application manifest every program carries, but for what one with
+/// windows adds.
 pub const MANIFEST: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
   <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3">
@@ -110,6 +111,23 @@ pub const MANIFEST: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="y
 </assembly>
 "#;
 
+/// What a program with windows adds to it: the system's newer controls, whose
+/// questions can have a box to tick.
+const CONTROLS: &str = r#"  <dependency>
+    <dependentAssembly>
+      <assemblyIdentity type="win32" name="Microsoft.Windows.Common-Controls" version="6.0.0.0" processorArchitecture="*" publicKeyToken="6595b64144ccf1df" language="*"/>
+    </dependentAssembly>
+  </dependency>
+"#;
+
+/// The application manifest `program` carries.
+fn manifest(program: Program) -> String {
+    match program.icon {
+        [] => MANIFEST.to_owned(),
+        _ => MANIFEST.replace("</assembly>", &format!("{CONTROLS}</assembly>")),
+    }
+}
+
 /// The four numbers of a version as Windows keeps one: a semantic
 /// version's major, minor and patch, then 0; what isn't a number (a
 /// pre-release's tag) counts as 0.
@@ -127,7 +145,13 @@ pub fn resource_file(program: Program, version: &str) -> Vec<u8> {
     let mut out = Vec::new();
     // A resource file opens with an empty entry, which says it is one.
     entry(&mut out, 0, 0, 0, &[]);
-    entry(&mut out, RT_MANIFEST, 1, 0x0030, MANIFEST.as_bytes());
+    entry(
+        &mut out,
+        RT_MANIFEST,
+        1,
+        0x0030,
+        manifest(program).as_bytes(),
+    );
     entry(
         &mut out,
         RT_VERSION,

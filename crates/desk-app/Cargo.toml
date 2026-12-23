@@ -25,6 +25,7 @@ jiff = { workspace = true }
 os = { workspace = true }
 png = { workspace = true }
 tokio = { workspace = true }
+wire = { workspace = true }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 block2 = { workspace = true }

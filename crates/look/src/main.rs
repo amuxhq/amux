@@ -98,6 +98,8 @@ struct Desk<'a> {
     /// There with a newer app in place of this one.
     newer: bool,
     opens: OpensIn,
+    /// The shortcuts are listed over it.
+    shortcuts: bool,
 }
 
 impl Desk<'_> {
@@ -133,6 +135,10 @@ impl App for Desk<'_> {
                 self.widths = widths;
                 return Vec::new();
             }
+            Do::Shortcuts => {
+                self.shortcuts = !self.shortcuts;
+                return Vec::new();
+            }
             _ => return Vec::new(),
         };
         self.app.press_stale(action);
@@ -153,7 +159,8 @@ impl App for Desk<'_> {
             return desk_ui::launch(state, nothing, restart);
         }
         if self.settings() {
-            return desk_ui::settings(self.app.screen(), around.command);
+            let desk = self.app.screen();
+            return desk_ui::settings(desk, around, &self.opens, self.shortcuts);
         }
         // The day is told as somebody in one place reads it, wherever this runs.
         let now = Timestamp::from_millisecond(self.app.now()).expect("a story has a time");
@@ -171,6 +178,7 @@ impl App for Desk<'_> {
             pages: &Pages::new(),
             opens: &self.opens,
             frozen: screen.pages.report.as_ref().map(|_| &self.frozen),
+            shortcuts: self.shortcuts,
         };
         desk_ui::screen(screen, &app)
     }
@@ -398,6 +406,7 @@ fn look(args: &Args, w: &mut World, app: &mut TestApp<DeskCore>) -> Result<(), S
             picked: None,
             mac: !args.windows,
         },
+        shortcuts: false,
     };
     desk.draw_all();
     let mut shown = Shown {

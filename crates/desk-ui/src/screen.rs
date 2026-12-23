@@ -18,6 +18,7 @@ use crate::open_chat;
 use crate::over::{not_made, over};
 use crate::rail::rail;
 use crate::setup::setup;
+use crate::shortcuts::shortcuts;
 use crate::sidebar::agents;
 use crate::theme::*;
 use crate::title::{OpensIn, title_row};
@@ -42,6 +43,8 @@ pub struct FromApp<'a> {
     /// What was on screen as they asked to report a problem, while they write
     /// of it.
     pub frozen: Option<&'a Arc<Pixels>>,
+    /// The shortcuts are listed over it.
+    pub shortcuts: bool,
 }
 
 /// The main window at a moment where the person is, with its columns as wide
@@ -51,7 +54,11 @@ pub fn screen(desk: &DeskScreen, app: &FromApp) -> El<Do> {
         Some(setting_up) => setting_up,
         None => workspace(desk, app),
     };
-    match over(desk, app) {
+    let listed = || {
+        let all = shortcuts(desk, app.around, app.opens);
+        (Some(Do::Shortcuts), all)
+    };
+    match over(desk, app).or_else(|| app.shortcuts.then(listed)) {
         Some((away, sheet)) => whole.opens(Opens::Middle, away, sheet),
         None => whole,
     }

@@ -71,6 +71,8 @@ pub struct View {
     outside: Rc<Outside>,
     which: Which,
     widths: Widths,
+    /// The shortcuts are listed over it.
+    shortcuts: bool,
 }
 
 impl View {
@@ -80,6 +82,7 @@ impl View {
             core,
             outside,
             which,
+            shortcuts: false,
         }
     }
 
@@ -164,6 +167,10 @@ impl View {
                 self.outside.report.set(Some(self.which));
                 Vec::new()
             }
+            Do::Shortcuts => {
+                self.shortcuts = !self.shortcuts;
+                Vec::new()
+            }
             Do::OpenIn(editor, then) => {
                 self.outside.open_in(editor);
                 self.does(*then)
@@ -208,10 +215,14 @@ impl App for View {
                     pages: &pages,
                     opens: &self.outside.opens.borrow(),
                     frozen: frozen.as_ref(),
+                    shortcuts: self.shortcuts,
                 };
                 desk_ui::screen(&core.screen, &app)
             }
-            Which::Settings => desk_ui::settings(&self.desk(), around.command),
+            Which::Settings => {
+                let opens = self.outside.opens.borrow();
+                desk_ui::settings(&self.desk(), around, &opens, self.shortcuts)
+            }
         }
     }
 

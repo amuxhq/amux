@@ -45,6 +45,9 @@ pub enum Do {
     OpenIn(String, Box<Do>),
     /// Keeps the screen as it is now, for a report of a problem.
     Report,
+    /// Lists every shortcut over the window it is asked in, or puts the list
+    /// away.
+    Shortcuts,
     /// Keeps the columns at these widths.
     Widths(Widths),
     /// Nothing to be done: it names what has the keyboard, and the asking

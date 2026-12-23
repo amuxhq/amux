@@ -11,7 +11,7 @@ use dispatch2::{
     dispatch_source_timer_flags_t,
 };
 use gui::window::{Content, Took, Used};
-use objc2::rc::Retained;
+use objc2::rc::{Retained, autoreleasepool};
 use objc2::runtime::NSObjectProtocol;
 use objc2::{ClassType as _, MainThreadMarker, MainThreadOnly, define_class};
 use objc2_app_kit::{
@@ -177,19 +177,22 @@ pub fn turn(time: Duration) {
     let until = NSDate::dateWithTimeIntervalSinceNow(time.as_secs_f64());
     begins();
     while until.timeIntervalSinceNow() > 0.0 {
-        let event = application.nextEventMatchingMask_untilDate_inMode_dequeue(
-            NSEventMask::Any,
-            Some(&until),
-            unsafe { NSDefaultRunLoopMode },
-            true,
-        );
-        match event {
-            Some(event) if event.r#type() == NSEventType::ApplicationDefined => {
-                app::refresh_unseen();
+        // As the loop of an app that runs by itself has.
+        autoreleasepool(|_| {
+            let event = application.nextEventMatchingMask_untilDate_inMode_dequeue(
+                NSEventMask::Any,
+                Some(&until),
+                unsafe { NSDefaultRunLoopMode },
+                true,
+            );
+            match event {
+                Some(event) if event.r#type() == NSEventType::ApplicationDefined => {
+                    app::refresh_unseen();
+                }
+                Some(event) => application.sendEvent(&event),
+                None => {}
             }
-            Some(event) => application.sendEvent(&event),
-            None => {}
-        }
+        });
     }
     ends();
 }

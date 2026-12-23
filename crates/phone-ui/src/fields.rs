@@ -31,6 +31,20 @@ pub struct Written {
     pub number_wanted: bool,
 }
 
+impl Written {
+    /// One that is plain words.
+    pub fn new(field: FieldId, given: Given, hint: &str) -> Self {
+        Self {
+            number: number(&field),
+            field,
+            given,
+            hint: hint.to_owned(),
+            secret: false,
+            number_wanted: false,
+        }
+    }
+}
+
 /// The number of a field's place, which is the same for as long as the app
 /// runs.
 pub fn number(field: &FieldId) -> u64 {
@@ -44,14 +58,7 @@ pub fn written(screen: &PhoneScreen, id: &ChatId, now: &Now) -> Vec<Written> {
     let Some(chat) = screen.chats.get(id) else {
         return Vec::new();
     };
-    let one = |field: FieldId, given: Given, hint: String| Written {
-        number: number(&field),
-        field,
-        given,
-        hint,
-        secret: false,
-        number_wanted: false,
-    };
+    let one = |field, given, hint: String| Written::new(field, given, &hint);
     let asks = chat.asks.as_ref();
     let Some(asks) = asks.filter(|asks| asks.card.state != CardState::Dismissed) else {
         let field = chat.composer.field.as_ref();

@@ -62,6 +62,8 @@ pub struct Look {
     /// What a page, or a sheet, is headed with where the system's bar does
     /// not say it.
     pub title: Type,
+    /// What a row is called, of more than one line.
+    pub name: Type,
     pub mono: Type,
     pub small_mono: Type,
     /// For what the desktop app draws alike.
@@ -146,6 +148,7 @@ impl Look {
             detail,
             caption,
             title,
+            name: words(17.0).weight(SEMIBOLD),
             mono,
             small_mono,
             parts,

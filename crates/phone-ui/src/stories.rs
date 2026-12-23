@@ -75,6 +75,7 @@ fn every_page_can_be_shown_and_pressed() {
                         look: &look,
                         now: &now,
                         drawn: &drawn,
+                        searching: false,
                     };
                     let Some((page, fields)) = on_show(screen, &from_app) else {
                         return Vec::new();

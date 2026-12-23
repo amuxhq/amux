@@ -147,6 +147,7 @@ impl Handset<'_> {
             look: &self.look,
             now: &self.now(),
             drawn: &self.drawn,
+            searching: false,
         };
         phone_ui::on_show(self.app.screen(), &app)
     }
@@ -163,7 +164,9 @@ impl Handset<'_> {
         let page = screen.frame.stack.last().map(|page| &page.page);
         match page.and_then(PhonePage::chat) {
             Some(chat) => screen.chats[chat].agent.name.clone(),
-            None => page.map_or(String::new(), |page| format!("{page:?}")),
+            None => page.map_or(format!("{:?}", screen.frame.tab), |page| {
+                format!("{page:?}")
+            }),
         }
     }
 }
@@ -174,8 +177,10 @@ impl App for Handset<'_> {
 
     fn step(&mut self, action: Do) -> Vec<String> {
         println!("does {action:?}");
-        let Do::Core(action) = action else {
-            return vec![format!("{action:?}")];
+        let action = match action {
+            Do::Core(action) => action,
+            Do::EndSearch(Some(then)) => return self.step(*then),
+            action => return vec![format!("{action:?}")],
         };
         self.app.press_stale(action);
         self.w.settle();

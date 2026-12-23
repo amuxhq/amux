@@ -79,7 +79,7 @@ pub fn chat(desk: &DeskScreen, app: &FromApp) -> El<Do> {
         }
         None => composer(id, chat, keys, pictures, desk.frame.picker.as_ref(), mac),
     };
-    let foot = column([notices(chat), writes]).gap(8.0);
+    let foot = column([notices(chat, mac), writes]).gap(8.0);
     let fade = column([]).fade_down(CONTENT, CONTENT.alpha(0, 0)).unfelt();
     let kids = [
         feed(id, chat, card, now_ms, drawn).id("feed"),
@@ -158,11 +158,14 @@ fn to_newest(id: &ChatId, chat: &ChatPane) -> El<Do> {
 
 /// Why the chat is not current, why the reader was not taken to a message,
 /// and what could not be opened.
-fn notices(chat: &ChatPane) -> El<Do> {
+fn notices(chat: &ChatPane, mac: bool) -> El<Do> {
     let view = &chat.feed;
     let quiet = |said: String| words(span(said, SMALL, SECONDARY));
     let gone = chat.gone.map(|gone| says::gone(gone).to_owned());
-    let problem = gone.or_else(|| view.problem.as_ref().and_then(says::problem));
+    let problem = gone.or_else(|| {
+        let problem = view.problem.as_ref();
+        problem.and_then(|problem| says::problem(problem, mac))
+    });
     let not_read = view.not_read.as_ref().map(says::not_read);
     let opening = view.opening.as_ref();
     let failed = opening.and_then(|it| Some((it, it.failed.as_ref()?)));

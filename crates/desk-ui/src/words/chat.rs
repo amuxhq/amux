@@ -10,6 +10,7 @@ use app_core::{
 use ui_format::terminal::TerminalCard;
 use wire::{BoundaryKind, ReviewStatus};
 
+use super::devices::here;
 use super::{capital, count_of, duration, facts, first_line};
 
 /// "Read 3 files, edited 2 files, ran 4 commands".
@@ -356,18 +357,20 @@ pub fn gone(gone: Gone) -> &'static str {
 }
 
 /// Why a chat is not current; nothing where the person knows it already.
-pub fn problem(problem: &ChatProblem) -> Option<String> {
+pub fn problem(problem: &ChatProblem, mac: bool) -> Option<String> {
     match problem {
         ChatProblem::ExitedAway { exit, host, away } => {
-            let away = out_of_reach(host.as_deref(), *away);
+            let away = out_of_reach(host.as_deref(), *away, mac);
             Some(match exited(exit) {
                 Some(exited) => format!("{exited} {away}"),
                 None => away,
             })
         }
         ChatProblem::Exited(exit) => exited(exit),
-        ChatProblem::HostAway { host, away } => Some(out_of_reach(host.as_deref(), *away)),
-        ChatProblem::Detached { host } => Some(out_of_reach(host.as_deref(), AwayReason::Offline)),
+        ChatProblem::HostAway { host, away } => Some(out_of_reach(host.as_deref(), *away, mac)),
+        ChatProblem::Detached { host } => {
+            Some(out_of_reach(host.as_deref(), AwayReason::Offline, mac))
+        }
         ChatProblem::Reconnecting => Some("Reconnecting…".to_owned()),
         ChatProblem::CatchingUp => Some("Catching up…".to_owned()),
         ChatProblem::Refreshing => Some("Refreshing…".to_owned()),
@@ -384,15 +387,17 @@ fn exited(exit: &AgentExit) -> Option<String> {
     }
 }
 
-fn out_of_reach(device: Option<&str>, why: AwayReason) -> String {
+fn out_of_reach(device: Option<&str>, why: AwayReason, mac: bool) -> String {
     let device = device.map_or("Its device", super::device);
     match why {
         AwayReason::Offline => format!("{device} can’t be reached."),
         AwayReason::RelayNeedsPro => {
             format!("{device} is reached only through the relay, which needs Pro.")
         }
-        AwayReason::DeviceSignedOut => "This device is signed out of its account.".to_owned(),
-        AwayReason::DeviceRevoked => format!("{device} no longer trusts this device."),
+        AwayReason::DeviceSignedOut => {
+            super::capital(&format!("{} is signed out of its account.", here(mac)))
+        }
+        AwayReason::DeviceRevoked => format!("{device} no longer trusts {}.", here(mac)),
     }
 }
 

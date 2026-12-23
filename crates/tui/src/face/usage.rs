@@ -303,7 +303,7 @@ fn figures(doc: &mut Doc, activity: &ActivityPage) {
     let figures = [
         (
             "Tokens",
-            text::tokens(used.tokens),
+            text::total(used.tokens),
             used.cached_percent
                 .map(|percent| format!("{percent}% read from cache"))
                 .unwrap_or_default(),
@@ -399,7 +399,7 @@ fn chart(doc: &mut Doc, activity: &ActivityPage) {
         if row.is_multiple_of(between) {
             doc.pad_to(LABEL_COL + slot * bars.len() + 1);
             doc.put(
-                text::tokens(step * (steps - (row / between) as u64)),
+                text::total(step * (steps - (row / between) as u64)),
                 theme.faint(),
             );
         }
@@ -492,7 +492,7 @@ fn list(
         if !note.is_empty() && left >= 8 {
             doc.put(format!("  {}", text::ellipsize(&note, left)), theme.faint());
         }
-        let tokens = text::tokens(used.tokens);
+        let tokens = text::total(used.tokens);
         doc.pad_to((names + 2 + TOKENS).saturating_sub(text::str_width(&tokens)));
         doc.put(tokens, theme.text());
         let cost = cost_words(&used);

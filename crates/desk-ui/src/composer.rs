@@ -52,7 +52,7 @@ pub fn composer(
             let working = !matches!(view.button, SendOrStop::Send(_));
             let hint = match chat.gone {
                 Some(_) => String::new(),
-                None => message_hint(view.wait.as_ref(), device, working),
+                None => message_hint(view.wait.as_ref(), device, working, mac),
             };
             let here = pictures
                 .all()

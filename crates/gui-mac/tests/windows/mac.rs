@@ -10,11 +10,12 @@ use std::time::{Duration, Instant};
 use gui::geom::{Point, point, size};
 use gui::paint::Rgba;
 use gui::turns::Turns;
+use gui::web::{Answer, NewPage, Proxy, Said, Visit};
 use gui::window::{
-    Ask, Button, Clip, Content, Input, Key, KeyPress, Modifiers, Scrolling, Under, Window as _,
+    Ask, Button, Clip, Content, Input, Key, KeyPress, Life, Modifiers, Opening, Scrolling, Under,
+    Window as _,
 };
-use gui_mac::page::{self, Answer, Go, NewPage, Proxy, Said};
-use gui_mac::{App, Opening, Window, unseen};
+use gui_mac::{Window, page, unseen};
 use objc2::rc::{Retained, autoreleasepool};
 use objc2::runtime::AnyObject;
 use objc2::{MainThreadMarker, msg_send};
@@ -32,13 +33,13 @@ use crate::writing::{self, Writing, written};
 
 struct Quiet;
 
-impl App for Quiet {
+impl Life for Quiet {
     fn name(&self) -> &str {
         "Sample"
     }
     fn started(&self) {}
     fn reopened(&self) {}
-    fn closed(&self, _: &Window) {}
+    fn closed(&self, _: &str) {}
     fn quitting(&self) {}
     fn woken(&self) {}
 }
@@ -622,7 +623,7 @@ fn page() {
     let (window, sample) = open();
     let said: Rc<RefCell<Vec<Said>>> = Rc::default();
     page::open(1, new_page(&said, true, None));
-    page::go(1, Go::To("sample-page://file/a.html".into()));
+    page::go(1, Visit::To("sample-page://file/a.html".into()));
     sample.page.set(Some(1));
     sample.moved();
     gui_mac::wake();
@@ -801,7 +802,7 @@ fn proxied() {
     sample.moved();
     gui_mac::wake();
     for address in ["http://web.localhost:3000/", "http://app.test/"] {
-        page::go(2, Go::To(address.into()));
+        page::go(2, Visit::To(address.into()));
         until(address, || said.borrow().contains(&Said::Loaded));
         said.borrow_mut().clear();
         let name = heard.try_iter().next().expect("the proxy was asked");
@@ -814,7 +815,7 @@ fn proxied() {
         "some:body@127.0.0.1",
         "[::ffff:127.0.0.1]",
     ] {
-        page::go(2, Go::To(format!("http://{name}:{here_port}/")));
+        page::go(2, Visit::To(format!("http://{name}:{here_port}/")));
         until("it fails", || {
             said.borrow()
                 .iter()
@@ -831,7 +832,7 @@ fn proxied() {
             names: vec![],
         },
     );
-    page::go(2, Go::To(format!("http://web.localhost:{here_port}/")));
+    page::go(2, Visit::To(format!("http://web.localhost:{here_port}/")));
     until("it fails", || {
         said.borrow()
             .iter()
@@ -860,7 +861,7 @@ fn own_address() {
     page::open(3, new_page(&said, false, None));
     let fails = |host: &str| {
         said.borrow_mut().clear();
-        page::go(3, Go::To(format!("http://{host}:{port}/")));
+        page::go(3, Visit::To(format!("http://{host}:{port}/")));
         until("it fails", || {
             let said = said.borrow();
             said.iter().any(|it| matches!(it, Said::Failed { .. }))
@@ -889,11 +890,11 @@ fn closed_early() {
     };
     let said = Rc::default();
     page::open(4, new_page(&said, false, Some(proxy.clone())));
-    page::go(4, Go::To("http://closed.localhost/".into()));
+    page::go(4, Visit::To("http://closed.localhost/".into()));
     page::close(4);
     // One made after it has what it was waiting for, too.
     page::open(5, new_page(&Rc::default(), false, Some(proxy)));
-    page::go(5, Go::To("http://open.localhost/".into()));
+    page::go(5, Visit::To("http://open.localhost/".into()));
     let asked = RefCell::new(Vec::new());
     until("the open one asks", || {
         asked.borrow_mut().extend(heard.try_iter());
@@ -914,7 +915,7 @@ fn back() {
     page::open(9, new_page(&said, false, Some(proxy)));
     let goes = |to: &str, then: fn(&Said) -> bool| {
         said.borrow_mut().clear();
-        page::go(9, Go::To(to.into()));
+        page::go(9, Visit::To(to.into()));
         until(to, || said.borrow().iter().any(then));
     };
     let stands = |address: &str, back: bool| {
@@ -938,15 +939,15 @@ fn back() {
         stands("http://one.localhost/", true)
     });
     said.borrow_mut().clear();
-    page::go(9, Go::Back);
+    page::go(9, Visit::Back);
     assert!(said.borrow().contains(&Said::Loaded), "it is there still");
     assert!(stands("http://one.localhost/", false));
     // And with one before that, back from there goes on.
     goes("http://two.localhost/", |it| *it == Said::Loaded);
     goes("http://127.0.0.1:9/", failed);
-    page::go(9, Go::Back);
+    page::go(9, Visit::Back);
     said.borrow_mut().clear();
-    page::go(9, Go::Back);
+    page::go(9, Visit::Back);
     until("it is the first", || stands("http://one.localhost/", false));
     page::close(9);
 }
@@ -962,7 +963,7 @@ fn dialogs() {
     page::open(6, new_page(&said, false, Some(proxy)));
     let load = || {
         said.borrow_mut().clear();
-        page::go(6, Go::To("http://asks.localhost:3000/".into()));
+        page::go(6, Visit::To("http://asks.localhost:3000/".into()));
         until("it loads", || said.borrow().contains(&Said::Loaded));
     };
     load();
@@ -1012,7 +1013,7 @@ fn remembered() {
         .expect("it may be asked and not wait");
     let port = here.local_addr().expect("bound").port();
     for number in [8, 7] {
-        autoreleasepool(|_| page::go(number, Go::To(format!("http://127.0.0.1:{port}/"))));
+        autoreleasepool(|_| page::go(number, Visit::To(format!("http://127.0.0.1:{port}/"))));
         until("it is asked or refused", || match number {
             7 => asked(&here),
             _ => said[1]
@@ -1021,7 +1022,7 @@ fn remembered() {
                 .any(|it| matches!(it, Said::Failed { .. })),
         });
     }
-    autoreleasepool(|_| page::go(8, Go::To("http://app.localhost/".into())));
+    autoreleasepool(|_| page::go(8, Visit::To("http://app.localhost/".into())));
     until("it is asked", || heard.try_recv().is_ok());
     let forgotten = || {
         let gone = Rc::new(RefCell::new(None));

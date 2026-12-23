@@ -127,7 +127,7 @@ impl App for Desk<'_> {
     type Action = Do;
     type Effect = String;
 
-    fn step(&mut self, action: Do, _: Time) -> Vec<String> {
+    fn step(&mut self, action: Do) -> Vec<String> {
         if let Do::KeysAt(at) = action {
             let news = desk_ui::keys_news(self.app.screen(), at);
             self.app.host(news);
@@ -151,7 +151,7 @@ impl App for Desk<'_> {
         effects.iter().map(|effect| format!("{effect:?}")).collect()
     }
 
-    fn screen(&self, around: &Around, _: Time) -> El<Do> {
+    fn screen(&self, around: &Around) -> El<Do> {
         if let Some(state) = &self.launch {
             // Trying again has nobody to reach here.
             let nothing = Do::Widths(self.widths);
@@ -186,9 +186,9 @@ impl App for Desk<'_> {
         Some(now + more)
     }
 
-    fn stands_in(&mut self, around: &Around, now: Time) -> Vec<String> {
+    fn stands_in(&mut self, around: &Around) -> Vec<String> {
         match desk_ui::news(self.app.screen(), self.which(), around, self.widths) {
-            Some(news) => self.step(news, now),
+            Some(news) => self.step(news),
             None => Vec::new(),
         }
     }

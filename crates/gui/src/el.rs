@@ -1192,6 +1192,8 @@ pub struct Stands {
     pub focused: bool,
     /// Its window is the one in front.
     pub active: bool,
+    /// Behind what is selected in it.
+    pub wash: Shade,
     /// Shortcuts are made with Command rather than Control.
     pub command: bool,
     /// Where the pointer is, while it is over this and nothing in it.

@@ -16,13 +16,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, Weak, mpsc};
 use std::time::Duration;
 
-/// A device's SOCKS proxy, on this machine, for every name under `localhost`
-/// and `names`.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Proxy {
-    pub port: u16,
-    pub names: Vec<String>,
-}
+use gui::web::Proxy;
 
 /// Where connections may go.
 #[derive(Clone, Debug, Default)]

@@ -21,13 +21,13 @@ use desk_ui::{Do, Launch};
 use gui::el::{El, Offer};
 use gui::geom::{Size, size};
 use gui::turns::{App, Turns};
-use gui::window::{Around, Content, Input as Given, Time};
+use gui::window::{Around, Content, Input as Given, Life, Opening, Time};
 
 use crate::NAME;
 use crate::attach::attach;
 use crate::outside::{Leaving, Outside, Ready, Unseen};
 use crate::pane::Pane;
-use crate::system::{self, Opening, Window};
+use crate::system::{self, Window};
 use crate::view::{Core, View};
 
 /// The most of a frame that goes on what came back, at 120 a second. The
@@ -300,7 +300,7 @@ impl Desk {
     }
 }
 
-impl system::App for Desk {
+impl Life for Desk {
     fn name(&self) -> &str {
         NAME
     }
@@ -350,8 +350,8 @@ impl system::App for Desk {
         }
     }
 
-    fn closed(&self, window: &Window) {
-        let main = window.name() == self.windows()[0].name();
+    fn closed(&self, window: &str) {
+        let main = window == self.windows()[0].name();
         if main && !system::STAYS {
             system::quit();
         } else if let Some(running) = self.running.get() {
@@ -538,7 +538,7 @@ impl Running {
                 return main.input(Given::Pasted(clip.clone()), now);
             }
         }
-        main.raise(move |view| App::step(view, does, now), now);
+        main.raise(move |view| App::step(view, does), now);
     }
 
     fn take(&self, ready: Ready) {
@@ -640,13 +640,13 @@ impl App for Starting {
     type Action = Starts;
     type Effect = ();
 
-    fn step(&mut self, asked: Starts, _: Time) -> Vec<()> {
+    fn step(&mut self, asked: Starts) -> Vec<()> {
         self.asked.set(Some(asked));
         system::wake();
         Vec::new()
     }
 
-    fn screen(&self, _: &Around, _: Time) -> El<Starts> {
+    fn screen(&self, _: &Around) -> El<Starts> {
         let newer = match self.newer {
             true => Offer::Ready(Starts::Newer),
             false => Offer::Hidden,

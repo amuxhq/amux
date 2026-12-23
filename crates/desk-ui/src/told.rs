@@ -13,11 +13,11 @@ impl<F: Fn() -> El<Do>> App for Alone<F> {
     type Action = Do;
     type Effect = ();
 
-    fn step(&mut self, _: Do, _: Time) -> Vec<()> {
+    fn step(&mut self, _: Do) -> Vec<()> {
         Vec::new()
     }
 
-    fn screen(&self, _: &Around, _: Time) -> El<Do> {
+    fn screen(&self, _: &Around) -> El<Do> {
         (self.0)()
     }
 

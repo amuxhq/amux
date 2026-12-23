@@ -59,7 +59,8 @@ pub enum To {
 /// Where in the view a row that was gone to stands.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Spot {
-    /// Its top this far below the line the list is read at.
+    /// Its top this far below the line the list is read at: the top of the
+    /// view, or the bottom of the head that stands there.
     Line(f32),
     /// A third of the way down, with what leads up to it above.
     Third,
@@ -162,7 +163,6 @@ pub(crate) struct How {
     pages: bool,
     steps: bool,
     about: f32,
-    line: f32,
     go: Option<Go>,
     fades: Option<(f32, Shade)>,
 }
@@ -173,7 +173,6 @@ const PLAIN: How = How {
     pages: false,
     steps: false,
     about: 60.0,
-    line: 0.0,
     go: None,
     fades: None,
 };
@@ -317,13 +316,6 @@ impl<A: 'static, T: PartialEq + 'static> List<A, T> {
     /// How tall a row is, about, until it is measured.
     pub fn about(mut self, height: f32) -> Self {
         self.how.about = height;
-        self
-    }
-
-    /// The line it is read at, below the top of the view or below the head
-    /// that stands there: where a row gone to comes to stand.
-    pub fn read_at(mut self, line: f32) -> Self {
-        self.how.line = line;
         self
     }
 
@@ -1867,11 +1859,10 @@ impl<A: 'static> Roll<A> {
 
     /// Works out what there would be to say of where the reader is.
     fn look(&mut self, now: Time) {
-        let how = self.list.how();
         if !self.list.tells() {
             return;
         }
-        let line = self.readable() + self.view.px(how.line);
+        let line = self.readable();
         let height = self.view.height;
         let placed: Vec<_> = self.placed().filter(|(.., tall)| *tall > 0).collect();
         let row = placed
@@ -1887,7 +1878,7 @@ impl<A: 'static> Roll<A> {
         let fits = above + below <= 0;
         let near = first.is_none_or(|first| first < NEAR_START) || above < 2 * i64::from(height);
         let wants = near && (!self.following || fits);
-        let at_end = if how.follows {
+        let at_end = if self.list.how().follows {
             self.following
         } else {
             below <= 0
@@ -1991,7 +1982,7 @@ impl<A: 'static> Roll<A> {
         };
         let line = head.map_or(0, |head| self.measure(ui, head));
         match spot {
-            Spot::Line(below) => Some(line + self.view.px(self.list.how().line + below)),
+            Spot::Line(below) => Some(line + self.view.px(below)),
             Spot::Third => Some(line.max(self.view.height / 3)),
             Spot::Middle => {
                 let tall = self.measure(ui, at);

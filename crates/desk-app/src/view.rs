@@ -3,7 +3,6 @@
 use std::cell::RefCell;
 use std::ops::Range;
 use std::rc::Rc;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use app_core::kit::{Effect, KeysTarget};
 use app_core::message::MessageAct;
@@ -18,7 +17,6 @@ use gui::el::{El, Item};
 use gui::geom::Size;
 use gui::turns::App;
 use gui::window::{Around, Clip, Time, Window};
-use jiff::Zoned;
 
 use crate::outside::{Job, Outside};
 use crate::{NAME, system};
@@ -193,29 +191,24 @@ impl View {
     }
 }
 
-fn now_ms() -> i64 {
-    let since = SystemTime::now().duration_since(UNIX_EPOCH);
-    since.map_or(0, |since| since.as_millis() as i64)
-}
-
 impl App for View {
     type Action = Do;
     type Effect = Job;
 
-    fn step(&mut self, action: Do, _: Time) -> Vec<Job> {
+    fn step(&mut self, action: Do) -> Vec<Job> {
         // The other window and all that follows the core look at it again.
         system::wake();
         self.does(action)
     }
 
-    fn screen(&self, around: &Around, _: Time) -> El<Do> {
+    fn screen(&self, around: &Around) -> El<Do> {
         let (core, frozen) = (self.core.borrow(), self.outside.frozen());
         let pages = self.outside.pages.now();
         let app = FromApp {
             around,
             widths: self.widths,
             now: &Now {
-                at: Zoned::now(),
+                at: self.outside.moment(),
                 halves: system::halves(),
             },
             drawn: &core.drawn,
@@ -227,13 +220,14 @@ impl App for View {
     }
 
     fn stands_until(&self, now: Time) -> Option<Time> {
-        let more = desk_ui::stands_for(&self.desk(), self.which, now_ms())?;
+        let moment = self.outside.moment().timestamp().as_millisecond();
+        let more = desk_ui::stands_for(&self.desk(), self.which, moment)?;
         Some(now + more)
     }
 
-    fn stands_in(&mut self, around: &Around, now: Time) -> Vec<Job> {
+    fn stands_in(&mut self, around: &Around) -> Vec<Job> {
         let news = desk_ui::news(&self.desk(), self.which, around, self.widths);
-        news.map_or_else(Vec::new, |news| App::step(self, news, now))
+        news.map_or_else(Vec::new, |news| App::step(self, news))
     }
 
     fn menus(&self) -> Vec<Item<Do>> {

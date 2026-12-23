@@ -26,16 +26,16 @@ pub trait App {
     /// Something to be done outside it, once the screen is level.
     type Effect;
 
-    fn step(&mut self, action: Self::Action, now: Time) -> Vec<Self::Effect>;
+    fn step(&mut self, action: Self::Action) -> Vec<Self::Effect>;
     /// Its screen in a window that stands like this.
-    fn screen(&self, around: &Around, now: Time) -> El<Self::Action>;
+    fn screen(&self, around: &Around) -> El<Self::Action>;
     /// Takes in how its window stands, before a screen is made for it: what
     /// fits there, say.
-    fn stands_in(&mut self, _around: &Around, _now: Time) -> Vec<Self::Effect> {
+    fn stands_in(&mut self, _around: &Around) -> Vec<Self::Effect> {
         Vec::new()
     }
-    /// When the screen it made at `now` stops being so though nothing
-    /// happens, as one with a clock on it does.
+    /// When the screen it made, `now`, stops being so though nothing happens,
+    /// as one with a clock on it does.
     fn stands_until(&self, _now: Time) -> Option<Time> {
         None
     }
@@ -103,7 +103,7 @@ impl<M: App> Inside<M> {
 
     fn show(&mut self, now: Time) {
         let around = self.ui.how_it_stands();
-        self.ui.show(self.app.screen(&around, now), now);
+        self.ui.show(self.app.screen(&around), now);
         self.ui.menus(self.app.menus());
         self.stands_until = self.app.stands_until(now);
     }
@@ -204,7 +204,7 @@ impl<M: App> Turns<M> {
         };
         self.finish(now);
         for action in came.actions {
-            self.step(|app| app.step(action, now), now);
+            self.step(|app| app.step(action), now);
         }
         for ask in came.asks {
             self.with_window(|window| window.ask(ask));
@@ -228,7 +228,7 @@ impl<M: App> Turns<M> {
                 (said, typed_into)
             };
             for action in said.iter().cloned() {
-                self.step(|app| app.step(action, now), now);
+                self.step(|app| app.step(action), now);
             }
             if said.is_empty() {
                 if typed_into {
@@ -253,7 +253,7 @@ impl<M: App> Turns<M> {
             let inside = &mut *self.inside.borrow_mut();
             let mut effects = step(&mut inside.app);
             let around = inside.ui.how_it_stands();
-            effects.extend(inside.app.stands_in(&around, now));
+            effects.extend(inside.app.stands_in(&around));
             inside.show(now);
             effects
         };

@@ -90,7 +90,7 @@ impl App for Made {
     type Action = Do;
     type Effect = &'static str;
 
-    fn step(&mut self, action: Do, _: Time) -> Vec<&'static str> {
+    fn step(&mut self, action: Do) -> Vec<&'static str> {
         match action {
             Do::Count => self.count += 1,
             Do::Hide => {
@@ -103,7 +103,7 @@ impl App for Made {
         Vec::new()
     }
 
-    fn screen(&self, _: &Around, _: Time) -> El<Do> {
+    fn screen(&self, _: &Around) -> El<Do> {
         (self.view)(self)
     }
 
@@ -239,8 +239,7 @@ fn a_press_removes_its_own_button_and_what_is_raised_meanwhile_waits() {
     }
     impl Window for Calls {
         fn ask(&self, _: Ask) {
-            self.turns
-                .raise(|app| app.step(Do::Late, Time::ZERO), Time::ZERO);
+            self.turns.raise(|app| app.step(Do::Late), Time::ZERO);
             self.turns.input(Input::Left, Time::ZERO);
             let frame = self.turns.frame(Time::ZERO);
             let shows = |text: &Frame| text.layers.len() == 1;
@@ -331,7 +330,7 @@ fn what_is_given_the_keyboard_comes_into_sight_with_what_is_close_around_it() {
         scroll("list", column([layers([]).height(600.0), pad, below]))
     }
     let turns = shown(view);
-    turns.raise(|app| app.step(Do::Wide, Time::ZERO), Time::ZERO);
+    turns.raise(|app| app.step(Do::Wide), Time::ZERO);
     assert_eq!(place(&turns, "pressed 0").bottom(), 290.0);
 }
 
@@ -374,7 +373,7 @@ fn a_scroll_keeps_its_place_and_stops_at_its_ends() {
     };
     let start = by(0.0);
     assert_eq!(by(-100.0), start - 100.0);
-    turns.raise(|app| app.step(Do::Count, Time::ZERO), Time::ZERO);
+    turns.raise(|app| app.step(Do::Count), Time::ZERO);
     assert_eq!(by(0.0), start - 100.0, "another screen, the same place");
     assert_eq!(by(-5000.0), 300.0);
     assert_eq!(by(5000.0), start);
@@ -396,7 +395,7 @@ fn a_width_eases_to_its_new_value_and_is_there_at_once_with_reduced_motion() {
     let turns = shown(view);
     turns.frame(at(0));
     assert_eq!(turns.wants().frame, None, "nothing moves");
-    turns.raise(|app| app.step(Do::Wide, Time::ZERO), at(1000));
+    turns.raise(|app| app.step(Do::Wide), at(1000));
     turns.frame(at(1100));
     let halfway = place(&turns, "beside").x;
     assert!(halfway > 100.0 && halfway < 200.0, "{halfway}");
@@ -412,7 +411,7 @@ fn a_width_eases_to_its_new_value_and_is_there_at_once_with_reduced_motion() {
         ..AROUND
     };
     still.around(around, at(0));
-    still.raise(|app| app.step(Do::Wide, Time::ZERO), at(1000));
+    still.raise(|app| app.step(Do::Wide), at(1000));
     still.frame(at(1000));
     assert_eq!(place(&still, "beside").x, 200.0);
 }
@@ -498,7 +497,7 @@ fn help_goes_at_a_key_a_press_or_a_scroll_and_waits_for_the_pointer_to_move() {
     // What it is of goes, and something else comes under the pointer.
     to(on, now + 2000);
     assert!(helps(now + 2500));
-    turns.raise(|made| made.step(Do::Hide, Time::ZERO), after(now + 2500));
+    turns.raise(|made| made.step(Do::Hide), after(now + 2500));
     assert!(place(&turns, "Other").holds(on));
     assert!(!helps(now + 9000));
 }
@@ -807,8 +806,6 @@ fn a_field_has_its_ring_around_the_frame_that_shows_it_has_the_keyboard() {
             ink: INK,
             placeholder: INK,
             caret: INK,
-            wash: WASH,
-            idle_wash: WASH,
         };
         let given = crate::edit::Given::default();
         let field = crate::field::field("words", given, look, |_| Do::Count).el([]);
@@ -906,10 +903,10 @@ fn something_takes_the_keyboard_each_time_it_is_asked_for_and_not_each_time_it_i
     }
     let turns = shown(view);
     assert_eq!(focus(&turns), None);
-    turns.raise(|app| app.step(Do::Wide, Time::ZERO), Time::ZERO);
+    turns.raise(|app| app.step(Do::Wide), Time::ZERO);
     assert_eq!(focus(&turns).as_deref(), Some("pressed 0"));
     key(&turns, Key::Tab);
-    turns.raise(|app| app.step(Do::Late, Time::ZERO), Time::ZERO);
+    turns.raise(|app| app.step(Do::Late), Time::ZERO);
     assert_eq!(
         focus(&turns).as_deref(),
         Some("Count"),
@@ -923,29 +920,29 @@ fn something_takes_the_keyboard_each_time_it_is_asked_for_and_not_each_time_it_i
 struct Pads {
     asked: Option<u32>,
     one_gone: bool,
-    told: Vec<&'static str>,
+    told: Vec<Do>,
 }
 
 impl App for Pads {
-    type Action = &'static str;
+    type Action = Do;
     type Effect = ();
 
-    fn step(&mut self, action: &'static str, _: Time) -> Vec<()> {
+    fn step(&mut self, action: Do) -> Vec<()> {
         self.told.push(action);
         Vec::new()
     }
 
-    fn screen(&self, _: &Around, _: Time) -> El<&'static str> {
-        let one = slot("one", Pad).takes_keys(self.asked).has_keys("one");
+    fn screen(&self, _: &Around) -> El<Do> {
+        let one = slot("one", Pad).takes_keys(self.asked).has_keys(Do::Count);
         column([
             if self.one_gone { nothing() } else { one },
-            slot("two", Pad).has_keys("two"),
-            say("other").press(Offer::Ready("pressed")),
+            slot("two", Pad).has_keys(Do::Hide),
+            button("other", Do::Late),
         ])
     }
 
-    fn keys_go(&self, somewhere: bool) -> Option<&'static str> {
-        Some(if somewhere { "elsewhere" } else { "nowhere" })
+    fn keys_go(&self, somewhere: bool) -> Option<Do> {
+        Some(if somewhere { Do::Late } else { Do::Wide })
     }
 
     fn carry_out(&mut self, (): (), _: &dyn Window) {}
@@ -963,11 +960,15 @@ fn an_app_is_told_where_the_keyboard_goes_and_that_what_it_asked_for_was_done() 
         turns.raise(step, Time::ZERO);
         turns.look(|pads, _| pads.told.clone())
     };
-    assert_eq!(told(|pads| pads.told.clear()), [""; 0]);
-    assert_eq!(told(|pads| pads.asked = Some(1)), ["one"]);
-    assert_eq!(told(|_| ()), ["one"], "it is there still");
+    assert_eq!(told(|pads| pads.told.clear()), []);
+    assert_eq!(told(|pads| pads.asked = Some(1)), [Do::Count]);
+    assert_eq!(told(|_| ()), [Do::Count], "it is there still");
     let asked_again = told(|pads| pads.asked = Some(2));
-    assert_eq!(asked_again, ["one", "one"], "it had it, and that is news");
+    assert_eq!(
+        asked_again,
+        [Do::Count, Do::Count],
+        "it had it, and that is news"
+    );
     for _ in 0..2 {
         let press = KeyPress {
             key: Key::Tab,
@@ -976,12 +977,12 @@ fn an_app_is_told_where_the_keyboard_goes_and_that_what_it_asked_for_was_done() 
         };
         turns.input(Input::Key(press), Time::ZERO);
     }
-    assert_eq!(told(|_| ())[2..], ["two", "elsewhere"]);
+    assert_eq!(told(|_| ())[2..], [Do::Hide, Do::Late]);
     told(|pads| {
         pads.asked = Some(3);
         pads.told.clear();
     });
-    assert_eq!(told(|pads| pads.one_gone = true), ["one", "nowhere"]);
+    assert_eq!(told(|pads| pads.one_gone = true), [Do::Count, Do::Wide]);
 }
 
 #[test]
@@ -1013,6 +1014,23 @@ fn a_hover_group_shows_what_is_hidden_in_it_from_anywhere_over_it() {
 #[should_panic(expected = "two siblings have one key")]
 fn two_siblings_with_one_key_are_told_apart_by_nobody() {
     shown(|_| column([scroll("list", say("a")), scroll("list", say("b"))]));
+}
+
+#[test]
+#[should_panic(expected = "two fields have one key")]
+fn two_fields_with_one_key_are_one_to_the_toolkit() {
+    fn field() -> El<Do> {
+        let look = crate::field::Look {
+            set: Type::words(13.0),
+            leading: 0.0,
+            ink: INK,
+            placeholder: INK,
+            caret: INK,
+        };
+        let given = crate::edit::Given::default();
+        crate::field::field("name", given, look, |_| Do::Late).el([])
+    }
+    shown(|_| row([column([field()]), column([field()])]));
 }
 
 const MIDDLE: Beside = Beside {
@@ -1139,7 +1157,7 @@ fn command_and_a_full_stop_is_escape_on_a_mac_unless_the_menu_bar_has_it() {
         modifiers: PERIOD.modifiers,
         repeat: false,
     };
-    turns.raise(|made| made.step(Do::Count, Time::ZERO), Time::ZERO);
+    turns.raise(|made| made.step(Do::Count), Time::ZERO);
     turns.input(Input::Key(press.clone()), Time::ZERO);
     assert_eq!(count(&turns), 11);
     assert!(!turns.look(|made, _| made.hidden));
@@ -1168,13 +1186,13 @@ fn what_comes_opens_its_room_and_what_goes_closes_it_and_is_not_pressed() {
         place(&turns, "last").y
     };
     assert_eq!(last(0), 30.0);
-    turns.raise(|made| made.step(Do::Wide, Time::ZERO), after(1000));
+    turns.raise(|made| made.step(Do::Wide), after(1000));
     assert_eq!(last(1000), 30.0);
     let halfway = last(1050);
     assert!(halfway > 30.0 && halfway < 80.0, "{halfway}");
     assert_eq!(last(1100), 80.0);
     assert_eq!(turns.wants().frame, None, "and is then still");
-    turns.raise(|made| made.step(Do::Hide, Time::ZERO), after(2000));
+    turns.raise(|made| made.step(Do::Hide), after(2000));
     assert_eq!(last(2000), 80.0);
     let banner = turns.look(|_, ui| ui.named("Banner").map(|it| it.name));
     assert!(banner.is_err(), "it can no longer be pressed");
@@ -1199,7 +1217,7 @@ fn a_height_that_follows_what_is_in_it_eases_there_but_not_for_a_new_width() {
         place(&turns, "last").y
     };
     let small = last(0);
-    turns.raise(|made| made.step(Do::Wide, Time::ZERO), after(1000));
+    turns.raise(|made| made.step(Do::Wide), after(1000));
     assert_eq!(last(1000), small);
     let halfway = last(1050);
     assert!(halfway > small && halfway < small + 40.0, "{halfway}");
@@ -1399,7 +1417,7 @@ fn the_wheel_goes_to_what_a_list_that_all_shows_lies_over_but_not_through_a_fill
     scroll(-30.0);
     assert!(top() < first);
     let there = top();
-    turns.raise(|app| app.step(Do::Wide, Time::ZERO), Time::ZERO);
+    turns.raise(|app| app.step(Do::Wide), Time::ZERO);
     scroll(-30.0);
     assert_eq!(top(), there);
 }
@@ -1494,11 +1512,11 @@ fn an_edge_follows_the_pointer_at_once_and_slides_when_a_press_sends_it() {
     turns.input(Input::Up(press), after(10));
     moved(80.0);
     assert_eq!(count(&turns), 10, "let go");
-    turns.raise(|made| made.step(Do::Wide, Time::ZERO), after(1000));
+    turns.raise(|made| made.step(Do::Wide), after(1000));
     let halfway = edge(1050);
     assert!(halfway > 60.0 && halfway < 210.0, "{halfway}");
     // Led elsewhere on its way, it is there no later.
-    turns.raise(|made| made.step(Do::Count, Time::ZERO), after(1050));
+    turns.raise(|made| made.step(Do::Count), after(1050));
     assert_eq!(edge(1100), 211.0);
 }
 
@@ -1575,9 +1593,9 @@ fn a_flash_comes_once_for_each_cause_and_not_again_for_what_comes_into_sight_lat
     assert!((1..255).contains(&halfway), "{halfway}");
     assert_eq!(red(1000), [255, 255]);
     assert_eq!(turns.wants().frame, None);
-    turns.raise(|app| app.step(Do::Count, Time::ZERO), after(1100));
+    turns.raise(|app| app.step(Do::Count), after(1100));
     assert_eq!(red(1100), [255, 255], "the same cause, seen late");
-    turns.raise(|app| app.step(Do::Wide, Time::ZERO), after(1200));
+    turns.raise(|app| app.step(Do::Wide), after(1200));
     assert_eq!(red(1200), [0, 0]);
 }
 
@@ -1587,10 +1605,10 @@ fn what_fits_the_first_window_is_there_at_once_and_what_a_later_one_lets_in_come
     impl App for Fits {
         type Action = Do;
         type Effect = ();
-        fn step(&mut self, _: Do, _: Time) -> Vec<()> {
+        fn step(&mut self, _: Do) -> Vec<()> {
             Vec::new()
         }
-        fn screen(&self, around: &Around, _: Time) -> El<Do> {
+        fn screen(&self, around: &Around) -> El<Do> {
             let side = |least: u32| match around.width >= least {
                 true => column([]).width(50.0).comes_and_goes(after(100)),
                 false => nothing(),
@@ -1801,8 +1819,6 @@ fn a_press_beside_a_field_gives_it_the_keyboard_where_nothing_else_takes_the_pre
             ink: INK,
             placeholder: INK,
             caret: INK,
-            wash: INK,
-            idle_wash: INK,
         };
         let given = crate::edit::Given::default();
         let words = crate::field::field("draft", given, look, |_| Do::Late);
@@ -1920,7 +1936,7 @@ fn a_slot_draws_paths_anew_each_frame_unless_the_person_wants_less_motion() {
     assert!(*turns.frame(after(300)) == *rests, "nor is it drawn again");
     turns.around(AROUND, after(300));
     turns.frame(after(300));
-    turns.raise(|made| made.step(Do::Wide, Time::ZERO), after(300));
+    turns.raise(|made| made.step(Do::Wide), after(300));
     turns.frame(after(310));
     assert_eq!(turns.wants().frame, None, "it is out of sight");
 }

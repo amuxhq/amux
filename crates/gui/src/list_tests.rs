@@ -154,7 +154,7 @@ impl App for Made {
     type Action = Do;
     type Effect = ();
 
-    fn step(&mut self, action: Do, _: Time) -> Vec<()> {
+    fn step(&mut self, action: Do) -> Vec<()> {
         match action {
             Do::Fold(id) => self.change(id, |line| {
                 let (open, _) = line.folded.as_mut().expect("it folds");
@@ -167,7 +167,7 @@ impl App for Made {
         Vec::new()
     }
 
-    fn screen(&self, _: &Around, _: Time) -> El<Do> {
+    fn screen(&self, _: &Around) -> El<Do> {
         let rows = list("rows", self.lines.clone(), row_id, view)
             .go(self.go)
             .notices(|line| line.notice);
@@ -482,7 +482,9 @@ fn the_newest_is_gone_to_once_for_each_number_and_not_on_the_first_look() {
             at: Spot::Line(0.0),
             glides: false,
         };
-        chat(list).starts(move |_| row).go(Some(Go::once(7, To::End)))
+        chat(list)
+            .starts(move |_| row)
+            .go(Some(Go::once(7, To::End)))
     }
     let screen = shown(many(0..50, 20.0), at_ten);
     assert_eq!(screen.row(10), 0);
@@ -1772,7 +1774,7 @@ fn scripts(seeds: Range<u64>, scale: f32) {
                 8 => screen.change(move |made| {
                     let line = made.lines.iter().find(|line| line.id == any);
                     if line.is_some_and(|line| line.folded.is_some()) {
-                        made.step(Do::Fold(any), Time::ZERO);
+                        made.step(Do::Fold(any));
                     }
                 }),
                 9 => {

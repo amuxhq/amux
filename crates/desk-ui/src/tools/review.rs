@@ -993,8 +993,6 @@ fn editor(view: &ReviewWritingView, wanted: Option<&KeysWanted>, look: &Look2) -
         ink: TEXT,
         placeholder: TERTIARY,
         caret: TEXT,
-        wash: WASH,
-        idle_wash: IDLE_WASH,
     };
     let given = Given {
         rev: view.field.rev,

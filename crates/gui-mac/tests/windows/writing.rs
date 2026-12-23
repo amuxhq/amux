@@ -11,7 +11,7 @@ use gui::geom::Rect;
 use gui::text::{Type, span};
 use gui::turns::{App, Turns};
 use gui::ui::Theme;
-use gui::window::{Around, Content, Edit, Key, Modifiers, Selection, Shortcut, Time, Window};
+use gui::window::{Around, Content, Edit, Key, Modifiers, Selection, Shortcut, Window};
 use gui_mac::Installed;
 
 const INK: Shade = Shade::hex(0x18181B, 0xF5F5F5);
@@ -46,7 +46,7 @@ impl App for Writing {
     type Action = Typed;
     type Effect = ();
 
-    fn step(&mut self, typed: Typed, _: Time) -> Vec<()> {
+    fn step(&mut self, typed: Typed) -> Vec<()> {
         let mut held = Held::new(Given {
             rev: 0,
             text: self.text.clone(),
@@ -60,7 +60,7 @@ impl App for Writing {
         Vec::new()
     }
 
-    fn screen(&self, _: &Around, _: Time) -> El<Typed> {
+    fn screen(&self, _: &Around) -> El<Typed> {
         let given = Given {
             rev: 0,
             text: self.text.clone(),
@@ -71,8 +71,6 @@ impl App for Writing {
             ink: INK,
             placeholder: INK.faded(0.4),
             caret: WASH,
-            wash: WASH.faded(0.3),
-            idle_wash: INK.faded(0.15),
         };
         let field = field("field", given, look, |typed| typed)
             .placeholder("Write here")

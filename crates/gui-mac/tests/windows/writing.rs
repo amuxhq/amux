@@ -12,6 +12,7 @@ use gui::text::{Type, span};
 use gui::turns::{App, Turns};
 use gui::ui::Theme;
 use gui::window::{Content, Edit, Key, Modifiers, Selection, Shortcut, Time, Window};
+use gui_mac::Installed;
 
 const INK: Shade = Shade::hex(0x18181B, 0xF5F5F5);
 const WASH: Shade = Shade::hex(0x2563EB, 0x3E7BEE);
@@ -29,10 +30,14 @@ impl Writing {
         let theme = Theme {
             ground: Shade::hex(0xFCFCFC, 0x101010),
             ring: WASH,
+            wash: WASH.faded(0.3),
+            idle_wash: INK.faded(0.15),
             scroll_bar: INK.faded(0.4),
             help: |said| words(span(said.to_owned(), SET, INK)),
         };
-        Rc::new(Turns::new(Self::default(), theme))
+        let turns = Turns::new(Self::default(), theme);
+        turns.look(|_, ui| ui.fonts().from_system(Installed));
+        Rc::new(turns)
     }
 }
 
@@ -68,10 +73,10 @@ impl App for Writing {
             wash: WASH.faded(0.3),
             idle_wash: INK.faded(0.15),
         };
-        let field = field(given, look, |typed| typed)
+        let field = field("field", given, look, |typed| typed)
             .placeholder("Write here")
             .lines(3, 12);
-        column([field.el([]).id("field").name("Words")]).pad(IN)
+        column([field.el([]).name("Words")]).pad(IN)
     }
 
     fn menus(&self) -> Vec<Item<Typed>> {

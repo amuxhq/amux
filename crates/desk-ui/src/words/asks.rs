@@ -126,6 +126,8 @@ pub fn problem(problem: &FieldProblem) -> String {
 
 #[cfg(test)]
 mod tests {
+    use app_core::Scope;
+
     use super::*;
 
     #[test]

@@ -149,6 +149,8 @@ enum Row {
         on: Option<(String, Drawing)>,
         /// It says where it is.
         placed: bool,
+        /// It is listed with folders of other devices.
+        everywhere: bool,
     },
     Browse {
         name: String,
@@ -195,7 +197,8 @@ fn folders(view: &FoldersView) -> El<Do> {
         let everywhere = group.of == FolderGroupOf::LatelyEverywhere;
         rows.extend(group.rows.iter().map(|row| {
             let is_its = |place: &&FolderPlace| place.device.as_ref() == Some(&row.device);
-            let its = view.places.iter().find(is_its).filter(|_| everywhere);
+            let several = view.places.len() > 1;
+            let its = view.places.iter().find(is_its).filter(|_| several);
             Row::Folder {
                 on: its.and_then(|place| {
                     let icon = devices::icon(place.platform?);
@@ -203,6 +206,7 @@ fn folders(view: &FoldersView) -> El<Do> {
                 }),
                 row: Box::new(row.clone()),
                 placed: !walking(&group.of),
+                everywhere,
             }
         }));
     }
@@ -260,7 +264,12 @@ fn drawn(shown: &Row) -> El<Do> {
             let row = pill([boxed(icons::FOLDER, 14.0, SECONDARY), named.grow()]);
             lighted(row.name(name.clone()), *lit).press(offer(does))
         }
-        Row::Folder { row, on, placed } => folder(row, on.as_ref(), *placed),
+        Row::Folder {
+            row,
+            on,
+            placed,
+            everywhere,
+        } => folder(row, on.as_ref(), *placed, *everywhere),
     };
     column([row]).pads([0.0, 0.0, 1.0, 0.0])
 }
@@ -281,7 +290,13 @@ fn lighted(row: El<Do>, lit: bool) -> El<Do> {
 
 /// A press takes a repository or a folder used before, and looks in any
 /// other. An arrow at its end looks in the first kind too.
-fn folder(row_of: &PlaceRow, on: Option<&(String, Drawing)>, placed: bool) -> El<Do> {
+/// A row under a heading that names its device does not show it, but says it.
+fn folder(
+    row_of: &PlaceRow,
+    on: Option<&(String, Drawing)>,
+    placed: bool,
+    everywhere: bool,
+) -> El<Do> {
     let folder = &row_of.folder;
     let picture = match &folder.mark {
         Some(mark) => tile(Some(mark), false, 16.0),
@@ -296,7 +311,7 @@ fn folder(row_of: &PlaceRow, on: Option<&(String, Drawing)>, placed: bool) -> El
     let place = maybe(placed.then_some(&folder.shown), |shown| {
         words(span(shown.clone(), SMALL, TERTIARY)).cut_start()
     });
-    let on = maybe(on, |(name, icon)| {
+    let shown_on = maybe(on.filter(|_| everywhere), |(name, icon)| {
         row([
             mark(*icon, 13.0, SECONDARY).stiff(),
             words(span(name.clone(), SMALL, SECONDARY)).lines(1),
@@ -310,6 +325,10 @@ fn folder(row_of: &PlaceRow, on: Option<&(String, Drawing)>, placed: bool) -> El
     let press = offer(&row_of.press);
     let fade = if press.ready().is_some() { 1.0 } else { 0.5 };
     let name = plain(&folder.name);
+    let name = match on {
+        Some((device, _)) => format!("{name} on {device}"),
+        None => name,
+    };
     let kept = [
         (said::KEEP, &row_of.keep),
         (said::LET_GO, &row_of.let_go),
@@ -329,7 +348,7 @@ fn folder(row_of: &PlaceRow, on: Option<&(String, Drawing)>, placed: bool) -> El
         named.lines(1).stiff(),
         place,
         space(),
-        on,
+        shown_on,
         chosen,
         // Room for the arrow over it.
         column([]).width(20.0).stiff(),
@@ -373,4 +392,56 @@ fn folder(row_of: &PlaceRow, on: Option<&(String, Drawing)>, placed: bool) -> El
 
 fn plain(name: &[ui_format::FoundRun]) -> String {
     name.iter().map(|run| run.text.as_str()).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use app_core::FolderChoice;
+    use ui_format::FoundRun;
+
+    use super::*;
+    use crate::told::told;
+
+    #[test]
+    fn a_folder_is_told_apart_from_one_of_the_same_name_on_another_device() {
+        let drawn_on = |device: &str, everywhere| {
+            let row = PlaceRow {
+                device: ByteKey(device.as_bytes().to_vec()),
+                folder: FolderChoice {
+                    path: "/srv/amux".to_owned(),
+                    shown: "~/amux".to_owned(),
+                    name: vec![FoundRun {
+                        text: "amux".to_owned(),
+                        lit: false,
+                    }],
+                    takes: true,
+                    in_repository: true,
+                    mark: None,
+                },
+                lit: false,
+                chosen: false,
+                press: Offered::Ready(Act::NewAgent(
+                    ByteKey(vec![1]),
+                    NewAgentAct::Folders(FoldersAct::Close),
+                )),
+                look_in: Offered::Hidden,
+                keep: Offered::Hidden,
+                let_go: Offered::Hidden,
+                remove: Offered::Hidden,
+            };
+            let row = Row::Folder {
+                row: Box::new(row),
+                on: Some((device.to_owned(), icons::FOLDER)),
+                placed: true,
+                everywhere,
+            };
+            told(move || drawn(&row))
+        };
+        for everywhere in [true, false] {
+            for device in ["Studio", "Laptop"] {
+                let said = drawn_on(device, everywhere);
+                assert!(said.contains(&format!("\"amux on {device}\"")), "{said}");
+            }
+        }
+    }
 }

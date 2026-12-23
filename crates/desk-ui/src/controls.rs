@@ -97,9 +97,14 @@ pub fn answer(name: &str, key: &str, tone: Tone, does: Offer<Do>) -> El<Do> {
         let ink = tone.ink().faded(0.6);
         words(span(key.to_owned(), CAPTION, ink)).lines(1).stiff()
     });
-    pill(row([said(name, tone, BODY), key]).gap(6.0), name, tone, does)
-        .least(0.0, BUTTON)
-        .pad_xy(12.0, 5.0)
+    pill(
+        row([said(name, tone, BODY), key]).gap(6.0),
+        name,
+        tone,
+        does,
+    )
+    .least(0.0, BUTTON)
+    .pad_xy(12.0, 5.0)
 }
 
 /// The same beside words, or in a row of a list.

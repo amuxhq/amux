@@ -264,13 +264,18 @@ impl Keys {
 
 #[cfg(test)]
 mod tests {
+    use std::rc::Rc;
+
     use app_desk::{WindowAct, Windows};
 
     use super::*;
 
     fn opens(mac: bool) -> OpensIn {
-        let editor = "Zed".into();
-        OpensIn { editor, mac }
+        OpensIn {
+            editors: Rc::default(),
+            picked: None,
+            mac,
+        }
     }
 
     fn under<'a>(menu: &'a [Item<Do>], name: &str) -> Option<&'a Offer<Do>> {

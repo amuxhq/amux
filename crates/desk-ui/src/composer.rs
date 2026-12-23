@@ -49,16 +49,19 @@ pub fn composer(
             };
             let here = pictures.among(view.chips.iter().filter_map(|it| pictured(&it.view)));
             let mut written = message_field(("draft", id), &to, draft).placeholder(hint);
-            for (key, does) in [(Key::Up, &view.keys.up), (Key::Down, &view.keys.down)] {
-                // One the core has nothing for is the field's own.
+            let does = &view.keys;
+            let own = [
+                (Key::Up, &does.up),
+                (Key::Down, &does.down),
+                (Key::Tab, &does.tab),
+            ];
+            for (key, does) in own {
+                // One the core has nothing for is the field's own: Tab goes
+                // on to the next control.
                 if *does != Offered::Hidden {
                     written = written.on(key, offer(does).ready().cloned());
                 }
             }
-            // Tab picks what is listed over the message or does nothing:
-            // whoever presses it there expects words to be filled in, not to
-            // leave them. Shift Tab leaves.
-            let written = written.on(Key::Tab, offer(&view.keys.tab).ready().cloned());
             let written = written.on(Key::Enter, offer(&view.keys.enter).ready().cloned());
             let written = written.el(chips(&to, &view.chips, &here));
             let at = KeysTarget::Field(to.field());

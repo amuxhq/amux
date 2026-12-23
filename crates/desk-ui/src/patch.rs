@@ -132,9 +132,14 @@ impl Patches {
         };
         let shown = match rows.len() < SCROLLS {
             true => scroll(("patch", number), column(rows.iter().map(drawn))).most_height(TALLEST),
-            false => list(("patch", number), rows.clone(), |row| RowId::of(row.at), drawn)
-                .el()
-                .height(TALLEST),
+            false => list(
+                ("patch", number),
+                rows.clone(),
+                |row| RowId::of(row.at),
+                drawn,
+            )
+            .el()
+            .height(TALLEST),
         };
         shown.fill(INSET).round(CONTROL).clip().selects()
     }

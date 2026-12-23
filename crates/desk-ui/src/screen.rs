@@ -84,7 +84,7 @@ pub fn screen(desk: &DeskScreen, app: &FromApp) -> El<Do> {
                 None => device_middle(desk, around.command, now),
             }
         }
-        (Rail::Agents, false) => layers([chat(desk, now, drawn, around).least(CHAT_LEAST, 0.0)])
+        (Rail::Agents, false) => layers([chat(desk, app).least(CHAT_LEAST, 0.0)])
             .grow()
             .clip()
             .comes_and_goes(SLIDE),

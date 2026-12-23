@@ -509,6 +509,22 @@ fn the_pairing_step_shows_a_code_without_a_press_that_stops_working_once_left() 
 }
 
 #[test]
+fn a_code_already_given_up_never_takes_the_place_of_the_newer_one() {
+    let mut p = with_phone(None, None);
+    let held = p.s.w.hold_reply(&p.s.desk, Kind::Invite, p.s.laptop);
+    p.s.walk_to(SetupStep::PairPhone);
+    assert_eq!(pairing(&p.s.desk).code, None);
+    // Signing in takes the code down, and putting it off asks for another.
+    let through = pairing(&p.s.desk).through_account.clone();
+    p.s.press(&through);
+    p.s.later();
+    let code = pairing(&p.s.desk).code.clone().expect("a new code");
+    p.s.w.release(held);
+    p.s.w.settle();
+    assert_eq!(pairing(&p.s.desk).code, Some(code));
+}
+
+#[test]
 fn a_phone_that_asks_takes_the_place_of_the_code_and_no_brings_the_code_back() {
     let mut p = with_phone(None, None);
     p.s.walk_to(SetupStep::PairPhone);

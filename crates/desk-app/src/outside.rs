@@ -494,6 +494,19 @@ fn write_png(pixels: &[u8], width: u32, height: u32) -> Result<Vec<u8>, String> 
 mod tests {
     use super::*;
 
+    // Recent chats are counted under the true path of their folder.
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_picked_through_a_link_is_kept_by_its_true_path() {
+        let dir = std::env::temp_dir().join(format!("amux-true-path-{}", std::process::id()));
+        let (real, link) = (dir.join("real"), dir.join("link"));
+        std::fs::create_dir_all(&real).unwrap();
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        assert_eq!(true_path(&link), true_path(&real));
+        assert!(true_path(&link).ends_with("/real"));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
     /// Red, green, blue and alpha, with the picture's width and height.
     fn read_png(png: &[u8]) -> Result<(Vec<u8>, u32, u32), String> {
         let mut decoder = png::Decoder::new(std::io::Cursor::new(png));

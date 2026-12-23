@@ -206,7 +206,7 @@ impl Desk {
         running.level_settings();
         running.tell_keys(self);
         self.follow_windows(running);
-        running.follow_notices();
+        running.follow_notices(self);
         match running.outside.leaving.take() {
             Some(Leaving::Quit) => self.leave("quit", system::quit),
             Some(Leaving::Restart { quietly }) => self.leave("start it again", || {
@@ -306,7 +306,7 @@ impl system::App for Desk {
     fn quitting(&self) {
         if let Some(running) = self.running.get() {
             running.tell(|core| core.send(DeskIntent::Window(WindowAct::Quitting)));
-            running.follow_notices();
+            running.follow_notices(self);
             running.outside.files.finish();
         }
     }
@@ -431,7 +431,7 @@ impl Running {
     /// The system's notices of devices asking to pair: exactly those the core
     /// lists. A notice takes no answer of its own, since pairing takes looking
     /// at the number on the other device: clicking it opens the ask.
-    fn follow_notices(&self) {
+    fn follow_notices(&self, desk: &Desk) {
         let Some(notices) = &self.notices else {
             return;
         };
@@ -453,6 +453,7 @@ impl Running {
             let notice = told.notices.iter().find(|one| id(one) == clicked);
             if let Some(open) = notice.and_then(|it| it.open.ready().cloned()) {
                 self.tell(|core| core.send(open));
+                desk.windows()[0].show();
                 system::wake();
             }
         }

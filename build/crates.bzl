@@ -588,6 +588,7 @@ CRATES = {
             ],
             "cfg(windows)": [
                 "//crates/gui-windows:gui-windows",
+                "//third-party/rust:serde_json",
                 "//third-party/rust:windows"
             ]
         },

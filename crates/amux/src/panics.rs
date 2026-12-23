@@ -58,33 +58,13 @@ fn keep(root: &Path, info: &PanicHookInfo<'_>) -> std::io::Result<()> {
     let panicked = node::Panicked {
         version: node::version().to_owned(),
         at_ms,
-        at: info.location().map(place),
-        message: fixed_message(info),
+        at: info.location().map(os::stack::place),
+        message: os::stack::fixed_message(info),
         frames: os::stack::calls(),
     };
     let path = dir.join(format!("{at_ms}-{}.json", std::process::id()));
     os::fs::create_private(&path, os::fs::Create::Truncate)?
         .write_all(&serde_json::to_vec(&panicked)?)
-}
-
-/// The panic's message when it is text in the source. One put together as
-/// it panicked can hold anything, an error naming a file or a piece of
-/// what somebody typed, so it is left out.
-fn fixed_message(info: &PanicHookInfo<'_>) -> Option<String> {
-    info.payload()
-        .downcast_ref::<&'static str>()
-        .map(|text| (*text).to_owned())
-}
-
-/// Where in the source, with no path of the machine that built it.
-fn place(location: &std::panic::Location<'_>) -> String {
-    let file = location.file();
-    let file = if Path::new(file).is_absolute() {
-        file.rsplit(['/', '\\']).next().unwrap_or(file)
-    } else {
-        file
-    };
-    format!("{file}:{}:{}", location.line(), location.column())
 }
 
 #[cfg(test)]

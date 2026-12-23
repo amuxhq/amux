@@ -322,7 +322,7 @@ asked for it, packed as one `wire.DumpPart` and compressed with zstd.
 `report` for one a person sent and `automatic` for a check's, which
 names the check's id in `check` (two or more dot-separated lowercase words)
 and carries no frame. A third kind, `crash`, names the program that stopped the
-same way (`mac.crash`, `ios.crash`, `amux.crash`) and carries `crash.json` and
+same way (`mac.crash`, `ios.crash`, `windows.crash`, `amux.crash`) and carries `crash.json` and
 nothing else. Its `parts` declares the frame, trace and dump as
 present or absent with a reason. Present parts are sent as their sections;
 absent ones are left out, with their reasons in `report.json`. The

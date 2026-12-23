@@ -708,6 +708,15 @@ impl Page {
                 })),
                 &mut token,
             )?;
+            if app::all_windows().iter().any(|window| window.unseen) {
+                let web: ICoreWebView2_4 = view.web.cast()?;
+                web.add_DownloadStarting(
+                    &DownloadStartingEventHandler::create(Box::new(|_, args| {
+                        args.map_or(Ok(()), |args| args.SetCancel(true))
+                    })),
+                    &mut token,
+                )?;
+            }
             if let Some(scheme) = self.how.answered {
                 let all = HSTRING::from(format!("{scheme}://*"));
                 let any = COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL;

@@ -6,7 +6,7 @@ use std::rc::Rc;
 
 use gui::geom::{Point, Size, point};
 use gui::window::{
-    Around, Ask, Bounce, Button, Content, Cursor, Input, Key, KeyPress, Keyboard, MenuItem,
+    Around, Ask, Bounce, Button, Clip, Content, Cursor, Input, Key, KeyPress, Keyboard, MenuItem,
     Modifiers, Press, Scroll, ScrollBars, Scrolling, Time, Under,
 };
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
@@ -64,7 +64,10 @@ pub struct Inner {
     name: &'static str,
     title_row: Option<f32>,
     /// Nobody sees it, and it is drawn as the window in front all the same.
-    unseen: bool,
+    pub unseen: bool,
+    /// What was copied in it while nobody sees it, which is no business of
+    /// the clipboard of whoever is at the device.
+    clip: RefCell<Clip>,
     pub content: Rc<dyn Content>,
     scene: RefCell<Scene>,
     symbols: Option<Symbols>,
@@ -159,6 +162,7 @@ impl Window {
             name: opening.name,
             title_row: opening.title_row,
             unseen,
+            clip: RefCell::default(),
             scene: RefCell::new(scene),
             symbols: opening.title_row.and_then(|_| Symbols::new()),
             access: Access::new(hwnd),
@@ -478,9 +482,13 @@ impl Inner {
 
     pub fn carry_out(&self, ask: Ask) {
         match ask {
+            Ask::Copy(clip) if self.unseen => *self.clip.borrow_mut() = clip,
             Ask::Copy(clip) => clip::write(self.hwnd, &clip),
             Ask::Paste => {
-                let clip = clip::read(self.hwnd);
+                let clip = match self.unseen {
+                    true => self.clip.borrow().clone(),
+                    false => clip::read(self.hwnd),
+                };
                 self.content.input(Input::Pasted(clip), app::now());
             }
             Ask::Menu { items, at } => self.menu(&items, at),

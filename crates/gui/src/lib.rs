@@ -6,8 +6,11 @@
 //! A window crate needs nothing else from here.
 //!
 //! A screen is written with [`el`], laid out by [`layout`] in points and kept
-//! by [`ui`]; [`turns`] puts an app behind it. [`cpu`] draws a frame without
-//! a window.
+//! by [`ui`]; [`turns`] puts an app behind it.
+//!
+//! For whoever works on a screen, [`cpu`] draws a frame without a window,
+//! [`seen`] says what is on it, [`steps`] does what a script says a person
+//! does and [`film`] says what each frame changed.
 
 mod access;
 pub mod brush;
@@ -22,6 +25,7 @@ pub mod el;
 pub mod field;
 #[cfg(test)]
 mod field_tests;
+pub mod film;
 pub mod geom;
 mod heights;
 pub mod keys;
@@ -37,6 +41,7 @@ mod pick_tests;
 pub mod seen;
 mod sideways;
 pub mod sketch;
+pub mod steps;
 pub mod strip;
 #[cfg(test)]
 mod tests;

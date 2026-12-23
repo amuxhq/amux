@@ -2,7 +2,7 @@
 //! at a place and which line of source made it, and what looks wrong.
 
 use std::collections::HashMap;
-use std::fmt::Write;
+use std::fmt::{Debug, Display, Formatter, Write};
 use std::panic::Location;
 use std::time::Duration;
 
@@ -36,6 +36,33 @@ pub struct Seen<A> {
     pub at: Rect,
     pub offer: Option<Offer<A>>,
     pub from: &'static Location<'static>,
+}
+
+impl<A: Debug> Display for Seen<A> {
+    fn fmt(&self, to: &mut Formatter) -> std::fmt::Result {
+        let (kind, name, r) = (self.kind, &self.name, self.at);
+        write!(
+            to,
+            "{kind} {name:?} [{},{} {}x{}] {}",
+            r.x,
+            r.y,
+            r.width,
+            r.height,
+            line_of(self.from)
+        )?;
+        match &self.offer {
+            Some(Offer::Ready(action)) => write!(to, " does {action:?}"),
+            Some(Offer::Off(why)) => write!(to, " off: {why}"),
+            Some(Offer::Hidden) | None => Ok(()),
+        }
+    }
+}
+
+/// Buck2 names a file from the folder it builds the crate in.
+fn line_of(from: &Location) -> String {
+    let file = from.file();
+    let file = file.rfind("crates/").map_or(file, |at| &file[at..]);
+    format!("{file}:{}", from.line())
 }
 
 fn kind<A>(is: &Is<A>) -> &'static str {
@@ -186,25 +213,36 @@ impl<A: Clone + 'static> Ui<A> {
         out
     }
 
-    /// What a careful reader of the picture would ask about. Many are meant.
-    pub fn doubts(&mut self) -> Vec<String> {
+    /// What is wrong whatever the screen was meant to be.
+    pub fn faults(&mut self) -> Vec<String> {
         let geometry = self.level(std::time::Duration::ZERO);
-        let mut doubts = Vec::new();
-        let mut ids: HashMap<Id, &Place<A>> = HashMap::new();
+        let mut faults = Vec::new();
+        let mut ids: HashMap<Id, &'static Location<'static>> = HashMap::new();
         for place in geometry.live_places() {
             let node = &place.node;
             let from = node.says.from;
-            if let Some(other) = ids.insert(node.id, place) {
-                let other = other.node.says.from;
-                doubts.push(format!("two things have one id: {other} and {from}"));
+            if let Some(other) = ids.insert(node.id, from) {
+                let (other, from) = (line_of(other), line_of(from));
+                faults.push(format!("two things have one id: {other} and {from}"));
             }
+            if node.is_control() && node.name().is_empty() {
+                faults.push(format!("a control without a name: {}", line_of(from)));
+            }
+        }
+        faults
+    }
+
+    /// What a careful reader of the picture would ask about. Many are meant.
+    pub fn doubts(&mut self) -> Vec<String> {
+        let mut doubts = self.faults();
+        let geometry = self.level(std::time::Duration::ZERO);
+        for place in geometry.live_places() {
+            let node = &place.node;
+            let from = line_of(node.says.from);
             if place.at.both(place.clip.rect).is_empty() {
                 continue;
             }
             let name = node.name();
-            if node.is_control() && name.is_empty() {
-                doubts.push(format!("a control without a name: {from}"));
-            }
             if node.is_ready() && !geometry.reaches(place) {
                 doubts.push(format!("covered or cut off at its middle: {name:?} {from}"));
             }

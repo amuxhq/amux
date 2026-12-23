@@ -7,9 +7,10 @@ use std::time::Duration;
 use gui::window::Content;
 use objc2::rc::Retained;
 use objc2::runtime::NSObjectProtocol;
-use objc2::{MainThreadMarker, MainThreadOnly, define_class};
+use objc2::{ClassType as _, MainThreadMarker, MainThreadOnly, define_class};
 use objc2_app_kit::{
-    NSApplication, NSApplicationActivationPolicy, NSEvent, NSEventMask, NSScreen, NSView, NSWindow,
+    NSApplication, NSApplicationActivationPolicy, NSEvent, NSEventMask, NSEventModifierFlags,
+    NSEventType, NSScreen, NSView, NSWindow,
 };
 use objc2_foundation::{
     NSActivityOptions, NSDate, NSDefaultRunLoopMode, NSPoint, NSProcessInfo, NSRect, NSSize,
@@ -32,6 +33,11 @@ pub fn start(app: Rc<dyn App>) {
         ns_string!("Drawing windows nobody sees"),
     );
     std::mem::forget(awake);
+}
+
+/// Whether it is a window nobody sees.
+pub(crate) fn is(window: &NSWindow) -> bool {
+    window.isKindOfClass(OffDisplay::class())
 }
 
 /// Runs the app for this long.
@@ -74,6 +80,34 @@ impl Window {
     /// Hands it an event as the system would.
     pub fn send(&self, event: &NSEvent) {
         self.system().sendEvent(event);
+    }
+
+    /// Presses a web page of its, at a place in points from the top left. A
+    /// page in an app that is not in front takes its first press only as a
+    /// call to come forward, so the window's own part is done here: it finds
+    /// the view, gives it the keyboard and hands it the press.
+    pub fn press_page(&self, x: f64, y: f64) {
+        let inside = self.content_view();
+        let at = NSPoint::new(x, inside.frame().size.height - y);
+        let view = inside.hitTest(at).filter(|view| **view != *inside);
+        let Some(view) = view else { return };
+        self.system().makeFirstResponder(Some(&view));
+        let event = |what| {
+            NSEvent::mouseEventWithType_location_modifierFlags_timestamp_windowNumber_context_eventNumber_clickCount_pressure(
+                what,
+                at,
+                NSEventModifierFlags::empty(),
+                NSProcessInfo::processInfo().systemUptime(),
+                self.system().windowNumber(),
+                None,
+                0,
+                1,
+                1.0,
+            )
+            .expect("the system makes events")
+        };
+        view.mouseDown(&event(NSEventType::LeftMouseDown));
+        view.mouseUp(&event(NSEventType::LeftMouseUp));
     }
 
     pub fn content_view(&self) -> Retained<NSView> {

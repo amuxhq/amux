@@ -17,7 +17,7 @@ use objc2::runtime::{AnyObject, NSObjectProtocol, ProtocolObject};
 use objc2::{AnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send};
 use objc2_app_kit::{
     NSAlert, NSAlertFirstButtonReturn, NSModalResponse, NSModalResponseOK, NSOpenPanel,
-    NSTextField, NSView,
+    NSTextField, NSWindow,
 };
 use objc2_foundation::*;
 use objc2_web_kit::*;
@@ -172,6 +172,10 @@ pub fn open(number: u64, how: NewPage) {
         web.setNavigationDelegate(Some(ProtocolObject::from_ref(&*watcher)));
         web.setUIDelegate(Some(ProtocolObject::from_ref(&*watcher)));
         web.setInspectable(true);
+        // WebKit rests the pages of windows it takes for covered, which one
+        // past the edge of every display is.
+        #[cfg(feature = "unseen")]
+        let _: () = msg_send![&*web, _setWindowOcclusionDetectionEnabled: false];
         for key in WATCHED {
             web.addObserver_forKeyPath_options_context(
                 &watcher,
@@ -528,7 +532,7 @@ define_class!(
             _: &WKFrameInfo,
             done: &DynBlock<dyn Fn(*mut NSArray<NSURL>)>,
         ) {
-            let Some(window) = web.window() else {
+            let Some(window) = asks_over(web, "for files") else {
                 return done.call((ptr::null_mut(),));
             };
             let panel = NSOpenPanel::openPanel(self.mtm());
@@ -636,6 +640,18 @@ fn address(url: Option<&NSURL>) -> Option<String> {
     Some(url?.absoluteString()?.to_string())
 }
 
+/// The window to ask something over, if anybody would see it.
+fn asks_over(web: &WKWebView, _what: &str) -> Option<Retained<NSWindow>> {
+    let window = web.window()?;
+    // The system may pull a sheet, and its window with it, onto a display.
+    #[cfg(feature = "unseen")]
+    if crate::unseen::is(&window) {
+        println!("a page asks {_what:?}, and nobody answers");
+        return None;
+    }
+    Some(window)
+}
+
 /// Asks the person for a page, over its window: `done` is given the field's
 /// words, empty without one, or nothing for Cancel. A page with no window to
 /// ask over is answered as cancelled.
@@ -646,8 +662,7 @@ fn dialog(
     field: Option<&NSString>,
     done: impl Fn(Option<Retained<NSString>>) + 'static,
 ) {
-    let view: &NSView = web;
-    let Some(window) = view.window() else {
+    let Some(window) = asks_over(web, &words.to_string()) else {
         return done(None);
     };
     let mtm = web.mtm();

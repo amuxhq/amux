@@ -226,9 +226,8 @@ pub fn all_windows() -> Vec<Rc<Inner>> {
 }
 
 /// A window for a page to be in until it is placed in one.
-pub fn some_window() -> HWND {
-    let first = all_windows().first().map(|window| window.hwnd);
-    first.unwrap_or(HWND(HUB.load(Ordering::Acquire) as _))
+pub fn hub_window() -> HWND {
+    HWND(HUB.load(Ordering::Acquire) as _)
 }
 
 pub fn told_closed(window: &Window) {

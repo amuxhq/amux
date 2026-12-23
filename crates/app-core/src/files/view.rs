@@ -309,7 +309,12 @@ impl Files {
                 Some(_) => folders.crumbs(path, repository),
                 None => Vec::new(),
             },
-            repository: repository.is_some(),
+            // An agent's folder nearly always is in one, and what its search
+            // says of itself should not change once the folder is read.
+            repository: match listed.and_then(|listed| listed.answer.as_ref()) {
+                None => repository.is_some() || of.chat().is_some(),
+                Some(_) => repository.is_some(),
+            },
             not_again: self.look.not_again(path).cloned(),
             agents_in_folders: of.chat().is_none(),
             files_aside: of.chat().is_some(),

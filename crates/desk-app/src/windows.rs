@@ -9,6 +9,8 @@ use std::process::Command;
 use std::rc::Rc;
 use std::sync::mpsc::{Receiver, Sender, channel};
 
+#[cfg(feature = "unseen")]
+pub use gui_windows::unseen::{self, wear};
 pub use gui_windows::{App, Opening, Window, now, quit, wake};
 use windows::Data::Xml::Dom::XmlDocument;
 use windows::Foundation::TypedEventHandler;
@@ -91,10 +93,7 @@ pub fn app_folder() -> PathBuf {
 
 /// Fills in what the app's fonts have no sign for from the system's.
 pub fn fill_in(fonts: &mut gui::text::Fonts) {
-    match gui_windows::SystemFonts::new() {
-        Ok(system) => fonts.from_system(system),
-        Err(error) => eprintln!("the system's fonts cannot be used: {error}"),
-    }
+    fonts.from_system(gui_windows::Installed);
 }
 
 fn launch(what: &HSTRING) {

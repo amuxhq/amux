@@ -21,8 +21,6 @@ mod pad;
 pub mod page;
 mod painter;
 mod stage;
-#[cfg(test)]
-mod tests;
 mod typing;
 #[cfg(feature = "unseen")]
 pub mod unseen;

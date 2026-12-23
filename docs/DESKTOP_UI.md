@@ -50,7 +50,7 @@ own, as the Swift app does with the same code.
 - `just desk unseen STEPS` runs the whole app on a real daemon with its
   windows off every display. A small net of fake agents is made for the run.
   It never touches the person's clipboard, menus, apps or notices: it says
-  what it would have done. Mac only so far.
+  what it would have done.
 - `just desk run` opens the app on this checkout's amux, and `just desk run
   --net` on the net of fake agents. This one puts a window on the display.
 

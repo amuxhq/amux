@@ -3,7 +3,7 @@
 
 use app_core::accounts::{AccountView, AccountsAct, Holder, OfferFailure, SignInOfferView};
 use app_core::devices::{DevicesAct, DevicesView, PairingStage};
-use app_core::kit::Kind;
+use app_core::kit::{KeysTarget, Kind};
 use app_core::settings::SettingsAct;
 use app_core::setup::{
     SetupAct, SetupAgentState, SetupHome, SetupPairing, SetupPairingWay, SetupRepositories,
@@ -365,6 +365,20 @@ fn the_computer_is_renamed_from_welcome_for_paired_devices_to_call_it() {
     s.next();
     assert_eq!(s.laptop.settings().host_name, "studio mac");
     assert_eq!(at(&s.desk), Some(SetupStep::PairPhone));
+}
+
+#[test]
+fn welcome_gives_the_name_the_keyboard_once() {
+    let mut s = first_run();
+    let Some(KeysTarget::Field(FieldId::SetupName(profile))) = s.desk.keys() else {
+        panic!("the name has the keys: {:?}", s.desk.keys());
+    };
+    // The person puts them elsewhere, and typing there brings nothing back.
+    s.desk.click_into(Some(KeysTarget::Other));
+    s.desk
+        .press_stale(Act::Setup(profile, SetupAct::Reports(true)));
+    s.w.settle();
+    assert_eq!(s.desk.keys(), Some(KeysTarget::Other));
 }
 
 #[test]

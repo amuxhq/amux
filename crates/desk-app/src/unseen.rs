@@ -422,6 +422,7 @@ impl Player {
     fn turn_to(&mut self, which: Which) {
         self.which = which;
         self.unseen.front.set(Some(which));
+        self.pane().closed.set(false);
         system::wake();
     }
 

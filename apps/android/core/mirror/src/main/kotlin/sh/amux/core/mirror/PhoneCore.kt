@@ -1,11 +1,14 @@
 package sh.amux.core.mirror
 
 import java.util.concurrent.atomic.AtomicBoolean
+import sh.amux.appcore.ChatId
 import sh.amux.appcore.Effect
 import sh.amux.appcore.HostNews
 import sh.amux.appphone.PhoneChanges
 import sh.amux.appphone.PhoneIntent
+import sh.amux.bridge.DrawnPage
 import sh.amux.bridge.FileRead
+import sh.amux.bridge.PageHost
 import sh.amux.bridge.PhoneAppInterface
 import sh.amux.bridge.ReadFile
 import sh.amux.bridge.Woken
@@ -44,6 +47,9 @@ class PhoneCore(
     /** The platform said something only it knows. */
     fun host(news: HostNews) = show(app.host(news))
 
+    /** A chat's page drawn by the core's own toolkit. */
+    fun chatPage(chat: ChatId, host: PageHost): DrawnPage? = app.chatPage(chat, host)
+
     /** A picture's or an attachment's bytes, once they are here. */
     fun blob(hash: ByteKey): ByteArray? = app.blob(hash)
 
@@ -64,6 +70,7 @@ class PhoneCore(
         mirror.apply(changes)
         onShow(mirror)
         changes.effects.forEach(run)
+        app.levelPages()
     }
 
     private fun follow() {

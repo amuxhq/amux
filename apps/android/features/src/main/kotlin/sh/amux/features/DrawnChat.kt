@@ -1,0 +1,204 @@
+package sh.amux.features
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.offset
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCompositionContext
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.viewinterop.AndroidView
+import kotlin.math.roundToInt
+import sh.amux.appcore.Act
+import sh.amux.appcore.ComposerAct
+import sh.amux.appcore.MessageAct
+import sh.amux.appphone.PhoneIntent
+import sh.amux.bridge.DrawnPage
+import sh.amux.bridge.PageHost
+import sh.amux.core.mirror.ChatMirror
+import sh.amux.design.AmuxTheme
+import sh.amux.drawn.PageMenu
+import sh.amux.drawn.PageView
+import sh.amux.wire.ByteKey
+
+/**
+ * A chat's page drawn by the core's own toolkit, under the app's own bar. The
+ * field a message is written in is this app's, standing where the page has
+ * room for it, and so are the menus the page opens.
+ */
+@Composable
+internal fun DrawnChat(
+    chat: ChatMirror,
+    make: (PageHost) -> DrawnPage?,
+    send: (PhoneIntent) -> Unit,
+    act: (Act) -> Unit,
+    blob: (ByteKey) -> ByteArray?,
+    platform: ComposerPlatform,
+    modifier: Modifier = Modifier,
+) {
+    val id = chat.id
+    val write = { what: MessageAct -> act(Act.Composer(id, ComposerAct.Write(what))) }
+    val field = rememberCoreChipField(
+        given = { chat.composer.value.field },
+        chips = { chat.composer.value.chips },
+        typed = { write(MessageAct.Typed(it)) },
+        pasted = { text, at -> write(MessageAct.AttachText(text, at)) },
+    )
+    val keys = remember { FocusRequester() }
+    val focus = LocalFocusManager.current
+    val browser = LocalUriHandler.current
+    val sends by rememberUpdatedState(send)
+    val writes by rememberUpdatedState(write)
+    val page = remember(id) {
+        make(
+            object : PageHost {
+                override fun does(intent: PhoneIntent) = sends(intent)
+
+                override fun opens(url: String) = browser.openUri(url)
+
+                override fun picks(photos: Boolean) {
+                    // Where the caret was as they asked, not where it is once they come back.
+                    val at = field.state.selection.max.toUInt()
+                    platform.pick(if (photos) AttachChoice.Photo else AttachChoice.File) { files ->
+                        if (files.isNotEmpty()) writes(MessageAct.Attach(files, at))
+                    }
+                }
+
+                override fun finishesWriting() = field.handOver()
+
+                override fun leavesField() = focus.clearFocus()
+            },
+        )
+    } ?: return
+
+    var menu by remember { mutableStateOf<PageMenu?>(null) }
+    var view by remember { mutableStateOf<PageView?>(null) }
+    val within = rememberCompositionContext()
+    val dark = AmuxTheme.colors.dark
+    val text = LocalDensity.current.fontScale
+    val keyboard = WindowInsets.ime
+    val foot = WindowInsets.navigationBars
+    Box(modifier) {
+        AndroidView(
+            factory = { context ->
+                PageView(context, page.view().toLong(), page).also { made ->
+                    made.openMenu = { menu = it }
+                    made.giveKeys = { _, has -> if (has) keys.requestFocus() else focus.clearFocus() }
+                    val number = page.field().toLong()
+                    made.host(
+                        number,
+                        ComposeView(context).apply {
+                            setParentCompositionContext(within)
+                            setContent {
+                                MessageField(
+                                    chat = chat,
+                                    field = field,
+                                    blob = blob,
+                                    modifier = Modifier
+                                        .focusRequester(keys)
+                                        .onFocusChanged { made.hasKeys(number, it.isFocused) },
+                                )
+                            }
+                        },
+                    )
+                    view = made
+                }
+            },
+            update = {
+                it.dark = dark
+                it.text = text
+            },
+            onRelease = { page.destroy() },
+            // Read as the page is laid out, the keyboard's height is this frame's.
+            modifier = Modifier.layout { measurable, constraints ->
+                view?.keyboard = keyboard.getBottom(this)
+                view?.foot = foot.getBottom(this)
+                val placed = measurable.measure(constraints)
+                layout(placed.width, placed.height) { placed.place(0, 0) }
+            },
+        )
+        menu?.let { open ->
+            PageMenu(open, chosen = { view?.chosen(it) }) {
+                menu = null
+                view?.menuClosed()
+            }
+        }
+    }
+}
+
+@Composable
+private fun MessageField(
+    chat: ChatMirror,
+    field: CoreChipField,
+    blob: (ByteKey) -> ByteArray?,
+    modifier: Modifier,
+) {
+    val colors = AmuxTheme.colors
+    val hint = messageHint(chat)
+    val markdown = remember(colors) { DraftMarkdown(faint = colors.inkFaint, muted = colors.inkMuted) }
+    DraftTextField(
+        field = field,
+        images = blob,
+        placeholder = hint,
+        style = AmuxTheme.typography.body.copy(color = colors.ink),
+        outputTransformation = markdown,
+        modifier = modifier
+            .fillMaxWidth()
+            .semantics { contentDescription = hint }
+            .testTag(ChatComposerTags.INPUT_FIELD),
+    )
+}
+
+/** The menu a page asked for, beside what it is of. */
+@Composable
+private fun PageMenu(menu: PageMenu, chosen: (Int) -> Unit, close: () -> Unit) {
+    val of = menu.of
+    Box(
+        Modifier
+            .offset { IntOffset(of.left.roundToInt(), of.top.roundToInt()) }
+            .layout { measurable, _ ->
+                val size = Constraints.fixed(of.width().roundToInt(), of.height().roundToInt())
+                val placed = measurable.measure(size)
+                layout(placed.width, placed.height) { placed.place(0, 0) }
+            },
+    ) {
+        DropdownMenu(expanded = true, onDismissRequest = close) {
+            for (entry in menu.entries) {
+                if (entry is PageMenu.Item) {
+                    DropdownMenuItem(
+                        text = { Text(entry.name) },
+                        enabled = entry.off == null,
+                        // What was chosen is told first.
+                        onClick = {
+                            chosen(entry.number)
+                            close()
+                        },
+                    )
+                }
+            }
+        }
+    }
+}

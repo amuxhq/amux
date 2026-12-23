@@ -66,6 +66,8 @@ import sh.amux.features.goneNotice
 import sh.amux.features.AmuxSheet
 import sh.amux.features.ChatPage
 import sh.amux.features.ComposerPlatform
+import sh.amux.bridge.DrawnPage
+import sh.amux.bridge.PageHost
 import sh.amux.features.DevicesPage
 import sh.amux.features.NewAgentPage
 import sh.amux.features.SettingsAction
@@ -108,6 +110,8 @@ fun PhoneShell(
     composer: ComposerPlatform = ComposerPlatform(),
     /** A picture the platform holds, by the source the core knows it as. */
     picture: (ULong) -> ByteArray? = { null },
+    /** A chat's page drawn by the core's own toolkit; none where the pages are this app's. */
+    drawnChat: ((ChatId, PageHost) -> DrawnPage?)? = null,
 ) {
     val frame = mirror.frame
     val pages = mirror.shared.pages
@@ -147,7 +151,7 @@ fun PhoneShell(
                     .padding(innerPadding)
                     .consumeWindowInsets(innerPadding),
             ) {
-                PhonePages(mirror, send, go, press, act, blob, file, local, onLocal, webs, composer)
+                PhonePages(mirror, send, go, press, act, blob, file, local, onLocal, webs, composer, drawnChat)
                 frame.notMade.value?.let { notMade ->
                     val open = frame.offers.value.newAgent
                     NotMadeBanner(
@@ -251,6 +255,7 @@ private fun PhonePages(
     onLocal: (SettingsAction) -> Unit,
     webs: PageWebs,
     composer: ComposerPlatform,
+    drawnChat: ((ChatId, PageHost) -> DrawnPage?)?,
 ) {
     val frame = mirror.frame
     val goBack = { go(frame.back.value) }
@@ -272,8 +277,8 @@ private fun PhonePages(
             }
             // The chat over one of its files or its review is drawn as the
             // chat is; the core puts the keys in its field.
-            is PhonePage.Chat -> ChatOnTop(mirror, page.v1, send, go, press, act, blob, composer)
-            is PhonePage.Message -> ChatOnTop(mirror, page.v1, send, go, press, act, blob, composer)
+            is PhonePage.Chat -> ChatOnTop(mirror, page.v1, send, go, press, act, blob, composer, drawnChat)
+            is PhonePage.Message -> ChatOnTop(mirror, page.v1, send, go, press, act, blob, composer, drawnChat)
             is PhonePage.Tool -> when (page.v2) {
                 Tool.Review -> mirror.shared.chats[page.v1]?.let { chat ->
                     CoreReview(chat = chat, id = page.v1, press = press, act = act, back = goBack)
@@ -322,6 +327,7 @@ private fun ChatOnTop(
     act: (Act) -> Unit,
     blob: (ByteKey) -> ByteArray?,
     composer: ComposerPlatform,
+    drawnChat: ((ChatId, PageHost) -> DrawnPage?)?,
 ) {
     val chat = mirror.shared.chats[id] ?: return
     val back = mirror.frame.back.value
@@ -333,6 +339,8 @@ private fun ChatOnTop(
         open = { tool -> send(PhoneIntent.Open(PhonePage.Tool(id, tool))) },
         blob = blob,
         platform = composer,
+        drawn = drawnChat?.let { make -> { host -> make(id, host) } },
+        send = send,
     )
 }
 

@@ -86,7 +86,7 @@ mod stories;
 use std::rc::Rc;
 
 use app_phone::{PhonePage, PhoneScreen};
-pub use chat::chat;
+pub use chat::{chat, stands_for};
 pub use does::Do;
 pub use drawn::{Drawn, Film, Made, Work};
 pub use fields::{Written, number, written};

@@ -1,0 +1,99 @@
+//! A page on an iPhone.
+
+use std::rc::Rc;
+use std::sync::Arc;
+
+use app_core::kit::ChatId;
+use app_phone::PhoneScreen;
+use dispatch2::{DispatchQoS, DispatchQueue, GlobalQueueIdentifier};
+pub use dispatch2::MainThreadBound as OnMain;
+use gui_ios::{Scroll, View};
+pub use gui_ios::{Installed, now};
+use objc2::MainThreadMarker;
+use objc2::rc::Retained;
+use objc2_foundation::{NSDateFormatter, NSLocale, ns_string};
+use objc2_ui_kit::UIView;
+use phone_ui::Look;
+
+use super::PageHost;
+use super::chat::Page;
+use crate::PhoneApp;
+
+/// A page's view.
+pub struct Shown {
+    view: Retained<View>,
+    /// Around it, and what the app is given.
+    scroll: Retained<Scroll>,
+}
+
+impl Shown {
+    /// Has the page's news be seen.
+    pub fn look(&self) {
+        self.view.look();
+    }
+}
+
+pub struct Held {
+    pub page: Rc<Page>,
+}
+
+impl Held {
+    pub fn new(
+        chat: ChatId,
+        screen: Arc<PhoneScreen>,
+        app: &Arc<PhoneApp>,
+        host: Arc<dyn PageHost>,
+    ) -> Option<OnMain<Self>> {
+        let mtm = MainThreadMarker::new()?;
+        let page = Page::new(chat, screen, app, host, |turns| {
+            let view = View::new(turns, mtm);
+            let window = View::window(&view);
+            let scroll = Scroll::around(&view);
+            (Shown { view, scroll }, window)
+        });
+        Some(OnMain::new(Self { page }, mtm))
+    }
+
+    pub fn pointer(&self) -> u64 {
+        Retained::as_ptr(&self.page.view.scroll) as u64
+    }
+
+    pub fn has_field(&self, view: u64) {
+        // SAFETY: the app hands over a view it holds meanwhile.
+        if let Some(view) = unsafe { Retained::retain(view as *mut UIView) } {
+            self.page.view.view.host(self.page.field, view);
+        }
+    }
+
+    pub fn field_tall(&self, height: f64) {
+        self.page.view.view.tall(self.page.field, height);
+    }
+
+    pub fn field_has_keyboard(&self, has: bool) {
+        self.page.view.view.has_keys(self.page.field, has);
+    }
+}
+
+pub fn look(text: f32) -> Look {
+    Look::iphone(text)
+}
+
+pub fn elsewhere(does: impl FnOnce() + Send + 'static) {
+    let how = GlobalQueueIdentifier::QualityOfService(DispatchQoS::UserInitiated);
+    DispatchQueue::global_queue(how).exec_async(does);
+}
+
+pub fn on_main(does: impl FnOnce() + Send + 'static) {
+    DispatchQueue::main().exec_async(does);
+}
+
+/// Whether the person has the time written as "3:04 PM" rather than "15:04".
+pub fn halves() -> bool {
+    let locale = NSLocale::currentLocale();
+    let written = NSDateFormatter::dateFormatFromTemplate_options_locale(
+        ns_string!("j"),
+        0,
+        Some(&locale),
+    );
+    written.is_some_and(|written| written.to_string().contains('a'))
+}

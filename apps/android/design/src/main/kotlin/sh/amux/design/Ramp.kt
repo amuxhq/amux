@@ -72,7 +72,7 @@ data class AmuxColors(
     val removedTint: Color
         get() = removed.copy(alpha = 0.12f)
 
-    private val dark: Boolean
+    val dark: Boolean
         get() = ground.luminance() < 0.5f
 
     /**

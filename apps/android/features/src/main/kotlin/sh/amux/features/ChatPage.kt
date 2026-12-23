@@ -53,6 +53,9 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filter
 import sh.amux.appcore.Act
+import sh.amux.appphone.PhoneIntent
+import sh.amux.bridge.DrawnPage
+import sh.amux.bridge.PageHost
 import sh.amux.appcore.FeedAct
 import sh.amux.appcore.Offer
 import sh.amux.appcore.OfferView
@@ -106,7 +109,9 @@ fun ChatPage(
     blob: (ByteKey) -> ByteArray?,
     modifier: Modifier = Modifier,
     platform: ComposerPlatform = ComposerPlatform(),
-    /** Opens another agent's chat, as a subagent's row does. */
+    /** Makes its page of the core's own drawing; none where it is made here. */
+    drawn: ((PageHost) -> DrawnPage?)? = null,
+    send: (PhoneIntent) -> Unit = {},
 ) {
     val colors = AmuxTheme.colors
     // Start at the saved reading position or the newest row when rows are
@@ -147,6 +152,18 @@ fun ChatPage(
                 }
             },
         ) { padding ->
+            if (drawn != null) {
+                DrawnChat(
+                    chat = chat,
+                    make = drawn,
+                    send = send,
+                    act = act,
+                    blob = blob,
+                    platform = platform,
+                    modifier = Modifier.fillMaxSize().padding(top = padding.calculateTopPadding()),
+                )
+                return@Scaffold
+            }
             Column(
                 modifier = Modifier
                     .fillMaxSize()

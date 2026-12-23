@@ -18,7 +18,7 @@ use crate::turns::{App, Turns};
 use crate::ui::{RESTS, Theme};
 use crate::window::{
     Around, Ask, Bounce, Button, Content, FilesDrag, Input, Key, KeyPress, MenuItem, Modifiers,
-    Press, Scroll, ScrollBars, Scrolling, Shortcut, Time, Under, Window,
+    Phone, Press, Scroll, ScrollBars, Scrolling, Shortcut, Time, Under, Window,
 };
 
 pub(crate) const INK: Shade = Shade::hex(0x111111, 0xEEEEEE);
@@ -58,6 +58,7 @@ pub(crate) const AROUND: Around = Around {
     bounce: Bounce::Long,
     active: true,
     command: false,
+    phone: Phone::NONE,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -1973,7 +1974,7 @@ fn the_menu_key_is_about_the_row_chosen_in_the_list_that_has_the_keyboard() {
     turns.frame(Time::ZERO);
     key(&turns, Key::Tab);
     key(&turns, Key::Menu);
-    let Some(Ask::Menu { items, at }) = asked.0.borrow_mut().pop() else {
+    let Some(Ask::Menu { items, at, .. }) = asked.0.borrow_mut().pop() else {
         panic!("a menu")
     };
     assert!(matches!(&items[..], [MenuItem::Item { name, .. }] if name == "two"));

@@ -19,7 +19,7 @@ use gui::turns::{App, Turns};
 use gui::window::accesskit::{Action, ActionData, ActionRequest, Role};
 use gui::window::{
     Around, Ask, Bounce, Button, Clip, Content, Cursor, Edit, Input, Key, KeyPress, MenuItem,
-    Modifiers, Press, Scroll, ScrollBars, Scrolling, Shortcut, Time, Window,
+    Modifiers, Phone, Press, Scroll, ScrollBars, Scrolling, Shortcut, Time, Window,
 };
 use ui_state::AgentKey;
 
@@ -212,6 +212,7 @@ impl Here {
             reduced_motion: false,
             scroll_bars: ScrollBars::Overlay,
             bounce: Bounce::default(),
+            phone: Phone::NONE,
         };
         self.turns.around(around, self.now);
         self.turns.frame(self.now);
@@ -765,6 +766,7 @@ fn says(screen: El<Do>) -> String {
         bounce: Bounce::default(),
         active: true,
         command: true,
+        phone: Phone::NONE,
     });
     ui.show(screen, Time::ZERO);
     ui.level(Time::ZERO);

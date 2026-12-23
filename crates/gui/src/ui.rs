@@ -24,10 +24,11 @@ use crate::paint::Frame;
 use crate::pick::{Picked, Pressed, follow};
 use crate::sideways::Sideways;
 use crate::text::Paragraph;
+use crate::touch::{Finger, Lit};
 use crate::typed::Typed;
 use crate::window::{
     Around, Ask, Bounce, Button, Cursor, Edit, FieldNow, FilesDrag, Input, Key, KeyPress, Keyboard,
-    MenuItem, Modifiers, ScrollBars, Shortcut, Time, Typing, Under,
+    MenuItem, MenuOf, Modifiers, Phone, Scroll, ScrollBars, Shortcut, Time, Typing, Under,
 };
 
 /// How a control the toolkit draws by itself looks.
@@ -178,6 +179,9 @@ pub struct Ui<A> {
     pub(crate) over: Vec<Id>,
     /// The link it is over.
     over_link: Option<Id>,
+    pub(crate) finger: Option<Finger<A>>,
+    /// What a finger is on, or was a moment ago.
+    pub(crate) lit_up: Option<Lit>,
     /// What the main button went down on.
     pub(crate) held: Option<Id>,
     /// How far from the pointer the corner of what is dragged is.
@@ -222,7 +226,7 @@ pub struct Ui<A> {
     /// What was last told of files held over it.
     files_over: Option<Id>,
     /// What opened the menu that is open.
-    opener: Option<Id>,
+    pub(crate) opener: Option<Id>,
     modifiers: Modifiers,
     /// What the items of the menus are, by their number.
     menu_bar: (Rc<Vec<MenuItem>>, Vec<Item<A>>),
@@ -334,6 +338,7 @@ impl<A: Clone + 'static> Ui<A> {
                 bounce: Bounce::Long,
                 active: true,
                 command: false,
+                phone: Phone::NONE,
             },
             now: Time::ZERO,
             root: None,
@@ -357,6 +362,8 @@ impl<A: Clone + 'static> Ui<A> {
             pressed: None,
             over: Vec::new(),
             over_link: None,
+            finger: None,
+            lit_up: None,
             held: None,
             grip: Point::default(),
             said: None,
@@ -929,7 +936,7 @@ impl<A: Clone + 'static> Ui<A> {
 
     /// Ends what an input method is composing, so that what is done next is
     /// done with the last word in.
-    fn finish_composing(&mut self) {
+    pub(crate) fn finish_composing(&mut self) {
         if let Some(typing) = self.typing() {
             typing.finish();
         }
@@ -1251,10 +1258,7 @@ impl<A: Clone + 'static> Ui<A> {
                 self.press_glance();
                 self.finish_composing();
                 // Beside what is open over the screen.
-                if let Some(layer) = self.geometry.top()
-                    && self.over.is_empty()
-                {
-                    came.actions.extend(layer.dismissed.clone());
+                if self.over.is_empty() && self.dismiss(&mut came) {
                     return came;
                 }
                 if press.button == Button::Second {
@@ -1274,20 +1278,7 @@ impl<A: Clone + 'static> Ui<A> {
                     self.held = takes;
                     let held = takes.and_then(|id| self.geometry.find(id));
                     self.said = held.map(|place| place.node.clone());
-                    // A button leaves the keyboard with the field it is
-                    // pressed beside.
-                    let mut around = over.iter().copied();
-                    let focuses = match takes {
-                        Some(id) => {
-                            Some(id).filter(|id| !self.is_control(*id) || self.is_step(*id))
-                        }
-                        None => around.find_map(|id| match self.takes_keys(id) {
-                            true => Some(id),
-                            false => self.field_of(id),
-                        }),
-                    };
-                    let focuses = focuses.filter(|id| self.takes_keys(*id));
-                    self.focus(focuses.or(self.focus), false);
+                    self.give_keys(self.keys_go_to(takes, &over));
                     if let Some(held) = self.held {
                         let place = self.geometry.find(held);
                         self.grip = place.map_or(at, |it| at - it.at.at());
@@ -1335,6 +1326,7 @@ impl<A: Clone + 'static> Ui<A> {
                 }
                 self.dirty = true;
             }
+            Input::Touch(touch) => self.touch(touch, &mut came),
             Input::Scroll(scroll) => {
                 self.clicked = None;
                 self.pointer = Some(self.in_points(scroll.at));
@@ -1342,15 +1334,7 @@ impl<A: Clone + 'static> Ui<A> {
                 self.rested();
                 let geometry = self.geometry.clone();
                 if let Some(place) = geometry.scrolled(self.in_points(scroll.at), scroll.by) {
-                    let id = place.node.id;
-                    match &place.node.is {
-                        Is::Sideways(aside) => {
-                            aside.borrow_mut().go(-scroll.by.x / self.around.scale);
-                            (self.stale, self.dirty) = (true, true);
-                        }
-                        Is::List(_) => self.scroll_list(id, scroll.by.y, scroll.how),
-                        _ => self.tell(id, Input::Scroll(scroll), &mut came),
-                    }
+                    self.scroll_what(place.node.id, scroll, &mut came);
                 }
             }
             Input::Key(mut press) => {
@@ -1435,6 +1419,18 @@ impl<A: Clone + 'static> Ui<A> {
                 self.focus(page, false);
             }
             Input::LeftPage { back, .. } => self.tab(back),
+            Input::PageTall { page, height } => {
+                let height = height / self.around.scale;
+                if self.shop.pages.insert(page, height) != Some(height) {
+                    self.shop.round += 1;
+                    (self.stale, self.dirty) = (true, true);
+                }
+            }
+            Input::PageLostKeys(page) => {
+                if self.keyboard() == Keyboard::Page(page) {
+                    self.focus(None, false);
+                }
+            }
             Input::Access(request) => {
                 let target = Id(request.target_node.0);
                 let link = self.link_called(target);
@@ -1458,6 +1454,49 @@ impl<A: Clone + 'static> Ui<A> {
             }
         }
         came
+    }
+
+    /// A press beside what is open over the screen. Whether something is.
+    pub(crate) fn dismiss(&self, came: &mut Came<A>) -> bool {
+        let layer = self.geometry.top();
+        came.actions
+            .extend(layer.and_then(|layer| layer.dismissed.clone()));
+        layer.is_some()
+    }
+
+    /// Where a press sends the keyboard, if anywhere else: `takes` is what it
+    /// is for, and `over` all it is on. A button leaves the keyboard with the
+    /// field it is pressed beside.
+    pub(crate) fn keys_go_to(&self, takes: Option<Id>, over: &[Id]) -> Option<Id> {
+        let mut around = over.iter().copied();
+        let to = match takes {
+            Some(id) => Some(id).filter(|id| !self.is_control(*id) || self.is_step(*id)),
+            None => around.find_map(|id| match self.takes_keys(id) {
+                true => Some(id),
+                false => self.field_of(id),
+            }),
+        };
+        to.filter(|id| self.takes_keys(*id))
+    }
+
+    pub(crate) fn give_keys(&mut self, to: Option<Id>) {
+        self.focus(to.or(self.focus), false);
+    }
+
+    /// Moves something that scrolls.
+    pub(crate) fn scroll_what(&mut self, id: Id, scroll: Scroll, came: &mut Came<A>) {
+        let geometry = self.geometry.clone();
+        let Some(place) = geometry.find(id) else {
+            return;
+        };
+        match &place.node.is {
+            Is::Sideways(aside) => {
+                aside.borrow_mut().go(-scroll.by.x / self.around.scale);
+                (self.stale, self.dirty) = (true, true);
+            }
+            Is::List(_) => self.scroll_list(id, scroll.by.y, scroll.how),
+            _ => self.tell(id, Input::Scroll(scroll), came),
+        }
     }
 
     pub(crate) fn in_points(&self, at: Point) -> Point {
@@ -1506,7 +1545,7 @@ impl<A: Clone + 'static> Ui<A> {
         came.actions.extend(more.actions);
         came.asks.extend(more.asks);
         if let Some((items, at)) = more.menu {
-            self.open(&items, at * self.around.scale, came);
+            self.open(&items, at * self.around.scale, None, came);
         }
     }
 
@@ -1617,7 +1656,7 @@ impl<A: Clone + 'static> Ui<A> {
     }
 
     /// What pressing an element did as it was described here.
-    fn act_as(&mut self, node: &Node<A>, aside: bool, came: &mut Came<A>) {
+    pub(crate) fn act_as(&mut self, node: &Node<A>, aside: bool, came: &mut Came<A>) {
         let geometry = self.geometry.clone();
         let Some(place) = geometry.find(node.id) else {
             return;
@@ -1634,14 +1673,29 @@ impl<A: Clone + 'static> Ui<A> {
             came.actions.push(action.clone());
         } else if !says.menu.is_empty() {
             let corner = point(place.at.x, place.at.bottom() + 2.0);
-            self.open(&says.menu, corner * self.around.scale, came);
+            self.open(&says.menu, corner * self.around.scale, Some(place.at), came);
         }
     }
 
-    fn open(&mut self, items: &[Item<A>], at: Point, came: &mut Came<A>) {
+    /// Opens a menu at a place in pixels; what it is of is in points.
+    fn open(&mut self, items: &[Item<A>], at: Point, of: Option<Rect>, came: &mut Came<A>) {
         self.opened.clear();
         let items = numbered(items, OPENED, &mut self.opened);
-        came.asks.push(Ask::Menu { items, at });
+        let of = of.map(|of| of * self.around.scale);
+        came.asks.push(Ask::Menu { items, at, of });
+    }
+
+    /// A menu the system opens by itself, and what it is of, in points.
+    pub(crate) fn menu_of(&mut self, items: &[Item<A>], of: Round) -> MenuOf {
+        self.opened.clear();
+        let scale = self.around.scale;
+        MenuOf {
+            items: numbered(items, OPENED, &mut self.opened),
+            of: Round {
+                rect: of.rect * scale,
+                radii: of.radii.map(|radius| radius * scale),
+            },
+        }
     }
 
     fn second(&mut self, press: &crate::window::Press, came: &mut Came<A>) {
@@ -1649,20 +1703,20 @@ impl<A: Clone + 'static> Ui<A> {
         if let Some((link, _)) = self.link_at(self.in_points(at))
             && let Some(link) = self.link(link).filter(|link| !link.menu.is_empty())
         {
-            self.open(&link.menu, at, came);
+            self.open(&link.menu, at, None, came);
             return;
         }
         let place = self.geometry.over(self.in_points(at)).first().copied();
         let items = self.pick_menu(press, place);
         if !items.is_empty() {
-            self.open(&items, at, came);
+            self.open(&items, at, None, came);
             return;
         }
         let geometry = self.geometry.clone();
         let mut over = self.over.iter().filter_map(|id| geometry.find(*id));
         if let Some(place) = over.find(|place| !place.node.says.second.is_empty()) {
             self.opener = Some(place.node.id);
-            self.open(&place.node.says.second, at, came);
+            self.open(&place.node.says.second, at, None, came);
         }
     }
 
@@ -1741,7 +1795,8 @@ impl<A: Clone + 'static> Ui<A> {
             let place = around.or_else(|| (0..geometry.places.len()).find(chosen));
             if let Some(place) = place.map(|at| &geometry.places[at]) {
                 let corner = point(place.at.x, place.at.bottom());
-                self.open(&place.node.says.second, corner * self.around.scale, came);
+                let corner = corner * self.around.scale;
+                self.open(&place.node.says.second, corner, Some(place.at), came);
             }
             return;
         }
@@ -1895,6 +1950,14 @@ impl<A: Clone + 'static> Ui<A> {
     fn is_still(&self) -> bool {
         let both = self.clicked.zip(self.pointer);
         both.is_some_and(|(at, now)| (at.x - now.x).hypot(at.y - now.y) < STILL)
+    }
+
+    /// A finger is on the screen: there is no pointer for anything to be
+    /// under.
+    pub(crate) fn no_pointer(&mut self) {
+        if self.pointer.take().is_some() {
+            self.point();
+        }
     }
 
     /// Works out what the pointer is over.
@@ -2222,6 +2285,8 @@ impl<A: Clone + 'static> Ui<A> {
         });
         let lit = self.flashing.then(|| self.painted + FLASHES);
         let pulls = self.is_pulling().then(|| self.now + PULLS);
+        let touched = self.lit_up.and_then(|lit| lit.wakes(self.painted));
+        let own = own.chain(touched);
         let all = own.chain(moving).chain(help).chain(pulls).chain(lit);
         let crossed = self.crossed.what.map(|(_, due)| due);
         all.chain(self.glance.due).chain(crossed).min()
@@ -2297,6 +2362,8 @@ impl<A: Clone + 'static> Ui<A> {
         };
         let mut picks = self.picks().into_iter().peekable();
         let wash = self.wash(true);
+        let touched = self.lit_up.filter(|lit| lit.shows(self.now));
+        let is_touched = |id: Id| touched.is_some_and(|lit| lit.what == id);
         for (me, place) in geometry.places.iter().enumerate() {
             let picked = picks.next_if(|(at, _)| *at == me).map(|(_, words)| words);
             while let Some(last) = borders.pop_if(|(at, ..)| place.parent.is_none_or(|it| it < *at))
@@ -2317,7 +2384,8 @@ impl<A: Clone + 'static> Ui<A> {
             let group = if style.hover_group { Some(me) } else { group };
             let lit = |at: Option<usize>| {
                 at.is_some_and(|at| {
-                    self.over.contains(&geometry.places[at].node.id)
+                    is_touched(geometry.places[at].node.id)
+                        || self.over.contains(&geometry.places[at].node.id)
                         || (self.ringed && focused.contains(&at))
                 })
             };
@@ -2357,7 +2425,9 @@ impl<A: Clone + 'static> Ui<A> {
             if let Some(shadow) = style.shadow {
                 brush.shadow(place.at, style.radii, shadow);
             }
-            let (hovered, held) = (self.over.contains(&node.id), self.held == Some(node.id));
+            let touched = is_touched(node.id);
+            let hovered = touched || self.over.contains(&node.id);
+            let held = touched || self.held == Some(node.id);
             let ready = node.is_ready() || !node.is_control();
             let over = match (hovered && ready, held && ready) {
                 (true, true) => style.held.or(style.hover),
@@ -2779,7 +2849,7 @@ impl<A> Geometry<A> {
 impl<A: 'static> Geometry<A> {
     /// What the wheel scrolls here. A list that all shows leaves it to what
     /// it lies over, as far as nothing filled is between them.
-    fn scrolled(&self, at: Point, by: Point) -> Option<&Place<A>> {
+    pub(crate) fn scrolled(&self, at: Point, by: Point) -> Option<&Place<A>> {
         let mut covers = Vec::new();
         let mut still = None;
         for (index, place) in self.places.iter().enumerate().rev() {

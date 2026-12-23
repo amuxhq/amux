@@ -1262,6 +1262,34 @@ fn a_strip_too_long_scrolls_and_shows_the_one_in_front_or_with_the_keyboard() {
     assert_eq!(x("tab 1"), 0.0);
 }
 
+#[test]
+fn the_one_in_front_of_a_strip_stays_in_sight_as_it_widens_unless_scrolled_away() {
+    fn view(made: &Made) -> El<Do> {
+        let widths: &[f32] = match made.wide {
+            false => &[100.0, 100.0, 100.0, 30.0],
+            true => &[100.0, 100.0, 100.0, 45.0],
+        };
+        row([row([tabs(widths)]).width(150.0)])
+    }
+    let widens = |turns: &Turns<Made>| {
+        turns.raise(|app| app.step(Do::Wide, Time::ZERO), Time::ZERO);
+    };
+    let turns = shown(view);
+    assert_eq!(place(&turns, "tab 3").right().round(), 150.0);
+    widens(&turns);
+    assert_eq!(place(&turns, "tab 3").right().round(), 150.0);
+
+    let turns = shown(view);
+    let scroll = Scroll {
+        at: point(20.0, place(&turns, "tab 3").y + 5.0),
+        by: point(0.0, 1000.0),
+        how: Scrolling::Wheel,
+    };
+    turns.input(Input::Scroll(scroll), Time::ZERO);
+    widens(&turns);
+    assert_eq!(place(&turns, "tab 0").x, 0.0);
+}
+
 /// The colours of the boxes drawn, and how many things there are.
 fn drawn(turns: &Turns<Made>, now: Time) -> Vec<What> {
     let frame = turns.frame(now);

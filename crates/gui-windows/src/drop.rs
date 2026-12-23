@@ -59,9 +59,9 @@ impl Drops {
 
     /// The drag is here. Over a page it is the page's, elsewhere files are
     /// the content's and nothing else is anybody's.
-    fn over(&self, keys: MODIFIERKEYS_FLAGS, at: &POINTL, effect: *mut DROPEFFECT) {
+    fn over(&self, keys: MODIFIERKEYS_FLAGS, at: &POINTL, offered: DROPEFFECT) -> DROPEFFECT {
         let Some(window) = self.window.upgrade() else {
-            return;
+            return DROPEFFECT_NONE;
         };
         let here = window.client(POINT { x: at.x, y: at.y });
         let page = match window.content.under(here) {
@@ -75,23 +75,25 @@ impl Drops {
             }
             if let Some(page) = page {
                 self.tell(&window, FilesDrag::Left);
-                if let Some(data) = &*self.data.borrow() {
-                    page::drag_came(page, data, keys, here, effect);
-                }
-                return;
+                return match &*self.data.borrow() {
+                    Some(data) => page::drag_came(page, data, keys, here, offered),
+                    None => DROPEFFECT_NONE,
+                };
             }
         }
         if let Some(page) = page {
-            return page::drag_over(page, keys, here, effect);
+            return page::drag_over(page, keys, here, offered);
         }
         self.tell(&window, FilesDrag::Over(here));
-        // SAFETY: the caller's room for the answer.
-        unsafe {
-            *effect = match self.files.get() {
-                true => *effect & DROPEFFECT_COPY,
-                false => DROPEFFECT_NONE,
-            }
-        };
+        self.copies(offered)
+    }
+
+    /// What becomes of what is dropped where no page is.
+    fn copies(&self, offered: DROPEFFECT) -> DROPEFFECT {
+        match self.files.get() {
+            true => offered & DROPEFFECT_COPY,
+            false => DROPEFFECT_NONE,
+        }
     }
 
     fn tell(&self, window: &Inner, files: FilesDrag) {
@@ -116,7 +118,8 @@ impl IDropTarget_Impl for Drops_Impl {
         let files = |data: &IDataObject| unsafe { data.QueryGetData(&format()) }.is_ok();
         self.files.set(data.as_ref().is_some_and(files));
         *self.data.borrow_mut() = data.clone();
-        self.over(keys, at, effect);
+        // SAFETY: the caller's room for the answer.
+        unsafe { *effect = self.over(keys, at, *effect) };
         if let (Some(picture), Some(data), Some(window)) =
             (&self.picture, &data, self.window.upgrade())
         {
@@ -133,7 +136,8 @@ impl IDropTarget_Impl for Drops_Impl {
         at: &POINTL,
         effect: *mut DROPEFFECT,
     ) -> Result<()> {
-        self.over(keys, at, effect);
+        // SAFETY: the caller's room for the answer.
+        unsafe { *effect = self.over(keys, at, *effect) };
         if let Some(picture) = &self.picture {
             // SAFETY: the effect was just set.
             let _ = unsafe { picture.DragOver(&POINT { x: at.x, y: at.y }, *effect) };
@@ -163,17 +167,22 @@ impl IDropTarget_Impl for Drops_Impl {
         effect: *mut DROPEFFECT,
     ) -> Result<()> {
         *self.data.borrow_mut() = None;
+        // Whoever dragged it may remove what it says was moved, so until it
+        // was taken nothing was.
+        // SAFETY: the caller's room for the answer.
+        let offered = unsafe { effect.replace(DROPEFFECT_NONE) };
         let (data, Some(window)) = (data.ok()?, self.window.upgrade()) else {
             return Ok(());
         };
         let on_screen = POINT { x: at.x, y: at.y };
         if let Some(picture) = &self.picture {
             // SAFETY: what the drag came with.
-            let _ = unsafe { picture.Drop(data, &on_screen, *effect) };
+            let _ = unsafe { picture.Drop(data, &on_screen, offered) };
         }
         let here: Point = window.client(on_screen);
         if let Some(page) = self.page.take() {
-            page::dropped(page, data, keys, here, effect);
+            // SAFETY: as above.
+            unsafe { *effect = page::dropped(page, data, keys, here, offered) };
             return Ok(());
         }
         if self.files.get() {
@@ -186,13 +195,8 @@ impl IDropTarget_Impl for Drops_Impl {
             };
             self.tell(&window, FilesDrag::Dropped { at: here, files });
         }
-        // SAFETY: the caller's room for the answer.
-        unsafe {
-            *effect = match self.files.get() {
-                true => *effect & DROPEFFECT_COPY,
-                false => DROPEFFECT_NONE,
-            }
-        };
+        // SAFETY: as above.
+        unsafe { *effect = self.copies(offered) };
         Ok(())
     }
 }

@@ -5,6 +5,7 @@
 mod add_device;
 mod agent_row;
 mod ansi;
+mod asks;
 mod card;
 mod chat;
 pub mod code;
@@ -29,6 +30,7 @@ mod message;
 mod offers;
 mod over;
 mod pairing;
+mod patch;
 mod picker;
 mod pictures;
 pub mod prose;
@@ -58,6 +60,7 @@ pub use launch::{ICON_FILE, Launch, launch};
 pub use menus::menus;
 pub use screen::{FromApp, least, news, screen, stands_for};
 pub use settings::settings;
+pub use title::OpensIn;
 
 /// The chat in the middle of the window.
 fn open_chat(desk: &DeskScreen) -> Option<(&ChatId, &ChatPane)> {

@@ -58,6 +58,10 @@ struct Made {
     shape: Option<fn(Field<Do>) -> Field<Do>>,
     /// Its button stops while nothing is written.
     stops: bool,
+    /// As wide as its words.
+    hugs: bool,
+    /// What is around the field answers Return, and hears of every key.
+    asks: bool,
 }
 
 impl Made {
@@ -130,13 +134,23 @@ impl App for Made {
             false => ("Send", Do::Pressed),
         };
         let press = layers([say(name)]).press(Offer::Ready(does));
-        let field = made.el(chips).width(200.0).name("field");
+        let field = match self.hugs {
+            true => made.hugs().el(chips),
+            false => made.el(chips).width(200.0),
+        };
+        let field = field.name("field");
         // Not the same thing in the same place any more.
         let field = match self.above {
             true => column([say("above"), field]),
             false => field,
         };
-        column([field, press]).pad(20.0).cross(Align::Start)
+        let all = column([field, press]).pad(20.0).cross(Align::Start);
+        match self.asks {
+            true => all
+                .keys(|press| (press.key == Key::Enter).then_some(Do::Sent))
+                .every_key(Do::Listed),
+            false => all,
+        }
     }
 
     fn carry_out(&mut self, _: (), _: &dyn Window) {}
@@ -188,6 +202,7 @@ fn on(words: &str, mut made: Made, mac: bool) -> Hands {
     if !words.is_empty() {
         made.text.words = words.to_owned();
     }
+    let asks = made.asks;
     let turns = Rc::new(Turns::new(made, theme()));
     let around = Around {
         command: mac,
@@ -203,7 +218,8 @@ fn on(words: &str, mut made: Made, mac: bool) -> Hands {
         now: std::cell::Cell::new(Time::ZERO),
         mac,
     };
-    hands.key(Key::Tab, NONE);
+    // What takes keys itself is stopped at before the field in it.
+    hands.keys(Key::Tab, NONE, 1 + usize::from(asks));
     assert!(matches!(hands.turns.wants().keyboard, Keyboard::Field(_)));
     hands
 }
@@ -479,6 +495,18 @@ fn words_pasted_lose_what_would_not_show_and_one_line_stays_one() {
     // Signs some fonts have of their own are words like others.
     one.pastes("\u{e0b0} main");
     assert_eq!(one.has(), "\u{e0b0} main");
+}
+
+#[test]
+fn one_line_is_brought_the_keyboard_with_its_words_picked_and_a_message_is_not() {
+    let one = writing("tide", Made::default());
+    assert_eq!(one.selected(), (0, 4));
+    one.types("har");
+    assert_eq!(one.has(), "har", "a search is begun again");
+    // Pressed, it has the caret where the press was.
+    one.clicks(one.letter(1), 1);
+    assert_eq!(one.selected().0, one.selected().1);
+    assert_eq!(writing("tide", many()).selected(), (4, 4));
 }
 
 #[test]
@@ -808,6 +836,22 @@ fn a_placeholder_stands_where_the_words_will_and_goes_with_the_first() {
 }
 
 #[test]
+fn one_that_hugs_its_words_is_as_wide_as_they_are_with_room_for_the_caret() {
+    let made = Made {
+        hugs: true,
+        ..Made::default()
+    };
+    let hands = writing("Studio", made);
+    hands.key(Key::End, NONE);
+    let was = hands.box_of("field");
+    hands.types(" two");
+    let field = hands.box_of("field");
+    assert!(field.width > was.width + 10.0 && field.width < 200.0);
+    let caret = hands.painted(LOOK.caret)[0];
+    assert!(caret.right() <= field.right() && caret.right() > field.right() - 4.0);
+}
+
+#[test]
 fn it_grows_with_its_words_to_its_most_and_then_keeps_the_caret_in_sight() {
     let hands = writing("", many());
     let tall = |hands: &Hands| hands.box_of("field").height;
@@ -843,6 +887,7 @@ fn it_grows_with_its_words_to_its_most_and_then_keeps_the_caret_in_sight() {
 #[test]
 fn one_line_scrolls_sideways_and_a_drag_past_its_edge_goes_on() {
     let hands = writing(&"words ".repeat(20), Made::default());
+    hands.key(Key::End, NONE);
     let field = hands.box_of("field");
     let caret = hands.painted(LOOK.caret)[0];
     assert!(caret.right() <= field.right() + 1.0 && caret.x > field.right() - 4.0);
@@ -1109,4 +1154,21 @@ fn files_carried_away_again_leave_the_caret() {
     files(FilesDrag::Over(at));
     files(FilesDrag::Left);
     assert_eq!(hands.painted(LOOK.caret), caret, "out of the window");
+}
+
+#[test]
+fn every_key_is_heard_of_and_a_button_is_pressed_before_what_is_around_it_answers() {
+    let made = Made {
+        asks: true,
+        ..Made::default()
+    };
+    let hands = on("", made, true);
+    let heard = hands.did().len();
+    hands.types("a");
+    assert_eq!(hands.did()[heard..], [Do::Listed], "a letter typed");
+    hands.key(Key::Enter, NONE);
+    assert_eq!(hands.did()[heard + 1..], [Do::Listed, Do::Sent]);
+    hands.key(Key::Tab, NONE).key(Key::Enter, NONE);
+    let last = [Do::Listed, Do::Listed, Do::Pressed];
+    assert_eq!(hands.did()[heard + 3..], last);
 }

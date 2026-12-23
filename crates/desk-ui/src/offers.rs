@@ -60,14 +60,14 @@ fn finish(it: &SetupFinish) -> El<Do> {
         .press(offer(&it.dismiss));
     let end = |what: El<Do>| what.side(Align::End).level(Align::Middle);
     row([
-        mark(icons::LIST_CHECKS, 15.0, SECONDARY),
+        middle(mark(icons::LIST_CHECKS, 15.0, SECONDARY)).size(18.0, 18.0),
         words(span("Finish setting up", ROW, TEXT)).lines(1),
         space(),
         layers([end(left.off_hover()), end(away.on_hover())]).stiff(),
     ])
-    .gap(9.0)
+    .gap(8.0)
     .height(30.0)
-    .pads([0.0, 6.0, 0.0, 11.0])
+    .pads([0.0, 6.0, 0.0, 10.0])
     .hover_group()
     .hover(HOVER)
     .held(PRESSED)

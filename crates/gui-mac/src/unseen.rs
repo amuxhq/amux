@@ -10,6 +10,7 @@ use objc2::runtime::NSObjectProtocol;
 use objc2::{MainThreadMarker, MainThreadOnly, define_class};
 use objc2_app_kit::{
     NSApplication, NSApplicationActivationPolicy, NSEvent, NSEventMask, NSScreen, NSView, NSWindow,
+    NSWindowOcclusionState,
 };
 use objc2_foundation::{
     NSActivityOptions, NSDate, NSDefaultRunLoopMode, NSPoint, NSProcessInfo, NSRect, NSSize,
@@ -109,6 +110,13 @@ define_class!(
         #[unsafe(method(isMainWindow))]
         fn is_main(&self) -> bool {
             true
+        }
+
+        // WebKit asks this one, and a few seconds after a page's window goes
+        // out of sight paints the page no more.
+        #[unsafe(method(occlusionState))]
+        fn occlusion_state(&self) -> NSWindowOcclusionState {
+            NSWindowOcclusionState::Visible
         }
 
         #[unsafe(method(hasKeyAppearance))]

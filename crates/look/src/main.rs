@@ -20,7 +20,7 @@ use app_world::World;
 use clap::Parser;
 use desk_ui::drawn::Drawn;
 use desk_ui::words::Now;
-use desk_ui::{Do, FromApp, Launch, Widths};
+use desk_ui::{Do, FromApp, Launch, OpensIn, Widths};
 use gui::cpu::Cpu;
 use gui::el::{El, Offer};
 use gui::geom::{Point, Size, point};
@@ -91,6 +91,8 @@ struct Desk<'a> {
     drawn: Drawn,
     /// The window before amux answers, shown in place of any story's screen.
     launch: Option<Launch>,
+    /// There with a newer app in place of this one.
+    newer: bool,
 }
 
 impl Desk<'_> {
@@ -138,7 +140,12 @@ impl App for Desk<'_> {
     fn screen(&self, around: &Around, _: Time) -> El<Do> {
         if let Some(state) = &self.launch {
             // Trying again has nobody to reach here.
-            return desk_ui::launch(state, Do::Widths(self.widths), Offer::Hidden);
+            let nothing = Do::Widths(self.widths);
+            let restart = match self.newer {
+                true => Offer::Ready(nothing.clone()),
+                false => Offer::Hidden,
+            };
+            return desk_ui::launch(state, nothing, restart);
         }
         if self.settings() {
             return desk_ui::settings(self.app.screen(), around.command);
@@ -155,6 +162,10 @@ impl App for Desk<'_> {
                 halves: self.halves,
             },
             drawn: &self.drawn,
+            opens: &OpensIn {
+                editor: "Zed".into(),
+                mac: around.command,
+            },
             frozen: screen.pages.report.as_ref().map(|_| &self.frozen),
         };
         desk_ui::screen(screen, &app)
@@ -306,7 +317,7 @@ fn launching(story: &str) -> Option<Launch> {
     match story {
         "app.installing" => Some(Launch::Installing),
         "app.connecting" => Some(Launch::Attaching),
-        "app.not-running" => Some(Launch::Failed(
+        "app.not-running" | "app.newer" => Some(Launch::Failed(
             "Could not reach the amux daemon at ~/.amux/amux.sock.".to_owned(),
         )),
         _ => None,
@@ -341,6 +352,7 @@ fn look(args: &Args, w: &mut World, app: &mut TestApp<DeskCore>) -> Result<(), S
         frozen: Pixels::new(1280, 820, Data::Colour(bands.collect())),
         drawn: Drawn::default(),
         launch: launching(&args.story),
+        newer: args.story == "app.newer",
     };
     desk.draw_all();
     let mut shown = Shown {

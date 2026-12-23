@@ -159,6 +159,12 @@ pub fn in_line(
     push(runs, SAID, Some(leads), spans, links);
 }
 
+/// What an agent asks.
+#[track_caller]
+pub fn asked(runs: &[InlineRun], leads: &Leads) -> El<Do> {
+    inline(runs, LOUD, leads).leading(6.0)
+}
+
 /// One line of it, for a choice or a caption: its links lead nowhere, since
 /// a press there means something else.
 #[track_caller]

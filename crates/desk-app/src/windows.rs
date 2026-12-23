@@ -175,30 +175,37 @@ fn start(command: &mut Command) {
     }
 }
 
-/// The editors people use that can be started by name, the likeliest first.
-const EDITORS: [&str; 7] = [
-    "cursor.cmd",
-    "code.cmd",
-    "code-insiders.cmd",
-    "codium.cmd",
-    "windsurf.cmd",
-    "zed.exe",
-    "subl.exe",
+/// The editors people use that can be started by name, the likeliest first,
+/// and what each is called.
+const EDITORS: [(&str, &str); 7] = [
+    ("cursor.cmd", "Cursor"),
+    ("code.cmd", "Visual Studio Code"),
+    ("code-insiders.cmd", "Visual Studio Code Insiders"),
+    ("codium.cmd", "VSCodium"),
+    ("windsurf.cmd", "Windsurf"),
+    ("zed.exe", "Zed"),
+    ("subl.exe", "Sublime Text"),
 ];
+
+fn found_editor() -> Option<(PathBuf, &'static str)> {
+    let folders = std::env::var_os("PATH").unwrap_or_default();
+    let folders: Vec<PathBuf> = std::env::split_paths(&folders).collect();
+    EDITORS.iter().find_map(|(file, name)| {
+        let mut there = folders.iter().map(|it| it.join(file));
+        Some((there.find(|it| it.is_file())?, *name))
+    })
+}
+
+/// What [`edit`] opens a folder in, by name.
+pub fn editor() -> Rc<str> {
+    found_editor().map_or("Explorer", |(_, name)| name).into()
+}
 
 /// Opens a file or folder in the person's editor. With none, a folder is
 /// opened in Explorer and a file in Notepad: never in an app that would run
 /// it.
 pub fn edit(path: &Path) {
-    let folders = std::env::var_os("PATH").unwrap_or_default();
-    let folders: Vec<PathBuf> = std::env::split_paths(&folders).collect();
-    let there = |name: &&str| {
-        folders
-            .iter()
-            .map(|it| it.join(name))
-            .find(|it| it.is_file())
-    };
-    let editor = EDITORS.iter().find_map(there);
+    let editor = found_editor().map(|(file, _)| file);
     let editor = editor.unwrap_or_else(|| match path.is_dir() {
         true => "explorer.exe".into(),
         false => "notepad.exe".into(),

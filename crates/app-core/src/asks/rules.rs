@@ -174,6 +174,29 @@ impl Asks {
         }
     }
 
+    /// The fields that are there because the person asked for them: a note, or
+    /// words in place of an answer.
+    pub fn opened(&self, ask: &str) -> Vec<AskField> {
+        let Some(entered) = self.entered.as_ref().filter(|_| self.stands(ask)) else {
+            return Vec::new();
+        };
+        let said = match entered.draft.mode {
+            AskMode::Normal => None,
+            AskMode::DenyNote => Some(AskField::Note),
+            AskMode::ReplyInstead => Some(AskField::Reply),
+        };
+        let notes = (0..).zip(&entered.draft.questions);
+        let notes =
+            notes.filter_map(|(at, item)| item.note_open.then_some(AskField::QuestionNote(at)));
+        said.into_iter().chain(notes).collect()
+    }
+
+    /// Whether this is the ask that is being answered.
+    pub fn stands(&self, ask: &str) -> bool {
+        let entered = self.entered.as_ref();
+        entered.is_some_and(|entered| entered.draft.ask_key == ask)
+    }
+
     /// Whether one stands where the message would be written. What an agent
     /// that exited had asked is only a record.
     pub fn covers(&self, chat: &ChatId, told: &Told) -> bool {

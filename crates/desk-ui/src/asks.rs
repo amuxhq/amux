@@ -1,0 +1,578 @@
+//! What the agent waits on, where the message would be written: what it wants,
+//! in full, and every answer there is to it.
+
+use std::ops::Range;
+use std::sync::Arc;
+
+use app_core::asks::{
+    AskField, AsksAct, AsksView, FormEntry, FormFieldView, LinkView, PickOffer, QuestionOffers,
+};
+use app_core::kit::{ChatId, Given, KeysTarget, KeysWanted};
+use app_core::{
+    Act, AskBody, AskMode, CardState, ChoiceOutcome, FieldId, FormField, FormFieldKind,
+    Offer as Offered, OptionView, QuestionView,
+};
+use gui::code::code;
+use gui::el::{
+    Align, El, Item, Offer, column, layers, mark, maybe, nothing, row, scroll, space, words,
+};
+use gui::text::span;
+use gui::window::accesskit::Role;
+use gui::window::{Key, Modifiers};
+
+use crate::controls::{Tone, button, chip, field_frame, hinted, small_button, spinner, typed_in};
+use crate::fields::line_field;
+use crate::forms::tick;
+use crate::patch::Patches;
+use crate::prose::{self, Leads, prose};
+use crate::theme::*;
+use crate::words::{asks as says, fleet, keys_said, offer};
+use crate::{Do, icons, middle};
+
+/// The tallest a plan is before it scrolls.
+const PLAN: f32 = 280.0;
+/// How much of a command or of what a tool is given is shown.
+const COMMAND_LINES: usize = 6;
+const LINES: usize = 12;
+
+struct Ask<'a> {
+    id: &'a ChatId,
+    view: &'a AsksView,
+    keys: Option<&'a KeysWanted>,
+    mac: bool,
+}
+
+/// `stop` ends the turn, for an ask that has no answer here.
+pub fn asks(
+    id: &ChatId,
+    view: &AsksView,
+    stop: &Offered,
+    keys: Option<&KeysWanted>,
+    leads: &Leads,
+    patches: &Patches,
+    mac: bool,
+) -> El<Do> {
+    let ask = Ask {
+        id,
+        view,
+        keys,
+        mac,
+    };
+    let card = &view.card;
+    let besides = maybe(view.switch.as_ref(), |switch| {
+        tick(
+            &says::besides(&switch.with),
+            "",
+            switch.on,
+            offer(&switch.turn),
+        )
+    });
+    let content = scroll("content", column([ask.content(leads, patches)]));
+    let whole = column([ask.head(), content, besides, ask.state(), ask.buttons(stop)])
+        .gap(16.0)
+        .pad(20.0)
+        .fill(CARD)
+        .border(1.0, EDGE)
+        .round(PANEL)
+        .shadow(FLOATING)
+        .role(Role::Group)
+        .name(says::headline(card));
+    let enter = offer(&view.by_return).ready().cloned();
+    let escape = offer(&view.by_escape).ready().cloned();
+    let whole = whole.keys(move |press| match press.key {
+        _ if press.repeat || press.modifiers != Modifiers::default() => None,
+        Key::Enter => enter.clone(),
+        Key::Escape => escape.clone(),
+        _ => None,
+    });
+    let whole = typed_in(whole, KeysTarget::Ask(id.clone()), keys);
+    let whole = match view.takes_keys {
+        true => whole,
+        false => whole.every_key(Act::Asks(id.clone(), AsksAct::KeyPressed).into()),
+    };
+    // Another ask is another card: nothing written or scrolled in this one
+    // is left in it.
+    column([whole.id(&card.key)])
+}
+
+impl Ask<'_> {
+    fn head(&self) -> El<Do> {
+        let card = &self.view.card;
+        let (icon, ink) = match &card.body {
+            AskBody::Question(_) | AskBody::Form { .. } => (icons::MESSAGE_CIRCLE_QUESTION, YOU),
+            _ => (icons::SHIELD, YOU),
+        };
+        let said = |said: String, ink| words(span(said, SMALL.weight(MEDIUM), ink)).lines(1);
+        row([
+            mark(icon, 14.0, ink).stiff(),
+            said(says::headline(card), SECONDARY),
+            space(),
+            maybe(says::position(card), |at| said(at, TERTIARY).stiff()),
+        ])
+        .gap(8.0)
+    }
+
+    fn content(&self, leads: &Leads, patches: &Patches) -> El<Do> {
+        let why = |said: &str, ink| {
+            maybe(Some(said).filter(|said| !said.is_empty()), |said| {
+                words(span(said.to_owned(), READING, ink)).leading(6.0)
+            })
+        };
+        let parts = match &self.view.card.body {
+            AskBody::Command {
+                command,
+                cwd,
+                reason,
+                description,
+            } => {
+                let said = if description.is_empty() {
+                    reason
+                } else {
+                    description
+                };
+                let folder = match &**cwd {
+                    "" => String::new(),
+                    cwd => format!("{} ❯ ", fleet::folder(cwd)),
+                };
+                vec![
+                    why(said, PROSE),
+                    set("command", &folder, command, COMMAND_LINES),
+                ]
+            }
+            AskBody::Edit {
+                path,
+                added,
+                removed,
+                reason,
+                ..
+            } => {
+                let digits = SMALL.even_digits();
+                let count = |said, ink| words(span(said, digits, ink)).lines(1).stiff();
+                vec![
+                    why(reason, SECONDARY),
+                    row([
+                        words(span(path.clone(), SMALL_CODE, PROSE)).cut_start(),
+                        count(format!("+{added}"), ADDED),
+                        count(format!("−{removed}"), REMOVED),
+                    ])
+                    .gap(6.0),
+                    patches.shown(),
+                ]
+            }
+            AskBody::Tool { arguments, .. } if arguments.is_empty() => Vec::new(),
+            AskBody::Tool { arguments, .. } => vec![set("arguments", "", arguments, LINES)],
+            AskBody::Question(all) => {
+                let offers = self.view.questions.iter().flat_map(|it| &it.each);
+                let each = (0..).zip(all.iter().zip(offers));
+                each.map(|(at, (question, offers))| self.question(at, question, offers, leads))
+                    .collect()
+            }
+            AskBody::Plan { title, body } => {
+                let title = maybe(title.clone(), |title| {
+                    words(span(title, READING.weight(SEMIBOLD), TEXT))
+                });
+                let plan = column([title, prose(&body.blocks, leads)]).gap(8.0);
+                let plan = plan.pads([0.0, 8.0, 0.0, 0.0]);
+                vec![scroll("plan", plan).most_height(PLAN)]
+            }
+            AskBody::Form {
+                message, fields, ..
+            } => {
+                let shown = (0..).zip(fields.iter().zip(&self.view.form));
+                let shown = shown.map(|(at, (field, view))| self.field(at, field, view));
+                vec![why(message, SECONDARY), column(shown).gap(8.0)]
+            }
+            AskBody::Link { message, url, .. } => {
+                let link = self.view.link.as_ref();
+                vec![
+                    why(message, SECONDARY),
+                    maybe(link, |link| address(url, link)),
+                ]
+            }
+            AskBody::Access {
+                reason,
+                read,
+                write,
+                network,
+                hosts,
+            } => {
+                let list = |did: &str, what: &[String]| match what {
+                    [] => None,
+                    what => Some(format!("{did} {}", what.join(", "))),
+                };
+                let network = network.then(|| match &hosts[..] {
+                    [] => "Network".to_owned(),
+                    hosts => format!("Network to {}", hosts.join(", ")),
+                });
+                let lines = [list("Read", read), list("Write", write), network];
+                let lines = lines.into_iter().flatten();
+                let lines = lines.map(|line| words(span(line, SMALL_CODE, PROSE)));
+                vec![why(reason, SECONDARY), column(lines).gap(2.0)]
+            }
+            AskBody::Unknown => vec![why(says::UNKNOWN, SECONDARY)],
+        };
+        column(parts).gap(16.0).selects()
+    }
+
+    fn question(
+        &self,
+        at: u32,
+        question: &QuestionView,
+        offers: &QuestionOffers,
+        leads: &Leads,
+    ) -> El<Do> {
+        let options = (0..).zip(question.options.iter().zip(&offers.options));
+        let options = options.map(|(nth, (option, offer))| {
+            let preview = offers.preview == Some(nth) && !option.preview.is_empty();
+            column([
+                choice(question.multi_select, option, offer),
+                maybe(preview.then_some(&option.preview), |preview| {
+                    set(("preview", at, nth), "", preview, LINES)
+                }),
+            ])
+            .gap(6.0)
+        });
+        let other = match &offers.other {
+            Some(given) => {
+                let which = AskField::Other(at);
+                self.written(which, given, "Something else", question.secret, None)
+            }
+            None => small("Something else…", &offers.something_else),
+        };
+        let note = match &offers.note {
+            Some(given) => {
+                let which = AskField::QuestionNote(at);
+                self.written(which, given, "Add a note", false, None)
+            }
+            None => small("Add a Note", &offers.add_note),
+        };
+        column([
+            prose::asked(&question.question_runs, leads),
+            column(options).gap(10.0),
+            other,
+            note,
+        ])
+        .gap(14.0)
+    }
+
+    /// A field of one line on the ask. `enter` is what Return in it does,
+    /// where that is not what it does on the whole of the ask.
+    fn written(
+        &self,
+        which: AskField,
+        given: &Given,
+        hint: &str,
+        secret: bool,
+        enter: Option<&Offered>,
+    ) -> El<Do> {
+        let (id, ask) = (self.id.clone(), self.view.card.key.clone());
+        let at = FieldId::Ask(id.clone(), ask.clone(), which);
+        let mut field = line_field(which, given, READING, move |edit| {
+            let ask = ask.clone();
+            Act::Asks(
+                id.clone(),
+                AsksAct::Typed {
+                    ask,
+                    field: which,
+                    edit,
+                },
+            )
+        })
+        .placeholder(hint);
+        if secret {
+            field = field.secret();
+        }
+        if let Some(enter) = enter {
+            field = field.on(Key::Enter, offer(enter).ready().cloned());
+        }
+        let field = typed_in(field.el([]).name(hint), KeysTarget::Field(at), self.keys);
+        let field = layers([field.level(Align::Middle)]);
+        field_frame(field.pad_xy(7.0, 0.0).height(28.0))
+    }
+
+    fn field(&self, at: u32, field: &FormField, view: &FormFieldView) -> El<Do> {
+        let named = match field.required {
+            true => format!("{} *", field.title),
+            false => field.title.clone(),
+        };
+        let names: &[String] = match &field.kind {
+            FormFieldKind::Choice { options } | FormFieldKind::Many { options, .. } => options,
+            _ => &[],
+        };
+        let over = |named: String| words(span(named, SMALL, SECONDARY)).lines(1);
+        let mut parts = match &view.entry {
+            FormEntry::Toggle { on, turn } => vec![tick(&named, "", *on, offer(turn))],
+            FormEntry::OneOf { options, none } => {
+                let item = |name: &str, ticked, does: &Offered| Item::Do {
+                    name: name.to_owned(),
+                    offer: offer(does),
+                    ticked,
+                    shortcut: None,
+                };
+                let all = || names.iter().zip(options);
+                let picked = all().find(|(_, option)| option.picked);
+                let shown = picked.map_or("Choose", |(name, _)| name);
+                let mut items = vec![item("Choose", picked.is_none(), none)];
+                items.extend(all().map(|(name, it)| item(name, it.picked, &it.pick)));
+                let said = format!("{named}: {shown}");
+                let shown = chip(None, shown, true).fill(QUIET).name(said);
+                vec![
+                    row([
+                        words(span(named.clone(), BODY, TEXT)).lines(1),
+                        shown.menu(items).stiff(),
+                    ])
+                    .gap(8.0),
+                ]
+            }
+            FormEntry::AnyOf { options } => {
+                let each = names.iter().zip(options);
+                let each = each.map(|(name, it)| tick(name, "", it.picked, offer(&it.pick)));
+                [over(named)].into_iter().chain(each).collect()
+            }
+            FormEntry::Text(given) => {
+                let which = AskField::Form(at);
+                let written = self.written(which, given, &field.title, false, None);
+                vec![over(named), written]
+            }
+        };
+        parts.extend(
+            view.problem
+                .as_ref()
+                .map(|problem| words(span(says::problem(problem), CAPTION, FAILURE))),
+        );
+        column(parts).gap(4.0)
+    }
+
+    /// How the answer that was given fares.
+    fn state(&self) -> El<Do> {
+        let said = |said: String, ink| words(span(said, SMALL, ink));
+        match &self.view.card.state {
+            CardState::Open | CardState::Dismissed => nothing(),
+            CardState::Sending => row([
+                spinner("Sending"),
+                said("Sending…".to_owned(), SECONDARY).lines(1),
+            ])
+            .gap(6.0),
+            CardState::Rejected(refusal) => {
+                let why = refusal.detail.clone();
+                said(
+                    why.unwrap_or_else(|| says::NOT_ACCEPTED.to_owned()),
+                    FAILURE,
+                )
+            }
+            CardState::NotConfirmed => row([
+                said(says::NOT_CONFIRMED.to_owned(), CAUTION),
+                space(),
+                small("Discard", &self.view.discard),
+                small_button("Send Again", Tone::Primary, offer(&self.view.resend)),
+            ])
+            .gap(8.0),
+        }
+    }
+
+    /// An answer as its button has it: one that asks for a note first says
+    /// that there is more to come.
+    fn named(&self, outcome: &ChoiceOutcome) -> String {
+        let mut choices = self.view.card.choices.iter();
+        let choice = choices.find(|choice| choice.outcome == *outcome);
+        // These two are said as briefly as can be.
+        let brief = matches!(outcome, ChoiceOutcome::AllowOnce | ChoiceOutcome::Deny);
+        let more = !brief && choice.is_some_and(|choice| choice.takes_note);
+        let said = says::answer(outcome);
+        if more { format!("{said}…") } else { said }
+    }
+
+    fn buttons(&self, stop: &Offered) -> El<Do> {
+        let view = self.view;
+        let quiet = |name: &str, does| button(name, Tone::Quiet, offer(does));
+        let shown = |by: &Offered, key: &str| match by {
+            Offered::Hidden => String::new(),
+            _ => keys_said(key, self.mac),
+        };
+        let enter = shown(&view.by_return, "⏎");
+        let first = |name: &str, does| hinted(name, &enter, Tone::Primary, offer(does));
+        let kids = match view.mode {
+            AskMode::ReplyInstead => {
+                let Some(reply) = &view.replying else {
+                    return nothing();
+                };
+                let hint = "Reply in your own words";
+                let written = self.written(
+                    AskField::Reply,
+                    &reply.field,
+                    hint,
+                    false,
+                    Some(&reply.send),
+                );
+                vec![
+                    written.grow(),
+                    quiet("Cancel", &view.back),
+                    first("Reply", &reply.send),
+                ]
+            }
+            AskMode::DenyNote => {
+                let Some(note) = &view.note else {
+                    return nothing();
+                };
+                let hint = match note.required {
+                    true => "What should change",
+                    false => "Say why (optional)",
+                };
+                let send = &note.send;
+                let written = note.field.as_ref().map(|given| {
+                    let send = Some(&send.press);
+                    self.written(AskField::Note, given, hint, false, send)
+                        .grow()
+                });
+                let mut kids = vec![written.unwrap_or_else(space), quiet("Cancel", &view.back)];
+                let others = note.others.iter();
+                kids.extend(others.map(|it| quiet(&says::answer(&it.outcome), &it.press)));
+                kids.push(first(&says::answer(&send.outcome), &send.press));
+                kids
+            }
+            AskMode::Normal => {
+                let mut kids = vec![quiet("Reply Instead", &view.reply), space()];
+                if view.card.body == AskBody::Unknown {
+                    kids.push(button("Stop", Tone::Primary, offer(stop)));
+                } else if let Some(all) = &view.questions {
+                    kids.push(quiet("Skip", &all.skip_all));
+                    kids.push(first("Answer", &all.send));
+                } else {
+                    let escape = shown(&view.by_escape, "Esc");
+                    for (at, no) in view.refusals.iter().enumerate() {
+                        let key = if at == 0 { &*escape } else { "" };
+                        let name = self.named(&no.outcome);
+                        kids.push(hinted(&name, key, Tone::Quiet, offer(&no.press)));
+                    }
+                    let others = view.others.iter();
+                    match &view.main {
+                        Some(main) if view.others.is_empty() => {
+                            kids.push(first(&self.named(&main.outcome), &main.press));
+                        }
+                        Some(main) => {
+                            let main = first(&self.named(&main.outcome), &main.press);
+                            kids.push(self.with_others(main));
+                        }
+                        None => {
+                            kids.extend(others.map(|it| quiet(&self.named(&it.outcome), &it.press)))
+                        }
+                    }
+                }
+                kids
+            }
+        };
+        row(kids).gap(8.0)
+    }
+
+    /// The expected answer, with the others behind the arrow at its end.
+    fn with_others(&self, main: El<Do>) -> El<Do> {
+        let items = self.view.others.iter().map(|it| Item::Do {
+            name: self.named(&it.outcome),
+            offer: offer(&it.press),
+            ticked: false,
+            shortcut: None,
+        });
+        let any = self.view.others.iter().any(|it| it.press.ready().is_some());
+        row([
+            main.rounds([CONTROL, 0.0, 0.0, CONTROL]),
+            middle(mark(icons::CHEVRON_DOWN, 12.0, ON_PRIMARY))
+                .size(26.0, BUTTON)
+                .fill(PRIMARY)
+                .hover(PRIMARY.alpha(217, 217))
+                .rounds([0.0, CONTROL, CONTROL, 0.0])
+                .fade(if any { 1.0 } else { 0.45 })
+                .name("More options")
+                .help("More options")
+                .menu(items.collect()),
+        ])
+        .gap(1.0)
+        .stiff()
+    }
+}
+
+fn small(name: &str, does: &Offered) -> El<Do> {
+    small_button(name, Tone::Quiet, offer(does)).side(Align::Start)
+}
+
+/// One of a question's options: all of it is pressed.
+fn choice(many: bool, option: &OptionView, offers: &PickOffer) -> El<Do> {
+    let (icon, role) = match (many, offers.picked) {
+        (true, true) => (icons::SQUARE_CHECK, Role::CheckBox),
+        (true, false) => (icons::SQUARE, Role::CheckBox),
+        (false, true) => (icons::CIRCLE_DOT, Role::RadioButton),
+        (false, false) => (icons::CIRCLE, Role::RadioButton),
+    };
+    let ink = if offers.picked { ACCENT } else { SECONDARY };
+    let does = offer(&offers.pick);
+    let why = match &does {
+        Offer::Off(why) => why.clone(),
+        _ => String::new(),
+    };
+    let more = maybe((!option.description.is_empty()).then_some(option), |it| {
+        prose::line(&it.description_runs, BODY, SECONDARY).leading(2.0)
+    });
+    row([
+        column([mark(icon, 14.0, ink)])
+            .pads([3.0, 0.0, 0.0, 0.0])
+            .stiff(),
+        column([
+            prose::line(&option.label_runs, ROW, TEXT).leading(2.0),
+            more,
+        ])
+        .gap(3.0)
+        .grow(),
+    ])
+    .gap(8.0)
+    .cross(Align::Start)
+    .round(CONTROL)
+    .hover(HOVER)
+    .fade(if does.ready().is_some() { 1.0 } else { 0.4 })
+    .aside()
+    .role(role)
+    .on(offers.picked)
+    .name(option.label.clone())
+    .help(why)
+    .press(does)
+}
+
+/// Lines as they are, the first of them, after the folder they are for.
+fn set(key: impl std::hash::Hash, folder: &str, text: &str, most: usize) -> El<Do> {
+    let mut shown = folder.to_owned();
+    match text.match_indices('\n').nth(most - 1) {
+        Some((end, _)) => shown.extend([&text[..end], "…"]),
+        None => shown.push_str(text),
+    }
+    let before: Range<usize> = 0..folder.len();
+    let shown = code(shown, CODE, PROSE)
+        .inked(Arc::new(vec![(before, TERTIARY)]))
+        .leading(3.0)
+        .fades(INSET)
+        .el(key);
+    layers([shown.pad_xy(12.0, 10.0)])
+        .fill(INSET)
+        .border(1.0, LINE)
+        .round(CONTROL)
+        .clip()
+}
+
+/// Where a link leads, and the way there.
+fn address(url: &str, link: &LinkView) -> El<Do> {
+    let opens = if link.opened {
+        "Open Again"
+    } else {
+        "Open Link"
+    };
+    let only = maybe(link.only_on.as_ref(), |device| {
+        let said = format!("It opens only in a browser on {}.", fleet::device(device));
+        words(span(said, SMALL, SECONDARY))
+    });
+    column([
+        row([
+            words(span(url.to_owned(), SMALL, SECONDARY)).cut_middle(),
+            small(opens, &link.open),
+        ])
+        .gap(8.0),
+        only,
+    ])
+    .gap(16.0)
+}

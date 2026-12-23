@@ -23,16 +23,8 @@ pub fn flags(modifiers: Modifiers) -> NSEventModifierFlags {
 
 /// `None` for a key with no name here, as the ones that change the volume.
 pub fn press(event: &NSEvent) -> Option<KeyPress> {
-    let mut modifiers = modifiers(event.modifierFlags());
-    let mut key = key(event, modifiers)?;
-    // A Mac's other way of saying Escape.
-    let command = Modifiers {
-        command: true,
-        ..Modifiers::default()
-    };
-    if key == Key::Char('.') && modifiers == command {
-        (key, modifiers) = (Key::Escape, Modifiers::default());
-    }
+    let modifiers = modifiers(event.modifierFlags());
+    let key = key(event, modifiers)?;
     Some(KeyPress {
         key,
         modifiers,

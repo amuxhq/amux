@@ -21,7 +21,7 @@ use crate::rail::rail;
 use crate::setup::setup;
 use crate::sidebar::agents;
 use crate::theme::*;
-use crate::title::title_row;
+use crate::title::{OpensIn, title_row};
 use crate::usage::{accounts, usage_middle};
 use crate::words::Now;
 
@@ -33,6 +33,7 @@ pub struct FromApp<'a> {
     pub now: &'a Now,
     /// What was made of files and pictures.
     pub drawn: &'a Drawn,
+    pub opens: &'a OpensIn,
     /// What was on screen as they asked to report a problem, while they write
     /// of it.
     pub frozen: Option<&'a Arc<Pixels>>,
@@ -55,7 +56,7 @@ pub fn screen(desk: &DeskScreen, app: &FromApp) -> El<Do> {
     let window = around.width as f32 / around.scale;
     let tall = around.height as f32 / around.scale - TITLE_ROW - GAP;
     let list = match desk.frame.rail {
-        Rail::Agents => agents(desk, tall, around.command, now.ms()),
+        Rail::Agents => agents(desk, tall, app.opens, now.ms()),
         Rail::Devices => devices(desk, around.command, now),
         Rail::Usage => accounts(desk),
     };
@@ -81,7 +82,7 @@ pub fn screen(desk: &DeskScreen, app: &FromApp) -> El<Do> {
                 None => device_middle(desk, around.command, now),
             }
         }
-        (Rail::Agents, false) => layers([chat(desk, now, &drawn.pictures).least(CHAT_LEAST, 0.0)])
+        (Rail::Agents, false) => layers([chat(desk, now, drawn, around).least(CHAT_LEAST, 0.0)])
             .grow()
             .clip()
             .comes_and_goes(SLIDE),
@@ -143,7 +144,7 @@ pub fn screen(desk: &DeskScreen, app: &FromApp) -> El<Do> {
     .clip();
     let whole = layers([
         column([
-            title_row(desk, around, &columns),
+            title_row(desk, around, &columns, app.opens),
             row([rail(desk, around.command, tall, now), workspace])
                 .cross(Align::Stretch)
                 .grow_down()

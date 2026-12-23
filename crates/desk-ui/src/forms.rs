@@ -7,7 +7,8 @@ use gui::el::{Align, El, Offer, column, layers, mark, maybe, nothing, row, scrol
 use gui::text::{Type, span};
 use gui::window::accesskit::Role;
 
-use crate::controls::{icon_button, line_across};
+use crate::controls::line_across;
+use crate::prose::COPIED;
 use crate::theme::*;
 use crate::{Do, icons, middle};
 
@@ -159,15 +160,23 @@ pub fn link(name: &str, set: Type, does: Offer<Do>) -> El<Do> {
     words(said).lines(1).fade(fade).stiff().press(does)
 }
 
-/// Something to copy whole: an address, a command.
+/// Something to copy whole: an address, a command. It says for a moment that
+/// it did.
 #[track_caller]
 pub fn copies(what: &str, name: &str) -> El<Do> {
-    icon_button(
-        icons::COPY,
-        name,
-        "",
-        Offer::Ready(Do::Copy(what.to_owned())),
-    )
+    let icon = |icon: Drawing| middle(mark(icon, 16.0, SECONDARY)).size(BUTTON, BUTTON);
+    layers([
+        icon(icons::COPY).until_press(COPIED),
+        icon(icons::CHECK).after_press(COPIED),
+    ])
+    .size(BUTTON, BUTTON)
+    .stiff()
+    .hover(HOVER)
+    .held(PRESSED)
+    .round(CONTROL)
+    .name(name)
+    .help(name)
+    .press(Offer::Ready(Do::Copy(what.to_owned())))
 }
 
 /// A command to run elsewhere, on a ground of its own.

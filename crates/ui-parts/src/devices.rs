@@ -54,9 +54,26 @@ fn day(at_ms: i64, now: &Now) -> String {
 /// Until somebody has looked at a device another one brought along, which
 /// one did stands before how it is reached.
 pub fn status(row: &DeviceRow, here: &str, now: &Now) -> String {
+    let (over, short) = reached(row, here, now);
+    match added_by(row) {
+        Some(added) => facts([added, short]),
+        None => facts([over.to_owned(), short]),
+    }
+}
+
+/// "Added by laptop", until somebody has looked at a device another one
+/// brought along.
+pub fn added_by(row: &DeviceRow) -> Option<String> {
+    let by = row.introduced_by.as_ref().filter(|_| row.new)?;
+    Some(format!("Added by {}", device(by)))
+}
+
+/// How it is reached, and whether that stands for being connected or away:
+/// ("Connected", "Local"), ("Offline", "seen yesterday"), ("", "Nearby").
+pub fn reached(row: &DeviceRow, here: &str, now: &Now) -> (&'static str, String) {
     let seen = || row.last_seen_ms.map(|at| format!("seen {}", day(at, now)));
     let words = |words: &str| words.to_owned();
-    let (over, short) = match &row.line {
+    match &row.line {
         DeviceLine::Local => ("Connected", words("Local")),
         DeviceLine::Direct => ("Connected", words("Direct")),
         DeviceLine::Ssh => ("Connected", words("over SSH")),
@@ -77,10 +94,6 @@ pub fn status(row: &DeviceRow, here: &str, now: &Now) -> String {
         DeviceLine::Through { name } => ("", format!("Through {}", device(name))),
         DeviceLine::NeedsPro => ("", words("Needs Pro")),
         DeviceLine::NotAround => ("", words("Not around")),
-    };
-    match row.introduced_by.as_ref().filter(|_| row.new) {
-        Some(by) => facts([format!("Added by {}", device(by)), short]),
-        None => facts([over.to_owned(), short]),
     }
 }
 

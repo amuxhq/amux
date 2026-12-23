@@ -1092,6 +1092,8 @@ impl Inner {
     }
 
     pub fn system_changed(&self) {
+        // The app may go by a setting that no window is drawn by.
+        app::wake();
         let look = Look::now();
         if self.look.replace(look) != look {
             look::menus_changed();

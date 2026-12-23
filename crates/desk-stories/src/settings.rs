@@ -1,8 +1,10 @@
 //! The settings window: the Mac's own settings, and the account its
-//! profile is signed in to.
+//! profile is signed in to. And a report of a problem.
 
+use app_core::kit::{FileBytes, Input};
+use app_core::reports::{FrameSize, Frozen, Picture, ReportStanding, ReportView, ReportsAct};
 use app_core::settings::{SettingLines, SettingsAct};
-use app_core::{Act, Offer, Page, Why};
+use app_core::{Act, FieldId, Offer, Page, Why};
 use app_desk::DeskIntent;
 use app_world::World;
 use wire::UpdateSettingsRequest;
@@ -70,4 +72,41 @@ pub fn write(screens: &Screens) {
         assert_eq!(needed.flip, Offer::Disabled(Why::NightlyNeedsIt));
     }
     window.write(screens, "settings.nightly");
+
+    report(screens);
+}
+
+fn report(screens: &Screens) {
+    let mut w = World::new(1);
+    let mac = w.machine(MAC);
+    mac.sign_in("ada@example.com");
+    let mut window = Window::at(w, mac);
+    let frozen = Frozen {
+        size: FrameSize::Points {
+            width: 1280.0,
+            height: 820.0,
+            scale: 2,
+        },
+        pictures: vec![Picture {
+            name: "frame.png".to_owned(),
+            source: 1,
+        }],
+        detail: None,
+        build: "0.11.0".to_owned(),
+        git_sha: String::new(),
+    };
+    window.go(Act::Reports(ReportsAct::Begin(frozen)));
+    window.write(screens, "report.ready");
+
+    let note = "The list jumped as I scrolled it.";
+    window.app.write_over(&FieldId::ReportNote, note);
+    window.go(Act::Reports(ReportsAct::Send));
+    let read = Ok(FileBytes::of(b"a picture".to_vec()));
+    window.app.step(Input::FileRead { source: 1, read });
+    window.w.settle();
+    let Some(ReportView::Open(open)) = &window.app.screen().pages.report else {
+        panic!("the report is open");
+    };
+    assert!(matches!(open.standing, ReportStanding::Sent { .. }));
+    window.write(screens, "report.sent");
 }

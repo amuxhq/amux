@@ -4,6 +4,7 @@ use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::rc::Rc;
+use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 
@@ -19,8 +20,9 @@ use objc2_app_kit::{
     NSSharingServicePicker, NSWorkspace, NSWorkspaceOpenConfiguration,
 };
 use objc2_foundation::{
-    NSArray, NSBundle, NSDistributedNotificationCenter, NSError, NSNotification, NSPoint, NSRect,
-    NSRectEdge, NSSize, NSString, NSURL, ns_string,
+    NSArray, NSBundle, NSCurrentLocaleDidChangeNotification, NSDateFormatter,
+    NSDistributedNotificationCenter, NSError, NSLocale, NSNotification, NSNotificationCenter,
+    NSPoint, NSRect, NSRectEdge, NSSize, NSString, NSURL, ns_string,
 };
 use objc2_metric_kit::{MXDiagnosticPayload, MXMetricManager, MXMetricManagerSubscriber};
 use objc2_user_notifications::{
@@ -56,6 +58,33 @@ static LOCKED: AtomicBool = AtomicBool::new(false);
 pub fn run(app: Rc<dyn App>) -> ! {
     follow_lock();
     gui_mac::run(app)
+}
+
+/// Whether the person has the time written as "3:04 PM" rather than "15:04".
+pub fn halves() -> bool {
+    static HALVES: OnceLock<AtomicBool> = OnceLock::new();
+    fn read() -> bool {
+        let (hour, locale) = (ns_string!("j"), NSLocale::currentLocale());
+        let written =
+            NSDateFormatter::dateFormatFromTemplate_options_locale(hour, 0, Some(&locale));
+        written.is_some_and(|written| written.to_string().contains('a'))
+    }
+    let known = HALVES.get_or_init(|| {
+        let told = RcBlock::new(|_: std::ptr::NonNull<NSNotification>| {
+            if let Some(known) = HALVES.get() {
+                known.store(read(), Ordering::Release);
+            }
+            wake();
+        });
+        let center = NSNotificationCenter::defaultCenter();
+        // Heard for as long as the app runs.
+        let _ = unsafe {
+            let changed = NSCurrentLocaleDidChangeNotification;
+            center.addObserverForName_object_queue_usingBlock(Some(changed), None, None, &told)
+        };
+        AtomicBool::new(read())
+    });
+    known.load(Ordering::Acquire)
 }
 
 fn follow_lock() {

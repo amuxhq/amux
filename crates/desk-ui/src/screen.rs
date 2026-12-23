@@ -1,10 +1,11 @@
+use std::sync::Arc;
 use std::time::Duration;
 
 use app_desk::{DeskScreen, Rail};
 use gui::el::{Align, El, Opens, column, layers, nothing, row};
 use gui::geom::{Size, size};
+use gui::paint::Pixels;
 use gui::window::Around;
-use jiff::Zoned;
 
 use crate::agent_row::AGES;
 use crate::chat::chat;
@@ -21,22 +22,34 @@ use crate::sidebar::agents;
 use crate::theme::*;
 use crate::title::title_row;
 use crate::usage::{accounts, usage_middle};
+use crate::words::Now;
+
+/// What the app gives the screens beside what the core shows.
+#[derive(Clone, Copy)]
+pub struct FromApp<'a> {
+    pub around: &'a Around,
+    pub widths: Widths,
+    pub now: &'a Now,
+    pub pictures: &'a Pictures,
+    /// What was on screen as they asked to report a problem, while they write
+    /// of it.
+    pub frozen: Option<&'a Arc<Pixels>>,
+}
 
 /// The main window at a moment where the person is, with its columns as wide
 /// as they made them.
-pub fn screen(
-    desk: &DeskScreen,
-    around: &Around,
-    widths: Widths,
-    now: &Zoned,
-    pictures: &Pictures,
-) -> El<Do> {
-    let now_ms = now.timestamp().as_millisecond();
+pub fn screen(desk: &DeskScreen, app: &FromApp) -> El<Do> {
+    let FromApp {
+        around,
+        widths,
+        now,
+        ..
+    } = *app;
     let columns = Columns::of(desk, around, widths);
     let window = around.width as f32 / around.scale;
     let tall = around.height as f32 / around.scale - TITLE_ROW - GAP;
     let list = match desk.frame.rail {
-        Rail::Agents => agents(desk, tall, around.command, now_ms),
+        Rail::Agents => agents(desk, tall, around.command, now.ms()),
         Rail::Devices => devices(desk, around.command, now),
         Rail::Usage => accounts(desk),
     };
@@ -56,7 +69,7 @@ pub fn screen(
         (_, true) => nothing(),
         (Rail::Usage, _) => usage_middle(desk, now),
         (Rail::Devices, _) => device_middle(desk, around.command, now),
-        (Rail::Agents, false) => layers([chat(desk, now, pictures).least(CHAT_LEAST, 0.0)])
+        (Rail::Agents, false) => layers([chat(desk, now, app.pictures).least(CHAT_LEAST, 0.0)])
             .grow()
             .clip()
             .comes_and_goes(SLIDE),
@@ -123,7 +136,7 @@ pub fn screen(
         crate::tools::over(desk),
         layers([not_made(desk)]).pad(16.0),
     ]);
-    match over(desk, around.command) {
+    match over(desk, app) {
         Some((away, sheet)) => whole.opens(Opens::Middle, away, sheet),
         None => whole,
     }
@@ -140,12 +153,6 @@ pub fn least(desk: &DeskScreen) -> Size {
     let open = desk.frame.tools.as_ref().is_some_and(|tools| tools.open);
     let tools = if open { TOOLS_LEAST + 1.0 } else { 0.0 };
     size(RAIL_WIDTH + CHAT_LEAST + tools + GAP, 560.0)
-}
-
-/// The settings, in a window of their own.
-pub fn settings(_: &DeskScreen) -> El<Do> {
-    // The window is there before its screen is.
-    column([]).fill(CONTENT)
 }
 
 /// How much longer the screen reads as it does if nothing happens: until a

@@ -16,6 +16,7 @@ use windows::Data::Xml::Dom::XmlDocument;
 use windows::Foundation::TypedEventHandler;
 use windows::UI::Notifications::{ToastNotification, ToastNotificationManager, ToastNotifier};
 use windows::Win32::Foundation::{CloseHandle, HWND};
+use windows::Win32::Globalization::{GetLocaleInfoEx, LOCALE_SSHORTTIME};
 use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree,
 };
@@ -29,7 +30,7 @@ use windows::Win32::UI::Shell::{
     FileSaveDialog, IFileOpenDialog, IFileSaveDialog, IShellItem, SIGDN_FILESYSPATH, ShellExecuteW,
 };
 use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
-use windows::core::{HSTRING, Result, w};
+use windows::core::{HSTRING, PCWSTR, Result, w};
 
 use crate::NAME;
 use crate::outside::Pick;
@@ -64,6 +65,16 @@ fn wait_for(process: u32) {
             let _ = CloseHandle(process);
         }
     }
+}
+
+/// Whether the person has the time written as "3:04 PM" rather than "15:04".
+pub fn halves() -> bool {
+    let mut written = [0; 80];
+    // SAFETY: it writes no further than the room it is given.
+    let count = unsafe { GetLocaleInfoEx(PCWSTR::null(), LOCALE_SSHORTTIME, Some(&mut written)) };
+    let written = &written[..count.max(0) as usize];
+    // The hour is an "h" of twelve, or an "H" of twenty-four.
+    written.contains(&u16::from(b'h'))
 }
 
 /// While the screen is locked no window is said to be in front, which is all

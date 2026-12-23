@@ -41,6 +41,7 @@ points.
   picture [NAME]    size WxH
   settings, main    the steps after this are for that window
   answer PATH...    what the next dialog is told
+  newer VERSION     a newer app is put in place of this one
   copied, menus     says what was last copied, and what the menus hold";
 
 /// How long something is waited for.
@@ -181,6 +182,7 @@ impl Player {
                 let paths = rest.split_whitespace().map(PathBuf::from).collect();
                 self.unseen.answers.borrow_mut().push_back(paths);
             }
+            "newer" => self.desk.newer(rest.to_owned()),
             "copied" => println!("{:?}", self.unseen.clip.borrow().text),
             "menus" => say(&self.pane().wants().menus, 0),
             _ => return Err(format!("no step is called {does:?}\n{USAGE}")),

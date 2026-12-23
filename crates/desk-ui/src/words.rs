@@ -6,6 +6,7 @@ pub mod devices;
 pub mod fleet;
 pub mod notices;
 pub mod review;
+pub mod settings;
 pub mod tools;
 pub mod usage;
 
@@ -25,17 +26,41 @@ use wire::AgentNameProblem;
 use crate::does::Do;
 use crate::icons;
 
-/// When something was, as short as says it: "3:04 PM", "Yesterday 3:04 PM",
+/// The moment a screen is drawn at, where the person is and as they write a
+/// time.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Now {
+    pub at: Zoned,
+    /// The day is written in two halves: "3:04 PM" rather than "15:04".
+    pub halves: bool,
+}
+
+impl Now {
+    pub fn ms(&self) -> i64 {
+        self.at.timestamp().as_millisecond()
+    }
+
+    /// Another moment, where the person is.
+    pub fn there(&self, at_ms: i64) -> Zoned {
+        let at = Timestamp::from_millisecond(at_ms).unwrap_or(self.at.timestamp());
+        at.to_zoned(self.at.time_zone().clone())
+    }
+
+    pub fn clock(&self, at: &Zoned) -> String {
+        let written = if self.halves { "%-I:%M %p" } else { "%H:%M" };
+        at.strftime(written).to_string()
+    }
+}
+
+/// When something was, as short as says it: "15:04", "Yesterday 15:04",
 /// "Thu, 3 Dec", "3 Dec 2025".
-pub fn when(at_ms: i64, now: &Zoned) -> String {
-    let at = Timestamp::from_millisecond(at_ms).unwrap_or_default();
-    let at = at.to_zoned(now.time_zone().clone());
-    let clock = at.strftime("%-I:%M %p");
-    if at.date() >= now.date() {
-        clock.to_string()
-    } else if at.date().tomorrow().is_ok_and(|next| next == now.date()) {
-        format!("Yesterday {clock}")
-    } else if at.year() == now.year() {
+pub fn when(at_ms: i64, now: &Now) -> String {
+    let (at, today) = (now.there(at_ms), now.at.date());
+    if at.date() >= today {
+        now.clock(&at)
+    } else if at.date().tomorrow().is_ok_and(|next| next == today) {
+        format!("Yesterday {}", now.clock(&at))
+    } else if at.year() == today.year() {
         at.strftime("%a, %-d %b").to_string()
     } else {
         at.strftime("%-d %b %Y").to_string()
@@ -292,9 +317,17 @@ mod tests {
             at.expect("a moment")
         };
         let now = at(date(2026, 12, 23), 9);
+        let mut now = Now {
+            at: now,
+            halves: true,
+        };
         let says = |then: Zoned| when(then.timestamp().as_millisecond(), &now);
         assert_eq!(says(at(date(2026, 12, 23), 0)), "12:04 AM");
         assert_eq!(says(at(date(2026, 12, 22), 15)), "Yesterday 3:04 PM");
+        now.halves = false;
+        let says = |then: Zoned| when(then.timestamp().as_millisecond(), &now);
+        assert_eq!(says(at(date(2026, 12, 23), 9)), "09:04");
+        assert_eq!(says(at(date(2026, 12, 22), 15)), "Yesterday 15:04");
         assert_eq!(says(at(date(2026, 12, 3), 15)), "Thu, 3 Dec");
         assert_eq!(says(at(date(2025, 12, 3), 15)), "3 Dec 2025");
     }

@@ -1,7 +1,7 @@
 //! A device's own settings, which every app on it shares.
 
 use app_core::accounts::AccountsAct;
-use app_core::kit::Kind;
+use app_core::kit::{HostNews, KeysTarget, Kind};
 use app_core::settings::{Setting, SettingLines, SettingsAct, SettingsPage, Switch};
 use app_core::{Act, FieldId, NotTaken, Offer, Page, Why};
 use app_desk::{DeskCore, DeskIntent, WindowAct};
@@ -256,6 +256,20 @@ fn a_name_typed_is_taken_as_the_person_goes_elsewhere() {
     p.name_it("  study  ");
     assert_eq!(p.laptop.settings().host_name, "laptop");
     p.close();
+    assert_eq!(p.laptop.settings().host_name, "study");
+}
+
+#[test]
+fn a_name_typed_is_taken_as_the_keyboard_goes_elsewhere() {
+    let mut p = at_the_settings();
+    let keys = |at| HostNews::Keys { at, asked: None };
+    let field = KeysTarget::Field(FieldId::DeviceName);
+    p.app.host(keys(Some(field)));
+    p.name_it("study");
+    p.w.settle();
+    assert_eq!(p.laptop.settings().host_name, "laptop");
+    p.app.host(keys(None));
+    p.w.settle();
     assert_eq!(p.laptop.settings().host_name, "study");
 }
 

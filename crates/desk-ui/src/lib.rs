@@ -29,8 +29,10 @@ pub mod pictures;
 pub mod prose;
 mod qr;
 mod rail;
+mod report;
 mod ruler;
 mod screen;
+mod settings;
 mod sidebar;
 pub mod step;
 pub mod theme;
@@ -48,7 +50,8 @@ pub use does::{Do, Folders, Message};
 use gui::el::{Align, El, layers};
 pub use launch::{Launch, launch};
 pub use menus::menus;
-pub use screen::{least, news, screen, settings, stands_for};
+pub use screen::{FromApp, least, news, screen, stands_for};
+pub use settings::settings;
 
 /// The chat in the middle of the window.
 fn open_chat(desk: &DeskScreen) -> Option<(&ChatId, &ChatPane)> {

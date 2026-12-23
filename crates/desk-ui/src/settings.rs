@@ -72,6 +72,7 @@ fn read(desk: &DeskScreen, page: &SettingsPage, lines: &SettingLines, mac: bool)
         ])
         .gap(8.0)
         .cross(Align::Start)
+        .pad_xy(24.0, 12.0)
     });
     let parts = column([
         stale,
@@ -81,14 +82,15 @@ fn read(desk: &DeskScreen, page: &SettingsPage, lines: &SettingLines, mac: bool)
         accounts(desk, mac),
         experiments(&lines.experiments),
         maybe(export, records),
-        problem,
     ])
     .gap(28.0)
     .pad(24.0)
     .grow()
     .most_width(WIDEST)
     .side(Align::Middle);
-    scroll("settings", column([parts]))
+    // The page is taller than its window, and a change that did not take has
+    // to be seen wherever in it the person made it.
+    column([scroll("settings", column([parts])), problem]).grow_down()
 }
 
 fn switched(name: &str, note: &str, it: &SwitchLine) -> El<Do> {

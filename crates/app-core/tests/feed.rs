@@ -1600,6 +1600,31 @@ fn a_row_that_reads_as_it_did_is_the_same_row() {
     assert_eq!(others, [last.as_str()]);
 }
 
+/// What was built from the turns above a running one is good for as long as
+/// that turn only works, however long the chat.
+#[test]
+fn a_reply_leaves_what_is_above_its_turn_where_it_was() {
+    let mut chat = Chat::new();
+    chat.open();
+    let prompt = chat.add(It::Prompt("go"));
+    let answer = chat.add(It::Say("done"));
+    chat.end(TurnOutcome::Completed, "", &[&prompt], &[], &[&answer]);
+    chat.open();
+    let again = chat.add(It::Prompt("again"));
+    let first = chat.state.settled();
+
+    chat.add(It::Run("cargo test", 0));
+    let said = chat.add(It::Say("it"));
+    let mut item = chat.state.transcript().get(&said).unwrap().item.clone();
+    item.revision = chat.rev();
+    item.text = "it passes".into();
+    chat.state.update(event(session_event::Of::Item(item)));
+    assert_eq!(chat.state.settled(), first);
+
+    chat.end(TurnOutcome::Completed, "", &[&again], &[], &[&said]);
+    assert_ne!(chat.state.settled(), first);
+}
+
 /// A Reset replaces the transcript with the origin's rewritten history,
 /// which may reuse a turn's id, its record's revision and its items' keys
 /// and revisions for different words: the feed draws the new words.

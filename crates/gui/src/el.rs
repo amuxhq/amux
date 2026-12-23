@@ -718,7 +718,9 @@ impl<A> El<A> {
         self
     }
 
-    /// Fades down and up again, each time taking this long.
+    /// Fades down and up again, each time taking this long. It moves nothing,
+    /// so it goes on for who asked for less motion: still, it would say that
+    /// nothing is happening.
     pub fn breathes(mut self, over: Time) -> Self {
         self.style.breathes = Some(over);
         self

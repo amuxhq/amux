@@ -1451,7 +1451,6 @@ dependencies = [
  "app-core",
  "app-desk",
  "app-driver",
- "attachments",
  "aws-lc-rs",
  "block2 0.6.2",
  "client",

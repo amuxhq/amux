@@ -963,8 +963,8 @@ fn pasting_ending_and_naming_ask_over_the_window() {
 }
 
 #[test]
-fn return_typed_as_a_question_comes_neither_pastes_nor_ends() {
-    let agreed = |screen: TerminalScreenView| {
+fn return_neither_pastes_nor_ends_a_running_terminal() {
+    let goes_on = |screen: TerminalScreenView| {
         let (_, shown) = super::asks(&chat(), &beside(screen), None).expect("it asks");
         let mut ui = gui::ui::Ui::new(theme());
         ui.show(shown, Time::ZERO);
@@ -975,7 +975,7 @@ fn return_typed_as_a_question_comes_neither_pastes_nor_ends() {
             repeat: false,
         };
         let did = ui.input(Input::Key(enter), Time::ZERO).actions;
-        format!("{did:?}").contains("PasteAnyway")
+        did.contains(&Act::Terminals(chat(), TerminalsAct::PasteAnyway { view: VIEW }).into())
     };
     let (yes, no) = (
         ready(TerminalsAct::PasteAnyway { view: VIEW }),
@@ -992,11 +992,11 @@ fn return_typed_as_a_question_comes_neither_pastes_nor_ends() {
         keep: no,
     });
     let screen = shell().screen;
-    assert!(!agreed(TerminalScreenView {
+    assert!(!goes_on(TerminalScreenView {
         paste,
         ..screen.clone()
     }));
-    assert!(!agreed(TerminalScreenView { ending, ..screen }));
+    assert!(!goes_on(TerminalScreenView { ending, ..screen }));
 }
 
 impl Here {

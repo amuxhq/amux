@@ -152,7 +152,7 @@ mod tests {
         assert!(held.held.is_empty());
     }
 
-    #[cfg(unix)]
+    #[cfg(unix)] // Unix only by nature: a pipe among the files
     #[test]
     fn a_pipe_nobody_writes_to_holds_nothing_up() {
         let pipe = std::env::temp_dir().join(format!("amux-pipe-{}", std::process::id()));

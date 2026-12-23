@@ -263,9 +263,12 @@ impl Search {
                     names.stale |= names.problem.is_some();
                 }
             }
-            FindAct::Typed(edit) => {
+            FindAct::Typed(_) | FindAct::Clear => {
                 let was = find.typed().to_owned();
-                find.words.edit(edit);
+                match act {
+                    FindAct::Typed(edit) => find.words.edit(edit),
+                    _ => find.words.clear(),
+                }
                 if find.typed() != was {
                     find.looking = None;
                     find.chosen = None;

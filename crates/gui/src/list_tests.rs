@@ -488,7 +488,7 @@ fn the_newest_is_gone_to_once_for_each_number_and_not_on_the_first_look() {
             number: 7,
             to: To::End,
         };
-        chat(list).starts(row).go(Some(go))
+        chat(list).starts(move |_| row).go(Some(go))
     }
     let screen = shown(many(0..50, 20.0), at_ten);
     assert_eq!(screen.row(10), 0);
@@ -498,7 +498,7 @@ fn the_newest_is_gone_to_once_for_each_number_and_not_on_the_first_look() {
 fn rows_before_the_first_are_asked_for_by_a_reader_near_them_or_where_all_fits() {
     let mut screen = shown(many(0..200, 20.0), chat);
     assert!(!screen.told().wants_before, "a follower only passes them");
-    screen.wheel(3200.0);
+    screen.wheel(100_000.0);
     assert!(screen.told().wants_before);
     let asked =
         |screen: &Screen| screen.made(|made| made.told.iter().filter(|it| it.wants_before).count());
@@ -525,6 +525,26 @@ fn only_rows_near_the_reader_are_ever_described() {
     screen.key(Key::Home);
     assert_eq!(screen.row(0), 0);
     assert!(screen.ui(|ui| ui.ran) < before + 80);
+}
+
+#[test]
+fn a_long_way_describes_only_the_rows_it_comes_to() {
+    let lines = (0..50_000).map(|id| line(id, 10.0 + (id % 7) as f32 * 10.0));
+    let mut screen = shown(lines.collect(), plain);
+    let ran = |screen: &Screen| screen.ui(|ui| ui.ran);
+    let before = ran(&screen);
+    screen.wheel(-1_000_000.0);
+    let came = ran(&screen) - before;
+    assert!(came < 300, "{came} rows");
+    let first = screen.names()[0].clone();
+    screen.wheel(-300.0);
+    screen.wheel(300.0);
+    assert_eq!(screen.names()[0], first);
+    screen.wheel(-1e8);
+    assert_eq!(screen.row(49_999), 300 - (10 + (49_999 % 7) * 10));
+    screen.wheel(1e8);
+    assert_eq!(screen.row(0), 0);
+    assert!(ran(&screen) - before < 1_500, "{}", ran(&screen) - before);
 }
 
 #[test]
@@ -860,6 +880,18 @@ fn what_is_pressed_stays_under_the_pointer_as_it_opens_and_closes() {
 }
 
 #[test]
+fn what_all_fits_once_it_is_closed_stands_from_the_top() {
+    let mut screen = shown(folds(3, true, 5), chat);
+    screen.wheel(520.0);
+    assert!(screen.row(1) < 0);
+    screen.press("fold 3");
+    assert_eq!(screen.row(0), 0);
+    screen.press("fold 3");
+    screen.press("fold 3");
+    assert_eq!(screen.row(0), 0);
+}
+
+#[test]
 fn a_press_can_hold_another_row_until_the_reader_moves() {
     let mut lines = many(0..60, 20.0);
     lines[30].folded = Some((false, 0.0));
@@ -968,10 +1000,10 @@ fn a_row_comes_a_third_of_the_way_down_or_only_as_far_as_it_must() {
 #[test]
 fn a_file_opens_on_the_line_named_or_where_it_was_left() {
     fn named(list: List<Do, Rc<Line>>) -> List<Do, Rc<Line>> {
-        list.starts(to(1500, Spot::Third, false))
+        list.starts(|_| to(1500, Spot::Third, false))
     }
     fn left(list: List<Do, Rc<Line>>) -> List<Do, Rc<Line>> {
-        list.starts(to(900, Spot::Line(-7.0), false))
+        list.starts(|_| to(900, Spot::Line(-7.0), false))
     }
     assert_eq!(shown(many(0..2000, 18.0), named).row(1500), 100);
     let screen = shown(many(0..2000, 18.0), left);
@@ -1335,6 +1367,24 @@ fn the_arrows_go_on_from_a_row_pressed_to_the_next_that_can_be() {
     assert_eq!(at(&screen), None);
 }
 
+#[test]
+fn left_goes_to_the_row_that_one_is_under() {
+    let mut lines = many(0..60, 20.0);
+    for at in [3, 7, 8, 40] {
+        lines[at].folded = Some((false, 0.0));
+    }
+    let mut screen = shown(lines, |list| {
+        list.steps().under(|line| usize::from(line.id % 10 != 3))
+    });
+    let at = |screen: &Screen| screen.ui(|ui| ui.focused());
+    let button = |screen: &Screen, name: &str| screen.ui(|ui| ui.named(name).map(|it| it.id));
+    screen.press("fold 8");
+    screen.key(Key::Left);
+    assert_eq!(at(&screen), button(&screen, "fold 3").ok());
+    screen.key(Key::Left);
+    assert_eq!(at(&screen), button(&screen, "fold 3").ok(), "under none");
+}
+
 // Rows as elements.
 
 /// Counts the presses on it.
@@ -1392,6 +1442,7 @@ fn what_is_kept_in_a_row_is_its_own_and_is_there_when_it_is_come_back_to() {
             row([slot("pad", Pad), view(line)])
         })
         .pages()
+        .about(20.0)
     }
     let mut screen = shown(Vec::new(), pads);
     let at = |screen: &Screen, said: &str| {

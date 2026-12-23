@@ -1659,10 +1659,10 @@ impl<A: Clone + 'static> Ui<A> {
                 self.act(button, aside, came);
             }
         } else if held == Modifiers::default()
-            && matches!(press.key, Key::Up | Key::Down)
+            && matches!(press.key, Key::Up | Key::Down | Key::Left)
             && self.stepped().is_some()
         {
-            if let Some(next) = self.step_to(press.key == Key::Up) {
+            if let Some(next) = self.step_to(press.key) {
                 self.focus(Some(next), true);
                 self.reveal(next);
                 self.dirty = true;
@@ -2083,9 +2083,7 @@ impl<A: Clone + 'static> Ui<A> {
         let shown = self.geometry.places.iter();
         let shown = shown.filter(|place| place.shows());
         let own = shown.filter_map(|place| match &place.node.is {
-            _ if place.node.style.breathes.is_some() && !self.around.reduced_motion => {
-                Some(self.now + BREATH)
-            }
+            _ if place.node.style.breathes.is_some() => Some(self.now + BREATH),
             _ if let Some((long, _)) = place.node.style.pressed => {
                 let (_, since) = self.pressed_at?;
                 Some(since + long).filter(|ends| self.painted < *ends)
@@ -2386,7 +2384,7 @@ impl<A: Clone + 'static> Ui<A> {
 
     fn breath(&self, over: Option<Time>) -> f32 {
         const LEAST: f32 = 0.35;
-        let Some(over) = over.filter(|_| !self.around.reduced_motion) else {
+        let Some(over) = over else {
             return 1.0;
         };
         let gone = self.now.as_secs_f32() / over.as_secs_f32();

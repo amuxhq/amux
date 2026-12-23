@@ -49,6 +49,21 @@ impl Heights {
         sum
     }
 
+    /// The row that is so far down them all; the last, for what is past it.
+    pub fn row_at(&self, down: i64) -> usize {
+        let (mut row, mut left) = (0, down);
+        let mut step = self.sums.len().checked_ilog2().map_or(0, |it| 1 << it);
+        while step > 0 {
+            if let Some(sum) = self.sums.get(row + step - 1)
+                && *sum <= left
+            {
+                (row, left) = (row + step, left - sum);
+            }
+            step /= 2;
+        }
+        row.min(self.sums.len().saturating_sub(1))
+    }
+
     pub fn set(&mut self, row: usize, tall: i32) {
         let more = i64::from(tall - std::mem::replace(&mut self.tall[row], tall));
         let mut place = row + 1;
@@ -118,6 +133,10 @@ mod tests {
                 let sum: i32 = plain[..row].iter().sum();
                 assert_eq!(heights.above(row), i64::from(sum), "step {step}, row {row}");
             }
+            let down = (dice >> 4) as i64 % (heights.above(plain.len()) + 50);
+            let row = (1..plain.len()).find(|row| heights.above(*row) > down);
+            let row = row.map_or(plain.len().saturating_sub(1), |row| row - 1);
+            assert_eq!(heights.row_at(down), row, "step {step}, {down} down");
         }
     }
 }

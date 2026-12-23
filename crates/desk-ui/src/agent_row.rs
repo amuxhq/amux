@@ -3,9 +3,8 @@
 
 use app_core::fleet::AgentRow;
 use app_core::kit::Shared;
-use app_desk::{DeskIntent, SidebarAct};
 use gui::brush::Drawing;
-use gui::el::{Align, El, Offer, column, layers, mark, maybe, nothing, row, space, words};
+use gui::el::{Align, El, column, layers, mark, maybe, nothing, row, space, words};
 use gui::text::span;
 
 use crate::controls::listed;
@@ -71,17 +70,12 @@ pub fn agent_row(it: &Listed) -> El<Do> {
         .join(", "),
         Shape::Settled | Shape::Working => called,
     };
-    let opens = SidebarAct::Open(card.agent.clone());
-    let opens = match it.row.menu.open.ready() {
-        Some(_) => Offer::Ready(DeskIntent::Sidebar(opens).into()),
-        None => offer(&it.row.menu.open),
-    };
     let row = listed(shown, it.lit)
         .hover_group()
         .name(said)
         .help(it.about.clone())
         .second_menu(agent_menu(&it.row.menu, &it.opens, [None, None]))
-        .press(opens);
+        .press(offer(&it.row.menu.open));
     column([row]).pads([0.0, 0.0, APART, 0.0])
 }
 

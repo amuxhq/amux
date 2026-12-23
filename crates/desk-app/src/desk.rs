@@ -501,11 +501,12 @@ impl Running {
             if active {
                 self.outside.look_for_editors();
             }
-            // The clock may have been moved while the app was away.
-            let zone = Zone(jiff::tz::TimeZone::system());
-            if told.zone.replace(zone.clone()).as_ref() != Some(&zone) {
-                self.tell(|core| core.host(HostNews::Zone(zone)));
-            }
+        }
+        // Read from the system once in a while, however often it is asked.
+        let zone = Zone(jiff::tz::TimeZone::system());
+        if told.zone.as_ref() != Some(&zone) {
+            told.zone = Some(zone.clone());
+            self.tell(|core| core.host(HostNews::Zone(zone)));
         }
         if let Some(which) = front
             && told.front.replace(which) != Some(which)

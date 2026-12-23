@@ -157,7 +157,6 @@ pub(crate) struct How {
     steps: bool,
     about: f32,
     line: f32,
-    starts: Option<To>,
     go: Option<Go>,
     fades: Option<(f32, Shade)>,
 }
@@ -169,7 +168,6 @@ const PLAIN: How = How {
     steps: false,
     about: 60.0,
     line: 0.0,
-    starts: None,
     go: None,
     fades: None,
 };
@@ -179,6 +177,7 @@ type Describes<A, T> = dyn Fn(&[T], usize) -> Box<dyn AnyPart<A>>;
 
 type Keys<A> = dyn Fn(&KeyPress) -> Option<A>;
 type Tells<A, T> = dyn Fn(Reading<'_, T>) -> Vec<A>;
+type Starts<T> = dyn Fn(&[T]) -> To;
 type Picks<A, T> = dyn Fn(Pick<'_, T>) -> Option<A>;
 
 /// A list being described. [`List::el`] makes it an element.
@@ -189,9 +188,11 @@ pub struct List<A, T> {
     part: Box<Describes<A, T>>,
     head: Option<fn(&T) -> bool>,
     notice: Option<fn(&T) -> bool>,
+    under: Option<fn(&T) -> usize>,
     keys: Option<Box<Keys<A>>>,
     tells: Option<Box<Tells<A, T>>>,
     picks: Option<Box<Picks<A, T>>>,
+    starts: Option<Box<Starts<T>>>,
     how: How,
     from: &'static Location<'static>,
 }
@@ -262,9 +263,11 @@ where
         }),
         head: None,
         notice: None,
+        under: None,
         keys: None,
         tells: None,
         picks: None,
+        starts: None,
         how: PLAIN,
         from: Location::caller(),
     }
@@ -299,6 +302,12 @@ impl<A: 'static, T: PartialEq + 'static> List<A, T> {
         self
     }
 
+    /// How deep under others a row is: Left goes to the one it is under.
+    pub fn under(mut self, under: fn(&T) -> usize) -> Self {
+        self.under = Some(under);
+        self
+    }
+
     /// How tall a row is, about, until it is measured.
     pub fn about(mut self, height: f32) -> Self {
         self.how.about = height;
@@ -313,8 +322,9 @@ impl<A: 'static, T: PartialEq + 'static> List<A, T> {
     }
 
     /// Where it opens, if that is not its start, or its end where it follows.
-    pub fn starts(mut self, to: To) -> Self {
-        self.how.starts = Some(to);
+    /// Asked once, as it opens.
+    pub fn starts(mut self, to: impl Fn(&[T]) -> To + 'static) -> Self {
+        self.starts = Some(Box::new(to));
         self
     }
 
@@ -394,7 +404,10 @@ pub(crate) trait Listed<A> {
     fn has_heads(&self) -> bool;
     fn is_head(&self, at: usize) -> bool;
     fn is_notice(&self, at: usize) -> bool;
+    /// How deep under others a row is, where rows are.
+    fn under(&self, at: usize) -> Option<usize>;
     fn how(&self) -> &How;
+    fn starts(&self) -> Option<To>;
     fn takes_keys(&self) -> bool;
     fn key(&self, press: &KeyPress) -> Option<A>;
     fn tells(&self) -> bool;
@@ -446,8 +459,17 @@ impl<A: 'static, T: PartialEq + 'static> Listed<A> for List<A, T> {
             .is_some_and(|notice| notice(&self.rows.rows()[at]))
     }
 
+    fn under(&self, at: usize) -> Option<usize> {
+        self.under.map(|under| under(&self.rows.rows()[at]))
+    }
+
     fn how(&self) -> &How {
         &self.how
+    }
+
+    fn starts(&self) -> Option<To> {
+        let starts = self.starts.as_ref()?;
+        Some(starts(self.rows.rows()))
     }
 
     fn takes_keys(&self) -> bool {
@@ -527,8 +549,14 @@ impl<A> Listed<A> for One {
     fn is_notice(&self, _: usize) -> bool {
         false
     }
+    fn under(&self, _: usize) -> Option<usize> {
+        None
+    }
     fn how(&self) -> &How {
         &PLAIN
+    }
+    fn starts(&self) -> Option<To> {
+        None
     }
     fn takes_keys(&self) -> bool {
         false
@@ -1391,6 +1419,28 @@ impl<A: 'static> Roll<A> {
         self.lay(ui, held.at, y);
     }
 
+    /// The row at the top of a view that is so far down the rows, and where
+    /// it starts, by what is known of those on the way.
+    fn at_top(&self, down: i64) -> (usize, i32) {
+        let at = self.tall.row_at(down);
+        (at, (self.tall.above(at) - down).clamp(-FAR, FAR) as i32)
+    }
+
+    /// What to lay the rows out from. A reader who went further than rows
+    /// were measured is held by the one they came to, so that those passed
+    /// on the way, which nobody saw, are not described and laid out.
+    fn come_to(&self, held: Held) -> Held {
+        let known = self.view.px(AHEAD);
+        if (-known..self.view.height + known).contains(&held.y) {
+            return held;
+        }
+        let (at, y) = self.at_top(self.tall.above(held.at) - i64::from(held.y));
+        match at == held.at {
+            true => held,
+            false => Held::row(self.list.id(at), at, y),
+        }
+    }
+
     fn shift(&mut self, by: i32) {
         self.top += by;
         self.bottom += by;
@@ -1400,7 +1450,8 @@ impl<A: 'static> Roll<A> {
     }
 
     /// Leaves no more room under the last row than there may be, nor any
-    /// above the first. Says how far that moved everything.
+    /// above the first. Where all of them fit they stand from the top,
+    /// whatever was pressed. Says how far that moved everything.
     fn keep_within(&mut self, ui: &mut Ui<A>) -> i32
     where
         A: Clone,
@@ -1415,6 +1466,14 @@ impl<A: 'static> Roll<A> {
                 _ if fits => 0,
                 Latched::No => room.min(self.blank).max(0),
                 Latched::Now | Latched::Long => room.max(0),
+            };
+            let [above, below] = self.view.pad;
+            let over = i64::from(self.view.height - above - below);
+            let over = over - self.tall.above(self.tall.len());
+            let left = if over >= 0 {
+                left.min(over as i32)
+            } else {
+                left
             };
             self.blank = left;
             if room > left {
@@ -1469,7 +1528,10 @@ impl<A: 'static> Roll<A> {
         let still = self.latched != Latched::No;
         let keeps = self.following && !still && !self.is_moving(now) && self.glide.is_none();
         let mut anew = pushed.is_some() || self.glide.is_some();
-        let held = self.held.clone();
+        let held = self.held.clone().map(|held| match pushed {
+            Some(_) => self.come_to(held),
+            None => held,
+        });
         match (self.aim.take(), held) {
             (Some(aim), _) => {
                 anew = true;
@@ -1552,13 +1614,8 @@ impl<A: 'static> Roll<A> {
             Aim::End => return self.lay_end(ui),
             Aim::Row(at, y) => self.lay(ui, at.min(self.tall.len() - 1), y),
             Aim::Down(far) => {
-                let mut y = i64::from(self.view.pad[0]) - far;
-                let mut at = 0;
-                while at + 1 < self.tall.len() && y + i64::from(self.tall.at(at)) <= 0 {
-                    y += i64::from(self.tall.at(at));
-                    at += 1;
-                }
-                self.lay(ui, at, y as i32);
+                let (at, y) = self.at_top(far - i64::from(self.view.pad[0]));
+                self.lay(ui, at, y);
             }
         }
         self.blank = 0;
@@ -1751,6 +1808,23 @@ impl<A: 'static> Roll<A> {
         None
     }
 
+    /// What there is to press in the row this one is under.
+    pub fn out(&mut self, ui: &mut Ui<A>, row: Id) -> Option<Id>
+    where
+        A: Clone,
+    {
+        let from = self.near.iter().find(|(id, _)| self.row_id(**id) == row)?;
+        let from = from.1.at;
+        let deep = self.list.under(from)?;
+        let at = (0..from)
+            .rev()
+            .find(|at| self.list.under(*at) < Some(deep))?;
+        self.measure(ui, at);
+        let stop = stop_in(&*self.node(at)?, false)?;
+        self.asked_for = Some(at..at + 1);
+        Some(stop)
+    }
+
     pub fn head_ends(&self) -> Option<i32> {
         self.stuck.map(|(_, y, tall)| y + tall)
     }
@@ -1860,7 +1934,7 @@ impl<A: 'static> Roll<A> {
         let how = self.list.how().clone();
         if !self.opened {
             self.opened = true;
-            match how.starts {
+            match self.list.starts() {
                 Some(To::Row { row, at, .. }) => {
                     if let Some(at_row) = self.find(row) {
                         self.following = false;
@@ -2604,11 +2678,15 @@ impl<A: Clone + 'static> Ui<A> {
         (found.0 != focus && found.1.borrow().steps()).then_some(found)
     }
 
-    /// An arrow in such a list: what there is to press in the next row.
-    pub(crate) fn step_to(&mut self, back: bool) -> Option<Id> {
+    /// An arrow in such a list: what there is to press in the next row, or in
+    /// the one that has this one under it.
+    pub(crate) fn step_to(&mut self, key: Key) -> Option<Id> {
         let (list, roll) = self.stepped()?;
         let row = self.row_of(self.focus?, list)?;
-        let found = roll.borrow_mut().seek(self, row, back, false)?;
+        let found = match key {
+            Key::Left => roll.borrow_mut().out(self, row),
+            key => roll.borrow_mut().seek(self, row, key == Key::Up, false),
+        }?;
         self.stale = true;
         self.level(self.now);
         Some(found)

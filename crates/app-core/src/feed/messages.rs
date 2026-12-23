@@ -79,7 +79,10 @@ pub(super) struct Messages {
     looks_at: Option<u64>,
     away: bool,
     asked: Vec<Asked<wire::ListMessagesResponse>>,
-    marks: Memo<u64, Vec<MessageMark>>,
+    /// By [`ui_state::SessionState::settled`], as they are of the whole
+    /// chat, and by how many there are, as one may be of a message that is
+    /// not among the rows yet.
+    marks: Memo<(u64, usize), Vec<MessageMark>>,
     shown: Memo<u64, Vec<MessageCard>>,
 }
 
@@ -388,13 +391,13 @@ impl Feed {
         let state = told.session(chat)?.state();
         let messages = &self.messages;
         let transcript = state.transcript();
-        let marks = messages.marks.get(state.revision(), || {
-            let orders = transcript.marks().unwrap_or_default().iter();
+        let orders = transcript.marks().unwrap_or_default();
+        let marks = messages.marks.get((state.settled(), orders.len()), || {
             let mark = |order: &u64| MessageMark {
                 order: *order,
                 row: transcript.at(*order).map(|held| held.item.key.clone()),
             };
-            orders.map(mark).collect()
+            orders.iter().map(mark).collect()
         });
         let offer = |act: FeedAct| match marks.is_empty() {
             true => Offer::Hidden,

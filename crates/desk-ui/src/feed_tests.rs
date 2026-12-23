@@ -534,7 +534,7 @@ fn what_was_done_before_an_ask_is_said_over_it() {
     let there = |asked| {
         let row = &step.row;
         let all = entries(row, asked);
-        let kinds = all.iter().map(|item| matches!(item, Item::Run(_)));
+        let kinds = all.map(|item| matches!(item, Item::Run(_)));
         kinds.collect::<Vec<_>>()
     };
     assert_eq!(there(None), [true, false]);

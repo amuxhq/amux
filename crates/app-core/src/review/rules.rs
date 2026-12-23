@@ -219,10 +219,12 @@ impl Page {
             self.going = Some(going);
             return false;
         };
-        // A file that has not changed since the last round, though it may be
-        // listed for its comments, is among all the changes.
+        // A file asked for that has not changed since the last round, though it
+        // may be listed for its comments, is among all the changes. A place
+        // only kept while the view changes is not asked for.
         let listed = |files: &[wire::ChangedFile]| files.iter().any(|file| file.path == going.path);
-        if view == ReviewView::SinceLast
+        if going.opens
+            && view == ReviewView::SinceLast
             && !listed(&sheet.summary.since_last)
             && listed(&sheet.summary.files)
         {
@@ -310,7 +312,10 @@ impl Review {
         }
         let reading = matches!(
             act,
-            ReviewAct::Reading { .. } | ReviewAct::Passing(_) | ReviewAct::Search { .. }
+            ReviewAct::Reading { .. }
+                | ReviewAct::Passing(_)
+                | ReviewAct::Search(_)
+                | ReviewAct::ClearSearch
         );
         if !reading {
             self.trouble = None;
@@ -380,6 +385,10 @@ impl Review {
             ReviewAct::PreviousChange => self.change(false),
             ReviewAct::Search(edit) => {
                 self.search.edit(edit);
+                self.chosen = None;
+            }
+            ReviewAct::ClearSearch => {
+                self.search.clear();
                 self.chosen = None;
             }
             ReviewAct::Choose(on) => {

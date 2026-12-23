@@ -788,6 +788,16 @@ fn folds_and_the_view_picked_hold_over_a_refresh_and_opened_lines_do_not() {
     assert!(!on.file("a.txt").contains(&" line 1".to_owned()));
 }
 
+#[test]
+fn what_changed_since_the_last_round_is_shown_from_a_file_that_did_not() {
+    let mut on = after_a_round();
+    on.does(ReviewAct::View(ReviewView::All));
+    on.looks_at("+changed 30");
+    on.does(ReviewAct::View(ReviewView::SinceLast));
+    assert_eq!(on.header().view, ReviewView::SinceLast);
+    assert!(!on.reads().contains(&"# a.txt".to_owned()));
+}
+
 // --- finding the way ----------------------------------------------------------
 
 #[test]
@@ -923,6 +933,18 @@ fn a_search_finds_files_functions_and_changed_lines() {
     on.searches("login");
     let files = on.page().found.files.iter().map(|file| file.path.clone());
     assert_eq!(files.collect::<Vec<_>>(), ["login.rs"]);
+}
+
+#[test]
+fn a_search_cleared_leaves_nothing_in_its_field() {
+    let mut on = in_rust();
+    on.opens();
+    on.searches("check");
+    on.does(ReviewAct::ClearSearch);
+    let field = FieldId::ReviewSearch(on.chat.clone());
+    assert_eq!(on.app.written(&field).text, "");
+    on.searches("login");
+    assert_eq!(on.page().search.words.text, "login");
 }
 
 #[test]
@@ -1131,6 +1153,30 @@ fn a_change_gone_to_and_lines_opened_are_fresh_once() {
 }
 
 // --- writing comments ---------------------------------------------------------
+
+#[test]
+fn lines_picked_stay_those_lines_or_are_let_go_as_the_page_moves_under_them() {
+    let mut on = at_the_desk();
+    on.opens();
+    let line = on.row("+changed 30");
+    on.does(ReviewAct::Tap(line));
+    let picked = |on: &Reader| {
+        let picked = on.page().picked.as_ref()?;
+        let rows = on.rows();
+        Some(said(&rows[picked.at as usize].of))
+    };
+    assert_eq!(picked(&on).as_deref(), Some("+changed 30"));
+    // Another changed line now has its number.
+    let text = format!("one\ntwo\n{}", numbered(60, &[28, 30]));
+    on.agent_writes("a.txt", &text);
+    on.refreshes();
+    assert!(on.reads().contains(&"+changed 28".to_owned()));
+    let now = picked(&on);
+    assert!(
+        now.as_deref().is_none_or(|it| it == "+changed 30"),
+        "{now:?}"
+    );
+}
 
 #[test]
 fn lines_picked_together_take_one_comment_and_only_within_one_file() {
@@ -1398,6 +1444,20 @@ fn a_comment_half_written_waits_while_the_person_is_elsewhere() {
     on.opens();
     assert_eq!(on.words(), "half");
     assert_eq!(on.writing().under, Some(on.row("+new")));
+}
+
+#[test]
+fn a_comment_on_a_file_the_view_leaves_out_has_lines_out_of_sight_not_changed() {
+    let mut on = after_a_round();
+    on.does(ReviewAct::View(ReviewView::All));
+    for line in ["+changed 30", "-line 30"] {
+        on.writes(line, "why?");
+        on.does(ReviewAct::View(ReviewView::SinceLast));
+        assert!(!on.reads().contains(&"# a.txt".to_owned()));
+        assert_eq!(on.writing().at, SeatAt::Hidden, "{line}");
+        on.does(ReviewAct::View(ReviewView::All));
+        assert_eq!(on.writing().at, SeatAt::Lines, "{line}");
+    }
 }
 
 #[test]

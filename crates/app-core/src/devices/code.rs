@@ -17,7 +17,7 @@ pub(crate) struct Code {
     stream: Option<Listening<InviteResponse>>,
     open: Option<Invitation>,
     joining: Option<String>,
-    paired: Option<String>,
+    paired: Option<wire::Peer>,
     /// The daemon will not make one, so asking again would only be told
     /// the same.
     refused: bool,
@@ -55,11 +55,11 @@ impl Code {
                     }
                     Some(Said::Joining(peer)) => self.joining = Some(peer.name),
                     Some(Said::Paired(peer)) => {
-                        self.paired = Some(peer.name);
                         news = Some(News::Paired {
                             profile: profile.clone(),
-                            host: peer.host_id,
+                            host: peer.host_id.clone(),
                         });
+                        self.paired = Some(peer);
                     }
                     None => {}
                 }
@@ -96,6 +96,11 @@ impl Code {
         self.joining.is_some() && self.paired.is_none()
     }
 
+    /// The device that paired by it.
+    pub fn paired(&self) -> Option<&[u8]> {
+        self.paired.as_ref().map(|peer| &*peer.host_id)
+    }
+
     pub fn view(&self, profile: &ProfileId) -> CodeView {
         let offered = self.open.as_ref().and_then(|open| open.others.as_ref());
         let turn = |on| match self.paired {
@@ -105,7 +110,7 @@ impl Code {
         CodeView {
             link: self.link(),
             joining: self.joining(),
-            paired: self.paired.clone(),
+            paired: self.paired.as_ref().map(|peer| peer.name.clone()),
             others: others(offered, self.introduce, turn),
             close: offer(DevicesAct::CloseCode, profile),
         }

@@ -15,7 +15,6 @@ unseen = ["gui-mac/unseen", "gui-windows/unseen"]
 app-core = { workspace = true }
 app-desk = { workspace = true }
 app-driver = { workspace = true }
-attachments = { workspace = true }
 aws-lc-rs = { workspace = true }
 client = { workspace = true }
 desk-ui = { workspace = true }

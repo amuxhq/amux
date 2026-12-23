@@ -73,7 +73,7 @@ pub fn add_page(desk: &DeskScreen, list: &DevicesView) -> El<Do> {
                  Tailscale; nothing is contacted until you press Add.",
             ),
             aside(
-                "A computer running amux on this network, or on your account, is listed under \
+                "A device running amux on this network, or on your account, is listed under \
                  Ready to pair.",
             ),
         ],

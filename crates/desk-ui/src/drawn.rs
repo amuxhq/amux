@@ -8,12 +8,14 @@ use app_core::ByteKey;
 use app_desk::{DeskCore, DeskScreen};
 
 use crate::contents::{self, Contents};
+use crate::feed::Entries;
 use crate::patch::{self, Patches};
 use crate::pictures::{self, Pictures};
 
 #[derive(Default)]
 pub struct Drawn {
     pub pictures: Pictures,
+    pub(crate) entries: Entries,
     pub files: Contents,
     pub patches: Patches,
 }

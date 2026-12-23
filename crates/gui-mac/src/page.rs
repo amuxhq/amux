@@ -233,6 +233,7 @@ pub fn open(number: u64, how: NewPage) {
         may_go: how.may_go,
         said: how.said,
         standing: RefCell::default(),
+        failed: RefCell::default(),
     });
     let watcher: Retained<Watcher> = unsafe { msg_send![super(watcher), init] };
     let configuration = unsafe { WKWebViewConfiguration::new(mtm) };
@@ -411,6 +412,12 @@ impl Page {
                 Go::Again => {
                     self.web.reload();
                 }
+                Go::Back if self.watcher.out_of_failure(&self.web) => {
+                    self.web.stopLoading();
+                    self.watcher.ivars().failed.take();
+                    self.watcher.say(Said::Loaded);
+                    self.watcher.stands(&self.web);
+                }
                 Go::Back => {
                     self.web.goBack();
                 }
@@ -577,6 +584,9 @@ struct Watching {
     may_go: Rc<dyn Fn(&str) -> bool>,
     said: Rc<dyn Fn(Said)>,
     standing: RefCell<Standing>,
+    /// The page it still holds from before one that did not load, which is
+    /// not in its history: back from that failure is this one again.
+    failed: RefCell<Option<Retained<WKBackForwardListItem>>>,
 }
 
 define_class!(
@@ -620,13 +630,18 @@ define_class!(
         }
 
         #[unsafe(method(webView:didFailProvisionalNavigation:withError:))]
-        fn failed_to_start(&self, _: &WKWebView, _: Option<&WKNavigation>, error: &NSError) {
-            self.failed(error);
+        fn failed_to_start(&self, web: &WKWebView, _: Option<&WKNavigation>, error: &NSError) {
+            if let Some(failing) = self.failed(error) {
+                let held = unsafe { web.backForwardList().currentItem() };
+                let other = held.filter(|it| address(Some(&*unsafe { it.URL() })) != failing);
+                self.ivars().failed.replace(other);
+                self.stands(web);
+            }
         }
 
         #[unsafe(method(webView:didFailNavigation:withError:))]
         fn failed_later(&self, _: &WKWebView, _: Option<&WKNavigation>, error: &NSError) {
-            self.failed(error);
+            let _ = self.failed(error);
         }
 
         #[unsafe(method(webView:didFinishNavigation:))]
@@ -767,13 +782,19 @@ impl Watcher {
                 address: address(web.URL().as_deref()).unwrap_or_default(),
                 loading: web.isLoading(),
                 progress: web.estimatedProgress() as f32,
-                back: web.canGoBack(),
+                back: web.canGoBack() || self.out_of_failure(web),
                 forward: web.canGoForward(),
             }
         };
         if self.ivars().standing.replace(now.clone()) != now {
             self.say(Said::Stands(now));
         }
+    }
+
+    /// Whether back is out of a failure, to the page it still holds.
+    fn out_of_failure(&self, web: &WKWebView) -> bool {
+        let held = unsafe { web.backForwardList().currentItem() };
+        *self.ivars().failed.borrow() == held && held.is_some()
     }
 
     fn decided(&self, action: &WKNavigationAction) -> WKNavigationActionPolicy {
@@ -790,23 +811,28 @@ impl Watcher {
         WKNavigationActionPolicy::Cancel
     }
 
-    fn failed(&self, error: &NSError) {
+    /// Tells of it, and gives the address that failed, unless the load was
+    /// only given up.
+    fn failed(&self, error: &NSError) -> Option<Option<String>> {
         let domain = error.domain().to_string();
         // 102 is WebKit's own for a load a policy ended.
         let gave_up = &*error.domain() == unsafe { NSURLErrorDomain }
             && error.code() == NSURLErrorCancelled
             || domain == "WebKitErrorDomain" && error.code() == 102;
         if gave_up {
-            return self.say(Said::GaveUp);
+            self.say(Said::GaveUp);
+            return None;
         }
         let failing = error
             .userInfo()
             .objectForKey(unsafe { NSURLErrorFailingURLErrorKey });
         let failing = failing.and_then(|it| it.downcast::<NSURL>().ok());
+        let failing = address(failing.as_deref());
         self.say(Said::Failed {
-            address: address(failing.as_deref()),
+            address: failing.clone(),
             why: error.localizedDescription().to_string(),
         });
+        Some(failing)
     }
 }
 

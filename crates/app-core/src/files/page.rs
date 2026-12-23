@@ -183,7 +183,16 @@ impl OpenFile {
         }
     }
 
-    fn take(&mut self, read: Read) {
+    fn take(&mut self, mut read: Read) {
+        // What reads the same keeps its name, so nothing made of it is made
+        // again and what is on screen stays.
+        let was = self.content().filter(|(_, was)| {
+            let now = read.content.as_ref();
+            now.is_some_and(|(_, now)| now == was)
+        });
+        if was.is_some() {
+            read.content = was.cloned();
+        }
         let first = self.read.is_none();
         let lines = read.lines;
         self.problem = None;

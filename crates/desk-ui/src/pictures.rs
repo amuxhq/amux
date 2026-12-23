@@ -23,7 +23,7 @@ use crate::words::chip_words;
 
 /// The longest side a picture is kept at: the largest one is drawn, where
 /// two pixels make a point.
-const LONGEST: u32 = 840;
+pub const LONGEST: u32 = 840;
 /// How many bytes of pictures are kept for chats that are not open.
 const KEPT: usize = 96 << 20;
 
@@ -122,16 +122,17 @@ impl Here {
     }
 }
 
-/// Reads a picture, no larger than it is drawn. It takes a while.
-pub fn read(bytes: &[u8]) -> Read {
+/// Reads a picture, with no side longer than it is drawn at. It takes a
+/// while.
+pub fn read(bytes: &[u8], longest: u32) -> Read {
     let read = || {
         let reader = ImageReader::new(Cursor::new(bytes));
         let mut decoder = reader.with_guessed_format().ok()?.into_decoder().ok()?;
         let turned = decoder.orientation().ok()?;
         let mut image = DynamicImage::from_decoder(decoder).ok()?;
         image.apply_orientation(turned);
-        if image.width().max(image.height()) > LONGEST {
-            image = image.thumbnail(LONGEST, LONGEST);
+        if image.width().max(image.height()) > longest {
+            image = image.thumbnail(longest, longest);
         }
         let mut image = image.into_rgba8();
         for pixel in image.pixels_mut() {
@@ -224,7 +225,7 @@ mod tests {
         image
             .write_to(&mut file, ImageFormat::Png)
             .expect("written");
-        let Read::Picture(pixels) = read(file.get_ref()) else {
+        let Read::Picture(pixels) = read(file.get_ref(), LONGEST) else {
             panic!("it is a picture");
         };
         assert_eq!((pixels.width, pixels.height), (840, 420));
@@ -232,6 +233,6 @@ mod tests {
             panic!("in colour");
         };
         assert!(colours.iter().all(|it| *it == 0));
-        assert_eq!(read(b"no picture"), Read::Not);
+        assert_eq!(read(b"no picture", LONGEST), Read::Not);
     }
 }

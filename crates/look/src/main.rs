@@ -18,7 +18,7 @@ use app_desk::DeskCore;
 use app_test::TestApp;
 use app_world::World;
 use clap::Parser;
-use desk_ui::pictures::{Pictures, read};
+use desk_ui::drawn::Drawn;
 use desk_ui::words::Now;
 use desk_ui::{Do, FromApp, Widths};
 use gui::cpu::Cpu;
@@ -86,7 +86,7 @@ struct Desk<'a> {
     halves: bool,
     /// Stands for the picture of a screen that a report is about.
     frozen: Arc<Pixels>,
-    pictures: Pictures,
+    drawn: Drawn,
 }
 
 impl Desk<'_> {
@@ -95,10 +95,16 @@ impl Desk<'_> {
         self.app.screen().frame.windows.settings
     }
 
-    fn read_pictures(&mut self) {
-        for key in self.pictures.unread(self.app.screen()) {
-            if let Some(bytes) = self.app.beside(|core| core.blob(&key.0)) {
-                self.pictures.put(key, read(&bytes), self.app.screen());
+    /// Makes all there is to make for the screen, at once.
+    fn draw_all(&mut self) {
+        loop {
+            let screen = self.app.screen().clone();
+            let work = self.app.beside(|core| self.drawn.work(&screen, core));
+            if work.is_empty() {
+                break;
+            }
+            for work in work {
+                self.drawn.take(work.run(), &screen);
             }
         }
     }
@@ -120,7 +126,7 @@ impl App for Desk<'_> {
         };
         self.app.press_stale(action);
         self.w.settle();
-        self.read_pictures();
+        self.draw_all();
         let effects = self.app.effects();
         effects.iter().map(|effect| format!("{effect:?}")).collect()
     }
@@ -140,7 +146,7 @@ impl App for Desk<'_> {
                 at: now,
                 halves: self.halves,
             },
-            pictures: &self.pictures,
+            drawn: &self.drawn,
             frozen: screen.pages.report.as_ref().map(|_| &self.frozen),
         };
         desk_ui::screen(screen, &app)
@@ -307,9 +313,9 @@ fn look(args: &Args, w: &mut World, app: &mut TestApp<DeskCore>) -> Result<(), S
         widths: Widths::default(),
         halves: args.halves,
         frozen: Pixels::new(1280, 820, Data::Colour(bands.collect())),
-        pictures: Pictures::default(),
+        drawn: Drawn::default(),
     };
-    desk.read_pictures();
+    desk.draw_all();
     let mut shown = Shown {
         turns: Turns::new(desk, desk_ui::theme::theme()),
         around,

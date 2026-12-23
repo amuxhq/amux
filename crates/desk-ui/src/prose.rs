@@ -173,27 +173,35 @@ pub fn line(runs: &[InlineRun], set: Type, ink: Shade) -> El<Do> {
 
 #[track_caller]
 fn stack(blocks: &[ProseBlock], look: Look, apart: f32, leads: &Leads) -> El<Do> {
+    column((0..blocks.len()).map(|at| in_stack(blocks, at, look, apart, leads)))
+}
+
+/// One block of a file of prose, with the room above it, for a file too long
+/// to be set all at once.
+pub fn part(blocks: &[ProseBlock], at: usize, leads: &Leads) -> El<Do> {
+    in_stack(blocks, at, LOUD, APART, leads)
+}
+
+fn in_stack(blocks: &[ProseBlock], at: usize, look: Look, apart: f32, leads: &Leads) -> El<Do> {
     let heads = |block: Option<&ProseBlock>| matches!(block, Some(ProseBlock::Heading { .. }));
     let rules = |block: Option<&ProseBlock>| matches!(block, Some(ProseBlock::Rule));
-    let stacked = blocks.iter().enumerate().map(|(at, block)| {
-        let above = at.checked_sub(1).map(|at| &blocks[at]);
-        let room = match above {
-            None => 0.0,
-            _ if rules(above) || rules(Some(block)) => AROUND_RULE,
-            _ if heads(Some(block)) && heads(above) => ABOVE_HEADING - BELOW_HEADING,
-            _ if heads(Some(block)) => ABOVE_HEADING,
-            _ if heads(above) => BELOW_HEADING,
-            _ => apart,
-        };
-        // Lines of words stand apart by more than the letters are high, and
-        // so do blocks of them.
-        let room = match above {
-            Some(above) if flows(above) && flows(block) => room + LEADING,
-            _ => room,
-        };
-        column([one(block, look, leads)]).pads([room, 0.0, 0.0, 0.0])
-    });
-    column(stacked)
+    let block = &blocks[at];
+    let above = at.checked_sub(1).map(|at| &blocks[at]);
+    let room = match above {
+        None => 0.0,
+        _ if rules(above) || rules(Some(block)) => AROUND_RULE,
+        _ if heads(Some(block)) && heads(above) => ABOVE_HEADING - BELOW_HEADING,
+        _ if heads(Some(block)) => ABOVE_HEADING,
+        _ if heads(above) => BELOW_HEADING,
+        _ => apart,
+    };
+    // Lines of words stand apart by more than the letters are high, and
+    // so do blocks of them.
+    let room = match above {
+        Some(above) if flows(above) && flows(block) => room + LEADING,
+        _ => room,
+    };
+    column([one(block, look, leads)]).pads([room, 0.0, 0.0, 0.0])
 }
 
 /// Whether it is lines of words and nothing else.

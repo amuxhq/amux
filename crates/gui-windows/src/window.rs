@@ -1236,6 +1236,8 @@ pub extern "system" fn procedure(hwnd: HWND, message: u32, w: WPARAM, l: LPARAM)
     answer.unwrap_or_else(|| unsafe { DefWindowProcW(hwnd, message, w, l) })
 }
 
+/// The keyboard came to the window, and what brought it has been seen to.
+const CAME: u32 = WM_APP;
 const DONE: Option<LRESULT> = Some(LRESULT(0));
 
 impl Inner {
@@ -1313,7 +1315,15 @@ impl Inner {
             WM_SETFOCUS => {
                 self.access.focused(true);
                 self.texts.focused();
-                if let Keyboard::Page(page) = self.keyboard.get() {
+                // A press that brings the window to the front comes after
+                // this, and may take the keyboard elsewhere.
+                // SAFETY: a message to our own window.
+                let _ = unsafe { PostMessageW(Some(self.hwnd), CAME, WPARAM(0), LPARAM(0)) };
+            }
+            CAME => {
+                // SAFETY: asks who has the keyboard.
+                let here = unsafe { GetFocus() } == self.hwnd;
+                if let (true, Keyboard::Page(page)) = (here, self.keyboard.get()) {
                     page::take_keys(page, None);
                 }
             }

@@ -12,6 +12,7 @@ use crate::place::Place;
 /// Where a restart leaves what it is to come back to.
 const RESUME: &str = "desk/resume";
 const CODE_SIZE: &str = "desk/code-size";
+const LIST_BESIDE: &str = "desk/list-beside";
 
 /// The size code is set at in files, reviews and terminals, and its bounds.
 pub const CODE_USUAL: u32 = 14;
@@ -31,6 +32,8 @@ pub(crate) struct Start {
     /// The chat to open once its profile knows its agent.
     resume: Option<ChatId>,
     pub code_size: u32,
+    /// The list of files stands beside a review and an open file.
+    pub list_beside: bool,
 }
 
 impl Default for Start {
@@ -39,6 +42,7 @@ impl Default for Start {
             asked: false,
             resume: None,
             code_size: CODE_USUAL,
+            list_beside: true,
         }
     }
 }
@@ -48,6 +52,14 @@ impl Start {
     /// longer what they want.
     pub fn touched(&mut self) {
         self.resume = None;
+    }
+
+    pub fn list_beside(&mut self, beside: bool, cx: &mut Cx<'_>) {
+        self.list_beside = beside;
+        cx.effect(Effect::Keep {
+            name: LIST_BESIDE.to_owned(),
+            bytes: Some(beside.to_string().into_bytes()),
+        });
     }
 
     pub fn step_code(&mut self, step: CodeStep, cx: &mut Cx<'_>) {
@@ -69,7 +81,7 @@ impl Place {
     pub(crate) fn settle_start(&mut self, body: &mut Body, cx: &mut Cx<'_>) -> bool {
         if !self.start.asked {
             self.start.asked = true;
-            for name in [RESUME, CODE_SIZE] {
+            for name in [RESUME, CODE_SIZE, LIST_BESIDE] {
                 cx.effect(Effect::ReadKept {
                     name: name.to_owned(),
                 });
@@ -78,6 +90,9 @@ impl Place {
         if let Some(Some(bytes)) = cx.kept(CODE_SIZE) {
             let size = String::from_utf8_lossy(&bytes).parse().ok();
             self.start.code_size = size.unwrap_or(CODE_USUAL).clamp(CODE_LEAST, CODE_MOST);
+        }
+        if let Some(Some(bytes)) = cx.kept(LIST_BESIDE) {
+            self.start.list_beside = bytes != b"false";
         }
         if let Some(kept) = cx.kept(RESUME) {
             // Once only: a later start is an ordinary one.

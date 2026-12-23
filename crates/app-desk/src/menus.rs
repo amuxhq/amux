@@ -171,6 +171,8 @@ impl Place {
             wide: tools.is_some_and(|tools| tools.wide()),
             tabs: tabs.collect(),
             new_tab: ready(of(ToolsAct::NewTab)),
+            list_beside: self.start.list_beside,
+            list_over: tools.is_some_and(|tools| tools.list_over),
             review: own(of(ToolsAct::Open(Shows::Review))),
             files: own(of(ToolsAct::Open(Shows::Files))),
             previews: match app_core::previews::target(chat, told).is_some() {

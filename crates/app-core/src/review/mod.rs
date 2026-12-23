@@ -39,9 +39,9 @@ use sheet::Sheet;
 use ui_format::SentReviewRef;
 use view::Seat;
 pub use view::{
-    ReviewCode, ReviewCommentOffers, ReviewJump, ReviewMap, ReviewMapFile, ReviewPageView,
-    ReviewPicked, ReviewQuestion, ReviewRoundView, ReviewShown, ReviewTrouble, ReviewWritingView,
-    SeatAt, SharedFound, TextInstead, WrittenOf,
+    ReviewCode, ReviewCommentOffers, ReviewFresh, ReviewHere, ReviewJump, ReviewMap, ReviewMapFile,
+    ReviewPageView, ReviewPicked, ReviewQuestion, ReviewRoundView, ReviewShown, ReviewTrouble,
+    ReviewWritingView, SeatAt, SharedFound, TextInstead, WrittenOf,
 };
 use wire::{ByteKey, EditReviewResponse, OpenReviewResponse, ReviewSummary};
 use writing::Writing;
@@ -73,6 +73,10 @@ pub enum ReviewAct {
         files: Vec<String>,
         jump: u64,
     },
+    /// The row at the top while the page still moves, for what says which
+    /// file and function that is in. [`ReviewAct::Reading`] follows once it
+    /// rests.
+    Passing(String),
     View(ReviewView),
     Fold {
         path: String,
@@ -104,12 +108,23 @@ pub enum ReviewAct {
     /// the page's order.
     NextFile,
     PreviousFile,
+    /// Opens or shuts what the map lists of a file, which then stays so.
+    Outline {
+        path: String,
+        open: bool,
+    },
     Search(Edit),
 
     // Rows, each by its key.
     Select(String),
     /// Stretches what is picked to this row, within its file.
     Extend(String),
+    /// Picks the next line or file's head by the keyboard, or the one
+    /// before, or stretches what is picked to it, and brings it into sight.
+    Step {
+        on: bool,
+        stretch: bool,
+    },
     /// What a tap does where there is no drag: picks a row, stretches to
     /// another, and lets go of the only one.
     Tap(String),
@@ -181,6 +196,7 @@ pub struct Review {
     drawn: u64,
     found: Memo<(u64, String), ReviewFound>,
     seat: Memo<SeatKey, Seat>,
+    here: Memo<(u64, String), Option<ReviewHere>>,
 }
 
 /// A review and how often it has changed, which starts again with each
@@ -247,6 +263,16 @@ struct Page {
     opened: Vec<Vec<u8>>,
     marks: BTreeMap<String, Marking>,
     at: Option<ReviewSpot>,
+    /// The row at the top, while the page moves.
+    passing: Option<String>,
+    /// The file last gone to, which is the one read until the reader leaves
+    /// where that brought them: its head cannot always reach the top.
+    led: Option<Led>,
+    /// Whether the map lists what changed in a file, where the person said.
+    outlines: BTreeMap<String, bool>,
+    /// Hidden lines asked for, whose rows are fresh once they are here.
+    opening: Option<(String, u32, u32)>,
+    fresh: Option<ReviewFresh>,
     /// The files on screen.
     files: Vec<String>,
     going: Option<Going>,
@@ -257,6 +283,13 @@ struct Page {
     stale: bool,
     /// It has moved on since a comment lost the code it was begun on.
     turned: bool,
+}
+
+#[derive(Clone, Debug)]
+struct Led {
+    path: String,
+    /// The row at the top once the page had gone there.
+    row: Option<String>,
 }
 
 #[derive(Clone, Debug, Default)]

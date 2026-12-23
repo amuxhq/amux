@@ -1017,6 +1017,96 @@ fn the_next_and_previous_file_go_through_the_files_in_the_pages_order() {
     assert_eq!(on.jumped_to(), "# b.txt");
 }
 
+/// The file being read, and those whose changed functions the map lists.
+fn read(on: &Reader) -> (Option<String>, Vec<String>) {
+    let here = on.page().here.as_ref().map(|here| here.path.clone());
+    (here, on.page().outlines.clone())
+}
+
+#[test]
+fn what_is_read_changes_as_the_page_passes_and_the_map_unfolds_once_it_rests() {
+    let mut on = at_the_desk();
+    on.opens();
+    on.looks_at("+changed 30");
+    let a = "a.txt".to_owned();
+    assert_eq!(read(&on), (Some(a.clone()), vec![a.clone()]));
+    on.does(ReviewAct::Passing(on.row("+TWO")));
+    let b = "b.txt".to_owned();
+    assert_eq!(read(&on), (Some(b.clone()), vec![a.clone()]));
+    on.looks_at("+TWO");
+    assert_eq!(read(&on), (Some(b.clone()), vec![b.clone()]));
+    let (path, open) = (a.clone(), true);
+    on.does(ReviewAct::Outline { path, open });
+    let (path, open) = (b.clone(), false);
+    on.does(ReviewAct::Outline { path, open });
+    assert_eq!(read(&on), (Some(b), vec![a]), "as the person left them");
+}
+
+#[test]
+fn a_file_gone_to_is_the_one_read_until_the_reader_moves_though_it_cannot_reach_the_top() {
+    let mut on = at_the_desk();
+    on.opens();
+    let path = "c.txt".to_owned();
+    on.does(ReviewAct::GoTo { path, row: None });
+    on.looks_at("+TWO");
+    assert_eq!(read(&on).0.as_deref(), Some("c.txt"));
+    on.looks_at("+TWO");
+    assert_eq!(read(&on).0.as_deref(), Some("c.txt"), "a file came in");
+    on.does(ReviewAct::Passing(on.row(" one")));
+    assert_eq!(read(&on).0.as_deref(), Some("b.txt"));
+}
+
+#[test]
+fn the_line_to_open_a_file_at_is_the_next_it_still_has() {
+    let mut on = at_the_desk();
+    on.opens();
+    on.looks_at("-two");
+    let here = on.page().here.as_ref().expect("something is read");
+    assert_eq!((&*here.path, here.line), ("b.txt", Some(2)));
+}
+
+#[test]
+fn the_arrows_pick_the_next_line_stretch_over_it_and_stay_in_a_stretchs_file() {
+    let mut on = at_the_desk();
+    on.opens();
+    on.looks_at(" one");
+    let step = |on: &mut Reader, down, stretch| {
+        on.does(ReviewAct::Step { on: down, stretch });
+        let picked = on.page().picked.clone().expect("lines are picked");
+        (picked.first, picked.last)
+    };
+    let (head, one) = (on.row("# b.txt"), on.row(" one"));
+    let (was, now, next) = (on.row("-two"), on.row("+TWO"), on.row("# c.txt"));
+    assert_eq!(step(&mut on, true, false), (one.clone(), one.clone()));
+    let jump = on.page().jump.clone().expect("it comes into sight");
+    assert_eq!((&jump.row, jump.near), (&one, true));
+    assert_eq!(step(&mut on, true, true), (one.clone(), was.clone()));
+    assert_eq!(step(&mut on, true, true), (one.clone(), now.clone()));
+    assert_eq!(step(&mut on, true, true), (one.clone(), now.clone()));
+    assert_eq!(step(&mut on, true, false), (next.clone(), next));
+    assert_eq!(step(&mut on, false, false), (now.clone(), now));
+    on.does(ReviewAct::Select(one));
+    assert_eq!(step(&mut on, false, false), (head.clone(), head));
+}
+
+#[test]
+fn a_change_gone_to_and_lines_opened_are_fresh_once() {
+    let mut on = at_the_desk();
+    on.opens();
+    on.looks_at("# b.txt");
+    on.does(ReviewAct::NextChange);
+    let fresh = on.page().fresh.clone().expect("the change is shown");
+    assert_eq!(fresh.rows, [on.row("-two"), on.row("+TWO")]);
+    let path = "a.txt".to_owned();
+    let (start, end) = (20, 21);
+    on.does(ReviewAct::Lines { path, start, end });
+    let opened = on.page().fresh.clone().expect("the lines are shown");
+    assert_eq!(opened.rows, [on.row(" line 20"), on.row(" line 21")]);
+    assert_ne!(opened.n, fresh.n);
+    on.looks_at("+TWO");
+    assert_eq!(on.page().fresh, Some(opened));
+}
+
 // --- writing comments ---------------------------------------------------------
 
 #[test]

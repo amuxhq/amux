@@ -86,6 +86,8 @@ pub struct Reading<'a, T> {
     pub wants_before: bool,
     /// The last [`Go`] it has carried out.
     pub went: u64,
+    /// It moves no more, for now.
+    pub rests: bool,
 }
 
 /// Rows picked by the pointer.
@@ -312,7 +314,7 @@ impl<A: 'static, T: PartialEq + 'static> List<A, T> {
     }
 
     /// Says where the reader is whenever that is somewhere else: which row at
-    /// once, how far down it once the list rests.
+    /// once, how far down it once the list rests, and that it rests.
     pub fn tells(mut self, tells: impl Fn(Reading<'_, T>) -> A + 'static) -> Self {
         self.tells = Some(Box::new(tells));
         self
@@ -429,6 +431,7 @@ impl<A: 'static, T: PartialEq + 'static> Listed<A> for List<A, T> {
                 seen: &rows[told.seen.0.clone()],
                 wants_before: told.before.is_some(),
                 went: told.went,
+                rests: told.rests,
             })
         })
     }
@@ -520,6 +523,7 @@ pub(crate) struct Told {
     /// asks again.
     before: Option<RowId>,
     went: u64,
+    rests: bool,
 }
 
 impl Told {
@@ -530,7 +534,9 @@ impl Told {
     }
 
     fn is(&self, other: &Self) -> bool {
-        self.nearly(other) && self.below == other.below && self.seen.1 == other.seen.1
+        self.nearly(other)
+            && (self.below, self.rests) == (other.below, other.rests)
+            && self.seen.1 == other.seen.1
     }
 }
 
@@ -1668,6 +1674,7 @@ impl<A: 'static> Roll<A> {
         } else {
             below <= 0
         };
+        let rests = self.glide.is_none() && !self.is_moving(now);
         let told = Told {
             at_end,
             row: row.map(|(at, ..)| (*at, self.list.id(*at))),
@@ -1681,8 +1688,8 @@ impl<A: 'static> Roll<A> {
             },
             before: self.tall.first().filter(|_| wants).map(|_| self.list.id(0)),
             went: self.went,
+            rests,
         };
-        let rests = self.glide.is_none() && !self.is_moving(now);
         let news = match &self.told {
             None => true,
             Some(was) if rests => !was.is(&told),

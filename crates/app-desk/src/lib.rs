@@ -129,6 +129,11 @@ pub enum ToolsAct {
     Terminal,
     /// A blank page of the agent's workspace.
     Browser,
+    /// Stands the list of files beside a review or an open file, or takes it
+    /// away. That is remembered, and is how every later one opens.
+    Beside(bool),
+    /// Brings the same list up over it, where there is no room beside.
+    Over(bool),
     /// Searches what is in front, with the keys: the folders of the Files
     /// tab, the review, or a file aside in its own text.
     Find,
@@ -216,6 +221,15 @@ impl Shape for Desk {
                     }
                     _ => None,
                 };
+                // Going to a file is done with the list that led there.
+                let left = match &act {
+                    Act::Review(chat, ReviewAct::GoTo { .. })
+                    | Act::Files(FilesOf::Agent(chat), FilesAct::Open { .. }) => Some(chat),
+                    _ => None,
+                };
+                if let Some(tools) = left.and_then(|chat| place.tools.get_mut(chat)) {
+                    tools.list_over = false;
+                }
                 body.act(act, cx);
                 if writes {
                     place.owe(Owed::Front, cx);
@@ -545,6 +559,15 @@ impl Place {
                 }
                 None
             }
+            ToolsAct::Beside(beside) => {
+                tools.list_over = false;
+                self.start.list_beside(beside, cx);
+                return;
+            }
+            ToolsAct::Over(over) => {
+                tools.list_over = over;
+                return;
+            }
             ToolsAct::Browser => {
                 body.act(Act::Previews(chat, PreviewsAct::Browse), cx);
                 return;
@@ -555,6 +578,7 @@ impl Place {
             }
             // A review in front is searched in its own field.
             ToolsAct::Find if tools.front().is_some_and(|tab| tab.shows == Shows::Review) => {
+                tools.list_over = true;
                 if shown {
                     cx.give_keys(KeysTarget::Field(FieldId::ReviewSearch(chat)));
                 }
@@ -577,6 +601,7 @@ impl Place {
                     ToolsAct::Find => Finder::In(Listing::Tree),
                     _ => Finder::Over,
                 };
+                tools.list_over = act == ToolsAct::Find;
                 let of = FilesOf::Agent(chat);
                 let find = FilesAct::Find(finder.clone(), FindAct::Open);
                 body.act(Act::Files(of.clone(), find), cx);

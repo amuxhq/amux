@@ -164,6 +164,12 @@ pub struct ToolsView {
     pub wide: bool,
     pub tabs: Vec<TabView>,
     pub new_tab: DeskOffer,
+    /// The list of files stands beside a review or an open file, where there
+    /// is room.
+    pub list_beside: bool,
+    /// It was brought up for now: over what is read, or beside it where
+    /// there is room.
+    pub list_over: bool,
     /// What a tab for choosing offers.
     pub review: DeskOffer,
     pub files: DeskOffer,

@@ -57,7 +57,7 @@ pub fn composer(
             // leave them. Shift Tab leaves.
             let written = written.on(Key::Tab, offer(&view.keys.tab).ready().cloned());
             let written = written.on(Key::Enter, offer(&view.keys.enter).ready().cloned());
-            let written = written.el(chips(&to, draft, &view.chips, &here));
+            let written = written.el(chips(&to, &view.chips, &here));
             let at = KeysTarget::Field(to.field());
             let over = [
                 commands(&view.commands),
@@ -406,33 +406,11 @@ fn markdown(words: &str) -> Vec<Styled> {
 /// The files among the words, each with a cross that takes it out.
 pub fn chips(
     to: &Message,
-    draft: &kit::Given,
     chips: &[message::Chip],
     here: &Here,
 ) -> Vec<Chip<Do>> {
-    let mark = |file: FileId| {
-        let nth = draft.words.files.iter().position(|it| *it == file)?;
-        let letters = draft.words.text.chars();
-        let mut before = letters.scan(0, |at, letter| {
-            let here = *at;
-            *at += letter.len_utf16() as u32;
-            Some((here, letter))
-        });
-        let (at, _) = before
-            .by_ref()
-            .filter(|(_, it)| *it == '\u{FFFC}')
-            .nth(nth)?;
-        Some(at)
-    };
     let one = |chip: &message::Chip| {
-        let away = mark(chip.file).map_or(Offer::Hidden, |at| {
-            Offer::Ready(Do::Core(to.write(MessageAct::Typed(kit::Edit {
-                rev: draft.rev,
-                start: at,
-                end: at + 1,
-                words: kit::Words::default(),
-            }))))
-        });
+        let away = Offer::Ready(Do::Core(to.write(MessageAct::TakeOut(chip.file))));
         Chip {
             id: chip.file.0.into(),
             name: chip_words(&chip.view).0,

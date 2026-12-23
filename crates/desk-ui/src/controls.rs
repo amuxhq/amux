@@ -110,7 +110,7 @@ pub fn answer(name: &str, key: &str, tone: Tone, does: Offer<Do>) -> El<Do> {
 /// The same beside words, or in a row of a list.
 #[track_caller]
 pub fn small_button(name: &str, tone: Tone, does: Offer<Do>) -> El<Do> {
-    pill(said(name, tone, SMALL).lines(1), name, tone, does)
+    pill(said(name, tone, SMALL).cut_middle(), name, tone, does)
         .height(24.0)
         .pad_xy(10.0, 0.0)
         .stiff()

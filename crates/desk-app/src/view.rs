@@ -13,7 +13,7 @@ use app_desk::{DeskCore, DeskIntent, DeskScreen, Rail, Window as Which};
 use app_driver::Owned;
 use desk_ui::drawn::{Drawn, Made};
 use desk_ui::words::Now;
-use desk_ui::{Do, FromApp, Message, OpensIn, Widths};
+use desk_ui::{Do, FromApp, Message, Widths};
 use gui::el::{El, Item};
 use gui::geom::{Size, size};
 use gui::turns::App;
@@ -71,17 +71,12 @@ pub struct View {
     outside: Rc<Outside>,
     which: Which,
     widths: Widths,
-    opens: OpensIn,
 }
 
 impl View {
     pub fn new(core: Rc<RefCell<Core>>, outside: Rc<Outside>, which: Which) -> Self {
         Self {
             widths: outside.widths(),
-            opens: OpensIn {
-                editor: system::editor(),
-                mac: cfg!(target_os = "macos"),
-            },
             core,
             outside,
             which,
@@ -158,7 +153,7 @@ impl App for View {
     type Action = Do;
     type Effect = Job;
 
-    fn step(&mut self, action: Do, _: Time) -> Vec<Job> {
+    fn step(&mut self, action: Do, now: Time) -> Vec<Job> {
         // The other window and all that follows the core look at it again.
         system::wake();
         match action {
@@ -180,6 +175,10 @@ impl App for View {
             Do::Report => {
                 self.outside.report.set(Some(self.which));
                 Vec::new()
+            }
+            Do::OpenIn(editor, then) => {
+                self.outside.open_in(editor);
+                App::step(self, *then, now)
             }
             Do::Widths(widths) => {
                 self.widths = widths;
@@ -203,7 +202,7 @@ impl App for View {
                     },
                     drawn: &core.drawn,
                     pages: &pages,
-                    opens: &self.opens,
+                    opens: &self.outside.opens.borrow(),
                     frozen: frozen.as_ref(),
                 };
                 desk_ui::screen(&core.screen, &app)
@@ -229,7 +228,7 @@ impl App for View {
     }
 
     fn menus(&self) -> Vec<Item<Do>> {
-        desk_ui::menus(&self.desk(), self.which, NAME, &self.opens)
+        desk_ui::menus(&self.desk(), self.which, NAME, &self.outside.opens.borrow())
     }
 
     fn title(&self) -> String {

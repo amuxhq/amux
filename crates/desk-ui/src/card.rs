@@ -16,9 +16,10 @@ use gui::text::span;
 use gui::window::Time;
 use wire::BackgroundKind;
 
-use crate::controls::{Tone, alert, button, icon_button, popover};
+use crate::controls::{Tone, alert, button, help, icon_button, popover};
 use crate::marks::provider_mark;
 use crate::theme::*;
+use crate::title::OpensIn;
 use crate::words::fleet::{age, name};
 use crate::words::{card as said, first_line, offer, plural};
 use crate::{Do, icons, middle};
@@ -28,10 +29,16 @@ const HEAD: f32 = 26.0;
 /// How long the pointer rests on what has more to say before it is said.
 const RESTS: Time = Time::from_millis(250);
 
-pub fn card(id: &ChatId, view: &CardView, chat: &ChatPane, now_ms: i64) -> El<Do> {
+pub fn card(
+    id: &ChatId,
+    view: &CardView,
+    chat: &ChatPane,
+    opens_in: &OpensIn,
+    now_ms: i64,
+) -> El<Do> {
     let open = chat.agent.menu.as_ref().map(|menu| &menu.open_folder);
     let open = open.map_or(Offer::Hidden, offer);
-    let mut rows = vec![head(&view.works_in, open)];
+    let mut rows = vec![head(&view.works_in, open, opens_in)];
     if view.works_in.reviews {
         rows.push(changes(&view.works_in));
     }
@@ -104,9 +111,9 @@ fn rule() -> El<Do> {
     column([column([]).height(1.0).fill(LINE)]).pad_xy(8.0, 4.0)
 }
 
-fn head(at: &WorksIn, open: Offer<Do>) -> El<Do> {
+fn head(at: &WorksIn, open: Offer<Do>, opens: &OpensIn) -> El<Do> {
     let folder_open = maybe(Some(open).filter(|it| *it != Offer::Hidden), |open| {
-        folder_button(at, open)
+        folder_button(at, open, opens)
     });
     if !at.repository {
         let mut parts = at.folder.split(['/', '\\']);
@@ -130,8 +137,40 @@ fn head(at: &WorksIn, open: Offer<Do>) -> El<Do> {
     )
 }
 
-/// Opens the agent's folder, with what else can be done with where it is.
-fn folder_button(at: &WorksIn, open: Offer<Do>) -> El<Do> {
+/// Opens the agent's folder, with the other apps it can be opened in and what
+/// else can be done with where it is.
+fn folder_button(at: &WorksIn, open: Offer<Do>, opens: &OpensIn) -> El<Do> {
+    let menu = folder_menu(at, &open, opens);
+    let keys = if opens.mac { "⌘O" } else { "Ctrl+O" };
+    let what = middle(mark(icons::EXTERNAL_LINK, 13.0, SECONDARY))
+        .size(24.0, 22.0)
+        .held(PRESSED)
+        .name(opens.said())
+        .help(help(&opens.said(), keys, &open))
+        .press(open);
+    let more = middle(mark(icons::CHEVRON_DOWN, 10.0, TERTIARY))
+        .size(16.0, 22.0)
+        .held(PRESSED)
+        .name("Open in another app")
+        .help("Open in another app")
+        .menu(menu);
+    row([what, more]).round(6.0).clip().hover(HOVER).stiff()
+}
+
+/// The app picked is the one folders open in from then on.
+fn folder_menu(at: &WorksIn, open: &Offer<Do>, opens: &OpensIn) -> Vec<Item<Do>> {
+    let chosen = opens.chosen();
+    let editors = opens.editors.iter().map(|editor| Item::Do {
+        name: editor.name.clone(),
+        offer: match open {
+            Offer::Ready(open) => {
+                Offer::Ready(Do::OpenIn(editor.id.clone(), Box::new(open.clone())))
+            }
+            other => other.clone(),
+        },
+        ticked: Some(editor) == chosen,
+        shortcut: None,
+    });
     let copies = |name: &str, what: &str| Item::Do {
         name: name.to_owned(),
         offer: Offer::Ready(Do::Copy(what.to_owned())),
@@ -141,19 +180,8 @@ fn folder_button(at: &WorksIn, open: Offer<Do>) -> El<Do> {
     let branch = at.branch.as_deref();
     let branch = branch.map(|branch| copies("Copy Branch Name", branch));
     let folder = copies("Copy Folder Path", &at.folder);
-    let menu: Vec<_> = branch.into_iter().chain([folder]).collect();
-    let what = middle(mark(icons::EXTERNAL_LINK, 13.0, SECONDARY))
-        .size(24.0, 22.0)
-        .held(PRESSED)
-        .name("Open Folder")
-        .help("Open Folder")
-        .press(open);
-    let more = middle(mark(icons::CHEVRON_DOWN, 10.0, TERTIARY))
-        .size(16.0, 22.0)
-        .held(PRESSED)
-        .name("More about this folder")
-        .menu(menu);
-    row([what, more]).round(6.0).clip().hover(HOVER).stiff()
+    let copies = branch.into_iter().chain([folder]);
+    editors.chain([Item::Line]).chain(copies).collect()
 }
 
 fn changes(at: &WorksIn) -> El<Do> {
@@ -417,4 +445,65 @@ fn over(all: &[RelatedAgent]) -> El<Do> {
         .held(PRESSED)
         .name(title)
         .menu(menu.collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::rc::Rc;
+
+    use super::*;
+    use crate::title::Editor;
+
+    #[test]
+    fn a_folders_menu_opens_it_in_any_app_here_and_keeps_to_the_one_picked() {
+        let editor = |name: &str| Editor {
+            id: name.to_lowercase(),
+            name: name.into(),
+        };
+        let mut opens = OpensIn {
+            editors: Rc::new([editor("Cursor"), editor("Zed"), editor("Finder")]),
+            picked: None,
+            mac: true,
+        };
+        assert_eq!(opens.said(), "Open in Cursor", "the likeliest");
+        opens.picked = Some("zed".into());
+        assert_eq!(opens.said(), "Open in Zed");
+        let at = WorksIn {
+            folder: "/home/tides".to_owned(),
+            here: true,
+            repository: true,
+            branch: Some("main".to_owned()),
+            base: None,
+            reviews: false,
+            changes: None,
+            review: Offered::Hidden,
+        };
+        let open = Do::Open("the folder".to_owned());
+        let menu = folder_menu(&at, &Offer::Ready(open.clone()), &opens);
+        let apps: Vec<_> = menu
+            .iter()
+            .map_while(|item| match item {
+                Item::Do {
+                    name,
+                    offer: Offer::Ready(Do::OpenIn(id, then)),
+                    ticked,
+                    ..
+                } => {
+                    assert_eq!(**then, open);
+                    Some((name.as_str(), id.as_str(), *ticked))
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            apps,
+            [
+                ("Cursor", "cursor", false),
+                ("Zed", "zed", true),
+                ("Finder", "finder", false),
+            ]
+        );
+        opens.picked = Some("gone".into());
+        assert_eq!(opens.said(), "Open in Cursor", "that app is gone");
+    }
 }

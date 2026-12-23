@@ -1,23 +1,26 @@
 //! The frame's left column: the parts of the window, and at its foot usage,
 //! the settings and the profile in front.
 
+use std::time::Duration;
+
 use app_core::accounts::ProfileLine;
 use app_desk::{DeskScreen, Rail};
 use gui::brush::Drawing;
 use gui::color::Shade;
-use gui::el::{Align, El, Item, Offer, column, layers, mark, nothing, space};
+use gui::el::{Align, El, Item, Offer, Opens, column, layers, mark, nothing, space};
 use gui::window::accesskit::Role;
 
 use crate::menus::report_item;
 use crate::theme::*;
 use crate::tile::face;
-use crate::words::{keys_said, offer};
+use crate::words::{Now, keys_said, offer, usage as usage_words};
 use crate::{Do, icons, middle};
 
 const SIDE: f32 = 36.0;
+const RESTS: Duration = Duration::from_millis(250);
 
 /// `mac` where shortcuts are made with Command.
-pub fn rail(desk: &DeskScreen, mac: bool) -> El<Do> {
+pub fn rail(desk: &DeskScreen, mac: bool, tall: f32, now: &Now) -> El<Do> {
     let (frame, pages) = (&desk.frame, &desk.pages);
     let menu = &frame.menu;
     let around = &pages.devices_around;
@@ -52,15 +55,7 @@ pub fn rail(desk: &DeskScreen, mac: bool) -> El<Do> {
             &menu.devices,
         ),
         space().grow_down(),
-        part(
-            Rail::Usage,
-            used,
-            "Usage",
-            "⌘3",
-            false,
-            SECONDARY,
-            &menu.usage,
-        ),
+        usage(desk, mac, tall, now, used),
         tile(
             cog,
             "Settings",
@@ -78,6 +73,25 @@ pub fn rail(desk: &DeskScreen, mac: bool) -> El<Do> {
     // The first stands level with the search beside it.
     .pads([(BAR - SIDE) / 2.0, 0.0, GAP, 0.0])
     .moves_window()
+}
+
+/// The way to Usage, and while the pointer rests on it, what every account
+/// has left, unless that is the page in front.
+fn usage(desk: &DeskScreen, mac: bool, tall: f32, now: &Now, used: [Drawing; 2]) -> El<Do> {
+    let frame = &desk.frame;
+    let front = frame.rail == Rail::Usage;
+    let named = usage_words::glyph(frame.usage.as_deref());
+    let card = crate::usage::glance(desk, mac, tall, now).filter(|_| !front);
+    let help = match card {
+        Some(_) => String::new(),
+        None => format!("Usage ({})", keys_said("⌘3", mac)),
+    };
+    let tile =
+        tile(used, &named, help, Some(front), false, SECONDARY).press(offer(&frame.menu.usage));
+    match card {
+        Some(card) => tile.glances(Opens::After(Align::End), RESTS, card),
+        None => tile,
+    }
 }
 
 /// `front` for a part of the window: whether it is the one in front.

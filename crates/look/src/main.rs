@@ -20,7 +20,7 @@ use app_world::World;
 use clap::Parser;
 use desk_ui::drawn::Drawn;
 use desk_ui::words::Now;
-use desk_ui::{Do, FromApp, Widths};
+use desk_ui::{Do, FromApp, Launch, Widths};
 use gui::cpu::Cpu;
 use gui::el::{El, Offer};
 use gui::geom::{Point, Size, point};
@@ -87,6 +87,8 @@ struct Desk<'a> {
     /// Stands for the picture of a screen that a report is about.
     frozen: Arc<Pixels>,
     drawn: Drawn,
+    /// The window before amux answers, shown in place of any story's screen.
+    launch: Option<Launch>,
 }
 
 impl Desk<'_> {
@@ -132,6 +134,10 @@ impl App for Desk<'_> {
     }
 
     fn screen(&self, around: &Around, _: Time) -> El<Do> {
+        if let Some(state) = &self.launch {
+            // Trying again has nobody to reach here.
+            return desk_ui::launch(state, Do::Widths(self.widths), Offer::Hidden);
+        }
         if self.settings() {
             return desk_ui::settings(self.app.screen(), around.command);
         }
@@ -265,7 +271,13 @@ fn main() -> ExitCode {
     // for, so its thread stops where it is once the screen is drawn and ends
     // with the process.
     std::thread::spawn(move || {
-        let (story, failed) = (args.story.clone(), done.clone());
+        // The window before amux answers has no screen of the core's, so any
+        // story's app stands in behind it.
+        let story = match launching(&args.story) {
+            Some(_) => "onboarding.welcome".to_owned(),
+            None => args.story.clone(),
+        };
+        let failed = done.clone();
         let found = desk_stories::catch(&story, move |w, app| {
             let _ = done.send(look(&args, w, app));
             loop {
@@ -285,6 +297,17 @@ fn main() -> ExitCode {
         }
         // It panicked, and said so.
         Err(_) => ExitCode::FAILURE,
+    }
+}
+
+fn launching(story: &str) -> Option<Launch> {
+    match story {
+        "app.installing" => Some(Launch::Installing),
+        "app.connecting" => Some(Launch::Attaching),
+        "app.not-running" => Some(Launch::Failed(
+            "Could not reach the amux daemon at ~/.amux/amux.sock.".to_owned(),
+        )),
+        _ => None,
     }
 }
 
@@ -314,6 +337,7 @@ fn look(args: &Args, w: &mut World, app: &mut TestApp<DeskCore>) -> Result<(), S
         halves: args.halves,
         frozen: Pixels::new(1280, 820, Data::Colour(bands.collect())),
         drawn: Drawn::default(),
+        launch: launching(&args.story),
     };
     desk.draw_all();
     let mut shown = Shown {

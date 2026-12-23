@@ -1,40 +1,65 @@
-//! What a browser sends every request of its pages through.
+//! What the desktop app's web pages send every request through.
 //!
-//! A browser is given one proxy for all it asks for, when it starts and for
-//! good. This is that proxy: a SOCKS5 listener of our own, which sends each
-//! connection where its name says. Names of this machine's go to the device
-//! the page is of, through the app's proxy, and never fall back to here;
-//! others go to the web, as long as they do not come out at this machine.
+//! A browser takes one proxy for all its pages ask for. This is that proxy: a
+//! SOCKS5 listener of our own, which sends each connection where its name
+//! says. Names of this machine's go to the device the page is of, through the
+//! app's proxy, and never fall back to here; others go to the web, as long as
+//! they do not come out at this machine. Only here can that be told: a
+//! browser goes by a name, and a name anybody can own may stand for any
+//! address.
 
-use std::io::{Read, Result as Io, Write};
-use std::net::{IpAddr, Ipv4Addr, Shutdown, SocketAddr, TcpListener, TcpStream, ToSocketAddrs};
+use std::io::{ErrorKind, Read, Result as Io, Write};
+use std::net::{
+    IpAddr, Ipv4Addr, Ipv6Addr, Shutdown, SocketAddr, TcpListener, TcpStream, ToSocketAddrs,
+};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Weak, mpsc};
 use std::time::Duration;
 
-use crate::page::Proxy;
+/// A device's SOCKS proxy, on this machine, for every name under `localhost`
+/// and `names`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Proxy {
+    pub port: u16,
+    pub names: Vec<String>,
+}
 
 /// Where connections may go.
 #[derive(Clone, Debug, Default)]
 pub struct Rules {
     pub proxy: Option<Proxy>,
-    /// A literal loopback address is this machine, and may be reached.
+    /// This machine may be reached.
     pub this_device: bool,
 }
 
+/// Dropped, it ends every connection made through it.
 pub struct Front {
     pub port: u16,
     shared: Arc<Shared>,
 }
 
-#[derive(Default)]
 struct Shared {
     rules: Mutex<Rules>,
     /// The browser asked here for the name only a check asks for.
     checked: AtomicBool,
     /// Hosts that were refused because they are this machine.
     called: Mutex<Vec<String>>,
-    closed: AtomicBool,
+    /// Told, on a thread of ours, that there are some.
+    calls: fn(),
+    /// The sockets in use, while it is open.
+    open: Mutex<Option<Vec<Weak<TcpStream>>>>,
+}
+
+impl Shared {
+    /// Has a socket end when the front does; an error if it has.
+    fn keep(&self, socket: TcpStream) -> Io<Arc<TcpStream>> {
+        let mut open = self.open.lock().expect("nobody panics with it");
+        let open = open.as_mut().ok_or(ErrorKind::NotConnected)?;
+        let socket = Arc::new(socket);
+        open.retain(|it| it.strong_count() > 0);
+        open.push(Arc::downgrade(&socket));
+        Ok(socket)
+    }
 }
 
 /// Names that begin so are asked for to see that the browser comes here with
@@ -63,7 +88,7 @@ fn way(host: &str, rules: &Rules) -> Way {
     if host.starts_with(CHECK) && under("localhost") {
         return Way::Check;
     }
-    let literal = host == "localhost" || host.parse().is_ok_and(is_here);
+    let literal = host == "localhost" || host.parse().is_ok_and(is_loopback);
     let named = || {
         let names = rules.proxy.iter().flat_map(|proxy| &proxy.names);
         under("localhost")
@@ -80,17 +105,32 @@ fn way(host: &str, rules: &Rules) -> Way {
     }
 }
 
-fn is_here(address: IpAddr) -> bool {
+fn is_loopback(address: IpAddr) -> bool {
     let address = address.to_canonical();
     address.is_loopback() || address.is_unspecified()
 }
 
+/// The addresses this machine has now. They come and go with its networks.
+pub fn own_addresses() -> Io<Vec<IpAddr>> {
+    let all = if_addrs::get_if_addrs()?;
+    Ok(all.iter().map(|it| it.ip()).collect())
+}
+
+fn is_here(address: IpAddr) -> Io<bool> {
+    let address = address.to_canonical();
+    Ok(is_loopback(address) || own_addresses()?.contains(&address))
+}
+
 impl Front {
-    pub fn new(rules: Rules) -> Io<Self> {
+    /// `calls` is told, on another thread, when [`Self::called`] has more.
+    pub fn new(rules: Rules, calls: fn()) -> Io<Self> {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
         let shared = Arc::new(Shared {
             rules: Mutex::new(rules),
-            ..Shared::default()
+            checked: AtomicBool::default(),
+            called: Mutex::default(),
+            calls,
+            open: Mutex::new(Some(Vec::new())),
         });
         let front = Self {
             port: listener.local_addr()?.port(),
@@ -100,10 +140,8 @@ impl Front {
             .name("pages' proxy".into())
             .spawn(move || {
                 for came in listener.incoming() {
-                    if shared.closed.load(Ordering::Acquire) {
-                        break;
-                    }
                     let Ok(came) = came else { continue };
+                    let Ok(came) = shared.keep(came) else { break };
                     let shared = shared.clone();
                     thread(move || {
                         let _ = serve(came, &shared);
@@ -121,8 +159,9 @@ impl Front {
             .proxy = Some(through);
     }
 
+    /// Whether the name of a check was asked for since this was last asked.
     pub fn checked(&self) -> bool {
-        self.shared.checked.load(Ordering::Acquire)
+        self.shared.checked.swap(false, Ordering::AcqRel)
     }
 
     /// Hosts refused since this was last asked.
@@ -133,8 +172,16 @@ impl Front {
 
 impl Drop for Front {
     fn drop(&mut self) {
-        self.shared.closed.store(true, Ordering::Release);
-        // So it looks.
+        let open = self
+            .shared
+            .open
+            .lock()
+            .expect("nobody panics with it")
+            .take();
+        for socket in open.iter().flatten().filter_map(Weak::upgrade) {
+            let _ = socket.shutdown(Shutdown::Both);
+        }
+        // So the listener looks.
         let _ = TcpStream::connect((Ipv4Addr::LOCALHOST, self.port));
     }
 }
@@ -144,8 +191,11 @@ fn thread(run: impl FnOnce() + Send + 'static) {
     let _ = std::thread::Builder::new().stack_size(64 * 1024).spawn(run);
 }
 
-fn serve(mut from: TcpStream, shared: &Shared) -> Io<()> {
+fn serve(socket: Arc<TcpStream>, shared: &Shared) -> Io<()> {
+    let mut from = &*socket;
     from.set_nodelay(true)?;
+    // Whoever connects and does not say where to holds a thread.
+    from.set_read_timeout(Some(PATIENCE))?;
     let mut head = [0; 2];
     from.read_exact(&mut head)?;
     if head[0] != 5 {
@@ -179,9 +229,10 @@ fn serve(mut from: TcpStream, shared: &Shared) -> Io<()> {
     };
     let port = take(2)?;
     let port = u16::from_be_bytes([port[0], port[1]]);
+    from.set_read_timeout(None)?;
 
     let rules = shared.rules.lock().expect("nobody panics with it").clone();
-    let refuse = |mut from: TcpStream, why: u8| from.write_all(&[5, why, 0, 1, 0, 0, 0, 0, 0, 0]);
+    let refuse = |mut from: &TcpStream, why: u8| from.write_all(&[5, why, 0, 1, 0, 0, 0, 0, 0, 0]);
     const NOT_ALLOWED: u8 = 2;
     const NOT_REACHED: u8 = 5;
     let to = match way(&host, &rules) {
@@ -192,23 +243,18 @@ fn serve(mut from: TcpStream, shared: &Shared) -> Io<()> {
             return from.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n");
         }
         Way::Device(proxy) => {
-            let Ok(mut to) = TcpStream::connect((Ipv4Addr::LOCALHOST, proxy)) else {
+            let Ok(device) = TcpStream::connect((Ipv4Addr::LOCALHOST, proxy)) else {
                 return refuse(from, NOT_REACHED);
             };
+            let device = shared.keep(device)?;
+            let mut to = &*device;
             to.write_all(&[5, 1, 0])?;
             to.read_exact(&mut [0; 2])?;
             // Its answer goes back as it is.
             to.write_all(&request)?;
-            return pump(from, to);
+            return pump(socket, device);
         }
-        Way::Here => reach(
-            [
-                [127, 0, 0, 1].into(),
-                IpAddr::V6(std::net::Ipv6Addr::LOCALHOST),
-            ]
-            .map(|ip| SocketAddr::new(ip, port)),
-            true,
-        ),
+        Way::Here => Ok(reach_here(port)),
         Way::Web => (host.as_str(), port)
             .to_socket_addrs()
             .map_or(Ok(None), |all| reach(all, rules.this_device)),
@@ -216,8 +262,9 @@ fn serve(mut from: TcpStream, shared: &Shared) -> Io<()> {
     };
     match to {
         Ok(Some(to)) => {
+            let to = shared.keep(to)?;
             from.write_all(&[5, 0, 0, 1, 0, 0, 0, 0, 0, 0])?;
-            pump(from, to)
+            pump(socket, to)
         }
         Ok(None) => refuse(from, NOT_REACHED),
         Err(()) => {
@@ -226,34 +273,48 @@ fn serve(mut from: TcpStream, shared: &Shared) -> Io<()> {
                 .lock()
                 .expect("nobody panics with it")
                 .push(host);
-            crate::app::wake_pages();
+            (shared.calls)();
             refuse(from, NOT_ALLOWED)
         }
     }
 }
 
+/// How long somebody may take to answer.
+const PATIENCE: Duration = Duration::from_secs(10);
+
+/// Connects to a server on this machine, by whichever loopback address it is
+/// on. Both at once: Windows takes two seconds to say that nobody is at one.
+fn reach_here(port: u16) -> Option<TcpStream> {
+    let (tell, first) = mpsc::channel();
+    for ip in [
+        IpAddr::from(Ipv4Addr::LOCALHOST),
+        Ipv6Addr::LOCALHOST.into(),
+    ] {
+        let tell = tell.clone();
+        thread(move || {
+            if let Ok(stream) = TcpStream::connect((ip, port)) {
+                let _ = tell.send(stream);
+            }
+        });
+    }
+    drop(tell);
+    first.recv().ok()
+}
+
 /// Connects to the first of these that answers. An error when they are this
-/// machine and it may not be reached: a name anybody can own may stand for
-/// 127.0.0.1, or for this machine's address on its network.
+/// machine and it may not be reached.
 fn reach(
     all: impl IntoIterator<Item = SocketAddr>,
     here: bool,
 ) -> std::result::Result<Option<TcpStream>, ()> {
     let mut refused = false;
     for to in all {
-        if !here && is_here(to.ip()) {
+        // Not known is not allowed.
+        if !here && is_here(to.ip()).unwrap_or(true) {
             refused = true;
-            continue;
+        } else if let Ok(stream) = TcpStream::connect_timeout(&to, PATIENCE) {
+            return Ok(Some(stream));
         }
-        let Ok(stream) = TcpStream::connect_timeout(&to, Duration::from_secs(10)) else {
-            continue;
-        };
-        let own = stream.local_addr().is_ok_and(|own| own.ip() == to.ip());
-        if own && !here {
-            refused = true;
-            continue;
-        }
-        return Ok(Some(stream));
     }
     if refused { Err(()) } else { Ok(None) }
 }
@@ -261,18 +322,22 @@ fn reach(
 /// Copies both ways until both are done. The two threads share the sockets:
 /// a duplicate of one that has only just connected may not know that it has,
 /// and then refuses to pass on that one side is done.
-fn pump(from: TcpStream, to: TcpStream) -> Io<()> {
+fn pump(from: Arc<TcpStream>, to: Arc<TcpStream>) -> Io<()> {
     to.set_nodelay(true)?;
-    let ends = Arc::new((from, to));
-    let other = ends.clone();
+    let other = (from.clone(), to.clone());
     thread(move || copy(&other.0, &other.1));
-    copy(&ends.1, &ends.0);
+    copy(&to, &from);
     Ok(())
 }
 
+/// One side may be done and still listen; one that broke does neither.
 fn copy(mut from: &TcpStream, mut to: &TcpStream) {
-    let _ = std::io::copy(&mut from, &mut to);
-    let _ = to.shutdown(Shutdown::Write);
+    if std::io::copy(&mut from, &mut to).is_ok() {
+        let _ = to.shutdown(Shutdown::Write);
+    } else {
+        let _ = from.shutdown(Shutdown::Both);
+        let _ = to.shutdown(Shutdown::Both);
+    }
 }
 
 #[cfg(test)]
@@ -333,21 +398,20 @@ mod tests {
     #[test]
     fn a_page_of_another_device_never_reaches_a_server_here() {
         let server = TcpListener::bind(("0.0.0.0", 0)).unwrap();
+        server.set_nonblocking(true).unwrap();
         let port = server.local_addr().unwrap().port();
-        let own = std::net::UdpSocket::bind("0.0.0.0:0").unwrap();
-        // Sends nothing; the system only picks the address it would use.
-        let own = own
-            .connect("192.0.2.1:9")
-            .and_then(|()| own.local_addr())
-            .map(|own| own.ip().to_string());
-        let front = Front::new(rules(false, false)).unwrap();
-        for host in ["localhost", "127.0.0.1", "::1", "0.0.0.0"]
+        let own = if_addrs::get_if_addrs().unwrap();
+        let own = own.iter().map(|it| it.ip()).filter(IpAddr::is_ipv4);
+        let front = Front::new(rules(false, false), || {}).unwrap();
+        // The last is how a name comes out here that is not one of ours: the
+        // system reads it as 127.0.0.1.
+        for host in ["localhost", "127.0.0.1", "::1", "0.0.0.0", "2130706433"]
             .map(String::from)
             .into_iter()
-            .chain(own)
+            .chain(own.map(|it| it.to_string()))
         {
             assert_ne!(ask(&front, &host, port).0, 0, "{host}");
-            assert!(front.called().contains(&host), "{host}");
+            assert_eq!(front.called(), [host]);
         }
         // A dead proxy is no reason to look here either.
         front.proxy(Proxy {
@@ -355,6 +419,36 @@ mod tests {
             names: Vec::new(),
         });
         assert_ne!(ask(&front, "app.localhost", port).0, 0);
+        // Not so much as a connection was made.
+        assert!(server.accept().is_err());
+    }
+
+    #[test]
+    fn connections_end_with_the_front() {
+        let server = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let port = server.local_addr().unwrap().port();
+        let front = Front::new(rules(false, true), || {}).unwrap();
+        // One that never says where to, one in use both ways, and one whose
+        // page is done sending and still listens.
+        let mut silent = TcpStream::connect((Ipv4Addr::LOCALHOST, front.port)).unwrap();
+        silent.write_all(&[5, 1, 0]).unwrap();
+        silent.read_exact(&mut [0; 2]).unwrap();
+        let (_, mut used) = ask(&front, "localhost", port);
+        let (mut used_there, _) = server.accept().unwrap();
+        let (_, mut half) = ask(&front, "localhost", port);
+        let (mut half_there, _) = server.accept().unwrap();
+        half.shutdown(Shutdown::Write).unwrap();
+        assert_eq!(half_there.read(&mut [0]).unwrap(), 0);
+        let shared = Arc::downgrade(&front.shared);
+        drop(front);
+        // However it ends, it does.
+        for end in [&mut silent, &mut used, &mut half, &mut used_there] {
+            assert!(!matches!(end.read(&mut [0]), Ok(1..)));
+        }
+        // The servers here never hang up, and no thread waits for them to.
+        while shared.strong_count() > 0 {
+            std::thread::yield_now();
+        }
     }
 
     #[test]
@@ -368,15 +462,16 @@ mod tests {
             came.write_all(said.to_uppercase().as_bytes()).unwrap();
         });
         // One front in the place of the app's proxy, with one before it.
-        let device = Front::new(rules(false, true)).unwrap();
-        let front = Front::new(Rules {
-            proxy: Some(Proxy {
-                port: device.port,
-                names: Vec::new(),
-            }),
+        let device = Front::new(rules(false, true), || {}).unwrap();
+        let proxy = Proxy {
+            port: device.port,
+            names: Vec::new(),
+        };
+        let rules = Rules {
+            proxy: Some(proxy),
             this_device: false,
-        })
-        .unwrap();
+        };
+        let front = Front::new(rules, || {}).unwrap();
         let (answer, mut to) = ask(&front, "app.localhost", port);
         assert_eq!(answer, 0);
         to.write_all(b"hello").unwrap();

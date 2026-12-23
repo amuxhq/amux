@@ -1,11 +1,12 @@
 //! A real window past the edge of every display, drawn as the window in
 //! front, for tests and for tools that take pictures. It never takes the keyboard from whoever is at the Mac.
 
+use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;
 
 use gui::window::Content;
-use objc2::rc::Retained;
+use objc2::rc::{Retained, autoreleasepool};
 use objc2::runtime::NSObjectProtocol;
 use objc2::{ClassType as _, MainThreadMarker, MainThreadOnly, define_class};
 use objc2_app_kit::{
@@ -40,21 +41,37 @@ pub(crate) fn is(window: &NSWindow) -> bool {
     window.isKindOfClass(OffDisplay::class())
 }
 
+thread_local!(static ASKED: RefCell<Vec<String>> = RefCell::default());
+
+/// A page asks something here, which nobody answers.
+pub(crate) fn asks(what: &str) {
+    println!("a page asks, and nobody answers: {what:?}");
+    ASKED.with(|asked| asked.borrow_mut().push(what.to_owned()));
+}
+
+/// What pages asked since this was last asked.
+pub fn asked() -> Vec<String> {
+    ASKED.take()
+}
+
 /// Runs the app for this long.
 pub fn turn(time: Duration) {
     let mtm = MainThreadMarker::new().expect("AppKit runs on the first thread");
     let application = NSApplication::sharedApplication(mtm);
     let until = NSDate::dateWithTimeIntervalSinceNow(time.as_secs_f64());
+    // What the system leaves for later goes after each, as when it runs the app.
     while until.timeIntervalSinceNow() > 0.0 {
-        let event = application.nextEventMatchingMask_untilDate_inMode_dequeue(
-            NSEventMask::Any,
-            Some(&until),
-            unsafe { NSDefaultRunLoopMode },
-            true,
-        );
-        if let Some(event) = event {
-            application.sendEvent(&event);
-        }
+        autoreleasepool(|_| {
+            let event = application.nextEventMatchingMask_untilDate_inMode_dequeue(
+                NSEventMask::Any,
+                Some(&until),
+                unsafe { NSDefaultRunLoopMode },
+                true,
+            );
+            if let Some(event) = event {
+                application.sendEvent(&event);
+            }
+        });
     }
 }
 

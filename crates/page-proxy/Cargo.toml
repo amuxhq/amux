@@ -1,0 +1,13 @@
+[package]
+name = "page-proxy"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+description = "What the desktop app's web pages send every request through, kept off this device's own servers"
+publish = false
+
+[dependencies]
+if-addrs = { workspace = true }
+
+[lints]
+workspace = true

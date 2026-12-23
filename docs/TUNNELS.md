@@ -351,7 +351,8 @@ One implementation serves both (`AmuxPreview`):
   took away loads again, unless it has only just done so.
 - **Dialogs.** `alert`, `confirm` and `prompt` draw as the system's own over
   the page, and on the Mac a file field opens the system's file picker; a
-  web view draws none of these for itself there. Android's draws the dialogs,
+  web view draws none of these for itself there. The Mac's are headed with the
+  site that asks, and a page out of sight is answered as cancelled. Android's draws the dialogs,
   and leaves the picker to the app (`PageFilePick`).
 - **App Transport Security.** Both apps' `Info.plist` allow insecure HTTP
   for `localhost` and its subdomains (`NSExceptionDomains`), with
@@ -386,6 +387,29 @@ time.
   of Apple's exception. Debug builds allow it everywhere.
 - The same re-pointing of chat links and navigations, the same observer
   (reporting once per page load) and notice, and the same problems.
+
+### The desktop app in Rust
+
+Its pages (`gui-mac` and `gui-windows`, `page.rs`) ask for everything through
+a proxy of the app's own, `crates/page-proxy`, which sits before the
+runtime's:
+
+- **Where a connection goes.** `localhost`, names under it, loopback addresses
+  and the developer's own names go to the device the page is of; all else to
+  the web. The proxy looks a name up itself and compares each address with
+  this machine's own just before it connects to it, since a name anybody owns
+  may stand for this machine. A page of another device's is refused there, and
+  the notice names the host.
+- **The Mac.** Only another device's pages go through it. WebKit sends neither
+  loopback nor any other address of this Mac's own to a proxy, so the content
+  rule lists them all, and is written again whenever they change. WebRTC goes
+  past every proxy, so these pages have none.
+- **Windows.** A browser takes one proxy as it starts, so every page goes
+  through it, literal loopback too.
+- **What is shared.** Pages with the same sign-ins share a store, and on
+  Windows a browser, with its proxy. A page that may reach this device and one
+  that may not never do. The proxy's connections end with the last of its
+  pages.
 
 ### Why literal loopback is never proxied
 

@@ -7,7 +7,7 @@
 //! pointer does over it is handed on.
 //!
 //! A page of another device's is sent through that device's proxy and never
-//! falls back to this one ([`crate::front`]). Nothing is shown before the
+//! falls back to this one ([`page_proxy`]). Nothing is shown before the
 //! browser was seen to keep to that: its arguments can be undone from
 //! outside the app, with no error.
 
@@ -19,6 +19,8 @@ use std::rc::Rc;
 use gui::geom::Point;
 use gui::paint::{Frame, Layer, PagePlace};
 use gui::window::{Input, KeyPress, Keyboard, MenuItem};
+pub use page_proxy::Proxy;
+use page_proxy::{CHECK, Front, Rules};
 use webview2_com::Microsoft::Web::WebView2::Win32::*;
 use webview2_com::*;
 use windows::Win32::Foundation::{E_FAIL, HWND, POINT, RECT, WPARAM};
@@ -29,7 +31,6 @@ use windows::Win32::UI::Shell::SHCreateMemStream;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{BOOL, HSTRING, Interface, PCWSTR, PWSTR, Result};
 
-use crate::front::{CHECK, Front, Rules};
 use crate::stage::PageVisual;
 use crate::window::Inner;
 use crate::{app, keys};
@@ -49,13 +50,6 @@ pub struct NewPage {
     /// told ([`Said::Went`]) and goes nowhere.
     pub may_go: Rc<dyn Fn(&str) -> bool>,
     pub said: Rc<dyn Fn(Said)>,
-}
-
-/// A SOCKS proxy on this device for every name under `localhost` and `names`.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Proxy {
-    pub port: u16,
-    pub names: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -113,9 +107,11 @@ pub enum Answer {
 }
 
 /// A browser: a process with its folder and its proxy, for the pages that
-/// share what their sites remember.
+/// share what their sites remember. A page that may reach this device and
+/// one that may not never share one, nor anything remembered.
 struct Browser {
     remembered: Option<[u8; 16]>,
+    this_device: bool,
     folder: PathBuf,
     front: Front,
     made: RefCell<Option<ICoreWebView2Environment3>>,
@@ -194,9 +190,12 @@ fn folders() -> PathBuf {
 
 const UNKEPT: &str = "unkept-";
 
-fn folder(remembered: Option<[u8; 16]>) -> PathBuf {
+fn folder(remembered: Option<[u8; 16]>, this_device: bool) -> PathBuf {
     folders().join(match remembered {
-        Some(id) => id.iter().map(|byte| format!("{byte:02x}")).collect(),
+        Some(id) => {
+            let id: String = id.iter().map(|byte| format!("{byte:02x}")).collect();
+            id + if this_device { "-here" } else { "" }
+        }
         None => format!("{UNKEPT}{}-{}", std::process::id(), next_number()),
     })
 }
@@ -218,7 +217,11 @@ pub fn open(number: u64, how: NewPage) {
     let visual = app::here_do(|here| here.stage.page()).expect("the desktop is composed");
     let known = PAGES.with(|pages| {
         let browsers = pages.browsers.borrow();
-        let same = |it: &&Rc<Browser>| how.remembered.is_some() && it.remembered == how.remembered;
+        let same = |it: &&Rc<Browser>| {
+            how.remembered.is_some()
+                && it.remembered == how.remembered
+                && it.this_device == how.this_device
+        };
         browsers.iter().find(same).cloned()
     });
     let fresh = known.is_none();
@@ -239,8 +242,10 @@ pub fn open(number: u64, how: NewPage) {
             };
             let made = Rc::new(Browser {
                 remembered: how.remembered,
-                folder: folder(how.remembered),
-                front: Front::new(rules).expect("this machine has a port to spare"),
+                this_device: how.this_device,
+                folder: folder(how.remembered, how.this_device),
+                front: Front::new(rules, app::wake_pages)
+                    .expect("this machine has a port to spare"),
                 made: RefCell::default(),
                 checked: Cell::new(Check::Waits),
             });
@@ -348,8 +353,11 @@ pub fn forget(remembered: [u8; 16], done: impl Fn(bool) + 'static) {
     let used = all()
         .iter()
         .any(|page| page.browser.remembered == Some(remembered));
-    let folder = folder(Some(remembered));
-    done(!used && (!folder.exists() || std::fs::remove_dir_all(folder).is_ok()));
+    let gone = |this_device| {
+        let folder = folder(Some(remembered), this_device);
+        !folder.exists() || std::fs::remove_dir_all(folder).is_ok()
+    };
+    done(!used && gone(true) && gone(false));
 }
 
 /// What the fronts have to tell, on the app's thread.

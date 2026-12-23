@@ -121,11 +121,11 @@ impl App for Asked {
     type Action = Do;
     type Effect = ();
 
-    fn step(&mut self, _: Do, _: Time) -> Vec<()> {
+    fn step(&mut self, _: Do) -> Vec<()> {
         Vec::new()
     }
 
-    fn screen(&self, _: &Around, _: Time) -> El<Do> {
+    fn screen(&self, _: &Around) -> El<Do> {
         let leads = Leads {
             files: FilesOf::Agent(self.0.clone()),
             chat: Some(self.0.clone()),

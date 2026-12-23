@@ -1143,6 +1143,7 @@ CRATES = {
     "page-proxy": {
         "version": "0.1.0",
         "deps": [
+            "//crates/gui:gui",
             "//third-party/rust:if-addrs"
         ],
         "when": {

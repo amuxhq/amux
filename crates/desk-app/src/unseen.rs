@@ -14,16 +14,17 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use app_desk::Window as Which;
 use gui::geom::{Point, Rect, point};
+use gui::seen::Took;
 use gui::window::{
-    Ask, Button, Clip, Content as _, FilesDrag, Input, Key, KeyPress, MenuItem, Modifiers, Press,
-    Scroll, ScrollBars, Scrolling, Took, Under,
+    Ask, Button, Clip, Content as _, FilesDrag, Input, Key, KeyPress, Life as _, MenuItem,
+    Modifiers, Press, Scroll, ScrollBars, Scrolling, Under,
 };
 
 use crate::desk::{Desk, Start};
 use crate::film::Film;
 use crate::outside::Unseen;
 use crate::pane::{Pane, Pretend};
-use crate::system::{self, App as _};
+use crate::system;
 
 const USAGE: &str = "\
 desk-unseen [--out DIR] [--dark] [--size WxH] STEPS
@@ -57,6 +58,8 @@ points.
   net JSON          asks this of the net, as docs/TESTNET.md writes it
   settings, main    the steps after this are for that window, now in front
   away              they turn to another app
+  moment WHEN       its screens take it to be then from here on, as in
+                    2026-03-04T15:04[Europe/Paris]; without WHEN, the time it is
   answer PATH...    what the next dialog is told
   quit              quits it as its menu does; the end of the steps kills it
   newer VERSION     a newer app is put in place of this one
@@ -374,6 +377,14 @@ impl Player {
             "away" => {
                 self.unseen.front.set(None);
                 system::wake();
+            }
+            "moment" => {
+                let when = match rest {
+                    "" => None,
+                    when => Some(when.parse().map_err(|error| format!("{when}: {error}"))?),
+                };
+                self.unseen.moment.replace(when);
+                self.shown().0.raise(|_| Vec::new(), system::now());
             }
             "answer" => {
                 let paths = rest.split_whitespace().map(PathBuf::from).collect();

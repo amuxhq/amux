@@ -17,7 +17,7 @@ use serde_json::json;
 use ui_state::{AgentKey, DeleteWarning};
 use wire::ByteKey;
 
-use crate::desk::{PICTURE, Screens};
+use crate::desk::{PICTURE, Scene, Screens};
 
 pub(crate) const MINUTE: i64 = 60_000;
 pub(crate) const HOUR: i64 = 60 * MINUTE;
@@ -301,8 +301,17 @@ fn busy(more: &[(&str, &str)]) -> Window {
     window
 }
 
-pub fn write(screens: &Screens) {
-    no_agents(screens);
+pub const SCENES: &[Scene] = &[
+    no_agents,
+    a_busy_day,
+    at_work,
+    finish_setup,
+    deleting,
+    new_agent,
+    new_agent_attachments,
+];
+
+fn a_busy_day(screens: &Screens) {
     let mut window = busy(&[]);
     window.write(screens, "fleet.busy");
     window.go(DeskIntent::Sidebar(SidebarAct::Settled(true)));
@@ -314,11 +323,6 @@ pub fn write(screens: &Screens) {
     ];
     assert_eq!(window.settled(), settled);
     window.write(screens, "fleet.settled");
-    at_work(screens);
-    finish_setup(screens);
-    deleting(screens);
-    new_agent(screens);
-    new_agent_attachments(screens);
 }
 
 /// A Mac paired with a build box, neither running anything.

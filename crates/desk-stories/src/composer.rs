@@ -2,10 +2,12 @@
 
 use app_world::Step;
 
-use crate::desk::{Desk, PICTURE, Screens};
+use crate::desk::{Desk, PICTURE, Scene, Screens};
 
 /// A composer in each state that changes how it is drawn.
-pub fn write(screens: &Screens) {
+pub const SCENES: &[Scene] = &[write];
+
+fn write(screens: &Screens) {
     let write = |name: &str, desk: &mut Desk| desk.write(screens, name);
     let mut desk = Desk::open("fix-login");
     write("composer-empty", &mut desk);

@@ -12,12 +12,14 @@ use ui_format::FileLink;
 use ui_state::AgentKey;
 use wire::ByteKey;
 
-use crate::desk::{Desk, Screens};
+use crate::desk::{Desk, Scene, Screens};
 
 /// The file the agent fixed, which most of the screens open.
 const LINK: &str = "crates/relay/src/link.rs";
 
-pub fn write(screens: &Screens) {
+pub const SCENES: &[Scene] = &[write];
+
+fn write(screens: &Screens) {
     let write = |name: &str, desk: &mut Desk| desk.write(screens, name);
 
     // The folders before the device has answered for them.

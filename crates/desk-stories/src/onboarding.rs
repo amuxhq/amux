@@ -13,22 +13,22 @@ use app_test::TestApp;
 use app_world::{Machine, World};
 use wire::ByteKey;
 
-use crate::desk::Screens;
+use crate::desk::{Scene, Screens};
 
 const MAC: &str = "Ada's MacBook Pro";
 const PHONE: &str = "Ada's iPhone";
 const ADA: &str = "ada@example.com";
 
-pub fn write(screens: &Screens) {
-    welcome(screens);
-    pairing(screens);
-    asked(screens);
-    through_account(screens);
-    offered(screens);
-    repositories(screens);
-    home_cards(screens);
-    trial(screens);
-}
+pub const SCENES: &[Scene] = &[
+    welcome,
+    pairing,
+    asked,
+    through_account,
+    offered,
+    repositories,
+    home_cards,
+    trial,
+];
 
 /// Welcome, as it opens and with the Mac's name being changed.
 fn welcome(screens: &Screens) {

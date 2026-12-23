@@ -19,7 +19,11 @@ use wire::ByteKey;
 
 pub type See = Arc<dyn Fn(&str, &mut World, &mut TestApp<DeskCore>) + Send + Sync>;
 
+/// Makes some of the screens, one going on from another, and nobody else's.
+pub type Scene = fn(&Screens);
+
 /// Where the screens go as they are made.
+#[derive(Clone)]
 pub enum Screens {
     To(PathBuf),
     /// To somebody who looks at each while the app is still there.

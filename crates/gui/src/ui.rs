@@ -879,6 +879,13 @@ impl<A: Clone + 'static> Ui<A> {
             if kid.is_gone() || left_out {
                 continue;
             }
+            let more_below = |it: &Place<A>| match &it.node.is {
+                Is::List(roll) if it.parent == Some(me) => Some(roll.borrow().has_more_below()),
+                _ => None,
+            };
+            if kid.style.over_more && places[me..].iter().rev().find_map(more_below) != Some(true) {
+                continue;
+            }
             if let Some([top, bottom]) = self.sight
                 && (from.y + place.bottom() < top || from.y + place.y > bottom)
             {

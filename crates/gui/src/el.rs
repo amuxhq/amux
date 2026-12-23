@@ -168,6 +168,7 @@ pub(crate) struct Style {
     pub hover_group: bool,
     pub on_hover: bool,
     pub off_hover: bool,
+    pub over_more: bool,
     pub on_drag: bool,
     pub moves_window: bool,
     pub unfelt: bool,
@@ -215,6 +216,7 @@ impl Default for Style {
             hover_group: false,
             on_hover: false,
             off_hover: false,
+            over_more: false,
             on_drag: false,
             moves_window: false,
             unfelt: false,
@@ -652,6 +654,13 @@ impl<A> El<A> {
     /// Shows only while [`Self::on_hover`] in the same place does not.
     pub fn off_hover(mut self) -> Self {
         self.style.off_hover = true;
+        self
+    }
+
+    /// Is there only while the list before it among its siblings has rows out
+    /// of sight below.
+    pub fn over_more(mut self) -> Self {
+        self.style.over_more = true;
         self
     }
 

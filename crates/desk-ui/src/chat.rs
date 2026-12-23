@@ -122,7 +122,9 @@ pub fn chat(desk: &DeskScreen, now: &Now, drawn: &Drawn, around: &Around) -> El<
     .grow()
 }
 
-/// The way back to the newest row, for a reader in the chat's history.
+/// The way back to the newest row, for a reader in the chat's history. One who
+/// opened something in a chat that all shows is not carried on by what comes
+/// either, but has nowhere to go back to.
 fn to_newest(id: &ChatId, chat: &ChatPane) -> El<Do> {
     let view = &chat.feed;
     let shown = !view.following && !chat.rows.is_empty();
@@ -147,6 +149,7 @@ fn to_newest(id: &ChatId, chat: &ChatPane) -> El<Do> {
         .shadow(LYING)
         .help("Go to newest")
         .press(Offer::Ready(does.into()))])
+    .over_more()
 }
 
 /// Why the chat is not current, why the reader was not taken to a message,

@@ -1239,6 +1239,11 @@ impl<A: 'static> Roll<A> {
         [above, below]
     }
 
+    /// The room under the last row is not something to go down to.
+    pub fn has_more_below(&self) -> bool {
+        self.beyond()[1] > i64::from(self.view.pad[1])
+    }
+
     /// Where a row starts, by what is known of those on the way.
     fn start_of(&self, at: usize) -> i64 {
         i64::from(self.top) + self.tall.above(at) - self.tall.above(self.rows.start)

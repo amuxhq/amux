@@ -723,7 +723,7 @@ fn words_are_copied_from_every_row_between_two_however_far_apart() {
     screen.go(to(280, Spot::Line(0.0), false));
     assert!(screen.try_top("100/0").is_none());
     let press = Press {
-        at: point(390.0, screen.top("280/0") as f32 + 8.0),
+        at: point(380.0, screen.top("280/0") as f32 + 8.0),
         button: Button::Main,
         clicks: 1,
         modifiers: Modifiers {
@@ -1104,6 +1104,15 @@ fn a_bar_that_floats_shows_while_it_scrolls_and_leaves_the_rows_their_width() {
     screen.pass(2000);
     assert_eq!(screen.bar(), None);
     assert_eq!(screen.turns.wants().frame, None);
+
+    screen.pointer(150.0, 394.0, |at| Input::Moved(at.at));
+    screen.pass(2000);
+    assert!(
+        screen.bar().is_some(),
+        "for as long as the pointer is there"
+    );
+    screen.pointer(150.0, 200.0, |at| Input::Moved(at.at));
+    assert_eq!(screen.bar(), None);
 }
 
 // Heads that stay.

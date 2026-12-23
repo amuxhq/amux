@@ -2170,16 +2170,14 @@ impl<A: 'static> Roll<A> {
     }
 
     /// The bar as it is drawn, from the top of the view in points, and how
-    /// strongly. One that floats shows while the list is moved.
+    /// strongly. One that floats shows while the list is moved, and to a
+    /// pointer that comes for it.
     pub fn bar(&self, now: Time, always: bool, over: bool) -> Option<([f32; 2], f32)> {
         let thumb = self.thumb()?.map(|px| px / self.view.scale);
-        if always || self.drag.is_some() {
+        if always || over || self.drag.is_some() {
             return Some((thumb, 1.0));
         }
         let since = now.saturating_sub(self.moved?);
-        if over && since < BAR_STAYS + BAR_FADES {
-            return Some((thumb, 1.0));
-        }
         let fades = since.saturating_sub(BAR_STAYS).as_secs_f32() / BAR_FADES.as_secs_f32();
         Some((thumb, 1.0 - fades)).filter(|(_, by)| *by > 0.0)
     }
@@ -2487,12 +2485,9 @@ impl<A: Clone + 'static> Ui<A> {
             }
             return;
         }
-        let bar = node.id.within("bar");
-        let over = self.over.contains(&bar);
-        let shows = roll.borrow().bar(self.now, self.always(), over).is_some();
-        if shows {
+        if roll.borrow().thumb().is_some() {
             let at = rect(at.right() - BAR, at.y, BAR, at.height);
-            let bar = Node::plain(bar, Is::Bar(roll.clone()), node.says.from);
+            let bar = Node::plain(node.id.within("bar"), Is::Bar(roll.clone()), node.says.from);
             places.push(Place {
                 node: Rc::new(bar),
                 at,

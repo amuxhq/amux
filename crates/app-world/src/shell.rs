@@ -16,6 +16,7 @@ use prost::Message as _;
 use settings::experiments::{Enabled, InEffect};
 use uuid::Uuid;
 
+use crate::gits;
 use crate::install::Install;
 
 /// Every profile's, by its id, for the world and for the work the devices'
@@ -222,13 +223,15 @@ impl Shell {
         }
         let nothing = store::RecentDirectories::default();
         let outside = self.outside.borrow();
-        let mut outside = node::repositories::folders(&outside, &nothing, Vec::new(), |_| false);
+        let mut outside =
+            node::repositories::folders(&outside, &nothing, Vec::new(), gits::checkout, |_| false);
         for folder in &mut outside {
             folder.set_kind(wire::FolderKind::History);
         }
-        let folders = node::repositories::folders(pinned, recent, outside, |folder| {
-            self.workspaces.made_by_amux(folder)
-        });
+        let folders =
+            node::repositories::folders(pinned, recent, outside, gits::checkout, |folder| {
+                self.workspaces.made_by_amux(folder)
+            });
         *held = Some((pinned.to_vec(), folders.clone()));
         folders
     }

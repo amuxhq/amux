@@ -3,7 +3,6 @@
 
 use std::fs;
 use std::path::PathBuf;
-use std::process::Command;
 use std::rc::Rc;
 
 use app_core::kit::ChatId;
@@ -19,7 +18,7 @@ use crate::cloud::SERVICE;
 use crate::here::Here;
 use crate::inside::{Device, Inside};
 use crate::shell::Shell;
-use crate::{Place, install};
+use crate::{Place, gits, install};
 
 /// How far back a test looks for what an agent was told.
 const MOST_ITEMS: u32 = 10_000;
@@ -187,19 +186,7 @@ impl Machine {
 
     /// Runs git in the folder at `path` under the person's home.
     pub fn git(&self, path: &str, args: &[&str]) {
-        let ran = Command::new(git_facts::program())
-            .args([
-                "-c",
-                "user.name=somebody",
-                "-c",
-                "user.email=somebody@example.invalid",
-            ])
-            .args(args)
-            .current_dir(self.home().join(path))
-            .output()
-            .expect("git runs");
-        let said = String::from_utf8_lossy(&ran.stderr).into_owned();
-        assert!(ran.status.success(), "git {args:?}: {said}");
+        gits::run(&self.home().join(path), args);
     }
 
     /// Somebody uses a provider in the folder at `path` under the person's

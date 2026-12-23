@@ -15,6 +15,7 @@ use node::create;
 use prost::Message as _;
 use uuid::Uuid;
 
+use crate::gits;
 use crate::shell::{Shell, Shells};
 
 pub(crate) struct Files {
@@ -101,11 +102,12 @@ impl Ground for Files {
         // one work in a plain folder. Never climb out of the world into an
         // enclosing checkout when TMPDIR lives inside a build tree.
         let folder = Path::new(&spec.folder);
-        let (root, _) = git_facts::working_tree(folder)?;
-        if !root.starts_with(&self.root) {
+        let tree = git_facts::working_tree(folder)?;
+        if !tree.0.starts_with(&self.root) {
             return None;
         }
-        done_here(agent::git::read(folder, spec.base_branch.as_deref()))
+        let base = spec.base_branch.as_deref();
+        gits::facts(tree, base, || done_here(agent::git::read(folder, base)))
     }
 
     fn turn_ended(&mut self, host: HostId) {

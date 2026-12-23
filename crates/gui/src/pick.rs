@@ -11,7 +11,7 @@ use std::rc::Rc;
 
 use crate::edit::{paragraph_around, word_around};
 use crate::el::{Came, Id, Is, Item, Link, Node, Offer, Words};
-use crate::geom::{Point, Rect, point, rect};
+use crate::geom::{Point, Rect, point};
 use crate::text::{Fonts, HOLE};
 use crate::ui::{Geometry, Place, Ui};
 use crate::window::{Ask, Clip, Press, Time};
@@ -230,23 +230,6 @@ impl<A> Place<A> {
             .map(|(link, range)| (link, boxes(range).collect()))
             .collect()
     }
-
-    /// Where what is in it goes.
-    pub(crate) fn inside(&self) -> Rect {
-        let [top, right, bottom, left] = self.node.style.pad;
-        let Rect {
-            x,
-            y,
-            width,
-            height,
-        } = self.at;
-        rect(
-            x + left,
-            y + top,
-            width - left - right,
-            height - top - bottom,
-        )
-    }
 }
 
 impl<A> Node<A> {
@@ -408,7 +391,7 @@ impl<A: Clone + 'static> Ui<A> {
             .iter()
             .position(|it| it.node.id == picked.from.leaf)?;
         let mut up = self.geometry.up(leaf);
-        let scroller = up.find(|at| matches!(places[*at].node.is, Is::Scroll | Is::List(_)))?;
+        let scroller = up.find(|at| matches!(places[*at].node.is, Is::List(_)))?;
         Some((places[scroller].node.id, places[scroller].at))
     }
 
@@ -452,12 +435,7 @@ impl<A: Clone + 'static> Ui<A> {
             return;
         }
         if let Some((id, past)) = down {
-            if self.lists.contains_key(&id) {
-                self.scroll_by(id, -past * gone);
-            } else {
-                *self.scrolls.entry(id).or_default() += past * gone;
-            }
-            (self.stale, self.dirty) = (true, true);
+            self.scroll_by(id, -past * gone);
         }
         if let Some((place, past)) = aside {
             self.geometry.places[place].read(|reads| reads.aside(past * gone));

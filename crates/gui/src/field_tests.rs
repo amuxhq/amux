@@ -101,7 +101,7 @@ impl App for Made {
         Vec::new()
     }
 
-    fn screen(&self, _: Time) -> El<Do> {
+    fn screen(&self, _: &Around, _: Time) -> El<Do> {
         if self.left {
             return say("gone");
         }

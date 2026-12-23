@@ -144,12 +144,24 @@ pub(crate) struct How {
     go: Option<Go>,
 }
 
+const PLAIN: How = How {
+    follows: false,
+    pages: false,
+    about: 60.0,
+    line: 0.0,
+    starts: None,
+    go: None,
+};
+
+/// Describes the row that far into the list.
+type Describes<A, T> = dyn Fn(&[T], usize) -> Box<dyn AnyPart<A>>;
+
 /// A list being described. [`List::el`] makes it an element.
 pub struct List<A, T> {
     key: Id,
     rows: Box<dyn Rows<T>>,
     id: fn(&T) -> RowId,
-    part: Box<dyn Fn(&[T], usize) -> Box<dyn AnyPart<A>>>,
+    part: Box<Describes<A, T>>,
     head: Option<fn(&T) -> bool>,
     notice: Option<fn(&T) -> bool>,
     keys: Option<fn(&KeyPress) -> Option<A>>,
@@ -228,14 +240,7 @@ where
         keys: None,
         tells: None,
         picks: None,
-        how: How {
-            follows: false,
-            pages: false,
-            about: 60.0,
-            line: 0.0,
-            starts: None,
-            go: None,
-        },
+        how: PLAIN,
         from: Location::caller(),
     }
 }
@@ -336,7 +341,8 @@ pub(crate) trait Listed<A> {
     fn is(&self, other: &dyn Listed<A>) -> bool;
     /// A row is the same as one of another's.
     fn same(&self, at: usize, other: &dyn Listed<A>, there: usize) -> bool;
-    fn part(&self, at: usize) -> Box<dyn AnyPart<A>>;
+    /// How a row is described; none for one that is an element already.
+    fn part(&self, at: usize) -> Option<Box<dyn AnyPart<A>>>;
     fn has_heads(&self) -> bool;
     fn is_head(&self, at: usize) -> bool;
     fn is_notice(&self, at: usize) -> bool;
@@ -375,8 +381,8 @@ impl<A: 'static, T: PartialEq + 'static> Listed<A> for List<A, T> {
             .is_some_and(|other| self.rows.rows()[at] == other.rows.rows()[there])
     }
 
-    fn part(&self, at: usize) -> Box<dyn AnyPart<A>> {
-        (self.part)(self.rows.rows(), at)
+    fn part(&self, at: usize) -> Option<Box<dyn AnyPart<A>>> {
+        Some((self.part)(self.rows.rows(), at))
     }
 
     fn has_heads(&self) -> bool {
@@ -438,6 +444,61 @@ impl<A: 'static, T: PartialEq + 'static> Listed<A> for List<A, T> {
         })
     }
 
+    fn any(&self) -> &dyn Any {
+        self
+    }
+}
+
+/// What a [`scroll`](crate::el::scroll) is a list of: one row, that is an
+/// element already.
+pub(crate) struct One;
+
+impl<A> Listed<A> for One {
+    fn len(&self) -> usize {
+        1
+    }
+    fn id(&self, _: usize) -> RowId {
+        RowId(0)
+    }
+    fn is(&self, other: &dyn Listed<A>) -> bool {
+        other.any().is::<Self>()
+    }
+    fn same(&self, _: usize, _: &dyn Listed<A>, _: usize) -> bool {
+        false
+    }
+    fn part(&self, _: usize) -> Option<Box<dyn AnyPart<A>>> {
+        None
+    }
+    fn has_heads(&self) -> bool {
+        false
+    }
+    fn is_head(&self, _: usize) -> bool {
+        false
+    }
+    fn is_notice(&self, _: usize) -> bool {
+        false
+    }
+    fn how(&self) -> &How {
+        &PLAIN
+    }
+    fn takes_keys(&self) -> bool {
+        false
+    }
+    fn key(&self, _: &KeyPress) -> Option<A> {
+        None
+    }
+    fn tells(&self) -> bool {
+        false
+    }
+    fn tell(&self, _: &Told) -> Option<A> {
+        None
+    }
+    fn picks(&self) -> bool {
+        false
+    }
+    fn pick(&self, _: usize, _: usize, _: bool, _: Modifiers) -> Option<A> {
+        None
+    }
     fn any(&self) -> &dyn Any {
         self
     }
@@ -634,7 +695,6 @@ enum Aim {
 
 #[derive(Clone, Copy, Debug)]
 struct Glide {
-    row: RowId,
     at: usize,
     /// Where the row is to start.
     to: i32,
@@ -693,9 +753,8 @@ struct Drag {
 /// A press that picks rows.
 #[derive(Clone, Copy, Debug)]
 struct Picking {
-    from: RowId,
-    to: RowId,
-    hint: [usize; 2],
+    /// The row it was pressed on, and the one it has reached.
+    rows: [usize; 2],
     /// The pointer, below the top of the view.
     y: f32,
     dragged: bool,
@@ -725,8 +784,9 @@ pub(crate) enum PutAs {
     /// It stands at the top while its rows pass under it.
     Head,
     Row,
-    /// Far from the view, for the keyboard is in it, or a press.
-    Far,
+    /// All of it, in sight or not: the keyboard, a press or an end of what is
+    /// selected is somewhere in it.
+    Whole,
 }
 
 /// What is kept of a list.
@@ -739,6 +799,8 @@ pub(crate) struct Roll<A> {
     /// What is kept by id in rows that are no longer near, so that a row come
     /// back to is as it was left.
     resting: HashMap<RowId, Vec<Id>>,
+    /// The one row of what only scrolls.
+    only: Option<Rc<Node<A>>>,
     view: View,
     round: u32,
 
@@ -801,6 +863,7 @@ impl<A: 'static> Roll<A> {
             tall: Vec::new(),
             near: HashMap::new(),
             resting: HashMap::new(),
+            only: None,
             view: View::default(),
             round: 0,
             rows: 0..0,
@@ -832,6 +895,10 @@ impl<A: 'static> Roll<A> {
             extra: Vec::new(),
             list,
         }
+    }
+
+    pub fn only(&mut self, only: Option<&Rc<Node<A>>>) {
+        self.only = only.cloned();
     }
 
     pub fn takes_presses(&self) -> bool {
@@ -924,13 +991,16 @@ impl<A: 'static> Roll<A> {
             }
         }
         if let Some(picking) = &mut self.picking {
-            let [from, to] = picking.hint;
+            let [from, to] = picking.rows;
             match (goes(from), goes(to)) {
-                (Some(from), Some(to)) => picking.hint = [from, to],
+                (Some(from), Some(to)) => picking.rows = [from, to],
                 _ => self.picking = None,
             }
         }
-        self.tall.splice(head..was - tail, tall);
+        // Before it was ever laid out there are no heights to change.
+        if self.tall.len() == was {
+            self.tall.splice(head..was - tail, tall);
+        }
         let beside = pressed.as_ref().is_some_and(|(_, beside)| *beside);
         self.answer(pressed.map(|(held, _)| held), beside, changed, is);
         // Until they are laid out again, all is told from the row held.
@@ -955,7 +1025,7 @@ impl<A: 'static> Roll<A> {
     ) {
         if let Some((_, held)) = pressed {
             let part = self.list.part(held.at);
-            if beside || !is(self.row_id(held.row), &*part) {
+            if beside || part.is_none_or(|part| !is(self.row_id(held.row), &*part)) {
                 (self.held, self.latched) = (Some(held), true);
                 return;
             }
@@ -996,7 +1066,10 @@ impl<A: 'static> Roll<A> {
     // Laying it out.
 
     fn row_id(&self, row: RowId) -> Id {
-        self.id.within(("row", row.0))
+        match &self.only {
+            Some(only) => only.id,
+            None => self.id.within(("row", row.0)),
+        }
     }
 
     fn about(&self) -> i32 {
@@ -1057,13 +1130,22 @@ impl<A: 'static> Roll<A> {
             Some(near) if near.level => near.node.clone(),
             _ => {
                 self.resting.remove(&row);
-                ui.part(self.list.part(at), self.row_id(row))
+                match self.list.part(at) {
+                    Some(part) => ui.part(part, self.row_id(row)),
+                    None => self.only.clone(),
+                }
             }
         };
         let tall = node.as_ref().map_or(0, |node| {
             let (_, width) = self.across(node, &mut ui.shop);
             let height = node.height(&mut ui.shop, width) * self.view.scale;
-            (height - HAIR).ceil() as i32
+            let tall = (height - HAIR).ceil() as i32;
+            // What scrolls is at least as tall as the view, to be centred in.
+            let [above, below] = self.view.pad;
+            match self.only {
+                Some(_) => tall.max(self.view.height - above - below),
+                None => tall,
+            }
         });
         debug_assert!(
             self.near
@@ -1443,13 +1525,16 @@ impl<A: 'static> Roll<A> {
         let stuck = self.stuck.map(|it| it.0);
         let shown = placed[around].iter();
         let mut put: Vec<(usize, i32, PutAs)> = shown
-            .map(|(at, y, _)| (*at, *y, PutAs::Row))
+            .map(|(at, y, _)| {
+                let whole = self.only.is_some() || self.extra.contains(at);
+                (*at, *y, if whole { PutAs::Whole } else { PutAs::Row })
+            })
             .filter(|(at, ..)| Some(*at) != stuck)
             .collect();
         for at in &self.extra {
             if Some(*at) != stuck && put.iter().all(|it| it.0 != *at) {
                 let y = self.start_of(*at).clamp(-FAR, FAR);
-                put.push((*at, y as i32, PutAs::Far));
+                put.push((*at, y as i32, PutAs::Whole));
             }
         }
         put.extend(self.stuck.map(|(at, y, _)| (at, y, PutAs::Head)));
@@ -1469,7 +1554,10 @@ impl<A: 'static> Roll<A> {
 
     pub fn placing(&self, node: &Node<A>, shop: &mut Shop, put: &Put<A>, view: Rect) -> Rect {
         let (x, width) = self.across(node, shop);
-        let y = (self.view.base + put.y) as f32 + HAIR;
+        // Dividing by one and a quarter leaves a hair, that would send what is
+        // half a pixel down in the row now up and now down as it scrolls.
+        let exact = self.view.scale.log2().fract() == 0.0;
+        let y = (self.view.base + put.y) as f32 + if exact { 0.0 } else { HAIR };
         rect(
             view.x + x,
             y / self.view.scale,
@@ -1512,7 +1600,7 @@ impl<A: 'static> Roll<A> {
     pub fn ids(&self, here: &mut HashSet<Id>) {
         fn all<A>(node: &Node<A>, here: &mut HashSet<Id>) {
             here.insert(node.id);
-            for kid in node.kids.iter().chain(node.float.iter().map(|(_, it)| it)) {
+            for kid in node.kids.iter().chain(node.float.iter().map(|it| &it.what)) {
                 all(kid, here);
             }
         }
@@ -1585,7 +1673,7 @@ impl<A: 'static> Roll<A> {
             Some(was) if rests => !was.is(&told),
             Some(was) => !was.nearly(&told),
         };
-        self.now_at = Some(told).filter(|_| news);
+        self.now_at = news.then_some(told);
     }
 
     /// What it has to say since it was last asked.
@@ -1684,7 +1772,6 @@ impl<A: 'static> Roll<A> {
         let far = (self.start_of(at) - i64::from(to)).abs();
         if glides && known && far <= i64::from(self.view.px(FURTHEST_GLIDE)) {
             self.glide = Some(Glide {
-                row: self.list.id(at),
                 at,
                 to,
                 began: None,
@@ -1802,7 +1889,9 @@ impl<A: 'static> Roll<A> {
 
     /// What of a move went past an end pulls the list after it.
     fn pull_past(&mut self, pushed: Option<Scrolling>, past: i32, now: Time) {
-        if past == 0 {
+        // What only scrolls, and all shows, is not pulled about.
+        let fits = self.beyond().iter().sum::<i64>() <= 0;
+        if past == 0 || (self.only.is_some() && fits) {
             return;
         }
         match pushed {
@@ -2029,11 +2118,8 @@ impl<A: 'static> Roll<A> {
         }
         let inside = whole(y * self.view.scale) < self.bottom;
         if let Some(at) = self.row_at(y).filter(|_| inside) {
-            let row = self.list.id(at);
             self.picking = Some(Picking {
-                from: row,
-                to: row,
-                hint: [at, at],
+                rows: [at, at],
                 y,
                 dragged: false,
                 modifiers,
@@ -2057,15 +2143,14 @@ impl<A: 'static> Roll<A> {
         let Some(at) = self.row_at(picking.y) else {
             return;
         };
-        let [from, mut to] = picking.hint;
+        let [from, mut to] = picking.rows;
         while to != at {
             to = if at > to { to + 1 } else { to - 1 };
             picking.dragged = true;
             self.said
                 .extend(self.list.pick(from, to, true, picking.modifiers));
         }
-        picking.hint = [from, to];
-        picking.to = self.list.id(to);
+        picking.rows = [from, to];
         self.picking = Some(picking);
     }
 
@@ -2077,7 +2162,7 @@ impl<A: 'static> Roll<A> {
         if let Some(picking) = self.picking.take()
             && !picking.dragged
         {
-            let [at, _] = picking.hint;
+            let [at, _] = picking.rows;
             self.said
                 .extend(self.list.pick(at, at, false, picking.modifiers));
         }
@@ -2315,14 +2400,11 @@ impl<A: Clone + 'static> Ui<A> {
         let mut look = vec![node];
         while let Some(node) = look.pop() {
             let id = node.id;
-            if self.slots.contains_key(&id)
-                || self.scrolls.contains_key(&id)
-                || self.lists.contains_key(&id)
-            {
+            if self.slots.contains_key(&id) || self.lists.contains_key(&id) {
                 kept.push(id);
             }
             look.extend(node.kids.iter().map(|kid| &**kid));
-            look.extend(node.float.iter().map(|(_, it)| &**it));
+            look.extend(node.float.iter().map(|it| &*it.what));
         }
         kept
     }
@@ -2405,8 +2487,7 @@ impl<A: Clone + 'static> Ui<A> {
             None => {
                 let mut lists = self
                     .geometry
-                    .places
-                    .iter()
+                    .live_places()
                     .filter_map(|it| match &it.node.is {
                         Is::List(roll) if roll.borrow().pages() => Some(roll.clone()),
                         _ => None,

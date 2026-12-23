@@ -655,7 +655,8 @@ CRATES = {
         "deps": [
             "//third-party/rust:accesskit",
             "//third-party/rust:parley",
-            "//third-party/rust:swash"
+            "//third-party/rust:swash",
+            "//third-party/rust:unicode-segmentation"
         ],
         "when": {},
         "optional": {},

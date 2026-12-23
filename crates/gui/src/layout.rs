@@ -129,7 +129,11 @@ impl<A> Node<A> {
                     }
                     Is::Words(words) => words.borrow_mut().widths(&mut shop.fonts),
                     Is::Picture(pixels) => (0.0, pixels.width as f32),
-                    Is::Slot(kept) => kept.borrow_mut().widths(shop),
+                    Is::Slot(kept) => {
+                        let sizes = self.kid_sizes(shop, f32::INFINITY);
+                        kept.borrow_mut().kids(&sizes);
+                        kept.borrow_mut().widths(shop)
+                    }
                     Is::Hand(_) | Is::Mark(..) | Is::Page(_) => (0.0, 0.0),
                 };
                 (least + self.pad_x(), natural + self.pad_x())
@@ -210,6 +214,15 @@ impl<A> Node<A> {
         widths
     }
 
+    /// How large each kid would like to be where it has this much room.
+    fn kid_sizes(&self, shop: &mut Shop, room: f32) -> Vec<Size> {
+        let kids = self.kids.iter().map(|kid| {
+            let width = kid.widths(shop).1.min(room);
+            size(width, kid.height(shop, width))
+        });
+        kids.collect()
+    }
+
     /// Where it stands across its parent.
     fn across(&self, parent: &Node<A>, down: bool, usual: Align) -> Align {
         let own = if down {
@@ -266,7 +279,11 @@ impl<A> Node<A> {
                 room.min(pixels.width as f32) * pixels.height as f32
                     / (pixels.width as f32).max(1.0)
             }
-            Is::Slot(kept) => kept.borrow_mut().height(shop, room),
+            Is::Slot(kept) => {
+                let sizes = self.kid_sizes(shop, room);
+                kept.borrow_mut().kids(&sizes);
+                kept.borrow_mut().height(shop, room)
+            }
             Is::Mark(..) | Is::Page(_) => 0.0,
         };
         let height = (inside + self.pad_y())
@@ -400,6 +417,12 @@ impl<A> Node<A> {
                     .collect()
             }
             Is::Hand(_) => self.by_hand(shop, room.width, Some(room.height)).1,
+            Is::Slot(kept) => {
+                let sizes = self.kid_sizes(shop, room.width);
+                kept.borrow_mut().kids(&sizes);
+                kept.borrow_mut().height(shop, room.width);
+                kept.borrow_mut().places(shop, room)
+            }
             _ => Vec::new(),
         };
         let kids = kids

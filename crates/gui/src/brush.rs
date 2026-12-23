@@ -133,6 +133,13 @@ impl Brush {
         }
     }
 
+    /// Paints only within this too, until what this returns is put back as
+    /// the clip.
+    pub(crate) fn within(&mut self, at: Rect) -> Round {
+        let clip = self.clip.both(self.box_at(at, [0.0; 4]));
+        std::mem::replace(&mut self.clip, clip)
+    }
+
     pub fn fill(&mut self, at: Rect, radii: [f32; 4], fill: Shade) {
         self.shape(at, radii, [fill; 2], None);
     }

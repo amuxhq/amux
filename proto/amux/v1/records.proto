@@ -108,8 +108,8 @@ message AgentSender {
 // A person: one at the calling host (Caller.person), or the one who sent
 // a message (Sender.person).
 message Person {
-  // The client the person is using: "terminal", "mac", "ios", "android"
-  // or "browser", as the client names itself to its own node. A word this
+  // The client the person is using: "terminal", "mac", "windows", "ios",
+  // "android" or "browser", as the client names itself to its own node. A word this
   // build does not know reads as another client.
   string surface = 1;
 }

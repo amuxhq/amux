@@ -76,6 +76,12 @@ impl Flying {
 /// the thread that steps the core.
 pub struct Poster<I>(Arc<Inner<I>>);
 
+impl<I> Clone for Poster<I> {
+    fn clone(&self) -> Self {
+        Self(self.0.clone())
+    }
+}
+
 impl<I> Poster<I> {
     pub fn post(&self, input: Input<I>) {
         self.0.post(input);

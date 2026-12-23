@@ -6,6 +6,8 @@
 mod mac;
 #[cfg(target_os = "macos")]
 mod sample;
+#[cfg(target_os = "macos")]
+mod writing;
 
 fn main() {
     #[cfg(target_os = "macos")]

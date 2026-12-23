@@ -1,0 +1,227 @@
+//! The menu bar, and with it every shortcut. A window without a menu bar
+//! still takes the shortcuts from here.
+
+use app_core::Why;
+use app_core::kit::Offer as Offered;
+use app_desk::{DeskIntent, DeskScreen};
+use gui::el::{Item, Offer};
+use gui::window::{Edit, Key, Modifiers, Shortcut};
+
+use crate::does::Do;
+use crate::open_chat;
+use crate::title::agent_menu;
+use crate::words::offer;
+
+const GUIDE: &str = "https://amux.sh/docs";
+
+/// `mac` where shortcuts are made with Command, and the app's own menu
+/// carries its name.
+pub fn menus(desk: &DeskScreen, app: &str, mac: bool) -> Vec<Item<Do>> {
+    let menu = &desk.frame.menu;
+    let keys = Keys { mac };
+    let either = |on: bool, yes: &'static str, no: &'static str| if on { yes } else { no };
+    let settings = keys.does("Settings…", keys.main(','), &menu.settings);
+    let mut file = vec![keys.does("New Agent", keys.main('n'), &menu.new_agent)];
+    let windows = &desk.frame.windows;
+    let (close, close_settings) = (&windows.close, &windows.close_settings);
+    file.push(Item::Line);
+    // Of the window in front: Settings closes first, being over the other.
+    let closes = if windows.settings {
+        close_settings
+    } else {
+        close
+    };
+    file.push(keys.does("Close", keys.main('w'), closes));
+    let mut bar = Vec::new();
+    if mac {
+        bar.push(Item::Under(app.to_owned(), vec![settings]));
+    } else {
+        file.extend([Item::Line, settings]);
+    }
+    let ruler = open_chat(desk).map(|(_, chat)| &chat.ruler);
+    let messages =
+        |name: &str, key: Key, pick: fn(&app_core::feed::RulerView) -> &app_core::Offer| {
+            let ready = ruler.map_or(Offer::Hidden, |ruler| offer(pick(ruler)));
+            // Always there, so its place in the menu never moves.
+            let ready = match ready {
+                Offer::Hidden => Offer::Off("There is nowhere to go".to_owned()),
+                ready => ready,
+            };
+            item(name, Some(keys.with(key, true, false, true)), ready)
+        };
+    bar.extend([
+        Item::Under("File".into(), file),
+        Item::Under("Edit".into(), edit(&keys, &menu.find)),
+        Item::Under(
+            "View".into(),
+            vec![
+                keys.does(
+                    either(menu.sidebar_shown, "Hide Sidebar", "Show Sidebar"),
+                    match mac {
+                        true => Some(keys.with(Key::Char('s'), true, false, true)),
+                        false => keys.main('b'),
+                    },
+                    &menu.sidebar,
+                ),
+                keys.does(
+                    either(menu.tools_shown, "Hide Tools", "Show Tools"),
+                    Some(keys.with(Key::Char('i'), false, true, true)),
+                    &menu.tools,
+                ),
+                keys.does(
+                    either(menu.tools_wide, "Show Chat", "Expand Tools"),
+                    Some(shifted(keys.with(Key::Char('i'), false, true, true))),
+                    &menu.wide,
+                ),
+                keys.does(
+                    either(menu.terminal_shown, "Hide Terminal", "Terminal"),
+                    Some(Shortcut {
+                        key: Key::Char('`'),
+                        modifiers: Modifiers {
+                            control: true,
+                            ..Modifiers::default()
+                        },
+                    }),
+                    &menu.terminal,
+                ),
+                Item::Line,
+                keys.does("Larger Text", keys.main('='), &menu.larger),
+                keys.does("Smaller Text", keys.main('-'), &menu.smaller),
+                keys.does("Actual Size", keys.main('0'), &menu.usual_size),
+                Item::Line,
+                keys.does("Agents", keys.main('1'), &menu.agents),
+                keys.does("Devices", keys.main('2'), &menu.devices),
+                keys.does("Usage", keys.main('3'), &menu.usage),
+            ],
+        ),
+        Item::Under(
+            "Go".into(),
+            vec![
+                keys.does("Back", keys.main('['), &menu.back),
+                keys.does("Forward", keys.main(']'), &menu.forward),
+                Item::Line,
+                keys.does("Go to File…", keys.main('p'), &menu.go_to_file),
+                Item::Line,
+                // The keys for these are the review's own: in a message they
+                // move through its words.
+                keys.does("Next Change", None, &menu.next_change),
+                keys.does("Previous Change", None, &menu.previous_change),
+                keys.does("Next File", None, &menu.next_file),
+                keys.does("Previous File", None, &menu.previous_file),
+                Item::Line,
+                keys.does(
+                    "Next Agent",
+                    Some(keys.with(Key::Down, false, true, true)),
+                    &menu.next_agent,
+                ),
+                keys.does(
+                    "Previous Agent",
+                    Some(keys.with(Key::Up, false, true, true)),
+                    &menu.previous_agent,
+                ),
+                Item::Line,
+                messages("Previous Message", Key::Up, |ruler| &ruler.previous),
+                messages("Next Message", Key::Down, |ruler| &ruler.next),
+            ],
+        ),
+        Item::Under(
+            "Agent".into(),
+            match &menu.agent {
+                Some(agent) => agent_menu(agent),
+                None => vec![item(
+                    "Settle",
+                    None,
+                    Offer::Off("No agent is open".to_owned()),
+                )],
+            },
+        ),
+        Item::Under(
+            "Help".into(),
+            vec![item(
+                "amux Help",
+                mac.then(|| shifted(keys.with(Key::Char('/'), false, false, true))),
+                Offer::Ready(Do::Open(GUIDE.to_owned())),
+            )],
+        ),
+    ]);
+    bar
+}
+
+fn edit(keys: &Keys, find: &Offered<DeskIntent, Why>) -> Vec<Item<Do>> {
+    let does = |name: &str, edit, shortcut| Item::Edit {
+        name: name.to_owned(),
+        edit,
+        on: true,
+        shortcut,
+    };
+    let redo = match keys.mac {
+        true => keys.main('z').map(shifted),
+        false => keys.main('y'),
+    };
+    vec![
+        does("Undo", Edit::Undo, keys.main('z')),
+        does("Redo", Edit::Redo, redo),
+        Item::Line,
+        does("Cut", Edit::Cut, keys.main('x')),
+        does("Copy", Edit::Copy, keys.main('c')),
+        does("Paste", Edit::Paste, keys.main('v')),
+        does("Delete", Edit::Delete, None),
+        does("Select All", Edit::SelectAll, keys.main('a')),
+        Item::Line,
+        keys.does("Find…", keys.main('f'), find),
+    ]
+}
+
+fn item(name: &str, shortcut: Option<Shortcut>, offer: Offer<Do>) -> Item<Do> {
+    Item::Do {
+        name: name.to_owned(),
+        offer,
+        ticked: false,
+        shortcut,
+    }
+}
+
+fn shifted(mut shortcut: Shortcut) -> Shortcut {
+    shortcut.modifiers.shift = true;
+    shortcut
+}
+
+struct Keys {
+    mac: bool,
+}
+
+impl Keys {
+    /// With Command alone on the Mac, and Control elsewhere.
+    fn main(&self, key: char) -> Option<Shortcut> {
+        Some(self.with(Key::Char(key), false, false, true))
+    }
+
+    /// As it is held on the Mac. Elsewhere Control stands for Command, and
+    /// Alt for a Control held beside it.
+    fn with(&self, key: Key, control: bool, alt: bool, command: bool) -> Shortcut {
+        let modifiers = match self.mac {
+            true => Modifiers {
+                shift: false,
+                control,
+                alt,
+                command,
+            },
+            false => Modifiers {
+                shift: false,
+                control: command,
+                alt: alt || control,
+                command: false,
+            },
+        };
+        Shortcut { key, modifiers }
+    }
+
+    fn does(
+        &self,
+        name: &str,
+        shortcut: Option<Shortcut>,
+        offered: &Offered<DeskIntent, Why>,
+    ) -> Item<Do> {
+        item(name, shortcut, offer(offered))
+    }
+}

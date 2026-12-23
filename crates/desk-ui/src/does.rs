@@ -4,7 +4,7 @@
 //! came of it.
 
 use app_core::composer::ComposerAct;
-use app_core::kit::ChatId;
+use app_core::kit::{ChatId, KeysTarget};
 use app_core::message::MessageAct;
 use app_core::new_agent::NewAgentAct;
 use app_core::settings::SettingsAct;
@@ -33,6 +33,9 @@ pub enum Do {
     },
     /// Asks the person for folders to add.
     PickFolders(Folders),
+    /// Nothing to be done: it names what has the keyboard, and the asking
+    /// that gave it, for the app to tell the core.
+    KeysAt(KeysTarget, Option<u64>),
 }
 
 /// A message being written.

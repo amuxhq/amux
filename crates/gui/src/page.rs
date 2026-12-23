@@ -9,7 +9,7 @@ use crate::brush::Brush;
 use crate::color::Shade;
 use crate::geom::{Point, Rect, Size, point, rect, size};
 use crate::spot::Spot;
-use crate::text::{Cut, Fonts, Lines, Paragraph, Shaped, Span};
+use crate::text::{Fonts, Lines, Paragraph, Shaped, Span};
 
 #[derive(Default)]
 pub(crate) struct Page {
@@ -52,10 +52,8 @@ impl Page {
         let last = paragraphs.len() - tail;
         let new = paragraphs.into_iter().take(last).skip(head).map(|spans| {
             let mut shaped = fonts.shape(Paragraph {
-                spans,
-                lines: None,
-                cut: Cut::End,
                 leading,
+                ..Paragraph::of(spans)
             });
             Set {
                 start: 0,

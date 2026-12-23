@@ -213,7 +213,18 @@ impl Brush {
                 self.fill(at, [run.size * 0.25; 4], behind);
             }
             if let Some(under) = run.under {
-                self.fill(across(2.0, line), [0.0; 4], under);
+                let whole = across(2.0, line);
+                match run.dots {
+                    false => self.fill(whole, [0.0; 4], under),
+                    true => {
+                        let apart = 2.0 * line;
+                        let mut dot = Rect { width: line, ..whole };
+                        while dot.right() <= whole.right() + 0.5 {
+                            self.fill(dot, [line / 2.0; 4], under);
+                            dot.x += apart;
+                        }
+                    }
+                }
             }
             if let Some(through) = run.through {
                 self.fill(across(-run.size * 0.3, line), [0.0; 4], through);

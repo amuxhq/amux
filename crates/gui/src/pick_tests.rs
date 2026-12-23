@@ -76,6 +76,7 @@ fn message(made: &Made) -> El<Do> {
     .links([Link {
         press: Offer::Ready(Do::Open("docs")),
         help: "https://amux.sh/docs".into(),
+        menu: Vec::new(),
     }]);
     let item = row([say("•").width(20.0), say("one item").grow().joined(" ")]);
     let table = column([

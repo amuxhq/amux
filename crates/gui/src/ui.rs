@@ -46,6 +46,7 @@ pub struct Theme<A> {
 const RESTS: Duration = Duration::from_millis(600);
 /// How often something that breathes is drawn.
 const BREATH: Duration = Duration::from_millis(66);
+const FLASH: Duration = Duration::from_millis(960);
 /// How often a drag held past an edge scrolls on.
 const PULLS: Duration = Duration::from_millis(8);
 
@@ -92,6 +93,8 @@ pub struct Ui<A> {
     frame: Rc<Frame>,
     /// The frame does not show how things stand.
     pub(crate) dirty: bool,
+    /// When it was last painted.
+    painted: Time,
 
     // Kept by id.
     pub(crate) parts: HashMap<Id, KeptPart<A>>,
@@ -120,6 +123,13 @@ pub struct Ui<A> {
     pub(crate) focus: Option<Id>,
     /// The highest number something took the keyboard by.
     asked: u64,
+    /// What lit up last, and when, and everything that ever did by its
+    /// number.
+    lit: (Option<(Id, Time)>, HashSet<(Id, u64)>),
+    /// What was pressed last, and when.
+    pressed_at: Option<(Id, Time)>,
+    /// What has said that it appeared.
+    appeared: HashSet<Id>,
     /// The focus came by Tab, and is shown.
     ringed: bool,
     /// The layers that are open, each with what had the keyboard before and
@@ -228,6 +238,7 @@ impl<A: Clone + 'static> Ui<A> {
             stale: true,
             frame: Rc::default(),
             dirty: true,
+            painted: Time::ZERO,
             parts: HashMap::new(),
             words: HashMap::new(),
             slots: HashMap::new(),
@@ -244,6 +255,9 @@ impl<A: Clone + 'static> Ui<A> {
             help: None,
             focus: None,
             asked: 0,
+            lit: (None, HashSet::new()),
+            pressed_at: None,
+            appeared: HashSet::new(),
             ringed: false,
             returns: Vec::new(),
             drops_on: None,
@@ -464,7 +478,28 @@ impl<A: Clone + 'static> Ui<A> {
         self.settle();
         self.point();
         self.pick_on();
+        self.come_into_sight();
         self.geometry.clone()
+    }
+
+    fn come_into_sight(&mut self) {
+        let geometry = self.geometry.clone();
+        for place in geometry.live_places() {
+            let (id, says) = (place.node.id, &place.node.says);
+            if let Some((_, number)) = place.node.style.flashes
+                && number > 0
+                && place.shows()
+                && self.lit.1.insert((id, number))
+            {
+                self.lit.0 = Some((id, self.now));
+            }
+            if let Some(action) = &says.appears
+                && place.shows()
+                && self.appeared.insert(id)
+            {
+                self.parting.push(action.clone());
+            }
+        }
     }
 
     fn place_all(&mut self) -> Geometry<A> {
@@ -792,6 +827,7 @@ impl<A: Clone + 'static> Ui<A> {
         }
         self.words.retain(|id, _| here.contains(id));
         self.slots.retain(|id, _| here.contains(id));
+        self.appeared.retain(|id| here.contains(id));
         self.lists.retain(|id, _| here.contains(id));
         self.motions.retain(|(id, _), _| here.contains(id));
         self.fits.retain(|id, _| here.contains(id));
@@ -1212,6 +1248,9 @@ impl<A: Clone + 'static> Ui<A> {
         };
         self.hold_still(id);
         self.opener = Some(id);
+        if place.node.is_ready() {
+            self.pressed_at = Some((id, self.now));
+        }
         let says = &place.node.says;
         if let Some(action) = says.press.as_ref().and_then(Offer::ready) {
             came.actions.push(action.clone());
@@ -1229,6 +1268,12 @@ impl<A: Clone + 'static> Ui<A> {
 
     fn second(&mut self, press: &crate::window::Press, came: &mut Came<A>) {
         let at = press.at;
+        if let Some((link, _)) = self.link_at(self.in_points(at))
+            && let Some(link) = self.link(link).filter(|link| !link.menu.is_empty())
+        {
+            self.open(&link.menu, at, came);
+            return;
+        }
         let place = self.geometry.over(self.in_points(at)).first().copied();
         let items = self.pick_menu(press, place);
         if !items.is_empty() {
@@ -1534,10 +1579,14 @@ impl<A: Clone + 'static> Ui<A> {
         let help = help.map(|(_, since)| since + RESTS);
         let help = help.filter(|at| *at < Time::MAX);
         let shown = self.geometry.places.iter();
-        let shown = shown.filter(|place| !place.clip.rect.both(place.at).is_empty());
+        let shown = shown.filter(|place| place.shows());
         let own = shown.filter_map(|place| match &place.node.is {
             _ if place.node.style.breathes.is_some() && !self.around.reduced_motion => {
                 Some(self.now + BREATH)
+            }
+            _ if let Some((long, _)) = place.node.style.pressed => {
+                let (_, since) = self.pressed_at?;
+                Some(since + long).filter(|ends| self.painted < *ends)
             }
             Is::Slot(kept) => kept.borrow().wakes(self.now),
             Is::List(roll) => {
@@ -1546,8 +1595,10 @@ impl<A: Clone + 'static> Ui<A> {
             }
             _ => None,
         });
+        let lit = self.lit.0.filter(|(_, since)| self.painted < *since + FLASH);
+        let lit = lit.map(|_| self.painted + BREATH / 4);
         let pulls = self.is_pulling().then(|| self.now + PULLS);
-        own.chain(moving).chain(help).chain(pulls).min()
+        own.chain(moving).chain(help).chain(pulls).chain(lit).min()
     }
 
     // Painting.
@@ -1564,6 +1615,7 @@ impl<A: Clone + 'static> Ui<A> {
         let wakes = self.next().is_some_and(|at| at <= self.now);
         if self.dirty || breathes || wakes {
             self.dirty = false;
+            self.painted = self.now;
             let frame = self.paint(&geometry);
             if *self.frame != frame {
                 self.frame = Rc::new(frame);
@@ -1635,7 +1687,13 @@ impl<A: Clone + 'static> Ui<A> {
                 * node.eased.get()[2].unwrap_or(style.fade)
                 * node.here()
                 * self.breath(style.breathes);
+            let pressed = |long: Time| {
+                let (id, since) = self.pressed_at?;
+                let within = geometry.within(control?).any(|at| geometry.places[at].node.id == id);
+                (within && self.now < since + long).then_some(())
+            };
             let hidden = (style.on_hover && !lit(group))
+                || style.pressed.is_some_and(|(long, after)| pressed(long).is_some() != after)
                 || (style.on_drag && !self.would_drop_on(geometry, me));
             let fade = if hidden { 0.0 } else { fade };
             lives.push((fade, control, group));
@@ -1661,6 +1719,13 @@ impl<A: Clone + 'static> Ui<A> {
                 _ => None,
             };
             let fill = over.map(|shade| [shade; 2]).or(style.fill);
+            let fill = match (style.flashes, self.lit.0) {
+                (Some((shade, _)), Some((id, since))) if id == node.id => {
+                    let left = flash_left(self.now.saturating_sub(since));
+                    fill.map(|fill| fill.map(|usual| usual.towards(shade, left)))
+                }
+                _ => fill,
+            };
             let border = border_of(me).filter(|_| !style.clips);
             if fill.is_some() || border.is_some() {
                 brush.shape(place.at, style.radii, fill.unwrap_or_default(), border);
@@ -1760,6 +1825,14 @@ impl<A: Clone + 'static> Ui<A> {
     }
 }
 
+/// How much of a flash is left this long after it began: all of it for a
+/// quarter of the time, and then less and less.
+fn flash_left(gone: Time) -> f32 {
+    let gone = gone.as_secs_f32() / FLASH.as_secs_f32();
+    let left = 1.0 - ((gone - 0.27) / 0.73).clamp(0.0, 1.0);
+    left * left
+}
+
 /// It is still to be shown for a while when it is not described any more.
 fn leaves<A>(node: &Node<A>) -> bool {
     let stays = node.style.comes.is_some() && !node.is_gone();
@@ -1847,6 +1920,10 @@ fn numbered<A: Clone>(items: &[Item<A>], from: u32, does: &mut Vec<Does<A>>) -> 
 }
 
 impl<A> Place<A> {
+    fn shows(&self) -> bool {
+        !self.clip.rect.both(self.at).is_empty()
+    }
+
     /// Without the room inside its edges.
     pub(crate) fn inside(&self) -> Rect {
         let [top, right, bottom, left] = self.node.style.pad;
@@ -1923,7 +2000,7 @@ impl<A> Geometry<A> {
 
     fn shows(&self, id: Id) -> bool {
         let place = self.find(id);
-        place.is_some_and(|it| !it.at.both(it.clip.rect).is_empty())
+        place.is_some_and(Place::shows)
     }
 
     /// What Tab goes to, in order.

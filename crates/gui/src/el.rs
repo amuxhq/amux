@@ -173,6 +173,10 @@ pub(crate) struct Style {
     /// How long it takes to come on screen, and to leave it.
     pub comes: Option<Time>,
     pub breathes: Option<Time>,
+    /// Lit up in a shade, for the first time at this number.
+    pub flashes: Option<(Shade, u64)>,
+    /// For how long after a press it is there, or is not.
+    pub pressed: Option<(Time, bool)>,
 }
 
 impl Default for Style {
@@ -208,6 +212,8 @@ impl Default for Style {
             eases: None,
             comes: None,
             breathes: None,
+            flashes: None,
+            pressed: None,
         }
     }
 }
@@ -264,6 +270,7 @@ pub(crate) struct Says<A> {
     pub on: Option<bool>,
     pub takes_keys: Option<u64>,
     pub keys_are: Option<A>,
+    pub appears: Option<A>,
     /// Presses it from anywhere in the topmost layer.
     pub key: Option<Shortcut>,
     pub drops: Option<Drops<A>>,
@@ -293,6 +300,7 @@ impl<A> Says<A> {
             drops: None,
             takes_keys: None,
             keys_are: None,
+            appears: None,
             selects: None,
             aside: false,
             joined: None,
@@ -310,11 +318,20 @@ pub struct Link<A> {
     pub press: Offer<A>,
     /// Where it leads.
     pub help: String,
+    /// Opens with the pointer's second button.
+    pub menu: Vec<Item<A>>,
 }
 
 type Drops<A> = Rc<dyn Fn(Vec<PathBuf>) -> A>;
 
-pub(crate) type Hand = Rc<dyn Fn(&mut Placing<'_>) -> f32>;
+/// How something placed by hand places it, and says how wide it is.
+#[derive(Clone)]
+pub(crate) struct Hand {
+    pub place: Rc<dyn Fn(&mut Placing<'_>) -> f32>,
+    pub widths: Option<Widths>,
+}
+
+type Widths = Rc<dyn Fn(&mut Placing<'_>) -> (f32, f32)>;
 
 pub(crate) enum Kind<A> {
     Nothing,
@@ -572,6 +589,33 @@ impl<A> El<A> {
         self
     }
 
+    /// Its fill lights up in this shade and goes back, once for each
+    /// number above none.
+    pub fn flashes(mut self, shade: Shade, number: u64) -> Self {
+        self.style.flashes = Some((shade, number));
+        self
+    }
+
+    /// Shows only for this long after the control around it was pressed, to
+    /// say that it did what it does. Its room is kept.
+    pub fn after_press(mut self, long: Time) -> Self {
+        self.style.pressed = Some((long, true));
+        self
+    }
+
+    /// The other way round: what [`Self::after_press`] stands in for.
+    pub fn until_press(mut self, long: Time) -> Self {
+        self.style.pressed = Some((long, false));
+        self
+    }
+
+    /// What is done when it comes into sight: fetches what it is to show.
+    /// Done again if it comes back after it was let go of.
+    pub fn appears(mut self, action: A) -> Self {
+        self.says.appears = Some(action);
+        self
+    }
+
     /// What pressing it does. With nothing to do it is not on screen at all;
     /// while it cannot be done, its help says why.
     pub fn press(mut self, offer: Offer<A>) -> Self {
@@ -721,6 +765,14 @@ impl<A> El<A> {
         self
     }
 
+    /// Where lines of words shorter than the room for them stand.
+    pub fn lines_stand(mut self, align: Align) -> Self {
+        if let Kind::Words(said, _) = &mut self.kind {
+            said.align = align;
+        }
+        self
+    }
+
     /// More room between lines of words.
     pub fn leading(mut self, leading: f32) -> Self {
         if let Kind::Words(said, _) = &mut self.kind {
@@ -768,7 +820,26 @@ pub fn by_hand<A>(
     kids: impl IntoIterator<Item = El<A>>,
     place: impl Fn(&mut Placing<'_>) -> f32 + 'static,
 ) -> El<A> {
-    El::new(Kind::Hand(kids.into_iter().collect(), Rc::new(place)))
+    let hand = Hand {
+        place: Rc::new(place),
+        widths: None,
+    };
+    El::new(Kind::Hand(kids.into_iter().collect(), hand))
+}
+
+/// The same, where what is around it needs to know how wide it is: `widths`
+/// says the least it works in, and what it would like.
+#[track_caller]
+pub fn by_hand_wide<A>(
+    kids: impl IntoIterator<Item = El<A>>,
+    widths: impl Fn(&mut Placing<'_>) -> (f32, f32) + 'static,
+    place: impl Fn(&mut Placing<'_>) -> f32 + 'static,
+) -> El<A> {
+    let hand = Hand {
+        place: Rc::new(place),
+        widths: Some(Rc::new(widths)),
+    };
+    El::new(Kind::Hand(kids.into_iter().collect(), hand))
 }
 
 /// Room that takes what is left of its row or column.
@@ -795,12 +866,7 @@ pub fn rich_with<A>(
     spans: impl IntoIterator<Item = Span>,
     kids: impl IntoIterator<Item = El<A>>,
 ) -> El<A> {
-    let said = Paragraph {
-        spans: spans.into_iter().collect(),
-        lines: None,
-        cut: Cut::End,
-        leading: 0.0,
-    };
+    let said = Paragraph::of(spans.into_iter().collect());
     El::new(Kind::Words(said, kids.into_iter().collect()))
 }
 

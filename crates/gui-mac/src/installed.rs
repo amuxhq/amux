@@ -127,12 +127,7 @@ mod tests {
         fonts.from_system(Installed);
         for sign in ['日', 'あ', '한', 'ا', 'ก', 'अ', 'א', '😀'] {
             let set = Type::words(14.0);
-            let said = Paragraph {
-                spans: vec![span(sign.to_string(), set, Shade::default())],
-                lines: None,
-                cut: Cut::End,
-                leading: 0.0,
-            };
+            let said = Paragraph::of(vec![span(sign.to_string(), set, Shade::default())]);
             let mut shaped = fonts.shape(said);
             let lines = fonts.lines(&mut shaped, 500.0);
             let run = &lines.runs[0];

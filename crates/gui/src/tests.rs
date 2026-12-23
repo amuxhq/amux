@@ -802,3 +802,80 @@ fn files_let_go_over_an_area_come_to_it_and_it_says_so_while_they_are_held() {
     assert!(!red());
     assert_eq!(count(&turns), 11);
 }
+
+/// The colours of the boxes drawn, and how many things there are.
+fn drawn(turns: &Turns<Made>, now: Time) -> Vec<What> {
+    let frame = turns.frame(now);
+    let painted = frame.layers.iter().flat_map(|layer| match layer {
+        Layer::Paint(painted) => &painted[..],
+        Layer::Page(_) => &[],
+    });
+    painted.map(|it| it.what.clone()).collect()
+}
+
+#[test]
+fn what_a_press_did_shows_for_a_while_in_place_of_what_it_would_do() {
+    const LONG: Time = Duration::from_millis(1500);
+    fn view(_: &Made) -> El<Do> {
+        let icon = layers([
+            layers([]).size(10.0, 10.0).fill(RED).until_press(LONG),
+            layers([]).size(10.0, 10.0).fill(BLUE).after_press(LONG),
+        ]);
+        icon.name("Copy").press(Offer::Ready(Do::Count))
+    }
+    let turns = shown(view);
+    let shows = |now| match &drawn(&turns, now)[..] {
+        [What::Shape(shape)] => shape.fill,
+        other => panic!("one box, not {other:?}"),
+    };
+    let at = Time::ZERO;
+    let red = shows(at);
+    press_at(&turns, place(&turns, "Copy").centre());
+    assert_ne!(shows(at), red, "it says that it did");
+    let next = turns.look(|_, ui| ui.next());
+    assert_eq!(next, Some(LONG), "and looks again then");
+    assert_eq!(shows(LONG), red);
+}
+
+#[test]
+fn a_flash_comes_once_for_each_number_and_goes() {
+    fn view(made: &Made) -> El<Do> {
+        let box_ = layers([]).size(10.0, 10.0).fill(RED);
+        box_.flashes(BLUE, made.count.into())
+    }
+    let turns = shown(view);
+    let fill = |now| match &drawn(&turns, now)[..] {
+        [What::Shape(shape)] => shape.fill,
+        other => panic!("one box, not {other:?}"),
+    };
+    let ms = Duration::from_millis;
+    let usual = fill(ms(0));
+    turns.raise(move |app| app.step(Do::Count, ms(100)), ms(100));
+    let lit = fill(ms(100));
+    assert_ne!(lit, usual);
+    assert_ne!(fill(ms(700)), usual, "on its way back");
+    assert_eq!(fill(ms(1100)), usual);
+    turns.raise(move |app| app.step(Do::Wide, ms(1200)), ms(1200));
+    assert_eq!(fill(ms(1200)), usual, "another screen, the same number");
+}
+
+#[test]
+fn what_scrolls_into_sight_says_so_once() {
+    fn view(_: &Made) -> El<Do> {
+        let what = layers([]).height(50.0).appears(Do::Count);
+        scroll("list", column([layers([]).height(1000.0), what]))
+    }
+    let turns = shown(view);
+    let count = || turns.look(|made, _| made.count);
+    assert_eq!(count(), 0);
+    let scroll = |y| Scroll {
+        at: point(50.0, 50.0),
+        by: point(0.0, y),
+        how: Scrolling::Wheel,
+    };
+    turns.input(Input::Moved(point(50.0, 50.0)), Time::ZERO);
+    for by in [-5000.0, 5000.0, -5000.0] {
+        turns.input(Input::Scroll(scroll(by)), Time::ZERO);
+    }
+    assert_eq!(count(), 1);
+}

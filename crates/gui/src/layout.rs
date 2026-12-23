@@ -42,13 +42,20 @@ impl Laid {
     }
 }
 
+/// What is asked of a kid placed by hand.
+enum Of {
+    Least,
+    Natural,
+    HeightAt(f32),
+}
+
 /// The room an element placed by hand has, and its kids in it.
 pub struct Placing<'a> {
     pub width: f32,
     /// None while it is only asked how tall it would be.
     pub height: Option<f32>,
     count: usize,
-    measure: &'a mut dyn FnMut(usize, Option<f32>) -> f32,
+    measure: &'a mut dyn FnMut(usize, Of) -> f32,
     put: Vec<Rect>,
 }
 
@@ -57,14 +64,19 @@ impl Placing<'_> {
         self.count
     }
 
+    /// The least width a kid works in: that of its longest word.
+    pub fn least(&mut self, kid: usize) -> f32 {
+        (self.measure)(kid, Of::Least)
+    }
+
     /// The width a kid would like.
     pub fn natural(&mut self, kid: usize) -> f32 {
-        (self.measure)(kid, None)
+        (self.measure)(kid, Of::Natural)
     }
 
     /// How tall a kid is at a width.
     pub fn height_at(&mut self, kid: usize, width: f32) -> f32 {
-        (self.measure)(kid, Some(width))
+        (self.measure)(kid, Of::HeightAt(width))
     }
 
     /// One not put anywhere is not on screen.
@@ -176,7 +188,11 @@ impl<A> Node<A> {
                         kept.borrow_mut().kids(&sizes);
                         kept.borrow_mut().widths(shop)
                     }
-                    Is::Hand(_) | Is::Mark(..) | Is::Page(_) | Is::Bar(_) => (0.0, 0.0),
+                    Is::Hand(hand) => match &hand.widths {
+                        Some(widths) => self.placing(shop, f32::INFINITY, None, |it| widths(it)).0,
+                        None => (0.0, 0.0),
+                    },
+                    Is::Mark(..) | Is::Page(_) | Is::Bar(_) => (0.0, 0.0),
                 };
                 (least + self.pad_x(), natural + self.pad_x())
             }
@@ -364,12 +380,23 @@ impl<A> Node<A> {
     }
 
     fn by_hand(&self, shop: &mut Shop, width: f32, height: Option<f32>) -> (f32, Vec<Rect>) {
-        let Is::Hand(place) = &self.is else {
+        let Is::Hand(hand) = &self.is else {
             return (0.0, Vec::new());
         };
-        let mut measure = |kid: usize, width: Option<f32>| match width {
-            Some(width) => self.kids[kid].height(shop, width),
-            None => self.kids[kid].widths(shop).1,
+        self.placing(shop, width, height, |placing| (hand.place)(placing))
+    }
+
+    fn placing<R>(
+        &self,
+        shop: &mut Shop,
+        width: f32,
+        height: Option<f32>,
+        ask: impl FnOnce(&mut Placing<'_>) -> R,
+    ) -> (R, Vec<Rect>) {
+        let mut measure = |kid: usize, of: Of| match of {
+            Of::Least => self.kids[kid].widths(shop).0,
+            Of::Natural => self.kids[kid].widths(shop).1,
+            Of::HeightAt(width) => self.kids[kid].height(shop, width),
         };
         let mut placing = Placing {
             width,
@@ -378,8 +405,8 @@ impl<A> Node<A> {
             measure: &mut measure,
             put: vec![Rect::default(); self.kids.len()],
         };
-        let height = place(&mut placing);
-        (height, placing.put)
+        let said = ask(&mut placing);
+        (said, placing.put)
     }
 
     /// Where its kids are in it, once its own size is settled.

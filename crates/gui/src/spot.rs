@@ -175,7 +175,7 @@ mod tests {
     use super::*;
     use crate::color::Shade;
     use crate::geom::{point, size};
-    use crate::text::{Cut, Fonts, Lines, Paragraph, Span, SystemFont, SystemFonts, Type, span};
+    use crate::text::{Fonts, Lines, Paragraph, Span, SystemFont, SystemFonts, Type, span};
 
     const SET: Type = Type::words(15.0);
 
@@ -183,10 +183,8 @@ mod tests {
         let mut fonts = Fonts::new();
         fonts.from_system(Mono);
         let mut shaped = fonts.shape(Paragraph {
-            spans,
-            lines: None,
-            cut: Cut::End,
             leading,
+            ..Paragraph::of(spans)
         });
         let lines = fonts.lines(&mut shaped, width);
         (shaped, lines)
@@ -311,12 +309,7 @@ mod tests {
     fn what_our_fonts_lack_is_drawn_in_the_systems_and_the_line_stays_as_tall() {
         let mut fonts = Fonts::new();
         fonts.from_system(Mono);
-        let mut both = fonts.shape(Paragraph {
-            spans: vec![span("a \u{2593} b", SET, Shade::default())],
-            lines: None,
-            cut: Cut::End,
-            leading: 0.0,
-        });
+        let mut both = fonts.shape(Paragraph::of(vec![span("a \u{2593} b", SET, Shade::default())]));
         let lines = fonts.lines(&mut both, 500.0);
         assert_eq!(lines.runs.len(), 3, "the middle one in another font");
         assert_ne!(lines.runs[1].glyphs[0].id, 0, "and it has a sign for it");

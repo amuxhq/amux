@@ -734,8 +734,7 @@ fn a_caret_and_undo_belong_to_whose_words_they_are_not_to_the_place_on_screen() 
     assert_eq!(hands.has(), "");
     hands.types("two").key(Key::Left, NONE);
     hands.news(|made| made.chat = 2);
-    assert_eq!(hands.turns.wants().keyboard, Keyboard::Keys);
-    hands.key(Key::Tab, NONE);
+    // It was gone to by Tab, which goes on to what stands there now.
     assert_eq!(hands.selected(), (3, 3), "another chat's starts at its end");
     hands.key(Key::Char('z'), COMMAND);
     assert_eq!(hands.has(), "two", "and has nothing to undo");

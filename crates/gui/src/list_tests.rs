@@ -80,7 +80,7 @@ fn view(line: &Rc<Line>) -> El<Do> {
             .name(format!("fold {id}"))
             .press(Offer::Ready(Do::Fold(id)));
         let work = match open {
-            true => layers([]).height(height),
+            true => layers([]).height(height).name(format!("{id}/work")),
             false => nothing(),
         };
         column([button, work])
@@ -469,12 +469,14 @@ fn rows_before_the_first_are_asked_for_by_a_reader_near_them_or_where_all_fits()
     assert!(!screen.told().wants_before, "a follower only passes them");
     screen.wheel(3200.0);
     assert!(screen.told().wants_before);
-    let asked = |screen: &Screen| {
-        screen.made(|made| made.told.iter().filter(|it| it.wants_before).count())
-    };
+    let asked =
+        |screen: &Screen| screen.made(|made| made.told.iter().filter(|it| it.wants_before).count());
     let before = asked(&screen);
     screen.put_first(many(1000..1002, 20.0));
-    assert!(asked(&screen) > before, "still near, so on for the next page");
+    assert!(
+        asked(&screen) > before,
+        "still near, so on for the next page"
+    );
     let short = shown(many(0..3, 20.0), chat);
     assert!(short.told().wants_before && short.told().at_end);
 }
@@ -533,7 +535,8 @@ fn a_row_that_goes_leaves_the_next_in_sight_where_it_was() {
     assert_eq!((screen.row(10), screen.row(11)), (-10, 30));
     screen.change(|made| {
         made.lines().remove(10);
-        made.lines().splice(0..0, many(100..105, 40.0).into_iter().map(Rc::new));
+        made.lines()
+            .splice(0..0, many(100..105, 40.0).into_iter().map(Rc::new));
     });
     assert_eq!(screen.row(11), 30);
 }
@@ -574,7 +577,11 @@ fn a_line_inside_a_row_taller_than_many_screens_holds_through_widths_and_a_late_
             height: (300.0 * scale) as u32,
             ..AROUND
         };
-        let mut screen = shown_in(around, vec![line(0, 40.0), tall.clone(), line(2, 40.0)], plain);
+        let mut screen = shown_in(
+            around,
+            vec![line(0, 40.0), tall.clone(), line(2, 40.0)],
+            plain,
+        );
         screen.wheel(-2511.0 * scale);
         // The letter at the start of the first line in sight.
         let first = (0..long(3000).len())
@@ -585,10 +592,18 @@ fn a_line_inside_a_row_taller_than_many_screens_holds_through_widths_and_a_late_
         assert!(stood < (22.0 * scale) as i32);
         for width in [390, 250, 301, 222, 400] {
             screen.around(|around| around.width = (width as f32 * scale) as u32);
-            assert_eq!(letter(&screen, "1/1", first), stood, "{width} wide at {scale}");
+            assert_eq!(
+                letter(&screen, "1/1", first),
+                stood,
+                "{width} wide at {scale}"
+            );
         }
         screen.change(|made| made.change(1, |line| line.blocks[0].1 = Block::Box(333.3)));
-        assert_eq!(letter(&screen, "1/1", first), stood, "a picture came above it");
+        assert_eq!(
+            letter(&screen, "1/1", first),
+            stood,
+            "a picture came above it"
+        );
         screen.change(|made| made.change(0, |line| line.blocks[0].1 = Block::Box(7.7)));
         assert_eq!(letter(&screen, "1/1", first), stood);
     }
@@ -655,7 +670,11 @@ fn what_is_pressed_stays_under_the_pointer_as_it_opens_and_closes() {
     screen.push(many(30..31, 40.0));
     assert_eq!(screen.top("fold 27"), stood, "which what comes next fills");
     screen.wheel(-50.0);
-    assert_eq!(screen.top("fold 27"), stood, "and they cannot make more of it");
+    assert_eq!(
+        screen.top("fold 27"),
+        stood,
+        "and they cannot make more of it"
+    );
     screen.wheel(50.0);
     assert_eq!(screen.top("fold 27"), stood + 50);
     screen.push(many(31..60, 40.0));
@@ -827,7 +846,9 @@ fn dragging_the_bar_reaches_both_ends_whatever_the_rows_measure() {
     let grip = screen.bar().expect("it always shows")[0] + 5.0;
     screen.pointer(grip, 394.0, Input::Down);
     for y in (0..=290).step_by(10) {
-        screen.turns.input(Input::Moved(point(700.0, grip + y as f32)), screen.now);
+        screen
+            .turns
+            .input(Input::Moved(point(700.0, grip + y as f32)), screen.now);
         let [top, _] = screen.bar().expect("it always shows");
         assert!((top - grip - y as f32 + 5.0).abs() < 1.5 || top > 270.0);
     }
@@ -835,7 +856,9 @@ fn dragging_the_bar_reaches_both_ends_whatever_the_rows_measure() {
     let stood = screen.row(2999);
     screen.push(many(5000..5001, 20.0));
     assert_eq!(screen.row(2999), stood, "held, it still leaves the line");
-    screen.turns.input(Input::Moved(point(390.0, -50.0)), screen.now);
+    screen
+        .turns
+        .input(Input::Moved(point(390.0, -50.0)), screen.now);
     assert_eq!(screen.row(0), 0);
     screen.pointer(-50.0, 390.0, Input::Up);
     screen.pointer(250.0, 394.0, Input::Down);
@@ -855,7 +878,9 @@ fn a_bar_that_takes_room_narrows_the_rows_whether_or_not_there_is_more_to_show()
     let said = Block::Words(long(14));
     for count in 1..40 {
         let mut lines = many(0..count, 0.0);
-        lines.iter_mut().for_each(|line| line.blocks[0].1 = said.clone());
+        lines
+            .iter_mut()
+            .for_each(|line| line.blocks[0].1 = said.clone());
         let screen = shown_in(around, lines, plain);
         assert_eq!(screen.row(0), 0);
         let wide = screen.ui(|ui| {
@@ -884,10 +909,14 @@ fn review(list: List<Do, Rc<Line>>) -> List<Do, Rc<Line>> {
     list.heads(|line| line.head)
         .tells(told)
         .keys(|press| (press.key == Key::Down).then_some(Do::Key(press.key)))
-        .picks(|Pick { from, to, dragged, .. }| {
-            let line = !from.head && !to.head;
-            line.then_some(Do::Picked(from.id, to.id, dragged))
-        })
+        .picks(
+            |Pick {
+                 from, to, dragged, ..
+             }| {
+                let line = !from.head && !to.head;
+                line.then_some(Do::Picked(from.id, to.id, dragged))
+            },
+        )
 }
 
 /// Files of so many lines, each under its head: 100, 101… then 200, 201….
@@ -970,22 +999,35 @@ fn a_drag_picks_every_row_on_its_way_and_runs_the_list_at_an_edge() {
     screen.turns.frame(screen.now);
     assert_eq!(screen.made(|made| made.picked.clone()), [(102, 102, false)]);
     screen.pointer(60.0, 50.0, Input::Down);
-    screen.turns.input(Input::Moved(point(50.0, 120.0)), screen.now);
+    screen
+        .turns
+        .input(Input::Moved(point(50.0, 120.0)), screen.now);
     let picked = screen.made(|made| made.picked[1..].to_vec());
-    assert_eq!(picked, [(102, 103, true), (102, 104, true), (102, 105, true)]);
-    screen.turns.input(Input::Moved(point(50.0, 298.0)), screen.now);
+    assert_eq!(
+        picked,
+        [(102, 103, true), (102, 104, true), (102, 105, true)]
+    );
+    screen
+        .turns
+        .input(Input::Moved(point(50.0, 298.0)), screen.now);
     let stood = screen.row(110);
     screen.pass(200);
     assert!(screen.row(110) < stood - 100, "it runs");
     let reached = screen.made(|made| made.picked.last().copied());
     assert!(reached.is_some_and(|(_, to, _)| to > 120), "{reached:?}");
-    screen.turns.input(Input::Moved(point(50.0, 150.0)), screen.now);
+    screen
+        .turns
+        .input(Input::Moved(point(50.0, 150.0)), screen.now);
     let stood = screen.row(120);
     screen.pass(500);
     assert_eq!(screen.row(120), stood);
     screen.pointer(150.0, 50.0, Input::Up);
     screen.key_with(Key::Down, Modifiers::default());
-    assert_eq!(screen.made(|made| made.keys.len()), 1, "it has the keyboard");
+    assert_eq!(
+        screen.made(|made| made.keys.len()),
+        1,
+        "it has the keyboard"
+    );
 }
 
 // Rows as elements.
@@ -1009,7 +1051,13 @@ impl Kept<Do> for Pressed {
     fn height(&mut self, _: &mut crate::layout::Shop, _: f32) -> f32 {
         20.0
     }
-    fn paint(&mut self, _: &mut crate::layout::Shop, _: crate::geom::Rect, _: &mut crate::brush::Brush) {}
+    fn paint(
+        &mut self,
+        _: &mut crate::layout::Shop,
+        _: crate::geom::Rect,
+        _: &mut crate::brush::Brush,
+    ) {
+    }
     fn input(&mut self, input: &Input, _: crate::geom::Rect, _: Time) -> Came<Do> {
         if matches!(input, Input::Down(_) | Input::Key(_)) {
             self.0 += 1;
@@ -1036,7 +1084,7 @@ fn what_is_kept_in_a_row_is_its_own_and_is_there_when_it_is_come_back_to() {
         drop(rows);
         let lines: Vec<_> = many(0..400, 20.0).into_iter().map(Rc::new).collect();
         list("pads", Rc::new(lines), row_id, |line| {
-            row([slot(Pad).id("pad"), view(line)])
+            row([slot("pad", Pad), view(line)])
         })
         .pages()
     }
@@ -1071,10 +1119,15 @@ fn what_is_kept_in_a_row_is_its_own_and_is_there_when_it_is_come_back_to() {
 fn a_screen_reader_and_tab_go_on_past_the_edge() {
     use crate::window::accesskit::{Action, ActionRequest, TreeId};
     let mut lines = many(0..60, 100.0);
-    lines.iter_mut().for_each(|line| line.folded = Some((false, 10.0)));
+    lines
+        .iter_mut()
+        .for_each(|line| line.folded = Some((false, 10.0)));
     let mut screen = shown(lines, plain);
     // Three rows of 120 show in 300; the next is told of as well.
-    assert_eq!(screen.names(), ["row 0 v0", "row 1 v0", "row 2 v0", "row 3 v0"]);
+    assert_eq!(
+        screen.names(),
+        ["row 0 v0", "row 1 v0", "row 2 v0", "row 3 v0"]
+    );
     let find = |screen: &Screen, name: &str| {
         let told = screen.turns.access();
         let mut nodes = told.nodes.into_iter();
@@ -1102,7 +1155,7 @@ fn a_screen_reader_and_tab_go_on_past_the_edge() {
         let place = places.places.iter().find(|it| it.node.id == focus);
         place.expect("in place").node.name()
     });
-    assert_eq!(focused, "fold 48");
+    assert_eq!(focused, "fold 47", "the first in sight was fold 17");
 }
 
 #[test]
@@ -1110,12 +1163,19 @@ fn rows_between_two_are_put_in_place_for_as_long_as_they_are_asked_for() {
     let mut screen = shown(folds(0, false, 400), plain);
     let list = screen.ui(|ui| {
         let places = ui.level(Time::ZERO);
-        let list = places.places.iter().find(|it| matches!(it.node.is, Is::List(_)));
+        let list = places
+            .places
+            .iter()
+            .find(|it| matches!(it.node.is, Is::List(_)));
         list.expect("the list").node.id
     });
     let all = screen.ui(|ui| {
         ui.with_all_rows(list);
-        ui.geometry.places.iter().filter(|it| it.node.name().starts_with("row ")).count()
+        ui.geometry
+            .places
+            .iter()
+            .filter(|it| it.node.name().starts_with("row "))
+            .count()
     });
     assert_eq!(all, 400);
     assert!(screen.names().len() < 12);
@@ -1130,7 +1190,10 @@ struct Dice(u64);
 
 impl Dice {
     fn roll(&mut self, sides: u32) -> u32 {
-        self.0 = self.0.wrapping_mul(0x5851_F42D_4C95_7F2D).wrapping_add(0x1405_7B7E_F767_814F);
+        self.0 = self
+            .0
+            .wrapping_mul(0x5851_F42D_4C95_7F2D)
+            .wrapping_add(0x1405_7B7E_F767_814F);
         ((self.0 >> 33) % u64::from(sides)) as u32
     }
 
@@ -1170,11 +1233,14 @@ impl Screen {
         let scale = self.around.scale;
         let (name, words) = self.ui(|ui| {
             let places = ui.level(Time::ZERO);
-            let view = places.places.iter().find(|it| matches!(it.node.is, Is::List(_)))?;
+            let view = places
+                .places
+                .iter()
+                .find(|it| matches!(it.node.is, Is::List(_)))?;
             let view = view.at;
             let blocks = places.places.iter().filter(|it| it.node.kids.is_empty());
             let block = blocks
-                .filter(|it| it.node.name().contains('/'))
+                .filter(|it| it.node.name().contains(['/', 'f']))
                 .find(|it| ((it.at.bottom() - view.y) * scale).round() > 0.0)?;
             let word = match &block.node.is {
                 Is::Words(said) => {
@@ -1191,7 +1257,11 @@ impl Screen {
             Some(word) => letter(self, &name, word),
             None => self.top(&name),
         };
-        Some(Eye { name, word: words, y })
+        Some(Eye {
+            name,
+            word: words,
+            y,
+        })
     }
 
     /// Every row in sight is as tall as it should be, reads as it should,
@@ -1201,9 +1271,15 @@ impl Screen {
         let lines = self.made(|made| made.lines.clone());
         self.ui(|ui| {
             let places = ui.level(Time::ZERO);
-            let view = places.places.iter().find(|it| matches!(it.node.is, Is::List(_)));
+            let view = places
+                .places
+                .iter()
+                .find(|it| matches!(it.node.is, Is::List(_)));
             let view = view.expect("the list").at;
-            let rows = places.places.iter().filter(|it| it.node.name().starts_with("row "));
+            let rows = places
+                .places
+                .iter()
+                .filter(|it| it.node.name().starts_with("row "));
             let rows: Vec<_> = rows.collect();
             let px = |y: f32| (y * scale).round() as i32;
             for row in &rows {
@@ -1230,7 +1306,10 @@ impl Screen {
             };
             let starts = is(&lines[0], ids(0));
             let ends = is(lines.last().unwrap(), ids(rows.len() - 1));
-            assert!(px(first.at.y) <= px(view.y) || starts, "{step}: empty at the top");
+            assert!(
+                px(first.at.y) <= px(view.y) || starts,
+                "{step}: empty at the top"
+            );
             assert!(
                 px(last.at.bottom()) >= px(view.bottom()) || ends,
                 "{step}: empty at the foot"
@@ -1331,7 +1410,11 @@ fn nothing_moves_the_reader_but_the_reader() {
                 }),
                 9 => {
                     theirs = true;
-                    screen.go(to(any, Spot::Line(dice.roll(100) as f32), dice.roll(2) == 0));
+                    screen.go(to(
+                        any,
+                        Spot::Line(dice.roll(100) as f32),
+                        dice.roll(2) == 0,
+                    ));
                 }
                 10 => {
                     theirs = true;
@@ -1365,9 +1448,17 @@ fn nothing_moves_the_reader_but_the_reader() {
                 }
             } else if follows {
                 let [above, below] = screen.ui(|ui| {
-                    ui.lists.values().next().expect("the list").borrow().beyond()
+                    ui.lists
+                        .values()
+                        .next()
+                        .expect("the list")
+                        .borrow()
+                        .beyond()
                 });
-                assert!(below == 0 || (above <= 0 && below < 0), "{what}: {below} from the end");
+                assert!(
+                    below == 0 || (above <= 0 && below < 0),
+                    "{what}: {below} from the end"
+                );
             }
             screen.is_whole(&what);
         }

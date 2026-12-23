@@ -48,11 +48,7 @@ pub enum To {
     /// Its last row, and to follow it from then on where it follows.
     End,
     /// A row, once it is there. A glide shows the way where it is short.
-    Row {
-        row: RowId,
-        at: Spot,
-        glides: bool,
-    },
+    Row { row: RowId, at: Spot, glides: bool },
     /// Nowhere: this row stays where it is on screen, whatever is about to
     /// happen around it.
     Stay(RowId),
@@ -791,6 +787,12 @@ pub(crate) struct Roll<A> {
     extra: Vec<usize>,
 }
 
+impl<A> Roll<A> {
+    pub fn takes_keys(&self) -> bool {
+        self.list.takes_keys()
+    }
+}
+
 impl<A: 'static> Roll<A> {
     pub fn new(id: Id, list: Rc<dyn Listed<A>>) -> Self {
         let how = list.how();
@@ -832,10 +834,6 @@ impl<A: 'static> Roll<A> {
         }
     }
 
-    pub fn takes_keys(&self) -> bool {
-        self.list.takes_keys()
-    }
-
     pub fn takes_presses(&self) -> bool {
         self.list.picks() || self.list.takes_keys()
     }
@@ -865,7 +863,10 @@ impl<A: 'static> Roll<A> {
                 self.held = Some(Held::row(row, at, y));
             }
         }
-        let stood = self.held.as_ref().map(|held| (held.row, self.start_of(held.at)));
+        let stood = self
+            .held
+            .as_ref()
+            .map(|held| (held.row, self.start_of(held.at)));
         // What there was to say was of the rows as they were.
         self.now_at = None;
         let old = std::mem::replace(&mut self.list, list);
@@ -1230,8 +1231,7 @@ impl<A: 'static> Roll<A> {
             });
         }
         let pushed = self.pushed.take();
-        let keeps =
-            self.following && !self.latched && !self.is_moving(now) && self.glide.is_none();
+        let keeps = self.following && !self.latched && !self.is_moving(now) && self.glide.is_none();
         let mut anew = pushed.is_some() || self.glide.is_some();
         let held = self.held.clone();
         match (self.aim.take(), held) {
@@ -1523,7 +1523,11 @@ impl<A: 'static> Roll<A> {
     }
 
     pub fn nodes(&self) -> impl Iterator<Item = Rc<Node<A>>> + use<A> {
-        let nodes: Vec<_> = self.near.values().filter_map(|it| it.node.clone()).collect();
+        let nodes: Vec<_> = self
+            .near
+            .values()
+            .filter_map(|it| it.node.clone())
+            .collect();
         nodes.into_iter()
     }
 
@@ -1543,10 +1547,12 @@ impl<A: 'static> Roll<A> {
         let line = self.readable() + self.view.px(how.line);
         let height = self.view.height;
         let placed: Vec<_> = self.placed().filter(|(.., tall)| *tall > 0).collect();
-        let row = placed.iter().find(|(at, y, tall)| {
-            y + tall > line && *y < height && !self.list.is_notice(*at)
-        });
-        let mut seen = placed.iter().filter(|(_, y, tall)| y + tall > 0 && *y < height);
+        let row = placed
+            .iter()
+            .find(|(at, y, tall)| y + tall > line && *y < height && !self.list.is_notice(*at));
+        let mut seen = placed
+            .iter()
+            .filter(|(_, y, tall)| y + tall > 0 && *y < height);
         let first = seen.next().map(|it| it.0);
         let last = seen.next_back().map(|it| it.0).or(first);
         let seen = first.zip(last);
@@ -1554,7 +1560,11 @@ impl<A: 'static> Roll<A> {
         let fits = above + below <= 0;
         let near = first.is_none_or(|first| first < NEAR_START) || above < 2 * i64::from(height);
         let wants = near && (!self.following || fits);
-        let at_end = if how.follows { self.following } else { below <= 0 };
+        let at_end = if how.follows {
+            self.following
+        } else {
+            below <= 0
+        };
         let told = Told {
             at_end,
             row: row.map(|(at, ..)| (*at, self.list.id(*at))),
@@ -1698,7 +1708,11 @@ impl<A: 'static> Roll<A> {
         let began = *glide.began.get_or_insert(now);
         let gone = now.saturating_sub(began).as_secs_f32() / glide.over.as_secs_f32();
         let Glide {
-            at, to, reader, done, ..
+            at,
+            to,
+            reader,
+            done,
+            ..
         } = *glide;
         if gone >= 1.0 {
             self.glide = None;
@@ -2224,11 +2238,13 @@ impl<A: Clone + 'static> Ui<A> {
         let mut under = clip;
         for mut put in puts {
             put.y += pulled;
-            let place = roll.borrow().placing(&put.node, &mut self.shop, &put, inner);
+            let place = roll
+                .borrow()
+                .placing(&put.node, &mut self.shop, &put, inner);
             // All of a row the keyboard is in stays in place, since that may
             // be anywhere in it.
-            self.sight = (put.kind == PutAs::Row)
-                .then(|| [at.y - at.height, at.bottom() + at.height]);
+            self.sight =
+                (put.kind == PutAs::Row).then(|| [at.y - at.height, at.bottom() + at.height]);
             self.walk(&put.node, place, under, Some(me), places);
             if let (PutAs::Head, Some(ends)) = (put.kind, head) {
                 let ends = (base + ends + pulled) as f32 / scale;
@@ -2387,10 +2403,14 @@ impl<A: Clone + 'static> Ui<A> {
                 roll
             }
             None => {
-                let mut lists = self.geometry.places.iter().filter_map(|it| match &it.node.is {
-                    Is::List(roll) if roll.borrow().pages() => Some(roll.clone()),
-                    _ => None,
-                });
+                let mut lists = self
+                    .geometry
+                    .places
+                    .iter()
+                    .filter_map(|it| match &it.node.is {
+                        Is::List(roll) if roll.borrow().pages() => Some(roll.clone()),
+                        _ => None,
+                    });
                 lists.next()?
             }
         };
@@ -2398,9 +2418,7 @@ impl<A: Clone + 'static> Ui<A> {
         if typing && !pages {
             return None;
         }
-        let took = roll
-            .borrow_mut()
-            .scroll_key(press, self.still(), self.now);
+        let took = roll.borrow_mut().scroll_key(press, self.still(), self.now);
         took.then(|| {
             (self.stale, self.dirty) = (true, true);
             None

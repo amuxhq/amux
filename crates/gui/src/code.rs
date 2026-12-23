@@ -38,7 +38,7 @@ pub struct Code {
 }
 
 /// Lines that keep to one line each, and scroll sideways where they are too
-/// long.
+/// long. How far they are scrolled is kept by the key.
 pub fn code(text: impl Into<Arc<str>>, set: Type, ink: Shade) -> Code {
     Code {
         text: text.into(),

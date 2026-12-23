@@ -537,7 +537,9 @@ impl<A: Clone + 'static> Ui<A> {
     pub(crate) fn pick_all(&mut self) {
         if let Some((list, _)) = self.picked_list()
             && let Some(picked) = &self.picked
-            && self.list_around(picked.scope).is_some_and(|it| it.0 == picked.scope)
+            && self
+                .list_around(picked.scope)
+                .is_some_and(|it| it.0 == picked.scope)
         {
             // The whole of the list is what is selected in.
             self.with_all_rows(list);

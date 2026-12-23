@@ -1605,7 +1605,7 @@ fn numbered<A: Clone>(items: &[Item<A>], from: u32, does: &mut Vec<Does<A>>) -> 
     items.collect()
 }
 
-impl<A: 'static> Node<A> {
+impl<A> Node<A> {
     pub fn takes_keys(&self) -> bool {
         match &self.is {
             Is::Slot(kept) => kept.borrow().takes_keys(),
@@ -1616,7 +1616,7 @@ impl<A: 'static> Node<A> {
     }
 }
 
-impl<A: 'static> Geometry<A> {
+impl<A> Geometry<A> {
     fn new(places: Vec<Place<A>>) -> Self {
         let ids = places.iter().enumerate();
         let by_id = ids.map(|(at, place)| (place.node.id, at)).collect();

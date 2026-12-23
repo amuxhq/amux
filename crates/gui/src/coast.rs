@@ -92,6 +92,16 @@ impl Pull {
         far * (-stiff * gone).exp()
     }
 
+    /// Flung at its end, which it met some time before now: by so much less
+    /// than the way it would have gone past it.
+    pub fn flung(now: Time, past: f32, fast: f32) -> Self {
+        let since = Duration::try_from_secs_f32((past / fast).abs()).unwrap_or_default();
+        Self {
+            fingers: 0.0,
+            back: Some((now.saturating_sub(since), 0.0, fast)),
+        }
+    }
+
     /// Let go where it is, while it went so fast.
     pub fn let_go(&self, now: Time, fast: f32, bends: Bends, long: f32) -> Self {
         let from = match bends {

@@ -2221,7 +2221,9 @@ impl<A: 'static> Roll<A> {
             // away: its own move is still to come, and starts from there.
             None if self.is_held() => self.pull.fingers += past as f32,
             Some(Scrolling::Momentum) => {
-                self.pull.back = Some((now, 0.0, self.speed));
+                // The system's own coast is told frame by frame.
+                let past = if self.finger.is_some() { past } else { 0 };
+                self.pull = Pull::flung(now, past as f32, self.speed);
                 self.coast = None;
             }
             _ => {}

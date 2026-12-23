@@ -468,16 +468,23 @@ fn an_end_gives_way_under_a_finger_and_comes_back() {
     hand.passes(600);
     assert!(hand.at("top").y < -100.0, "{}", hand.at("top").y);
 
-    // Flung at its start it goes past it, and is back.
+    // Flung at its start it goes past it, slower and slower with no stumble
+    // where it meets it, and is back.
     hand.passes(4000);
     hand.flick(point(50.0, 50.0), point(50.0, 290.0), 64);
-    let mut most = 0.0_f32;
-    for _ in 0..200 {
-        hand.passes(16);
-        most = most.max(hand.at("top").y);
-    }
-    assert!((20.0..200.0).contains(&most), "{most}");
-    assert_eq!(hand.at("top").y, 0.0);
+    let mut was = hand.at("top").y;
+    let steps: Vec<f32> = (0..200)
+        .map(|_| {
+            hand.passes(16);
+            let is = hand.at("top").y;
+            is - std::mem::replace(&mut was, is)
+        })
+        .collect();
+    let out: Vec<_> = steps.iter().take_while(|step| **step > 0.0).collect();
+    let slows = out.windows(2).all(|two| *two[1] <= *two[0] + 1.0);
+    assert!(out.len() > 3 && slows, "{steps:?}");
+    assert!(steps.iter().any(|step| *step < 0.0));
+    assert_eq!(was, 0.0);
 }
 
 #[test]

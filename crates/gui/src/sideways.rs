@@ -53,18 +53,20 @@ impl Sideways {
     /// Goes on to the right, and says whether that moved it.
     pub fn go(&mut self, by: f32) -> bool {
         (self.pull, self.coast) = (Pull::default(), None);
-        self.goes(by) != 0.0
+        let was = self.gone;
+        self.goes(by);
+        self.gone != was
     }
 
-    /// The same, and how far that was.
+    /// The same, and how much of it was past an end.
     fn goes(&mut self, by: f32) -> f32 {
-        let gone = (self.gone + by).clamp(0.0, self.most);
-        let went = gone - self.gone;
-        self.gone = gone;
-        if went != 0.0 {
+        let to = self.gone + by;
+        let gone = to.clamp(0.0, self.most);
+        if gone != self.gone {
             self.moved = Some(self.now);
         }
-        went
+        self.gone = gone;
+        to - gone
     }
 
     // Under a finger. What it does moves the content to the right where it is
@@ -93,7 +95,7 @@ impl Sideways {
             }
             (self.pull.fingers, by) = (0.0, left);
         }
-        let past = by + self.goes(-by);
+        let past = -self.goes(-by);
         // Android stretches what is past its end, and only up and down here.
         if self.fingers == Fingers::Apple {
             self.pull.fingers += past;
@@ -118,10 +120,10 @@ impl Sideways {
         }
         if let Some(mut coast) = self.coast {
             let by = coast.goes_on(self.now);
-            let past = by + self.goes(-by);
+            let past = -self.goes(-by);
             self.coast = (past == 0.0 && !coast.is_over(self.now)).then_some(coast);
             if past != 0.0 {
-                self.pull.back = Some((self.now, 0.0, coast.speed(self.now)));
+                self.pull = Pull::flung(self.now, past, coast.speed(self.now));
             }
         }
         was

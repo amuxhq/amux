@@ -15,5 +15,9 @@ ui-parts = { workspace = true }
 ui-state = { workspace = true }
 wire = { workspace = true }
 
+[dev-dependencies]
+jiff = { workspace = true }
+phone-stories = { workspace = true }
+
 [lints]
 workspace = true

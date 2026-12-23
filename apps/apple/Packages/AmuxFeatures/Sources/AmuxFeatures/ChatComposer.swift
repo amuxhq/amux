@@ -1403,7 +1403,10 @@ final class CoreComposerTextView: UITextView, UITextViewDelegate {
             self, plain: plain,
             piece: { [unowned self] file in makePiece(file) },
             given: { [unowned self] in composer.field },
-            typed: { [unowned self] edit in write(.typed(edit)) })
+            typed: { [unowned self] edit in write(.typed(edit)) },
+            caretAway: .init(
+                known: { [unowned self] in composer.caretAway },
+                says: { [unowned self] away in phone.act(.composer(chat.id, .caretAway(away))) }))
         lastRev = composer.field?.rev
         if markedTextRange == nil { restyle() }
         resized()
@@ -1467,6 +1470,7 @@ final class CoreComposerTextView: UITextView, UITextViewDelegate {
     }
 
     func textViewDidChange(_ textView: UITextView) { changed() }
+    func textViewDidChangeSelection(_ textView: UITextView) { coreField?.selected() }
 
     private func changed() {
         if markedTextRange == nil { restyle() }

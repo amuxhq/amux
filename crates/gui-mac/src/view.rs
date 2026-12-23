@@ -58,6 +58,8 @@ pub struct Inner {
     /// A press with Control held is the second button until it is let go.
     second: Cell<bool>,
     modifiers: Cell<Modifiers>,
+    /// There is a folder among the files dragged over the window.
+    drags_folders: Cell<bool>,
     /// The items of the menu open now, or being opened.
     menu: RefCell<Vec<MenuItem>>,
     /// Whether the keystroke being handled turned out to be one that does
@@ -427,6 +429,9 @@ define_class!(
     unsafe impl NSDraggingDestination for View {
         #[unsafe(method(draggingEntered:))]
         fn dragging_entered(&self, drag: &ProtocolObject<dyn NSDraggingInfo>) -> NSDragOperation {
+            let files = clipboard::files(&drag.draggingPasteboard());
+            let folders = files.iter().any(|it| it.is_dir());
+            self.ivars().drags_folders.set(folders);
             self.dragged(drag)
         }
 
@@ -612,6 +617,7 @@ impl View {
             due: Cell::new(None),
             second: Cell::new(false),
             modifiers: Cell::default(),
+            drags_folders: Cell::default(),
             menu: RefCell::default(),
             commanded: Cell::new(false),
             composing: Cell::new(false),
@@ -1084,7 +1090,8 @@ impl View {
 
     fn dragged(&self, drag: &ProtocolObject<dyn NSDraggingInfo>) -> NSDragOperation {
         let at = self.pixels(self.convertPoint_fromView(drag.draggingLocation(), None));
-        self.tell(Input::Files(FilesDrag::Over(at)));
+        let folders = self.ivars().drags_folders.get();
+        self.tell(Input::Files(FilesDrag::Over { at, folders }));
         NSDragOperation::Copy
     }
 

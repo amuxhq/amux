@@ -1,6 +1,7 @@
 //! The app's life: starting, its messages, when frames are due, and quitting.
 
 use std::cell::{Cell, OnceCell, RefCell};
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
@@ -37,6 +38,7 @@ const REOPEN: u32 = WM_APP + 2;
 const PAGES: u32 = WM_APP + 3;
 const LOST: u32 = WM_APP + 4;
 const SETTLE: u32 = WM_APP + 5;
+const LEAVE: u32 = WM_APP + 6;
 const NEXT_FRAME: usize = 1;
 const WAKE_LATER: usize = 2;
 
@@ -54,6 +56,8 @@ thread_local! {
 /// What the app's thread keeps.
 pub struct Here {
     app: Rc<dyn Life>,
+    /// Where pages keep what they remember.
+    keeps: PathBuf,
     pub stage: Rc<Stage>,
     pub text: TextServices,
     windows: RefCell<Vec<Rc<Inner>>>,
@@ -107,20 +111,39 @@ pub fn quit() {
     unsafe { PostQuitMessage(0) };
 }
 
-fn hub_class(app: &dyn Life) -> HSTRING {
-    HSTRING::from(format!("{} hub", app.name()))
+fn hub_class(name: &str) -> HSTRING {
+    HSTRING::from(format!("{name} hub"))
 }
 
-/// Runs an app until it quits, and the process with it.
-pub fn run(app: Rc<dyn Life>) -> ! {
+/// The window for messages of an app of this name that runs, and its process.
+fn running(name: &str) -> Option<(HWND, u32)> {
+    let mut process = 0;
+    // SAFETY: only looks.
+    let hub = unsafe {
+        let hub = FindWindowExW(Some(HWND_MESSAGE), None, &hub_class(name), None).ok()?;
+        GetWindowThreadProcessId(hub, Some(&mut process));
+        hub
+    };
+    Some((hub, process))
+}
+
+/// Has the app of this name quit, if it runs, as its person would. Says which
+/// process that is, which takes a moment to end.
+pub fn quit_running(name: &str) -> Option<u32> {
+    let (hub, process) = running(name)?;
+    // SAFETY: a message with nothing in it.
+    let _ = unsafe { PostMessageW(Some(hub), LEAVE, WPARAM(0), LPARAM(0)) };
+    Some(process)
+}
+
+/// Runs an app until it quits, and the process with it. What its pages remember
+/// is kept in the folder `keeps`.
+pub fn run(app: Rc<dyn Life>, keeps: &Path) -> ! {
     // SAFETY: looks for another of this app, and tells it.
     unsafe {
         let one = CreateMutexW(None, false, &HSTRING::from(format!("{} runs", app.name())));
         if one.is_ok() && GetLastError() == ERROR_ALREADY_EXISTS {
-            let class = hub_class(&*app);
-            if let Ok(hub) = FindWindowExW(Some(HWND_MESSAGE), None, &class, None) {
-                let mut process = 0;
-                GetWindowThreadProcessId(hub, Some(&mut process));
+            if let Some((hub, process)) = running(app.name()) {
                 // Only the app a person just started may bring a window to
                 // the front; that right goes to the one that runs.
                 let _ = AllowSetForegroundWindow(process);
@@ -129,7 +152,7 @@ pub fn run(app: Rc<dyn Life>) -> ! {
             std::process::exit(0);
         }
     }
-    prepare(app);
+    prepare(app, keeps);
     let mut message = MSG::default();
     // SAFETY: the loop every window's messages come through.
     unsafe {
@@ -162,12 +185,12 @@ pub(crate) fn end() -> ! {
 }
 
 /// Makes the process one that has windows, and starts the app.
-pub(crate) fn prepare(app: Rc<dyn Life>) {
+pub(crate) fn prepare(app: Rc<dyn Life>, keeps: &Path) {
     // WebView2 adds these to what the app itself says, and the last one wins,
     // so whoever sets them could send a page's requests past its proxy.
     // SAFETY: no other thread of ours runs yet.
     unsafe { std::env::remove_var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS") };
-    let class = hub_class(&*app);
+    let class = hub_class(app.name());
     // SAFETY: start-up calls, in the order the system wants them: scaling
     // before any window, COM before anything that uses it.
     unsafe {
@@ -208,6 +231,7 @@ pub(crate) fn prepare(app: Rc<dyn Life>) {
         refreshes: refreshes(),
         refreshing: Cell::new(false),
         app: app.clone(),
+        keeps: keeps.to_owned(),
     };
     HERE.with(|it| {
         it.set(Box::leak(Box::new(here)))
@@ -270,7 +294,7 @@ pub fn here_do<R>(with: impl FnOnce(&Here) -> R) -> R {
 
 /// Whether the app runs on this thread, for a window told something as the
 /// process ends.
-fn running() -> bool {
+fn is_app() -> bool {
     HERE.with(|here| here.get().is_some())
 }
 
@@ -283,6 +307,11 @@ pub fn now() -> Time {
 /// As the app is known, for what is kept under its name.
 pub fn name() -> String {
     here_do(|here| here.app.name().to_owned())
+}
+
+/// Where pages keep what they remember.
+pub fn keeps() -> PathBuf {
+    here_do(|here| here.keeps.clone())
 }
 
 pub fn add(window: Rc<Inner>) {
@@ -319,7 +348,7 @@ impl Here {
 /// asked, and what they now want. One window's news may change another, so
 /// all of them are looked at.
 pub fn settle() {
-    if !running() {
+    if !is_app() {
         return;
     }
     let windows = all_windows();
@@ -382,6 +411,7 @@ extern "system" fn hub(window: HWND, message: u32, w: WPARAM, l: LPARAM) -> LRES
             settle();
         }
         SETTLE => settle(),
+        LEAVE => quit(),
         REFRESH => {
             here_do(|here| here.refreshing.set(false));
             let now = now();

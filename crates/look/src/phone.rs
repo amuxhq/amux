@@ -5,7 +5,6 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use app_core::kit::ChatId;
 use app_phone::{PhoneCore, PhonePage};
 use app_test::TestApp;
 use app_world::World;
@@ -34,10 +33,10 @@ const QUIET: Shade = Shade::hex(0x8A8A93, 0x6E6E73);
 pub struct Handset<'a> {
     w: &'a mut World,
     app: &'a mut TestApp<PhoneCore>,
-    chat: ChatId,
     look: Rc<Look>,
     halves: bool,
     drawn: Drawn,
+    around: Around,
     /// The fields drawn so far, by the numbers of their places.
     fields: RefCell<HashMap<u64, Turns<Field>>>,
     /// How tall the page was told each is.
@@ -77,10 +76,6 @@ pub fn show<'a>(
     w: &'a mut World,
     app: &'a mut TestApp<PhoneCore>,
 ) -> Result<Shown<Handset<'a>>, String> {
-    let chat = match app.screen().frame.stack.last().map(|page| &page.page) {
-        Some(PhonePage::Chat(chat) | PhonePage::Message(chat)) => chat.clone(),
-        page => return Err(format!("this page is not drawn here yet: {page:?}")),
-    };
     let (system, fingers) = match args.android {
         true => (System::Android, Fingers::Android),
         false => (System::Iphone, Fingers::Apple),
@@ -114,14 +109,18 @@ pub fn show<'a>(
     let mut handset = Handset {
         w,
         app,
-        chat,
         look,
         halves: args.halves,
         drawn: Drawn::default(),
+        around,
         fields: RefCell::default(),
         told: RefCell::default(),
     };
     handset.draw_all();
+    if handset.page(&around).is_none() {
+        let page = handset.app.screen().frame.stack.last();
+        return Err(format!("this page is not drawn here yet: {page:?}"));
+    }
     let mut shown = Shown::new(Turns::new(handset, phone_ui::theme()), around);
     let [width, height] = case.size;
     gui::steps::Player::resize(&mut shown, args.size.unwrap_or(size(width, height)));
@@ -142,8 +141,30 @@ impl Handset<'_> {
         }
     }
 
+    fn page(&self, around: &Around) -> Option<(El<Do>, Vec<Written>)> {
+        let app = FromApp {
+            around,
+            look: &self.look,
+            now: &self.now(),
+            drawn: &self.drawn,
+        };
+        phone_ui::on_show(self.app.screen(), &app)
+    }
+
+    /// The page's fields, of which none says where it stands.
     fn fields(&self) -> Vec<Written> {
-        phone_ui::written(self.app.screen(), &self.chat, &self.now())
+        self.page(&self.around)
+            .map_or_else(Vec::new, |(_, fields)| fields)
+    }
+
+    /// What the system's bar would have for a title, or near enough.
+    fn title(&self) -> String {
+        let screen = self.app.screen();
+        let page = screen.frame.stack.last().map(|page| &page.page);
+        match page.and_then(PhonePage::chat) {
+            Some(chat) => screen.chats[chat].agent.name.clone(),
+            None => page.map_or(String::new(), |page| format!("{page:?}")),
+        }
     }
 }
 
@@ -164,13 +185,8 @@ impl App for Handset<'_> {
     }
 
     fn screen(&self, around: &Around) -> El<Do> {
-        let app = FromApp {
-            around,
-            look: &self.look,
-            now: &self.now(),
-            drawn: &self.drawn,
-        };
-        let page = phone_ui::chat(self.app.screen(), &self.chat, &app);
+        let page = self.page(around);
+        let page = maybe(page, |(page, _)| page);
         layers([page, self.bar(around), keyboard(around)])
     }
 
@@ -183,12 +199,7 @@ impl Handset<'_> {
     /// The system's bar over the page, roughly.
     fn bar(&self, around: &Around) -> El<Do> {
         let [top, ..] = around.clear();
-        let chat = &self.app.screen().chats[&self.chat];
-        let name = span(
-            chat.agent.name.clone(),
-            self.look.body.sized(17.0).weight(600),
-            INK,
-        );
+        let name = span(self.title(), self.look.body.sized(17.0).weight(600), INK);
         let name = words(name).lines(1);
         match self.look.system {
             System::Iphone => {
@@ -267,8 +278,10 @@ impl Shows for Handset<'_> {
         Rc::new(frame)
     }
 
-    fn writes(&mut self, words: &str) -> bool {
-        let Some(field) = self.fields().into_iter().next() else {
+    fn writes(&mut self, to: Option<u64>, words: &str) -> bool {
+        let mut fields = self.fields().into_iter();
+        let field = fields.find(|field| to.is_none_or(|to| field.number == to));
+        let Some(field) = field else {
             return false;
         };
         self.app.type_into(&field.field, words);

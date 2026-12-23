@@ -22,6 +22,7 @@ mod surfaces;
 mod typing;
 #[cfg(feature = "unseen")]
 pub mod unseen;
+pub mod video;
 mod view;
 mod window;
 

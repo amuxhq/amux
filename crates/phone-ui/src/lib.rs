@@ -3,8 +3,72 @@
 //! to the next and decide nothing; a press returns the very action the core
 //! offered ([`Do`]).
 //!
-//! The system's own bars, menus, sheets and pickers are not here, nor is the
-//! field one types in: a page leaves room for them.
+//! # How a page is written
+//!
+//! `chat.rs` is the one to read along with.
+//!
+//! **A page is a function** of the core's screen and [`FromApp`]: `chat(screen,
+//! id, app) -> El<Do>`. It takes its part of the screen (`screen.chats[id]`,
+//! `screen.pages.usage`), and is [`nothing`] where that is not there. Each part
+//! of a page is a function too, of [`Look`] and the piece of the value it draws
+//! and nothing more, so that whoever reads it sees all it can depend on. A new
+//! page has a file of its own, or a folder where it has several parts, and one
+//! arm in [`on_show`], which puts it in `just look` and in the check over every
+//! story (`stories.rs`).
+//!
+//! **The page fills the screen and keeps clear of the system.** Its rows go
+//! under the bars and the keyboard, and come out from under them by the
+//! `around.clear()` its list or scroll is padded with. Words start [`MARGIN`]
+//! in from the edge, and a card that floats [`FLOATS_IN`]. The bar at the top
+//! with its title, back and menu, the tabs, sheets and pickers are the
+//! system's: a page neither draws them nor says what is in them.
+//!
+//! **Colours, type and spacing** are in `look.rs`: colours are constants with
+//! a light and a dark side, sizes of type are in [`Look`], where they have
+//! grown with the person's text size. A height that holds words goes through
+//! `look.grown`; a gap or a margin does not. Past `look.stacks()` what stood
+//! side by side goes one under another. Add a colour only where none there
+//! will do.
+//!
+//! **Controls** are in `controls.rs`: `button` and `buttons`, `switch`,
+//! `segmented`, `round`, `icon_button`, `cross`, `panel`. Where the two
+//! systems differ the control does, and asks `look.system` itself; a page
+//! never asks which phone it is on. What a finger rests on has `.held(HELD)`.
+//! Nothing is there for a pointer: no hover, no help.
+//!
+//! **Pressing** takes the core's own offer: `offer(&view.send)`, which is
+//! ready, off with its reason, or hidden, and a control draws all three. What
+//! only the app can do is in [`Do`]. A page never works out whether something
+//! is allowed; if it has to, the core is missing an offer.
+//!
+//! **A field is the system's.** The page gives it a place with
+//! `hosted(number(&field))`, within a least and a most height, and lists it in
+//! `fields.rs` with what it says while empty. The app draws its own field
+//! there and gives the core what is typed.
+//!
+//! **What both kinds of app draw alike** is in `ui_parts`: prose, code, patches,
+//! pictures, icons, a provider's mark, and how a device, a time or a count is
+//! said. If a page needs something `desk-ui` has, move it there with its size
+//! and colour as arguments and have the desktop use it from there; the
+//! desktop's pictures must come out the same. Sentences only a phone says
+//! stand in the page. Words on a button are in title case, and all others are
+//! as in a sentence.
+//!
+//! **What takes a while** (reading a picture, colouring a file) is not done
+//! while describing: [`Drawn`] says what to make, and holds it once made.
+//!
+//! Two things of the toolkit's to know. Something of which many come and go
+//! needs an `.id`, and `by_hand` leaves out a kid that is [`nothing`], so one
+//! that may be missing goes in a `column` of its own where the others are told
+//! apart by their number.
+//!
+//! A page is done when it looks right in `just look STORY` as `--iphone` and
+//! `--android`, with `--dark`, `--text 2.4` and `--screen small --keyboard`.
+//! What a state needs and no story has is added to `phone-stories`.
+//!
+//! [`nothing`]: gui::el::nothing
+//! [`MARGIN`]: look::MARGIN
+//! [`FLOATS_IN`]: look::FLOATS_IN
 
 mod asks;
 mod chat;
@@ -14,15 +78,19 @@ mod does;
 mod drawn;
 mod feed;
 mod fields;
-mod look;
+pub mod look;
 mod step;
+#[cfg(test)]
+mod stories;
 
 use std::rc::Rc;
 
+use app_phone::{PhonePage, PhoneScreen};
 pub use chat::{chat, stands_for};
 pub use does::Do;
-pub use drawn::{Drawn, Made, Work};
+pub use drawn::{Drawn, Film, Made, Work};
 pub use fields::{Written, number, written};
+use gui::el::El;
 use gui::window::Around;
 pub use look::{Look, System, theme};
 pub use ui_parts::said::Now;
@@ -33,6 +101,18 @@ pub struct FromApp<'a> {
     pub look: &'a Rc<Look>,
     pub now: &'a Now,
     pub drawn: &'a Drawn,
+}
+
+/// The page the phone shows now, and its fields; nothing where that page is
+/// not drawn here.
+pub fn on_show(screen: &PhoneScreen, app: &FromApp) -> Option<(El<Do>, Vec<Written>)> {
+    let page = screen.frame.stack.last().map(|page| &page.page);
+    match page? {
+        PhonePage::Chat(id) | PhonePage::Message(id) => {
+            Some((chat(screen, id, app), written(screen, id, app.now)))
+        }
+        _ => None,
+    }
 }
 
 /// What the device the person holds is called.

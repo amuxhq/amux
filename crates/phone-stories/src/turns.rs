@@ -4,36 +4,22 @@ use app_core::composer::ComposerAct;
 use app_core::feed::FeedAct;
 use app_core::message::MessageAct;
 use app_core::{Act, RowKind};
-use serde_json::{Value, json};
+use serde_json::json;
 use ui_format::{AttachmentView, ProsePart};
-use wire::{ByteKey, claude_ask};
+use wire::{
+    ByteKey, ClaudeToolCall, ClaudeToolInput, ToolClass, ToolState, claude_ask, claude_tool_input,
+};
 
 use crate::pocket::{ChatPocket, Scene, Screens, said};
 
 pub const SCENES: &[Scene] = &[steps, markdown, attachments, asks];
 
 impl ChatPocket {
-    fn says(&self, fact: Value) {
-        self.studio.says(&self.agent, fact);
-    }
-
-    /// The agent starts a tool, and it runs until it is said to have
-    /// returned.
-    fn runs(&mut self, id: &str, name: &str, input: Value) {
-        self.says(json!({"type": "tool", "id": id, "name": name, "input": input}));
+    /// The agent called a tool, which came to this.
+    fn called(&mut self, id: &str, call: ClaudeToolCall) {
+        self.p.w.advance(1_200);
+        self.studio.agent_called(&self.agent, id, &call);
         self.p.w.settle();
-    }
-
-    /// The tool returns after `ms`, having printed `output`.
-    fn ran(&mut self, id: &str, output: &str, failed: bool, ms: i64) {
-        self.p.w.advance(ms);
-        self.says(json!({"type": "tool_result", "id": id, "output": output, "is_error": failed}));
-        self.p.w.settle();
-    }
-
-    fn step(&mut self, id: &str, name: &str, input: Value, output: &str) {
-        self.runs(id, name, input);
-        self.ran(id, output, false, 1_200);
     }
 
     fn feed(&mut self, act: FeedAct) {
@@ -53,37 +39,92 @@ impl ChatPocket {
     }
 }
 
-/// A turn that did a bit of everything, and one under way.
+/// A call that went well, about `subject`.
+fn call(name: &str, class: ToolClass, subject: &str) -> ClaudeToolCall {
+    ClaudeToolCall {
+        name: name.to_owned(),
+        class: class as i32,
+        state: ToolState::Succeeded as i32,
+        input: Some(ClaudeToolInput {
+            subject: subject.to_owned(),
+            of: None,
+        }),
+        ..Default::default()
+    }
+}
+
+fn shell(command: &str, description: &str) -> ClaudeToolCall {
+    let mut call = call("Bash", ToolClass::Consequential, command);
+    let description = description.to_owned();
+    let shell = claude_tool_input::Of::Shell(wire::ShellInput { description });
+    call.input.as_mut().expect("it has one").of = Some(shell);
+    call
+}
+
+/// A turn that did a bit of everything, its steps folded and then opened.
 fn steps(screens: &Screens) {
+    let writer = "crates/journal/src/writer.rs";
     let mut chat = ChatPocket::open("journal-tests");
     chat.say("Make the journal’s tests pass.");
     chat.agent_does(&[said("I’ll look at what the writer does first.")]);
-    let read = json!({"file_path": "crates/journal/src/writer.rs"});
-    chat.step("t1", "Read", read, "");
-    let search = json!({"pattern": "ROTATE_AT"});
-    let found = "crates/journal/src/writer.rs:18:const ROTATE_AT: u64 = 64 << 20;";
-    chat.step("t2", "Grep", search, found);
-    let tests =
-        json!({"command": "cargo test -p journal", "description": "Run the journal’s tests"});
-    chat.runs("t3", "Bash", tests);
+    chat.called("t1", call("Read", ToolClass::Read, writer));
+    chat.called("t2", call("Grep", ToolClass::Search, "ROTATE_AT"));
+    let page = call("WebFetch", ToolClass::Fetch, "https://docs.rs/tokio");
+    chat.called("t3", page);
     let lines = (1..=48).map(|n| format!("test writer::case_{n:02} ... ok\n"));
     let failed = "test writer::rotates ... FAILED\n\ntest result: FAILED. 48 passed; 1 failed\n";
-    let output: String = lines.chain([failed.to_owned()]).collect();
-    chat.ran("t3", &output, true, 51_000);
+    let tests = ClaudeToolCall {
+        state: ToolState::Failed as i32,
+        outcome_text: lines.chain([failed.to_owned()]).collect(),
+        ..shell("cargo test -p journal", "Run the journal’s tests")
+    };
+    chat.called("t4", tests);
     chat.agent_does(&[said("The writer rotates one byte too late.")]);
-    let edit = json!({
-        "file_path": "crates/journal/src/writer.rs",
-        "old_string": "        if self.len > ROTATE_AT {\n            self.rotate()?;\n        }",
-        "new_string": "        if self.len >= ROTATE_AT {\n            self.sync()?;\n            self.rotate()?;\n        }",
+    let old = "        if self.len > ROTATE_AT {";
+    let new = "        if self.len >= ROTATE_AT {\n            self.sync()?;";
+    let edit = claude_tool_input::Of::Edit(wire::EditInput {
+        replacements: vec![wire::Replacement {
+            old: old.to_owned(),
+            new: new.to_owned(),
+        }],
+        ..Default::default()
     });
-    chat.step("t4", "Edit", edit, "The file has been updated.");
-    let page = json!({"url": "https://docs.rs/tokio", "prompt": "How is a file synced?"});
-    chat.step("t5", "WebFetch", page, "File::sync_all waits for the disk.");
+    let hunk = [
+        "     fn wrote(&mut self) -> Result<()> {",
+        "-        if self.len > ROTATE_AT {",
+        "+        if self.len >= ROTATE_AT {",
+        "+            self.sync()?;",
+        "             self.rotate()?;",
+        "         }",
+    ];
+    let mut wrote = ClaudeToolCall {
+        line: Some(61),
+        patch: vec![wire::PatchHunk {
+            old_start: 60,
+            new_start: 60,
+            lines: hunk.map(str::to_owned).to_vec(),
+        }],
+        ..call("Edit", ToolClass::Consequential, writer)
+    };
+    wrote.input.as_mut().expect("it has one").of = Some(edit);
+    chat.called("t5", wrote);
+    let push = ClaudeToolCall {
+        state: ToolState::Denied as i32,
+        decision: Some(wire::ToolDecision {
+            outcome: wire::DecisionOutcome::Denied as i32,
+            note: "Not before the tests pass.".to_owned(),
+            granted: None,
+        }),
+        ..shell("git push", "Push the branch")
+    };
+    chat.called("t6", push);
     chat.write(screens, "chat.turns-live-run");
-    chat.feed(FeedAct::Run("t3".to_owned()));
-    chat.feed(FeedAct::Detail("t3".to_owned()));
-    chat.feed(FeedAct::Detail("t4".to_owned()));
+    for member in ["t4", "t6"] {
+        chat.feed(FeedAct::Run(member.to_owned()));
+    }
     chat.write(screens, "chat.turns-run-opened");
+    chat.feed(FeedAct::Detail("t4".to_owned()));
+    chat.write(screens, "chat.turns-step-opened");
 }
 
 fn markdown(screens: &Screens) {

@@ -7,6 +7,7 @@ use std::os::windows::process::CommandExt as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::rc::Rc;
+use std::sync::LazyLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 
@@ -14,11 +15,11 @@ use desk_ui::{Editor, ICON_FILE};
 use gui::window::Life;
 #[cfg(feature = "unseen")]
 pub use gui_windows::unseen::{self, wear};
-pub use gui_windows::{Window, now, page, quit, wake, wake_in};
+pub use gui_windows::{Window, now, page, quit, video, wake, wake_in};
 use windows::Data::Xml::Dom::XmlDocument;
 use windows::Foundation::TypedEventHandler;
 use windows::UI::Notifications::{ToastNotification, ToastNotificationManager, ToastNotifier};
-use windows::Win32::Foundation::{CloseHandle, HMODULE, HWND};
+use windows::Win32::Foundation::{CloseHandle, HMODULE, HWND, WAIT_OBJECT_0};
 use windows::Win32::Globalization::{GetLocaleInfoEx, LOCALE_SSHORTTIME};
 use windows::Win32::Storage::FileSystem::{
     GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW,
@@ -31,7 +32,6 @@ use windows::Win32::System::LibraryLoader::{
     GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
     GetModuleFileNameW, GetModuleHandleExW,
 };
-use windows::Win32::System::Registry::{HKEY_CURRENT_USER, REG_SZ, RegSetKeyValueW};
 use windows::Win32::System::Threading::{
     CREATE_NO_WINDOW, OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject,
 };
@@ -45,11 +45,22 @@ use windows::Win32::UI::Shell::{
 use windows::Win32::UI::WindowsAndMessaging::{AllowSetForegroundWindow, SW_SHOWNORMAL};
 use windows::core::{HSTRING, PCWSTR, Result, w};
 
-use crate::NAME;
 use crate::reach::Pick;
 
-/// What the system keeps this app's own things under.
-const ID: &str = "sh.amux.desk.dev";
+#[path = "installed.rs"]
+mod installed;
+pub use installed::{begin, newer_in_place};
+
+/// As people know it, and what the system keeps its windows' places under.
+pub const NAME: &str = "Amux";
+
+/// What the system knows this app by, and the folder of what it keeps.
+const ID: &str = "sh.amux.desk";
+
+/// As people know it.
+pub fn name() -> &'static str {
+    NAME
+}
 
 /// Closing its window quits the app, as Windows' do.
 pub const STAYS: bool = false;
@@ -70,18 +81,22 @@ pub fn run(app: Rc<dyn Life>) -> ! {
             wait_for(before);
         }
     }
-    gui_windows::run(app)
+    installed::settle();
+    gui_windows::run(app, &app_folder())
 }
 
-/// Only one runs at a time: started while the last still ran, this one would
-/// bring that one back and end.
-fn wait_for(process: u32) {
+/// Waits until a process has ended, and says whether it did. Only one app runs
+/// at a time: started while the last still ran, this one would bring that one
+/// back and end.
+fn wait_for(process: u32) -> bool {
     // SAFETY: the handle is ours, and closed once.
     unsafe {
-        if let Ok(process) = OpenProcess(PROCESS_SYNCHRONIZE, false, process) {
-            WaitForSingleObject(process, 10_000);
-            let _ = CloseHandle(process);
-        }
+        let Ok(process) = OpenProcess(PROCESS_SYNCHRONIZE, false, process) else {
+            return true;
+        };
+        let ended = WaitForSingleObject(process, 10_000) == WAIT_OBJECT_0;
+        let _ = CloseHandle(process);
+        ended
     }
 }
 
@@ -108,12 +123,25 @@ pub fn opened_for_ask() -> bool {
 
 /// The version this program's file says it is, which is what a release sets.
 /// Nothing that would look older or newer than another where it says none.
+///
+/// It is read once, as the program begins: later a newer one may be in the
+/// place of its file.
 pub fn version() -> String {
-    file_version().unwrap_or_else(|| "0.0.0".to_owned())
+    static OURS: LazyLock<String> = LazyLock::new(|| {
+        let version = std::env::current_exe()
+            .ok()
+            .and_then(|it| file_version(&it));
+        version.unwrap_or_else(|| "0.0.0".to_owned())
+    });
+    OURS.clone()
 }
 
-fn file_version() -> Option<String> {
-    let file = HSTRING::from(std::env::current_exe().ok()?.as_path());
+/// The version a program's file says it is.
+fn file_version(program: &Path) -> Option<String> {
+    // By its whole name, `\\?\` and all. Asked of the plain path of a program
+    // that is running, Windows answers from what it has loaded, though another
+    // file may have taken its place.
+    let file = HSTRING::from(std::fs::canonicalize(program).ok()?.as_path());
     // SAFETY: the block is as large as the system says it must be, and the
     // words found in it are read before it goes.
     unsafe {
@@ -344,9 +372,21 @@ fn path_of(item: &IShellItem) -> Result<PathBuf> {
     }
 }
 
-/// Quits, and starts this app again once it has gone, on the same amux. If
-/// this one is in front, so is that one, but for `quietly`.
-pub fn restart(quietly: bool) {
+/// Whether this copy of the app is one a newer can take the place of: the
+/// installed one, and not one the person started where it was downloaded.
+pub fn replaceable() -> bool {
+    installed::is_here()
+}
+
+/// Puts a newer app where this one is.
+pub fn put_in_place(newer: &Path) -> std::result::Result<(), String> {
+    installed::put_in_place(newer).map_err(|error| error.to_string())
+}
+
+/// Starts what is in the place of this app, which waits until this one has
+/// gone, on the same amux. If this one is in front, so is that one, but for
+/// `quietly`.
+pub fn open_again(quietly: bool) {
     let again = std::env::current_exe().and_then(|app| {
         Command::new(app)
             .env(AFTER, std::process::id().to_string())
@@ -358,7 +398,6 @@ pub fn restart(quietly: bool) {
         Ok(_) => {}
         Err(error) => eprintln!("could not start again: {error}"),
     }
-    quit();
 }
 
 /// The system keeps what it writes down of a crash to itself, so this app
@@ -453,6 +492,11 @@ fn place_in_library(at: *mut std::ffi::c_void) -> Option<(String, u64)> {
 /// Windows lets every app notify until the person says otherwise.
 pub fn ask_to_notify() {}
 
+/// Where the system reads whose a notice is.
+fn notices_key() -> String {
+    format!(r"Software\Classes\AppUserModelId\{ID}")
+}
+
 /// Notices put up outside the app.
 pub struct Notices {
     notifier: Result<ToastNotifier>,
@@ -475,17 +519,11 @@ impl Notices {
     /// The system shows notices only for an app it has a name for, and reads
     /// their icon from a file.
     fn notifier() -> Result<ToastNotifier> {
-        let key = HSTRING::from(format!(r"Software\Classes\AppUserModelId\{ID}"));
-        let say = |what: PCWSTR, words: HSTRING| {
-            let bytes = (words.len() as u32 + 1) * 2;
-            let words = Some(words.as_ptr().cast());
-            // SAFETY: the size is that of the words with the nought after them.
-            unsafe { RegSetKeyValueW(HKEY_CURRENT_USER, &key, what, REG_SZ.0, words, bytes) }.ok()
-        };
-        say(w!("DisplayName"), HSTRING::from(NAME))?;
+        let key = notices_key();
+        installed::set(&key, w!("DisplayName"), NAME.as_ref())?;
         let icon = app_folder().join("icon.png");
         if crate::kept::keep(&icon, Some(ICON_FILE)).is_ok() {
-            say(w!("IconUri"), HSTRING::from(icon.as_path()))?;
+            installed::set(&key, w!("IconUri"), icon.as_os_str())?;
         }
         ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(ID))
     }

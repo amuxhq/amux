@@ -29,10 +29,14 @@ use std::process::Command;
 use crate::credentials;
 use crate::release::{buck2_json, find_output, pack_symbols, repository_root, run};
 
-/// The app as Buck2 builds it to ship: Release, with the shipping bridge,
+/// The app as Buck2 builds it to ship: Release, with the keys it is to trust,
 /// signed only ad hoc, since a Developer ID signature names this Mac's
 /// certificate, which no build can declare as an input.
-const APP_TARGET: &str = "//apps/apple:AmuxMac";
+const APP_TARGET: &str = "//apps/apple:AmuxDesk";
+/// A program written in Rust has to be linked here (`--prefer-local`), with
+/// everything it links still from the cache: rustc leaves its symbols beside
+/// it, and not as an output of the build. Swift's are one.
+const HOW: &[&str] = &["--prefer-local"];
 const PLATFORM: &str = "//build/platforms:macos-shipping-release";
 /// The program the manifest names the app's zip by, beside the Mac's amux.
 pub const PROGRAM: &str = "amux-mac";
@@ -69,12 +73,15 @@ pub fn pack(
     notarize: bool,
 ) -> Result<String, Box<dyn std::error::Error>> {
     let connect = if notarize { Some(connect_key()?) } else { None };
-    let (built, symbols) = build(root)?;
+    let Built {
+        app: built,
+        symbols,
+    } = build(root)?;
     let unstamped = tree_digest(&built)?;
     pack_symbols(
         root,
         &built.join("Contents/MacOS/Amux"),
-        &symbols.join("Amux.dSYM"),
+        &symbols,
         &out.join(symbols_name(version)),
     )?;
 
@@ -156,18 +163,41 @@ pub fn notarized(dmg: &Path) -> bool {
     .is_ok()
 }
 
-/// The Release build of the app, with the shipping bridge embedding the
-/// committed release keys (build/release.bzl), signed only ad hoc, and the
-/// directory of its symbols.
-fn build(root: &Path) -> Result<(PathBuf, PathBuf), Box<dyn std::error::Error>> {
-    let symbols = format!("{APP_TARGET}[dsyms]");
-    let outputs = buck2_json(root, PLATFORM, &[APP_TARGET, &symbols], &[])?;
-    let app = find_output(&outputs, ":AmuxMac")?;
+struct Built {
+    app: PathBuf,
+    /// Its program's `.dSYM`.
+    symbols: PathBuf,
+}
+
+/// The Release build of the app, with the committed release keys in it
+/// (build/release.bzl), signed only ad hoc.
+fn build(root: &Path) -> Result<Built, Box<dyn std::error::Error>> {
+    let (program, dsyms) = (
+        format!("{APP_TARGET}[program]"),
+        format!("{APP_TARGET}[dsyms]"),
+    );
+    let targets = [APP_TARGET, &program, &dsyms];
+    let outputs = buck2_json(root, PLATFORM, &targets, HOW)?;
+    let app = find_output(&outputs, APP_TARGET)?;
     if !app.join("Contents/Info.plist").is_file() {
         return Err(format!("Buck2 named {}, which is not an app", app.display()).into());
     }
-    let symbols = find_output(&outputs, ":AmuxMac[dsyms]")?;
-    Ok((app.to_owned(), symbols.to_owned()))
+    let mut symbols = find_output(&outputs, &dsyms)?.join("Amux.dSYM");
+    if !symbols.is_dir() {
+        let program = find_output(&outputs, &program)?;
+        symbols = PathBuf::from(format!("{}.dSYM", program.display()));
+    }
+    if !symbols.is_dir() {
+        return Err(format!(
+            "there is no {}: the program was not linked here",
+            symbols.display()
+        )
+        .into());
+    }
+    Ok(Built {
+        app: app.to_owned(),
+        symbols,
+    })
 }
 
 fn copy_bundle(root: &Path, from: &Path, to: &Path) -> Result<(), Box<dyn std::error::Error>> {

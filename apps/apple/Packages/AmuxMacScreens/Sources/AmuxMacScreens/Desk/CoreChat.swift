@@ -284,7 +284,7 @@ extension ChatWords {
 
     private static func exited(_ exit: AgentExit) -> String? {
         switch exit {
-        case .failed(let detail): detail.isEmpty ? "The agent ended." : "The agent ended: \(detail)"
+        case .failed(let detail): detail.map { "The agent ended: \($0)" } ?? "The agent ended."
         case .settled: nil
         case .finished: "The agent finished."
         case .stopped: "The agent stopped."

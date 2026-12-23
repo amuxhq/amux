@@ -119,7 +119,7 @@ impl Page {
         for work in work {
             let number = self.number;
             system::elsewhere(move || {
-                let made = work.run();
+                let made = work.run(|_, _, _| None);
                 system::on_main(move || take(number, made));
             });
         }

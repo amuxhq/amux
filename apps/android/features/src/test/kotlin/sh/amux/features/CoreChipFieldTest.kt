@@ -107,6 +107,35 @@ class CoreChipFieldTest {
     }
 
     @Test
+    fun theCaretLeavingTheEndIsSaidOnceAndSoIsItsReturn() {
+        val away = mutableListOf<Boolean>()
+        val given = GivenView(rev = 1uL, words = Words(text = "/comp", files = emptyList()))
+        lateinit var field: CoreChipField
+        compose.setContent {
+            field = rememberCoreChipField(
+                given = { given },
+                chips = { emptyList() },
+                typed = {},
+                pasted = { _, _ -> },
+                caretAway = CoreChipField.CaretAway(known = { false }, says = { away += it }),
+            )
+        }
+        compose.waitForIdle()
+        fun place(at: Int) {
+            compose.runOnIdle { field.state.edit { selection = TextRange(at) } }
+            compose.waitForIdle()
+        }
+        compose.runOnIdle { field.state.edit { append("a") } }
+        compose.waitForIdle()
+        assertEquals("typing keeps it at the end", emptyList<Boolean>(), away)
+        place(0)
+        place(2)
+        assertEquals(listOf(true), away)
+        place(6)
+        assertEquals(listOf(true, false), away)
+    }
+
+    @Test
     fun whatIsWrittenIsHandedOverBeforeAPressOfTheSameFrame() {
         val typed = mutableListOf<Edit>()
         val given = GivenView(rev = 1uL, words = Words(text = "", files = emptyList()))

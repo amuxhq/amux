@@ -625,14 +625,15 @@ private fun ChatFeed(
                 }
             }
         }
-        // Anything else the agent is doing, or why it failed, stands at the end.
+        // Anything else the agent is doing, or why it failed, stands at the end:
+        // unless its last turn closes with that already.
         val failed = when (val problem = feed.problem) {
             is ChatProblem.Exited -> problem.v1
             is ChatProblem.ExitedAway -> problem.exit
             else -> null
         } as? AgentExit.Failed
         val activity = feed.activity?.takeIf { feed.live == null }
-        val ended = failed?.takeIf { feed.activity == null }?.let(ChatWords::exited)
+        val ended = failed?.takeIf { it.detail != null && feed.activity == null }?.let(ChatWords::exited)
         if (activity != null || ended != null) {
             item(key = "chat-feed-end", contentType = "feed-end") { FeedEndLine(activity, ended) }
         }

@@ -148,7 +148,8 @@ its folder and device, and `[Diff +42 −7]`: the lines it has changed.
   `/compact` or `/review`, with what each does. Keep typing to narrow the
   list, move with ↑ and ↓, and press Enter to run one or Tab to fill it in
   and add to it. A command that needs something after its name, such as
-  `/rename <name>`, is filled in for you to finish. Esc hides the list. In
+  `/rename <name>`, is filled in for you to finish. Esc hides the list, and
+  so does moving the cursor back into what you wrote: Enter then sends it. In
   a Codex chat, **$** lists its skills the same way.
 - **Shift+Enter** or **Ctrl+J** starts a new line.
 - **Drag** over text to select it. It's copied when you let go, and the keys

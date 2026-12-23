@@ -59,8 +59,12 @@ pub trait Reach {
     /// What time the screens take it to be.
     fn moment(&self) -> Zoned;
 
+    /// Whether a newer app can take this one's place, so that it is worth
+    /// looking for one.
+    fn replaceable(&self) -> bool;
     fn quit(&self);
-    fn restart(&self, quietly: bool);
+    /// Opens the app again once this one, which is quitting, has gone.
+    fn open_again(&self, quietly: bool);
 }
 
 pub struct Real;
@@ -141,11 +145,15 @@ impl Reach for Real {
         Zoned::now()
     }
 
+    fn replaceable(&self) -> bool {
+        system::replaceable()
+    }
+
     fn quit(&self) {
         system::quit();
     }
 
-    fn restart(&self, quietly: bool) {
-        system::restart(quietly);
+    fn open_again(&self, quietly: bool) {
+        system::open_again(quietly);
     }
 }

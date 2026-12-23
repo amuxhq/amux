@@ -57,6 +57,7 @@ pub use devices::Nearby;
 pub use does::{Do, Folders, Message, keys_news};
 pub use launch::{ICON_FILE, Launch, launch};
 pub use menus::menus;
+pub use pictures::Still;
 pub use screen::{FromApp, least, news, screen, stands_for};
 pub use title::{Editor, OpensIn};
 pub use tools::{PageNow, Pages};

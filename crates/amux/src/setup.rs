@@ -175,8 +175,16 @@ pub async fn uninstall(
     // leave the data behind.
     if delete_data {
         if config.root.exists() {
-            std::fs::remove_dir_all(&config.root)
+            // Windows keeps the folder while the daemon, which no longer
+            // answers but works in it, has not ended.
+            let removed = os::fs::remove_patiently(&config.root, ENDING_PATIENCE)
                 .with_context(|| format!("deleting {}", config.root.display()))?;
+            if removed == os::fs::Removed::Later {
+                bail!(
+                    "another program is using {}; close it and uninstall again",
+                    config.root.display()
+                );
+            }
             println!("Deleted {}.", config.root.display());
         }
         let config_file = config_path
@@ -245,6 +253,7 @@ fn remove_installed(bin: &Path) -> Result<Vec<PathBuf>> {
         files.launcher_staged.clone(),
         Files::part(&files.staged),
         Files::part(&files.launcher_staged),
+        bin.join(installer::LOCK),
     ];
     paths.extend(asides.iter().cloned());
 

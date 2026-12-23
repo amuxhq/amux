@@ -30,6 +30,19 @@ impl Machine {
         );
     }
 
+    /// The agent called a tool, and this is all there is to say of it.
+    pub fn agent_called(&self, agent: &AgentKey, key: &str, call: &wire::ClaudeToolCall) {
+        self.says(
+            agent,
+            json!({ "type": "tool", "id": key, "name": call.name }),
+        );
+        let body = hex(call);
+        self.says(
+            agent,
+            json!({ "type": "tool_result", "id": key, "body": body }),
+        );
+    }
+
     /// The agent no longer asks it, whatever anybody answered.
     pub fn agent_stops_asking(&self, agent: &AgentKey, key: &str) {
         self.says(agent, json!({ "type": "ask_closed", "id": key }));

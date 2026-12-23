@@ -121,6 +121,10 @@ impl Editor {
         self.text[..self.cursor].encode_utf16().count() as u32
     }
 
+    pub fn at_end(&self) -> bool {
+        self.cursor == self.text.len()
+    }
+
     /// Whether the caret is on the last line: Down there leaves the field.
     pub fn on_last_line(&self) -> bool {
         self.line_end(self.cursor) == self.text.len()

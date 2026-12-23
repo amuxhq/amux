@@ -265,6 +265,10 @@ private fun Writing(
         chips = { chat.composer.value.chips },
         typed = { write(MessageAct.Typed(it)) },
         pasted = { text, at -> write(MessageAct.AttachText(text, at)) },
+        caretAway = CoreChipField.CaretAway(
+            known = { chat.composer.value.caretAway },
+            says = { act(Act.Composer(id, ComposerAct.CaretAway(it))) },
+        ),
     )
     val caret = { field.state.selection.max.toUInt() }
     // Whatever is pressed is done with all that was written.

@@ -808,8 +808,10 @@ CRATES = {
                 "//third-party/rust:libc",
                 "//third-party/rust:objc2",
                 "//third-party/rust:objc2-app-kit",
+                "//third-party/rust:objc2-av-foundation",
                 "//third-party/rust:objc2-core-foundation",
                 "//third-party/rust:objc2-core-graphics",
+                "//third-party/rust:objc2-core-media",
                 "//third-party/rust:objc2-foundation",
                 "//third-party/rust:objc2-metal",
                 "//third-party/rust:objc2-quartz-core",
@@ -1282,7 +1284,10 @@ CRATES = {
         ],
         "when": {},
         "optional": {},
-        "dev": []
+        "dev": [
+            "//crates/phone-stories:phone-stories",
+            "//third-party/rust:jiff"
+        ]
     },
     "preview": {
         "version": "0.1.0",

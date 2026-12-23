@@ -36,6 +36,7 @@ impl Composer {
         let harmless = matches!(
             act,
             ComposerAct::Write(MessageAct::Typed { .. })
+                | ComposerAct::CaretAway(_)
                 | ComposerAct::Discard(_)
                 | ComposerAct::PutAwayNotice
         );
@@ -86,6 +87,7 @@ impl Composer {
                     self.asked.extend(id);
                 }
             }
+            ComposerAct::CaretAway(away) => self.caret_away = away,
             ComposerAct::Light(command) => self.lit = Some(command),
             ComposerAct::Recall => {
                 let last = cx.told().session(chat);

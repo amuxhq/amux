@@ -604,6 +604,30 @@ opt-level = 3
 [profile.dev.package.parley]
 opt-level = 3
 
+[profile.dev.package.parley_engine]
+opt-level = 3
+
+[profile.dev.package.fontique]
+opt-level = 3
+
+[profile.dev.package.icu_collections]
+opt-level = 3
+
+[profile.dev.package.icu_normalizer]
+opt-level = 3
+
+[profile.dev.package.icu_properties]
+opt-level = 3
+
+[profile.dev.package.icu_provider]
+opt-level = 3
+
+[profile.dev.package.icu_segmenter]
+opt-level = 3
+
+[profile.dev.package.zerovec]
+opt-level = 3
+
 [profile.dev.package.png]
 opt-level = 3
 

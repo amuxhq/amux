@@ -124,6 +124,11 @@ pub struct BlobRefView {
     pub name: String,
     pub mime: String,
     pub size: u64,
+    /// Zero, with the height, for what is not a picture.
+    #[uniffi(default = 0)]
+    pub width: u32,
+    #[uniffi(default = 0)]
+    pub height: u32,
 }
 
 uniffi::custom_type!(BlobRef, BlobRefView, {
@@ -132,12 +137,16 @@ uniffi::custom_type!(BlobRef, BlobRefView, {
         name: blob.name,
         mime: blob.mime,
         size: blob.size,
+        width: blob.width,
+        height: blob.height,
     },
     try_lift: |view| Ok(BlobRef {
         hash: view.hash.0,
         name: view.name,
         mime: view.mime,
         size: view.size,
+        width: view.width,
+        height: view.height,
     }),
 });
 

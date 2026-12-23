@@ -5,6 +5,7 @@
 use std::rc::Rc;
 use std::time::Duration;
 
+use gui::geom::Point;
 use gui::window::Content;
 use objc2::rc::Retained;
 use objc2::runtime::NSObjectProtocol;
@@ -130,6 +131,7 @@ impl Window {
         Some(Photograph {
             width,
             height,
+            scale: width as f64 / self.system().frame().size.width,
             pixels,
             picture,
         })
@@ -139,13 +141,17 @@ impl Window {
 pub struct Photograph {
     pub width: usize,
     pub height: usize,
+    /// How many of its pixels make a point: fewer than the window's own
+    /// while the display sleeps.
+    pub scale: f64,
     pixels: Vec<u8>,
     picture: CFRetained<CGImage>,
 }
 
 impl Photograph {
-    /// The colour at a place: red, green, blue and alpha in sRGB.
-    pub fn at(&self, x: usize, y: usize) -> Option<[u8; 4]> {
+    /// The colour at a place in points: red, green, blue and alpha in sRGB.
+    pub fn at(&self, at: Point) -> Option<[u8; 4]> {
+        let [x, y] = [at.x, at.y].map(|it| (f64::from(it) * self.scale) as usize);
         let row = self.pixels.chunks_exact(self.width * 4).nth(y)?;
         row.as_chunks().0.get(x).copied()
     }

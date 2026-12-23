@@ -51,22 +51,14 @@ fn doing<A>(what: &str) -> El<A> {
 }
 
 fn failed<A: Clone + 'static>(why: &str, again: A) -> El<A> {
-    let button = row([words(span(
-        "Try Again",
-        BODY.weight(MEDIUM),
-        ON_PRIMARY,
-    ))])
-    .pad_xy(14.0, 7.0)
-    .round(CONTROL)
-    .fill(PRIMARY)
-    .press(Offer::Ready(again))
-    .name("Try Again");
+    let button = row([words(span("Try Again", BODY.weight(MEDIUM), ON_PRIMARY))])
+        .pad_xy(14.0, 7.0)
+        .round(CONTROL)
+        .fill(PRIMARY)
+        .press(Offer::Ready(again))
+        .name("Try Again");
     column([
-        words(span(
-            "amux isn’t running",
-            HEADING.weight(SEMIBOLD),
-            TEXT,
-        )),
+        words(span("amux isn’t running", HEADING.weight(SEMIBOLD), TEXT)),
         words(span(why.to_owned(), BODY, SECONDARY)).lines(12),
         button.side(Align::Middle),
     ])

@@ -107,6 +107,24 @@ impl Page {
         self.set.last().map_or(0, |set| set.start + set.long)
     }
 
+    /// Each line: its words, with the break that ends it, and where it is.
+    pub fn lines(&self) -> impl Iterator<Item = (Range<usize>, Rect)> + '_ {
+        let last = self.set.len().saturating_sub(1);
+        self.set.iter().enumerate().flat_map(move |(at, set)| {
+            let ends = set.lines.lines.len().saturating_sub(1);
+            let lines = set.lines.lines.iter().enumerate();
+            lines.map(move |(on, line)| {
+                let start = set.start + line.words.start.min(set.long);
+                let end = match on == ends {
+                    true => set.start + set.long + usize::from(at != last),
+                    false => set.start + line.words.end,
+                };
+                let place = rect(0.0, set.top + line.top, self.width, line.bottom - line.top);
+                (start..end, place)
+            })
+        })
+    }
+
     /// The paragraph a place is in.
     fn at(&self, at: usize) -> usize {
         let after = self.set.partition_point(|set| set.start <= at);

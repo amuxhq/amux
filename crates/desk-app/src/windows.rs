@@ -233,6 +233,9 @@ pub fn restart(_quietly: bool) {
     quit();
 }
 
+/// The system keeps what it writes down of a crash to itself.
+pub fn follow_crashes(_: impl Fn(Vec<u8>) + Send + Sync + 'static) {}
+
 /// Windows lets every app notify until the person says otherwise.
 pub fn ask_to_notify() {}
 

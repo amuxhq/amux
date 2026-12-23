@@ -421,14 +421,34 @@ define_class!(
             self.place_buttons();
         }
 
+        #[unsafe(method(windowWillEnterFullScreen:))]
+        fn window_filling(&self, _: &NSNotification) {
+            self.ivars().stack.moving.set(true);
+        }
+
         #[unsafe(method(windowDidEnterFullScreen:))]
         fn window_filled(&self, _: &NSNotification) {
-            self.stand();
+            self.moved_screen();
+        }
+
+        #[unsafe(method(windowDidFailToEnterFullScreen:))]
+        fn window_not_filled(&self, _: &NSWindow) {
+            self.moved_screen();
+        }
+
+        #[unsafe(method(windowWillExitFullScreen:))]
+        fn window_unfilling(&self, _: &NSNotification) {
+            self.ivars().stack.moving.set(true);
         }
 
         #[unsafe(method(windowDidExitFullScreen:))]
         fn window_unfilled(&self, _: &NSNotification) {
-            self.stand();
+            self.moved_screen();
+        }
+
+        #[unsafe(method(windowDidFailToExitFullScreen:))]
+        fn window_not_unfilled(&self, _: &NSWindow) {
+            self.moved_screen();
         }
 
         #[unsafe(method(windowDidBecomeKey:))]
@@ -659,6 +679,12 @@ impl View {
         self.setNeedsLayout(true);
         ivars.access.focus(around.active);
         app::look_round();
+    }
+
+    /// Done going to or from full screen, or giving it up.
+    fn moved_screen(&self) {
+        self.ivars().stack.moving.set(false);
+        self.stand();
     }
 
     pub(crate) fn place_buttons(&self) {

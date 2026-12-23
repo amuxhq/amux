@@ -401,6 +401,7 @@ fn attachments_keep_their_positions() {
             name: "a.png".into(),
             mime: "image/png".into(),
             size: 10,
+            ..Default::default()
         })),
         ..Default::default()
     };
@@ -2462,6 +2463,7 @@ fn a_reply_opening_with_an_attachment_still_says_something_on_its_row() {
             name: "out.txt".into(),
             mime: "text/plain".into(),
             size: 16,
+            ..Default::default()
         })),
         ..Default::default()
     };
@@ -2494,6 +2496,7 @@ fn an_agent_message_carries_its_attachments_as_chips() {
             name: "report.txt".into(),
             mime: "text/plain".into(),
             size: 27,
+            ..Default::default()
         })),
         ..Default::default()
     };
@@ -4138,6 +4141,7 @@ fn direction_controls_in_names_are_not_drawn_as_direction_changes() {
             name: "invoice\u{202E}fdp.exe".into(),
             mime: "application/octet-stream".into(),
             size: 16,
+            ..Default::default()
         })),
         ..Default::default()
     };

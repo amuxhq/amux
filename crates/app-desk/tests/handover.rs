@@ -33,6 +33,8 @@ fn fifty_words_added_to_one_row_cross_as_that_row_once_at_the_next_take() {
 fn a_pictures_bytes_arriving_redraw_it_and_move_no_row() {
     let mut desk = a_picture_sent_from_elsewhere();
     let picture = desk.picture();
+    // The row has its room before they come.
+    assert_eq!((picture.width, picture.height), (1280, 800));
     desk.app.hold_takes();
     desk.app.press_stale(Act::Feed(
         desk.chat.clone(),
@@ -61,8 +63,8 @@ fn nothing_crosses_while_nothing_happens() {
 /// one has not fetched.
 fn a_picture_sent_from_elsewhere() -> Desk {
     let mut desk = far_away();
-    desk.pick_as("shot.png", "image/png", 13, None);
-    desk.file_is(Ok(b"\x89PNG\r\n\x1a\nimage"));
+    desk.pick_as("shot.png", "image/png", 24, None);
+    desk.file_is(Ok(b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\x05\0\0\0\x03\x20"));
     desk.say("look at this");
     desk.app = desk.w.attach::<DeskCore>(desk.studio);
     let chat = desk.studio.chat(&desk.agent);

@@ -41,6 +41,11 @@ pub trait Reads {
     /// As they are copied, with nothing in them that is only drawn.
     fn said(&self, words: Range<usize>) -> String;
     fn nearest(&mut self, fonts: &mut Fonts, at: Point) -> usize;
+    /// The first line that ends below a place down: where its words start, and
+    /// how far down its letters stand.
+    fn line_below(&mut self, fonts: &mut Fonts, y: f32) -> Option<(usize, f32)>;
+    /// How far down the letters of the line a place in the words is on stand.
+    fn letters_at(&mut self, fonts: &mut Fonts, at: usize) -> Option<f32>;
     fn around(&self, at: usize, by: By) -> Range<usize>;
     /// What a selection covers of what shows between two places down.
     fn washes(&mut self, fonts: &mut Fonts, words: Range<usize>, shows: Range<f32>) -> Vec<Rect>;
@@ -66,6 +71,18 @@ impl Reads for Words {
 
     fn nearest(&mut self, _: &mut Fonts, at: Point) -> usize {
         self.set().map_or(0, |shaped| shaped.nearest(at).at)
+    }
+
+    fn line_below(&mut self, _: &mut Fonts, y: f32) -> Option<(usize, f32)> {
+        let lines = self.broken()?;
+        let line = lines.lines.iter().find(|line| line.bottom > y)?;
+        Some((line.words.start, line.baseline))
+    }
+
+    fn letters_at(&mut self, _: &mut Fonts, at: usize) -> Option<f32> {
+        let lines = self.broken()?;
+        let line = lines.lines.iter().rev().find(|it| it.words.start <= at);
+        line.or(lines.lines.first()).map(|line| line.baseline)
     }
 
     fn around(&self, at: usize, by: By) -> Range<usize> {
@@ -213,7 +230,6 @@ impl<A> Place<A> {
             .map(|(link, range)| (link, boxes(range).collect()))
             .collect()
     }
-
 }
 
 impl<A> Node<A> {
@@ -375,7 +391,7 @@ impl<A: Clone + 'static> Ui<A> {
             .iter()
             .position(|it| it.node.id == picked.from.leaf)?;
         let mut up = self.geometry.up(leaf);
-        let scroller = up.find(|at| matches!(places[*at].node.is, Is::Scroll))?;
+        let scroller = up.find(|at| matches!(places[*at].node.is, Is::List(_)))?;
         Some((places[scroller].node.id, places[scroller].at))
     }
 
@@ -419,8 +435,7 @@ impl<A: Clone + 'static> Ui<A> {
             return;
         }
         if let Some((id, past)) = down {
-            *self.scrolls.entry(id).or_default() += past * gone;
-            (self.stale, self.dirty) = (true, true);
+            self.scroll_by(id, -past * gone);
         }
         if let Some((place, past)) = aside {
             self.geometry.places[place].read(|reads| reads.aside(past * gone));
@@ -473,7 +488,11 @@ impl<A: Clone + 'static> Ui<A> {
     }
 
     /// The selected words, as they are copied.
-    pub fn picked_words(&self) -> Option<String> {
+    pub fn picked_words(&mut self) -> Option<String> {
+        // Those out of sight between its ends are part of it.
+        if let Some((list, [a, b])) = self.picked_list() {
+            self.with_rows_between(list, a, b);
+        }
         let mut said = String::new();
         let mut last = None;
         for (at, words) in self.picks() {
@@ -488,7 +507,14 @@ impl<A: Clone + 'static> Ui<A> {
         Some(said).filter(|said| !said.is_empty())
     }
 
-    pub(crate) fn copy_picked(&self) -> Option<Ask> {
+    /// The list a selection is in, where that has rows, and its ends.
+    fn picked_list(&self) -> Option<(Id, [Id; 2])> {
+        let ends = self.picked_ends()?;
+        let [(from, _), (to, _)] = [self.list_around(ends[0])?, self.list_around(ends[1])?];
+        (from == to).then_some((from, ends))
+    }
+
+    pub(crate) fn copy_picked(&mut self) -> Option<Ask> {
         let text = Some(self.picked_words()?);
         Some(Ask::Copy(Clip {
             text,
@@ -498,6 +524,15 @@ impl<A: Clone + 'static> Ui<A> {
 
     /// Selects everything selected with what is selected now.
     pub(crate) fn pick_all(&mut self) {
+        if let Some((list, _)) = self.picked_list()
+            && let Some(picked) = &self.picked
+            && self
+                .list_around(picked.scope)
+                .is_some_and(|it| it.0 == picked.scope)
+        {
+            // The whole of the list is what is selected in.
+            self.with_all_rows(list);
+        }
         let Some(picked) = &mut self.picked else {
             return;
         };

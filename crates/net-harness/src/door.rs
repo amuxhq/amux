@@ -1196,6 +1196,8 @@ fn attachment(attachment: &wire::Attachment) -> Value {
             "name": blob.name,
             "mime": blob.mime,
             "size": blob.size,
+            "width": blob.width,
+            "height": blob.height,
             "hash": hex(&blob.hash),
         })
     };

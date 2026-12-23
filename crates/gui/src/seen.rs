@@ -30,7 +30,8 @@ fn kind<A>(is: &Is<A>) -> &'static str {
         Is::Mark(..) => "icon",
         Is::Picture(_) => "picture",
         Is::Page(_) => "page",
-        Is::Scroll => "scroll",
+        Is::List(_) => "list",
+        Is::Bar(_) => "scroll bar",
         Is::Slot(_) => "slot",
     }
 }
@@ -78,7 +79,7 @@ impl<A: Clone + 'static> Ui<A> {
             return Ok(link);
         }
         let controls = geometry.live_places();
-        let controls = controls.filter(|it| it.node.is_control() || it.takes_keys());
+        let controls = controls.filter(|it| it.node.is_control() || it.node.takes_keys());
         let controls: Vec<_> = controls.collect();
         let same = |place: &&&Place<A>| place.node.name() == name;
         let starts = |place: &&&Place<A>| place.node.name().starts_with(name);

@@ -24,6 +24,7 @@ use objc2_foundation::{
     NSArray, NSBundle, NSDistributedNotificationCenter, NSError, NSNotification, NSPoint, NSRect,
     NSRectEdge, NSSize, NSString, NSURL, ns_string,
 };
+use objc2_metric_kit::{MXDiagnosticPayload, MXMetricManager, MXMetricManagerSubscriber};
 use objc2_user_notifications::{
     UNAuthorizationOptions, UNMutableNotificationContent, UNNotification,
     UNNotificationDefaultActionIdentifier, UNNotificationPresentationOptions,
@@ -273,6 +274,36 @@ pub fn restart(quietly: bool) {
     }
     quit();
 }
+
+/// Has `tell` called, from any thread, with each crash of this app's the
+/// system wrote down and has not told of before.
+pub fn follow_crashes(tell: impl Fn(Vec<u8>) + Send + Sync + 'static) {
+    let follower = CrashFollower::alloc().set_ivars(Box::new(tell));
+    let follower: Retained<CrashFollower> = unsafe { msg_send![super(follower), init] };
+    let follower = ProtocolObject::from_retained(follower);
+    unsafe { MXMetricManager::sharedManager().addSubscriber(&follower) };
+    // Told for as long as the app runs.
+    std::mem::forget(follower);
+}
+
+define_class!(
+    #[unsafe(super(NSObject))]
+    #[name = "AmuxCrashFollower"]
+    #[ivars = Box<dyn Fn(Vec<u8>) + Send + Sync>]
+    struct CrashFollower;
+
+    unsafe impl NSObjectProtocol for CrashFollower {}
+
+    unsafe impl MXMetricManagerSubscriber for CrashFollower {
+        #[unsafe(method(didReceiveDiagnosticPayloads:))]
+        fn received(&self, payloads: &NSArray<MXDiagnosticPayload>) {
+            let crashes = payloads.iter().filter_map(|it| unsafe { it.crashDiagnostics() });
+            for crash in crashes.flat_map(|it| it.to_vec()) {
+                self.ivars()(unsafe { crash.JSONRepresentation() }.to_vec());
+            }
+        }
+    }
+);
 
 /// The system's list of notifications. A program that is not an app, run on
 /// its own, has none.

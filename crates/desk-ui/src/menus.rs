@@ -39,15 +39,16 @@ pub fn menus(desk: &DeskScreen, app: &str, mac: bool) -> Vec<Item<Do>> {
         file.extend([Item::Line, settings]);
     }
     let ruler = open_chat(desk).map(|(_, chat)| &chat.ruler);
-    let messages = |name: &str, key: Key, pick: fn(&app_core::feed::RulerView) -> &app_core::Offer| {
-        let ready = ruler.map_or(Offer::Hidden, |ruler| offer(pick(ruler)));
-        // Always there, so its place in the menu never moves.
-        let ready = match ready {
-            Offer::Hidden => Offer::Off("There is nowhere to go".to_owned()),
-            ready => ready,
+    let messages =
+        |name: &str, key: Key, pick: fn(&app_core::feed::RulerView) -> &app_core::Offer| {
+            let ready = ruler.map_or(Offer::Hidden, |ruler| offer(pick(ruler)));
+            // Always there, so its place in the menu never moves.
+            let ready = match ready {
+                Offer::Hidden => Offer::Off("There is nowhere to go".to_owned()),
+                ready => ready,
+            };
+            item(name, Some(keys.with(key, true, false, true)), ready)
         };
-        item(name, Some(keys.with(key, true, false, true)), ready)
-    };
     bar.extend([
         Item::Under("File".into(), file),
         Item::Under("Edit".into(), edit(&keys, &menu.find)),

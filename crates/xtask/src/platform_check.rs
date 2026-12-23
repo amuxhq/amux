@@ -58,7 +58,12 @@ const HOMES: &[&str] = &[
     "crates/tui/src/platform/",
     "crates/tui/src/platform.rs",
     "crates/app-bridge/",
+    "crates/desk-app/src/lib.rs",
+    "crates/desk-app/src/mac.rs",
+    "crates/desk-app/src/main.rs",
+    "crates/desk-app/src/windows.rs",
     "crates/gui-mac/",
+    "crates/gui-windows/",
     "crates/launch/",
     "crates/qualification/src/platform/",
 ];

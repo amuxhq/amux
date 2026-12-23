@@ -160,7 +160,9 @@ impl<A> Node<A> {
                         (least + self.gaps(), natural + self.gaps())
                     }
                     Is::Column | Is::Layers => kids(shop, f32::max),
-                    Is::Scroll => {
+                    // What only scrolls is as large as what is in it; a list
+                    // of rows, as its place.
+                    Is::List(_) => {
                         let (least, natural) = kids(shop, f32::max);
                         (least + shop.bar, natural + shop.bar)
                     }
@@ -174,7 +176,7 @@ impl<A> Node<A> {
                         kept.borrow_mut().kids(&sizes);
                         kept.borrow_mut().widths(shop)
                     }
-                    Is::Hand(_) | Is::Mark(..) | Is::Page(_) => (0.0, 0.0),
+                    Is::Hand(_) | Is::Mark(..) | Is::Page(_) | Is::Bar(_) => (0.0, 0.0),
                 };
                 (least + self.pad_x(), natural + self.pad_x())
             }
@@ -191,7 +193,7 @@ impl<A> Node<A> {
     }
 
     /// How wide it is in a column, or among layers, this wide.
-    fn width_in(&self, shop: &mut Shop, room: f32, align: Align) -> f32 {
+    pub fn width_in(&self, shop: &mut Shop, room: f32, align: Align) -> f32 {
         if let Some(width) = self.exact_width() {
             return width;
         }
@@ -332,7 +334,7 @@ impl<A> Node<A> {
                 });
                 kids.fold(0.0, f32::max)
             }
-            Is::Scroll => {
+            Is::List(_) => {
                 let room = room - shop.bar;
                 self.kids.iter().map(|kid| kid.height(shop, room)).sum()
             }
@@ -352,7 +354,7 @@ impl<A> Node<A> {
                 kept.borrow_mut().kids(&sizes);
                 kept.borrow_mut().height(shop, room)
             }
-            Is::Mark(..) | Is::Page(_) => 0.0,
+            Is::Mark(..) | Is::Page(_) | Is::Bar(_) => 0.0,
         };
         let height = (inside + self.pad_y())
             .min(self.style.most.height)
@@ -481,12 +483,6 @@ impl<A> Node<A> {
                 })
                 .collect()
             }
-            Is::Scroll => {
-                let width = room.width - shop.bar;
-                let kids = self.kids.iter();
-                kids.map(|kid| rect(0.0, 0.0, width, kid.height(shop, width).max(room.height)))
-                    .collect()
-            }
             Is::Hand(_) => self.by_hand(shop, room.width, Some(room.height)).1,
             Is::Words(words) if !self.kids.is_empty() => {
                 self.fit(words, shop, room.width);
@@ -523,6 +519,14 @@ impl Words {
         match self {
             Self::Said(_) => None,
             Self::Shaped { shaped, .. } => Some(shaped),
+        }
+    }
+
+    /// As it was last broken, if it has been.
+    pub fn broken(&self) -> Option<Rc<Lines>> {
+        match self {
+            Self::Said(_) => None,
+            Self::Shaped { lines, .. } => Some(lines.as_ref()?.1.clone()),
         }
     }
 

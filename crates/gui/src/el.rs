@@ -29,6 +29,7 @@ use crate::brush::{Brush, Drawing};
 use crate::color::Shade;
 use crate::geom::{Point, Rect, Size};
 use crate::layout::{Laid, Placing, Shop};
+use crate::list::{Listed, Rolled};
 use crate::paint::Pixels;
 use crate::pick::Reads;
 use crate::text::{Cut, Lines, Paragraph, Shaped, Span};
@@ -278,6 +279,29 @@ pub(crate) struct Says<A> {
     pub from: &'static Location<'static>,
 }
 
+impl<A> Says<A> {
+    fn nothing(from: &'static Location<'static>) -> Self {
+        Self {
+            press: None,
+            menu: Vec::new(),
+            second: Vec::new(),
+            name: None,
+            help: None,
+            role: None,
+            on: None,
+            key: None,
+            drops: None,
+            takes_keys: None,
+            keys_are: None,
+            selects: None,
+            aside: false,
+            joined: None,
+            links: Vec::new(),
+            from,
+        }
+    }
+}
+
 /// The menu for selected words.
 pub(crate) type Picks<A> = Rc<dyn Fn(&str) -> Vec<Item<A>>>;
 
@@ -303,6 +327,7 @@ pub(crate) enum Kind<A> {
     Picture(Arc<Pixels>),
     Page(u64),
     Scroll(Box<El<A>>),
+    List(Rc<dyn Listed<A>>),
     Part(Box<dyn AnyPart<A>>),
     Slot(Box<dyn AnyFilling<A>>, Vec<El<A>>),
 }
@@ -310,27 +335,14 @@ pub(crate) enum Kind<A> {
 impl<A> El<A> {
     #[track_caller]
     fn new(kind: Kind<A>) -> Self {
+        Self::from(kind, Location::caller())
+    }
+
+    pub(crate) fn from(kind: Kind<A>, from: &'static Location<'static>) -> Self {
         Self {
             kind,
             style: Style::default(),
-            says: Says {
-                press: None,
-                menu: Vec::new(),
-                second: Vec::new(),
-                name: None,
-                help: None,
-                role: None,
-                on: None,
-                takes_keys: None,
-                keys_are: None,
-                key: None,
-                drops: None,
-                selects: None,
-                aside: false,
-                joined: None,
-                links: Vec::new(),
-                from: Location::caller(),
-            },
+            says: Says::nothing(from),
             key: None,
             anywhere: false,
             float: None,
@@ -841,9 +853,9 @@ pub fn slot_with<A: 'static, F: Filling<A>>(key: impl Hash, filling: F, kids: Ve
     El::new(Kind::Slot(Box::new(filling), kids)).id(key)
 }
 
-struct Part<A, T> {
-    value: T,
-    view: fn(&T) -> El<A>,
+pub(crate) struct Part<A, T> {
+    pub value: T,
+    pub view: fn(&T) -> El<A>,
 }
 
 pub(crate) trait AnyPart<A> {
@@ -887,6 +899,9 @@ pub struct Stands {
     /// Shortcuts are made with Command rather than Control.
     pub command: bool,
 }
+
+/// Something a screen reader is told of, under its number.
+pub type Told = (accesskit::NodeId, accesskit::Node);
 
 /// What a [`slot`] keeps. It is asked in points.
 pub trait Kept<A> {
@@ -951,6 +966,15 @@ pub trait Kept<A> {
     fn wakes(&self, _now: Time) -> Option<Time> {
         None
     }
+    /// What it is to a screen reader.
+    fn role(&self) -> Role {
+        Role::Group
+    }
+    /// For a text field: puts its caret in what is told of it to a screen
+    /// reader, and gives its lines.
+    fn lines_told(&self, _id: Id, _field: &mut accesskit::Node) -> Vec<Told> {
+        Vec::new()
+    }
     /// What it holds, in words.
     fn said(&self) -> String;
 }
@@ -1005,7 +1029,10 @@ pub(crate) enum Is<A> {
     Mark(Drawing, Shade),
     Picture(Arc<Pixels>),
     Page(u64),
-    Scroll,
+    /// Rows, or one element that scrolls, which is then its only kid.
+    List(Rolled<A>),
+    /// A list's scroll bar.
+    Bar(Rolled<A>),
     Slot(Filled<A>),
 }
 
@@ -1020,6 +1047,21 @@ pub(crate) enum Words {
 }
 
 impl<A> Node<A> {
+    /// One that nothing described.
+    pub fn plain(id: Id, is: Is<A>, from: &'static Location<'static>) -> Self {
+        Self {
+            id,
+            is,
+            kids: Vec::new(),
+            style: Style::default(),
+            says: Says::nothing(from),
+            float: None,
+            eased: Cell::default(),
+            leaving: Cell::default(),
+            laid: Laid::default(),
+        }
+    }
+
     /// How far it has come on screen, from 0 to 1.
     pub fn here(&self) -> f32 {
         self.eased.get()[3].unwrap_or(1.0)

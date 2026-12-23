@@ -3,9 +3,9 @@ use std::time::Duration;
 use app_core::kit::ChatId;
 use app_core::{ActivityNotice, ChatPane, Row};
 use app_desk::{DeskScreen, Rail};
-use gui::window::Around;
 use gui::el::{Align, El, column, nothing, part, row, scroll};
 use gui::geom::{Size, size};
+use gui::window::Around;
 
 use crate::composer::composer;
 use crate::does::Do;

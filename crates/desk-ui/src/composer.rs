@@ -1,9 +1,9 @@
 //! Where a message to the agent is written.
 
-use app_core::{ChatPane, FieldId};
 use app_core::composer::SendOrStop;
 use app_core::kit::{self, ChatId, FileId, KeysTarget, KeysWanted};
 use app_core::message::{self, MessageAct};
+use app_core::{ChatPane, FieldId};
 use gui::edit::{Edit, Given, Text};
 use gui::el::{El, Offer, column, layers, mark, nothing, row, space, words};
 use gui::field::{Chip, Look, field};
@@ -106,7 +106,12 @@ fn core_edit(edit: Edit) -> kit::Edit {
         end: edit.range.end as u32,
         words: kit::Words {
             text: edit.with.words,
-            files: edit.with.chips.iter().map(|id| FileId(*id as u32)).collect(),
+            files: edit
+                .with
+                .chips
+                .iter()
+                .map(|id| FileId(*id as u32))
+                .collect(),
         },
     }
 }

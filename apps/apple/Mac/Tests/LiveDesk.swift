@@ -168,7 +168,8 @@ final class LiveDesk {
     /// The whole of a field's words replaced with `text`, as the field
     /// hands an edit to the core.
     func type(_ text: String, into field: FieldId, given: GivenView) {
-        act(fieldTyped(field: field, words: Words(text: text, files: []), rev: given.rev))
+        var held = given
+        if let typed = held.typed(text, in: field) { act(typed) }
     }
 
     /// What `find` finds, once it finds something.

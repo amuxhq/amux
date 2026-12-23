@@ -1,5 +1,6 @@
 import AmuxAppCore
 import AmuxDesign
+import AmuxMirror
 import AmuxValues
 import UIKit
 
@@ -8,7 +9,7 @@ import UIKit
 public final class DeleteAccountOverlayView: AmuxView, UITextFieldDelegate {
     private let phone: PhoneDoing
     private var question: LeavingQuestion?
-    private var emailRev: UInt64?
+    private var emailHeld: Given?
 
     private let scrim = UIControl()
     private let card: FrostedView
@@ -74,7 +75,7 @@ public final class DeleteAccountOverlayView: AmuxView, UITextFieldDelegate {
         let wasVisible = self.question != nil
         self.question = question
         guard let question else {
-            emailRev = nil
+            emailHeld = nil
             mode = .none
             emailField.resignFirstResponder()
             isHidden = true
@@ -235,21 +236,17 @@ public final class DeleteAccountOverlayView: AmuxView, UITextFieldDelegate {
         emailField.font = design.uiFont(.mono, traits: traitCollection)
         emailField.textColor = design.ink.uiColor
         emailField.isEnabled = !working
-        if emailRev != typed.rev {
-            emailRev = typed.rev
+        if emailHeld?.rev != typed.rev {
+            emailHeld = typed
             emailField.text = typed.words.text
         }
         emailField.accessibilityValue = emailField.text
     }
 
     private func emailChanged() {
-        guard case .delete(_, _, let typed, _, _, _)? = question,
-              let rev = emailRev
-        else { return }
         let now = emailField.text ?? ""
         emailField.accessibilityValue = now
-        guard now != typed.words.text else { return }
-        phone.act(fieldTyped(field: .accountEmail, words: AmuxAppCore.Words(text: now, files: []), rev: rev))
+        if let act = emailHeld?.typed(now, in: .accountEmail) { phone.act(act) }
     }
 
     public func textFieldShouldReturn(_ textField: UITextField) -> Bool {

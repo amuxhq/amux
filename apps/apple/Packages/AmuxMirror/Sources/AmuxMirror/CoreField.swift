@@ -16,17 +16,33 @@ public protocol FilePiece: NSTextAttachment {
     var file: FileId { get }
 }
 
+/// A field keeps the words it last took from the core, as it goes on to edit
+/// them, so that it can say where in them each edit was made.
+extension GivenView {
+    /// The edit the field's words becoming `now` is, if they are others.
+    public mutating func typed(_ now: Words) -> Edit? {
+        guard now != words else { return nil }
+        defer { words = now }
+        return editBetween(held: self, now: now)
+    }
+
+    /// The same for a field of plain text, as what the core is told.
+    public mutating func typed(_ now: String, in field: FieldId) -> Act? {
+        typed(Words(text: now, files: [])).map { fieldTyped(field: field, edit: $0) }
+    }
+}
+
 /// Holds a native text view and the core's words level.
 ///
 /// The text view owns what is being written: its caret, selection, undo and
-/// whatever an input method is composing. Each edit is handed to the core
-/// whole. The core hands words back only under a new number, and only then
-/// do they replace what the view holds.
+/// whatever an input method is composing. Each edit is handed to the core as
+/// it is made. The core hands words back only under a new number, and only
+/// then do they replace what the view holds.
 ///
 /// Nothing crosses in either direction while an input method composes: half
 /// a word is nobody's words yet, and replacing the text would throw it away.
 /// Once it is committed the edit goes with the number of the words it was
-/// made to, so the core can make it to the newer ones, which come back at
+/// made to, so the core can make it in the newer ones, which come back at
 /// once.
 @MainActor
 public final class CoreField {
@@ -35,22 +51,17 @@ public final class CoreField {
     private let piece: (FileId) -> any FilePiece
     /// What the core has for the field now.
     private let given: () -> GivenView?
-    /// Hands the core an edit: the whole of the words, and the number of
-    /// those they were made from.
-    private let typed: (Words, UInt64) -> Void
-    /// The number of the words the view was last given.
-    private var rev: UInt64?
+    /// Hands the core an edit.
+    private let typed: (Edit) -> Void
+    /// The words as the core knows the view to hold them.
+    private var held: GivenView?
     private var putting = false
-    /// Counts edits forwarded to `typed`, so `finish()` can flush uncommitted
-    /// text when `view.commit()` does not fire the toolkit's change delegate
-    /// (as on iOS `UITextView.unmarkText()`) without double-sending on macOS.
-    private var editCount = 0
 
     /// The view tells it of every change to its text with ``edited()``.
     public init(
         _ view: NativeTextView, plain: [NSAttributedString.Key: Any],
         piece: @escaping (FileId) -> any FilePiece,
-        given: @escaping () -> GivenView?, typed: @escaping (Words, UInt64) -> Void
+        given: @escaping () -> GivenView?, typed: @escaping (Edit) -> Void
     ) {
         self.view = view
         self.plain = plain
@@ -62,9 +73,8 @@ public final class CoreField {
 
     /// The view's text changed, or an input method has done with it.
     public func edited() {
-        guard !view.composing, !putting, let rev else { return }
-        editCount &+= 1
-        typed(words, rev)
+        guard !view.composing, !putting else { return }
+        if let edit = held?.typed(words) { typed(edit) }
         level()
     }
 
@@ -73,15 +83,15 @@ public final class CoreField {
     /// sent has its last word.
     public func finish() {
         guard view.composing else { return }
-        let before = editCount
         view.commit()
-        if editCount == before { edited() }
+        // UIKit does not tell its delegate of what is committed this way.
+        edited()
     }
 
     /// Takes the core's words if they are others than the view was given.
     public func level() {
-        guard !view.composing, let given = given(), given.rev != rev else { return }
-        rev = given.rev
+        guard !view.composing, let given = given(), given.rev != held?.rev else { return }
+        held = given
         put(given.words)
     }
 
@@ -89,7 +99,7 @@ public final class CoreField {
     /// new field's words always load even if both share a revision number.
     public func reset() {
         finish()
-        rev = nil
+        held = nil
         level()
     }
 

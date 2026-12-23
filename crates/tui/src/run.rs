@@ -274,7 +274,7 @@ impl Client {
         for out in outs {
             match out {
                 Out::Do(intent) => self.send(intent),
-                Out::Typed { id, words, rev } => self.send(TermIntent::Act(id.typed(words, rev))),
+                Out::Typed { id, edit } => self.send(TermIntent::Act(id.typed(edit))),
                 Out::Host(news) => self.host_news(news),
                 Out::Clipboard(field) => match self.host.clipboard() {
                     Clipboard::File(picked) => {

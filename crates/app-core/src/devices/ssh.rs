@@ -11,7 +11,7 @@ use super::view::{
 };
 use super::{AddChoice, DevicesAct};
 use crate::body::News;
-use crate::kit::{Asked, Cx, Field, Given, ProfileId, Talking, Words};
+use crate::kit::{Asked, Cx, Edit, Field, Given, ProfileId, Talking, Words};
 use crate::{AddStepState, Device, Offer, Why, ssh_offers};
 
 #[derive(Debug, Default)]
@@ -123,19 +123,19 @@ impl Ssh {
         }
     }
 
-    pub fn target_typed(&mut self, words: Words, rev: u64) {
-        self.typed.typed(words, rev);
+    pub fn target_typed(&mut self, edit: Edit) {
+        self.typed.edit(edit);
     }
 
-    pub fn connects_as_typed(&mut self, words: Words, rev: u64) {
+    pub fn connects_as_typed(&mut self, edit: Edit) {
         if let Some(choosing) = &mut self.choosing {
-            choosing.typed_as.typed(words, rev);
+            choosing.typed_as.edit(edit);
         }
     }
 
-    pub fn name_typed(&mut self, words: Words, rev: u64) {
+    pub fn name_typed(&mut self, edit: Edit) {
         if let Some(choosing) = &mut self.choosing {
-            choosing.name.typed(words, rev);
+            choosing.name.edit(edit);
         }
     }
 
@@ -232,8 +232,8 @@ impl Ssh {
         }
     }
 
-    pub fn typed(&mut self, words: Words, rev: u64) {
-        self.reply.typed(words, rev);
+    pub fn typed(&mut self, edit: Edit) {
+        self.reply.edit(edit);
     }
 
     pub fn reply(&mut self, cx: &mut Cx<'_>) {

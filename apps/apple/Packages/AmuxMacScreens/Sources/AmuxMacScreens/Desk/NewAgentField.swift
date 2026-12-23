@@ -102,7 +102,7 @@ final class NewAgentTextView: MessageTextView, SurfaceActiveAware {
                 return FileChip(chip, bytes: { [desk] in desk.blob($0.hash) })
             },
             given: { [unowned self] in page?.field },
-            typed: { [unowned self] words, rev in write(.typed(words: words, rev: rev)) })
+            typed: { [unowned self] edit in write(.typed(edit)) })
         submit = { [unowned self] in if let enter = page?.enter { _ = press(enter) } }
         key = { [unowned self] key in
             switch key {

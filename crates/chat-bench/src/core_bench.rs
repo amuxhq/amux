@@ -286,11 +286,9 @@ fn type_through(
         keys += 1;
         typed.push(if keys.is_multiple_of(6) { ' ' } else { 'a' });
         let field = main.pane().and_then(|pane| pane.composer.field.as_ref());
-        let write = MessageAct::Typed {
-            words: Words::plain(typed.clone()),
-            rev: field.context("nowhere to write")?.rev,
-        };
-        let write = ComposerAct::Write(write);
+        let held = field.context("nowhere to write")?;
+        let edit = held.edit(&Words::plain(typed.clone()));
+        let write = ComposerAct::Write(MessageAct::Typed(edit));
         main.send(DeskIntent::Act(Act::Composer(chat.clone(), write)));
     }
 

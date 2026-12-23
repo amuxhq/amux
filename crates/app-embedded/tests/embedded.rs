@@ -259,17 +259,14 @@ impl App {
     }
 
     fn send_words(&mut self, chat: &ChatId, words: &str) {
-        let rev = self
+        let edit = self
             .pane(chat)
             .and_then(|pane| pane.composer.field.as_ref())
             .expect("the composer field")
-            .rev;
+            .edit(&Words::plain(words));
         self.send(Act::Composer(
             chat.clone(),
-            ComposerAct::Write(MessageAct::Typed {
-                words: Words::plain(words),
-                rev,
-            }),
+            ComposerAct::Write(MessageAct::Typed(edit)),
         ));
         self.send(Act::Composer(chat.clone(), ComposerAct::Send));
     }

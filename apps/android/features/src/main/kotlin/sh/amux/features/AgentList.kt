@@ -81,8 +81,8 @@ fun AgentList(
     listState: LazyListState = rememberLazyListState(),
 ) {
     val colors = AmuxTheme.colors
-    val search = rememberCoreField(given = { list.search }) { words, rev ->
-        act(Act.Fleet(list.profile, FleetAct.Search(words, rev)))
+    val search = rememberCoreField(given = { list.search }) {
+        act(Act.Fleet(list.profile, FleetAct.Search(it)))
     }
     var searching by rememberSaveable { mutableStateOf(false) }
     val narrowed = search.value.text.isNotEmpty() || list.showAll.shown

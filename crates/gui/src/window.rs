@@ -25,7 +25,7 @@ use std::time::Duration;
 
 pub use accesskit;
 
-use crate::geom::{Point, Rect};
+use crate::geom::{Point, Rect, Size};
 use crate::paint::Frame;
 
 /// Time since a moment the window picked.
@@ -44,6 +44,7 @@ pub struct Around {
     /// a bar of their own.
     pub buttons: [f32; 2],
     pub dark: bool,
+    pub more_contrast: bool,
     pub reduced_motion: bool,
     pub scroll_bars: ScrollBars,
     /// It has the keyboard, and is drawn as the window in front.
@@ -124,8 +125,22 @@ pub struct Scroll {
     /// end. A wheel's notch is turned into pixels by the window, which knows
     /// how many lines the person set.
     pub by: Point,
-    /// From fingers, or their momentum, rather than a wheel's notches.
-    pub smooth: bool,
+    pub how: Scrolling,
+}
+
+/// What scrolls. Past an edge the toolkit follows fingers with resistance and
+/// springs back by itself once they lift; the first momentum past an edge is
+/// the push of its bounce, and the rest is let go.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Scrolling {
+    /// A wheel's notches.
+    Wheel,
+    /// Fingers on the pad. Resting there, with `by` zero, stops a coast.
+    Fingers,
+    /// They left it; `by` is zero.
+    Lifted,
+    /// Coasting after them.
+    Momentum,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -207,11 +222,26 @@ pub enum MenuItem {
         off: Option<String>,
         ticked: bool,
         shortcut: Option<Shortcut>,
+        /// It is one of the system's own commands, which go to whatever has
+        /// the keyboard, a page or a panel of the system's too. Told as
+        /// chosen only while that is the content.
+        edit: Option<Edit>,
     },
     Under {
         name: String,
         items: Vec<MenuItem>,
     },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Edit {
+    Undo,
+    Redo,
+    Cut,
+    Copy,
+    Paste,
+    Delete,
+    SelectAll,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -229,11 +259,15 @@ pub struct Wants {
     pub frame: Option<Time>,
     pub cursor: Cursor,
     pub keyboard: Keyboard,
-    /// The menu bar, where the system has one. Its items are numbered
+    /// The menu bar, where the system has one, but for the items every app of
+    /// the system has (about, hide, quit, minimise): the window adds those,
+    /// in the menus named like the app, "Window" and "Help". Its items are numbered
     /// together with those of a menu that is open. The toolkit takes their
     /// shortcuts from [`Input::Key`] itself where the system has none.
     pub menus: Rc<Vec<MenuItem>>,
     pub title: String,
+    /// The least size the content works at.
+    pub least: Size,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

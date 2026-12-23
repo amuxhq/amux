@@ -8,6 +8,8 @@ publish = false
 
 [dependencies]
 accesskit = { workspace = true }
+parley = { workspace = true }
+swash = { workspace = true }
 
 [lints]
 workspace = true

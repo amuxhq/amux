@@ -1,7 +1,7 @@
 //! Menus from the content's plain description of them: the menu bar, with
 //! the items only the system has, and the one opened under the pointer.
 
-use gui::window::MenuItem;
+use gui::window::{Edit, MenuItem};
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, Sel};
 use objc2::{MainThreadMarker, MainThreadOnly, sel};
@@ -126,10 +126,17 @@ fn fill(into: &NSMenu, items: &[MenuItem], target: &AnyObject, mtm: MainThreadMa
                 off,
                 ticked,
                 shortcut,
+                edit,
             } => {
                 let (key, flags) = shortcut.map(keys::equivalent).unwrap_or_default();
-                let made = item(name, Some(sel!(chosen:)), &key, flags, mtm);
-                unsafe { made.setTarget(Some(target)) };
+                // With no target the system's own commands go to whatever
+                // has the keyboard.
+                let (action, target) = match edit {
+                    Some(edit) => (command(*edit), None),
+                    None => (sel!(chosen:), Some(target)),
+                };
+                let made = item(name, Some(action), &key, flags, mtm);
+                unsafe { made.setTarget(target) };
                 made.setTag(*number as isize);
                 made.setState(match ticked {
                     true => NSControlStateValueOn,
@@ -139,6 +146,18 @@ fn fill(into: &NSMenu, items: &[MenuItem], target: &AnyObject, mtm: MainThreadMa
                 into.addItem(&made);
             }
         }
+    }
+}
+
+fn command(edit: Edit) -> Sel {
+    match edit {
+        Edit::Undo => sel!(undo:),
+        Edit::Redo => sel!(redo:),
+        Edit::Cut => sel!(cut:),
+        Edit::Copy => sel!(copy:),
+        Edit::Paste => sel!(paste:),
+        Edit::Delete => sel!(delete:),
+        Edit::SelectAll => sel!(selectAll:),
     }
 }
 

@@ -11,7 +11,7 @@ use std::rc::Rc;
 
 use crate::edit::{paragraph_around, word_around};
 use crate::el::{Came, Id, Is, Item, Link, Node, Offer, Words};
-use crate::geom::{Point, Rect, point};
+use crate::geom::{Point, Rect, point, rect};
 use crate::text::{Fonts, HOLE};
 use crate::ui::{Geometry, Place, Ui};
 use crate::window::{Ask, Clip, Press, Time};

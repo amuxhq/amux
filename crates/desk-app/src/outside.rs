@@ -9,11 +9,10 @@ use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::mpsc::{Receiver, Sender, channel};
 
 use app_core::ByteKey;
 use app_core::kit::{CopySaid, CopyStep, Effect, FileBytes, Hearing, HostNews, Input};
-use app_core::message::MessageAct;
 use app_core::reports::Area;
 use app_desk::DeskIntent;
 use app_driver::Poster;
@@ -46,7 +45,10 @@ pub struct Outside {
     runtime: Handle,
     kept: PathBuf,
     pub files: InOrder,
-    picked: Arc<Mutex<PickedFiles>>,
+    pub picked: RefCell<PickedFiles>,
+    /// What the person answered in a dialog, to be done as if they had
+    /// pressed it.
+    answers: (Sender<Do>, Receiver<Do>),
     copies: RefCell<Copies>,
     pub leaving: Cell<Option<Leaving>>,
     unseen: Option<Rc<Unseen>>,
@@ -93,11 +95,16 @@ impl Outside {
             runtime,
             kept,
             files: InOrder::new(),
-            picked: Arc::default(),
+            picked: RefCell::default(),
+            answers: channel(),
             copies: RefCell::default(),
             leaving: Cell::default(),
             unseen,
         }
+    }
+
+    pub fn answered(&self) -> Option<Do> {
+        self.answers.1.try_recv().ok()
     }
 
     pub fn carry_out(&self, job: Job, window: &dyn Window, core: &Core) {
@@ -112,22 +119,19 @@ impl Outside {
             Do::Core(intent) => self.core.post(Input::Intent(intent)),
             Do::Open(url) => self.open(&url),
             Do::Copy(text) => copy(text, window),
-            Do::Attach { to, at, clip } => {
-                let files = lock(&self.picked).clip(clip);
-                if !files.is_empty() {
-                    let attach = to.write(MessageAct::Attach { files, at });
-                    self.core.post(Input::Intent(attach));
-                }
-            }
             Do::PickFiles { to, at } => {
-                let (core, picked) = (self.core.clone(), self.picked.clone());
-                self.pick(Pick::Files, move |paths| {
-                    let files = lock(&picked).files(&paths);
-                    let attach = to.write(MessageAct::Attach { files, at });
-                    core.post(Input::Intent(attach));
+                let answer = self.answers.0.clone();
+                self.pick(Pick::Files, move |files| {
+                    let clip = Clip {
+                        files,
+                        ..Clip::default()
+                    };
+                    let _ = answer.send(Do::Attach { to, at, clip });
+                    system::wake();
                 });
             }
-            Do::KeysAt(..) => {}
+            // The core is given these as they are done, and told of these.
+            Do::Attach { .. } | Do::KeysAt(..) => {}
             Do::PickFolders(to) => {
                 let core = self.core.clone();
                 self.pick(Pick::Folders, move |paths| {
@@ -258,7 +262,7 @@ impl Outside {
         source: u64,
         made: impl FnOnce(Vec<u8>) -> Result<Vec<u8>, String> + Send + 'static,
     ) {
-        let held = lock(&self.picked).take(source);
+        let held = self.picked.borrow_mut().take(source);
         let core = self.core.clone();
         self.runtime.spawn_blocking(move || {
             let read = held.map_or_else(|| Err("The file is gone.".to_owned()), Held::read);
@@ -303,10 +307,6 @@ impl Outside {
             }
         }
     }
-}
-
-fn lock(picked: &Mutex<PickedFiles>) -> MutexGuard<'_, PickedFiles> {
-    picked.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 fn copy(text: String, window: &dyn Window) {

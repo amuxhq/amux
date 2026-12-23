@@ -6,25 +6,25 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use app_core::ByteKey;
-use app_core::kit::{CopySaid, CopyStep, Effect, FileBytes, Hearing, HostNews, Input};
+use app_core::kit::{CopyStep, Effect, FileBytes, Hearing, HostNews, Input};
 use app_core::reports::{self, Area, FrameSize, Frozen};
 use app_desk::{DeskIntent, Window as Which};
 use app_driver::Poster;
 use desk_ui::drawn::{Made, Work};
-use desk_ui::{Do, Widths};
+use desk_ui::{Do, Folders, Message, Widths};
 use gui::paint::{Data, Pixels};
 use gui::window::{Ask, Clip, MenuItem, Window};
 use tokio::runtime::Handle;
 
-use crate::copies::{Copies, Then};
-use crate::kept::{self, InOrder};
+use crate::copies::Copies;
+use crate::kept::{self, Files};
 use crate::picked::PickedFiles;
 use crate::system;
 use crate::view::Core;
@@ -54,6 +54,19 @@ pub enum Leaving {
     Restart { quietly: bool },
 }
 
+/// Something that took reaching a disk, and is now for the screens to do.
+pub enum Ready {
+    Share(PathBuf),
+    Open(PathBuf),
+    /// Files for a new agent, and the folder among them that it is to run in.
+    Attach {
+        to: Message,
+        over: Option<Range<u32>>,
+        clip: Clip,
+        folder: Option<String>,
+    },
+}
+
 /// What the columns' widths are kept in.
 const WIDTHS: &str = "desk/columns";
 
@@ -61,15 +74,20 @@ pub struct Outside {
     core: Poster<DeskIntent>,
     runtime: Handle,
     kept: PathBuf,
-    pub files: InOrder,
+    pub files: Files,
     pub picked: RefCell<PickedFiles>,
     /// What the person answered in a dialog, to be done as if they had
     /// pressed it.
     answers: (Sender<Do>, Receiver<Do>),
-    copies: RefCell<Copies>,
+    copies: Copies,
+    /// What was done for the screens elsewhere, until the app comes to it.
+    ready: (Sender<Ready>, Receiver<Ready>),
     /// The columns' widths, while they are still to be written.
     widths: Arc<Mutex<Option<Widths>>>,
     pub leaving: Cell<Option<Leaving>>,
+    /// The person asks for the settings, whose window may be open already,
+    /// behind another or out of sight.
+    pub settings: Cell<bool>,
     /// The person asks to report a problem with what is in this window.
     pub report: Cell<Option<Which>>,
     frozen: RefCell<Option<Kept>>,
@@ -85,6 +103,8 @@ pub struct Unseen {
     /// they use another app.
     pub front: Cell<Option<Which>>,
     pub answers: RefCell<VecDeque<Vec<PathBuf>>>,
+    /// Whether each window would be on a screen: the main one, the settings'.
+    pub shown: Cell<[bool; 2]>,
     /// What its clipboard holds, and the menu it has open.
     pub clip: RefCell<Clip>,
     pub menu: RefCell<Vec<MenuItem>>,
@@ -95,6 +115,7 @@ impl Default for Unseen {
         Self {
             front: Cell::new(Some(Which::Main)),
             answers: RefCell::default(),
+            shown: Cell::default(),
             clip: RefCell::default(),
             menu: RefCell::default(),
         }
@@ -104,6 +125,14 @@ impl Default for Unseen {
 impl Unseen {
     pub fn says(&self, what: std::fmt::Arguments<'_>) {
         println!("asks its system to {what}");
+    }
+
+    pub fn show(&self, at: usize, name: &str, show: bool) {
+        let mut shown = self.shown.get();
+        shown[at] = show;
+        self.shown.set(shown);
+        let does = if show { "bring up" } else { "hide" };
+        self.says(format_args!("{does} the {name} window"));
     }
 
     fn answer(&self, what: &str) -> Vec<PathBuf> {
@@ -127,25 +156,40 @@ impl Outside {
         kept: PathBuf,
         unseen: Option<Rc<Unseen>>,
     ) -> Self {
+        let (ready, files) = (channel(), Files::new());
         Self {
-            core,
-            runtime,
-            kept,
-            files: InOrder::new(),
             picked: RefCell::default(),
             answers: channel(),
-            copies: RefCell::default(),
+            copies: Copies::new(files.copies.clone(), &kept, core.clone(), ready.0.clone()),
+            ready,
+            files,
             widths: Arc::default(),
             leaving: Cell::default(),
+            settings: Cell::default(),
             report: Cell::default(),
             frozen: RefCell::default(),
             drawn: channel(),
             unseen,
+            core,
+            runtime,
+            kept,
         }
     }
 
     pub fn answered(&self) -> Option<Do> {
         self.answers.1.try_recv().ok()
+    }
+
+    pub fn ready(&self) -> Option<Ready> {
+        self.ready.1.try_recv().ok()
+    }
+
+    pub fn share(&self, file: &Path) {
+        self.reach("share", file, system::share);
+    }
+
+    pub fn open_file(&self, file: &Path) {
+        self.reach("open", file, system::open_file);
     }
 
     pub fn carry_out(&self, job: Job, window: &dyn Window, core: &Core) {
@@ -183,25 +227,36 @@ impl Outside {
                 });
             }
             // The window's own view does these, or they only tell of something.
-            Do::Attach { .. } | Do::Report | Do::KeysAt(..) => {}
+            Do::Report | Do::KeysAt(..) => {}
+            Do::Attach { to, over, clip } => self.sort(to, over, clip),
             Do::Widths(widths) => self.keep_widths(widths),
             Do::DroppedFolders(to, paths) => {
-                let paths = paths.iter().filter(|path| path.is_dir());
-                let paths = paths.map(|path| true_path(path)).collect();
-                for add in to.add(paths) {
-                    self.core.post(Input::Intent(add));
-                }
+                add_folders(&self.runtime, self.core.clone(), to, paths);
             }
             Do::PickFolders(to) => {
-                let core = self.core.clone();
+                let (runtime, core) = (self.runtime.clone(), self.core.clone());
                 self.pick(Pick::Folders, move |paths| {
-                    let paths = paths.iter().map(|path| true_path(path)).collect();
-                    for add in to.add(paths) {
-                        core.post(Input::Intent(add));
-                    }
+                    add_folders(&runtime, core, to, paths);
                 });
             }
         }
+    }
+
+    /// Tells the files for a new agent from a folder, where it is to run.
+    fn sort(&self, to: Message, over: Option<Range<u32>>, mut clip: Clip) {
+        let ready = self.ready.0.clone();
+        self.runtime.spawn_blocking(move || {
+            let all = std::mem::take(&mut clip.files).into_iter();
+            let (folders, files): (Vec<_>, Vec<_>) = all.partition(|path| path.is_dir());
+            clip.files = files;
+            let _ = ready.send(Ready::Attach {
+                to,
+                over,
+                clip,
+                folder: folders.first().map(|folder| true_path(folder)),
+            });
+            system::wake();
+        });
     }
 
     /// As wide as the person last made the columns.
@@ -219,7 +274,7 @@ impl Outside {
     fn keep_widths(&self, widths: Widths) {
         *lock(&self.widths) = Some(widths);
         let (file, latest) = (kept::file(&self.kept, WIDTHS), self.widths.clone());
-        self.files.then(move || {
+        self.files.kept.then(move || {
             let Some(Widths { sidebar, tools }) = lock(&latest).take() else {
                 return;
             };
@@ -261,7 +316,7 @@ impl Outside {
             }
             Effect::Keep { name, bytes } => {
                 let file = kept::file(&self.kept, &name);
-                self.files.then(move || {
+                self.files.kept.then(move || {
                     if let Err(error) = kept::keep(&file, bytes.as_deref()) {
                         eprintln!("could not keep {name}: {error}");
                     }
@@ -270,14 +325,14 @@ impl Outside {
             Effect::ReadKept { name } => {
                 let file = kept::file(&self.kept, &name);
                 let core = self.core.clone();
-                self.files.then(move || {
+                self.files.kept.then(move || {
                     let bytes = std::fs::read(file).ok();
                     core.post(Input::Kept { name, bytes });
                 });
             }
             Effect::ShowFile(blob) => {
                 if let Some(bytes) = core.app().blob(&blob.hash) {
-                    self.show(&blob.name, &bytes);
+                    self.copies.open(blob.name, bytes);
                 }
             }
             Effect::EditFile(path) => self.reach("edit", &path, system::edit),
@@ -396,45 +451,23 @@ impl Outside {
         self.frozen.take();
     }
 
-    /// Opens a file of a chat's in the app for its kind.
-    fn show(&self, name: &str, bytes: &[u8]) {
-        let folder = own_folder("amux-files");
-        let file = folder.join(plain_name(name));
-        let wrote = std::fs::create_dir_all(&folder).and_then(|()| std::fs::write(&file, bytes));
-        match wrote {
-            Ok(()) => self.reach("open", &file, system::open_file),
-            Err(error) => eprintln!("could not show a file: {error}"),
-        }
-    }
-
     fn copy_out(&self, copy: ByteKey, step: CopyStep, core: &Core) {
-        let held = |key: &ByteKey| Some(core.app().file(key)?.bytes().to_vec());
-        let mut copies = self.copies.borrow_mut();
-        match copies.step(copy.clone(), step, held, &self.files, &self.core) {
-            Then::Nothing => {}
-            Then::Share(file) => self.reach("share", &file, system::share),
-            Then::AskWhere(name) => {
-                let core = self.core.clone();
-                let answer = move |to: Option<PathBuf>| {
-                    let said = match to {
-                        Some(to) => CopySaid::To(to.to_string_lossy().into_owned()),
-                        None => CopySaid::Nowhere,
-                    };
-                    core.post(Input::Host(HostNews::CopyOut { copy, said }));
-                };
-                match &self.unseen {
-                    Some(unseen) => {
-                        let to = unseen.answer(&format!("ask where to save {name}"));
-                        answer(to.into_iter().next());
-                    }
-                    None => system::ask_where(&name, Box::new(answer)),
+        if let CopyStep::Ask { name } = &step {
+            let (copies, copy) = (self.copies.clone(), copy.clone());
+            let answer = move |to| copies.to(copy, to);
+            match &self.unseen {
+                Some(unseen) => {
+                    let to = unseen.answer(&format!("ask where to save {name}"));
+                    answer(to.into_iter().next());
                 }
+                None => system::ask_where(name, Box::new(answer)),
             }
         }
+        self.copies.step(copy, step, |key| core.app().file(key));
     }
 }
 
-fn lock<T>(what: &Mutex<T>) -> MutexGuard<'_, T> {
+pub fn lock<T>(what: &Mutex<T>) -> MutexGuard<'_, T> {
     what.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
@@ -445,23 +478,16 @@ fn copy(text: String, window: &dyn Window) {
     }));
 }
 
-/// A folder of the app's own in the system's temporary one, which nothing
-/// else uses.
-pub fn own_folder(of: &str) -> PathBuf {
-    static LAST: AtomicU32 = AtomicU32::new(0);
-    let mine = LAST.fetch_add(1, Ordering::Relaxed);
-    let name = format!("{}-{mine}", std::process::id());
-    std::env::temp_dir().join(of).join(name)
-}
-
-/// The last part of a name another device gave, so a file called by it stays
-/// in its folder, without the signs no file on Windows can be called by.
-pub fn plain_name(name: &str) -> String {
-    let last = name.rsplit(['/', '\\']).next().unwrap_or_default();
-    match last {
-        "" | "." | ".." => "file".to_owned(),
-        last => last.replace([':', '*', '?', '"', '<', '>', '|'], "_"),
-    }
+/// Adds folders to what the core keeps for a profile; a file among them is
+/// left out.
+fn add_folders(runtime: &Handle, core: Poster<DeskIntent>, to: Folders, paths: Vec<PathBuf>) {
+    runtime.spawn_blocking(move || {
+        let paths = paths.iter().filter(|path| path.is_dir());
+        let paths = paths.map(|path| true_path(path)).collect();
+        for add in to.add(paths) {
+            core.post(Input::Intent(add));
+        }
+    });
 }
 
 /// A folder by its true path, as agents see it.
@@ -544,19 +570,6 @@ mod tests {
             _ => read,
         };
         Ok((pixels, frame.width, frame.height))
-    }
-
-    #[test]
-    fn a_file_another_device_named_stays_in_its_folder() {
-        for (name, stays) in [
-            ("notes.md", "notes.md"),
-            ("../../.zshrc", ".zshrc"),
-            (r"..\..\run.cmd", "run.cmd"),
-            ("C:run.cmd", "C_run.cmd"),
-            ("a/..", "file"),
-        ] {
-            assert_eq!(plain_name(name), stays);
-        }
     }
 
     #[test]

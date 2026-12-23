@@ -1,15 +1,15 @@
 //! The core and its screen, and each window's view of them.
 
 use std::cell::RefCell;
-use std::path::Path;
+use std::ops::Range;
 use std::rc::Rc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use app_core::kit::Effect;
 use app_core::message::MessageAct;
 use app_core::new_agent::NewAgentAct;
-use app_core::{Act, ByteKey};
-use app_desk::{DeskCore, DeskScreen, Rail, Window as Which};
+use app_core::{Act, ByteKey, Page};
+use app_desk::{DeskCore, DeskIntent, DeskScreen, Rail, Window as Which};
 use app_driver::Owned;
 use desk_ui::drawn::{Drawn, Made};
 use desk_ui::words::Now;
@@ -17,10 +17,10 @@ use desk_ui::{Do, FromApp, Message, OpensIn, Widths};
 use gui::el::{El, Item};
 use gui::geom::{Size, size};
 use gui::turns::App;
-use gui::window::{Around, Time, Window};
+use gui::window::{Around, Clip, Time, Window};
 use jiff::Zoned;
 
-use crate::outside::{Job, Outside, true_path};
+use crate::outside::{Job, Outside};
 use crate::{NAME, system};
 
 /// The core and the screen it last built, which both windows show.
@@ -103,7 +103,7 @@ impl View {
     }
 
     /// Has the profile's next agent start in a folder of this device.
-    fn start_in(&self, profile: &ByteKey, folder: &Path) -> Vec<Effect> {
+    fn start_in(&self, profile: &ByteKey, folder: String) -> Vec<Effect> {
         let desk = self.desk();
         let page = desk.pages.new_agent.as_ref();
         let Some(here) = page.and_then(|page| page.devices.iter().find(|it| it.here)) else {
@@ -111,11 +111,33 @@ impl View {
         };
         let start = NewAgentAct::InFolder {
             device: here.device.clone(),
-            path: true_path(folder),
+            path: folder,
             in_repository: None,
         };
         let start = Act::NewAgent(profile.clone(), start);
         self.core.borrow_mut().step(|core| core.send(start.into()))
+    }
+
+    /// Puts files into a message, and has a new agent run in the folder.
+    pub fn attach(
+        &mut self,
+        to: &Message,
+        over: Option<Range<u32>>,
+        clip: Clip,
+        folder: Option<String>,
+    ) -> Vec<Job> {
+        let mut effects = match (to, folder) {
+            (Message::NewAgent(profile), Some(folder)) => self.start_in(profile, folder),
+            _ => Vec::new(),
+        };
+        let at = over.as_ref().map(|over| over.start);
+        let over = over.map_or(0, |over| over.end - over.start);
+        let give = |files| {
+            let attach = to.write(MessageAct::Attach { files, at, over });
+            self.core.borrow_mut().step(|core| core.send(attach))
+        };
+        effects.extend(self.outside.picked.borrow_mut().attach(clip, give));
+        self.jobs(effects)
     }
 
     pub fn drawn(&mut self, made: Made) -> Vec<Job> {
@@ -140,27 +162,20 @@ impl App for View {
         // The other window and all that follows the core look at it again.
         system::wake();
         match action {
-            Do::Core(intent) => View::step(self, |core| core.send(intent)),
-            Do::Attach { to, over, mut clip } => {
-                let mut effects = Vec::new();
-                if let Message::NewAgent(profile) = &to {
-                    // A folder is where the agent is to run.
-                    let (folders, files): (Vec<_>, Vec<_>) =
-                        clip.files.into_iter().partition(|path| path.is_dir());
-                    clip.files = files;
-                    if let Some(folder) = folders.first() {
-                        effects = self.start_in(profile, folder);
-                    }
+            Do::Core(intent) => {
+                if matches!(intent, DeskIntent::OpenPage(Page::Settings)) {
+                    self.outside.settings.set(true);
                 }
-                let at = over.as_ref().map(|over| over.start);
-                let over = over.map_or(0, |over| over.end - over.start);
-                let give = |files| {
-                    let attach = to.write(MessageAct::Attach { files, at, over });
-                    self.core.borrow_mut().step(|core| core.send(attach))
-                };
-                effects.extend(self.outside.picked.borrow_mut().attach(clip, give));
-                self.jobs(effects)
+                View::step(self, |core| core.send(intent))
             }
+            // A folder among them is where the agent is to run, and telling
+            // which is one takes the disk.
+            Do::Attach {
+                to: Message::NewAgent(_),
+                ref clip,
+                ..
+            } if !clip.files.is_empty() => vec![Job::Do(action)],
+            Do::Attach { to, over, clip } => self.attach(&to, over, clip, None),
             // Once the turn is over, and the menu it was chosen from is gone.
             Do::Report => {
                 self.outside.report.set(Some(self.which));

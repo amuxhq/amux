@@ -1,0 +1,456 @@
+//! Where everything goes. Widths are settled from the top down, then heights
+//! from the bottom up: how wide an element may be never depends on how tall
+//! something is, so each is measured once.
+
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+
+use crate::brush::Marks;
+use crate::el::{Align, Is, Len, Node, Words};
+use crate::geom::{Rect, Size, rect, size};
+use crate::text::{Fonts, Lines};
+
+/// What measuring and painting share.
+#[derive(Default)]
+pub struct Shop {
+    pub fonts: Fonts,
+    pub(crate) marks: Marks,
+    /// The room a scroll bar takes beside what it scrolls.
+    pub(crate) bar: f32,
+    /// Moves when what was measured no longer holds though no element is
+    /// another: while something eases, or as the scroll bars change.
+    pub(crate) round: u32,
+}
+
+/// What an element was measured as, and in which round.
+#[derive(Default)]
+pub(crate) struct Laid {
+    round: Cell<u32>,
+    widths: Cell<Option<(f32, f32)>>,
+    /// The last two, since a row measures and then places.
+    heights: Cell<[Option<(f32, f32)>; 2]>,
+    kids: RefCell<Option<(Size, Rc<[Rect]>)>>,
+}
+
+impl Laid {
+    fn fresh(&self, shop: &Shop) {
+        if self.round.replace(shop.round) != shop.round {
+            self.widths.set(None);
+            self.heights.set([None; 2]);
+            self.kids.replace(None);
+        }
+    }
+}
+
+/// The room an element placed by hand has, and its kids in it.
+pub struct Placing<'a> {
+    pub width: f32,
+    /// None while it is only asked how tall it would be.
+    pub height: Option<f32>,
+    count: usize,
+    measure: &'a mut dyn FnMut(usize, Option<f32>) -> f32,
+    put: Vec<Rect>,
+}
+
+impl Placing<'_> {
+    pub fn count(&self) -> usize {
+        self.count
+    }
+
+    /// The width a kid would like.
+    pub fn natural(&mut self, kid: usize) -> f32 {
+        (self.measure)(kid, None)
+    }
+
+    /// How tall a kid is at a width.
+    pub fn height_at(&mut self, kid: usize, width: f32) -> f32 {
+        (self.measure)(kid, Some(width))
+    }
+
+    /// One not put anywhere is not on screen.
+    pub fn put(&mut self, kid: usize, at: Rect) {
+        self.put[kid] = at;
+    }
+}
+
+impl<A> Node<A> {
+    fn exact_width(&self) -> Option<f32> {
+        let set = match self.style.width {
+            Len::Exactly(width) => Some(width),
+            Len::Fit | Len::Grow => None,
+        };
+        self.eased.get()[0].or(set)
+    }
+
+    fn exact_height(&self) -> Option<f32> {
+        let set = match self.style.height {
+            Len::Exactly(height) => Some(height),
+            Len::Fit | Len::Grow => None,
+        };
+        self.eased.get()[1].or(set)
+    }
+
+    fn pad_x(&self) -> f32 {
+        self.style.pad[1] + self.style.pad[3]
+    }
+
+    fn pad_y(&self) -> f32 {
+        self.style.pad[0] + self.style.pad[2]
+    }
+
+    fn gaps(&self) -> f32 {
+        self.style.gap * self.kids.len().saturating_sub(1) as f32
+    }
+
+    /// The least width it works in, and the width it would like.
+    pub fn widths(&self, shop: &mut Shop) -> (f32, f32) {
+        self.laid.fresh(shop);
+        if let Some(widths) = self.laid.widths.get() {
+            return widths;
+        }
+        let kids = |shop: &mut Shop, join: fn(f32, f32) -> f32| {
+            self.kids.iter().fold((0.0, 0.0), |(least, natural), kid| {
+                let (its_least, its_natural) = kid.widths(shop);
+                (join(least, its_least), join(natural, its_natural))
+            })
+        };
+        let (least, natural) = match (self.exact_width(), &self.is) {
+            (Some(width), _) => (width, width),
+            (None, is) => {
+                let (least, natural) = match is {
+                    Is::Row => {
+                        let (least, natural) = kids(shop, |a, b| a + b);
+                        (least + self.gaps(), natural + self.gaps())
+                    }
+                    Is::Column | Is::Layers => kids(shop, f32::max),
+                    Is::Scroll => {
+                        let (least, natural) = kids(shop, f32::max);
+                        (least + shop.bar, natural + shop.bar)
+                    }
+                    Is::Words(words) => words.borrow_mut().widths(&mut shop.fonts),
+                    Is::Picture(pixels) => (0.0, pixels.width as f32),
+                    Is::Slot(kept) => kept.borrow_mut().widths(shop),
+                    Is::Hand(_) | Is::Mark(..) | Is::Page(_) => (0.0, 0.0),
+                };
+                (least + self.pad_x(), natural + self.pad_x())
+            }
+        };
+        let within = |width: f32| width.min(self.style.most.width).max(self.style.least.width);
+        let natural = within(natural);
+        let least = if self.style.stiff {
+            natural
+        } else {
+            within(least).min(natural)
+        };
+        self.laid.widths.set(Some((least, natural)));
+        (least, natural)
+    }
+
+    /// How wide it is in a column, or among layers, this wide.
+    fn width_in(&self, shop: &mut Shop, room: f32, align: Align) -> f32 {
+        if let Some(width) = self.exact_width() {
+            return width;
+        }
+        let width = match (self.style.width, align) {
+            (Len::Grow, _) | (_, Align::Stretch) => room,
+            _ => self.widths(shop).1.min(room),
+        };
+        width.min(self.style.most.width).max(self.style.least.width)
+    }
+
+    /// How a row this wide shares its width among its kids. What is not
+    /// stiff gives way in proportion to what it can; what grows shares what
+    /// is left.
+    fn shares(&self, shop: &mut Shop, room: f32) -> Vec<f32> {
+        let room = room - self.gaps();
+        let grows = |kid: &Node<A>| kid.style.width == Len::Grow && kid.exact_width().is_none();
+        let measured: Vec<_> = self.kids.iter().map(|kid| kid.widths(shop)).collect();
+        let mut widths: Vec<f32> = self
+            .kids
+            .iter()
+            .zip(&measured)
+            .map(|(kid, (_, natural))| match grows(kid) {
+                true => kid.style.least.width,
+                false => *natural,
+            })
+            .collect();
+        let over = widths.iter().sum::<f32>() - room;
+        if over > 0.0 {
+            let gives = |at: usize| (widths[at] - measured[at].0).max(0.0);
+            let slack: Vec<f32> = (0..widths.len()).map(gives).collect();
+            let all: f32 = slack.iter().sum();
+            if all > 0.0 {
+                let part = (over / all).min(1.0);
+                for (width, slack) in widths.iter_mut().zip(slack) {
+                    *width -= slack * part;
+                }
+            }
+            return widths;
+        }
+        // One that has its most leaves the rest to the others.
+        let mut left = -over;
+        let mut growing: Vec<usize> = (0..widths.len())
+            .filter(|&at| grows(&self.kids[at]))
+            .collect();
+        while left > 0.0 && !growing.is_empty() {
+            let share = left / growing.len() as f32;
+            let full = |&at: &usize| widths[at] + share > self.kids[at].style.most.width;
+            let stuck: Vec<usize> = growing.iter().copied().filter(full).collect();
+            if stuck.is_empty() {
+                growing.iter().for_each(|&at| widths[at] += share);
+                break;
+            }
+            for at in stuck {
+                let most = self.kids[at].style.most.width;
+                left -= most - widths[at];
+                widths[at] = most;
+                growing.retain(|&other| other != at);
+            }
+        }
+        widths
+    }
+
+    /// Where it stands across its parent.
+    fn across(&self, parent: &Node<A>, down: bool, usual: Align) -> Align {
+        let own = if down {
+            self.style.level
+        } else {
+            self.style.side
+        };
+        own.or(parent.style.cross).unwrap_or(usual)
+    }
+
+    /// How tall it is at a width.
+    pub fn height(&self, shop: &mut Shop, width: f32) -> f32 {
+        self.laid.fresh(shop);
+        if let Some(height) = self.exact_height() {
+            return height;
+        }
+        let kept = self.laid.heights.get();
+        if let Some((_, height)) = kept.iter().flatten().find(|(at, _)| *at == width) {
+            return *height;
+        }
+        let room = (width - self.pad_x()).max(0.0);
+        let inside = match &self.is {
+            Is::Row => {
+                let widths = self.shares(shop, room);
+                let kids = self.kids.iter().zip(widths);
+                kids.map(|(kid, width)| kid.height(shop, width))
+                    .fold(0.0, f32::max)
+            }
+            Is::Column => {
+                let kids = self.kids.iter().map(|kid| {
+                    let width = kid.width_in(shop, room, kid.across(self, false, Align::Stretch));
+                    kid.height(shop, width)
+                });
+                kids.sum::<f32>() + self.gaps()
+            }
+            Is::Layers => {
+                let kids = self.kids.iter().map(|kid| {
+                    let width = kid.width_in(shop, room, kid.across(self, false, Align::Stretch));
+                    kid.height(shop, width)
+                });
+                kids.fold(0.0, f32::max)
+            }
+            Is::Scroll => {
+                let room = room - shop.bar;
+                self.kids.iter().map(|kid| kid.height(shop, room)).sum()
+            }
+            Is::Hand(_) => self.by_hand(shop, room, None).0,
+            Is::Words(words) => {
+                let lines = words.borrow_mut().lines(&mut shop.fonts, room);
+                lines.size.height
+            }
+            // As its own shape is.
+            Is::Picture(pixels) => {
+                room.min(pixels.width as f32) * pixels.height as f32
+                    / (pixels.width as f32).max(1.0)
+            }
+            Is::Slot(kept) => kept.borrow_mut().height(shop, room),
+            Is::Mark(..) | Is::Page(_) => 0.0,
+        };
+        let height = (inside + self.pad_y())
+            .min(self.style.most.height)
+            .max(self.style.least.height);
+        self.laid.heights.set([Some((width, height)), kept[0]]);
+        height
+    }
+
+    fn by_hand(&self, shop: &mut Shop, width: f32, height: Option<f32>) -> (f32, Vec<Rect>) {
+        let Is::Hand(place) = &self.is else {
+            return (0.0, Vec::new());
+        };
+        let mut measure = |kid: usize, width: Option<f32>| match width {
+            Some(width) => self.kids[kid].height(shop, width),
+            None => self.kids[kid].widths(shop).1,
+        };
+        let mut placing = Placing {
+            width,
+            height,
+            count: self.kids.len(),
+            measure: &mut measure,
+            put: vec![Rect::default(); self.kids.len()],
+        };
+        let height = place(&mut placing);
+        (height, placing.put)
+    }
+
+    /// Where its kids are in it, once its own size is settled.
+    pub fn places(&self, shop: &mut Shop, whole: Size) -> Rc<[Rect]> {
+        self.laid.fresh(shop);
+        if let Some((at, kids)) = &*self.laid.kids.borrow()
+            && *at == whole
+        {
+            return kids.clone();
+        }
+        let [top, _, _, left] = self.style.pad;
+        let room = size(
+            (whole.width - self.pad_x()).max(0.0),
+            (whole.height - self.pad_y()).max(0.0),
+        );
+        // Where something this long starts, and how long it is.
+        let stand = |align, length: f32, room: f32| match align {
+            Align::Start => (0.0, length),
+            Align::Middle => ((room - length) / 2.0, length),
+            Align::End => (room - length, length),
+            Align::Stretch => (0.0, room),
+        };
+        let down = |kid: &Node<A>, shop: &mut Shop, width: f32, usual: Align| {
+            let grows = kid.style.height == Len::Grow;
+            let align = kid.across(self, true, usual);
+            let tall = match align {
+                _ if kid.exact_height().is_none() && grows => room.height,
+                Align::Stretch if kid.exact_height().is_none() => room.height,
+                _ => kid.height(shop, width),
+            };
+            let align = if align == Align::Stretch {
+                Align::Start
+            } else {
+                align
+            };
+            stand(align, tall, room.height)
+        };
+        let kids: Vec<Rect> = match &self.is {
+            Is::Row => {
+                let widths = self.shares(shop, room.width);
+                let mut x = 0.0;
+                let kids = self.kids.iter().zip(widths);
+                kids.map(|(kid, width)| {
+                    let (y, tall) = down(kid, shop, width, Align::Middle);
+                    let at = rect(x, y, width, tall);
+                    x += width + self.style.gap;
+                    at
+                })
+                .collect()
+            }
+            Is::Column => {
+                let measured: Vec<_> = self
+                    .kids
+                    .iter()
+                    .map(|kid| {
+                        let align = kid.across(self, false, Align::Stretch);
+                        let width = kid.width_in(shop, room.width, align);
+                        let align = if align == Align::Stretch {
+                            Align::Start
+                        } else {
+                            align
+                        };
+                        let (x, width) = stand(align, width, room.width);
+                        let grows = kid.style.height == Len::Grow && kid.exact_height().is_none();
+                        let tall = match grows {
+                            true => kid.style.least.height,
+                            false => kid.height(shop, width),
+                        };
+                        (x, width, tall, grows)
+                    })
+                    .collect();
+                let used: f32 = measured.iter().map(|(_, _, tall, _)| tall).sum();
+                let growing = measured.iter().filter(|it| it.3).count().max(1) as f32;
+                let share = ((room.height - self.gaps() - used) / growing).max(0.0);
+                let mut y = 0.0;
+                let kids = measured.into_iter();
+                kids.map(|(x, width, tall, grows)| {
+                    let tall = if grows { tall + share } else { tall };
+                    let at = rect(x, y, width, tall);
+                    y += tall + self.style.gap;
+                    at
+                })
+                .collect()
+            }
+            Is::Layers => {
+                let kids = self.kids.iter();
+                kids.map(|kid| {
+                    let align = kid.across(self, false, Align::Stretch);
+                    let width = kid.width_in(shop, room.width, align);
+                    let align = if align == Align::Stretch {
+                        Align::Start
+                    } else {
+                        align
+                    };
+                    let (x, width) = stand(align, width, room.width);
+                    let (y, tall) = down(kid, shop, width, Align::Stretch);
+                    rect(x, y, width, tall)
+                })
+                .collect()
+            }
+            Is::Scroll => {
+                let width = room.width - shop.bar;
+                let kids = self.kids.iter();
+                kids.map(|kid| rect(0.0, 0.0, width, kid.height(shop, width).max(room.height)))
+                    .collect()
+            }
+            Is::Hand(_) => self.by_hand(shop, room.width, Some(room.height)).1,
+            _ => Vec::new(),
+        };
+        let kids = kids
+            .into_iter()
+            .map(|at| rect(at.x + left, at.y + top, at.width, at.height));
+        let kids: Rc<[Rect]> = kids.collect();
+        self.laid.kids.replace(Some((whole, kids.clone())));
+        kids
+    }
+}
+
+impl Words {
+    fn shaped(&mut self, fonts: &mut Fonts) {
+        if let Self::Said(said) = self {
+            *self = Self::Shaped {
+                shaped: fonts.shape(said.clone()),
+                lines: None,
+            };
+        }
+    }
+
+    fn widths(&mut self, fonts: &mut Fonts) -> (f32, f32) {
+        self.shaped(fonts);
+        let Self::Shaped { shaped, .. } = self else {
+            return (0.0, 0.0);
+        };
+        let natural = shaped.natural.ceil();
+        // Words on one line can be cut down to their ellipsis.
+        let least = match shaped.said().lines {
+            Some(1) => shaped
+                .said()
+                .spans
+                .first()
+                .map_or(0.0, |span| span.set.size),
+            _ => shaped.least.ceil(),
+        };
+        (least.min(natural), natural)
+    }
+
+    pub fn lines(&mut self, fonts: &mut Fonts, width: f32) -> Rc<Lines> {
+        self.shaped(fonts);
+        let Self::Shaped { shaped, lines } = self else {
+            unreachable!("shaped above")
+        };
+        match lines {
+            Some((at, lines)) if *at == width => lines.clone(),
+            _ => {
+                let broken = Rc::new(fonts.lines(shaped, width));
+                *lines = Some((width, broken.clone()));
+                broken
+            }
+        }
+    }
+}

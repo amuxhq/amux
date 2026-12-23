@@ -1,0 +1,176 @@
+//! The screen for somebody who works on it: what is there in words, what is
+//! at a place and which line of source made it, and what looks wrong.
+
+use std::collections::HashMap;
+use std::fmt::Write;
+use std::panic::Location;
+
+use crate::el::{Id, Is, Offer};
+use crate::geom::{Point, Rect};
+use crate::ui::{Geometry, Place, Ui};
+
+/// One thing on screen.
+#[derive(Clone, Debug)]
+pub struct Seen<A> {
+    pub id: Id,
+    pub kind: &'static str,
+    pub name: String,
+    pub at: Rect,
+    pub offer: Option<Offer<A>>,
+    pub from: &'static Location<'static>,
+}
+
+fn kind<A>(is: &Is<A>) -> &'static str {
+    match is {
+        Is::Row => "row",
+        Is::Column => "column",
+        Is::Layers => "layers",
+        Is::Hand(_) => "by hand",
+        Is::Words(_) => "words",
+        Is::Mark(..) => "icon",
+        Is::Picture(_) => "picture",
+        Is::Page(_) => "page",
+        Is::Scroll => "scroll",
+        Is::Slot(_) => "slot",
+    }
+}
+
+impl<A: Clone + 'static> Ui<A> {
+    fn seen(&self, place: &Place<A>) -> Seen<A> {
+        let node = &place.node;
+        Seen {
+            id: node.id,
+            kind: kind(&node.is),
+            name: node.name(),
+            at: place.at,
+            offer: node.says.press.clone(),
+            from: node.says.from,
+        }
+    }
+
+    /// Everything on screen, in the order it is painted.
+    pub fn all_seen(&mut self) -> Vec<Seen<A>> {
+        let geometry = self.level(std::time::Duration::ZERO);
+        geometry.places.iter().map(|it| self.seen(it)).collect()
+    }
+
+    /// What is at a place, in points, from the innermost out.
+    pub fn seen_at(&mut self, at: Point) -> Vec<Seen<A>> {
+        let geometry = self.level(std::time::Duration::ZERO);
+        let innermost = (0..geometry.places.len()).rev().find(|&it| {
+            let place = &geometry.places[it];
+            place.at.holds(at) && place.clip.holds(at)
+        });
+        let mut seen = Vec::new();
+        let mut up = innermost;
+        while let Some(it) = up {
+            seen.push(self.seen(&geometry.places[it]));
+            up = geometry.places[it].parent;
+        }
+        seen
+    }
+
+    /// The control of this name that a press at its middle reaches; or why
+    /// there is none.
+    pub fn named(&mut self, name: &str) -> Result<Seen<A>, String> {
+        let geometry = self.level(std::time::Duration::ZERO);
+        let controls = geometry.places.iter().filter(|it| it.node.is_control());
+        let controls: Vec<_> = controls.collect();
+        let same = |place: &&&Place<A>| place.node.name() == name;
+        let starts = |place: &&&Place<A>| place.node.name().starts_with(name);
+        let found = controls.iter().find(same);
+        let Some(place) = found.or_else(|| controls.iter().find(starts)) else {
+            let names: Vec<_> = controls.iter().map(|it| it.node.name()).collect();
+            return Err(format!("nothing is called {name:?}; there is {names:?}"));
+        };
+        if let Some(why) = place.node.why_not() {
+            return Err(format!("{name:?} cannot be pressed: {why}"));
+        }
+        if !geometry.reaches(place) {
+            return Err(format!("{name:?} is covered or cut off at its middle"));
+        }
+        Ok(self.seen(place))
+    }
+
+    /// The screen in words, a line for each thing with a name.
+    pub fn in_words(&mut self) -> String {
+        let geometry = self.level(std::time::Duration::ZERO);
+        let mut out = String::new();
+        let mut deep: HashMap<usize, usize> = HashMap::new();
+        for (at, role, parent) in geometry.told() {
+            let place = &geometry.places[at];
+            let depth = parent.map_or(0, |up| deep[&up] + 1);
+            deep.insert(at, depth);
+            let r = place.at;
+            if r.both(place.clip.rect).is_empty() {
+                continue;
+            }
+            let name = place.node.name();
+            let _ = write!(
+                out,
+                "{:indent$}{role:?} {name:?} [{:.0},{:.0} {:.0}x{:.0}]",
+                "",
+                r.x,
+                r.y,
+                r.width,
+                r.height,
+                indent = depth * 2
+            );
+            if let Some(why) = place.node.why_not() {
+                let _ = write!(out, " off: {why}");
+            }
+            let (over, focused) = self.state_of(place.node.id);
+            if place.node.is_control() && over {
+                out.push_str(" hovered");
+            }
+            if focused {
+                out.push_str(" focused");
+            }
+            out.push('\n');
+        }
+        out
+    }
+
+    /// What a careful reader of the picture would ask about. Many are meant.
+    pub fn doubts(&mut self) -> Vec<String> {
+        let geometry = self.level(std::time::Duration::ZERO);
+        let mut doubts = Vec::new();
+        let mut ids: HashMap<Id, &Place<A>> = HashMap::new();
+        for place in &geometry.places {
+            let node = &place.node;
+            let from = node.says.from;
+            if let Some(other) = ids.insert(node.id, place) {
+                let other = other.node.says.from;
+                doubts.push(format!("two things have one id: {other} and {from}"));
+            }
+            if place.at.both(place.clip.rect).is_empty() {
+                continue;
+            }
+            let name = node.name();
+            if node.is_control() && name.is_empty() {
+                doubts.push(format!("a control without a name: {from}"));
+            }
+            if node.is_ready() && !geometry.reaches(place) {
+                doubts.push(format!("covered or cut off at its middle: {name:?} {from}"));
+            }
+            if let Is::Words(said) = &node.is {
+                let width = place.at.width - node.style.pad[1] - node.style.pad[3];
+                if said.borrow_mut().lines(&mut self.shop.fonts, width).cut {
+                    doubts.push(format!("words cut short: {name:?} {from}"));
+                }
+            }
+        }
+        doubts
+    }
+}
+
+impl<A> Geometry<A> {
+    /// Whether a press at its middle comes to it.
+    pub(crate) fn reaches(&self, place: &Place<A>) -> bool {
+        let over = self.over(place.at.centre());
+        over.iter()
+            .map(|&at| &self.places[at].node)
+            .find(|node| node.is_control())
+            .is_some_and(|node| node.id == place.node.id)
+    }
+}

@@ -3,9 +3,23 @@
 //! [`paint`] and [`window`] are the boundary with a system: what a window is
 //! given to draw, what it tells the toolkit and what the toolkit asks of it.
 //! A window crate needs nothing else from here.
+//!
+//! A screen is written with [`el`], laid out by [`layout`] in points and kept
+//! by [`ui`]; [`turns`] puts an app behind it. [`cpu`] draws a frame without
+//! a window.
 
+mod access;
+pub mod brush;
 pub mod color;
+pub mod cpu;
+pub mod el;
 pub mod geom;
+pub mod layout;
 pub mod paint;
+pub mod seen;
+#[cfg(test)]
+mod tests;
 pub mod text;
+pub mod turns;
+pub mod ui;
 pub mod window;

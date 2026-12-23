@@ -62,11 +62,11 @@ pub fn add_page(desk: &DeskScreen, list: &DevicesView) -> El<Do> {
         )
         .id("typed")
     };
-    page(
-        "add a device",
-        [
-            heading("Add a device"),
-            group("Your phone", [phone], ""),
+    // Come whole: were the field there before the machines above it, they
+    // would push it from under the pointer.
+    let [over_ssh, reached] = match list.ssh_looking {
+        true => [nothing(), nothing()],
+        false => [
             group(
                 "Add over SSH",
                 machines.chain([typed]),
@@ -77,6 +77,15 @@ pub fn add_page(desk: &DeskScreen, list: &DevicesView) -> El<Do> {
                 "A computer running amux on this network, or on your account, is listed under \
                  Ready to pair.",
             ),
+        ],
+    };
+    page(
+        "add a device",
+        [
+            heading("Add a device"),
+            group("Your phone", [phone], ""),
+            over_ssh,
+            reached,
         ],
     )
 }

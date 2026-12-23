@@ -249,7 +249,9 @@ impl Row {
                     .pads([0.0, 5.0, 0.0, 0.0])
                     .stiff(),
             },
-            set(&self.name, face.weight(weight), ink, self.gone).grow(),
+            set(&self.name, face.weight(weight), ink, self.gone)
+                .cut_middle()
+                .grow(),
             self.ends(),
         ])
         .height(if definition { 22.0 } else { 24.0 })
@@ -273,7 +275,7 @@ impl Row {
         row([
             icon,
             column([
-                set(&name, BODY, TEXT, self.gone),
+                set(&name, BODY, TEXT, self.gone).cut_middle(),
                 match placed {
                     true => set(&self.place, CAPTION, TERTIARY, false),
                     false => nothing(),

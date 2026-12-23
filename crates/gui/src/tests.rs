@@ -663,6 +663,86 @@ fn the_painter_draws_boxes_borders_clips_and_words_where_they_are() {
     assert!(dark > 15, "{dark} dark pixels");
 }
 
+/// Where the ring around what has the keyboard shows.
+fn ring(turns: &Turns<Made>) -> Option<Rect> {
+    let frame = turns.frame(Time::ZERO);
+    let paints = frame.layers.iter().filter_map(|layer| match layer {
+        Layer::Paint(paints) => Some(paints),
+        Layer::Page(_) => None,
+    });
+    let mut shown = paints.flatten().filter_map(|paint| match &paint.what {
+        What::Shape(it) if it.border_color == BLUE.light => {
+            Some(it.at.rect.both(paint.clip.rect))
+        }
+        _ => None,
+    });
+    shown.next()
+}
+
+#[test]
+fn the_ring_around_what_has_the_keyboard_is_whole_at_the_edge_of_what_clips_it() {
+    fn view(_: &Made) -> El<Do> {
+        let one = || button("Count", Do::Count).size(100.0, 30.0);
+        let card = scroll("card", column([one(), space().height(40.0), one()]));
+        // What comes after it, and touches it, is not over the ring.
+        let after = layers([]).size(100.0, 20.0).fill(RED);
+        let card = column([card]).size(100.0, 30.0).clip();
+        column([space().height(50.0), card, after]).pads([0.0, 0.0, 0.0, 50.0])
+    }
+    let turns = shown(view);
+    assert_eq!(ring(&turns), None);
+    key(&turns, Key::Tab);
+    assert_eq!(ring(&turns), Some(rect(48.0, 48.0, 104.0, 34.0)));
+    let frame = turns.frame(Time::ZERO);
+    let Some(Layer::Paint(paints)) = frame.layers.last() else {
+        panic!("{:?}", frame.layers)
+    };
+    let last = &paints.last().expect("painted").what;
+    assert!(matches!(last, What::Shape(it) if it.border_color == BLUE.light));
+}
+
+#[test]
+fn a_ring_at_the_windows_edge_is_inside_it() {
+    fn view(_: &Made) -> El<Do> {
+        button("Count", Do::Count).size(400.0, 30.0)
+    }
+    let turns = shown(view);
+    key(&turns, Key::Tab);
+    let ring = ring(&turns).expect("it is ringed");
+    assert_eq!((ring.x, ring.width), (0.0, 400.0));
+}
+
+#[test]
+fn a_field_has_its_ring_around_the_frame_that_shows_it_has_the_keyboard() {
+    fn view(made: &Made) -> El<Do> {
+        let look = crate::field::Look {
+            set: Type::words(13.0),
+            leading: 0.0,
+            ink: INK,
+            placeholder: INK,
+            caret: INK,
+            wash: WASH,
+            idle_wash: WASH,
+        };
+        let given = crate::edit::Given::default();
+        let field = crate::field::field("words", given, look, |_| Do::Count).el([]);
+        let frame = layers([field]).size(200.0, 40.0).pad(10.0);
+        let frame = if made.wide { frame } else { frame.focus_border(RED) };
+        column([frame, button("Wide", Do::Wide)]).pad(50.0)
+    }
+    let turns = shown(view);
+    key(&turns, Key::Tab);
+    assert_eq!(ring(&turns), Some(rect(48.0, 48.0, 204.0, 44.0)));
+    turns.raise(
+        |made| {
+            made.wide = true;
+            Vec::new()
+        },
+        Time::ZERO,
+    );
+    assert_eq!(ring(&turns), None, "with no frame its caret says so");
+}
+
 #[test]
 fn a_line_across_a_card_stops_at_its_border() {
     fn view(_: &Made) -> El<Do> {

@@ -55,6 +55,8 @@ const BREATH: Duration = Duration::from_millis(66);
 const FLASH: Duration = Duration::from_millis(960);
 /// How often a drag held past an edge scrolls on.
 const PULLS: Duration = Duration::from_millis(8);
+/// How wide the ring around what has the keyboard is.
+const RING: f32 = 2.0;
 
 /// Everything on screen in the order it is painted, each thing after what it
 /// is in. Drawing, presses, the order of Tab and screen readers all read
@@ -99,6 +101,15 @@ struct Layer<A> {
     dismissed: A,
     /// The window is dimmed behind it.
     dims: bool,
+}
+
+/// Around what has the keyboard.
+struct Ring {
+    /// The number of its place.
+    of: usize,
+    at: Rect,
+    radii: [f32; 4],
+    clip: Rect,
 }
 
 pub(crate) struct Place<A> {
@@ -2094,7 +2105,7 @@ impl<A: Clone + 'static> Ui<A> {
         let border_of = |at: usize| {
             let style = &geometry.places[at].node.style;
             let focus = style.focus_border.filter(|_| focused.contains(&at));
-            let (wide, usual) = style.border?;
+            let (wide, usual) = style.border.or(focus.map(|shade| (1.0, shade)))?;
             Some((wide, focus.unwrap_or(usual)))
         };
         // What clips, whose border is drawn once everything in it is, since
@@ -2112,6 +2123,13 @@ impl<A: Clone + 'static> Ui<A> {
                 brush.shape(place.at, style.radii, [Shade::CLEAR; 2], Some(border));
             }
         };
+        // Over all else on its layer, once that is drawn.
+        let mut ring = self.ring_of(geometry);
+        let draw_ring = |ring: Ring, fade, brush: &mut Brush| {
+            (brush.clip, brush.fade) = (brush.box_at(ring.clip, [0.0; 4]), fade);
+            let border = Some((RING, self.theme.ring));
+            brush.shape(ring.at, ring.radii, [Shade::CLEAR; 2], border);
+        };
         let mut picks = self.picks().into_iter().peekable();
         let wash = match self.around.active {
             true => self.theme.wash,
@@ -2122,6 +2140,12 @@ impl<A: Clone + 'static> Ui<A> {
             while let Some(last) = borders.pop_if(|(at, ..)| place.parent.is_none_or(|it| it < *at))
             {
                 edge(last, &mut brush);
+            }
+            if geometry.layers.iter().any(|it| it.from == me)
+                && let Some(ring) = ring.take_if(|it| it.of < me)
+            {
+                let fade = lives[ring.of].0;
+                draw_ring(ring, fade, &mut brush);
             }
             let node = &place.node;
             let style = &node.style;
@@ -2245,14 +2269,13 @@ impl<A: Clone + 'static> Ui<A> {
                 Is::Row | Is::Column | Is::Layers | Is::Hand(_) | Is::List(_) | Is::Sideways(_) => {
                 }
             }
-            if self.ringed && self.focus == Some(node.id) {
-                let ring = Some((2.0, self.theme.ring));
-                let radii = style.radii.map(|radius| radius + 2.0);
-                brush.shape(place.at.inset(-2.0), radii, [Shade::CLEAR; 2], ring);
-            }
         }
         while let Some(last) = borders.pop() {
             edge(last, &mut brush);
+        }
+        if let Some(ring) = ring {
+            let fade = lives[ring.of].0;
+            draw_ring(ring, fade, &mut brush);
         }
         Frame {
             width,
@@ -2260,6 +2283,47 @@ impl<A: Clone + 'static> Ui<A> {
             ground: self.theme.ground.now(dark),
             layers: brush.layers,
         }
+    }
+
+    /// The ring around what Tab went to. A field in a frame that shows who
+    /// has the keyboard has it around that frame, and one without a frame has
+    /// its caret and no ring.
+    fn ring_of(&self, geometry: &Geometry<A>) -> Option<Ring> {
+        let focus = self.focus.filter(|_| self.ringed)?;
+        let &on = geometry.by_id.get(&focus)?;
+        let writes = match &geometry.places[on].node.is {
+            Is::Slot(kept) => kept.borrow().typing().is_some(),
+            _ => false,
+        };
+        let framed = |at: &usize| geometry.places[*at].node.style.focus_border.is_some();
+        let at = match writes {
+            true => geometry.within(on).find(framed)?,
+            false => on,
+        };
+        let place = &geometry.places[at];
+        // What is all in sight has its ring whole, though the ring reaches
+        // over the edge of what clips it. Where part is scrolled out of
+        // sight so is that part of the ring.
+        let (it, clip) = (place.at, place.clip.rect);
+        let past = |inside: f32| if inside > -0.5 { RING } else { 0.0 };
+        let (left, top) = (past(it.x - clip.x), past(it.y - clip.y));
+        let right = past(clip.right() - it.right());
+        let bottom = past(clip.bottom() - it.bottom());
+        let clip = rect(
+            clip.x - left,
+            clip.y - top,
+            clip.width + left + right,
+            clip.height + top + bottom,
+        );
+        // At the window's own edge there is no room outside it.
+        let window = size(self.around.width as f32, self.around.height as f32);
+        let window = Rect::of(Point::default(), window) * (1.0 / self.around.scale);
+        Some(Ring {
+            of: at,
+            at: it.inset(-RING).both(window),
+            radii: place.node.style.radii.map(|radius| radius + RING),
+            clip,
+        })
     }
 
     /// Files held over the window would come to the nearest thing around this

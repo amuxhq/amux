@@ -1,22 +1,25 @@
 //! A real window past the edge of every display, drawn as the window in
 //! front, for tests and for tools that take pictures. It never takes the keyboard from whoever is at the Mac.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use block2::RcBlock;
 use dispatch2::{
     _dispatch_source_type_timer, DispatchObject as _, DispatchQueue, DispatchSource, DispatchTime,
     dispatch_source_timer_flags_t,
 };
-use gui::window::Content;
+use gui::window::{Content, Took, Used};
 use objc2::rc::{Retained, autoreleasepool};
 use objc2::runtime::NSObjectProtocol;
 use objc2::{ClassType as _, MainThreadMarker, MainThreadOnly, define_class};
 use objc2_app_kit::{
     NSApplication, NSApplicationActivationPolicy, NSEvent, NSEventMask, NSEventModifierFlags,
     NSEventType, NSScreen, NSView, NSWindow, NSWindowOcclusionState,
+};
+use objc2_core_foundation::{
+    CFRunLoop, CFRunLoopActivity, CFRunLoopObserver, kCFRunLoopCommonModes,
 };
 use objc2_foundation::{
     NSActivityOptions, NSDate, NSDefaultRunLoopMode, NSPoint, NSProcessInfo, NSRect, NSSize,
@@ -41,7 +44,89 @@ pub fn start(app: Rc<dyn App>) {
         ns_string!("Drawing windows nobody sees"),
     );
     std::mem::forget(awake);
+    watch();
     beat();
+}
+
+thread_local! {
+    /// When the stretch of work now going on began, by both clocks.
+    static BEGAN: Cell<Option<(Duration, Instant)>> = const { Cell::new(None) };
+    static TOOK: RefCell<Vec<Took>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Notes each stretch between the run loop's waits. It is told last of all as
+/// a wait begins, so what Core Animation does then is part of the stretch.
+fn watch() {
+    let told = RcBlock::new(|_: *mut CFRunLoopObserver, doing: CFRunLoopActivity| {
+        match doing == CFRunLoopActivity::AfterWaiting {
+            true => begins(),
+            false => ends(),
+        }
+    });
+    let waits = CFRunLoopActivity::AfterWaiting | CFRunLoopActivity::BeforeWaiting;
+    // SAFETY: the block takes what the observer gives, on this thread.
+    unsafe {
+        let watching =
+            CFRunLoopObserver::with_handler(None, waits.0, true, isize::MAX, Some(&told));
+        let run_loop = CFRunLoop::current().expect("every thread has one");
+        run_loop.add_observer(watching.as_deref(), kCFRunLoopCommonModes);
+    }
+}
+
+fn begins() {
+    if BEGAN.get().is_none() {
+        BEGAN.set(Some((thread_time(), Instant::now())));
+    }
+}
+
+fn ends() {
+    if let Some((cpu, wall)) = BEGAN.take() {
+        let took = Took {
+            cpu: thread_time().saturating_sub(cpu),
+            wall: wall.elapsed(),
+        };
+        TOOK.with_borrow_mut(|all| all.push(took));
+    }
+}
+
+/// Does what an event would have the app do, as a stretch of its work.
+pub fn event(work: impl FnOnce()) {
+    begins();
+    work();
+    ends();
+}
+
+/// The stretches of work since this was last asked.
+pub fn took() -> Vec<Took> {
+    TOOK.take()
+}
+
+fn thread_time() -> Duration {
+    let mut time = libc::timespec {
+        tv_sec: 0,
+        tv_nsec: 0,
+    };
+    // SAFETY: it writes the one struct it is given.
+    unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut time) };
+    Duration::new(time.tv_sec as u64, time.tv_nsec as u32)
+}
+
+/// What this process has used so far.
+pub fn used() -> Used {
+    // SAFETY: each writes the one struct it is given, of the kind it is told.
+    let (times, held) = unsafe {
+        let mut times: libc::rusage = std::mem::zeroed();
+        libc::getrusage(libc::RUSAGE_SELF, &mut times);
+        let mut held: libc::rusage_info_v4 = std::mem::zeroed();
+        let to = (&raw mut held).cast();
+        libc::proc_pid_rusage(libc::getpid(), libc::RUSAGE_INFO_V4, to);
+        (times, held)
+    };
+    let time = |it: libc::timeval| Duration::new(it.tv_sec as u64, it.tv_usec as u32 * 1000);
+    Used {
+        cpu: time(times.ru_utime) + time(times.ru_stime),
+        memory: held.ri_phys_footprint,
+    }
 }
 
 /// Refreshes the windows, as a display would, by events of our own that
@@ -103,6 +188,7 @@ pub fn turn(time: Duration) {
     let mtm = MainThreadMarker::new().expect("AppKit runs on the first thread");
     let application = NSApplication::sharedApplication(mtm);
     let until = NSDate::dateWithTimeIntervalSinceNow(time.as_secs_f64());
+    begins();
     // What the system leaves for later goes after each, as when it runs the app.
     while until.timeIntervalSinceNow() > 0.0 {
         autoreleasepool(|_| {
@@ -121,6 +207,7 @@ pub fn turn(time: Duration) {
             }
         });
     }
+    ends();
 }
 
 impl Window {

@@ -42,6 +42,9 @@ pub enum Do {
     DroppedFolders(Folders, Vec<std::path::PathBuf>),
     /// Has the person asked to let nearby devices through this one's firewall.
     LetNearbyIn,
+    /// Has folders open in this app from now on, known by its id, and does
+    /// this.
+    OpenIn(String, Box<Do>),
     /// Keeps the screen as it is now, for a report of a problem.
     Report,
     /// Keeps the columns at these widths.

@@ -119,6 +119,21 @@ impl Stack {
         pieces
     }
 
+    /// Lets go of all but what is on screen. Metal keeps two or three pictures
+    /// of the whole window for as long as a layer may draw again, 17 MB each
+    /// for a window of a common size, and gives up those of another size than
+    /// the layer's. The next frame sets the size right again.
+    pub fn let_go(&self) {
+        CATransaction::begin();
+        CATransaction::setDisableActions(true);
+        for piece in &*self.pieces.borrow() {
+            if let Piece::Paint(surface) = piece {
+                surface.metal().setDrawableSize(NSSize::new(1.0, 1.0));
+            }
+        }
+        CATransaction::commit();
+    }
+
     /// Which page a view is in.
     pub fn page_of(&self, view: &NSView) -> Option<u64> {
         self.pieces.borrow().iter().find_map(|it| match it {

@@ -48,6 +48,8 @@ pub mod step;
 pub mod theme;
 pub mod tile;
 pub mod title;
+#[cfg(test)]
+mod told;
 mod tools;
 mod usage;
 pub mod words;
@@ -63,7 +65,7 @@ pub use launch::{ICON_FILE, Launch, launch};
 pub use menus::menus;
 pub use screen::{FromApp, least, news, screen, stands_for};
 pub use settings::settings;
-pub use title::OpensIn;
+pub use title::{Editor, OpensIn};
 pub use tools::{PageNow, Pages};
 
 /// The chat in the middle of the window.

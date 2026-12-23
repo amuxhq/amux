@@ -134,6 +134,20 @@ pub struct ControlsSummary {
     pub mode: Option<ModeChoice>,
 }
 
+impl ControlsSummary {
+    /// The model and effort `settings` have in force: what an agent is
+    /// asked to run on, until it says what it runs.
+    pub(crate) fn asked(settings: &SettingsView) -> Self {
+        let model = settings.models.iter().find(|model| model.current);
+        let effort = settings.efforts.iter().find(|effort| effort.current);
+        Self {
+            model: model.map(|model| model.display_name.clone()),
+            effort: effort.map(|effort| effort.value.clone()),
+            ..Self::default()
+        }
+    }
+}
+
 /// A person's pick on the settings view.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Enum)]
 pub enum SettingChange {

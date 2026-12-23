@@ -11,6 +11,7 @@ mod android;
 mod android_bench;
 mod apple_bench;
 mod common;
+mod desk_bench;
 mod device;
 mod driver;
 mod frame;
@@ -103,6 +104,21 @@ enum Suite {
         #[arg(long, default_value_t = 3)]
         runs: usize,
     },
+    /// What the desktop app costs: starting, memory, idling, long chats, a
+    /// large file and a large review; medians of `runs` runs, written to
+    /// target/bench/desk.json.
+    BenchDesk {
+        /// `desk-unseen`, built as it ships.
+        app: PathBuf,
+        #[arg(long, default_value_t = 3)]
+        runs: usize,
+        /// Only the case of this name; may be said again.
+        #[arg(long = "case")]
+        cases: Vec<String>,
+        /// Measure nothing, and leave the host up for an app started by hand.
+        #[arg(long)]
+        hold: bool,
+    },
     /// The optimised app measured on the enrolled Mac's simulator against
     /// the served performance network; budgets and drift per
     /// docs/PERFORMANCE.md.
@@ -178,6 +194,17 @@ pub fn main(arguments: Vec<String>) -> ExitCode {
         Suite::AndroidBench { runs, out } => android_bench::run(runs, out),
         Suite::Accessibility => accessibility::run(),
         Suite::BenchMac { runs, typing } => apple_bench::mac::run(runs, typing),
+        Suite::BenchDesk {
+            app,
+            runs,
+            cases,
+            hold,
+        } => desk_bench::run(desk_bench::Asked {
+            app,
+            runs,
+            cases,
+            hold,
+        }),
         Suite::BenchPhone { runs } => apple_bench::phone::run(runs),
         Suite::Perf {
             describe,

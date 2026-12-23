@@ -31,6 +31,23 @@ use crate::paint::Frame;
 /// Time since a moment the window picked.
 pub type Time = Duration;
 
+/// What one stretch of an app's work took on its thread, from when there was
+/// something to do until there was nothing left.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Took {
+    /// The thread's own time, whatever else the device is busy with.
+    pub cpu: Duration,
+    pub wall: Duration,
+}
+
+/// What the whole process has used.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Used {
+    pub cpu: Duration,
+    /// Bytes of memory that are its own, as the system's monitor counts them.
+    pub memory: u64,
+}
+
 /// How the window stands on its system. Told whole, first of all and whenever
 /// any of it changes.
 #[derive(Clone, Copy, Debug, PartialEq)]

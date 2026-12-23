@@ -3,7 +3,9 @@
 //!
 //! In a window too narrow for all three at their widths the tools give way
 //! to their narrowest first, then the list to its own, then the list steps
-//! aside, so that the chat is always wide enough to read.
+//! aside, so that the chat is always wide enough to read. The lists of
+//! devices and accounts are the only way to what is beside them, and stand
+//! above it instead.
 
 use app_desk::{DeskIntent, DeskScreen, Rail, SidebarAct};
 use gui::window::Around;
@@ -56,6 +58,8 @@ pub struct Columns {
     pub sidebar: f32,
     /// There is room for the list, wanted or not.
     pub fits: bool,
+    /// The list stands over the middle, having no room beside it.
+    pub stacked: bool,
     /// Nothing while no tools are open.
     pub tools: f32,
     /// The tools stand over the chat.
@@ -69,7 +73,10 @@ impl Columns {
         let tools = desk.frame.tools.as_ref().filter(|tools| tools.open);
         let open = tools.map(|tools| tools.wide);
         let window = around.width as f32 / around.scale;
-        Self::share(window, desk.frame.sidebar.on, open, widths)
+        let on = desk.frame.sidebar.on;
+        let columns = Self::share(window, on, open, widths);
+        let stacked = desk.frame.rail != Rail::Agents && on && !columns.fits;
+        Self { stacked, ..columns }
     }
 
     /// `tools` is whether open ones stand over the chat.
@@ -92,6 +99,7 @@ impl Columns {
         Self {
             sidebar,
             fits,
+            stacked: false,
             tools,
             wide,
             middle: (room - sidebar - tools).max(0.0),

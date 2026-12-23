@@ -976,8 +976,10 @@ fn the_caret_blinks_from_the_last_key_and_only_where_the_keyboard_is() {
     lit(1600);
     let next = hands.turns.wants().frame.expect("it will light again");
     assert!(next > hands.now.get(), "nothing is drawn before then");
+    assert!(lit(11_000) && lit(11_600), "left alone, it stays");
+    assert_eq!(hands.turns.wants().frame, None);
     hands.types("c");
-    assert!(lit(1700), "lit as soon as something is typed");
+    assert!(lit(11_700) && !lit(12_200), "it begins again with a key");
     let away = Around {
         active: false,
         command: true,

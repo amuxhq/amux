@@ -473,6 +473,16 @@ fn the_list_narrows_to_those_at_work_and_to_one_device() {
     assert_eq!(home.list().scopes.len(), 3, "one device is nothing to pick");
     attic.agent("there");
     home.w.settle();
+    let names_device = |home: &Home| {
+        let card = &home.app.screen().agents[0].row.card;
+        card.place_and_device != card.place
+    };
+    home.search("here");
+    assert!(
+        names_device(&home),
+        "one row found does not say where it is"
+    );
+    home.search("");
     home.act(FleetAct::Narrow(Some(FleetOnly::Working)));
     assert_eq!(home.names(), ["here"]);
     let scopes = home.list().scopes.iter();
@@ -480,6 +490,7 @@ fn the_list_narrows_to_those_at_work_and_to_one_device() {
     let pick = attics.map(|scope| scope.pick.clone()).next().unwrap();
     home.press(&pick);
     assert_eq!(home.names(), ["there"]);
+    assert!(!names_device(&home), "its device was just picked");
     assert!(home.list().scopes.iter().filter(|scope| scope.on).count() == 1);
 }
 

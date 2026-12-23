@@ -28,7 +28,7 @@ pub fn title_row(desk: &DeskScreen, around: &Around, columns: &Columns, opens: &
     let button = |icon, name: &str, keys: &str, does: &Offered<DeskIntent, Why>| {
         icon_button(icon, name, &keys_said(keys, mac), offer(does))
     };
-    let shown = columns.sidebar > 0.0;
+    let shown = columns.sidebar > 0.0 || columns.stacked;
     let (sidebar, sidebar_name) = match shown {
         true => (icons::PANEL_LEFT_CLOSE, "Hide sidebar"),
         false => (icons::PANEL_LEFT_OPEN, "Show sidebar"),
@@ -46,7 +46,7 @@ pub fn title_row(desk: &DeskScreen, around: &Around, columns: &Columns, opens: &
         .gap(GAP)
         .pads([0.0, 0.0, 0.0, left])
         .width(taken.max(RAIL_WIDTH + columns.sidebar) + 9.0)
-        .slides(SLIDE, shown)
+        .slides(SLIDE, columns.sidebar > 0.0)
         .stiff();
     let page = |name: &str| words(span(name.to_owned(), ROW.weight(MEDIUM), TEXT)).lines(1);
     let front = match (desk.frame.rail, open_chat(desk)) {
@@ -178,19 +178,46 @@ fn name(chat: &ChatId, agent: &AgentView, covered: bool, opens: &OpensIn) -> El<
     ])
 }
 
+/// An app that opens a folder.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Editor {
+    /// What the system knows it by.
+    pub id: String,
+    pub name: String,
+}
+
 /// What a folder of this device's is opened in.
-#[derive(Clone, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct OpensIn {
-    /// The person's editor, or where files are looked through if they have
-    /// none.
-    pub editor: Rc<str>,
+    /// The editors here, the likeliest first, then where files are looked
+    /// through.
+    pub editors: Rc<[Editor]>,
+    /// The one the person picked last, which may be gone since.
+    pub picked: Option<String>,
     pub mac: bool,
+}
+
+impl OpensIn {
+    /// The one picked, or else the likeliest.
+    pub fn chosen(&self) -> Option<&Editor> {
+        let picked = self.picked.as_ref();
+        let picked = picked.and_then(|id| self.editors.iter().find(|it| it.id == *id));
+        picked.or(self.editors.first())
+    }
+
+    /// What opening a folder is called.
+    pub fn said(&self) -> String {
+        match self.chosen() {
+            Some(editor) => format!("Open in {}", editor.name),
+            None => "Open Folder".to_owned(),
+        }
+    }
 }
 
 /// What can be done with an agent, the same from its row, the title and the
 /// menu bar. `keys` are those of its first two, where they are to be had.
 pub fn agent_menu(menu: &AgentMenu, opens: &OpensIn, keys: [Option<Shortcut>; 2]) -> Vec<Item<Do>> {
-    let editor = format!("Open in {}", opens.editor);
+    let editor = opens.said();
     let show = match opens.mac {
         true => "Show in Finder",
         false => "Show in Explorer",

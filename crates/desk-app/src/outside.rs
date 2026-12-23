@@ -18,7 +18,7 @@ use app_core::reports::{self, Area, FrameSize, Frozen};
 use app_desk::{DeskIntent, Window as Which};
 use app_driver::Poster;
 use desk_ui::drawn::{Made, Work};
-use desk_ui::{Do, Folders, Message, Nearby, Widths};
+use desk_ui::{Do, Folders, Message, Nearby, OpensIn, Widths};
 use gui::paint::{Data, Pixels};
 use gui::window::{Ask, Clip, MenuItem, Window};
 use tokio::runtime::Handle;
@@ -71,6 +71,8 @@ pub enum Ready {
 
 /// What the columns' widths are kept in.
 const WIDTHS: &str = "desk/columns";
+/// The app the person last picked to open folders in.
+const EDITOR: &str = "desk/editor";
 /// Whose sites the web pages have remembered something of.
 const SITES: &str = "desk/sites";
 
@@ -89,6 +91,8 @@ pub struct Outside {
     ready: (Sender<Ready>, Receiver<Ready>),
     /// The columns' widths, while they are still to be written.
     widths: Arc<Mutex<Option<Widths>>>,
+    /// What folders open in.
+    pub opens: RefCell<OpensIn>,
     pub leaving: Cell<Option<Leaving>>,
     /// The person asks for the settings, whose window may be open already,
     /// behind another or out of sight.
@@ -172,6 +176,11 @@ impl Outside {
             ready,
             files,
             widths: Arc::default(),
+            opens: RefCell::new(OpensIn {
+                editors: system::editors(),
+                picked: std::fs::read_to_string(kept::file(&kept, EDITOR)).ok(),
+                mac: cfg!(target_os = "macos"),
+            }),
             leaving: Cell::default(),
             settings: Cell::default(),
             report: Cell::default(),
@@ -239,7 +248,7 @@ impl Outside {
             }
             Do::LetNearbyIn => self.look_for_nearby(true),
             // The window's own view does these, or they only tell of something.
-            Do::Report | Do::KeysAt(..) => {}
+            Do::Report | Do::KeysAt(..) | Do::OpenIn(..) => {}
             Do::Attach { to, over, clip } => self.sort(to, over, clip),
             Do::Widths(widths) => self.keep_widths(widths),
             Do::DroppedFolders(to, paths) => {
@@ -315,6 +324,31 @@ impl Outside {
         });
     }
 
+    /// Folders open in this app from now on.
+    pub fn open_in(&self, editor: String) {
+        let (file, id) = (kept::file(&self.kept, EDITOR), editor.clone());
+        self.opens.borrow_mut().picked = Some(editor);
+        self.files.kept.then(move || {
+            if let Err(error) = kept::keep(&file, Some(id.as_bytes())) {
+                eprintln!("could not keep the editor: {error}");
+            }
+        });
+    }
+
+    /// The person may have installed an editor meanwhile, or removed one.
+    pub fn look_for_editors(&self) {
+        self.opens.borrow_mut().editors = system::editors();
+    }
+
+    fn edit(&self, path: &Path) {
+        let opens = self.opens.borrow();
+        let Some(editor) = opens.chosen() else {
+            return;
+        };
+        let what = format!("open in {}", editor.name);
+        self.reach(&what, path, |path| system::edit(path, &editor.id));
+    }
+
     /// Asks the person, and goes on once they picked something.
     fn pick(&self, what: Pick, then: impl FnOnce(Vec<PathBuf>) + Send + 'static) {
         let then = move |paths: Vec<PathBuf>| {
@@ -366,7 +400,7 @@ impl Outside {
                     self.copies.open(blob.name, bytes);
                 }
             }
-            Effect::EditFile(path) => self.reach("edit", &path, system::edit),
+            Effect::EditFile(path) => self.edit(Path::new(&path)),
             Effect::RevealFile(path) => self.reach("show the folder of", &path, system::reveal),
             Effect::Share(path) => self.reach("share", &path, system::share),
             Effect::CopyOut { copy, step } => self.copy_out(copy, step, core),
@@ -432,7 +466,7 @@ impl Outside {
     }
 
     /// Does something of the system's with a file or folder of this device's.
-    fn reach(&self, what: &str, path: impl AsRef<Path>, with: fn(&Path)) {
+    fn reach(&self, what: &str, path: impl AsRef<Path>, with: impl Fn(&Path)) {
         let path = path.as_ref();
         match &self.unseen {
             Some(unseen) => unseen.says(format_args!("{what} {}", path.display())),

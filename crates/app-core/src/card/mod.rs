@@ -108,6 +108,8 @@ pub struct Card {
     stopping: Option<String>,
     live: Option<view::LiveWork>,
     speaking: Option<Speaking>,
+    /// The model and effort it was started with from here.
+    pub asked_to_run: crate::ControlsSummary,
     built: view::Built,
 }
 

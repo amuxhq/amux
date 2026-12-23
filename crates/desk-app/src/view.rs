@@ -13,7 +13,7 @@ use app_desk::{DeskCore, DeskIntent, DeskScreen, Rail, Window as Which};
 use app_driver::Owned;
 use desk_ui::drawn::{Drawn, Made};
 use desk_ui::words::Now;
-use desk_ui::{Do, FromApp, Message, OpensIn, Widths};
+use desk_ui::{Do, FromApp, Message, Widths};
 use gui::el::{El, Item};
 use gui::geom::{Size, size};
 use gui::turns::App;
@@ -71,17 +71,12 @@ pub struct View {
     outside: Rc<Outside>,
     which: Which,
     widths: Widths,
-    opens: OpensIn,
 }
 
 impl View {
     pub fn new(core: Rc<RefCell<Core>>, outside: Rc<Outside>, which: Which) -> Self {
         Self {
             widths: outside.widths(),
-            opens: OpensIn {
-                editor: system::editor(),
-                mac: cfg!(target_os = "macos"),
-            },
             core,
             outside,
             which,
@@ -147,20 +142,8 @@ impl View {
         core.made += 1;
         core.work()
     }
-}
 
-fn now_ms() -> i64 {
-    let since = SystemTime::now().duration_since(UNIX_EPOCH);
-    since.map_or(0, |since| since.as_millis() as i64)
-}
-
-impl App for View {
-    type Action = Do;
-    type Effect = Job;
-
-    fn step(&mut self, action: Do, _: Time) -> Vec<Job> {
-        // The other window and all that follows the core look at it again.
-        system::wake();
+    fn does(&mut self, action: Do) -> Vec<Job> {
         match action {
             Do::Core(intent) => {
                 if matches!(intent, DeskIntent::OpenPage(Page::Settings)) {
@@ -181,12 +164,32 @@ impl App for View {
                 self.outside.report.set(Some(self.which));
                 Vec::new()
             }
+            Do::OpenIn(editor, then) => {
+                self.outside.open_in(editor);
+                self.does(*then)
+            }
             Do::Widths(widths) => {
                 self.widths = widths;
                 vec![Job::Do(action)]
             }
             other => vec![Job::Do(other)],
         }
+    }
+}
+
+fn now_ms() -> i64 {
+    let since = SystemTime::now().duration_since(UNIX_EPOCH);
+    since.map_or(0, |since| since.as_millis() as i64)
+}
+
+impl App for View {
+    type Action = Do;
+    type Effect = Job;
+
+    fn step(&mut self, action: Do, _: Time) -> Vec<Job> {
+        // The other window and all that follows the core look at it again.
+        system::wake();
+        self.does(action)
     }
 
     fn screen(&self, around: &Around, _: Time) -> El<Do> {
@@ -203,7 +206,7 @@ impl App for View {
                     },
                     drawn: &core.drawn,
                     pages: &pages,
-                    opens: &self.opens,
+                    opens: &self.outside.opens.borrow(),
                     frozen: frozen.as_ref(),
                     nearby: self.outside.nearby(),
                 };
@@ -230,7 +233,7 @@ impl App for View {
     }
 
     fn menus(&self) -> Vec<Item<Do>> {
-        desk_ui::menus(&self.desk(), self.which, NAME, &self.opens)
+        desk_ui::menus(&self.desk(), self.which, NAME, &self.outside.opens.borrow())
     }
 
     fn title(&self) -> String {

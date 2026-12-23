@@ -21,7 +21,7 @@ use crate::controls::{help, popover};
 use crate::fields::line_field;
 use crate::marks::provider_mark;
 use crate::theme::*;
-use crate::words::{composer as says, offer, picker as said};
+use crate::words::{composer as says, facts, offer, picker as said};
 use crate::{Do, icons};
 
 /// One height whatever is listed, so that it keeps still under the pointer.
@@ -31,11 +31,12 @@ const MODELS: f32 = 248.0;
 const BESIDE: f32 = 176.0;
 
 /// A chip in a composer's foot: a mark, what it is set to, and the panel over
-/// it while it is open.
+/// it while it is open. It is called by what it sets and what that is `now`.
 pub fn chip(
     icon: El<Do>,
     said: El<Do>,
     name: &str,
+    now: &str,
     turn: Offer<Do>,
     panel: Option<(Do, El<Do>)>,
 ) -> El<Do> {
@@ -45,8 +46,12 @@ pub fn chip(
             .height(BUTTON)
             .pad_xy(8.0, 0.0);
     }
+    let named = match now {
+        "" => name.to_owned(),
+        now => format!("{name}: {now}"),
+    };
     let chip = face(row([icon.stiff(), said]).gap(5.0))
-        .name(name)
+        .name(named)
         .help(help(name, "", &turn))
         .press(turn);
     let above = Opens::Beside(el::Beside {
@@ -88,10 +93,11 @@ pub fn runs_on(
             words(span(said, BODY, ink)).lines(1)
         })
     };
+    let now = facts([model.clone(), rest.clone()]);
     let said = row([one(model, ink), one(rest, SECONDARY)]).gap(5.0);
     let icon = provider_mark(provider, 13.0, SECONDARY).unwrap_or_else(nothing);
     let panel = picker.and_then(|view| Some((close(view)?, panel(view, ""))));
-    chip(icon, said, said::WHAT, turn, panel)
+    chip(icon, said, said::WHAT, &now, turn, panel)
 }
 
 pub fn close(view: &PickerView) -> Option<Do> {
@@ -348,4 +354,24 @@ fn pickable(
     let row = if lit { row.fill(HOVER) } else { row };
     let row = if can { row } else { row.fade(0.5) };
     column([row]).pads([0.0, 0.0, 2.0, 0.0])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::told::told;
+
+    #[test]
+    fn the_chip_over_the_settings_says_what_they_are() {
+        let controls = ControlsSummary {
+            model: Some("Opus 4.5".to_owned()),
+            effort: Some("high".to_owned()),
+            permission: None,
+            mode: None,
+        };
+        let open = Do::Open("the picker".to_owned());
+        let said = told(move || runs_on("claude", &controls, Offer::Ready(open.clone()), None));
+        let name = format!("\"{}: Opus 4.5 · High\"", said::WHAT);
+        assert!(said.contains(&name), "{said}");
+    }
 }

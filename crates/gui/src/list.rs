@@ -146,7 +146,7 @@ const RUNS: Range<f32> = 120.0..1200.0;
 /// whole ones once they are counted in points.
 const FAR: i64 = 1 << 20;
 /// The room at the right that is the scroll bar's.
-pub(crate) const BAR: f32 = 12.0;
+pub const BAR: f32 = 12.0;
 
 /// How a list behaves, apart from what is in it.
 #[derive(Clone, Debug)]

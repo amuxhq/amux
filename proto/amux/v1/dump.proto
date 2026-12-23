@@ -58,9 +58,10 @@ message SubmitReportResponse {
   string not_sent = 4;
 }
 
-// One crash of the calling app, the iPhone's or the Mac's.
+// One crash of the calling app: the iPhone's, the Mac's or that for Windows.
 message ReportCrashRequest {
-  // MetricKit's crash diagnostic, as its `jsonRepresentation` writes it.
+  // MetricKit's crash diagnostic, as its `jsonRepresentation` writes it. From
+  // Windows, which tells an app nothing, what the app wrote down as it stopped.
   bytes diagnostic = 1;
 }
 

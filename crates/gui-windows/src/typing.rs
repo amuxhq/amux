@@ -216,7 +216,8 @@ pub struct Copy {
 }
 
 /// The part in which two texts differ: where it starts, and where it ends in
-/// each.
+/// each. A letter of two units is in it whole, or half of it would be put in
+/// the field's words.
 fn differs(one: &[u16], other: &[u16]) -> Option<(usize, usize, usize)> {
     if one == other {
         return None;
@@ -224,9 +225,15 @@ fn differs(one: &[u16], other: &[u16]) -> Option<(usize, usize, usize)> {
     let same = |a: &mut dyn Iterator<Item = &u16>, b: &mut dyn Iterator<Item = &u16>| {
         a.zip(b).take_while(|(a, b)| a == b).count()
     };
-    let start = same(&mut one.iter(), &mut other.iter());
+    let mut start = same(&mut one.iter(), &mut other.iter());
+    if start > 0 && (0xD800..0xDC00).contains(&one[start - 1]) {
+        start -= 1;
+    }
     let (rest, other_rest) = (&one[start..], &other[start..]);
-    let end = same(&mut rest.iter().rev(), &mut other_rest.iter().rev());
+    let mut end = same(&mut rest.iter().rev(), &mut other_rest.iter().rev());
+    if end > 0 && (0xDC00..0xE000).contains(&one[one.len() - end]) {
+        end -= 1;
+    }
     Some((start, one.len() - end, other.len() - end))
 }
 
@@ -888,5 +895,113 @@ impl ITfContextOwnerCompositionSink_Impl for Store_Impl {
             self.0.tell();
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use gui::edit::{Given, Text, Writing};
+    use gui::geom::{Point, Rect};
+
+    use super::*;
+
+    /// A field's words without a window around them.
+    struct Words(RefCell<Writing>);
+
+    impl Typing for Words {
+        fn len(&self) -> usize {
+            self.0.borrow().words().encode_utf16().count()
+        }
+        fn words(&self, range: Range<usize>) -> String {
+            let writing = self.0.borrow();
+            writing.words()[writing.bytes(range.start)..writing.bytes(range.end)].to_owned()
+        }
+        fn selection(&self) -> Selection {
+            self.0.borrow().selection()
+        }
+        fn composing(&self) -> Option<Range<usize>> {
+            let writing = self.0.borrow();
+            let range = writing.composing()?;
+            Some(writing.units(range.start)..writing.units(range.end))
+        }
+        fn place(&self, _: Range<usize>) -> Rect {
+            Rect::default()
+        }
+        fn nearest(&self, _: Point) -> usize {
+            0
+        }
+        fn replace(&self, range: Option<Range<usize>>, with: &str) {
+            self.0.borrow_mut().typed(range, with.to_owned());
+        }
+        fn compose(&self, range: Option<Range<usize>>, with: &str, selected: Range<usize>) {
+            self.0.borrow_mut().compose(range, with, selected);
+        }
+        fn recompose(&self, range: Range<usize>) {
+            self.0.borrow_mut().recompose(range);
+        }
+        fn finish(&self) {
+            self.0.borrow_mut().finish();
+        }
+        fn select(&self, selection: Selection) {
+            self.0.borrow_mut().select_units(selection);
+        }
+    }
+
+    /// Has a field go through all of these, the caret at the end of what is
+    /// composed or else of the words, and says how it stands after each.
+    fn goes_through(steps: &[(&str, Option<Range<usize>>)]) {
+        let field = Words(RefCell::new(Writing::new(Given {
+            rev: 0,
+            text: Text::plain(steps[0].0),
+        })));
+        for (text, composing) in &steps[1..] {
+            let text: Vec<u16> = text.encode_utf16().collect();
+            let caret = composing.as_ref().map_or(text.len(), |range| range.end);
+            let wanted = Copy {
+                text,
+                selection: Selection {
+                    from: caret,
+                    to: caret,
+                },
+                composing: composing.clone(),
+            };
+            wanted.give(&Copy::of(&field), &field);
+            assert_eq!(Copy::of(&field), wanted, "{}", field.words(0..field.len()));
+        }
+    }
+
+    #[test]
+    fn a_field_ends_up_as_the_input_method_left_it() {
+        // Composed, made another word, and taken.
+        goes_through(&[
+            ("say ", None),
+            ("say に", Some(4..5)),
+            ("say にほん", Some(4..7)),
+            ("say 日本", Some(4..6)),
+            ("say 日本", None),
+        ]);
+        // The first clause is kept and the next goes on being composed.
+        goes_through(&[
+            ("", None),
+            ("にほんご", Some(0..4)),
+            ("日本ご", Some(2..3)),
+            ("日本語", None),
+        ]);
+        // Words already there are composed again.
+        goes_through(&[
+            ("a 日本 b", None),
+            ("a 日本 b", Some(2..4)),
+            ("a 二本 b", None),
+        ]);
+        // Given up.
+        goes_through(&[("ab", None), ("aにb", Some(1..2)), ("ab", None)]);
+    }
+
+    #[test]
+    fn a_picture_letter_gives_way_to_one_that_begins_alike() {
+        // Two units each, of which one is the same: the first of 😀 and 😁,
+        // the second of 😀 and 🨀.
+        goes_through(&[("a😀b", None), ("a😁b", None)]);
+        goes_through(&[("a😀b", None), ("a🨀b", None)]);
     }
 }

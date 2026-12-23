@@ -5638,10 +5638,11 @@ impl ::prost::Name for SubmitReportResponse {
         "type.googleapis.com/amux.v1.SubmitReportResponse".into()
     }
 }
-/// One crash of the calling app, the iPhone's or the Mac's.
+/// One crash of the calling app: the iPhone's, the Mac's or that for Windows.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct ReportCrashRequest {
-    /// MetricKit's crash diagnostic, as its `jsonRepresentation` writes it.
+    /// MetricKit's crash diagnostic, as its `jsonRepresentation` writes it. From
+    /// Windows, which tells an app nothing, what the app wrote down as it stopped.
     #[prost(bytes = "vec", tag = "1")]
     pub diagnostic: ::prost::alloc::vec::Vec<u8>,
 }

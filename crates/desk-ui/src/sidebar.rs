@@ -13,7 +13,9 @@ use gui::window::Key;
 
 use crate::agent_row::{APART, LINE_TALL, Listed, Shape, about, agent_row};
 use crate::asks::answers_by_key;
-use crate::controls::{SLIDE, foot_row, line_across, listed as in_list, typed_in, waiting};
+use crate::controls::{
+    Controls, SLIDE, foot_row, line_across, listed as in_list, typed_in, waiting,
+};
 use crate::drawing::dashes;
 use crate::fields::{line_field, search};
 use crate::offers::home_offers;
@@ -174,8 +176,7 @@ fn top(desk: &DeskScreen, list: &AgentListView, mac: bool) -> El<Do> {
             .height(BUTTON)
             .grow()
             .pad_xy(6.0, 0.0)
-            .hover(HOVER)
-            .held(PRESSED)
+            .lights()
             .round(CONTROL)
             .help(format!("Search agents ({keys})"))
             .press(Offer::Ready(DeskIntent::Sidebar(SidebarAct::Find).into()))

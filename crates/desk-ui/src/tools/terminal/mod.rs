@@ -19,7 +19,7 @@ use gui::text::span;
 use gui::window::{Key, Shortcut};
 
 use super::{Of, menu_button};
-use crate::controls::{Tone, alert, button, harmless, spinner, typed_in};
+use crate::controls::{Controls, Tone, alert, button, harmless, spinner, typed_in};
 use crate::fields::{boxed, line_field};
 use crate::menus::new_terminal;
 use crate::theme::*;
@@ -88,10 +88,9 @@ fn pane(look: &Look<'_>) -> El<Do> {
             .size(20.0, 20.0)
             .stiff()
             .round(TAG)
-            .hover(HOVER)
             .name("Dismiss")
             .help("Dismiss")
-            .press(offer(&terminals.dismiss));
+            .pressable(offer(&terminals.dismiss));
         strip(28.0, say::not_done(problem), away)
     });
     let sized = match screen.map(|it| &it.sized) {

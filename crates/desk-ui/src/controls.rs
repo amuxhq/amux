@@ -29,6 +29,43 @@ const SWITCHES: Duration = Duration::from_millis(150);
 /// How long a column takes to open, and to shut.
 pub const SLIDE: Duration = Duration::from_millis(200);
 
+/// How strongly what cannot be pressed now is drawn.
+pub const UNUSABLE: f32 = 0.45;
+
+/// The fade of what does this.
+pub fn faded(does: &Offer<Do>) -> f32 {
+    match does.ready() {
+        Some(_) => 1.0,
+        None => UNUSABLE,
+    }
+}
+
+/// How a control answers the pointer.
+pub trait Controls {
+    /// It lights under the pointer and darkens while held. A row or a chip
+    /// that cannot be pressed keeps its ink, since its words still say
+    /// something.
+    fn lights(self) -> Self;
+    /// A button: [`Self::lights`], and faded while it cannot be pressed.
+    fn pressable(self, does: Offer<Do>) -> Self;
+}
+
+impl Controls for El<Do> {
+    fn lights(self) -> Self {
+        self.hover(HOVER).held(PRESSED)
+    }
+
+    #[track_caller]
+    fn pressable(self, does: Offer<Do>) -> Self {
+        let shown = self.lights();
+        let shown = match does.ready() {
+            Some(_) => shown,
+            None => shown.fade(UNUSABLE),
+        };
+        shown.press(does)
+    }
+}
+
 /// How a button of words stands out from those beside it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tone {
@@ -69,16 +106,13 @@ pub fn icon_button_in(
     keys: &str,
     does: Offer<Do>,
 ) -> El<Do> {
-    let fade = if does.ready().is_some() { 1.0 } else { 0.4 };
-    middle(mark(icon, 16.0, ink).fade(fade))
+    middle(mark(icon, 16.0, ink))
         .size(BUTTON, BUTTON)
         .stiff()
-        .hover(HOVER)
-        .held(PRESSED)
         .round(CONTROL)
         .name(name)
         .help(help(name, keys, &does))
-        .press(does)
+        .pressable(does)
 }
 
 #[track_caller]
@@ -143,12 +177,12 @@ fn pill(said: El<Do>, name: &str, tone: Tone, does: Offer<Do>) -> El<Do> {
         Tone::Accent => (ACCENT, ACCENT.alpha(217, 217)),
         Tone::Destroys => (FAILURE, FAILURE.alpha(217, 217)),
     };
-    let fade = if does.ready().is_some() { 1.0 } else { 0.45 };
+    // A filled button lights and fades its own ground.
     middle(said)
         .fill(fill)
         .hover(hover)
         .round(CONTROL)
-        .fade(fade)
+        .fade(faded(&does))
         .name(name)
         .press(does)
 }
@@ -166,8 +200,7 @@ pub fn chip(icon: Option<Drawing>, name: &str, opens: bool) -> El<Do> {
     .gap(5.0)
     .height(BUTTON)
     .pad_xy(8.0, 0.0)
-    .hover(HOVER)
-    .held(PRESSED)
+    .lights()
     .round(CONTROL)
 }
 
@@ -218,12 +251,10 @@ pub fn dismiss(away: Offer<Do>) -> El<Do> {
     middle(mark(icons::X, 11.0, SECONDARY))
         .size(20.0, 20.0)
         .stiff()
-        .hover(HOVER)
-        .held(PRESSED)
         .round(4.0)
         .name("Dismiss")
         .help("Dismiss")
-        .press(away)
+        .pressable(away)
 }
 
 /// One of a few choices side by side, each as wide as `each`; `name` says
@@ -256,7 +287,7 @@ pub fn segmented<'a>(
         .on(picked);
         match picked {
             true => shown.fill(ACCENT).press(does),
-            false => shown.hover(HOVER).held(PRESSED).press(does),
+            false => shown.lights().press(does),
         }
     });
     row(choices)
@@ -276,7 +307,7 @@ pub fn listed(row: El<Do>, lit: bool) -> El<Do> {
         .on(lit);
     match lit {
         true => row.fill(SELECTION).border(1.0, SELECTION_RING),
-        false => row.hover(HOVER).held(PRESSED),
+        false => row.lights(),
     }
 }
 
@@ -287,8 +318,7 @@ pub fn foot_row<const N: usize>(kids: [El<Do>; N]) -> El<Do> {
         .gap(6.0)
         .height(30.0)
         .pad_xy(10.0, 0.0)
-        .hover(HOVER)
-        .held(PRESSED)
+        .lights()
         .round(CONTROL)
 }
 

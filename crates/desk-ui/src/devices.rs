@@ -9,7 +9,7 @@ use gui::text::span;
 use gui::window::accesskit::Role;
 
 use crate::controls::{
-    SLIDE, Tone, foot_row, icon_button, line_across, listed, small_button, waiting,
+    Controls, SLIDE, Tone, foot_row, icon_button, line_across, listed, small_button, waiting,
 };
 use crate::device_page::device_page;
 use crate::drawing::{Scene, still_drawing};
@@ -225,10 +225,9 @@ fn ask_failed(failed: &AskFailed) -> El<Do> {
         .size(18.0, 18.0)
         .round(TAG)
         .stiff()
-        .hover(HOVER)
         .name("Dismiss")
         .help("Dismiss")
-        .press(offer(&failed.put_away));
+        .pressable(offer(&failed.put_away));
     row([
         column([mark(icons::TRIANGLE_ALERT, 12.0, FAILURE)]).pads([2.0, 0.0, 0.0, 0.0]),
         words(span(said, SMALL, SECONDARY)).grow().selects(),

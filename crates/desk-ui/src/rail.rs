@@ -10,6 +10,7 @@ use gui::color::Shade;
 use gui::el::{Align, El, Item, Offer, Opens, column, layers, mark, nothing, space};
 use gui::window::accesskit::Role;
 
+use crate::controls::Controls;
 use crate::menus::report_item;
 use crate::theme::*;
 use crate::tile::face;
@@ -125,8 +126,7 @@ fn tile(
     let tile = layers([middle(icon), layers([dot]).pads([4.25, 4.25, 0.0, 0.0])])
         .size(SIDE, SIDE)
         .round(RAIL)
-        .hover(HOVER)
-        .held(PRESSED)
+        .lights()
         .name(named)
         .help(help);
     let tile = match front {
@@ -200,8 +200,7 @@ fn profile(desk: &DeskScreen) -> El<Do> {
     middle(face(name, 24.0))
         .size(SIDE, SIDE)
         .round(RAIL)
-        .hover(HOVER)
-        .held(PRESSED)
+        .lights()
         .name(format!("Profile: {name}"))
         .help(name)
         .menu(items)

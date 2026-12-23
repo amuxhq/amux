@@ -10,7 +10,7 @@ use gui::field::{Field, Look, field};
 use gui::text::{Type, span};
 
 use crate::composer::core_edit;
-use crate::controls::{field_frame, typed_in};
+use crate::controls::{Controls, field_frame, typed_in};
 use crate::theme::*;
 use crate::{Do, icons, middle};
 
@@ -57,10 +57,9 @@ pub fn search(
         false => middle(mark(icons::X, 12.0, SECONDARY))
             .size(18.0, 18.0)
             .round(TAG)
-            .hover(HOVER)
             .name("Clear")
             .help("Clear")
-            .press(clear),
+            .pressable(clear),
     };
     search_box(typed_in(field, at, wanted), end.stiff())
 }

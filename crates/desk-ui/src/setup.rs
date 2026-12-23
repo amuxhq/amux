@@ -22,7 +22,7 @@ use gui::window::Key;
 use gui::window::accesskit::Role;
 use wire::ByteKey;
 
-use crate::controls::{Tone, button, dismiss, spinner, typed_in};
+use crate::controls::{Tone, button, dismiss, faded, spinner, typed_in};
 use crate::does::{Do, Folders};
 use crate::drawing::{Scene, dashes, drawing};
 use crate::fields::line_field;
@@ -805,7 +805,7 @@ fn repository(it: &SetupRepository, ruled: bool) -> El<Do> {
         None => (String::new(), it.path.clone()),
     };
     let does = offer(&it.tick.turn);
-    let fade = if does.ready().is_some() { 1.0 } else { 0.45 };
+    let fade = faded(&does);
     let shown = row([
         tile(it.mark.as_ref(), false, 22.0),
         column([

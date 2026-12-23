@@ -19,7 +19,7 @@ use gui::text::span;
 use gui::window::Key;
 
 use super::{Of, menu_button};
-use crate::controls::{Tone, button, icon_button, line_across, typed_in};
+use crate::controls::{Controls, Tone, button, icon_button, line_across, typed_in};
 use crate::fields::line_field;
 use crate::theme::*;
 use crate::words::{offer, page as say};
@@ -214,10 +214,9 @@ fn notice(look: &Look<'_>) -> El<Do> {
         .size(18.0, 18.0)
         .stiff()
         .round(TAG)
-        .hover(HOVER)
         .name("Dismiss")
         .help("Dismiss")
-        .press(offer(&page.dismiss));
+        .pressable(offer(&page.dismiss));
     column([
         row([
             middle(mark(icons::TRIANGLE_ALERT, 13.0, CAUTION))

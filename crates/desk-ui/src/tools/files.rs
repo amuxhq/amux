@@ -14,7 +14,7 @@ use gui::text::span;
 use super::file::body;
 use super::folders::{folders, tall};
 use super::{Of, bar, centre, counts, list_button};
-use crate::controls::{Tone, icon_button, line_across, small_button, spinner, waiting};
+use crate::controls::{Controls, Tone, icon_button, line_across, small_button, spinner, waiting};
 use crate::drawn::Drawn;
 use crate::theme::*;
 use crate::words::{files as say, offer};
@@ -213,10 +213,9 @@ fn changed(file: &FileView) -> El<Do> {
             .stiff()
             .pad_xy(6.0, 0.0)
             .round(TAG)
-            .hover(HOVER)
             .name("Show in Review")
             .help("Show in Review")
-            .press(offer(&file.show_change))
+            .pressable(offer(&file.show_change))
     })
 }
 
@@ -378,10 +377,9 @@ fn strip(said: String, ink: Shade, away: Offer<Do>) -> El<Do> {
         .size(18.0, 18.0)
         .stiff()
         .round(TAG)
-        .hover(HOVER)
         .name("Dismiss")
         .help("Dismiss")
-        .press(away);
+        .pressable(away);
     column([
         row([words(span(said, SMALL, ink)).grow(), away])
             .cross(Align::Start)

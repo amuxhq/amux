@@ -17,7 +17,7 @@ use gui::text::span;
 use gui::window::Key;
 use gui::window::accesskit::Role;
 
-use crate::controls::{help, popover};
+use crate::controls::{Controls, UNUSABLE, help, popover};
 use crate::fields::line_field;
 use crate::marks::provider_mark;
 use crate::theme::*;
@@ -71,8 +71,7 @@ pub fn face(said: El<Do>) -> El<Do> {
         .height(BUTTON)
         .pad_xy(8.0, 0.0)
         .round(CONTROL)
-        .hover(HOVER)
-        .held(PRESSED)
+        .lights()
 }
 
 /// The model, its effort, and what of the rest is not as usual.
@@ -352,7 +351,7 @@ fn pickable(
         .pointed(Do::Core(DeskIntent::Picker(PickerAct::Point(on))))
         .press(pick);
     let row = if lit { row.fill(HOVER) } else { row };
-    let row = if can { row } else { row.fade(0.5) };
+    let row = if can { row } else { row.fade(UNUSABLE) };
     column([row]).pads([0.0, 0.0, 2.0, 0.0])
 }
 

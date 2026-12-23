@@ -12,7 +12,8 @@ use gui::text::span;
 use gui::window::Key;
 
 use crate::controls::{
-    Tone, alert, button, dismiss, harmless, small_button, spinner, switch, typed_in, waiting,
+    Controls, Tone, alert, button, dismiss, harmless, small_button, spinner, switch, typed_in,
+    waiting,
 };
 use crate::fields::line_field;
 use crate::forms::{group, noted};
@@ -160,12 +161,10 @@ fn repository(path: &str, remove: Option<&Offered>) -> El<Do> {
             middle(mark(icons::X, 12.0, SECONDARY))
                 .size(24.0, 24.0)
                 .round(TAG)
-                .hover(HOVER)
-                .held(PRESSED)
                 .on_hover()
                 .name(name.clone())
                 .help(name)
-                .press(offer(remove))
+                .pressable(offer(remove))
         }
         None => middle(spinner("Being added")).size(24.0, 24.0),
     };

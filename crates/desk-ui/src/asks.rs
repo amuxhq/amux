@@ -22,7 +22,10 @@ use gui::text::span;
 use gui::window::accesskit::Role;
 use gui::window::{Key, KeyPress, Modifiers};
 
-use crate::controls::{Tone, answer, button, chip, field_frame, small_button, spinner, typed_in};
+use crate::controls::{
+    Controls, Tone, UNUSABLE, answer, button, chip, faded, field_frame, small_button, spinner,
+    typed_in,
+};
 use crate::fields::line_field;
 use crate::forms::tick;
 use crate::patch::Patches;
@@ -485,7 +488,7 @@ impl Ask<'_> {
                 .fill(PRIMARY)
                 .hover(PRIMARY.alpha(217, 217))
                 .rounds([0.0, CONTROL, CONTROL, 0.0])
-                .fade(if any { 1.0 } else { 0.45 })
+                .fade(if any { 1.0 } else { UNUSABLE })
                 .name("More options")
                 .help("More options")
                 .menu(items.collect()),
@@ -593,8 +596,8 @@ fn choice(many: bool, option: &OptionView, offers: &PickOffer) -> El<Do> {
     .gap(8.0)
     .cross(Align::Start)
     .round(CONTROL)
-    .hover(HOVER)
-    .fade(if does.ready().is_some() { 1.0 } else { 0.4 })
+    .lights()
+    .fade(faded(&does))
     .aside()
     .role(role)
     .on(offers.picked)

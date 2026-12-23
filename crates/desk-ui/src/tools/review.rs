@@ -35,8 +35,8 @@ use super::review_files::files;
 use super::{Of, bar, centre, counts, foot_bar, list_button, menu_button, note};
 use crate::composer::core_edit;
 use crate::controls::{
-    Tone, alert, button, harmless, icon_button, line_across, small_button, spinner, typed_in,
-    waiting,
+    Controls, Tone, alert, button, harmless, icon_button, line_across, small_button, spinner,
+    typed_in, waiting,
 };
 use crate::theme::*;
 use crate::words::notices::not_done;
@@ -261,7 +261,7 @@ fn titled(name: &str) -> El<Do> {
     .gap(6.0)
     .height(BUTTON)
     .pad_xy(8.0, 0.0)
-    .hover(HOVER)
+    .lights()
     .round(CONTROL)
 }
 
@@ -649,6 +649,8 @@ fn gap(hidden: &ReviewBreak, look: &Look2) -> El<Do> {
             ])
             .gap(0.0)
             .pads([0.0, 16.0, 0.0, 0.0])
+            // The rows that unfold lie on a ground of their own, so they go a
+            // step darker.
             .hover(PRESSED)
             .holds(RowId::of(&all.hold))
             .press(opens(all)),
@@ -729,11 +731,9 @@ fn file_head(head: &ReviewFileHead, shown: &Shown) -> El<Do> {
             .size(24.0, 24.0)
             .stiff()
             .round(CONTROL - 2.0)
-            .hover(HOVER)
-            .held(PRESSED)
             .name(name)
             .help(name)
-            .press(does)
+            .pressable(does)
     };
     let twist = match head.folded {
         true => icons::CHEVRON_RIGHT,
@@ -827,11 +827,10 @@ fn tick(read: bool, does: Offer<Do>) -> El<Do> {
     crate::middle(icon)
         .size(22.0, 22.0)
         .stiff()
-        .hover(HOVER)
         .round(11.0)
         .name(say::mark(read))
         .help(say::mark(read))
-        .press(does)
+        .pressable(does)
 }
 
 /// The folder, the name, and where in the file the reader is, or what there

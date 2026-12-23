@@ -19,7 +19,8 @@ use gui::text::span;
 use gui::window::accesskit::Role;
 
 use crate::controls::{
-    Tone, button, harmless, line_across, listed, segmented, small_button, spinner, waiting,
+    Controls, Tone, button, harmless, line_across, listed, segmented, small_button, spinner,
+    waiting,
 };
 use crate::forms::{card, group, line, wide_page};
 use crate::marks::provider_mark;
@@ -155,8 +156,7 @@ pub fn glance(desk: &DeskScreen, mac: bool, tall: f32, now: &Now) -> Option<El<D
     ])
     .height(30.0)
     .pad_xy(10.0, 0.0)
-    .hover(HOVER)
-    .held(PRESSED)
+    .lights()
     .round(CONTROL)
     .name("Open Usage")
     .press(offer(&desk.frame.menu.usage));
@@ -210,7 +210,7 @@ fn glanced(account: &UsageAccount, now: &Now) -> El<Do> {
     column([head].into_iter().chain(limits).chain([resets]))
         .gap(10.0)
         .pad(14.0)
-        .hover(HOVER)
+        .lights()
         .id(&account.key.0)
         .name(format!(
             "{}, {}",
@@ -293,8 +293,7 @@ fn overview_row(line: &AccountLine, now: &Now) -> El<Do> {
         tall
     })
     .pads([12.0, 10.0, 12.0, 14.0])
-    .hover(HOVER)
-    .held(PRESSED)
+    .lights()
     .id(&account.key.0)
     .name(format!("{}, {detail}", account.provider_name))
     .press(offer(&line.open))
@@ -847,8 +846,7 @@ fn few(mut rows: Vec<El<Do>>, line: Option<&ListLine>) -> Vec<El<Do>> {
     let shown = row([words(span(name.clone(), BODY, SECONDARY)).lines(1)])
         .height(34.0)
         .pad_xy(14.0, 0.0)
-        .hover(HOVER)
-        .held(PRESSED)
+        .lights()
         .name(name)
         .press(offer(&line.show_all));
     rows.push(shown);
@@ -896,6 +894,6 @@ fn used_row(
     .name(spoken);
     match open {
         Offer::Hidden => row_of.role(Role::Group),
-        open => row_of.hover(HOVER).held(PRESSED).press(open),
+        open => row_of.lights().press(open),
     }
 }

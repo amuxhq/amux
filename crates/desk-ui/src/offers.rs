@@ -11,7 +11,7 @@ use gui::color::Shade;
 use gui::el::{Align, El, Offer, column, layers, mark, maybe, nothing, picture, row, space, words};
 use gui::text::span;
 
-use crate::controls::{Tone, button};
+use crate::controls::{Controls, Tone, button};
 use crate::launch::app_icon;
 use crate::theme::*;
 use crate::words::offer;
@@ -54,10 +54,9 @@ fn finish(it: &SetupFinish) -> El<Do> {
     let away = middle(mark(icons::X, 12.0, SECONDARY))
         .size(20.0, 20.0)
         .round(TAG)
-        .hover(HOVER)
         .name("Don’t show again")
         .help("Don’t show again")
-        .press(offer(&it.dismiss));
+        .pressable(offer(&it.dismiss));
     let end = |what: El<Do>| what.side(Align::End).level(Align::Middle);
     row([
         middle(mark(icons::LIST_CHECKS, 15.0, SECONDARY)).size(18.0, 18.0),
@@ -69,8 +68,7 @@ fn finish(it: &SetupFinish) -> El<Do> {
     .height(30.0)
     .pads([0.0, 6.0, 0.0, 10.0])
     .hover_group()
-    .hover(HOVER)
-    .held(PRESSED)
+    .lights()
     .round(CONTROL)
     .name("Finish setting up")
     .press(offer(&it.finish))
@@ -96,10 +94,9 @@ fn card(card: &HomeCard, pictured: bool, trial: Offer<Do>, away: Offer<Do>) -> E
     let away = middle(mark(icons::X, 12.0, TERTIARY))
         .size(22.0, 22.0)
         .round(TAG)
-        .hover(HOVER)
         .name("Dismiss")
         .help("Dismiss")
-        .press(away)
+        .pressable(away)
         .side(Align::End)
         .level(Align::Start);
     let (above, beside) = if pictured { (8.0, 0.0) } else { (11.0, 18.0) };

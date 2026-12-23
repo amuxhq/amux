@@ -17,7 +17,7 @@ use gui::window::{Clip, Key};
 
 use crate::chat::{FOOT, column_in};
 use crate::composer::{attach, chips, frame, message_field, round, with_code};
-use crate::controls::{dismiss, help, small_switch, typed_in};
+use crate::controls::{Controls, dismiss, help, small_switch, typed_in};
 use crate::marks::provider_mark;
 use crate::picker::{chip, close, face, panel};
 use crate::pictures::{Pictures, pictured};
@@ -199,8 +199,7 @@ fn shelf(desk: &DeskScreen, page: &NewAgentView) -> El<Do> {
         .pad_xy(8.0, 0.0)
         .stiff()
         .round(CONTROL)
-        .hover(HOVER)
-        .held(PRESSED)
+        .lights()
         .name(said::WORKSPACE)
         .help(said::workspace(on))
         .role(Role::Switch)

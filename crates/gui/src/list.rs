@@ -165,6 +165,7 @@ pub const BAR: f32 = 12.0;
 pub(crate) struct How {
     follows: bool,
     from_start: bool,
+    covered: bool,
     pages: bool,
     steps: bool,
     about: f32,
@@ -175,6 +176,7 @@ pub(crate) struct How {
 const PLAIN: How = How {
     follows: false,
     from_start: false,
+    covered: false,
     pages: false,
     steps: false,
     about: 60.0,
@@ -295,6 +297,13 @@ impl<A: 'static, T: PartialEq + 'static> List<A, T> {
     /// moves the others down. One who went down keeps their line.
     pub fn from_start(mut self) -> Self {
         self.how.from_start = true;
+        self
+    }
+
+    /// What comes in above the list covers its first lines, for a reader at
+    /// its very start too, and does not move them.
+    pub fn covered(mut self) -> Self {
+        self.how.covered = true;
         self
     }
 
@@ -1610,11 +1619,14 @@ impl<A: 'static> Roll<A> {
                     by(px);
                 }
             }
-        } else if was.base != self.view.base && !(self.rows.start == 0 && self.top == was.pad[0]) {
+        } else if was.base != self.view.base {
             // Something came in above the list. The line read stays where it
             // is in the window, but for a reader at the very start, who would
-            // have the first lines covered.
-            if let Some(held) = &mut self.held {
+            // have the first lines covered, unless the list is to be.
+            let first = self.rows.start == 0 && self.top == was.pad[0];
+            if let Some(held) = &mut self.held
+                && (!first || self.list.how().covered)
+            {
                 held.y -= self.view.base - was.base;
             }
         }

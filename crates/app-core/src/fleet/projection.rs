@@ -77,6 +77,9 @@ pub struct FleetCard {
     /// This client's close of it is held: its host could not be reached,
     /// and the close goes when the host is back. Cancel takes it back.
     pub close_held: bool,
+    /// Words wait in its message box that were never sent. Said in the list
+    /// alone, and not of one whose chat is open, where they are read.
+    pub draft: bool,
     /// How the person filed it, apart from its lifecycle.
     pub filing: Filing,
     /// It has no parent, so it may be pinned.
@@ -514,6 +517,7 @@ fn card(fleet: &FleetState, local_host: &[u8], agent: &Agent, names_devices: boo
         descendants: agent.descendants,
         background_jobs: agent.status().background_jobs,
         close_held: fleet.close_held(&at),
+        draft: false,
         filing: match agent.filing() {
             Filing::Unspecified => Filing::Open,
             filing => filing,

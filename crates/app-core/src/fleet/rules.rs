@@ -308,6 +308,7 @@ impl Fleet {
             self.show_all();
         }
         self.open = open;
+        self.drafts.settle(profile, current, cx);
         self.follow_highlight(profile, cx.told());
         if let Have::Have(fleet) = cx.told().fleet(profile) {
             self.need_you = crate::need_you(fleet, super::view::here(fleet));

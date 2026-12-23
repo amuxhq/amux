@@ -44,7 +44,7 @@ pub struct ComposerView {
     /// Starts an exited agent again with nothing to say.
     pub restart: Offer,
     /// Ends the turn under way, whatever is written meanwhile; in the chat of
-    /// a subagent its parent runs, stops the subagent.
+    /// a subagent its parent runs, asks whether to stop the subagent.
     pub stop: Offer,
     /// For a client with one button for both.
     pub button: SendOrStop,
@@ -217,9 +217,11 @@ impl Composer {
         } else {
             Vec::new()
         };
-        let stop = match rules::stop(chat, told).map(|_| of(ComposerAct::Stop)) {
-            stop if here => stop,
-            _ => Offer::Hidden,
+        let stop = match state.native() {
+            _ if !here => Offer::Hidden,
+            true => crate::card::stop_agent(chat, state),
+            false if rules::turn_to_stop(state) => Offer::Ready(of(ComposerAct::Stop)),
+            false => Offer::Hidden,
         };
         let recall = match writes && here && lists.recalls && self.message.words().is_empty() {
             true => Offer::Ready(of(ComposerAct::Recall)),

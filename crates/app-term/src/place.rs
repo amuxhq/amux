@@ -796,14 +796,9 @@ impl Place {
             self.overview(body, cx);
             return;
         }
-        // Stopping is always there, whatever stands over the chat. Where
-        // the key would end the agent itself, a subagent, it asks first.
+        // Stopping is always there, whatever stands over the chat.
         if key == Key::ctrl('x') {
-            let card = pane.card.as_ref();
-            match card.map(|card| &card.stop_agent) {
-                Some(stop @ Offer::Ready(_)) => press(body, stop, cx),
-                _ => press(body, &pane.composer.stop, cx),
-            }
+            press(body, &pane.composer.stop, cx);
             return;
         }
         // Asked whether to stop: Enter stops, Esc keeps it running.

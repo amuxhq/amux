@@ -128,6 +128,7 @@ public final class ChatScreenController: AmuxViewController, UIGestureRecognizer
     // Native presented sheet / alert tracking
     private weak var settingsController: SettingsCardController?
     private weak var discardAlert: UIAlertController?
+    private weak var stopAlert: UIAlertController?
     private var lastDiscardShown = false
 
     private var agentView: AgentView { chat.parts.agent }
@@ -419,6 +420,7 @@ public final class ChatScreenController: AmuxViewController, UIGestureRecognizer
         syncNavigationPopGesture()
         syncSettingsSheet()
         syncDiscardDialog()
+        syncStopDialog()
         hasAppeared = true
     }
 
@@ -476,6 +478,7 @@ public final class ChatScreenController: AmuxViewController, UIGestureRecognizer
         updateOverviewState()
         syncSettingsSheet()
         syncDiscardDialog()
+        syncStopDialog()
     }
 
     // MARK: - Header & Navigation Bar
@@ -1364,6 +1367,34 @@ public final class ChatScreenController: AmuxViewController, UIGestureRecognizer
                 alert.dismiss(animated: !AmuxEnvironment.current.motionDisabled)
             }
         }
+    }
+
+    /// Whether to stop the subagent this chat is of. A job of the agent's is
+    /// asked about on the card, under its row.
+    private func syncStopDialog() {
+        guard let question = chat.parts.card?.stopping, question.job == nil else {
+            stopAlert?.dismiss(animated: !AmuxEnvironment.current.motionDisabled)
+            stopAlert = nil
+            return
+        }
+        guard stopAlert == nil, presentedViewController == nil, view.window != nil else { return }
+        let alert = UIAlertController(
+            title: String(localized: "Stop \(chat.parts.agent.name)?"),
+            message: ChatWords.stopSubagentLeaves,
+            preferredStyle: .actionSheet
+        )
+        let stop = UIAlertAction(title: String(localized: "Stop"), style: .destructive) { [weak self] _ in
+            self?.stopAlert = nil
+            self?.phone.press(question.stop)
+        }
+        stop.accessibilityIdentifier = "chat.native.stop.confirm"
+        alert.addAction(stop)
+        alert.addAction(UIAlertAction(title: String(localized: "Cancel"), style: .cancel) { [weak self] _ in
+            self?.stopAlert = nil
+            self?.phone.press(question.keep)
+        })
+        stopAlert = alert
+        present(alert, animated: !AmuxEnvironment.current.motionDisabled)
     }
 }
 

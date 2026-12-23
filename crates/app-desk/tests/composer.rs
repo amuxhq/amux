@@ -983,6 +983,9 @@ fn an_agent_another_runs_is_not_written_to_and_can_be_stopped() {
 
     let stop = desk.composer().stop.clone();
     desk.app.press(&stop);
+    let card = desk.app.screen().chats[&chat].card.as_ref();
+    let question = card.and_then(|card| card.stopping.clone());
+    desk.app.press(&question.expect("it asks first").stop);
     desk.w.settle();
     let asked = desk.studio.asked_of(&desk.agent);
     let stopped = wire::claude_input::Of::StopJob(wire::StopJob {

@@ -593,7 +593,7 @@ catching up. Live events follow.
 - A provider subagent's chat (Claude's Agent tool, a Codex child thread; `Agent.native` is set) opens like any
   other, from its fleet row under its parent or from the call row in its parent's chat that opens it. Its
   composer is `Native { stop }`: no text box, only that Claude or Codex runs this subagent and it takes no
-  messages, and the Stop `stop` offers, which sends `StopJob { key }` to the subagent's own id. Its asks are
+  messages, and the Stop `stop` offers, which asks first and then sends `StopJob { key }` to the subagent's own id. Its asks are
   answered as any ask is, to its id; the daemon passes answers and stops to the process that runs it and refuses
   the rest. Nothing keyed on a folder, a terminal or a composer applies to it: `settings` offers nothing to pick
   and no command, `lists_changes` is false (its files are its parent's), the runtime fetches no catalogue and keeps no

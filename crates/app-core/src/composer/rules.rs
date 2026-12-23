@@ -80,8 +80,9 @@ impl Composer {
                 }
             }
             ComposerAct::Stop => {
-                if let Offer::Ready(stop) = stop(chat, cx.told()) {
-                    let id = send_act(chat, stop, cx);
+                let session = cx.told().session(chat);
+                if session.is_some_and(|session| turn_to_stop(session.state())) {
+                    let id = send_act(chat, KindAct::Interrupt, cx);
                     self.asked.extend(id);
                 }
             }
@@ -971,27 +972,12 @@ fn made(chat: &ChatId, told: &Told) -> bool {
         .is_some_and(|fleet| fleet.listed(&chat.agent).is_some())
 }
 
-/// What stopping does here: ends the turn under way, or the one waiting on a
-/// question the stop would dismiss; a subagent its parent runs is stopped
-/// itself.
-pub(super) fn stop(chat: &ChatId, told: &Told) -> Offer<KindAct, Why> {
-    let Some(session) = told.session(chat) else {
-        return Offer::Hidden;
-    };
-    let state = session.state();
-    match state.native_stop() {
-        JobStop::Offered { key } | JobStop::Refused { key, .. } => {
-            return Offer::Ready(KindAct::StopJob(StopJob { key }));
-        }
-        JobStop::Stopping => return Offer::Disabled(Why::Working),
-        JobStop::Unavailable => {}
-    }
+/// Whether there is a turn to end: one under way, or one waiting on a
+/// question the stop would dismiss.
+pub(super) fn turn_to_stop(state: &SessionState) -> bool {
     let turn = state.phase() == PhaseView::Working
         || crate::ask_card(state).is_some_and(|card| card.stops_turn);
-    match state.can_send() && turn {
-        true => Offer::Ready(KindAct::Interrupt),
-        false => Offer::Hidden,
-    }
+    state.can_send() && turn
 }
 
 /// The newest message anybody wrote in the chat, without its files.

@@ -266,6 +266,22 @@ final class DeskWiringTests: XCTestCase {
         }
     }
 
+    func testStoppingASubagentAsksByNameWhereItsCardHasNoRoom() throws {
+        let mirror = DeskScreens.window("chat.subagent-stopping")
+        let chat = try XCTUnwrap(mirror.chat)
+        let host = HostWindow(size: CGSize(width: 480, height: 600))
+        host.mount { ChatPartView(chat: chat, mirror: mirror, desk: $0) }
+        let sheet = try XCTUnwrap(host.window.attachedSheet, "it asks with the card out of sight")
+        defer { host.window.endSheet(sheet) }
+        var said: [String] = []
+        func read(_ view: NSView) {
+            if let field = view as? NSTextField { said.append(field.stringValue) }
+            view.subviews.forEach(read)
+        }
+        sheet.contentView.map(read)
+        XCTAssertTrue(said.contains("Stop \(chat.parts.agent.name)?"), "\(said)")
+    }
+
     func testAnAnswerThatMayNotHaveArrivedTakesNoMoreWords() throws {
         let chat = try XCTUnwrap(DeskScreens.window("chat.question").chat)
         let open = try XCTUnwrap(chat.parts.asks)

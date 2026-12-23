@@ -150,6 +150,7 @@ public enum Stories {
         desk("chat.question"),
         desk("chat.subagents"),
         desk("chat.subagent"),
+        desk("chat.subagent-stopping"),
         desk("chat.overview"),
         desk("card.wide", size: CGSize(width: 1840, height: 900)),
         desk("card.laptop", size: CGSize(width: 1512, height: 820)),

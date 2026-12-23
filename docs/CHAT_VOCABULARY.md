@@ -95,7 +95,7 @@ folding into one. Codex's calls on children that start none (wait, close, interr
 In a provider subagent's own chat everything is drawn as in any chat: its prompt, thinking, text, tool calls,
 asks and the calls that started its own subagents. Its composer has no text box (`Composer::Native { stop }`): it
 says Claude or Codex runs this subagent and it takes no messages, and offers Stop where the provider stops one
-subagent on request (Claude and Codex). An ask there is answered as any ask is.
+subagent on request (Claude and Codex), which asks first, naming the subagent. An ask there is answered as any ask is.
 
 ![Calls that started subagents, each drawn as its subagent stands in the fleet: at work, waiting on you, done with its answer opened, stopped and failed; then a call from history reading its own state.](figures/vocabulary/row_subagent.light.png)
 

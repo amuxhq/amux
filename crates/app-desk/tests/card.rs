@@ -604,7 +604,19 @@ fn an_agent_inside_another_takes_no_words_and_stops_where_its_provider_lets_it()
         .stands_inside(&desk.agent, "look-around", &stands);
     let offered = pane(&desk).card.unwrap();
     assert_eq!(offered.jobs, [], "it is no job of its own");
+    // Both ways to stop it ask first, and what was asked is put away with
+    // nothing stopped.
+    for stops in [&offered.stop_agent, &pane(&desk).composer.stop] {
+        desk.press(stops);
+        assert_eq!(desk.was_told(), []);
+        let question = pane(&desk).card.unwrap().stopping.expect("it asks");
+        assert_eq!(question.job, None, "it is about the agent itself");
+        desk.press(&question.keep);
+        assert_eq!(pane(&desk).card.unwrap().stopping, None);
+    }
     desk.press(&offered.stop_agent);
+    let question = pane(&desk).card.unwrap().stopping.expect("it asks");
+    desk.press(&question.stop);
     assert_eq!(desk.was_told(), [stop("look-around")]);
 }
 
@@ -773,27 +785,4 @@ fn each_chat_keeps_its_own_pane_open_or_not_with_its_own_folds() {
     let turn = terminal.card().turn.clone();
     terminal.press(&turn);
     assert!(!terminal.card().open);
-}
-
-#[test]
-fn a_key_that_would_stop_the_agent_itself_asks_first() {
-    let mut terminal = in_a_terminal();
-    let parent = terminal.agent.clone();
-    let inside = terminal.studio.starts_inside(&parent, "look-around");
-    let own = BackgroundJob {
-        kind: BackgroundKind::Subagent as i32,
-        ..job("look-around", "look around")
-    };
-    let stands = with_jobs(vec![own]);
-    terminal
-        .studio
-        .stands_inside(&parent, "look-around", &stands);
-    terminal.open(&inside);
-    let stop_agent = terminal.card().stop_agent.clone();
-    terminal.press(&stop_agent);
-    assert_eq!(terminal.studio.asked_of(&parent), []);
-    let question = terminal.card().stopping.clone().expect("it asks");
-    assert_eq!(question.job, None);
-    terminal.press(&question.stop);
-    assert_eq!(terminal.studio.asked_of(&parent), [stop("look-around")]);
 }

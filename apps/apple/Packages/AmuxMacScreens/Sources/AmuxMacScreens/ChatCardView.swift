@@ -24,7 +24,6 @@ public final class ChatCardView: MacView, WrappedTextHost {
     private var cachedPreferredHeight: CGFloat?
     private var lastCard: CardView?
     private var lastOpenFolder: Offer?
-    private let stoppingAlert = AlertSlot()
 
     public var onHeightChanged: (@MainActor () -> Void)?
 
@@ -54,7 +53,6 @@ public final class ChatCardView: MacView, WrappedTextHost {
         heightConstraint = constraint
 
         rebuildRows()
-        syncStoppingAlert()
     }
 
     public func update(card: CardView, openFolder: Offer = .hidden) {
@@ -63,7 +61,6 @@ public final class ChatCardView: MacView, WrappedTextHost {
         self.openFolder = openFolder
         if changed {
             rebuildRows()
-            syncStoppingAlert()
         }
     }
 
@@ -90,25 +87,6 @@ public final class ChatCardView: MacView, WrappedTextHost {
         }
     }
 
-    public override func viewDidMoveToWindow() {
-        super.viewDidMoveToWindow()
-        if window != nil && isSurfaceActive {
-            syncStoppingAlert()
-        } else {
-            // A sheet left on a window this card no longer shows would answer for a chat that is gone.
-            stoppingAlert.dismiss()
-        }
-    }
-
-    public override func didChangeSurfaceActive(_ active: Bool) {
-        super.didChangeSurfaceActive(active)
-        if active && window != nil {
-            syncStoppingAlert()
-        } else {
-            stoppingAlert.dismiss()
-        }
-    }
-
     private func refreshPreferredHeight() {
         let width = bounds.width > 1 ? bounds.width : ChatColumn.card
         cachedPreferredHeight = nil
@@ -122,20 +100,6 @@ public final class ChatCardView: MacView, WrappedTextHost {
 
     public override var intrinsicContentSize: NSSize {
         NSSize(width: NSView.noIntrinsicMetric, height: heightConstraint?.constant ?? 38)
-    }
-
-    private func syncStoppingAlert() {
-        guard let question = card.stopping else { return stoppingAlert.dismiss() }
-        let desk = self.desk
-        stoppingAlert.show(
-            String(describing: question), on: window,
-            title: question.job.map { String(localized: "Stop \($0)?") } ?? String(localized: "Stop this agent?"),
-            message: String(localized: "It can’t be had back."),
-            style: .warning,
-            buttons: [
-                .init(title: String(localized: "Stop"), role: .destructive) { desk.press(question.stop) },
-                .init(title: String(localized: "Cancel"), role: .cancel) { desk.press(question.keep) },
-            ])
     }
 
     private func rebuildRows() {

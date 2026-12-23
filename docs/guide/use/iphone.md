@@ -155,7 +155,8 @@ Tap an agent to open its chat.
   chat folds them into one line, such as **4 subagents** with how many are
   running, waiting on you or done. Tap it to list them, and tap one to open
   its chat. A helper's chat has no message box, since only the agent that
-  started it can talk to it, but it has **Stop** while it runs. The
+  started it can talk to it, but it has **Stop** while it runs, which asks
+  first. The
   Agents list shows only the agent that started them. See
   [Agents working together](agents-working-together.md#claudes-and-codexs-own-subagents).
 

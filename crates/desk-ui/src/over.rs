@@ -60,7 +60,10 @@ fn asks(desk: &DeskScreen, mac: bool) -> Option<(&Offered, El<Do>)> {
                     let chat = desk.chats.get(id)?;
                     let stops = chat.card.as_ref().and_then(|card| card.stopping.as_ref());
                     match stops {
-                        Some(question) => (&question.keep, crate::card::stops(question)),
+                        Some(question) => {
+                            let agent = fleet::called(&chat.agent.name);
+                            (&question.keep, crate::card::stops(question, agent))
+                        }
                         None => {
                             let review = chat.parts.review.as_ref();
                             let review = review.and_then(crate::tools::asks);

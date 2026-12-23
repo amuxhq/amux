@@ -74,6 +74,8 @@ impl Place {
             device: self.device_shown().map(|device| DeviceFilesView {
                 of: device.of.clone(),
                 device: device_name(device.of.profile(), device.of.host(), told),
+                list_beside: self.start.list_beside,
+                list_over: device.over,
                 find: ready(device_find(&device.of)),
                 close: ready(DeskIntent::CloseFiles),
             }),

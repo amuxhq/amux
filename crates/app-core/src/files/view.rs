@@ -95,6 +95,10 @@ pub struct FindView {
     /// listed, and nothing else.
     pub all: bool,
     pub found: Shared<FilesFound>,
+    /// Which of what is listed the arrows chose, counted through the files,
+    /// those opened lately and the lines; with nothing typed over a list of
+    /// files, through that list's files and folders.
+    pub chosen: Option<u32>,
     pub close: Offer,
 }
 
@@ -161,6 +165,10 @@ pub struct FileView {
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct FileSearchView {
     pub words: Given,
+    /// Which match is gone to, counted from the first. Only the drawer
+    /// knows how many there are: this goes on past the last of them, and
+    /// below nothing before the first, round and round.
+    pub at: i32,
     pub close: Offer,
 }
 
@@ -223,6 +231,7 @@ impl Files {
             words: find.words,
             all: find.all,
             found: find.found,
+            chosen: find.chosen.map(|at| at as u32),
         });
         let here = local(of, told);
         let open = self.open.iter();
@@ -381,7 +390,8 @@ impl Files {
             reveal: offer(read.is_some() && here, FileAct::Reveal),
             find: offer(text, FileAct::Find(FileFind::Open)),
             search: file.search.as_ref().map(|search| FileSearchView {
-                words: search.given(),
+                words: search.words.given(),
+                at: search.at,
                 close: act(FileAct::Find(FileFind::Close)),
             }),
             close: act(FileAct::Close),

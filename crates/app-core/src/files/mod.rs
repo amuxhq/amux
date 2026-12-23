@@ -131,6 +131,12 @@ pub enum FindAct {
     Typed(Edit),
     /// Shows every line found in this file.
     Whole(String),
+    /// Chooses the next of what is listed, or the one before.
+    Choose(bool),
+    /// Opens the one chosen, or the first found.
+    Go {
+        aside: bool,
+    },
     Close,
 }
 
@@ -177,6 +183,8 @@ pub enum FileAct {
 pub enum FileFind {
     Open,
     Typed(Edit),
+    /// To the next match, or the one before; past the last is the first.
+    Step(bool),
     Close,
 }
 
@@ -225,7 +233,10 @@ impl Files {
     pub fn act(&mut self, of: &FilesOf, act: FilesAct, cx: &mut Cx<'_>) -> Option<FilesNews> {
         match act {
             FilesAct::Toggle(path) => self.look.toggle(path),
-            FilesAct::Folder(path) => return Some(FilesNews::Folder(path)),
+            FilesAct::Folder(path) => {
+                self.search.close(&Finder::Over);
+                return Some(FilesNews::Folder(path));
+            }
             FilesAct::Refresh => {
                 self.look.refresh();
                 for file in self.open.values_mut() {
@@ -233,7 +244,11 @@ impl Files {
                 }
                 self.search.again(cx.now);
             }
-            FilesAct::Find(at, act) => self.search.act(at, act, cx.now),
+            FilesAct::Find(at, FindAct::Go { aside }) => {
+                let act = self.search.go(&at, aside, &self.look)?;
+                return self.act(of, act, cx);
+            }
+            FilesAct::Find(at, act) => self.search.act(at, act, &self.look, cx.now),
             FilesAct::Open { link, aside } => {
                 // Found by the search over the chat, which is over.
                 self.search.close(&Finder::Over);

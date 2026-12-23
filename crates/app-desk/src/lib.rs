@@ -91,6 +91,10 @@ pub enum DeskIntent {
         profile: ByteKey,
         host: ByteKey,
     },
+    /// What [`ToolsAct::Beside`] and [`ToolsAct::Over`] do beside a chat, for
+    /// the files of a device.
+    DeviceBeside(bool),
+    DeviceOver(bool),
     CloseFiles,
 }
 
@@ -240,6 +244,9 @@ impl Shape for Desk {
                     place.owe(Owed::Front, cx);
                 }
                 if let Some(field) = find {
+                    if let FieldId::FindFiles(FilesOf::Device { .. }, _) = field {
+                        place.device_over(true);
+                    }
                     cx.give_keys(KeysTarget::Field(field));
                 }
                 let chosen = ssh.filter(|profile| {
@@ -289,6 +296,11 @@ impl Shape for Desk {
                     walk.not_made = None;
                 }
             }
+            DeskIntent::DeviceBeside(beside) => {
+                place.device_over(false);
+                place.start.list_beside(beside, cx);
+            }
+            DeskIntent::DeviceOver(over) => place.device_over(over),
             DeskIntent::CloseFiles => place.device = None,
         }
     }

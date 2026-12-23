@@ -988,13 +988,20 @@ impl<A: Clone + 'static> Ui<A> {
                     let over = self.over.clone();
                     let at = self.in_points(press.at);
                     self.pressed = self.link_at(at).map(|(link, _)| link);
-                    let takes = over.iter().copied().find(|id| self.takes_presses(*id));
+                    // Where a list's words are selected, a press on them is
+                    // not for the list.
+                    let place = self.geometry.over(at).first().copied();
+                    let read = place.and_then(|place| self.geometry.scope(place));
+                    let mut takes = over.iter().copied();
+                    let takes = takes.find(|id| self.takes_presses(*id) && read != Some(*id));
                     self.held = takes;
                     // A button leaves the keyboard with the field it is
                     // pressed beside.
                     let mut around = over.iter().copied();
                     let focuses = match takes {
-                        Some(id) => Some(id).filter(|id| !self.is_control(*id)),
+                        Some(id) => {
+                            Some(id).filter(|id| !self.is_control(*id) || self.is_step(*id))
+                        }
                         None => around.find(|id| self.takes_keys(*id)),
                     };
                     let focuses = focuses.filter(|id| self.takes_keys(*id));
@@ -1006,7 +1013,6 @@ impl<A: Clone + 'static> Ui<A> {
                         self.drag_list(held, self.in_points(press.at), down);
                     }
                     let words = takes.is_none_or(|id| self.is_read(id));
-                    let place = self.geometry.over(at).first().copied();
                     let picks = words && self.pick(&press, place);
                     if !words {
                         self.unpick();
@@ -1042,7 +1048,7 @@ impl<A: Clone + 'static> Ui<A> {
                     self.tell(held, Input::Up(press), &mut came);
                     self.drag_list(held, self.in_points(press.at), Dragged::Up);
                     if self.over.contains(&held) {
-                        self.act(held, &mut came);
+                        self.act(held, self.is_aside(press.modifiers), &mut came);
                     }
                 }
                 self.dirty = true;
@@ -1144,7 +1150,7 @@ impl<A: Clone + 'static> Ui<A> {
                 match request.action {
                     accesskit::Action::Click => match link {
                         Some(link) => self.follow(link, &mut came),
-                        None => self.act(target, &mut came),
+                        None => self.act(target, false, &mut came),
                     },
                     accesskit::Action::Focus => {
                         self.reveal(target);
@@ -1277,8 +1283,24 @@ impl<A: Clone + 'static> Ui<A> {
             .is_some_and(|place| place.node.takes_keys())
     }
 
-    /// What pressing this does.
-    fn act(&mut self, id: Id, came: &mut Came<A>) {
+    /// Whether something pressed is a row the arrows go on from.
+    fn is_step(&self, id: Id) -> bool {
+        let list = self.list_around(id);
+        list.is_some_and(|(list, roll)| list != id && roll.borrow().steps())
+    }
+
+    /// Whether what is held is the system's key for shortcuts, alone.
+    fn is_aside(&self, held: Modifiers) -> bool {
+        let command = self.around.command;
+        held == Modifiers {
+            command,
+            control: !command,
+            ..Modifiers::default()
+        }
+    }
+
+    /// What pressing this does, or what it does aside.
+    fn act(&mut self, id: Id, aside: bool, came: &mut Came<A>) {
         let geometry = self.geometry.clone();
         let Some(place) = geometry.find(id) else {
             return;
@@ -1286,7 +1308,9 @@ impl<A: Clone + 'static> Ui<A> {
         self.hold_still(id);
         self.opener = Some(id);
         let says = &place.node.says;
-        if let Some(action) = says.press.as_ref().and_then(Offer::ready) {
+        if let Some(action) = says.press_aside.as_ref().filter(|_| aside) {
+            came.actions.push(action.clone());
+        } else if let Some(action) = says.press.as_ref().and_then(Offer::ready) {
             came.actions.push(action.clone());
         } else if !says.menu.is_empty() {
             let corner = point(place.at.x, place.at.bottom() + 2.0);
@@ -1371,14 +1395,25 @@ impl<A: Clone + 'static> Ui<A> {
             key: press.key,
             modifiers: held,
         };
+        let aside = press.key == Key::Enter && self.is_aside(held);
         let button = self.focus.filter(|focus| self.is_control(*focus));
-        let button = button.filter(|_| plain && matches!(press.key, Key::Enter | Key::Space));
+        let button =
+            button.filter(|_| aside || plain && matches!(press.key, Key::Enter | Key::Space));
         let mut keyed = geometry.live_places().filter(|it| it.node.is_ready());
         let keyed = keyed.find(|it| it.node.says.key == Some(keys));
         // Held down, a key presses a button once.
         if let Some(button) = button.or(keyed.map(|place| place.node.id)) {
             if !press.repeat {
-                self.act(button, came);
+                self.act(button, aside, came);
+            }
+        } else if held == Modifiers::default()
+            && matches!(press.key, Key::Up | Key::Down)
+            && self.stepped().is_some()
+        {
+            if let Some(next) = self.step_to(press.key == Key::Up) {
+                self.focus(Some(next), true);
+                self.reveal(next);
+                self.dirty = true;
             }
         } else if keys == Key::Escape.into()
             && let Some(layer) = geometry.top()
@@ -1386,6 +1421,8 @@ impl<A: Clone + 'static> Ui<A> {
             if !press.repeat {
                 came.actions.push(layer.dismissed.clone());
             }
+        } else if keys == Key::Escape.into() && self.stepped().is_some() {
+            self.focus(None, false);
         } else if let Some(action) = self.key_to_list(&press) {
             came.actions.extend(action);
         }
@@ -1577,6 +1614,9 @@ impl<A: Clone + 'static> Ui<A> {
         }
         let over = self.over.iter().filter_map(|id| self.geometry.find(*id));
         for place in over {
+            if place.node.says.aside {
+                return Cursor::Arrow;
+            }
             if place.node.says.selects.is_some() || self.is_read(place.node.id) {
                 return Cursor::Text;
             }
@@ -2067,6 +2107,7 @@ impl<A> Geometry<A> {
                 || node.style.hover_group
                 || !node.says.second.is_empty()
                 || node.says.selects.is_some()
+                || node.says.aside
                 || node.says.drops.is_some()
                 || node.says.drags.is_some()
                 || node.says.keys.is_some()

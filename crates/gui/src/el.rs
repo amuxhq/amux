@@ -262,6 +262,7 @@ pub struct El<A> {
 /// What an element is to the person, apart from how it looks.
 pub(crate) struct Says<A> {
     pub press: Option<Offer<A>>,
+    pub press_aside: Option<A>,
     /// Opens when pressed.
     pub menu: Vec<Item<A>>,
     /// Opens with the pointer's second button.
@@ -296,6 +297,7 @@ impl<A> Says<A> {
     fn nothing(from: &'static Location<'static>) -> Self {
         Self {
             press: None,
+            press_aside: None,
             menu: Vec::new(),
             second: Vec::new(),
             name: None,
@@ -600,7 +602,6 @@ impl<A> El<A> {
         self
     }
 
-    /// Fades down and up again, each time taking this long.
     /// This shade lies on it, and goes over this long, once for each cause:
     /// from when the first thing with that cause was on screen.
     pub fn glows(mut self, cause: impl Hash, shade: Shade, over: Time) -> Self {
@@ -608,6 +609,7 @@ impl<A> El<A> {
         self
     }
 
+    /// Fades down and up again, each time taking this long.
     pub fn breathes(mut self, over: Time) -> Self {
         self.style.breathes = Some(over);
         self
@@ -620,6 +622,13 @@ impl<A> El<A> {
             Offer::Hidden => self.kind = Kind::Nothing,
             offer => self.says.press = Some(offer),
         }
+        self
+    }
+
+    /// What pressing it does with the key for shortcuts held, Command or
+    /// Control: a link opened beside what is read, say.
+    pub fn press_aside(mut self, action: A) -> Self {
+        self.says.press_aside = Some(action);
         self
     }
 

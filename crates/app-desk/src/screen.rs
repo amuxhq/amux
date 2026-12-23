@@ -14,6 +14,10 @@ pub struct DeviceFilesView {
     pub of: FilesOf,
     /// The name of the device they are on; empty until it is known.
     pub device: String,
+    /// The folders stand beside an open file, or were brought up over it, as
+    /// [`ToolsView`] says of an agent's.
+    pub list_beside: bool,
+    pub list_over: bool,
     /// Opens the search of them, which takes the keys.
     pub find: DeskOffer,
     pub close: DeskOffer,

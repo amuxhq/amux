@@ -36,6 +36,8 @@ enum Block {
     Box(f32),
     Words(String),
     Code(String),
+    /// Words with something beside them that is not part of them.
+    Numbered(String),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -78,6 +80,10 @@ fn view(line: &Rc<Line>) -> El<Do> {
                 .leading(20.0)
                 .wraps()
                 .el("code"),
+            Block::Numbered(said) => row([
+                layers([]).size(30.0, 20.0).aside(),
+                words(span(said.clone(), Type::words(13.0), INK)).grow(),
+            ]),
         };
         el.id(at).name(format!("{id}/{at}"))
     };
@@ -1169,6 +1175,52 @@ fn a_drag_picks_every_row_on_its_way_and_runs_the_list_at_an_edge() {
         1,
         "it has the keyboard"
     );
+}
+
+#[test]
+fn beside_words_that_are_selected_only_what_is_aside_from_them_picks_rows() {
+    let words = (0..9).map(|id| Line {
+        blocks: vec![(0, Block::Numbered(format!("line {id}")))],
+        ..line(id, 0.0)
+    });
+    let screen = shown(words.collect(), review);
+    screen.change(|made| made.selects = true);
+    let drag = |x: f32| {
+        screen.pointer(screen.row(2) as f32 + 5.0, x, Input::Down);
+        let to = point(x, screen.row(3) as f32 + 5.0);
+        screen.turns.input(Input::Moved(to), screen.now);
+        screen.pointer(to.y, x, Input::Up);
+    };
+    drag(200.0);
+    assert_eq!(screen.made(|made| made.picked.len()), 0);
+    assert!(screen.ui(|ui| ui.picked_words()).is_some());
+    drag(10.0);
+    assert_eq!(
+        screen.made(|made| made.picked.clone()),
+        [(2, 2, true), (2, 3, true)]
+    );
+    assert_eq!(screen.ui(|ui| ui.picked_words()), None);
+}
+
+#[test]
+fn the_arrows_go_on_from_a_row_pressed_to_the_next_that_can_be() {
+    let mut lines = many(0..60, 20.0);
+    for at in [3, 7, 40] {
+        lines[at].folded = Some((false, 0.0));
+    }
+    let mut screen = shown(lines, |list| list.steps());
+    let at = |screen: &Screen| screen.ui(|ui| ui.focused());
+    let button = |screen: &Screen, name: &str| screen.ui(|ui| ui.named(name).map(|it| it.id));
+    screen.press("fold 3");
+    assert_eq!(at(&screen), button(&screen, "fold 3").ok());
+    screen.key(Key::Down);
+    screen.key(Key::Down);
+    assert_eq!(at(&screen), button(&screen, "fold 40").ok(), "in sight");
+    screen.key(Key::Down);
+    assert_eq!(at(&screen), button(&screen, "fold 40").ok(), "the last");
+    screen.key(Key::Up);
+    screen.key(Key::Escape);
+    assert_eq!(at(&screen), None);
 }
 
 // Rows as elements.

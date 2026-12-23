@@ -140,6 +140,7 @@ pub(crate) const BAR: f32 = 12.0;
 pub(crate) struct How {
     follows: bool,
     pages: bool,
+    steps: bool,
     about: f32,
     line: f32,
     starts: Option<To>,
@@ -149,6 +150,7 @@ pub(crate) struct How {
 const PLAIN: How = How {
     follows: false,
     pages: false,
+    steps: false,
     about: 60.0,
     line: 0.0,
     starts: None,
@@ -266,6 +268,13 @@ impl<A: 'static, T: PartialEq + 'static> List<A, T> {
         self
     }
 
+    /// Up and Down go between the rows that can be pressed, from the one that
+    /// has the keyboard: one pressed has it. Escape lets it go.
+    pub fn steps(mut self) -> Self {
+        self.how.steps = true;
+        self
+    }
+
     /// How tall a row is, about, until it is measured.
     pub fn about(mut self, height: f32) -> Self {
         self.how.about = height;
@@ -322,7 +331,8 @@ impl<A: 'static, T: PartialEq + 'static> List<A, T> {
 
     /// Rows are picked by pressing one, or by dragging over several; held
     /// near an edge, the list runs under the pointer. A drag says the
-    /// row it was pressed on first, by itself.
+    /// row it was pressed on first, by itself. Where the list's words are
+    /// selected, only what is [`aside`](El::aside) from them picks.
     pub fn picks(mut self, picks: impl Fn(Pick<'_, T>) -> Option<A> + 'static) -> Self {
         self.picks = Some(Box::new(picks));
         self
@@ -1587,9 +1597,14 @@ impl<A: 'static> Roll<A> {
         )
     }
 
+    pub fn steps(&self) -> bool {
+        self.list.how().steps
+    }
+
     /// The next row after this one, or before it, with something in it that
-    /// takes the keyboard: that row is put in place for the next layout.
-    pub fn seek(&mut self, ui: &mut Ui<A>, row: Id, back: bool) -> Option<Id>
+    /// takes the keyboard: that row is put in place for the next layout. What
+    /// it finds there is the first of it, or the last.
+    pub fn seek(&mut self, ui: &mut Ui<A>, row: Id, back: bool, last: bool) -> Option<Id>
     where
         A: Clone,
     {
@@ -1604,7 +1619,7 @@ impl<A: 'static> Roll<A> {
         };
         for at in rows {
             self.measure(ui, at);
-            let stop = self.node(at).and_then(|node| stop_in(&node, back));
+            let stop = self.node(at).and_then(|node| stop_in(&node, last));
             if stop.is_some() {
                 self.asked_for = Some(at..at + 1);
                 return stop;
@@ -2426,7 +2441,25 @@ impl<A: Clone + 'static> Ui<A> {
             return None;
         }
         let row = self.row_of(focus, list)?;
-        let found = roll.borrow_mut().seek(self, row, back)?;
+        let found = roll.borrow_mut().seek(self, row, back, back)?;
+        self.stale = true;
+        self.level(self.now);
+        Some(found)
+    }
+
+    /// The list whose rows the arrows go between, where the keyboard is on
+    /// one of them.
+    pub(crate) fn stepped(&self) -> Option<(Id, Rolled<A>)> {
+        let focus = self.focus?;
+        let found = self.list_around(focus)?;
+        (found.0 != focus && found.1.borrow().steps()).then_some(found)
+    }
+
+    /// An arrow in such a list: what there is to press in the next row.
+    pub(crate) fn step_to(&mut self, back: bool) -> Option<Id> {
+        let (list, roll) = self.stepped()?;
+        let row = self.row_of(self.focus?, list)?;
+        let found = roll.borrow_mut().seek(self, row, back, false)?;
         self.stale = true;
         self.level(self.now);
         Some(found)

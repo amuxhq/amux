@@ -155,10 +155,7 @@ impl At<'_> {
             }
             // Wrapped, so a narrow box still says all of it.
             CardState::NotConfirmed => {
-                self.wrapped(
-                    "Your answer may not have arrived",
-                    theme.warning(),
-                );
+                self.wrapped("Your answer may not have arrived", theme.warning());
                 self.doc.bare();
                 self.offer('r', "resend", &asks.resend);
                 self.offer('d', "discard", &asks.discard);

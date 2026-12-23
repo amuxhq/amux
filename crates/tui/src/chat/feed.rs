@@ -561,8 +561,8 @@ impl Disclosure {
         );
         if self.unreachable {
             let away = match &facts.host {
-                Some(host) => format!(" · can’t open it while {host} is away"),
-                None => " · can’t open it while its device is away".to_owned(),
+                Some(host) => format!(" · can’t open it while {host} is out of reach"),
+                None => " · can’t open it while its device is out of reach".to_owned(),
             };
             push(&mut line, away, theme.faint(), width);
         } else if self.failed {

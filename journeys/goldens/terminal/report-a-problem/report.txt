@@ -29,6 +29,6 @@
   What went wrong?
   ▎ The reply claims work it did not do.
 
-  This device's records go with it.
+  This device’s records go with it.
 
   enter send   esc close   drag to mark

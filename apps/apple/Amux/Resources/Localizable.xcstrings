@@ -10711,18 +10711,6 @@
         }
       }
     },
-    "Sign in again for relayed connections": {
-      "comment": "English app copy. Used in apps/apple/Packages/AmuxCore/Sources/AmuxCore/FleetStore.swift.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sign in again for relayed connections"
-          }
-        }
-      }
-    },
     "Sign in as %@?": {
       "comment": "English app copy. Substituted values appear as %@. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/SignInOffer.swift.",
       "extractionState": "manual",

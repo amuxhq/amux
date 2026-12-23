@@ -404,7 +404,7 @@ fn leave_and_recover(journey: &mut TerminalJourney) -> Proved {
     journey.open_chat(&pane, "keeper")?;
     journey.wait_terms(&pane, &[first, "desk away · not current"])?;
     journey.type_text(&pane, DRAFT)?;
-    journey.wait_terms(&pane, &[DRAFT, "can't send until its device is back"])?;
+    journey.wait_terms(&pane, &[DRAFT, "can’t send until its device is back"])?;
     journey.frame(&pane, "cached-offline")?;
 
     // Work goes on at the desk while the laptop is cut off; when the link
@@ -461,7 +461,7 @@ fn leave_and_recover(journey: &mut TerminalJourney) -> Proved {
     )?;
     journey.wait_terms(
         &pane,
-        &["reconnecting", DRAFT, "can't send until amux is back"],
+        &["reconnecting", DRAFT, "can’t send until amux is back"],
     )?;
     journey.request(
         Control::RestartDaemon {
@@ -472,7 +472,7 @@ fn leave_and_recover(journey: &mut TerminalJourney) -> Proved {
     journey.wait(
         &pane,
         |frame| {
-            frame.contains(DRAFT) && !frame.contains("can't send until") && frame.contains(second)
+            frame.contains(DRAFT) && !frame.contains("can’t send until") && frame.contains(second)
         },
         "the chat live again after the restart",
     )?;
@@ -1029,7 +1029,7 @@ fn keep_authority(journey: &mut TerminalJourney) -> Proved {
         &pane,
         &[
             "desk away · this device is signed out",
-            "can't send until this device signs in",
+            "can’t send until this device signs in",
         ],
     )?;
     journey.home(&pane)?;
@@ -1041,7 +1041,7 @@ fn keep_authority(journey: &mut TerminalJourney) -> Proved {
     journey.wait_terms(&pane, &["desk away · this device is signed out"])?;
     journey.type_text(&pane, unsent)?;
     journey.keys(&pane, &["Enter"])?;
-    journey.wait_terms(&pane, &[unsent, "can't send until this device signs in"])?;
+    journey.wait_terms(&pane, &[unsent, "can’t send until this device signs in"])?;
     journey.frame(&pane, "blocked")?;
     std::thread::sleep(Duration::from_secs(2));
     let blocked = journey.chat("desk", "guarded", Some("while-signed-out"))?;
@@ -1062,7 +1062,7 @@ fn keep_authority(journey: &mut TerminalJourney) -> Proved {
         |frame| {
             !frame.contains("not current")
                 && frame.contains(unsent)
-                && !frame.contains("can't send until")
+                && !frame.contains("can’t send until")
         },
         "the chat current again with the message in the composer",
     )?;
@@ -1557,7 +1557,7 @@ fn send_while_away(journey: &mut TerminalJourney) -> Proved {
         &[
             BACKUP,
             "cabin is out of reach",
-            "can't send until its device is back",
+            "can’t send until its device is back",
         ],
     )?;
     journey.frame(&pane, "away")?;
@@ -1571,7 +1571,7 @@ fn send_while_away(journey: &mut TerminalJourney) -> Proved {
         |frame| {
             frame.contains(BACKUP)
                 && !frame.contains("cabin away")
-                && !frame.contains("can't send until")
+                && !frame.contains("can’t send until")
         },
         "the composer live again with the draft",
     )?;

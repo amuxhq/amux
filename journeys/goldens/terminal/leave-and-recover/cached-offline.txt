@@ -27,8 +27,8 @@
 
     The recovery state is safely stored.
 
-  ╭─ desk is away ─────────────────────────────────────────────────────────────────────────────────────────╮
+  ╭─ desk is out of reach ─────────────────────────────────────────────────────────────────────────────────╮
   │ › Keep this draft through the outage.                                                                  │
   ╰─────────────────────────────────────────────────────────────────────────────── claude-fake-1 (Medium) ─╯
 
-  enter can't send until its device is back
+  enter can’t send until its device is back

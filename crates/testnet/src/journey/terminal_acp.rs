@@ -483,7 +483,7 @@ pub(crate) fn ends_for_good(journey: &mut TerminalJourney) -> Proved {
     // The next prompt finds the program ending.
     journey.type_text(&pane, ONE_MORE)?;
     journey.keys(&pane, &["Enter"])?;
-    let ended = journey.wait_terms(&pane, &["Ended", "can't reopen this conversation"])?;
+    let ended = journey.wait_terms(&pane, &["Ended", "can’t reopen this conversation"])?;
     if ended.contains("Resume") || ended.contains("resume") {
         return Err(format!("the ended agent offers to resume:\n{ended}"));
     }

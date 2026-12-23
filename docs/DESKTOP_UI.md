@@ -4,9 +4,11 @@
 of, how to see and test a change, and why it is built this way.*
 
 One app in Rust, drawn by us, for the Mac and Windows from the same code. It
-is not released: the Mac app people have is the Swift one ([MAC.md](MAC.md)).
-On a Mac it has a name and an identifier of its own, so the two can be there
-side by side.
+is the Mac app that is released ([RELEASE.md](RELEASE.md#amux-and-the-mac-app));
+the Swift one before it ([MAC.md](MAC.md)) is still in the tree. The two have the
+same names and identifiers, `sh.amux.desktop` released and `sh.amux.desktop.dev`
+in development, so that this one takes that one's place as an ordinary update
+and a development build touches nothing the installed one keeps.
 
 ## How it is put together
 
@@ -44,6 +46,29 @@ dialogs, notices, starting again. The two files have the same functions.
 keeps its own state in `desk-kept` beside the config, and installs nothing.
 Without it, it installs amux where there is none and attaches to the person's
 own, as the Swift app does with the same code.
+
+**A newer app** is looked for as this one starts, before amux is reached, and
+every hour after (`desk-app/src/updates.rs`). The installer fetches, checks and
+unpacks it, and the core is told its version. The core says when to start again:
+when the person presses the button, or once the app was left alone behind
+others for ten minutes with nothing half written, and it opens again on the
+chat it had. The newer app takes this one's place as this one quits, whoever
+made it quit. What differs by system is two functions, `replaceable` and
+`put_in_place`. On Windows nothing is replaced yet.
+
+**What it keeps between runs** is the core's, a file for each name under `Kept`
+in the app's own folder, and a few files of the app's beside them: the columns'
+widths, the editor chosen, and whose web pages have something remembered. On a
+Mac the folder is `~/Library/Application Support/` and the app's identifier.
+The Swift app keeps the core's files in the same place and form, since it runs
+the same core, so a release of this app opens with what that one left: a draft
+on the New Agent page, a comment half written, the size of code, the chat to
+come back to. The windows' places and the notifications allowed are the
+system's, which goes by the identifier. What the Swift app kept in its
+defaults is not read, since choosing again costs a moment: the columns'
+widths, the editor, and whether the list of files stands beside a review.
+Nor are sign-ins to pages of an agent's workspace, which are kept under other
+numbers here.
 
 **What the app adds.** `desk_ui::FromApp` is what the screens are given beside
 the core's value: how the window stands, the columns' widths, the moment, and
@@ -143,6 +168,16 @@ the same, since it is called again only as the layout needs it.
 just desk unseen "key alt+cmd+down; wait 500; type Hello; key enter; wait 500; see; picture sent"
 ```
 
+`--first HOME` is the app as somebody first opens it: with that folder for
+their home, and a feed made for the run that offers this checkout's amux. With
+none in the folder yet the app installs it and opens on setting up; a second
+run on the same folder finds it installed and starts it. It is stopped at the
+end of each.
+
+```sh
+just desk unseen --first "$(mktemp -d)" "see; picture first"
+```
+
 `see` says what is on screen in words, `press NAME` presses a control by its
 name, and `at X,Y` names the line of source that made what is there. With `-`
 in place of the steps they are read a line at a time, so whoever drives it can
@@ -221,12 +256,23 @@ Start from what is wrong with it.
 
 Work is counted, not timed. Pictures are for looking at, and none is compared.
 
+## Trying an update
+
+A build trusts the keys compiled into it, and one that is not a release trusts
+none. For a test of the updater, build with `-c
+amux.release_key_fingerprints=` and the test key's fingerprint
+(`release::TEST_RELEASE_KEY`), name a feed on loopback as `releases_url` in the
+config, and sign its manifest with `release::TEST_SEED`. Give the bundles an
+identifier of their own and a `HOME` and `CFFIXED_USER_HOME` of their own, so
+that they touch nothing of the installed app's.
+
 ## Building it
 
 | What | Target |
 |---|---|
 | The Mac bundle, signed ad hoc | `//apps/apple:AmuxDesk` |
 | The Windows program, with its icon and manifest | `//crates/desk-app:desk-app-bin` for `windows` or `windows-arm64` |
+| The Mac bundle as it is released | the same for `macos-shipping-release`, built with `--prefer-local` so that its program is linked here and has its symbols beside it |
 | The app nobody sees | `//crates/desk-app:desk-unseen` |
 
 ## Why it is this way
@@ -269,6 +315,3 @@ owners of the same words is how a draft comes back twice.
 
 **Pictures are not compared and overlaps fail nothing.** Many are meant, and a
 check that cries wolf gets switched off.
-
-**The app does not update itself**, since the only feed names the Swift app and
-would put that in its place. *Revisit when* it is released.

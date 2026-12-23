@@ -711,10 +711,7 @@ impl Out<'_> {
 fn closing(state: &SessionState, turn: &HeldTurn, answers: bool) -> Option<TurnClosing> {
     let outcome = TurnOutcome::try_from(turn.record.outcome).unwrap_or_default();
     let words = match outcome {
-        TurnOutcome::Exited => match turn.exit_words() {
-            Some(words) => format!("{} exited: {words}", state.provider_name()),
-            None => format!("{} exited", state.provider_name()),
-        },
+        TurnOutcome::Exited => exited(state, turn),
         TurnOutcome::Interrupted | TurnOutcome::Stopped if answers => "Stopped".to_owned(),
         _ => turn.detail(),
     };
@@ -722,6 +719,19 @@ fn closing(state: &SessionState, turn: &HeldTurn, answers: bool) -> Option<TurnC
         words,
         failed: outcome == TurnOutcome::Failed,
     })
+}
+
+fn exited(state: &SessionState, turn: &HeldTurn) -> String {
+    match turn.exit_words() {
+        Some(words) => format!("{} exited: {words}", state.provider_name()),
+        None => format!("{} exited", state.provider_name()),
+    }
+}
+
+/// What the chat's last turn closes with, where an exit ended it.
+pub fn exit_closing(state: &SessionState) -> Option<String> {
+    let turn = state.transcript().turns().next_back()?;
+    (turn.record.outcome() == TurnOutcome::Exited).then(|| exited(state, turn))
 }
 
 /// One change to a feed's sequence: after the row `after` (None: at the

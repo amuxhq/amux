@@ -10,6 +10,7 @@
 mod attach;
 mod copies;
 mod desk;
+mod film;
 mod kept;
 mod outside;
 mod pages;
@@ -24,6 +25,7 @@ mod system;
 mod system;
 #[cfg(feature = "unseen")]
 pub mod unseen;
+mod updates;
 mod view;
 
 use std::path::PathBuf;
@@ -31,9 +33,6 @@ use std::rc::Rc;
 
 use desk::{Desk, Start};
 use reach::Real;
-
-/// As people know it, and what the system keeps its windows' places under.
-const NAME: &str = "amux desk";
 
 /// Runs the app until the person quits.
 pub fn main() -> ! {

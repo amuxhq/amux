@@ -136,6 +136,9 @@ pub const GUTTER: f32 = 32.0;
 /// Over the window behind a sheet.
 pub const DIM: Shade = Shade::hex(0x000000, 0x000000).alpha(51, 115);
 
+/// Behind white on a picture, whatever is in it.
+pub const SHADE: Shade = Shade::hex(0x000000, 0x000000).alpha(140, 140);
+
 /// Under a card that lies on the page. In dark there is nothing to cast on.
 pub const LYING: Shadow = Shadow {
     color: Shade::hex(0x000000, 0x000000).alpha(15, 0),

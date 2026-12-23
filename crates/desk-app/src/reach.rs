@@ -59,6 +59,9 @@ pub trait Reach {
     /// What time the screens take it to be.
     fn moment(&self) -> Zoned;
 
+    /// Whether a newer app can take this one's place, so that it is worth
+    /// looking for one.
+    fn replaceable(&self) -> bool;
     fn quit(&self);
     fn restart(&self, quietly: bool);
 }
@@ -139,6 +142,10 @@ impl Reach for Real {
 
     fn moment(&self) -> Zoned {
         Zoned::now()
+    }
+
+    fn replaceable(&self) -> bool {
+        system::replaceable()
     }
 
     fn quit(&self) {

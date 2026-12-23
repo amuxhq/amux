@@ -312,6 +312,7 @@ pub(crate) struct Says<A> {
     /// Presses it from anywhere in the topmost layer.
     pub key: Option<Shortcut>,
     pub drops: Option<Drops<A>>,
+    pub drops_only_folders: bool,
     pub drags: Option<Rc<dyn Fn(Point) -> A>>,
     pub keys: Option<Keys<A>>,
     pub types: Option<Types<A>>,
@@ -348,6 +349,7 @@ impl<A> Says<A> {
             on: None,
             key: None,
             drops: None,
+            drops_only_folders: false,
             drags: None,
             keys: None,
             types: None,
@@ -808,6 +810,14 @@ impl<A> El<A> {
     pub fn drops(mut self, does: impl Fn(Vec<PathBuf>) -> A + 'static) -> Self {
         self.says.drops = Some(Rc::new(does));
         self
+    }
+
+    /// The same for an area that only has a use for folders: it shows itself
+    /// while there is one among what is held over it. It is given all that is
+    /// let go.
+    pub fn drops_folders(mut self, does: impl Fn(Vec<PathBuf>) -> A + 'static) -> Self {
+        self.says.drops_only_folders = true;
+        self.drops(does)
     }
 
     /// Dragging it from side to side does this at every step, with where its

@@ -295,8 +295,8 @@ Enter on a row opens its chat. From top to bottom:
   (`41K / 200K`, in the warning ink near the limit), `[Diff +42 −7]`, which opens the review page, and `[Home]`.
   The change totals come from the agent's row, as of its last turn end, and count what the review shows:
   everything since the branch left its base, committed or not. The
-  header says where the chat stands only when that is a problem: `exited` with its cause, `catching up` before the
-  first CaughtUp, `reconnecting`, `refreshing` while a rebuilt history is on its way, or why the host is away (not
+  header says where the chat stands only when that is a problem: `ended`, `finished` or `stopped` once it exited (why
+  one failed is at the end of the feed), `catching up` before the first CaughtUp, `reconnecting`, `refreshing` while a rebuilt history is on its way, or why the host is away (not
   current, this device signed out, or the host unpaired this device).
 - **The family line**, for an agent with a parent or children: the parent, the number of subagents and how many
   others in the whole family need you, grandchildren and the parent's side included.

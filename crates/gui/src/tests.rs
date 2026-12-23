@@ -1417,15 +1417,22 @@ fn files_let_go_over_an_area_come_to_it_and_it_says_so_while_they_are_held() {
             assert_eq!(files, [std::path::PathBuf::from("a")]);
             Do::Late
         });
-        column([area.size(100.0, 100.0)]).cross(Align::Start)
+        let hint = column([]).fill(RED).on_drag();
+        let folders = layers([hint]).drops_folders(|_| Do::Late);
+        column([area.size(100.0, 100.0), folders.size(100.0, 100.0)]).cross(Align::Start)
     }
     let turns = shown(view);
-    let red = || {
+    let red_at = |y| {
         let canvas = Cpu::default().draw(&turns.frame(Time::ZERO));
-        let at = ((90 * canvas.width + 90) * 4) as usize;
+        let at = ((y * canvas.width + 90) * 4) as usize;
         canvas.pixels[at..at + 3] == [255, 0, 0]
     };
-    let over = |at| turns.input(Input::Files(FilesDrag::Over(at)), Time::ZERO);
+    let red = || red_at(90);
+    let held = |at, folders| {
+        let drag = FilesDrag::Over { at, folders };
+        turns.input(Input::Files(drag), Time::ZERO);
+    };
+    let over = |at| held(at, false);
     press_at(&turns, place(&turns, "Count").centre());
     assert_eq!(count(&turns), 1, "nothing is in the way of a press");
     assert!(!red());
@@ -1438,6 +1445,11 @@ fn files_let_go_over_an_area_come_to_it_and_it_says_so_while_they_are_held() {
     turns.input(Input::Files(FilesDrag::Dropped { at, files }), Time::ZERO);
     assert!(!red());
     assert_eq!(count(&turns), 11);
+    // One for folders shows itself for nothing else.
+    held(point(50.0, 150.0), false);
+    assert!(!red_at(190));
+    held(point(50.0, 150.0), true);
+    assert!(red_at(190));
 }
 
 /// Tabs this wide, with the last in front.
@@ -1598,7 +1610,13 @@ fn what_breathes_wakes_nobody_and_holds_still_under_what_covers_it() {
         let over = if made.count > 0 { over } else { nothing() };
         let dot = layers([dot.breathes(Duration::from_millis(850))]).pad(20.0);
         let around = layers([]).size(50.0, 50.0).round(8.0).border(1.0, INK);
-        layers([dot, around, over])
+        // Its end reaches the dot, too faint to see.
+        let below = layers([]).size(50.0, 20.0).shadow(Shadow {
+            color: INK,
+            soft: 9.0,
+            down: 0.0,
+        });
+        column([layers([dot, around, over]), below])
     }
     let turns = shown(view);
     let frame = turns.frame(Time::ZERO);
@@ -1608,13 +1626,13 @@ fn what_breathes_wakes_nobody_and_holds_still_under_what_covers_it() {
     assert_eq!((breath.at.width, breath.at.height), (10.0, 10.0));
     assert_eq!(
         drawn(&turns, Time::ZERO).len(),
-        1,
+        2,
         "it is not drawn as well"
     );
     assert_eq!(turns.wants().frame, None);
     turns.raise(|made| made.step(Do::Count), Time::ZERO);
     assert!(turns.frame(Time::ZERO).breaths.is_empty());
-    assert_eq!(drawn(&turns, Time::ZERO).len(), 3);
+    assert_eq!(drawn(&turns, Time::ZERO).len(), 4);
 }
 
 #[test]

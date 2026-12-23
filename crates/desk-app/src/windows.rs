@@ -14,7 +14,7 @@ use desk_ui::{Editor, ICON_FILE};
 use gui::window::Life;
 #[cfg(feature = "unseen")]
 pub use gui_windows::unseen::{self, wear};
-pub use gui_windows::{Window, now, page, quit, wake, wake_in};
+pub use gui_windows::{Window, now, page, quit, video, wake, wake_in};
 use windows::Data::Xml::Dom::XmlDocument;
 use windows::Foundation::TypedEventHandler;
 use windows::UI::Notifications::{ToastNotification, ToastNotificationManager, ToastNotifier};
@@ -45,11 +45,15 @@ use windows::Win32::UI::Shell::{
 use windows::Win32::UI::WindowsAndMessaging::{AllowSetForegroundWindow, SW_SHOWNORMAL};
 use windows::core::{HSTRING, PCWSTR, Result, w};
 
-use crate::NAME;
 use crate::reach::Pick;
 
 /// What the system keeps this app's own things under.
 const ID: &str = "sh.amux.desk.dev";
+
+/// As people know it.
+pub fn name() -> &'static str {
+    "amux desk"
+}
 
 /// Closing its window quits the app, as Windows' do.
 pub const STAYS: bool = false;
@@ -271,6 +275,7 @@ pub fn share(path: &Path) {
 /// Asks where a file called this is to be saved. One already there the
 /// person agrees to replace.
 pub fn ask_where(name: &str, answer: Box<dyn FnOnce(Option<PathBuf>) + Send>) {
+    let ending = Path::new(name).extension().map(HSTRING::from);
     let name = HSTRING::from(name);
     // SAFETY: the dialog lives on the one thread that made it.
     let ask = move |over| unsafe {
@@ -278,6 +283,10 @@ pub fn ask_where(name: &str, answer: Box<dyn FnOnce(Option<PathBuf>) + Send>) {
             CoCreateInstance(&FileSaveDialog, None, CLSCTX_INPROC_SERVER)?;
         dialog.SetOptions(dialog.GetOptions()? | FOS_FORCEFILESYSTEM)?;
         dialog.SetFileName(&name)?;
+        // Windows hides it from most people, who write another name without.
+        if let Some(ending) = &ending {
+            dialog.SetDefaultExtension(ending)?;
+        }
         // With no kinds, the dialog shows an empty list of them.
         let any = COMDLG_FILTERSPEC {
             pszName: w!("All Files"),
@@ -337,6 +346,17 @@ fn path_of(item: &IShellItem) -> Result<PathBuf> {
         CoTaskMemFree(Some(name.0.cast()));
         Ok(path)
     }
+}
+
+/// Whether this copy of the app is one a newer can take the place of. Nothing
+/// installs one on Windows yet, so none is.
+pub fn replaceable() -> bool {
+    false
+}
+
+/// Puts a newer app where this one is.
+pub fn put_in_place(newer: &Path) -> std::result::Result<(), String> {
+    Err(format!("nothing installs {}", newer.display()))
 }
 
 /// Quits, and starts this app again once it has gone, on the same amux. If
@@ -477,7 +497,7 @@ impl Notices {
             // SAFETY: the size is that of the words with the nought after them.
             unsafe { RegSetKeyValueW(HKEY_CURRENT_USER, &key, what, REG_SZ.0, words, bytes) }.ok()
         };
-        say(w!("DisplayName"), HSTRING::from(NAME))?;
+        say(w!("DisplayName"), HSTRING::from(name()))?;
         let icon = app_folder().join("icon.png");
         if crate::kept::keep(&icon, Some(ICON_FILE)).is_ok() {
             say(w!("IconUri"), HSTRING::from(icon.as_path()))?;

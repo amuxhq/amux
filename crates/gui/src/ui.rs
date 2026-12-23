@@ -189,7 +189,8 @@ pub struct Ui<A> {
     /// before the pointer moves there: neither where the screen changed under
     /// it, nor after a key, a press or a scroll.
     resting: Option<(Id, Option<Time>)>,
-    /// Where the last press was, until something scrolls.
+    /// Where the last press was, until the pointer leaves there or something
+    /// scrolls.
     clicked: Option<Point>,
     /// When a list last moved something to be pressed under the pointer still
     /// there.
@@ -1374,7 +1375,7 @@ impl<A: Clone + 'static> Ui<A> {
             }
             Input::Files(files) => {
                 match &files {
-                    FilesDrag::Over(at) | FilesDrag::Dropped { at, .. } => {
+                    FilesDrag::Over { at, .. } | FilesDrag::Dropped { at, .. } => {
                         self.pointer = Some(self.in_points(*at));
                     }
                     FilesDrag::Left => self.pointer = None,
@@ -1395,9 +1396,12 @@ impl<A: Clone + 'static> Ui<A> {
                 } else {
                     let geometry = self.geometry.clone();
                     let mut over = self.over.iter().filter_map(|id| geometry.find(*id));
-                    let on = over.find_map(|it| Some((it.node.id, it.node.says.drops.as_ref()?)));
+                    let on = over.find_map(|it| Some((&it.node, it.node.says.drops.as_ref()?)));
                     match (files, on) {
-                        (FilesDrag::Over(_), Some((on, _))) => self.drops_on = Some(on),
+                        (FilesDrag::Over { folders, .. }, Some((on, _))) => {
+                            let of_use = folders || !on.says.drops_only_folders;
+                            self.drops_on = of_use.then_some(on.id);
+                        }
                         (FilesDrag::Dropped { files, .. }, Some((_, does))) => {
                             came.actions.push(does(files));
                         }
@@ -1488,7 +1492,10 @@ impl<A: Clone + 'static> Ui<A> {
                 by: to(scroll.by),
                 ..scroll
             }),
-            Input::Files(FilesDrag::Over(at)) => Input::Files(FilesDrag::Over(to(at))),
+            Input::Files(FilesDrag::Over { at, folders }) => Input::Files(FilesDrag::Over {
+                at: to(at),
+                folders,
+            }),
             Input::Files(FilesDrag::Dropped { at, files }) => {
                 Input::Files(FilesDrag::Dropped { at: to(at), files })
             }
@@ -1898,6 +1905,9 @@ impl<A: Clone + 'static> Ui<A> {
 
     /// Works out what the pointer is over.
     fn point(&mut self) {
+        if !self.is_still() {
+            self.clicked = None;
+        }
         let geometry = self.geometry.clone();
         let over = match self.pointer {
             Some(at) => geometry.over(at),

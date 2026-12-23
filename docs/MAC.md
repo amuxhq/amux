@@ -3,6 +3,10 @@
 *For people building the Mac app: what it is today, how it is built and run,
 and what it shares with the iPhone app.*
 
+This is the Mac app written in Swift. The one that is released is written in
+Rust ([DESKTOP_UI](DESKTOP_UI.md)); how the two are updated, packed and signed
+is the same.
+
 The Mac app is a client of the amux daemon on the Mac and nothing more. It
 hosts no installation of its own: it installs amux when the Mac has none,
 attaches to the daemon behind `<root>/amux.sock`, and from then on every
@@ -1012,27 +1016,24 @@ another feed is fetched again rather than swapped in, and the window shows a
 quiet "Restart to Complete Update". Quitting the app
 any way puts the staged app in place of the running one
 (`FileManager.replaceItemAt`); the button quits and opens the new one once
-this one has exited, on the profile and chat this one had open
-(`AMUX_RESUME_PROFILE`, and `AMUX_RESUME_CHAT` with the agent's device and id
-in hex, both taken out of the environment at launch so nothing the app
-starts inherits them). The chat opens once the profile knows its agent, a
-family's member as well as a head; the first key, click or scroll before
-then drops it, so a chat arriving late never pulls someone off what they
-started.
+this one has exited, on the profile and chat this one had open, which the core
+keeps as `desk/resume` and reads once. The chat opens once the profile knows
+its agent, a family's member as well as a head; the first key, click or
+scroll before then drops it, so a chat arriving late never pulls someone off
+what they started.
 
 The app also restarts by itself once it has spent ten minutes behind other
-apps or a locked screen without a key, click or scroll (`IdleRestart`):
+apps or a locked screen without a key, click or scroll (the core's `Updates`):
 never under someone with it in front of them. The ten minutes count from
 the later of the last touch and the app going behind or the screen locking,
 so someone who read a chat untouched for a long while and then switched
 away still gets the full wait. Opened from
 the background, the new app opens with `open -g` and stays behind. The
-composer's draft is amux's and survives, and the app keeps the New Agent
-page's itself (`NewAgentDraft`): the message, its files and where it was to
-start, saved half a second after a change and as the app quits, in a folder
-a profile under `~/Library/Application Support/sh.amux.desktop/New Agent`,
-or beside the config `AMUX_CONFIG` names. Nothing is kept once it is sent
-or cleared. What else was half typed is let go. An app that cannot replace its own bundle (run from its
+composer's draft is amux's and survives, and the core keeps the New Agent
+page's on this Mac: the message, its files and where it was to start, saved
+half a second after a change and as the app quits, under `new-agent` in
+`~/Library/Application Support/sh.amux.desktop/Kept`, or in `mac-kept` beside
+the config `AMUX_CONFIG` names. Nothing is kept once it is sent or cleared. What else was half typed is let go. An app that cannot replace its own bundle (run from its
 disk image, or moved by Gatekeeper's App Translocation) does not look.
 
 A build trusts the keys compiled into its bridge. A release build trusts the

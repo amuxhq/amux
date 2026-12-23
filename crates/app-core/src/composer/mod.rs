@@ -50,6 +50,11 @@ pub enum ComposerAct {
     Discard(ByteKey),
     /// Ends the turn under way, and the agent stays.
     Stop,
+    /// The caret left the end of the words, or something in them was
+    /// selected; or it is back there with nothing selected. Told by the
+    /// client's field whenever it is not as [`ComposerView::caret_away`]
+    /// has it.
+    CaretAway(bool),
     /// The arrows went to this one of the commands offered.
     Light(String),
     /// Writes the chat's last message again, to send or change.
@@ -167,6 +172,7 @@ pub struct Composer {
     typed: Option<Ms>,
     /// The command the arrows went to last, for as long as it is offered.
     lit: Option<String>,
+    caret_away: bool,
     lists: Memo<view::From, view::Lists>,
 }
 

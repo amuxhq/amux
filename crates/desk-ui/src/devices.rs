@@ -9,7 +9,8 @@ use gui::text::span;
 use gui::window::accesskit::Role;
 
 use crate::controls::{
-    Controls, SLIDE, Tone, foot_row, icon_button, line_across, listed, small_button, waiting,
+    Controls, SLIDE, Tone, cross_button, foot_row, icon_button, line_across, listed, small_button,
+    waiting,
 };
 use crate::device_page::device_page;
 use crate::drawing::{Scene, still_drawing};
@@ -109,7 +110,7 @@ fn problem(list: &DevicesView) -> El<Do> {
         row([
             mark(icons::TRIANGLE_ALERT, 14.0, FAILURE),
             words(span(said, BODY, TEXT)).grow().selects(),
-            icon_button(icons::X, "Dismiss", "", offer(&it.put_away)),
+            cross_button("Dismiss", offer(&it.put_away)),
         ])
         .gap(8.0)
         .pads([6.0, 10.0, 6.0, 14.0])
@@ -242,7 +243,7 @@ fn nobody() -> El<Do> {
     let said = words(span("Devices you pair show up here.", SMALL, TERTIARY));
     column([
         still_drawing(Scene::Welcome).side(Align::Middle),
-        said.side(Align::Middle),
+        said.lines_stand(Align::Middle).side(Align::Middle),
     ])
     .gap(10.0)
     .pads([22.0, 9.0, 0.0, 9.0])

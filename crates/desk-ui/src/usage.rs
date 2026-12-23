@@ -263,11 +263,9 @@ fn overview_row(line: &AccountLine, now: &Now) -> El<Do> {
     .gap(2.0);
     let meter = match account.tightest() {
         Some(limit) => limit_line(limit, now),
-        None => row([
-            space(),
-            words(span(said::no_limits(account), BODY, TERTIARY)),
-        ]),
+        None => words(span(said::no_limits(account), BODY, TERTIARY)).lines(1),
     };
+    let metered = account.tightest().is_some();
     let kids = [
         provider_tile(&account.provider, &account.provider_name, 28.0),
         named,
@@ -276,10 +274,13 @@ fn overview_row(line: &AccountLine, now: &Now) -> El<Do> {
     ];
     // The meter is half the row whatever the words beside it take, so that
     // the meters line up.
-    by_hand(kids, |room| {
+    by_hand(kids, move |room| {
         const APART: f32 = 12.0;
         // Half of the row with its padding.
-        let meter = ((room.width + 24.0) * 0.5).clamp(250.0, 340.0);
+        let meter = match metered {
+            true => ((room.width + 24.0) * 0.5).clamp(250.0, 340.0),
+            false => room.natural(2),
+        };
         let named = (room.width - 28.0 - 14.0 - meter - 3.0 * APART).max(0.0);
         let widths = [28.0, named, meter, 14.0];
         let heights: [f32; 4] = std::array::from_fn(|kid| room.height_at(kid, widths[kid]));

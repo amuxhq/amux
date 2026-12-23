@@ -262,7 +262,9 @@ fn nobody(list: &AgentListView, settled: bool) -> El<Do> {
     };
     column([
         places,
-        words(span(said, SMALL, TERTIARY)).side(Align::Middle),
+        words(span(said, SMALL, TERTIARY))
+            .lines_stand(Align::Middle)
+            .side(Align::Middle),
     ])
     .grow_down()
     .pads([14.0, 8.0, 0.0, 8.0])

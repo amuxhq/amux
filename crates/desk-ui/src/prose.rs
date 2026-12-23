@@ -538,9 +538,13 @@ fn push(
         let mut ink = look.ink;
         if run.code {
             // As tall as the words beside it, whose lowercase is lower; and
-            // no smaller than code is read at, beside a caption either.
+            // no smaller than code is read at beside a caption, which has
+            // only a word or two of it.
             let beside = (set.size * 13.0 / 15.0 * 2.0).round() / 2.0;
-            set = CODE.sized(beside.max(CODE.size));
+            set = CODE.sized(match set.size <= BODY.size {
+                true => CODE.size,
+                false => beside,
+            });
             ink = look.code;
         } else {
             if run.strong {

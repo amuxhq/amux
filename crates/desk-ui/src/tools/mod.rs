@@ -245,6 +245,7 @@ fn note(icon: Drawing, said: String, does: Option<(&str, Offer<Do>)>) -> El<Do> 
         mark(icon, 22.0, TERTIARY).side(Align::Middle),
         words(span(said, BODY, SECONDARY))
             .most_width(320.0)
+            .lines_stand(Align::Middle)
             .side(Align::Middle),
         maybe(does, |(name, does)| {
             small_button(name, Tone::Quiet, does).side(Align::Middle)
@@ -295,7 +296,7 @@ fn menu_button(icon: Drawing, name: &str, items: Vec<Item<Do>>) -> El<Do> {
 /// has no room beside that it stands `over` it, until it is put `away`.
 fn list_button(name: &str, on: bool, does: Do, away: Do, over: El<Do>) -> El<Do> {
     let ink = if on { TEXT } else { SECONDARY };
-    let button = icon_button_in(ink, icons::LIST, name, "", Offer::Ready(does));
+    let button = icon_button_in(ink, 15.0, icons::LIST, name, "", Offer::Ready(does));
     let over = match over.is_nothing() {
         true => over,
         false => over

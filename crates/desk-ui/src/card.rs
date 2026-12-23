@@ -16,7 +16,7 @@ use gui::text::span;
 use gui::window::Time;
 use wire::BackgroundKind;
 
-use crate::controls::{Controls, Tone, alert, button, harmless, help, icon_button, popover};
+use crate::controls::{Controls, Tone, alert, button, cross_button, harmless, help, popover};
 use crate::marks::provider_mark;
 use crate::theme::*;
 use crate::title::OpensIn;
@@ -194,7 +194,7 @@ fn changes(at: &WorksIn, works: bool) -> El<Do> {
     let files = plural(changes.files as usize, "file changed", "files changed");
     let count = |sign: &str, count: u32, ink| {
         maybe((count > 0).then_some(count), |count| {
-            words(span(format!("{sign}{count}"), BODY, ink)).stiff()
+            words(span(format!("{sign}{count}"), BODY.even_digits(), ink)).stiff()
         })
     };
     let kids = [
@@ -234,7 +234,7 @@ fn not_stopped(view: &NotDoneView) -> El<Do> {
             .stiff()
             .pads([1.0, 0.0, 0.0, 0.0]),
         words(span(said::not_done(view), SMALL, TEXT)).grow(),
-        icon_button(icons::X, "Dismiss", "", offer(&view.put_away)).size(18.0, 18.0),
+        cross_button("Dismiss", offer(&view.put_away)).size(18.0, 18.0),
     ])
     .cross(Align::Start)
     .gap(8.0)
@@ -273,7 +273,7 @@ fn heading(it: &SectionLine, view: &CardView) -> El<Do> {
         maybe(current, |now| {
             words(span(now.to_owned(), SMALL, SECONDARY)).lines(1)
         }),
-        words(span(count, SMALL, TERTIARY)).stiff(),
+        words(span(count, SMALL.even_digits(), TERTIARY)).stiff(),
         mark(chevron, 11.0, QUATERNARY).stiff(),
     ]);
     let head = head.gap(6.0).height(HEAD).pad_xy(8.0, 0.0);
@@ -355,7 +355,8 @@ fn job(it: &JobLine, now_ms: i64) -> El<Do> {
     let shown = words(span(first.clone(), set, ink))
         .lines(1)
         .help(&*it.words);
-    let ran = said_in(&age(now_ms - it.started_at_ms), TERTIARY);
+    let ran = age(now_ms - it.started_at_ms);
+    let ran = words(span(ran, BODY.even_digits(), TERTIARY)).lines(1);
     let end = match (it.stopping, &it.stop) {
         (true, _) => said_in(said::STOPPING, TERTIARY),
         (false, Offered::Hidden) => ran,

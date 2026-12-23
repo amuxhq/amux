@@ -159,15 +159,17 @@ pub struct SessionFollow {
     catalogue: Catalogue,
     /// What this app sent and has not heard of.
     sending: Vec<Sending>,
-    /// Messages behind the one on its way. Two calls at once may arrive in
-    /// either order, and what a person wrote arrives in theirs.
+    /// Messages and settings behind the one on its way. Two calls at once may
+    /// arrive in either order: what a person wrote arrives in theirs, for the
+    /// model they had picked by then, and an effort after the model that has
+    /// it.
     behind: VecDeque<Input>,
     reported: bool,
 }
 
 struct Sending {
     id: InputId,
-    message: bool,
+    in_turn: bool,
     outcome: Outcome<wire::SendInputResponse>,
 }
 
@@ -456,8 +458,9 @@ impl SessionFollow {
 
     /// Sends an input already drawn as on its way.
     pub(super) fn carry(&mut self, flight: &mut Flight, input: Input) {
-        let message = matches!(InputWhat::of(&input), InputWhat::Prompt { .. });
-        if message && self.sending.iter().any(|sent| sent.message) {
+        let what = InputWhat::of(&input);
+        let in_turn = matches!(what, InputWhat::Prompt { .. } | InputWhat::Setting);
+        if in_turn && self.sending.iter().any(|sent| sent.in_turn) {
             self.behind.push_back(input);
             return;
         }
@@ -469,7 +472,7 @@ impl SessionFollow {
         let to = Address::Host(self.at.profile.clone(), self.at.agent.host.clone());
         self.sending.push(Sending {
             id,
-            message,
+            in_turn,
             outcome: flight.change(to, request),
         });
     }
@@ -508,7 +511,7 @@ impl SessionFollow {
         for (id, outcome) in landed {
             self.apply(now, flight, Msg::Sent(id, outcome));
         }
-        if !self.sending.iter().any(|sent| sent.message)
+        if !self.sending.iter().any(|sent| sent.in_turn)
             && let Some(next) = self.behind.pop_front()
         {
             self.carry(flight, next);

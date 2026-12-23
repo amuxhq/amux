@@ -6,6 +6,7 @@ use app_core::usage::UsageView;
 use app_core::{AgentKey, Pages, ScreenMoved, SharedMoved, Why, parts};
 
 use crate::DeskIntent;
+use crate::picker::PickerView;
 use crate::place::Rail;
 use crate::tools::Shows;
 
@@ -72,6 +73,8 @@ parts! {
         usage: Usage(Option<Shared<UsageView>>),
         /// Opens Usage at each of those accounts.
         usage_at: UsageAt(Vec<UsageAt>),
+        /// The panel an agent's settings are picked from, while it is open.
+        picker: Picker(Option<PickerView>),
         /// How the message waiting on the New Agent page begins.
         waiting: Waiting(Option<String>),
         /// An agent that was not started, while the person was busy with

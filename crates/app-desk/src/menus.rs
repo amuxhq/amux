@@ -88,6 +88,7 @@ impl Place {
                     open: ready(DeskIntent::UsageAt(account.key.clone())),
                 })
                 .collect(),
+            picker: self.picker_view(body, told),
             waiting: profile.and_then(|(_, at)| at.new_agent.begins()),
             notices: self.notices(body, told),
             not_made: walk

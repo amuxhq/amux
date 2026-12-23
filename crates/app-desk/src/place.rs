@@ -10,6 +10,7 @@ use app_core::{Act, Attention, Body, ByteKey, Filing, Page, attention};
 use crate::files::DeviceFiles;
 use crate::history::Walk;
 use crate::keys::Keys;
+use crate::picker::Picker;
 use crate::start::Start;
 use crate::tools::Tools;
 
@@ -57,6 +58,7 @@ pub struct Place {
     /// settled.
     waited: bool,
     pub(crate) notices: crate::notices::Notices,
+    pub(crate) picker: Picker,
     /// The app was opened only for an ask, and no window has been shown.
     pub(crate) for_ask: bool,
 }
@@ -80,6 +82,7 @@ impl Default for Place {
             asked: None,
             waited: false,
             notices: crate::notices::Notices::default(),
+            picker: Picker::default(),
             for_ask: false,
         }
     }

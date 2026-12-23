@@ -13,6 +13,7 @@ mod history;
 mod keys;
 mod menus;
 mod notices;
+mod picker;
 mod place;
 mod screen;
 mod sidebar;
@@ -42,6 +43,10 @@ use app_core::{
 };
 pub use history::Way;
 use keys::Owed;
+pub use picker::{
+    Beside, NoModels, PickerAct, PickerAgent, PickerBeside, PickerFor, PickerModel, PickerOlder,
+    PickerRow, PickerView, PickerWay,
+};
 pub use place::{Place, Rail, Window};
 pub use screen::{
     DeskChanges, DeskFrame, DeskNotice, DeskOffer, DeskOfferView, DeskOpened, DeskPart,
@@ -96,6 +101,8 @@ pub enum DeskIntent {
     DeviceBeside(bool),
     DeviceOver(bool),
     CloseFiles,
+    /// In the panel an agent's settings are picked from, while it is open.
+    Picker(PickerAct),
 }
 
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
@@ -302,6 +309,7 @@ impl Shape for Desk {
             }
             DeskIntent::DeviceOver(over) => place.device_over(over),
             DeskIntent::CloseFiles => place.device = None,
+            DeskIntent::Picker(act) => place.picker_act(body, act, cx),
         }
     }
 
@@ -390,6 +398,7 @@ impl Shape for Desk {
     fn settle(place: &mut Place, body: &mut Body, cx: &mut Cx<'_>) -> bool {
         let resumed = place.settle_start(body, cx);
         let moved = place.settle(body, cx);
+        place.settle_picker(body, cx.told());
         place.settle_notices(cx);
         // A shell a notification named shows once its chat is there.
         let asked = (place.asked).take_if(|(chat, _)| body.chats.contains_key(chat));

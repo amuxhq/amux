@@ -2845,9 +2845,15 @@ impl<A: Clone + 'static> Ui<A> {
         let typing = self.typing().is_some();
         let roll = match around {
             Some((id, roll)) => {
-                if Some(id) == self.focus
-                    && let Some(action) = roll.borrow().key(press)
-                {
+                // A key a button in it has no use for is the list's, and the
+                // keyboard goes with it: Return after an arrow is about the
+                // row the arrow came to, not that button.
+                let whole = Some(id) == self.focus;
+                let own = (whole || !typing).then(|| roll.borrow().key(press));
+                if let Some(action) = own.flatten() {
+                    if !whole {
+                        self.hand_to(id);
+                    }
                     return Some(Some(action));
                 }
                 roll

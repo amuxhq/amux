@@ -24,9 +24,10 @@ use crate::paint::Frame;
 use crate::pick::{Picked, Pressed, follow};
 use crate::sideways::Sideways;
 use crate::text::Paragraph;
+use crate::typed::Typed;
 use crate::window::{
     Around, Ask, Bounce, Button, Cursor, Edit, FieldNow, FilesDrag, Input, Key, KeyPress, Keyboard,
-    MenuItem, Modifiers, ScrollBars, Shortcut, Time, Under,
+    MenuItem, Modifiers, ScrollBars, Shortcut, Time, Typing, Under,
 };
 
 /// How a control the toolkit draws by itself looks.
@@ -223,6 +224,10 @@ pub struct Ui<A> {
     barred: Vec<ItemDoes<A>>,
     /// What fields that left the screen, or lost the keyboard, had not said.
     parting: Vec<A>,
+    /// The person last went somewhere by Tab, not with the pointer.
+    by_tab: bool,
+    /// What is typed into what is no field, by [`El::types`].
+    typed: Rc<Typed>,
     /// What is done as the pointer leaves what it is over.
     leaves: Vec<(Id, A)>,
     /// How the field with the keyboard stood when the screen was last laid
@@ -371,6 +376,8 @@ impl<A: Clone + 'static> Ui<A> {
             opened: Vec::new(),
             barred: Vec::new(),
             parting: Vec::new(),
+            by_tab: false,
+            typed: Rc::default(),
             leaves: Vec::new(),
             laid_for: (0, 0),
             sight: None,
@@ -778,7 +785,13 @@ impl<A: Clone + 'static> Ui<A> {
             .filter(|(cause, _)| self.asked != Some(*cause))
         {
             (self.asked, self.given) = (Some(cause), true);
-            self.bring(Some(id), false);
+            // A field shows its caret. Whoever goes about by Tab would not
+            // see that anything else has the keyboard now.
+            let writes = match &geometry.places[geometry.by_id[&id]].node.is {
+                Is::Slot(kept) => kept.borrow().typing().is_some(),
+                _ => false,
+            };
+            self.bring(Some(id), self.by_tab && !writes);
             self.reveal(id);
         }
         let Some(focus) = self.focus.filter(|id| !geometry.is_live(*id)) else {
@@ -796,6 +809,7 @@ impl<A: Clone + 'static> Ui<A> {
         let place = self.focus.and_then(|id| self.geometry.find(id));
         match place.map(|place| &place.node.is) {
             Some(Is::Slot(kept)) => kept.borrow().now(),
+            _ if self.typed_at().is_some() => self.typed.now(),
             _ => (0, 0),
         }
     }
@@ -809,6 +823,7 @@ impl<A: Clone + 'static> Ui<A> {
         for (kept, _) in self.slots.values() {
             said.extend(kept.borrow_mut().drain());
         }
+        said.extend(self.was_typed());
         if said.len() > before {
             said.extend(self.at_every_key());
         }
@@ -819,6 +834,20 @@ impl<A: Clone + 'static> Ui<A> {
             (self.stale, self.dirty) = (true, true);
         }
         said
+    }
+
+    /// What has the keyboard and takes what is typed, being no field.
+    fn typed_at(&self) -> Option<&Place<A>> {
+        let place = self.geometry.find(self.focus?)?;
+        place.node.says.types.as_ref().map(|_| place)
+    }
+
+    fn was_typed(&self) -> Option<A> {
+        let words = self.typed.take();
+        let types = self.typed_at()?.node.says.types.as_ref()?;
+        Some(words)
+            .filter(|words| !words.is_empty())
+            .and_then(|words| types(words))
     }
 
     fn at_every_key(&self) -> Vec<A> {
@@ -834,6 +863,7 @@ impl<A: Clone + 'static> Ui<A> {
         self.field_now() != self.laid_for
             || self.lists_have_news()
             || !self.parting.is_empty()
+            || self.typed.waits()
             || slots.any(|(kept, _)| kept.borrow().has_news())
     }
 
@@ -843,6 +873,8 @@ impl<A: Clone + 'static> Ui<A> {
             kept.leave();
             self.parting.extend(kept.drain());
         }
+        Typing::finish(&*self.typed);
+        self.parting.extend(self.was_typed());
     }
 
     /// Gives the keyboard to something, or takes it from whatever has it.
@@ -854,6 +886,11 @@ impl<A: Clone + 'static> Ui<A> {
         }
         (self.focus, self.ringed) = (on, ringed);
         self.dirty = true;
+    }
+
+    /// Hands the keyboard on, its ring with it.
+    pub(crate) fn hand_to(&mut self, id: Id) {
+        self.focus(Some(id), self.ringed);
     }
 
     /// The same, not by a press on it. What has the keyboard already is left
@@ -1185,6 +1222,7 @@ impl<A: Clone + 'static> Ui<A> {
                 self.point();
             }
             Input::Down(press) => {
+                self.by_tab = false;
                 self.pointer = Some(self.in_points(press.at));
                 self.point();
                 self.rested();
@@ -1768,6 +1806,7 @@ impl<A: Clone + 'static> Ui<A> {
     /// The keyboard goes to the next control that is ready, or the one
     /// before.
     fn tab(&mut self, back: bool) {
+        self.by_tab = true;
         let geometry = self.geometry.clone();
         let stops = geometry.stops();
         let at = stops.iter().position(|id| Some(*id) == self.focus);
@@ -2105,15 +2144,27 @@ impl<A: Clone + 'static> Ui<A> {
                     place,
                 })
             }
+            _ if self.typed_at().is_some() => {
+                let (words, place) = self.typed.now();
+                Keyboard::Field(FieldNow {
+                    field: self.focus.map_or(0, |id| id.0),
+                    words,
+                    place,
+                })
+            }
             _ => Keyboard::Keys,
         }
     }
 
-    pub fn typing(&self) -> Option<Rc<dyn crate::window::Typing>> {
+    pub fn typing(&self) -> Option<Rc<dyn Typing>> {
         let place = self.geometry.find(self.focus?)?;
         match &place.node.is {
             Is::Slot(kept) => kept.borrow().typing(),
-            _ => None,
+            _ => {
+                let at = self.typed_at()?.at * self.around.scale;
+                self.typed.stands(rect(at.x, at.y, 1.0, 1.0));
+                Some(self.typed.clone())
+            }
         }
     }
 

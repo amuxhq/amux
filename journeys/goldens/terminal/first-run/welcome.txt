@@ -19,7 +19,7 @@
   [ ] Send a report automatically when something goes wrong
       It never includes your chats, code or file names.
 
-  amux counts how it's used, never what you write. Settings turns it off.
+  amux counts how it’s used, never what you write. Settings turns it off.
 
 
 

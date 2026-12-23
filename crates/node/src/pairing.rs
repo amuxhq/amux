@@ -371,14 +371,15 @@ pub async fn devices_seen(here: &impl Pairs) -> Result<wire::DevicesSeenResponse
 /// The machines its person reaches over SSH that this profile is not paired
 /// with, and the devices one would be introduced to.
 pub async fn ssh_machines(here: &impl Pairs) -> wire::ListSshMachinesResponse {
+    let own = here.shown();
     let mut known = Known {
-        names: vec![here.shown().name],
+        names: vec![own.name.clone()],
         addrs: Vec::new(),
     };
     let others = here.trusted(|store| {
         let mut others = Vec::new();
-        for (_, entry) in store.entries() {
-            others.push(entry.name.clone());
+        for (host, entry) in store.entries() {
+            others.extend(store.device_name(host, &own.name, own.platform()));
             known.names.push(entry.name.clone());
             known.names.extend(entry.ssh.clone());
             known.addrs.extend(entry.direct.iter().map(|at| at.ip()));

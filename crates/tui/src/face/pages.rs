@@ -72,8 +72,8 @@ fn hints(laid: &mut Laid, pairs: &[(&str, &str, Key)], width: usize, theme: Them
 fn why_not(why: &WhyNot) -> String {
     match why {
         WhyNot::Refused(words) => words.clone(),
-        WhyNot::OutOfReach(Some(words)) => format!("its device cannot be reached: {words}"),
-        WhyNot::OutOfReach(None) => "its device cannot be reached".to_owned(),
+        WhyNot::OutOfReach(Some(words)) => format!("its device can’t be reached: {words}"),
+        WhyNot::OutOfReach(None) => "its device can’t be reached".to_owned(),
         WhyNot::Lost => "the connection broke before it started".to_owned(),
         WhyNot::NotKnown => "the connection broke, and it may have started".to_owned(),
     }

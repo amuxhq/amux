@@ -8,7 +8,7 @@ use super::DevicesAct;
 use super::asking::others;
 use super::view::{CodeView, offer};
 use crate::body::News;
-use crate::kit::{Cx, Failure, Have, Listening, ProfileId};
+use crate::kit::{Cx, Failure, Have, Listening, ProfileId, Told};
 
 #[derive(Debug)]
 pub(crate) struct Code {
@@ -101,7 +101,7 @@ impl Code {
         self.paired.as_ref().map(|peer| &*peer.host_id)
     }
 
-    pub fn view(&self, profile: &ProfileId) -> CodeView {
+    pub fn view(&self, profile: &ProfileId, told: &Told) -> CodeView {
         let offered = self.open.as_ref().and_then(|open| open.others.as_ref());
         let turn = |on| match self.paired {
             None => offer(DevicesAct::CodeOthers(on), profile),
@@ -111,6 +111,9 @@ impl Code {
             link: self.link(),
             joining: self.joining(),
             paired: self.paired.as_ref().map(|peer| peer.name.clone()),
+            name_taken: (self.paired.as_ref())
+                .zip(told.fleet(profile).newest())
+                .is_some_and(|(peer, fleet)| crate::name_taken(fleet, &peer.host_id, &peer.name)),
             others: others(offered, self.introduce, turn),
             close: offer(DevicesAct::CloseCode, profile),
         }

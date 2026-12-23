@@ -26,7 +26,7 @@
   │ The script asks before running this.                                                                   │
   │                                                                                                        │
   │ › 1. Yes                                                                                               │
-  │   2. Yes, and don't ask again this session                                                             │
+  │   2. Yes, and don’t ask again this session                                                             │
   │   3. No, and stop                                                                                      │
   │   4. No  esc                                                                                           │
   ╰──────────────────────────────────────────────────────────────────────────────────── gpt-fake (Medium) ─╯

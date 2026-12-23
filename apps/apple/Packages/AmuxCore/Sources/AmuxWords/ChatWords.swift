@@ -13,7 +13,7 @@ public enum ChatWords {
         switch problem {
         case .empty: String(localized: "A name cannot be empty")
         case .tooLong: String(localized: "A name is at most 64 characters")
-        case .characters: String(localized: "Lowercase letters, digits and hyphens, starting with a letter or digit")
+        case .characters: String(localized: "A name is lowercase letters, digits and hyphens, starting with a letter or digit")
         }
     }
 
@@ -1261,6 +1261,9 @@ public enum ChatWords {
     /// What stopping one background job leaves alone.
     public static let stopJobLeaves = String(localized: "The agent keeps running.")
 
+    /// What stopping a subagent from its own chat leaves alone.
+    public static let stopSubagentLeaves = String(localized: "The agent that started it carries on without it.")
+
     /// A background job asked to stop that has not yet ended.
     public static let stoppingJob = String(localized: "Stopping…")
 
@@ -1389,6 +1392,7 @@ public enum ChatWords {
         case .edit(_, let files, _, _, _, _, _, _) where files > 1:
             return String(localized: "Wants to edit \(files) files")
         case .edit(_, _, _, _, _, _, _, true?): return String(localized: "Wants to create a file")
+        case .edit(_, _, _, _, _, _, _, nil): return String(localized: "Wants to write a file")
         case .edit: return String(localized: "Wants to edit a file")
         case .tool(let server, let tool, _):
             return server.isEmpty

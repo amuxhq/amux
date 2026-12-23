@@ -17,7 +17,4 @@
 //! to takes the harness and is not rebuilt when a journey changes.
 
 pub mod ctl;
-// out of scope on Windows: the journeys, which drive the TUI in tmux and
-// the phones' simulators beside a Mac or Linux host.
-#[cfg(unix)]
 pub mod journey;

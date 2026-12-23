@@ -337,14 +337,12 @@ impl NewAgent {
             self.page.agent.take_if(|agent| !agent.picked);
             self.page.start_afresh();
         }
-        if self.page.device.id().is_none() {
+        // Where the device they had is gone, the person says which instead:
+        // choosing for them would send what they wrote somewhere else.
+        if self.page.device == Device::Any {
             let here = devices.iter().find(|host| host.here());
-            // With none of its own to run agents on, the first there is;
-            // and the person says which when the one they had is gone.
-            let first = || {
-                let mut devices = devices.iter().filter(|host| host.reachable());
-                devices.next().filter(|_| self.page.device == Device::Any)
-            };
+            // With none of its own to run agents on, the first there is.
+            let first = || devices.iter().find(|host| host.reachable());
             if let Some(host) = here.or_else(first) {
                 self.page.device = Device::On(host.host_id().to_vec());
             }

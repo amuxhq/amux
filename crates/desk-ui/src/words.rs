@@ -113,7 +113,7 @@ pub fn why_not(why: &Why) -> &'static str {
         Why::NotAName(AgentNameProblem::Empty) => "A name cannot be empty",
         Why::NotAName(AgentNameProblem::TooLong) => "A name is at most 64 characters",
         Why::NotAName(AgentNameProblem::Characters) => {
-            "Lowercase letters, digits and hyphens, starting with a letter or digit"
+            "A name is lowercase letters, digits and hyphens, starting with a letter or digit"
         }
         Why::TakesNoMessage => "The agent takes no messages",
         Why::WindowShut => "The window is closed",

@@ -5,7 +5,7 @@ use std::rc::Rc;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
 use std::sync::mpsc::{Sender, channel};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use gui::window::{Life, Time};
 use windows::Win32::Foundation::{
@@ -38,6 +38,7 @@ const PAGES: u32 = WM_APP + 3;
 const LOST: u32 = WM_APP + 4;
 const SETTLE: u32 = WM_APP + 5;
 const NEXT_FRAME: usize = 1;
+const WAKE_LATER: usize = 2;
 
 /// The window that is never seen, which messages for the app go to.
 static HUB: AtomicIsize = AtomicIsize::new(0);
@@ -77,6 +78,16 @@ pub fn wake() {
     if HUB.load(Ordering::Acquire) != 0 && !WAKING.swap(true, Ordering::AcqRel) {
         post(WAKE);
     }
+}
+
+/// The same once this long has gone, on the app's own thread, in place of the
+/// one asked for before. The system may ring a little early, so whoever waits
+/// for a time looks at the clock and asks again.
+pub fn wake_in(time: Duration) {
+    let hub = HWND(HUB.load(Ordering::Acquire) as _);
+    let time = time.as_micros().div_ceil(1000) as u32;
+    // SAFETY: our own timer; it replaces the one before.
+    unsafe { SetTimer(Some(hub), WAKE_LATER, time, None) };
 }
 
 /// Has [`page::news`] looked at, from any thread.
@@ -381,6 +392,11 @@ extern "system" fn hub(window: HWND, message: u32, w: WPARAM, l: LPARAM) -> LRES
                 }
             }
             settle();
+        }
+        WM_TIMER if w.0 == WAKE_LATER => {
+            // SAFETY: our own timer, which rings once.
+            let _ = unsafe { KillTimer(Some(window), WAKE_LATER) };
+            wake();
         }
         WM_TIMER => {
             // SAFETY: our own timer, which rings once.

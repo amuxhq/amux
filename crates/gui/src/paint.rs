@@ -12,8 +12,9 @@
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
 
-use crate::geom::{Point, Rect, Round};
+use crate::geom::{Point, Rect, Round, point, rect};
 
 /// One finished picture of a window.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -26,7 +27,29 @@ pub struct Frame {
     /// is drawn over a page is in the layer after it, which a window puts on
     /// a surface of its own.
     pub layers: Vec<Layer>,
+    /// What breathes, each over all that is on its layer.
+    pub breaths: Vec<Breath>,
 }
+
+/// Something that grows fainter and stronger for as long as it is there. The
+/// system fades it by itself: an agent may be at work for hours, and the app
+/// would otherwise draw all that while, many times a second, for a dot.
+///
+/// It is as strong as a sine is far from zero, from [`FAINTEST`] to all of
+/// it, and all of them with the same time are as strong at once.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Breath {
+    /// The layer it is on, by its number.
+    pub layer: usize,
+    /// From one time it is faintest to the next.
+    pub over: Duration,
+    /// All it touches, on whole pixels.
+    pub at: Rect,
+    /// It at its strongest, from the corner of that.
+    pub paint: Paint,
+}
+
+pub const FAINTEST: f32 = 0.35;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Layer {
@@ -56,6 +79,77 @@ pub enum What {
     Shape(Shape),
     Text(Text),
     Picture(Picture),
+}
+
+impl Paint {
+    pub(crate) fn moved(&self, by: Point) -> Self {
+        let moved = |it: Round| Round {
+            rect: it.rect.moved(by),
+            ..it
+        };
+        let mut paint = self.clone();
+        paint.clip = moved(paint.clip);
+        match &mut paint.what {
+            What::Shape(shape) => shape.at = moved(shape.at),
+            What::Text(text) => text.at = text.at + by,
+            What::Picture(picture) => picture.at = moved(picture.at),
+        }
+        paint
+    }
+
+    /// The whole pixels it touches, or for words about those: a letter may
+    /// reach a little further out than its own size.
+    pub(crate) fn reach(&self) -> Rect {
+        let at = match &self.what {
+            What::Shape(shape) => shape.at.rect.inset(-3.0 * shape.soft),
+            What::Picture(picture) => picture.at.rect,
+            What::Text(text) => {
+                let ends = |at: fn(&Glyph) -> f32| {
+                    let all = text.glyphs.iter().map(at);
+                    all.fold([f32::MAX, f32::MIN], |[least, most], it| {
+                        [least.min(it), most.max(it)]
+                    })
+                };
+                let ([left, right], [top, bottom]) = (ends(|it| it.x), ends(|it| it.y));
+                rect(left, top, right - left, bottom - top)
+                    .moved(text.at)
+                    .inset(-text.size)
+            }
+        };
+        at.both(self.clip.rect).outwards()
+    }
+
+    /// Whether some of it is over this place. A line around the place, as a
+    /// card's edge drawn after what is in the card, is not.
+    pub(crate) fn covers(&self, at: Rect) -> bool {
+        let around = match &self.what {
+            What::Shape(it) if it.soft == 0.0 && it.fill.iter().all(|fill| fill.0[3] == 0) => {
+                let edge = it.at.radii.into_iter().fold(it.border, f32::max);
+                it.at.rect.inset(edge).both(at) == at
+            }
+            _ => false,
+        };
+        !around && !self.reach().both(at).is_empty()
+    }
+}
+
+impl Breath {
+    pub(crate) fn new(layer: usize, over: Duration, paint: Paint) -> Self {
+        let at = paint.reach();
+        let clip = paint.clip.both(at.into());
+        let paint = Paint { clip, ..paint };
+        Self {
+            layer,
+            over,
+            at,
+            paint: paint.moved(point(-at.x, -at.y)),
+        }
+    }
+
+    /// It where it is in the window.
+    pub(crate) fn in_place(&self) -> Paint {
+        self.paint.moved(self.at.at())
+    }
 }
 
 /// A box: filled, edged, or both. With `soft` above zero it is its own

@@ -1678,7 +1678,7 @@ impl Face {
                 (format!("the chat closed: {why}"), theme.warning())
             }
             app_term::Notice::ReviewedFromParent => (
-                "A subagent's changes are reviewed from the agent that started it".to_owned(),
+                "A subagent’s changes are reviewed from the agent that started it".to_owned(),
                 theme.muted(),
             ),
         };

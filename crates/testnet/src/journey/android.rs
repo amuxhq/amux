@@ -337,13 +337,9 @@ fn undo_on_terminate() {
             else {
                 return;
             };
-            runtime.block_on(async {
-                if let Ok(mut terminate) =
-                    tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
-                {
-                    terminate.recv().await;
-                }
-            });
+            if runtime.block_on(os::signal::terminated()).is_err() {
+                return;
+            }
             if let Some(state) = undo.lock().ok().and_then(|held| held.clone()) {
                 let _ = Command::new(&state.adb)
                     .args(["-s", &state.serial, "shell", "am", "force-stop", PACKAGE_ID])

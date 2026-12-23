@@ -99,6 +99,5 @@ your phone a notification saying how it ended.
 Marks, Send to Chat for a single command and notifications need amux to know
 where each command starts. That works by itself in zsh, fish, PowerShell and
 bash 4.4 or later. The bash that comes with macOS is older: terminals work in
-it, without those. So they do in the PowerShell that comes with Windows, which
-runs no scripts unless you have allowed them; install PowerShell 7 to have
-them.
+it, without those. PowerShell also goes without them on a Windows PC that is
+set to run only signed scripts, or where your company allows none.

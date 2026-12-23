@@ -335,7 +335,7 @@ impl Asks {
                 AskBody::Link { local_page, .. } => {
                     let name = || {
                         let fleet = told.fleet_so_far(&chat.profile)?;
-                        Some(fleet.host(&chat.agent.host)?.name().to_owned())
+                        Some(fleet.device_name(fleet.host(&chat.agent.host)?))
                     };
                     Some(LinkView {
                         only_on: (*local_page && !is_here(chat, told)).then(name).flatten(),

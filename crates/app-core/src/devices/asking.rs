@@ -213,7 +213,7 @@ impl Asking {
         }
     }
 
-    pub fn view(&self, profile: &ProfileId, add_over_ssh: Offer) -> PairingView {
+    pub fn view(&self, profile: &ProfileId, add_over_ssh: Offer, name_taken: bool) -> PairingView {
         let ready = |act| offer(act, profile);
         let stage = match (&self.end, &self.compare) {
             (Some(End::Paired { .. }), _) => PairingStage::Paired,
@@ -249,6 +249,7 @@ impl Asking {
             name: self.name.clone(),
             platform: self.platform,
             stage,
+            name_taken,
             put_away: ready(DevicesAct::PutAwayPairing),
         }
     }

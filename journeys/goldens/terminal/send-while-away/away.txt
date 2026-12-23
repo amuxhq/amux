@@ -27,8 +27,8 @@
 
 
 
-  ╭─ cabin is away ────────────────────────────────────────────────────────────────────────────────────────╮
+  ╭─ cabin is out of reach ────────────────────────────────────────────────────────────────────────────────╮
   │ › Check last night's backup.                                                                           │
   ╰─────────────────────────────────────────────────────────────────────────────── claude-fake-1 (Medium) ─╯
 
-  enter can't send until its device is back
+  enter can’t send until its device is back

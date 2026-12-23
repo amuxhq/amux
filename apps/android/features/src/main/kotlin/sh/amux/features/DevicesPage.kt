@@ -306,7 +306,7 @@ private fun CorePairingSheet(pairing: PairingView, press: (Offer) -> Unit) {
             PairingPhaseUi.Comparing(stage.v1.number, PairOthers(stage.v1.others.names, stage.v1.others.on))
         }
         is PairingStage.Waiting -> PairingPhaseUi.Waiting(stage.number)
-        PairingStage.Paired -> PairingPhaseUi.Paired()
+        PairingStage.Paired -> PairingPhaseUi.Paired(nameTaken = pairing.nameTaken)
         is PairingStage.Ended -> PairingPhaseUi.Ended(stage.why)
     }
     val others = (stage as? PairingStage.Compare)?.others ?: asked?.others

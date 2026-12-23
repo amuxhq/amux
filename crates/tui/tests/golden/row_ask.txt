@@ -30,7 +30,7 @@
   │ Sent the form to github
   │ repository, labels, assign
 
-  │ Declined linear's link
+  │ Declined linear’s link
   │ Sign in to Linear
 
   │ Granted write ~/src/amux/target · for this turn

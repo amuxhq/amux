@@ -171,11 +171,11 @@ fn problem_words(problem: &FilesProblem, folder: bool) -> String {
         FilesProblem::Offline => "Its device is offline.".into(),
         FilesProblem::Gone if folder => "This folder is gone.".into(),
         FilesProblem::Gone => "This file is gone.".into(),
-        FilesProblem::NotAllowed if folder => "amux can't read this folder.".into(),
-        FilesProblem::NotAllowed => "amux can't read this file.".into(),
-        FilesProblem::Ask => "Allow amux on the device's own screen: macOS is asking.".into(),
-        FilesProblem::NotAFile => "This isn't a file.".into(),
-        FilesProblem::NotAFolder => "This isn't a folder.".into(),
+        FilesProblem::NotAllowed if folder => "amux can’t read this folder.".into(),
+        FilesProblem::NotAllowed => "amux can’t read this file.".into(),
+        FilesProblem::Ask => "Allow amux on the device’s own screen: macOS is asking.".into(),
+        FilesProblem::NotAFile => "This isn’t a file.".into(),
+        FilesProblem::NotAFolder => "This isn’t a folder.".into(),
         FilesProblem::Failed { reason } => reason.clone(),
     }
 }

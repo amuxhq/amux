@@ -248,6 +248,6 @@ impl Offers {
 }
 
 fn name_of(fleet: &FleetState, device: &[u8]) -> String {
-    let host = fleet.host(device).and_then(|entry| entry.host.as_ref());
-    host.map_or_else(String::new, |host| host.name.clone())
+    let host = fleet.host(device);
+    host.map_or_else(String::new, |host| fleet.device_name(host))
 }

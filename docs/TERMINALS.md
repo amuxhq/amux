@@ -42,8 +42,14 @@ the core and does what it asks. `crates/node/src/terminals.rs` starts and finds 
 The person's login shell starts with amux's integration scripts
 (`crates/terminal/shell/`) for zsh, bash 4.4 and later, fish and PowerShell.
 They mark where prompts, commands and output begin (OSC 133) and the folder
-(OSC 7), without writing to the person's own configuration. fish 4 marks its
-own as well, and a person's startup files may bring another integration, so a
+(OSC 7), without writing to the person's own configuration. PowerShell is
+handed its script as the text of the command it starts with, since the one that
+comes with Windows runs no script files until somebody allows them. The text
+stays plain: an encoded command looks like malware to antivirus programs.
+PowerShell runs without marks under `AllSigned`, which is always somebody's
+choice, and under `Restricted` where a company set it (`MachinePolicy` or
+`UserPolicy`); so it does without PSReadLine, which alone says when a command
+starts. fish 4 marks its own as well, and a person's startup files may bring another integration, so a
 step marked twice counts once. Windows may draw a prompt again on another row
 after a change of size, so as a command is run its mark is put beside its
 prompt's words. Any other shell,
@@ -89,6 +95,18 @@ the grid at the size it has, says whose it is, and offers to take it back.
 On Windows the history stays above the screen as that grows, where elsewhere
 its last lines come down into it. The console between the shell and us keeps no
 history: it draws its own screen again from the top, over whatever came down.
+
+Elsewhere a shell at its prompt draws that again after a resize: it goes up as
+many rows as the prompt took before, and clears from there. A prompt that
+wrapped takes fewer rows in a wider window, which would send the shell up into
+the output above. So the prompt is cleared as the screen is resized, and keeps
+its number of rows. zsh and fish draw their whole prompt again, and say so in
+their marks (`redraw=1`), by which the emulator does this. bash draws only the
+last line, of which the emulator clears one row (`redraw=last`), so the core
+makes the room for that line itself, once bash has marked a command. A shell
+without marks, and bash 3.2, may still clear a line of output. So may zsh in a
+window with fewer rows than its prompt: it draws nothing there, yet goes up as
+if it had.
 
 ### Typing while it opens
 

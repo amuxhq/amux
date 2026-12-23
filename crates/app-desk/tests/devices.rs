@@ -726,6 +726,99 @@ fn the_number_names_the_others_the_device_would_pair_with_too() {
     assert_ne!(others.turn_on, Offer::Hidden);
 }
 
+/// The person at `machine` gives it a name another device may have.
+fn renamed(w: &mut World, machine: Machine, name: &str) -> Machine {
+    machine.change_settings(&wire::UpdateSettingsRequest {
+        host_name: Some(name.to_owned()),
+        ..wire::UpdateSettingsRequest::default()
+    });
+    w.settle();
+    machine
+}
+
+/// The start of a device's id, as it tells two of one name apart.
+fn start_of_id(machine: Machine) -> String {
+    let id = machine.host_id();
+    format!("{:02x}{:02x}", id[0], id[1])
+}
+
+#[test]
+fn two_devices_of_one_name_are_told_apart_by_what_they_are() {
+    let mut two = paired();
+    let phone = two.w.phone("phone");
+    let phone = renamed(&mut two.w, phone, "studio");
+    two.w.pair(two.laptop, phone);
+    let names = |two: &Two| -> Vec<String> {
+        let rows = &page(&two.here).rows;
+        rows.iter().map(|row| row.name.clone()).collect()
+    };
+    assert_eq!(names(&two), ["laptop", "studio · iPhone", "studio · Mac"]);
+    let unpair = row(&two.here, "studio · iPhone").unpair.clone();
+    two.press_here(&unpair);
+    let question = page(&two.here).unpair.clone().unwrap();
+    assert_eq!(question.name, "studio · iPhone");
+    assert_eq!(question.others, ["studio · Mac"]);
+    two.press_here(&question.unpair);
+    assert!(names(&two).contains(&"studio".to_owned()));
+}
+
+#[test]
+fn a_strangers_device_does_not_change_what_a_paired_one_is_called() {
+    let mut two = paired();
+    let stranger = two.w.machine("stranger");
+    let stranger = renamed(&mut two.w, stranger, "studio");
+    two.w.nearby(two.laptop, stranger);
+    assert_eq!(listed(&two.here, "studio"), Some(DevicePlace::Paired));
+    let named = format!("studio · {}", start_of_id(stranger));
+    assert_eq!(listed(&two.here, &named), Some(DevicePlace::Ready));
+}
+
+#[test]
+fn pairing_a_device_whose_name_is_taken_suggests_renaming_one() {
+    let mut two = two();
+    two.asks_the_studio();
+    two.says_they_match_here();
+    two.studio_says(true);
+    assert_eq!(stage(&two.here), &PairingStage::Paired);
+    assert!(!page(&two.here).pairing.as_ref().unwrap().name_taken);
+
+    // The name may be this device's own.
+    let twin = two.w.machine("twin");
+    let twin = renamed(&mut two.w, twin, "laptop");
+    two.w.nearby(two.laptop, twin);
+    let named = format!("laptop · {}", start_of_id(twin));
+    let pair = row(&two.here, &named).pair.clone();
+    two.press_here(&pair);
+    assert!(!page(&two.here).pairing.as_ref().unwrap().name_taken);
+    let mut there = two.w.attach::<DeskCore>(twin);
+    two.w.settle();
+    let yes = only_ask(&there).yes.clone();
+    there.press(&yes);
+    two.w.settle();
+    two.says_they_match_here();
+    assert_eq!(stage(&two.here), &PairingStage::Paired);
+    let pairing = page(&two.here).pairing.clone().unwrap();
+    assert!(pairing.name_taken);
+    two.press_here(&pairing.put_away);
+    assert!(page(&two.here).pairing.is_none());
+}
+
+#[test]
+fn the_others_a_device_would_pair_with_are_told_apart_too() {
+    let mut two = two();
+    let (mac, phone) = (two.w.machine("mac"), two.w.phone("pixel"));
+    let mac = renamed(&mut two.w, mac, "pixel");
+    two.w.pair(two.laptop, mac);
+    two.w.pair(two.laptop, phone);
+    two.asks_the_studio();
+    let PairingStage::Compare { others, .. } = stage(&two.here) else {
+        unreachable!()
+    };
+    let mut names = others.names.clone();
+    names.sort();
+    assert_eq!(names, ["pixel · Mac", "pixel · iPhone"]);
+}
+
 #[test]
 fn unpairing_asks_first_and_can_be_called_off() {
     let mut two = paired();
@@ -946,6 +1039,19 @@ fn a_machine_ssh_reaches_is_offered_and_added_step_by_step() {
     );
     assert!(matches!(adding.end, Some(AddEnd::Added { .. })));
     assert_eq!(listed(&two.here, "studio"), Some(DevicePlace::Paired));
+}
+
+/// ssh knows it by another name than it has.
+#[test]
+fn a_machine_added_over_ssh_whose_name_is_taken_suggests_renaming_one() {
+    let mut two = over_ssh(&[]);
+    two.studio.sign_in("bob@example.com");
+    renamed(&mut two.w, two.studio, "laptop");
+    two.adds_the_studio();
+    let adding = page(&two.here).adding.clone().unwrap();
+    assert!(matches!(adding.end, Some(AddEnd::Added { .. })));
+    assert_eq!(adding.name, "studio");
+    assert_eq!(adding.name_taken.as_deref(), Some("laptop"));
 }
 
 #[test]

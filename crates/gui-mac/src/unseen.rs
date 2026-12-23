@@ -7,11 +7,11 @@ use std::time::{Duration, Instant};
 
 use block2::RcBlock;
 use dispatch2::{
-    _dispatch_source_type_timer, DispatchObject as _, DispatchQueue, DispatchSource, DispatchTime,
-    dispatch_source_timer_flags_t,
+    _dispatch_source_type_timer, DispatchObject as _, DispatchQueue, DispatchRetained,
+    DispatchSource, DispatchTime, dispatch_source_timer_flags_t,
 };
 use gui::seen::{Took, Used};
-use gui::window::{Content, Life, Opening};
+use gui::window::{Content, Life, Opening, Time};
 use objc2::rc::{Retained, autoreleasepool};
 use objc2::runtime::NSObjectProtocol;
 use objc2::{ClassType as _, MainThreadMarker, MainThreadOnly, define_class};
@@ -30,8 +30,6 @@ use objc2_foundation::{
 use crate::app;
 use crate::window::{Panel, Window};
 
-const BEAT: Duration = Duration::from_millis(4);
-
 /// Starts the process as an app with nothing in the Dock, without running it:
 /// [`turn`] does that a little at a time.
 pub fn start(app: Rc<dyn Life>) {
@@ -46,10 +44,12 @@ pub fn start(app: Rc<dyn Life>) {
     );
     std::mem::forget(awake);
     watch();
-    beat();
 }
 
 thread_local! {
+    static TIMER: DispatchRetained<DispatchSource> = timer();
+    /// What the timer is set for.
+    static RINGS: Cell<Time> = const { Cell::new(Time::MAX) };
     /// When the stretch of work now going on began, by both clocks.
     static BEGAN: Cell<Option<(Duration, Instant)>> = const { Cell::new(None) };
     static TOOK: RefCell<Vec<Took>> = const { RefCell::new(Vec::new()) };
@@ -130,10 +130,21 @@ pub fn used() -> Used {
     }
 }
 
-/// Refreshes the windows, as a display would, by events of our own that
-/// [`turn`] meets. macOS holds back every timer of a process started in the
-/// background, by a tenth of a second and more, but for those that are strict.
-fn beat() {
+/// Has [`turn`] look at the windows at this moment, as a display's refresh
+/// would, or sooner.
+pub(crate) fn wake_by(at: Time) {
+    if at < RINGS.get() {
+        RINGS.set(at);
+        let wait = at.saturating_sub(app::now());
+        let at = DispatchTime::try_from(wait).unwrap_or(DispatchTime::NOW);
+        TIMER.with(|timer| timer.set_timer(at, DispatchTime::FOREVER.0, 0));
+    }
+}
+
+/// It rings by an event of our own that [`turn`] meets. macOS holds back every
+/// timer of a process started in the background, by a tenth of a second and
+/// more, but for those that are strict.
+fn timer() -> DispatchRetained<DispatchSource> {
     let timer = unsafe {
         DispatchSource::new(
             &raw const _dispatch_source_type_timer as *mut _,
@@ -142,8 +153,8 @@ fn beat() {
             Some(DispatchQueue::main()),
         )
     };
-    timer.set_timer(DispatchTime::NOW, BEAT.as_nanos() as u64, 0);
     let post = RcBlock::new(|| {
+        RINGS.set(Time::MAX);
         let event = NSEvent::otherEventWithType_location_modifierFlags_timestamp_windowNumber_context_subtype_data1_data2(
             NSEventType::ApplicationDefined,
             NSPoint::ZERO,
@@ -162,8 +173,7 @@ fn beat() {
     });
     unsafe { timer.set_event_handler_with_block(RcBlock::as_ptr(&post)) };
     timer.activate();
-    // For as long as the process runs.
-    std::mem::forget(timer);
+    timer
 }
 
 /// Whether it is a window nobody sees.
@@ -188,14 +198,15 @@ pub fn asked() -> Vec<String> {
 pub fn turn(time: Duration) {
     let mtm = MainThreadMarker::new().expect("AppKit runs on the first thread");
     let application = NSApplication::sharedApplication(mtm);
-    let until = NSDate::dateWithTimeIntervalSinceNow(time.as_secs_f64());
+    let until = app::now() + time;
     begins();
     // What the system leaves for later goes after each, as when it runs the app.
-    while until.timeIntervalSinceNow() > 0.0 {
+    while app::now() < until {
         autoreleasepool(|_| {
+            wake_by(app::unseen_due().map_or(until, |due| due.min(until)));
             let event = application.nextEventMatchingMask_untilDate_inMode_dequeue(
                 NSEventMask::Any,
-                Some(&until),
+                Some(&NSDate::distantFuture()),
                 unsafe { NSDefaultRunLoopMode },
                 true,
             );

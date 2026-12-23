@@ -9,9 +9,10 @@ use crate::color::Shade;
 use crate::el::Shadow;
 use crate::geom::{Point, Rect, Round, point, rect};
 use crate::paint::{
-    Data, Glyph, Layer, PagePlace, Paint, Picture, Pixels, Rgba, Shape, Text, What,
+    Breath, Data, Glyph, Layer, PagePlace, Paint, Picture, Pixels, Rgba, Shape, Text, What,
 };
 use crate::text::Lines;
+use crate::window::Time;
 
 /// A small picture of one colour, as steps over a square. The paths are SVG
 /// path data.
@@ -96,7 +97,11 @@ pub struct Brush {
     /// What is painted shows only in this, in pixels.
     pub(crate) clip: Round,
     pub(crate) fade: f32,
+    /// What is painted breathes, in this time ([`Breath`]).
+    pub(crate) breathes: Option<Time>,
     pub(crate) layers: Vec<Layer>,
+    /// What does, and how much was on its layer before it.
+    breaths: Vec<(Breath, usize)>,
 }
 
 impl Brush {
@@ -106,6 +111,8 @@ impl Brush {
             dark,
             clip,
             fade: 1.0,
+            breathes: None,
+            breaths: Vec::new(),
             layers: vec![Layer::Paint(Vec::new())],
         }
     }
@@ -115,10 +122,40 @@ impl Brush {
             clip: self.clip,
             what,
         };
-        match self.layers.last_mut() {
-            Some(Layer::Paint(paints)) => paints.push(paint),
-            _ => self.layers.push(Layer::Paint(vec![paint])),
+        if !matches!(self.layers.last(), Some(Layer::Paint(_))) {
+            self.layers.push(Layer::Paint(Vec::new()));
         }
+        let layer = self.layers.len() - 1;
+        let Some(Layer::Paint(paints)) = self.layers.last_mut() else {
+            return;
+        };
+        match self.breathes {
+            Some(over) => {
+                let breath = Breath::new(layer, over, paint);
+                self.breaths.push((breath, paints.len()));
+            }
+            None => paints.push(paint),
+        }
+    }
+
+    /// What was painted. What breathes is over its layer, so where something
+    /// is over it in turn, as while a sheet is open, it holds still in its
+    /// own place.
+    pub(crate) fn done(mut self) -> (Vec<Layer>, Vec<Breath>) {
+        let mut breaths = Vec::new();
+        // From the last, so that none moves the place of another.
+        while let Some((breath, below)) = self.breaths.pop() {
+            let Layer::Paint(paints) = &mut self.layers[breath.layer] else {
+                continue;
+            };
+            if paints[below..].iter().any(|over| over.covers(breath.at)) {
+                paints.insert(below, breath.in_place());
+            } else if !breath.at.is_empty() {
+                breaths.push(breath);
+            }
+        }
+        breaths.reverse();
+        (self.layers, breaths)
     }
 
     fn color(&self, shade: Shade) -> Rgba {

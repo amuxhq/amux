@@ -7,9 +7,9 @@
 
   Your phone        Connects                Needs
   On this network   directly                nothing
-  Anywhere else     through amux's relay    Pro, same account on both
+  Anywhere else     through amux’s relay    Pro, same account on both
 
-  The relay carries encrypted traffic. It can't read your chats or code.
+  The relay carries encrypted traffic. It can’t read your chats or code.
 
   Sign in
 

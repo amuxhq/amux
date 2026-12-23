@@ -27,8 +27,8 @@
 
     Only this account reaches me.
 
-  ╭─ desk is away · this device is signed out ─────────────────────────────────────────────────────────────╮
+  ╭─ desk is out of reach · this device is signed out ─────────────────────────────────────────────────────╮
   │ › Still there?                                                                                         │
   ╰─────────────────────────────────────────────────────────────────────────────── claude-fake-1 (Medium) ─╯
 
-  enter can't send until this device signs in
+  enter can’t send until this device signs in

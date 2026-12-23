@@ -133,6 +133,7 @@
     <string name="pairing_compare">Does %1$s show the same number? Confirm on both.</string>
     <string name="pairing_scanned_detail">You scanned its code. This phone can then run agents there as you.</string>
     <string name="pairing_paired_detail">Its agents are on your phone now.</string>
+    <string name="pairing_name_taken">You have another device called %1$s. Renaming one, in its settings, tells them apart.</string>
     <string name="pairing_connecting">Getting a number to compare</string>
     <string name="pairing_waiting">Waiting for %1$s</string>
     <string name="pairing_nothing_there">Nothing on %1$s? Open amux there.</string>

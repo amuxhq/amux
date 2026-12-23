@@ -319,6 +319,9 @@ private final class ChatFooterView: MacView, WrappedTextHost {
     private var cachedWidth: CGFloat = 0
     private var cachedHeight: CGFloat?
     private var showingAsks = false
+    /// Whether to stop the agent, or a job of its. Asked from here and not
+    /// from the card, which has no room in a narrow window.
+    private let stoppingAlert = AlertSlot()
 
     var onHeightChanged: (@MainActor () -> Void)?
 
@@ -388,6 +391,34 @@ private final class ChatFooterView: MacView, WrappedTextHost {
                 invalidateHeight()
             }
         }
+        followStopping()
+    }
+
+    override func didChangeSurfaceActive(_ active: Bool) {
+        super.didChangeSurfaceActive(active)
+        followStopping()
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        followStopping()
+    }
+
+    private func followStopping() {
+        // One left on a window that shows another chat would answer for this.
+        guard window != nil, isSurfaceActive, let question = chat.parts.card?.stopping else {
+            return stoppingAlert.dismiss()
+        }
+        let desk = self.desk
+        stoppingAlert.show(
+            String(describing: question), on: window,
+            title: String(localized: "Stop \(question.job ?? chat.parts.agent.name)?"),
+            message: question.job == nil ? ChatWords.stopSubagentLeaves : ChatWords.stopJobLeaves,
+            style: .warning,
+            buttons: [
+                .init(title: String(localized: "Stop"), role: .destructive) { desk.press(question.stop) },
+                .init(title: String(localized: "Cancel"), role: .cancel) { desk.press(question.keep) },
+            ])
     }
 }
 

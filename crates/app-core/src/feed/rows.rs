@@ -79,9 +79,10 @@ impl Row {
 }
 
 /// The words a finished turn closes with, ready to draw under the row that
-/// carries them: why it failed, in the provider's or the daemon's words, or
-/// that the provider exited ("Claude exited: exit code 1"). A turn that
-/// ended otherwise closes with none.
+/// carries them: why it failed, in the provider's or the daemon's words,
+/// that the provider exited ("Claude exited: exit code 1"), or that its
+/// answer was cut off ("Stopped"). A turn that ended otherwise closes with
+/// none.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Record)]
 pub struct TurnClosing {
     pub words: String,

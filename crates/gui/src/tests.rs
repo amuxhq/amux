@@ -1591,6 +1591,33 @@ fn what_a_press_did_shows_for_a_while_in_place_of_what_it_would_do() {
 }
 
 #[test]
+fn what_breathes_wakes_nobody_and_holds_still_under_what_covers_it() {
+    fn view(made: &Made) -> El<Do> {
+        let dot = layers([]).size(10.0, 10.0).fill(RED);
+        let over = layers([]).size(30.0, 30.0).fill(BLUE);
+        let over = if made.count > 0 { over } else { nothing() };
+        let dot = layers([dot.breathes(Duration::from_millis(850))]).pad(20.0);
+        let around = layers([]).size(50.0, 50.0).round(8.0).border(1.0, INK);
+        layers([dot, around, over])
+    }
+    let turns = shown(view);
+    let frame = turns.frame(Time::ZERO);
+    let [breath] = &frame.breaths[..] else {
+        panic!("one dot, not {:?}", frame.breaths);
+    };
+    assert_eq!((breath.at.width, breath.at.height), (10.0, 10.0));
+    assert_eq!(
+        drawn(&turns, Time::ZERO).len(),
+        1,
+        "it is not drawn as well"
+    );
+    assert_eq!(turns.wants().frame, None);
+    turns.raise(|made| made.step(Do::Count), Time::ZERO);
+    assert!(turns.frame(Time::ZERO).breaths.is_empty());
+    assert_eq!(drawn(&turns, Time::ZERO).len(), 3);
+}
+
+#[test]
 fn what_scrolls_into_sight_says_so_once() {
     fn view(_: &Made) -> El<Do> {
         let what = layers([]).height(50.0).appears(Do::Count);

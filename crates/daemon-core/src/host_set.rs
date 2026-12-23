@@ -194,16 +194,24 @@ impl Daemon {
         Ok(())
     }
 
+    /// What a paired host is called.
+    pub(crate) fn paired_name(&self, host: HostId) -> Option<String> {
+        let own = self.host_set.own.as_ref();
+        self.trust().device_name(
+            Uuid::from_bytes(host.0),
+            own.map_or("", HostEntry::name),
+            self.host_set.own_platform(),
+        )
+    }
+
     /// What a host that is or was paired is called.
     fn name_of(&self, host: HostId) -> String {
-        match self.trust().entry(Uuid::from_bytes(host.0)) {
-            Some(entry) => entry.name.clone(),
-            None => self
-                .known_devices()
+        self.paired_name(host).unwrap_or_else(|| {
+            self.known_devices()
                 .remove(host.0.as_slice())
                 .map(|device| device.name)
-                .unwrap_or_default(),
-        }
+                .unwrap_or_default()
+        })
     }
 
     /// Whether this profile is signed in to an account.

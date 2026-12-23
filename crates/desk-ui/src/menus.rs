@@ -64,11 +64,11 @@ pub(crate) fn all(desk: &DeskScreen, which: Window, app: &str, opens: &OpensIn) 
         keys.does("New Terminal", Some(new_terminal(mac)), &menu.new_terminal),
     ];
     file.push(Item::Line);
-    let closes = match which {
-        Window::Main => &desk.frame.windows.close,
-        Window::Settings => &desk.frame.windows.close_settings,
+    let (close, closes) = match which {
+        Window::Main => (either(menu.closes_tab, "Close Tab", "Close"), &menu.close),
+        Window::Settings => ("Close", &desk.frame.windows.close_settings),
     };
-    file.push(keys.does("Close", keys.main('w'), closes));
+    file.push(keys.does(close, keys.main('w'), closes));
     let mut bar = Vec::new();
     if mac {
         bar.push(Item::Under(app.to_owned(), vec![settings]));
@@ -348,9 +348,9 @@ mod tests {
         desk.frame.windows = Windows {
             main: true,
             settings: true,
-            close: act(WindowAct::Close),
             close_settings: act(WindowAct::CloseSettings),
         };
+        desk.frame.menu.close = act(WindowAct::Close);
         for (which, closes) in [
             (Window::Main, WindowAct::Close),
             (Window::Settings, WindowAct::CloseSettings),

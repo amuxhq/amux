@@ -207,7 +207,7 @@ impl NewAgent {
             .map(|host| {
                 let device = ByteKey(host.host_id().to_vec());
                 DeviceChoice {
-                    name: host.name().to_owned(),
+                    name: fleet.device_name(host),
                     here: host.here(),
                     platform: platform(host),
                     reach: crate::reach(fleet, here, host.host_id()),

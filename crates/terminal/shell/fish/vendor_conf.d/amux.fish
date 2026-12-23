@@ -20,7 +20,8 @@ function __amux_prompt_start --on-event fish_prompt
         printf '\e]133;D;%s\a' $ret
         set -e __amux_ran
     end
-    printf '\e]133;A\a'
+    # Fish draws its whole prompt again after a resize.
+    printf '\e]133;A;redraw=1\a'
     printf '\e]7;file://%s%s\a' (prompt_hostname) (string escape --style=url -- $PWD)
     # The prompt is defined after this file is read: wrap it once, so the
     # command line's start is marked after whatever it prints.

@@ -375,7 +375,7 @@ pub fn usage_view(fleet: &FleetState, local_host: &[u8], now_ms: i64) -> UsageVi
             let on = match fleet.host(&held.host) {
                 _ if !held.account.email.is_empty() => AccountOn::AnyDevice,
                 Some(host) if host.host_id() != local_host => AccountOn::Device {
-                    name: host.name().to_owned(),
+                    name: fleet.device_name(host),
                 },
                 _ => AccountOn::ThisDevice,
             };
@@ -693,7 +693,7 @@ pub fn activity_view(
         missing: asked
             .into_iter()
             .filter(|host| !answers.contains_key(host.host_id()))
-            .map(|host| host.name().to_owned())
+            .map(|host| fleet.device_name(host))
             .collect(),
     }
 }
@@ -787,7 +787,7 @@ fn summary(
             },
             repository: repository(row.agent),
             device: (key.host != local_host)
-                .then(|| fleet.host(&key.host).map(|host| host.name().to_owned()))
+                .then(|| Some(fleet.device_name(fleet.host(&key.host)?)))
                 .flatten(),
             deleted: row.agent.deleted,
             used: sum.view(),

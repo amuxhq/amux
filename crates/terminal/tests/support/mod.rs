@@ -31,8 +31,8 @@ pub enum Shell {
     /// PowerShell 7 or Windows PowerShell; tested on Windows, whose shell
     /// it is.
     Pwsh,
-    /// The PowerShell that comes with Windows, told to run no scripts, as it
-    /// is until somebody allows them.
+    /// The PowerShell that comes with Windows, told to run no script files,
+    /// as it is until somebody allows them.
     NoScripts,
     /// A POSIX shell amux has no integration for.
     Plain,
@@ -85,10 +85,16 @@ const POWERSHELL: Says = Says {
 impl Shell {
     /// The shells with integration this machine has.
     pub fn integrated() -> Vec<Shell> {
-        [Shell::Zsh, Shell::Bash, Shell::Fish, Shell::Pwsh]
-            .into_iter()
-            .filter(|s| s.program().is_some())
-            .collect()
+        [
+            Shell::Zsh,
+            Shell::Bash,
+            Shell::Fish,
+            Shell::Pwsh,
+            Shell::NoScripts,
+        ]
+        .into_iter()
+        .filter(|s| s.program().is_some())
+        .collect()
     }
 
     /// The one a test about the terminal, not about a shell, runs.
@@ -100,14 +106,9 @@ impl Shell {
 
     pub fn says(self) -> &'static Says {
         match self {
-            Shell::Pwsh => &POWERSHELL,
+            Shell::Pwsh | Shell::NoScripts => &POWERSHELL,
             _ => &POSIX,
         }
-    }
-
-    /// Whether this device has it.
-    pub fn is_here(self) -> bool {
-        self.program().is_some()
     }
 
     fn program(self) -> Option<PathBuf> {
@@ -194,7 +195,9 @@ impl Term {
         let home = tempfile::tempdir().expect("a home");
         let home_path = os::fs::canonical(home.path()).expect("the home's path");
         if !startup.is_empty() {
-            std::fs::write(home_path.join(startup), text).expect("a startup file");
+            let file = home_path.join(startup);
+            std::fs::create_dir_all(file.parent().expect("the home")).expect("its folder");
+            std::fs::write(file, text).expect("a startup file");
         }
         let spec = TerminalSpec {
             root: home_path.display().to_string(),

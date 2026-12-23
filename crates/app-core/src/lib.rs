@@ -71,10 +71,10 @@ pub use composer::session::{
 };
 pub use devices::adding::{AddStepState, Adding, ssh_offers, ssh_words};
 pub use devices::list::{
-    Device, DeviceLine, DevicePlace, FREE_PLAN_AWAY, day_words, device_words, devices,
+    Device, DeviceLine, DevicePlace, FREE_PLAN_AWAY, day_words, device_words, devices, name_taken,
     unpair_others,
 };
-pub use devices::pairing::{PairEnd, pairing_digits};
+pub use devices::pairing::{PairEnd, name_taken_words, pairing_digits};
 pub use feed::fold::{
     FeedCache, FeedChanges, FoldState, Splice, TurnToggle, earlier_work_id, feed, feed_changes,
     feed_rows, feed_with, settle_fold, toggle_turn, turn_line_id,

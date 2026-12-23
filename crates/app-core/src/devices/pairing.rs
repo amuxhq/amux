@@ -142,6 +142,15 @@ impl PairEnd {
     }
 }
 
+/// What is suggested of a device just paired whose name another has. The
+/// terminal client and the Rust desktop app say it in these words.
+pub fn name_taken_words(name: &str) -> String {
+    format!(
+        "You have another device called {}. Renaming one, in its settings, tells them apart.",
+        wire::bare_device_name(name)
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

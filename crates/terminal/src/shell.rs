@@ -1,8 +1,8 @@
 //! The shell a terminal runs, started with amux's integration: small
 //! scripts that mark each prompt and command (OSC 133) and report the
 //! shell's folder (OSC 7). They are amux's own, written into the terminal's
-//! directory at start; each reads the person's own startup files first, so
-//! their shell is as they set it up.
+//! directory at start, or handed to PowerShell as text; the person's own
+//! startup files are read first, so their shell is as they set it up.
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -104,20 +104,12 @@ pub fn command(program: &str, cwd: &Path, scripts: &Path) -> io::Result<(Command
             cmd.arg("-l");
         }
         Kind::PowerShell => {
-            let dir = write(scripts, "powershell", &[("amux.ps1", POWERSHELL)])?;
             cmd.arg("-NoLogo");
             cmd.arg("-NoExit");
             cmd.arg("-Command");
-            // Windows PowerShell runs no scripts until the person allows it.
-            // The terminal is then without marks, which is no reason to open
-            // it with an error. Any other error of the script still shows.
-            cmd.arg(format!(
-                "try {{ . '{}' }} catch [System.Management.Automation.PSSecurityException] {{}}",
-                dir.join("amux.ps1")
-                    .display()
-                    .to_string()
-                    .replace('\'', "''")
-            ));
+            // The text, not a file of it: Windows' own PowerShell runs no
+            // script files until the person allows it.
+            cmd.arg(POWERSHELL);
         }
         Kind::Cmd => {}
         Kind::Other => cmd.arg("-l"),

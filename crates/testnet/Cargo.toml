@@ -19,7 +19,7 @@ clap = { workspace = true }
 net-harness = { workspace = true }
 jiff = { workspace = true }
 node = { workspace = true, features = ["testing"] }
-os = { workspace = true, features = ["async"] }
+os = { workspace = true, features = ["async", "testing"] }
 provider-fakes = { workspace = true }
 regex = "1"
 serde = { workspace = true }

@@ -3,7 +3,6 @@
 //! recorded, one claim per line.
 
 use std::fs::File;
-use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
 use std::sync::Mutex;
@@ -404,7 +403,7 @@ fn leave_and_recover(journey: &mut TerminalJourney) -> Proved {
     journey.open_chat(&pane, "keeper")?;
     journey.wait_terms(&pane, &[first, "desk away · not current"])?;
     journey.type_text(&pane, DRAFT)?;
-    journey.wait_terms(&pane, &[DRAFT, "can't send until its device is back"])?;
+    journey.wait_terms(&pane, &[DRAFT, "can’t send until its device is back"])?;
     journey.frame(&pane, "cached-offline")?;
 
     // Work goes on at the desk while the laptop is cut off; when the link
@@ -461,7 +460,7 @@ fn leave_and_recover(journey: &mut TerminalJourney) -> Proved {
     )?;
     journey.wait_terms(
         &pane,
-        &["reconnecting", DRAFT, "can't send until amux is back"],
+        &["reconnecting", DRAFT, "can’t send until amux is back"],
     )?;
     journey.request(
         Control::RestartDaemon {
@@ -472,7 +471,7 @@ fn leave_and_recover(journey: &mut TerminalJourney) -> Proved {
     journey.wait(
         &pane,
         |frame| {
-            frame.contains(DRAFT) && !frame.contains("can't send until") && frame.contains(second)
+            frame.contains(DRAFT) && !frame.contains("can’t send until") && frame.contains(second)
         },
         "the chat live again after the restart",
     )?;
@@ -1029,7 +1028,7 @@ fn keep_authority(journey: &mut TerminalJourney) -> Proved {
         &pane,
         &[
             "desk away · this device is signed out",
-            "can't send until this device signs in",
+            "can’t send until this device signs in",
         ],
     )?;
     journey.home(&pane)?;
@@ -1041,7 +1040,7 @@ fn keep_authority(journey: &mut TerminalJourney) -> Proved {
     journey.wait_terms(&pane, &["desk away · this device is signed out"])?;
     journey.type_text(&pane, unsent)?;
     journey.keys(&pane, &["Enter"])?;
-    journey.wait_terms(&pane, &[unsent, "can't send until this device signs in"])?;
+    journey.wait_terms(&pane, &[unsent, "can’t send until this device signs in"])?;
     journey.frame(&pane, "blocked")?;
     std::thread::sleep(Duration::from_secs(2));
     let blocked = journey.chat("desk", "guarded", Some("while-signed-out"))?;
@@ -1062,7 +1061,7 @@ fn keep_authority(journey: &mut TerminalJourney) -> Proved {
         |frame| {
             !frame.contains("not current")
                 && frame.contains(unsent)
-                && !frame.contains("can't send until")
+                && !frame.contains("can’t send until")
         },
         "the chat current again with the message in the composer",
     )?;
@@ -1556,8 +1555,8 @@ fn send_while_away(journey: &mut TerminalJourney) -> Proved {
         &pane,
         &[
             BACKUP,
-            "cabin is away",
-            "can't send until its device is back",
+            "cabin is out of reach",
+            "can’t send until its device is back",
         ],
     )?;
     journey.frame(&pane, "away")?;
@@ -1571,7 +1570,7 @@ fn send_while_away(journey: &mut TerminalJourney) -> Proved {
         |frame| {
             frame.contains(BACKUP)
                 && !frame.contains("cabin away")
-                && !frame.contains("can't send until")
+                && !frame.contains("can’t send until")
         },
         "the composer live again with the draft",
     )?;
@@ -1596,7 +1595,7 @@ fn send_while_away(journey: &mut TerminalJourney) -> Proved {
     journey.frame(&pane, "sent")?;
     journey.quit_client(&pane)?;
     Ok(vec![
-        "with the cabin away, Enter sent nothing: the prompt stayed in the composer, whose top edge said the cabin is away, and the cabin never received it"
+        "with the cabin away, Enter sent nothing: the prompt stayed in the composer, whose top edge said the cabin is out of reach, and the cabin never received it"
             .to_owned(),
         "with the cabin back, the prompt was still in the composer and nothing had sent it".to_owned(),
         format!(
@@ -2009,7 +2008,7 @@ fn new_agent_worktree(journey: &mut TerminalJourney) -> Proved {
 }
 
 fn private(path: &Path) -> bool {
-    std::fs::metadata(path).is_ok_and(|metadata| metadata.permissions().mode() & 0o077 == 0)
+    os::testing::is_private(path).unwrap_or(false)
 }
 
 fn report_a_problem(journey: &mut TerminalJourney) -> Proved {
@@ -2251,8 +2250,7 @@ fn first_run(journey: &mut TerminalJourney) -> Proved {
         ),
     )
     .map_err(|error| error.to_string())?;
-    std::fs::set_permissions(&browser, std::fs::Permissions::from_mode(0o755))
-        .map_err(|error| error.to_string())?;
+    os::fs::make_executable(&browser).map_err(|error| error.to_string())?;
     let browser = browser.display().to_string();
     let args = ["--cloud-url", cloud.as_str()];
     let env = [("BROWSER", browser.as_str())];

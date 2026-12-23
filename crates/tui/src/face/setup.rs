@@ -16,7 +16,7 @@ use super::Fields;
 use super::doc::{Doc, MARGIN};
 use super::words::not_taken;
 
-const SAFE: &str = "The relay carries encrypted traffic. It can't read your chats or code.";
+const SAFE: &str = "The relay carries encrypted traffic. It can’t read your chats or code.";
 
 /// Whether the step is showing an ask waiting for an answer (a pairing
 /// request, a sign-in offer, or a problem), so Enter should answer it
@@ -193,7 +193,7 @@ fn welcome(
     );
     doc.blank();
     doc.para(
-        "amux counts how it's used, never what you write. Settings turns it off.",
+        "amux counts how it’s used, never what you write. Settings turns it off.",
         MARGIN,
         theme.faint(),
     );
@@ -266,8 +266,8 @@ fn pairing(doc: &mut Doc, pairing: &SetupPairing, rows: usize) {
     match pairing.way {
         SetupPairingWay::ThroughAccount { free } => {
             let sub = match free {
-                false => "You're signed in to amux.",
-                true => "You're on the free plan, so amux's relay can't connect your phone yet.",
+                false => "You’re signed in to amux.",
+                true => "You’re on the free plan, so amux’s relay can’t connect your phone yet.",
             };
             title(doc, "Connect your phone", sub);
             if free {
@@ -292,7 +292,7 @@ fn pairing(doc: &mut Doc, pairing: &SetupPairing, rows: usize) {
             }
             doc.blank();
             doc.para(
-                "No amux on your phone yet? It's in the App Store and on Google Play.",
+                "No amux on your phone yet? It’s in the App Store and on Google Play.",
                 MARGIN,
                 theme.faint(),
             );
@@ -316,7 +316,7 @@ fn pairing(doc: &mut Doc, pairing: &SetupPairing, rows: usize) {
                 if pairing.way_round {
                     side.blank();
                     side.line()
-                        .put("Phone can't find this computer?", theme.emphasis());
+                        .put("Phone can’t find this computer?", theme.emphasis());
                     side.para(
                         "They need to be on the same network. Guest or office Wi-Fi, or a VPN, can keep them apart.",
                         MARGIN,
@@ -333,7 +333,7 @@ fn pairing(doc: &mut Doc, pairing: &SetupPairing, rows: usize) {
                 side.offer("pair through my account", &pairing.through_account);
                 let way_round = match pairing.way_round {
                     true => "hide this",
-                    false => "phone can't find it?",
+                    false => "phone can’t find it?",
                 };
                 side.offer(way_round, &pairing.show_way_round);
             };
@@ -355,7 +355,7 @@ fn pairing(doc: &mut Doc, pairing: &SetupPairing, rows: usize) {
                         let theme = side.theme;
                         side.line().put("Scan the QR code", theme.emphasis());
                         side.para(
-                            "With your phone's camera. No app yet? It opens the App Store or Google Play.",
+                            "With your phone’s camera. No app yet? It opens the App Store or Google Play.",
                             MARGIN,
                             theme.muted(),
                         );
@@ -409,7 +409,7 @@ fn pairing(doc: &mut Doc, pairing: &SetupPairing, rows: usize) {
 
 fn keep(doc: &mut Doc, paired: Option<&str>, reachable: &SetupReachable) {
     let theme = doc.theme;
-    let why = "Your phone can reach this computer only while it's awake and amux is running.";
+    let why = "Your phone can reach this computer only while it’s awake and amux is running.";
     match paired {
         Some(phone) => {
             doc.line()
@@ -433,7 +433,7 @@ fn keep(doc: &mut Doc, paired: Option<&str>, reachable: &SetupReachable) {
     self::tick(
         doc,
         &reachable.keep_awake,
-        "Keep this computer awake while it's plugged in",
+        "Keep this computer awake while it’s plugged in",
         "On battery, only while an agent is working.",
     );
 }
@@ -446,7 +446,7 @@ fn account_table(doc: &mut Doc) {
         ("On this network", "directly", "nothing"),
         (
             "Anywhere else",
-            "through amux's relay",
+            "through amux’s relay",
             "Pro, same account on both",
         ),
     ];
@@ -485,7 +485,7 @@ fn sign_in(
                 let drawn = beside(doc, &code.page, rows, |side| {
                     let theme = side.theme;
                     side.line().put("Scan the QR code", theme.emphasis());
-                    side.para("With your phone's camera.", MARGIN, theme.muted());
+                    side.para("With your phone’s camera.", MARGIN, theme.muted());
                     side.blank();
                     side.line().put("Or go to", theme.muted());
                     side.line().put(&code.page, theme.code());

@@ -33,7 +33,7 @@ const DIFF_LINES: usize = 7;
 const BOX_CHROME: usize = 7;
 /// How many lines of an option's preview show.
 const PREVIEW_LINES: usize = 8;
-const LOCAL_PAGE: &str = "This page is on the agent's device; open the link in a browser there.";
+const LOCAL_PAGE: &str = "This page is on the agent’s device; open the link in a browser there.";
 
 /// What the terminal keeps of the ask in front of one chat.
 #[derive(Debug, Default)]
@@ -153,12 +153,9 @@ impl At<'_> {
                 self.words(&words, theme.faint());
                 return;
             }
-            // Why, wrapped inside the box: the when is the point.
+            // Wrapped, so a narrow box still says all of it.
             CardState::NotConfirmed => {
-                self.wrapped(
-                    "Your answer was not confirmed: the connection dropped before the agent replied.",
-                    theme.warning(),
-                );
+                self.wrapped("Your answer may not have arrived", theme.warning());
                 self.doc.bare();
                 self.offer('r', "resend", &asks.resend);
                 self.offer('d', "discard", &asks.discard);
@@ -192,10 +189,10 @@ impl At<'_> {
                 return;
             }
             AskBody::Unknown => {
-                self.head("Can't answer this here");
+                self.head("Can’t answer this here");
                 self.doc.bare();
                 self.wrapped(
-                    "The agent is asking something this version of amux can't read. Interrupt the turn to move on.",
+                    "The agent is asking something this version of amux can’t read. Interrupt the turn to move on.",
                     theme.muted(),
                 );
                 return;
@@ -1116,7 +1113,7 @@ pub(crate) fn choice_label(choice: &Choice) -> String {
 fn box_label(choice: &Choice) -> String {
     match &choice.outcome {
         ChoiceOutcome::AllowOnce => "Yes".to_owned(),
-        ChoiceOutcome::AllowForSession => "Yes, and don't ask again this session".to_owned(),
+        ChoiceOutcome::AllowForSession => "Yes, and don’t ask again this session".to_owned(),
         ChoiceOutcome::AllowAlways {
             mode, mode_name, ..
         } if !mode.is_empty() => {
@@ -1249,7 +1246,7 @@ pub(crate) fn refusal_words(refusal: &ui_state::Refusal) -> String {
         ui_state::RefusalReason::Exiting => "it was exiting",
         ui_state::RefusalReason::Draining => "its device is shutting down",
         ui_state::RefusalReason::HostUnreachable => "its device is away",
-        ui_state::RefusalReason::Unsupported => "this agent can't take it",
+        ui_state::RefusalReason::Unsupported => "this agent can’t take it",
         ui_state::RefusalReason::ClosedAsk => "the ask had already closed",
         ui_state::RefusalReason::NotQueued => "it was no longer queued",
         ui_state::RefusalReason::TooLong => "it is longer than the agent takes",

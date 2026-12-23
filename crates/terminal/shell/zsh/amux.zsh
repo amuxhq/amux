@@ -31,7 +31,6 @@ _amux_precmd() {
     builtin print -rn -- $'\e]133;D;'"$ret"$'\a'
     _amux_ran=
   fi
-  builtin print -rn -- $'\e]133;A\a'
   _amux_cwd
 }
 
@@ -41,6 +40,10 @@ _amux_prompt_end() {
   [[ $PS1 == *$'\e]133;B\a'* ]] || PS1="$PS1"$'%{\e]133;B\a%}'
   # Stay first and last as hooks come and go.
   precmd_functions=(_amux_precmd ${precmd_functions:#_amux_(precmd|prompt_end)} _amux_prompt_end)
+  # Zsh draws its whole prompt again after a resize, so the terminal clears
+  # it from this mark down. What other hooks print stays above the mark: zsh
+  # does not print that again.
+  builtin print -rn -- $'\e]133;A;redraw=1\a'
 }
 
 _amux_preexec() {

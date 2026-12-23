@@ -25,6 +25,7 @@ pub const SCENES: &[Scene] = &[
     unpaired,
     empty,
     asking,
+    name_taken,
     nobody,
     nobody_over_ssh,
     asked,
@@ -290,6 +291,34 @@ fn asking(screens: &Screens) {
     list.press(&yes);
     assert!(matches!(list.stage(), PairingStage::Waiting { .. }));
     list.write(screens, "pair.waiting");
+}
+
+/// A device paired by the name of the Mac's own, with the list naming both.
+fn name_taken(screens: &Screens) {
+    let (mut list, studio, mut there) = studio_nearby();
+    studio.change_settings(&wire::UpdateSettingsRequest {
+        host_name: Some(MAC.to_owned()),
+        ..wire::UpdateSettingsRequest::default()
+    });
+    list.w.settle();
+    let ready = |list: &List| {
+        let rows = &list.page().rows;
+        let row = rows.iter().find(|row| row.place == DevicePlace::Ready);
+        row.expect("the studio is on the network").pair.clone()
+    };
+    let pair = ready(&list);
+    list.press(&pair);
+    let asks = &there.screen().pages.devices_around.asks;
+    let yes = asks.first().expect("the Mac asks").yes.clone();
+    there.press(&yes);
+    list.w.settle();
+    let PairingStage::Compare { yes, .. } = list.stage() else {
+        panic!("there is a number to compare: {:?}", list.stage());
+    };
+    list.press(&yes);
+    assert_eq!(list.stage(), PairingStage::Paired);
+    assert!(list.page().pairing.as_ref().unwrap().name_taken);
+    list.write(screens, "pair.name-taken");
 }
 
 fn nobody(screens: &Screens) {

@@ -199,6 +199,18 @@ fun ChatPage(
             open = open,
         )
         chat.card.value?.let { card -> CoreSettingsSheet(chat, card, press) }
+        // Whether to stop the subagent this chat is of. A job of the agent's
+        // is asked about on the card, under its row.
+        chat.card.value?.stopping?.takeIf { it.job == null }?.let { question ->
+            ReviewConfirm(
+                question = ChatWords.stopJob(chat.agent.value.name),
+                detail = ChatWords.STOP_SUBAGENT_LEAVES,
+                confirm = stringResource(R.string.chat_composer_native_stop),
+                confirmTag = ChatComposerTags.NATIVE_STOP_CONFIRM,
+                onConfirm = { press(question.stop) },
+                onDismiss = { press(question.keep) },
+            )
+        }
         // The review's drafts are discarded from the composer's chip too,
         // and the review asks first.
         (chat.review.value?.question as? ReviewQuestion.Discard)?.let { question ->

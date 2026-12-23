@@ -305,7 +305,7 @@ Enter on a row opens its chat. From top to bottom:
   the feed holds, each placed in its run:
   - a finished turn folds to what opened it, a person's steers as plain messages, its line and its final message. The line
     says how it ended and for how long (`Worked for 1m 31s ›`, `Stopped after 40s ›`, `Failed after 3s ›` in the
-    failure ink, `Ended after 3m ›`); a failure's words, or `Claude exited: exit code 1`, sit under the final
+    failure ink, `Ended after 3m ›`); a failure's words, `Claude exited: exit code 1`, or `Stopped`, sit under the final
     message, or under the line when the turn left none, where the feed puts them. A turn with nothing folded under its
     line has no `›` and opens nothing. Clicking the line opens the turn in place: its
     intermediate messages, other agents' messages and its runs, each folded to its line, between the line and the

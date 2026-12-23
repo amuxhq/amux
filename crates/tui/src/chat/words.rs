@@ -192,12 +192,12 @@ pub(crate) fn waiting_words(composer: &Composer, host: &str, reach: Reach) -> Op
                 match away {
                     app_core::AwayReason::DeviceRevoked => format!("{host} unpaired this device"),
                     app_core::AwayReason::DeviceSignedOut => {
-                        format!("{host} is away · this device is signed out")
+                        format!("{host} is out of reach · this device is signed out")
                     }
                     app_core::AwayReason::RelayNeedsPro => {
                         format!("{host} is away · {FREE_PLAN_AWAY}")
                     }
-                    app_core::AwayReason::Offline => format!("{host} is away"),
+                    app_core::AwayReason::Offline => format!("{host} is out of reach"),
                 }
             }
             // The client talks only to this machine's daemon: reconnecting is
@@ -219,7 +219,7 @@ pub(crate) fn ended_box(
 ) -> Vec<Line<'static>> {
     const MARGIN: usize = 2;
     let inner = width.saturating_sub(2 * MARGIN + 4).max(1);
-    let said = format!("Ended · {who} can't reopen this conversation");
+    let said = format!("Ended · {who} can’t reopen this conversation");
     let body = text::wrap(&said, inner)
         .into_iter()
         .map(|line| Line::from(Span::styled(line, theme.muted())))

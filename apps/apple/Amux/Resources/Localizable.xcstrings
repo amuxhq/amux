@@ -2451,6 +2451,18 @@
         }
       }
     },
+    "A name is lowercase letters, digits and hyphens, starting with a letter or digit": {
+      "comment": "English app copy. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/ChatWords.swift.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A name is lowercase letters, digits and hyphens, starting with a letter or digit"
+          }
+        }
+      }
+    },
     "A note on this answer": {
       "comment": "English app copy. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/AskCardView.swift.",
       "extractionState": "manual",
@@ -6612,18 +6624,6 @@
         }
       }
     },
-    "Lowercase letters, digits and hyphens, starting with a letter or digit": {
-      "comment": "English app copy. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/ChatWords.swift.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Lowercase letters, digits and hyphens, starting with a letter or digit"
-          }
-        }
-      }
-    },
     "MODE": {
       "comment": "English app copy. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/SettingsCard.swift.",
       "extractionState": "manual",
@@ -10711,18 +10711,6 @@
         }
       }
     },
-    "Sign in again for relayed connections": {
-      "comment": "English app copy. Used in apps/apple/Packages/AmuxCore/Sources/AmuxCore/FleetStore.swift.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sign in again for relayed connections"
-          }
-        }
-      }
-    },
     "Sign in as %@?": {
       "comment": "English app copy. Substituted values appear as %@. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/SignInOffer.swift.",
       "extractionState": "manual",
@@ -11860,6 +11848,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "The agent takes no messages"
+          }
+        }
+      }
+    },
+    "The agent that started it carries on without it.": {
+      "comment": "English app copy. Under the question that stops a subagent.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The agent that started it carries on without it."
           }
         }
       }
@@ -13824,6 +13824,18 @@
         }
       }
     },
+    "Wants to write a file": {
+      "comment": "English app copy. The headline of a card for a write that may create its file.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wants to write a file"
+          }
+        }
+      }
+    },
     "Weekly": {
       "comment": "English app copy. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/UsageWords.swift.",
       "extractionState": "manual",
@@ -14146,6 +14158,18 @@
         }
       }
     },
+    "You have another device called %@. Renaming one, in its settings, tells them apart.": {
+      "comment": "English app copy. Substituted values appear as %@. Shown once a device is paired whose name another one has.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You have another device called %@. Renaming one, in its settings, tells them apart."
+          }
+        }
+      }
+    },
     "You scanned its code. This phone can then run agents there as you.": {
       "comment": "English app copy. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/Pairing.swift.",
       "extractionState": "manual",
@@ -14194,14 +14218,14 @@
         }
       }
     },
-    "Your answer was not confirmed. The connection dropped before the agent replied.": {
+    "Your answer may not have arrived": {
       "comment": "English app copy. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/AskCardView.swift.",
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Your answer was not confirmed. The connection dropped before the agent replied."
+            "value": "Your answer may not have arrived"
           }
         }
       }

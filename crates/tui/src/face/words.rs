@@ -22,13 +22,13 @@ pub(super) fn not_done_by_agent(view: &app_core::card::NotDoneView) -> String {
     };
     let set = |what: &str, to: &str| {
         said(
-            format!("The {what} didn't change{to}"),
+            format!("The {what} didn’t change{to}"),
             format!("The {what} may not have changed{to}"),
         )
     };
     match &view.asked {
         AskedOfAgent::Stop => said(
-            "The agent didn't stop".to_owned(),
+            "The agent didn’t stop".to_owned(),
             "The agent may not have stopped".to_owned(),
         ),
         AskedOfAgent::Set(SettingChange::Model(model)) => set("model", &format!(" to {model}")),
@@ -41,7 +41,7 @@ pub(super) fn not_done_by_agent(view: &app_core::card::NotDoneView) -> String {
 pub(super) fn not_done(why: &app_core::fleet::NotDone) -> String {
     use app_core::fleet::NotDone;
     match why {
-        NotDone::Unreachable => "its device cannot be reached".to_owned(),
+        NotDone::Unreachable => "its device can’t be reached".to_owned(),
         NotDone::NotCarried(words) | NotDone::Unpaired(words) | NotDone::Refused(words) => {
             words.clone()
         }

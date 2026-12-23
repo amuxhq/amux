@@ -49,6 +49,8 @@ if [[ -z "${_amux_integrated-}" ]]; then
   # Last in PROMPT_COMMAND, after anything that rewrites the prompt.
   _amux_prompt_end() {
     [[ $PS1 == *'\[\e]133;B\a\]'* ]] || PS1="$PS1"'\[\e]133;B\a\]'
+    # Of a command over several lines bash edits, and draws, the last.
+    [[ $PS2 == *'\[\e]133;B\a\]'* ]] || PS2="$PS2"'\[\e]133;B\a\]'
   }
 
   # Expanded by PS0 as a command starts (bash 4.4 and later), in a

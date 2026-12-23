@@ -13,7 +13,7 @@ fn standing_words(standing: Standing) -> &'static str {
         Standing::Free => "Free",
         Standing::Pro => "Pro",
         Standing::Retrying => "reconnecting",
-        Standing::SignInAgain => "sign in again",
+        Standing::SignInAgain => "sign in again to stay connected",
         Standing::NeedsUpdate => "needs an update",
     }
 }
@@ -110,7 +110,7 @@ pub(super) fn draw(doc: &mut Doc, view: &AccountsView, fields: &super::Fields<'_
             ..
         } => {
             doc.para(
-                &format!("{email}'s Pro renews by itself. Stop it renewing first?"),
+                &format!("{email}’s Pro renews by itself. Stop it renewing first?"),
                 MARGIN,
                 theme.warning(),
             );

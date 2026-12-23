@@ -117,7 +117,7 @@ fn this_device(doc: &mut Doc, lines: &SettingLines, fields: &super::Fields<'_>) 
     let theme = doc.theme;
     doc.heading("This device");
     doc.line()
-        .put("This device's name", theme.text())
+        .put("This device’s name", theme.text())
         .pad_to(VALUE);
     let take = Some(TermIntent::Act(Act::Settings(SettingsAct::TakeName)));
     fields.put(doc, FieldId::DeviceName, "", take);
@@ -126,7 +126,7 @@ fn this_device(doc: &mut Doc, lines: &SettingLines, fields: &super::Fields<'_>) 
     }
     switch(
         doc,
-        "Keep this computer awake while it's plugged in",
+        "Keep this computer awake while it’s plugged in",
         &lines.keep_awake,
         None,
     );

@@ -127,7 +127,7 @@ object ChatWords {
     fun nameProblem(problem: AgentNameProblem): String = when (problem) {
         AgentNameProblem.EMPTY -> "A name cannot be empty"
         AgentNameProblem.TOO_LONG -> "A name is at most 64 characters"
-        AgentNameProblem.CHARACTERS -> "Lowercase letters, digits and hyphens, starting with a letter or digit"
+        AgentNameProblem.CHARACTERS -> "A name is lowercase letters, digits and hyphens, starting with a letter or digit"
     }
 
     /** What is wrong with a form field's value, under the field. */
@@ -1359,6 +1359,9 @@ object ChatWords {
     /** What stopping one background job leaves alone. */
     const val STOP_JOB_LEAVES: String = "The agent keeps running."
 
+    /** What stopping a subagent from its own chat leaves alone. */
+    const val STOP_SUBAGENT_LEAVES: String = "The agent that started it carries on without it."
+
     /** A background job asked to stop that has not yet ended. */
     const val STOPPING_JOB: String = "Stopping\u2026"
 
@@ -1464,6 +1467,7 @@ object ChatWords {
         is AskBody.Edit -> when {
             body.files > 1u -> "Wants to edit ${body.files} files"
             body.created == true -> "Wants to create a file"
+            body.created == null -> "Wants to write a file"
             else -> "Wants to edit a file"
         }
         is AskBody.Tool ->

@@ -175,6 +175,7 @@ object ChatComposerTags {
     const val SEND_BUTTON: String = "chat.send"
     const val NATIVE_COMPOSER: String = "chat.native"
     const val NATIVE_STOP: String = "chat.native.stop"
+    const val NATIVE_STOP_CONFIRM: String = "chat.native.stop.confirm"
     const val NATIVE_STOPPING: String = "chat.native.stopping"
     const val NATIVE_REFUSED: String = "chat.native.refused"
 

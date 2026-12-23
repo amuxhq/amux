@@ -5024,6 +5024,13 @@ fn a_leading_slash_word_lists_the_commands_it_starts() {
     assert!(command_matches(&commands, &picked[0].picked).is_empty());
 }
 
+#[test]
+fn a_command_typed_in_full_comes_before_a_longer_one_of_its_name() {
+    let commands = command_list(&["review-pr", "review"], &[]);
+    assert_eq!(matched(&commands, "/rev"), ["review-pr", "review"]);
+    assert_eq!(matched(&commands, "/Review"), ["review", "review-pr"]);
+}
+
 /// A Codex skill is offered after a "$" that starts the draft or follows a
 /// space, and a pick puts its mention in place of the word being typed;
 /// it is never a slash command.

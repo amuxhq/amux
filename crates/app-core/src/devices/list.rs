@@ -98,6 +98,8 @@ impl DeviceLine {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Device<'a> {
     pub entry: &'a HostEntry,
+    /// What it is called, told apart from any other of its name.
+    pub name: String,
     pub place: DevicePlace,
     pub line: DeviceLine,
 }
@@ -126,7 +128,7 @@ pub fn devices<'a>(
         (
             device.place,
             device.line.rank(),
-            device.entry.name().to_lowercase(),
+            device.name.to_lowercase(),
             device.entry.host_id().to_vec(),
         )
     });
@@ -139,15 +141,23 @@ pub fn unpair_others(devices: &[Device], host: &HostEntry) -> Vec<String> {
     let mut names: Vec<String> = devices
         .iter()
         .filter(|device| device.place == DevicePlace::Paired)
-        .map(|device| device.entry)
         .filter(|other| {
-            other.host_id() != host.host_id()
-                && !(host.platform().is_phone() && other.platform().is_phone())
+            other.entry.host_id() != host.host_id()
+                && !(host.platform().is_phone() && other.entry.platform().is_phone())
         })
-        .map(|other| other.name().to_owned())
+        .map(|other| other.name.clone())
         .collect();
     names.sort_by_key(|name| name.to_lowercase());
     names
+}
+
+/// Whether this device or another paired one has `name`, which is that of
+/// `host`, just paired: renaming one would tell them apart.
+pub fn name_taken(fleet: &FleetState, host: &[u8], name: &str) -> bool {
+    let mut others = fleet
+        .hosts()
+        .filter(|other| other.trusted().is_some() && other.host_id() != host);
+    others.any(|other| wire::same_device_name(other.name(), name))
 }
 
 /// One device as the list draws it.
@@ -165,19 +175,24 @@ fn device<'a>(
         } else {
             DevicePlace::Ready
         };
-        (place, candidate_line(candidate))
+        (place, candidate_line(fleet, candidate))
     } else {
         (
             DevicePlace::Paired,
             paired_line(fleet, local_host, dialling, entry),
         )
     };
-    Device { entry, place, line }
+    Device {
+        entry,
+        name: fleet.device_name(entry),
+        place,
+        line,
+    }
 }
 
 /// On the account comes before nearby: it tells the person's own machine
 /// from a stranger's of the same name on the same network.
-fn candidate_line(candidate: &wire::Candidate) -> DeviceLine {
+fn candidate_line(fleet: &FleetState, candidate: &wire::Candidate) -> DeviceLine {
     if candidate.needs_pro {
         DeviceLine::NeedsPro
     } else if candidate
@@ -190,7 +205,10 @@ fn candidate_line(candidate: &wire::Candidate) -> DeviceLine {
         DeviceLine::Nearby
     } else if let Some(through) = candidate.through_paired().next() {
         DeviceLine::Through {
-            name: through.name.clone(),
+            name: match fleet.host(&through.host_id) {
+                Some(host) => fleet.device_name(host),
+                None => through.name.clone(),
+            },
         }
     } else {
         DeviceLine::NotAround

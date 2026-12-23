@@ -109,7 +109,7 @@ final class MacApp {
     private func tellFacts(_ desk: Desk) {
         desk.host(.version(Self.version))
         desk.host(.zone(TimeZone.current.identifier))
-        desk.host(.active(NSApplication.shared.isActive))
+        tellActive(desk)
         if let update { desk.host(.update(update.version)) }
         crashes = MacCrashes { [weak self] crash in self?.desk?.host(.crashed(crash)) }
     }
@@ -128,14 +128,15 @@ final class MacApp {
             return event
         }
         let center = NotificationCenter.default
-        for (name, active) in [
-            (NSApplication.didBecomeActiveNotification, true), (NSApplication.didResignActiveNotification, false),
+        for name in [
+            NSApplication.didBecomeActiveNotification, NSApplication.didResignActiveNotification,
+            NSWindow.didMiniaturizeNotification, NSWindow.didDeminiaturizeNotification,
         ] {
             _ = center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated {
                     // An editor may have come or gone while the app was away.
-                    if active { FolderAppChoice.shared.lookAgain() }
-                    self?.desk?.host(.active(active))
+                    if name == NSApplication.didBecomeActiveNotification { FolderAppChoice.shared.lookAgain() }
+                    if let self, let desk = self.desk { self.tellActive(desk) }
                 }
             }
         }
@@ -159,6 +160,14 @@ final class MacApp {
                 }
             }
         }
+    }
+
+    /// Whether the person is at the app. The system keeps an app in front
+    /// whose every window is in the Dock, where nobody reads a chat.
+    private func tellActive(_ desk: Desk) {
+        let windows = NSApplication.shared.windows.filter { Self.which($0) != nil }
+        let away = windows.contains(where: \.isMiniaturized) && !windows.contains(where: \.isVisible)
+        desk.host(.active(NSApplication.shared.isActive && !away))
     }
 
     /// Said now and then while the person goes on, not at every key.
@@ -189,6 +198,8 @@ final class MacApp {
         default: nil
         }
     }
+
+    static func isMain(_ window: NSWindow?) -> Bool { window.flatMap(which) == .main }
 
     static let mainWindow = "main"
     static let settingsWindow = "settings"

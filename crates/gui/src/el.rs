@@ -677,7 +677,8 @@ impl<A> El<A> {
         self
     }
 
-    /// Whether it is on, for something pressed to turn it on or off.
+    /// Whether it is on, for something pressed to turn it on or off, or the
+    /// one chosen, for a tab or an option of a list.
     pub fn on(mut self, on: bool) -> Self {
         self.says.on = Some(on);
         self

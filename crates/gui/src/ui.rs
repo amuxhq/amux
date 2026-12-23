@@ -279,6 +279,13 @@ impl<A: Clone + 'static> Ui<A> {
 
     pub fn around(&mut self, around: Around) {
         if self.around != around {
+            // A window that had no size yet showed nobody anything: what is
+            // on its first real screen is simply there, and slides nowhere.
+            if self.around.width == 0 {
+                self.geometry = Rc::new(Geometry::new(Vec::new(), Vec::new()));
+                self.motions.clear();
+                self.causes.clear();
+            }
             self.around = around;
             self.shop.bar = match around.scroll_bars {
                 ScrollBars::Overlay => 0.0,

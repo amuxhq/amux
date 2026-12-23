@@ -113,7 +113,8 @@ pub const PANEL: f32 = 16.0;
 // The parts of the window.
 pub const TITLE_ROW: f32 = 48.0;
 pub const RAIL_WIDTH: f32 = 52.0;
-pub const SIDEBAR_WIDTH: f32 = 256.0;
+/// The row at the head of a column, with its search or its tools.
+pub const BAR: f32 = 44.0;
 /// The narrowest a chat and the tools beside it go.
 pub const CHAT_LEAST: f32 = 380.0;
 pub const TOOLS_LEAST: f32 = 340.0;

@@ -3,51 +3,124 @@ use std::time::Duration;
 use app_core::kit::ChatId;
 use app_core::{ActivityNotice, ChatPane, Row};
 use app_desk::{DeskScreen, Rail};
-use gui::el::{Align, El, column, nothing, part, row, scroll};
+use gui::el::{Align, El, Opens, column, layers, nothing, part, row, scroll};
 use gui::geom::{Size, size};
 use gui::window::Around;
 
+use crate::agent_row::AGES;
+use crate::columns::{Columns, GRAB, Widths};
 use crate::composer::composer;
+use crate::controls::SLIDE;
 use crate::does::Do;
 use crate::open_chat;
+use crate::over::{not_made, over};
+use crate::rail::rail;
+use crate::sidebar::agents;
 use crate::step::{Step, step_row};
 use crate::theme::*;
 use crate::title::title_row;
 use crate::words::duration;
 
-/// The main window at a moment, in milliseconds since 1970.
-pub fn screen(desk: &DeskScreen, around: &Around, now_ms: i64) -> El<Do> {
-    let agents = desk.frame.rail == Rail::Agents;
-    column([
-        title_row(desk, around),
-        row([
-            column([]).width(RAIL_WIDTH),
-            row([
-                match agents && desk.frame.menu.sidebar_shown {
-                    true => row([
-                        column([]).grow().fill(SIDEBAR),
-                        column([]).width(1.0).fill(LINE),
-                    ])
-                    .cross(Align::Stretch)
-                    .width(SIDEBAR_WIDTH + 1.0),
-                    false => nothing(),
-                },
-                match agents {
-                    true => chat(desk, now_ms),
-                    false => nothing(),
-                },
-            ])
-            .cross(Align::Stretch)
-            .grow()
-            .fill(CONTENT)
-            .border(1.0, EDGE)
-            .round(CARD_CORNER)
-            .clip(),
+/// The main window at a moment, in milliseconds since 1970, with its columns
+/// as wide as the person made them.
+pub fn screen(desk: &DeskScreen, around: &Around, widths: Widths, now_ms: i64) -> El<Do> {
+    let columns = Columns::of(desk, around, widths);
+    let window = around.width as f32 / around.scale;
+    let tall = around.height as f32 / around.scale - TITLE_ROW - GAP;
+    let list = match desk.frame.rail {
+        Rail::Agents => agents(desk, tall, around.command, now_ms),
+        Rail::Devices | Rail::Usage => nothing(),
+    };
+    let sidebar = match columns.sidebar > 0.0 {
+        true => row([
+            column([list.grow_down()]).grow().fill(SIDEBAR),
+            column([]).width(1.0).fill(LINE),
         ])
         .cross(Align::Stretch)
-        .grow_down()
-        .pads([0.0, GAP, GAP, 0.0]),
+        .width(columns.sidebar)
+        .clip()
+        .comes_and_goes(SLIDE),
+        false => nothing(),
+    };
+    let middle = match (desk.frame.rail, columns.wide) {
+        // It is behind the tools, which have all the room.
+        (_, true) | (Rail::Devices | Rail::Usage, _) => nothing(),
+        (Rail::Agents, false) => layers([chat(desk, now_ms).least(CHAT_LEAST, 0.0)])
+            .grow()
+            .clip()
+            .comes_and_goes(SLIDE),
+    };
+    let tools = match columns.tools > 0.0 {
+        true => row([
+            column([]).width(1.0).fill(LINE),
+            crate::tools::panel(desk, columns.tools - 1.0, now_ms).stiff(),
+        ])
+        .cross(Align::Stretch)
+        .width(columns.tools)
+        .clip()
+        .slides(SLIDE, columns.wide)
+        .comes_and_goes(SLIDE),
+        false => nothing(),
+    };
+    // Another chat comes with its own tools, open or not, all at once: only
+    // opening and shutting them slides.
+    let beside = row([middle, tools])
+        .cross(Align::Stretch)
+        .grow()
+        .id(("chat", &desk.frame.chat));
+    let edge = |x: f32, name: &str, to: Box<dyn Fn(f32) -> Widths>| {
+        let grip = column([])
+            .width(1.0 + 2.0 * GRAB)
+            .name(name)
+            .drags(move |corner| Do::Widths(to(corner.x)));
+        row([column([]).width(x - GRAB), grip]).cross(Align::Stretch)
+    };
+    let sidebar_edge = match columns.sidebar > 0.0 {
+        true => edge(
+            columns.sidebar - 1.0,
+            "Edge of the sidebar",
+            Box::new(move |x| widths.sidebar_to(x)),
+        ),
+        false => nothing(),
+    };
+    let tools_edge = match columns.tools > 0.0 && !columns.wide {
+        true => edge(
+            window - RAIL_WIDTH - GAP - columns.tools,
+            "Edge of the tools",
+            Box::new(move |x| widths.tools_to(x, window)),
+        ),
+        false => nothing(),
+    };
+    let workspace = layers([
+        row([sidebar, beside]).cross(Align::Stretch),
+        sidebar_edge,
+        tools_edge,
     ])
+    .grow()
+    .fill(CONTENT)
+    .border(1.0, EDGE)
+    .round(CARD_CORNER)
+    .clip();
+    let whole = layers([
+        column([
+            title_row(desk, around, &columns),
+            row([rail(desk, around.command), workspace])
+                .cross(Align::Stretch)
+                .grow_down()
+                .pads([0.0, GAP, GAP, 0.0]),
+        ]),
+        crate::tools::over(desk),
+        layers([not_made(desk)]).pad(16.0),
+    ]);
+    match over(desk) {
+        Some((away, sheet)) => whole.opens(Opens::Middle, away, sheet),
+        None => whole,
+    }
+}
+
+/// What the app tells the core of a window like this one.
+pub fn news(desk: &DeskScreen, around: &Around, widths: Widths) -> Option<Do> {
+    Columns::of(desk, around, widths).news(desk)
 }
 
 /// The least size the window works at: the rail, a chat that can be read, and
@@ -67,6 +140,12 @@ pub fn settings(_: &DeskScreen) -> El<Do> {
 /// How much longer the screen reads as it does if nothing happens: until a
 /// clock on it moves on.
 pub fn stands_for(desk: &DeskScreen, now_ms: i64) -> Option<Duration> {
+    let until = |every: i64| Duration::from_millis((every - now_ms.rem_euclid(every)) as u64);
+    let ages = desk.frame.menu.sidebar_shown.then(|| until(AGES));
+    ages.into_iter().chain(chat_stands_for(desk, now_ms)).min()
+}
+
+fn chat_stands_for(desk: &DeskScreen, now_ms: i64) -> Option<Duration> {
     let (_, chat) = open_chat(desk)?;
     chat.feed.live.as_ref().filter(|live| live.timed)?;
     let since = began(chat.feed.activity.as_ref()?);

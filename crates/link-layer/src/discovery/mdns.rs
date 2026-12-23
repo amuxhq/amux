@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::io;
 use std::net::{IpAddr, SocketAddr, SocketAddrV4, SocketAddrV6};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, Weak};
+use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::Duration;
 
 use mdns_sd::{ResolvedService, ScopedIp, ServiceDaemon, ServiceEvent, ServiceInfo};
@@ -13,6 +13,7 @@ use super::{
     SERVICE_TYPE, SystemClock, WakeMonitor,
 };
 use crate::HostId;
+use crate::platform::firewall::may_listen;
 
 const WAKE_TICK: Duration = Duration::from_secs(5);
 
@@ -23,7 +24,10 @@ pub struct MdnsDiscovery {
 }
 
 struct Inner {
-    daemon: ServiceDaemon,
+    /// There once this program may listen: it binds the port of mDNS.
+    daemon: OnceLock<ServiceDaemon>,
+    /// What the handles advertise, by full name.
+    services: Mutex<HashMap<String, ServiceInfo>>,
     events: broadcast::Sender<DiscoveryEvent>,
     resolved_hosts: Mutex<HashMap<String, HostId>>,
     browse_generation: AtomicU64,
@@ -35,20 +39,18 @@ impl MdnsDiscovery {
     }
 
     fn new_with_clock(clock: Arc<dyn MonotonicClock>) -> Result<Self, DiscoveryError> {
-        let daemon = ServiceDaemon::new()
-            .map_err(|error| DiscoveryError::Bind(io::Error::other(error.to_string())))?;
-        let receiver = daemon
-            .browse(SERVICE_TYPE)
-            .map_err(|error| DiscoveryError::Unavailable(error.to_string()))?;
         let (events, _) = broadcast::channel(EVENT_CAPACITY);
         let inner = Arc::new(Inner {
-            daemon,
+            daemon: OnceLock::new(),
+            services: Mutex::default(),
             events,
             resolved_hosts: Mutex::new(HashMap::new()),
             browse_generation: AtomicU64::new(0),
         });
 
-        spawn_browser(Arc::downgrade(&inner), receiver, 0);
+        if may_listen() {
+            inner.start()?;
+        }
         spawn_wake_monitor(Arc::downgrade(&inner), clock);
 
         Ok(Self {
@@ -87,17 +89,23 @@ impl Discovery for MdnsDiscovery {
         let fullname = service.get_fullname().to_string();
 
         let mut current = self.advertised_fullname.lock().unwrap();
+        let mut services = self.inner.services.lock().unwrap();
+        let daemon = self.inner.daemon.get();
         if let Some(previous) = current.as_ref().filter(|previous| **previous != fullname) {
-            self.inner
-                .daemon
-                .unregister(previous)
-                .map_err(|error| DiscoveryError::Register(error.to_string()))?;
+            services.remove(previous);
+            if let Some(daemon) = daemon {
+                daemon
+                    .unregister(previous)
+                    .map_err(|error| DiscoveryError::Register(error.to_string()))?;
+            }
             *current = None;
         }
-        self.inner
-            .daemon
-            .register(service)
-            .map_err(|error| DiscoveryError::Register(error.to_string()))?;
+        services.insert(fullname.clone(), service.clone());
+        if let Some(daemon) = daemon {
+            daemon
+                .register(service)
+                .map_err(|error| DiscoveryError::Register(error.to_string()))?;
+        }
         *current = Some(fullname);
         Ok(())
     }
@@ -106,7 +114,10 @@ impl Discovery for MdnsDiscovery {
         let Some(fullname) = self.advertised_fullname.lock().unwrap().take() else {
             return;
         };
-        if let Err(error) = self.inner.daemon.unregister(&fullname) {
+        self.inner.services.lock().unwrap().remove(&fullname);
+        if let Some(daemon) = self.inner.daemon.get()
+            && let Err(error) = daemon.unregister(&fullname)
+        {
             tracing::warn!(%error, %fullname, "failed to withdraw mDNS service");
         }
     }
@@ -127,8 +138,29 @@ impl Drop for MdnsDiscovery {
 }
 
 impl Inner {
+    /// Begins to browse, and to say what the handles advertise.
+    fn start(self: &Arc<Self>) -> Result<(), DiscoveryError> {
+        let services = self.services.lock().unwrap();
+        let daemon = ServiceDaemon::new()
+            .map_err(|error| DiscoveryError::Bind(io::Error::other(error.to_string())))?;
+        let receiver = daemon
+            .browse(SERVICE_TYPE)
+            .map_err(|error| DiscoveryError::Unavailable(error.to_string()))?;
+        for service in services.values() {
+            daemon
+                .register(service.clone())
+                .map_err(|error| DiscoveryError::Register(error.to_string()))?;
+        }
+        spawn_browser(Arc::downgrade(self), receiver, 0);
+        let _ = self.daemon.set(daemon);
+        Ok(())
+    }
+
     fn requery(self: &Arc<Self>) {
-        match self.daemon.browse(SERVICE_TYPE) {
+        let Some(daemon) = self.daemon.get() else {
+            return;
+        };
+        match daemon.browse(SERVICE_TYPE) {
             Ok(receiver) => {
                 let generation = self.browse_generation.fetch_add(1, Ordering::AcqRel) + 1;
                 spawn_browser(Arc::downgrade(self), receiver, generation);
@@ -140,8 +172,10 @@ impl Inner {
 
 impl Drop for Inner {
     fn drop(&mut self) {
-        let _ = self.daemon.stop_browse(SERVICE_TYPE);
-        let _ = self.daemon.shutdown();
+        if let Some(daemon) = self.daemon.get() {
+            let _ = daemon.stop_browse(SERVICE_TYPE);
+            let _ = daemon.shutdown();
+        }
     }
 }
 
@@ -206,6 +240,12 @@ fn spawn_wake_monitor(inner: Weak<Inner>, clock: Arc<dyn MonotonicClock>) {
                     break;
                 };
                 monitor.tick(|| inner.requery());
+                if inner.daemon.get().is_none()
+                    && may_listen()
+                    && let Err(error) = inner.start()
+                {
+                    tracing::warn!(%error, "discovery could not start");
+                }
             }
         })
         .expect("failed to spawn mDNS wake monitor thread");

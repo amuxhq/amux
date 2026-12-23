@@ -382,6 +382,32 @@ pub fn standing(snapshot: &Snapshot, program: &Path) -> Standing {
     standing
 }
 
+/// Whether `snapshot` lets devices nearby reach `program` on a network of
+/// some kind they share: what Windows' own question adds is for the kind it
+/// was asked on.
+fn lets_in(snapshot: &Snapshot, program: &Path) -> bool {
+    Profiles::NEARBY.each().any(|profile| {
+        let any = |action| {
+            let mut deciding = snapshot.deciding(program, profile);
+            deciding.any(|rule| rule.action == action)
+        };
+        !snapshot.on.overlaps(profile) || any(Action::Allow) && !any(Action::Block)
+    })
+}
+
+/// Whether this program may bind a port by its number. Windows asks the
+/// person about one that does and that no rule is for, before they know what
+/// it is asking; nothing would arrive there anyway. It says nothing of a
+/// socket on a port the system picks, which dials out as well.
+pub fn may_listen() -> bool {
+    let Ok(system) = system() else { return true };
+    let program = std::env::current_exe().and_then(|exe| os::fs::canonical(&exe));
+    match (system.read(), program) {
+        (Ok(snapshot), Ok(program)) => lets_in(&snapshot, &program),
+        _ => true,
+    }
+}
+
 /// One change to the firewall.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Change {
@@ -713,6 +739,18 @@ mod tests {
             standing(&snapshot(&[ADDED, public]), amux()),
             Standing::Allowed
         );
+    }
+
+    #[test]
+    fn a_rule_for_one_kind_of_network_is_enough_to_listen() {
+        // What Allow in Windows' own question adds on a private network.
+        let allowed = DISMISSED[0].replace("Action=Block", "Action=Allow");
+        assert!(lets_in(&snapshot(&[&allowed]), amux()));
+        assert!(!lets_in(&snapshot(&[]), amux()));
+        assert!(!lets_in(&snapshot(&[&allowed, DISMISSED[0]]), amux()));
+        let mut off = snapshot(&[]);
+        off.on.private = false;
+        assert!(lets_in(&off, amux()));
     }
 
     #[test]

@@ -56,6 +56,12 @@ pub enum FeedAct {
         newest: bool,
         at: Option<Spot>,
     },
+    /// The list is somewhere else, though they did not move it: it went
+    /// where it was told to, or rows came.
+    Shows {
+        newest: bool,
+        at: Option<Spot>,
+    },
     /// Back to the newest row and following it.
     ToNewest,
     /// They came to the oldest row held.

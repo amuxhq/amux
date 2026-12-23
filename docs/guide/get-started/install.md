@@ -51,7 +51,9 @@ outright until it is signed.
 ### Let devices nearby reach a Windows PC
 
 Windows' firewall keeps your phone and your other computers on the same
-network from reaching amux until it has a rule for it. Add one once:
+network from reaching amux until it has a rule for it. Add one once: in the
+desktop app, press **Allow…** beside **Let nearby devices reach this PC**, as
+you connect your phone or in **Devices**. In a terminal:
 
 ```powershell
 amux setup firewall
@@ -60,8 +62,6 @@ amux setup firewall
 Windows asks for an administrator's approval, then the rule lasts across
 updates. Without it, your PC still reaches your other devices, because it
 dials them, but they can't dial it, and your phone doesn't find it nearby.
-If Windows asks whether to allow amux on networks when it first starts, you
-can allow it, or cancel and run `amux setup firewall` instead.
 [Troubleshooting](../use/troubleshooting.md#devices-nearby-cant-reach-a-windows-device)
 has more.
 

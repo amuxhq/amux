@@ -223,6 +223,7 @@ impl App for View {
             pages: &pages,
             opens: &self.outside.opens.borrow(),
             frozen: frozen.as_ref(),
+            nearby: self.outside.nearby(),
             shortcuts: self.shortcuts,
         };
         desk_ui::screen(&core.screen, self.which, &app)

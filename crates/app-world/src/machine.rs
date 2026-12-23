@@ -214,7 +214,9 @@ impl Machine {
     /// these folders under the person's home, as setup is told.
     pub fn has_chats_outside(&self, counted: &[(&str, u32)]) {
         let counted = counted.iter().map(|&(path, chats)| {
-            let folder = self.home().join(path).to_string_lossy().into_owned();
+            let mut folder = self.home();
+            folder.extend(path.split('/'));
+            let folder = folder.to_string_lossy().into_owned();
             wire::RecentChats { folder, chats }
         });
         let profile = node::ProfileId::from_slice(&self.profile()).expect("a profile's id");

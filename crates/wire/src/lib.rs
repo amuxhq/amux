@@ -798,6 +798,30 @@ pub fn agent_name_problem(name: &str) -> Option<AgentNameProblem> {
     None
 }
 
+/// The name a person means by what they typed: "My Sea" is my-sea. Letters of
+/// other alphabets are theirs to spell otherwise.
+pub fn agent_name(typed: &str) -> Result<String, AgentNameProblem> {
+    let typed = typed.trim();
+    if agent_name_problem(typed).is_none() {
+        return Ok(typed.to_owned());
+    }
+    let mut name = String::new();
+    for c in typed.chars().flat_map(char::to_lowercase) {
+        match c {
+            '\'' | '’' => {}
+            c if c.is_alphanumeric() => name.push(c),
+            _ if name.is_empty() || name.ends_with('-') => {}
+            _ => name.push('-'),
+        }
+    }
+    let name = name.trim_end_matches('-');
+    match agent_name_problem(name) {
+        Some(AgentNameProblem::Empty) if !typed.is_empty() => Err(AgentNameProblem::Characters),
+        Some(problem) => Err(problem),
+        None => Ok(name.to_owned()),
+    }
+}
+
 pub const DESCRIPTOR_SET: &[u8] = include_bytes!("generated/amux.v1.bin");
 
 #[cfg(test)]

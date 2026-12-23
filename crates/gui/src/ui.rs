@@ -14,14 +14,14 @@ use std::time::Duration;
 use crate::brush::Brush;
 use crate::color::Shade;
 use crate::el::{
-    Align, AnyFilling, AnyPart, Beside, Came, El, Filled, Floating, Id, Is, Item, Kind, Len, Node,
-    Offer, Opens, Stands, Words,
+    Align, AnyFilling, AnyPart, Beside, Came, El, Filled, Floating, Id, Is, Item, Kind, Len, Link,
+    Node, Offer, Opens, Stands, Words,
 };
 use crate::geom::{Point, Rect, Round, Size, point, rect, size};
 use crate::layout::{Laid, Shop};
 use crate::list::{BAR, Dragged, One, Rolled};
 use crate::paint::Frame;
-use crate::pick::{Picked, Pressed};
+use crate::pick::{Picked, Pressed, follow};
 use crate::sideways::Sideways;
 use crate::text::Paragraph;
 use crate::window::{
@@ -107,14 +107,17 @@ pub struct Ui<A> {
 
     pub(crate) pointer: Option<Point>,
     pub(crate) picked: Option<Picked>,
-    /// The link the main button went down on.
-    pressed: Option<Pressed>,
+    /// The link the main button went down on, and what it was then.
+    pressed: Option<(Pressed, Rc<Link<A>>)>,
     /// What the pointer is over, from the innermost out.
     pub(crate) over: Vec<Id>,
     /// The link it is over.
     over_link: Option<Id>,
     /// What the main button went down on.
     pub(crate) held: Option<Id>,
+    /// What that was as the button went down. Letting go does what the person
+    /// saw as they pressed, even where the screen has changed under them.
+    said: Option<Rc<Node<A>>>,
     /// What moved last over something with help, and since when it rests.
     resting: Option<(Id, Time)>,
     /// Its help, beside this place.
@@ -129,6 +132,8 @@ pub struct Ui<A> {
     returns: Vec<(Id, Option<Id>, bool)>,
     /// What files held over the window would come to.
     drops_on: Option<Id>,
+    /// What was last told of files held over it.
+    files_over: Option<Id>,
     /// What opened the menu that is open.
     opener: Option<Id>,
     modifiers: Modifiers,
@@ -243,6 +248,7 @@ impl<A: Clone + 'static> Ui<A> {
             over: Vec::new(),
             over_link: None,
             held: None,
+            said: None,
             resting: None,
             help: None,
             focus: None,
@@ -250,6 +256,7 @@ impl<A: Clone + 'static> Ui<A> {
             ringed: false,
             returns: Vec::new(),
             drops_on: None,
+            files_over: None,
             opener: None,
             modifiers: Modifiers::default(),
             menu_bar: (Rc::default(), Vec::new()),
@@ -949,9 +956,12 @@ impl<A: Clone + 'static> Ui<A> {
                 if press.button == Button::Main {
                     let over = self.over.clone();
                     let at = self.in_points(press.at);
-                    self.pressed = self.link_at(at).map(|(link, _)| link);
+                    let link = self.link_at(at).map(|(link, _)| link);
+                    self.pressed = link.and_then(|link| Some((link, self.link(link)?)));
                     let takes = over.iter().copied().find(|id| self.takes_presses(*id));
                     self.held = takes;
+                    let held = takes.and_then(|id| self.geometry.find(id));
+                    self.said = held.map(|place| place.node.clone());
                     // A button leaves the keyboard with the field it is
                     // pressed beside.
                     let focuses = takes.filter(|id| !self.is_control(*id) && self.takes_keys(*id));
@@ -986,18 +996,18 @@ impl<A: Clone + 'static> Ui<A> {
                     self.pick_done();
                     let at = self.in_points(press.at);
                     let on = self.link_at(at).map(|(link, _)| link);
-                    let link = self.pressed.take().filter(|link| on == Some(*link));
-                    if let Some(link) = link.filter(|_| self.picked_words().is_none()) {
-                        self.follow(link, &mut came);
+                    let link = self.pressed.take().filter(|(link, _)| on == Some(*link));
+                    if let Some((_, link)) = link.filter(|_| self.picked_words().is_none()) {
+                        follow(&link, &mut came);
                     }
                 }
                 if press.button == Button::Main
-                    && let Some(held) = self.held.take()
+                    && let (Some(held), Some(said)) = (self.held.take(), self.said.take())
                 {
                     self.tell(held, Input::Up(press), &mut came);
                     self.drag_list(held, self.in_points(press.at), Dragged::Up);
                     if self.over.contains(&held) {
-                        self.act(held, &mut came);
+                        self.act_as(&said, &mut came);
                     }
                 }
                 self.dirty = true;
@@ -1046,7 +1056,12 @@ impl<A: Clone + 'static> Ui<A> {
                 self.point();
                 self.drops_on = None;
                 self.dirty = true;
-                if let Some(slot) = self.slot_over() {
+                let over = self.slot_over();
+                let was = std::mem::replace(&mut self.files_over, over);
+                if let Some(was) = was.filter(|was| Some(*was) != over) {
+                    self.tell(was, Input::Files(FilesDrag::Left), &mut came);
+                }
+                if let Some(slot) = over {
                     if matches!(files, FilesDrag::Dropped { .. }) && self.takes_keys(slot) {
                         self.focus(Some(slot), false);
                     }
@@ -1098,7 +1113,10 @@ impl<A: Clone + 'static> Ui<A> {
                 let link = self.link_called(target);
                 match request.action {
                     accesskit::Action::Click => match link {
-                        Some(link) => self.follow(link, &mut came),
+                        Some(link) => {
+                            let link = self.link(link);
+                            link.iter().for_each(|link| follow(link, &mut came));
+                        }
                         None => self.act(target, &mut came),
                     },
                     accesskit::Action::Focus => {
@@ -1168,9 +1186,11 @@ impl<A: Clone + 'static> Ui<A> {
     /// One of the system's own commands for words.
     fn edit(&mut self, edit: Edit, came: &mut Came<A>) {
         match edit {
-            Edit::Copy if self.picked_words().is_some() => {
-                came.asks.extend(self.copy_picked());
-                return;
+            Edit::Copy => {
+                if let Some(copy) = self.copy_picked() {
+                    came.asks.push(copy);
+                    return;
+                }
             }
             Edit::SelectAll if self.picked.is_some() => {
                 self.pick_all();
@@ -1232,13 +1252,21 @@ impl<A: Clone + 'static> Ui<A> {
 
     /// What pressing this does.
     fn act(&mut self, id: Id, came: &mut Came<A>) {
+        let node = self.geometry.find(id).map(|place| place.node.clone());
+        if let Some(node) = node {
+            self.act_as(&node, came);
+        }
+    }
+
+    /// What pressing an element did as it was described here.
+    fn act_as(&mut self, node: &Node<A>, came: &mut Came<A>) {
         let geometry = self.geometry.clone();
-        let Some(place) = geometry.find(id) else {
+        let Some(place) = geometry.find(node.id) else {
             return;
         };
-        self.hold_still(id);
-        self.opener = Some(id);
-        let says = &place.node.says;
+        self.hold_still(node.id);
+        self.opener = Some(node.id);
+        let says = &node.says;
         if let Some(action) = says.press.as_ref().and_then(Offer::ready) {
             came.actions.push(action.clone());
         } else if !says.menu.is_empty() {
@@ -1976,7 +2004,7 @@ impl<A> Geometry<A> {
     }
 
     /// A place and all it is in, from the innermost out.
-    fn within(&self, at: usize) -> impl Iterator<Item = usize> {
+    pub(crate) fn within(&self, at: usize) -> impl Iterator<Item = usize> {
         std::iter::successors(Some(at), |&at| self.places[at].parent)
     }
 

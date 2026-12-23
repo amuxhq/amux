@@ -362,3 +362,32 @@ fn a_drag_held_past_the_edge_scrolls_on_and_takes_the_words_that_come() {
     hands.turns.frame(now + Duration::from_secs(1));
     assert_eq!(hands.place("line 2").y, at);
 }
+
+#[test]
+fn a_selection_in_words_that_are_rewritten_keeps_to_whole_letters() {
+    fn view(made: &Made) -> El<Do> {
+        let said = made.more.last().map_or("one two", |said| said);
+        column([say(said).id("said")]).selects()
+    }
+    let hands = shown(view);
+    let at = hands.start("one two");
+    hands.press(at, Button::Main, 1, false);
+    let to = at + point(25.0, 0.0);
+    hands.turns.input(Input::Moved(to), Time::ZERO);
+    hands.lift(to);
+    let copied = hands.copies();
+    assert!((2..6).contains(&copied.len()), "{copied:?}");
+    for said in [
+        "\u{1F600}\u{1F600}\u{1F600}",
+        "a\u{1F600}\u{1F600}",
+        "ab\u{1F600}\u{1F600}",
+    ] {
+        let step = move |made: &mut Made| {
+            made.more.push(said.to_owned());
+            Vec::new()
+        };
+        hands.turns.raise(step, Time::ZERO);
+        hands.turns.frame(Time::ZERO);
+        assert!(said.starts_with(&hands.copies()));
+    }
+}

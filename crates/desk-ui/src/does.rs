@@ -5,10 +5,10 @@
 
 use app_core::composer::ComposerAct;
 use app_core::kit::ChatId;
+use app_core::message::MessageAct;
 use app_core::new_agent::NewAgentAct;
 use app_core::settings::SettingsAct;
 use app_core::setup::SetupAct;
-use app_core::message::MessageAct;
 use app_core::{Act, ByteKey};
 use app_desk::DeskIntent;
 use gui::window::Clip;

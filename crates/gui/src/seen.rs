@@ -77,7 +77,8 @@ impl<A: Clone + 'static> Ui<A> {
         if let Some(link) = self.link_named(name) {
             return Ok(link);
         }
-        let controls = geometry.places.iter().filter(|it| it.node.is_control());
+        let controls = geometry.live_places();
+        let controls = controls.filter(|it| it.node.is_control());
         let controls: Vec<_> = controls.collect();
         let same = |place: &&&Place<A>| place.node.name() == name;
         let starts = |place: &&&Place<A>| place.node.name().starts_with(name);
@@ -156,7 +157,7 @@ impl<A: Clone + 'static> Ui<A> {
         let geometry = self.level(std::time::Duration::ZERO);
         let mut doubts = Vec::new();
         let mut ids: HashMap<Id, &Place<A>> = HashMap::new();
-        for place in &geometry.places {
+        for place in geometry.live_places() {
             let node = &place.node;
             let from = node.says.from;
             if let Some(other) = ids.insert(node.id, place) {

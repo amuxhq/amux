@@ -10,6 +10,9 @@
 
 mod access;
 pub mod brush;
+pub mod code;
+#[cfg(test)]
+mod code_tests;
 pub mod color;
 pub mod cpu;
 pub mod edit;

@@ -115,6 +115,9 @@ pub const BUTTON: f32 = 28.0;
 pub const READING_WIDTH: f32 = 736.0;
 pub const GUTTER: f32 = 32.0;
 
+/// Over the window behind a sheet.
+pub const DIM: Shade = Shade::hex(0x000000, 0x000000).alpha(51, 115);
+
 /// Under a card that lies on the page. In dark there is nothing to cast on.
 pub const LYING: Shadow = Shadow {
     color: Shade::hex(0x000000, 0x000000).alpha(15, 0),
@@ -132,6 +135,7 @@ pub fn theme<A>() -> Theme<A> {
     Theme {
         ground: FRAME,
         ring: ACCENT,
+        dim: DIM,
         scroll_bar: INK.alpha(64, 72),
         wash: ACCENT.alpha(64, 96),
         idle_wash: INK.alpha(28, 40),

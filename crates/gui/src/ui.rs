@@ -14,8 +14,8 @@ use std::time::Duration;
 use crate::brush::Brush;
 use crate::color::Shade;
 use crate::el::{
-    Align, AnyFilling, AnyPart, Beside, Came, El, Filled, Id, Is, Item, Kind, Len, Node, Offer,
-    Stands, Words,
+    Align, AnyFilling, AnyPart, Beside, Came, El, Filled, Floating, Id, Is, Item, Kind, Len, Node,
+    Offer, Opens, Stands, Words,
 };
 use crate::geom::{Point, Rect, Round, Size, point, rect, size};
 use crate::layout::{Laid, Shop};
@@ -24,7 +24,7 @@ use crate::pick::{Picked, Pressed};
 use crate::text::Paragraph;
 use crate::window::{
     Around, Ask, Button, Cursor, Edit, FieldNow, FilesDrag, Input, Key, KeyPress, Keyboard,
-    MenuItem, Modifiers, ScrollBars, Time, Under,
+    MenuItem, Modifiers, ScrollBars, Shortcut, Time, Under,
 };
 
 /// How a control the toolkit draws by itself looks.
@@ -36,6 +36,8 @@ pub struct Theme<A> {
     /// Behind selected words, and the same in a window that is not in front.
     pub wash: Shade,
     pub idle_wash: Shade,
+    /// Over the window behind what stands in the middle of it.
+    pub dim: Shade,
     pub help: fn(&str) -> El<A>,
 }
 
@@ -53,6 +55,21 @@ const BAR: f32 = 12.0;
 /// this.
 pub struct Geometry<A> {
     pub(crate) places: Vec<Place<A>>,
+    by_id: HashMap<Id, usize>,
+    /// What is open over the screen, from the lowest up. Its places come
+    /// after all of what is below it.
+    layers: Vec<Layer<A>>,
+    /// Which of the places can be pressed, tabbed to and read out: those of
+    /// the topmost layer, without what is on its way out.
+    live: Vec<bool>,
+}
+
+struct Layer<A> {
+    /// Its first place.
+    from: usize,
+    dismissed: A,
+    /// The window is dimmed behind it.
+    dims: bool,
 }
 
 pub(crate) struct Place<A> {
@@ -83,6 +100,9 @@ pub struct Ui<A> {
     slots: HashMap<Id, (Filled<A>, Rc<dyn Any>)>,
     pub(crate) scrolls: HashMap<Id, f32>,
     motions: HashMap<(Id, usize), Motion>,
+    /// Heights that ease and are as large as what is in them, each with the
+    /// width it had.
+    fits: HashMap<Id, (f32, Motion)>,
 
     pub(crate) pointer: Option<Point>,
     pub(crate) picked: Option<Picked>,
@@ -99,8 +119,15 @@ pub struct Ui<A> {
     /// Its help, beside this place.
     help: Option<(Id, Rect, Rc<Node<A>>)>,
     focus: Option<Id>,
+    /// The highest number something took the keyboard by.
+    asked: u64,
     /// The focus came by Tab, and is shown.
     ringed: bool,
+    /// The layers that are open, each with what had the keyboard before and
+    /// whether that was shown.
+    returns: Vec<(Id, Option<Id>, bool)>,
+    /// What files held over the window would come to.
+    drops_on: Option<Id>,
     modifiers: Modifiers,
     /// What the items of the menus are, by their number.
     menu_bar: (Rc<Vec<MenuItem>>, Vec<Item<A>>),
@@ -129,6 +156,25 @@ struct Motion {
 }
 
 impl Motion {
+    fn still(at: f32, now: Time) -> Self {
+        Self {
+            from: at,
+            to: at,
+            since: now,
+            over: Time::ZERO,
+        }
+    }
+
+    /// On from where it is now to somewhere else.
+    fn turned(&self, to: f32, now: Time, over: Time) -> Self {
+        Self {
+            from: self.at(now),
+            to,
+            since: now,
+            over,
+        }
+    }
+
     fn at(&self, now: Time) -> f32 {
         if now >= self.ends() {
             return self.to;
@@ -173,7 +219,7 @@ impl<A: Clone + 'static> Ui<A> {
             },
             now: Time::ZERO,
             root: None,
-            geometry: Rc::new(Geometry { places: Vec::new() }),
+            geometry: Rc::new(Geometry::new(Vec::new(), Vec::new())),
             stale: true,
             frame: Rc::default(),
             dirty: true,
@@ -182,6 +228,7 @@ impl<A: Clone + 'static> Ui<A> {
             slots: HashMap::new(),
             scrolls: HashMap::new(),
             motions: HashMap::new(),
+            fits: HashMap::new(),
             pointer: None,
             picked: None,
             pressed: None,
@@ -191,7 +238,10 @@ impl<A: Clone + 'static> Ui<A> {
             resting: None,
             help: None,
             focus: None,
+            asked: 0,
             ringed: false,
+            returns: Vec::new(),
+            drops_on: None,
             modifiers: Modifiers::default(),
             menu_bar: (Rc::default(), Vec::new()),
             opened: Vec::new(),
@@ -265,12 +315,43 @@ impl<A: Clone + 'static> Ui<A> {
             Kind::Scroll(what) => (Is::Scroll, vec![*what]),
             Kind::Slot(filling, kids) => (Is::Slot(self.slot(&*filling, id)), kids),
         };
+        if cfg!(debug_assertions) {
+            let keyed = kids.iter().filter_map(|kid| Some((kid.key?, kid)));
+            let mut seen = HashMap::new();
+            for (key, kid) in keyed {
+                if let Some(other) = seen.insert(key, kid.says.from) {
+                    let from = kid.says.from;
+                    panic!(
+                        "two siblings have one key, and would share what is kept: {other} and {from}"
+                    );
+                }
+            }
+        }
         let kids = kids.into_iter().enumerate();
         let kids = kids.filter_map(|(at, kid)| self.resolve(kid, id, at));
-        let kids = kids.collect();
+        let mut kids = kids.collect();
         let float = float.and_then(|float| {
-            let (beside, what) = *float;
-            Some((beside, self.resolve_as(what, id.within("float"))?))
+            let what = self.resolve_as(float.what, id.within("float"))?;
+            Some(Floating {
+                stands: float.stands,
+                dismissed: float.dismissed,
+                what,
+            })
+        });
+        let was = self.geometry.clone();
+        let was = was.find(id).map(|place| &place.node);
+        if let Is::Row | Is::Column | Is::Layers = is
+            && let Some(was) = was
+        {
+            keep_leaving(&was.kids, &mut kids);
+        }
+        let float = float.or_else(|| {
+            let was = was?.float.as_ref()?;
+            leaves(&was.what).then(|| Floating {
+                stands: was.stands,
+                dismissed: was.dismissed.clone(),
+                what: was.what.clone(),
+            })
         });
         let node = Node {
             id,
@@ -280,6 +361,7 @@ impl<A: Clone + 'static> Ui<A> {
             says,
             float,
             eased: Default::default(),
+            leaving: Default::default(),
             laid: Laid::default(),
         };
         Some(Rc::new(node))
@@ -289,6 +371,10 @@ impl<A: Clone + 'static> Ui<A> {
         if let Some(kept) = self.parts.get(&id)
             && part.is(&*kept.value)
         {
+            // It may have been on its way out.
+            if let Some(node) = &kept.node {
+                node.leaving.set(false);
+            }
             return kept.node.clone();
         }
         self.ran += 1;
@@ -356,10 +442,46 @@ impl<A: Clone + 'static> Ui<A> {
             return self.geometry.clone();
         }
         self.stale = false;
+        let mut geometry = self.place_all();
+        if self.fit(&geometry) {
+            geometry = self.place_all();
+        }
+        let was = std::mem::replace(&mut self.geometry, Rc::new(geometry));
+        self.refocus(&was);
+        self.let_go();
+        self.settle();
+        self.point();
+        self.pick_on();
+        self.geometry.clone()
+    }
+
+    fn place_all(&mut self) -> Geometry<A> {
         let mut places = Vec::new();
+        let mut layers = Vec::new();
         let window = Rect::of(Point::default(), self.points());
         if let Some(root) = self.root.clone() {
             self.walk(&root, window, window.into(), None, &mut places);
+        }
+        // What is open over the screen, over all of that, and what is open
+        // over it over it in turn.
+        let mut at = 0;
+        while at < places.len() {
+            let node = places[at].node.clone();
+            if let Some(float) = &node.float
+                && let Some(dismissed) = &float.dismissed
+                && !float.what.is_gone()
+                && !leaving_within(&places, at)
+            {
+                let from = places.len();
+                layers.push(Layer {
+                    from,
+                    dismissed: dismissed.clone(),
+                    dims: float.stands == Opens::Middle,
+                });
+                let by = places[at].at;
+                self.float(&float.what, float.stands, by, None, &mut places);
+            }
+            at += 1;
         }
         if let Some((id, by, help)) = self.help.clone() {
             let beside = Beside {
@@ -367,16 +489,42 @@ impl<A: Clone + 'static> Ui<A> {
                 align: Align::Middle,
             };
             let found = places.iter().position(|place| place.node.id == id);
-            if let Some(anchor) = found {
-                self.float(&help, beside, by, anchor, &mut places);
+            if found.is_some() {
+                self.float(&help, Opens::Beside(beside), by, found, &mut places);
             }
         }
-        self.geometry = Rc::new(Geometry { places });
-        self.let_go();
-        self.settle();
-        self.point();
-        self.pick_on();
-        self.geometry.clone()
+        Geometry::new(places, layers)
+    }
+
+    /// Starts the heights that follow what is in them on their way to where
+    /// that now is. Says whether any stands elsewhere than it was laid out.
+    fn fit(&mut self, geometry: &Geometry<A>) -> bool {
+        let mut moved = false;
+        for place in &geometry.places {
+            let (node, width) = (&place.node, place.at.width);
+            let Some(over) = node.style.eases.filter(|_| node.style.height == Len::Fit) else {
+                continue;
+            };
+            let to = node.fitted(&mut self.shop, width);
+            let kept = self.fits.get(&node.id).copied();
+            let motion = match kept {
+                Some((_, motion)) if motion.to == to => motion,
+                Some((was, motion)) if was == width && !self.around.reduced_motion => {
+                    motion.turned(to, self.now, over)
+                }
+                _ => Motion::still(to, self.now),
+            };
+            self.fits.insert(node.id, (width, motion));
+            let at = (self.now < motion.ends()).then(|| motion.at(self.now));
+            let mut eased = node.eased.get();
+            moved |= eased[1] != at;
+            eased[1] = at;
+            node.eased.set(eased);
+        }
+        if moved {
+            self.shop.round += 1;
+        }
+        moved
     }
 
     /// Tells what is kept where it is now, and what time it is.
@@ -403,6 +551,52 @@ impl<A: Clone + 'static> Ui<A> {
             self.dirty |= kept.borrow_mut().settle(&mut self.shop, at, &stands);
         }
         self.laid_for = self.field_now();
+    }
+
+    /// Whose the keyboard is on another screen than it was given on.
+    fn refocus(&mut self, was: &Geometry<A>) {
+        let geometry = self.geometry.clone();
+        let layers = geometry.layers.iter().map(|layer| layer.from);
+        let layers = layers.filter(|&from| !geometry.places[from].node.leaving.get());
+        let layers: Vec<Id> = layers.map(|from| geometry.places[from].node.id).collect();
+        // Closed: whoever had the keyboard has it back.
+        while let Some((_, focus, ringed)) =
+            self.returns.pop_if(|(layer, ..)| !layers.contains(layer))
+        {
+            self.focus(focus, ringed);
+        }
+        for layer in layers {
+            if self.returns.iter().any(|(open, ..)| *open == layer) {
+                continue;
+            }
+            self.returns.push((layer, self.focus, self.ringed));
+            let field = geometry.live_places().find(|place| match &place.node.is {
+                Is::Slot(kept) => kept.borrow().typing().is_some(),
+                _ => false,
+            });
+            let stop = geometry.stops().first().copied().filter(|_| self.ringed);
+            self.focus(field.map(|place| place.node.id).or(stop), self.ringed);
+        }
+        let asks = geometry.live_places().filter_map(|place| {
+            let asked = place.node.says.takes_keys?;
+            Some((asked, place.node.id))
+        });
+        if let Some((asked, id)) = asks
+            .max_by_key(|(asked, _)| *asked)
+            .filter(|(asked, _)| *asked > self.asked)
+        {
+            self.asked = asked;
+            self.focus(Some(id), false);
+        }
+        let Some(focus) = self.focus.filter(|id| !geometry.is_live(*id)) else {
+            return;
+        };
+        // Somebody going about by Tab goes on from where they were. Anybody
+        // else would find Return pressing what they never went to.
+        let at = was.stops().iter().position(|id| *id == focus);
+        let stops = geometry.stops();
+        let next = at.and_then(|at| stops.get(at).or(stops.last()));
+        self.focus(next.copied().filter(|_| self.ringed), self.ringed);
     }
 
     fn field_now(&self) -> (u64, u64) {
@@ -490,28 +684,47 @@ impl<A: Clone + 'static> Ui<A> {
             *gone = gone.clamp(0.0, most);
             from.y -= *gone;
         }
-        for (kid, place) in node.kids.iter().zip(kids.iter()) {
+        for (which, (kid, place)) in node.kids.iter().zip(kids.iter()).enumerate() {
+            if kid.is_gone() {
+                continue;
+            }
+            let clip = match kid.here() < 1.0 {
+                true => clip.both(node.shows(which, *place).moved(from).into()),
+                false => clip,
+            };
             self.walk(kid, place.moved(from), clip, Some(me), places);
         }
-        if let Some((beside, what)) = &node.float {
-            self.float(what, *beside, at, me, places);
+        if let Some(float) = node.float.as_ref().filter(|it| it.dismissed.is_none())
+            && !float.what.is_gone()
+        {
+            self.float(&float.what, float.stands, at, Some(me), places);
         }
     }
 
-    /// Puts something beside a place, over everything before it, within the
-    /// window.
+    /// Puts something beside a place, or in the middle of the window, over
+    /// everything before it and within the window.
     fn float(
         &mut self,
         what: &Rc<Node<A>>,
-        beside: Beside,
+        stands: Opens,
         by: Rect,
-        anchor: usize,
+        within: Option<usize>,
         places: &mut Vec<Place<A>>,
     ) {
         const APART: f32 = 6.0;
         let window = Rect::of(Point::default(), self.points());
         let width = what.widths(&mut self.shop).1.min(window.width);
-        let height = what.height(&mut self.shop, width);
+        let height = what.height(&mut self.shop, width).min(window.height);
+        let Opens::Beside(beside) = stands else {
+            let at = rect(
+                (window.width - width) / 2.0,
+                (window.height - height) / 2.0,
+                width,
+                height,
+            );
+            self.walk(what, at, window.into(), within, places);
+            return;
+        };
         let x = match beside.align {
             Align::Start | Align::Stretch => by.x,
             Align::Middle => by.centre().x - width / 2.0,
@@ -524,11 +737,13 @@ impl<A: Clone + 'static> Ui<A> {
         };
         let at = rect(
             x.min(window.right() - width).max(0.0),
-            if below { under } else { over },
+            if below { under } else { over }
+                .min(window.bottom() - height)
+                .max(0.0),
             width,
             height,
         );
-        self.walk(what, at, window.into(), Some(anchor), places);
+        self.walk(what, at, window.into(), within, places);
     }
 
     /// Lets go of what was kept for things no longer on screen.
@@ -543,7 +758,7 @@ impl<A: Clone + 'static> Ui<A> {
         self.slots.retain(|id, _| here.contains(id));
         self.scrolls.retain(|id, _| here.contains(id));
         self.motions.retain(|(id, _), _| here.contains(id));
-        self.focus = self.focus.filter(|id| here.contains(id));
+        self.fits.retain(|id, _| here.contains(id));
         self.held = self.held.filter(|id| here.contains(id));
         let ends = self.picked_ends();
         if ends.is_some_and(|ends| ends.iter().any(|end| !here.contains(end))) {
@@ -564,7 +779,7 @@ impl<A: Clone + 'static> Ui<A> {
             return;
         };
         let mut moved = [false; 2];
-        self.ease_in(&root, &mut moved);
+        self.ease_in(&root, None, &mut moved);
         if moved[0] {
             self.shop.round += 1;
             self.stale = true;
@@ -572,50 +787,62 @@ impl<A: Clone + 'static> Ui<A> {
         self.dirty |= moved[0] || moved[1];
     }
 
-    fn ease_in(&mut self, node: &Rc<Node<A>>, moved: &mut [bool; 2]) {
-        if let Some(over) = node.style.eases {
+    fn ease_in(&mut self, node: &Rc<Node<A>>, within: Option<Id>, moved: &mut [bool; 2]) {
+        let (eases, comes) = (node.style.eases, node.style.comes);
+        if eases.is_some() || comes.is_some() {
             let exact = |len| match len {
                 Len::Exactly(length) => Some(length),
                 Len::Fit | Len::Grow => None,
             };
+            let leaving = node.leaving.get();
+            let here = if leaving { 0.0 } else { 1.0 };
+            // It comes to a screen that is already there; what comes with
+            // all that is around it is there at once.
+            let arrives = || leaving || within.is_some_and(|id| self.geometry.find(id).is_some());
+            let first = if comes.is_some() && arrives() {
+                0.0
+            } else {
+                1.0
+            };
+            let whole = |over: Option<Time>, to: Option<f32>| Some((over?, to?, to?));
             let to = [
-                exact(node.style.width),
-                exact(node.style.height),
-                Some(node.style.fade),
+                whole(eases, exact(node.style.width)),
+                whole(eases, exact(node.style.height)),
+                whole(eases, Some(node.style.fade)),
+                comes.map(|over| (over, here, first)),
             ];
-            let mut eased = [None; 3];
+            let mut eased = [None; 4];
             for (which, to) in to.into_iter().enumerate() {
-                let Some(to) = to else { continue };
+                let Some((over, to, first)) = to else {
+                    continue;
+                };
+                let over = match self.around.reduced_motion {
+                    true => Time::ZERO,
+                    false => over,
+                };
                 let key = (node.id, which);
                 let kept = self.motions.get(&key).copied();
-                let motion = match kept {
-                    // At once where it was not on screen before.
-                    None => Motion {
-                        from: to,
-                        to,
-                        since: self.now,
-                        over: Time::ZERO,
-                    },
-                    Some(kept) if kept.to == to => kept,
-                    Some(kept) => Motion {
-                        from: kept.at(self.now),
-                        to,
-                        since: self.now,
-                        over: match self.around.reduced_motion {
-                            true => Time::ZERO,
-                            false => over,
-                        },
-                    },
+                let kept = kept.unwrap_or(Motion::still(first, self.now));
+                let motion = match kept.to == to {
+                    true => kept,
+                    false => kept.turned(to, self.now, over),
                 };
                 self.motions.insert(key, motion);
                 eased[which] = Some(motion.at(self.now));
             }
+            if eased[1].is_none()
+                && let Some((_, motion)) = self.fits.get(&node.id)
+                && self.now < motion.ends()
+            {
+                eased[1] = Some(motion.at(self.now));
+            }
             let was = node.eased.replace(eased);
-            moved[0] |= was[..2] != eased[..2];
+            moved[0] |= (was[0], was[1], was[3]) != (eased[0], eased[1], eased[3]);
             moved[1] |= was[2] != eased[2];
         }
-        for kid in node.kids.iter().chain(node.float.iter().map(|(_, it)| it)) {
-            self.ease_in(kid, moved);
+        let float = node.float.iter().map(|it| &it.what);
+        for kid in node.kids.iter().chain(float) {
+            self.ease_in(kid, Some(node.id), moved);
         }
     }
 
@@ -642,6 +869,13 @@ impl<A: Clone + 'static> Ui<A> {
                 self.point();
                 self.rested();
                 self.finish_composing();
+                // Beside what is open over the screen.
+                if let Some(layer) = self.geometry.top()
+                    && self.over.is_empty()
+                {
+                    came.actions.push(layer.dismissed.clone());
+                    return came;
+                }
                 if press.button == Button::Second {
                     self.second(&press, &mut came);
                 }
@@ -706,7 +940,7 @@ impl<A: Clone + 'static> Ui<A> {
                         continue;
                     };
                     match &place.node.is {
-                        Is::Slot(kept) if kept.borrow().takes_scroll() => {
+                        Is::Slot(kept) if kept.borrow().takes_scroll(scroll.by) => {
                             self.tell(id, Input::Scroll(scroll), &mut came);
                             break;
                         }
@@ -735,11 +969,24 @@ impl<A: Clone + 'static> Ui<A> {
                     FilesDrag::Left => self.pointer = None,
                 }
                 self.point();
+                self.drops_on = None;
+                self.dirty = true;
                 if let Some(slot) = self.slot_over() {
                     if matches!(files, FilesDrag::Dropped { .. }) && self.takes_keys(slot) {
                         self.focus(Some(slot), false);
                     }
                     self.tell(slot, Input::Files(files), &mut came);
+                } else {
+                    let geometry = self.geometry.clone();
+                    let mut over = self.over.iter().filter_map(|id| geometry.find(*id));
+                    let on = over.find_map(|it| Some((it.node.id, it.node.says.drops.as_ref()?)));
+                    match (files, on) {
+                        (FilesDrag::Over(_), Some((on, _))) => self.drops_on = Some(on),
+                        (FilesDrag::Dropped { files, .. }, Some((_, does))) => {
+                            came.actions.push(does(files));
+                        }
+                        _ => {}
+                    }
                 }
             }
             Input::Pasted(clip) => {
@@ -893,13 +1140,7 @@ impl<A: Clone + 'static> Ui<A> {
     }
 
     fn takes_keys(&self, id: Id) -> bool {
-        self.geometry
-            .find(id)
-            .is_some_and(|place| match &place.node.is {
-                Is::Slot(kept) => kept.borrow().takes_keys(),
-                Is::Page(_) => true,
-                _ => place.node.is_ready(),
-            })
+        self.geometry.find(id).is_some_and(Place::takes_keys)
     }
 
     /// What pressing this does.
@@ -968,14 +1209,30 @@ impl<A: Clone + 'static> Ui<A> {
         }
         let held = press.modifiers;
         let plain = !(held.control || held.alt || held.command);
-        match press.key {
-            Key::Tab if plain => self.tab(held.shift),
-            Key::Enter | Key::Space if plain && !press.repeat => {
-                if let Some(focus) = self.focus {
-                    self.act(focus, came);
-                }
-            }
-            _ => {}
+        if press.key == Key::Tab && plain {
+            self.tab(held.shift);
+            return;
+        }
+        if press.repeat {
+            return;
+        }
+        if let (Key::Enter | Key::Space, true, Some(focus)) = (press.key, plain, self.focus)
+            && self.is_control(focus)
+        {
+            self.act(focus, came);
+            return;
+        }
+        let keys = Shortcut {
+            key: press.key,
+            modifiers: held,
+        };
+        let mut pressed = geometry.live_places().filter(|it| it.node.is_ready());
+        if let Some(place) = pressed.find(|it| it.node.says.key == Some(keys)) {
+            self.act(place.node.id, came);
+        } else if keys == Key::Escape.into()
+            && let Some(layer) = geometry.top()
+        {
+            came.actions.push(layer.dismissed.clone());
         }
     }
 
@@ -1024,11 +1281,7 @@ impl<A: Clone + 'static> Ui<A> {
     /// before.
     fn tab(&mut self, back: bool) {
         let geometry = self.geometry.clone();
-        let stops: Vec<Id> = (0..geometry.places.len())
-            .filter(|&at| !geometry.places[at].clip.rect.is_empty())
-            .map(|at| geometry.places[at].node.id)
-            .filter(|id| self.takes_keys(*id))
-            .collect();
+        let stops = geometry.stops();
         let at = stops.iter().position(|id| Some(*id) == self.focus);
         let next = match (at, back) {
             _ if stops.is_empty() => None,
@@ -1042,11 +1295,6 @@ impl<A: Clone + 'static> Ui<A> {
             self.reveal(focus);
         }
         self.dirty = true;
-    }
-
-    /// Gives something the keyboard, as an app asks once it is on screen.
-    pub fn give_keys(&mut self, id: Id) {
-        self.focus(Some(id), false);
     }
 
     /// Scrolls what an element is in until all of it shows.
@@ -1190,7 +1438,9 @@ impl<A: Clone + 'static> Ui<A> {
 
     /// Something is on its way to a new place or size.
     pub fn moving(&self) -> bool {
-        self.motions.values().any(|it| self.now < it.ends())
+        let fits = self.fits.values().map(|(_, motion)| motion);
+        let mut all = self.motions.values().chain(fits);
+        all.any(|it| self.now < it.ends())
     }
 
     /// When the screen will next look another way by itself.
@@ -1247,8 +1497,13 @@ impl<A: Clone + 'static> Ui<A> {
         } = self.around;
         let whole = rect(0.0, 0.0, width as f32, height as f32);
         let mut brush = Brush::new(scale, dark, whole.into());
-        // For each place: how faded it is, and the control it belongs to.
-        let mut lives: Vec<(f32, Option<usize>)> = Vec::with_capacity(geometry.places.len());
+        // For each place: how faded it is, and the control and the hover
+        // group it belongs to.
+        let mut lives: Vec<(f32, Option<usize>, Option<usize>)> =
+            Vec::with_capacity(geometry.places.len());
+        let ringed = self.focus.filter(|_| self.ringed);
+        let ringed = ringed.and_then(|id| geometry.by_id.get(&id));
+        let ringed: Vec<usize> = ringed.map_or(Vec::new(), |&at| geometry.within(at).collect());
         // The borders of what clips, drawn once everything in it is: it
         // reaches to the very edge.
         let mut borders: Vec<(usize, Round, f32)> = Vec::new();
@@ -1271,16 +1526,32 @@ impl<A: Clone + 'static> Ui<A> {
             }
             let node = &place.node;
             let style = &node.style;
-            let (fade, control) = place.parent.map_or((1.0, None), |at| lives[at]);
+            let (fade, control, group) = place.parent.map_or((1.0, None, None), |at| lives[at]);
             let control = if node.is_control() { Some(me) } else { control };
-            let lit = control.is_some_and(|at| {
-                let id = geometry.places[at].node.id;
-                self.over.contains(&id) || (self.ringed && self.focus == Some(id))
-            });
-            let fade =
-                fade * node.eased.get()[2].unwrap_or(style.fade) * self.breath(style.breathes);
-            let fade = if style.on_hover && !lit { 0.0 } else { fade };
-            lives.push((fade, control));
+            let group = if style.hover_group { Some(me) } else { group };
+            let lit = |at: Option<usize>| {
+                at.is_some_and(|at| {
+                    self.over.contains(&geometry.places[at].node.id) || ringed.contains(&at)
+                })
+            };
+            debug_assert!(
+                group.is_some() || !style.on_hover,
+                "nothing around it is a hover group, so it never shows: {}",
+                node.says.from
+            );
+            let fade = fade
+                * node.eased.get()[2].unwrap_or(style.fade)
+                * node.here()
+                * self.breath(style.breathes);
+            let hidden = (style.on_hover && !lit(group))
+                || (style.on_drag && !self.would_drop_on(geometry, me));
+            let fade = if hidden { 0.0 } else { fade };
+            lives.push((fade, control, group));
+            if geometry.layers.iter().any(|it| it.from == me && it.dims) {
+                (brush.clip, brush.fade) = (whole.into(), fade);
+                let window = Rect::of(Point::default(), size(width as f32, height as f32));
+                brush.fill(window * (1.0 / scale), [0.0; 4], self.theme.dim);
+            }
             let clip = brush.box_at(place.clip.rect, place.clip.radii);
             let reach = style.shadow.map_or(0.0, |it| 3.0 * it.soft + it.down.abs());
             if fade <= 0.0 || place.at.inset(-reach).both(place.clip.rect).is_empty() {
@@ -1305,12 +1576,17 @@ impl<A: Clone + 'static> Ui<A> {
             if style.clips && style.border.is_some() {
                 borders.push((me, clip, fade));
             }
-            let ink = style.hover_ink.filter(|_| lit);
+            let ink = style.hover_ink.filter(|_| lit(control));
             if let Some(picked) = picked.filter(|words| !words.is_empty()) {
                 let boxes = place.washes(&mut self.shop.fonts, picked);
-                boxes
-                    .into_iter()
-                    .for_each(|it| brush.fill(it, [0.0; 4], wash));
+                for it in boxes {
+                    let it = if self.is_slot(node.id) {
+                        it.both(place.at)
+                    } else {
+                        it
+                    };
+                    brush.fill(it, [0.0; 4], wash);
+                }
             }
             match &node.is {
                 Is::Words(said) => {
@@ -1377,6 +1653,14 @@ impl<A: Clone + 'static> Ui<A> {
         }
     }
 
+    /// Files held over the window would come to the nearest thing around this
+    /// that takes them.
+    fn would_drop_on(&self, geometry: &Geometry<A>, at: usize) -> bool {
+        let mut around = geometry.within(at).map(|at| &geometry.places[at].node);
+        let takes = around.find(|node| node.says.drops.is_some());
+        takes.is_some_and(|node| Some(node.id) == self.drops_on)
+    }
+
     fn breath(&self, over: Option<Time>) -> f32 {
         const LEAST: f32 = 0.35;
         let Some(over) = over.filter(|_| !self.around.reduced_motion) else {
@@ -1394,6 +1678,37 @@ impl<A: Clone + 'static> Ui<A> {
     pub(crate) fn focused(&self) -> Option<Id> {
         self.focus
     }
+}
+
+/// It is still to be shown for a while when it is not described any more.
+fn leaves<A>(node: &Node<A>) -> bool {
+    let stays = node.style.comes.is_some() && !node.is_gone();
+    if stays {
+        node.leaving.set(true);
+    }
+    stays
+}
+
+/// Puts those of the kids there were that are on their way out where they
+/// stood among those there are.
+fn keep_leaving<A>(were: &[Rc<Node<A>>], kids: &mut Vec<Rc<Node<A>>>) {
+    let mut after = 0;
+    for was in were {
+        match kids.iter().position(|kid| kid.id == was.id) {
+            Some(at) => after = at + 1,
+            None if leaves(was) => {
+                kids.insert(after, was.clone());
+                after += 1;
+            }
+            None => {}
+        }
+    }
+}
+
+/// A place or something it is in is on its way out.
+fn leaving_within<A>(places: &[Place<A>], at: usize) -> bool {
+    let mut around = std::iter::successors(Some(at), |&at| places[at].parent);
+    around.any(|at| places[at].node.leaving.get())
 }
 
 /// A menu as the window is told of it, and what each of its numbers does.
@@ -1451,9 +1766,73 @@ fn numbered<A: Clone>(items: &[Item<A>], from: u32, does: &mut Vec<Does<A>>) -> 
     items.collect()
 }
 
+impl<A> Place<A> {
+    fn takes_keys(&self) -> bool {
+        match &self.node.is {
+            Is::Slot(kept) => kept.borrow().takes_keys(),
+            Is::Page(_) => true,
+            _ => self.node.is_ready(),
+        }
+    }
+}
+
 impl<A> Geometry<A> {
+    fn new(places: Vec<Place<A>>, layers: Vec<Layer<A>>) -> Self {
+        let open = layers.iter().rev();
+        let mut open = open.filter(|layer| !places[layer.from].node.leaving.get());
+        let from = open.next().map_or(0, |layer| layer.from);
+        let mut live: Vec<bool> = Vec::with_capacity(places.len());
+        let mut by_id = HashMap::with_capacity(places.len());
+        for (at, place) in places.iter().enumerate() {
+            let node = &place.node;
+            let own = at >= from && !node.leaving.get() && !node.style.on_drag;
+            live.push(own && place.parent.is_none_or(|up| live[up]));
+            // A field can be in what comes and in what goes.
+            if live[at] || !by_id.contains_key(&node.id) {
+                by_id.insert(node.id, at);
+            }
+        }
+        Self {
+            places,
+            by_id,
+            layers,
+            live,
+        }
+    }
+
+    pub(crate) fn live_places(&self) -> impl DoubleEndedIterator<Item = &Place<A>> {
+        let places = self.places.iter().zip(&self.live);
+        places.filter(|(_, live)| **live).map(|(place, _)| place)
+    }
+
+    pub(crate) fn is_live(&self, id: Id) -> bool {
+        self.by_id.get(&id).is_some_and(|&at| self.live[at])
+    }
+
+    pub(crate) fn lives(&self, at: usize) -> bool {
+        self.live[at]
+    }
+
+    /// What is open over everything else.
+    fn top(&self) -> Option<&Layer<A>> {
+        let mut layers = self.layers.iter().rev();
+        layers.find(|layer| self.live[layer.from])
+    }
+
     pub(crate) fn find(&self, id: Id) -> Option<&Place<A>> {
-        self.places.iter().find(|place| place.node.id == id)
+        self.by_id.get(&id).map(|&at| &self.places[at])
+    }
+
+    /// What Tab goes to, in order.
+    fn stops(&self) -> Vec<Id> {
+        let stops = self.live_places();
+        let stops = stops.filter(|place| !place.clip.rect.is_empty() && place.takes_keys());
+        stops.map(|place| place.node.id).collect()
+    }
+
+    /// A place and all it is in, from the innermost out.
+    fn within(&self, at: usize) -> impl Iterator<Item = usize> {
+        std::iter::successors(Some(at), |&at| self.places[at].parent)
     }
 
     /// The topmost thing here that is not empty room, and all it is in.
@@ -1463,13 +1842,17 @@ impl<A> Geometry<A> {
             node.is_control()
                 || node.style.fill.is_some()
                 || node.style.moves_window
+                || node.style.hover_group
                 || !node.says.second.is_empty()
                 || node.says.selects.is_some()
+                || node.says.drops.is_some()
                 || !matches!(node.is, Is::Row | Is::Column | Is::Layers | Is::Hand(_))
         };
         let mut top = (0..self.places.len()).rev().find(|&at_place| {
             let place = &self.places[at_place];
-            solid(place) && place.at.holds(at) && place.clip.holds(at)
+            let layer = || self.layers.iter().any(|layer| layer.from == at_place);
+            let here = place.at.holds(at) && place.clip.holds(at);
+            here && self.live[at_place] && (solid(place) || layer())
         });
         let mut over = Vec::new();
         while let Some(place) = top {

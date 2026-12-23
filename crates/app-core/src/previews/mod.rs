@@ -21,9 +21,11 @@ mod rules;
 pub mod target;
 mod view;
 
+use std::collections::BTreeMap;
+
 pub use proxies::Proxies;
 pub use rules::target;
-pub use view::{PageKind, PageView, PreviewsView};
+pub use view::{PageKind, PageView, PreviewsView, ServedPage};
 
 pub use crate::PreviewTarget;
 use crate::kit::{Edit, Field, Listening, Ms};
@@ -177,6 +179,8 @@ pub enum PageTo {
 pub struct Previews {
     pages: Vec<Page>,
     made: u64,
+    /// The agent was at work when it was last heard of.
+    worked: bool,
 }
 
 #[derive(Debug)]
@@ -210,6 +214,18 @@ struct Page {
     /// When its process last stopped.
     stopped: Option<Ms>,
     reads: Vec<PageRead>,
+    /// The files an `.html` file's page is made of, by path, as they were
+    /// when it read them.
+    made_of: BTreeMap<String, FileAsRead>,
+    /// Asked after the agent worked, whether any of them is another now.
+    looks: Vec<(String, Listening<wire::ReadFileResponse>)>,
+}
+
+/// What tells a file from the same one written again.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct FileAsRead {
+    size: u64,
+    modified_ms: i64,
 }
 
 #[derive(Clone, Debug, PartialEq)]

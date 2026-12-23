@@ -14,6 +14,7 @@ use crate::agent_row::badge;
 use crate::columns::Columns;
 use crate::controls::{SLIDE, Tone, icon_button, small_button};
 use crate::does::Do;
+use crate::screen::FromApp;
 use crate::theme::*;
 use crate::tile::tile;
 use crate::words::fleet::status;
@@ -22,7 +23,13 @@ use crate::{icons, open_chat};
 
 /// Its parts stand over the columns below them, and move with them. It keeps
 /// clear of the system's own window buttons, wherever they are.
-pub fn title_row(desk: &DeskScreen, around: &Around, columns: &Columns, opens: &OpensIn) -> El<Do> {
+pub fn title_row(
+    desk: &DeskScreen,
+    app: &FromApp,
+    around: &Around,
+    columns: &Columns,
+    opens: &OpensIn,
+) -> El<Do> {
     let menu = &desk.frame.menu;
     let mac = around.command;
     let button = |icon, name: &str, keys: &str, does: &Offered<DeskIntent, Why>| {
@@ -66,7 +73,7 @@ pub fn title_row(desk: &DeskScreen, around: &Around, columns: &Columns, opens: &
             };
             let line = column([]).size(1.0, 16.0).fill(LINE).stiff();
             let wide = button(icon, name, "⇧⌥⌘I", &menu.wide);
-            (crate::tools::strip(desk).grow(), wide, line)
+            (crate::tools::strip(desk, app.pages).grow(), wide, line)
         }
         false => (nothing(), nothing(), nothing()),
     };

@@ -9,7 +9,7 @@ use app_desk::DeskIntent;
 use app_world::World;
 use wire::UpdateSettingsRequest;
 
-use crate::desk::Screens;
+use crate::desk::{Scene, Screens};
 use crate::fleet::{MAC, Window, repositories};
 
 /// The Mac's settings open in their window: usage counts sent and two
@@ -44,7 +44,9 @@ fn lines(window: &Window) -> &SettingLines {
     page.settings.as_ref().expect("they were read")
 }
 
-pub fn write(screens: &Screens) {
+pub const SCENES: &[Scene] = &[write, report];
+
+fn write(screens: &Screens) {
     let mut window = settings(Some("ada@example.com"), false);
     let account = window.app.screen().pages.account.as_ref();
     assert_eq!(
@@ -72,8 +74,6 @@ pub fn write(screens: &Screens) {
         assert_eq!(needed.flip, Offer::Disabled(Why::NightlyNeedsIt));
     }
     window.write(screens, "settings.nightly");
-
-    report(screens);
 }
 
 fn report(screens: &Screens) {

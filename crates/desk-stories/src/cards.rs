@@ -12,16 +12,9 @@ use wire::{
     TaskListEntry, TaskListStatus, ToolServer, ToolServerStatus,
 };
 
-use crate::desk::{Desk, Screens};
+use crate::desk::{Desk, Scene, Screens};
 
-pub fn write(screens: &Screens) {
-    full(screens);
-    trouble(screens);
-    same_command(screens);
-    subagent(screens);
-    plain(screens);
-    elsewhere(screens);
-}
+pub const SCENES: &[Scene] = &[full, trouble, same_command, subagent, plain, elsewhere];
 
 /// Every section in it, then folded. The four window sizes draw the same
 /// card, which only the window's width changes.

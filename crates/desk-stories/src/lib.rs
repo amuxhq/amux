@@ -26,23 +26,21 @@ use std::thread::Builder;
 use app_desk::DeskCore;
 use app_test::TestApp;
 use app_world::World;
-use desk::{Screens, See};
+use desk::{Scene, Screens};
 
-/// A module's screens: its name, and what makes them.
-type Part = (&'static str, fn(&Screens));
-
-const PARTS: [Part; 11] = [
-    ("onboarding", onboarding::write),
-    ("fleet", fleet::write),
-    ("devices", devices::write),
-    ("usage", usage::write),
-    ("settings", settings::write),
-    ("chat", chat::write),
-    ("cards", cards::write),
-    ("composer", composer::write),
-    ("review", review::write),
-    ("files", files::write),
-    ("tools", tools::write),
+/// Each module by its name.
+const PARTS: [(&str, &[Scene]); 11] = [
+    ("onboarding", onboarding::SCENES),
+    ("fleet", fleet::SCENES),
+    ("devices", devices::SCENES),
+    ("usage", usage::SCENES),
+    ("settings", settings::SCENES),
+    ("chat", chat::SCENES),
+    ("cards", cards::SCENES),
+    ("composer", composer::SCENES),
+    ("review", review::SCENES),
+    ("files", files::SCENES),
+    ("tools", tools::SCENES),
 ];
 
 /// Writes the screens to files in `to`; only the part called `only`, if one
@@ -56,31 +54,34 @@ const PARTS: [Part; 11] = [
 ///
 /// [`DeskChanges`]: app_desk::DeskChanges
 pub fn write(to: PathBuf, only: Option<&str>) {
-    let wanted = |name| only.is_none_or(|only| only == name);
-    if wanted("steps") {
+    if only.is_none_or(|only| only == "steps") {
         std::fs::create_dir_all(&to).expect("the folder is made");
         steps::write(&to);
     }
-    let screens = Screens::to(to);
-    for (name, write) in PARTS {
-        if wanted(name) {
-            write(&screens);
-        }
-    }
+    make(only, &Screens::to(to));
 }
 
 /// Makes every screen and hands each to `see`, with its name, the app that
-/// shows it and the world around the app. The parts are made at once, each on
-/// a thread of its own, and a part goes on from what `see` leaves behind.
+/// shows it and the world around the app. A scene goes on from what `see`
+/// leaves behind.
 pub fn each(see: impl Fn(&str, &mut World, &mut TestApp<DeskCore>) + Send + Sync + 'static) {
-    let see: See = Arc::new(see);
-    let parts = PARTS.map(|(name, write)| {
-        let screens = Screens::Each(see.clone());
-        let part = Builder::new().name(name.to_owned());
-        part.spawn(move || write(&screens)).expect("a thread")
-    });
-    for part in parts {
-        if let Err(panicked) = part.join() {
+    make(None, &Screens::Each(Arc::new(see)));
+}
+
+/// Makes the scenes all at once: much of a scene is waiting for git.
+fn make(only: Option<&str>, screens: &Screens) {
+    let parts = PARTS.iter();
+    let parts = parts.filter(|(name, _)| only.is_none_or(|only| only == *name));
+    let scenes = parts.flat_map(|(name, scenes)| scenes.iter().map(move |scene| (name, *scene)));
+    let scenes: Vec<_> = scenes
+        .map(|(name, scene)| {
+            let screens = screens.clone();
+            let thread = Builder::new().name((*name).to_owned());
+            thread.spawn(move || scene(&screens)).expect("a thread")
+        })
+        .collect();
+    for scene in scenes {
+        if let Err(panicked) = scene.join() {
             resume_unwind(panicked);
         }
     }

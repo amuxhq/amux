@@ -1181,9 +1181,13 @@ impl ProfileRuntime {
             drop(held);
             let Ok(folders) = tokio::task::spawn_blocking(move || {
                 let history = outside.repositories(home.as_deref());
-                crate::repositories::folders(&pinned, &recent, history, |path| {
-                    workspaces.made_by_amux(path)
-                })
+                crate::repositories::folders(
+                    &pinned,
+                    &recent,
+                    history,
+                    git_facts::checkout,
+                    |path| workspaces.made_by_amux(path),
+                )
             })
             .await
             else {

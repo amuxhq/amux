@@ -7,8 +7,8 @@ use std::rc::Rc;
 use gui::geom::{Point, Rect, Size, point};
 use gui::paint::Frame;
 use gui::window::{
-    Around, Ask, Button, Content, Cursor, FilesDrag, Input, Key, Keyboard, MenuItem, Modifiers, Press,
-    Scroll, ScrollBars, Scrolling, Time, Under, Wants,
+    Around, Ask, Button, Content, Cursor, FilesDrag, Input, Key, Keyboard, MenuItem, Modifiers,
+    Press, Scroll, ScrollBars, Scrolling, Time, Under, Wants,
 };
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, ProtocolObject, Sel};
@@ -294,7 +294,9 @@ define_class!(
         // as a shortcut and never arrives as a key pressed.
         #[unsafe(method(performKeyEquivalent:))]
         fn perform_key_equivalent(&self, event: &NSEvent) -> bool {
-            let command = event.modifierFlags().contains(NSEventModifierFlags::Command);
+            let command = event
+                .modifierFlags()
+                .contains(NSEventModifierFlags::Command);
             match keys::press(event) {
                 Some(press) if command && press.key == Key::Escape => {
                     self.tell(Input::Key(press));

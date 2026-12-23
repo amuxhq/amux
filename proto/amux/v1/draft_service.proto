@@ -16,6 +16,8 @@ service DraftService {
   // Keeps the draft; an empty one forgets it.
   rpc UpdateDraft(UpdateDraftRequest) returns (UpdateDraftResponse);
   rpc GetDraft(GetDraftRequest) returns (GetDraftResponse);
+  // Which agents have a draft here.
+  rpc ListDrafts(ListDraftsRequest) returns (ListDraftsResponse);
 }
 
 message UpdateDraftRequest {
@@ -33,4 +35,11 @@ message GetDraftRequest {
 
 message GetDraftResponse {
   Draft draft = 1;
+}
+
+message ListDraftsRequest {}
+
+message ListDraftsResponse {
+  // In no particular order.
+  repeated bytes agent_ids = 1;
 }

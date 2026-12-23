@@ -30,6 +30,15 @@ impl Daemon {
         answered(call, Response::Draft(draft), out);
     }
 
+    /// The agents a draft is kept for.
+    pub(crate) fn list_drafts(&self, call: CallId, out: &mut Vec<Output>) {
+        let drafted = self.store.drafted().unwrap_or_else(|error| {
+            tracing::warn!(%error, "cannot list the drafts");
+            Vec::new()
+        });
+        answered(call, Response::Drafted(drafted), out);
+    }
+
     /// Keeps `draft` for the agent; an empty one forgets it. Answered at
     /// once: a save the store refuses is logged, and the client still holds
     /// the words it showed.
@@ -90,6 +99,17 @@ mod tests {
         out
     }
 
+    /// The agents listed as having a draft.
+    fn drafted(daemon: &mut Daemon) -> Vec<Vec<u8>> {
+        match call(daemon, ClientRequest::ListDrafts).swap_remove(0) {
+            Output::Answer {
+                response: Response::Drafted(agents),
+                ..
+            } => agents,
+            other => panic!("the agents with a draft: {other:?}"),
+        }
+    }
+
     fn save(daemon: &mut Daemon, text: &str) {
         call(
             daemon,
@@ -128,9 +148,11 @@ mod tests {
         save(&mut daemon, "half a thought");
         save(&mut daemon, "a whole thought");
         assert_eq!(kept(&mut daemon), "a whole thought");
+        assert_eq!(drafted(&mut daemon), [vec![2; 16]]);
         assert!(daemon.store().draft(&[2; 16]).unwrap().is_some());
         save(&mut daemon, "  ");
         assert_eq!(kept(&mut daemon), "");
+        assert_eq!(drafted(&mut daemon), Vec::<Vec<u8>>::new());
         assert_eq!(daemon.store().draft(&[2; 16]).unwrap(), None);
     }
 }

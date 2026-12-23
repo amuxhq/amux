@@ -1180,6 +1180,11 @@ impl Sqlite {
         self.read(|rows| rows.draft(agent_id))
     }
 
+    /// The agents a draft is kept for.
+    pub fn drafted(&self) -> Result<Vec<Vec<u8>>, StoreError> {
+        self.read(|rows| rows.drafted())
+    }
+
     /// Keeps the encoded draft for the agent.
     pub fn put_draft(&mut self, agent_id: &[u8], draft: &[u8]) -> Result<(), StoreError> {
         self.write(|rows| rows.put_draft(agent_id, draft))

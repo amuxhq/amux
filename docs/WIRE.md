@@ -220,6 +220,7 @@ holds one event. The tables name what a response holds.
 | --- | --- | --- |
 | `UpdateDraft` | `Draft` | Keeps the unsent draft of an agent's composer on this machine, for its clients; an empty draft forgets it. Never synced to other machines |
 | `GetDraft` | `Draft` | The draft this machine keeps for an agent |
+| `ListDrafts` | agent ids | The agents this machine keeps a draft for; to an agent, those of its own children |
 
 A page older than the copy holds, and a file it has not fetched yet, make the
 node ask the owner while the caller waits. Both are the copy filling itself:

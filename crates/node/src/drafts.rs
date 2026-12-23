@@ -2,7 +2,10 @@
 //! DraftService.
 
 use daemon_core::payload::{ClientRequest, Response};
-use wire::{Error, GetDraftRequest, GetDraftResponse, UpdateDraftRequest, UpdateDraftResponse};
+use wire::{
+    Error, GetDraftRequest, GetDraftResponse, ListDraftsResponse, UpdateDraftRequest,
+    UpdateDraftResponse,
+};
 
 use crate::api::Caller;
 use crate::handle::Host;
@@ -48,6 +51,22 @@ async fn kept(host: &impl Host, agent_id: Vec<u8>) -> wire::Draft {
         Ok(Some(Response::Draft(draft))) => draft,
         _ => wire::Draft::default(),
     }
+}
+
+/// DraftService.ListDrafts: the agents with an unsent draft here, of those
+/// whose draft the caller may read.
+pub async fn list(host: &impl Host, caller: &Caller) -> Result<ListDraftsResponse, Error> {
+    let drafted = match host.ask(ClientRequest::ListDrafts).await {
+        Ok(Some(Response::Drafted(drafted))) => drafted,
+        _ => Vec::new(),
+    };
+    let mut agent_ids = Vec::new();
+    for agent in drafted {
+        if caller.may_read(host, &agent, REFUSAL).await.is_ok() {
+            agent_ids.push(agent);
+        }
+    }
+    Ok(ListDraftsResponse { agent_ids })
 }
 
 /// The drafts of a profile under test, read and kept past the caller's

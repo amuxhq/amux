@@ -43,10 +43,8 @@ pub fn home_offers(desk: &DeskScreen, tall: f32) -> El<Do> {
         .into_iter()
         .flatten()
         .collect();
-    match shown.is_empty() {
-        true => nothing(),
-        false => column(shown).gap(8.0),
-    }
+    // Kept when empty, so the last card to go still has somewhere to fade.
+    column(shown).gap(8.0)
 }
 
 /// Until the steps left are done or it is put away: a row as any other, with

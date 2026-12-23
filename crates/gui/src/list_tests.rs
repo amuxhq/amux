@@ -4,6 +4,7 @@ use std::ops::Range;
 use std::rc::Rc;
 use std::time::Duration;
 
+use crate::code::code;
 use crate::color::Shade;
 use crate::el::*;
 use crate::geom::point;
@@ -34,6 +35,7 @@ const AROUND: Around = Around {
 enum Block {
     Box(f32),
     Words(String),
+    Code(String),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -44,6 +46,8 @@ struct Line {
     blocks: Vec<(u32, Block)>,
     /// Shown under the others while it is open.
     folded: Option<(bool, f32)>,
+    /// The row that stays as it is opened, if not this one.
+    holds: Option<u32>,
     head: bool,
     notice: bool,
 }
@@ -54,6 +58,7 @@ fn line(id: u32, height: f32) -> Line {
         version: 0,
         blocks: vec![(0, Block::Box(height))],
         folded: None,
+        holds: None,
         head: false,
         notice: false,
     }
@@ -69,6 +74,10 @@ fn view(line: &Rc<Line>) -> El<Do> {
         let el = match block {
             Block::Box(height) => layers([]).height(*height),
             Block::Words(said) => words(span(said.clone(), Type::words(13.0), INK)),
+            Block::Code(said) => code(said.as_str(), Type::words(13.0), INK)
+                .leading(20.0)
+                .wraps()
+                .el("code"),
         };
         el.id(at).name(format!("{id}/{at}"))
     };
@@ -79,6 +88,10 @@ fn view(line: &Rc<Line>) -> El<Do> {
             .id("fold")
             .name(format!("fold {id}"))
             .press(Offer::Ready(Do::Fold(id)));
+        let button = match line.holds {
+            Some(row) => button.holds(RowId::of(row)),
+            None => button,
+        };
         let work = match open {
             true => layers([]).height(height).name(format!("{id}/work")),
             false => nothing(),
@@ -115,6 +128,7 @@ struct Made {
     go: Option<Go>,
     above: f32,
     under: f32,
+    selects: bool,
     list: Dressed,
     told: Vec<Seen>,
     picked: Vec<(u32, u32, bool)>,
@@ -142,9 +156,10 @@ impl App for Made {
         let rows = list("rows", self.lines.clone(), row_id, view)
             .go(self.go)
             .notices(|line| line.notice);
+        let rows = (self.list)(rows).el();
         column([
             layers([]).height(self.above),
-            (self.list)(rows).el(),
+            if self.selects { rows.selects() } else { rows },
             layers([]).height(self.under),
         ])
     }
@@ -186,6 +201,7 @@ fn shown_in(around: Around, lines: Vec<Line>, list: Dressed) -> Screen {
         go: None,
         above: 0.0,
         under: 0.0,
+        selects: false,
         list,
         told: Vec::new(),
         picked: Vec::new(),
@@ -610,6 +626,89 @@ fn a_line_inside_a_row_taller_than_many_screens_holds_through_widths_and_a_late_
 }
 
 #[test]
+fn a_line_of_code_holds_through_widths_and_what_comes_above_it() {
+    let said: String = (0..400).map(|at| format!("{at} {}\n", long(12))).collect();
+    let mut tall = line(1, 50.0);
+    tall.blocks.push((1, Block::Code(said.clone())));
+    let mut screen = shown(vec![line(0, 40.0), tall, line(2, 40.0)], plain);
+    screen.wheel(-5003.0);
+    // Where a letter's line starts, by what would be washed behind it.
+    let stands = |screen: &Screen, at: usize| {
+        screen.ui(|ui| {
+            let places = ui.level(Time::ZERO);
+            let place = places.places.iter().find(|it| it.node.name() == "1/1");
+            let place = place.expect("it is in place");
+            let Is::Slot(kept) = &place.node.is else {
+                panic!("no code")
+            };
+            let mut kept = kept.borrow_mut();
+            let reads = kept.reads().expect("it is read");
+            let washes = reads.washes(&mut ui.shop.fonts, at..at + 1, 0.0..f32::MAX);
+            (place.at.y + washes[0].y).round() as i32
+        })
+    };
+    let first = (0..said.len())
+        .step_by(3)
+        .find(|at| stands(&screen, *at) >= 0)
+        .expect("one in sight");
+    let stood = stands(&screen, first);
+    assert!(stood < 20);
+    for width in [390, 250, 301, 222, 400] {
+        screen.around(|around| around.width = width);
+        assert_eq!(stands(&screen, first), stood, "{width} wide");
+    }
+    screen.change(|made| made.change(1, |line| line.blocks[0].1 = Block::Box(333.0)));
+    assert_eq!(stands(&screen, first), stood, "a picture came above it");
+}
+
+#[test]
+fn words_are_copied_from_every_row_between_two_however_far_apart() {
+    let said = |id: u32| Line {
+        blocks: vec![(0, Block::Words(format!("said {id}")))],
+        ..line(id, 0.0)
+    };
+    let mut screen = shown((0..300).map(said).collect(), |list| list);
+    screen.change(|made| made.selects = true);
+    let y = screen.top("2/0") as f32 + 8.0;
+    screen.pointer(y, 0.5, Input::Down);
+    screen.pointer(y, 0.5, Input::Up);
+    screen.go(to(280, Spot::Line(0.0), false));
+    assert!(screen.try_top("100/0").is_none());
+    let press = Press {
+        at: point(390.0, screen.top("280/0") as f32 + 8.0),
+        button: Button::Main,
+        clicks: 1,
+        modifiers: Modifiers {
+            shift: true,
+            ..Modifiers::default()
+        },
+    };
+    screen.turns.input(Input::Down(press), screen.now);
+    screen.turns.input(Input::Up(press), screen.now);
+    let stood = screen.row(280);
+    let copied = screen.ui(|ui| ui.picked_words()).expect("words");
+    let lines: Vec<_> = copied.lines().filter(|it| !it.is_empty()).collect();
+    let wants: Vec<_> = (2..281).map(|id| format!("said {id}")).collect();
+    assert_eq!(lines, wants);
+    assert_eq!(screen.row(280), stood);
+    assert!(screen.names().len() < 40, "only for as long as it copies");
+}
+
+#[test]
+fn tab_reaches_a_button_many_screens_down_the_same_row() {
+    let mut lines = folds(0, false, 3);
+    lines[1].folded = Some((false, 700.0));
+    lines[1].blocks = (0..200).map(|at| (at, Block::Box(40.0))).collect();
+    let mut screen = shown(lines, plain);
+    screen.key(Key::Tab);
+    screen.key(Key::Tab);
+    let top = screen.top("fold 1");
+    assert!((0..=280).contains(&top), "{top}");
+    screen.key(Key::Enter);
+    assert!(screen.try_top("1/work").is_some(), "it has the keyboard");
+}
+
+#[test]
 fn only_what_shows_of_a_tall_row_is_put_in_place() {
     let mut tall = line(1, 0.0);
     tall.blocks = (0..5000).map(|at| (at, Block::Box(20.0))).collect();
@@ -679,6 +778,32 @@ fn what_is_pressed_stays_under_the_pointer_as_it_opens_and_closes() {
     assert_eq!(screen.top("fold 27"), stood + 50);
     screen.push(many(31..60, 40.0));
     assert!(screen.told().at_end || screen.top("fold 27") == stood + 50);
+}
+
+#[test]
+fn a_press_can_hold_another_row_until_the_reader_moves() {
+    let mut lines = many(0..60, 20.0);
+    lines[30].folded = Some((false, 0.0));
+    lines[30].holds = Some(29);
+    let mut screen = shown(lines, plain);
+    screen.go(to(25, Spot::Line(0.0), false));
+    let stood = screen.row(29);
+    screen.press("fold 30");
+    assert_eq!(screen.row(29), stood);
+    // What was asked for comes later, more than once.
+    for lines in [100..110, 200..220] {
+        screen.pass(3000);
+        let new = many(lines, 20.0).into_iter().map(Rc::new);
+        let new: Vec<_> = new.collect();
+        screen.change(move |made| {
+            let gap = made.lines.iter().position(|line| line.id == 30);
+            let gap = gap.expect("it is there");
+            made.lines().splice(gap..gap, new);
+        });
+        assert_eq!(screen.row(29), stood);
+    }
+    screen.wheel(-60.0);
+    assert_eq!(screen.row(29), stood - 60);
 }
 
 #[test]
@@ -1005,7 +1130,12 @@ fn a_drag_picks_every_row_on_its_way_and_runs_the_list_at_an_edge() {
     let picked = screen.made(|made| made.picked[1..].to_vec());
     assert_eq!(
         picked,
-        [(102, 103, true), (102, 104, true), (102, 105, true)]
+        [
+            (102, 102, false),
+            (102, 103, true),
+            (102, 104, true),
+            (102, 105, true)
+        ]
     );
     screen
         .turns

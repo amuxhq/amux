@@ -11,10 +11,10 @@ use std::rc::Rc;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+use app_core::ByteKey;
 use app_core::kit::{CopySaid, CopyStep, Effect, FileBytes, Hearing, HostNews, Input};
 use app_core::message::MessageAct;
 use app_core::reports::Area;
-use app_core::ByteKey;
 use app_desk::DeskIntent;
 use app_driver::Poster;
 use desk_ui::Do;
@@ -365,16 +365,23 @@ fn black_out(png: &[u8], hidden: &[Area]) -> Result<Vec<u8>, String> {
 /// Red, green, blue and alpha, with the picture's width and height.
 pub fn read_png(png: &[u8]) -> Result<(Vec<u8>, u32, u32), String> {
     let mut decoder = png::Decoder::new(std::io::Cursor::new(png));
-    decoder.set_transformations(png::Transformations::normalize_to_color8() | png::Transformations::ALPHA);
+    decoder.set_transformations(
+        png::Transformations::normalize_to_color8() | png::Transformations::ALPHA,
+    );
     let mut reader = decoder.read_info().map_err(|error| error.to_string())?;
-    let room = reader.output_buffer_size().ok_or("the picture is too large")?;
+    let room = reader
+        .output_buffer_size()
+        .ok_or("the picture is too large")?;
     let mut read = vec![0; room];
-    let frame = reader.next_frame(&mut read).map_err(|error| error.to_string())?;
+    let frame = reader
+        .next_frame(&mut read)
+        .map_err(|error| error.to_string())?;
     read.truncate(frame.buffer_size());
     let pixels = match frame.color_type {
         png::ColorType::GrayscaleAlpha => {
             let grey = read.as_chunks::<2>().0.iter();
-            grey.flat_map(|[grey, alpha]| [*grey, *grey, *grey, *alpha]).collect()
+            grey.flat_map(|[grey, alpha]| [*grey, *grey, *grey, *alpha])
+                .collect()
         }
         _ => read,
     };

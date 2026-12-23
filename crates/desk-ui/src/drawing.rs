@@ -56,7 +56,18 @@ impl Scene {
 }
 
 pub fn drawing(scene: Scene) -> El<Do> {
-    slot("setup drawing", scene).grow_down()
+    slot("setup drawing", Showing { scene, held: false }).grow_down()
+}
+
+/// A small one that does not move, for a list with nothing in it yet.
+pub fn still_drawing(scene: Scene) -> El<Do> {
+    slot("still drawing", Showing { scene, held: true }).width(220.0)
+}
+
+#[derive(Clone, Copy)]
+struct Showing {
+    scene: Scene,
+    held: bool,
 }
 
 /// A border of dashes, around whatever it is laid over.
@@ -227,6 +238,7 @@ const CHANGE: f32 = 0.7;
 
 #[derive(Default)]
 pub struct Picture {
+    held: bool,
     scene: Option<Scene>,
     state: State,
     /// What the scene is changing from, and since when.
@@ -238,20 +250,21 @@ pub struct Picture {
     still: bool,
 }
 
-impl Filling<Do> for Scene {
+impl Filling<Do> for Showing {
     type Kept = Picture;
 
     fn make(&self) -> Picture {
         Picture {
-            scene: Some(*self),
-            state: State::of(*self),
+            held: self.held,
+            scene: Some(self.scene),
+            state: State::of(self.scene),
             ..Picture::default()
         }
     }
 
     fn update(&self, kept: &mut Picture) {
-        if kept.scene != Some(*self) {
-            kept.scene = Some(*self);
+        if kept.scene != Some(self.scene) {
+            kept.scene = Some(self.scene);
             kept.from = Some((kept.state, None));
         }
     }
@@ -267,21 +280,21 @@ impl Kept<Do> for Picture {
     }
 
     fn settle(&mut self, _: &mut Shop, at: Rect, stands: &Stands) -> bool {
-        self.still = stands.still;
+        self.still = stands.still || self.held;
         let born = *self.born.get_or_insert(stands.now);
         let to = State::of(self.scene.unwrap_or(Scene::Welcome));
         self.state = to;
         if let Some((from, since)) = &mut self.from {
             let since = *since.get_or_insert(stands.now);
             let gone = stands.now.saturating_sub(since).as_secs_f32() / CHANGE;
-            if stands.still || gone >= 1.0 {
+            if self.still || gone >= 1.0 {
                 self.from = None;
             } else {
                 self.state = from.towards(to, settling(gone));
             }
         }
         // It begins with the feed full, which is also where it is held.
-        let time = match stands.still {
+        let time = match self.still {
             true => held(),
             false => held() + stands.now.saturating_sub(born).as_secs_f32(),
         };

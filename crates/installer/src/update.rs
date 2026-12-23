@@ -1,30 +1,44 @@
-//! The Mac app's own updates, apart from amux's.
+//! The desktop app's own updates, apart from amux's.
 //!
-//! amux updates itself through its supervisor; the Mac app is a client of
-//! it, released with it under the same version. Its feed is amux's,
-//! `<releases_url>/<channel>.json`, which names the zipped app beside the
-//! Mac's amux under [`TARGET`].
+//! amux updates itself through its supervisor; the app is a client of it,
+//! released with it under the same version. Its feed is amux's,
+//! `<releases_url>/<channel>.json`, which names the app beside that system's
+//! amux under [`TARGET`]: zipped for the Mac, whose app is a folder, and as the
+//! program it is for Windows.
 //!
 //! [`check`] reads the manifest for the installation's channel, downloads a
 //! newer app to `<dir>/<version>.zip` once the manifest verifies, keeps it
-//! only when its size and hash are the manifest's, unpacks it to
-//! `<dir>/<version>/Amux.app` and answers that path. The app swaps it in
+//! only when its size and hash are the manifest's, puts it at
+//! `<dir>/<version>/` under the name [`BUNDLE`] and answers that path. The app swaps it in
 //! when it quits; nothing here touches the running app. Every other staged
 //! version is removed, and everything once the running app is current, so
 //! the directory holds at most one.
 //!
-//! It builds on every desktop OS, though only the Mac app calls it: it
-//! unpacks with macOS's `ditto`, which another OS reports missing.
+//! It builds on Linux too, which has no app and where nothing calls it.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use crate::{Error, config, fetch, io, manifest};
 
-/// The Mac app's entry in the manifest, beside the Mac's amux
+/// The Windows app for Arm: what one for x64 that finds itself on such a PC
+/// goes on to.
+const WINDOWS_ARM: &str = "aarch64-pc-windows-msvc/amux-desk";
+/// The app's entry in the manifest, beside its system's amux
 /// ([`release::beside_key`]).
-pub const TARGET: &str = "aarch64-apple-darwin/amux-mac";
-/// The app's bundle, as its zip holds it and as the update is staged.
-pub const BUNDLE: &str = "Amux.app";
+pub const TARGET: &str = if cfg!(all(windows, target_arch = "aarch64")) {
+    WINDOWS_ARM
+} else if cfg!(windows) {
+    "x86_64-pc-windows-msvc/amux-desk"
+} else {
+    "aarch64-apple-darwin/amux-mac"
+};
+/// The app as it is installed and staged: on the Mac the bundle its zip holds.
+pub const BUNDLE: &str = if cfg!(windows) {
+    "Amux.exe"
+} else {
+    "Amux.app"
+};
 /// Written beside a staged version once it is whole, holding the digest of
 /// the zip it came from: a check stopped partway is redone rather than
 /// offered, and a version staged from another feed (a test's) is replaced
@@ -59,18 +73,15 @@ pub async fn check(options: &Options) -> Result<Option<Staged>, Error> {
     let manifest = manifest(&client, &url, config.channel_name()).await?;
     // Nothing newer: whatever is staged has been swapped in, or is older
     // than the running app.
-    let Some(build) = manifest
-        .targets
-        .get(TARGET)
-        .filter(|build| newer(&build.version, &options.current))
-    else {
+    let native = os::system::runs_x64_on_arm().then_some(WINDOWS_ARM);
+    let Some(build) = next(&manifest.targets, native, &options.current) else {
         remove_others(&options.dir, None);
         return Ok(None);
     };
     let staged = options.dir.join(&build.version);
     let app = staged.join(BUNDLE);
     let ready = std::fs::read_to_string(staged.join(READY)).unwrap_or_default();
-    if ready.trim() == build.sha256 && app.is_dir() {
+    if ready.trim() == build.sha256 && app.exists() {
         return Ok(Some(Staged {
             version: build.version.clone(),
             app,
@@ -85,7 +96,7 @@ pub async fn check(options: &Options) -> Result<Option<Staged>, Error> {
     let unpacked = unpack(&zip, &staged).await;
     let _ = std::fs::remove_file(&zip);
     unpacked?;
-    if !app.is_dir() {
+    if !app.exists() {
         let _ = std::fs::remove_dir_all(&staged);
         return Err(Error::NoBuild {
             channel: config.channel_name().to_owned(),
@@ -100,10 +111,28 @@ pub async fn check(options: &Options) -> Result<Option<Staged>, Error> {
     }))
 }
 
+/// The build to go on to from `current`: a newer one, or this very version
+/// where there is a `native` one for a computer that only emulates this. What
+/// a person downloads is one program for every PC, which runs on them all.
+fn next<'a>(
+    targets: &'a BTreeMap<String, release::Release>,
+    native: Option<&str>,
+    current: &str,
+) -> Option<&'a release::Release> {
+    let native = native
+        .and_then(|native| targets.get(native))
+        .filter(|build| build.version == current || newer(&build.version, current));
+    native.or_else(|| {
+        targets
+            .get(TARGET)
+            .filter(|build| newer(&build.version, current))
+    })
+}
+
 /// Whether `offered` is a later version than `current`. A version that does
 /// not parse is never newer: the feed cannot move the app to something it
 /// cannot order.
-fn newer(offered: &str, current: &str) -> bool {
+pub fn newer(offered: &str, current: &str) -> bool {
     match (
         semver::Version::parse(offered),
         semver::Version::parse(current),
@@ -113,8 +142,18 @@ fn newer(offered: &str, current: &str) -> bool {
     }
 }
 
+/// The program is what was downloaded.
+#[cfg(windows)]
+async fn unpack(program: &Path, into: &Path) -> Result<(), Error> {
+    let _ = std::fs::remove_dir_all(into);
+    std::fs::create_dir_all(into).map_err(io("creating", into))?;
+    // The virus scanner may be reading a program that was just written.
+    os::fs::rename_patiently(program, &into.join(BUNDLE)).map_err(io("placing", into))
+}
+
 /// Unpacks the zip into `into`, as `ditto` keeps an app's signature,
 /// extended attributes and symbolic links whole.
+#[cfg(not(windows))]
 async fn unpack(zip: &Path, into: &Path) -> Result<(), Error> {
     let _ = std::fs::remove_dir_all(into);
     let output = tokio::process::Command::new("/usr/bin/ditto")
@@ -169,11 +208,24 @@ mod tests {
         assert!(!newer("0.0.2", "1"));
     }
 
+    /// The one download is for x64, and must reach the native app on Arm once
+    /// and then stay there.
     #[test]
-    fn the_app_is_named_beside_the_macs_amux() {
-        assert_eq!(
-            TARGET,
-            release::beside_key("aarch64-apple-darwin", "amux-mac")
-        );
+    fn an_emulated_app_goes_on_to_the_native_one_of_its_own_version() {
+        let build = |version: &str, url: &str| release::Release {
+            version: version.into(),
+            url: url.into(),
+            sha256: String::new(),
+            size: 1,
+        };
+        let mut all = BTreeMap::from([(TARGET.to_owned(), build("0.2.0", "own"))]);
+        let to = |all: &_, native, current| next(all, native, current).map(|it| it.url.clone());
+        let native = Some("native");
+        assert_eq!(to(&all, native, "0.2.0"), None);
+        assert_eq!(to(&all, native, "0.1.0").as_deref(), Some("own"));
+        all.insert("native".into(), build("0.2.0", "native"));
+        assert_eq!(to(&all, native, "0.2.0").as_deref(), Some("native"));
+        assert_eq!(to(&all, native, "0.3.0"), None);
+        assert_eq!(to(&all, None, "0.2.0"), None);
     }
 }

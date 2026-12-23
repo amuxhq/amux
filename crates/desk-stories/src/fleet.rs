@@ -79,6 +79,13 @@ impl Window {
         settled.map(|row| row.row.card.name.clone()).collect()
     }
 
+    /// The agent its provider gave this title.
+    fn titled(&self, title: &str) -> AgentKey {
+        let mut rows = self.app.screen().agents.iter();
+        let row = rows.find(|row| row.row.card.name == title);
+        row.expect("the agent is listed").row.card.agent.clone()
+    }
+
     fn state(&self, agent: &AgentKey) -> RowState {
         let mut rows = self.app.screen().agents.iter();
         let row = rows.find(|row| row.row.card.agent == *agent);
@@ -314,11 +321,36 @@ pub fn write(screens: &Screens) {
     ];
     assert_eq!(window.settled(), settled);
     window.write(screens, "fleet.settled");
+    unsent(screens);
     at_work(screens);
     finish_setup(screens);
     deleting(screens);
     new_agent(screens);
     new_agent_attachments(screens);
+}
+
+/// Messages begun to three agents and left there for a fourth's chat. The
+/// one that failed says so rather than that something waits for it.
+fn unsent(screens: &Screens) {
+    let mut window = busy(&[]);
+    let begun = [
+        ("Ship 0.9.0", "Hold the App Store build until"),
+        ("Tidy the file explorer", "Now do the same for"),
+        ("Bump the toolchain", "Try it with"),
+    ];
+    for (title, words) in begun {
+        let agent = window.titled(title);
+        let chat = window.here.chat(&agent);
+        window.go(DeskIntent::OpenChat(chat.clone()));
+        window.app.type_into(&FieldId::Message(chat), words);
+        window.w.advance(2_000);
+    }
+    let read = window.titled("Review the store migration");
+    window.go(DeskIntent::OpenChat(window.here.chat(&read)));
+    let rows = window.app.screen().agents.iter();
+    let drafts = rows.filter(|row| row.row.card.draft).count();
+    assert_eq!(drafts, begun.len());
+    window.write(screens, "fleet.unsent");
 }
 
 /// A Mac paired with a build box, neither running anything.

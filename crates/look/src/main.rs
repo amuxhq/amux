@@ -28,7 +28,7 @@ use gui::geom::{Point, Size};
 use gui::paint::{Data, Pixels};
 use gui::steps::{self, Player as _, Step};
 use gui::turns::{App, Turns};
-use gui::window::{Around, Bounce, ScrollBars, Time, Window};
+use gui::window::{Around, Bounce, Phone, ScrollBars, Time, Window};
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use play::Shown;
@@ -293,6 +293,7 @@ fn look(args: &Args, w: &mut World, app: &mut TestApp<DeskCore>) -> Result<(), S
         },
         active: true,
         command: !args.windows,
+        phone: Phone::NONE,
     };
     app.fields_elsewhere();
     // Grey, in bands to tell its parts by.

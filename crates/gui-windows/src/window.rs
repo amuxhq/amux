@@ -7,7 +7,7 @@ use std::rc::Rc;
 use gui::geom::{Point, Size, point};
 use gui::window::{
     Around, Ask, Bounce, Button, Clip, Content, Cursor, Input, Key, KeyPress, Keyboard, MenuItem,
-    Modifiers, Opening, Press, Scroll, ScrollBars, Scrolling, Time, Under,
+    Modifiers, Opening, Phone, Press, Scroll, ScrollBars, Scrolling, Time, Under,
 };
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Dwm::*;
@@ -513,6 +513,7 @@ impl Inner {
             bounce: Bounce::Short,
             active: self.unseen || (self.front.get() && !self.locked.get()),
             command: false,
+            phone: Phone::NONE,
         };
         self.tell_around(around);
     }
@@ -540,7 +541,7 @@ impl Inner {
                 };
                 self.content.input(Input::Pasted(clip), app::now());
             }
-            Ask::Menu { items, at } => self.menu(&items, at),
+            Ask::Menu { items, at, .. } => self.menu(&items, at),
             Ask::DragWindow => self.drag(),
         }
     }

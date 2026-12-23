@@ -1168,6 +1168,14 @@ pub fn page<A>(page: u64) -> El<A> {
     El::new(Kind::Page(page)).grow().grow_down()
 }
 
+/// The place of another view the system draws, by a number no page has: the
+/// field one types in on a phone. It is as tall as that view last said it is
+/// ([`Input::PageTall`]), within the most it is given.
+#[track_caller]
+pub fn hosted<A>(view: u64) -> El<A> {
+    El::new(Kind::Page(view)).grow()
+}
+
 /// Scrolls up and down what is taller than it. Where it is scrolled to is
 /// kept by its key, so what is another thing to the person needs another key:
 /// one chat would otherwise open where the last one was left.

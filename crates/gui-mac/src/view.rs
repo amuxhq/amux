@@ -8,7 +8,7 @@ use gui::geom::{Point, Rect, Size, point};
 use gui::paint::Frame;
 use gui::window::{
     Around, Ask, Bounce, Button, Content, Cursor, FilesDrag, Input, Key, Keyboard, MenuItem,
-    Modifiers, Press, Scroll, ScrollBars, Scrolling, Time, Under, Wants,
+    Modifiers, Phone, Press, Scroll, ScrollBars, Scrolling, Time, Under, Wants,
 };
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, ProtocolObject, Sel};
@@ -713,6 +713,7 @@ impl View {
             bounce: Bounce::Long,
             active: ivars.unseen || window.isKeyWindow(),
             command: true,
+            phone: Phone::NONE,
         };
         if around.width == 0 || around.height == 0 || ivars.around.get() == Some(around) {
             return;
@@ -975,7 +976,7 @@ impl View {
         match ask {
             Ask::Copy(clip) => clipboard::write(board, &clip),
             Ask::Paste => self.tell(Input::Pasted(clipboard::read(board))),
-            Ask::Menu { items, at } => {
+            Ask::Menu { items, at, .. } => {
                 self.ivars().menu.replace(items);
                 let at = Rect {
                     x: at.x,

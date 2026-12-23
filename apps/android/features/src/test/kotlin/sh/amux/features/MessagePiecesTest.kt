@@ -12,8 +12,8 @@ import sh.amux.wire.BlobRef
 import sh.amux.wire.ByteKey
 
 class MessagePiecesTest {
-    private fun picture(seed: Int, size: ULong = 200_000uL) =
-        BlobRef(hash = ByteKey.of(seed), name = "p$seed.png", mime = "image/png", size = size)
+    private fun picture(seed: Int, size: ULong = 200_000uL, width: UInt = 600u, height: UInt = 400u) =
+        BlobRef(hash = ByteKey.of(seed), name = "p$seed.png", mime = "image/png", size = size, width = width, height = height)
 
     /** Words as a run between attachments arrives: parsed alone, their spaces in the source. */
     private fun text(said: String) = ProsePart.Text(
@@ -69,6 +69,13 @@ class MessagePiecesTest {
 
         val words = pieces.single() as MessagePiece.Words
         assertEquals(WordsItem.Chip(AttachmentView.Image(huge)), words.items.last())
+    }
+
+    @Test
+    fun aPictureOfNoKnownSizeIsAChipInTheLine() {
+        val torn = picture(3, width = 0u, height = 0u)
+        val words = messagePieces(listOf(text("See "), image(torn))).single() as MessagePiece.Words
+        assertEquals(WordsItem.Chip(AttachmentView.Image(torn)), words.items.last())
     }
 
     @Test

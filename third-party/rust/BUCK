@@ -5064,6 +5064,7 @@ third_party_rust_library(
         "CARGO_PKG_VERSION_PRE": "",
     },
     features = ["std"],
+    rustc_flags = ["-Copt-level=3"],
     visibility = [],
     deps = [
         ":hashbrown-0.17",
@@ -6983,6 +6984,7 @@ third_party_rust_library(
         "CARGO_PKG_VERSION_PATCH": "0",
         "CARGO_PKG_VERSION_PRE": "",
     },
+    rustc_flags = ["-Copt-level=3"],
     visibility = [],
     deps = [
         ":displaydoc-0.2",
@@ -7152,6 +7154,7 @@ third_party_rust_library(
         "CARGO_PKG_VERSION_PRE": "",
     },
     features = ["compiled_data"],
+    rustc_flags = ["-Copt-level=3"],
     visibility = [],
     deps = [
         ":icu_collections-2",
@@ -7230,6 +7233,7 @@ third_party_rust_library(
         "CARGO_PKG_VERSION_PRE": "",
     },
     features = ["compiled_data"],
+    rustc_flags = ["-Copt-level=3"],
     visibility = [],
     deps = [
         ":displaydoc-0.2",
@@ -7313,6 +7317,7 @@ third_party_rust_library(
         "alloc",
         "baked",
     ],
+    rustc_flags = ["-Copt-level=3"],
     visibility = [],
     deps = [
         ":displaydoc-0.2",
@@ -7365,6 +7370,7 @@ third_party_rust_library(
         "CARGO_PKG_VERSION_PRE": "",
     },
     features = ["compiled_data"],
+    rustc_flags = ["-Copt-level=3"],
     visibility = [],
     deps = [
         ":icu_collections-2",
@@ -11698,6 +11704,7 @@ third_party_rust_library(
         "complex-scripts",
         "std",
     ],
+    rustc_flags = ["-Copt-level=3"],
     visibility = [],
     deps = [
         ":harfrust-0.16",
@@ -22675,6 +22682,7 @@ third_party_rust_library(
         "derive",
         "yoke",
     ],
+    rustc_flags = ["-Copt-level=3"],
     visibility = [],
     deps = [
         ":yoke-0.8",

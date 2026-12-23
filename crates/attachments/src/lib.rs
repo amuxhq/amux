@@ -8,7 +8,7 @@
 //! writes. No client ever sees the element.
 //!
 //! ```text
-//! <amux-attachment kind="image" hash="sha256:…" name="shot.png" mime="image/png" size="1204" path="/…/blobs/…"/>
+//! <amux-attachment kind="image" hash="sha256:…" name="shot.png" mime="image/png" size="1204" width="1280" height="800" path="/…/blobs/…"/>
 //! <amux-attachment kind="file" hash="sha256:…" name="trace.json" mime="application/json" size="8192" path="/…"/>
 //! <amux-attachment kind="text" name="pasted-1">the pasted text…</amux-attachment>
 //! <amux-attachment kind="page" url="http://localhost:5173/" title="Pricing" comments="1">…</amux-attachment>
@@ -22,12 +22,14 @@
 //! candidate element that does not parse stays in the text exactly as
 //! written and is reported; the parser never drops text.
 
+mod picture;
 pub mod sent_review;
 
 use std::collections::BTreeMap;
 use std::fmt;
 use std::path::{Path, PathBuf};
 
+pub use picture::picture_size;
 use wire::attachment::Of;
 use wire::{Attachment, BlobRef, InlineText, PageComment, PageElement, PageReview};
 
@@ -100,6 +102,20 @@ pub fn native_image_at(path: &Path) -> Option<&'static str> {
         .read_to_end(&mut head)
         .ok()?;
     native_image(&head)
+}
+
+/// The reference to `bytes`, whose SHA-256 is `hash`: what every attachment
+/// is made from, so each carries its picture's size.
+pub fn blob_ref(hash: Vec<u8>, name: String, mime: String, bytes: &[u8]) -> BlobRef {
+    let (width, height) = picture_size(bytes).unwrap_or_default();
+    BlobRef {
+        hash,
+        name,
+        mime,
+        size: bytes.len() as u64,
+        width,
+        height,
+    }
 }
 
 /// Marks one attachment's position in text.
@@ -329,6 +345,10 @@ fn blob_attributes(out: &mut String, blob: &BlobRef) {
     attribute(out, "name", &blob.name);
     attribute(out, "mime", &blob.mime);
     attribute(out, "size", &blob.size.to_string());
+    if blob.width > 0 && blob.height > 0 {
+        attribute(out, "width", &blob.width.to_string());
+        attribute(out, "height", &blob.height.to_string());
+    }
 }
 
 fn attribute(out: &mut String, name: &str, value: &str) {
@@ -353,7 +373,8 @@ fn attribute(out: &mut String, name: &str, value: &str) {
 /// ```
 ///
 /// A line with an empty value is left out, heading and all. A screenshot
-/// adds `image-hash` and `image-size` to the heading and its name, mime type
+/// adds `image-hash`, `image-size`, `image-width` and `image-height` to the
+/// heading and its name, mime type
 /// and, when the blobs directory is known, its path as lines.
 fn page_body(comments: &[PageComment], dir: Option<&Path>) -> String {
     let mut body = String::new();
@@ -378,6 +399,12 @@ fn page_body(comments: &[PageComment], dir: Option<&Path>) -> String {
                 hex(&image.hash),
                 image.size
             ));
+            if image.width > 0 && image.height > 0 {
+                heading.push_str(&format!(
+                    " image-width={} image-height={}",
+                    image.width, image.height
+                ));
+            }
             line(&mut heading, "image", &image.name);
             line(&mut heading, "image-mime", &image.mime);
             if let Some(dir) = dir {
@@ -413,11 +440,17 @@ fn parse_page_body(body: &str) -> Option<Vec<PageComment>> {
         let mut counts = BTreeMap::new();
         let mut image_hash = None;
         let mut image_size = None;
+        let mut image_width = None;
+        let mut image_height = None;
         for field in heading.split(' ').filter(|field| !field.is_empty()) {
             let (name, value) = field.split_once('=')?;
             match name {
                 "image-hash" if image_hash.is_none() => image_hash = Some(parse_hash(value)?),
                 "image-size" if image_size.is_none() => image_size = Some(value.parse().ok()?),
+                "image-width" if image_width.is_none() => image_width = Some(value.parse().ok()?),
+                "image-height" if image_height.is_none() => {
+                    image_height = Some(value.parse().ok()?);
+                }
                 _ => {
                     let label = name.strip_suffix("-bytes")?;
                     if !PAGE_LINES.contains(&label)
@@ -456,6 +489,8 @@ fn parse_page_body(body: &str) -> Option<Vec<PageComment>> {
                 name: take("image"),
                 mime: take("image-mime"),
                 size: size.unwrap_or(0),
+                width: image_width.unwrap_or(0),
+                height: image_height.unwrap_or(0),
             }),
             (None, None) if !counts.contains_key("image") && !counts.contains_key("image-mime") => {
                 None
@@ -630,17 +665,28 @@ fn parse_element(text: &str, start: usize) -> Result<(Attachment, usize), Proble
 fn take_blob(attributes: &mut BTreeMap<String, String>) -> Result<BlobRef, Problem> {
     let hash = attributes.remove("hash").ok_or(Problem::MissingHash)?;
     let hash = parse_hash(&hash).ok_or(Problem::BadHash)?;
-    let size = match attributes.remove("size") {
-        None => 0,
-        Some(size) => size
-            .parse()
-            .map_err(|_| Problem::BadAttribute("size".into()))?,
-    };
+    let size = take_number(attributes, "size")?;
+    let width = take_number(attributes, "width")?;
+    let height = take_number(attributes, "height")?;
     Ok(BlobRef {
         hash,
         name: attributes.remove("name").unwrap_or_default(),
         mime: attributes.remove("mime").unwrap_or_default(),
         size,
+        width,
+        height,
+    })
+}
+
+/// A number an element gives, or 0 where it gives none.
+fn take_number<N: std::str::FromStr + Default>(
+    attributes: &mut BTreeMap<String, String>,
+    name: &str,
+) -> Result<N, Problem> {
+    attributes.remove(name).map_or(Ok(N::default()), |value| {
+        value
+            .parse()
+            .map_err(|_| Problem::BadAttribute(name.into()))
     })
 }
 

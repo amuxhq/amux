@@ -24,7 +24,7 @@ use std::collections::BTreeMap;
 
 use keys::KeyRow;
 use screen::Screen;
-pub use ui_format::{TerminalInk, TerminalSpan, TerminalUnderlineStyle};
+pub use ui_format::{TerminalInk, TerminalSpan, TerminalUnderlineStyle, stopped};
 pub use view::{
     CursorRoom, EndAsk, NameAsk, PasteAsk, TerminalItem, TerminalRunState, TerminalScreenView,
     TerminalSized, TerminalState, TerminalTab, TerminalsView,

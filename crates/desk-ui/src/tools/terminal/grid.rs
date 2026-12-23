@@ -16,7 +16,7 @@ use app_core::kit::{ChatId, Shared};
 use app_core::terminals::{
     TerminalCaptureOf, TerminalCopyOf, TerminalCursorShape, TerminalCursorView, TerminalKeyPress,
     TerminalLine, TerminalLines, TerminalLink, TerminalLinkKind, TerminalMarkView,
-    TerminalNamedKey, TerminalPoint, TerminalScreenView, TerminalSelection, TerminalsAct,
+    TerminalNamedKey, TerminalPoint, TerminalScreenView, TerminalSelection, TerminalsAct, stopped,
 };
 use gui::brush::Brush;
 use gui::color::Shade;
@@ -805,7 +805,9 @@ impl GridKept {
         if mark.command.is_empty() {
             return;
         }
-        let failed = mark.exit_code.is_some_and(|code| code != 0);
+        let failed = mark
+            .exit_code
+            .is_some_and(|code| code != 0 && !stopped(code));
         let row = self.place(0, down);
         let tall = (row.height * 0.6).round();
         let at = rect(

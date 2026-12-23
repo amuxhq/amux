@@ -2,7 +2,6 @@
 //! under way, or why amux cannot be reached and a way to try again.
 
 use std::sync::{Arc, LazyLock};
-use std::time::Duration;
 
 use gui::el::{Align, El, Offer, column, layers, picture, rich, row, words};
 use gui::paint::Pixels;
@@ -59,7 +58,7 @@ fn doing<A>(what: &str) -> El<A> {
         .size(6.0, 6.0)
         .round(3.0)
         .fill(SECONDARY)
-        .breathes(Duration::from_millis(1600));
+        .breathes(BREATH);
     row([dot, words(span(what.to_owned(), BODY, SECONDARY))])
         .gap(8.0)
         .cross(Align::Middle)

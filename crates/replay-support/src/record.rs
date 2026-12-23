@@ -162,6 +162,7 @@ fn structure(state: &SessionState) -> String {
             InputWhat::Withdraw { target } => format!("withdraw {}", hex(target)),
             InputWhat::SendNow { target } => format!("send-now {}", hex(target)),
             InputWhat::Interrupt => "interrupt".to_owned(),
+            InputWhat::Setting => "setting".to_owned(),
             InputWhat::Other => "other".to_owned(),
         };
         let state = match &sent.state {

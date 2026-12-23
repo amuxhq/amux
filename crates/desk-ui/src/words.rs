@@ -2,6 +2,7 @@
 //! one screen says, and below it what each has to itself.
 
 pub mod chat;
+pub mod composer;
 pub mod devices;
 pub mod files;
 pub mod fleet;
@@ -263,7 +264,7 @@ pub fn chip_icon(view: &AttachmentView) -> Drawing {
     match view {
         AttachmentView::Image(_) => icons::IMAGE,
         AttachmentView::Video(_) => icons::PLAY,
-        AttachmentView::File(_) => icons::FILE,
+        AttachmentView::File(_) => icons::PAPERCLIP,
         AttachmentView::Text { .. } => icons::FILE_TEXT,
         AttachmentView::SentReview { .. } => icons::MESSAGE_SQUARE_TEXT,
         AttachmentView::Page { .. } => icons::GLOBE,
@@ -272,14 +273,22 @@ pub fn chip_icon(view: &AttachmentView) -> Drawing {
     }
 }
 
-/// "812 bytes", "24 KB", "1.4 MB".
+/// The words with a capital first.
+pub fn capital(words: &str) -> String {
+    let mut letters = words.chars();
+    match letters.next() {
+        Some(first) => first.to_uppercase().chain(letters).collect(),
+        None => String::new(),
+    }
+}
+
+/// "812 B", "24 KB", "1.4 MB".
 pub fn bytes(size: u64) -> String {
-    let of = |unit: f64| size as f64 / unit;
+    const MEGA: u64 = 1024 * 1024;
     match size {
-        0..1000 => format!("{size} bytes"),
-        1000..1_000_000 => format!("{:.0} KB", of(1e3)),
-        1_000_000..1_000_000_000 => format!("{:.1} MB", of(1e6)),
-        _ => format!("{:.1} GB", of(1e9)),
+        0..1024 => format!("{size} B"),
+        1024..MEGA => format!("{} KB", size / 1024),
+        _ => format!("{:.1} MB", size as f64 / MEGA as f64),
     }
 }
 

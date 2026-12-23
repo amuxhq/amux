@@ -191,6 +191,11 @@ impl NewAgent {
         }
     }
 
+    /// The agents there are to pick from, while the list of them is open.
+    pub fn picking(&self, profile: &ProfileId, told: &Told) -> Option<Vec<AgentChoice>> {
+        self.page.picking.then(|| self.agent_choices(profile, told))
+    }
+
     fn device_choices(&self, profile: &ProfileId, told: &Told) -> Vec<DeviceChoice> {
         let Some(fleet) = told.fleet_so_far(profile) else {
             return Vec::new();

@@ -10,7 +10,7 @@ use app_core::{
 use ui_format::terminal::TerminalCard;
 use wire::{BoundaryKind, ReviewStatus};
 
-use super::{duration, facts, first_line, plural};
+use super::{capital, duration, facts, first_line, plural};
 
 /// "Read 3 files, edited 2 files, ran 4 commands".
 pub fn run(clauses: &[RunClause]) -> String {
@@ -40,15 +40,6 @@ fn clause(clause: &RunClause) -> String {
         (_, RunCount::AtLeast(count)) => format!("{did} {count}+ {many}"),
         (_, RunCount::Exact(1)) => format!("{did} 1 {one}"),
         (_, RunCount::Exact(count)) => format!("{did} {count} {many}"),
-    }
-}
-
-/// Its first letter as a sentence starts.
-pub fn capital(words: &str) -> String {
-    let mut letters = words.chars();
-    match letters.next() {
-        Some(first) => first.to_uppercase().chain(letters).collect(),
-        None => String::new(),
     }
 }
 
@@ -283,9 +274,9 @@ pub fn standing_count(part: &StandingCount) -> String {
 }
 
 /// What the agent is doing: its words, and the clock beside them.
-pub fn activity(activity: &ActivityNotice, now_ms: i64) -> (String, Option<String>) {
-    let clock = |since: i64| Some(clock(since, now_ms)).filter(|_| since > 0);
-    match activity {
+pub fn activity(notice: &ActivityNotice, now_ms: i64) -> (String, Option<String>) {
+    let clock = |since: i64| (since > 0).then(|| clock(since, now_ms));
+    match notice {
         ActivityNotice::Working { since_ms } => ("Working".to_owned(), clock(*since_ms)),
         ActivityNotice::Thinking { .. } => ("Thinking".to_owned(), None),
         ActivityNotice::Running { since_ms, .. } => ("Running".to_owned(), clock(*since_ms)),

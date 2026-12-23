@@ -47,7 +47,11 @@ pub fn chat(desk: &DeskScreen, now: &Now, pictures: &Pictures) -> El<Do> {
         return nothing();
     };
     let card = false;
-    let foot = column([notices(chat), composer(id, chat, desk.pages.keys.as_ref())]).gap(8.0);
+    let foot = column([
+        notices(chat),
+        composer(id, chat, desk.pages.keys.as_ref(), pictures),
+    ])
+    .gap(8.0);
     let fade = column([]).fade_down(CONTENT, CONTENT.alpha(0, 0)).unfelt();
     let kids = [
         feed(id, chat, card, now_ms, pictures).id("feed"),

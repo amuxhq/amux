@@ -1,55 +1,284 @@
-//! Where a message to the agent is written.
+//! Where a message to the agent is written, and what stands over it: why
+//! something was not sent, how to sign in, and the messages still waiting.
 
-use app_core::composer::SendOrStop;
-use app_core::kit::{self, ChatId, FileId, KeysTarget, KeysWanted};
+use app_core::composer::{CommandOffer, SendOrStop};
+use app_core::kit::{self, ChatId, FileId, KeysTarget, KeysWanted, Offer as Offered};
 use app_core::message::{self, MessageAct};
-use app_core::{ChatPane, FieldId};
+use app_core::review::ReviewShown;
+use app_core::{Act, ChatPane, Lands, ReviewChip, SignInView, Why};
 use gui::edit::{Edit, Given, Text};
-use gui::el::{El, Offer, column, layers, mark, nothing, row, space, words};
-use gui::field::{Chip, Look, field};
+use gui::el::{Align, El, Offer, column, layers, mark, maybe, nothing, rich, row, space, words};
+use gui::field::{Chip, Look, Styled, field};
 use gui::text::span;
+use gui::window::accesskit::Role;
 use gui::window::{Clip, Key};
+use ui_format::draft_inks;
+use ui_state::Composer as Mode;
 
-use crate::controls::{field_frame, icon_button, typed_in};
+use crate::controls::{icon_button, typed_in};
+use crate::pictures::{Here, Pictures, pictured};
 use crate::theme::*;
-use crate::words::{chip_icon, chip_words, message_hint, offer};
-use crate::{Do, Message, icons, middle};
+use crate::words::{chip_words, composer as says, message_hint, offer, plural};
+use crate::{Do, Message, icons, message as sent, middle};
 
-pub fn composer(id: &ChatId, chat: &ChatPane, keys: Option<&KeysWanted>) -> El<Do> {
+pub fn composer(
+    id: &ChatId,
+    chat: &ChatPane,
+    keys: Option<&KeysWanted>,
+    pictures: &Pictures,
+) -> El<Do> {
     let view = &chat.composer;
-    let Some(draft) = &view.field else {
-        return nothing();
-    };
-    let to = Message::Chat(id.clone());
-    let host = chat.agent.card.as_ref().map(|card| &*card.host);
-    let working = !matches!(view.button, SendOrStop::Send(_));
-    let hint = message_hint(view.wait.as_ref(), host.unwrap_or_default(), working);
-    let mut written = message_field(("draft", id), &to, draft).placeholder(hint);
-    for (key, does) in [(Key::Up, &view.keys.up), (Key::Down, &view.keys.down)] {
-        // One the core has nothing for is the field's own.
-        if *does != kit::Offer::Hidden {
-            written = written.on(key, offer(does).ready().cloned());
+    let card = chat.agent.card.as_ref();
+    let device = card.map_or("", |card| &card.host);
+    let agent = card.map_or("", |card| &card.provider_name);
+    let notice = maybe(view.notice.as_ref(), |notice| {
+        said(says::notice(notice, agent), offer(&view.put_away_notice))
+    });
+    let writes = match &view.field {
+        Some(draft) => {
+            let to = Message::Chat(id.clone());
+            let working = !matches!(view.button, SendOrStop::Send(_));
+            let hint = message_hint(view.wait.as_ref(), device, working);
+            let here = pictures.among(view.chips.iter().filter_map(|it| pictured(&it.view)));
+            let mut written = message_field(("draft", id), &to, draft).placeholder(hint);
+            for (key, does) in [(Key::Up, &view.keys.up), (Key::Down, &view.keys.down)] {
+                // One the core has nothing for is the field's own.
+                if *does != Offered::Hidden {
+                    written = written.on(key, offer(does).ready().cloned());
+                }
+            }
+            // Tab picks what is listed over the message or does nothing:
+            // whoever presses it there expects words to be filled in, not to
+            // leave them. Shift Tab leaves.
+            let written = written.on(Key::Tab, offer(&view.keys.tab).ready().cloned());
+            let written = written.on(Key::Enter, offer(&view.keys.enter).ready().cloned());
+            let written = written.el(chips(&to, draft, &view.chips, &here));
+            let at = KeysTarget::Field(to.field());
+            let over = [
+                commands(&view.commands),
+                maybe(view.comments.as_ref(), |chip| {
+                    comments(chip, chat.parts.review.as_ref())
+                }),
+            ];
+            let attach = attach(&to, &chat.agent.name);
+            let foot = [attach, space(), send(&view.button)];
+            frame(&to, over, typed_in(written.name("Message"), at, keys), foot)
         }
-    }
-    // Tab picks what is listed over the message or does nothing: whoever
-    // presses it there expects words to be filled in, not to leave them.
-    // Shift Tab leaves.
-    let written = written.on(Key::Tab, offer(&view.keys.tab).ready().cloned());
-    let written = written.on(Key::Enter, offer(&view.keys.enter).ready().cloned());
-    let attach = Do::PickFiles(to);
-    let name = format!("Attach files for {}", chat.agent.name);
-    let attach = icon_button(icons::PAPERCLIP, &name, "", Offer::Ready(attach));
-    let written = written
-        .el(view.chips.iter().map(chip))
-        .pads([14.0, 16.0, 4.0, 16.0])
-        .name("Message");
-    let at = KeysTarget::Field(FieldId::Message(id.clone()));
-    field_frame(column([
-        typed_in(written, at, keys),
-        row([attach, space(), send(&view.button)]).pads([0.0, 8.0, 8.0, 8.0]),
-    ]))
+        None if view.mode == Mode::Ended => {
+            let agent = if agent.is_empty() {
+                "its program"
+            } else {
+                agent
+            };
+            let said = format!("Ended · {agent} can’t reopen this conversation");
+            words(span(said, SMALL, SECONDARY)).pad_xy(0.0, 8.0)
+        }
+        None => nothing(),
+    };
+    let sign_in = maybe(view.sign_in.as_ref(), |view| sign_in(view, device));
+    column([notice, sign_in, waiting(chat, device), writes]).gap(8.0)
+}
+
+/// Why something was not done, over what it was asked with, and a way to put
+/// that away.
+pub fn said(why: String, away: Offer<Do>) -> El<Do> {
+    let away = middle(mark(icons::X, 11.0, SECONDARY))
+        .size(20.0, 20.0)
+        .stiff()
+        .hover(HOVER)
+        .held(PRESSED)
+        .round(4.0)
+        .name("Dismiss")
+        .help("Dismiss")
+        .press(away);
+    row([
+        words(span(why, SMALL, FAILURE)).selects().grow(),
+        away.level(Align::Start),
+    ])
+    .gap(8.0)
+    // The cross itself ends where the composer does.
+    .pads([0.0, -4.5, 0.0, 0.0])
+}
+
+fn sign_in(view: &SignInView, device: &str) -> El<Do> {
+    let (title, detail) = says::sign_in(view, device);
+    let mut code = true;
+    let spans = detail.split('`').map(|part| {
+        code = !code;
+        let set = if code { SMALL_CODE } else { SMALL };
+        span(part.to_owned(), set, SECONDARY)
+    });
+    row([
+        mark(icons::CIRCLE_ALERT, 15.0, CAUTION)
+            .pads([1.0, 0.0, 0.0, 0.0])
+            .level(Align::Start),
+        column([
+            words(span(title, BODY.weight(MEDIUM), TEXT)),
+            rich(spans.collect::<Vec<_>>()).selects(),
+        ])
+        .gap(3.0)
+        .grow(),
+    ])
+    .gap(10.0)
+    .pad_xy(14.0, 11.0)
+    .fill(RAISED)
+    .border(1.0, LINE)
     .round(PANEL)
-    .shadow(LYING)
+}
+
+/// Messages the agent has not taken yet: those queued behind its turn, then
+/// those on their way or perhaps lost.
+fn waiting(chat: &ChatPane, device: &str) -> El<Do> {
+    let view = &chat.composer;
+    let queued = view.queue.iter().map(|one| {
+        let (words, state) = says::queued(one);
+        let choices = [("Send Now", &one.send_now), ("Take Back", &one.withdraw)];
+        waits(words, state, false, choices)
+    });
+    let underway = view.underway.iter();
+    let underway = underway.filter(|it| it.prompt.lands == Lands::Queue || says::is_lost(it));
+    let underway = underway.map(|one| {
+        let (words, state) = says::underway(one, device);
+        let choices = [("Send Again", &one.resend), ("Discard", &one.discard)];
+        waits(words, state, says::is_lost(one), choices)
+    });
+    let rows: Vec<_> = queued.chain(underway).collect();
+    if rows.is_empty() {
+        return nothing();
+    }
+    column(rows)
+        .pads([4.0, 6.0, 4.0, 14.0])
+        .fill(WELL)
+        .round(CARD_CORNER)
+        .name("Waiting messages")
+}
+
+fn waits(
+    said: String,
+    state: String,
+    lost: bool,
+    choices: [(&str, &Offered<Act, Why>); 2],
+) -> El<Do> {
+    let (icon, ink) = match lost {
+        true => (icons::CIRCLE_ALERT, FAILURE),
+        false => (icons::CLOCK, TERTIARY),
+    };
+    let choices = choices.map(|(name, does)| {
+        let does = offer(does);
+        let fade = if does.ready().is_some() { 1.0 } else { 0.4 };
+        middle(
+            words(span(name.to_owned(), SMALL, SECONDARY))
+                .lines(1)
+                .hover_ink(TEXT),
+        )
+        .height(22.0)
+        .pad_xy(8.0, 0.0)
+        .hover(HOVER)
+        .held(PRESSED)
+        .round(TAG)
+        .fade(fade)
+        .press(does)
+    });
+    row([
+        mark(icon, 13.0, ink),
+        words(span(said, BODY, TEXT)).lines(1).grow(),
+        words(span(state, SMALL, TERTIARY)).lines(1).stiff(),
+        row(choices).stiff(),
+    ])
+    .gap(8.0)
+    .height(28.0)
+}
+
+/// The commands that match what is written, one of them lit for the keys.
+fn commands(offered: &[CommandOffer]) -> El<Do> {
+    if offered.is_empty() {
+        return nothing();
+    }
+    let rows = offered.iter().map(|one| {
+        let command = &one.command;
+        let name = match command.source.as_str() {
+            "" => command.name.clone(),
+            source => format!("{}, from {source}", command.name),
+        };
+        let row = row([
+            words(span(name, CODE, TEXT)).lines(1).stiff(),
+            words(span(command.description.clone(), SMALL, SECONDARY)).lines(1),
+        ])
+        .gap(8.0)
+        .height(26.0)
+        .pad_xy(10.0, 0.0)
+        .round(CONTROL)
+        .hover(HOVER)
+        .role(Role::ListBoxOption)
+        .on(one.lit);
+        let row = if one.lit { row.fill(PRESSED) } else { row };
+        row.press(offer(&one.pick))
+    });
+    column(rows.collect::<Vec<_>>())
+        .pads([6.0, 6.0, 0.0, 6.0])
+        .role(Role::ListBox)
+        .name("Commands")
+}
+
+/// The review's comments, which go with the next message.
+fn comments(chip: &ReviewChip, review: Option<&ReviewShown>) -> El<Do> {
+    let count = plural(chip.comments as usize, "comment", "comments");
+    let away = review.map_or(Offer::Hidden, |review| offer(&review.discard));
+    row([
+        row([
+            mark(icons::MESSAGE_SQUARE_TEXT, 13.0, SECONDARY),
+            words(span(format!("Review · {count}"), BODY, SECONDARY)).lines(1),
+        ])
+        .gap(5.0)
+        .height(BUTTON)
+        .pads([0.0, 4.0, 0.0, 8.0]),
+        icon_button(icons::X, "Discard Drafts…", "", away).size(20.0, 20.0),
+        space(),
+    ])
+    .pads([8.0, 8.0, 0.0, 8.0])
+}
+
+/// The composer's own frame, whoever the message is for: what stands over
+/// the words, the words, and the controls under them.
+pub fn frame(
+    to: &Message,
+    over: impl IntoIterator<Item = El<Do>>,
+    words: El<Do>,
+    foot: impl IntoIterator<Item = El<Do>>,
+) -> El<Do> {
+    let to = to.clone();
+    let dropped = layers([])
+        .border(1.0, ACCENT)
+        .round(PANEL)
+        .unfelt()
+        .on_drag();
+    let over = over.into_iter();
+    // Two lines each with the room under them that a line after would have.
+    let words = column([words])
+        .least(0.0, 50.0)
+        .pads([14.0, 16.0, 4.0, 16.0]);
+    let foot = row(foot).gap(6.0).pads([0.0, 8.0, 8.0, 8.0]);
+    layers([column(over.chain([words, foot])), dropped])
+        .fill(RAISED)
+        .border(1.0, LINE)
+        .focus_border(FOCUSED)
+        .round(PANEL)
+        .shadow(LYING)
+        .leads_to_field()
+        .drops(move |files| Do::Attach {
+            to: to.clone(),
+            over: None,
+            clip: Clip {
+                files,
+                ..Clip::default()
+            },
+        })
+}
+
+pub fn attach(to: &Message, agent: &str) -> El<Do> {
+    let name = format!("Attach files for {agent}");
+    let does = Offer::Ready(Do::PickFiles(to.clone()));
+    icon_button(icons::PAPERCLIP, &name, "", does)
 }
 
 /// A field for a message to an agent, whether there is one yet or not.
@@ -79,23 +308,26 @@ pub fn message_field(
     let field = field(key, given, LOOK, move |edit| {
         Do::Core(typed.write(MessageAct::Typed(core_edit(edit))))
     });
-    field.lines(2, 12).takes(move |clip, over| {
-        let over = over.start as u32..over.end as u32;
-        if let Some(text) = long_paste(clip) {
-            let attach = MessageAct::AttachText {
-                text,
-                at: Some(over.start),
-                over: over.end - over.start,
-            };
-            return Some(Do::Core(taken.write(attach)));
-        }
-        let words = clip.files.is_empty() && (clip.picture.is_none() || clip.text.is_some());
-        (!words).then(|| Do::Attach {
-            to: taken.clone(),
-            over: Some(over),
-            clip: clip.clone(),
+    field
+        .lines(2, 12)
+        .styled(markdown)
+        .takes(move |clip, over| {
+            let over = over.start as u32..over.end as u32;
+            if let Some(text) = long_paste(clip) {
+                let attach = MessageAct::AttachText {
+                    text,
+                    at: Some(over.start),
+                    over: over.end - over.start,
+                };
+                return Some(Do::Core(taken.write(attach)));
+            }
+            let words = clip.files.is_empty() && (clip.picture.is_none() || clip.text.is_some());
+            (!words).then(|| Do::Attach {
+                to: taken.clone(),
+                over: Some(over),
+                clip: clip.clone(),
+            })
         })
-    })
 }
 
 /// Words too many to stand in the message, which go with it as a file.
@@ -122,26 +354,73 @@ pub fn core_edit(edit: Edit) -> kit::Edit {
     }
 }
 
-/// A file among the words, no taller than their line.
-fn chip(chip: &message::Chip) -> Chip<Do> {
-    let (name, detail) = chip_words(&chip.view);
-    let ink = if chip.attaching { TERTIARY } else { TEXT };
-    let el = row([
-        mark(chip_icon(&chip.view), 12.0, SECONDARY),
-        words(span(name.clone(), BODY, ink)).lines(1),
-        words(span(detail, SMALL, SECONDARY)).lines(1).stiff(),
-    ])
-    .gap(5.0)
-    .height(19.0)
-    .pad_xy(6.0, 0.0)
-    .most_width(280.0)
-    .fill(CHIP)
-    .round(TAG);
-    Chip {
-        id: chip.file.0.into(),
-        name,
-        el,
+/// Its markdown as it will read, with every mark still there.
+fn markdown(words: &str) -> Vec<Styled> {
+    // Most messages have none, and cost nothing here.
+    if !words.contains(['*', '_', '`', '>']) {
+        return Vec::new();
     }
+    let mut styled: Vec<Styled> = Vec::new();
+    for ((at, letter), ink) in words.char_indices().zip(draft_inks(words)) {
+        if ink == Default::default() {
+            continue;
+        }
+        let shade = match () {
+            () if ink.mark || ink.rail => TERTIARY,
+            () if ink.code || ink.quote => SECONDARY,
+            () => TEXT,
+        };
+        let set = if ink.code { CODE } else { READING };
+        let set = if ink.bold { set.weight(SEMIBOLD) } else { set };
+        let set = if ink.italic { set.italic() } else { set };
+        let end = at + letter.len_utf8();
+        match styled.last_mut() {
+            Some((range, was, had)) if range.end == at && (*was, *had) == (set, shade) => {
+                range.end = end;
+            }
+            _ => styled.push((at..end, set, shade)),
+        }
+    }
+    styled
+}
+
+/// The files among the words, each with a cross that takes it out.
+pub fn chips(
+    to: &Message,
+    draft: &kit::Given,
+    chips: &[message::Chip],
+    here: &Here,
+) -> Vec<Chip<Do>> {
+    let mark = |file: FileId| {
+        let nth = draft.words.files.iter().position(|it| *it == file)?;
+        let letters = draft.words.text.chars();
+        let mut before = letters.scan(0, |at, letter| {
+            let here = *at;
+            *at += letter.len_utf16() as u32;
+            Some((here, letter))
+        });
+        let (at, _) = before
+            .by_ref()
+            .filter(|(_, it)| *it == '\u{FFFC}')
+            .nth(nth)?;
+        Some(at)
+    };
+    let one = |chip: &message::Chip| {
+        let away = mark(chip.file).map_or(Offer::Hidden, |at| {
+            Offer::Ready(Do::Core(to.write(MessageAct::Typed(kit::Edit {
+                rev: draft.rev,
+                start: at,
+                end: at + 1,
+                words: kit::Words::default(),
+            }))))
+        });
+        Chip {
+            id: chip.file.0.into(),
+            name: chip_words(&chip.view).0,
+            el: sent::chip(&chip.view, chip.attaching, here, Some(away)),
+        }
+    };
+    chips.iter().map(one).collect()
 }
 
 /// Sends, or stops the agent while it works and nothing is written.

@@ -17,6 +17,7 @@ mod handover;
 mod keys;
 mod menus;
 mod new_agent;
+mod picker;
 mod previews;
 mod reports;
 mod review;

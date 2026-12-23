@@ -6,7 +6,8 @@ use std::time::Duration;
 
 use app_core::kit::{KeysTarget, KeysWanted};
 use gui::brush::Drawing;
-use gui::el::{El, Offer, by_hand, column, layers, mark, maybe, row, space, words};
+use gui::color::Shade;
+use gui::el::{Align, El, Offer, by_hand, column, layers, mark, maybe, row, space, words};
 use gui::geom::rect;
 use gui::text::{Type, span};
 use gui::window::accesskit::Role;
@@ -56,8 +57,20 @@ fn help(name: &str, keys: &str, does: &Offer<Do>) -> String {
 /// `keys` are those that do the same, as the menu bar has them, or "".
 #[track_caller]
 pub fn icon_button(icon: Drawing, name: &str, keys: &str, does: Offer<Do>) -> El<Do> {
+    icon_button_in(SECONDARY, icon, name, keys, does)
+}
+
+/// The same in an ink of its own, as where what it opens is open.
+#[track_caller]
+pub fn icon_button_in(
+    ink: Shade,
+    icon: Drawing,
+    name: &str,
+    keys: &str,
+    does: Offer<Do>,
+) -> El<Do> {
     let fade = if does.ready().is_some() { 1.0 } else { 0.4 };
-    middle(mark(icon, 16.0, SECONDARY).fade(fade))
+    middle(mark(icon, 16.0, ink).fade(fade))
         .size(BUTTON, BUTTON)
         .stiff()
         .hover(HOVER)
@@ -160,14 +173,26 @@ pub fn segmented<'a>(
     choices: impl IntoIterator<Item = (&'a str, bool, Offer<Do>)>,
     each: f32,
 ) -> El<Do> {
+    // A line parts two choices that are both not taken.
+    let mut after_plain = false;
     let choices = choices.into_iter().map(|(said, picked, does)| {
+        let parted = after_plain && !picked;
+        after_plain = !picked;
+        let part = maybe(parted.then_some(()), |()| {
+            row([column([]).size(1.0, 14.0).fill(TEXT.alpha(36, 36))])
+                .cross(Align::Middle)
+                .height(24.0)
+        });
         let ink = if picked { ON_COLOR } else { TEXT };
-        let shown = middle(words(span(said.to_owned(), BODY, ink)).lines(1))
-            .size(each, 24.0)
-            .round(6.0)
-            .name(said)
-            .role(Role::RadioButton)
-            .on(picked);
+        let shown = layers([
+            part,
+            middle(words(span(said.to_owned(), BODY, ink)).lines(1)),
+        ])
+        .size(each, 24.0)
+        .round(6.0)
+        .name(said)
+        .role(Role::RadioButton)
+        .on(picked);
         match picked {
             true => shown.fill(ACCENT).press(does),
             false => shown.hover(HOVER).held(PRESSED).press(does),

@@ -78,7 +78,7 @@ impl FilesOf {
 }
 
 /// A list of one folder's things.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, uniffi::Enum)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, uniffi::Enum)]
 pub enum Listing {
     /// Open folders have theirs under them.
     Tree,
@@ -88,7 +88,7 @@ pub enum Listing {
 }
 
 /// A search, by what it looks through.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, uniffi::Enum)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, uniffi::Enum)]
 pub enum Finder {
     In(Listing),
     /// Over the chat, with no list of files on screen.

@@ -171,6 +171,8 @@ pub(crate) struct Style {
     pub on_drag: bool,
     pub moves_window: bool,
     pub unfelt: bool,
+    pub leads_to_field: bool,
+    pub leads_across: bool,
     /// How long its width, height and fade take to come to a new value.
     pub eases: Option<Time>,
     /// They take that long only as this becomes another.
@@ -216,6 +218,8 @@ impl Default for Style {
             on_drag: false,
             moves_window: false,
             unfelt: false,
+            leads_to_field: false,
+            leads_across: false,
             eases: None,
             cause: None,
             comes: None,
@@ -568,6 +572,61 @@ impl<A> El<A> {
         self
     }
 
+    /// It and all in it larger or smaller, words and the room around them
+    /// alike. A list, a page or a slot within it is not.
+    pub fn scaled(mut self, by: f32) -> Self {
+        if by == 1.0 {
+            return self;
+        }
+        let style = &mut self.style;
+        for length in [&mut style.width, &mut style.height] {
+            if let Len::Exactly(length) = length {
+                *length *= by;
+            }
+        }
+        for size in [&mut style.least, &mut style.most] {
+            *size = Size {
+                width: size.width * by,
+                height: size.height * by,
+            };
+        }
+        style.pad = style.pad.map(|pad| pad * by);
+        style.gap *= by;
+        style.radii = style.radii.map(|radius| radius * by);
+        if let Some((width, _)) = &mut style.border {
+            *width *= by;
+        }
+        let all = |kids: Vec<Self>| kids.into_iter().map(|kid| kid.scaled(by)).collect();
+        self.kind = match self.kind {
+            Kind::Row(kids) => Kind::Row(all(kids)),
+            Kind::Column(kids) => Kind::Column(all(kids)),
+            Kind::Layers(kids) => Kind::Layers(all(kids)),
+            Kind::Hand(kids, Hand { place, widths }) => {
+                let hand = Hand {
+                    place: Rc::new(move |room| room.scaled(by, |room| place(room)) * by),
+                    widths: widths.map(|widths| -> Widths {
+                        Rc::new(move |room| {
+                            let (least, natural) = room.scaled(by, |room| widths(room));
+                            (least * by, natural * by)
+                        })
+                    }),
+                };
+                Kind::Hand(all(kids), hand)
+            }
+            Kind::Words(mut words, kids) => {
+                words.leading *= by;
+                for span in &mut words.spans {
+                    span.set.size *= by;
+                }
+                Kind::Words(words, all(kids))
+            }
+            Kind::Scroll(kid) => Kind::Scroll(Box::new(kid.scaled(by))),
+            Kind::Sideways(kid) => Kind::Sideways(Box::new(kid.scaled(by))),
+            kind => kind,
+        };
+        self
+    }
+
     /// Nothing in it shows outside it.
     pub fn clip(mut self) -> Self {
         self.style.clips = true;
@@ -734,6 +793,20 @@ impl<A> El<A> {
     /// What a field in it makes of a key comes first.
     pub fn keys(mut self, keys: impl Fn(&KeyPress) -> Option<A> + 'static) -> Self {
         self.says.keys = Some(Rc::new(keys));
+        self
+    }
+
+    /// Its columns lead on from one to the next: what the pointer crosses in
+    /// one on its way to the next is not [pointed at](Self::pointed).
+    pub fn leads_across(mut self) -> Self {
+        self.style.leads_across = true;
+        self
+    }
+
+    /// A press on it, where nothing in it takes that, gives the keyboard to
+    /// the first field in it.
+    pub fn leads_to_field(mut self) -> Self {
+        self.style.leads_to_field = true;
         self
     }
 

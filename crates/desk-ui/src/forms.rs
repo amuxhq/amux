@@ -122,16 +122,12 @@ pub fn tick(name: &str, detail: &str, on: bool, does: Offer<Do>) -> El<Do> {
         Offer::Off(why) => why.clone(),
         _ => String::new(),
     };
-    let square = match on {
-        true => middle(mark(icons::CHECK, 11.0, ON_PRIMARY)).fill(PRIMARY),
-        false => layers([]).border(1.0, TEXT.alpha(77, 77)),
-    };
     let detail = match detail {
         "" => nothing(),
         detail => words(span(detail.to_owned(), SMALL, SECONDARY)),
     };
     row([
-        layers([square.size(16.0, 16.0).round(4.0)])
+        column([check_square(on)])
             .pads([1.0, 0.0, 0.0, 0.0])
             .stiff(),
         column([words(span(name.to_owned(), BODY, TEXT)), detail]).gap(2.0),
@@ -144,6 +140,16 @@ pub fn tick(name: &str, detail: &str, on: bool, does: Offer<Do>) -> El<Do> {
     .role(Role::CheckBox)
     .on(on)
     .press(does)
+}
+
+/// The box of a tick.
+#[track_caller]
+pub fn check_square(on: bool) -> El<Do> {
+    let square = match on {
+        true => middle(mark(icons::CHECK, 11.0, ON_PRIMARY)).fill(PRIMARY),
+        false => layers([]).border(1.0, TEXT.alpha(77, 77)),
+    };
+    square.size(16.0, 16.0).round(4.0).stiff()
 }
 
 /// Words that lead somewhere, or do something small.

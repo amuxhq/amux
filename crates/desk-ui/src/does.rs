@@ -11,7 +11,7 @@ use app_core::message::MessageAct;
 use app_core::new_agent::NewAgentAct;
 use app_core::settings::SettingsAct;
 use app_core::setup::SetupAct;
-use app_core::{Act, ByteKey};
+use app_core::{Act, ByteKey, FieldId};
 use app_desk::DeskIntent;
 use gui::window::Clip;
 
@@ -35,6 +35,8 @@ pub enum Do {
     PickFiles(Message),
     /// Asks the person for folders to add.
     PickFolders(Folders),
+    /// Adds the folders among what was let go over somewhere to add them.
+    DroppedFolders(Folders, Vec<std::path::PathBuf>),
     /// Keeps the screen as it is now, for a report of a problem.
     Report,
     /// Keeps the columns at these widths.
@@ -52,6 +54,14 @@ pub enum Message {
 }
 
 impl Message {
+    /// The field it is written in.
+    pub fn field(&self) -> FieldId {
+        match self.clone() {
+            Message::Chat(chat) => FieldId::Message(chat),
+            Message::NewAgent(profile) => FieldId::NewAgent(profile),
+        }
+    }
+
     pub fn write(&self, act: MessageAct) -> DeskIntent {
         DeskIntent::Act(match self.clone() {
             Message::Chat(chat) => Act::Composer(chat, ComposerAct::Write(act)),

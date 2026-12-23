@@ -18,10 +18,10 @@ use app_desk::DeskCore;
 use app_test::TestApp;
 use app_world::World;
 use clap::Parser;
-use desk_ui::pictures::{Pictures, read};
+use desk_ui::drawn::Drawn;
 use desk_ui::words::Now;
 use desk_ui::{Do, FromApp, Launch, OpensIn, Widths};
-use gui::cpu::{Canvas, Cpu};
+use gui::cpu::Cpu;
 use gui::el::{El, Offer};
 use gui::geom::{Point, Size, point};
 use gui::paint::{Data, Frame, Pixels};
@@ -86,7 +86,11 @@ struct Desk<'a> {
     halves: bool,
     /// Stands for the picture of a screen that a report is about.
     frozen: Arc<Pixels>,
-    pictures: Pictures,
+    drawn: Drawn,
+    /// The window before amux answers, shown in place of any story's screen.
+    launch: Option<Launch>,
+    /// There with a newer app in place of this one.
+    newer: bool,
 }
 
 impl Desk<'_> {
@@ -95,10 +99,16 @@ impl Desk<'_> {
         self.app.screen().frame.windows.settings
     }
 
-    fn read_pictures(&mut self) {
-        for key in self.pictures.unread(self.app.screen()) {
-            if let Some(bytes) = self.app.beside(|core| core.blob(&key.0)) {
-                self.pictures.put(key, read(&bytes), self.app.screen());
+    /// Makes all there is to make for the screen, at once.
+    fn draw_all(&mut self) {
+        loop {
+            let screen = self.app.screen().clone();
+            let work = self.app.beside(|core| self.drawn.work(&screen, core));
+            if work.is_empty() {
+                break;
+            }
+            for work in work {
+                self.drawn.take(work.run(), &screen);
             }
         }
     }
@@ -120,12 +130,21 @@ impl App for Desk<'_> {
         };
         self.app.press_stale(action);
         self.w.settle();
-        self.read_pictures();
+        self.draw_all();
         let effects = self.app.effects();
         effects.iter().map(|effect| format!("{effect:?}")).collect()
     }
 
     fn screen(&self, around: &Around, _: Time) -> El<Do> {
+        if let Some(state) = &self.launch {
+            // Trying again has nobody to reach here.
+            let nothing = Do::Widths(self.widths);
+            let restart = match self.newer {
+                true => Offer::Ready(nothing.clone()),
+                false => Offer::Hidden,
+            };
+            return desk_ui::launch(state, nothing, restart);
+        }
         if self.settings() {
             return desk_ui::settings(self.app.screen(), around.command);
         }
@@ -140,7 +159,7 @@ impl App for Desk<'_> {
                 at: now,
                 halves: self.halves,
             },
-            pictures: &self.pictures,
+            drawn: &self.drawn,
             opens: &OpensIn {
                 editor: "Zed".into(),
                 mac: around.command,
@@ -241,90 +260,35 @@ impl Shown<'_> {
         }
         let canvas = self.cpu.draw(&frame);
         self.drawn = Some((frame, to.to_owned()));
-        write(&canvas, to)
+        let file = std::fs::File::create(to).map_err(|error| error.to_string())?;
+        let mut encoder =
+            png::Encoder::new(std::io::BufWriter::new(file), canvas.width, canvas.height);
+        encoder.set_color(png::ColorType::Rgba);
+        encoder.set_depth(png::BitDepth::Eight);
+        encoder.set_compression(png::Compression::Fast);
+        // Choosing a filter for each row takes far longer than the drawing.
+        // It is told last: the compression brings a filter of its own.
+        encoder.set_filter(png::Filter::NoFilter);
+        let mut writer = encoder.write_header().map_err(|error| error.to_string())?;
+        let written = writer.write_image_data(&canvas.pixels);
+        written.map_err(|error| error.to_string())
     }
-}
-
-fn write(canvas: &Canvas, to: &Path) -> Result<(), String> {
-    let file = std::fs::File::create(to).map_err(|error| error.to_string())?;
-    let mut encoder = png::Encoder::new(std::io::BufWriter::new(file), canvas.width, canvas.height);
-    encoder.set_color(png::ColorType::Rgba);
-    encoder.set_depth(png::BitDepth::Eight);
-    encoder.set_compression(png::Compression::Fast);
-    // Choosing a filter for each row takes far longer than the drawing.
-    // It is told last: the compression brings a filter of its own.
-    encoder.set_filter(png::Filter::NoFilter);
-    let mut writer = encoder.write_header().map_err(|error| error.to_string())?;
-    let written = writer.write_image_data(&canvas.pixels);
-    written.map_err(|error| error.to_string())
-}
-
-/// The window before amux answers, which no core makes.
-struct Starting(Launch, Arc<Pixels>, Offer<&'static str>);
-
-impl App for Starting {
-    type Action = &'static str;
-    type Effect = ();
-
-    fn step(&mut self, action: &'static str, _: Time) -> Vec<()> {
-        println!("does {action}");
-        Vec::new()
-    }
-
-    fn screen(&self, _: &Around, _: Time) -> El<&'static str> {
-        desk_ui::launch(&self.0, self.1.clone(), "try again", self.2.clone())
-    }
-
-    fn carry_out(&mut self, (): (), _: &dyn Window) {}
-}
-
-fn launch(story: &str) -> Option<Starting> {
-    let failed =
-        || Launch::Failed("Could not reach the amux daemon at ~/.amux/amux.sock.".to_owned());
-    let (state, newer) = match story {
-        "app.installing" => (Launch::Installing, Offer::Hidden),
-        "app.connecting" => (Launch::Attaching, Offer::Hidden),
-        "app.not-running" => (failed(), Offer::Hidden),
-        // The same, with a newer app in place of this one.
-        "app.newer" => (failed(), Offer::Ready("start again")),
-        _ => return None,
-    };
-    // Stands for the app's icon.
-    let icon = Pixels::new(1, 1, Data::Colour(vec![0, 0, 0, 255]));
-    Some(Starting(state, icon, newer))
-}
-
-fn look_at_launch(args: &Args, starting: Starting) -> Result<(), String> {
-    let mut around = around(args);
-    around.width = (args.size.width * args.scale).round() as u32;
-    around.height = (args.size.height * args.scale).round() as u32;
-    let turns = Turns::new(starting, desk_ui::theme::theme());
-    turns.around(around, Time::ZERO);
-    std::fs::create_dir_all(&args.out).map_err(|error| error.to_string())?;
-    let to = args.out.join(format!("{}.png", args.story));
-    write(&Cpu::default().draw(&turns.frame(Time::ZERO)), &to)?;
-    print!("{}", turns.look(|_, ui| ui.in_words()));
-    println!("{}", to.display());
-    Ok(())
 }
 
 fn main() -> ExitCode {
     let args = Args::parse();
-    if let Some(starting) = launch(&args.story) {
-        return match look_at_launch(&args, starting) {
-            Ok(()) => ExitCode::SUCCESS,
-            Err(why) => {
-                eprintln!("{why}");
-                ExitCode::FAILURE
-            }
-        };
-    }
     let (done, drawn) = mpsc::channel();
     // A story goes on to make the screens after this one, which nobody asked
     // for, so its thread stops where it is once the screen is drawn and ends
     // with the process.
     std::thread::spawn(move || {
-        let (story, failed) = (args.story.clone(), done.clone());
+        // The window before amux answers has no screen of the core's, so any
+        // story's app stands in behind it.
+        let story = match launching(&args.story) {
+            Some(_) => "onboarding.welcome".to_owned(),
+            None => args.story.clone(),
+        };
+        let failed = done.clone();
         let found = desk_stories::catch(&story, move |w, app| {
             let _ = done.send(look(&args, w, app));
             loop {
@@ -347,8 +311,19 @@ fn main() -> ExitCode {
     }
 }
 
-fn around(args: &Args) -> Around {
-    Around {
+fn launching(story: &str) -> Option<Launch> {
+    match story {
+        "app.installing" => Some(Launch::Installing),
+        "app.connecting" => Some(Launch::Attaching),
+        "app.not-running" | "app.newer" => Some(Launch::Failed(
+            "Could not reach the amux daemon at ~/.amux/amux.sock.".to_owned(),
+        )),
+        _ => None,
+    }
+}
+
+fn look(args: &Args, w: &mut World, app: &mut TestApp<DeskCore>) -> Result<(), String> {
+    let around = Around {
         width: 0,
         height: 0,
         scale: args.scale,
@@ -359,11 +334,7 @@ fn around(args: &Args) -> Around {
         scroll_bars: ScrollBars::Overlay,
         active: true,
         command: true,
-    }
-}
-
-fn look(args: &Args, w: &mut World, app: &mut TestApp<DeskCore>) -> Result<(), String> {
-    let around = around(args);
+    };
     app.fields_elsewhere();
     // Grey, in bands to tell its parts by.
     let bands = (0..820 * 1280).flat_map(|at| {
@@ -376,9 +347,11 @@ fn look(args: &Args, w: &mut World, app: &mut TestApp<DeskCore>) -> Result<(), S
         widths: Widths::default(),
         halves: args.halves,
         frozen: Pixels::new(1280, 820, Data::Colour(bands.collect())),
-        pictures: Pictures::default(),
+        drawn: Drawn::default(),
+        launch: launching(&args.story),
+        newer: args.story == "app.newer",
     };
-    desk.read_pictures();
+    desk.draw_all();
     let mut shown = Shown {
         turns: Turns::new(desk, desk_ui::theme::theme()),
         around,

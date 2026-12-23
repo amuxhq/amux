@@ -1,5 +1,9 @@
 //! The tools beside a chat: a tab for each, and what the one in front shows.
 
+mod file;
+mod files;
+mod folders;
+mod lines;
 mod listing;
 mod review;
 mod review_files;
@@ -10,18 +14,23 @@ use app_core::terminals::{TerminalItem, TerminalRunState};
 use app_desk::{DeskIntent, DeskScreen, Shows, TabView, ToolsAct, ToolsView};
 use gui::brush::Drawing;
 use gui::el::{
-    Align, El, Item, Offer, column, layers, mark, maybe, nothing, row, scroll, space, words,
+    Align, Beside, El, Item, Offer, Opens, column, layers, mark, maybe, nothing, row, scroll,
+    space, words,
 };
+use gui::list::{Go, RowId, Spot, To};
 use gui::strip;
 use gui::text::{Type, span};
 use gui::window::Key;
 use gui::window::accesskit::Role;
 
-use crate::controls::{Tone, line_across, small_button, spinner};
+use crate::controls::{Tone, icon_button_in, line_across, small_button, spinner};
+use crate::drawn::Drawn;
 use crate::theme::*;
 use crate::words::{offer, tools as say};
 use crate::{Do, icons, middle};
 
+/// How wide a list of files is over what is read.
+const LIST_OVER: f32 = 284.0;
 const TAB_LEAST: f32 = 104.0;
 const TAB_MOST: f32 = 200.0;
 
@@ -145,6 +154,7 @@ fn failed(standing: Standing) -> El<Do> {
 /// What a tool is drawn from.
 struct Of<'a> {
     desk: &'a DeskScreen,
+    drawn: &'a Drawn,
     tools: &'a ToolsView,
     id: &'a ChatId,
     chat: &'a ChatPane,
@@ -164,13 +174,14 @@ impl Of<'_> {
 }
 
 /// What the tab in front shows, as wide as the room it has.
-pub fn panel(desk: &DeskScreen, width: f32, command: bool) -> El<Do> {
+pub fn panel(desk: &DeskScreen, drawn: &Drawn, width: f32, command: bool) -> El<Do> {
     let front = open(desk).and_then(|tools| Some((tools, tools.tabs.iter().find(|it| it.front)?)));
     let Some((tools, tab)) = front else {
         return nothing();
     };
     let of = desk.chats.get(&tools.chat).map(|chat| Of {
         desk,
+        drawn,
         tools,
         id: &tools.chat,
         chat,
@@ -180,11 +191,13 @@ pub fn panel(desk: &DeskScreen, width: f32, command: bool) -> El<Do> {
     let shown = match (&tab.shows, of) {
         (Shows::Choosing, _) => choosing(tools, desk.chats.get(&tools.chat)),
         (Shows::Review, Some(of)) => review::review(&of),
+        (Shows::Files | Shows::File(_), Some(of)) => files::beside_chat(&of, &tab.shows),
         _ => nothing(),
     };
     layers([shown]).width(width).fill(CONTENT)
 }
 
+pub use files::of_device;
 pub use review::asks;
 
 /// The row at the head of a tool.
@@ -200,6 +213,9 @@ fn bar(kids: impl IntoIterator<Item = El<Do>>) -> El<Do> {
 
 /// How many lines came and went, and nothing for a side that has none.
 fn counts(added: u32, removed: u32, set: Type) -> El<Do> {
+    if (added, removed) == (0, 0) {
+        return nothing();
+    }
     let side = |sign, count: u32, ink| {
         maybe((count > 0).then_some(count), |count| {
             words(span(format!("{sign}{count}"), set.even_digits(), ink)).lines(1)
@@ -264,9 +280,51 @@ fn menu_button(icon: Drawing, name: &str, items: Vec<Item<Do>>) -> El<Do> {
         .menu(items)
 }
 
+/// Shows or hides the list of files that goes with what is read. Where it
+/// has no room beside that it stands `over` it, until it is put `away`.
+fn list_button(name: &str, on: bool, does: Do, away: Do, over: El<Do>) -> El<Do> {
+    let ink = if on { TEXT } else { SECONDARY };
+    let button = icon_button_in(ink, icons::LIST, name, "", Offer::Ready(does));
+    let over = match over.is_nothing() {
+        true => over,
+        false => over
+            .width(LIST_OVER)
+            .fill(CARD)
+            .border(1.0, LINE)
+            .round(CARD_CORNER)
+            .shadow(FLOATING)
+            .clip(),
+    };
+    let beside = Opens::Beside(Beside {
+        below: true,
+        align: Align::End,
+    });
+    button.opens(beside, away, over)
+}
+
+/// In the middle of the room there is.
+fn centre(what: impl IntoIterator<Item = El<Do>>) -> El<Do> {
+    column([
+        space().grow_down(),
+        column(what).gap(20.0).pad(24.0).side(Align::Middle),
+        space().grow_down(),
+    ])
+    .grow_down()
+}
+
+/// Into sight, and once for each row that is asked for.
+fn near(row: RowId) -> Go {
+    let to = To::Row {
+        row,
+        at: Spot::Near,
+        glides: false,
+    };
+    Go::once(row, to)
+}
+
 /// What stands over the whole window: the search for a file.
-pub fn over(_: &DeskScreen) -> El<Do> {
-    nothing()
+pub fn over(desk: &DeskScreen, command: bool) -> El<Do> {
+    folders::go_to_file(desk, command)
 }
 
 /// The tools there are, each with what it is for. One that cannot be opened

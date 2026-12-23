@@ -9,6 +9,7 @@ use gui::window::{Edit, Key, Modifiers, Shortcut};
 
 use crate::does::Do;
 use crate::open_chat;
+use crate::over::is_covered;
 use crate::title::{OpensIn, agent_menu};
 use crate::words::offer;
 
@@ -127,8 +128,22 @@ pub fn menus(desk: &DeskScreen, which: Window, app: &str, opens: &OpensIn) -> Ve
             "Agent".into(),
             match &menu.agent {
                 Some(agent) => {
+                    let stop = open_chat(desk).map(|(_, chat)| offer(&chat.composer.stop));
+                    let stop = match stop {
+                        None | Some(Offer::Hidden) => {
+                            Offer::Off("The agent is not working".to_owned())
+                        }
+                        // Its key puts away what is asked first.
+                        Some(_) if is_covered(desk, mac) => {
+                            Offer::Off("Answer what is asked first".to_owned())
+                        }
+                        Some(stop) => stop,
+                    };
+                    let mut items = vec![item("Stop", keys.main('.'), stop), Item::Line];
                     let show = keys.with(Key::Char('r'), false, true, true);
-                    agent_menu(agent, opens, [keys.main('o'), Some(show)])
+                    let folder = [keys.main('o'), Some(show)];
+                    items.extend(agent_menu(agent, opens, folder));
+                    items
                 }
                 None => vec![item(
                     "Settle",

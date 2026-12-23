@@ -13,11 +13,12 @@ use crate::columns::{Columns, GRAB, Widths};
 use crate::controls::SLIDE;
 use crate::devices::{device_middle, devices};
 use crate::does::Do;
+use crate::drawn::Drawn;
 use crate::feed::began;
 use crate::open_chat;
 use crate::over::{not_made, over};
-use crate::pictures::Pictures;
 use crate::rail::rail;
+use crate::setup::setup;
 use crate::sidebar::agents;
 use crate::theme::*;
 use crate::title::{OpensIn, title_row};
@@ -30,7 +31,8 @@ pub struct FromApp<'a> {
     pub around: &'a Around,
     pub widths: Widths,
     pub now: &'a Now,
-    pub pictures: &'a Pictures,
+    /// What was made of files and pictures.
+    pub drawn: &'a Drawn,
     pub opens: &'a OpensIn,
     /// What was on screen as they asked to report a problem, while they write
     /// of it.
@@ -44,8 +46,12 @@ pub fn screen(desk: &DeskScreen, app: &FromApp) -> El<Do> {
         around,
         widths,
         now,
+        drawn,
         ..
     } = *app;
+    if let Some(setting_up) = setup(desk, around.command) {
+        return setting_up;
+    }
     let columns = Columns::of(desk, around, widths);
     let window = around.width as f32 / around.scale;
     let tall = around.height as f32 / around.scale - TITLE_ROW - GAP;
@@ -69,16 +75,26 @@ pub fn screen(desk: &DeskScreen, app: &FromApp) -> El<Do> {
         // It is behind the tools, which have all the room.
         (_, true) => nothing(),
         (Rail::Usage, _) => usage_middle(desk, now),
-        (Rail::Devices, _) => device_middle(desk, around.command, now),
-        (Rail::Agents, false) => layers([chat(desk, now, app.pictures).least(CHAT_LEAST, 0.0)])
+        (Rail::Devices, _) => {
+            let room = window - RAIL_WIDTH - GAP - columns.sidebar;
+            match crate::tools::of_device(desk, drawn, room, around.command) {
+                Some(files) => files.grow(),
+                None => device_middle(desk, around.command, now),
+            }
+        }
+        (Rail::Agents, false) => layers([chat(desk, now, &drawn.pictures).least(CHAT_LEAST, 0.0)])
             .grow()
             .clip()
             .comes_and_goes(SLIDE),
     };
     let tools = match columns.tools > 0.0 {
         true => row([
-            column([]).width(1.0).fill(LINE),
-            crate::tools::panel(desk, columns.tools - 1.0, around.command).stiff(),
+            // Where they cover the chat the sidebar's own line is there.
+            match columns.wide && columns.sidebar > 0.0 {
+                true => column([]).width(1.0),
+                false => column([]).width(1.0).fill(LINE),
+            },
+            crate::tools::panel(desk, drawn, columns.tools - 1.0, around.command).stiff(),
         ])
         .cross(Align::Stretch)
         .width(columns.tools)
@@ -129,12 +145,12 @@ pub fn screen(desk: &DeskScreen, app: &FromApp) -> El<Do> {
     let whole = layers([
         column([
             title_row(desk, around, &columns, app.opens),
-            row([rail(desk, around.command), workspace])
+            row([rail(desk, around.command, tall, now), workspace])
                 .cross(Align::Stretch)
                 .grow_down()
                 .pads([0.0, GAP, GAP, 0.0]),
         ]),
-        crate::tools::over(desk),
+        crate::tools::over(desk, around.command),
         layers([not_made(desk)]).pad(16.0),
     ]);
     match over(desk, app) {

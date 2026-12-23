@@ -12,6 +12,7 @@ use crate::controls::{
     SLIDE, Tone, foot_row, icon_button, line_across, listed, small_button, waiting,
 };
 use crate::device_page::device_page;
+use crate::drawing::{Scene, still_drawing};
 use crate::forms::link;
 use crate::pairing::{asked_others, number, pairing_page, waits_for};
 use crate::theme::*;
@@ -240,8 +241,13 @@ fn ask_failed(failed: &AskFailed) -> El<Do> {
 }
 
 fn nobody() -> El<Do> {
-    column([words(span("Devices you pair show up here.", SMALL, TERTIARY)).side(Align::Middle)])
-        .pads([16.0, 8.0, 0.0, 8.0])
+    let said = words(span("Devices you pair show up here.", SMALL, TERTIARY));
+    column([
+        still_drawing(Scene::Welcome).side(Align::Middle),
+        said.side(Align::Middle),
+    ])
+    .gap(10.0)
+    .pads([22.0, 9.0, 0.0, 9.0])
 }
 
 /// The ignored are out of the way until they are asked for.

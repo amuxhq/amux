@@ -23,7 +23,7 @@ use crate::words::chip_words;
 
 /// The longest side a picture is kept at: the largest one is drawn, where
 /// two pixels make a point.
-const LONGEST: u32 = 840;
+pub const LONGEST: u32 = 840;
 /// How many bytes of pictures are kept for chats that are not open.
 const KEPT: usize = 96 << 20;
 
@@ -48,15 +48,19 @@ pub struct Pictures {
 }
 
 impl Pictures {
-    /// What came here and has still to be read, each said once.
-    pub fn unread(&mut self, desk: &DeskScreen) -> Vec<ByteKey> {
-        let here = desk.chats.values().flat_map(|chat| &chat.bytes);
-        let here = here.filter(|it| it.status == BlobStatus::Ready);
-        let new = here.filter(|it| !self.read.contains_key(&it.key));
-        let new: Vec<_> = new.map(|it| it.key.clone()).collect();
-        new.into_iter()
-            .filter(|key| self.reading.insert(key.clone()))
-            .collect()
+    /// What is here and has still to be read, each said once, with its bytes
+    /// as the core has them by their hash.
+    pub fn unread(
+        &mut self,
+        desk: &DeskScreen,
+        bytes: impl Fn(&[u8]) -> Option<Arc<[u8]>>,
+    ) -> Vec<(ByteKey, Arc<[u8]>)> {
+        let of = |key: ByteKey| Some((key.clone(), bytes(&key.0)?));
+        let new = shown(desk).filter(|key| !self.read.contains_key(key));
+        let new: Vec<_> = new.filter(|key| !self.reading.contains(key)).collect();
+        let new: Vec<_> = new.into_iter().filter_map(of).collect();
+        self.reading.extend(new.iter().map(|(key, _)| key.clone()));
+        new
     }
 
     pub fn put(&mut self, key: ByteKey, read: Read, desk: &DeskScreen) {
@@ -64,8 +68,7 @@ impl Pictures {
         self.held += size(&read);
         self.read.insert(key.clone(), read);
         self.order.push_back(key);
-        let shown = desk.chats.values().flat_map(|chat| &chat.bytes);
-        let shown: HashSet<_> = shown.map(|it| &it.key).collect();
+        let shown: HashSet<_> = shown(desk).collect();
         while self.held > KEPT
             && let Some(at) = self.order.iter().position(|key| !shown.contains(key))
             && let Some(old) = self.order.remove(at)
@@ -85,6 +88,28 @@ impl Pictures {
             Some((ByteKey(file.hash.clone()), read.clone()))
         });
         Here(read.collect())
+    }
+}
+
+/// The pictures chats have here, and those in messages being written.
+fn shown(desk: &DeskScreen) -> impl Iterator<Item = ByteKey> {
+    let sent = desk.chats.values().flat_map(|chat| &chat.bytes);
+    let sent = sent.filter(|it| it.status == BlobStatus::Ready);
+    let written = desk.chats.values().flat_map(|chat| &chat.composer.chips);
+    let new = desk.pages.new_agent.iter().flat_map(|page| &page.chips);
+    let written = written.chain(new).filter_map(|chip| pictured(&chip.view));
+    // One still being read off the disk has no hash yet.
+    let written = written.filter(|file| !file.hash.is_empty());
+    let written = written.filter(|file| file.size <= THUMBNAIL_SIZE_LIMIT);
+    let written = written.map(|file| ByteKey(file.hash.clone()));
+    sent.map(|it| it.key.clone()).chain(written)
+}
+
+/// The picture an attachment is, or shows.
+pub fn pictured(view: &AttachmentView) -> Option<&BlobRef> {
+    match view {
+        AttachmentView::Image(file) | AttachmentView::Video(file) => Some(file),
+        _ => None,
     }
 }
 
@@ -122,16 +147,17 @@ impl Here {
     }
 }
 
-/// Reads a picture, no larger than it is drawn. It takes a while.
-pub fn read(bytes: &[u8]) -> Read {
+/// Reads a picture, with no side longer than it is drawn at. It takes a
+/// while.
+pub fn read(bytes: &[u8], longest: u32) -> Read {
     let read = || {
         let reader = ImageReader::new(Cursor::new(bytes));
         let mut decoder = reader.with_guessed_format().ok()?.into_decoder().ok()?;
         let turned = decoder.orientation().ok()?;
         let mut image = DynamicImage::from_decoder(decoder).ok()?;
         image.apply_orientation(turned);
-        if image.width().max(image.height()) > LONGEST {
-            image = image.thumbnail(LONGEST, LONGEST);
+        if image.width().max(image.height()) > longest {
+            image = image.thumbnail(longest, longest);
         }
         let mut image = image.into_rgba8();
         for pixel in image.pixels_mut() {
@@ -224,7 +250,7 @@ mod tests {
         image
             .write_to(&mut file, ImageFormat::Png)
             .expect("written");
-        let Read::Picture(pixels) = read(file.get_ref()) else {
+        let Read::Picture(pixels) = read(file.get_ref(), LONGEST) else {
             panic!("it is a picture");
         };
         assert_eq!((pixels.width, pixels.height), (840, 420));
@@ -232,6 +258,6 @@ mod tests {
             panic!("in colour");
         };
         assert!(colours.iter().all(|it| *it == 0));
-        assert_eq!(read(b"no picture"), Read::Not);
+        assert_eq!(read(b"no picture", LONGEST), Read::Not);
     }
 }

@@ -7,9 +7,8 @@ use app_core::{AddStepState, DeviceLine, DevicePlace, NotTaken, PairEnd};
 use gui::brush::Drawing;
 use wire::Platform;
 
-use super::facts;
 use super::fleet::device;
-use super::settings::sentence;
+use super::{capital, facts};
 use crate::icons;
 use crate::words::Now;
 
@@ -76,7 +75,7 @@ pub fn status(row: &DeviceRow, mac: bool, now: &Now) -> String {
             Some(seen) => ("Offline", seen),
             None => ("", words("Offline")),
         },
-        DeviceLine::ThisDevice => ("", sentence(here(mac))),
+        DeviceLine::ThisDevice => ("", capital(here(mac))),
         DeviceLine::Online => ("", words("Connected")),
         DeviceLine::Connecting => ("", words("Connecting")),
         DeviceLine::Away => ("", words("Online, needs Pro")),
@@ -132,12 +131,12 @@ pub fn last_seen(row: &DeviceRow, now: &Now) -> Option<String> {
     match row.last_seen_ms {
         None => (row.line == DeviceLine::NotYet).then(|| "Not yet".to_owned()),
         Some(_) if row.reach.online() => Some("Now".to_owned()),
-        Some(at) => Some(sentence(&day(at, now))),
+        Some(at) => Some(capital(&day(at, now))),
     }
 }
 
 pub fn paired_on(row: &DeviceRow, now: &Now) -> Option<String> {
-    row.paired_at_ms.map(|at| sentence(&day(at, now)))
+    row.paired_at_ms.map(|at| capital(&day(at, now)))
 }
 
 /// Paired and there, or near enough to be: the rest are drawn quieter.

@@ -16,6 +16,9 @@ pub struct Pane {
     around: Cell<Option<Around>>,
     /// The person pressed, typed or scrolled here since this was taken.
     pub touched: Cell<bool>,
+    /// How many frames were drawn.
+    #[cfg(feature = "unseen")]
+    pub drawn: Cell<u64>,
     #[cfg(feature = "unseen")]
     pub film: RefCell<Option<crate::film::Film>>,
     /// How the window is to be told it stands, whatever the system says.
@@ -36,6 +39,8 @@ impl Pane {
             inside: RefCell::new(inside),
             around: Cell::default(),
             touched: Cell::default(),
+            #[cfg(feature = "unseen")]
+            drawn: Cell::default(),
             #[cfg(feature = "unseen")]
             film: RefCell::default(),
             #[cfg(feature = "unseen")]
@@ -103,6 +108,8 @@ impl Content for Pane {
 
     fn frame(&self, now: Time) -> Rc<Frame> {
         let frame = self.inside().frame(now);
+        #[cfg(feature = "unseen")]
+        self.drawn.set(self.drawn.get() + 1);
         #[cfg(feature = "unseen")]
         if let Some(film) = &*self.film.borrow() {
             film.take(now, &frame);

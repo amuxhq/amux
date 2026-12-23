@@ -731,6 +731,7 @@ CRATES = {
                 "//third-party/rust:accesskit_macos",
                 "//third-party/rust:block2",
                 "//third-party/rust:dispatch2",
+                "//third-party/rust:libc",
                 "//third-party/rust:memmap2",
                 "//third-party/rust:objc2",
                 "//third-party/rust:objc2-app-kit",

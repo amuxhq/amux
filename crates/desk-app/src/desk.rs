@@ -383,7 +383,7 @@ pub struct Running {
     pub settings: Shown,
     /// The screen the settings last showed.
     settings_show: Cell<u64>,
-    core: Rc<RefCell<Core>>,
+    pub core: Rc<RefCell<Core>>,
     outside: Rc<Outside>,
     told: RefCell<Told>,
     /// None where nobody is to be notified.

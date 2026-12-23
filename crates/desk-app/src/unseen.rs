@@ -10,13 +10,13 @@ use std::io::{BufRead as _, Write as _};
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::mpsc::channel;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use app_desk::Window as Which;
 use gui::geom::{Point, Rect, point};
 use gui::window::{
     Ask, Button, Clip, Content as _, FilesDrag, Input, Key, KeyPress, MenuItem, Modifiers, Press,
-    Scroll, ScrollBars, Scrolling, Under,
+    Scroll, ScrollBars, Scrolling, Took, Under,
 };
 
 use crate::desk::{Desk, Start};
@@ -32,13 +32,20 @@ STEPS are done one after another, with \";\" or a new line between them; with
 \"-\" they are read a line at a time as they come. Places and sizes are in
 points.
   press NAME        presses the control of this name; second NAME or X,Y, for its menu
+  open NAME         opens the agent of this name, in sight in the list or not
   choose NAME       chooses from the menu that opened, else the menu bar
-  click X,Y         move X,Y          scroll X,Y BY
+  click X,Y         move X,Y          scroll X,Y BY [TIMES [WORDS]]
   drag X,Y X,Y      presses at the first and lets go at the second
+                    BY is up, or down where it is below nothing. A scroll
+                    goes on, a frame apart, so many times, or until WORDS are
+                    on screen
   key KEYS          as in enter, cmd+n, shift+tab
   type WORDS        a letter at a time, into the field with the keyboard, or
                     as keys where no field has it
   wait MS           until WORDS, for them to be on screen, 10 s at most
+  rest              until it has nothing more to do, two minutes at most
+  time              measures from here on, rather than from the start
+  took NAME         says what it took since, as a line of JSON
   see               says in words what is on screen
   at X,Y            says what is there, and the line of source that made it
   picture [NAME]    size WxH          wear dark, or light
@@ -59,6 +66,15 @@ points.
 /// How long something is waited for.
 const PATIENCE: Duration = Duration::from_secs(10);
 
+/// A frame at 120 a second.
+const FRAME: Duration = Duration::from_micros(8_333);
+/// It rests once it has done no more than this at a time for so long: less is
+/// the run loop's own housekeeping.
+const LITTLE: Duration = Duration::from_millis(1);
+/// Less than this is only the beat of the display made up for the windows.
+const BEAT: Duration = Duration::from_micros(200);
+const RESTS: Duration = Duration::from_millis(400);
+
 pub fn main() -> ! {
     match play() {
         Ok(()) => std::process::exit(0),
@@ -75,7 +91,75 @@ struct Player {
     which: Which,
     out: PathBuf,
     pictures: u32,
+    timed: Timed,
     filming: String,
+}
+
+/// What the app has done since the script last said `time`.
+struct Timed {
+    since: Instant,
+    cpu: Duration,
+    took: Vec<Took>,
+    /// When it last did more than a little.
+    busy: Instant,
+    /// When words that were waited for were first on screen.
+    seen: Option<Instant>,
+}
+
+impl Timed {
+    fn new() -> Self {
+        Self {
+            since: Instant::now(),
+            cpu: system::unseen::used().cpu,
+            took: Vec::new(),
+            busy: Instant::now(),
+            seen: None,
+        }
+    }
+
+    fn look(&mut self) {
+        let took = system::unseen::took();
+        if took.iter().any(|it| it.cpu > LITTLE) {
+            self.busy = Instant::now();
+        }
+        self.took.extend(took);
+    }
+
+    /// In milliseconds and MiB.
+    fn said(&self, name: &str) -> String {
+        let used = system::unseen::used();
+        let ms = |time: Duration| time.as_secs_f64() * 1000.0;
+        let mut cpu: Vec<Duration> = self.took.iter().map(|it| it.cpu).collect();
+        cpu.sort_unstable();
+        let working = &cpu[cpu.partition_point(|it| *it <= LITTLE)..];
+        let part = |part: f64| match working.len() {
+            0 => 0.0,
+            many => ms(working[((many - 1) as f64 * part) as usize]),
+        };
+        let over = cpu.iter().filter(|it| **it > FRAME).count();
+        let longest_wall = self.took.iter().map(|it| it.wall).max();
+        let since_epoch = SystemTime::now().duration_since(UNIX_EPOCH);
+        let numbers = [
+            ("at", ms(since_epoch.unwrap_or_default())),
+            ("wall", ms(self.since.elapsed())),
+            ("seen", self.seen.map_or(-1.0, |it| ms(it - self.since))),
+            (
+                "settled",
+                ms(self.busy.saturating_duration_since(self.since)),
+            ),
+            ("thread", ms(cpu.iter().filter(|it| **it > BEAT).sum())),
+            ("process", ms(used.cpu.saturating_sub(self.cpu))),
+            ("stretches", working.len() as f64),
+            ("half", part(0.5)),
+            ("most", part(0.95)),
+            ("longest", part(1.0)),
+            ("longest_wall", ms(longest_wall.unwrap_or_default())),
+            ("over", over as f64),
+            ("memory", used.memory as f64 / 1_048_576.0),
+        ];
+        let numbers = numbers.map(|(name, value)| format!("\"{name}\":{value:.2}"));
+        format!("{{\"took\":{name:?},{}}}", numbers.join(","))
+    }
 }
 
 fn play() -> Result<(), String> {
@@ -111,6 +195,7 @@ fn play() -> Result<(), String> {
         which: Which::Main,
         out,
         pictures: 0,
+        timed: Timed::new(),
         filming: String::new(),
     };
     player.until("reaching amux", |it| it.desk.running.get().is_some())?;
@@ -150,7 +235,7 @@ impl Player {
                     Ok(()) => println!("done"),
                     Err(why) => println!("failed: {why}"),
                 },
-                Err(std::sync::mpsc::TryRecvError::Empty) => turn(20),
+                Err(std::sync::mpsc::TryRecvError::Empty) => self.turn(20),
                 Err(std::sync::mpsc::TryRecvError::Disconnected) => return Ok(()),
             }
         }
@@ -164,6 +249,15 @@ impl Player {
         }
         match does {
             "press" => self.press(self.named(rest)?.centre(), Button::Main),
+            "open" => {
+                let running = self.desk.running.get().expect("it was waited for");
+                let screen = running.core.borrow().screen.clone();
+                let agent = screen.agents.iter().find(|it| it.row.card.name == rest);
+                let open = agent.and_then(|it| it.menu.open.ready().cloned());
+                let open = open.ok_or("no agent of this name can be opened")?;
+                system::unseen::event(|| running.tell(move |core| core.send(open.into())));
+                system::wake();
+            }
             "second" => {
                 let at = place(rest).or_else(|_| Ok::<_, String>(self.named(rest)?.centre()));
                 self.press(at?, Button::Second);
@@ -176,13 +270,26 @@ impl Player {
                 self.drag(place(from)?, place(to)?);
             }
             "scroll" => {
-                let (at, by) = rest.split_once(' ').ok_or("scroll X,Y BY")?;
-                let by: f32 = by.trim().parse().map_err(|_| "BY is a number")?;
-                self.input(Input::Scroll(Scroll {
-                    at: self.pixels(place(at)?),
-                    by: self.pixels(point(0.0, by)),
-                    how: Scrolling::Wheel,
-                }));
+                let mut parts = rest.splitn(4, ' ');
+                let at = place(parts.next().unwrap_or_default())?;
+                let by = parts.next().and_then(|by| by.parse().ok());
+                let by = by.ok_or("scroll X,Y BY")?;
+                let times = parts.next().map_or(Ok(1), str::parse::<u32>);
+                let times = times.map_err(|_| "TIMES is a number")?;
+                let until = parts.next();
+                for _ in 0..times {
+                    self.input(Input::Scroll(Scroll {
+                        at: self.pixels(at),
+                        by: self.pixels(point(0.0, by)),
+                        how: Scrolling::Wheel,
+                    }));
+                    if times > 1 {
+                        self.turn(16);
+                    }
+                    if until.is_some_and(|words| self.words().contains(words)) {
+                        break;
+                    }
+                }
             }
             "key" => self.input(Input::Key(key(rest)?)),
             "type" => {
@@ -199,7 +306,25 @@ impl Player {
                     turn(5);
                 }
             }
-            "wait" => turn(rest.parse().map_err(|_| "wait MS")?),
+            "wait" => self.turn(rest.parse().map_err(|_| "wait MS")?),
+            "rest" => {
+                let began = Instant::now();
+                self.timed.busy = began;
+                while self.timed.busy.elapsed() < RESTS {
+                    if began.elapsed() > Duration::from_secs(120) {
+                        return Err("it did not come to rest".to_owned());
+                    }
+                    self.turn(20);
+                }
+            }
+            "time" => {
+                self.timed.look();
+                self.timed = Timed::new();
+            }
+            "took" => {
+                self.timed.look();
+                println!("{}", self.timed.said(rest));
+            }
             "until" => {
                 let done = self.until(rest, |it| it.words().contains(rest));
                 done.map_err(|why| format!("{why}\n{}", self.words()))?;
@@ -275,7 +400,9 @@ impl Player {
             _ => return Err(format!("no step is called {does:?}\n{USAGE}")),
         }
         // What it raised, and what that raised.
-        turn(30);
+        if !matches!(does, "time" | "took") {
+            self.turn(30);
+        }
         Ok(())
     }
 
@@ -300,7 +427,7 @@ impl Player {
     }
 
     fn input(&self, input: Input) {
-        self.pane().input(input, system::now());
+        system::unseen::event(|| self.pane().input(input, system::now()));
         system::wake();
     }
 
@@ -388,7 +515,7 @@ impl Player {
 
     fn picture(&mut self, name: &str) -> Result<(), String> {
         // Whatever is on its way in the picture gets there first.
-        turn(120);
+        self.turn(120);
         self.pictures += 1;
         let name = if name.is_empty() { "picture" } else { name };
         let file = self.out.join(format!("{:02}-{name}.png", self.pictures));
@@ -401,15 +528,26 @@ impl Player {
         Ok(())
     }
 
-    fn until(&self, what: &str, done: impl Fn(&Self) -> bool) -> Result<(), String> {
+    /// Looks again only once more was drawn: looking lays out what the next
+    /// frame would, which is the app's to do where it is measured.
+    fn until(&mut self, what: &str, done: impl Fn(&Self) -> bool) -> Result<(), String> {
         let began = Instant::now();
         while !done(self) {
-            if began.elapsed() > PATIENCE {
-                return Err(format!("{what:?} did not come"));
+            let drawn = self.pane().drawn.get();
+            while self.pane().drawn.get() == drawn {
+                if began.elapsed() > PATIENCE {
+                    return Err(format!("{what:?} did not come"));
+                }
+                self.turn(4);
             }
-            turn(20);
         }
+        self.timed.seen.get_or_insert_with(Instant::now);
         Ok(())
+    }
+
+    fn turn(&mut self, ms: u64) {
+        turn(ms);
+        self.timed.look();
     }
 }
 

@@ -574,3 +574,37 @@ the bottom).
 The served host's daemon is built in release, so cold opens reflect production daemon latency.
 Warm opens and switches are medians of five within a run before the median over runs; cold opens and the stream are
 one sample a run.
+
+## The desktop app
+
+`just bench-desk` measures what the desktop app costs, on the Mac and on Windows: starting, memory, idling, a chat of
+ten thousand rows, streaming, a file of 100,000 lines and a review of 300 files with 20,000 changed lines. Like the
+chat benchmarks it has no budgets, runs by hand only, and says something about a change when it is run before and
+after it on the same machine.
+
+```sh
+just bench-desk                      # three runs of every case
+just bench-desk --runs 10 --case start
+just bench-desk --hold               # makes the same host and leaves it up
+```
+
+It makes one served host, which takes a few minutes, and then runs `desk-unseen` once for each case: the app itself,
+built as it ships, with its windows past the edge of every display. A case is a script of that app's own steps
+(`crates/testnet/src/journey/desk_bench.rs`), and its `time` and `took` steps do the measuring, so any script given
+to `just desk unseen` can measure too. `took` counts since the last `time`, in milliseconds and MiB:
+
+| Metric | What it says |
+|---|---|
+| `since it was started` | from the process's start until this was said |
+| `seen` | until the first words waited for were on screen |
+| `settled` | until the app last did more than a millisecond's work at once |
+| `thread`, `process` | processor time of the thread that does everything seen, and of the whole process |
+| `half`, `most`, `longest` | processor time of one stretch of that thread's work: the middle one, the 95th in a hundred, the longest |
+| `longest_wall` | the longest stretch by the clock, which counts what other programs took |
+| `over` | stretches that took more processor time than a frame has at 120 a second, 8.3 ms |
+| `memory` | what the system says the process holds: its footprint on the Mac, its private bytes on Windows |
+
+A stretch runs from the thread waking to it waiting again, with everything Core Animation does before the wait. Look
+at processor time before the clock's: a busy machine moves the clock's a lot and the processor's little. What the
+window server and the GPU do is in none of them. The windows are refreshed by a beat made up for them, 250 times a
+second; it is left out of `thread` and counted in `process`.

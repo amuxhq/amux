@@ -346,6 +346,10 @@ impl Inner {
 
     /// What its screen has for windows.
     fn room(&self) -> RECT {
+        self.screen().rcWork
+    }
+
+    fn screen(&self) -> MONITORINFO {
         let mut about = MONITORINFO {
             cbSize: size_of::<MONITORINFO>() as u32,
             ..Default::default()
@@ -355,7 +359,7 @@ impl Inner {
             let monitor = MonitorFromWindow(self.hwnd, MONITOR_DEFAULTTOPRIMARY);
             let _ = GetMonitorInfoW(monitor, &mut about);
         }
-        about.rcWork
+        about
     }
 
     /// The least size of the window. A screen may have no room for what the
@@ -370,28 +374,64 @@ impl Inner {
     }
 
     /// What opens in the content may need more room than the window has. The
-    /// system asks for the least size only as the person sizes it.
+    /// system asks for the least size only as the person sizes it, and as it
+    /// puts back a maximised or minimised window, which it lets grow past the
+    /// screen's edge: so the place that one returns to grows here too.
     fn keep_least(&self) {
-        // SAFETY: our own window.
-        let small = unsafe { IsIconic(self.hwnd) }.as_bool();
-        if small || self.maximized() || !self.sizable() {
+        if !self.sizable() {
             return;
         }
         let ([wide, tall], room) = (self.least(), self.room());
-        let mut now = RECT::default();
-        // SAFETY: our own window.
-        unsafe {
-            let _ = GetWindowRect(self.hwnd, &mut now);
+        // To the right and down, but not past the screen's edge.
+        let grown = |now: RECT, room: RECT| {
             let (has_wide, has_tall) = (now.right - now.left, now.bottom - now.top);
-            if has_wide >= wide && has_tall >= tall {
-                return;
-            }
             let (wide, tall) = (has_wide.max(wide), has_tall.max(tall));
-            // It grows to the right and down, but not past the screen's edge.
             let x = now.left.min(room.right - wide).max(room.left);
             let y = now.top.min(room.bottom - tall).max(room.top);
-            let how = SWP_NOZORDER | SWP_NOACTIVATE;
-            let _ = SetWindowPos(self.hwnd, None, x, y, wide, tall, how);
+            let small = has_wide < wide || has_tall < tall;
+            small.then_some(RECT {
+                left: x,
+                top: y,
+                right: x + wide,
+                bottom: y + tall,
+            })
+        };
+        // SAFETY: our own window, and plain numbers of the kinds it takes.
+        unsafe {
+            if IsIconic(self.hwnd).as_bool() || self.maximized() {
+                let mut place = WINDOWPLACEMENT {
+                    length: size_of::<WINDOWPLACEMENT>() as u32,
+                    ..Default::default()
+                };
+                if GetWindowPlacement(self.hwnd, &mut place).is_err() {
+                    return;
+                }
+                // Such a place is counted from where the taskbar leaves off.
+                let screen = self.screen().rcMonitor;
+                let room = RECT {
+                    left: screen.left,
+                    top: screen.top,
+                    right: screen.left + room.right - room.left,
+                    bottom: screen.top + room.bottom - room.top,
+                };
+                if let Some(at) = grown(place.rcNormalPosition, room) {
+                    place.rcNormalPosition = at;
+                    // As it is now, and not in front for it.
+                    place.showCmd = match IsWindowVisible(self.hwnd).as_bool() {
+                        true => SW_SHOWNA.0 as u32,
+                        false => SW_HIDE.0 as u32,
+                    };
+                    let _ = SetWindowPlacement(self.hwnd, &place);
+                }
+                return;
+            }
+            let mut now = RECT::default();
+            let _ = GetWindowRect(self.hwnd, &mut now);
+            if let Some(at) = grown(now, room) {
+                let (wide, tall) = (at.right - at.left, at.bottom - at.top);
+                let how = SWP_NOZORDER | SWP_NOACTIVATE;
+                let _ = SetWindowPos(self.hwnd, None, at.left, at.top, wide, tall, how);
+            }
         }
     }
 

@@ -730,8 +730,9 @@ impl Reach for Unseen {
         false
     }
 
-    fn quit(&self) {
+    fn quit(&self) -> bool {
         says(format_args!("quit"));
+        true
     }
 
     fn open_again(&self, _: bool) {

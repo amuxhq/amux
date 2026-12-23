@@ -105,10 +105,12 @@ pub(crate) fn settle_soon() {
     post(SETTLE);
 }
 
-/// Ends the app, once what is under way is done.
-pub fn quit() {
+/// Ends the app, once what is under way is done. Says whether it is ending,
+/// which nothing here refuses.
+pub fn quit() -> bool {
     // SAFETY: posts a message to this thread.
     unsafe { PostQuitMessage(0) };
+    true
 }
 
 fn hub_class(name: &str) -> HSTRING {
@@ -411,7 +413,7 @@ extern "system" fn hub(window: HWND, message: u32, w: WPARAM, l: LPARAM) -> LRES
             settle();
         }
         SETTLE => settle(),
-        LEAVE => quit(),
+        LEAVE => _ = quit(),
         REFRESH => {
             here_do(|here| here.refreshing.set(false));
             let now = now();

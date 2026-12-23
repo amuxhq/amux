@@ -489,7 +489,7 @@ pub(super) fn go_to_file(desk: &DeskScreen, command: bool) -> El<Do> {
     let of = FilesOf::Agent(tools.chat.clone());
     let finds = desk.files.get(&of).map(|pane| &pane.finds);
     let find = finds.and_then(|finds| finds.iter().find(|find| find.at == Finder::Over));
-    let Some((find, close)) = find.and_then(|find| Some((find, offer(&find.close)))) else {
+    let Some((find, close)) = find.map(|find| (find, offer(&find.close))) else {
         return nothing();
     };
     let around = Around {

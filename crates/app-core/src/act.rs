@@ -14,7 +14,7 @@ use crate::devices::DevicesAct;
 use crate::feed::FeedAct;
 use crate::files::{FileAct, FileFind, FilesAct, FilesOf, FindAct, Finder};
 use crate::fleet::FleetAct;
-use crate::kit::{self, ChatId, Failure, NotSent, Words};
+use crate::kit::{self, ChatId, Edit, Failure, Given, NotSent, Words};
 use crate::message::MessageAct;
 use crate::network::NetworkAct;
 use crate::new_agent::{FoldersAct, NewAgentAct};
@@ -192,75 +192,70 @@ pub enum FieldId {
     Ask(ChatId, String, AskField),
 }
 
-/// What a native field says after each edit: the whole of its words, and
-/// the number of the words it was given that the edit was made to.
+/// What a client's field says as the person edits it.
 #[uniffi::export]
-pub fn field_typed(field: FieldId, words: Words, rev: u64) -> Act {
-    field.typed(words, rev)
+pub fn field_typed(field: FieldId, edit: Edit) -> Act {
+    field.typed(edit)
+}
+
+/// The edit that made what a client's field holds into `now`, for one that
+/// sees only its text before and after. `held` is what the field last sent or
+/// took, under the count it last took.
+#[uniffi::export]
+pub fn edit_between(held: Given, now: Words) -> Edit {
+    held.edit(&now)
 }
 
 impl FieldId {
-    /// What the native field says after each edit.
-    pub fn typed(&self, words: Words, rev: u64) -> Act {
+    /// What its field says as the person edits it.
+    pub fn typed(&self, edit: Edit) -> Act {
         match self {
             FieldId::Message(chat) => {
-                let typed = MessageAct::Typed { words, rev };
+                let typed = MessageAct::Typed(edit);
                 Act::Composer(chat.clone(), ComposerAct::Write(typed))
             }
-            FieldId::DeviceName => Act::Settings(SettingsAct::NameTyped { words, rev }),
-            FieldId::NewRepository => Act::Settings(SettingsAct::RepositoryTyped { words, rev }),
-            FieldId::AccountEmail => Act::Accounts(AccountsAct::EmailTyped { words, rev }),
+            FieldId::DeviceName => Act::Settings(SettingsAct::NameTyped(edit)),
+            FieldId::NewRepository => Act::Settings(SettingsAct::RepositoryTyped(edit)),
+            FieldId::AccountEmail => Act::Accounts(AccountsAct::EmailTyped(edit)),
             FieldId::SshReply(profile) => {
-                Act::Devices(profile.clone(), DevicesAct::ReplyTyped { words, rev })
+                Act::Devices(profile.clone(), DevicesAct::ReplyTyped(edit))
             }
             FieldId::SshTarget(profile) => {
-                Act::Devices(profile.clone(), DevicesAct::TargetTyped { words, rev })
+                Act::Devices(profile.clone(), DevicesAct::TargetTyped(edit))
             }
             FieldId::SshConnectsAs(profile) => {
-                Act::Devices(profile.clone(), DevicesAct::ConnectsAsTyped { words, rev })
+                Act::Devices(profile.clone(), DevicesAct::ConnectsAsTyped(edit))
             }
             FieldId::SshName(profile) => {
-                Act::Devices(profile.clone(), DevicesAct::AddNameTyped { words, rev })
+                Act::Devices(profile.clone(), DevicesAct::AddNameTyped(edit))
             }
-            FieldId::SetupName(profile) => {
-                Act::Setup(profile.clone(), SetupAct::NameTyped { words, rev })
-            }
-            FieldId::ReportNote => Act::Reports(ReportsAct::NoteTyped { words, rev }),
-            FieldId::ReportMark(mark) => Act::Reports(ReportsAct::MarkTyped {
-                mark: *mark,
-                words,
-                rev,
-            }),
+            FieldId::SetupName(profile) => Act::Setup(profile.clone(), SetupAct::NameTyped(edit)),
+            FieldId::ReportNote => Act::Reports(ReportsAct::NoteTyped(edit)),
+            FieldId::ReportMark(mark) => Act::Reports(ReportsAct::MarkTyped { mark: *mark, edit }),
             FieldId::NewAgent(profile) => {
-                let typed = MessageAct::Typed { words, rev };
+                let typed = MessageAct::Typed(edit);
                 Act::NewAgent(profile.clone(), NewAgentAct::Write(typed))
             }
             FieldId::NewAgentName(profile) => {
-                Act::NewAgent(profile.clone(), NewAgentAct::Name { words, rev })
+                Act::NewAgent(profile.clone(), NewAgentAct::Name(edit))
             }
             FieldId::NewAgentFolder(profile) => {
-                let typed = FoldersAct::Typed { words, rev };
+                let typed = FoldersAct::Typed(edit);
                 Act::NewAgent(profile.clone(), NewAgentAct::Folders(typed))
             }
-            FieldId::AgentSearch(profile) => {
-                Act::Fleet(profile.clone(), FleetAct::Search { words, rev })
-            }
+            FieldId::AgentSearch(profile) => Act::Fleet(profile.clone(), FleetAct::Search(edit)),
             FieldId::AgentName(agent) => {
                 let profile = ByteKey(agent.profile.clone());
-                Act::Fleet(profile, FleetAct::Name { words, rev })
+                Act::Fleet(profile, FleetAct::Name(edit))
             }
-            FieldId::ReviewComment(chat) => {
-                Act::Review(chat.clone(), ReviewAct::Typed { words, rev })
-            }
-            FieldId::ReviewSearch(chat) => {
-                Act::Review(chat.clone(), ReviewAct::Search { words, rev })
-            }
+            FieldId::ReviewComment(chat) => Act::Review(chat.clone(), ReviewAct::Typed(edit)),
+            FieldId::ReviewSearch(chat) => Act::Review(chat.clone(), ReviewAct::Search(edit)),
             FieldId::FindFiles(of, at) => {
-                let typed = FindAct::Typed { words, rev };
+                let typed = FindAct::Typed(edit);
                 Act::Files(of.clone(), FilesAct::Find(at.clone(), typed))
             }
             FieldId::FileSearch(of, id) => {
-                let typed = FileAct::Find(FileFind::Typed { words, rev });
+                let typed = FileAct::Find(FileFind::Typed(edit));
                 Act::Files(of.clone(), FilesAct::File(*id, typed))
             }
             FieldId::Ask(chat, ask, field) => Act::Asks(
@@ -268,8 +263,7 @@ impl FieldId {
                 AsksAct::Typed {
                     ask: ask.clone(),
                     field: *field,
-                    words,
-                    rev,
+                    edit,
                 },
             ),
         }

@@ -1,4 +1,5 @@
 import AmuxAppCore
+import AmuxMirror
 import AmuxValues
 import AmuxWords
 import AppKit
@@ -474,8 +475,7 @@ public final class SettingsScreenView: MacView {
 
 private final class SettingsNameField: NSTextField, NSTextFieldDelegate {
     private let desk: DeskDoing
-    private var rev: UInt64?
-    private var lastGivenText = ""
+    private var held: Given?
 
     init(desk: DeskDoing) {
         self.desk = desk
@@ -500,20 +500,15 @@ private final class SettingsNameField: NSTextField, NSTextFieldDelegate {
     }
 
     func update(given: Given) {
-        lastGivenText = given.words.text
-        guard given.rev != rev else { return }
-        rev = given.rev
+        guard given.rev != held?.rev else { return }
+        held = given
         if stringValue != given.words.text {
             stringValue = given.words.text
         }
     }
 
     func controlTextDidChange(_ obj: Notification) {
-        guard let rev else { return }
-        let now = stringValue
-        guard now != lastGivenText else { return }
-        lastGivenText = now
-        desk.act(fieldTyped(field: .deviceName, words: AmuxAppCore.Words(text: now, files: []), rev: rev))
+        if let act = held?.typed(stringValue, in: .deviceName) { desk.act(act) }
     }
 
     func controlTextDidEndEditing(_ obj: Notification) {

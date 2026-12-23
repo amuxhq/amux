@@ -1615,8 +1615,7 @@ final class ReviewCommentEditorView: MacView, NSTextViewDelegate {
     private var desk = DeskDoing()
     private weak var registeredKeys: FocusFollower<KeysTarget>?
     private var registeredTarget: KeysTarget?
-    private var rev: UInt64?
-    private var lastGivenText = ""
+    private var held: Given?
 
     private let cardSurface = MacSurfaceView(fill: Palette.nsCard, border: Palette.nsAccent, borderWidth: 1, cornerRadius: Radius.card)
     private let stack = MacVStackView(spacing: 6, alignment: .width, insets: NSEdgeInsets(top: 10, left: 10, bottom: 10, right: 10))
@@ -1748,9 +1747,8 @@ final class ReviewCommentEditorView: MacView, NSTextViewDelegate {
         }
 
         textView.placeholder = ChatWords.reviewCommentOn(start: writing.first ?? 0, end: writing.last ?? 0)
-        lastGivenText = writing.field.words.text
-        if writing.field.rev != rev {
-            rev = writing.field.rev
+        if writing.field.rev != held?.rev {
+            held = writing.field
             if textView.string != writing.field.words.text {
                 textView.string = writing.field.words.text
             }
@@ -1823,19 +1821,7 @@ final class ReviewCommentEditorView: MacView, NSTextViewDelegate {
     func textDidChange(_ notification: Notification) {
         textView.needsDisplay = true
         updateTextHeight()
-        if let chat, let rev {
-            let now = textView.string
-            if now != lastGivenText {
-                lastGivenText = now
-                desk.act(
-                    fieldTyped(
-                        field: .reviewComment(chat),
-                        words: AmuxAppCore.Words(text: now, files: []),
-                        rev: rev
-                    )
-                )
-            }
-        }
+        if let chat, let act = held?.typed(textView.string, in: .reviewComment(chat)) { desk.act(act) }
         let width = bounds.width > 0 ? bounds.width : 400
         let h = preferredHeight(forWidth: width)
         if abs(h - lastReportedHeight) >= 0.5 {

@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, HashMap};
 use wire::{ByteKey, HostEntry};
 
 use super::{Folder, NewAgent, NewAgentAct, WhyNot};
-use crate::kit::{Asked, Cx, Failure, Field, Given, Outcome, ProfileId, Told, Words};
+use crate::kit::{Asked, Cx, Edit, Failure, Field, Given, Outcome, ProfileId, Told, Words};
 use crate::{
     Act, FileCrumb, FilesProblem, FolderChoice, FolderChoices, Folders, Listed, Offer, Why,
 };
@@ -17,10 +17,7 @@ use crate::{
 pub enum FoldersAct {
     /// Opens it on the folders of one device, or on those of every device.
     Open(Option<ByteKey>),
-    Typed {
-        words: Words,
-        rev: u64,
-    },
+    Typed(Edit),
     /// Looks in a folder.
     LookIn {
         device: ByteKey,
@@ -434,8 +431,8 @@ impl NewAgent {
                     return;
                 };
                 match act {
-                    FoldersAct::Typed { words, rev } => {
-                        choosing.words.typed(words, rev);
+                    FoldersAct::Typed(edit) => {
+                        choosing.words.edit(edit);
                         choosing.lit = None;
                         let path = crate::typed_path(choosing.typed()).is_some();
                         if path && choosing.on.is_none() {

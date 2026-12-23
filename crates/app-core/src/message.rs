@@ -10,7 +10,7 @@ use ui_format::AttachmentView;
 use wire::attachment::Of;
 use wire::{Attachment, BlobRef};
 
-use crate::kit::{ChatId, Cx, Effect, Field, FileBytes, FileId, Outcome, Words};
+use crate::kit::{ChatId, Cx, Edit, Effect, Field, FileBytes, FileId, Outcome, Words};
 
 /// The largest picture or video drawn from here rather than as a chip.
 const DRAWN_LIMIT: usize = 16 * 1024 * 1024;
@@ -19,12 +19,11 @@ const DRAWN_LIMIT: usize = 16 * 1024 * 1024;
 const BEGINS: usize = 200;
 
 /// What a person does to a message being written. Places are counted in
-/// UTF-16 units, as the native fields count, and none is the end.
+/// UTF-16 units, as an [`Edit`] counts, and none is the end.
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
 pub enum MessageAct {
-    /// The whole of what the native field holds, after an edit, and the
-    /// last words it was given.
-    Typed { words: Words, rev: u64 },
+    /// The message as it is typed.
+    Typed(Edit),
     /// Files picked, dropped or pasted. Nothing of them has been read.
     Attach { files: Vec<Picked>, at: Option<u32> },
     /// A paste too long to be words (see [`ui_format::pastes_as_attachment`]).
@@ -152,8 +151,8 @@ impl Message {
     ) -> Option<NotAttached> {
         let mut refused = None;
         match act {
-            MessageAct::Typed { words, rev } => {
-                self.field.typed(words, rev);
+            MessageAct::Typed(edit) => {
+                self.field.edit(edit);
                 // A chip pasted from a message that is gone names nothing.
                 let files = &self.files;
                 let known = self.words().without(|file| !files.contains_key(&file));

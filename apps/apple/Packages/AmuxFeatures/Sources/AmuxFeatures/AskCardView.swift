@@ -1,5 +1,6 @@
 import AmuxAppCore
 import AmuxDesign
+import AmuxMirror
 import AmuxValues
 import AmuxWords
 import UIKit
@@ -1824,8 +1825,7 @@ private final class SyncedTextField: AmuxView {
     private let fieldId: FieldId
     private let phone: PhoneDoing
     private let field = UITextField()
-    private var rev: UInt64?
-    private var lastGivenText = ""
+    private var held: Given?
     private var isSecret = false
     private var borderColor: UIColor
 
@@ -1869,9 +1869,8 @@ private final class SyncedTextField: AmuxView {
     }
 
     func sync(given: Given) {
-        lastGivenText = given.words.text
-        if rev != given.rev {
-            rev = given.rev
+        if held?.rev != given.rev {
+            held = given
             if field.text != given.words.text {
                 field.text = given.words.text
             }
@@ -1882,8 +1881,7 @@ private final class SyncedTextField: AmuxView {
     private func edited() {
         let now = field.text ?? ""
         field.accessibilityValue = isSecret ? nil : now
-        guard let rev, now != lastGivenText else { return }
-        phone.act(fieldTyped(field: fieldId, words: AmuxAppCore.Words(text: now, files: []), rev: rev))
+        if let act = held?.typed(now, in: fieldId) { phone.act(act) }
     }
 
     override func applyAppearance() {
@@ -1902,8 +1900,7 @@ private final class SyncedTextView: AmuxView, UITextViewDelegate {
     private let textView = UITextView()
     private let placeholderLabel: AmuxLabel
     private var heightConstraint: NSLayoutConstraint!
-    private var rev: UInt64?
-    private var lastGivenText = ""
+    private var held: Given?
     private var minLines = 2
     private var maxLines = 6
     private var borderColor: UIColor
@@ -1965,9 +1962,8 @@ private final class SyncedTextView: AmuxView, UITextViewDelegate {
     }
 
     func sync(given: Given) {
-        lastGivenText = given.words.text
-        if rev != given.rev {
-            rev = given.rev
+        if held?.rev != given.rev {
+            held = given
             if textView.text != given.words.text {
                 textView.text = given.words.text
                 updateHeight()
@@ -1982,8 +1978,7 @@ private final class SyncedTextView: AmuxView, UITextViewDelegate {
         placeholderLabel.isHidden = !now.isEmpty
         textView.accessibilityValue = now
         updateHeight()
-        guard let rev, now != lastGivenText else { return }
-        phone.act(fieldTyped(field: fieldId, words: AmuxAppCore.Words(text: now, files: []), rev: rev))
+        if let act = held?.typed(now, in: fieldId) { phone.act(act) }
     }
 
     private func updateHeight() {

@@ -9,7 +9,7 @@
 use serde_json::{Value, json};
 use wire::{ByteKey, DumpFile, DumpResponse, SubmitReportResponse};
 
-use crate::kit::{Cx, Effect, Failure, Field, Given, Ms, Outcome, ProfileId, Words};
+use crate::kit::{Cx, Edit, Effect, Failure, Field, Given, Ms, Outcome, ProfileId};
 use crate::{Act, NotTaken, Offer, Why};
 
 /// How long after Send the device's records are waited for. The report goes
@@ -25,16 +25,12 @@ pub enum ReportsAct {
     /// They asked to report a problem.
     Begin(Frozen),
     TakeOffer,
-    NoteTyped {
-        words: Words,
-        rev: u64,
-    },
+    NoteTyped(Edit),
     /// Drew round something wrong.
     Mark(Area),
     MarkTyped {
         mark: u32,
-        words: Words,
-        rev: u64,
+        edit: Edit,
     },
     /// Black out what a mark is round, or show it again.
     Hide {
@@ -397,16 +393,16 @@ impl Report {
             }
             ReportsAct::GoOn => self.closing = false,
             _ if !self.is_theirs() => {}
-            ReportsAct::NoteTyped { words, rev } => self.note.typed(words, rev),
+            ReportsAct::NoteTyped(edit) => self.note.edit(edit),
             ReportsAct::Mark(area) => self.marks.push(Mark {
                 id: new,
                 area,
                 note: Field::default(),
                 hidden: false,
             }),
-            ReportsAct::MarkTyped { mark, words, rev } => {
+            ReportsAct::MarkTyped { mark, edit } => {
                 if let Some(mark) = self.mark(mark) {
-                    mark.note.typed(words, rev);
+                    mark.note.edit(edit);
                 }
             }
             ReportsAct::Hide { mark, hidden } => {

@@ -161,7 +161,7 @@ final class ReportScreen: AmuxView {
 
     private var currentOpen: OpenReport?
     private var loadedPictureSource: UInt64?
-    private var noteRev: UInt64?
+    private var noteHeld: Given?
     private var copiedReference = false
     private var markRowOrder: [UInt32] = []
     private var markRowViews: [UInt32: ReportMarkNoteRowView] = [:]
@@ -331,7 +331,7 @@ final class ReportScreen: AmuxView {
         guard let open else {
             reconcileQuestionAlert(nil)
             loadedPictureSource = nil
-            noteRev = nil
+            noteHeld = nil
             copiedReference = false
             lastNavBarKey = nil
             markRowOrder.removeAll()
@@ -415,8 +415,8 @@ final class ReportScreen: AmuxView {
         }
 
         // Sync whole-report note
-        if open.note.rev != noteRev {
-            noteRev = open.note.rev
+        if open.note.rev != noteHeld?.rev {
+            noteHeld = open.note
             noteTextView.setText(open.note.words.text)
         }
         noteTextView.isEditable = !locked
@@ -561,14 +561,8 @@ final class ReportScreen: AmuxView {
     }
 
     private func handleNoteChanged(_ text: String) {
-        guard let open = currentOpen, let rev = noteRev else { return }
         noteTextView.accessibilityValue = text
-        guard text != open.note.words.text else { return }
-        phone.act(fieldTyped(
-            field: .reportNote,
-            words: AmuxAppCore.Words(text: text, files: []),
-            rev: rev
-        ))
+        if let act = noteHeld?.typed(text, in: .reportNote) { phone.act(act) }
     }
 
     private func reconcileQuestionAlert(_ question: ThrowAwayQuestion?) {
@@ -658,7 +652,7 @@ private final class ReportMarkNoteRowView: AmuxView {
     private let removeButton: AmuxButton
 
     private var mark: MarkLine?
-    private var rev: UInt64?
+    private var held: Given?
 
     init(phone: PhoneDoing, design: Design = .app) {
         self.phone = phone
@@ -724,8 +718,8 @@ private final class ReportMarkNoteRowView: AmuxView {
         self.mark = mark
         numberLabel.text = "\(index + 1)"
 
-        if mark.note.rev != rev {
-            rev = mark.note.rev
+        if mark.note.rev != held?.rev {
+            held = mark.note
             noteView.setText(mark.note.words.text)
         }
         noteView.isEditable = !locked
@@ -754,15 +748,10 @@ private final class ReportMarkNoteRowView: AmuxView {
     }
 
     private func handleTextChanged(_ text: String) {
-        guard let mark, let rev else { return }
+        guard let mark else { return }
         noteView.accessibilityValue = text
         accessibilityValue = text
-        guard text != mark.note.words.text else { return }
-        phone.act(fieldTyped(
-            field: .reportMark(mark.id),
-            words: AmuxAppCore.Words(text: text, files: []),
-            rev: rev
-        ))
+        if let act = held?.typed(text, in: .reportMark(mark.id)) { phone.act(act) }
     }
 }
 

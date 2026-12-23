@@ -30,6 +30,7 @@ members = [
     "crates/desk-stories",
     "crates/desk-ui",
     "crates/phone-stories",
+    "crates/phone-ui",
     "crates/exe-resource",
     "crates/fake-amux",
     "crates/ghostty-vt",
@@ -147,6 +148,7 @@ highlight = { path = "crates/highlight" }
 ui-code = { path = "crates/ui-code" }
 ui-state = { path = "crates/ui-state" }
 ui-format = { path = "crates/ui-format" }
+phone-ui = { path = "crates/phone-ui" }
 ui-parts = { path = "crates/ui-parts" }
 tui = { path = "crates/tui" }
 shot = { path = "crates/shot" }

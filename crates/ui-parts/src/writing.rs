@@ -1,11 +1,12 @@
 //! What stands around a message being written: why something was not sent,
 //! what waits, and what the agent runs on.
 
+use app_core::card::{AskedOfAgent, NotDoneView};
 use app_core::composer::{Notice, QueuedView, UnderwayView};
 use app_core::message::{NotAttached, NotAttachedWhy};
 use app_core::{
-    AwayReason, ClientCommand, ComposerWait, ControlsSummary, PermissionChoice, SignInView,
-    Underway,
+    AwayReason, ClientCommand, ComposerWait, ControlsSummary, PermissionChoice, SettingChange,
+    SignInView, Underway,
 };
 use ui_format::{ProsePart, Segment};
 use ui_state::{Refusal, RefusalReason};
@@ -129,6 +130,27 @@ pub fn refusal(refused: &Refusal) -> String {
         RefusalReason::Unspecified => "it was refused",
     }
     .to_owned()
+}
+
+/// What was asked of the agent and not done, and why, or that it may not
+/// have been.
+pub fn not_done(view: &NotDoneView) -> String {
+    let said = |not: &str, may_not: &str| match &view.why {
+        Some(why) => format!("{not}: {}", refusal(why)),
+        None => may_not.to_owned(),
+    };
+    let set = |what: &str, to: &str| {
+        said(
+            &format!("The {what} didn’t change{to}"),
+            &format!("The {what} may not have changed{to}"),
+        )
+    };
+    match &view.asked {
+        AskedOfAgent::Stop => said("The agent didn’t stop", "The agent may not have stopped"),
+        AskedOfAgent::Set(SettingChange::Model(model)) => set("model", &format!(" to {model}")),
+        AskedOfAgent::Set(SettingChange::Effort(effort)) => set("effort", &format!(" to {effort}")),
+        AskedOfAgent::Set(_) => set("setting", ""),
+    }
 }
 
 /// The title of the notice that a provider is to be signed in to, and what

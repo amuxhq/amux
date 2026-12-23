@@ -1,0 +1,41 @@
+use app_core::Act;
+use app_core::kit::ChatId;
+use app_phone::PhoneIntent;
+use ui_parts::Does;
+
+/// What a press on a page does: nearly always the very thing the core
+/// offered. The rest is for the app alone, which can reach the clipboard, the
+/// person's browser and the system's own pickers.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Do {
+    Core(PhoneIntent),
+    /// Opens a page in the person's browser.
+    Open(String),
+    Copy(String),
+    /// Asks the person which photos, or which files, go with this chat's
+    /// message.
+    PickPhotos(ChatId),
+    PickFiles(ChatId),
+}
+
+impl From<PhoneIntent> for Do {
+    fn from(intent: PhoneIntent) -> Self {
+        Do::Core(intent)
+    }
+}
+
+impl From<Act> for Do {
+    fn from(act: Act) -> Self {
+        Do::Core(act.into())
+    }
+}
+
+impl Does for Do {
+    fn open(url: String) -> Self {
+        Do::Open(url)
+    }
+
+    fn copy(words: String) -> Self {
+        Do::Copy(words)
+    }
+}

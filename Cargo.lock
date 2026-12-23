@@ -3688,6 +3688,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "phone-ui"
+version = "0.1.0"
+dependencies = [
+ "app-core",
+ "app-phone",
+ "gui",
+ "ui-format",
+ "ui-parts",
+ "ui-state",
+ "wire",
+]
+
+[[package]]
 name = "pin-project"
 version = "1.1.13"
 source = "registry+https://github.com/rust-lang/crates.io-index"

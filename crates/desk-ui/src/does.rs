@@ -23,6 +23,9 @@ pub enum Do {
     /// Opens a page in the person's browser.
     Open(String),
     Copy(String),
+    /// A web page goes back, or on again, by the window's number for it.
+    Back(u64),
+    Forward(u64),
     /// Puts the files or the picture pasted or dropped into a message, over
     /// these of its words as an edit counts them; where none are named, at its
     /// end.

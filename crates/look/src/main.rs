@@ -20,7 +20,7 @@ use app_world::World;
 use clap::Parser;
 use desk_ui::drawn::Drawn;
 use desk_ui::words::Now;
-use desk_ui::{Do, FromApp, Launch, OpensIn, Widths};
+use desk_ui::{Do, FromApp, Launch, OpensIn, Pages, Widths};
 use gui::cpu::Cpu;
 use gui::el::{El, Offer};
 use gui::geom::{Point, Size, point};
@@ -162,6 +162,8 @@ impl App for Desk<'_> {
                 halves: self.halves,
             },
             drawn: &self.drawn,
+            // Nothing here draws a web page.
+            pages: &Pages::new(),
             opens: &OpensIn {
                 editor: "Zed".into(),
                 mac: around.command,

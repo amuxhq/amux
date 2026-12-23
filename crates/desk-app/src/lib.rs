@@ -12,6 +12,7 @@ mod copies;
 mod desk;
 mod kept;
 mod outside;
+mod pages;
 mod pane;
 mod picked;
 #[cfg(target_os = "macos")]

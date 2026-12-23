@@ -2,7 +2,7 @@
 
 use super::rules::{here, target};
 use super::{Of, Page, PageGo, PageProblem, PageTo, Previews, PreviewsAct, Proxies};
-use crate::kit::{ChatId, Told};
+use crate::kit::{ChatId, Given, Told};
 use crate::{Act, Offer};
 
 #[derive(Clone, Debug, Default, PartialEq, uniffi::Record)]
@@ -24,6 +24,11 @@ pub struct PageView {
     /// As the address field reads it: the workspace's name as `localhost`,
     /// the address that failed after a failure, an `.html` file's name.
     pub address: String,
+    /// What its address field holds, which the page's going elsewhere leaves
+    /// alone while the person writes there.
+    pub typed: Given,
+    /// Goes where that says.
+    pub visit: Offer,
     pub failure: Option<PageProblem>,
     /// A literal loopback address the page called, which reaches this
     /// device and not the agent's.
@@ -113,6 +118,14 @@ impl Page {
             kind,
             go,
             address: self.address(),
+            typed: self.typed.given(),
+            visit: match self.typed.words().text.trim() {
+                "" => Offer::Hidden,
+                typed => act(PreviewsAct::Go {
+                    page,
+                    typed: typed.to_owned(),
+                }),
+            },
             failure,
             notice: self.notice.clone(),
             reloaded: self.reloaded,
@@ -133,7 +146,7 @@ impl Page {
         }
     }
 
-    fn address(&self) -> String {
+    pub(super) fn address(&self) -> String {
         let shown = |url: &str| match &self.of {
             Of::Preview(target) => crate::shown_address(url, &target.name),
             Of::File { path } => file_name(path).to_owned(),

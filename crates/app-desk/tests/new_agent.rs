@@ -564,6 +564,29 @@ fn what_the_page_shows_is_what_the_agent_runs_on() {
 }
 
 #[test]
+fn a_new_agents_chat_says_what_it_was_asked_to_run_on_until_it_is_up() {
+    let mut desk = two_devices();
+    desk.pick(NewAgentPick::Model(Some("sonnet".to_owned())));
+    let effort = desk.effort().to_owned();
+    let settings = desk.agent().settings.as_ref().unwrap();
+    let model = settings.models.iter().find(|model| model.current).unwrap();
+    let shown = (Some(model.display_name.clone()), Some(effort));
+    let made = desk
+        .w
+        .hold_request(&desk.app, Kind::CreateAgent, desk.laptop);
+    desk.start("fix the login");
+    let says = |desk: &Desk| {
+        let card = desk.pane().card.as_ref().expect("it has a card");
+        let controls = &card.runs_on.controls;
+        (controls.model.clone(), controls.effort.clone())
+    };
+    assert_eq!(says(&desk), shown);
+    desk.w.release(made);
+    desk.w.settle();
+    assert_eq!(says(&desk), shown);
+}
+
+#[test]
 fn a_permission_picked_where_planning_is_one_takes_its_place() {
     let mut desk = two_devices();
     let step = desk.page().step.clone();

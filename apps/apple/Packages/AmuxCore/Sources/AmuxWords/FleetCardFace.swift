@@ -2,8 +2,8 @@ import AmuxValues
 import Foundation
 
 /// A fleet card's three lines, as every client draws them: where the agent
-/// works (its repository, its device too when the list holds agents from
-/// more than one, a pin when pinned) with the mark of its status at the right;
+/// works (its repository, its device too when the fleet is on more
+/// than one, a pin when pinned) with the mark of its status at the right;
 /// its name; then the agent's own words for where it stands, with its
 /// provider's mark at the right. No time is said: what is new reads bright,
 /// and the order says the rest.

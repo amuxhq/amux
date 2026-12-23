@@ -9,7 +9,7 @@ use std::sync::{Arc, Weak};
 
 use gui::geom::{Rect, rect};
 use gui::paint::{Data, Paint, Picture, Pixels, Rgba, Shape, Text, What};
-use objc2::rc::Retained;
+use objc2::rc::{Retained, autoreleasepool};
 use objc2::runtime::ProtocolObject;
 use objc2_foundation::NSString;
 use objc2_metal::*;
@@ -163,14 +163,18 @@ impl Gpu {
     /// and where the window's views stand change in the same step. False when
     /// the layer had none to give, as while the display sleeps.
     pub fn draw(&self, layer: &CAMetalLayer, ground: Rgba, paints: &[Paint]) -> bool {
-        let Some(drawable) = layer.nextDrawable() else {
-            return false;
-        };
-        let commands = self.encode(&drawable.texture(), ground, paints);
-        commands.commit();
-        commands.waitUntilScheduled();
-        drawable.present();
-        true
+        // A picture lent and not given back is kept from the layer, which then
+        // makes another.
+        autoreleasepool(|_| {
+            let Some(drawable) = layer.nextDrawable() else {
+                return false;
+            };
+            let commands = self.encode(&drawable.texture(), ground, paints);
+            commands.commit();
+            commands.waitUntilScheduled();
+            drawable.present();
+            true
+        })
     }
 
     fn encode(

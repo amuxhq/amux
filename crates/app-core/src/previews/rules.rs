@@ -3,6 +3,7 @@
 use wire::read_file_response::Part;
 
 use super::proxies::host_and_port;
+use super::target::typed_port;
 use super::{
     NotLoaded, Of, Page, PageGo, PageProblem, PageRead, PageTo, PreviewTarget, Previews,
     PreviewsAct, PreviewsNews, Proxies, literal_loopback,
@@ -55,11 +56,16 @@ impl Previews {
             PreviewsAct::Type { page, edit } => {
                 if let Some(page) = self.page_mut(page) {
                     page.typed.edit(edit);
+                    page.mistyped = None;
                 }
             }
             PreviewsAct::Go { page: id, typed } => {
-                let news = self.typed(chat, id, &typed, proxies, cx);
+                let gone = self.typed(chat, id, &typed, proxies, cx);
                 let page = self.page_mut(id)?;
+                let Some(news) = gone else {
+                    page.mistyped = Some(typed.trim().to_owned()).filter(|it| !it.is_empty());
+                    return None;
+                };
                 page.level();
                 return news.or(page.go.as_ref().map(|_| PreviewsNews::Visited(id)));
             }
@@ -136,7 +142,7 @@ impl Previews {
     /// own addresses in the preview, anywhere else in the system's browser.
     /// An `.html` file's page has no workspace: what is typed there goes
     /// where the same address pressed in the chat goes, except that a port
-    /// alone never opens on this device.
+    /// alone never opens on this device. None when it goes nowhere.
     fn typed(
         &mut self,
         chat: &ChatId,
@@ -144,7 +150,7 @@ impl Previews {
         typed: &str,
         proxies: &mut Proxies,
         cx: &mut Cx<'_>,
-    ) -> Option<PreviewsNews> {
+    ) -> Option<Option<PreviewsNews>> {
         let name = match &self.page(page)?.of {
             Of::Preview(target) => {
                 match typed_address(typed, &target.name)? {
@@ -153,17 +159,17 @@ impl Previews {
                     }
                     TypedAddress::Elsewhere { url } => cx.effect(Effect::OpenUrl(url)),
                 }
-                return None;
+                return Some(None);
             }
             Of::File { .. } => target(chat, cx.told()).map(|target| target.name),
         };
-        if name.is_none() && typed.trim().chars().all(|c| c.is_ascii_digit()) {
+        if name.is_none() && typed_port(typed.trim()).is_some() {
             return None;
         }
         let url = match typed_address(typed, name.as_deref().unwrap_or("localhost"))? {
             TypedAddress::Preview { url } | TypedAddress::Elsewhere { url } => url,
         };
-        self.link(chat, url, proxies, cx)
+        Some(self.link(chat, url, proxies, cx))
     }
 
     /// A navigation the page could not make by itself.
@@ -245,6 +251,7 @@ impl Page {
             id,
             of,
             typed: Field::default(),
+            mistyped: None,
             go: None,
             asked: None,
             at: None,
@@ -262,6 +269,7 @@ impl Page {
     /// Has the address field say where the page is.
     fn level(&mut self) {
         let address = self.address();
+        self.mistyped = None;
         if self.typed.words().text != address {
             self.typed.give(Words::plain(address));
         }
@@ -317,6 +325,7 @@ impl Page {
                 self.open(to);
             }
             PreviewsAct::Dismiss { .. } => {
+                self.mistyped = None;
                 self.notice = None;
                 self.reloaded = false;
             }

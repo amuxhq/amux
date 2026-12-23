@@ -29,6 +29,8 @@ pub struct PageView {
     pub typed: Given,
     /// Goes where that says.
     pub visit: Offer,
+    /// What was typed, where that is neither a port nor an address.
+    pub mistyped: Option<String>,
     pub failure: Option<PageProblem>,
     /// A literal loopback address the page called, which reaches this
     /// device and not the agent's.
@@ -126,6 +128,7 @@ impl Page {
                     typed: typed.to_owned(),
                 }),
             },
+            mistyped: self.mistyped.clone(),
             failure,
             notice: self.notice.clone(),
             reloaded: self.reloaded,
@@ -138,7 +141,7 @@ impl Page {
                 Some(_) => act(PreviewsAct::CopyAddress { page }),
                 None => Offer::Hidden,
             },
-            dismiss: match self.notice.is_some() || self.reloaded {
+            dismiss: match self.mistyped.is_some() || self.notice.is_some() || self.reloaded {
                 true => act(PreviewsAct::Dismiss { page }),
                 false => Offer::Hidden,
             },

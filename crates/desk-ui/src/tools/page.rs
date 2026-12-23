@@ -196,8 +196,9 @@ fn under_way(look: &Look<'_>) -> El<Do> {
 /// That the page called this device, or that it was loaded again.
 fn notice(look: &Look<'_>) -> El<Do> {
     let page = look.page;
-    let said = match &page.notice {
-        Some(address) => {
+    let said = match (&page.mistyped, &page.notice) {
+        (Some(typed), _) => words(span(say::mistyped(typed), SMALL, TEXT)),
+        (None, Some(address)) => {
             let said = say::called(address, look.device(), page.here, look.mac);
             let more = span(say::LEARN_MORE.to_owned(), SMALL, ACCENT).link(0);
             rich([span(format!("{said} "), SMALL, TEXT), more]).links([Link {
@@ -206,8 +207,8 @@ fn notice(look: &Look<'_>) -> El<Do> {
                 menu: Vec::new(),
             }])
         }
-        None if page.reloaded => words(span(say::reloaded(look.device()), SMALL, TEXT)),
-        None => return nothing(),
+        (None, None) if page.reloaded => words(span(say::reloaded(look.device()), SMALL, TEXT)),
+        (None, None) => return nothing(),
     };
     let away = middle(mark(icons::X, 12.0, SECONDARY))
         .size(18.0, 18.0)

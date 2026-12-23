@@ -39,6 +39,13 @@ pub fn called(address: &str, device: &str, reaches: bool, mac: bool) -> String {
     }
 }
 
+pub fn mistyped(typed: &str) -> String {
+    format!(
+        "“{typed}” isn’t a port or an address. Type a port up to 65535, like 5173, \
+         or an address like localhost:3000/admin."
+    )
+}
+
 pub fn reloaded(device: &str) -> String {
     format!(
         "The connection to {device} closed while amux was in the background, \

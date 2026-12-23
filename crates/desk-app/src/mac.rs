@@ -219,6 +219,7 @@ pub fn editors() -> Rc<[Editor]> {
         Some(Editor {
             id: (*id).into(),
             name: path.file_stem()?.to_string_lossy().into(),
+            files: *id == FINDER,
         })
     });
     here.collect()

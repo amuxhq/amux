@@ -221,6 +221,7 @@ pub fn editors() -> Rc<[Editor]> {
     let all = all.map(|(id, name)| Editor {
         id: id.into(),
         name: name.into(),
+        files: id == EXPLORER,
     });
     all.collect()
 }

@@ -393,6 +393,7 @@ fn look(args: &Args, w: &mut World, app: &mut TestApp<DeskCore>) -> Result<(), S
             editors: Rc::new([Editor {
                 id: "zed".into(),
                 name: "Zed".into(),
+                files: false,
             }]),
             picked: None,
             mac: !args.windows,

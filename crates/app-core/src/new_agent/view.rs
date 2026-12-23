@@ -142,7 +142,7 @@ impl NewAgent {
             chips: page.message.chips(),
             blank: page.message.words().is_empty(),
             name: page.name.given(),
-            name_problem: page.name_problem(),
+            name_problem: page.called().err(),
             devices: self.device_choices(profile, told),
             device_gone: page.device == Device::Gone,
             folder: folder.map(|folder| {

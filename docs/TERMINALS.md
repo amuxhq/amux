@@ -65,6 +65,12 @@ leaves it running.
 - A person ends it, its worktree is deleted, or the last non-native agent
   in its folder is deleted (`ShellWork::FolderEmptied`).
 
+When the terminal's process dies, killed or not, what runs in it ends: its end
+of the PTY closes, and on Windows its job does. Windows starts the PowerShell
+of Microsoft's store outside any job of its starter's, so there the console
+is made before the process joins its job: the console's host then outlives it
+by the moment it takes to end every program on the console.
+
 Whether a shell is at its prompt and who views it are looked at in the step
 that ends it, so a close that crosses with another device opening the
 terminal, or with a command the shell has said it started, leaves it running.
@@ -77,6 +83,10 @@ The open views form a stack, ordered by when each last opened, was focused
 or typed; losing the focus moves nothing. The terminal takes the top view's size, so opening it on a phone
 reflows it to the phone, and leaving gives the size back. A lower view draws
 the grid at the size it has, says whose it is, and offers to take it back.
+
+On Windows the history stays above the screen as that grows, where elsewhere
+its last lines come down into it. The console between the shell and us keeps no
+history: it draws its own screen again from the top, over whatever came down.
 
 ### Typing while it opens
 

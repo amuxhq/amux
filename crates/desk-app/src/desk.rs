@@ -204,7 +204,13 @@ impl Desk {
         }
         while let Ok(came) = self.attached.1.try_recv() {
             match came {
-                Ok(installation) => self.run(installation),
+                Ok(installation) => {
+                    self.run(installation);
+                    // One that was named may be another amux than the usual.
+                    if let (None, Some(running)) = (&self.start.config, self.running.get()) {
+                        running.outside.look_for_nearby(false);
+                    }
+                }
                 // Opened with no window, it has nothing to say so in.
                 Err(_) if self.for_ask.get() => self.start.reach.quit(),
                 Err(why) => self.launch_says(Launch::Failed(why)),

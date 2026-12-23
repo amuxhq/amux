@@ -476,7 +476,8 @@ impl<A> Node<A> {
             let align = kid.across(self, true, usual);
             let tall = match align {
                 _ if kid.grows_along() => room.height,
-                Align::Stretch if kid.exact_height().is_none() => room.height,
+                // Also while its own height, which follows what is in it, eases.
+                Align::Stretch if kid.style.height == Len::Fit => room.height,
                 _ => kid.height(shop, width),
             };
             let align = if align == Align::Stretch {

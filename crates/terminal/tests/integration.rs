@@ -431,6 +431,47 @@ async fn resizing_the_top_view_resizes_the_program() {
     term.end().await;
 }
 
+/// What was said is there still, above or on the screen, once a window that
+/// was made small is large again.
+#[tokio::test]
+async fn text_outlives_a_window_made_small() {
+    let term = Term::start(Shell::any()).await;
+    let mut view = term.view("mac", 80, 24).await;
+    view.until("a prompt", |v| {
+        v.summary().state == TerminalState::Prompt as i32
+    })
+    .await;
+    view.type_text("echo one-two; echo three-four\r").await;
+    view.until("the lines", |v| v.lines().iter().any(|l| l == "three-four"))
+        .await;
+    // Rows alone, and then lines that wrap and are whole again.
+    for (cols, rows) in [(80, 3), (80, 1), (80, 24), (20, 4), (90, 30)] {
+        let size = TerminalSize { cols, rows };
+        view.send(attach_terminal_request::Of::Resize(size)).await;
+        view.until("the size", |v| v.size() == (cols, rows)).await;
+        // Windows' console draws its screen again a moment later.
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        view.drain().await;
+    }
+    view.type_text("echo five-six\r").await;
+    view.until("the last line", |v| {
+        v.lines().iter().any(|l| l == "five-six")
+    })
+    .await;
+    let above = view.last().scrollback as u32;
+    let above = match above {
+        0 => Vec::new(),
+        rows => view.fetch(0, rows).await,
+    };
+    let above = above.iter().map(terminal::grid::row_text);
+    let all: Vec<String> = above.chain(view.lines().iter().cloned()).collect();
+    let lines = ["one-two", "three-four", "five-six"];
+    let said = all.iter().filter(|line| lines.contains(&line.as_str()));
+    let said: Vec<&String> = said.collect();
+    assert_eq!(said, lines, "{all:#?}");
+    term.end().await;
+}
+
 /// Closing the last view at the prompt ends the terminal; closing it while
 /// a command runs leaves the command running.
 #[tokio::test]

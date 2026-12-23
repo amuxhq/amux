@@ -335,6 +335,10 @@ enum SetupCommand {
         /// This is the run Windows approved, as an administrator.
         #[arg(long, hide = true)]
         as_administrator: bool,
+        /// Changes nothing, and ends with 3 where nearby devices are kept
+        /// from reaching amux: what the desktop app asks.
+        #[arg(long, hide = true)]
+        check: bool,
     },
 }
 
@@ -545,7 +549,15 @@ fn main() -> ExitCode {
         // The firewall is the machine's, not the installation's: no config
         // is read, and amux needn't be running.
         Command::Setup {
-            command: SetupCommand::Firewall { as_administrator },
+            command: SetupCommand::Firewall { check: true, .. },
+        } => match node::firewall::may_listen() {
+            true => ExitCode::SUCCESS,
+            false => ExitCode::from(3),
+        },
+        Command::Setup {
+            command: SetupCommand::Firewall {
+                as_administrator, ..
+            },
         } => report(setup::firewall(as_administrator)),
         command => report(run(command, cli.config, cli.profile)),
     }

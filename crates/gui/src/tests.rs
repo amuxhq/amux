@@ -808,6 +808,24 @@ fn the_ring_around_what_has_the_keyboard_is_whole_at_the_edge_of_what_clips_it()
 }
 
 #[test]
+fn a_ring_is_whole_around_what_fills_a_pane_with_a_border() {
+    let turns = shown(|_| {
+        let pane = layers([page(9)]).size(100.0, 60.0).border(1.0, RED).clip();
+        column([pane]).pad(50.0)
+    });
+    key(&turns, Key::Tab);
+    let frame = turns.frame(Time::ZERO);
+    let Some(Layer::Paint(paints)) = frame.layers.last() else {
+        panic!("{:?}", frame.layers)
+    };
+    let ring = paints.last().expect("painted");
+    let What::Shape(shape) = &ring.what else {
+        panic!("{ring:?}")
+    };
+    assert_eq!(shape.at.rect.both(ring.clip.rect), shape.at.rect);
+}
+
+#[test]
 fn a_ring_at_the_windows_edge_is_inside_it() {
     fn view(_: &Made) -> El<Do> {
         button("Count", Do::Count).size(400.0, 30.0)
@@ -1373,6 +1391,54 @@ fn a_strip_too_long_scrolls_and_shows_the_one_in_front_or_with_the_keyboard() {
     assert_eq!(x("tab 2"), 0.0, "cut off at the edge, and the first to see");
     tab(true);
     assert_eq!(x("tab 1"), 0.0);
+}
+
+#[test]
+fn the_one_in_front_of_a_strip_stays_in_sight_as_it_widens_unless_scrolled_away() {
+    fn view(made: &Made) -> El<Do> {
+        let widths: &[f32] = match made.wide {
+            false => &[100.0, 100.0, 100.0, 30.0],
+            true => &[100.0, 100.0, 100.0, 45.0],
+        };
+        row([row([tabs(widths)]).width(150.0)])
+    }
+    let widens = |turns: &Turns<Made>| {
+        turns.raise(|app| app.step(Do::Wide), Time::ZERO);
+    };
+    let turns = shown(view);
+    assert_eq!(place(&turns, "tab 3").right().round(), 150.0);
+    widens(&turns);
+    assert_eq!(place(&turns, "tab 3").right().round(), 150.0);
+
+    let turns = shown(view);
+    let scroll = Scroll {
+        at: point(20.0, place(&turns, "tab 3").y + 5.0),
+        by: point(0.0, 1000.0),
+        how: Scrolling::Wheel,
+    };
+    turns.input(Input::Scroll(scroll), Time::ZERO);
+    widens(&turns);
+    assert_eq!(place(&turns, "tab 0").x, 0.0);
+}
+
+#[test]
+fn what_is_stretched_keeps_its_height_as_what_is_in_it_changes() {
+    fn view(made: &Made) -> El<Do> {
+        let tall = if made.wide { 10.0 } else { 80.0 };
+        let what = column([layers([]).size(50.0, tall)]).name("stretched");
+        let beside = layers([]).size(50.0, 200.0);
+        row([what.eases(Duration::from_millis(100)), beside]).cross(Align::Stretch)
+    }
+    let turns = shown(view);
+    let tall = |now| {
+        turns.frame(now);
+        place(&turns, "stretched").height
+    };
+    let whole = tall(Time::ZERO);
+    turns.raise(|app| app.step(Do::Wide), Time::ZERO);
+    for ms in [0, 50, 100] {
+        assert_eq!(tall(Duration::from_millis(ms)), whole);
+    }
 }
 
 /// The colours of the boxes drawn, and how many things there are.

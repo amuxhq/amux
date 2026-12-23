@@ -5,7 +5,7 @@
 use std::io::{self, Read as _, Write as _};
 
 use os::process::ProcessRef;
-use portable_pty::{CommandBuilder, MasterPty, PtySize, native_pty_system};
+use portable_pty::{CommandBuilder, MasterPty, PtyPair, PtySize, native_pty_system};
 use tokio::sync::mpsc;
 
 /// How much the reader takes in one read; the loop writes each into the
@@ -20,21 +20,29 @@ pub struct Pty {
 
 pub use terminal_core::ExitCode;
 
+/// A pseudo-terminal nothing runs on yet.
+pub fn open() -> io::Result<PtyPair> {
+    native_pty_system()
+        .openpty(PtySize::default())
+        .map_err(|e| io::Error::other(format!("opening a pseudo-terminal: {e}")))
+}
+
 impl Pty {
-    /// Starts `cmd` on a new pseudo-terminal of `cols` × `rows`. Its output
+    /// Starts `cmd` on a pseudo-terminal of `cols` × `rows`. Its output
     /// arrives on `output`, which a full channel holds back (so a flood
     /// waits on the emulator rather than filling memory), and closes when
     /// the terminal has no more; its exit arrives on `exited`.
     pub fn start(
+        pair: PtyPair,
         cmd: CommandBuilder,
         cols: u16,
         rows: u16,
         output: mpsc::Sender<Vec<u8>>,
         exited: impl FnOnce(ExitCode) + Send + 'static,
     ) -> io::Result<Pty> {
-        let pair = native_pty_system()
-            .openpty(size(cols, rows))
-            .map_err(|e| io::Error::other(format!("opening a pseudo-terminal: {e}")))?;
+        pair.master
+            .resize(size(cols, rows))
+            .map_err(io::Error::other)?;
         let mut child = pair
             .slave
             .spawn_command(cmd)

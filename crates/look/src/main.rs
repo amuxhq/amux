@@ -21,7 +21,7 @@ use app_world::World;
 use clap::Parser;
 use desk_ui::drawn::Drawn;
 use desk_ui::words::Now;
-use desk_ui::{Do, Editor, FromApp, Launch, OpensIn, Pages, Widths};
+use desk_ui::{Do, Editor, FromApp, Launch, Nearby, OpensIn, Pages, Widths};
 use gui::cpu::Canvas;
 use gui::el::{El, Item, Offer};
 use gui::geom::{Point, Size};
@@ -170,6 +170,7 @@ impl App for Desk<'_> {
             pages: &Pages::new(),
             opens: &self.opens,
             frozen: screen.pages.report.as_ref().map(|_| &self.frozen),
+            nearby: Nearby::LetIn,
             shortcuts: self.shortcuts,
         };
         desk_ui::screen(screen, self.which(), &app)

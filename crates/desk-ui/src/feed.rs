@@ -234,7 +234,11 @@ fn reading(id: &ChatId, has_older: bool) -> impl Fn(Reading<'_, Item>) -> Vec<Do
         });
         let newest = reading.at_end;
         let older = (reading.wants_before && has_older).then_some(FeedAct::Older);
-        let acts = [FeedAct::Reading { newest, at }].into_iter().chain(older);
+        let place = match reading.by_reader {
+            true => FeedAct::Reading { newest, at },
+            false => FeedAct::Shows { newest, at },
+        };
+        let acts = [place].into_iter().chain(older);
         acts.map(|act| Act::Feed(id.clone(), act).into()).collect()
     }
 }

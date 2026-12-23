@@ -47,6 +47,12 @@ impl Feed {
                 self.stop_looking();
                 cx.reader_at_newest(chat, newest);
             }
+            FeedAct::Shows { newest, at } => {
+                self.at = at;
+                if !self.is_looking() {
+                    cx.reader_at_newest(chat, newest);
+                }
+            }
             FeedAct::ToNewest => self.to_newest(chat, cx),
             FeedAct::Older => cx.read_older(chat),
             FeedAct::Message(order) => self.go_to_message(chat, order, cx),

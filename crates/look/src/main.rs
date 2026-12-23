@@ -101,8 +101,11 @@ struct Desk<'a> {
 
 impl Desk<'_> {
     /// The window a story is of: the settings', where it opened them.
-    fn settings(&self) -> bool {
-        self.app.screen().frame.windows.settings
+    fn which(&self) -> Which {
+        match self.app.screen().frame.windows.settings {
+            true => Which::Settings,
+            false => Which::Main,
+        }
     }
 
     /// Makes all there is to make for the screen, at once.
@@ -158,9 +161,6 @@ impl App for Desk<'_> {
             };
             return desk_ui::launch(state, nothing, restart);
         }
-        if self.settings() {
-            return desk_ui::settings(self.app.screen(), around.command);
-        }
         // The day is told as somebody in one place reads it, wherever this runs.
         let now = Timestamp::from_millisecond(self.app.now()).expect("a story has a time");
         let now = now.to_zoned(TimeZone::UTC);
@@ -178,16 +178,16 @@ impl App for Desk<'_> {
             opens: &self.opens,
             frozen: screen.pages.report.as_ref().map(|_| &self.frozen),
         };
-        desk_ui::screen(screen, &app)
+        desk_ui::screen(screen, self.which(), &app)
     }
 
     fn stands_until(&self, now: Time) -> Option<Time> {
-        let more = desk_ui::stands_for(self.app.screen(), self.app.now())?;
+        let more = desk_ui::stands_for(self.app.screen(), self.which(), self.app.now())?;
         Some(now + more)
     }
 
     fn stands_in(&mut self, around: &Around, now: Time) -> Vec<String> {
-        match desk_ui::news(self.app.screen(), around, self.widths) {
+        match desk_ui::news(self.app.screen(), self.which(), around, self.widths) {
             Some(news) => self.step(news, now),
             None => Vec::new(),
         }
@@ -197,11 +197,7 @@ impl App for Desk<'_> {
         if self.launch.is_some() {
             return Vec::new();
         }
-        let which = match self.settings() {
-            true => Which::Settings,
-            false => Which::Main,
-        };
-        desk_ui::menus(self.app.screen(), which, "amux", &self.opens)
+        desk_ui::menus(self.app.screen(), self.which(), "amux", &self.opens)
     }
 
     fn keys_go(&self, somewhere: bool) -> Option<Do> {

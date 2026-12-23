@@ -81,6 +81,16 @@ struct Glance {
     headed: Option<Time>,
 }
 
+/// What the pointer came onto while it was on its way elsewhere.
+#[derive(Default)]
+struct Crossed {
+    /// Pointed at once the pointer has not gone on towards the next column
+    /// for a while.
+    what: Option<(Id, Time)>,
+    /// Where the pointer was before.
+    from: Option<Point>,
+}
+
 struct Layer<A> {
     /// Its first place.
     from: usize,
@@ -148,6 +158,7 @@ pub struct Ui<A> {
     /// Its help, beside this place.
     help: Option<(Id, Rect, Rc<Node<A>>)>,
     glance: Glance,
+    crossed: Crossed,
     pub(crate) focus: Option<Id>,
     /// The highest number something took the keyboard by.
     asked: u64,
@@ -299,6 +310,7 @@ impl<A: Clone + 'static> Ui<A> {
             resting: None,
             help: None,
             glance: Glance::default(),
+            crossed: Crossed::default(),
             focus: None,
             asked: 0,
             lit: HashMap::new(),
@@ -1680,11 +1692,23 @@ impl<A: Clone + 'static> Ui<A> {
                 }
             }
             for id in self.over.iter().filter(|id| !was.contains(id)) {
-                self.parting
-                    .extend(says(id).and_then(|says| says.pointed.clone()));
+                let pointed = says(id).and_then(|says| says.pointed.clone());
+                if pointed.is_some() && self.goes_on_across(&geometry, *id) {
+                    self.crossed.what = Some((*id, self.now + LEAVES));
+                } else {
+                    self.parting.extend(pointed);
+                }
             }
             self.dirty = true;
         }
+        if let Some((id, _)) = self.crossed.what {
+            if !self.over.contains(&id) {
+                self.crossed.what = None;
+            } else if self.goes_on_across(&geometry, id) {
+                self.crossed.what = Some((id, self.now + LEAVES));
+            }
+        }
+        self.crossed.from = self.pointer;
         let link = self.pointer.and_then(|at| self.link_at(at));
         let link = link.map(|((leaf, link), _)| leaf.within(("link", link)));
         if self.over_link != link {
@@ -1702,6 +1726,40 @@ impl<A: Clone + 'static> Ui<A> {
             }
         }
         self.glance();
+    }
+
+    /// Whether the pointer is on its way from this to the column after its own,
+    /// where [the columns lead on](El::leads_across).
+    fn goes_on_across(&self, geometry: &Geometry<A>, id: Id) -> bool {
+        let (Some(from), Some(to)) = (self.crossed.from, self.pointer) else {
+            return false;
+        };
+        let Some(at) = geometry.at(id) else {
+            return false;
+        };
+        let mut up = geometry.within(at).zip(geometry.within(at).skip(1));
+        let across = up.find(|(_, around)| geometry.places[*around].node.style.leads_across);
+        let Some((column, around)) = across else {
+            return false;
+        };
+        let kids = &geometry.places[around].node.kids;
+        let mut after = kids
+            .iter()
+            .skip_while(|kid| kid.id != geometry.places[column].node.id);
+        let next = after.nth(1).and_then(|kid| geometry.find(kid.id));
+        next.is_some_and(|next| next.at.is_ahead(from, to))
+    }
+
+    fn point_at_crossed(&mut self) {
+        let Some((id, _)) = self.crossed.what.filter(|(_, due)| *due <= self.now) else {
+            return;
+        };
+        self.crossed.what = None;
+        let geometry = self.geometry.clone();
+        let place = geometry.find(id);
+        self.parting
+            .extend(place.and_then(|place| place.node.says.pointed.clone()));
+        self.dirty = true;
     }
 
     /// Sees which card the pointer asks for, and from when.
@@ -1888,7 +1946,8 @@ impl<A: Clone + 'static> Ui<A> {
         let lit = self.flashing.then(|| self.painted + BREATH / 4);
         let pulls = self.is_pulling().then(|| self.now + PULLS);
         let all = own.chain(moving).chain(help).chain(pulls).chain(lit);
-        all.chain(self.glance.due).min()
+        let crossed = self.crossed.what.map(|(_, due)| due);
+        all.chain(self.glance.due).chain(crossed).min()
     }
 
     // Painting.
@@ -1898,6 +1957,7 @@ impl<A: Clone + 'static> Ui<A> {
         self.level(now);
         self.show_help();
         self.show_glance();
+        self.point_at_crossed();
         let geometry = self.level(now);
         let breathes = geometry
             .places

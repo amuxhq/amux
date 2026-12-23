@@ -985,6 +985,35 @@ fn coming_onto_something_and_leaving_it_are_done_once_each_and_it_is_left_as_it_
 }
 
 #[test]
+fn what_the_pointer_crosses_on_its_way_to_the_next_column_is_pointed_at_only_if_it_stops() {
+    fn view(_: &Made) -> El<Do> {
+        let one = || layers([]).size(80.0, 20.0).pointed(Do::Count);
+        let first = column([one(), one(), one(), one()]);
+        let next = layers([]).size(80.0, 200.0).name("next");
+        row([first, next]).cross(Align::Start).leads_across()
+    }
+    let turns = shown(view);
+    let made = || turns.look(|made, _| made.count);
+    let to = |x, y, at| turns.input(Input::Moved(point(x, y)), after(at));
+    to(10.0, 10.0, 0);
+    assert_eq!(made(), 1);
+    to(30.0, 25.0, 20);
+    to(50.0, 45.0, 40);
+    to(70.0, 65.0, 60);
+    to(90.0, 75.0, 80);
+    turns.frame(after(1000));
+    assert_eq!(made(), 1, "it went on into the next column");
+    to(10.0, 10.0, 1000);
+    assert_eq!(made(), 2);
+    to(30.0, 25.0, 1020);
+    assert_eq!(turns.wants().frame, Some(after(1200)));
+    turns.frame(after(1200));
+    assert_eq!(made(), 3, "it stopped on the way");
+    to(30.0, 45.0, 1300);
+    assert_eq!(made(), 4, "down the same column is not across");
+}
+
+#[test]
 fn an_edge_follows_the_pointer_at_once_and_slides_when_a_press_sends_it() {
     fn view(made: &Made) -> El<Do> {
         let edge = column([]).width(5.0).name("edge");

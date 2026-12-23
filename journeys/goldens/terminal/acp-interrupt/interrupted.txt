@@ -19,13 +19,13 @@
 
 
 
-
     Start the long job.                                                                              hh:mm
 
 
     Stopped after <t>
 
     Starting the long job.
+    Stopped
 
   ╭────────────────────────────────────────────────────────────────────────────────────────────────────────╮
   │ › Message runner                                                                                       │

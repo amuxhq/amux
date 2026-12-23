@@ -673,6 +673,10 @@ a slash and a name is a command, so a path is words. Each `CommandView` says how
 command and `$` for a Codex skill, and `anywhere` marks a skill, which may be mentioned anywhere in a message
 rather than only at its start. Claude lists its skills among its commands, as Claude reports them. The phone's runtime runs the same rule through `Chat::command`, which answers a `CommandOutcome`.
 
+The commands a message matches are listed only while the caret is at its end with nothing selected. Each client's
+field says `ComposerAct::CaretAway` when that changes; away from the end the list goes, the arrows are the field's
+again and Return sends.
+
 ### Answering an ask
 
 `ask_card` builds the card for the head ask. Each `Choice` carries its `ChoiceOutcome` and the answer body it

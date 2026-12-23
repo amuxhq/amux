@@ -308,6 +308,20 @@ pub fn activity(notice: &ActivityNotice, now_ms: i64) -> (String, Option<String>
     }
 }
 
+/// How long the clock beside those words reads as it does; nothing where there
+/// is none.
+pub fn activity_stands_for(notice: &ActivityNotice, now_ms: i64) -> Option<i64> {
+    activity(notice, now_ms).1?;
+    let from = match notice {
+        ActivityNotice::Retrying {
+            retry_at_ms: Some(at),
+            ..
+        } => *at,
+        _ => crate::feed::began(notice),
+    };
+    Some(1000 - (now_ms - from).rem_euclid(1000))
+}
+
 /// How long something has gone on, in whole seconds that have passed, so
 /// that it starts from nothing.
 pub fn clock(since_ms: i64, now_ms: i64) -> String {
@@ -398,4 +412,33 @@ pub fn outcome(card: &TerminalCard) -> String {
     let exit = exit.map(|code| format!("exit {code}"));
     let took = card.duration_ms.map(|ms| duration(ms as i64));
     facts([exit, took].into_iter().flatten())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_clock_and_a_countdown_are_drawn_again_as_they_move_on() {
+        let next = |notice: &ActivityNotice, now| {
+            let after = activity_stands_for(notice, now)?;
+            let clock = |at| activity(notice, at).1;
+            assert_eq!(clock(now), clock(now + after - 1));
+            assert_ne!(clock(now), clock(now + after));
+            Some(after)
+        };
+        let working = ActivityNotice::Working { since_ms: 10_000 };
+        assert_eq!(next(&working, 12_400), Some(600));
+        assert_eq!(next(&working, 13_000), Some(1000));
+        let retrying = |retry_at_ms| ActivityNotice::Retrying {
+            attempt: 2,
+            max_attempts: Some(5),
+            retry_at_ms,
+            since_ms: 10_000,
+        };
+        assert_eq!(next(&retrying(Some(20_000)), 17_500), Some(500));
+        assert_eq!(next(&retrying(Some(20_000)), 19_000), Some(1000));
+        assert_eq!(next(&retrying(Some(20_000)), 20_000), None);
+        assert_eq!(next(&retrying(None), 17_500), None);
+    }
 }

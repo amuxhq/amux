@@ -14,7 +14,7 @@ use crate::controls::SLIDE;
 use crate::devices::{device_middle, devices};
 use crate::does::Do;
 use crate::drawn::Drawn;
-use crate::feed::began;
+use crate::words::chat as says;
 use crate::open_chat;
 use crate::over::{not_made, over};
 use crate::rail::rail;
@@ -188,8 +188,10 @@ pub fn stands_for(desk: &DeskScreen, now_ms: i64) -> Option<Duration> {
 
 fn chat_stands_for(desk: &DeskScreen, now_ms: i64) -> Option<Duration> {
     let (_, chat) = open_chat(desk)?;
-    let live = chat.feed.live.as_ref().filter(|live| live.timed);
-    let turn = live.and_then(|_| Some(began(chat.feed.activity.as_ref()?)));
+    // On the row it is about, or on a line of its own.
+    let timed = chat.feed.live.as_ref().is_none_or(|live| live.timed);
+    let activity = chat.feed.activity.as_ref().filter(|_| timed);
+    let turn = activity.and_then(|it| says::activity_stands_for(it, now_ms));
     // A job is said to have run for so many seconds, and then minutes.
     let jobs = chat.card.iter().flat_map(|card| &card.jobs);
     let jobs = jobs.map(|job| job.started_at_ms);
@@ -203,7 +205,6 @@ fn chat_stands_for(desk: &DeskScreen, now_ms: i64) -> Option<Duration> {
             },
         )
     });
-    let clocks = turn.map(|since| (since, 1000)).into_iter().chain(jobs);
-    let next = clocks.map(|(since, every)| every - (now_ms - since).rem_euclid(every));
-    next.min().map(|ms| Duration::from_millis(ms as u64))
+    let jobs = jobs.map(|(since, every)| every - (now_ms - since).rem_euclid(every));
+    jobs.chain(turn).min().map(|ms| Duration::from_millis(ms as u64))
 }

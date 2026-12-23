@@ -9,7 +9,7 @@ use app_core::{Act, FieldId, Offer as Offered};
 use app_desk::DeskScreen;
 use gui::el::{Align, El, Offer, Opens, column, layers, mark, maybe, nothing, row, scroll, words};
 use gui::text::span;
-use gui::window::{Around, Key, KeyPress};
+use gui::window::{Key, KeyPress};
 
 use crate::controls::{
     Tone, alert, button, dismiss, harmless, small_button, spinner, switch, typed_in, waiting,
@@ -17,10 +17,10 @@ use crate::controls::{
 use crate::fields::line_field;
 use crate::forms::{group, noted};
 use crate::menus::for_shortcuts;
+use crate::screen::FromApp;
 use crate::shortcuts::shortcuts;
 use crate::theme::*;
 use crate::tile::face;
-use crate::title::OpensIn;
 use crate::words::devices::here;
 use crate::words::fleet::folder;
 use crate::words::{capital, notices, offer, settings as said};
@@ -29,10 +29,9 @@ use crate::{Do, Folders, icons, middle};
 /// The widest it is.
 const WIDEST: f32 = 540.0;
 
-/// Where shortcuts are made with Command the device is a Mac. `listed` while
-/// the shortcuts are over it.
-pub fn settings(desk: &DeskScreen, around: &Around, opens: &OpensIn, listed: bool) -> El<Do> {
-    let mac = around.command;
+/// Where shortcuts are made with Command the device is a Mac.
+pub fn settings(desk: &DeskScreen, app: &FromApp) -> El<Do> {
+    let mac = app.around.command;
     // The window is there before its screen is.
     let page = desk.pages.settings.as_ref();
     let shown = match page {
@@ -51,12 +50,11 @@ pub fn settings(desk: &DeskScreen, around: &Around, opens: &OpensIn, listed: boo
             let close = offer(&desk.frame.windows.close_settings);
             let close = close.ready().cloned();
             let keys = move |press: &KeyPress| close.clone().filter(|_| press.key == Key::Escape);
-            shown.keys(keys).takes_keys(Some(1))
+            shown.keys(keys).takes_keys(Some("settings"))
         }
     };
     let whole = column([shown]).fill(CONTENT);
-    let all = || (Some(Do::Shortcuts), shortcuts(desk, around, opens));
-    match asked(desk, mac).or_else(|| listed.then(all)) {
+    match asked(desk, mac).or_else(|| shortcuts(desk, app)) {
         Some((away, sheet)) => whole.opens(Opens::Middle, away, sheet),
         None => whole,
     }

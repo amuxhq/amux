@@ -35,7 +35,8 @@ pub struct Theme<A> {
     /// Around what has the keyboard by Tab.
     pub ring: Shade,
     pub scroll_bar: Shade,
-    /// Behind selected words, and the same in a window that is not in front.
+    /// Behind selected words, and the same in a window that is not in front
+    /// or a field without the keyboard.
     pub wash: Shade,
     pub idle_wash: Shade,
     /// Over the window behind what stands in the middle of it.
@@ -191,8 +192,10 @@ pub struct Ui<A> {
     glance: Glance,
     crossed: Crossed,
     pub(crate) focus: Option<Id>,
-    /// The highest number something took the keyboard by.
-    asked: u64,
+    /// The cause something last took the keyboard for.
+    asked: Option<Id>,
+    /// It took the keyboard since this was last read, or had it already.
+    pub(crate) given: bool,
     /// Since when things have been lit up, by what for.
     lit: HashMap<u64, Time>,
     /// What was pressed last, and when.
@@ -213,8 +216,8 @@ pub struct Ui<A> {
     modifiers: Modifiers,
     /// What the items of the menus are, by their number.
     menu_bar: (Rc<Vec<MenuItem>>, Vec<Item<A>>),
-    opened: Vec<Does<A>>,
-    barred: Vec<Does<A>>,
+    opened: Vec<ItemDoes<A>>,
+    barred: Vec<ItemDoes<A>>,
     /// What fields that left the screen, or lost the keyboard, had not said.
     parting: Vec<A>,
     /// What is done as the pointer leaves what it is over.
@@ -288,7 +291,7 @@ impl Motion {
 
 /// What an item of a menu does.
 #[derive(Clone)]
-enum Does<A> {
+enum ItemDoes<A> {
     Nothing,
     Act(A),
     Edit(Edit),
@@ -347,7 +350,8 @@ impl<A: Clone + 'static> Ui<A> {
             glance: Glance::default(),
             crossed: Crossed::default(),
             focus: None,
-            asked: 0,
+            asked: None,
+            given: false,
             lit: HashMap::new(),
             pressed_at: None,
             appeared: HashSet::new(),
@@ -690,10 +694,21 @@ impl<A: Clone + 'static> Ui<A> {
         moved
     }
 
+    /// Behind what is selected: in a field, where that has the keyboard.
+    fn wash(&self, focused: bool) -> Shade {
+        match focused && self.around.active {
+            true => self.theme.wash,
+            false => self.theme.idle_wash,
+        }
+    }
+
     /// Tells what is kept where it is now, and what time it is.
     fn settle(&mut self) {
         let geometry = self.geometry.clone();
         let over = self.slot_over();
+        if cfg!(debug_assertions) {
+            two_slots(&geometry.places);
+        }
         for place in &geometry.places {
             let kept = match &place.node.is {
                 Is::Slot(kept) => kept,
@@ -703,10 +718,12 @@ impl<A: Clone + 'static> Ui<A> {
                 }
                 _ => continue,
             };
+            let focused = self.focus == Some(place.node.id);
             let stands = Stands {
                 now: self.now,
                 scale: self.around.scale,
-                focused: self.focus == Some(place.node.id),
+                focused,
+                wash: self.wash(focused),
                 active: self.around.active,
                 command: self.around.command,
                 over: self.pointer.filter(|_| over == Some(place.node.id)),
@@ -745,15 +762,15 @@ impl<A: Clone + 'static> Ui<A> {
             let place = field.or(first).map(|place| place.node.id);
             self.bring(place.or(stop), self.ringed);
         }
-        let asks = geometry.live_places().filter_map(|place| {
-            let asked = place.node.says.takes_keys?;
-            Some((asked, place.node.id))
+        let mut asks = geometry.live_places().filter_map(|place| {
+            let cause = place.node.says.takes_keys?;
+            Some((cause, place.node.id))
         });
-        if let Some((asked, id)) = asks
-            .max_by_key(|(asked, _)| *asked)
-            .filter(|(asked, _)| *asked > self.asked)
+        if let Some((cause, id)) = asks
+            .next_back()
+            .filter(|(cause, _)| self.asked != Some(*cause))
         {
-            self.asked = asked;
+            (self.asked, self.given) = (Some(cause), true);
             self.bring(Some(id), false);
             self.reveal(id);
         }
@@ -842,12 +859,12 @@ impl<A: Clone + 'static> Ui<A> {
         }
     }
 
-    /// What has the keyboard: the innermost [`El::keys_are`] around it, or
+    /// What the innermost [`El::has_keys`] around the keyboard says, or
     /// `Some(None)` where nothing around it says.
-    pub fn keyboard_at(&self) -> Option<Option<A>> {
+    pub(crate) fn keys_say(&self) -> Option<Option<A>> {
         let geometry = &self.geometry;
         let at = *geometry.by_id.get(&self.focus?)?;
-        let says = |at: usize| geometry.places[at].node.says.keys_are.clone();
+        let says = |at: usize| geometry.places[at].node.says.has_keys.clone();
         Some(geometry.within(at).find_map(says))
     }
 
@@ -1283,7 +1300,7 @@ impl<A: Clone + 'static> Ui<A> {
                     ..Modifiers::default()
                 };
                 let period = (press.key, press.modifiers) == (Key::Char('.'), held);
-                let free = matches!(self.shortcut(&press), None | Some(Does::Nothing));
+                let free = matches!(self.shortcut(&press), None | Some(ItemDoes::Nothing));
                 if self.around.command && period && free {
                     (press.key, press.modifiers) = (Key::Escape, Modifiers::default());
                 }
@@ -1460,13 +1477,13 @@ impl<A: Clone + 'static> Ui<A> {
         }
     }
 
-    fn does(&mut self, does: Does<A>, came: &mut Came<A>) {
+    fn does(&mut self, does: ItemDoes<A>, came: &mut Came<A>) {
         self.finish_composing();
         came.actions.extend(self.drain());
         match does {
-            Does::Nothing => {}
-            Does::Act(action) => came.actions.push(action),
-            Does::Edit(edit) => self.edit(edit, came),
+            ItemDoes::Nothing => {}
+            ItemDoes::Act(action) => came.actions.push(action),
+            ItemDoes::Edit(edit) => self.edit(edit, came),
         }
     }
 
@@ -1725,7 +1742,7 @@ impl<A: Clone + 'static> Ui<A> {
     }
 
     /// The action of the menu bar's item with this shortcut.
-    fn shortcut(&self, press: &KeyPress) -> Option<Does<A>> {
+    fn shortcut(&self, press: &KeyPress) -> Option<ItemDoes<A>> {
         fn find(items: &[MenuItem], press: &KeyPress) -> Option<u32> {
             items.iter().find_map(|item| match item {
                 MenuItem::Item {
@@ -2211,10 +2228,7 @@ impl<A: Clone + 'static> Ui<A> {
             brush.shape(ring.at, ring.radii, [Shade::CLEAR; 2], border);
         };
         let mut picks = self.picks().into_iter().peekable();
-        let wash = match self.around.active {
-            true => self.theme.wash,
-            false => self.theme.idle_wash,
-        };
+        let wash = self.wash(true);
         for (me, place) in geometry.places.iter().enumerate() {
             let picked = picks.next_if(|(at, _)| *at == me).map(|(_, words)| words);
             while let Some(last) = borders.pop_if(|(at, ..)| place.parent.is_none_or(|it| it < *at))
@@ -2472,8 +2486,23 @@ fn leaving_within<A>(places: &[Place<A>], at: usize) -> bool {
     around.any(|at| places[at].node.leaving.get())
 }
 
+/// Two of one key would be one: a second field takes up the words, the caret
+/// and the undo of the first.
+fn two_slots<A>(places: &[Place<A>]) {
+    let mut seen = HashMap::new();
+    for (at, place) in places.iter().enumerate() {
+        let from = place.node.says.from;
+        if matches!(place.node.is, Is::Slot(_))
+            && !leaving_within(places, at)
+            && let Some(other) = seen.insert(place.node.id, from)
+        {
+            panic!("two fields have one key, and would share what is kept: {other} and {from}");
+        }
+    }
+}
+
 /// A menu as the window is told of it, and what each of its numbers does.
-fn numbered<A: Clone>(items: &[Item<A>], from: u32, does: &mut Vec<Does<A>>) -> Vec<MenuItem> {
+fn numbered<A: Clone>(items: &[Item<A>], from: u32, does: &mut Vec<ItemDoes<A>>) -> Vec<MenuItem> {
     let items = items.iter().filter_map(|item| {
         Some(match item {
             Item::Line => MenuItem::Line,
@@ -2488,7 +2517,12 @@ fn numbered<A: Clone>(items: &[Item<A>], from: u32, does: &mut Vec<Does<A>>) -> 
                     Offer::Off(why) => Some(why.clone()),
                     Offer::Ready(_) => None,
                 };
-                does.push(offer.ready().cloned().map_or(Does::Nothing, Does::Act));
+                does.push(
+                    offer
+                        .ready()
+                        .cloned()
+                        .map_or(ItemDoes::Nothing, ItemDoes::Act),
+                );
                 MenuItem::Item {
                     number: from + does.len() as u32 - 1,
                     name: name.clone(),
@@ -2505,9 +2539,9 @@ fn numbered<A: Clone>(items: &[Item<A>], from: u32, does: &mut Vec<Does<A>>) -> 
                 shortcut,
             } => {
                 does.push(if *on {
-                    Does::Edit(*edit)
+                    ItemDoes::Edit(*edit)
                 } else {
-                    Does::Nothing
+                    ItemDoes::Nothing
                 });
                 MenuItem::Item {
                     number: from + does.len() as u32 - 1,

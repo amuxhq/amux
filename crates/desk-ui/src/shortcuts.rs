@@ -4,13 +4,13 @@
 use app_desk::{DeskScreen, Window};
 use gui::el::{Align, El, Item, Offer, column, row, scroll, space, words};
 use gui::text::span;
-use gui::window::{Around, Shortcut};
+use gui::window::Shortcut;
 
 use crate::Do;
 use crate::controls::{dismiss, sheet};
 use crate::menus::menus;
+use crate::screen::FromApp;
 use crate::theme::*;
-use crate::title::OpensIn;
 
 const TITLE: &str = "Keyboard Shortcuts";
 const LINE_TALL: f32 = 26.0;
@@ -20,7 +20,12 @@ const COLUMN: f32 = 272.0;
 /// The items of one menu that have a shortcut, under its name.
 type Group = (String, Vec<(String, Shortcut)>);
 
-pub fn shortcuts(desk: &DeskScreen, around: &Around, opens: &OpensIn) -> El<Do> {
+/// With what putting them away does, while they are asked for.
+pub fn shortcuts(desk: &DeskScreen, app: &FromApp) -> Option<(Option<Do>, El<Do>)> {
+    let FromApp { around, opens, .. } = *app;
+    if !app.shortcuts {
+        return None;
+    }
     let groups = groups(menus(desk, Window::Main, "amux", opens));
     let [width, height] = [around.width, around.height].map(|it| it as f32 / around.scale);
     let both = 2.0 * (COLUMN + APART) + APART;
@@ -44,13 +49,14 @@ pub fn shortcuts(desk: &DeskScreen, around: &Around, opens: &OpensIn) -> El<Do> 
         .gap(APART)
         .cross(Align::Start)
         .pad_xy(APART, 0.0);
-    sheet(
+    let shown = sheet(
         TITLE,
         column([top, scroll("shortcuts", column([all]))])
             .gap(16.0)
             .pad_xy(0.0, 20.0)
             .most_height(height - 40.0),
-    )
+    );
+    Some((Some(Do::Shortcuts), shown))
 }
 
 fn groups(bar: Vec<Item<Do>>) -> Vec<Group> {
@@ -112,6 +118,7 @@ mod tests {
     use std::rc::Rc;
 
     use super::*;
+    use crate::title::OpensIn;
 
     #[test]
     fn it_lists_the_way_to_the_next_agent_as_the_system_writes_it() {

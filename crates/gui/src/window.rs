@@ -31,21 +31,37 @@ use crate::paint::Frame;
 /// Time since a moment the window picked.
 pub type Time = Duration;
 
-/// What one stretch of an app's work took on its thread, from when there was
-/// something to do until there was nothing left.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Took {
-    /// The thread's own time, whatever else the device is busy with.
-    pub cpu: Duration,
-    pub wall: Duration,
+/// What a process does about its own life, on any system. Every call is on
+/// the thread that has the windows, and each of them is looked at again after.
+pub trait Life {
+    /// As people know the app. On Windows one app of a name runs for each
+    /// person at a time.
+    fn name(&self) -> &str;
+    /// Ready for windows.
+    fn started(&self);
+    /// It was started again while it ran, or clicked in the Dock with no
+    /// window in sight.
+    fn reopened(&self);
+    /// The person closed the window of this name. It is kept, to show again.
+    fn closed(&self, window: &str);
+    /// The last thing before the process ends.
+    fn quitting(&self);
+    /// The app asked to be woken, once or many times.
+    fn woken(&self);
 }
 
-/// What the whole process has used.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Used {
-    pub cpu: Duration,
-    /// Bytes of memory that are its own, as the system's monitor counts them.
-    pub memory: u64,
+/// How a window is first put up.
+#[derive(Clone, Copy, Debug)]
+pub struct Opening {
+    /// Tells the app's windows apart, and is what the window's place and size
+    /// are remembered under.
+    pub name: &'static str,
+    /// The content's size in points, the first time.
+    pub size: Size,
+    /// How tall in points the content draws its own title row, with the
+    /// system's buttons in it. Without one the window has the system's title
+    /// bar.
+    pub title_row: Option<f32>,
 }
 
 /// How the window stands on its system. Told whole, first of all and whenever

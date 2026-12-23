@@ -6,7 +6,7 @@ use app_core::fleet::{AgentListView, AgentRow, AgentSection, FleetAct, NoAgents,
 use app_core::kit::{KeysTarget, Shared};
 use app_core::{Act, FieldId, SectionKind};
 use app_desk::{DeskIntent, DeskScreen, SidebarAct};
-use gui::el::{Align, El, Id, Offer, column, layers, mark, maybe, nothing, row, space, words};
+use gui::el::{Align, El, Offer, column, layers, mark, maybe, nothing, row, space, words};
 use gui::list::{Go, RowId, Spot, To, list_of};
 use gui::text::span;
 use gui::window::Key;
@@ -121,13 +121,13 @@ fn several(
         .iter()
         .find(|row| Some(&row.row.card.agent) == lit.as_ref());
     // The one opened from elsewhere is brought into sight, once.
-    let go = open.map(|row| Go {
-        number: Id::ROOT.within(&row.row.card.agent).0,
-        to: To::Row {
+    let go = open.map(|row| {
+        let to = To::Row {
             row: id(row),
             at: Spot::Near,
             glides: true,
-        },
+        };
+        Go::once(id(row), to)
     });
     let value = move |rows: &[Shared<AgentRow>], at: usize| {
         let row = &rows[at];

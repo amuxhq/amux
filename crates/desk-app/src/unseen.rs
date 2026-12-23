@@ -64,6 +64,7 @@ const OWN: &str = "\
   answer PATH...    what the next dialog is told
   quit              quits it as its menu does; the end of the steps kills it
   newer VERSION     a newer app is put in place of this one
+  carry X,Y PATH... holds files there
   drop X,Y PATH...  lets go of files there
   clip PATH...      puts files in its clipboard, or \"picture PATH\", or words,
                     where \"\\n\" starts a line
@@ -385,12 +386,15 @@ impl Player {
                 std::process::exit(0)
             }
             "newer" => self.desk.newer(rest.to_owned()),
-            "drop" => {
+            "carry" | "drop" => {
                 let (at, files) = steps::parts(rest);
-                let files = files.split_whitespace().map(PathBuf::from).collect();
+                let files: Vec<_> = files.split_whitespace().map(PathBuf::from).collect();
                 let at = self.pixels(steps::place(at)?);
-                self.input(Input::Files(FilesDrag::Over(at)));
-                self.input(Input::Files(FilesDrag::Dropped { at, files }));
+                let folders = files.iter().any(|it| it.is_dir());
+                self.input(Input::Files(FilesDrag::Over { at, folders }));
+                if does == "drop" {
+                    self.input(Input::Files(FilesDrag::Dropped { at, files }));
+                }
             }
             "clip" => {
                 let clip = match rest.split_once(' ') {

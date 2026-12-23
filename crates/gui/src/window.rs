@@ -231,9 +231,16 @@ pub enum Key {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum FilesDrag {
-    Over(Point),
+    Over {
+        at: Point,
+        /// There is a folder among them.
+        folders: bool,
+    },
     Left,
-    Dropped { at: Point, files: Vec<PathBuf> },
+    Dropped {
+        at: Point,
+        files: Vec<PathBuf>,
+    },
 }
 
 /// What is on the clipboard. What is pasted may have only the first of these

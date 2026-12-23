@@ -671,9 +671,7 @@ fn ring(turns: &Turns<Made>) -> Option<Rect> {
         Layer::Page(_) => None,
     });
     let mut shown = paints.flatten().filter_map(|paint| match &paint.what {
-        What::Shape(it) if it.border_color == BLUE.light => {
-            Some(it.at.rect.both(paint.clip.rect))
-        }
+        What::Shape(it) if it.border_color == BLUE.light => Some(it.at.rect.both(paint.clip.rect)),
         _ => None,
     });
     shown.next()
@@ -727,7 +725,11 @@ fn a_field_has_its_ring_around_the_frame_that_shows_it_has_the_keyboard() {
         let given = crate::edit::Given::default();
         let field = crate::field::field("words", given, look, |_| Do::Count).el([]);
         let frame = layers([field]).size(200.0, 40.0).pad(10.0);
-        let frame = if made.wide { frame } else { frame.focus_border(RED) };
+        let frame = if made.wide {
+            frame
+        } else {
+            frame.focus_border(RED)
+        };
         column([frame, button("Wide", Do::Wide)]).pad(50.0)
     }
     let turns = shown(view);
@@ -1319,6 +1321,29 @@ fn what_takes_keys_as_a_whole_has_them_from_a_press_beside_its_buttons() {
     assert_eq!(focus(&turns).as_deref(), Some("Row"));
     key(&turns, Key::Down);
     assert_eq!(count(&turns), 2, "and what is in it");
+}
+
+#[test]
+fn tab_from_something_that_has_the_keyboard_as_a_whole_goes_to_what_is_in_it() {
+    fn view(_: &Made) -> El<Do> {
+        let card = column([button("In", Do::Count), button("Last", Do::Count)]);
+        let card = card.name("card").takes_keys(Some(1));
+        column([button("Above", Do::Hide), card, button("Below", Do::Wide)])
+    }
+    let turns = shown(view);
+    key(&turns, Key::Tab);
+    assert_eq!(focus(&turns).as_deref(), Some("In"));
+    let turns = shown(view);
+    let back = KeyPress {
+        key: Key::Tab,
+        modifiers: Modifiers {
+            shift: true,
+            ..Modifiers::default()
+        },
+        repeat: false,
+    };
+    turns.input(Input::Key(back), Time::ZERO);
+    assert_eq!(focus(&turns).as_deref(), Some("Above"));
 }
 
 #[test]

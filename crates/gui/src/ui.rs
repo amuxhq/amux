@@ -1712,8 +1712,18 @@ impl<A: Clone + 'static> Ui<A> {
         let geometry = self.geometry.clone();
         let stops = geometry.stops();
         let at = stops.iter().position(|id| Some(*id) == self.focus);
+        // Something that takes keys as a whole may have the keyboard and be
+        // no stop itself, as a card does: on to what is first in it.
+        let whole = self.focus.filter(|_| at.is_none());
+        let whole = whole.and_then(|id| geometry.by_id.get(&id));
+        let past = whole.map_or(0, |from| {
+            let before = stops.iter().filter(|id| geometry.by_id[*id] < *from);
+            before.count()
+        });
         let next = match (at, back) {
             _ if stops.is_empty() => None,
+            (None, false) if whole.is_some() => (past < stops.len()).then_some(past),
+            (None, true) if whole.is_some() => past.checked_sub(1),
             // From nowhere, to the first or last there is to see.
             (None, false) => stops.iter().position(|id| geometry.shows(*id)),
             (None, true) => stops.iter().rposition(|id| geometry.shows(*id)),

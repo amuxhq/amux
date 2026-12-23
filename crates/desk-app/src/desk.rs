@@ -488,7 +488,8 @@ impl Running {
 
     /// Where the keyboard is in the window in front.
     fn tell_keys(&self, desk: &Desk) {
-        let shown = match desk.settings.active() {
+        let open = self.core.borrow().screen.frame.windows.settings;
+        let shown = match open && desk.settings.active() {
             true => &self.settings,
             false => &self.main,
         };

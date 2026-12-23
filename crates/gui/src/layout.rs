@@ -174,7 +174,9 @@ impl<A> Node<A> {
                         kept.borrow_mut().kids(&sizes);
                         kept.borrow_mut().widths(shop)
                     }
-                    Is::Hand(_) | Is::Mark(..) | Is::Page(_) => (0.0, 0.0),
+                    Is::Hand(_) | Is::Mark(..) | Is::Page(_) | Is::List(_) | Is::Bar(_) => {
+                        (0.0, 0.0)
+                    }
                 };
                 (least + self.pad_x(), natural + self.pad_x())
             }
@@ -191,7 +193,7 @@ impl<A> Node<A> {
     }
 
     /// How wide it is in a column, or among layers, this wide.
-    fn width_in(&self, shop: &mut Shop, room: f32, align: Align) -> f32 {
+    pub fn width_in(&self, shop: &mut Shop, room: f32, align: Align) -> f32 {
         if let Some(width) = self.exact_width() {
             return width;
         }
@@ -352,7 +354,7 @@ impl<A> Node<A> {
                 kept.borrow_mut().kids(&sizes);
                 kept.borrow_mut().height(shop, room)
             }
-            Is::Mark(..) | Is::Page(_) => 0.0,
+            Is::Mark(..) | Is::Page(_) | Is::List(_) | Is::Bar(_) => 0.0,
         };
         let height = (inside + self.pad_y())
             .min(self.style.most.height)
@@ -523,6 +525,14 @@ impl Words {
         match self {
             Self::Said(_) => None,
             Self::Shaped { shaped, .. } => Some(shaped),
+        }
+    }
+
+    /// As it was last broken, if it has been.
+    pub fn broken(&self) -> Option<Rc<Lines>> {
+        match self {
+            Self::Said(_) => None,
+            Self::Shaped { lines, .. } => Some(lines.as_ref()?.1.clone()),
         }
     }
 

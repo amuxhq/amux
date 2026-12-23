@@ -34,6 +34,11 @@ pub trait App {
     fn stands_in(&mut self, _around: &Around) -> Vec<Self::Effect> {
         Vec::new()
     }
+    /// Whether the screen it last made stays as it is, for all that it was
+    /// told since. It is then neither made nor laid out again.
+    fn stays(&mut self) -> bool {
+        false
+    }
     /// When the screen it made, `now`, stops being so though nothing happens,
     /// as one with a clock on it does.
     fn stands_until(&self, _now: Time) -> Option<Time> {
@@ -254,7 +259,10 @@ impl<M: App> Turns<M> {
             let mut effects = step(&mut inside.app);
             let around = inside.ui.how_it_stands();
             effects.extend(inside.app.stands_in(&around));
-            inside.show(now);
+            match inside.app.stays() {
+                true => inside.ui.stays(),
+                false => inside.show(now),
+            }
             effects
         };
         self.finish(now);

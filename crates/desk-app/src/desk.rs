@@ -453,9 +453,14 @@ impl Running {
     }
 
     /// The settings show the same core, and are behind once anything else
-    /// stepped it.
+    /// stepped it. While they are closed nobody sees that they are.
     fn level_settings(&self) {
-        let made = self.core.borrow().made;
+        let core = self.core.borrow();
+        let (made, open) = (core.made, core.screen.frame.windows.settings);
+        drop(core);
+        if !open {
+            return;
+        }
         if self.settings_show.replace(made) != made {
             self.settings.0.raise(|_| Vec::new(), system::now());
         }

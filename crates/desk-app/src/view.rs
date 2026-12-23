@@ -13,7 +13,7 @@ use app_driver::Owned;
 use desk_ui::drawn::{Drawn, Made};
 use desk_ui::words::Now;
 use desk_ui::words::fleet::called;
-use desk_ui::{Do, FromApp, Message, Widths};
+use desk_ui::{Do, FromApp, Message, Nearby, OpensIn, Widths};
 use gui::el::{El, Item};
 use gui::geom::Size;
 use gui::turns::App;
@@ -45,7 +45,10 @@ impl Core {
     /// Says what the core wants done for it.
     pub fn step(&mut self, step: impl FnOnce(&mut Owned<DeskCore>)) -> Vec<Effect> {
         step(&mut self.owned);
-        if let Some(screen) = self.owned.screen() {
+        // Much of what the core is told changes nothing on screen: where the
+        // reader is, and what an agent they do not follow goes on to say.
+        let screen = self.owned.screen();
+        if let Some(screen) = screen.filter(|it| *it != *self.screen) {
             self.screen = Rc::new(screen);
             self.made += 1;
         }
@@ -64,6 +67,10 @@ impl Core {
     }
 }
 
+/// The core's screen, by its number, and what is known of this device.
+#[derive(PartialEq)]
+struct MadeFrom(u64, Nearby, OpensIn);
+
 /// What one window shows of it.
 pub struct View {
     core: Rc<RefCell<Core>>,
@@ -74,6 +81,11 @@ pub struct View {
     shortcuts: bool,
     /// What has the keyboard in its window.
     pub keys: Option<KeysTarget>,
+    /// What its screen was last made from, besides how the window stands and
+    /// what it keeps itself.
+    from: RefCell<Option<MadeFrom>>,
+    /// All it was told since was for the core.
+    only_core: bool,
 }
 
 impl View {
@@ -85,7 +97,14 @@ impl View {
             which,
             shortcuts: false,
             keys: None,
+            from: RefCell::default(),
+            only_core: false,
         }
+    }
+
+    fn made_from(&self) -> MadeFrom {
+        let (made, outside) = (self.core.borrow().made, &self.outside);
+        MadeFrom(made, outside.nearby(), outside.opens.borrow().clone())
     }
 
     fn desk(&self) -> Rc<DeskScreen> {
@@ -93,6 +112,7 @@ impl View {
     }
 
     pub fn step(&mut self, step: impl FnOnce(&mut Owned<DeskCore>)) -> Vec<Job> {
+        self.only_core = true;
         let effects = self.core.borrow_mut().step(step);
         self.jobs(effects)
     }
@@ -209,7 +229,13 @@ impl App for View {
         self.does(action)
     }
 
+    fn stays(&mut self) -> bool {
+        std::mem::take(&mut self.only_core)
+            && self.from.borrow().as_ref() == Some(&self.made_from())
+    }
+
     fn screen(&self, around: &Around) -> El<Do> {
+        self.from.replace(Some(self.made_from()));
         let (core, frozen) = (self.core.borrow(), self.outside.frozen());
         let pages = self.outside.pages.now();
         let app = FromApp {
@@ -236,8 +262,11 @@ impl App for View {
     }
 
     fn stands_in(&mut self, around: &Around) -> Vec<Job> {
+        let only_core = self.only_core;
         let news = desk_ui::news(&self.desk(), self.which, around, self.widths);
-        news.map_or_else(Vec::new, |news| App::step(self, news))
+        let jobs = news.map_or_else(Vec::new, |news| App::step(self, news));
+        self.only_core = only_core;
+        jobs
     }
 
     fn menus(&self) -> Vec<Item<Do>> {

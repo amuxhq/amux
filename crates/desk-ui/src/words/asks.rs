@@ -95,7 +95,8 @@ pub fn answer(outcome: &ChoiceOutcome) -> String {
         ChoiceOutcome::Submit => "Submit",
         ChoiceOutcome::Decline => "Decline",
         ChoiceOutcome::OpenLink => "I’m done",
-        ChoiceOutcome::GrantForTurn | ChoiceOutcome::GrantForSession => "Grant",
+        ChoiceOutcome::GrantForTurn => "Grant for this turn",
+        ChoiceOutcome::GrantForSession => "Grant for this session",
     };
     said.to_owned()
 }
@@ -201,6 +202,11 @@ mod tests {
             mode_name: String::new(),
             scope: Scope::Project,
         };
+        assert_ne!(
+            answer(&ChoiceOutcome::GrantForTurn),
+            answer(&ChoiceOutcome::GrantForSession),
+            "one lasts longer than the other"
+        );
         let said = [
             (
                 always(&["cargo test"], &[], ""),

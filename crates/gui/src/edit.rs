@@ -679,14 +679,28 @@ impl Writing {
 fn segments(line: &str) -> Vec<(Range<usize>, bool)> {
     let segmenter = WordSegmenter::new_dictionary(Default::default());
     let mut start = 0;
-    let ends = segmenter.segment_str(line).iter_with_word_type();
-    ends.filter(|(end, _)| *end > 0)
-        .map(|(end, kind)| {
-            let range = std::mem::replace(&mut start, end)..end;
-            let is_word = kind.is_word_like() || line[range.clone()].contains(HOLE);
-            (range, is_word)
-        })
-        .collect()
+    let ends = segmenter.segment_str(line).filter(|end| *end > 0);
+    ends.map(|end| {
+        let range = std::mem::replace(&mut start, end)..end;
+        // The segmenter's own answer is no for a word that ends in an accent
+        // written apart from its letter, as in the names of files on a Mac.
+        let mut signs = line[range.clone()].chars();
+        let is_word = signs.any(|sign| sign.is_alphanumeric() || sign == HOLE);
+        (range, is_word)
+    })
+    .collect()
+}
+
+/// Where each letter ends.
+pub(crate) fn letters(words: &str) -> Vec<usize> {
+    let ends = GraphemeClusterSegmenter::new().segment_str(words);
+    ends.filter(|end| *end > 0).collect()
+}
+
+/// Where each word starts.
+pub(crate) fn word_starts(words: &str) -> Vec<usize> {
+    let found = segments(words).into_iter().filter(|it| it.1);
+    found.map(|it| it.0.start).collect()
 }
 
 /// Where the nearest word on, or back, ends or starts: signs and spaces on

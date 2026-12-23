@@ -788,6 +788,24 @@ fn the_ring_around_what_has_the_keyboard_is_whole_at_the_edge_of_what_clips_it()
 }
 
 #[test]
+fn a_ring_is_whole_around_what_fills_a_pane_with_a_border() {
+    let turns = shown(|_| {
+        let pane = layers([page(9)]).size(100.0, 60.0).border(1.0, RED).clip();
+        column([pane]).pad(50.0)
+    });
+    key(&turns, Key::Tab);
+    let frame = turns.frame(Time::ZERO);
+    let Some(Layer::Paint(paints)) = frame.layers.last() else {
+        panic!("{:?}", frame.layers)
+    };
+    let ring = paints.last().expect("painted");
+    let What::Shape(shape) = &ring.what else {
+        panic!("{ring:?}")
+    };
+    assert_eq!(shape.at.rect.both(ring.clip.rect), shape.at.rect);
+}
+
+#[test]
 fn a_ring_at_the_windows_edge_is_inside_it() {
     fn view(_: &Made) -> El<Do> {
         button("Count", Do::Count).size(400.0, 30.0)

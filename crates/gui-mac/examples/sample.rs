@@ -18,8 +18,9 @@ mod mac {
     use std::rc::Rc;
 
     use gui::geom::size;
-    use gui_mac::page::{self, Go, NewPage};
-    use gui_mac::{App, Opening, Window};
+    use gui::web::{NewPage, Visit};
+    use gui::window::{Life, Opening};
+    use gui_mac::{Window, page};
 
     use crate::sample::{Sample, TITLE_ROW};
     use crate::writing::Writing;
@@ -31,7 +32,7 @@ mod mac {
         held: RefCell<Option<Rc<dyn gui::window::Window>>>,
     }
 
-    impl App for Try {
+    impl Life for Try {
         fn name(&self) -> &str {
             "Sample"
         }
@@ -47,7 +48,7 @@ mod mac {
                     said: Rc::new(|said| println!("{said:?}")),
                 },
             );
-            page::go(1, Go::To("https://amux.sh/".into()));
+            page::go(1, Visit::To("https://amux.sh/".into()));
             let sample = Sample::new();
             sample.page.set(Some(1));
             sample.breathing.set(true);
@@ -70,8 +71,8 @@ mod mac {
                 window.show();
             }
         }
-        fn closed(&self, window: &Window) {
-            println!("closed {}", window.name());
+        fn closed(&self, window: &str) {
+            println!("closed {window}");
         }
         fn quitting(&self) {}
         fn woken(&self) {}

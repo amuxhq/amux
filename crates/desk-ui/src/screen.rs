@@ -1,7 +1,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use app_desk::{DeskScreen, Rail};
+use app_desk::{DeskScreen, Rail, Window};
 use gui::el::{Align, El, Opens, column, layers, nothing, row};
 use gui::geom::{Size, size};
 use gui::paint::Pixels;
@@ -17,7 +17,9 @@ use crate::drawn::Drawn;
 use crate::open_chat;
 use crate::over::{not_made, over};
 use crate::rail::rail;
+use crate::settings::settings;
 use crate::setup::setup;
+use crate::shortcuts::shortcuts;
 use crate::sidebar::agents;
 use crate::theme::*;
 use crate::title::{OpensIn, title_row};
@@ -42,16 +44,21 @@ pub struct FromApp<'a> {
     /// What was on screen as they asked to report a problem, while they write
     /// of it.
     pub frozen: Option<&'a Arc<Pixels>>,
+    /// The shortcuts are listed over it.
+    pub shortcuts: bool,
 }
 
-/// The main window at a moment where the person is, with its columns as wide
-/// as they made them.
-pub fn screen(desk: &DeskScreen, app: &FromApp) -> El<Do> {
+/// A window at a moment where the person is, with its columns as wide as they
+/// made them.
+pub fn screen(desk: &DeskScreen, which: Window, app: &FromApp) -> El<Do> {
+    if which == Window::Settings {
+        return settings(desk, app);
+    }
     let whole = match setup(desk, app.around.command) {
         Some(setting_up) => setting_up,
         None => workspace(desk, app),
     };
-    match over(desk, app) {
+    match over(desk, app).or_else(|| shortcuts(desk, app)) {
         Some((away, sheet)) => whole.opens(Opens::Middle, away, sheet),
         None => whole,
     }
@@ -174,7 +181,7 @@ fn workspace(desk: &DeskScreen, app: &FromApp) -> El<Do> {
     .clip();
     layers([
         column([
-            title_row(desk, around, &columns, app.opens),
+            title_row(desk, app, around, &columns, app.opens),
             row([rail(desk, around.command, tall, now), workspace])
                 .cross(Align::Stretch)
                 .grow_down()
@@ -186,13 +193,19 @@ fn workspace(desk: &DeskScreen, app: &FromApp) -> El<Do> {
 }
 
 /// What the app tells the core of a window like this one.
-pub fn news(desk: &DeskScreen, around: &Around, widths: Widths) -> Option<Do> {
-    Columns::of(desk, around, widths).news(desk)
+pub fn news(desk: &DeskScreen, which: Window, around: &Around, widths: Widths) -> Option<Do> {
+    match which {
+        Window::Main => Columns::of(desk, around, widths).news(desk),
+        Window::Settings => None,
+    }
 }
 
-/// The least size the window works at: the rail, a chat that can be read, and
-/// the tools at their narrowest while they are open.
-pub fn least(desk: &DeskScreen) -> Size {
+/// The least size a window works at. The main one's has the rail, a chat that
+/// can be read, and the tools at their narrowest while they are open.
+pub fn least(desk: &DeskScreen, which: Window) -> Size {
+    if which == Window::Settings {
+        return size(480.0, 240.0);
+    }
     let open = desk.frame.tools.as_ref().is_some_and(|tools| tools.open);
     let tools = if open { TOOLS_LEAST + 1.0 } else { 0.0 };
     size(RAIL_WIDTH + CHAT_LEAST + tools + GAP, 560.0)
@@ -200,7 +213,10 @@ pub fn least(desk: &DeskScreen) -> Size {
 
 /// How much longer the screen reads as it does if nothing happens: until a
 /// clock on it moves on, or among the devices the day may have.
-pub fn stands_for(desk: &DeskScreen, now_ms: i64) -> Option<Duration> {
+pub fn stands_for(desk: &DeskScreen, which: Window, now_ms: i64) -> Option<Duration> {
+    if which == Window::Settings {
+        return None;
+    }
     let until = |every: i64| Duration::from_millis((every - now_ms.rem_euclid(every)) as u64);
     let listed = desk.frame.rail == Rail::Agents && desk.frame.menu.sidebar_shown;
     let ages = listed.then(|| until(AGES));

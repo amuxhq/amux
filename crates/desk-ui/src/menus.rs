@@ -48,8 +48,8 @@ pub fn menus(desk: &DeskScreen, which: Window, app: &str, opens: &OpensIn) -> Ve
                 Offer::Hidden => Offer::Off("There is nowhere to go".to_owned()),
                 ready => ready,
             };
-            // Elsewhere what stands for the Mac's is next agent's.
-            let shortcut = keys.with(key, mac, !mac, mac);
+            // Elsewhere its Control is the other of the two that are held.
+            let shortcut = keys.with(key, true, false, true);
             item(name, Some(shortcut), ready)
         };
     bar.extend([
@@ -112,14 +112,16 @@ pub fn menus(desk: &DeskScreen, which: Window, app: &str, opens: &OpensIn) -> Ve
                 keys.does("Next File", None, &menu.next_file),
                 keys.does("Previous File", None, &menu.previous_file),
                 Item::Line,
+                // Alone with Alt elsewhere, as the chats of other apps are gone
+                // through there.
                 keys.does(
                     "Next Agent",
-                    Some(keys.with(Key::Down, false, true, true)),
+                    Some(keys.with(Key::Down, false, true, mac)),
                     &menu.next_agent,
                 ),
                 keys.does(
                     "Previous Agent",
-                    Some(keys.with(Key::Up, false, true, true)),
+                    Some(keys.with(Key::Up, false, true, mac)),
                     &menu.previous_agent,
                 ),
                 Item::Line,
@@ -163,6 +165,7 @@ pub fn menus(desk: &DeskScreen, which: Window, app: &str, opens: &OpensIn) -> Ve
                     mac.then(|| shifted(keys.with(Key::Char('/'), false, false, true))),
                     Offer::Ready(Do::Open(GUIDE.to_owned())),
                 ),
+                shortcuts_item(mac),
                 Item::Line,
                 report_item(),
             ],
@@ -176,6 +179,16 @@ pub fn menus(desk: &DeskScreen, which: Window, app: &str, opens: &OpensIn) -> Ve
 pub fn new_terminal(mac: bool) -> Shortcut {
     let keys = Keys { mac }.with(Key::Char('t'), false, false, true);
     if mac { keys } else { shifted(keys) }
+}
+
+/// What lists the shortcuts, wherever the person is.
+pub(crate) fn for_shortcuts(mac: bool) -> Shortcut {
+    Keys { mac }.with(Key::Char('/'), false, false, true)
+}
+
+pub(crate) fn shortcuts_item(mac: bool) -> Item<Do> {
+    let lists = Offer::Ready(Do::Shortcuts);
+    item("Keyboard Shortcuts", Some(for_shortcuts(mac)), lists)
 }
 
 /// Tells the people who make amux of a problem with what is on screen.

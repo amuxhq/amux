@@ -16,7 +16,7 @@ final class ReportSheetView: MacView {
         insets: NSEdgeInsets(top: 20, left: 20, bottom: 20, right: 20)
     )
     private let notNowButton = MacPillButton("Not Now", style: .quiet)
-    private let reportButton = MacPillButton("Report…", style: .accent)
+    private let reportButton = MacPillButton("Report…", style: .prominent)
 
     private var openForm: OpenReportFormView?
 
@@ -147,7 +147,7 @@ private final class OpenReportFormView: MacView {
     private let sendingView = WaitingWordsView("Sending…")
     private let statusLabel = MacLabel("", size: .meta, color: Palette.nsTextSecondary, lines: 0, selectable: true)
     private let closeButton = MacPillButton("Cancel", style: .quiet)
-    private let sendButton = MacPillButton("Send", style: .accent)
+    private let sendButton = MacPillButton("Send", style: .prominent)
 
     init(report: OpenReport, desk: DeskDoing) {
         self.report = report

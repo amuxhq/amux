@@ -49,15 +49,86 @@ the pictures read. A screen takes only the parts it draws. Every time of day is
 written by `words::Now::clock`, in 12 or 24 hours as the system is set; the app
 draws again when that setting changes.
 
+**The menu bar** (`desk-ui/src/menus.rs`) holds every shortcut, on Windows too,
+where the bar itself is never drawn. Keyboard Shortcuts lists what is in it, so
+a new item with a key is in that list by itself. It is in the Help menu, the
+profile's menu and Settings.
+
 **A report of a problem** is begun from the Help menu, or from the profile's
 where there is no menu bar. The app photographs the window it was asked in and
 keeps the picture until the report is gone. What the person hides is painted
 over in the pixels before they are written to a file.
 
+**The words are this client's own.** The core says what is so, as a typed
+value: a limit is `Blocked`, a device is `Away`. Each client words that itself:
+this one in `desk-ui/src/words`, the terminal in `tui/src/face/words.rs`, the
+Apple and Android apps in their own languages. They have different room, one
+says "press" where another says "tap", and an icon here is a word there. So a
+new state is worded once in each, and nothing shares a sentence with another
+client by reaching for it. What must read alike everywhere, such as a provider's
+own refusal, comes from the core as text.
+
+## Adding a screen
+
+The Usage part is a small whole one to read along with: a list beside the
+middle, a page in it, and a card that opens over the rail.
+
+1. **The core decides what it shows.** `DeskScreen` has a value for it, here
+   `pages.usage`, with everything in it that the screen says and an `Offer` for
+   everything that can be pressed. Rules and their tests are in `app-core` and
+   `app-desk`. A screen never works out whether something is allowed.
+2. **A story puts it on screen.** `desk-stories/src/usage.rs` builds a world, has
+   its agents and accounts do something, opens the page, asserts that the core
+   got there, and calls `write(screens, "usage.overview")`. That call is the
+   whole declaration. A story per state worth looking at: loading, empty,
+   refused, crowded. A new file of stories is one line in `PARTS` in
+   `desk-stories/src/lib.rs`.
+3. **A function describes it.** `usage_middle(desk, now)` in
+   `desk-ui/src/usage.rs` takes the part of the value it draws and returns an
+   `El`. `screen.rs` says where it goes. Sizes and colours are in `theme.rs`,
+   buttons, switches and rows in `controls.rs`, pages of settings in `forms.rs`,
+   and sentences in `words/usage.rs`; use what is there before making another.
+4. **Something pressed** is `small_button("Redeem…", Tone::Quiet,
+   offer(&line.redeem))`, or an element of its own with `.name(…).press(…)`. The
+   offer says by itself whether it is there, off and why, or ready. The name is
+   what a screen reader says and what a script presses.
+5. **`just look usage.overview`** draws it. `just test //crates/desk-ui:` runs
+   the check over every story, and this one is now among them.
+
+**When something needs an `.id()`.** What the toolkit keeps for an element (a
+caret, a list's place, a hover fading, a slide) it keeps by the element's place
+among its siblings. That is right for whatever is always there. Give an id to
+one of many that come, go or change places, so that what is kept goes with it:
+`account_row` has its account's key, and the page itself has the open account's,
+so that another account's page starts at its top. An id need only differ from
+its siblings'. A list (`gui::list`) asks for a key for each row instead.
+
+**Something typed in** goes through `controls::typed_in`, with the name the core
+knows it by and what the core wants to have the keyboard. `fields.rs` has the
+usual ones and does this for them. The key of a field says whose words they are,
+such as one chat's draft. No two fields of a window may have the same one, even
+if they are never on screen together: the second would take the first's caret and
+undo.
+
+**Work that takes a while** (reading a picture, colouring a file, taking prose
+apart) is not done while describing. `Drawn` (`desk-ui/src/drawn.rs`) holds what
+was made. After each step `Drawn::work` looks at the screen and says what it
+needs that nobody is making; the app runs that on another thread and hands the
+result to `Drawn::take`, and the window is described again. A screen reads what
+is there and draws something of the same size until it is. For another kind,
+add a `Work` and a `Made`. A file, a blob or an answer from a daemon is not such
+work: the core asks for those.
+
+Two smaller things to know. A card that `glances` over something needs a fill,
+or the pointer is taken to be over what lies behind it. And what is given to
+`by_hand` may depend on nothing that can change while the screen around it is
+the same, since it is called again only as the layout needs it.
+
 ## Seeing it
 
-- `just look STORY` draws one screen, made by the real core, to a picture. No
-  window and no daemon: the quickest way to see a change to a screen.
+- `just look STORY` draws one screen, made by the real core, to a picture and
+  says what is on it in words. No window and no daemon: the quickest way to see
+  a change to a screen. `just look --list` says what the stories are called.
 - `just desk unseen STEPS` runs the whole app on a real daemon with its
   windows off every display. A small net of fake agents is made for the run.
   It never touches the person's clipboard, menus, apps or notices: it says
@@ -75,8 +146,19 @@ in place of the steps they are read a line at a time, so whoever drives it can
 look before deciding. Running it with no steps lists them all. Pictures go to
 `target/desk`.
 
+`just look STORY --play STEPS` takes the same steps on a story, all but those
+that need the whole app, and films them; time there is made up, so a run is the
+same every time. What it asks of the system, such as opening a page, is said and
+not done. `just look --help` has the rest: `--size`, `--dark`, `--windows` for how
+it is on Windows, `--press NAME` and `--at X,Y`.
+
+```sh
+just look chat.conversation --play "press Show tools; wait 300; size 700x560; see"
+```
+
 What lasts a moment shows in a film. `film NAME` … `cut` writes every frame
-drawn between them to `target/desk/NAME`, numbered and with its time, but for
+drawn between them to `target/desk/NAME` (`look --play` to
+`target/look/STORY.play`), numbered and with its time, but for
 those like the one before. `frames.txt` beside them says how much of each
 frame changed, how much was there for that frame only, and which words came,
 went and moved; the five that flashed most are printed. `--fast` builds the app
@@ -87,20 +169,52 @@ just desk unseen --fast "press tide-tables; film send; type Hello; key enter; wa
 ```
 
 `bars always` and `motion less` stand in for the system's settings, `wear dark`
-for its look, and `net JSON` has the net do something meanwhile, such as lose a
+for its look, `moment 2027-01-04T15:04[Europe/Paris]` has the screens take it to be
+then, so that a time or an age reads the same in every run, and `net JSON` has the net do something meanwhile, such as lose a
 device.
 
 `crates/desk-app/world.json` is the net it runs on: a
 [testnet topology](TESTNET.md). `--world FILE` takes another, `--new` opens on
 setting up, and `--here` uses this checkout's amux.
 
+## Why is this frame wrong
+
+Start from what is wrong with it.
+
+- **Something is in the wrong place, or has the wrong colour or size.**
+  `just look STORY --at X,Y`, in points, says what is there from the innermost
+  out, each with its place, what pressing it does, and the file and line that
+  made it. The first whose size is not what you meant is where to look; what is
+  around it only gave it that room.
+- **A press does nothing, or does the wrong thing.** `--at` again: it says
+  `off:` and why, or the action. If nothing there has an action, something is
+  over it. `look` marks what a reader of the picture might ask about with a `?`:
+  a control covered at its middle, or words cut short. Many of those are meant.
+- **It says the wrong thing.** The value is wrong, or its wording is. The story's
+  asserts and the core's tests settle the first; `words/` has the second.
+- **It is right in the end and wrong on the way.** Film it. In `frames.txt` find
+  the frame where something `came`, `went` or `moved` that should not have, or
+  the ones said to be there for one frame only, and then look at the pictures
+  either side. `look --play` also says the first thing that moved when nobody
+  had done anything and nothing was under way, with its line: something was laid
+  out by a guess, and then by what it turned out to be.
+- **It is right in `look` and wrong in the app.** The core was given something
+  else: `just desk unseen` with the same steps and `see`. If it is right there
+  too, what is left is the window: `gui-mac` or `gui-windows`.
+- **It forgets, or remembers something of another's**: a caret, a list's place, a
+  hover that jumps. An id is missing or is not whose it should be (above).
+
 ## Where a test goes
 
 | What could break | Where it is tested |
 |---|---|
-| What amux does: rules, words, what is offered, what happens next | The core. If it would be true in the terminal or on a phone, it goes there. |
+| What amux does: rules, what is offered, what happens next | The core: `app-core`, or `app-desk/tests` for what only the desktop app has, against whole devices in memory. If it would be true in the terminal or on a phone, it goes in `app-core`. |
+| Any screen: that it panics, that two things share an id, that a control has no name | Nothing to write: `desk-ui/src/stories.rs` lays out every story at the window's smallest size and a usual one. Add the story. |
+| How a state is worded, and what a screen makes of a value: which rows, what a press returns, what a screen reader is told | `desk-ui`, beside the function |
 | Wrapping, editing, focus, lists holding still | `gui`, on made-up screens with no amux in them |
 | Input methods, screen readers, web pages, drawing | `gui-mac` and `gui-windows`, on the real system |
+| Files, the clipboard and dialogs, between the core and the system | `desk-app`, beside the function |
+| The whole app on a daemon | `just desk unseen`, by hand; `just bench-desk` for [what it costs](PERFORMANCE.md) |
 
 Work is counted, not timed. Pictures are for looking at, and none is compared.
 

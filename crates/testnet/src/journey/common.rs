@@ -373,7 +373,7 @@ pub(crate) fn sent_review(attachment: &Value, comment: &str) -> Result<String, S
         .filter(|snapshot| !snapshot.is_empty() && snapshot.bytes().all(|b| b.is_ascii_hexdigit()))
         .ok_or_else(|| format!("the review's text names no snapshot:\n{read}"))?;
     let said = [
-        "1 comment from a review of your changes.".to_owned(),
+        "I read your changes and wrote this comment myself. Act on it, also where I have changed my mind since I asked, or answer it if it asks something.".to_owned(),
         "## deploy.sh, line 3\n".to_owned(),
         "```diff\n".to_owned(),
         "+rsync --delete build/ prod:/srv\n".to_owned(),

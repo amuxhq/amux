@@ -2,30 +2,29 @@
 //! another: what goes wrong for a twentieth of a second is in no picture
 //! taken afterwards.
 
-use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::ops::Range;
-use std::path::Path;
 use std::rc::Rc;
 
-use gui::cpu::{Canvas, Cpu};
-use gui::paint::Frame;
-use gui::window::Time;
-
-use crate::outside::write_png;
-use crate::system;
-
-/// Says in words what is on screen.
-type Look = Box<dyn Fn() -> String>;
+use crate::cpu::{Canvas, Cpu};
+use crate::paint::Frame;
+use crate::window::Time;
 
 pub struct Film {
     began: Time,
-    look: Look,
-    shots: RefCell<Vec<Shot>>,
-    last: RefCell<Rc<Frame>>,
+    shots: Vec<Shot>,
+    last: Rc<Frame>,
     /// The steps taken since the last frame.
-    steps: RefCell<Vec<String>>,
+    steps: Vec<String>,
+}
+
+/// What a film comes to beside its pictures.
+pub struct Cut {
+    /// What changed from each frame to the next, in words.
+    pub log: String,
+    /// How many frames there are, and which to look at first.
+    pub said: String,
 }
 
 struct Shot {
@@ -49,44 +48,39 @@ struct Change {
 }
 
 impl Film {
-    pub fn new(look: Look) -> Self {
+    pub fn new(now: Time) -> Self {
         Self {
-            began: system::now(),
-            look,
-            shots: RefCell::default(),
-            last: RefCell::default(),
-            steps: RefCell::default(),
+            began: now,
+            shots: Vec::new(),
+            last: Rc::default(),
+            steps: Vec::new(),
         }
     }
 
-    pub fn step(&self, step: &str) {
-        self.steps.borrow_mut().push(step.to_owned());
+    pub fn step(&mut self, step: &str) {
+        self.steps.push(step.to_owned());
     }
 
-    pub fn take(&self, now: Time, frame: &Rc<Frame>) {
+    /// `words` says what is on screen.
+    pub fn take(&mut self, now: Time, frame: &Rc<Frame>, words: impl FnOnce() -> String) {
         // In the middle of a turn a window gets its last frame again, and
         // the screen can't be looked at.
-        if Rc::ptr_eq(&self.last.replace(frame.clone()), frame) {
+        if Rc::ptr_eq(&std::mem::replace(&mut self.last, frame.clone()), frame) {
             return;
         }
-        self.shots.borrow_mut().push(Shot {
+        self.shots.push(Shot {
             at: now.saturating_sub(self.began),
             frame: Frame::clone(frame),
-            words: (self.look)(),
-            steps: self.steps.take(),
+            words: words(),
+            steps: std::mem::take(&mut self.steps),
         });
     }
 
-    /// Writes each frame as a numbered picture with its milliseconds, and
-    /// `frames.txt`: what changed from each to the next, in words. Says which
-    /// to look at first.
-    pub fn cut(self, to: &Path) -> Result<String, String> {
-        if to.exists() {
-            std::fs::remove_dir_all(to).map_err(|error| error.to_string())?;
-        }
-        std::fs::create_dir_all(to).map_err(|error| error.to_string())?;
-        let shots = self.shots.into_inner();
-        let changes = develop(&shots, to)?;
+    /// Hands each frame to `keep` as a picture, called by its number and its
+    /// milliseconds.
+    pub fn cut(self, keep: &Keep<'_>) -> Result<Cut, String> {
+        let shots = self.shots;
+        let changes = develop(&shots, keep)?;
         let (mut log, mut before) = (String::new(), "");
         for (at, (shot, change)) in shots.iter().zip(&changes).enumerate() {
             for step in &shot.steps {
@@ -105,21 +99,23 @@ impl Film {
             log += &told_apart(before, &shot.words);
             before = &shot.words;
         }
-        std::fs::write(to.join("frames.txt"), log).map_err(|error| error.to_string())?;
         let mut worst: Vec<usize> = (0..shots.len()).collect();
         worst.retain(|&at| changes[at].flash > 0.0002);
         worst.sort_by(|a, b| changes[*b].flash.total_cmp(&changes[*a].flash));
-        let mut said = format!("{} frames in {}", shots.len(), to.display());
+        let mut said = format!("{} frames", shots.len());
         for at in worst.into_iter().take(5) {
             let flash = changes[at].flash * 100.0;
             let _ = write!(said, "\n  {:04}: {flash:.2}% for one frame only", at + 1);
         }
-        Ok(said)
+        Ok(Cut { log, said })
     }
 }
 
+/// Called from several threads at once.
+type Keep<'a> = dyn Fn(&str, &Canvas) -> Result<(), String> + Sync + 'a;
+
 /// Draws the frames, on as many threads as there is work for.
-fn develop(shots: &[Shot], to: &Path) -> Result<Vec<Change>, String> {
+fn develop(shots: &[Shot], keep: &Keep<'_>) -> Result<Vec<Change>, String> {
     let threads = std::thread::available_parallelism().map_or(4, |it| it.get().div_ceil(2));
     let each = shots.len().div_ceil(threads).max(1);
     let parts = (0..shots.len()).step_by(each);
@@ -128,7 +124,7 @@ fn develop(shots: &[Shot], to: &Path) -> Result<Vec<Change>, String> {
     let frames = &frames;
     std::thread::scope(|scope| {
         let parts: Vec<_> = parts
-            .map(|part| scope.spawn(move || develop_part(frames, part, to)))
+            .map(|part| scope.spawn(move || develop_part(frames, part, keep)))
             .collect();
         let mut changes = Vec::new();
         for part in parts {
@@ -141,7 +137,7 @@ fn develop(shots: &[Shot], to: &Path) -> Result<Vec<Change>, String> {
 fn develop_part(
     frames: &[(Time, &Frame)],
     part: Range<usize>,
-    to: &Path,
+    keep: &Keep<'_>,
 ) -> Result<Vec<Change>, String> {
     let mut cpu = Cpu::default();
     let mut draw = |at: usize| frames.get(at).map(|(_, frame)| cpu.draw(frame));
@@ -154,9 +150,8 @@ fn develop_part(
         let brief = |next: &&(Time, &Frame)| next.0 - frames[at].0 < BRIEF;
         let brief = frames.get(at + 1).filter(brief).and(after.as_ref());
         changes.push(change(before.as_ref(), &canvas, brief));
-        let png = write_png(&canvas.pixels, canvas.width, canvas.height)?;
-        let name = format!("{:04}-{}ms.png", at + 1, frames[at].0.as_millis());
-        std::fs::write(to.join(name), png).map_err(|error| error.to_string())?;
+        let name = format!("{:04}-{}ms", at + 1, frames[at].0.as_millis());
+        keep(&name, &canvas)?;
         (before, this) = (Some(canvas), after);
     }
     Ok(changes)

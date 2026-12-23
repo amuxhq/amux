@@ -953,7 +953,10 @@ impl Body {
                 review: chat.review.view(id, chat.around.gone),
                 review_map: chat.review.map(),
                 terminals: chat.terminals.view(id, told),
-                previews: chat.previews.view(id, &self.proxies, told),
+                previews: {
+                    let printed = || chat.terminals.printed(id, told);
+                    chat.previews.view(id, &self.proxies, printed, told)
+                },
                 bytes: crate::feed::bytes(id, told),
             }),
         })

@@ -109,7 +109,7 @@ public final class SettingsScreenView: MacView {
 
         self.reposGroup = MacTitledView(
             "Repositories",
-            footer: "Agents work in these, whether you start them here or from your phone.",
+            footer: "Offered first when you start an agent, here or from your phone.",
             trailing: addRepoButton
         )
         self.accountsGroup = MacTitledView("Accounts", trailing: addAccountButton)
@@ -315,7 +315,7 @@ public final class SettingsScreenView: MacView {
             lastRepos = reposNow
             var repoRows: [NSView] = []
             if settings.repositories.isEmpty && settings.adding.isEmpty {
-                repoRows.append(SettingRowView("No repositories yet", control: nil))
+                repoRows.append(SettingRowView("None added yet", control: nil))
             } else {
                 for line in settings.repositories {
                     repoRows.append(RepositoryRowView(path: line.path, remove: line.remove, desk: desk))
@@ -355,7 +355,8 @@ public final class SettingsScreenView: MacView {
                 let rows = profileLines.map { line -> NSView in
                     let signing: SigningInView? =
                         (line.signingIn || (line.inFront && signingNow != nil)) ? signingNow : nil
-                    return AccountLineView(line: line, signing: signing, desk: desk)
+                    return AccountLineView(
+                        line: line, signing: signing, others: profileLines.count > 1, desk: desk)
                 }
                 accountsGroup.setRows(rows)
             }
@@ -690,7 +691,8 @@ private final class RepositoryRowView: MacView {
 }
 
 private final class AccountLineView: MacView {
-    init(line: ProfileLine, signing: SigningInView?, desk: DeskDoing) {
+    /// `others` where it is one of several, and which is in use has to be said.
+    init(line: ProfileLine, signing: SigningInView?, others: Bool, desk: DeskDoing) {
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
         constrainMinSize(height: 44)
@@ -701,8 +703,8 @@ private final class AccountLineView: MacView {
         let nameLabel = MacLabel(shownName, size: .body, color: Palette.nsText, lines: 1)
         nameLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         var titleViews: [NSView] = [nameLabel]
-        if line.inFront && signing == nil {
-            let badge = MacLabel("In front", size: .caption, color: Palette.nsTextTertiary, lines: 1)
+        if others && line.inFront && signing == nil {
+            let badge = MacLabel("In use", size: .caption, color: Palette.nsTextTertiary, lines: 1)
             badge.setContentCompressionResistancePriority(.required, for: .horizontal)
             titleViews.append(badge)
         }

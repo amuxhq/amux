@@ -82,7 +82,7 @@ pub fn stops(question: &StopQuestion, agent: &str) -> El<Do> {
         harmless("Cancel", offer(&question.keep)),
         button("Stop", Tone::Destroys, offer(&question.stop)),
     ];
-    alert(title, "It can’t be had back.".to_owned(), answers)
+    alert(title, "This can’t be undone.".to_owned(), answers)
 }
 
 /// A row: an icon in the column every row's stands in, and words.

@@ -834,7 +834,7 @@ typed inputs and outputs, with no runtime, socket or lock in its graph.
 | [`app-desk`](../crates/app-desk/src/lib.rs) | The Mac app's core: window, sidebar, tabs, navigation history, menus and keyboard shortcuts over `app-core`. |
 | [`app-phone`](../crates/app-phone/src/lib.rs) | The iPhone and Android apps' core: tabs, navigation stacks, sheets and back handling over `app-core`. |
 | [`app-term`](../crates/app-term/src/lib.rs) | The terminal client's core over `app-core`. |
-| [`app-driver`](../crates/app-driver/src/lib.rs) | Runs an app's core against a daemon: carries the calls it asks for through `client`, posts what comes back, and shares the core between an app's main thread and the thread that steps it. |
+| [`app-driver`](../crates/app-driver/src/lib.rs) | Runs an app's core against a daemon: carries the calls it asks for through `client`, posts what comes back, and holds the core: on the one thread that draws it, for a client in Rust, or shared between a native app's main thread and the thread that steps it. |
 
 **Clients and binaries.**
 
@@ -844,6 +844,7 @@ typed inputs and outputs, with no runtime, socket or lock in its graph.
 | [`amux`](../crates/amux/src/main.rs) | The one binary: CLI verbs, the terminal client (not on Windows), the daemon, the supervisor, the relay, and the hidden subcommands agents run. On Windows the launcher ships beside it. |
 | [`launch`](../crates/launch/src/main.rs) | `amux-launch`, the program Windows' login item runs, built with no console: it starts the `amux` beside it with its own arguments and no window, and starts it again when the line dies. It shares only the lineage's pipe and two environment variables with amux, so a launcher of one release works with any release's amux ([the launcher](SUPERVISOR.md#the-launcher-windows)), and links `os` alone. |
 | [`gui`](../crates/gui/src/lib.rs) | A small toolkit for windows drawn by us: describing a screen, layout, text, input, and the list of what to paint. It knows nothing of amux, of any system or of the clock; `window.rs` and `paint.rs` are its boundary with a system. `cpu.rs` draws without a window. |
+| [`gui-mac`](../crates/gui-mac/src/lib.rs) | `gui`'s boundary on the Mac: windows drawn with Metal and Core Text, and the keys, input methods, menus, clipboard, VoiceOver and web pages that come with them. Built for the Mac alone. `scripts/buck2 run //crates/gui-mac:sample` opens one to try by hand. |
 | [`desk-ui`](../crates/desk-ui/src/lib.rs) | The desktop app's screens over `gui`: functions from what `app-desk` shows to a description. `theme.rs` has its colours, type, spacing and corners. |
 | [`app-values`](../crates/app-values/src/lib.rs) | UniFFI value definitions shared across Swift and Kotlin (config, lifecycle, account requests, highlighting and terminal helpers), plus re-exported scaffolding for `app-desk` and `app-phone` so storybooks draw without linking the runtime. |
 | [`app-embedded`](../crates/app-embedded/src/lib.rs) | The daemon's profile runtime hosted in the phone's process. |
@@ -941,6 +942,7 @@ The allowed sets encode the layering above:
 | `app-core` → at most `attachments`, `highlight`, `ui-code`, `ui-format`, `ui-state`, `wire`; `app-desk`, `app-phone`, `app-term` → at most `app-core`; `app-driver` → `app-core`, `client`, `wire` | | what all four apps decide, held to the cores' rule (no async runtime or locks); and the driver that waits on daemon calls for them, which may link the async runtime |
 | `tui` | `app-core`, `app-driver`, `app-term`, `attachments`, `client`, `os`, `settings`, `ui-code`, `ui-format`, `ui-state`, `wire` | `os` for the home folder a path is shown from; its own OS calls (opening a link, the terminal's raw input) live in `src/platform.rs`; built for Unix alone |
 | `gui` | nothing in the workspace | the toolkit; one with a system, an async runtime or amux in it could not be tested on made-up screens |
+| `gui-mac` | `gui` | the Mac's windows; what is shown in them is the caller's |
 | `desk-ui` | `app-core`, `app-desk`, `gui`, `ui-state`, `wire` | the desktop screens, described from the core's values |
 | `app-values` | `app-core`, `app-desk`, `app-phone`, `ui-code`, `ui-format`, `ui-state`, `wire` | UniFFI value definitions shared across Swift and Kotlin, and the colouring of the code an app draws; it carries the desktop and phone cores' values too, so a storybook draws them without a runtime |
 | `app-embedded` | `analytics`, `app-values`, `client`, `log-file`, `node`, `os`, `settings`, `wire` | the daemon in the phone's process; `os` for the wake descriptor an app's run loop watches |

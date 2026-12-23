@@ -1,10 +1,13 @@
 //! A step an agent took, as a row of its chat.
 
+use std::time::Duration;
+
 use app_core::feed::FeedAct;
 use app_core::kit::{ChatId, Shared};
 use app_core::{Act, CallPhase, ExploreVerb, Placement, Row, RowKind};
 use app_desk::DeskIntent;
 use gui::brush::Drawing;
+use gui::color::Shade;
 use gui::el::{Align, El, Offer, column, mark, maybe, nothing, rich, row, words};
 use gui::text::span;
 
@@ -17,6 +20,8 @@ pub struct Step {
     pub row: Shared<Row>,
     /// Its detail is open.
     pub open: bool,
+    /// The agent is at it: how long it has been, where that is its own time.
+    pub live: Option<Option<String>>,
     /// The next row is a step of the same run.
     pub goes_on: bool,
 }
@@ -60,6 +65,11 @@ pub fn step_row(step: &Step) -> El<DeskIntent> {
     let Some(line) = line(&step.row).filter(|_| !folded) else {
         return nothing();
     };
+    // While the agent is at it, a clock stands for how it goes.
+    let facts = match &step.live {
+        Some(Some(clock)) => clock.clone(),
+        _ => line.facts,
+    };
     let ink = if line.failed { FAILURE } else { SECONDARY };
     let opens = !line.tail.is_empty();
     let chevron = match step.open {
@@ -74,14 +84,11 @@ pub fn step_row(step: &Step) -> El<DeskIntent> {
             (false, true) => subject.cut_start(),
             (false, false) => subject,
         },
-        maybe(
-            Some(line.facts).filter(|facts| !facts.is_empty()),
-            |facts| {
-                words(span(facts, ROW.even_digits(), TERTIARY))
-                    .lines(1)
-                    .stiff()
-            },
-        ),
+        maybe(Some(facts).filter(|facts| !facts.is_empty()), |facts| {
+            words(span(facts, ROW.even_digits(), TERTIARY))
+                .lines(1)
+                .stiff()
+        }),
         match opens {
             true => mark(chevron, 12.0, TERTIARY).hover_ink(SECONDARY),
             false => nothing(),
@@ -98,7 +105,11 @@ pub fn step_row(step: &Step) -> El<DeskIntent> {
     };
     row([
         // In the middle of the first line.
-        row([mark(line.icon, 14.0, ink)]).height(20.0),
+        match step.live {
+            Some(_) => row([dot(ink)]).pad_xy(4.0, 0.0),
+            None => row([mark(line.icon, 14.0, ink)]),
+        }
+        .height(20.0),
         column([
             row([head]),
             maybe(line.under, |command| {
@@ -115,6 +126,12 @@ pub fn step_row(step: &Step) -> El<DeskIntent> {
     .gap(12.0)
     .cross(Align::Start)
     .pads([1.0, 0.0, if step.goes_on { 8.0 } else { 14.0 }, 2.0])
+}
+
+/// The agent is at work here.
+fn dot(ink: Shade) -> El<DeskIntent> {
+    let round = column([]).size(6.0, 6.0).round(3.0).fill(ink);
+    round.breathes(Duration::from_millis(1600))
 }
 
 fn tail(lines: &[String], before: u32) -> El<DeskIntent> {

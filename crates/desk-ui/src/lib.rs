@@ -15,7 +15,7 @@ use app_core::ChatPane;
 use app_core::kit::ChatId;
 use app_desk::{DeskIntent, DeskScreen};
 use gui::el::{Align, El, layers};
-pub use screen::screen;
+pub use screen::{screen, stands_for};
 
 /// The chat in the middle of the window.
 fn open_chat(desk: &DeskScreen) -> Option<(&ChatId, &ChatPane)> {

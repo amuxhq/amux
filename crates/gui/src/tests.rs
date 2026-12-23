@@ -894,3 +894,33 @@ fn what_takes_keys_as_a_whole_has_them_from_a_press_beside_its_buttons() {
     key(&turns, Key::Down);
     assert_eq!(count(&turns), 2, "and what is in it");
 }
+
+#[test]
+fn what_fits_the_first_window_is_there_at_once_and_what_a_later_one_lets_in_comes() {
+    struct Fits;
+    impl App for Fits {
+        type Action = Do;
+        type Effect = ();
+        fn step(&mut self, _: Do, _: Time) -> Vec<()> {
+            Vec::new()
+        }
+        fn screen(&self, around: &Around, _: Time) -> El<Do> {
+            let side = |least: u32| match around.width >= least {
+                true => column([]).width(50.0).comes_and_goes(after(100)),
+                false => nothing(),
+            };
+            row([side(400), side(800), column([]).size(9.0, 9.0).name("last")])
+        }
+        fn carry_out(&mut self, _: (), _: &dyn Window) {}
+    }
+    let turns = Turns::new(Fits, theme());
+    let last = |width: u32, at: u64| {
+        turns.around(Around { width, ..AROUND }, after(at));
+        turns.frame(after(at));
+        let seen = turns.look(|_, ui| ui.all_seen());
+        seen.iter().rfind(|it| it.name == "last").unwrap().at.x
+    };
+    assert_eq!(last(400, 0), 50.0);
+    assert_eq!(last(800, 1000), 50.0);
+    assert_eq!(last(800, 1100), 100.0);
+}

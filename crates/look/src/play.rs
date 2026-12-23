@@ -10,6 +10,7 @@ use gui::window::{Input, Key, KeyPress, Modifiers, Scroll, Scrolling, Time};
 use crate::{Shown, place, size};
 
 const FRAME: Time = Time::from_micros(16_667);
+const DRAG_FRAMES: usize = 8;
 
 pub fn play(shown: &mut Shown<'_>, script: &str, to: &Path) -> Result<(), String> {
     // An earlier play may have had more frames.
@@ -67,6 +68,18 @@ impl Playing<'_, '_> {
                 }));
             }
             "key" => self.shown.input(Input::Key(key(rest)?)),
+            "drag" => {
+                let (from, to) = rest.split_once(' ').ok_or("drag X,Y X,Y")?;
+                let (from, to) = (place(from)?, place(to)?);
+                self.shown.move_to(from);
+                self.shown.button(from, Input::Down);
+                for step in 1..=DRAG_FRAMES {
+                    let along = step as f32 / DRAG_FRAMES as f32;
+                    self.shown.move_to(from + (to - from) * along);
+                    self.frame(true)?;
+                }
+                self.shown.button(to, Input::Up);
+            }
             "wait" => {
                 let ms = rest.parse().map_err(|_| "wait takes milliseconds")?;
                 wait = Time::from_millis(ms);

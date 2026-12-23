@@ -36,7 +36,7 @@ struct Args {
     #[arg(long, value_name = "X,Y", value_parser = place)]
     at: Option<Point>,
     /// Does these one after another, drawing every frame: "move X,Y", "press
-    /// NAME", "scroll X,Y BY", "key NAME", "size WxH", "wait MS", with ";"
+    /// NAME", "drag X,Y X,Y", "scroll X,Y BY", "key NAME", "size WxH", "wait MS", with ";"
     /// between them. Says what moved that nobody moved.
     #[arg(long, value_name = "SCRIPT")]
     play: Option<String>,
@@ -142,16 +142,19 @@ impl Shown<'_> {
     fn press(&self, name: &str) -> Result<(), String> {
         let found = self.turns.look(|_, ui| ui.named(name))?;
         let at = found.at.centre();
-        let press = Press {
+        self.move_to(at);
+        self.button(at, Input::Down);
+        self.button(at, Input::Up);
+        Ok(())
+    }
+
+    fn button(&self, at: Point, does: fn(Press) -> Input) {
+        self.input(does(Press {
             at: at * self.around.scale,
             button: Button::Main,
             clicks: 1,
             modifiers: Modifiers::default(),
-        };
-        self.move_to(at);
-        self.input(Input::Down(press));
-        self.input(Input::Up(press));
-        Ok(())
+        }));
     }
 
     fn draw(&mut self, to: &Path) -> Result<(), String> {

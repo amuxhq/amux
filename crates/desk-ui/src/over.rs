@@ -9,7 +9,7 @@ use app_core::kit::{ChatId, Given, KeysTarget};
 use app_core::{Act, FieldId, FleetCard, Offer as Offered};
 use app_core::fleet::FleetAct;
 use app_desk::DeskScreen;
-use gui::el::{Align, El, Offer, column, mark, maybe, nothing, row, space, words};
+use gui::el::{Align, El, Offer, column, mark, maybe, nothing, rich, row, space, words};
 use gui::text::span;
 use gui::window::Key;
 use ui_state::DeleteWarning;
@@ -116,9 +116,25 @@ fn deletes(
         .round(CONTROL)
         .fill(QUIET)
         .stiff();
+    let said = fleet::deleting(card, warning);
+    let branch = match warning {
+        Some(DeleteWarning::Goes(goes)) => goes.branch.as_deref(),
+        _ => None,
+    };
+    // The branch's name is told from the words around it by its letters.
+    let around = branch.and_then(|branch| Some((said.split_once(branch)?, branch)));
+    let set = |said: &str, set| span(said.to_owned(), set, SECONDARY);
+    let spans = match around {
+        Some(((before, after), branch)) => vec![
+            set(before, BODY),
+            set(branch, SMALL_CODE),
+            set(after, BODY),
+        ],
+        None => vec![set(&said, BODY)],
+    };
     let said = column([
         words(span(title.clone(), READING.weight(SEMIBOLD), TEXT)),
-        words(span(fleet::deleting(card, warning), BODY, SECONDARY)),
+        rich(spans),
     ]);
     sheet(
         column([

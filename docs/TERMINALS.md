@@ -96,6 +96,18 @@ On Windows the history stays above the screen as that grows, where elsewhere
 its last lines come down into it. The console between the shell and us keeps no
 history: it draws its own screen again from the top, over whatever came down.
 
+Elsewhere a shell at its prompt draws that again after a resize: it goes up as
+many rows as the prompt took before, and clears from there. A prompt that
+wrapped takes fewer rows in a wider window, which would send the shell up into
+the output above. So the prompt is cleared as the screen is resized, and keeps
+its number of rows. zsh and fish draw their whole prompt again, and say so in
+their marks (`redraw=1`), by which the emulator does this. bash draws only the
+last line, of which the emulator clears one row (`redraw=last`), so the core
+makes the room for that line itself, once bash has marked a command. A shell
+without marks, and bash 3.2, may still clear a line of output. So may zsh in a
+window with fewer rows than its prompt: it draws nothing there, yet goes up as
+if it had.
+
 ### Typing while it opens
 
 What is typed, pasted or pressed on a phone's key row while a terminal opens

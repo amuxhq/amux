@@ -195,7 +195,9 @@ impl Term {
         let home = tempfile::tempdir().expect("a home");
         let home_path = os::fs::canonical(home.path()).expect("the home's path");
         if !startup.is_empty() {
-            std::fs::write(home_path.join(startup), text).expect("a startup file");
+            let file = home_path.join(startup);
+            std::fs::create_dir_all(file.parent().expect("the home")).expect("its folder");
+            std::fs::write(file, text).expect("a startup file");
         }
         let spec = TerminalSpec {
             root: home_path.display().to_string(),

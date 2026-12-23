@@ -103,7 +103,11 @@ final class PhoneHost {
         picture: { [weak self] source in self?.platform.picture(source) },
         picked: platform.picked,
         copy: { UIPasteboard.general.string = $0 },
-        beginReport: { [weak self] in self?.beginReport() }
+        beginReport: { [weak self] in self?.beginReport() },
+        drawnChat: { [weak self] chat in
+            // `-drawnPages YES` at launch.
+            UserDefaults.standard.bool(forKey: "drawnPages") ? self?.phone?.drawnChat(chat) : nil
+        }
     )
 
     func start() {

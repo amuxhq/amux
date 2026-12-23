@@ -36,6 +36,14 @@ impl Painted {
         layer.setContentsGravity(unsafe { kCAGravityTopLeft });
     }
 
+    /// What it drew may be lost, so it is drawn again next time.
+    pub fn forget(&self) {
+        self.last.replace(None);
+        for (_, drawn) in &mut *self.breaths.borrow_mut() {
+            *drawn = None;
+        }
+    }
+
     /// Draws the frame's layer of this number and what breathes on it, if
     /// they differ from what is shown. `within` has it show with the Core
     /// Animation transaction under way. False when it could not be drawn for

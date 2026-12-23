@@ -225,7 +225,7 @@ mod phone {
     use std::time::Duration;
 
     use app_core::ScreenMoved;
-    use app_core::kit::HostNews;
+    use app_core::kit::{ChatId, HostNews};
     use app_driver::{Changes, Driver, Runner, Wake, Woken};
     use app_embedded::{Phone, SourcePolicy, StartConfig};
     use app_phone::{PhoneChanges, PhoneConfig, PhoneCore, PhoneFrame, PhoneIntent, PhonePart};
@@ -236,6 +236,7 @@ mod phone {
 
     use super::{FileRead, ReadFile, seed};
     use crate::installed::Installed;
+    use crate::page::{self, DrawnPage, PageHost};
     use crate::unix::StopLatch;
 
     /// The phone app, over the installation it hosts.
@@ -308,8 +309,16 @@ mod phone {
         })
     }
 
-    fn phone_changes(changes: Changes<ScreenMoved<PhoneFrame, PhonePart>>) -> PhoneChanges {
-        PhoneChanges::new(changes.screen, changes.effects)
+    impl PhoneApp {
+        /// What the app takes in natively, once the pages drawn here have.
+        fn handed(&self, changes: Changes<ScreenMoved<PhoneFrame, PhonePart>>) -> PhoneChanges {
+            if !changes.screen.is_empty()
+                && let Some(screen) = self.runner.shown()
+            {
+                page::moved(&screen);
+            }
+            PhoneChanges::new(changes.screen, changes.effects)
+        }
     }
 
     #[uniffi::export]
@@ -319,17 +328,23 @@ mod phone {
         /// The person did something. Everything that changed and was not handed
         /// over yet comes back, to be shown in the same turn.
         pub fn send(&self, intent: PhoneIntent) -> PhoneChanges {
-            phone_changes(self.runner.send(intent))
+            self.handed(self.runner.send(intent))
         }
 
         /// The platform said something only it knows.
         pub fn host(&self, news: HostNews) -> PhoneChanges {
-            phone_changes(self.runner.host(news))
+            self.handed(self.runner.host(news))
         }
 
         /// What [`PhoneApp::pump`] made ready. The first has the whole screen.
         pub fn take(&self) -> PhoneChanges {
-            phone_changes(self.runner.take())
+            self.handed(self.runner.take())
+        }
+
+        /// A chat's page drawn by us, for the app to put where its own would
+        /// be. None on a phone whose pages are all its own.
+        pub fn chat_page(&self, chat: ChatId, host: Arc<dyn PageHost>) -> Option<Arc<DrawnPage>> {
+            DrawnPage::chat(chat, self.runner.shown()?, host).map(Arc::new)
         }
 
         // --- the core thread ---------------------------------------------------

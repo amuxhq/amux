@@ -95,7 +95,10 @@ public final class ChatScreenController: AmuxViewController, UIGestureRecognizer
 
     // Primary subviews
     private var groundView: GroundView!
-    private var feedCoordinator: FeedCoordinator!
+    /// The rows, where they are this package's to draw.
+    private var feedCoordinator: FeedCoordinator?
+    /// The page, where the core's toolkit draws it.
+    private var drawn: DrawnChat?
     private let footFade: FootFadeView
     private let newActivityButton: AmuxButton
     private let toNewestButton: AmuxButton
@@ -250,29 +253,14 @@ public final class ChatScreenController: AmuxViewController, UIGestureRecognizer
         groundView = GroundView(design: design)
         view.addPinnedSubview(groundView)
 
-        // 2. Feed collection view
-        feedCoordinator = FeedCoordinator(
-            chat: chat,
-            phone: phone,
-            environment: makeCellEnvironment(),
-            attachments: makeAttachmentAccess()
-        )
-        feedCoordinator.openAgent = { [weak self] agent in
-            guard let self else { return }
-            if let go = self.chat.parts.feed.goTo.first(where: { $0.agent == agent })?.go {
-                self.phone.press(go)
-            } else {
-                self.phone.act(.card(self.id, .goTo(agent)))
-            }
+        // 2. The page, or the rows of one built here
+        drawn = phone.drawnChat(id)
+        if let drawn {
+            view.addPinnedSubview(drawn.view)
+        } else {
+            view.addPinnedSubview(makeFeed())
+            view.addSubview(footFade)
         }
-        feedCoordinator.view.openFile = { [weak self] link in
-            guard let self else { return }
-            self.phone.act(.files(.agent(self.id), .open(link: link, aside: false)))
-        }
-        feedCoordinator.view.links = makeWebLinks()
-        view.addPinnedSubview(feedCoordinator.view)
-        setContentScrollView(feedCoordinator.view, for: [.top, .bottom])
-        view.addSubview(footFade)
 
         // 3. Floating scroll-to-newest buttons (mounted directly on `view` so
         // each button's own bounds govern hit-testing without an intervening
@@ -289,8 +277,10 @@ public final class ChatScreenController: AmuxViewController, UIGestureRecognizer
             self.phone.act(.feed(self.id, .toNewest))
         }
         toNewestButton.isHidden = true
-        view.addSubview(newActivityButton)
-        view.addSubview(toNewestButton)
+        if drawn == nil {
+            view.addSubview(newActivityButton)
+            view.addSubview(toNewestButton)
+        }
 
         // 4. Parent header strip under top bar
         parentHeaderHolder.translatesAutoresizingMaskIntoConstraints = false
@@ -306,16 +296,20 @@ public final class ChatScreenController: AmuxViewController, UIGestureRecognizer
         // 5. Standing bottom container (keyboard-aware via keyboardLayoutGuide)
         standingContainer.translatesAutoresizingMaskIntoConstraints = false
         standingContainer.backgroundColor = .clear
-        view.addSubview(standingContainer)
-        NSLayoutConstraint.activate([
-            standingContainer.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 12),
-            standingContainer.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -12),
-            standingContainer.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor, constant: -10),
-            newActivityButton.centerXAnchor.constraint(equalTo: view.centerXAnchor),
-            newActivityButton.bottomAnchor.constraint(equalTo: standingContainer.topAnchor, constant: -10),
-            toNewestButton.centerXAnchor.constraint(equalTo: view.centerXAnchor),
-            toNewestButton.bottomAnchor.constraint(equalTo: standingContainer.topAnchor, constant: -10),
-        ])
+        if let drawn {
+            drawn.standAtFoot(standingContainer)
+        } else {
+            view.addSubview(standingContainer)
+            NSLayoutConstraint.activate([
+                standingContainer.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 12),
+                standingContainer.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -12),
+                standingContainer.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor, constant: -10),
+                newActivityButton.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+                newActivityButton.bottomAnchor.constraint(equalTo: standingContainer.topAnchor, constant: -10),
+                toNewestButton.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+                toNewestButton.bottomAnchor.constraint(equalTo: standingContainer.topAnchor, constant: -10),
+            ])
+        }
 
         heldCloseHolder.translatesAutoresizingMaskIntoConstraints = false
         heldCloseHolder.isHidden = true
@@ -435,6 +429,7 @@ public final class ChatScreenController: AmuxViewController, UIGestureRecognizer
 
     public override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
+        tellFootHeight()
         let insets = computeFeedInsets()
         if insets != lastFeedInsets {
             lastFeedInsets = insets
@@ -474,6 +469,7 @@ public final class ChatScreenController: AmuxViewController, UIGestureRecognizer
         updateParentHeader()
         updateScrollButtons()
         updateStandingDock()
+        tellFootHeight()
         updateFeed()
         updateOverviewState()
         syncSettingsSheet()
@@ -699,6 +695,31 @@ public final class ChatScreenController: AmuxViewController, UIGestureRecognizer
         )
     }
 
+    private func makeFeed() -> UIView {
+        let feed = FeedCoordinator(
+            chat: chat,
+            phone: phone,
+            environment: makeCellEnvironment(),
+            attachments: makeAttachmentAccess()
+        )
+        feed.openAgent = { [weak self] agent in
+            guard let self else { return }
+            if let go = self.chat.parts.feed.goTo.first(where: { $0.agent == agent })?.go {
+                self.phone.press(go)
+            } else {
+                self.phone.act(.card(self.id, .goTo(agent)))
+            }
+        }
+        feed.view.openFile = { [weak self] link in
+            guard let self else { return }
+            self.phone.act(.files(.agent(self.id), .open(link: link, aside: false)))
+        }
+        feed.view.links = makeWebLinks()
+        setContentScrollView(feed.view, for: [.top, .bottom])
+        feedCoordinator = feed
+        return feed.view
+    }
+
     private func makeCellEnvironment() -> CellEnvironment {
         let env = AmuxEnvironment.current
         return CellEnvironment(
@@ -716,21 +737,37 @@ public final class ChatScreenController: AmuxViewController, UIGestureRecognizer
     private func computeFeedInsets() -> UIEdgeInsets {
         let topHeader = parentHeaderHolder.isHidden ? 0 : parentHeaderHolder.bounds.height
         let top = view.safeAreaInsets.top + topHeader
-        let standingTop = standingContainer.frame.minY
+        let standingTop = standingFrame.minY
         let bottom: CGFloat = standingTop > 0
             ? max(view.safeAreaInsets.bottom, view.bounds.height - standingTop)
             : view.safeAreaInsets.bottom
         return UIEdgeInsets(top: top, left: 0, bottom: bottom, right: 0)
     }
 
+    /// Where what stands at the foot is on the page.
+    private var standingFrame: CGRect {
+        standingContainer.superview == nil
+            ? .zero : standingContainer.convert(standingContainer.bounds, to: view)
+    }
+
+    /// The drawn page gives what stands at its foot the height it asks for.
+    private func tellFootHeight() {
+        guard let drawn, standingContainer.bounds.width > 0 else { return }
+        let fits = standingContainer.systemLayoutSizeFitting(
+            CGSize(width: standingContainer.bounds.width, height: 0),
+            withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel)
+        drawn.footTall(fits.height)
+    }
+
     /// Solid by the reply box's lower corners.
     private func placeFootFade() {
         let size = view.bounds.size
-        let top = max(standingContainer.frame.minY, standingContainer.frame.maxY - 56)
+        let top = max(standingFrame.minY, standingFrame.maxY - 56)
         footFade.frame = CGRect(x: 0, y: top, width: size.width, height: max(0, size.height - top))
     }
 
     private func updateFeed() {
+        guard let feedCoordinator else { return }
         let feed = chat.parts.feed
         let activity = feed.activity.map(Activity.init)
         let live = feed.live
@@ -1038,8 +1075,8 @@ public final class ChatScreenController: AmuxViewController, UIGestureRecognizer
         guard view.bounds.height > 0 else { return nil }
         let topHeader = parentHeaderHolder.isHidden ? 0 : parentHeaderHolder.bounds.height
         let topEdge = view.safeAreaInsets.top + topHeader
-        let bottomEdge = standingContainer.frame.maxY > 0
-            ? standingContainer.frame.maxY
+        let bottomEdge = standingFrame.maxY > 0
+            ? standingFrame.maxY
             : (view.bounds.height - view.safeAreaInsets.bottom - 10)
         return max(0, bottomEdge - topEdge - Self.feedGlimpse)
     }

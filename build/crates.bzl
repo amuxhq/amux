@@ -217,6 +217,13 @@ CRATES = {
             "cfg(not(any(target_os = \"ios\", target_os = \"android\")))": [
                 "//crates/installer:installer"
             ],
+            "cfg(target_os = \"ios\")": [
+                "//crates/gui-ios:gui-ios",
+                "//crates/gui:gui",
+                "//third-party/rust:dispatch2",
+                "//third-party/rust:objc2",
+                "//third-party/rust:objc2-ui-kit"
+            ],
             "cfg(unix)": [
                 "//third-party/rust:libc"
             ]

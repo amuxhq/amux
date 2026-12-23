@@ -10865,6 +10865,12 @@ third_party_rust_library(
         "std",
     ],
     platform = {
+        "ios-arm64": dict(
+            features = ["NSIndexSet"],
+        ),
+        "ios-sim-arm64": dict(
+            features = ["NSIndexSet"],
+        ),
         "macos-arm64": dict(
             features = [
                 "NSAffineTransform",
@@ -11062,6 +11068,7 @@ third_party_rust_library(
         "CAFrameRateRange",
         "CALayer",
         "CAMediaTiming",
+        "CAMediaTimingFunction",
         "CAMetalLayer",
         "CATransaction",
         "alloc",
@@ -11079,10 +11086,7 @@ third_party_rust_library(
             features = ["CATransform3D"],
         ),
         "macos-arm64": dict(
-            features = [
-                "CAMediaTimingFunction",
-                "CAOpenGLLayer",
-            ],
+            features = ["CAOpenGLLayer"],
         ),
     },
     visibility = [],
@@ -11199,6 +11203,7 @@ third_party_rust_library(
         "NSLayoutConstraint",
         "UIAccessibility",
         "UIAccessibilityIdentification",
+        "UIApplication",
         "UIColor",
         "UIContentSizeCategory",
         "UIEvent",
@@ -11211,6 +11216,7 @@ third_party_rust_library(
         "UIKeyboardLayoutGuide",
         "UILayoutGuide",
         "UIPanGestureRecognizer",
+        "UIPasteboard",
         "UIResponder",
         "UIScreen",
         "UIScrollView",

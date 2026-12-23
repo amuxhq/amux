@@ -108,8 +108,8 @@ message AgentSender {
 // A person: one at the calling host (Caller.person), or the one who sent
 // a message (Sender.person).
 message Person {
-  // The client the person is using: "terminal", "mac", "ios", "android"
-  // or "browser", as the client names itself to its own node. A word this
+  // The client the person is using: "terminal", "mac", "windows", "ios",
+  // "android" or "browser", as the client names itself to its own node. A word this
   // build does not know reads as another client.
   string surface = 1;
 }
@@ -795,6 +795,12 @@ message BlobRef {
   string name = 2;
   string mime = 3;
   uint64 size = 4;
+  // A picture's width and height in pixels, as it is shown: turned, for a
+  // photograph stored on its side. A client leaves the picture's room before
+  // its bytes arrive. Both are 0 for a file that is not a picture, or one
+  // whose header could not be read.
+  uint32 width = 5;
+  uint32 height = 6;
 }
 
 message InlineText {

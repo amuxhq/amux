@@ -1337,7 +1337,7 @@ async fn attach_stores_the_file_by_its_hash_and_answers_the_element() {
     use sha2::Digest as _;
 
     let mut mcp = Mcp::start().await;
-    let bytes = b"\x89PNG\r\n\x1a\nnot really a picture";
+    let bytes = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\x05\0\0\0\x03\x20 and no picture";
     std::fs::write(mcp.cwd.join("chart.png"), bytes).unwrap();
     let hash = sha2::Sha256::digest(bytes).to_vec();
     let started = tokio::time::Instant::now();
@@ -1355,6 +1355,8 @@ async fn attach_stores_the_file_by_its_hash_and_answers_the_element() {
             name: "chart.png".into(),
             mime: "image/png".into(),
             size: bytes.len() as u64,
+            width: 1280,
+            height: 800,
         })),
         ..Default::default()
     };
@@ -1481,6 +1483,7 @@ async fn send_refuses_an_attachment_stored_over_the_limit() {
                 name: "dump.bin".into(),
                 mime: "application/octet-stream".into(),
                 size: 10,
+                ..Default::default()
             })),
             ..Default::default()
         },

@@ -82,6 +82,25 @@ final class ChatRowTests: XCTestCase {
         XCTAssertEqual(name.wordsWithChips, "[raw.tiff]", "one too large to draw is its chip")
     }
 
+    func testAPictureTakesItsOwnRoomBeforeItsBytesAreHere() throws {
+        let image = try XCTUnwrap(NSBitmapImageRep(
+            bitmapDataPlanes: nil, pixelsWide: 300, pixelsHigh: 120, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
+            isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
+        let png = try XCTUnwrap(image.representation(using: .png, properties: [:]))
+        let blob = Self.blob("wide.png", width: 300, height: 120)
+        func size(_ bytes: Data?) -> NSSize {
+            MacPictureView(
+                blob, box: NSSize(width: 280, height: 200), fills: false, links: MessageLinks(bytes: { _ in bytes })
+            ).size(within: 500)
+        }
+        XCTAssertEqual(size(nil), NSSize(width: 150, height: 60))
+        XCTAssertEqual(size(png), size(nil))
+
+        let unread = pieces([.attachment(.image(Self.blob("torn.png", width: 0, height: 0)))])
+        guard unread.count == 1, case .words(let name) = unread[0] else { return XCTFail("\(unread)") }
+        XCTAssertEqual(name.wordsWithChips, "[torn.png]", "one of no known size is its chip")
+    }
+
     func testALongPasteIsCutToItsFirstLines() {
         let text = (1...20).map(String.init).joined(separator: "\n") + "\n"
         XCTAssertEqual(MessagePiece.cut(text).text, (1...8).map(String.init).joined(separator: "\n"))
@@ -146,7 +165,8 @@ final class ChatRowTests: XCTestCase {
                 text: $0, strong: false, emphasis: false, strikethrough: false, code: false, link: nil)]) }))
     }
 
-    private static func blob(_ name: String, size: UInt64 = 3) -> BlobRef {
-        BlobRef(hash: Array(name.utf8), name: name, mime: "application/octet-stream", size: size)
+    private static func blob(_ name: String, size: UInt64 = 3, width: UInt32 = 600, height: UInt32 = 400) -> BlobRef {
+        BlobRef(
+            hash: Array(name.utf8), name: name, mime: "application/octet-stream", size: size, width: width, height: height)
     }
 }

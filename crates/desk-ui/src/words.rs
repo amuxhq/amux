@@ -1,20 +1,26 @@
 //! What the desktop app says about the core's values.
 
+use app_core::devices::AskView;
 use app_core::kit::Offer as Offered;
 use app_core::{
     AwayReason, CallPhase, ComposerWait, Decision, DecisionView, ExploreVerb, Gone, Why,
 };
 use app_desk::DeskIntent;
+use gui::brush::Drawing;
 use gui::el::Offer;
+use ui_format::AttachmentView;
 use ui_state::Waiting;
 use wire::AgentNameProblem;
 
+use crate::does::Do;
+use crate::icons;
+
 /// What a control does, or why it cannot be used now.
-pub fn offer<A: Clone + Into<DeskIntent>>(offered: &Offered<A, Why>) -> Offer<DeskIntent> {
+pub fn offer<A: Clone + Into<DeskIntent>>(offered: &Offered<A, Why>) -> Offer<Do> {
     match offered {
         Offered::Hidden => Offer::Hidden,
         Offered::Disabled(why) => Offer::Off(why_not(why).to_owned()),
-        Offered::Ready(act) => Offer::Ready(act.clone().into()),
+        Offered::Ready(act) => Offer::Ready(Do::Core(act.clone().into())),
     }
 }
 
@@ -56,6 +62,16 @@ pub fn why_not(why: &Why) -> &'static str {
         Why::NowhereToGo => "There is nowhere to go",
         Why::NoPreview => "No device shows its pages",
     }
+}
+
+/// What the system says of a device asking to pair while nobody looks at the
+/// app: a heading and a line.
+pub fn asks_to_pair(ask: &AskView) -> (String, String) {
+    let mut line = format!("Check that {} shows {}.", ask.name, ask.number);
+    if let Some(profile) = &ask.other_profile {
+        line.push_str(&format!(" It asks your {profile} profile."));
+    }
+    (format!("{} wants to pair", ask.name), line)
 }
 
 /// "4s", "1m 42s", "2h": whole seconds, rounded up, so a step that ran at
@@ -118,6 +134,61 @@ pub fn explored(verb: ExploreVerb) -> &'static str {
         ExploreVerb::List => "Listed",
         ExploreVerb::Fetch => "Fetched",
         ExploreVerb::WebSearch => "Searched the web",
+    }
+}
+
+/// What a file or anything else put among words is called, and how much of it
+/// there is.
+pub fn chip_words(view: &AttachmentView) -> (String, String) {
+    let count = |count: u32, one: &str| match count {
+        1 => format!("1 {one}"),
+        count => format!("{count} {one}s"),
+    };
+    match view {
+        AttachmentView::Image(blob) | AttachmentView::Video(blob) | AttachmentView::File(blob) => {
+            (blob.name.clone(), bytes(blob.size))
+        }
+        AttachmentView::Text { name, lines, .. } => {
+            let number = name.strip_prefix("pasted-");
+            let ours = number.is_some_and(|it| it.parse::<u32>().is_ok()) || name.is_empty();
+            let name = if ours { "Pasted text" } else { name };
+            (name.to_owned(), count(*lines, "line"))
+        }
+        AttachmentView::SentReview { comments, .. } => {
+            ("Review".to_owned(), count(*comments, "comment"))
+        }
+        AttachmentView::Page {
+            title, comments, ..
+        } => (title.clone(), count(*comments, "comment")),
+        AttachmentView::Terminal(card) if card.command.is_empty() => {
+            (card.name.clone(), String::new())
+        }
+        AttachmentView::Terminal(card) => (format!("$ {}", card.command), String::new()),
+        AttachmentView::Empty => ("Attachment".to_owned(), String::new()),
+    }
+}
+
+pub fn chip_icon(view: &AttachmentView) -> Drawing {
+    match view {
+        AttachmentView::Image(_) => icons::IMAGE,
+        AttachmentView::Video(_) => icons::PLAY,
+        AttachmentView::File(_) => icons::FILE,
+        AttachmentView::Text { .. } => icons::FILE_TEXT,
+        AttachmentView::SentReview { .. } => icons::MESSAGE_SQUARE_TEXT,
+        AttachmentView::Page { .. } => icons::GLOBE,
+        AttachmentView::Terminal(_) => icons::TERMINAL,
+        AttachmentView::Empty => icons::PAPERCLIP,
+    }
+}
+
+/// "812 bytes", "24 KB", "1.4 MB".
+fn bytes(size: u64) -> String {
+    let of = |unit: f64| size as f64 / unit;
+    match size {
+        0..1000 => format!("{size} bytes"),
+        1000..1_000_000 => format!("{:.0} KB", of(1e3)),
+        1_000_000..1_000_000_000 => format!("{:.1} MB", of(1e6)),
+        _ => format!("{:.1} GB", of(1e9)),
     }
 }
 

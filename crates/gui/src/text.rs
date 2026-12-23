@@ -12,8 +12,8 @@ use std::sync::Arc;
 use parley::fontique::{Blob, Collection, CollectionOptions, FamilyId, FontInfo};
 use parley::{
     FontContext, FontFamily, FontFamilyName, FontFeature, FontStyle, FontWeight, GenericFamily,
-    InlineBox, LayoutContext, LineHeight, OverflowWrap, PositionedLayoutItem, StyleProperty,
-    VerticalAlign,
+    IndentOptions, InlineBox, LayoutContext, LineHeight, OverflowWrap, PositionedLayoutItem,
+    StyleProperty, VerticalAlign,
 };
 
 use crate::color::Shade;
@@ -690,6 +690,16 @@ fn is_picture(sign: char) -> bool {
 }
 
 impl Shaped {
+    /// Lines that go on from the one above start this far in. For the next
+    /// time it is broken into lines.
+    pub fn hang(&mut self, by: f32) {
+        let options = IndentOptions {
+            hanging: true,
+            each_line: false,
+        };
+        self.layout.set_text_indent(by, options);
+    }
+
     pub fn said(&self) -> &Paragraph {
         &self.said
     }

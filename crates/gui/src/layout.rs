@@ -7,7 +7,7 @@ use std::rc::Rc;
 
 use crate::brush::Marks;
 use crate::el::{Align, Is, Len, Node, Words};
-use crate::geom::{Rect, Size, rect, size};
+use crate::geom::{Rect, Size, point, rect, size};
 use crate::text::{Fonts, Lines, Paragraph, Shaped};
 
 /// What measuring and painting share.
@@ -99,7 +99,40 @@ impl<A> Node<A> {
     }
 
     fn gaps(&self) -> f32 {
-        self.style.gap * self.kids.len().saturating_sub(1) as f32
+        let kids: f32 = self.kids.iter().map(|kid| kid.here()).sum();
+        self.style.gap * (kids - 1.0).max(0.0)
+    }
+
+    /// How much of its length along its parent it takes there: less while it
+    /// comes or goes, unless its length is a share of what is left.
+    fn part_of(&self, grows: bool) -> f32 {
+        if grows { 1.0 } else { self.here() }
+    }
+
+    fn grows_across(&self) -> bool {
+        self.style.width == Len::Grow && self.exact_width().is_none()
+    }
+
+    fn grows_along(&self) -> bool {
+        self.style.height == Len::Grow && self.exact_height().is_none()
+    }
+
+    /// What shows of a kid that is coming or going, which was put here whole.
+    pub fn shows(&self, kid: usize, at: Rect) -> Rect {
+        let (first, kid) = (kid == 0, &self.kids[kid]);
+        let mut shown = at;
+        match self.is {
+            Is::Row => {
+                shown.width *= kid.part_of(kid.grows_across());
+                shown.x += if first { at.width - shown.width } else { 0.0 };
+            }
+            Is::Column => {
+                shown.height *= kid.part_of(kid.grows_along());
+                shown.y += if first { at.height - shown.height } else { 0.0 };
+            }
+            _ => {}
+        }
+        shown
     }
 
     /// The least width it works in, and the width it would like.
@@ -111,7 +144,11 @@ impl<A> Node<A> {
         let kids = |shop: &mut Shop, join: fn(f32, f32) -> f32| {
             self.kids.iter().fold((0.0, 0.0), |(least, natural), kid| {
                 let (its_least, its_natural) = kid.widths(shop);
-                (join(least, its_least), join(natural, its_natural))
+                let here = kid.here();
+                (
+                    join(least, its_least * here),
+                    join(natural, its_natural * here),
+                )
             })
         };
         let (least, natural) = match (self.exact_width(), &self.is) {
@@ -137,7 +174,9 @@ impl<A> Node<A> {
                         kept.borrow_mut().kids(&sizes);
                         kept.borrow_mut().widths(shop)
                     }
-                    Is::Hand(_) | Is::Mark(..) | Is::Page(_) => (0.0, 0.0),
+                    Is::Hand(_) | Is::Mark(..) | Is::Page(_) | Is::List(_) | Is::Bar(_) => {
+                        (0.0, 0.0)
+                    }
                 };
                 (least + self.pad_x(), natural + self.pad_x())
             }
@@ -154,7 +193,7 @@ impl<A> Node<A> {
     }
 
     /// How wide it is in a column, or among layers, this wide.
-    fn width_in(&self, shop: &mut Shop, room: f32, align: Align) -> f32 {
+    pub fn width_in(&self, shop: &mut Shop, room: f32, align: Align) -> f32 {
         if let Some(width) = self.exact_width() {
             return width;
         }
@@ -167,11 +206,25 @@ impl<A> Node<A> {
 
     /// How a row this wide shares its width among its kids. What is not
     /// stiff gives way in proportion to what it can; what grows shares what
-    /// is left.
+    /// is left. Each is told whole, though it comes or goes.
     fn shares(&self, shop: &mut Shop, room: f32) -> Vec<f32> {
+        let mut widths = self.shares_now(shop, room);
+        for (width, kid) in widths.iter_mut().zip(&self.kids) {
+            let part = kid.part_of(kid.grows_across());
+            *width = if part > 0.0 { *width / part } else { 0.0 };
+        }
+        widths
+    }
+
+    fn shares_now(&self, shop: &mut Shop, room: f32) -> Vec<f32> {
         let room = room - self.gaps();
-        let grows = |kid: &Node<A>| kid.style.width == Len::Grow && kid.exact_width().is_none();
-        let measured: Vec<_> = self.kids.iter().map(|kid| kid.widths(shop)).collect();
+        let grows = |kid: &Node<A>| kid.grows_across();
+        let measured = self.kids.iter().map(|kid| {
+            let part = kid.part_of(kid.grows_across());
+            let (least, natural) = kid.widths(shop);
+            (least * part, natural * part)
+        });
+        let measured: Vec<_> = measured.collect();
         let mut widths: Vec<f32> = self
             .kids
             .iter()
@@ -246,10 +299,15 @@ impl<A> Node<A> {
 
     /// How tall it is at a width.
     pub fn height(&self, shop: &mut Shop, width: f32) -> f32 {
-        self.laid.fresh(shop);
-        if let Some(height) = self.exact_height() {
-            return height;
+        match self.exact_height() {
+            Some(height) => height,
+            None => self.fitted(shop, width),
         }
+    }
+
+    /// How tall what is in it makes it.
+    pub fn fitted(&self, shop: &mut Shop, width: f32) -> f32 {
+        self.laid.fresh(shop);
         let kept = self.laid.heights.get();
         if let Some((_, height)) = kept.iter().flatten().find(|(at, _)| *at == width) {
             return *height;
@@ -259,20 +317,20 @@ impl<A> Node<A> {
             Is::Row => {
                 let widths = self.shares(shop, room);
                 let kids = self.kids.iter().zip(widths);
-                kids.map(|(kid, width)| kid.height(shop, width))
+                kids.map(|(kid, width)| kid.height(shop, width) * kid.here())
                     .fold(0.0, f32::max)
             }
             Is::Column => {
                 let kids = self.kids.iter().map(|kid| {
                     let width = kid.width_in(shop, room, kid.across(self, false, Align::Stretch));
-                    kid.height(shop, width)
+                    kid.height(shop, width) * kid.here()
                 });
                 kids.sum::<f32>() + self.gaps()
             }
             Is::Layers => {
                 let kids = self.kids.iter().map(|kid| {
                     let width = kid.width_in(shop, room, kid.across(self, false, Align::Stretch));
-                    kid.height(shop, width)
+                    kid.height(shop, width) * kid.here()
                 });
                 kids.fold(0.0, f32::max)
             }
@@ -296,7 +354,7 @@ impl<A> Node<A> {
                 kept.borrow_mut().kids(&sizes);
                 kept.borrow_mut().height(shop, room)
             }
-            Is::Mark(..) | Is::Page(_) => 0.0,
+            Is::Mark(..) | Is::Page(_) | Is::List(_) | Is::Bar(_) => 0.0,
         };
         let height = (inside + self.pad_y())
             .min(self.style.most.height)
@@ -345,10 +403,9 @@ impl<A> Node<A> {
             Align::Stretch => (0.0, room),
         };
         let down = |kid: &Node<A>, shop: &mut Shop, width: f32, usual: Align| {
-            let grows = kid.style.height == Len::Grow;
             let align = kid.across(self, true, usual);
             let tall = match align {
-                _ if kid.exact_height().is_none() && grows => room.height,
+                _ if kid.grows_along() => room.height,
                 Align::Stretch if kid.exact_height().is_none() => room.height,
                 _ => kid.height(shop, width),
             };
@@ -363,12 +420,13 @@ impl<A> Node<A> {
             Is::Row => {
                 let widths = self.shares(shop, room.width);
                 let mut x = 0.0;
-                let kids = self.kids.iter().zip(widths);
-                kids.map(|(kid, width)| {
+                let kids = self.kids.iter().zip(widths).enumerate();
+                kids.map(|(which, (kid, width))| {
                     let (y, tall) = down(kid, shop, width, Align::Middle);
                     let at = rect(x, y, width, tall);
-                    x += width + self.style.gap;
-                    at
+                    let shown = self.shows(which, at);
+                    x += shown.width + self.style.gap * kid.here();
+                    at.moved(point(at.x - shown.x, 0.0))
                 })
                 .collect()
             }
@@ -385,7 +443,7 @@ impl<A> Node<A> {
                             align
                         };
                         let (x, width) = stand(align, width, room.width);
-                        let grows = kid.style.height == Len::Grow && kid.exact_height().is_none();
+                        let grows = kid.grows_along();
                         let tall = match grows {
                             true => kid.style.least.height,
                             false => kid.height(shop, width),
@@ -393,16 +451,19 @@ impl<A> Node<A> {
                         (x, width, tall, grows)
                     })
                     .collect();
-                let used: f32 = measured.iter().map(|(_, _, tall, _)| tall).sum();
+                let used = self.kids.iter().zip(&measured);
+                let used = used.map(|(kid, (_, _, tall, grows))| tall * kid.part_of(*grows));
+                let used: f32 = used.sum();
                 let growing = measured.iter().filter(|it| it.3).count().max(1) as f32;
                 let share = ((room.height - self.gaps() - used) / growing).max(0.0);
                 let mut y = 0.0;
-                let kids = measured.into_iter();
-                kids.map(|(x, width, tall, grows)| {
+                let kids = measured.into_iter().enumerate();
+                kids.map(|(which, (x, width, tall, grows))| {
                     let tall = if grows { tall + share } else { tall };
                     let at = rect(x, y, width, tall);
-                    y += tall + self.style.gap;
-                    at
+                    let shown = self.shows(which, at);
+                    y += shown.height + self.style.gap * self.kids[which].here();
+                    at.moved(point(0.0, at.y - shown.y))
                 })
                 .collect()
             }
@@ -464,6 +525,14 @@ impl Words {
         match self {
             Self::Said(_) => None,
             Self::Shaped { shaped, .. } => Some(shaped),
+        }
+    }
+
+    /// As it was last broken, if it has been.
+    pub fn broken(&self) -> Option<Rc<Lines>> {
+        match self {
+            Self::Said(_) => None,
+            Self::Shaped { lines, .. } => Some(lines.as_ref()?.1.clone()),
         }
     }
 

@@ -520,6 +520,7 @@ fn attached_chart() -> (String, wire::Attachment) {
             name: "chart.png".into(),
             mime: "image/png".into(),
             size: 42,
+            ..Default::default()
         })),
         ..Default::default()
     };

@@ -19,6 +19,7 @@ use std::any::Any;
 use std::cell::{Cell, RefCell};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::panic::Location;
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -28,6 +29,7 @@ use crate::brush::{Brush, Drawing};
 use crate::color::Shade;
 use crate::geom::{Point, Rect, Size};
 use crate::layout::{Laid, Placing, Shop};
+use crate::list::{Listed, Rolled};
 use crate::paint::Pixels;
 use crate::pick::Reads;
 use crate::text::{Cut, Lines, Paragraph, Shaped, Span};
@@ -157,14 +159,19 @@ pub(crate) struct Style {
     /// hovered.
     pub hover_ink: Option<Shade>,
     pub border: Option<(f32, Shade)>,
+    pub focus_border: Option<Shade>,
     pub radii: [f32; 4],
     pub shadow: Option<Shadow>,
     pub fade: f32,
     pub clips: bool,
+    pub hover_group: bool,
     pub on_hover: bool,
+    pub on_drag: bool,
     pub moves_window: bool,
     /// How long its width, height and fade take to come to a new value.
     pub eases: Option<Time>,
+    /// How long it takes to come on screen, and to leave it.
+    pub comes: Option<Time>,
     pub breathes: Option<Time>,
 }
 
@@ -189,13 +196,17 @@ impl Default for Style {
             held: None,
             hover_ink: None,
             border: None,
+            focus_border: None,
             radii: [0.0; 4],
             shadow: None,
             fade: 1.0,
             clips: false,
+            hover_group: false,
             on_hover: false,
+            on_drag: false,
             moves_window: false,
             eases: None,
+            comes: None,
             breathes: None,
         }
     }
@@ -209,6 +220,24 @@ pub struct Beside {
     pub align: Align,
 }
 
+/// Where what [opens](El::opens) stands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Opens {
+    /// Beside what opened it.
+    Beside(Beside),
+    /// In the middle of the window, which is dimmed behind it.
+    Middle,
+}
+
+/// Something over the rest of the screen.
+pub(crate) struct Floating<A, What> {
+    pub stands: Opens,
+    /// What a press outside it does. Without one it is only drawn over the
+    /// screen, and takes nothing from it.
+    pub dismissed: Option<A>,
+    pub what: What,
+}
+
 /// A part of a screen, described.
 #[must_use]
 pub struct El<A> {
@@ -218,7 +247,7 @@ pub struct El<A> {
     pub(crate) key: Option<u64>,
     /// The key is its id, whatever it is in.
     pub(crate) anywhere: bool,
-    pub(crate) float: Option<Box<(Beside, El<A>)>>,
+    pub(crate) float: Option<Box<Floating<A, El<A>>>>,
 }
 
 /// What an element is to the person, apart from how it looks.
@@ -231,6 +260,13 @@ pub(crate) struct Says<A> {
     pub name: Option<String>,
     pub help: Option<String>,
     pub role: Option<Role>,
+    /// It can be on or off, and is this.
+    pub on: Option<bool>,
+    pub takes_keys: Option<u64>,
+    pub keys_are: Option<A>,
+    /// Presses it from anywhere in the topmost layer.
+    pub key: Option<Shortcut>,
+    pub drops: Option<Drops<A>>,
     /// What is in it is selected as one text, with what a menu over the
     /// selection offers.
     pub selects: Option<Option<Picks<A>>>,
@@ -243,6 +279,29 @@ pub(crate) struct Says<A> {
     pub from: &'static Location<'static>,
 }
 
+impl<A> Says<A> {
+    fn nothing(from: &'static Location<'static>) -> Self {
+        Self {
+            press: None,
+            menu: Vec::new(),
+            second: Vec::new(),
+            name: None,
+            help: None,
+            role: None,
+            on: None,
+            key: None,
+            drops: None,
+            takes_keys: None,
+            keys_are: None,
+            selects: None,
+            aside: false,
+            joined: None,
+            links: Vec::new(),
+            from,
+        }
+    }
+}
+
 /// The menu for selected words.
 pub(crate) type Picks<A> = Rc<dyn Fn(&str) -> Vec<Item<A>>>;
 
@@ -252,6 +311,8 @@ pub struct Link<A> {
     /// Where it leads.
     pub help: String,
 }
+
+type Drops<A> = Rc<dyn Fn(Vec<PathBuf>) -> A>;
 
 pub(crate) type Hand = Rc<dyn Fn(&mut Placing<'_>) -> f32>;
 
@@ -266,6 +327,7 @@ pub(crate) enum Kind<A> {
     Picture(Arc<Pixels>),
     Page(u64),
     Scroll(Box<El<A>>),
+    List(Rc<dyn Listed<A>>),
     Part(Box<dyn AnyPart<A>>),
     Slot(Box<dyn AnyFilling<A>>, Vec<El<A>>),
 }
@@ -273,22 +335,14 @@ pub(crate) enum Kind<A> {
 impl<A> El<A> {
     #[track_caller]
     fn new(kind: Kind<A>) -> Self {
+        Self::from(kind, Location::caller())
+    }
+
+    pub(crate) fn from(kind: Kind<A>, from: &'static Location<'static>) -> Self {
         Self {
             kind,
             style: Style::default(),
-            says: Says {
-                press: None,
-                menu: Vec::new(),
-                second: Vec::new(),
-                name: None,
-                help: None,
-                role: None,
-                selects: None,
-                aside: false,
-                joined: None,
-                links: Vec::new(),
-                from: Location::caller(),
-            },
+            says: Says::nothing(from),
             key: None,
             anywhere: false,
             float: None,
@@ -430,6 +484,12 @@ impl<A> El<A> {
         self
     }
 
+    /// What its border turns to while something in it has the keyboard.
+    pub fn focus_border(mut self, shade: Shade) -> Self {
+        self.style.focus_border = Some(shade);
+        self
+    }
+
     pub fn round(self, radius: f32) -> Self {
         self.rounds([radius; 4])
     }
@@ -458,8 +518,15 @@ impl<A> El<A> {
         self
     }
 
-    /// Shows only while the control around it is hovered, or has the keyboard
-    /// by Tab. Its room is kept.
+    /// What in it is drawn [`Self::on_hover`] shows while the pointer is
+    /// anywhere over this.
+    pub fn hover_group(mut self) -> Self {
+        self.style.hover_group = true;
+        self
+    }
+
+    /// Shows only while the [`Self::hover_group`] around it is hovered, or
+    /// something in the group has the keyboard by Tab. Its room is kept.
     pub fn on_hover(mut self) -> Self {
         self.style.on_hover = true;
         self
@@ -471,10 +538,32 @@ impl<A> El<A> {
         self
     }
 
+    /// Shows only while files are held over the [`Self::drops`] around it,
+    /// where they would come to it. It takes nothing itself.
+    pub fn on_drag(mut self) -> Self {
+        self.style.on_drag = true;
+        self
+    }
+
     /// Its width, height and fade come to a new value over this long, rather
-    /// than at once.
+    /// than at once. So does a height that is only as large as what is in it,
+    /// but for a new width, which is followed at once.
     pub fn eases(mut self, over: Time) -> Self {
         self.style.eases = Some(over);
+        self
+    }
+
+    /// Fades in when it comes to a screen already there, and out when it is no
+    /// longer described: the toolkit keeps it that long. In a row its width
+    /// opens and closes with it, and in a column its height; the first in
+    /// either slides past the near edge, any other past the far one. On its
+    /// way out nothing in it can be pressed, tabbed to or read out.
+    ///
+    /// It is for one in a row, in a column, among layers, or
+    /// [opened](Self::opens), and tells what comes back from what is new by
+    /// its [`Self::id`].
+    pub fn comes_and_goes(mut self, over: Time) -> Self {
+        self.style.comes = Some(over);
         self
     }
 
@@ -491,6 +580,20 @@ impl<A> El<A> {
             Offer::Hidden => self.kind = Kind::Nothing,
             offer => self.says.press = Some(offer),
         }
+        self
+    }
+
+    /// The key that presses it wherever the keyboard is, unless what has it
+    /// takes that key. While something is open over the screen, only the
+    /// keys of what is in that do anything.
+    pub fn key(mut self, key: impl Into<Shortcut>) -> Self {
+        self.says.key = Some(key.into());
+        self
+    }
+
+    /// What files let go over it do, where nothing nearer takes them.
+    pub fn drops(mut self, does: impl Fn(Vec<PathBuf>) -> A + 'static) -> Self {
+        self.says.drops = Some(Rc::new(does));
         self
     }
 
@@ -515,6 +618,27 @@ impl<A> El<A> {
     /// Shown after the pointer rests on it.
     pub fn help(mut self, help: impl Into<String>) -> Self {
         self.says.help = Some(help.into());
+        self
+    }
+
+    /// Takes the keyboard each time this is a higher number than any before:
+    /// what asks counts its asking, so that the same thing can be asked for
+    /// again, and is not asked for by a screen that is only drawn again.
+    pub fn takes_keys(mut self, asked: Option<u64>) -> Self {
+        self.says.takes_keys = asked;
+        self
+    }
+
+    /// What says that this, or something in it, has the keyboard, for
+    /// [`crate::ui::Ui::keyboard_at`].
+    pub fn keys_are(mut self, at: A) -> Self {
+        self.says.keys_are = Some(at);
+        self
+    }
+
+    /// Whether it is on, for something pressed to turn it on or off.
+    pub fn on(mut self, on: bool) -> Self {
+        self.says.on = Some(on);
         self
     }
 
@@ -557,9 +681,28 @@ impl<A> El<A> {
         self
     }
 
-    /// Something that stands beside this, over everything else.
+    /// Something that stands beside this, over everything else, and leaves
+    /// the rest as it is.
     pub fn floats(mut self, beside: Beside, what: El<A>) -> Self {
-        self.float = Some(Box::new((beside, what)));
+        self.float = Some(Box::new(Floating {
+            stands: Opens::Beside(beside),
+            dismissed: None,
+            what,
+        }));
+        self
+    }
+
+    /// Something over the screen that has to be done with first: a popover,
+    /// a sheet. Until it is gone nothing below it is pressed, tabbed to or
+    /// read out. Escape, or a press outside it, does `dismissed`. It takes
+    /// the keyboard, for its first text field where it has one, and gives it
+    /// back when it goes. With [`nothing`] in it nothing is open.
+    pub fn opens(mut self, stands: Opens, dismissed: A, what: El<A>) -> Self {
+        self.float = Some(Box::new(Floating {
+            stands,
+            dismissed: Some(dismissed),
+            what,
+        }));
         self
     }
 
@@ -681,10 +824,12 @@ pub fn page<A>(page: u64) -> El<A> {
 }
 
 /// Scrolls up and down what is taller than it. Where it is scrolled to is
-/// kept by its id.
+/// kept by its key, so what is another thing to the person needs another key:
+/// one chat would otherwise open where the last one was left.
 #[track_caller]
-pub fn scroll<A>(what: El<A>) -> El<A> {
-    El::new(Kind::Scroll(Box::new(what))).grow_down().clip()
+pub fn scroll<A>(key: impl Hash, what: El<A>) -> El<A> {
+    let el = El::new(Kind::Scroll(Box::new(what)));
+    el.id(key).grow_down().clip()
 }
 
 /// A part of the screen that depends on `value` alone. While the value is the
@@ -694,22 +839,23 @@ pub fn part<A: 'static, T: PartialEq + 'static>(value: T, view: fn(&T) -> El<A>)
     El::new(Kind::Part(Box::new(Part { value, view })))
 }
 
-/// Something with a life of its own, made once and kept by its id: a text
-/// field, a long list, a terminal.
+/// Something with a life of its own, made once and kept by its key: a text
+/// field, a terminal. What it holds goes with the key, so the draft of
+/// another chat needs another one.
 #[track_caller]
-pub fn slot<A: 'static, F: Filling<A>>(filling: F) -> El<A> {
-    slot_with(filling, Vec::new())
+pub fn slot<A: 'static, F: Filling<A>>(key: impl Hash, filling: F) -> El<A> {
+    slot_with(key, filling, Vec::new())
 }
 
 /// The same, with elements in it that what is kept puts in their places.
 #[track_caller]
-pub fn slot_with<A: 'static, F: Filling<A>>(filling: F, kids: Vec<El<A>>) -> El<A> {
-    El::new(Kind::Slot(Box::new(filling), kids))
+pub fn slot_with<A: 'static, F: Filling<A>>(key: impl Hash, filling: F, kids: Vec<El<A>>) -> El<A> {
+    El::new(Kind::Slot(Box::new(filling), kids)).id(key)
 }
 
-struct Part<A, T> {
-    value: T,
-    view: fn(&T) -> El<A>,
+pub(crate) struct Part<A, T> {
+    pub value: T,
+    pub view: fn(&T) -> El<A>,
 }
 
 pub(crate) trait AnyPart<A> {
@@ -796,8 +942,8 @@ pub trait Kept<A> {
     fn takes_key(&self, press: &KeyPress) -> bool {
         press.key != crate::window::Key::Tab
     }
-    /// Whether it scrolls, rather than what it is in.
-    fn takes_scroll(&self) -> bool {
+    /// Whether it scrolls this way, rather than what it is in.
+    fn takes_scroll(&self, _by: Point) -> bool {
         true
     }
     /// Its words, where they can be selected with those around it.
@@ -853,9 +999,12 @@ pub(crate) struct Node<A> {
     pub kids: Vec<Rc<Node<A>>>,
     pub style: Style,
     pub says: Says<A>,
-    pub float: Option<(Beside, Rc<Node<A>>)>,
-    /// Its width, height and fade on their way to what the style says.
-    pub eased: Cell<[Option<f32>; 3]>,
+    pub float: Option<Floating<A, Rc<Node<A>>>>,
+    /// Its width, height and fade on their way to what the style says, and
+    /// how far it has come on screen.
+    pub eased: Cell<[Option<f32>; 4]>,
+    /// It is no longer described, and only shown on its way out.
+    pub leaving: Cell<bool>,
     pub laid: Laid,
 }
 
@@ -869,6 +1018,9 @@ pub(crate) enum Is<A> {
     Picture(Arc<Pixels>),
     Page(u64),
     Scroll,
+    List(Rolled<A>),
+    /// A list's scroll bar.
+    Bar(Rolled<A>),
     Slot(Filled<A>),
 }
 
@@ -883,6 +1035,31 @@ pub(crate) enum Words {
 }
 
 impl<A> Node<A> {
+    /// How far it has come on screen, from 0 to 1.
+    pub fn here(&self) -> f32 {
+        self.eased.get()[3].unwrap_or(1.0)
+    }
+
+    /// Nothing of it is left.
+    pub fn is_gone(&self) -> bool {
+        self.leaving.get() && self.here() <= 0.0
+    }
+
+    /// One that nothing described.
+    pub fn plain(id: Id, is: Is<A>, from: &'static Location<'static>) -> Self {
+        Self {
+            id,
+            is,
+            kids: Vec::new(),
+            style: Style::default(),
+            says: Says::nothing(from),
+            float: None,
+            eased: Cell::default(),
+            leaving: Cell::default(),
+            laid: Laid::default(),
+        }
+    }
+
     /// Can be pressed, now or at another time.
     pub fn is_control(&self) -> bool {
         self.says.press.is_some() || !self.says.menu.is_empty()

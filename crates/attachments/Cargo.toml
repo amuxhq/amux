@@ -10,6 +10,9 @@ autotests = false
 [dependencies]
 wire = { workspace = true }
 
+[dev-dependencies]
+image = { workspace = true }
+
 [[test]]
 name = "integration"
 path = "tests/integration.rs"

@@ -14,6 +14,7 @@ use std::collections::{HashMap, HashSet};
 
 use app_core::feed::FeedRows;
 use app_core::{Row, RowKind};
+use ratatui::layout::Size;
 use ratatui::text::Line;
 use ui_state::Key;
 
@@ -199,8 +200,9 @@ pub struct Frame<'a> {
     pub live: Option<&'a Key>,
     /// How long that step has been at work, when its line says it.
     pub live_time: Option<&'a str>,
-    /// This terminal draws images, so images leave room for thumbnails.
-    pub thumbnails: bool,
+    /// A cell's size in pixels, on a terminal that draws images: images
+    /// leave room for thumbnails.
+    pub thumbnails: Option<Size>,
     /// How the agents the held rows open stand, from the fleet: the rows
     /// carry only which agent, so they change only with their items.
     pub agents: &'a app_core::ChatAgents,

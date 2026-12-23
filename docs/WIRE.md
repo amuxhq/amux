@@ -1054,7 +1054,7 @@ turn through the provider's own steering path.
 message PutBlobRequest  { bytes agent_id = 1; string name = 2; string mime = 3; bytes bytes = 4; }  // AgentService
 message GetBlobRequest  { bytes agent_id = 1; bytes hash = 2; }                                     // SessionService
 message GetBlobResponse { bytes bytes = 1; }
-message BlobRef         { bytes hash = 1; string name = 2; string mime = 3; uint64 size = 4; }
+message BlobRef         { bytes hash = 1; string name = 2; string mime = 3; uint64 size = 4; uint32 width = 5; uint32 height = 6; }  // pixels, 0 when not a picture
 ```
 
 `PutBlob` writes an attachment into the named agent's directory on the

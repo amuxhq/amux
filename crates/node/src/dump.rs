@@ -1008,6 +1008,7 @@ mod tests {
                         name: "zebra.png".to_owned(),
                         mime: "image/png".to_owned(),
                         size: 3,
+                        ..Default::default()
                     })),
                     ..Default::default()
                 }],

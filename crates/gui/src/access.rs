@@ -21,6 +21,7 @@ impl<A> Place<A> {
             Is::Page(_) => Some(Role::WebView),
             Is::Picture(_) => Some(Role::Image),
             Is::Scroll => Some(Role::ScrollView),
+            Is::List(_) => Some(Role::List),
             _ => node.says.name.as_ref().map(|_| Role::Group),
         })
     }
@@ -36,6 +37,7 @@ impl<A> Geometry<A> {
             let (parent, within) = place.parent.map_or((None, false), |up| near[up]);
             let control = place.node.is_control();
             let role = place.role().filter(|_| !within || control);
+            let role = role.filter(|_| self.lives(at));
             if let Some(role) = role {
                 told.push((at, role, parent));
             }
@@ -71,6 +73,9 @@ impl<A> Geometry<A> {
             one.set_bounds(bounds(place.at));
             if let Some(help) = place.node.why_not().or(place.node.says.help.as_deref()) {
                 one.set_description(help);
+            }
+            if let Some(on) = place.node.says.on {
+                one.set_toggled(on.into());
             }
             if place.node.is_ready() {
                 one.add_action(Action::Click);

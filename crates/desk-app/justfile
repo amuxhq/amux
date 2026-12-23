@@ -1,0 +1,26 @@
+# The desktop app's recipes. `just desk <recipe>` from anywhere in the
+# checkout; every recipe runs from the repository root.
+
+set shell := ["sh", "-cu"]
+set windows-shell := ["sh", "-cu"]
+set positional-arguments
+set working-directory := "../.."
+
+bounded := "scripts/bounded"
+python := "scripts/py"
+
+# List the desktop app's recipes.
+default:
+    @just --list desk
+
+# Open the app on this checkout's amux, starting that first.
+run *ARGS:
+    {{python}} -B scripts/desk.py run "$@"
+
+# The app itself on a real daemon, with its windows off every display, taking
+# steps: `just desk unseen "press Devices; see; picture devices"`. With "-" it
+# reads them a line at a time. A net of fake agents is made for it and ends
+# with it; `--here` uses this checkout's amux (docs/DESKTOP_UI.md).
+# Drive the app where nobody sees it.
+unseen *ARGS:
+    {{bounded}} 3600 {{python}} -B scripts/desk.py unseen "$@"

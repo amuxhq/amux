@@ -242,7 +242,8 @@ final class DeskWiringTests: XCTestCase {
     func testAPictureDrawnAsksForItsBytes() throws {
         let chat = try XCTUnwrap(DeskScreens.window("chat.picture-answer").chat)
         let host = HostWindow(size: CGSize(width: 480, height: 360))
-        let new = BlobRef(hash: Array("never asked for".utf8), name: "shot.png", mime: "image/png", size: 3)
+        let new = BlobRef(
+            hash: Array("never asked for".utf8), name: "shot.png", mime: "image/png", size: 3, width: 600, height: 400)
         let large = BlobRef(hash: Array("too large".utf8), name: "raw.png", mime: "image/png", size: Thumbnails.limit + 1)
         let asked = try XCTUnwrap(chat.parts.bytes.first)
         var core: CoreChat?
@@ -256,7 +257,6 @@ final class DeskWiringTests: XCTestCase {
         host.sent.removeAll()
         picture.display()
         host.flush()
-        // Its size and its drawing may each ask: the core heeds the first.
         let fetch = DeskIntent.act(.feed(chat.id, .fetch(new.hash)))
         XCTAssertFalse(host.sent.isEmpty)
         XCTAssertTrue(host.sent.allSatisfy { $0 == fetch }, "\(host.sent)")

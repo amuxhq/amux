@@ -1,0 +1,88 @@
+//! What a press on a screen does: nearly always the very thing the core
+//! offered. The rest is for the app alone, which can reach the clipboard, the
+//! person's browser and the system's own dialogs, and tells the core what
+//! came of it.
+
+use app_core::composer::ComposerAct;
+use app_core::kit::{ChatId, KeysTarget};
+use app_core::message::MessageAct;
+use app_core::new_agent::NewAgentAct;
+use app_core::settings::SettingsAct;
+use app_core::setup::SetupAct;
+use app_core::{Act, ByteKey};
+use app_desk::DeskIntent;
+use gui::window::Clip;
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Do {
+    Core(DeskIntent),
+    /// Opens a page in the person's browser.
+    Open(String),
+    Copy(String),
+    /// Puts the files or the picture pasted or dropped into a message, at
+    /// this place in its words as an edit counts them.
+    Attach {
+        to: Message,
+        at: Option<u32>,
+        clip: Clip,
+    },
+    /// Asks the person which files to put there.
+    PickFiles {
+        to: Message,
+        at: Option<u32>,
+    },
+    /// Asks the person for folders to add.
+    PickFolders(Folders),
+    /// Nothing to be done: it names what has the keyboard, and the asking
+    /// that gave it, for the app to tell the core.
+    KeysAt(KeysTarget, Option<u64>),
+}
+
+/// A message being written.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Message {
+    Chat(ChatId),
+    NewAgent(ByteKey),
+}
+
+impl Message {
+    pub fn write(&self, act: MessageAct) -> DeskIntent {
+        DeskIntent::Act(match self.clone() {
+            Message::Chat(chat) => Act::Composer(chat, ComposerAct::Write(act)),
+            Message::NewAgent(profile) => Act::NewAgent(profile, NewAgentAct::Write(act)),
+        })
+    }
+}
+
+/// Where folders the person picks go.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Folders {
+    Settings,
+    /// Setting up this profile.
+    Setup(ByteKey),
+}
+
+impl Folders {
+    pub fn add(&self, paths: Vec<String>) -> Vec<DeskIntent> {
+        let acts = match self {
+            Folders::Settings => vec![Act::Settings(SettingsAct::AddFolders(paths))],
+            Folders::Setup(profile) => {
+                let add = |path| Act::Setup(profile.clone(), SetupAct::AddFolder(path));
+                paths.into_iter().map(add).collect()
+            }
+        };
+        acts.into_iter().map(DeskIntent::Act).collect()
+    }
+}
+
+impl From<DeskIntent> for Do {
+    fn from(intent: DeskIntent) -> Self {
+        Do::Core(intent)
+    }
+}
+
+impl From<Act> for Do {
+    fn from(act: Act) -> Self {
+        Do::Core(act.into())
+    }
+}

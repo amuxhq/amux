@@ -588,12 +588,7 @@ pub(crate) fn presented(
     use sha2::Digest as _;
 
     let hash = sha2::Sha256::digest(&bytes).to_vec();
-    let blob = wire::BlobRef {
-        hash: hash.clone(),
-        name: name.to_owned(),
-        mime: mime.to_owned(),
-        size: bytes.len() as u64,
-    };
+    let blob = attachments::blob_ref(hash.clone(), name.to_owned(), mime.to_owned(), &bytes);
     let attachment = Attachment {
         of: Some(if image {
             wire::attachment::Of::Image(blob)

@@ -13,7 +13,7 @@ use desk_ui::Editor;
 use gui::window::Life;
 #[cfg(feature = "unseen")]
 pub use gui_mac::unseen;
-pub use gui_mac::{Window, now, page, quit, wake};
+pub use gui_mac::{Window, now, page, quit, wake, wake_in};
 use objc2::rc::Retained;
 use objc2::runtime::{NSObject, NSObjectProtocol, ProtocolObject};
 use objc2::{AllocAnyThread as _, DefinedClass as _, MainThreadMarker, define_class, msg_send};

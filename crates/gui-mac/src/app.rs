@@ -6,7 +6,7 @@ use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use dispatch2::DispatchQueue;
+use dispatch2::{DispatchQueue, DispatchTime};
 use gui::window::{Input, Life, MenuItem, Time};
 use objc2::rc::Retained;
 use objc2::runtime::{NSObjectProtocol, ProtocolObject};
@@ -50,6 +50,12 @@ pub fn wake() {
             look_round();
         });
     }
+}
+
+/// The same once this long has gone.
+pub fn wake_in(time: Duration) {
+    let at = DispatchTime::try_from(time).unwrap_or(DispatchTime::NOW);
+    let _ = DispatchQueue::main().after(at, wake);
 }
 
 #[derive(Default)]

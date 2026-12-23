@@ -34,6 +34,10 @@ use crate::view::{Core, View};
 /// The most of a frame that goes on what came back, at 120 a second. The
 /// person's own presses and the drawing have the rest.
 const PART: Duration = Duration::from_millis(3);
+/// How long after what came back showed on screen more of it is taken in. An
+/// agent hard at work is heard of many times a frame, and each time the whole
+/// screen is described and laid out again.
+const APART: Duration = Duration::from_millis(16);
 
 /// The person is said to be going on this often, not at every key.
 const TOUCHED: Duration = Duration::from_secs(1);
@@ -180,6 +184,8 @@ impl Desk {
             main: view(Which::Main, &self.main, main),
             settings: view(Which::Settings, &self.settings, settings),
             settings_show: Cell::new(1),
+            next_work: Cell::default(),
+            waits: Cell::default(),
             core,
             outside,
             told: RefCell::default(),
@@ -226,9 +232,7 @@ impl Desk {
         while let Some(ready) = running.outside.ready() {
             running.take(ready);
         }
-        if running.work() {
-            system::wake();
-        }
+        running.work();
         running.report(self);
         running.show_drawn();
         running.show_pages();
@@ -365,6 +369,10 @@ pub struct Running {
     pub settings: Shown,
     /// The screen the settings last showed.
     settings_show: Cell<u64>,
+    /// When what came back is next worked through, and whether the app is to
+    /// be woken for it.
+    next_work: Cell<Time>,
+    waits: Cell<bool>,
     pub core: Rc<RefCell<Core>>,
     outside: Rc<Outside>,
     told: RefCell<Told>,
@@ -394,12 +402,27 @@ impl Running {
         self.main.0.raise(move |view| view.step(step), now);
     }
 
-    /// Works through a part of what came back, and says whether more waits.
-    fn work(&self) -> bool {
+    /// Works through a part of what came back, once it is time to.
+    fn work(&self) {
+        let now = system::now();
+        let wait = self.next_work.get().saturating_sub(now);
+        if !wait.is_zero() {
+            if !self.waits.replace(true) {
+                system::wake_in(wait);
+            }
+            return;
+        }
+        self.waits.set(false);
+        let made = self.core.borrow().made;
         let more = Rc::new(Cell::new(false));
         let says = more.clone();
         self.tell(move |core| says.set(core.work(PART)));
-        more.get()
+        if self.core.borrow().made != made {
+            self.next_work.set(now + APART);
+        }
+        if more.get() {
+            system::wake();
+        }
     }
 
     /// Begins a report where one was asked for, with the window as it is, and

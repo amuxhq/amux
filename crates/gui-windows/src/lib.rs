@@ -26,6 +26,6 @@ mod typing;
 pub mod unseen;
 mod window;
 
-pub use app::{now, quit, run, wake};
+pub use app::{now, quit, run, wake, wake_in};
 pub use installed::Installed;
 pub use window::Window;

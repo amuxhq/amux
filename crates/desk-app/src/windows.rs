@@ -14,7 +14,7 @@ use desk_ui::{Editor, ICON_FILE};
 use gui::window::Life;
 #[cfg(feature = "unseen")]
 pub use gui_windows::unseen::{self, wear};
-pub use gui_windows::{Window, now, page, quit, wake};
+pub use gui_windows::{Window, now, page, quit, wake, wake_in};
 use windows::Data::Xml::Dom::XmlDocument;
 use windows::Foundation::TypedEventHandler;
 use windows::UI::Notifications::{ToastNotification, ToastNotificationManager, ToastNotifier};

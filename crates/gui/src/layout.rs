@@ -469,6 +469,14 @@ impl Words {
         }
     }
 
+    /// As it was last broken, if it has been.
+    pub fn broken(&self) -> Option<Rc<Lines>> {
+        match self {
+            Self::Said(_) => None,
+            Self::Shaped { lines, .. } => Some(lines.as_ref()?.1.clone()),
+        }
+    }
+
     fn fit(&mut self, sizes: &[Size]) {
         let holes = self.paragraph().spans.iter().filter_map(|span| span.hole);
         if !holes.eq(sizes.iter().copied()) {

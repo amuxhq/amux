@@ -5,12 +5,12 @@ use std::time::Duration;
 use app_core::feed::FeedAct;
 use app_core::kit::{ChatId, Shared};
 use app_core::{Act, CallPhase, ExploreVerb, Placement, Row, RowKind};
-use app_desk::DeskIntent;
 use gui::brush::Drawing;
 use gui::color::Shade;
 use gui::el::{Align, El, Offer, column, mark, maybe, nothing, rich, row, words};
 use gui::text::span;
 
+use crate::does::Do;
 use crate::theme::*;
 use crate::{icons, words as said};
 
@@ -59,7 +59,7 @@ impl Default for Line {
 }
 
 /// Nothing for a row that is no step.
-pub fn step_row(step: &Step) -> El<DeskIntent> {
+pub fn step_row(step: &Step) -> El<Do> {
     // A folded run draws one line for all of its steps.
     let folded = matches!(step.row.placement, Placement::Folded { kept: false, .. });
     let Some(line) = line(&step.row).filter(|_| !folded) else {
@@ -97,7 +97,7 @@ pub fn step_row(step: &Step) -> El<DeskIntent> {
     .gap(7.0)
     .height(20.0);
     let head = match opens {
-        true => head.press(Offer::Ready(DeskIntent::Act(Act::Feed(
+        true => head.press(Offer::Ready(Do::from(Act::Feed(
             step.chat.clone(),
             FeedAct::Detail(step.row.id.clone()),
         )))),
@@ -129,12 +129,12 @@ pub fn step_row(step: &Step) -> El<DeskIntent> {
 }
 
 /// The agent is at work here.
-fn dot(ink: Shade) -> El<DeskIntent> {
+fn dot(ink: Shade) -> El<Do> {
     let round = column([]).size(6.0, 6.0).round(3.0).fill(ink);
     round.breathes(Duration::from_millis(1600))
 }
 
-fn tail(lines: &[String], before: u32) -> El<DeskIntent> {
+fn tail(lines: &[String], before: u32) -> El<Do> {
     let before = (before > 0).then(|| format!("{before} earlier lines"));
     column([
         maybe(before, |before| words(span(before, SMALL, TERTIARY))),

@@ -27,6 +27,8 @@ use std::time::Duration;
 use crate::el::{Align, AnyPart, El, Id, Is, Kind, Node, Part};
 use crate::geom::{Point, Rect, Round, Size, rect, size};
 use crate::layout::Shop;
+use crate::pick::Reads;
+use crate::text::Fonts;
 use crate::ui::{Place, Ui};
 use crate::window::{Key, KeyPress, Modifiers, ScrollBars, Scrolling, Time};
 
@@ -539,17 +541,50 @@ impl Held {
             }
             moved = whole(down * scale) - was;
         }
-        if let (Some((word, was)), Is::Words(words)) = (self.word, &node.is) {
-            let [top, right, _, left] = node.style.pad;
-            let lines = words
-                .borrow_mut()
-                .lines(&mut shop.fonts, room.width - left - right);
-            let line = lines.lines.iter().rev().find(|it| it.words.start <= word);
-            if let Some(line) = line.or(lines.lines.first()) {
-                moved = whole((down + top + line.baseline) * scale) - was;
+        if let Some((word, was)) = self.word {
+            let stands = read(node, shop, room.width, |reads, fonts| {
+                reads.letters_at(fonts, word)
+            });
+            if let Some(stands) = stands {
+                moved = whole((down + node.style.pad[0] + stands) * scale) - was;
             }
         }
         self.y - moved
+    }
+}
+
+/// The first thing in an element that takes the keyboard, or the last.
+fn stop_in<A>(node: &Node<A>, back: bool) -> Option<Id> {
+    let mut kids = node.kids.iter();
+    let own = || node.takes_keys().then_some(node.id);
+    match back {
+        false => own().or_else(|| kids.find_map(|kid| stop_in(kid, back))),
+        true => kids.rev().find_map(|kid| stop_in(kid, back)).or_else(own),
+    }
+}
+
+/// Asks the words of an element something, set at the width it has. Places
+/// down are from where they start, inside its padding.
+fn read<A, R>(
+    node: &Node<A>,
+    shop: &mut Shop,
+    width: f32,
+    ask: impl FnOnce(&mut dyn Reads, &mut Fonts) -> Option<R>,
+) -> Option<R> {
+    let [_, right, _, left] = node.style.pad;
+    let width = width - left - right;
+    match &node.is {
+        Is::Words(words) => {
+            let mut words = words.borrow_mut();
+            words.lines(&mut shop.fonts, width);
+            ask(&mut *words, &mut shop.fonts)
+        }
+        Is::Slot(kept) => {
+            let mut kept = kept.borrow_mut();
+            kept.height(shop, width);
+            ask(kept.reads()?, &mut shop.fonts)
+        }
+        _ => None,
     }
 }
 
@@ -564,15 +599,12 @@ fn line_at<A>(
     path: &mut Vec<(Id, i32)>,
 ) -> Option<(usize, i32)> {
     path.push((node.id, whole(down * scale)));
-    if let Is::Words(words) = &node.is {
-        let [top, right, _, left] = node.style.pad;
-        let lines = words
-            .borrow_mut()
-            .lines(&mut shop.fonts, room.width - left - right);
-        let mut lines = lines.lines.iter();
-        let line = lines.find(|line| down + top + line.bottom > y)?;
-        let stands = whole((down + top + line.baseline) * scale);
-        return Some((line.words.start, stands));
+    let from = down + node.style.pad[0];
+    let line = read(node, shop, room.width, |reads, fonts| {
+        reads.line_below(fonts, y - from)
+    });
+    if let Some((word, stands)) = line {
+        return Some((word, whole((from + stands) * scale)));
     }
     let depth = path.len();
     let kids = node.places(shop, room);
@@ -1032,6 +1064,12 @@ impl<A: 'static> Roll<A> {
             let height = node.height(&mut ui.shop, width) * self.view.scale;
             (height - HAIR).ceil() as i32
         });
+        debug_assert!(
+            self.near
+                .get(&row)
+                .is_none_or(|it| it.at == at || it.round != self.round),
+            "two rows have one id, and would share what is kept"
+        );
         let near = Near {
             at,
             node,
@@ -1438,6 +1476,32 @@ impl<A: 'static> Roll<A> {
             width,
             put.tall as f32 / self.view.scale,
         )
+    }
+
+    /// The next row after this one, or before it, with something in it that
+    /// takes the keyboard: that row is put in place for the next layout.
+    pub fn seek(&mut self, ui: &mut Ui<A>, row: Id, back: bool) -> Option<Id>
+    where
+        A: Clone,
+    {
+        /// So many rows with nothing to press are passed, and no more: a long
+        /// file is not a stop on the way to what is after it.
+        const PASSES: usize = 300;
+        let from = self.near.iter().find(|(id, _)| self.row_id(**id) == row)?;
+        let from = from.1.at;
+        let rows: Vec<usize> = match back {
+            false => (from + 1..self.tall.len()).take(PASSES).collect(),
+            true => (0..from).rev().take(PASSES).collect(),
+        };
+        for at in rows {
+            self.measure(ui, at);
+            let stop = self.node(at).and_then(|node| stop_in(&node, back));
+            if stop.is_some() {
+                self.asked_for = Some(at..at + 1);
+                return stop;
+            }
+        }
+        None
     }
 
     pub fn head_ends(&self) -> Option<i32> {
@@ -2191,7 +2255,7 @@ impl<A: Clone + 'static> Ui<A> {
     /// The row of a list that something is in, by the row's own element.
     fn row_of(&self, id: Id, list: Id) -> Option<Id> {
         let places = &self.geometry.places;
-        let mut at = places.iter().position(|it| it.node.id == id)?;
+        let mut at = self.geometry.at(id)?;
         while let Some(up) = places[at].parent {
             if places[up].node.id == list {
                 return Some(places[at].node.id);
@@ -2204,7 +2268,7 @@ impl<A: Clone + 'static> Ui<A> {
     /// The nearest list something is in, or is.
     pub(crate) fn list_around(&self, id: Id) -> Option<(Id, Rolled<A>)> {
         let places = &self.geometry.places;
-        let mut at = places.iter().position(|it| it.node.id == id);
+        let mut at = self.geometry.at(id);
         while let Some(here) = at {
             if let Is::List(roll) = &places[here].node.is {
                 return Some((places[here].node.id, roll.clone()));
@@ -2212,6 +2276,21 @@ impl<A: Clone + 'static> Ui<A> {
             at = places[here].parent;
         }
         None
+    }
+
+    /// What Tab goes to in a list past the rows that are in place, where the
+    /// keyboard is on the last of those.
+    pub(crate) fn tab_on(&mut self, next: Option<Id>, back: bool) -> Option<Id> {
+        let focus = self.focus?;
+        let (list, roll) = self.list_around(focus).filter(|(list, _)| *list != focus)?;
+        if next.is_some_and(|next| self.list_around(next).is_some_and(|it| it.0 == list)) {
+            return None;
+        }
+        let row = self.row_of(focus, list)?;
+        let found = roll.borrow_mut().seek(self, row, back)?;
+        self.stale = true;
+        self.level(self.now);
+        Some(found)
     }
 
     /// The ids in a row that something is kept for.
@@ -2236,7 +2315,7 @@ impl<A: Clone + 'static> Ui<A> {
     /// opens or closes for it.
     pub(crate) fn hold_still(&self, id: Id) {
         let places = &self.geometry.places;
-        let Some(mut at) = places.iter().position(|it| it.node.id == id) else {
+        let Some(mut at) = self.geometry.at(id) else {
             return;
         };
         let scale = self.around.scale;

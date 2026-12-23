@@ -63,6 +63,8 @@ impl Made {
             chips: chips.to_vec(),
         };
         self.chips.extend(chips);
+        self.chips.sort_unstable();
+        self.chips.dedup();
         self.rev += 1;
     }
 

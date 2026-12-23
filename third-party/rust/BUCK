@@ -10667,6 +10667,7 @@ third_party_rust_library(
         "complex-scripts",
         "std",
     ],
+    rustc_flags = ["-Copt-level=3"],
     visibility = [],
     deps = [
         ":fontique-0.14",

@@ -41,6 +41,11 @@ pub trait Reads {
     /// As they are copied, with nothing in them that is only drawn.
     fn said(&self, words: Range<usize>) -> String;
     fn nearest(&mut self, fonts: &mut Fonts, at: Point) -> usize;
+    /// The first line that ends below a place down: where its words start, and
+    /// how far down its letters stand.
+    fn line_below(&mut self, fonts: &mut Fonts, y: f32) -> Option<(usize, f32)>;
+    /// How far down the letters of the line a place in the words is on stand.
+    fn letters_at(&mut self, fonts: &mut Fonts, at: usize) -> Option<f32>;
     fn around(&self, at: usize, by: By) -> Range<usize>;
     /// What a selection covers of what shows between two places down.
     fn washes(&mut self, fonts: &mut Fonts, words: Range<usize>, shows: Range<f32>) -> Vec<Rect>;
@@ -66,6 +71,18 @@ impl Reads for Words {
 
     fn nearest(&mut self, _: &mut Fonts, at: Point) -> usize {
         self.set().map_or(0, |shaped| shaped.nearest(at).at)
+    }
+
+    fn line_below(&mut self, _: &mut Fonts, y: f32) -> Option<(usize, f32)> {
+        let lines = self.broken()?;
+        let line = lines.lines.iter().find(|line| line.bottom > y)?;
+        Some((line.words.start, line.baseline))
+    }
+
+    fn letters_at(&mut self, _: &mut Fonts, at: usize) -> Option<f32> {
+        let lines = self.broken()?;
+        let line = lines.lines.iter().rev().find(|it| it.words.start <= at);
+        line.or(lines.lines.first()).map(|line| line.baseline)
     }
 
     fn around(&self, at: usize, by: By) -> Range<usize> {

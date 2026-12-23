@@ -14,7 +14,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use app_core::ByteKey;
 use app_core::kit::{CopySaid, CopyStep, Effect, FileBytes, Hearing, HostNews, Input};
-use app_core::reports::{Area, FrameSize, Frozen, Picture};
+use app_core::reports::{self, Area, FrameSize, Frozen};
 use app_desk::{DeskIntent, Window as Which};
 use app_driver::Poster;
 use desk_ui::{Do, Widths};
@@ -33,6 +33,8 @@ pub enum Job {
     Core(Effect),
     /// A press does it, and it is not the core's.
     Do(Do),
+    /// A picture came, and is to be read for the screens.
+    ReadPicture(ByteKey, Arc<[u8]>),
 }
 
 /// The screen as it was when a report of a problem was begun. It stays until
@@ -51,6 +53,7 @@ pub enum Leaving {
     Restart { quietly: bool },
 }
 
+type Picture = (ByteKey, desk_ui::pictures::Read);
 /// What the columns' widths are kept in.
 const WIDTHS: &str = "desk/columns";
 
@@ -70,6 +73,8 @@ pub struct Outside {
     /// The person asks to report a problem with what is in this window.
     pub report: Cell<Option<Which>>,
     frozen: RefCell<Option<Kept>>,
+    /// The pictures read, until the screens have them.
+    pub pictures: (Sender<Picture>, Receiver<Picture>),
     unseen: Option<Rc<Unseen>>,
 }
 
@@ -121,6 +126,7 @@ impl Outside {
             leaving: Cell::default(),
             report: Cell::default(),
             frozen: RefCell::default(),
+            pictures: channel(),
             unseen,
         }
     }
@@ -133,6 +139,13 @@ impl Outside {
         match job {
             Job::Core(effect) => self.effect(effect, window, core),
             Job::Do(what) => self.does(what, window),
+            Job::ReadPicture(key, bytes) => {
+                let done = self.pictures.0.clone();
+                self.runtime.spawn_blocking(move || {
+                    let _ = done.send((key, desk_ui::pictures::read(&bytes)));
+                    system::wake();
+                });
+            }
         }
     }
 
@@ -141,14 +154,18 @@ impl Outside {
             Do::Core(intent) => self.core.post(Input::Intent(intent)),
             Do::Open(url) => self.open(&url),
             Do::Copy(text) => copy(text, window),
-            Do::PickFiles { to, at } => {
+            Do::PickFiles(to) => {
                 let answer = self.answers.0.clone();
                 self.pick(Pick::Files, move |files| {
                     let clip = Clip {
                         files,
                         ..Clip::default()
                     };
-                    let _ = answer.send(Do::Attach { to, at, clip });
+                    let _ = answer.send(Do::Attach {
+                        to,
+                        over: None,
+                        clip,
+                    });
                     system::wake();
                 });
             }
@@ -334,7 +351,7 @@ impl Outside {
                 height: points(pixels.height),
                 scale: scale.round().max(1.0) as u32,
             },
-            pictures: vec![Picture {
+            pictures: vec![reports::Picture {
                 name: "frame.png".to_owned(),
                 source,
             }],

@@ -227,6 +227,7 @@ impl Desk {
             system::wake();
         }
         running.report(self);
+        running.show_pictures();
         running.level_settings();
         running.tell_keys(self);
         self.follow_windows(running);
@@ -359,6 +360,8 @@ pub struct Running {
 struct Told {
     active: Option<bool>,
     front: Option<Which>,
+    /// How times are written on the screens.
+    halves: Option<bool>,
     locked: bool,
     zone: Option<Zone>,
     touched: Option<Time>,
@@ -416,6 +419,16 @@ impl Running {
         system::wake();
     }
 
+    fn show_pictures(&self) {
+        while let Ok((key, read)) = self.outside.pictures.1.try_recv() {
+            let put = move |view: &mut View| {
+                view.picture(key, read);
+                Vec::new()
+            };
+            self.main.0.raise(put, system::now());
+        }
+    }
+
     /// The settings show the same core, and are behind once anything else
     /// stepped it.
     fn level_settings(&self) {
@@ -446,6 +459,12 @@ impl Running {
             && told.front.replace(which) != Some(which)
         {
             self.tell(move |core| core.send(DeskIntent::Window(WindowAct::Front(which))));
+        }
+        let halves = system::halves();
+        if told.halves.replace(halves).is_some_and(|was| was != halves) {
+            for turns in [&self.main.0, &self.settings.0] {
+                turns.raise(|_| Vec::new(), now);
+            }
         }
         let locked = system::locked();
         if std::mem::replace(&mut told.locked, locked) != locked {

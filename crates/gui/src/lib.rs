@@ -21,6 +21,7 @@ pub mod field;
 #[cfg(test)]
 mod field_tests;
 pub mod geom;
+mod heights;
 pub mod keys;
 pub mod layout;
 pub mod list;
@@ -34,6 +35,7 @@ mod pick_tests;
 pub mod seen;
 mod sideways;
 pub mod spot;
+pub mod strip;
 #[cfg(test)]
 mod tests;
 pub mod text;

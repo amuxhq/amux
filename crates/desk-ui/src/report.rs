@@ -26,6 +26,7 @@ use crate::controls::{Tone, alert, button, field_frame, sheet, spinner, typed_in
 use crate::fields::{boxed, line_field};
 use crate::forms::tick;
 use crate::rail::called;
+use crate::screen::FromApp;
 use crate::theme::*;
 use crate::words::devices::here;
 use crate::words::{notices, offer};
@@ -40,14 +41,11 @@ const APART: f32 = 14.0;
 const LEAST_DRAG: f32 = 4.0;
 const BADGE: f32 = 16.0;
 
-/// With what putting it away does. `window` is the room there is for it, and
-/// `frozen` the screen as it was.
+/// With what putting it away does.
 pub fn report<'a>(
     desk: &DeskScreen,
     report: &'a ReportView,
-    frozen: Option<&Arc<Pixels>>,
-    window: Size,
-    mac: bool,
+    app: &FromApp,
 ) -> (&'a Offered, El<Do>) {
     match report {
         ReportView::Offered { take, no } => {
@@ -65,7 +63,7 @@ pub fn report<'a>(
             &open.close,
             match &open.standing {
                 ReportStanding::Sent { reference } => sent(reference, &open.close),
-                _ => written(desk, open, frozen, window, mac),
+                _ => written(desk, open, app),
             },
         ),
     }
@@ -77,13 +75,10 @@ fn sent(reference: &str, close: &Offered) -> El<Do> {
     alert("Report sent".to_owned(), detail, vec![done])
 }
 
-fn written(
-    desk: &DeskScreen,
-    open: &OpenReport,
-    frozen: Option<&Arc<Pixels>>,
-    window: Size,
-    mac: bool,
-) -> El<Do> {
+fn written(desk: &DeskScreen, open: &OpenReport, app: &FromApp) -> El<Do> {
+    let around = app.around;
+    let [width, height] = [around.width, around.height].map(|it| it as f32 / around.scale);
+    let window = size(width, height);
     let wanted = desk.pages.keys.as_ref();
     let note = line_field("report", &open.note, BODY, |edit| {
         Act::Reports(ReportsAct::NoteTyped(edit))
@@ -104,7 +99,7 @@ fn written(
     );
     let scale = (most.width / frame.width).min(most.height / frame.height);
     let drawn = size(frame.width * scale, frame.height * scale);
-    let screen = maybe(frozen, |pixels| {
+    let screen = maybe(app.frozen, |pixels| {
         let hint = "Drag across what is wrong to mark it. A mark can also black out what is \
                     in it.";
         column([
@@ -123,7 +118,7 @@ fn written(
     let whose = desk.pages.accounts.as_ref().zip(open.of_another.as_ref());
     let whose = whose.and_then(|(all, of)| all.accounts.iter().find(|it| it.profile == *of));
     let quiet = |said: String| words(span(said, SMALL, SECONDARY));
-    let device = here(mac);
+    let device = here(around.command);
     let records = quiet(match open.records {
         Records::OnTheirWay => {
             format!("amux’s records of {device} are being gathered to go with it.")

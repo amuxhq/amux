@@ -2,14 +2,22 @@
 //! of lines is nearly always in one file, and only that one is compared.
 
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use crate::kit::{Keyed, RowsMoved, Shared, move_rows, rows_moved};
-use crate::{ReviewFileRows, ReviewPageComposer, ReviewRow};
+use crate::{ReviewFileRows, ReviewPageComposer, ReviewRow, ReviewRowOf};
 
 /// The rows of a review in reading order.
 #[derive(Clone, Debug, Default)]
-pub struct ReviewRows(Arc<Vec<FileRows>>);
+pub struct ReviewRows(Arc<Files>);
+
+#[derive(Debug, Default)]
+struct Files {
+    files: Vec<FileRows>,
+    /// One after another, once a list has asked for them.
+    all: OnceLock<Arc<Vec<Arc<ReviewRow>>>>,
+    last_line: OnceLock<u32>,
+}
 
 /// How they moved.
 pub type ReviewMoved = RowsMoved<ReviewRow>;
@@ -38,7 +46,7 @@ impl ReviewRows {
     /// when nothing of any file moved.
     pub(super) fn level(&mut self, page: &ReviewPageComposer) -> bool {
         let mut now = page.files();
-        let mut were = self.0.iter();
+        let mut were = self.0.files.iter();
         let same = loop {
             match (were.next(), now.next()) {
                 (None, None) => break true,
@@ -52,7 +60,11 @@ impl ReviewRows {
                 path: path.to_owned(),
                 rows: rows.clone(),
             });
-            self.0 = Arc::new(files.collect());
+            self.0 = Arc::new(Files {
+                files: files.collect(),
+                all: OnceLock::new(),
+                last_line: OnceLock::new(),
+            });
         }
         !same
     }
@@ -64,12 +76,29 @@ impl ReviewRows {
     /// The rows as shared: a row that did not change between two hand-overs
     /// is the same one in both.
     pub fn shared(&self) -> impl Iterator<Item = &Arc<ReviewRow>> {
-        self.0.iter().flat_map(|file| &*file.rows)
+        self.0.files.iter().flat_map(|file| &*file.rows)
+    }
+
+    /// All of them, the very same until one moves.
+    pub fn all(&self) -> Arc<Vec<Arc<ReviewRow>>> {
+        let all = || Arc::new(self.shared().cloned().collect());
+        self.0.all.get_or_init(all).clone()
+    }
+
+    /// The largest number any of its lines has, which says how much room the
+    /// numbers take.
+    pub fn last_line(&self) -> u32 {
+        let number = |row: &ReviewRow| match &row.of {
+            ReviewRowOf::Line(line) => line.new_line.max(line.old_line),
+            _ => None,
+        };
+        let largest = || self.iter().filter_map(number).max().unwrap_or(0);
+        *self.0.last_line.get_or_init(largest)
     }
 
     /// The files in page order, each with its path.
     pub(super) fn files(&self) -> impl DoubleEndedIterator<Item = (&str, &[Arc<ReviewRow>])> {
-        self.0.iter().map(|file| (&*file.path, &*file.rows))
+        self.0.files.iter().map(|file| (&*file.path, &*file.rows))
     }
 
     pub(super) fn file(&self, path: &str) -> Option<&[Arc<ReviewRow>]> {
@@ -104,7 +133,7 @@ impl ReviewRows {
                 && past.is_none_or(|past| at > past)
             {
                 past = Some(at);
-                stays.insert(path, in_file(rows, &self.0[at].rows));
+                stays.insert(path, in_file(rows, &self.0.files[at].rows));
             }
         }
         let mut moved = ReviewMoved {
@@ -146,16 +175,24 @@ impl ReviewRows {
 
     /// These as `moved` leaves them, for a copy that is drawn and no more.
     pub(crate) fn moved(&self, moved: ReviewMoved) -> Self {
-        let rows = self.0.iter().flat_map(|file| file.rows.iter().cloned());
+        let rows = self
+            .0
+            .files
+            .iter()
+            .flat_map(|file| file.rows.iter().cloned());
         let mut rows: Vec<Shared<ReviewRow>> = rows.map(Shared::from).collect();
         move_rows(&mut rows, moved);
         // A row nothing happened to stays the same one, so a client that
         // keeps what it drew of each row draws only those that moved.
         let rows = rows.into_iter().map(Arc::from);
-        Self(Arc::new(vec![FileRows {
-            path: String::new(),
-            rows: rows.collect(),
-        }]))
+        Self(Arc::new(Files {
+            files: vec![FileRows {
+                path: String::new(),
+                rows: rows.collect(),
+            }],
+            all: OnceLock::new(),
+            last_line: OnceLock::new(),
+        }))
     }
 }
 

@@ -3,7 +3,7 @@
 use app_core::composer::{ComposerAct, Dictation, Notice, SendOrStop};
 use app_core::fleet::{AgentQuestion, FleetAct};
 use app_core::kit::{Effect, FileBytes, FileId, Hearing, HostNews, Input, Kind, Offer, Words};
-use app_core::message::{MessageAct, NotAttached, NotAttachedWhy};
+use app_core::message::{MessageAct, NotAttached, NotAttachedWhy, Picked};
 use app_core::{Act, Gone, RowKind, Why};
 use app_world::{Step, World};
 use serde_json::json;
@@ -976,6 +976,7 @@ fn a_long_paste_is_one_chip_with_all_its_words() {
     desk.write(MessageAct::AttachText {
         text: long,
         at: None,
+        over: 0,
     });
     assert_eq!(desk.composer().chips.len(), 1);
     assert_eq!(desk.written(), "\u{fffc}");
@@ -1080,6 +1081,26 @@ fn a_picture_for_an_agent_that_takes_none_is_refused_before_it_is_read() {
     assert_eq!(asked, []);
     assert_eq!(desk.written(), "see ");
     assert_eq!(desk.composer().notice, Some(no_images("shot.png")));
+}
+
+#[test]
+fn a_paste_over_words_takes_their_place_only_if_it_is_taken() {
+    let mut desk = at_the_desk();
+    desk.type_words("see this now");
+    let paste = |name: &str, size: u64| MessageAct::Attach {
+        files: vec![Picked {
+            source: 1,
+            name: name.to_owned(),
+            mime: "text/plain".to_owned(),
+            size,
+        }],
+        at: Some(4),
+        over: 4,
+    };
+    desk.write(paste("film.mov", 1 << 40));
+    assert_eq!(desk.written(), "see this now");
+    desk.write(paste("notes.txt", 5));
+    assert_eq!(desk.written(), "see \u{fffc} now");
 }
 
 #[test]

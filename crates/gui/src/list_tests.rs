@@ -1,5 +1,6 @@
 //! The list on made-up rows.
 
+use std::cell::Cell;
 use std::ops::Range;
 use std::rc::Rc;
 use std::time::Duration;
@@ -36,6 +37,8 @@ enum Block {
     Box(f32),
     Words(String),
     Code(String),
+    /// Words with something beside them that is not part of them.
+    Numbered(String),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -64,7 +67,13 @@ fn line(id: u32, height: f32) -> Line {
     }
 }
 
+thread_local! {
+    /// How many rows were told apart from others.
+    static ASKED: Cell<usize> = const { Cell::new(0) };
+}
+
 fn row_id(line: &Rc<Line>) -> RowId {
+    ASKED.set(ASKED.get() + 1);
     RowId::of(line.id)
 }
 
@@ -78,6 +87,10 @@ fn view(line: &Rc<Line>) -> El<Do> {
                 .leading(20.0)
                 .wraps()
                 .el("code"),
+            Block::Numbered(said) => row([
+                layers([]).size(30.0, 20.0).aside(),
+                words(span(said.clone(), Type::words(13.0), INK)).grow(),
+            ]),
         };
         el.id(at).name(format!("{id}/{at}"))
     };
@@ -384,15 +397,15 @@ fn plain(list: List<Do, Rc<Line>>) -> List<Do, Rc<Line>> {
     list.pages().tells(told)
 }
 
-fn told(reading: Reading<'_, Rc<Line>>) -> Do {
-    Do::Told(Seen {
+fn told(reading: Reading<'_, Rc<Line>>) -> Vec<Do> {
+    vec![Do::Told(Seen {
         at_end: reading.at_end,
         row: reading.row.map(|line| line.id),
         below: reading.below,
         seen: reading.seen.iter().map(|line| line.id).collect(),
         wants_before: reading.wants_before,
         went: reading.went,
-    })
+    })]
 }
 
 // Whether the reader follows the end.
@@ -510,6 +523,46 @@ fn only_rows_near_the_reader_are_ever_described() {
     screen.key(Key::Home);
     assert_eq!(screen.row(0), 0);
     assert!(screen.ui(|ui| ui.ran) < before + 80);
+}
+
+#[test]
+fn a_change_at_the_end_costs_a_long_list_no_more_than_a_short_one() {
+    let work = |rows: u32| {
+        let mut screen = shown(many(0..rows, 20.0), chat);
+        screen.pass(2000);
+        let looked = || {
+            let heights = |ui: &mut Ui<Do>| {
+                let lists = ui.lists.values();
+                lists
+                    .map(|roll| roll.borrow().heights_read())
+                    .sum::<usize>()
+            };
+            ASKED.get() + screen.ui(heights)
+        };
+        let before = looked();
+        screen.change(move |made| made.change(rows - 1, |_| {}));
+        screen.push(many(rows..rows + 1, 20.0));
+        screen.turns.frame(screen.now);
+        screen.turns.wants();
+        looked() - before
+    };
+    let (short, long) = (work(1_000), work(100_000));
+    assert!(long < short * 2, "{short} looks, and {long}");
+}
+
+#[test]
+fn a_list_can_lose_all_its_rows_while_the_keyboard_is_in_one() {
+    let mut lines = many(0..60, 100.0);
+    lines[0].folded = Some((false, 10.0));
+    let mut screen = shown(lines, plain);
+    screen.key(Key::Tab);
+    screen.wheel(-3000.0);
+    screen.around(|around| around.width = 300);
+    assert!(screen.try_top("fold 0").is_some(), "it is kept in place");
+    screen.change(|made| made.lines().clear());
+    assert_eq!(screen.names(), [""; 0]);
+    screen.push(many(0..3, 100.0));
+    assert_eq!(screen.names().len(), 3);
 }
 
 #[test]
@@ -1117,6 +1170,17 @@ fn lines_opened_leave_the_code_they_were_opened_from() {
 }
 
 #[test]
+fn code_in_a_row_leaves_the_press_to_the_list() {
+    let mut lines = files(&[3]);
+    lines[1].blocks = vec![(0, Block::Code("let x = 1;".to_owned()))];
+    let screen = shown(lines, review);
+    screen.pointer(50.0, 45.0, Input::Down);
+    screen.pointer(50.0, 45.0, Input::Up);
+    screen.turns.frame(screen.now);
+    assert_eq!(screen.made(|made| made.picked.clone()), [(101, 101, false)]);
+}
+
+#[test]
 fn a_drag_picks_every_row_on_its_way_and_runs_the_list_at_an_edge() {
     let mut screen = shown(files(&[30, 30]), review);
     screen.pointer(60.0, 50.0, Input::Down);
@@ -1131,7 +1195,7 @@ fn a_drag_picks_every_row_on_its_way_and_runs_the_list_at_an_edge() {
     assert_eq!(
         picked,
         [
-            (102, 102, false),
+            (102, 102, true),
             (102, 103, true),
             (102, 104, true),
             (102, 105, true)
@@ -1158,6 +1222,52 @@ fn a_drag_picks_every_row_on_its_way_and_runs_the_list_at_an_edge() {
         1,
         "it has the keyboard"
     );
+}
+
+#[test]
+fn beside_words_that_are_selected_only_what_is_aside_from_them_picks_rows() {
+    let words = (0..9).map(|id| Line {
+        blocks: vec![(0, Block::Numbered(format!("line {id}")))],
+        ..line(id, 0.0)
+    });
+    let screen = shown(words.collect(), review);
+    screen.change(|made| made.selects = true);
+    let drag = |x: f32| {
+        screen.pointer(screen.row(2) as f32 + 5.0, x, Input::Down);
+        let to = point(x, screen.row(3) as f32 + 5.0);
+        screen.turns.input(Input::Moved(to), screen.now);
+        screen.pointer(to.y, x, Input::Up);
+    };
+    drag(200.0);
+    assert_eq!(screen.made(|made| made.picked.len()), 0);
+    assert!(screen.ui(|ui| ui.picked_words()).is_some());
+    drag(10.0);
+    assert_eq!(
+        screen.made(|made| made.picked.clone()),
+        [(2, 2, true), (2, 3, true)]
+    );
+    assert_eq!(screen.ui(|ui| ui.picked_words()), None);
+}
+
+#[test]
+fn the_arrows_go_on_from_a_row_pressed_to_the_next_that_can_be() {
+    let mut lines = many(0..60, 20.0);
+    for at in [3, 7, 40] {
+        lines[at].folded = Some((false, 0.0));
+    }
+    let mut screen = shown(lines, |list| list.steps());
+    let at = |screen: &Screen| screen.ui(|ui| ui.focused());
+    let button = |screen: &Screen, name: &str| screen.ui(|ui| ui.named(name).map(|it| it.id));
+    screen.press("fold 3");
+    assert_eq!(at(&screen), button(&screen, "fold 3").ok());
+    screen.key(Key::Down);
+    screen.key(Key::Down);
+    assert_eq!(at(&screen), button(&screen, "fold 40").ok(), "in sight");
+    screen.key(Key::Down);
+    assert_eq!(at(&screen), button(&screen, "fold 40").ok(), "the last");
+    screen.key(Key::Up);
+    screen.key(Key::Escape);
+    assert_eq!(at(&screen), None);
 }
 
 // Rows as elements.

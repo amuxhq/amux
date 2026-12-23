@@ -721,7 +721,11 @@ fn new_agent_attachments(screens: &Screens) {
             size: PICTURE.len() as u64,
         };
         let files = vec![file];
-        window.new_agent(NewAgentAct::Write(MessageAct::Attach { files, at: None }));
+        window.new_agent(NewAgentAct::Write(MessageAct::Attach {
+            files,
+            at: None,
+            over: 0,
+        }));
         let read = Ok(FileBytes::of(PICTURE.to_vec()));
         window.app.step(Input::FileRead { source, read });
         window.w.settle();
@@ -736,6 +740,7 @@ fn new_agent_attachments(screens: &Screens) {
     window.new_agent(NewAgentAct::Write(MessageAct::AttachText {
         text: log,
         at: None,
+        over: 0,
     }));
     window.app.type_into(&field, " before you commit.");
     window.w.settle();

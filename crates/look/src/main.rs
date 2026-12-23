@@ -18,7 +18,9 @@ use app_desk::DeskCore;
 use app_test::TestApp;
 use app_world::World;
 use clap::Parser;
-use desk_ui::{Do, Widths};
+use desk_ui::pictures::{Pictures, read};
+use desk_ui::words::Now;
+use desk_ui::{Do, FromApp, Widths};
 use gui::cpu::Cpu;
 use gui::el::{El, Offer};
 use gui::geom::{Point, Size, point};
@@ -52,6 +54,9 @@ struct Args {
     scale: f32,
     #[arg(long)]
     dark: bool,
+    /// Writes times as "3:04 PM" rather than "15:04".
+    #[arg(long)]
+    halves: bool,
     /// Where the picture goes.
     #[arg(long, value_name = "DIR", default_value = "target/look")]
     out: PathBuf,
@@ -77,14 +82,25 @@ struct Desk<'a> {
     w: &'a mut World,
     app: &'a mut TestApp<DeskCore>,
     widths: Widths,
+    /// Times are written as "3:04 PM".
+    halves: bool,
     /// Stands for the picture of a screen that a report is about.
     frozen: Arc<Pixels>,
+    pictures: Pictures,
 }
 
 impl Desk<'_> {
     /// The window a story is of: the settings', where it opened them.
     fn settings(&self) -> bool {
         self.app.screen().frame.windows.settings
+    }
+
+    fn read_pictures(&mut self) {
+        for key in self.pictures.unread(self.app.screen()) {
+            if let Some(bytes) = self.app.beside(|core| core.blob(&key.0)) {
+                self.pictures.put(key, read(&bytes), self.app.screen());
+            }
+        }
     }
 }
 
@@ -104,6 +120,7 @@ impl App for Desk<'_> {
         };
         self.app.press_stale(action);
         self.w.settle();
+        self.read_pictures();
         let effects = self.app.effects();
         effects.iter().map(|effect| format!("{effect:?}")).collect()
     }
@@ -116,8 +133,17 @@ impl App for Desk<'_> {
         let now = Timestamp::from_millisecond(self.app.now()).expect("a story has a time");
         let now = now.to_zoned(TimeZone::UTC);
         let screen = self.app.screen();
-        let frozen = screen.pages.report.as_ref().map(|_| &self.frozen);
-        desk_ui::screen(screen, around, self.widths, &now, frozen)
+        let app = FromApp {
+            around,
+            widths: self.widths,
+            now: &Now {
+                at: now,
+                halves: self.halves,
+            },
+            pictures: &self.pictures,
+            frozen: screen.pages.report.as_ref().map(|_| &self.frozen),
+        };
+        desk_ui::screen(screen, &app)
     }
 
     fn stands_until(&self, now: Time) -> Option<Time> {
@@ -270,19 +296,20 @@ fn look(args: &Args, w: &mut World, app: &mut TestApp<DeskCore>) -> Result<(), S
         command: true,
     };
     app.fields_elsewhere();
-    let widths = Widths::default();
     // Grey, in bands to tell its parts by.
     let bands = (0..820 * 1280).flat_map(|at| {
         let grey = 170 + (at / 1280 / 82 % 2 * 40) as u8;
         [grey, grey, grey, 255]
     });
-    let frozen = Pixels::new(1280, 820, Data::Colour(bands.collect()));
-    let desk = Desk {
+    let mut desk = Desk {
         w,
         app,
-        widths,
-        frozen,
+        widths: Widths::default(),
+        halves: args.halves,
+        frozen: Pixels::new(1280, 820, Data::Colour(bands.collect())),
+        pictures: Pictures::default(),
     };
+    desk.read_pictures();
     let mut shown = Shown {
         turns: Turns::new(desk, desk_ui::theme::theme()),
         around,

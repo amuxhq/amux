@@ -4,12 +4,16 @@
 
 mod add_device;
 mod agent_row;
+mod ansi;
+mod chat;
+pub mod code;
 mod columns;
 pub mod composer;
 pub mod controls;
 mod device_page;
 mod devices;
 mod does;
+mod feed;
 pub mod fields;
 pub mod forms;
 #[rustfmt::skip]
@@ -17,12 +21,16 @@ pub mod icons;
 mod launch;
 pub mod marks;
 mod menus;
+mod message;
 mod offers;
 mod over;
 mod pairing;
+pub mod pictures;
+pub mod prose;
 mod qr;
 mod rail;
 mod report;
+mod ruler;
 mod screen;
 mod settings;
 mod sidebar;
@@ -31,6 +39,7 @@ pub mod theme;
 pub mod tile;
 pub mod title;
 mod tools;
+mod usage;
 pub mod words;
 
 use app_core::ChatPane;
@@ -41,7 +50,7 @@ pub use does::{Do, Folders, Message};
 use gui::el::{Align, El, layers};
 pub use launch::{Launch, launch};
 pub use menus::menus;
-pub use screen::{least, news, screen, stands_for};
+pub use screen::{FromApp, least, news, screen, stands_for};
 pub use settings::settings;
 
 /// The chat in the middle of the window.

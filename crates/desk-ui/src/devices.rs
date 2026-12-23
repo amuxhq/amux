@@ -7,7 +7,6 @@ use app_desk::DeskScreen;
 use gui::el::{Align, El, Item, Offer, column, mark, maybe, nothing, row, scroll, space, words};
 use gui::text::span;
 use gui::window::accesskit::Role;
-use jiff::Zoned;
 
 use crate::controls::{
     SLIDE, Tone, foot_row, icon_button, line_across, listed, small_button, waiting,
@@ -18,11 +17,11 @@ use crate::pairing::{asked_others, number, pairing_page, waits_for};
 use crate::theme::*;
 use crate::tile::device_tile;
 use crate::words::fleet::device;
-use crate::words::{devices as said, notices, offer};
+use crate::words::{Now, devices as said, notices, offer};
 use crate::{Do, icons, middle};
 
 /// Where shortcuts are made with Command the device is a Mac.
-pub fn devices(desk: &DeskScreen, mac: bool, now: &Zoned) -> El<Do> {
+pub fn devices(desk: &DeskScreen, mac: bool, now: &Now) -> El<Do> {
     let Some(list) = &desk.pages.devices else {
         return waiting("Loading devices");
     };
@@ -82,7 +81,7 @@ fn below(what: El<Do>) -> El<Do> {
 
 /// What is in the middle beside the list: the most pressing of what is
 /// under way, else the device picked, else the ways to add one.
-pub fn device_middle(desk: &DeskScreen, mac: bool, now: &Zoned) -> El<Do> {
+pub fn device_middle(desk: &DeskScreen, mac: bool, now: &Now) -> El<Do> {
     let Some(list) = &desk.pages.devices else {
         return nothing();
     };
@@ -118,7 +117,7 @@ fn problem(list: &DevicesView) -> El<Do> {
     })
 }
 
-fn device_row(row_of: &DeviceRow, list: &DevicesView, mac: bool, now: &Zoned) -> El<Do> {
+fn device_row(row_of: &DeviceRow, list: &DevicesView, mac: bool, now: &Now) -> El<Do> {
     let status = said::status(row_of, mac, now);
     let present = said::present(row_of);
     let ink = if present { TEXT } else { TEXT.alpha(191, 191) };

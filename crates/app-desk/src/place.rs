@@ -146,10 +146,11 @@ impl Place {
         body.accounts.switch(chat.profile.clone());
         self.rail = Rail::Agents;
         self.main = true;
-        if waits(&chat, told)
-            && let Some(tools) = self.tools.get_mut(&chat)
-        {
-            tools.widen(false);
+        if let Some(tools) = self.tools.get_mut(&chat) {
+            tools.list_over = false;
+            if waits(&chat, told) {
+                tools.widen(false);
+            }
         }
         self.walk_of(&chat.profile.clone()).visit(Some(chat));
     }

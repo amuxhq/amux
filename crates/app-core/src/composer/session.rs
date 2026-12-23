@@ -298,7 +298,8 @@ pub struct CommandMatch {
 /// order: "/" commands when the whole draft is one "/word", and commands
 /// typed anywhere (a Codex "$" skill) when the draft ends in their sigil
 /// and a word, at its start or after a space. A name matches by prefix,
-/// ignoring case, or by prefix after a plugin's namespace. `commands` is
+/// ignoring case, or by prefix after a plugin's namespace; a name typed in
+/// full comes first, so that picking it never takes a longer one. `commands` is
 /// the settings view's list, which already leaves out what the agent
 /// cannot run.
 pub fn command_matches(commands: &[CommandView], draft: &str) -> Vec<CommandMatch> {
@@ -313,7 +314,7 @@ pub fn command_matches(commands: &[CommandView], draft: &str) -> Vec<CommandMatc
         return Vec::new();
     }
     let word = word.to_lowercase();
-    commands
+    let mut matches: Vec<_> = commands
         .iter()
         .filter(|command| {
             command.sigil == sigil
@@ -331,7 +332,9 @@ pub fn command_matches(commands: &[CommandView], draft: &str) -> Vec<CommandMatc
                 picked: format!("{kept}{}{} ", command.sigil, command.name),
             }
         })
-        .collect()
+        .collect();
+    matches.sort_by_key(|one| one.command.name.to_lowercase() != word);
+    matches
 }
 
 fn name_matches(name: &str, word: &str) -> bool {

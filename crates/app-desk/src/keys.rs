@@ -7,6 +7,7 @@
 //! only when what had them leaves the screen, to what is in its place, or
 //! when nothing has them and the chat's field or question comes.
 
+use app_core::asks::AskField;
 use app_core::kit::{Cx, KeysTarget, Told};
 use app_core::{Body, ByteKey, FieldId, Page};
 
@@ -90,6 +91,16 @@ impl Place {
         match target {
             KeysTarget::Field(FieldId::Message(_)) | KeysTarget::Ask(_) => {
                 self.target(Owed::Words, body, told).as_ref() == Some(target)
+            }
+            KeysTarget::Field(FieldId::Ask(chat, ask, field)) => {
+                let words = self.target(Owed::Words, body, told);
+                let opened = matches!(
+                    field,
+                    AskField::Note | AskField::Reply | AskField::QuestionNote(_)
+                );
+                words == Some(KeysTarget::Ask(chat.clone()))
+                    && body.chats.get(chat).is_some_and(|at| at.asks.stands(ask))
+                    && (!opened || body.opened_on(chat, ask).contains(field))
             }
             KeysTarget::Field(FieldId::NewAgent(profile)) => {
                 self.new_agent_shown() && self.front.as_ref() == Some(&profile.0)

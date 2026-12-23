@@ -23,7 +23,7 @@ mod tools;
 use std::collections::BTreeMap;
 
 use app_core::accounts::Holder;
-use app_core::asks::Questions;
+use app_core::asks::{AsksAct, Questions};
 use app_core::card::Overview;
 use app_core::composer::ComposerNews;
 use app_core::devices::DevicesAct;
@@ -248,7 +248,20 @@ impl Shape for Desk {
                     tools.list_over = false;
                 }
                 let marks = matches!(act, Act::Reports(ReportsAct::Mark(_)));
+                let answers = match &act {
+                    Act::Asks(chat, AsksAct::Refuse { ask, .. } | AsksAct::Do { ask, .. }) => {
+                        Some((chat.clone(), ask.clone(), body.opened_on(chat, ask)))
+                    }
+                    _ => None,
+                };
                 body.act(act, cx);
+                // A field somebody opens to say more in is typed in at once.
+                if let Some((chat, ask, before)) = answers {
+                    let mut now = body.opened_on(&chat, &ask).into_iter();
+                    if let Some(new) = now.find(|field| !before.contains(field)) {
+                        cx.give_keys(KeysTarget::Field(FieldId::Ask(chat, ask, new)));
+                    }
+                }
                 // What is wrong with a part just marked is typed at once.
                 if let Some(mark) = body.reports.last_mark().filter(|_| marks) {
                     cx.give_keys(KeysTarget::Field(FieldId::ReportMark(mark)));

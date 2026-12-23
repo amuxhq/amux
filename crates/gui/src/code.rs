@@ -553,7 +553,7 @@ impl Reads for CodeKept {
             // The break after it is selected too: an empty line shows.
             if words.end > here.end {
                 let long = set.lines_long();
-                let end = set.shaped.caret(crate::spot::Spot::new(long)).moved(from);
+                let end = set.shaped.caret(crate::caret::Caret::new(long)).moved(from);
                 washes.push(rect(end.x, end.y, self.letter * 0.6, end.height));
             }
         }

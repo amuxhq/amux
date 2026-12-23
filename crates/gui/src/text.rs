@@ -892,7 +892,7 @@ impl Shaped {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::spot::Spot;
+    use crate::caret::Caret;
 
     const INK: Shade = Shade::hex(0, 0);
 
@@ -931,7 +931,7 @@ mod tests {
             let after = wide - run.at.x - run.width;
             assert!((run.at.x - after).abs() < 0.5, "{} and {after}", run.at.x);
         }
-        let second = shaped.caret(Spot::new(14));
+        let second = shaped.caret(Caret::new(14));
         assert!((second.x - lines.runs[1].at.x).abs() < 0.5);
     }
 
@@ -947,7 +947,7 @@ mod tests {
             .collect();
         // No glyph is the one a font has for what it does not know.
         assert!(glyphs.iter().all(|glyph| glyph.id != 0));
-        let [before, after] = [1, 2].map(|at| shaped.caret(Spot::new(at)).x);
+        let [before, after] = [1, 2].map(|at| shaped.caret(Caret::new(at)).x);
         assert!(after - before > 10.0, "{before} {after}");
         assert_eq!(shaped.said().said(), "a\tb\u{7}");
     }

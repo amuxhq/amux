@@ -52,10 +52,7 @@ pub fn ruler(id: &ChatId, view: &RulerView, now: &Now) -> El<Do> {
     };
     // It keeps still under the pointer.
     let read = view.at.filter(|_| view.looked_at.is_none());
-    let go = read.map(|order| Go {
-        number: order + 1,
-        to: to(order),
-    });
+    let go = read.map(|order| Go::once(order, to(order)));
     let marks = list_of(
         ("ruler", id),
         view.marks.clone(),

@@ -26,21 +26,26 @@ pub trait App {
     /// Something to be done outside it, once the screen is level.
     type Effect;
 
-    fn step(&mut self, action: Self::Action, now: Time) -> Vec<Self::Effect>;
+    fn step(&mut self, action: Self::Action) -> Vec<Self::Effect>;
     /// Its screen in a window that stands like this.
-    fn screen(&self, around: &Around, now: Time) -> El<Self::Action>;
+    fn screen(&self, around: &Around) -> El<Self::Action>;
     /// Takes in how its window stands, before a screen is made for it: what
     /// fits there, say.
-    fn stands_in(&mut self, _around: &Around, _now: Time) -> Vec<Self::Effect> {
+    fn stands_in(&mut self, _around: &Around) -> Vec<Self::Effect> {
         Vec::new()
     }
-    /// When the screen it made at `now` stops being so though nothing
-    /// happens, as one with a clock on it does.
+    /// When the screen it made, `now`, stops being so though nothing happens,
+    /// as one with a clock on it does.
     fn stands_until(&self, _now: Time) -> Option<Time> {
         None
     }
     fn menus(&self) -> Vec<Item<Self::Action>> {
         Vec::new()
+    }
+    /// What it is told as the keyboard comes `somewhere` that nothing says of
+    /// ([`El::has_keys`]), or else as nothing has it any more.
+    fn keys_go(&self, _somewhere: bool) -> Option<Self::Action> {
+        None
     }
     fn title(&self) -> String {
         String::new()
@@ -78,12 +83,27 @@ struct Inside<M: App> {
     app: M,
     ui: Ui<M::Action>,
     stands_until: Option<Time>,
+    /// What the app was last told of where the keyboard is.
+    keys: Option<M::Action>,
 }
 
 impl<M: App> Inside<M> {
+    /// Where the keyboard is now, for the app, if it was told of another
+    /// place or something was given it anew.
+    fn keys_news(&mut self) -> Option<M::Action> {
+        let given = std::mem::take(&mut self.ui.given);
+        let at = match self.ui.keys_say() {
+            Some(Some(says)) => Some(says),
+            other => self.app.keys_go(other.is_some()),
+        };
+        let news = given || at != self.keys;
+        self.keys.clone_from(&at);
+        at.filter(|_| news)
+    }
+
     fn show(&mut self, now: Time) {
         let around = self.ui.how_it_stands();
-        self.ui.show(self.app.screen(&around, now), now);
+        self.ui.show(self.app.screen(&around), now);
         self.ui.menus(self.app.menus());
         self.stands_until = self.app.stands_until(now);
     }
@@ -112,6 +132,7 @@ impl<M: App> Turns<M> {
             app,
             ui: Ui::new(theme),
             stands_until: None,
+            keys: None,
         };
         inside.show(Time::ZERO);
         let finished = Finished {
@@ -183,7 +204,7 @@ impl<M: App> Turns<M> {
         };
         self.finish(now);
         for action in came.actions {
-            self.step(|app| app.step(action, now), now);
+            self.step(|app| app.step(action), now);
         }
         for ask in came.asks {
             self.with_window(|window| window.ask(ask));
@@ -194,16 +215,20 @@ impl<M: App> Turns<M> {
     }
 
     /// Takes to the app what was typed into its fields by somebody else than
-    /// its turns.
+    /// its turns, and where the keyboard has gone once all that is over.
     fn hear(&self, now: Time) {
         loop {
             let (said, typed_into) = {
-                let ui = &mut self.inside.borrow_mut().ui;
-                let typed_into = ui.typed_into();
-                (ui.drain(), typed_into)
+                let inside = &mut *self.inside.borrow_mut();
+                let typed_into = inside.ui.typed_into();
+                let mut said = inside.ui.drain();
+                if said.is_empty() {
+                    said.extend(inside.keys_news());
+                }
+                (said, typed_into)
             };
             for action in said.iter().cloned() {
-                self.step(|app| app.step(action, now), now);
+                self.step(|app| app.step(action), now);
             }
             if said.is_empty() {
                 if typed_into {
@@ -228,7 +253,7 @@ impl<M: App> Turns<M> {
             let inside = &mut *self.inside.borrow_mut();
             let mut effects = step(&mut inside.app);
             let around = inside.ui.how_it_stands();
-            effects.extend(inside.app.stands_in(&around, now));
+            effects.extend(inside.app.stands_in(&around));
             inside.show(now);
             effects
         };
@@ -249,6 +274,7 @@ impl<M: App> Turns<M> {
             app,
             ui,
             stands_until,
+            ..
         } = &mut *self.inside.borrow_mut();
         let geometry = ui.level(now);
         let scale = ui.how_it_stands().scale;

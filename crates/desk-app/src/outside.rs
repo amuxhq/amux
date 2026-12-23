@@ -479,32 +479,6 @@ fn black_out(picture: &Pixels, scale: f64, hidden: &[Area]) -> Result<Vec<u8>, S
     write_png(&pixels, width, height)
 }
 
-/// Red, green, blue and alpha, with the picture's width and height.
-pub fn read_png(png: &[u8]) -> Result<(Vec<u8>, u32, u32), String> {
-    let mut decoder = png::Decoder::new(std::io::Cursor::new(png));
-    decoder.set_transformations(
-        png::Transformations::normalize_to_color8() | png::Transformations::ALPHA,
-    );
-    let mut reader = decoder.read_info().map_err(|error| error.to_string())?;
-    let room = reader
-        .output_buffer_size()
-        .ok_or("the picture is too large")?;
-    let mut read = vec![0; room];
-    let frame = reader
-        .next_frame(&mut read)
-        .map_err(|error| error.to_string())?;
-    read.truncate(frame.buffer_size());
-    let pixels = match frame.color_type {
-        png::ColorType::GrayscaleAlpha => {
-            let grey = read.as_chunks::<2>().0.iter();
-            grey.flat_map(|[grey, alpha]| [*grey, *grey, *grey, *alpha])
-                .collect()
-        }
-        _ => read,
-    };
-    Ok((pixels, frame.width, frame.height))
-}
-
 fn write_png(pixels: &[u8], width: u32, height: u32) -> Result<Vec<u8>, String> {
     let mut png = Vec::new();
     let mut encoder = png::Encoder::new(&mut png, width, height);
@@ -519,6 +493,32 @@ fn write_png(pixels: &[u8], width: u32, height: u32) -> Result<Vec<u8>, String> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Red, green, blue and alpha, with the picture's width and height.
+    fn read_png(png: &[u8]) -> Result<(Vec<u8>, u32, u32), String> {
+        let mut decoder = png::Decoder::new(std::io::Cursor::new(png));
+        decoder.set_transformations(
+            png::Transformations::normalize_to_color8() | png::Transformations::ALPHA,
+        );
+        let mut reader = decoder.read_info().map_err(|error| error.to_string())?;
+        let room = reader
+            .output_buffer_size()
+            .ok_or("the picture is too large")?;
+        let mut read = vec![0; room];
+        let frame = reader
+            .next_frame(&mut read)
+            .map_err(|error| error.to_string())?;
+        read.truncate(frame.buffer_size());
+        let pixels = match frame.color_type {
+            png::ColorType::GrayscaleAlpha => {
+                let grey = read.as_chunks::<2>().0.iter();
+                grey.flat_map(|[grey, alpha]| [*grey, *grey, *grey, *alpha])
+                    .collect()
+            }
+            _ => read,
+        };
+        Ok((pixels, frame.width, frame.height))
+    }
 
     #[test]
     fn a_file_another_device_named_stays_in_its_folder() {

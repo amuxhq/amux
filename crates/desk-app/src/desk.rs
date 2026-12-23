@@ -20,13 +20,12 @@ use client::{Installation, SystemClock};
 use desk_ui::{Do, Launch};
 use gui::el::{El, Offer};
 use gui::geom::size;
-use gui::paint::{Data, Pixels};
 use gui::turns::{App, Turns};
 use gui::window::{Around, Content, Time};
 
 use crate::NAME;
 use crate::attach::attach;
-use crate::outside::{Leaving, Outside, Unseen, read_png};
+use crate::outside::{Leaving, Outside, Unseen};
 use crate::pane::Pane;
 use crate::system::{self, Opening, Window};
 use crate::view::{Core, View};

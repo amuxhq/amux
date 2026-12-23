@@ -24,7 +24,7 @@ use wire::ByteKey;
 
 use crate::controls::{Tone, button, spinner, typed_in};
 use crate::does::{Do, Folders};
-use crate::drawing::{Scene, drawing};
+use crate::drawing::{dashes, Scene, drawing};
 use crate::fields::line_field;
 use crate::forms::{check_square, link, tick};
 use crate::marks::provider_mark;
@@ -257,7 +257,7 @@ fn welcome(desk: &DeskScreen, it: &SetupWelcome, profile: &ByteKey, mac: bool) -
     ])
     .gap(6.0)
     .cross(Align::Middle)
-    .pads([8.0, 2.0, 8.0, 2.0]);
+    .pads([7.0, 2.0, 7.0, 2.0]);
     let agents = it.agents.iter().map(|agent| column([readiness(agent), line_under()]));
     let reports = tick(
         "Send a report automatically when something goes wrong",
@@ -436,7 +436,7 @@ fn code_section(it: &SetupPairing, put_off: bool, mac: bool) -> El<Do> {
         SMALL,
         toggle,
     );
-    column([top, column([code]).pads([2.0, 0.0, 0.0, 0.0]), help]).gap(20.0)
+    column([top, column([code]).pads([2.0, 0.0, 0.0, 0.0]), help]).gap(18.0)
 }
 
 /// What usually keeps a phone from finding this computer.
@@ -759,8 +759,8 @@ fn repositories(it: &SetupRepositories, profile: &ByteKey) -> El<Do> {
     let target = layers([
         column([drop]).pad_xy(0.0, 11.0),
         column([]).fill(HOVER).round(CARD_CORNER).on_drag(),
+        dashes(QUATERNARY, CARD_CORNER),
     ])
-    .border(1.5, QUATERNARY)
     .round(CARD_CORNER)
     .most_width(440.0)
     .drops(move |paths| Do::DroppedFolders(dropped.clone(), paths));
@@ -814,9 +814,10 @@ fn repository(it: &SetupRepository, ruled: bool) -> El<Do> {
     .role(Role::CheckBox)
     .on(it.tick.on)
     .press(does);
+    // The line lies over the row's foot, adding nothing to its height.
     let under = match ruled {
-        true => line_under(),
+        true => column([line_under()]).level(Align::End),
         false => nothing(),
     };
-    column([shown, under]).id(&it.path)
+    layers([shown, under]).id(&it.path)
 }

@@ -59,6 +59,72 @@ pub fn drawing(scene: Scene) -> El<Do> {
     slot("setup drawing", scene).grow_down()
 }
 
+/// A border of dashes, around whatever it is laid over.
+pub fn dashes(shade: Shade, radius: f32) -> El<Do> {
+    slot("dashes", Dashes { shade, radius }).grow_down()
+}
+
+#[derive(Clone, Copy)]
+struct Dashes {
+    shade: Shade,
+    radius: f32,
+}
+
+pub struct Dashed {
+    of: Dashes,
+    drawn: Drawn,
+}
+
+impl Filling<Do> for Dashes {
+    type Kept = Dashed;
+
+    fn make(&self) -> Dashed {
+        Dashed {
+            of: *self,
+            drawn: Drawn::default(),
+        }
+    }
+
+    fn update(&self, kept: &mut Dashed) {
+        kept.of = *self;
+    }
+}
+
+impl Kept<Do> for Dashed {
+    fn widths(&mut self, _: &mut Shop) -> (f32, f32) {
+        (0.0, 0.0)
+    }
+
+    fn height(&mut self, _: &mut Shop, _: f32) -> f32 {
+        0.0
+    }
+
+    fn paint(&mut self, _: &mut Shop, at: Rect, brush: &mut Brush) {
+        const WIDE: f32 = 1.5;
+        let inside = rect(
+            WIDE / 2.0,
+            WIDE / 2.0,
+            at.width - WIDE,
+            at.height - WIDE,
+        );
+        let line = Line {
+            dash: Some([5.0, 4.0]),
+            ..Line::wide(WIDE)
+        };
+        let mut sketch = Sketch::default();
+        sketch.stroke(rounded(inside, self.of.radius), self.of.shade, line);
+        brush.sketch(at, sketch, &mut self.drawn);
+    }
+
+    fn input(&mut self, _: &Input, _: Rect, _: Time) -> Came<Do> {
+        Came::default()
+    }
+
+    fn said(&self) -> String {
+        String::new()
+    }
+}
+
 /// Where each part is and how much of it shows, 0 to 1.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 struct State {

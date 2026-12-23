@@ -49,7 +49,6 @@ pub fn screen(desk: &DeskScreen, app: &FromApp) -> El<Do> {
     if let Some(setting_up) = setup(desk, around.command) {
         return setting_up;
     }
-    let now_ms = now.ms();
     let columns = Columns::of(desk, around, widths);
     let window = around.width as f32 / around.scale;
     let tall = around.height as f32 / around.scale - TITLE_ROW - GAP;

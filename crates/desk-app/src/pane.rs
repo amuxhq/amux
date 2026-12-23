@@ -16,6 +16,9 @@ pub struct Pane {
     around: Cell<Option<Around>>,
     /// The person pressed, typed or scrolled here since this was taken.
     pub touched: Cell<bool>,
+    /// How many frames were drawn.
+    #[cfg(feature = "unseen")]
+    pub drawn: Cell<u64>,
 }
 
 impl Pane {
@@ -24,6 +27,8 @@ impl Pane {
             inside: RefCell::new(inside),
             around: Cell::default(),
             touched: Cell::default(),
+            #[cfg(feature = "unseen")]
+            drawn: Cell::default(),
         }
     }
 
@@ -69,6 +74,8 @@ impl Content for Pane {
     }
 
     fn frame(&self, now: Time) -> Rc<Frame> {
+        #[cfg(feature = "unseen")]
+        self.drawn.set(self.drawn.get() + 1);
         self.inside().frame(now)
     }
 

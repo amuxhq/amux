@@ -611,6 +611,21 @@ bench-mac *ARGS:
     {{bounded}} 3600 {{buck2}} build //apps/apple:AmuxMacBench --out target/mac/AmuxMacBench.xctest
     exec {{bounded}} 7200 "$testnet" journey bench-mac "$@"
 
+# What the desktop app costs (docs/PERFORMANCE.md, "The desktop app"), its
+# windows off every display; writes target/bench/desk.json. `--case NAME` for
+# one case, `--hold` to start the app by hand on the same host.
+# Measure the desktop app: starting, memory, idling, long chats, large files.
+bench-desk *ARGS:
+    #!/usr/bin/env sh
+    set -eu
+    if [ "${1-}" = -- ]; then shift; fi
+    release=--target-platforms=root//build/platforms:{{host_platform}}-testing-release
+    TESTNET_BINARIES=$({{bounded}} 1800 scripts/built //crates/provider-fakes:binaries "$release")
+    testnet=$({{bounded}} 1800 scripts/built //crates/testnet:testnet-bin "$release")
+    app=$({{bounded}} 1800 scripts/built //crates/desk-app:desk-unseen "$release")
+    export TESTNET_BINARIES
+    exec {{bounded}} 7200 "$testnet" journey bench-desk "$app" "$@"
+
 # The same benchmarks on the iPhone app, the optimised Measured build on the
 # leased golden simulator; writes target/bench/phone.json.
 # Measure how chats feel in the iPhone app.

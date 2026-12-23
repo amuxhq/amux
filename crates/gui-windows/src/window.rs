@@ -250,6 +250,15 @@ impl gui::window::Window for Window {
     }
 }
 
+/// Where a window of this size goes that is wanted at this place, so none of
+/// it is past the edge of what its screen has for it.
+fn within(room: RECT, [x, y]: [i32; 2], [wide, tall]: [i32; 2]) -> [i32; 2] {
+    [
+        x.min(room.right - wide).max(room.left),
+        y.min(room.bottom - tall).max(room.top),
+    ]
+}
+
 impl Inner {
     fn dpi(&self) -> u32 {
         // SAFETY: our own window.
@@ -386,8 +395,7 @@ impl Inner {
         let grown = |now: RECT, room: RECT| {
             let (has_wide, has_tall) = (now.right - now.left, now.bottom - now.top);
             let (wide, tall) = (has_wide.max(wide), has_tall.max(tall));
-            let x = now.left.min(room.right - wide).max(room.left);
-            let y = now.top.min(room.bottom - tall).max(room.top);
+            let [x, y] = within(room, [now.left, now.top], [wide, tall]);
             let small = has_wide < wide || has_tall < tall;
             small.then_some(RECT {
                 left: x,
@@ -476,8 +484,8 @@ impl Inner {
                     let mut now = RECT::default();
                     let _ = GetWindowRect(self.hwnd, &mut now);
                     let [wide, tall] = self.around_inside(size);
-                    let x = (now.left + now.right - wide) / 2;
-                    let y = (now.top + now.bottom - tall) / 2;
+                    let middle = [now.left + now.right - wide, now.top + now.bottom - tall];
+                    let [x, y] = within(self.room(), middle.map(|it| it / 2), [wide, tall]);
                     let how = SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED;
                     let _ = SetWindowPos(self.hwnd, None, x, y, wide, tall, how);
                 }

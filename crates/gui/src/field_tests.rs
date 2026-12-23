@@ -972,3 +972,64 @@ fn right_to_left_the_arrows_go_the_way_they_point() {
     let second = hands.painted(LOOK.caret)[0];
     assert!(second.x < field.x + 40.0 && second.y > field.y);
 }
+
+#[test]
+fn a_screen_reader_hears_each_line_and_letter_and_moves_the_caret() {
+    use crate::window::accesskit::*;
+    let hands = writing("", many());
+    hands.news(|made| {
+        made.give(
+            "Look at \u{fffc} e\u{301}\n\nthen go on and on until it wraps",
+            &[4],
+        )
+    });
+    hands.key(Key::Down, COMMAND);
+    let told = |hands: &Hands| {
+        let nodes = hands.turns.access().nodes;
+        let field = nodes
+            .iter()
+            .find(|it| it.1.role() == Role::MultilineTextInput);
+        let (id, field) = field.expect("a field").clone();
+        let lines = nodes.into_iter().filter(|it| it.1.role() == Role::TextRun);
+        (id, field, lines.collect::<Vec<_>>())
+    };
+    let (id, field, lines) = told(&hands);
+    let said: Vec<_> = lines.iter().filter_map(|it| it.1.value()).collect();
+    assert_eq!(said[..2], ["Look at file 4 e\u{301}\n", "\n"]);
+    assert_eq!(said[2..].concat(), "then go on and on until it wraps");
+    assert!(said.len() > 3, "{said:?}");
+    let first = &lines[0].1;
+    assert_eq!(
+        first.character_lengths(),
+        [1, 1, 1, 1, 1, 1, 1, 1, 6, 1, 3, 1]
+    );
+    assert_eq!(first.word_starts(), [0, 5, 8, 10]);
+    assert_eq!(first.character_positions().map(<[f32]>::len), Some(12));
+    let caret = field.text_selection().expect("a caret").focus;
+    let last = lines.last().expect("a line");
+    assert_eq!(caret.node, last.0);
+    assert_eq!(caret.character_index, last.1.character_lengths().len());
+
+    let ask = |action, data| {
+        let (target_tree, target_node) = (TreeId::ROOT, id);
+        let request = ActionRequest {
+            action,
+            target_tree,
+            target_node,
+            data: Some(data),
+        };
+        hands.turns.input(Input::Access(request), Time::ZERO);
+    };
+    let at = |character_index| TextPosition {
+        node: lines[0].0,
+        character_index,
+    };
+    let to = TextSelection {
+        anchor: at(8),
+        focus: at(9),
+    };
+    ask(Action::SetTextSelection, ActionData::SetTextSelection(to));
+    assert_eq!(hands.selected(), (8, 9), "the chip");
+    ask(Action::ReplaceSelectedText, ActionData::Value("it".into()));
+    assert!(hands.has().starts_with("Look at it e"));
+}

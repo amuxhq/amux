@@ -788,6 +788,9 @@ pub struct Stands {
     pub command: bool,
 }
 
+/// Something a screen reader is told of, under its number.
+pub type Told = (accesskit::NodeId, accesskit::Node);
+
 /// What a [`slot`] keeps. It is asked in points.
 pub trait Kept<A> {
     /// The least width it works in, and the width it would like.
@@ -850,6 +853,15 @@ pub trait Kept<A> {
     /// When it next wants to be looked at though nothing happened.
     fn wakes(&self, _now: Time) -> Option<Time> {
         None
+    }
+    /// What it is to a screen reader.
+    fn role(&self) -> Role {
+        Role::Group
+    }
+    /// For a text field: puts its caret in what is told of it to a screen
+    /// reader, and gives its lines.
+    fn lines_told(&self, _id: Id, _field: &mut accesskit::Node) -> Vec<Told> {
+        Vec::new()
     }
     /// What it holds, in words.
     fn said(&self) -> String;

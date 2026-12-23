@@ -665,6 +665,10 @@ impl<A> Kept<A> for CodeKept {
         Some(self)
     }
 
+    fn role(&self) -> accesskit::Role {
+        accesskit::Role::Label
+    }
+
     fn said(&self) -> String {
         self.said.text.to_string()
     }

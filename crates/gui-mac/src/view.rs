@@ -295,17 +295,16 @@ define_class!(
             }
         }
 
-        // Command with a full stop is Stop's, or a Mac's other Escape: the
-        // content knows which. The system takes it for a shortcut only and
-        // never tells it as a key pressed.
+        // Command with a full stop, a Mac's other Escape, is offered round
+        // as a shortcut and never arrives as a key pressed.
         #[unsafe(method(performKeyEquivalent:))]
         fn perform_key_equivalent(&self, event: &NSEvent) -> bool {
-            let held = Modifiers {
+            let command = Modifiers {
                 command: true,
                 ..Modifiers::default()
             };
             match keys::press(event) {
-                Some(press) if (press.key, press.modifiers) == (Key::Char('.'), held) => {
+                Some(press) if (press.key, press.modifiers) == (Key::Char('.'), command) => {
                     self.tell(Input::Key(press));
                     true
                 }

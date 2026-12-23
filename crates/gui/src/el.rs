@@ -308,6 +308,7 @@ pub(crate) struct Says<A> {
     pub drops: Option<Drops<A>>,
     pub drags: Option<Rc<dyn Fn(Point) -> A>>,
     pub keys: Option<Keys<A>>,
+    pub every_key: Option<A>,
     /// What is in it is selected as one text, with what a menu over the
     /// selection offers.
     pub selects: Option<Option<Picks<A>>>,
@@ -337,6 +338,7 @@ impl<A> Says<A> {
             drops: None,
             drags: None,
             keys: None,
+            every_key: None,
             takes_keys: None,
             keys_are: None,
             appears: None,
@@ -790,9 +792,18 @@ impl<A> El<A> {
 
     /// It takes the keyboard, by Tab or by a press where nothing in it takes
     /// that, and says what a key does while this or something in it has it.
-    /// What a field in it makes of a key comes first.
+    /// What a field in it makes of a key comes first, and Return or Space on
+    /// a button in it presses that.
     pub fn keys(mut self, keys: impl Fn(&KeyPress) -> Option<A> + 'static) -> Self {
         self.says.keys = Some(Rc::new(keys));
+        self
+    }
+
+    /// What is done at every key pressed, wherever the keyboard is and before
+    /// the key does what it is for: something that waits until the person has
+    /// stopped typing.
+    pub fn every_key(mut self, action: A) -> Self {
+        self.says.every_key = Some(action);
         self
     }
 

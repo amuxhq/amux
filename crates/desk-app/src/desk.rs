@@ -503,8 +503,9 @@ impl Running {
 
     /// Where the keyboard is in the window in front.
     fn tell_keys(&self, desk: &Desk) {
+        let open = self.core.borrow().screen.frame.windows.settings;
         let shown = match desk.front() {
-            Some(Which::Settings) => &self.settings,
+            Some(Which::Settings) if open => &self.settings,
             _ => &self.main,
         };
         let (at, asked) = match shown.0.look(|_, ui| ui.keyboard_at()) {

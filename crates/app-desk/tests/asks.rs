@@ -2,7 +2,7 @@
 
 use app_core::asks::{AnswerKey, AskField, AsksAct, AsksView, FormEntry};
 use app_core::composer::Notice;
-use app_core::kit::{Effect, HostNews, Kind, Offer};
+use app_core::kit::{Effect, HostNews, KeysTarget, Kind, Offer};
 use app_core::{
     Act, AskMode, CardState, ChoiceOutcome, FieldId, FieldProblem, QuestionAnswerSummary, Why,
 };
@@ -1034,4 +1034,17 @@ fn an_answer_of_ones_own_is_asked_for_first() {
     assert!(each(phone.ask()).other.is_some());
     phone.answer(|ask| each(ask).something_else);
     assert_eq!(each(phone.ask()).other, None);
+}
+
+#[test]
+fn a_note_that_is_opened_takes_the_keys_and_gives_them_back_to_the_ask() {
+    let mut desk = while_it_works();
+    desk.asked("one", to_run("ls"));
+    let ask = KeysTarget::Ask(desk.chat.clone());
+    assert_eq!(desk.app.keys(), Some(ask.clone()));
+    desk.answer(|ask| ask.refusals[1].press.clone());
+    let note = KeysTarget::Field(desk.ask_field(AskField::Note));
+    assert_eq!(desk.app.keys(), Some(note));
+    desk.answer(|ask| ask.back.clone());
+    assert_eq!(desk.app.keys(), Some(ask));
 }

@@ -60,6 +60,11 @@ pub fn run(app: Rc<dyn App>) -> ! {
     gui_mac::run(app)
 }
 
+/// The system asks about the network itself, and amux asks it nothing.
+pub fn keeps_nearby_out(_: bool) -> bool {
+    false
+}
+
 /// Whether the person has the time written as "3:04 PM" rather than "15:04".
 pub fn halves() -> bool {
     static HALVES: OnceLock<AtomicBool> = OnceLock::new();

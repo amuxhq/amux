@@ -56,6 +56,7 @@ use app_core::ChatPane;
 use app_core::kit::ChatId;
 use app_desk::DeskScreen;
 pub use columns::{Columns, Widths};
+pub use devices::Nearby;
 pub use does::{Do, Folders, Message};
 use gui::el::{Align, El, layers};
 pub use launch::{ICON_FILE, Launch, launch};

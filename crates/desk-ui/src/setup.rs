@@ -23,6 +23,7 @@ use gui::window::accesskit::Role;
 use wire::ByteKey;
 
 use crate::controls::{Tone, button, dismiss, spinner, typed_in};
+use crate::devices::{Nearby, let_nearby_in};
 use crate::does::{Do, Folders};
 use crate::drawing::{Scene, dashes, drawing};
 use crate::fields::line_field;
@@ -48,13 +49,19 @@ const WHAT_AMUX_SENDS: &str = "https://amux.sh/docs/understand/what-amux-sends";
 
 /// The step on show, which takes the window; nothing while setting up is
 /// not.
-pub fn setup(desk: &DeskScreen, mac: bool) -> Option<El<Do>> {
+pub fn setup(desk: &DeskScreen, mac: bool, nearby: Nearby) -> Option<El<Do>> {
     let setup = desk.pages.setup.as_ref()?;
     let step = setup.step.as_ref()?;
-    Some(whole(desk, setup, step, mac))
+    Some(whole(desk, setup, step, mac, nearby))
 }
 
-fn whole(desk: &DeskScreen, setup: &SetupView, step: &SetupStepView, mac: bool) -> El<Do> {
+fn whole(
+    desk: &DeskScreen,
+    setup: &SetupView,
+    step: &SetupStepView,
+    mac: bool,
+    nearby: Nearby,
+) -> El<Do> {
     let account = desk.pages.account.as_ref();
     let profile = &setup.profile;
     let shown = match &step.screen {
@@ -74,7 +81,11 @@ fn whole(desk: &DeskScreen, setup: &SetupView, step: &SetupStepView, mac: bool) 
         .gap(8.0)
         .cross(Align::Start)
     });
-    let words = column([shown, problem])
+    let nearby = match &step.screen {
+        SetupScreen::PairPhone(_) => let_nearby_in(nearby),
+        _ => nothing(),
+    };
+    let words = column([shown, nearby, problem])
         .gap(14.0)
         .pads([64.0, 44.0, 24.0, 44.0])
         .grow()

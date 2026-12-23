@@ -21,7 +21,7 @@ use crate::words::{Now, device, devices as said, notices, offer};
 use crate::{Do, icons, middle};
 
 /// Where shortcuts are made with Command the device is a Mac.
-pub fn devices(desk: &DeskScreen, mac: bool, now: &Now) -> El<Do> {
+pub fn devices(desk: &DeskScreen, mac: bool, nearby: Nearby, now: &Now) -> El<Do> {
     let Some(list) = &desk.pages.devices else {
         return waiting("Loading devices");
     };
@@ -49,6 +49,10 @@ pub fn devices(desk: &DeskScreen, mac: bool, now: &Now) -> El<Do> {
         .chain(failed)
         .chain([
             below(column(rows(DevicePlace::ThisDevice))),
+            match let_nearby_in(nearby) {
+                offer if offer.is_nothing() => offer,
+                offer => offer.pads([2.0, 10.0, 6.0, 10.0]),
+            },
             maybe(list.loading.then_some("Loading devices"), |name| {
                 waiting(name).height(80.0)
             }),
@@ -72,6 +76,34 @@ pub fn devices(desk: &DeskScreen, mac: bool, now: &Now) -> El<Do> {
     ])
     .grow_down()
     .name("Devices")
+}
+
+/// What this device's firewall does with nearby ones.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Nearby {
+    #[default]
+    LetIn,
+    KeptOut,
+    /// The person was asked to let them in, and they are kept out still.
+    Refused,
+}
+
+/// Offers to let nearby devices in where they are kept out.
+pub fn let_nearby_in(nearby: Nearby) -> El<Do> {
+    if nearby == Nearby::LetIn {
+        return nothing();
+    }
+    let line = |said| words(span(said, SMALL, SECONDARY)).lines(2);
+    let refused = (nearby == Nearby::Refused).then_some("Nothing changed, so they still can’t.");
+    column([
+        row([
+            line("Let nearby devices reach this PC").grow(),
+            small_button("Allow…", Tone::Quiet, Offer::Ready(Do::LetNearbyIn)),
+        ])
+        .gap(10.0),
+        maybe(refused, line),
+    ])
+    .gap(4.0)
 }
 
 /// A little apart from what is above it.

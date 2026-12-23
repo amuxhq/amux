@@ -996,11 +996,20 @@ fn plain_path(path: Path) -> Path {
 fn bind_udp(bind: SocketAddr, remembered_port: Option<u16>) -> io::Result<std::net::UdpSocket> {
     if bind.port() == 0
         && let Some(port) = remembered_port.filter(|port| *port != 0)
-        && let Ok(socket) = bind_one(bind.ip(), port)
+        && let Ok(socket) = bind_again(bind.ip(), port)
     {
         return Ok(socket);
     }
     bind_one(bind.ip(), bind.port())
+}
+
+/// Binds a port the profile had before, which peers may know, where that
+/// brings them here ([`crate::platform::firewall::may_listen`]).
+fn bind_again(ip: IpAddr, port: u16) -> io::Result<std::net::UdpSocket> {
+    if ip.is_unspecified() && !crate::platform::firewall::may_listen() {
+        return Err(io::ErrorKind::PermissionDenied.into());
+    }
+    bind_one(ip, port)
 }
 
 /// Binds the profile's socket at `ip` and `port`, the port its own alone
@@ -1165,7 +1174,7 @@ impl Datagrams for Udp {
             }
         };
         drop(old);
-        let fresh = bind_one(at.ip(), at.port()).or_else(|_| bind_one(at.ip(), 0))?;
+        let fresh = bind_again(at.ip(), at.port()).or_else(|_| bind_one(at.ip(), 0))?;
         *held = Some(Self::receiving(fresh)?);
         Ok(true)
     }

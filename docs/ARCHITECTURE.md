@@ -663,7 +663,13 @@ of what differs.
 - **The firewall.** Devices nearby reach amux only through an inbound rule,
   which needs an administrator's approval once (`amux setup firewall`,
   `node::firewall`). Without it amux reaches them by dialling out and
-  through the relay, and `amux status` says so.
+  through the relay, and `amux status` says so. Windows asks the person
+  about a program that binds a port by number and that no rule is for, as
+  amux first starts and nobody knows why. So until one lets amux in, a
+  profile's socket is on a port the system picks, which Windows doesn't ask
+  about, and mDNS, whose port is 5353, waits (`firewall::may_listen`). The
+  daemon looks again every five seconds. The app offers the rule where a
+  nearby device matters.
 - **The root** belongs on a local NTFS or ReFS volume; the daemon warns at
   start on any other.
 - **One hidden console per agent:** one `conhost.exe` each.

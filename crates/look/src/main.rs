@@ -20,7 +20,7 @@ use app_world::World;
 use clap::Parser;
 use desk_ui::drawn::Drawn;
 use desk_ui::words::Now;
-use desk_ui::{Do, FromApp, Launch, OpensIn, Pages, Widths};
+use desk_ui::{Do, FromApp, Launch, Nearby, OpensIn, Pages, Widths};
 use gui::cpu::Cpu;
 use gui::el::{El, Offer};
 use gui::geom::{Point, Size, point};
@@ -169,6 +169,7 @@ impl App for Desk<'_> {
                 mac: around.command,
             },
             frozen: screen.pages.report.as_ref().map(|_| &self.frozen),
+            nearby: Nearby::LetIn,
         };
         desk_ui::screen(screen, &app)
     }

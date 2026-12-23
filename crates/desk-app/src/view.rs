@@ -205,6 +205,7 @@ impl App for View {
                     pages: &pages,
                     opens: &self.opens,
                     frozen: frozen.as_ref(),
+                    nearby: self.outside.nearby(),
                 };
                 desk_ui::screen(&core.screen, &app)
             }

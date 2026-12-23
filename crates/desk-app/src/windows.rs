@@ -191,6 +191,27 @@ fn start(command: &mut Command) {
     }
 }
 
+/// Whether the firewall keeps nearby devices from the usual amux, which
+/// knows, and where it is to `ask` first has the person asked to let them in.
+pub fn keeps_nearby_out(ask: bool) -> bool {
+    let Ok(amux) = installer::installed_binary() else {
+        return false;
+    };
+    let run = |more: &[&str]| {
+        let mut amux = Command::new(&amux);
+        let amux = amux.args(["setup", "firewall"]).args(more);
+        let mut runs = amux.creation_flags(CREATE_NO_WINDOW.0).spawn().ok()?;
+        // Windows asks in front only for whoever may come there.
+        // SAFETY: gives on what may be this process's to give.
+        let _ = unsafe { AllowSetForegroundWindow(runs.id()) };
+        runs.wait().ok()?.code()
+    };
+    if ask {
+        run(&[]);
+    }
+    run(&["--check"]) == Some(3)
+}
+
 /// The editors people use that can be started by name, the likeliest first,
 /// and what each is called.
 const EDITORS: [(&str, &str); 7] = [

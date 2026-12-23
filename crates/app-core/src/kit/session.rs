@@ -164,9 +164,9 @@ pub struct SessionFollow {
     /// model they had picked by then, and an effort after the model that has
     /// it.
     behind: VecDeque<Input>,
-    /// The messages that waited behind a setting that did not take. They were
-    /// written for what was picked, so none of them goes, and their words are
-    /// for the composer to have back.
+    /// The messages that were behind and will not go, whose words are for the
+    /// composer to have back. A setting before them did not take, and they
+    /// were written for what was picked; or the app is ending.
     unsent: Vec<PromptInput>,
     reported: bool,
 }
@@ -531,7 +531,7 @@ impl SessionFollow {
     }
 
     /// Lets nothing more go of what waits its turn.
-    fn recall(&mut self, now: Ms, flight: &mut Flight) {
+    pub(super) fn recall(&mut self, now: Ms, flight: &mut Flight) {
         for input in std::mem::take(&mut self.behind) {
             self.apply(now, flight, Msg::Discard(input.input_id.clone()));
             if let InputWhat::Prompt { text, attachments } = InputWhat::of(&input) {

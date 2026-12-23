@@ -108,6 +108,35 @@ fn what_was_written_is_there_after_quitting() {
 }
 
 #[test]
+fn quitting_keeps_the_last_words_first() {
+    let mut desk = at_the_desk();
+    desk.type_words("check the timeout");
+    let save = desk.hold_request(Kind::UpdateDraft);
+    desk.app.host(HostNews::Quitting);
+    assert!(!desk.app.saved(), "it waits for them");
+    desk.w.until_held(&save);
+    desk.w.release(save);
+    desk.w.settle();
+    assert!(desk.app.saved());
+    let desk = desk.quit_and_open();
+    assert_eq!(desk.written(), "check the timeout");
+}
+
+#[test]
+fn an_app_with_nothing_unsaved_quits_at_once() {
+    let mut desk = at_the_desk();
+    desk.app.host(HostNews::Quitting);
+    assert!(desk.app.saved());
+    // Words for an agent that is gone have nowhere to go, and hold nothing up.
+    let mut desk = at_the_desk();
+    desk.type_words("hello");
+    desk.studio.delete(&desk.agent);
+    desk.w.settle();
+    desk.app.host(HostNews::Quitting);
+    assert!(desk.app.saved());
+}
+
+#[test]
 fn leaving_the_chat_keeps_what_was_written_at_once() {
     let mut desk = at_the_desk();
     desk.type_words("check the timeout");

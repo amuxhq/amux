@@ -22,7 +22,7 @@ pub mod proxies;
 mod runner;
 mod wake;
 
-pub use driver::{Driver, Poster};
+pub use driver::{Driver, Poster, SAVES_WITHIN};
 pub use failure::of_call as failure_of;
 pub use hosted::{AccountCall, Hosted, Session};
 pub use owned::Owned;

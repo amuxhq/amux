@@ -223,6 +223,11 @@ where
         self.step(Input::Host(news))
     }
 
+    /// Whether an app that is ending may end now.
+    pub fn saved(&self) -> bool {
+        self.inside.borrow().core.saved()
+    }
+
     /// When the app next wants to run by the clock.
     pub fn wakes_at(&self) -> Option<Ms> {
         self.inside.borrow().wake

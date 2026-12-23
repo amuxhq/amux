@@ -14,7 +14,7 @@ use anyhow::Result;
 use app_core::Act;
 use app_core::feed::FeedAct;
 use app_core::kit::{Effect, HostNews, Input, Seed};
-use app_driver::{Driver, Owned, Wake};
+use app_driver::{Driver, Owned, SAVES_WITHIN, Wake};
 use app_term::{TermConfig, TermCore, TermIntent};
 use client::{Installation, SystemClock};
 use crossterm::event::EventStream;
@@ -71,6 +71,7 @@ pub async fn run(installation: Installation, config: TuiConfig) -> Result<Ended>
         Host::new(config.kept.clone(), config.system_clipboard),
     )?;
     let ended = session(&mut client, &config).await;
+    client.quit().await;
     let chat = app_term::open_chat(&client.face.screen).map(|chat| chat.agent.agent.clone());
     Ok(if ended? {
         Ended::Restart { chat }
@@ -168,6 +169,19 @@ impl Client {
         self.more = self.core.work(WORK);
         self.level();
         std::mem::take(&mut self.stale)
+    }
+
+    /// The client is ending: waits for what the person wrote to be kept, and
+    /// for no longer than the person would.
+    async fn quit(&mut self) {
+        self.host_news(HostNews::Quitting);
+        let saved = async {
+            while !self.core.saved() {
+                self.changed().await;
+                self.take();
+            }
+        };
+        let _ = tokio::time::timeout(SAVES_WITHIN, saved).await;
     }
 
     /// Something the person did at the terminal.

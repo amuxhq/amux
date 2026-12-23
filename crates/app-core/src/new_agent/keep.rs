@@ -247,7 +247,7 @@ impl NewAgent {
             return;
         }
         let only_words = self.shown
-            && cx.facts().foreground
+            && !cx.facts().leaving()
             && record.page.is_some()
             && record.returned == kept.returned
             && record.starts == kept.starts;

@@ -2,7 +2,7 @@
 
 use app_core::card::{AgentSetting, AskedOfAgent, CardAct, CardView, LiveWork, Section, Urgent};
 use app_core::feed::FeedAct;
-use app_core::kit::{Kind, Offer};
+use app_core::kit::{HostNews, Kind, Offer};
 use app_core::{Act, SettingChange, Why};
 use app_world::{Held, Machine, Step};
 use ui_state::{AgentKey, RefusalReason};
@@ -238,6 +238,21 @@ fn a_setting_refused_because_its_device_is_away_stays_and_is_not_set_later() {
     let put_away = desk.card().not_done.clone().unwrap().put_away;
     desk.press(&put_away);
     assert_eq!(desk.card().not_done, None);
+}
+
+#[test]
+fn a_message_that_waits_behind_a_setting_is_a_draft_again_after_quitting() {
+    let (mut desk, held) = a_message_behind_a_model(at_the_desk());
+    desk.app.host(HostNews::Quitting);
+    desk.w.release(held);
+    desk.w.settle();
+    assert!(desk.app.saved());
+    let desk = desk.quit_and_open();
+    assert_eq!(desk.heard(), Vec::<String>::new());
+    let written = desk.written();
+    assert!(written.contains(" for haiku\n"), "{written:?}");
+    assert!(written.ends_with("and then"), "{written:?}");
+    assert_eq!(desk.files(), ["notes.md"]);
 }
 
 /// Asks for another model and one of its efforts, sends a message with a file

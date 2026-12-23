@@ -583,6 +583,13 @@ impl Body {
             })
     }
 
+    /// Whether every chat's words are with the daemon. An agent that is gone
+    /// has no place for them.
+    fn saved(&self, told: &Told) -> bool {
+        let mut chats = self.chats.iter();
+        chats.all(|(id, chat)| chat.around.gone.is_some() || !chat.composer.unsaved(id, told))
+    }
+
     fn settle_profiles(&mut self, pages: &BTreeSet<Page>, cx: &mut Cx<'_>) {
         let current = self.accounts.current().cloned();
         if let Some(current) = &current {
@@ -1114,6 +1121,10 @@ impl<S: Shape> App for Core<S> {
             chats: panes.collect(),
             files: body.files_on_screen(&wanted, told),
         }
+    }
+
+    fn saved(&self) -> bool {
+        !self.kit.changing() && self.body.saved(self.kit.told())
     }
 
     fn check(&self) -> Result<(), Broken> {

@@ -167,8 +167,6 @@ pub enum WindowAct {
     CloseSettings,
     /// The platform says which window the person put in front.
     Front(Window),
-    /// The app is about to quit.
-    Quitting,
 }
 
 impl From<Act> for DeskIntent {
@@ -295,7 +293,6 @@ impl Shape for Desk {
                 (place.main, place.window) = (true, Window::Main);
                 place.for_ask = false;
             }
-            DeskIntent::Window(WindowAct::Quitting) => place.quitting(),
             DeskIntent::OpenAsk { profile, host } => place.open_ask(body, profile, host, cx),
             DeskIntent::Window(WindowAct::Close) => place.main = false,
             DeskIntent::Window(WindowAct::CloseSettings) => {

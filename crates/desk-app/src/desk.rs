@@ -342,7 +342,7 @@ impl system::App for Desk {
 
     fn quitting(&self) {
         if let Some(running) = self.running.get() {
-            running.tell(|core| core.send(DeskIntent::Window(WindowAct::Quitting)));
+            running.tell(Owned::quit);
             running.follow_notices(self);
             running.outside.files.finish();
         }

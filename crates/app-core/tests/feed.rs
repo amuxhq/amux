@@ -1528,6 +1528,7 @@ fn the_fleet_row_holds_the_newest_step_until_the_agent_speaks() {
 #[test]
 fn a_feed_reusing_folded_turns_reads_as_one_built_afresh() {
     let mut chat = Chat::new();
+    chat.add(It::Started);
     for turn in 1..=3u64 {
         chat.open();
         let prompt = chat.add(It::Prompt("go"));
@@ -1554,7 +1555,7 @@ fn a_feed_reusing_folded_turns_reads_as_one_built_afresh() {
     });
     chat.folded();
     // An item a folded turn draws, revised.
-    let mut answer = chat.state.transcript().get("k4").unwrap().item.clone();
+    let mut answer = chat.state.transcript().get("k5").unwrap().item.clone();
     answer.revision = chat.rev();
     answer.text = "done, again".into();
     chat.state.update(event(session_event::Of::Item(answer)));

@@ -24,6 +24,10 @@ pub struct Pane {
     /// How the window is to be told it stands, whatever the system says.
     #[cfg(feature = "unseen")]
     pub pretend: Cell<Pretend>,
+    /// Its window is closed. It is off every display either way, so the
+    /// system does not know to stop asking it for frames.
+    #[cfg(feature = "unseen")]
+    pub closed: Cell<bool>,
 }
 
 #[cfg(feature = "unseen")]
@@ -52,6 +56,8 @@ impl Pane {
             film: RefCell::default(),
             #[cfg(feature = "unseen")]
             pretend: Cell::default(),
+            #[cfg(feature = "unseen")]
+            closed: Cell::default(),
         }
     }
 
@@ -119,7 +125,15 @@ impl Content for Pane {
     }
 
     fn wants(&self) -> Wants {
-        self.inside().wants()
+        let wants = self.inside().wants();
+        #[cfg(feature = "unseen")]
+        if self.closed.get() {
+            return Wants {
+                frame: None,
+                ..wants
+            };
+        }
+        wants
     }
 
     fn under(&self, at: Point) -> Under {

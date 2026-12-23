@@ -1,171 +1,219 @@
-//! A script played frame by frame.
+//! A story's screen with somebody at it, and what is filmed of it.
 
 use std::collections::HashMap;
 use std::path::Path;
 
+use app_core::kit::{HostNews, KeysTarget};
+use desk_ui::Do;
+use gui::cpu::{Canvas, Cpu};
 use gui::el::Id;
-use gui::geom::{Rect, point};
-use gui::window::{Content, Input, Key, KeyPress, Modifiers, Scroll, Scrolling, Time};
+use gui::film::Film;
+use gui::geom::{Rect, Size};
+use gui::steps::{self, Player, Step};
+use gui::turns::Turns;
+use gui::ui::Ui;
+use gui::window::{Around, Content, Input, Time};
 
-use crate::{Shown, place, size};
+use crate::{Desk, signs, write_png};
 
 const FRAME: Time = Time::from_micros(16_667);
-const DRAG_FRAMES: usize = 8;
 
-pub fn play(shown: &mut Shown<'_>, script: &str, to: &Path) -> Result<(), String> {
-    // An earlier play may have had more frames.
-    if to.exists() {
-        std::fs::remove_dir_all(to).map_err(|error| error.to_string())?;
-    }
-    std::fs::create_dir_all(to).map_err(|error| error.to_string())?;
-    let mut playing = Playing {
-        shown,
-        to,
-        frames: 0,
-        places: HashMap::new(),
-        moved_by_itself: None,
-    };
-    // What is there before anybody does anything.
-    playing.frame(true)?;
-    for step in script.split(';').map(str::trim).filter(|it| !it.is_empty()) {
-        playing.step(step)?;
-    }
-    println!("{} frames in {}", playing.frames, to.display());
-    match playing.moved_by_itself {
-        Some(said) => println!("moved by itself: {said}"),
-        None => println!("nothing moved by itself"),
-    }
-    Ok(())
+pub struct Shown<'a> {
+    turns: Turns<Desk<'a>>,
+    around: Around,
+    now: Time,
+    /// What had the keyboard when the core was last told, and the asking
+    /// that gave it.
+    keys: Option<(Option<KeysTarget>, Option<u64>)>,
+    filming: Option<Filming>,
 }
 
-struct Playing<'a, 'b> {
-    shown: &'a mut Shown<'b>,
-    to: &'a Path,
-    frames: usize,
+struct Filming {
+    film: Film,
+    /// Somebody did something since the last frame, or what they did is
+    /// still under way.
+    by_person: bool,
     places: HashMap<Id, Rect>,
-    /// The first time something moved with no input since the frame before
-    /// and nothing on its way.
     moved_by_itself: Option<String>,
 }
 
-impl Playing<'_, '_> {
-    fn step(&mut self, step: &str) -> Result<(), String> {
-        let (does, rest) = step.split_once(' ').unwrap_or((step, ""));
-        let first = self.frames + 1;
-        let mut wait = Time::ZERO;
-        match does {
-            "move" => self.shown.move_to(place(rest)?),
-            "press" => self.shown.press(rest)?,
-            "size" => self.shown.resize(size(rest)?),
-            "scroll" => {
-                let (at, by) = rest.rsplit_once(' ').ok_or("scroll X,Y BY")?;
-                let by: f32 = by.parse().map_err(|_| "how far to scroll is a number")?;
-                let scale = self.shown.around.scale;
-                self.shown.input(Input::Scroll(Scroll {
-                    at: place(at)? * scale,
-                    by: point(0.0, by * scale),
-                    how: Scrolling::Wheel,
-                }));
-            }
-            "key" => self.shown.input(Input::Key(key(rest)?)),
-            "drag" => {
-                let (from, to) = rest.split_once(' ').ok_or("drag X,Y X,Y")?;
-                let (from, to) = (place(from)?, place(to)?);
-                self.shown.move_to(from);
-                self.shown.button(from, Input::Down);
-                for step in 1..=DRAG_FRAMES {
-                    let along = step as f32 / DRAG_FRAMES as f32;
-                    self.shown.move_to(from + (to - from) * along);
-                    self.frame(true)?;
-                }
-                self.shown.button(to, Input::Up);
-            }
-            "type" => {
-                let field = self.shown.turns.typing();
-                let field = field.ok_or("no field has the keyboard")?;
-                field.replace(None, rest);
-                // The field is heard as soon as the window looks.
-                self.shown.turns.wants();
-            }
-            "wait" => {
-                let ms = rest.parse().map_err(|_| "wait takes milliseconds")?;
-                wait = Time::from_millis(ms);
-            }
-            _ => return Err(format!("nothing to play is called {does:?}")),
+impl<'a> Shown<'a> {
+    pub fn new(turns: Turns<Desk<'a>>, around: Around) -> Self {
+        turns.look(|_, ui| signs::from_system(ui));
+        Self {
+            turns,
+            around,
+            now: Time::ZERO,
+            keys: None,
+            filming: None,
         }
-        // A wait starts from where the last step came to rest.
-        let mut by_person = does != "wait";
-        let until = self.shown.now + wait;
-        loop {
-            self.frame(by_person)?;
-            by_person = self.shown.turns.look(|_, ui| ui.moving());
-            if !by_person && self.shown.now >= until {
-                break;
-            }
+    }
+
+    pub fn picture(&self) -> Canvas {
+        Cpu::default().draw(&self.turns.frame(self.now))
+    }
+
+    /// Lets time pass, on screen and in the world behind it. That one counts
+    /// whole milliseconds, so what a frame's comes to is told from the time
+    /// so far, or each would lose its part of one.
+    fn pass(&mut self, time: Time) {
+        let ms = |time: Time| (time.as_secs_f64() * 1000.0).round() as i64;
+        let was = ms(self.now);
+        self.now += time;
+        let by = ms(self.now) - was;
+        let advance = move |desk: &mut Desk<'_>| {
+            desk.w.advance(by);
+            Vec::new()
+        };
+        self.turns.raise(advance, self.now);
+    }
+
+    /// Tells the core where the keyboard went, as the app does.
+    fn tell_keys(&mut self) {
+        let keys = match self.turns.look(|_, ui| ui.keyboard_at()) {
+            Some(Some(Do::KeysAt(at, asked))) => (Some(at), asked),
+            Some(_) => (Some(KeysTarget::Other), None),
+            None => (None, None),
+        };
+        if self.keys.replace(keys.clone()) != Some(keys.clone()) {
+            let (at, asked) = keys;
+            let tell = move |desk: &mut Desk<'_>| {
+                desk.app.host(HostNews::Keys { at, asked });
+                desk.w.settle();
+                Vec::new()
+            };
+            self.turns.raise(tell, self.now);
         }
-        println!("{step}: frames {first} to {}", self.frames);
+    }
+
+    /// Does a script's steps, letting the screen come to rest after each, and
+    /// writes every frame to a folder.
+    pub fn play(&mut self, script: &str, to: &Path) -> Result<(), String> {
+        self.filming = Some(Filming {
+            film: Film::new(self.now),
+            by_person: true,
+            places: HashMap::new(),
+            moved_by_itself: None,
+        });
+        // What is there before anybody does anything.
+        self.frame();
+        let done = steps::steps(script).try_for_each(|step| self.play_step(step));
+        // What was filmed so far is what shows why one could not be done.
+        self.cut(to)?;
+        done
+    }
+
+    fn play_step(&mut self, step: &str) -> Result<(), String> {
+        println!("> {step}");
+        if let Some(filming) = &mut self.filming {
+            filming.film.step(step);
+        }
+        let read = Step::read(step)?;
+        self.does(read.ok_or_else(|| format!("no step is called {step:?}\n{}", steps::USAGE))?)?;
+        self.frame();
+        while self.turns.look(|_, ui| ui.moving()) {
+            self.frame();
+        }
         Ok(())
     }
 
-    /// Lets a frame's time pass and draws it.
-    fn frame(&mut self, by_person: bool) -> Result<(), String> {
-        self.frames += 1;
-        self.shown.pass(FRAME);
-        self.shown
-            .draw(&self.to.join(format!("{:04}.png", self.frames)))?;
-        let seen = self.shown.turns.look(|_, ui| ui.all_seen());
+    /// Lets a frame's time pass, and films it.
+    fn frame(&mut self) {
+        self.pass(FRAME);
+        let frame = self.turns.frame(self.now);
+        let Some(filming) = &mut self.filming else {
+            return;
+        };
+        filming
+            .film
+            .take(self.now, &frame, || self.turns.look(|_, ui| ui.in_words()));
         let mut places = HashMap::new();
-        for one in seen {
-            let was = self.places.get(&one.id).copied();
-            if let Some(was) = was.filter(|was| *was != one.at)
-                && !by_person
-                && self.moved_by_itself.is_none()
+        for one in self.turns.look(|_, ui| ui.all_seen()) {
+            let was = filming.places.get(&one.id);
+            if let Some(was) = was.filter(|was| **was != one.at)
+                && !filming.by_person
+                && filming.moved_by_itself.is_none()
             {
-                self.moved_by_itself = Some(format!(
-                    "frame {}: {} {:?} from {was:?} to {:?}, made at {}",
-                    self.frames, one.kind, one.name, one.at, one.from
-                ));
+                let ms = self.now.as_millis();
+                filming.moved_by_itself = Some(format!("at {ms} ms, from {was:?}: {one}"));
             }
             places.insert(one.id, one.at);
         }
-        self.places = places;
+        filming.places = places;
+        filming.by_person = self.turns.look(|_, ui| ui.moving());
+    }
+
+    fn cut(&mut self, to: &Path) -> Result<(), String> {
+        let Some(filming) = self.filming.take() else {
+            return Ok(());
+        };
+        // An earlier play may have had more frames.
+        if to.exists() {
+            std::fs::remove_dir_all(to).map_err(|error| error.to_string())?;
+        }
+        std::fs::create_dir_all(to).map_err(|error| error.to_string())?;
+        let keep =
+            |name: &str, canvas: &Canvas| write_png(&to.join(name).with_extension("png"), canvas);
+        let cut = filming.film.cut(&keep)?;
+        std::fs::write(to.join("frames.txt"), cut.log).map_err(|error| error.to_string())?;
+        println!("{}: {}", to.display(), cut.said);
+        match filming.moved_by_itself {
+            Some(said) => println!("moved by itself: {said}"),
+            None => println!("nothing moved by itself"),
+        }
         Ok(())
+    }
+
+    fn done(&mut self) {
+        if let Some(filming) = &mut self.filming {
+            filming.by_person = true;
+        }
     }
 }
 
-fn key(name: &str) -> Result<KeyPress, String> {
-    let mut modifiers = Modifiers::default();
-    let mut rest = name;
-    while let Some((held, after)) = rest.split_once('+').filter(|(_, after)| !after.is_empty()) {
-        match held {
-            "shift" => modifiers.shift = true,
-            "control" => modifiers.control = true,
-            "option" => modifiers.alt = true,
-            "command" => modifiers.command = true,
-            _ => return Err(format!("no key to hold is called {held:?}")),
-        }
-        rest = after;
+impl Player for Shown<'_> {
+    type Action = Do;
+
+    fn look<R>(&self, look: impl FnOnce(&mut Ui<Do>) -> R) -> R {
+        self.turns.look(|_, ui| look(ui))
     }
-    let key = match rest {
-        "tab" => Key::Tab,
-        "return" => Key::Enter,
-        "escape" => Key::Escape,
-        "space" => Key::Space,
-        "up" => Key::Up,
-        "down" => Key::Down,
-        "left" => Key::Left,
-        "right" => Key::Right,
-        _ => {
-            let mut letters = rest.chars();
-            match (letters.next(), letters.next()) {
-                (Some(letter), None) => Key::Char(letter),
-                _ => return Err(format!("no key is called {rest:?}")),
-            }
+
+    fn input(&mut self, input: Input) {
+        self.turns.input(input, self.now);
+        self.tell_keys();
+        self.done();
+    }
+
+    fn write(&mut self, words: &str) -> bool {
+        let field = self.turns.typing();
+        if let Some(field) = &field {
+            field.replace(None, words);
+            // The field is heard as soon as the window looks.
+            self.turns.wants();
+            self.done();
         }
-    };
-    Ok(KeyPress {
-        key,
-        modifiers,
-        repeat: false,
-    })
+        field.is_some()
+    }
+
+    fn resize(&mut self, to: Size) {
+        self.around.width = (to.width * self.around.scale).round() as u32;
+        self.around.height = (to.height * self.around.scale).round() as u32;
+        self.turns.around(self.around, self.now);
+        self.done();
+    }
+
+    /// Every frame of it while it is filmed, and else at once.
+    fn passes(&mut self, ms: u64) {
+        let time = Time::from_millis(ms);
+        match self.filming {
+            Some(_) => {
+                let until = self.now + time;
+                self.frame();
+                while self.now + FRAME / 2 < until {
+                    self.frame();
+                }
+            }
+            None => self.pass(time),
+        }
+    }
 }

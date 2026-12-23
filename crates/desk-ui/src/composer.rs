@@ -17,11 +17,11 @@ use gui::window::{Clip, Key};
 use ui_format::draft_inks;
 use ui_state::Composer as Mode;
 
-use crate::controls::{icon_button, typed_in};
+use crate::controls::{dismiss, icon_button, typed_in};
 use crate::picker::runs_on;
 use crate::pictures::{Here, Pictures, pictured};
 use crate::theme::*;
-use crate::words::{chip_words, composer as says, keys_said, message_hint, offer, plural};
+use crate::words::{chip_words, composer as says, count_of, keys_said, message_hint, offer};
 use crate::{Do, Message, icons, message as sent, middle};
 
 pub fn composer(
@@ -43,7 +43,10 @@ pub fn composer(
         Some(draft) => {
             let to = Message::Chat(id.clone());
             let working = !matches!(view.button, SendOrStop::Send(_));
-            let hint = message_hint(view.wait.as_ref(), device, working);
+            let hint = match chat.gone {
+                Some(_) => String::new(),
+                None => message_hint(view.wait.as_ref(), device, working),
+            };
             let here = pictures.among(view.chips.iter().filter_map(|it| pictured(&it.view)));
             let mut written = message_field(("draft", id), &to, draft).placeholder(hint);
             for (key, does) in [(Key::Up, &view.keys.up), (Key::Down, &view.keys.down)] {
@@ -99,19 +102,6 @@ pub fn said(why: String, away: Offer<Do>) -> El<Do> {
     .gap(8.0)
     // The cross itself ends where the composer does.
     .pads([0.0, -4.5, 0.0, 0.0])
-}
-
-/// The cross that puts something said away.
-pub fn dismiss(away: Offer<Do>) -> El<Do> {
-    middle(mark(icons::X, 11.0, SECONDARY))
-        .size(20.0, 20.0)
-        .stiff()
-        .hover(HOVER)
-        .held(PRESSED)
-        .round(4.0)
-        .name("Dismiss")
-        .help("Dismiss")
-        .press(away)
 }
 
 /// Words with code between backticks.
@@ -241,7 +231,7 @@ fn commands(offered: &[CommandOffer]) -> El<Do> {
 
 /// The review's comments, which go with the next message.
 fn comments(chip: &ReviewChip, review: Option<&ReviewShown>) -> El<Do> {
-    let count = plural(chip.comments as usize, "comment", "comments");
+    let count = count_of(chip.comments, "comment");
     let away = review.map_or(Offer::Hidden, |review| offer(&review.discard));
     row([
         row([

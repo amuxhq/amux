@@ -1438,6 +1438,42 @@ fn a_press_on_what_has_a_card_puts_that_away_until_the_pointer_comes_again() {
 }
 
 #[test]
+fn what_a_press_brings_under_the_pointer_shows_no_card_until_that_moves() {
+    fn view(made: &Made) -> El<Do> {
+        let names = [["one", "two"], ["three", "four"]][usize::from(made.count > 0)];
+        column([glancing(&names).id(names[0])])
+    }
+    let turns = shown(view);
+    let to = |y, at| turns.input(Input::Moved(point(50.0, y)), after(at));
+    to(20.0, 0);
+    assert_eq!(cards(&turns, 250), ["card of one"]);
+    press_at(&turns, point(50.0, 20.0));
+    assert_eq!(cards(&turns, 2000), [""; 0]);
+    to(60.0, 2000);
+    assert_eq!(cards(&turns, 2000), [""; 0]);
+    assert_eq!(cards(&turns, 2250), ["card of four"]);
+}
+
+#[test]
+fn a_press_on_what_only_has_a_card_shows_it() {
+    fn view(_: &Made) -> El<Do> {
+        let card = layers([]).size(100.0, 200.0).fill(BLUE).name("card");
+        let what = layers([]).size(100.0, 40.0).name("what");
+        column([what.glances(Opens::After(Align::End), after(250), card)]).cross(Align::Start)
+    }
+    let turns = shown(view);
+    turns.input(Input::Moved(point(50.0, 20.0)), after(0));
+    assert_eq!(cards(&turns, 0), [""; 0]);
+    press_at(&turns, point(50.0, 20.0));
+    assert_eq!(cards(&turns, 0), ["card"]);
+    press_at(&turns, point(50.0, 20.0));
+    assert_eq!(cards(&turns, 2000), ["card"]);
+    turns.input(Input::Moved(point(50.0, 300.0)), after(2000));
+    turns.frame(after(2000));
+    assert_eq!(cards(&turns, 3000), [""; 0]);
+}
+
+#[test]
 fn a_card_stays_for_a_pointer_on_its_way_to_it_across_others() {
     let turns = shown(|_| glancing(&["one", "two", "three", "four"]));
     let to = |x, y, at| turns.input(Input::Moved(point(x, y)), after(at));

@@ -168,6 +168,7 @@ pub(crate) struct Style {
     pub hover_group: bool,
     pub on_hover: bool,
     pub off_hover: bool,
+    pub over_more: bool,
     pub on_drag: bool,
     pub moves_window: bool,
     pub unfelt: bool,
@@ -215,6 +216,7 @@ impl Default for Style {
             hover_group: false,
             on_hover: false,
             off_hover: false,
+            over_more: false,
             on_drag: false,
             moves_window: false,
             unfelt: false,
@@ -655,6 +657,13 @@ impl<A> El<A> {
         self
     }
 
+    /// Is there only while the list before it among its siblings has rows out
+    /// of sight below.
+    pub fn over_more(mut self) -> Self {
+        self.style.over_more = true;
+        self
+    }
+
     /// A press on it, where nothing else takes it, moves the window.
     pub fn moves_window(mut self) -> Self {
         self.style.moves_window = true;
@@ -920,7 +929,8 @@ impl<A> El<A> {
     /// here for `rests`, and stays while that is here or over the card, or on
     /// its way there across others that have one. What is in it can be
     /// pressed. It takes no keyboard and leaves the rest of the screen as it
-    /// is. A press here puts it away until the pointer comes again.
+    /// is. A press here puts it away until the pointer comes again, or shows
+    /// it at once where this does nothing when pressed.
     ///
     /// It has to have a [fill](Self::fill), or the pointer is not over it but
     /// over what lies behind.

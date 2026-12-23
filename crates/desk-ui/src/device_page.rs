@@ -11,8 +11,7 @@ use crate::Do;
 use crate::controls::{Tone, button, buttons};
 use crate::forms::{command, copies, group, heading, line, link, page};
 use crate::theme::*;
-use crate::words::fleet::device;
-use crate::words::{Now, devices as said, offer};
+use crate::words::{Now, device, devices as said, offer};
 
 pub fn device_page(row_of: &DeviceRow, mac: bool, now: &Now) -> El<Do> {
     let name = device(&row_of.name);

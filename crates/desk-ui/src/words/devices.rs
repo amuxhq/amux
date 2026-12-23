@@ -7,8 +7,7 @@ use app_core::{AddStepState, DeviceLine, DevicePlace, NotTaken, PairEnd};
 use gui::brush::Drawing;
 use wire::Platform;
 
-use super::fleet::device;
-use super::{capital, facts};
+use super::{capital, device, facts};
 use crate::icons;
 use crate::words::Now;
 

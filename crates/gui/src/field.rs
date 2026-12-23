@@ -1230,6 +1230,15 @@ impl<A: Clone + 'static> Kept<A> for FieldKept<A> {
             // What is around it scrolls where there is nothing to scroll in
             // it.
             Some(Does::Go(Go::PageUp | Go::PageDown)) => self.overflows(),
+            Some(Does::Go(way @ (Go::Start | Go::End))) => {
+                let writing = self.shared.writing.borrow();
+                let end = if way == Go::Start {
+                    0
+                } else {
+                    writing.words().len()
+                };
+                one_line || (writing.caret().at, writing.anchor()) != (end, end)
+            }
             Some(_) => true,
         }
     }

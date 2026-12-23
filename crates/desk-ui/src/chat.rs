@@ -157,7 +157,8 @@ fn to_newest(id: &ChatId, chat: &ChatPane) -> El<Do> {
 fn notices(chat: &ChatPane) -> El<Do> {
     let view = &chat.feed;
     let quiet = |said: String| words(span(said, SMALL, SECONDARY));
-    let problem = view.problem.as_ref().and_then(says::problem);
+    let gone = chat.gone.map(|gone| says::gone(gone).to_owned());
+    let problem = gone.or_else(|| view.problem.as_ref().and_then(says::problem));
     let not_read = view.not_read.as_ref().map(says::not_read);
     let opening = view.opening.as_ref();
     let failed = opening.and_then(|it| Some((it, it.failed.as_ref()?)));

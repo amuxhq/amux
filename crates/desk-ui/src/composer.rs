@@ -43,7 +43,10 @@ pub fn composer(
         Some(draft) => {
             let to = Message::Chat(id.clone());
             let working = !matches!(view.button, SendOrStop::Send(_));
-            let hint = message_hint(view.wait.as_ref(), device, working);
+            let hint = match chat.gone {
+                Some(_) => String::new(),
+                None => message_hint(view.wait.as_ref(), device, working),
+            };
             let here = pictures.among(view.chips.iter().filter_map(|it| pictured(&it.view)));
             let mut written = message_field(("draft", id), &to, draft).placeholder(hint);
             for (key, does) in [(Key::Up, &view.keys.up), (Key::Down, &view.keys.down)] {

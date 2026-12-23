@@ -4,8 +4,8 @@ use app_core::feed::NotRead;
 use app_core::kit::Older;
 use app_core::{
     ActivityNotice, AgentExit, AgentStanding, AnswerView, AwayReason, CallPhase, ChatProblem,
-    CompactionKind, Decision, DecisionView, NoticeReason, PermissionGrant, Resolution, RunClause,
-    RunClauseKind, RunCount, Scope, StandingCount, TurnEnding, TurnLine, Underway,
+    CompactionKind, Decision, DecisionView, Gone, NoticeReason, PermissionGrant, Resolution,
+    RunClause, RunClauseKind, RunCount, Scope, StandingCount, TurnEnding, TurnLine, Underway,
 };
 use ui_format::terminal::TerminalCard;
 use wire::{BoundaryKind, ReviewStatus};
@@ -330,6 +330,14 @@ pub fn underway(underway: Underway, device: &str) -> Option<String> {
         Underway::Sending { waiting: false } => None,
         Underway::Sending { waiting: true } => Some(format!("waiting for {device}…")),
         Underway::MayNotHaveArrived => Some("may not have arrived".to_owned()),
+    }
+}
+
+/// Why nothing more comes of a chat.
+pub fn gone(gone: Gone) -> &'static str {
+    match gone {
+        Gone::Deleted => "This agent was deleted.",
+        Gone::Unlinked => "This agent’s device is no longer paired.",
     }
 }
 

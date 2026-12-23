@@ -41,15 +41,17 @@ pub trait App {
     fn carry_out(&mut self, effect: Self::Effect, window: &dyn Window);
 }
 
-enum Turn<A> {
+type News<M> = Box<dyn FnOnce(&mut M) -> Vec<<M as App>::Effect>>;
+
+enum Turn<M: App> {
     Around(Around),
     Input(Input),
-    Action(A),
+    News(News<M>),
 }
 
 /// An app in a window.
 pub struct Turns<M: App> {
-    waiting: RefCell<VecDeque<(Turn<M::Action>, Time)>>,
+    waiting: RefCell<VecDeque<(Turn<M>, Time)>>,
     /// A turn is under way.
     busy: Cell<bool>,
     inside: RefCell<Inside<M>>,
@@ -106,13 +108,14 @@ impl<M: App> Turns<M> {
         self.window.replace(Rc::downgrade(window));
     }
 
-    /// Something for the app to do that no press asked for: news from
-    /// elsewhere, or what came of an effect.
-    pub fn raise(&self, action: M::Action, now: Time) {
-        self.take(Turn::Action(action), now);
+    /// Something no press asked for: news from elsewhere, or what came of an
+    /// effect. `step` takes it to the app when its turn comes, and says what
+    /// the app wants done for it.
+    pub fn raise(&self, step: impl FnOnce(&mut M) -> Vec<M::Effect> + 'static, now: Time) {
+        self.take(Turn::News(Box::new(step)), now);
     }
 
-    fn take(&self, turn: Turn<M::Action>, now: Time) {
+    fn take(&self, turn: Turn<M>, now: Time) {
         self.waiting.borrow_mut().push_back((turn, now));
         if self.busy.replace(true) {
             return;
@@ -125,40 +128,41 @@ impl<M: App> Turns<M> {
         self.busy.set(false);
     }
 
-    fn turn(&self, turn: Turn<M::Action>, now: Time) {
-        let window = self.window.borrow().upgrade();
-        let window = window.as_deref().unwrap_or(&NoWindow);
-        let came = {
-            let ui = &mut self.inside.borrow_mut().ui;
-            match turn {
-                Turn::Around(around) => {
-                    ui.around(around);
-                    Came::default()
-                }
-                Turn::Input(input) => ui.input(input, now),
-                Turn::Action(action) => Came {
-                    actions: vec![action],
-                    asks: Vec::new(),
-                },
+    fn turn(&self, turn: Turn<M>, now: Time) {
+        let came = match turn {
+            Turn::Around(around) => {
+                self.inside.borrow_mut().ui.around(around);
+                Came::default()
             }
+            Turn::Input(input) => self.inside.borrow_mut().ui.input(input, now),
+            Turn::News(step) => return self.step(step, now),
         };
         self.finish(now);
         for action in came.actions {
-            let effects = {
-                let Inside { app, ui } = &mut *self.inside.borrow_mut();
-                let effects = app.step(action, now);
-                ui.show(app.screen(), now);
-                ui.menus(app.menus());
-                effects
-            };
-            self.finish(now);
-            for effect in effects {
-                self.inside.borrow_mut().app.carry_out(effect, window);
-            }
+            self.step(|app| app.step(action, now), now);
         }
         for ask in came.asks {
-            window.ask(ask);
+            self.with_window(|window| window.ask(ask));
         }
+    }
+
+    fn step(&self, step: impl FnOnce(&mut M) -> Vec<M::Effect>, now: Time) {
+        let effects = {
+            let Inside { app, ui } = &mut *self.inside.borrow_mut();
+            let effects = step(app);
+            ui.show(app.screen(), now);
+            ui.menus(app.menus());
+            effects
+        };
+        self.finish(now);
+        for effect in effects {
+            self.with_window(|window| self.inside.borrow_mut().app.carry_out(effect, window));
+        }
+    }
+
+    fn with_window(&self, tell: impl FnOnce(&dyn Window)) {
+        let window = self.window.borrow().upgrade();
+        tell(window.as_deref().unwrap_or(&NoWindow));
     }
 
     /// Lays the screen out, for what is asked from here on.

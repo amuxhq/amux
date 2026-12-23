@@ -207,9 +207,9 @@ fn a_part_is_run_again_only_for_another_value() {
     press_at(&turns, at);
     assert_eq!(ran(), 4, "the count's alone");
     assert_eq!(place(&turns, "1").height, place(&turns, "inner").height);
-    turns.raise(Do::Hide, Time::ZERO);
+    turns.raise(|app| app.step(Do::Hide, Time::ZERO), Time::ZERO);
     assert_eq!(ran(), 5, "not the part in it that is the same");
-    turns.raise(Do::Wide, Time::ZERO);
+    turns.raise(|app| app.step(Do::Wide, Time::ZERO), Time::ZERO);
     assert_eq!(ran(), 5, "nothing it shows moved");
 }
 
@@ -231,7 +231,7 @@ fn a_press_removes_its_own_button_and_what_is_raised_meanwhile_waits() {
     }
     impl Window for Calls {
         fn ask(&self, _: Ask) {
-            self.turns.raise(Do::Late, Time::ZERO);
+            self.turns.raise(|app| app.step(Do::Late, Time::ZERO), Time::ZERO);
             self.turns.input(Input::Left, Time::ZERO);
             let frame = self.turns.frame(Time::ZERO);
             let shows = |text: &Frame| text.layers.len() == 1;
@@ -331,7 +331,7 @@ fn a_scroll_keeps_its_place_and_stops_at_its_ends() {
     };
     let start = by(0.0);
     assert_eq!(by(-100.0), start - 100.0);
-    turns.raise(Do::Count, Time::ZERO);
+    turns.raise(|app| app.step(Do::Count, Time::ZERO), Time::ZERO);
     assert_eq!(by(0.0), start - 100.0, "another screen, the same place");
     assert_eq!(by(-5000.0), 300.0);
     assert_eq!(by(5000.0), start);
@@ -353,7 +353,7 @@ fn a_width_eases_to_its_new_value_and_is_there_at_once_with_reduced_motion() {
     let turns = shown(view);
     turns.frame(at(0));
     assert_eq!(turns.wants().frame, None, "nothing moves");
-    turns.raise(Do::Wide, at(1000));
+    turns.raise(|app| app.step(Do::Wide, Time::ZERO), at(1000));
     turns.frame(at(1100));
     let halfway = place(&turns, "beside").x;
     assert!(halfway > 100.0 && halfway < 200.0, "{halfway}");
@@ -369,7 +369,7 @@ fn a_width_eases_to_its_new_value_and_is_there_at_once_with_reduced_motion() {
         ..AROUND
     };
     still.around(around, at(0));
-    still.raise(Do::Wide, at(1000));
+    still.raise(|app| app.step(Do::Wide, Time::ZERO), at(1000));
     still.frame(at(1000));
     assert_eq!(place(&still, "beside").x, 200.0);
 }

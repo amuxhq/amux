@@ -88,8 +88,8 @@ impl App for Desk<'_> {
         effects.iter().map(|effect| format!("{effect:?}")).collect()
     }
 
-    fn screen(&self, _: Time) -> El<Do> {
-        desk_ui::screen(self.app.screen(), self.app.now())
+    fn screen(&self, around: &Around, _: Time) -> El<Do> {
+        desk_ui::screen(self.app.screen(), around, self.app.now())
     }
 
     fn stands_until(&self, now: Time) -> Option<Time> {

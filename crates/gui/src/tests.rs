@@ -88,7 +88,7 @@ impl App for Made {
         Vec::new()
     }
 
-    fn screen(&self, _: Time) -> El<Do> {
+    fn screen(&self, _: &Around, _: Time) -> El<Do> {
         (self.view)(self)
     }
 
@@ -466,6 +466,24 @@ fn a_slot_outlives_the_screens_around_it_and_moves_with_its_key() {
     let pad = place(&turns, "pressed 1");
     assert!(pad.y > 0.0 && pad.height == 30.0, "{pad:?}");
     assert_eq!(turns.look(|made, _| made.count), 1);
+}
+
+#[test]
+fn a_slot_is_drawn_and_pressed_within_its_padding() {
+    let turns = shown(|_| {
+        let pad = slot("pad", Pad).pads([10.0, 0.0, 0.0, 30.0]);
+        column([pad]).cross(Align::Start)
+    });
+    let canvas = Cpu::default().draw(&turns.frame(Time::ZERO));
+    let red = |x: u32, y: u32| {
+        let at = ((y * canvas.width + x) * 4) as usize;
+        canvas.pixels[at..at + 3] == [255, 0, 0]
+    };
+    assert!(red(31, 11) && !red(29, 11) && !red(31, 9));
+    press_at(&turns, point(20.0, 5.0));
+    assert_eq!(count(&turns), 0);
+    press_at(&turns, point(40.0, 15.0));
+    assert_eq!(count(&turns), 1);
 }
 
 #[test]

@@ -137,8 +137,13 @@ impl<A: Clone + 'static> Ui<A> {
                 r.height,
                 indent = depth * 2
             );
+            match place.node.says.on {
+                Some(true) => out.push_str(" on"),
+                Some(false) => out.push_str(" not on"),
+                None => {}
+            }
             if let Some(why) = place.node.why_not() {
-                let _ = write!(out, " off: {why}");
+                let _ = write!(out, " cannot: {why}");
             }
             let (over, focused) = self.state_of(place.node.id);
             if place.node.is_control() && over {

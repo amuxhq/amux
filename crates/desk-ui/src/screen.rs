@@ -3,21 +3,22 @@ use std::time::Duration;
 use app_core::kit::ChatId;
 use app_core::{ActivityNotice, ChatPane, Row};
 use app_desk::{DeskScreen, Rail};
+use gui::window::Around;
 use gui::el::{Align, El, column, nothing, part, row, scroll};
 
-use crate::composer::{Composing, composer};
+use crate::composer::composer;
 use crate::does::Do;
 use crate::open_chat;
 use crate::step::{Step, step_row};
 use crate::theme::*;
-use crate::title::{Title, title_row};
+use crate::title::title_row;
 use crate::words::duration;
 
 /// The main window at a moment, in milliseconds since 1970.
-pub fn screen(desk: &DeskScreen, now_ms: i64) -> El<Do> {
+pub fn screen(desk: &DeskScreen, around: &Around, now_ms: i64) -> El<Do> {
     let agents = desk.frame.rail == Rail::Agents;
     column([
-        part(Title::of(desk), title_row),
+        title_row(desk, around),
         row([
             column([]).width(RAIL_WIDTH),
             row([
@@ -90,22 +91,13 @@ fn chat(desk: &DeskScreen, now_ms: i64) -> El<Do> {
                 .most_width(READING_WIDTH + 2.0 * GUTTER)
                 .side(Align::Middle),
         ),
-        column([part(composing(chat), composer)])
+        column([composer(id, chat)])
             .pads([0.0, GUTTER, 18.0, GUTTER])
             .grow()
             .most_width(READING_WIDTH + 2.0 * GUTTER)
             .side(Align::Middle),
     ])
     .grow()
-}
-
-fn composing(chat: &ChatPane) -> Composing {
-    let host = chat.agent.card.as_ref().map(|card| card.host.clone());
-    Composing {
-        composer: chat.composer.clone(),
-        agent: chat.agent.name.clone(),
-        host: host.unwrap_or_default(),
-    }
 }
 
 fn steps(id: &ChatId, chat: &ChatPane, now_ms: i64) -> impl Iterator<Item = Step> {

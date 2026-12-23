@@ -186,6 +186,27 @@ pub fn switch(look: &Look, name: &str, on: bool, does: Offer<Do>) -> El<Do> {
         .press(does)
 }
 
+/// Whether this one of several is the one picked: a mark for the row that
+/// is pressed.
+pub fn radio(look: &Look, picked: bool) -> El<Do> {
+    let side = look.grown(18.0);
+    let ring = column([]).size(side, side).round(side / 2.0).stiff();
+    let shade = match (picked, look.system) {
+        (false, _) => FAINT,
+        (true, System::Iphone) => INK,
+        (true, System::Android) => ACCENT,
+    };
+    let ring = ring.border(2.0, shade);
+    match picked {
+        true => {
+            let inner = side - 8.0;
+            let dot = column([]).size(inner, inner).round(inner / 2.0).fill(shade);
+            layers([ring, middle(dot)]).size(side, side).stiff()
+        }
+        false => ring,
+    }
+}
+
 /// One of two or three, side by side; `name` says what they are of.
 pub fn segmented<'a>(
     look: &Look,

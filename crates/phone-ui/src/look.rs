@@ -34,6 +34,8 @@ pub const MARGIN: f32 = 16.0;
 /// Between a page's edge and what floats over it.
 pub const FLOATS_IN: f32 = 12.0;
 pub const CONTROL: f32 = 12.0;
+/// Rows that stand together on a card.
+pub const CARD: f32 = 16.0;
 pub const BUBBLE: f32 = 15.0;
 /// What floats over the page.
 pub const PANEL: f32 = 26.0;
@@ -57,6 +59,9 @@ pub struct Look {
     /// A step, a row, a sentence under a title.
     pub detail: Type,
     pub caption: Type,
+    /// What a page, or a sheet, is headed with where the system's bar does
+    /// not say it.
+    pub title: Type,
     pub mono: Type,
     pub small_mono: Type,
     /// For what the desktop app draws alike.
@@ -82,6 +87,7 @@ impl Look {
         };
         let (body, detail, caption) = (words(16.0), words(15.0), words(13.0));
         let (mono, small_mono) = (code(14.0), code(12.5));
+        let title = words(26.0).weight(SEMIBOLD);
         let parts = ui_parts::Look {
             text: INK,
             prose: INK,
@@ -139,6 +145,7 @@ impl Look {
             body,
             detail,
             caption,
+            title,
             mono,
             small_mono,
             parts,

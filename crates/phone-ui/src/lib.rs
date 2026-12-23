@@ -31,7 +31,8 @@
 //! will do.
 //!
 //! **Controls** are in `controls.rs`: `button` and `buttons`, `switch`,
-//! `segmented`, `round`, `icon_button`, `cross`, `panel`. Where the two
+//! `radio`, `segmented`, `round`, `icon_button`, `cross`, `panel`. **Rows**,
+//! the groups they stand in and a sheet's inside are in `rows.rs`. Where the two
 //! systems differ the control does, and asks `look.system` itself; a page
 //! never asks which phone it is on. What a finger rests on has `.held(HELD)`.
 //! Nothing is there for a pointer: no hover, no help.
@@ -79,6 +80,7 @@ mod drawn;
 mod feed;
 mod fields;
 pub mod look;
+pub mod rows;
 mod step;
 #[cfg(test)]
 mod stories;

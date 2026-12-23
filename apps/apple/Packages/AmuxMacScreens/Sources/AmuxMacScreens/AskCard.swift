@@ -327,7 +327,9 @@ public final class AskCardView: MacView {
         // Buttons
         renderButtons()
 
-        if let activeField, let window, activeField.window === window {
+        shutFields()
+
+        if let activeField, let window, activeField.window === window, whyShut == nil {
             let currentDelegate = (window.firstResponder as? NSTextView)?.delegate as? NSView
             if currentDelegate !== activeField {
                 window.makeFirstResponder(activeField)
@@ -339,6 +341,26 @@ public final class AskCardView: MacView {
 
         invalidateIntrinsicContentSize()
         onHeightChanged?()
+    }
+
+    /// Why no words are taken now. They would be in no answer: one is on its
+    /// way without them, or is sent again as it was.
+    private var whyShut: Why? {
+        switch card.state {
+        case .sending: .working
+        case .notConfirmed: .notConfirmed
+        case .open, .rejected, .dismissed: nil
+        }
+    }
+
+    private func shutFields() {
+        let why = whyShut
+        for case let field as NSTextField in keptFields.values {
+            if why != nil, field.currentEditor() != nil { window?.makeFirstResponder(nil) }
+            field.isEnabled = why == nil
+            field.alphaValue = why == nil ? 1 : 0.4
+            field.toolTip = why.map(ChatWords.why)
+        }
     }
 
     private func clearStack(_ stack: NSStackView, preserving fields: Set<FieldId> = []) {

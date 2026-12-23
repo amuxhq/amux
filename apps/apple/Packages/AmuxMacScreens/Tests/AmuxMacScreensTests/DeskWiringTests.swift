@@ -266,6 +266,31 @@ final class DeskWiringTests: XCTestCase {
         }
     }
 
+    func testAnAnswerThatMayNotHaveArrivedTakesNoMoreWords() throws {
+        let chat = try XCTUnwrap(DeskScreens.window("chat.question").chat)
+        let open = try XCTUnwrap(chat.parts.asks)
+        var unsure = open
+        unsure.card.state = .notConfirmed
+        let stop = chat.parts.composer.stop
+        let host = HostWindow(size: CGSize(width: 720, height: 640))
+        var made: AskCardView?
+        host.mount {
+            let card = AskCardView(chat: chat.id, asks: open, stop: stop, desk: $0)
+            made = card
+            return card
+        }
+        let card = try XCTUnwrap(made)
+        let field = try XCTUnwrap(host.views().compactMap { $0 as? GivenFieldView }.first)
+        XCTAssertTrue(host.window.makeFirstResponder(field))
+
+        card.update(chat: chat.id, asks: unsure, stop: stop)
+        XCTAssertFalse(field.isEnabled)
+        XCTAssertNil(field.currentEditor())
+
+        card.update(chat: chat.id, asks: open, stop: stop)
+        XCTAssertTrue(field.isEnabled)
+    }
+
     // MARK: - Pictures
 
     func testAPictureDrawnAsksForItsBytes() throws {

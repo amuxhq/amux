@@ -13263,6 +13263,7 @@
       }
     },
     "Unsent message": {
+      "comment": "The mark on an agent in the list whose message box holds words that were not sent. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/FleetCardFace.swift.",
       "extractionState": "manual",
       "localizations": {
         "en": {

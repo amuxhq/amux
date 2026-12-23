@@ -112,12 +112,7 @@ impl Daemon {
         if row.agent.host != self.store.own_host() {
             return Err(CallError::Blob(BlobRefusal::NotOwn));
         }
-        let blob = BlobRef {
-            size: bytes.len() as u64,
-            hash: hash.clone(),
-            name: request.name,
-            mime: request.mime,
-        };
+        let blob = attachments::blob_ref(hash.clone(), request.name, request.mime, &bytes);
         let dir = self.files_of(&row).join(BLOBS);
         self.write_blob(Writing::Put { call, blob }, dir, hash, bytes, out);
         Ok(())

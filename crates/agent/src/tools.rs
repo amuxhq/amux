@@ -44,9 +44,9 @@ use wire::agent_service_client::AgentServiceClient;
 use wire::host_service_client::HostServiceClient;
 use wire::inventory_service_client::InventoryServiceClient;
 use wire::{
-    Agent, AgentRef, Attachment, BlobRef, CreateAgentRequest, ExitCause, Filing, HostEntry,
-    Lifecycle, PromptInput, PromptSubmission, ResolveAgentRequest, ResolveHostRequest,
-    SendMessageRequest, SetFilingRequest, SubscribeInventoryRequest, attachment, inventory_event,
+    Agent, AgentRef, Attachment, CreateAgentRequest, ExitCause, Filing, HostEntry, Lifecycle,
+    PromptInput, PromptSubmission, ResolveAgentRequest, ResolveHostRequest, SendMessageRequest,
+    SetFilingRequest, SubscribeInventoryRequest, attachment, inventory_event,
 };
 
 use crate::dir;
@@ -883,15 +883,11 @@ fn store_file(dir: &Path, path: &Path, name: String) -> Result<Attachment, Strin
     dir::write_blob(dir, &hash, &bytes)
         .map_err(|error| format!("storing {}: {error}", path.display()))?;
     let image = attachments::native_image(&bytes);
-    let blob = BlobRef {
-        hash,
-        name,
-        mime: image
-            .map(str::to_owned)
-            .or_else(|| attachments::video_type(&path.to_string_lossy(), ""))
-            .unwrap_or_else(|| mime_type(path).to_owned()),
-        size: bytes.len() as u64,
-    };
+    let mime = image
+        .map(str::to_owned)
+        .or_else(|| attachments::video_type(&path.to_string_lossy(), ""))
+        .unwrap_or_else(|| mime_type(path).to_owned());
+    let blob = attachments::blob_ref(hash, name, mime, &bytes);
     Ok(Attachment {
         of: Some(if image.is_some() {
             attachment::Of::Image(blob)

@@ -1340,6 +1340,7 @@ fn image_prompt(id: &str) -> Event {
                         name: "red.png".into(),
                         mime: "image/png".into(),
                         size: 8,
+                        ..Default::default()
                     })),
                     ..Default::default()
                 }],
@@ -2175,7 +2176,7 @@ fn sha256(bytes: &[u8]) -> Vec<u8> {
 fn what_an_agent_presents_in_its_reply_is_attached_in_its_place() {
     let mut state = opened("opencode", serde_json::json!({}));
     Acp::step(&mut state, prompt("a", "show me"));
-    let png = b"\x89PNG\r\n\x1a\nfake";
+    let png = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\x05\0\0\0\x03\x20";
     let wav = b"RIFFfake";
     let (items, blobs) = reply_of(
         &mut state,
@@ -2216,6 +2217,11 @@ fn what_an_agent_presents_in_its_reply_is_attached_in_its_place() {
         assert!(blobs.iter().any(|(hash, _)| *hash == blob.hash), "{blob:?}");
     }
     assert_eq!(attached[0].1.hash, sha256(png));
+    let sizes: Vec<_> = attached
+        .iter()
+        .map(|(_, blob)| (blob.width, blob.height))
+        .collect();
+    assert_eq!(sizes, [(1280, 800), (0, 0), (0, 0)], "a picture's own size");
     assert!(blobs.contains(&(sha256(b"# Notes"), b"# Notes".to_vec())));
 }
 

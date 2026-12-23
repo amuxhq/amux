@@ -4,6 +4,7 @@ use app_core::kit::ChatId;
 use app_core::{ActivityNotice, ChatPane, Row};
 use app_desk::{DeskScreen, Rail};
 use gui::el::{Align, El, column, nothing, part, row, scroll};
+use gui::geom::{Size, size};
 use gui::window::Around;
 
 use crate::composer::composer;
@@ -49,6 +50,20 @@ pub fn screen(desk: &DeskScreen, around: &Around, now_ms: i64) -> El<Do> {
     ])
 }
 
+/// The least size the window works at: the rail, a chat that can be read, and
+/// the tools at their narrowest while they are open.
+pub fn least(desk: &DeskScreen) -> Size {
+    let open = desk.frame.tools.as_ref().is_some_and(|tools| tools.open);
+    let tools = if open { TOOLS_LEAST + 1.0 } else { 0.0 };
+    size(RAIL_WIDTH + CHAT_LEAST + tools + GAP, 560.0)
+}
+
+/// The settings, in a window of their own.
+pub fn settings(_: &DeskScreen) -> El<Do> {
+    // The window is there before its screen is.
+    column([]).fill(CONTENT)
+}
+
 /// How much longer the screen reads as it does if nothing happens: until a
 /// clock on it moves on.
 pub fn stands_for(desk: &DeskScreen, now_ms: i64) -> Option<Duration> {
@@ -91,7 +106,7 @@ fn chat(desk: &DeskScreen, now_ms: i64) -> El<Do> {
                 .most_width(READING_WIDTH + 2.0 * GUTTER)
                 .side(Align::Middle),
         ),
-        column([composer(id, chat)])
+        column([composer(id, chat, desk.pages.keys.as_ref())])
             .pads([0.0, GUTTER, 18.0, GUTTER])
             .grow()
             .most_width(READING_WIDTH + 2.0 * GUTTER)

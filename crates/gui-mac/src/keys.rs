@@ -98,6 +98,8 @@ pub fn equivalent(shortcut: Shortcut) -> (String, NSEventModifierFlags) {
         Key::End => '\u{f72b}',
         Key::PageUp => '\u{f72c}',
         Key::PageDown => '\u{f72d}',
+        // No Mac keyboard has it.
+        Key::Menu => return (String::new(), flags(shortcut.modifiers)),
         Key::F(number) => char::from_u32(0xf703 + u32::from(number)).unwrap_or(' '),
     };
     (typed.to_string(), flags(shortcut.modifiers))

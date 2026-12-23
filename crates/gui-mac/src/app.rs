@@ -47,6 +47,13 @@ pub fn run(app: Rc<dyn App>) -> ! {
     std::process::exit(0)
 }
 
+/// Ends the app, as its menu's Quit does.
+pub fn quit() {
+    if let Some(mtm) = MainThreadMarker::new() {
+        NSApplication::sharedApplication(mtm).terminate(None);
+    }
+}
+
 /// Has [`App::woken`] called soon on the first thread. From any thread; many
 /// calls before it runs make one.
 pub fn wake() {

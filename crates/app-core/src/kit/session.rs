@@ -1011,6 +1011,7 @@ mod tests {
                     name: "shot.png".into(),
                     mime: "image/png".into(),
                     size: 4,
+                    ..Default::default()
                 })),
                 ..Default::default()
             }],

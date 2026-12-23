@@ -203,6 +203,7 @@ fn rows_survive_a_reopen() {
                 name: "shot.png".into(),
                 mime: "image/png".into(),
                 size: 12,
+                ..Default::default()
             })),
             ..Default::default()
         }];

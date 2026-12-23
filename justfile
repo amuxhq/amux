@@ -63,6 +63,9 @@ mod ios 'apps/apple/justfile'
 # The Mac app's recipes: `just mac build`, `just mac run` (`just --list mac`).
 mod mac 'apps/apple/Mac/justfile'
 
+# The desktop app's recipes: `just desk run`, `just desk unseen` (`just --list desk`).
+mod desk 'crates/desk-app/justfile'
+
 # The Android app's recipes: `just android build`, `just android unit`, ... (`just --list android`).
 mod android 'apps/android/justfile'
 

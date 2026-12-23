@@ -48,8 +48,9 @@ def ask(control: str, request: dict[str, object]) -> None:
 
 
 @contextlib.contextmanager
-def net(world: Path, new: bool) -> Iterator[str]:
-    """The config of the first host of a net that lasts as long as this."""
+def net(world: Path, new: bool) -> Iterator[tuple[str, str]]:
+    """A net that lasts as long as this: the config of its first host, and
+    where it is told what to do."""
     env = dict(os.environ, TESTNET_BINARIES=str(built("//crates/provider-fakes:binaries")))
     testnet = built("//crates/testnet:testnet-bin")
     with tempfile.TemporaryFile() as log:
@@ -69,7 +70,7 @@ def net(world: Path, new: bool) -> Iterator[str]:
             host = next(it for it in ready["hosts"] if it["name"] == first)
             if not new:
                 ask(ready["control"], {"SetUp": {"host": host["name"]}})
-            yield host["config"]
+            yield host["config"], ready["control"]
         finally:
             serving.terminate()
             try:
@@ -79,8 +80,9 @@ def net(world: Path, new: bool) -> Iterator[str]:
 
 
 @contextlib.contextmanager
-def own() -> Iterator[str]:
-    """The config of this checkout's amux and no other, running."""
+def own() -> Iterator[tuple[str, str]]:
+    """The config of this checkout's amux and no other, running; nothing
+    tells it what to do."""
     config = os.environ.get("AMUX_CONFIG")
     if not config:
         sys.exit("desk: AMUX_CONFIG names no amux: run this in a tree made by wt")
@@ -92,7 +94,7 @@ def own() -> Iterator[str]:
     subprocess.run(["just", "build"], cwd=ROOT, check=True)
     if subprocess.run([amux, "status"], check=False, **quiet).returncode != 0:
         subprocess.run([amux, "server", "start"], check=True)
-    yield config
+    yield config, ""
 
 
 def main() -> int:
@@ -113,8 +115,10 @@ def main() -> int:
     else:
         app = built("//crates/desk-app:desk-app-bin")
     made = given.net or (given.how == "unseen" and not given.here)
-    with net(given.world, given.new) if made else own() as config:
+    with net(given.world, given.new) if made else own() as (config, control):
         env = dict(os.environ, AMUX_CONFIG=config)
+        if control:
+            env["AMUX_NET_CONTROL"] = control
         return subprocess.run([str(app), *rest], env=env, check=False).returncode
 
 

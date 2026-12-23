@@ -31,6 +31,9 @@ const LINE: f64 = 40.0;
 /// How often a window nobody sees is drawn while it moves.
 const REFRESH: Time = Time::from_millis(16);
 
+/// How long after the last frame a window keeps what it draws the next in.
+const SPARES: Time = Time::from_secs(1);
+
 pub struct Inner {
     content: Rc<dyn Content>,
     gpu: Rc<Gpu>,
@@ -46,6 +49,8 @@ pub struct Inner {
     /// The window changed since it was drawn, whatever the content says.
     stale: Cell<bool>,
     stack: Stack,
+    /// When it last drew, while that is less than [`SPARES`] ago or so.
+    drew: Cell<Option<Time>>,
     link: OnceCell<Retained<CADisplayLink>>,
     timer: RefCell<Option<Retained<NSTimer>>>,
     /// When a window nobody sees is to be drawn next.
@@ -153,6 +158,19 @@ define_class!(
         fn time_came(&self, _: &NSTimer) {
             self.ivars().timer.replace(None);
             self.schedule(Some(app::now()));
+        }
+
+        #[unsafe(method(rested:))]
+        fn rested(&self, _: &NSTimer) {
+            let ivars = self.ivars();
+            let Some(drew) = ivars.drew.get() else { return };
+            match (drew + SPARES).checked_sub(app::now()) {
+                Some(left) if !left.is_zero() => self.rest_in(left),
+                _ => {
+                    ivars.drew.set(None);
+                    ivars.stack.let_go();
+                }
+            }
         }
     }
 
@@ -589,6 +607,7 @@ impl View {
             stale: Cell::new(true),
             stack: Stack::default(),
             link: OnceCell::new(),
+            drew: Cell::new(None),
             timer: RefCell::default(),
             due: Cell::new(None),
             second: Cell::new(false),
@@ -777,6 +796,9 @@ impl View {
         // Tried again at the next refresh where the display had nothing to
         // draw into.
         ivars.stale.set(!whole);
+        if ivars.drew.replace(Some(app::now())).is_none() {
+            self.rest_in(SPARES);
+        }
         if let Some(window) = self.window() {
             let [red, green, blue, alpha] = frame.ground.0.map(|it| f64::from(it) / 255.0);
             let ground = NSColor::colorWithSRGBRed_green_blue_alpha(red, green, blue, alpha);
@@ -785,6 +807,19 @@ impl View {
         }
         ivars.shown.replace(Some(frame));
         ivars.access.update(&ivars.content);
+    }
+
+    /// Has it looked, after this long, whether the window came to rest.
+    fn rest_in(&self, time: Time) {
+        unsafe {
+            NSTimer::scheduledTimerWithTimeInterval_target_selector_userInfo_repeats(
+                time.as_secs_f64(),
+                self,
+                sel!(rested:),
+                None,
+                false,
+            )
+        };
     }
 
     /// Has a frame drawn at the refresh this moment falls in, and the display

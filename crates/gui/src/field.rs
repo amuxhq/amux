@@ -325,6 +325,10 @@ enum Drag {
 }
 
 const BLINK: Duration = Duration::from_millis(530);
+/// So many times the caret goes out and comes back, and then stays: a window
+/// left alone with the keyboard in a field is a window at rest, which draws
+/// nothing and lets go of what it draws in.
+const BLINKS: u32 = 10;
 /// How often the words move while a selection is dragged past an edge.
 const STEP: Duration = Duration::from_millis(16);
 
@@ -884,6 +888,11 @@ impl<A: Clone + 'static> FieldKept<A> {
         }
     }
 
+    /// How often the caret changed since the last key.
+    fn phase(&self, now: Time) -> u32 {
+        (now.saturating_sub(self.still_since).as_millis() / BLINK.as_millis()) as u32
+    }
+
     /// How far past its edges a selection is being dragged.
     fn pulled(&self) -> Point {
         if !matches!(self.drag, Some(Drag::Select(..))) || !self.overflows() {
@@ -1050,8 +1059,9 @@ impl<A: Clone + 'static> Kept<A> for FieldKept<A> {
         if pulled != Point::default() {
             self.dragged();
         }
-        let phase = stands.now.saturating_sub(self.still_since).as_millis() / BLINK.as_millis();
-        let lit = stands.focused && stands.active && phase.is_multiple_of(2);
+        let phase = self.phase(stands.now);
+        let lit = phase >= 2 * BLINKS || phase.is_multiple_of(2);
+        let lit = stands.focused && stands.active && lit;
         let changed = std::mem::replace(&mut self.lit, lit) != lit;
         moved || changed || (was.focused, was.active) != (stands.focused, stands.active)
     }
@@ -1270,8 +1280,8 @@ impl<A: Clone + 'static> Kept<A> for FieldKept<A> {
         if !(self.stands.focused && self.stands.active) {
             return None;
         }
-        let gone = now.saturating_sub(self.still_since).as_millis() / BLINK.as_millis();
-        Some(self.still_since + BLINK * (gone as u32 + 1))
+        let next = self.phase(now) + 1;
+        (next <= 2 * BLINKS).then(|| self.still_since + BLINK * next)
     }
 
     fn role(&self) -> Role {

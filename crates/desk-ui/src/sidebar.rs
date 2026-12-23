@@ -12,6 +12,7 @@ use gui::text::span;
 use gui::window::Key;
 
 use crate::agent_row::{APART, LINE_TALL, Listed, Shape, about, agent_row};
+use crate::asks::answers_by_key;
 use crate::controls::{SLIDE, foot_row, line_across, listed as in_list, typed_in, waiting};
 use crate::drawing::dashes;
 use crate::fields::{line_field, search};
@@ -19,7 +20,7 @@ use crate::offers::home_offers;
 use crate::theme::*;
 use crate::title::OpensIn;
 use crate::words::{keys_said, offer};
-use crate::{Do, icons};
+use crate::{Do, icons, open_chat};
 
 /// In room this tall.
 pub fn agents(desk: &DeskScreen, tall: f32, opens: &OpensIn, now_ms: i64) -> El<Do> {
@@ -74,10 +75,21 @@ pub fn agents(desk: &DeskScreen, tall: f32, opens: &OpensIn, now_ms: i64) -> El<
         }),
         foot(desk, list),
     ]);
+    // Nobody types here, so what the chat beside it asks is answered by the
+    // keys its card shows. Behind tools that have all the room it is not
+    // there to be read.
+    let covered = desk.frame.tools.as_ref();
+    let covered = covered.is_some_and(|tools| tools.open && tools.wide);
+    let asked = open_chat(desk).filter(|_| !covered);
+    let answer = asked.and_then(|(_, chat)| chat.asks.as_ref());
+    let answer = answer.map(|view| answers_by_key(view));
     let whole = whole
         .name("Agents")
         .grow_down()
         .keys(move |press| match press.key {
+            _ if let Some(answer) = answer.as_ref().and_then(|answer| answer(press)) => {
+                Some(answer)
+            }
             Key::Up => Some(DeskIntent::Sidebar(SidebarAct::Walk(Walk::Up)).into()),
             Key::Down => Some(DeskIntent::Sidebar(SidebarAct::Walk(Walk::Down)).into()),
             Key::Escape => back.ready().cloned(),

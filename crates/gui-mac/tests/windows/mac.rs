@@ -239,7 +239,13 @@ fn rests() {
     let before = sample.drawn.get();
     unseen::turn(Duration::from_millis(200));
     assert_eq!(sample.drawn.get(), before, "at rest again");
-    drop(window);
+    // It has let go of all it drew in but what is on screen, which stays.
+    look(&window, true);
+    shows(&window, point(50.0, 250.0), PANEL.now(true));
+    unseen::turn(Duration::from_millis(1300));
+    shows(&window, point(50.0, 250.0), PANEL.now(true));
+    look(&window, false);
+    shows(&window, point(50.0, 250.0), PANEL.now(false));
 }
 
 fn resizes() {

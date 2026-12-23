@@ -247,11 +247,15 @@ impl NewAgent {
         let host = self.host(profile, cx.told());
         let folder = self.page.folder.as_ref();
         let outside = folder.and_then(|folder| in_repository(folder, host)) == Some(false);
+        let asked = self.settings().map(|it| crate::ControlsSummary::asked(&it));
         let next = self.page.next();
         self.last = Some(next.place());
         let page = std::mem::replace(&mut self.page, next);
         let start = Start::begin(profile, page, !outside, chats, cx);
         let chat = start.chat(profile);
+        if let (Some(at), Some(asked)) = (chats.get_mut(&chat), asked) {
+            at.card.asked_to_run = asked;
+        }
         self.starts.push(start);
         self.take_returned();
         NewAgentNews::Started(chat)

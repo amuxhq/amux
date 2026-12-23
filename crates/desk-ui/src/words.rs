@@ -15,6 +15,8 @@ use wire::AgentNameProblem;
 use crate::does::Do;
 use crate::icons;
 
+pub mod tools;
+
 /// What a control does, or why it cannot be used now.
 pub fn offer<A: Clone + Into<DeskIntent>>(offered: &Offered<A, Why>) -> Offer<Do> {
     match offered {

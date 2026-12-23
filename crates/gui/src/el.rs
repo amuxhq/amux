@@ -912,6 +912,8 @@ pub trait Kept<A> {
     fn places(&mut self, _shop: &mut Shop, _whole: Size) -> Vec<Rect> {
         Vec::new()
     }
+    /// One of them has the keyboard now, and all of it should be in sight.
+    fn show(&mut self, _kid: usize) {}
     /// The layout is finished and it is here, or time has passed. Says
     /// whether it now looks another way.
     fn settle(&mut self, _shop: &mut Shop, _at: Rect, _stands: &Stands) -> bool {

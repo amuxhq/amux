@@ -741,6 +741,9 @@ fn a_search_over_the_chat_opens_a_file_and_is_gone() {
     assert_eq!(desk.reads(), "fn main() {}\n");
     assert!(desk.looked().finds.is_empty());
     assert!(desk.looked().folders.is_empty(), "it has a tab of its own");
+    let tools = desk.app.screen().frame.tools.as_ref();
+    let front = tools.and_then(|tools| tools.tabs.iter().find(|tab| tab.front));
+    assert_eq!(front.expect("its tab").name, "main.rs");
 }
 
 #[test]

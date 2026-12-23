@@ -36,6 +36,13 @@ pub fn screen(desk: &DeskScreen, around: &Around, now_ms: i64) -> El<Do> {
                     true => chat(desk, now_ms),
                     false => nothing(),
                 },
+                match desk.frame.tools.as_ref().is_some_and(|tools| tools.open) {
+                    true => {
+                        let left = around.width as f32 / around.scale - RAIL_WIDTH - GAP;
+                        crate::tools::panel(desk, (left / 2.0).max(TOOLS_LEAST), now_ms).stiff()
+                    }
+                    false => nothing(),
+                },
             ])
             .cross(Align::Stretch)
             .grow()
@@ -47,6 +54,7 @@ pub fn screen(desk: &DeskScreen, around: &Around, now_ms: i64) -> El<Do> {
         .cross(Align::Stretch)
         .grow_down()
         .pads([0.0, GAP, GAP, 0.0]),
+        crate::tools::over(desk),
     ])
 }
 

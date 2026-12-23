@@ -9,6 +9,7 @@ use crate::cpu::Cpu;
 use crate::el::*;
 use crate::geom::{Point, Rect, point, rect};
 use crate::paint::{Frame, Layer, What};
+use crate::strip::strip;
 use crate::text::{Type, span};
 use crate::turns::{App, Turns};
 use crate::ui::Theme;
@@ -825,4 +826,61 @@ fn files_let_go_over_an_area_come_to_it_and_it_says_so_while_they_are_held() {
     turns.input(Input::Files(FilesDrag::Dropped { at, files }), Time::ZERO);
     assert!(!red());
     assert_eq!(count(&turns), 11);
+}
+
+/// Tabs this wide, with the last in front.
+fn tabs(widths: &'static [f32], room: f32) -> El<Do> {
+    let tab = |(at, width): (usize, &f32)| {
+        let tab = layers([]).size(*width, 20.0);
+        let tab = layers([tab]).name(format!("tab {at}"));
+        tab.press(Offer::Ready(Do::Count))
+    };
+    let kids: Vec<_> = widths.iter().enumerate().map(tab).collect();
+    let tabs = strip("tabs", 50.0, 4.0, Some(widths.len() - 1), kids);
+    row([row([tabs]).width(room)])
+}
+
+#[test]
+fn the_widest_of_a_strip_give_way_first() {
+    let turns = shown(|_| tabs(&[60.0, 200.0, 180.0], 268.0));
+    let width = |name| place(&turns, name).width;
+    assert_eq!(
+        [width("tab 0"), width("tab 1"), width("tab 2")],
+        [60.0, 100.0, 100.0]
+    );
+}
+
+#[test]
+fn a_strip_too_long_scrolls_and_shows_the_one_in_front_or_with_the_keyboard() {
+    let turns = shown(|_| tabs(&[100.0; 5], 150.0));
+    let x = |name| place(&turns, name).x;
+    assert_eq!((x("tab 4"), x("tab 3")), (100.0, 46.0));
+    let wheel = |by: f32| {
+        let scroll = Scroll {
+            at: point(20.0, place(&turns, "tab 4").y + 5.0),
+            by: point(0.0, by),
+            how: Scrolling::Wheel,
+        };
+        turns.input(Input::Scroll(scroll), Time::ZERO);
+    };
+    wheel(30.0);
+    assert_eq!(x("tab 4"), 130.0, "a wheel moves it too");
+    wheel(1000.0);
+    assert_eq!(x("tab 0"), 0.0);
+    wheel(-1000.0);
+    let tab = |shift| {
+        let press = KeyPress {
+            key: Key::Tab,
+            modifiers: Modifiers {
+                shift,
+                ..Modifiers::default()
+            },
+            repeat: false,
+        };
+        turns.input(Input::Key(press), Time::ZERO);
+    };
+    tab(false);
+    assert_eq!(x("tab 2"), 0.0, "cut off at the edge, and the first to see");
+    tab(true);
+    assert_eq!(x("tab 1"), 0.0);
 }

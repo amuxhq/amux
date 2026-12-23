@@ -1405,6 +1405,14 @@ impl<A: Clone + 'static> Ui<A> {
             if let Is::List(roll) = &around.node.is {
                 self.reveal_in(roll, inside.at, inside.node.id, place.at);
             }
+            if let Is::Slot(kept) = &around.node.is {
+                let mut kids = around.node.kids.iter();
+                if let Some(kid) = kids.position(|kid| kid.id == inside.node.id) {
+                    kept.borrow_mut().show(kid);
+                    self.shop.round += 1;
+                    self.stale = true;
+                }
+            }
             inside = around;
             if let Is::Scroll = around.node.is {
                 let over = (place.at.bottom() - around.at.bottom()).max(0.0);

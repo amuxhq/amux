@@ -13,6 +13,7 @@ mod screen;
 pub mod step;
 pub mod theme;
 pub mod title;
+mod tools;
 pub mod words;
 
 use app_core::ChatPane;

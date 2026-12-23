@@ -174,6 +174,10 @@ pub struct ToolsView {
 pub struct TabView {
     pub id: u64,
     pub shows: Shows,
+    /// What the file, terminal or page in it is called, once that is known;
+    /// empty for a tool there is one of. Terminals called the same are
+    /// numbered.
+    pub name: String,
     pub front: bool,
     /// A page's own text size, in percent; code's is the frame's.
     pub zoom: u32,

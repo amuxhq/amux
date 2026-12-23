@@ -33,6 +33,7 @@ pub mod pick;
 mod pick_tests;
 pub mod seen;
 pub mod spot;
+pub mod strip;
 #[cfg(test)]
 mod tests;
 pub mod text;

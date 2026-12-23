@@ -292,6 +292,13 @@ impl Files {
         self.look.place(place)
     }
 
+    /// What an open file is called.
+    pub fn name(&self, id: u64) -> Option<String> {
+        let file = self.open.get(&id)?;
+        let path = file.path().unwrap_or(&file.link.path);
+        Some(self.look.folders.name(path))
+    }
+
     /// Lets a file go that is no longer on screen anywhere.
     pub fn close(&mut self, id: u64) {
         self.open.remove(&id);

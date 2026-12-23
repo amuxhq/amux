@@ -51,10 +51,16 @@ pub fn title_row(desk: &DeskScreen, around: &Around) -> El<Do> {
         (Rail::Usage, _) => page("Usage"),
     };
     let tools = icon_button(icons::PANEL_RIGHT, tools_name, "⌥⌘I", offer(&menu.tools));
-    row([about.stiff(), front, space(), tools])
-        .pads([0.0, right, 0.0, 0.0])
-        .height(TITLE_ROW)
-        .moves_window()
+    row([
+        about.stiff(),
+        front,
+        crate::tools::strip(desk),
+        space(),
+        tools,
+    ])
+    .pads([0.0, right, 0.0, 0.0])
+    .height(TITLE_ROW)
+    .moves_window()
 }
 
 fn name(chat: &ChatId, agent: &AgentView) -> El<Do> {

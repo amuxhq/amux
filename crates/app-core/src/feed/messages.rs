@@ -55,6 +55,8 @@ pub struct RulerView {
     pub cards: Shared<Vec<MessageCard>>,
     /// The one being read, or on the way to being shown.
     pub at: Option<u64>,
+    /// The one looked at, until the reader looks away or goes to one.
+    pub looked_at: Option<u64>,
     pub previous: Offer,
     pub next: Offer,
 }
@@ -74,6 +76,7 @@ pub(super) struct Messages {
     /// Those asked for since the reader last looked away, unless they came
     /// with an answer from further back than the chat holds.
     looked: BTreeSet<u64>,
+    looks_at: Option<u64>,
     away: bool,
     asked: Vec<Asked<wire::ListMessagesResponse>>,
     marks: Memo<u64, Vec<MessageMark>>,
@@ -103,6 +106,7 @@ impl Feed {
         }
         let newest = transcript.iter().next_back().map(|held| held.item.order);
         let held = transcript.at(order).is_some();
+        self.messages.looks_at = None;
         self.seek(chat, Seeking::Message(order), cx);
         if held {
             return;
@@ -329,6 +333,7 @@ impl Feed {
             return;
         };
         let messages = &mut self.messages;
+        messages.looks_at = Some(order);
         if std::mem::take(&mut messages.away) {
             let cards = &messages.cards;
             messages.looked.retain(|order| {
@@ -361,6 +366,7 @@ impl Feed {
 
     pub(super) fn look_away(&mut self) {
         self.messages.away = true;
+        self.messages.looks_at = None;
     }
 
     fn hear_cards(&mut self, cx: &mut Cx<'_>) {
@@ -400,6 +406,7 @@ impl Feed {
                 messages.cards.values().cloned().collect()
             }),
             at: self.message_at(chat, told).map(|(_, at)| at),
+            looked_at: messages.looks_at,
             previous: offer(FeedAct::PreviousMessage),
             next: offer(FeedAct::NextMessage),
             marks,

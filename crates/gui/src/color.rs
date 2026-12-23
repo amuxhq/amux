@@ -38,6 +38,14 @@ impl Shade {
         }
     }
 
+    /// Some of the way to another.
+    pub fn towards(self, other: Self, by: f32) -> Self {
+        Self {
+            light: self.light.towards(other.light, by),
+            dark: self.dark.towards(other.dark, by),
+        }
+    }
+
     pub const fn now(self, dark: bool) -> Rgba {
         if dark { self.dark } else { self.light }
     }

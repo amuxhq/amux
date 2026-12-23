@@ -336,6 +336,7 @@ impl Face {
         let write = MessageAct::Attach {
             files: vec![picked],
             at,
+            over: 0,
         };
         match id {
             FieldId::Message(chat) => Some(Act::Composer(chat.clone(), ComposerAct::Write(write))),
@@ -1735,7 +1736,11 @@ fn attach_text(id: &FieldId, text: String, at: u32) -> Option<Act> {
     use app_core::composer::ComposerAct;
     use app_core::message::MessageAct;
     use app_core::new_agent::NewAgentAct;
-    let write = MessageAct::AttachText { text, at: Some(at) };
+    let write = MessageAct::AttachText {
+        text,
+        at: Some(at),
+        over: 0,
+    };
     match id {
         FieldId::Message(chat) => Some(Act::Composer(chat.clone(), ComposerAct::Write(write))),
         FieldId::NewAgent(profile) => {

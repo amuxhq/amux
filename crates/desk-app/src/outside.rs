@@ -32,6 +32,8 @@ pub enum Job {
     Core(Effect),
     /// A press does it, and it is not the core's.
     Do(Do),
+    /// A picture came, and is to be read for the screens.
+    ReadPicture(ByteKey, Arc<[u8]>),
 }
 
 /// How the app is to end, once what is under way is over.
@@ -41,6 +43,7 @@ pub enum Leaving {
     Restart { quietly: bool },
 }
 
+type Picture = (ByteKey, desk_ui::pictures::Read);
 /// What the columns' widths are kept in.
 const WIDTHS: &str = "desk/columns";
 
@@ -57,6 +60,8 @@ pub struct Outside {
     /// The columns' widths, while they are still to be written.
     widths: Arc<Mutex<Option<Widths>>>,
     pub leaving: Cell<Option<Leaving>>,
+    /// The pictures read, until the screens have them.
+    pub pictures: (Sender<Picture>, Receiver<Picture>),
     unseen: Option<Rc<Unseen>>,
 }
 
@@ -106,6 +111,7 @@ impl Outside {
             copies: RefCell::default(),
             widths: Arc::default(),
             leaving: Cell::default(),
+            pictures: channel(),
             unseen,
         }
     }
@@ -118,6 +124,13 @@ impl Outside {
         match job {
             Job::Core(effect) => self.effect(effect, window, core),
             Job::Do(what) => self.does(what, window),
+            Job::ReadPicture(key, bytes) => {
+                let done = self.pictures.0.clone();
+                self.runtime.spawn_blocking(move || {
+                    let _ = done.send((key, desk_ui::pictures::read(&bytes)));
+                    system::wake();
+                });
+            }
         }
     }
 
@@ -126,14 +139,18 @@ impl Outside {
             Do::Core(intent) => self.core.post(Input::Intent(intent)),
             Do::Open(url) => self.open(&url),
             Do::Copy(text) => copy(text, window),
-            Do::PickFiles { to, at } => {
+            Do::PickFiles(to) => {
                 let answer = self.answers.0.clone();
                 self.pick(Pick::Files, move |files| {
                     let clip = Clip {
                         files,
                         ..Clip::default()
                     };
-                    let _ = answer.send(Do::Attach { to, at, clip });
+                    let _ = answer.send(Do::Attach {
+                        to,
+                        over: None,
+                        clip,
+                    });
                     system::wake();
                 });
             }

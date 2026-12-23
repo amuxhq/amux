@@ -10,7 +10,7 @@ use std::ops::Range;
 use std::rc::Rc;
 
 use crate::edit::{paragraph_around, word_around};
-use crate::el::{Came, Id, Is, Item, Link, Node, Offer, Words};
+use crate::el::{Came, Id, Is, Item, Link, Node, Words};
 use crate::geom::{Point, Rect, point};
 use crate::text::{Fonts, HOLE};
 use crate::ui::{Geometry, Place, Ui};
@@ -46,6 +46,8 @@ pub trait Reads {
     fn line_below(&mut self, fonts: &mut Fonts, y: f32) -> Option<(usize, f32)>;
     /// How far down the letters of the line a place in the words is on stand.
     fn letters_at(&mut self, fonts: &mut Fonts, at: usize) -> Option<f32>;
+    /// The word or paragraph here, or the start of the letter. That may be
+    /// asked of a place told before the words were rewritten.
     fn around(&self, at: usize, by: By) -> Range<usize>;
     /// What a selection covers of what shows between two places down.
     fn washes(&mut self, fonts: &mut Fonts, words: Range<usize>, shows: Range<f32>) -> Vec<Rect>;
@@ -88,7 +90,10 @@ impl Reads for Words {
     fn around(&self, at: usize, by: By) -> Range<usize> {
         let words = self.paragraph().said();
         match by {
-            By::Letter => at..at,
+            By::Letter => {
+                let at = words.floor_char_boundary(at);
+                at..at
+            }
             By::Word => word_around(&words, at),
             By::Paragraph => paragraph_around(&words, at),
         }
@@ -149,13 +154,9 @@ impl<A> Geometry<A> {
         leaves
     }
 
-    fn up(&self, from: usize) -> impl Iterator<Item = usize> + '_ {
-        std::iter::successors(Some(from), |at| self.places[*at].parent)
-    }
-
     /// The nearest thing around a place whose words are selected together.
     fn scope(&self, from: usize) -> Option<Id> {
-        let mut up = self.up(from).map(|at| &self.places[at].node);
+        let mut up = self.within(from).map(|at| &self.places[at].node);
         let found = up.find(|node| node.says.selects.is_some() || node.says.aside);
         found.filter(|node| !node.says.aside).map(|node| node.id)
     }
@@ -163,9 +164,9 @@ impl<A> Geometry<A> {
     /// What copying puts between two leaves: a tab across a row and a new
     /// line down anything else, unless the screen says otherwise.
     fn between(&self, above: usize, below: usize) -> &'static str {
-        let over: Vec<usize> = self.up(above).collect();
+        let over: Vec<usize> = self.within(above).collect();
         let mut last = below;
-        for at in self.up(below) {
+        for at in self.within(below) {
             if over.contains(&at) {
                 let usual = match self.places[at].node.is {
                     Is::Row => "\t",
@@ -390,7 +391,7 @@ impl<A: Clone + 'static> Ui<A> {
         let leaf = places
             .iter()
             .position(|it| it.node.id == picked.from.leaf)?;
-        let mut up = self.geometry.up(leaf);
+        let mut up = self.geometry.within(leaf);
         let scroller = up.find(|at| matches!(places[*at].node.is, Is::List(_)))?;
         Some((places[scroller].node.id, places[scroller].at))
     }
@@ -410,7 +411,7 @@ impl<A: Clone + 'static> Ui<A> {
         let pointer = self.pointer?;
         let places = &self.geometry.places;
         let to = places.iter().position(|it| it.node.id == picked.to.leaf)?;
-        self.geometry.up(to).find_map(|up| {
+        self.geometry.within(to).find_map(|up| {
             let at = places[up].at;
             let past = (pointer.x - at.right()).max(0.0) - (at.x - pointer.x).max(0.0);
             let room = match &places[up].node.is {
@@ -480,18 +481,14 @@ impl<A: Clone + 'static> Ui<A> {
         };
         let picks = leaves[first..=last].iter().map(|at| {
             let place = &places[*at];
-            let long = place.read(|reads| reads.long()).unwrap_or(0);
-            let start = if place.node.id == from.leaf {
-                from.at
-            } else {
-                0
-            };
-            let end = if place.node.id == to.leaf {
-                to.at
-            } else {
-                long
-            };
-            (*at, start.min(long)..end.min(long))
+            let words = place.read(|reads| {
+                let letter = |mark: Mark| {
+                    let here = mark.leaf == place.node.id;
+                    here.then(|| reads.around(mark.at, By::Letter).start)
+                };
+                letter(from).unwrap_or(0)..letter(to).unwrap_or_else(|| reads.long())
+            });
+            (*at, words.unwrap_or(0..0))
         });
         picks.collect()
     }
@@ -615,12 +612,8 @@ impl<A: Clone + 'static> Ui<A> {
         let place = self.geometry.find(pressed.0)?;
         place.node.says.links.get(pressed.1).cloned()
     }
+}
 
-    pub(crate) fn follow(&self, pressed: Pressed, came: &mut Came<A>) {
-        if let Some(link) = self.link(pressed)
-            && let Offer::Ready(action) = &link.press
-        {
-            came.actions.push(action.clone());
-        }
-    }
+pub(crate) fn follow<A: Clone>(link: &Link<A>, came: &mut Came<A>) {
+    came.actions.extend(link.press.ready().cloned());
 }

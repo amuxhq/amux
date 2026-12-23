@@ -31,7 +31,7 @@ impl App for Made {
         Vec::new()
     }
 
-    fn screen(&self) -> El<()> {
+    fn screen(&self, _: Time) -> El<()> {
         (self.view)(self)
     }
 
@@ -40,12 +40,12 @@ impl App for Made {
 
 fn file(made: &Made) -> El<()> {
     let lines = code(made.text.clone(), SET, INK).inked(made.inks.clone());
-    scroll(lines.wraps().numbered(1, BLUE).el().selects())
+    scroll("file", lines.wraps().numbered(1, BLUE).el("code").selects())
 }
 
 fn block(made: &Made) -> El<()> {
     let lines = code(made.text.clone(), SET, INK).inked(made.inks.clone());
-    column([say("Look:"), lines.el().id("code"), say("done")]).selects()
+    column([say("Look:"), lines.el("code"), say("done")]).selects()
 }
 
 fn shown(text: &str, view: fn(&Made) -> El<()>) -> Rc<Turns<Made>> {

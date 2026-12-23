@@ -180,6 +180,10 @@ pub(super) fn thread_time() -> io::Result<std::time::Duration> {
     ))
 }
 
+pub(super) fn process_time() -> io::Result<std::time::Duration> {
+    thread_time()
+}
+
 pub(super) fn machine_model() -> io::Result<String> {
     Err(io::Error::new(
         io::ErrorKind::Unsupported,

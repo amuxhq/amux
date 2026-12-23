@@ -1,10 +1,10 @@
 //! Where a message to the agent is written.
 
 use app_core::composer::{ComposerView, SendOrStop};
-use app_desk::DeskIntent;
 use gui::el::{El, Offer, column, layers, mark, nothing, row, space, words};
 use gui::text::span;
 
+use crate::does::Do;
 use crate::theme::*;
 use crate::words::{message_hint, offer};
 use crate::{icons, middle};
@@ -17,7 +17,7 @@ pub struct Composing {
     pub host: String,
 }
 
-pub fn composer(composing: &Composing) -> El<DeskIntent> {
+pub fn composer(composing: &Composing) -> El<Do> {
     let view = &composing.composer;
     let Some(field) = &view.field else {
         return nothing();
@@ -52,7 +52,7 @@ pub fn composer(composing: &Composing) -> El<DeskIntent> {
 }
 
 /// Sends, or stops the agent while it works and nothing is written.
-fn send(button: &SendOrStop) -> El<DeskIntent> {
+fn send(button: &SendOrStop) -> El<Do> {
     let (name, keys, does) = match button {
         SendOrStop::Send(does) => ("Send", "↩", does),
         SendOrStop::Queue(does) => ("Queue", "↩", does),

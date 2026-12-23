@@ -34,6 +34,7 @@ members = [
     "crates/ghostty-vt",
     "crates/git-facts",
     "crates/gui",
+    "crates/gui-mac",
     "crates/highlight",
     "crates/installer",
     "crates/interpret",
@@ -243,6 +244,20 @@ fontdue = "0.9"
 png = "0.18.1"
 # What a screen reader is told, as plain data; each system's adapter reads it.
 accesskit = "0.25"
+accesskit_macos = "0.27"
+# The Mac's own libraries, for the windows drawn by Rust. Features name the
+# parts used, so none pulls in a framework nothing here calls.
+block2 = "0.6"
+dispatch2 = "0.3"
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "bitflags", "block2", "objc2-core-foundation", "objc2-core-graphics", "objc2-quartz-core", "NSAccessibility", "NSAccessibilityConstants", "NSAccessibilityProtocols", "NSAlert", "NSAppearance", "NSApplication", "NSAttributedString", "NSBitmapImageRep", "NSButton", "NSCell", "NSColor", "NSColorSpace", "NSControl", "NSCursor", "NSDragging", "NSEvent", "NSFont", "NSGraphics", "NSGraphicsContext", "NSImage", "NSImageRep", "NSMenu", "NSMenuItem", "NSOpenPanel", "NSPanel", "NSPasteboard", "NSPasteboardItem", "NSResponder", "NSRunningApplication", "NSSavePanel", "NSScreen", "NSScroller", "NSText", "NSTextField", "NSTextInputClient", "NSTextInputContext", "NSTrackingArea", "NSView", "NSWindow", "NSWorkspace"] }
+objc2-core-foundation = { version = "0.3", default-features = false, features = ["std", "objc2", "CFArray", "CFCGTypes", "CFData", "CFDate", "CFDictionary", "CFNumber", "CFString"] }
+objc2-core-graphics = { version = "0.3", default-features = false, features = ["std", "objc2", "bitflags", "CGAffineTransform", "CGBitmapContext", "CGColorSpace", "CGContext", "CGDataProvider", "CGEvent", "CGEventTypes", "CGFont", "CGImage", "CGWindow"] }
+objc2-core-text = { version = "0.3", default-features = false, features = ["std", "bitflags", "objc2-core-graphics", "CTFont", "CTFontDescriptor", "CTFontManager", "CTFontTraits"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "bitflags", "block2", "objc2-core-foundation", "NSArray", "NSAttributedString", "NSData", "NSDate", "NSDictionary", "NSError", "NSEnumerator", "NSGeometry", "NSKeyValueObserving", "NSNotification", "NSObjCRuntime", "NSObject", "NSProcessInfo", "NSRange", "NSRunLoop", "NSString", "NSThread", "NSTimer", "NSURL", "NSURLError", "NSURLRequest", "NSURLResponse", "NSUUID", "NSUserDefaults", "NSValue"] }
+objc2-metal = { version = "0.3", default-features = false, features = ["std", "bitflags", "objc2-core-foundation", "MTLAllocation", "MTLBlitCommandEncoder", "MTLBuffer", "MTLCommandBuffer", "MTLCommandEncoder", "MTLCommandQueue", "MTLDevice", "MTLDrawable", "MTLLibrary", "MTLPixelFormat", "MTLRenderCommandEncoder", "MTLRenderPass", "MTLRenderPipeline", "MTLResource", "MTLTexture", "MTLTypes"] }
+objc2-quartz-core = { version = "0.3", default-features = false, features = ["std", "bitflags", "objc2-core-foundation", "objc2-core-graphics", "objc2-metal", "CABase", "CADisplayLink", "CALayer", "CAMetalLayer", "CATransaction"] }
+objc2-web-kit = { version = "0.3", default-features = false, features = ["std", "bitflags", "block2", "objc2-app-kit", "objc2-core-foundation", "WKContentRuleList", "WKContentRuleListStore", "WKFrameInfo", "WKNavigation", "WKNavigationAction", "WKNavigationDelegate", "WKOpenPanelParameters", "WKScriptMessage", "WKScriptMessageHandler", "WKUIDelegate", "WKURLSchemeHandler", "WKURLSchemeTask", "WKUserContentController", "WKUserScript", "WKWebView", "WKWebViewConfiguration", "WKWebsiteDataStore", "WKWindowFeatures"] }
 # Breaks lines and shapes words, from the fonts it is given: without `system`
 # it reads none of the machine's. `complex-scripts` is 3 MB of dictionaries,
 # for where words end in Chinese, Japanese, Thai, Lao, Khmer and Burmese.
@@ -511,6 +526,41 @@ opt-level = 3
 opt-level = 3
 
 [profile.dev.package.zstd]
+opt-level = 3
+
+# The toolkit that draws the desktop windows, and what it shapes and draws text
+# and writes pictures with: `just look` waits for each.
+[profile.dev.package.fdeflate]
+opt-level = 3
+
+[profile.dev.package.gui]
+opt-level = 3
+
+[profile.dev.package.look]
+opt-level = 3
+
+[profile.dev.package.harfrust]
+opt-level = 3
+
+[profile.dev.package.parley]
+opt-level = 3
+
+[profile.dev.package.png]
+opt-level = 3
+
+[profile.dev.package.read-fonts]
+opt-level = 3
+
+[profile.dev.package.simd-adler32]
+opt-level = 3
+
+[profile.dev.package.skrifa]
+opt-level = 3
+
+[profile.dev.package.swash]
+opt-level = 3
+
+[profile.dev.package.zeno]
 opt-level = 3
 
 # Full optimisation for the CI and nightly protocol-model runs, which explore

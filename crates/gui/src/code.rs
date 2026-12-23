@@ -6,6 +6,7 @@
 //! thousand lines costs what is on screen.
 
 use std::collections::HashMap;
+use std::hash::Hash;
 use std::ops::Range;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -37,7 +38,7 @@ pub struct Code {
 }
 
 /// Lines that keep to one line each, and scroll sideways where they are too
-/// long.
+/// long. How far they are scrolled is kept by the key.
 pub fn code(text: impl Into<Arc<str>>, set: Type, ink: Shade) -> Code {
     Code {
         text: text.into(),
@@ -75,8 +76,8 @@ impl Code {
     }
 
     #[track_caller]
-    pub fn el<A: 'static>(self) -> El<A> {
-        slot(self)
+    pub fn el<A: 'static>(self, key: impl Hash) -> El<A> {
+        slot(key, self)
     }
 }
 

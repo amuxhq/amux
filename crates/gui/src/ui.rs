@@ -53,6 +53,7 @@ const BAR: f32 = 12.0;
 /// this.
 pub struct Geometry<A> {
     pub(crate) places: Vec<Place<A>>,
+    by_id: HashMap<Id, usize>,
 }
 
 pub(crate) struct Place<A> {
@@ -99,6 +100,8 @@ pub struct Ui<A> {
     /// Its help, beside this place.
     help: Option<(Id, Rect, Rc<Node<A>>)>,
     focus: Option<Id>,
+    /// The highest number something took the keyboard by.
+    asked: u64,
     /// The focus came by Tab, and is shown.
     ringed: bool,
     modifiers: Modifiers,
@@ -173,7 +176,7 @@ impl<A: Clone + 'static> Ui<A> {
             },
             now: Time::ZERO,
             root: None,
-            geometry: Rc::new(Geometry { places: Vec::new() }),
+            geometry: Rc::new(Geometry::new(Vec::new())),
             stale: true,
             frame: Rc::default(),
             dirty: true,
@@ -191,6 +194,7 @@ impl<A: Clone + 'static> Ui<A> {
             resting: None,
             help: None,
             focus: None,
+            asked: 0,
             ringed: false,
             modifiers: Modifiers::default(),
             menu_bar: (Rc::default(), Vec::new()),
@@ -265,6 +269,18 @@ impl<A: Clone + 'static> Ui<A> {
             Kind::Scroll(what) => (Is::Scroll, vec![*what]),
             Kind::Slot(filling, kids) => (Is::Slot(self.slot(&*filling, id)), kids),
         };
+        if cfg!(debug_assertions) {
+            let keyed = kids.iter().filter_map(|kid| Some((kid.key?, kid)));
+            let mut seen = HashMap::new();
+            for (key, kid) in keyed {
+                if let Some(other) = seen.insert(key, kid.says.from) {
+                    let from = kid.says.from;
+                    panic!(
+                        "two siblings have one key, and would share what is kept: {other} and {from}"
+                    );
+                }
+            }
+        }
         let kids = kids.into_iter().enumerate();
         let kids = kids.filter_map(|(at, kid)| self.resolve(kid, id, at));
         let kids = kids.collect();
@@ -371,7 +387,8 @@ impl<A: Clone + 'static> Ui<A> {
                 self.float(&help, beside, by, anchor, &mut places);
             }
         }
-        self.geometry = Rc::new(Geometry { places });
+        let was = std::mem::replace(&mut self.geometry, Rc::new(Geometry::new(places)));
+        self.refocus(&was);
         self.let_go();
         self.settle();
         self.point();
@@ -403,6 +420,31 @@ impl<A: Clone + 'static> Ui<A> {
             self.dirty |= kept.borrow_mut().settle(&mut self.shop, at, &stands);
         }
         self.laid_for = self.field_now();
+    }
+
+    /// Whose the keyboard is on another screen than it was given on.
+    fn refocus(&mut self, was: &Geometry<A>) {
+        let geometry = self.geometry.clone();
+        let asks = geometry.places.iter().filter_map(|place| {
+            let asked = place.node.says.takes_keys?;
+            Some((asked, place.node.id))
+        });
+        if let Some((asked, id)) = asks
+            .max_by_key(|(asked, _)| *asked)
+            .filter(|(asked, _)| *asked > self.asked)
+        {
+            self.asked = asked;
+            self.focus(Some(id), false);
+        }
+        let Some(focus) = self.focus.filter(|id| geometry.find(*id).is_none()) else {
+            return;
+        };
+        // Somebody going about by Tab goes on from where they were. Anybody
+        // else would find Return pressing what they never went to.
+        let at = was.stops().iter().position(|id| *id == focus);
+        let stops = geometry.stops();
+        let next = at.and_then(|at| stops.get(at).or(stops.last()));
+        self.focus(next.copied().filter(|_| self.ringed), self.ringed);
     }
 
     fn field_now(&self) -> (u64, u64) {
@@ -543,7 +585,6 @@ impl<A: Clone + 'static> Ui<A> {
         self.slots.retain(|id, _| here.contains(id));
         self.scrolls.retain(|id, _| here.contains(id));
         self.motions.retain(|(id, _), _| here.contains(id));
-        self.focus = self.focus.filter(|id| here.contains(id));
         self.held = self.held.filter(|id| here.contains(id));
         let ends = self.picked_ends();
         if ends.is_some_and(|ends| ends.iter().any(|end| !here.contains(end))) {
@@ -893,13 +934,7 @@ impl<A: Clone + 'static> Ui<A> {
     }
 
     fn takes_keys(&self, id: Id) -> bool {
-        self.geometry
-            .find(id)
-            .is_some_and(|place| match &place.node.is {
-                Is::Slot(kept) => kept.borrow().takes_keys(),
-                Is::Page(_) => true,
-                _ => place.node.is_ready(),
-            })
+        self.geometry.find(id).is_some_and(Place::takes_keys)
     }
 
     /// What pressing this does.
@@ -1024,11 +1059,7 @@ impl<A: Clone + 'static> Ui<A> {
     /// before.
     fn tab(&mut self, back: bool) {
         let geometry = self.geometry.clone();
-        let stops: Vec<Id> = (0..geometry.places.len())
-            .filter(|&at| !geometry.places[at].clip.rect.is_empty())
-            .map(|at| geometry.places[at].node.id)
-            .filter(|id| self.takes_keys(*id))
-            .collect();
+        let stops = geometry.stops();
         let at = stops.iter().position(|id| Some(*id) == self.focus);
         let next = match (at, back) {
             _ if stops.is_empty() => None,
@@ -1042,11 +1073,6 @@ impl<A: Clone + 'static> Ui<A> {
             self.reveal(focus);
         }
         self.dirty = true;
-    }
-
-    /// Gives something the keyboard, as an app asks once it is on screen.
-    pub fn give_keys(&mut self, id: Id) {
-        self.focus(Some(id), false);
     }
 
     /// Scrolls what an element is in until all of it shows.
@@ -1247,8 +1273,13 @@ impl<A: Clone + 'static> Ui<A> {
         } = self.around;
         let whole = rect(0.0, 0.0, width as f32, height as f32);
         let mut brush = Brush::new(scale, dark, whole.into());
-        // For each place: how faded it is, and the control it belongs to.
-        let mut lives: Vec<(f32, Option<usize>)> = Vec::with_capacity(geometry.places.len());
+        // For each place: how faded it is, and the control and the hover
+        // group it belongs to.
+        let mut lives: Vec<(f32, Option<usize>, Option<usize>)> =
+            Vec::with_capacity(geometry.places.len());
+        let ringed = self.focus.filter(|_| self.ringed);
+        let ringed = ringed.and_then(|id| geometry.by_id.get(&id));
+        let ringed: Vec<usize> = ringed.map_or(Vec::new(), |&at| geometry.within(at).collect());
         // The borders of what clips, drawn once everything in it is: it
         // reaches to the very edge.
         let mut borders: Vec<(usize, Round, f32)> = Vec::new();
@@ -1271,16 +1302,27 @@ impl<A: Clone + 'static> Ui<A> {
             }
             let node = &place.node;
             let style = &node.style;
-            let (fade, control) = place.parent.map_or((1.0, None), |at| lives[at]);
+            let (fade, control, group) = place.parent.map_or((1.0, None, None), |at| lives[at]);
             let control = if node.is_control() { Some(me) } else { control };
-            let lit = control.is_some_and(|at| {
-                let id = geometry.places[at].node.id;
-                self.over.contains(&id) || (self.ringed && self.focus == Some(id))
-            });
+            let group = if style.hover_group { Some(me) } else { group };
+            let lit = |at: Option<usize>| {
+                at.is_some_and(|at| {
+                    self.over.contains(&geometry.places[at].node.id) || ringed.contains(&at)
+                })
+            };
+            debug_assert!(
+                group.is_some() || !style.on_hover,
+                "nothing around it is a hover group, so it never shows: {}",
+                node.says.from
+            );
             let fade =
                 fade * node.eased.get()[2].unwrap_or(style.fade) * self.breath(style.breathes);
-            let fade = if style.on_hover && !lit { 0.0 } else { fade };
-            lives.push((fade, control));
+            let fade = if style.on_hover && !lit(group) {
+                0.0
+            } else {
+                fade
+            };
+            lives.push((fade, control, group));
             let clip = brush.box_at(place.clip.rect, place.clip.radii);
             let reach = style.shadow.map_or(0.0, |it| 3.0 * it.soft + it.down.abs());
             if fade <= 0.0 || place.at.inset(-reach).both(place.clip.rect).is_empty() {
@@ -1305,7 +1347,7 @@ impl<A: Clone + 'static> Ui<A> {
             if style.clips && style.border.is_some() {
                 borders.push((me, clip, fade));
             }
-            let ink = style.hover_ink.filter(|_| lit);
+            let ink = style.hover_ink.filter(|_| lit(control));
             if let Some(picked) = picked.filter(|words| !words.is_empty()) {
                 let boxes = place.washes(&mut self.shop.fonts, picked);
                 for it in boxes {
@@ -1456,9 +1498,37 @@ fn numbered<A: Clone>(items: &[Item<A>], from: u32, does: &mut Vec<Does<A>>) -> 
     items.collect()
 }
 
+impl<A> Place<A> {
+    fn takes_keys(&self) -> bool {
+        match &self.node.is {
+            Is::Slot(kept) => kept.borrow().takes_keys(),
+            Is::Page(_) => true,
+            _ => self.node.is_ready(),
+        }
+    }
+}
+
 impl<A> Geometry<A> {
+    fn new(places: Vec<Place<A>>) -> Self {
+        let ids = places.iter().enumerate();
+        let by_id = ids.map(|(at, place)| (place.node.id, at)).collect();
+        Self { places, by_id }
+    }
+
     pub(crate) fn find(&self, id: Id) -> Option<&Place<A>> {
-        self.places.iter().find(|place| place.node.id == id)
+        self.by_id.get(&id).map(|&at| &self.places[at])
+    }
+
+    /// What Tab goes to, in order.
+    fn stops(&self) -> Vec<Id> {
+        let stops = self.places.iter();
+        let stops = stops.filter(|place| !place.clip.rect.is_empty() && place.takes_keys());
+        stops.map(|place| place.node.id).collect()
+    }
+
+    /// A place and all it is in, from the innermost out.
+    fn within(&self, at: usize) -> impl Iterator<Item = usize> {
+        std::iter::successors(Some(at), |&at| self.places[at].parent)
     }
 
     /// The topmost thing here that is not empty room, and all it is in.
@@ -1468,6 +1538,7 @@ impl<A> Geometry<A> {
             node.is_control()
                 || node.style.fill.is_some()
                 || node.style.moves_window
+                || node.style.hover_group
                 || !node.says.second.is_empty()
                 || node.says.selects.is_some()
                 || !matches!(node.is, Is::Row | Is::Column | Is::Layers | Is::Hand(_))

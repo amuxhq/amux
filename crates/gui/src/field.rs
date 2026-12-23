@@ -155,7 +155,7 @@ impl<A: Clone + 'static> Field<A> {
             drawn.push(chip.el.id(("chip", chip.id)));
         }
         let key = self.key;
-        slot_with(self, drawn).clip().id_anywhere(key)
+        slot_with((), self, drawn).clip().id_anywhere(key)
     }
 }
 

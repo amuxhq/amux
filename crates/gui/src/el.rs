@@ -161,6 +161,7 @@ pub(crate) struct Style {
     pub shadow: Option<Shadow>,
     pub fade: f32,
     pub clips: bool,
+    pub hover_group: bool,
     pub on_hover: bool,
     pub moves_window: bool,
     /// How long its width, height and fade take to come to a new value.
@@ -193,6 +194,7 @@ impl Default for Style {
             shadow: None,
             fade: 1.0,
             clips: false,
+            hover_group: false,
             on_hover: false,
             moves_window: false,
             eases: None,
@@ -231,6 +233,7 @@ pub(crate) struct Says<A> {
     pub name: Option<String>,
     pub help: Option<String>,
     pub role: Option<Role>,
+    pub takes_keys: Option<u64>,
     /// What is in it is selected as one text, with what a menu over the
     /// selection offers.
     pub selects: Option<Option<Picks<A>>>,
@@ -283,6 +286,7 @@ impl<A> El<A> {
                 name: None,
                 help: None,
                 role: None,
+                takes_keys: None,
                 selects: None,
                 aside: false,
                 joined: None,
@@ -458,8 +462,15 @@ impl<A> El<A> {
         self
     }
 
-    /// Shows only while the control around it is hovered, or has the keyboard
-    /// by Tab. Its room is kept.
+    /// What in it is drawn [`Self::on_hover`] shows while the pointer is
+    /// anywhere over this.
+    pub fn hover_group(mut self) -> Self {
+        self.style.hover_group = true;
+        self
+    }
+
+    /// Shows only while the [`Self::hover_group`] around it is hovered, or
+    /// something in the group has the keyboard by Tab. Its room is kept.
     pub fn on_hover(mut self) -> Self {
         self.style.on_hover = true;
         self
@@ -515,6 +526,14 @@ impl<A> El<A> {
     /// Shown after the pointer rests on it.
     pub fn help(mut self, help: impl Into<String>) -> Self {
         self.says.help = Some(help.into());
+        self
+    }
+
+    /// Takes the keyboard each time this is a higher number than any before:
+    /// what asks counts its asking, so that the same thing can be asked for
+    /// again, and is not asked for by a screen that is only drawn again.
+    pub fn takes_keys(mut self, asked: Option<u64>) -> Self {
+        self.says.takes_keys = asked;
         self
     }
 
@@ -681,10 +700,12 @@ pub fn page<A>(page: u64) -> El<A> {
 }
 
 /// Scrolls up and down what is taller than it. Where it is scrolled to is
-/// kept by its id.
+/// kept by its key, so what is another thing to the person needs another key:
+/// one chat would otherwise open where the last one was left.
 #[track_caller]
-pub fn scroll<A>(what: El<A>) -> El<A> {
-    El::new(Kind::Scroll(Box::new(what))).grow_down().clip()
+pub fn scroll<A>(key: impl Hash, what: El<A>) -> El<A> {
+    let el = El::new(Kind::Scroll(Box::new(what)));
+    el.id(key).grow_down().clip()
 }
 
 /// A part of the screen that depends on `value` alone. While the value is the
@@ -694,17 +715,18 @@ pub fn part<A: 'static, T: PartialEq + 'static>(value: T, view: fn(&T) -> El<A>)
     El::new(Kind::Part(Box::new(Part { value, view })))
 }
 
-/// Something with a life of its own, made once and kept by its id: a text
-/// field, a long list, a terminal.
+/// Something with a life of its own, made once and kept by its key: a text
+/// field, a terminal. What it holds goes with the key, so the draft of
+/// another chat needs another one.
 #[track_caller]
-pub fn slot<A: 'static, F: Filling<A>>(filling: F) -> El<A> {
-    slot_with(filling, Vec::new())
+pub fn slot<A: 'static, F: Filling<A>>(key: impl Hash, filling: F) -> El<A> {
+    slot_with(key, filling, Vec::new())
 }
 
 /// The same, with elements in it that what is kept puts in their places.
 #[track_caller]
-pub fn slot_with<A: 'static, F: Filling<A>>(filling: F, kids: Vec<El<A>>) -> El<A> {
-    El::new(Kind::Slot(Box::new(filling), kids))
+pub fn slot_with<A: 'static, F: Filling<A>>(key: impl Hash, filling: F, kids: Vec<El<A>>) -> El<A> {
+    El::new(Kind::Slot(Box::new(filling), kids)).id(key)
 }
 
 struct Part<A, T> {

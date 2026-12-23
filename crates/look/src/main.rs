@@ -9,15 +9,18 @@ mod play;
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::rc::Rc;
 use std::sync::mpsc;
 
-use app_desk::{DeskCore, DeskIntent};
+use app_desk::DeskCore;
 use app_test::TestApp;
 use app_world::World;
 use clap::Parser;
+use desk_ui::Do;
 use gui::cpu::Cpu;
 use gui::el::{El, Offer};
 use gui::geom::{Point, Size, point};
+use gui::paint::Frame;
 use gui::turns::{App, Turns};
 use gui::window::{Around, Button, Content, Input, Modifiers, Press, ScrollBars, Time, Window};
 
@@ -71,19 +74,27 @@ struct Desk<'a> {
 }
 
 impl App for Desk<'_> {
-    type Action = DeskIntent;
+    type Action = Do;
     type Effect = String;
 
-    fn step(&mut self, action: DeskIntent, _: Time) -> Vec<String> {
+    fn step(&mut self, action: Do, _: Time) -> Vec<String> {
         println!("does {action:?}");
+        let Do::Core(action) = action else {
+            return Vec::new();
+        };
         self.app.press_stale(action);
         self.w.settle();
         let effects = self.app.effects();
         effects.iter().map(|effect| format!("{effect:?}")).collect()
     }
 
-    fn screen(&self) -> El<DeskIntent> {
-        desk_ui::screen(self.app.screen())
+    fn screen(&self, _: Time) -> El<Do> {
+        desk_ui::screen(self.app.screen(), self.app.now())
+    }
+
+    fn stands_until(&self, now: Time) -> Option<Time> {
+        let more = desk_ui::stands_for(self.app.screen(), self.app.now())?;
+        Some(now + more)
     }
 
     fn carry_out(&mut self, effect: String, _: &dyn Window) {
@@ -96,6 +107,8 @@ struct Shown<'a> {
     around: Around,
     now: Time,
     cpu: Cpu,
+    /// The frame drawn last, and where.
+    drawn: Option<(Rc<Frame>, PathBuf)>,
 }
 
 impl Shown<'_> {
@@ -129,7 +142,15 @@ impl Shown<'_> {
     }
 
     fn draw(&mut self, to: &Path) -> Result<(), String> {
-        let canvas = self.cpu.draw(&self.turns.frame(self.now));
+        let frame = self.turns.frame(self.now);
+        if let Some((last, at)) = &self.drawn
+            && Rc::ptr_eq(last, &frame)
+            && std::fs::copy(at, to).is_ok()
+        {
+            return Ok(());
+        }
+        let canvas = self.cpu.draw(&frame);
+        self.drawn = Some((frame, to.to_owned()));
         let file = std::fs::File::create(to).map_err(|error| error.to_string())?;
         let mut encoder =
             png::Encoder::new(std::io::BufWriter::new(file), canvas.width, canvas.height);
@@ -193,6 +214,7 @@ fn look(args: &Args, w: &mut World, app: &mut TestApp<DeskCore>) -> Result<(), S
         around,
         now: Time::ZERO,
         cpu: Cpu::default(),
+        drawn: None,
     };
     shown.resize(args.size);
     std::fs::create_dir_all(&args.out).map_err(|error| error.to_string())?;

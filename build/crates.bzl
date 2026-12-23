@@ -675,6 +675,30 @@ CRATES = {
         "optional": {},
         "dev": []
     },
+    "gui-mac": {
+        "version": "0.1.0",
+        "deps": [
+            "//crates/gui:gui"
+        ],
+        "when": {
+            "cfg(target_os = \"macos\")": [
+                "//third-party/rust:accesskit_macos",
+                "//third-party/rust:block2",
+                "//third-party/rust:dispatch2",
+                "//third-party/rust:objc2",
+                "//third-party/rust:objc2-app-kit",
+                "//third-party/rust:objc2-core-foundation",
+                "//third-party/rust:objc2-core-graphics",
+                "//third-party/rust:objc2-core-text",
+                "//third-party/rust:objc2-foundation",
+                "//third-party/rust:objc2-metal",
+                "//third-party/rust:objc2-quartz-core",
+                "//third-party/rust:objc2-web-kit"
+            ]
+        },
+        "optional": {},
+        "dev": []
+    },
     "highlight": {
         "version": "0.1.0",
         "deps": [],

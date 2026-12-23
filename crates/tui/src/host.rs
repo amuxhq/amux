@@ -26,6 +26,7 @@ pub struct Host {
     next: u64,
 }
 
+#[derive(Clone)]
 enum Attached {
     Bytes(Vec<u8>),
     Path(PathBuf),
@@ -37,12 +38,17 @@ enum Attached {
     },
 }
 
+/// Reads an attached file whole.
+pub type Read = Box<dyn FnOnce() -> Result<FileBytes, String> + Send>;
+
 /// What became of an effect the core asked for.
 pub enum Done {
     Nothing,
     /// Read for the core, to hand back on its own turn.
     Kept(String, Option<Vec<u8>>),
-    FileRead(u64, Result<FileBytes, String>),
+    /// A file to read, by the number the core knows it by. It may be large,
+    /// so it is read away from the thread the person waits for.
+    Read(u64, Read),
     /// Start again as the amux that took this one's place.
     Restart,
     /// Something the person should hear about.
@@ -66,19 +72,8 @@ impl Host {
                 Err(error) => Done::Notice(format!("could not open the link: {error}")),
             },
             Effect::Copy(text) => self.copy(&text),
-            Effect::ReadPicture { source, hidden } if self.is_frame(source) => {
-                Done::FileRead(source, Ok(self.frame(source, &hidden)))
-            }
-            Effect::ReadFile { source } | Effect::ReadPicture { source, .. } => {
-                let read = match self.attached.remove(&source) {
-                    Some(Attached::Bytes(bytes)) => Ok(FileBytes::of(bytes)),
-                    Some(Attached::Path(path)) => std::fs::read(&path)
-                        .map(FileBytes::of)
-                        .map_err(|error| error.to_string()),
-                    Some(Attached::Frame { .. }) | None => Err("it is no longer here".to_owned()),
-                };
-                Done::FileRead(source, read)
-            }
+            Effect::ReadFile { source } => self.read(source, Vec::new()),
+            Effect::ReadPicture { source, hidden } => self.read(source, hidden),
             Effect::EditFile(path) | Effect::Share(path) => done(
                 crate::platform::system_open(&path),
                 "could not open the file",
@@ -226,39 +221,29 @@ impl Host {
         }))
     }
 
-    fn is_frame(&self, source: u64) -> bool {
-        matches!(self.attached.get(&source), Some(Attached::Frame { .. }))
-    }
-
-    /// A frozen screen's file, with the areas hidden in it blanked.
-    fn frame(&self, source: u64, hidden: &[Area]) -> FileBytes {
-        let Some(Attached::Frame {
-            frame,
-            theme,
-            cells,
-        }) = self.attached.get(&source)
-        else {
-            return FileBytes::of(Vec::new());
+    /// Reads what was attached under this number, a frozen screen with the
+    /// areas hidden in it blanked.
+    fn read(&mut self, source: u64, hidden: Vec<Area>) -> Done {
+        let attached = match self.attached.get(&source) {
+            // It stays: the report may be sent again.
+            Some(frame @ Attached::Frame { .. }) => Some(frame.clone()),
+            _ => self.attached.remove(&source),
         };
-        let whole = |at: f64| at.max(0.0).round() as u16;
-        let hidden: Vec<Rect> = hidden
-            .iter()
-            .map(|area| {
-                Rect::new(
-                    whole(area.x),
-                    whole(area.y),
-                    whole(area.width),
-                    whole(area.height),
-                )
-            })
-            .collect();
-        let frame = crate::report::blanked(frame, &hidden);
-        FileBytes::of(match cells {
-            true => {
-                serde_json::to_vec(&crate::report::frame_cells(&frame, *theme)).unwrap_or_default()
-            }
-            false => crate::report::frame_text(&frame).into_bytes(),
-        })
+        Done::Read(
+            source,
+            Box::new(move || match attached {
+                Some(Attached::Bytes(bytes)) => Ok(FileBytes::of(bytes)),
+                Some(Attached::Path(path)) => std::fs::read(&path)
+                    .map(FileBytes::of)
+                    .map_err(|error| error.to_string()),
+                Some(Attached::Frame {
+                    frame,
+                    theme,
+                    cells,
+                }) => Ok(frame_file(&frame, theme, cells, &hidden)),
+                None => Err("it is no longer here".to_owned()),
+            }),
+        )
     }
 
     fn hold(&mut self, attached: Attached) -> u64 {
@@ -267,6 +252,27 @@ impl Host {
         self.attached.insert(source, attached);
         source
     }
+}
+
+/// A frozen screen's file, with the areas hidden in it blanked.
+fn frame_file(frame: &Buffer, theme: Theme, cells: bool, hidden: &[Area]) -> FileBytes {
+    let whole = |at: f64| at.max(0.0).round() as u16;
+    let hidden: Vec<Rect> = hidden
+        .iter()
+        .map(|area| {
+            Rect::new(
+                whole(area.x),
+                whole(area.y),
+                whole(area.width),
+                whole(area.height),
+            )
+        })
+        .collect();
+    let frame = crate::report::blanked(frame, &hidden);
+    FileBytes::of(match cells {
+        true => serde_json::to_vec(&crate::report::frame_cells(&frame, theme)).unwrap_or_default(),
+        false => crate::report::frame_text(&frame).into_bytes(),
+    })
 }
 
 pub(crate) enum Clipboard {

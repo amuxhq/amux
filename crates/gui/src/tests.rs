@@ -87,7 +87,7 @@ impl App for Made {
         Vec::new()
     }
 
-    fn screen(&self) -> El<Do> {
+    fn screen(&self, _: Time) -> El<Do> {
         (self.view)(self)
     }
 
@@ -293,12 +293,15 @@ fn a_press_counts_only_where_it_began_and_off_says_why() {
 #[test]
 fn tab_goes_round_what_can_be_done_and_scrolls_it_into_sight() {
     fn view(_: &Made) -> El<Do> {
-        scroll(column([
-            button("Count", Do::Count),
-            say("Off").press(Offer::Off("no".to_owned())),
-            layers([]).height(600.0),
-            button("Wide", Do::Wide),
-        ]))
+        scroll(
+            "list",
+            column([
+                button("Count", Do::Count),
+                say("Off").press(Offer::Off("no".to_owned())),
+                layers([]).height(600.0),
+                button("Wide", Do::Wide),
+            ]),
+        )
     }
     let turns = shown(view);
     key(&turns, Key::Tab);
@@ -317,10 +320,13 @@ fn tab_goes_round_what_can_be_done_and_scrolls_it_into_sight() {
 #[test]
 fn a_scroll_keeps_its_place_and_stops_at_its_ends() {
     fn view(made: &Made) -> El<Do> {
-        scroll(column([
-            say(&made.count.to_string()),
-            layers([]).height(1000.0).name("tall"),
-        ]))
+        scroll(
+            "list",
+            column([
+                say(&made.count.to_string()),
+                layers([]).height(1000.0).name("tall"),
+            ]),
+        )
     }
     let turns = shown(view);
     let by = |y: f32| {
@@ -444,7 +450,7 @@ fn a_slot_outlives_the_screens_around_it_and_moves_with_its_key() {
             0 => nothing(),
             _ => say("above"),
         };
-        column([first, slot(Pad).id("pad")]).cross(Align::Start)
+        column([first, slot("pad", Pad)]).cross(Align::Start)
     }
     let turns = shown(view);
     let around = Around {
@@ -549,4 +555,91 @@ fn the_painter_draws_boxes_borders_clips_and_words_where_they_are() {
         .filter(|(x, y)| at(*x, *y)[0] < 90)
         .count();
     assert!(dark > 15, "{dark} dark pixels");
+}
+
+fn focus(turns: &Turns<Made>) -> Option<String> {
+    turns.look(|_, ui| {
+        let focus = ui.focused()?;
+        let seen = ui.all_seen();
+        Some(seen.into_iter().find(|it| it.id == focus)?.name)
+    })
+}
+
+#[test]
+fn tab_goes_on_from_where_it_was_when_what_had_the_keyboard_goes() {
+    fn view(made: &Made) -> El<Do> {
+        let middle = match made.count {
+            0 => button("Count", Do::Count).id("middle"),
+            _ => nothing(),
+        };
+        column([
+            button("First", Do::Late),
+            middle,
+            button("Last", Do::Wide).id("last"),
+        ])
+    }
+    let turns = shown(view);
+    key(&turns, Key::Tab);
+    key(&turns, Key::Tab);
+    key(&turns, Key::Enter);
+    assert_eq!(
+        focus(&turns).as_deref(),
+        Some("Last"),
+        "it stands there now"
+    );
+    key(&turns, Key::Enter);
+    assert!(turns.look(|made, _| made.wide));
+}
+
+#[test]
+fn something_takes_the_keyboard_each_time_it_is_asked_for_and_not_each_time_it_is_drawn() {
+    fn view(made: &Made) -> El<Do> {
+        let asked = made.wide.then_some(3);
+        column([
+            slot("pad", Pad).takes_keys(asked),
+            button("Count", Do::Count),
+        ])
+    }
+    let turns = shown(view);
+    assert_eq!(focus(&turns), None);
+    turns.raise(|app| app.step(Do::Wide, Time::ZERO), Time::ZERO);
+    assert_eq!(focus(&turns).as_deref(), Some("pressed 0"));
+    key(&turns, Key::Tab);
+    turns.raise(|app| app.step(Do::Late, Time::ZERO), Time::ZERO);
+    assert_eq!(
+        focus(&turns).as_deref(),
+        Some("Count"),
+        "Tab left it, and drawing it again does not take the keyboard back"
+    );
+}
+
+#[test]
+fn a_hover_group_shows_what_is_hidden_in_it_from_anywhere_over_it() {
+    fn view(_: &Made) -> El<Do> {
+        let row = |name: &str| {
+            let hidden = layers([]).size(10.0, 10.0).fill(RED).on_hover();
+            row([say(name), space(), hidden]).height(20.0).hover_group()
+        };
+        column([row("one").id(1), row("two").id(2)])
+    }
+    let turns = shown(view);
+    let red = |at: Option<Point>| {
+        let moved = at.map_or(Input::Left, Input::Moved);
+        turns.input(moved, Time::ZERO);
+        let frame = turns.frame(Time::ZERO);
+        let canvas = Cpu::default().draw(&frame);
+        [5, 25].map(|y| {
+            let at = ((y + 5) * canvas.width + 395) as usize * 4;
+            canvas.pixels[at] == 255 && canvas.pixels[at + 1] == 0
+        })
+    };
+    assert_eq!(red(None), [false, false]);
+    assert_eq!(red(Some(point(200.0, 10.0))), [true, false]);
+    assert_eq!(red(Some(point(200.0, 30.0))), [false, true]);
+}
+
+#[test]
+#[should_panic(expected = "two siblings have one key")]
+fn two_siblings_with_one_key_are_told_apart_by_nobody() {
+    shown(|_| column([scroll("list", say("a")), scroll("list", say("b"))]));
 }

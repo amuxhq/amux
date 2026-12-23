@@ -594,6 +594,7 @@ fn analytics_client(surface: Surface) -> analytics::Client {
     match surface {
         Surface::Terminal => analytics::Client::Terminal,
         Surface::Mac => analytics::Client::Mac,
+        Surface::Windows => analytics::Client::Windows,
         Surface::Ios => analytics::Client::Ios,
         Surface::Android => analytics::Client::Android,
         Surface::Browser => analytics::Client::Browser,

@@ -1,0 +1,59 @@
+//! The desktop app: the core, the screens and the system's windows, joined.
+//!
+//! One thread holds it all (`desk`): it steps the core, describes the
+//! screens and draws. What takes time is done elsewhere and comes back as
+//! something for the core. `mac.rs` and `windows.rs` have what differs by
+//! system.
+
+#![cfg(any(target_os = "macos", windows))]
+
+mod attach;
+mod copies;
+mod desk;
+mod kept;
+mod outside;
+mod pane;
+mod picked;
+#[cfg(target_os = "macos")]
+#[path = "mac.rs"]
+mod system;
+#[cfg(windows)]
+#[path = "windows.rs"]
+mod system;
+#[cfg(feature = "unseen")]
+pub mod unseen;
+mod view;
+
+use std::path::PathBuf;
+use std::rc::Rc;
+
+use desk::{Desk, Start};
+
+/// As people know it, and what the system keeps its windows' places under.
+const NAME: &str = "amux desk";
+
+/// Runs the app until the person quits.
+pub fn main() -> ! {
+    let config = given("AMUX_CONFIG").map(PathBuf::from);
+    let start = Start {
+        kept: kept_in(config.as_deref()),
+        config,
+        for_ask: system::opened_for_ask(),
+        unseen: None,
+    };
+    system::run(Rc::new(Desk::new(start)))
+}
+
+fn given(name: &str) -> Option<String> {
+    std::env::var(name).ok().filter(|value| !value.is_empty())
+}
+
+/// What the core keeps between runs: beside the config of an installation
+/// that was named, so a checkout's or a test's stays apart from the
+/// person's own.
+fn kept_in(config: Option<&std::path::Path>) -> PathBuf {
+    match config.and_then(|config| config.parent()) {
+        Some(beside) => beside.join("desk-kept"),
+        None => system::app_folder().join("Kept"),
+    }
+}

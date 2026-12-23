@@ -230,7 +230,6 @@ impl<A> Place<A> {
             .map(|(link, range)| (link, boxes(range).collect()))
             .collect()
     }
-
 }
 
 impl<A> Node<A> {

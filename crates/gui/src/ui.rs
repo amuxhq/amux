@@ -656,6 +656,15 @@ impl<A: Clone + 'static> Ui<A> {
         self.dirty = true;
     }
 
+    /// What has the keyboard: the innermost [`El::keys_are`] around it, or
+    /// `Some(None)` where nothing around it says.
+    pub fn keyboard_at(&self) -> Option<Option<A>> {
+        let geometry = &self.geometry;
+        let at = *geometry.by_id.get(&self.focus?)?;
+        let says = |at: usize| geometry.places[at].node.says.keys_are.clone();
+        Some(geometry.within(at).find_map(says))
+    }
+
     /// Ends what an input method is composing, so that what is done next is
     /// done with the last word in.
     fn finish_composing(&mut self) {
@@ -1598,8 +1607,7 @@ impl<A: Clone + 'static> Ui<A> {
             Vec::with_capacity(geometry.places.len());
         // What has the keyboard, and all it is in.
         let focused = self.focus.and_then(|id| geometry.by_id.get(&id));
-        let focused: Vec<usize> =
-            focused.map_or(Vec::new(), |&at| geometry.within(at).collect());
+        let focused: Vec<usize> = focused.map_or(Vec::new(), |&at| geometry.within(at).collect());
         let border_of = |at: usize| {
             let style = &geometry.places[at].node.style;
             let focus = style.focus_border.filter(|_| focused.contains(&at));
@@ -1709,9 +1717,10 @@ impl<A: Clone + 'static> Ui<A> {
                 }
                 Is::Picture(pixels) => brush.picture(place.at, style.radii, pixels, None),
                 Is::Page(page) => brush.page(*page, place.at),
-                Is::Slot(kept) => kept
-                    .borrow_mut()
-                    .paint(&mut self.shop, place.inside(), &mut brush),
+                Is::Slot(kept) => {
+                    kept.borrow_mut()
+                        .paint(&mut self.shop, place.inside(), &mut brush)
+                }
                 Is::Bar(roll) => {
                     let always = self.around.scroll_bars == ScrollBars::Always;
                     let over = hovered || held;

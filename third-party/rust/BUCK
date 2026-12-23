@@ -60,6 +60,94 @@ third_party_rust_library(
 )
 
 third_party_http_archive(
+    name = "accesskit_consumer-0.39.3.crate",
+    sha256 = "d3c24cf7f7bebc256ccf27aa3a1e41a3bac8c3ceb8f6a6a61ec987f9f0fca43d",
+    size_bytes = 51404,
+    strip_prefix = "accesskit_consumer-0.39.3",
+    urls = ["https://static.crates.io/crates/accesskit_consumer/0.39.3/download"],
+    visibility = [],
+)
+
+third_party_rust_library(
+    name = "accesskit_consumer-0.39",
+    srcs = [":accesskit_consumer-0.39.3.crate"],
+    crate = "accesskit_consumer",
+    crate_root = "accesskit_consumer-0.39.3.crate/src/lib.rs",
+    edition = "2024",
+    env = {
+        "CARGO_BIN_NAME": "accesskit_consumer",
+        "CARGO_CRATE_NAME": "accesskit_consumer",
+        "CARGO_MANIFEST_DIR": "accesskit_consumer-0.39.3.crate",
+        "CARGO_PKG_AUTHORS": "The AccessKit contributors",
+        "CARGO_PKG_DESCRIPTION": "AccessKit consumer library (internal)",
+        "CARGO_PKG_HOMEPAGE": "",
+        "CARGO_PKG_NAME": "accesskit_consumer",
+        "CARGO_PKG_README": "README.md",
+        "CARGO_PKG_REPOSITORY": "https://github.com/AccessKit/accesskit",
+        "CARGO_PKG_RUST_VERSION": "1.87",
+        "CARGO_PKG_VERSION": "0.39.3",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "39",
+        "CARGO_PKG_VERSION_PATCH": "3",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    visibility = [],
+    deps = [
+        ":accesskit-0.25",
+        ":hashbrown-0.17",
+    ],
+)
+
+alias(
+    name = "accesskit_macos",
+    actual = ":accesskit_macos-0.27",
+    visibility = ["PUBLIC"],
+)
+
+third_party_http_archive(
+    name = "accesskit_macos-0.27.3.crate",
+    sha256 = "1b39619ee890fc2143aea1eb3463c27a7bbf345c8d26d3e95ccb7493f1fa70e8",
+    size_bytes = 32543,
+    strip_prefix = "accesskit_macos-0.27.3",
+    urls = ["https://static.crates.io/crates/accesskit_macos/0.27.3/download"],
+    visibility = [],
+)
+
+third_party_rust_library(
+    name = "accesskit_macos-0.27",
+    srcs = [":accesskit_macos-0.27.3.crate"],
+    crate = "accesskit_macos",
+    crate_root = "accesskit_macos-0.27.3.crate/src/lib.rs",
+    edition = "2024",
+    env = {
+        "CARGO_BIN_NAME": "accesskit_macos",
+        "CARGO_CRATE_NAME": "accesskit_macos",
+        "CARGO_MANIFEST_DIR": "accesskit_macos-0.27.3.crate",
+        "CARGO_PKG_AUTHORS": "The AccessKit contributors",
+        "CARGO_PKG_DESCRIPTION": "AccessKit UI accessibility infrastructure: macOS adapter",
+        "CARGO_PKG_HOMEPAGE": "",
+        "CARGO_PKG_NAME": "accesskit_macos",
+        "CARGO_PKG_README": "README.md",
+        "CARGO_PKG_REPOSITORY": "https://github.com/AccessKit/accesskit",
+        "CARGO_PKG_RUST_VERSION": "1.87",
+        "CARGO_PKG_VERSION": "0.27.3",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "27",
+        "CARGO_PKG_VERSION_PATCH": "3",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    visibility = [],
+    deps = [
+        ":accesskit-0.25",
+        ":accesskit_consumer-0.39",
+        ":hashbrown-0.17",
+        ":objc2-0.5",
+        ":objc2-app-kit-0.2",
+        ":objc2-foundation-0.2",
+    ],
+)
+
+third_party_http_archive(
     name = "adler2-2.0.1.crate",
     sha256 = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa",
     size_bytes = 13366,
@@ -1739,6 +1827,53 @@ third_party_rust_library(
     },
     visibility = [],
     deps = [":hybrid-array-0.4"],
+)
+
+alias(
+    name = "block2",
+    actual = ":block2-0.6",
+    visibility = ["PUBLIC"],
+)
+
+third_party_http_archive(
+    name = "block2-0.6.2.crate",
+    sha256 = "cdeb9d870516001442e364c5220d3574d2da8dc765554b4a617230d33fa58ef5",
+    size_bytes = 34505,
+    strip_prefix = "block2-0.6.2",
+    urls = ["https://static.crates.io/crates/block2/0.6.2/download"],
+    visibility = [],
+)
+
+third_party_rust_library(
+    name = "block2-0.6",
+    srcs = [":block2-0.6.2.crate"],
+    crate = "block2",
+    crate_root = "block2-0.6.2.crate/src/lib.rs",
+    edition = "2021",
+    env = {
+        "CARGO_BIN_NAME": "block2",
+        "CARGO_CRATE_NAME": "block2",
+        "CARGO_MANIFEST_DIR": "block2-0.6.2.crate",
+        "CARGO_PKG_AUTHORS": "Mads Marquart <mads@marquart.dk>",
+        "CARGO_PKG_DESCRIPTION": "Apple's C language extension of blocks",
+        "CARGO_PKG_HOMEPAGE": "",
+        "CARGO_PKG_NAME": "block2",
+        "CARGO_PKG_README": "README.md",
+        "CARGO_PKG_REPOSITORY": "https://github.com/madsmtm/objc2",
+        "CARGO_PKG_RUST_VERSION": "1.71",
+        "CARGO_PKG_VERSION": "0.6.2",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "6",
+        "CARGO_PKG_VERSION_PATCH": "2",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = [
+        "alloc",
+        "default",
+        "std",
+    ],
+    visibility = [],
+    deps = [":objc2-0.6"],
 )
 
 third_party_http_archive(
@@ -3940,6 +4075,61 @@ third_party_rust_library(
     ],
 )
 
+alias(
+    name = "dispatch2",
+    actual = ":dispatch2-0.3",
+    visibility = ["PUBLIC"],
+)
+
+third_party_http_archive(
+    name = "dispatch2-0.3.1.crate",
+    sha256 = "1e0e367e4e7da84520dedcac1901e4da967309406d1e51017ae1abfb97adbd38",
+    size_bytes = 55299,
+    strip_prefix = "dispatch2-0.3.1",
+    urls = ["https://static.crates.io/crates/dispatch2/0.3.1/download"],
+    visibility = [],
+)
+
+third_party_rust_library(
+    name = "dispatch2-0.3",
+    srcs = [":dispatch2-0.3.1.crate"],
+    crate = "dispatch2",
+    crate_root = "dispatch2-0.3.1.crate/src/lib.rs",
+    edition = "2021",
+    env = {
+        "CARGO_BIN_NAME": "dispatch2",
+        "CARGO_CRATE_NAME": "dispatch2",
+        "CARGO_MANIFEST_DIR": "dispatch2-0.3.1.crate",
+        "CARGO_PKG_AUTHORS": "Mads Marquart <mads@marquart.dk>:Mary <mary@mary.zone>",
+        "CARGO_PKG_DESCRIPTION": "Bindings and wrappers for Apple's Grand Central Dispatch (GCD)",
+        "CARGO_PKG_HOMEPAGE": "",
+        "CARGO_PKG_NAME": "dispatch2",
+        "CARGO_PKG_README": "README.md",
+        "CARGO_PKG_REPOSITORY": "https://github.com/madsmtm/objc2",
+        "CARGO_PKG_RUST_VERSION": "1.71",
+        "CARGO_PKG_VERSION": "0.3.1",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "3",
+        "CARGO_PKG_VERSION_PATCH": "1",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = [
+        "alloc",
+        "block2",
+        "default",
+        "libc",
+        "objc2",
+        "std",
+    ],
+    visibility = [],
+    deps = [
+        ":bitflags-2",
+        ":block2-0.6",
+        ":libc-0.2",
+        ":objc2-0.6",
+    ],
+)
+
 third_party_http_archive(
     name = "displaydoc-0.2.7.crate",
     sha256 = "c6232dd377dcc64799954cbd3a9bb882e9cdc1308ccd87b1c098f1fb2eaf82a8",
@@ -4424,6 +4614,7 @@ third_party_rust_library(
         "CARGO_PKG_VERSION_PATCH": "7",
         "CARGO_PKG_VERSION_PRE": "",
     },
+    rustc_flags = ["-Copt-level=3"],
     visibility = [],
     deps = [":simd-adler32-0.3"],
 )
@@ -5884,6 +6075,7 @@ third_party_rust_library(
         "CARGO_PKG_VERSION_PRE": "",
     },
     features = ["std"],
+    rustc_flags = ["-Copt-level=3"],
     visibility = [],
     deps = [
         ":bitflags-2",
@@ -9851,6 +10043,95 @@ third_party_rust_library(
 )
 
 third_party_http_archive(
+    name = "objc-sys-0.3.5.crate",
+    sha256 = "cdb91bdd390c7ce1a8607f35f3ca7151b65afc0ff5ff3b34fa350f7d7c7e4310",
+    size_bytes = 20560,
+    strip_prefix = "objc-sys-0.3.5",
+    urls = ["https://static.crates.io/crates/objc-sys/0.3.5/download"],
+    visibility = [],
+)
+
+third_party_rust_library(
+    name = "objc-sys-0.3",
+    srcs = [":objc-sys-0.3.5.crate"],
+    crate = "objc_sys",
+    crate_root = "objc-sys-0.3.5.crate/src/lib.rs",
+    edition = "2021",
+    env = {
+        "CARGO_BIN_NAME": "objc_sys",
+        "CARGO_CRATE_NAME": "objc_sys",
+        "CARGO_MANIFEST_DIR": "objc-sys-0.3.5.crate",
+        "CARGO_PKG_AUTHORS": "Mads Marquart <mads@marquart.dk>",
+        "CARGO_PKG_DESCRIPTION": "Raw bindings to the Objective-C runtime and ABI",
+        "CARGO_PKG_HOMEPAGE": "",
+        "CARGO_PKG_NAME": "objc-sys",
+        "CARGO_PKG_README": "README.md",
+        "CARGO_PKG_REPOSITORY": "https://github.com/madsmtm/objc2",
+        "CARGO_PKG_RUST_VERSION": "1.60",
+        "CARGO_PKG_VERSION": "0.3.5",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "3",
+        "CARGO_PKG_VERSION_PATCH": "5",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = [
+        "alloc",
+        "std",
+    ],
+    visibility = [],
+)
+
+third_party_http_archive(
+    name = "objc2-0.5.3.crate",
+    sha256 = "19d5490aaf8f1d7cf7688dfa9b0ce07900e168852c45cd2c03f534dfd27cfd0b",
+    size_bytes = 201184,
+    strip_prefix = "objc2-0.5.3",
+    urls = ["https://static.crates.io/crates/objc2/0.5.3/download"],
+    visibility = [],
+)
+
+third_party_rust_library(
+    name = "objc2-0.5",
+    srcs = [":objc2-0.5.3.crate"],
+    crate = "objc2",
+    crate_root = "objc2-0.5.3.crate/src/lib.rs",
+    edition = "2021",
+    env = {
+        "CARGO_BIN_NAME": "objc2",
+        "CARGO_CRATE_NAME": "objc2",
+        "CARGO_MANIFEST_DIR": "objc2-0.5.3.crate",
+        "CARGO_PKG_AUTHORS": "Steven Sheldon:Mads Marquart <mads@marquart.dk>",
+        "CARGO_PKG_DESCRIPTION": "Objective-C interface and runtime bindings",
+        "CARGO_PKG_HOMEPAGE": "",
+        "CARGO_PKG_NAME": "objc2",
+        "CARGO_PKG_README": "README.md",
+        "CARGO_PKG_REPOSITORY": "https://github.com/madsmtm/objc2",
+        "CARGO_PKG_RUST_VERSION": "1.60",
+        "CARGO_PKG_VERSION": "0.5.3",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "5",
+        "CARGO_PKG_VERSION_PATCH": "3",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = [
+        "alloc",
+        "default",
+        "std",
+    ],
+    visibility = [],
+    deps = [
+        ":objc-sys-0.3",
+        ":objc2-encode-4",
+    ],
+)
+
+alias(
+    name = "objc2",
+    actual = ":objc2-0.6",
+    visibility = ["PUBLIC"],
+)
+
+third_party_http_archive(
     name = "objc2-0.6.4.crate",
     sha256 = "3a12a8ed07aefc768292f076dc3ac8c48f3781c8f2d5851dd3d98950e8c5a89f",
     size_bytes = 275200,
@@ -9892,6 +10173,67 @@ third_party_rust_library(
 )
 
 third_party_http_archive(
+    name = "objc2-app-kit-0.2.2.crate",
+    sha256 = "e4e89ad9e3d7d297152b17d39ed92cd50ca8063a89a9fa569046d41568891eff",
+    size_bytes = 337435,
+    strip_prefix = "objc2-app-kit-0.2.2",
+    urls = ["https://static.crates.io/crates/objc2-app-kit/0.2.2/download"],
+    visibility = [],
+)
+
+third_party_rust_library(
+    name = "objc2-app-kit-0.2",
+    srcs = [":objc2-app-kit-0.2.2.crate"],
+    crate = "objc2_app_kit",
+    crate_root = "objc2-app-kit-0.2.2.crate/src/lib.rs",
+    edition = "2021",
+    env = {
+        "CARGO_BIN_NAME": "objc2_app_kit",
+        "CARGO_CRATE_NAME": "objc2_app_kit",
+        "CARGO_MANIFEST_DIR": "objc2-app-kit-0.2.2.crate",
+        "CARGO_PKG_AUTHORS": "",
+        "CARGO_PKG_DESCRIPTION": "Bindings to the AppKit framework",
+        "CARGO_PKG_HOMEPAGE": "",
+        "CARGO_PKG_NAME": "objc2-app-kit",
+        "CARGO_PKG_README": "README.md",
+        "CARGO_PKG_REPOSITORY": "https://github.com/madsmtm/objc2",
+        "CARGO_PKG_RUST_VERSION": "1.60",
+        "CARGO_PKG_VERSION": "0.2.2",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "2",
+        "CARGO_PKG_VERSION_PATCH": "2",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = [
+        "NSAccessibility",
+        "NSAccessibilityConstants",
+        "NSAccessibilityElement",
+        "NSAccessibilityProtocols",
+        "NSColor",
+        "NSResponder",
+        "NSText",
+        "NSView",
+        "NSWindow",
+        "alloc",
+        "bitflags",
+        "default",
+        "std",
+    ],
+    visibility = [],
+    deps = [
+        ":bitflags-2",
+        ":objc2-0.5",
+        ":objc2-foundation-0.2",
+    ],
+)
+
+alias(
+    name = "objc2-app-kit",
+    actual = ":objc2-app-kit-0.3",
+    visibility = ["PUBLIC"],
+)
+
+third_party_http_archive(
     name = "objc2-app-kit-0.3.2.crate",
     sha256 = "d49e936b501e5c5bf01fda3a9452ff86dc3ea98ad5f283e1455153142d97518c",
     size_bytes = 531744,
@@ -9924,21 +10266,79 @@ third_party_rust_library(
         "CARGO_PKG_VERSION_PRE": "",
     },
     features = [
+        "NSAccessibility",
+        "NSAccessibilityConstants",
+        "NSAccessibilityProtocols",
+        "NSAlert",
+        "NSAnimation",
+        "NSAppearance",
+        "NSApplication",
+        "NSAttributedString",
+        "NSBitmapImageRep",
+        "NSButton",
+        "NSCell",
+        "NSColor",
+        "NSColorSpace",
+        "NSControl",
+        "NSCursor",
+        "NSDragging",
+        "NSEvent",
+        "NSFont",
+        "NSGraphics",
+        "NSGraphicsContext",
         "NSImage",
+        "NSImageRep",
+        "NSMenu",
+        "NSMenuItem",
+        "NSOpenPanel",
+        "NSPanel",
         "NSPasteboard",
         "NSPasteboardItem",
+        "NSPopover",
+        "NSPrintInfo",
+        "NSPrintOperation",
+        "NSResponder",
+        "NSRunningApplication",
+        "NSSavePanel",
+        "NSScreen",
+        "NSScroller",
+        "NSSharingService",
+        "NSText",
+        "NSTextField",
+        "NSTextFinder",
+        "NSTextInputClient",
+        "NSTextInputContext",
+        "NSTextView",
+        "NSTrackingArea",
+        "NSUserInterfaceItemIdentification",
+        "NSUserInterfaceValidation",
+        "NSView",
+        "NSWindow",
+        "NSWorkspace",
         "alloc",
         "bitflags",
+        "block2",
+        "objc2-core-foundation",
         "objc2-core-graphics",
+        "objc2-quartz-core",
         "std",
     ],
     visibility = [],
     deps = [
         ":bitflags-2",
+        ":block2-0.6",
         ":objc2-0.6",
+        ":objc2-core-foundation-0.3",
         ":objc2-core-graphics-0.3",
         ":objc2-foundation-0.3",
+        ":objc2-quartz-core-0.3",
     ],
+)
+
+alias(
+    name = "objc2-core-foundation",
+    actual = ":objc2-core-foundation-0.3",
+    visibility = ["PUBLIC"],
 )
 
 third_party_http_archive(
@@ -9976,6 +10376,8 @@ third_party_rust_library(
     features = [
         "CFArray",
         "CFAttributedString",
+        "CFBundle",
+        "CFByteOrder",
         "CFCGTypes",
         "CFCalendar",
         "CFCharacterSet",
@@ -9987,9 +10389,11 @@ third_party_rust_library(
         "CFLocale",
         "CFMachPort",
         "CFMessagePort",
+        "CFNumber",
         "CFRunLoop",
         "CFSet",
         "CFStream",
+        "CFString",
         "CFURL",
         "alloc",
         "bitflags",
@@ -10001,6 +10405,12 @@ third_party_rust_library(
         ":bitflags-2",
         ":objc2-0.6",
     ],
+)
+
+alias(
+    name = "objc2-core-graphics",
+    actual = ":objc2-core-graphics-0.3",
+    visibility = ["PUBLIC"],
 )
 
 third_party_http_archive(
@@ -10036,15 +10446,19 @@ third_party_rust_library(
         "CARGO_PKG_VERSION_PRE": "",
     },
     features = [
+        "CGAffineTransform",
+        "CGBitmapContext",
         "CGColor",
         "CGColorSpace",
         "CGContext",
         "CGDataProvider",
         "CGDirectDisplay",
+        "CGEvent",
         "CGEventTypes",
         "CGFont",
         "CGImage",
         "CGPath",
+        "CGWindow",
         "alloc",
         "bitflags",
         "objc2",
@@ -10055,6 +10469,62 @@ third_party_rust_library(
         ":bitflags-2",
         ":objc2-0.6",
         ":objc2-core-foundation-0.3",
+    ],
+)
+
+alias(
+    name = "objc2-core-text",
+    actual = ":objc2-core-text-0.3",
+    visibility = ["PUBLIC"],
+)
+
+third_party_http_archive(
+    name = "objc2-core-text-0.3.2.crate",
+    sha256 = "0cde0dfb48d25d2b4862161a4d5fcc0e3c24367869ad306b0c9ec0073bfed92d",
+    size_bytes = 96485,
+    strip_prefix = "objc2-core-text-0.3.2",
+    urls = ["https://static.crates.io/crates/objc2-core-text/0.3.2/download"],
+    visibility = [],
+)
+
+third_party_rust_library(
+    name = "objc2-core-text-0.3",
+    srcs = [":objc2-core-text-0.3.2.crate"],
+    crate = "objc2_core_text",
+    crate_root = "objc2-core-text-0.3.2.crate/src/lib.rs",
+    edition = "2021",
+    env = {
+        "CARGO_BIN_NAME": "objc2_core_text",
+        "CARGO_CRATE_NAME": "objc2_core_text",
+        "CARGO_MANIFEST_DIR": "objc2-core-text-0.3.2.crate",
+        "CARGO_PKG_AUTHORS": "",
+        "CARGO_PKG_DESCRIPTION": "Bindings to the CoreText framework",
+        "CARGO_PKG_HOMEPAGE": "",
+        "CARGO_PKG_NAME": "objc2-core-text",
+        "CARGO_PKG_README": "README.md",
+        "CARGO_PKG_REPOSITORY": "https://github.com/madsmtm/objc2",
+        "CARGO_PKG_RUST_VERSION": "1.71",
+        "CARGO_PKG_VERSION": "0.3.2",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "3",
+        "CARGO_PKG_VERSION_PATCH": "2",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = [
+        "CTFont",
+        "CTFontDescriptor",
+        "CTFontManager",
+        "CTFontTraits",
+        "alloc",
+        "bitflags",
+        "objc2-core-graphics",
+        "std",
+    ],
+    visibility = [],
+    deps = [
+        ":bitflags-2",
+        ":objc2-core-foundation-0.3",
+        ":objc2-core-graphics-0.3",
     ],
 )
 
@@ -10098,6 +10568,76 @@ third_party_rust_library(
 )
 
 third_party_http_archive(
+    name = "objc2-foundation-0.2.2.crate",
+    sha256 = "0ee638a5da3799329310ad4cfa62fbf045d5f56e3ef5ba4149e7452dcf89d5a8",
+    size_bytes = 249330,
+    strip_prefix = "objc2-foundation-0.2.2",
+    urls = ["https://static.crates.io/crates/objc2-foundation/0.2.2/download"],
+    visibility = [],
+)
+
+third_party_rust_library(
+    name = "objc2-foundation-0.2",
+    srcs = [":objc2-foundation-0.2.2.crate"],
+    crate = "objc2_foundation",
+    crate_root = "objc2-foundation-0.2.2.crate/src/lib.rs",
+    edition = "2021",
+    env = {
+        "CARGO_BIN_NAME": "objc2_foundation",
+        "CARGO_CRATE_NAME": "objc2_foundation",
+        "CARGO_MANIFEST_DIR": "objc2-foundation-0.2.2.crate",
+        "CARGO_PKG_AUTHORS": "",
+        "CARGO_PKG_DESCRIPTION": "Bindings to the Foundation framework",
+        "CARGO_PKG_HOMEPAGE": "",
+        "CARGO_PKG_NAME": "objc2-foundation",
+        "CARGO_PKG_README": "README.md",
+        "CARGO_PKG_REPOSITORY": "https://github.com/madsmtm/objc2",
+        "CARGO_PKG_RUST_VERSION": "1.60",
+        "CARGO_PKG_VERSION": "0.2.2",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "2",
+        "CARGO_PKG_VERSION_PATCH": "2",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = [
+        "NSArray",
+        "NSAttributedString",
+        "NSBundle",
+        "NSCoder",
+        "NSData",
+        "NSDate",
+        "NSDictionary",
+        "NSError",
+        "NSGeometry",
+        "NSNotification",
+        "NSNull",
+        "NSObjCRuntime",
+        "NSObject",
+        "NSRange",
+        "NSString",
+        "NSThread",
+        "NSURL",
+        "NSUndoManager",
+        "NSValue",
+        "alloc",
+        "bitflags",
+        "default",
+        "std",
+    ],
+    visibility = [],
+    deps = [
+        ":bitflags-2",
+        ":objc2-0.5",
+    ],
+)
+
+alias(
+    name = "objc2-foundation",
+    actual = ":objc2-foundation-0.3",
+    visibility = ["PUBLIC"],
+)
+
+third_party_http_archive(
     name = "objc2-foundation-0.3.2.crate",
     sha256 = "e3e0adef53c21f888deb4fa59fc59f7eb17404926ee8a6f59f5df0fd7f9f3272",
     size_bytes = 345384,
@@ -10130,22 +10670,127 @@ third_party_rust_library(
         "CARGO_PKG_VERSION_PRE": "",
     },
     features = [
+        "NSAffineTransform",
+        "NSAppleEventDescriptor",
         "NSArray",
+        "NSAttributedString",
         "NSBundle",
+        "NSCalendar",
+        "NSCharacterSet",
         "NSCoder",
         "NSData",
+        "NSDate",
         "NSDictionary",
+        "NSDistributedNotificationCenter",
         "NSEnumerator",
         "NSError",
+        "NSException",
+        "NSFileManager",
         "NSFileWrapper",
+        "NSFormatter",
         "NSGeometry",
         "NSItemProvider",
+        "NSKeyValueObserving",
         "NSLocale",
+        "NSNotification",
+        "NSNull",
+        "NSObjCRuntime",
         "NSObject",
+        "NSOperation",
+        "NSOrthography",
+        "NSProcessInfo",
+        "NSRange",
+        "NSRunLoop",
         "NSSet",
         "NSString",
+        "NSTextCheckingResult",
+        "NSThread",
+        "NSTimer",
         "NSURL",
+        "NSURLAuthenticationChallenge",
+        "NSURLCredential",
+        "NSURLError",
+        "NSURLRequest",
+        "NSURLResponse",
+        "NSURLSession",
+        "NSUUID",
+        "NSUndoManager",
+        "NSUserActivity",
+        "NSUserDefaults",
         "NSValue",
+        "NSZone",
+        "alloc",
+        "bitflags",
+        "block2",
+        "objc2-core-foundation",
+        "std",
+    ],
+    visibility = [],
+    deps = [
+        ":bitflags-2",
+        ":block2-0.6",
+        ":objc2-0.6",
+        ":objc2-core-foundation-0.3",
+    ],
+)
+
+alias(
+    name = "objc2-metal",
+    actual = ":objc2-metal-0.3",
+    visibility = ["PUBLIC"],
+)
+
+third_party_http_archive(
+    name = "objc2-metal-0.3.2.crate",
+    sha256 = "a0125f776a10d00af4152d74616409f0d4a2053a6f57fa5b7d6aa2854ac04794",
+    size_bytes = 226999,
+    strip_prefix = "objc2-metal-0.3.2",
+    urls = ["https://static.crates.io/crates/objc2-metal/0.3.2/download"],
+    visibility = [],
+)
+
+third_party_rust_library(
+    name = "objc2-metal-0.3",
+    srcs = [":objc2-metal-0.3.2.crate"],
+    crate = "objc2_metal",
+    crate_root = "objc2-metal-0.3.2.crate/src/lib.rs",
+    edition = "2021",
+    env = {
+        "CARGO_BIN_NAME": "objc2_metal",
+        "CARGO_CRATE_NAME": "objc2_metal",
+        "CARGO_MANIFEST_DIR": "objc2-metal-0.3.2.crate",
+        "CARGO_PKG_AUTHORS": "",
+        "CARGO_PKG_DESCRIPTION": "Bindings to the Metal framework",
+        "CARGO_PKG_HOMEPAGE": "",
+        "CARGO_PKG_NAME": "objc2-metal",
+        "CARGO_PKG_README": "README.md",
+        "CARGO_PKG_REPOSITORY": "https://github.com/madsmtm/objc2",
+        "CARGO_PKG_RUST_VERSION": "1.71",
+        "CARGO_PKG_VERSION": "0.3.2",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "3",
+        "CARGO_PKG_VERSION_PATCH": "2",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = [
+        "MTLAllocation",
+        "MTLBlitCommandEncoder",
+        "MTLBuffer",
+        "MTLCommandBuffer",
+        "MTLCommandEncoder",
+        "MTLCommandQueue",
+        "MTLDevice",
+        "MTLDrawable",
+        "MTLGPUAddress",
+        "MTLLibrary",
+        "MTLPixelFormat",
+        "MTLRenderCommandEncoder",
+        "MTLRenderPass",
+        "MTLRenderPipeline",
+        "MTLResidencySet",
+        "MTLResource",
+        "MTLTexture",
+        "MTLTypes",
         "alloc",
         "bitflags",
         "objc2-core-foundation",
@@ -10156,6 +10801,262 @@ third_party_rust_library(
         ":bitflags-2",
         ":objc2-0.6",
         ":objc2-core-foundation-0.3",
+        ":objc2-foundation-0.3",
+    ],
+)
+
+alias(
+    name = "objc2-metric-kit",
+    actual = ":objc2-metric-kit-0.3",
+    visibility = ["PUBLIC"],
+)
+
+third_party_http_archive(
+    name = "objc2-metric-kit-0.3.2.crate",
+    sha256 = "6525965079cca1d0a7193f8159d34c043c853c7e9712fe9b30b396209c633be8",
+    size_bytes = 20036,
+    strip_prefix = "objc2-metric-kit-0.3.2",
+    urls = ["https://static.crates.io/crates/objc2-metric-kit/0.3.2/download"],
+    visibility = [],
+)
+
+third_party_rust_library(
+    name = "objc2-metric-kit-0.3",
+    srcs = [":objc2-metric-kit-0.3.2.crate"],
+    crate = "objc2_metric_kit",
+    crate_root = "objc2-metric-kit-0.3.2.crate/src/lib.rs",
+    edition = "2021",
+    env = {
+        "CARGO_BIN_NAME": "objc2_metric_kit",
+        "CARGO_CRATE_NAME": "objc2_metric_kit",
+        "CARGO_MANIFEST_DIR": "objc2-metric-kit-0.3.2.crate",
+        "CARGO_PKG_AUTHORS": "",
+        "CARGO_PKG_DESCRIPTION": "Bindings to the MetricKit framework",
+        "CARGO_PKG_HOMEPAGE": "",
+        "CARGO_PKG_NAME": "objc2-metric-kit",
+        "CARGO_PKG_README": "README.md",
+        "CARGO_PKG_REPOSITORY": "https://github.com/madsmtm/objc2",
+        "CARGO_PKG_RUST_VERSION": "1.71",
+        "CARGO_PKG_VERSION": "0.3.2",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "3",
+        "CARGO_PKG_VERSION_PATCH": "2",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = [
+        "MXCrashDiagnostic",
+        "MXDiagnostic",
+        "MXDiagnosticPayload",
+        "MXMetricManager",
+        "MXMetricPayload",
+        "alloc",
+        "std",
+    ],
+    visibility = [],
+    deps = [
+        ":objc2-0.6",
+        ":objc2-foundation-0.3",
+    ],
+)
+
+alias(
+    name = "objc2-quartz-core",
+    actual = ":objc2-quartz-core-0.3",
+    visibility = ["PUBLIC"],
+)
+
+third_party_http_archive(
+    name = "objc2-quartz-core-0.3.2.crate",
+    sha256 = "96c1358452b371bf9f104e21ec536d37a650eb10f7ee379fff67d2e08d537f1f",
+    size_bytes = 30036,
+    strip_prefix = "objc2-quartz-core-0.3.2",
+    urls = ["https://static.crates.io/crates/objc2-quartz-core/0.3.2/download"],
+    visibility = [],
+)
+
+third_party_rust_library(
+    name = "objc2-quartz-core-0.3",
+    srcs = [":objc2-quartz-core-0.3.2.crate"],
+    crate = "objc2_quartz_core",
+    crate_root = "objc2-quartz-core-0.3.2.crate/src/lib.rs",
+    edition = "2021",
+    env = {
+        "CARGO_BIN_NAME": "objc2_quartz_core",
+        "CARGO_CRATE_NAME": "objc2_quartz_core",
+        "CARGO_MANIFEST_DIR": "objc2-quartz-core-0.3.2.crate",
+        "CARGO_PKG_AUTHORS": "",
+        "CARGO_PKG_DESCRIPTION": "Bindings to the QuartzCore/CoreAnimation framework",
+        "CARGO_PKG_HOMEPAGE": "",
+        "CARGO_PKG_NAME": "objc2-quartz-core",
+        "CARGO_PKG_README": "README.md",
+        "CARGO_PKG_REPOSITORY": "https://github.com/madsmtm/objc2",
+        "CARGO_PKG_RUST_VERSION": "1.71",
+        "CARGO_PKG_VERSION": "0.3.2",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "3",
+        "CARGO_PKG_VERSION_PATCH": "2",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = [
+        "CABase",
+        "CADisplayLink",
+        "CALayer",
+        "CAMediaTiming",
+        "CAMediaTimingFunction",
+        "CAMetalLayer",
+        "CAOpenGLLayer",
+        "CATransaction",
+        "alloc",
+        "bitflags",
+        "objc2-core-foundation",
+        "objc2-core-graphics",
+        "objc2-metal",
+        "std",
+    ],
+    visibility = [],
+    deps = [
+        ":bitflags-2",
+        ":objc2-0.6",
+        ":objc2-core-foundation-0.3",
+        ":objc2-core-graphics-0.3",
+        ":objc2-foundation-0.3",
+        ":objc2-metal-0.3",
+    ],
+)
+
+alias(
+    name = "objc2-user-notifications",
+    actual = ":objc2-user-notifications-0.3",
+    visibility = ["PUBLIC"],
+)
+
+third_party_http_archive(
+    name = "objc2-user-notifications-0.3.2.crate",
+    sha256 = "9df9128cbbfef73cda168416ccf7f837b62737d748333bfe9ab71c245d76613e",
+    size_bytes = 12257,
+    strip_prefix = "objc2-user-notifications-0.3.2",
+    urls = ["https://static.crates.io/crates/objc2-user-notifications/0.3.2/download"],
+    visibility = [],
+)
+
+third_party_rust_library(
+    name = "objc2-user-notifications-0.3",
+    srcs = [":objc2-user-notifications-0.3.2.crate"],
+    crate = "objc2_user_notifications",
+    crate_root = "objc2-user-notifications-0.3.2.crate/src/lib.rs",
+    edition = "2021",
+    env = {
+        "CARGO_BIN_NAME": "objc2_user_notifications",
+        "CARGO_CRATE_NAME": "objc2_user_notifications",
+        "CARGO_MANIFEST_DIR": "objc2-user-notifications-0.3.2.crate",
+        "CARGO_PKG_AUTHORS": "",
+        "CARGO_PKG_DESCRIPTION": "Bindings to the UserNotifications framework",
+        "CARGO_PKG_HOMEPAGE": "",
+        "CARGO_PKG_NAME": "objc2-user-notifications",
+        "CARGO_PKG_README": "README.md",
+        "CARGO_PKG_REPOSITORY": "https://github.com/madsmtm/objc2",
+        "CARGO_PKG_RUST_VERSION": "1.71",
+        "CARGO_PKG_VERSION": "0.3.2",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "3",
+        "CARGO_PKG_VERSION_PATCH": "2",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = [
+        "UNNotification",
+        "UNNotificationContent",
+        "UNNotificationRequest",
+        "UNNotificationResponse",
+        "UNNotificationSettings",
+        "UNNotificationSound",
+        "UNNotificationTrigger",
+        "UNUserNotificationCenter",
+        "alloc",
+        "bitflags",
+        "block2",
+        "std",
+    ],
+    visibility = [],
+    deps = [
+        ":bitflags-2",
+        ":block2-0.6",
+        ":objc2-0.6",
+        ":objc2-foundation-0.3",
+    ],
+)
+
+alias(
+    name = "objc2-web-kit",
+    actual = ":objc2-web-kit-0.3",
+    visibility = ["PUBLIC"],
+)
+
+third_party_http_archive(
+    name = "objc2-web-kit-0.3.2.crate",
+    sha256 = "b2e5aaab980c433cf470df9d7af96a7b46a9d892d521a2cbbb2f8a4c16751e7f",
+    size_bytes = 153073,
+    strip_prefix = "objc2-web-kit-0.3.2",
+    urls = ["https://static.crates.io/crates/objc2-web-kit/0.3.2/download"],
+    visibility = [],
+)
+
+third_party_rust_library(
+    name = "objc2-web-kit-0.3",
+    srcs = [":objc2-web-kit-0.3.2.crate"],
+    crate = "objc2_web_kit",
+    crate_root = "objc2-web-kit-0.3.2.crate/src/lib.rs",
+    edition = "2021",
+    env = {
+        "CARGO_BIN_NAME": "objc2_web_kit",
+        "CARGO_CRATE_NAME": "objc2_web_kit",
+        "CARGO_MANIFEST_DIR": "objc2-web-kit-0.3.2.crate",
+        "CARGO_PKG_AUTHORS": "",
+        "CARGO_PKG_DESCRIPTION": "Bindings to the WebKit framework",
+        "CARGO_PKG_HOMEPAGE": "",
+        "CARGO_PKG_NAME": "objc2-web-kit",
+        "CARGO_PKG_README": "README.md",
+        "CARGO_PKG_REPOSITORY": "https://github.com/madsmtm/objc2",
+        "CARGO_PKG_RUST_VERSION": "1.71",
+        "CARGO_PKG_VERSION": "0.3.2",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "3",
+        "CARGO_PKG_VERSION_PATCH": "2",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = [
+        "WKContentRuleList",
+        "WKContentRuleListStore",
+        "WKFrameInfo",
+        "WKNavigation",
+        "WKNavigationAction",
+        "WKNavigationDelegate",
+        "WKOpenPanelParameters",
+        "WKScriptMessage",
+        "WKScriptMessageHandler",
+        "WKUIDelegate",
+        "WKURLSchemeHandler",
+        "WKURLSchemeTask",
+        "WKUserContentController",
+        "WKUserScript",
+        "WKWebView",
+        "WKWebViewConfiguration",
+        "WKWebsiteDataStore",
+        "WKWindowFeatures",
+        "alloc",
+        "bitflags",
+        "block2",
+        "objc2-app-kit",
+        "objc2-core-foundation",
+        "std",
+    ],
+    visibility = [],
+    deps = [
+        ":bitflags-2",
+        ":block2-0.6",
+        ":objc2-0.6",
+        ":objc2-app-kit-0.3",
+        ":objc2-core-foundation-0.3",
+        ":objc2-foundation-0.3",
     ],
 )
 
@@ -11153,6 +12054,7 @@ third_party_rust_library(
         "CARGO_PKG_VERSION_PATCH": "1",
         "CARGO_PKG_VERSION_PRE": "",
     },
+    rustc_flags = ["-Copt-level=3"],
     visibility = [],
     deps = [
         ":bitflags-2",
@@ -13608,6 +14510,7 @@ third_party_rust_library(
         "CARGO_PKG_VERSION_PRE": "",
     },
     features = ["std"],
+    rustc_flags = ["-Copt-level=3"],
     visibility = [],
     deps = [
         ":bytemuck-1",
@@ -15892,6 +16795,7 @@ third_party_rust_library(
         "default",
         "std",
     ],
+    rustc_flags = ["-Copt-level=3"],
     visibility = [],
 )
 
@@ -15967,6 +16871,7 @@ third_party_rust_library(
         "CARGO_PKG_VERSION_PRE": "",
     },
     features = ["std"],
+    rustc_flags = ["-Copt-level=3"],
     visibility = [],
     deps = [
         ":bytemuck-1",
@@ -16585,6 +17490,7 @@ third_party_rust_library(
         "scale",
         "std",
     ],
+    rustc_flags = ["-Copt-level=3"],
     visibility = [],
     deps = [
         ":skrifa-0.50",
@@ -21433,6 +22339,7 @@ third_party_rust_library(
         "eval",
         "std",
     ],
+    rustc_flags = ["-Copt-level=3"],
     visibility = [],
 )
 

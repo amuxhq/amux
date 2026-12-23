@@ -1,21 +1,21 @@
 //! Where a message to the agent is written.
 
-use app_core::ChatPane;
 use app_core::composer::SendOrStop;
-use app_core::kit::{self, ChatId, FileId};
+use app_core::kit::{self, ChatId, FileId, KeysTarget, KeysWanted};
 use app_core::message::{self, MessageAct};
+use app_core::{ChatPane, FieldId};
 use gui::edit::{Edit, Given, Text};
 use gui::el::{El, Offer, column, layers, mark, nothing, row, space, words};
 use gui::field::{Chip, Look, field};
 use gui::text::span;
 use gui::window::{Clip, Key};
 
-use crate::controls::{field_frame, icon_button};
+use crate::controls::{field_frame, icon_button, typed_in};
 use crate::theme::*;
 use crate::words::{chip_icon, chip_words, message_hint, offer};
 use crate::{Do, Message, icons, middle};
 
-pub fn composer(id: &ChatId, chat: &ChatPane) -> El<Do> {
+pub fn composer(id: &ChatId, chat: &ChatPane, keys: Option<&KeysWanted>) -> El<Do> {
     let view = &chat.composer;
     let Some(draft) = &view.field else {
         return nothing();
@@ -39,11 +39,13 @@ pub fn composer(id: &ChatId, chat: &ChatPane) -> El<Do> {
     let attach = Do::PickFiles { to, at: None };
     let name = format!("Attach files for {}", chat.agent.name);
     let attach = icon_button(icons::PAPERCLIP, &name, "", Offer::Ready(attach));
+    let written = written
+        .el(view.chips.iter().map(chip))
+        .pads([14.0, 16.0, 4.0, 16.0])
+        .name("Message");
+    let at = KeysTarget::Field(FieldId::Message(id.clone()));
     field_frame(column([
-        written
-            .el(view.chips.iter().map(chip))
-            .pads([14.0, 16.0, 4.0, 16.0])
-            .name("Message"),
+        typed_in(written, at, keys),
         row([attach, space(), send(&view.button)]).pads([0.0, 8.0, 8.0, 8.0]),
     ]))
     .round(PANEL)
@@ -104,7 +106,12 @@ fn core_edit(edit: Edit) -> kit::Edit {
         end: edit.range.end as u32,
         words: kit::Words {
             text: edit.with.words,
-            files: edit.with.chips.iter().map(|id| FileId(*id as u32)).collect(),
+            files: edit
+                .with
+                .chips
+                .iter()
+                .map(|id| FileId(*id as u32))
+                .collect(),
         },
     }
 }

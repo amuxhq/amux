@@ -178,6 +178,7 @@ impl Asked {
         match self.surface {
             Client::Terminal => "the terminal",
             Client::Mac => "Mac",
+            Client::Windows => "Windows",
             Client::Ios => "iPhone",
             Client::Android => "Android",
             Client::Browser => "the browser",

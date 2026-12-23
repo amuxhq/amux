@@ -775,6 +775,7 @@ impl View {
         let Some(window) = self.window() else { return };
         if wants.title != before.title {
             window.setTitle(&NSString::from_str(&wants.title));
+            self.place_buttons();
         }
         if wants.least != before.least {
             self.keep_least(&window, wants.least);

@@ -13,8 +13,8 @@ use crate::text::{Type, span};
 use crate::turns::{App, Turns};
 use crate::ui::Theme;
 use crate::window::{
-    Around, Ask, Button, Content, FilesDrag, Input, Key, KeyPress, Modifiers, Press, Scroll, ScrollBars,
-    Scrolling, Time, Under, Window,
+    Around, Ask, Button, Content, FilesDrag, Input, Key, KeyPress, Modifiers, Press, Scroll,
+    ScrollBars, Scrolling, Time, Under, Window,
 };
 
 pub(crate) const INK: Shade = Shade::hex(0x111111, 0xEEEEEE);
@@ -788,7 +788,10 @@ fn a_height_that_follows_what_is_in_it_eases_there_but_not_for_a_new_width() {
     let halfway = last(1050);
     assert!(halfway > small && halfway < small + 40.0, "{halfway}");
     assert_eq!(last(1100), small + 40.0);
-    let narrow = Around { width: 12, ..AROUND };
+    let narrow = Around {
+        width: 12,
+        ..AROUND
+    };
     turns.around(narrow, after(1200));
     assert!(last(1200) > small + 41.0, "its words wrap, at once");
 }

@@ -9,7 +9,7 @@ use wire::{ByteKey, Kind, Lifecycle};
 
 use crate::accounts::{Accounts, Holder, Standing};
 use crate::act::{Act, FieldId, Gone};
-use crate::asks::{Asks, Questions};
+use crate::asks::{AskField, Asks, Questions};
 use crate::buying::Buying;
 use crate::card::{AgentSetting, Card, Cards, Overview};
 use crate::composer::{Around, Composer, ComposerAct, ComposerNews};
@@ -253,6 +253,12 @@ impl Chat {
 }
 
 impl Body {
+    /// The fields the person opened on what this chat's agent asks.
+    pub fn opened_on(&self, chat: &ChatId, ask: &str) -> Vec<AskField> {
+        let asks = self.chats.get(chat).map(|at| &at.asks);
+        asks.map_or_else(Vec::new, |asks| asks.opened(ask))
+    }
+
     /// Hands what the person did to the feature it is for. A chat that is
     /// no longer kept has nothing it could be done to.
     pub fn act(&mut self, act: Act, cx: &mut Cx<'_>) {

@@ -1,6 +1,7 @@
 //! What the desktop app says about the core's values: here what more than
 //! one screen says, and below it what each has to itself.
 
+pub mod asks;
 pub mod card;
 pub mod chat;
 pub mod composer;
@@ -135,7 +136,10 @@ pub fn keys_said(keys: &str, mac: bool) -> String {
         (has('⇧'), "Shift"),
     ];
     let held = held.into_iter().filter_map(|(on, name)| on.then_some(name));
-    let key = keys.trim_start_matches(['⌘', '⌥', '⌃', '⇧']);
+    let key = match keys.trim_start_matches(['⌘', '⌥', '⌃', '⇧']) {
+        "↩" | "⏎" => "Enter",
+        key => key,
+    };
     held.chain([key]).collect::<Vec<_>>().join("+")
 }
 

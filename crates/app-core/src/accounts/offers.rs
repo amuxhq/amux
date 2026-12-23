@@ -198,9 +198,11 @@ impl Offers {
         })
     }
 
-    /// The first device paired just now that has no account. A computer
-    /// offers its account to phones only: another computer has its own
-    /// person at it to sign it in.
+    /// The first device paired just now that has not said it is signed in:
+    /// one that goes quiet right after pairing is offered all the same, and
+    /// its daemon drops the offer if it has an account. A computer offers
+    /// its account to phones only: another computer has its own person at it
+    /// to sign it in.
     pub fn may_make(
         &self,
         profile: &ProfileId,
@@ -216,7 +218,7 @@ impl Offers {
             let host = fleet.host(device).filter(|entry| entry.trusted().is_some());
             let host = host.and_then(|entry| entry.host.as_ref());
             host.is_some_and(|host| {
-                host.account_signed_in == Some(false)
+                host.account_signed_in != Some(true)
                     && (holder == Holder::App || host.platform().is_phone())
             })
         })?;

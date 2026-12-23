@@ -1531,7 +1531,8 @@ its side. `ProfileAdminService.SubmitReport` writes a
 person's report around a dump the client took, with the client's
 `report.json` and frame, and sends it to the account service,
 answering where it is kept and the receipt or why it was not sent.
-`ReportCrash` takes the calling app's last crash as the system described it,
+`ReportCrash` takes the calling app's last crash as the system, or on Windows
+the app itself, described it,
 and `SendCrash` sends it once its person agrees.
 Diagnostics use the ordinary calls; they create no link messages or
 authority path. A call this host carried to another passes through no state

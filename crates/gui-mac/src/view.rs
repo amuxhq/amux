@@ -7,8 +7,8 @@ use std::rc::Rc;
 use gui::geom::{Point, Rect, Size, point};
 use gui::paint::Frame;
 use gui::window::{
-    Around, Ask, Button, Content, Cursor, FilesDrag, Input, Key, Keyboard, MenuItem, Modifiers,
-    Press, Scroll, ScrollBars, Scrolling, Time, Under, Wants,
+    Around, Ask, Bounce, Button, Content, Cursor, FilesDrag, Input, Key, Keyboard, MenuItem,
+    Modifiers, Press, Scroll, ScrollBars, Scrolling, Time, Under, Wants,
 };
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, ProtocolObject, Sel};
@@ -132,6 +132,11 @@ define_class!(
         #[unsafe(method(settingsChanged:))]
         fn settings_changed(&self, _: &NSNotification) {
             self.stand();
+        }
+
+        #[unsafe(method(titleBarMoved:))]
+        fn title_bar_moved(&self, _: &NSNotification) {
+            self.place_buttons();
         }
 
         #[unsafe(method(refresh:))]
@@ -294,11 +299,12 @@ define_class!(
         // as a shortcut and never arrives as a key pressed.
         #[unsafe(method(performKeyEquivalent:))]
         fn perform_key_equivalent(&self, event: &NSEvent) -> bool {
-            let command = event
-                .modifierFlags()
-                .contains(NSEventModifierFlags::Command);
+            let command = Modifiers {
+                command: true,
+                ..Modifiers::default()
+            };
             match keys::press(event) {
-                Some(press) if command && press.key == Key::Escape => {
+                Some(press) if (press.key, press.modifiers) == (Key::Char('.'), command) => {
                     self.tell(Input::Key(press));
                     true
                 }
@@ -430,8 +436,7 @@ define_class!(
             self.place_buttons();
         }
 
-        // Once for each event. The system lays its buttons out at moments
-        // that have no word of their own, the first showing among them.
+        // Once for each event: a button may be moved by itself.
         #[unsafe(method(windowDidUpdate:))]
         fn window_updated(&self, _: &NSNotification) {
             self.place_buttons();
@@ -683,6 +688,7 @@ impl View {
                 NSScrollerStyle::Legacy => ScrollBars::Always,
                 _ => ScrollBars::Overlay,
             },
+            bounce: Bounce::Long,
             active: ivars.unseen || window.isKeyWindow(),
             command: true,
         };
@@ -701,6 +707,26 @@ impl View {
     fn moved_screen(&self) {
         self.ivars().stack.moving.set(false);
         self.stand();
+    }
+
+    /// The system lays its buttons out at moments that have no word of their
+    /// own, going dark among them, with no event after for a long time.
+    pub(crate) fn keep_buttons(&self) {
+        self.place_buttons();
+        let (Some(_), Some(window)) = (self.ivars().title_row, self.window()) else {
+            return;
+        };
+        if let Some((_, holder)) = window::title_bar(&window) {
+            holder.setPostsFrameChangedNotifications(true);
+            unsafe {
+                NSNotificationCenter::defaultCenter().addObserver_selector_name_object(
+                    self,
+                    sel!(titleBarMoved:),
+                    Some(NSViewFrameDidChangeNotification),
+                    Some(&holder),
+                );
+            }
+        }
     }
 
     pub(crate) fn place_buttons(&self) {

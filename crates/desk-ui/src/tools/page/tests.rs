@@ -8,7 +8,9 @@ use app_core::previews::{PageGo, PageTo};
 use app_core::{Act, Offer as Offered};
 use app_desk::DeskIntent;
 use gui::turns::{App, Turns};
-use gui::window::{Around, Content, Input, KeyPress, Modifiers, ScrollBars, Time, Under, Window};
+use gui::window::{
+    Around, Bounce, Content, Input, KeyPress, Modifiers, ScrollBars, Time, Under, Window,
+};
 use ui_state::AgentKey;
 
 use super::*;
@@ -122,6 +124,7 @@ fn show(page: PageView, now: PageNow, mac: bool) -> Shown {
         more_contrast: false,
         reduced_motion: false,
         scroll_bars: ScrollBars::Overlay,
+        bounce: Bounce::default(),
     };
     turns.around(around, Time::ZERO);
     turns.frame(Time::ZERO);

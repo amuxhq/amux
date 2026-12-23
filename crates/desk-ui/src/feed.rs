@@ -96,7 +96,12 @@ impl Shown {
     }
 }
 
-fn leads(chat: &ChatId, preview: &Option<String>) -> Leads {
+/// The device whose pages this chat can open here.
+pub fn preview_of(chat: &ChatPane) -> Option<String> {
+    chat.previews.as_ref()?.device.clone()
+}
+
+pub fn leads(chat: &ChatId, preview: &Option<String>) -> Leads {
     Leads {
         files: FilesOf::Agent(chat.clone()),
         chat: Some(chat.clone()),
@@ -278,8 +283,7 @@ fn value(
         (live.row.clone(), since)
     });
     let jump = view.jump.clone();
-    let preview = chat.previews.as_ref();
-    let preview = preview.and_then(|it| it.device.clone());
+    let preview = preview_of(chat);
     let in_rows = chat.rows.iter().flat_map(|row| files(row));
     let sent = chat.composer.underway.iter();
     let sent = sent.flat_map(|it| attached(&it.prompt.text));
@@ -344,15 +348,22 @@ fn value(
     }
 }
 
-/// The next entry goes on with what this row is part of.
+/// A step stands close to the step under it. What is read rather than looked
+/// over, and what closes a turn, stands apart.
 fn goes_on(row: &Row, next: Option<&Item>) -> bool {
-    let Some(Item::Row(next) | Item::Run(next)) = next else {
-        return false;
+    let step = |row: &Row| {
+        !matches!(
+            row.kind,
+            RowKind::Prompt { .. }
+                | RowKind::Prose { .. }
+                | RowKind::TurnLine(_)
+                | RowKind::EarlierWork { .. }
+                | RowKind::Compaction { .. }
+                | RowKind::Boundary { .. }
+                | RowKind::Hidden
+        )
     };
-    let run = row.run.as_ref().zip(next.run.as_ref());
-    let group = row.group.as_ref().zip(next.group.as_ref());
-    run.is_some_and(|(run, next)| run.last == next.last)
-        || group.is_some_and(|(group, next)| group.open && group.first == next.first)
+    matches!(next, Some(Item::Row(next) | Item::Run(next)) if step(row) && step(next))
 }
 
 /// The pictures a row draws.
@@ -581,8 +592,8 @@ fn notice(item: &Item) -> El<Do> {
             let dot = row([working()]).pad_xy(6.0, 0.0);
             row([dot, rich(spans).lines(1).aside()])
                 .gap(12.0)
-                .height(20.0)
-                .pads([3.0, 0.0, 8.0, 0.0])
+                .height(28.0)
+                .pads([2.0, 0.0, 8.0, 0.0])
         }
         Item::Row(_) | Item::Run(_) | Item::Landing(_) => nothing(),
     }

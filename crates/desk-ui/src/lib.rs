@@ -5,6 +5,7 @@
 mod add_device;
 mod agent_row;
 mod ansi;
+mod asks;
 mod card;
 mod chat;
 pub mod code;
@@ -29,6 +30,7 @@ mod message;
 mod offers;
 mod over;
 mod pairing;
+mod patch;
 mod picker;
 mod pictures;
 pub mod prose;
@@ -54,10 +56,11 @@ use app_desk::DeskScreen;
 pub use columns::{Columns, Widths};
 pub use does::{Do, Folders, Message};
 use gui::el::{Align, El, layers};
-pub use launch::{Launch, launch};
+pub use launch::{ICON_FILE, Launch, launch};
 pub use menus::menus;
 pub use screen::{FromApp, least, news, screen, stands_for};
 pub use settings::settings;
+pub use title::OpensIn;
 pub use tools::{PageNow, Pages};
 
 /// The chat in the middle of the window.

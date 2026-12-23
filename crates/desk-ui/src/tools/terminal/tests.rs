@@ -18,8 +18,8 @@ use gui::geom::{Point, point};
 use gui::turns::{App, Turns};
 use gui::window::accesskit::{Action, ActionData, ActionRequest, Role};
 use gui::window::{
-    Around, Ask, Button, Clip, Content, Cursor, Edit, Input, Key, KeyPress, MenuItem, Modifiers,
-    Press, Scroll, ScrollBars, Scrolling, Shortcut, Time, Window,
+    Around, Ask, Bounce, Button, Clip, Content, Cursor, Edit, Input, Key, KeyPress, MenuItem,
+    Modifiers, Press, Scroll, ScrollBars, Scrolling, Shortcut, Time, Window,
 };
 use ui_state::AgentKey;
 
@@ -211,6 +211,7 @@ impl Here {
             more_contrast: false,
             reduced_motion: false,
             scroll_bars: ScrollBars::Overlay,
+            bounce: Bounce::default(),
         };
         self.turns.around(around, self.now);
         self.turns.frame(self.now);
@@ -761,6 +762,7 @@ fn says(screen: El<Do>) -> String {
         more_contrast: false,
         reduced_motion: false,
         scroll_bars: ScrollBars::Overlay,
+        bounce: Bounce::default(),
         active: true,
         command: true,
     });

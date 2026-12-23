@@ -24,18 +24,27 @@ use crate::{Do, icons, middle};
 
 /// With what putting it away does.
 pub fn over(desk: &DeskScreen, app: &FromApp) -> Option<(Do, El<Do>)> {
-    let mac = app.around.command;
     // It may be about whatever else is asked.
     if let Some(it) = &desk.pages.report {
         let (away, shown) = report(desk, it, app);
         return Some((offer(away).ready()?.clone(), shown));
     }
+    let (away, shown) = asks(desk, app.around.command)?;
+    Some((offer(away).ready()?.clone(), shown))
+}
+
+/// Whether anything does.
+pub fn is_covered(desk: &DeskScreen, mac: bool) -> bool {
+    desk.pages.report.is_some() || asks(desk, mac).is_some()
+}
+
+fn asks(desk: &DeskScreen, mac: bool) -> Option<(&Offered, El<Do>)> {
     let question = desk
         .pages
         .agents
         .as_ref()
         .and_then(|it| it.question.as_ref());
-    let (away, shown) = match question {
+    Some(match question {
         Some(question) => asked(desk, question),
         None => match of_devices(desk, mac).or_else(|| of_usage(desk)) {
             Some(asked) => asked,
@@ -58,8 +67,7 @@ pub fn over(desk: &DeskScreen, app: &FromApp) -> Option<(Do, El<Do>)> {
                 }
             },
         },
-    };
-    Some((offer(away).ready()?.clone(), shown))
+    })
 }
 
 fn asked<'a>(desk: &DeskScreen, question: &'a AgentQuestion) -> (&'a Offered, El<Do>) {

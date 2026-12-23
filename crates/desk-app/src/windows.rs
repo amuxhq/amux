@@ -7,18 +7,28 @@ use std::os::windows::process::CommandExt as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 
+use desk_ui::ICON_FILE;
 #[cfg(feature = "unseen")]
 pub use gui_windows::unseen::{self, wear};
 pub use gui_windows::{App, Opening, Window, now, page, quit, wake};
 use windows::Data::Xml::Dom::XmlDocument;
 use windows::Foundation::TypedEventHandler;
 use windows::UI::Notifications::{ToastNotification, ToastNotificationManager, ToastNotifier};
-use windows::Win32::Foundation::{CloseHandle, HWND};
+use windows::Win32::Foundation::{CloseHandle, HMODULE, HWND};
 use windows::Win32::Globalization::{GetLocaleInfoEx, LOCALE_SSHORTTIME};
+use windows::Win32::Storage::FileSystem::{
+    GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW,
+};
 use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree,
+};
+use windows::Win32::System::Diagnostics::Debug::{EXCEPTION_POINTERS, SetUnhandledExceptionFilter};
+use windows::Win32::System::LibraryLoader::{
+    GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+    GetModuleFileNameW, GetModuleHandleExW,
 };
 use windows::Win32::System::Registry::{HKEY_CURRENT_USER, REG_SZ, RegSetKeyValueW};
 use windows::Win32::System::Threading::{
@@ -29,7 +39,7 @@ use windows::Win32::UI::Shell::{
     AssocIsDangerous, FOS_ALLOWMULTISELECT, FOS_FORCEFILESYSTEM, FOS_PICKFOLDERS, FileOpenDialog,
     FileSaveDialog, IFileOpenDialog, IFileSaveDialog, IShellItem, SIGDN_FILESYSPATH, ShellExecuteW,
 };
-use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+use windows::Win32::UI::WindowsAndMessaging::{AllowSetForegroundWindow, SW_SHOWNORMAL};
 use windows::core::{HSTRING, PCWSTR, Result, w};
 
 use crate::NAME;
@@ -45,6 +55,7 @@ pub const STAYS: bool = false;
 const AFTER: &str = "AMUX_DESK_AFTER";
 
 pub fn run(app: Rc<dyn App>) -> ! {
+    write_crashes();
     if let Some(before) = crate::given(AFTER) {
         // SAFETY: Windows guards its environment itself.
         unsafe { std::env::remove_var(AFTER) };
@@ -88,9 +99,29 @@ pub fn opened_for_ask() -> bool {
     false
 }
 
-/// What a build that is no release is called.
+/// The version this program's file says it is, which is what a release sets.
+/// Nothing that would look older or newer than another where it says none.
 pub fn version() -> String {
-    "0.0.0".to_owned()
+    file_version().unwrap_or_else(|| "0.0.0".to_owned())
+}
+
+fn file_version() -> Option<String> {
+    let file = HSTRING::from(std::env::current_exe().ok()?.as_path());
+    // SAFETY: the block is as large as the system says it must be, and the
+    // words found in it are read before it goes.
+    unsafe {
+        let mut block = vec![0u8; GetFileVersionInfoSizeW(&file, None) as usize];
+        GetFileVersionInfoW(&file, None, block.len() as u32, block.as_mut_ptr().cast()).ok()?;
+        let mut found = std::ptr::null_mut();
+        let mut long = 0;
+        // In US English and Unicode, as crates/exe-resource writes it.
+        let name = w!(r"\StringFileInfo\040904b0\ProductVersion");
+        VerQueryValueW(block.as_ptr().cast(), name, &mut found, &mut long)
+            .ok()
+            .ok()?;
+        PCWSTR(found.cast()).to_string().ok()
+    }
+    .filter(|version| !version.is_empty())
 }
 
 /// The app's own folder for what it keeps.
@@ -144,30 +175,37 @@ fn start(command: &mut Command) {
     }
 }
 
-/// The editors people use that can be started by name, the likeliest first.
-const EDITORS: [&str; 7] = [
-    "cursor.cmd",
-    "code.cmd",
-    "code-insiders.cmd",
-    "codium.cmd",
-    "windsurf.cmd",
-    "zed.exe",
-    "subl.exe",
+/// The editors people use that can be started by name, the likeliest first,
+/// and what each is called.
+const EDITORS: [(&str, &str); 7] = [
+    ("cursor.cmd", "Cursor"),
+    ("code.cmd", "Visual Studio Code"),
+    ("code-insiders.cmd", "Visual Studio Code Insiders"),
+    ("codium.cmd", "VSCodium"),
+    ("windsurf.cmd", "Windsurf"),
+    ("zed.exe", "Zed"),
+    ("subl.exe", "Sublime Text"),
 ];
+
+fn found_editor() -> Option<(PathBuf, &'static str)> {
+    let folders = std::env::var_os("PATH").unwrap_or_default();
+    let folders: Vec<PathBuf> = std::env::split_paths(&folders).collect();
+    EDITORS.iter().find_map(|(file, name)| {
+        let mut there = folders.iter().map(|it| it.join(file));
+        Some((there.find(|it| it.is_file())?, *name))
+    })
+}
+
+/// What [`edit`] opens a folder in, by name.
+pub fn editor() -> Rc<str> {
+    found_editor().map_or("Explorer", |(_, name)| name).into()
+}
 
 /// Opens a file or folder in the person's editor. With none, a folder is
 /// opened in Explorer and a file in Notepad: never in an app that would run
 /// it.
 pub fn edit(path: &Path) {
-    let folders = std::env::var_os("PATH").unwrap_or_default();
-    let folders: Vec<PathBuf> = std::env::split_paths(&folders).collect();
-    let there = |name: &&str| {
-        folders
-            .iter()
-            .map(|it| it.join(name))
-            .find(|it| it.is_file())
-    };
-    let editor = EDITORS.iter().find_map(there);
+    let editor = found_editor().map(|(file, _)| file);
     let editor = editor.unwrap_or_else(|| match path.is_dir() {
         true => "explorer.exe".into(),
         false => "notepad.exe".into(),
@@ -238,22 +276,111 @@ fn path_of(item: &IShellItem) -> Result<PathBuf> {
     }
 }
 
-/// Quits, and starts this app again once it has gone, on the same amux. The
-/// system puts it in front only if the person is in no other app by then.
-pub fn restart(_quietly: bool) {
+/// Quits, and starts this app again once it has gone, on the same amux. If
+/// this one is in front, so is that one, but for `quietly`.
+pub fn restart(quietly: bool) {
     let again = std::env::current_exe().and_then(|app| {
         Command::new(app)
             .env(AFTER, std::process::id().to_string())
             .spawn()
     });
-    if let Err(error) = again {
-        eprintln!("could not start again: {error}");
+    match again {
+        // SAFETY: gives on what may be this process's to give.
+        Ok(again) if !quietly => _ = unsafe { AllowSetForegroundWindow(again.id()) },
+        Ok(_) => {}
+        Err(error) => eprintln!("could not start again: {error}"),
     }
     quit();
 }
 
-/// The system keeps what it writes down of a crash to itself.
-pub fn follow_crashes(_: impl Fn(Vec<u8>) + Send + Sync + 'static) {}
+/// The system keeps what it writes down of a crash to itself, so this app
+/// writes its own: here, until it is next opened.
+fn crash_file() -> PathBuf {
+    let config = crate::given("AMUX_CONFIG").map(PathBuf::from);
+    crate::kept_in(config.as_deref()).join("crashed.json")
+}
+
+/// Hands over what was written of the last run's end.
+pub fn follow_crashes(tell: impl Fn(Vec<u8>) + Send + Sync + 'static) {
+    let file = crash_file();
+    if let Ok(crash) = std::fs::read(&file) {
+        let _ = std::fs::remove_file(file);
+        tell(crash);
+    }
+}
+
+/// From here on a panic, or a fault in anything this process has loaded, is
+/// written down before the system ends the process as it always does.
+fn write_crashes() {
+    let print = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |panic| {
+        let reason = serde_json::json!({
+            "at": panic.location().map(os::stack::place),
+            "message": os::stack::fixed_message(panic),
+        });
+        write_crash(reason, None);
+        print(panic);
+    }));
+    // SAFETY: what it calls stays for as long as the process.
+    unsafe { SetUnhandledExceptionFilter(Some(faulted)) };
+}
+
+/// Runs on the thread that faulted, on top of what it was doing.
+unsafe extern "system" fn faulted(fault: *const EXCEPTION_POINTERS) -> i32 {
+    // SAFETY: the system's own record, there for as long as this runs.
+    let fault = unsafe { &*(*fault).ExceptionRecord };
+    let code = i64::from(fault.ExceptionCode.0 as u32);
+    write_crash(
+        serde_json::json!({ "exception_code": code }),
+        Some(fault.ExceptionAddress),
+    );
+    // On to what the system does with every fault.
+    0
+}
+
+/// Writes the first crash only: what follows a panic that may not leave a
+/// function says less than the panic did.
+fn write_crash(reason: serde_json::Value, fault: Option<*mut std::ffi::c_void>) {
+    static WRITTEN: AtomicBool = AtomicBool::new(false);
+    if WRITTEN.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    let frame = |image: &str, offset: u64| serde_json::json!({ "image": image, "offset": offset });
+    let mut frames = Vec::new();
+    if let Some((image, offset)) = fault.and_then(place_in_library) {
+        frames.push(frame(&image, offset));
+    }
+    let calls = os::stack::calls();
+    frames.extend(
+        calls
+            .into_iter()
+            .map(|offset| frame("desk-app.exe", offset)),
+    );
+    let crash = serde_json::json!({
+        "version": version(),
+        "os": os::system::version(),
+        "arch": std::env::consts::ARCH,
+        "reason": reason,
+        "frames": frames,
+    });
+    // There is nobody left to tell of a crash that cannot be kept.
+    let _ = crate::kept::keep(&crash_file(), Some(crash.to_string().as_bytes()));
+}
+
+/// The file whose code is at an address, and how far into it that is.
+fn place_in_library(at: *mut std::ffi::c_void) -> Option<(String, u64)> {
+    let mut library = HMODULE::default();
+    let mut name = [0; 512];
+    let how = GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT;
+    // SAFETY: only asks whose the address is.
+    let long = unsafe {
+        GetModuleHandleExW(how, PCWSTR(at.cast_const().cast()), &mut library).ok()?;
+        GetModuleFileNameW(Some(library), &mut name) as usize
+    };
+    let name = String::from_utf16_lossy(&name[..long]);
+    let name = name.rsplit('\\').next().unwrap_or_default().to_owned();
+    Some((name, (at.addr() - library.0.addr()) as u64))
+}
 
 /// Windows lets every app notify until the person says otherwise.
 pub fn ask_to_notify() {}
@@ -277,23 +404,20 @@ impl Notices {
         }
     }
 
-    /// The system shows notices only for an app it has a name for.
+    /// The system shows notices only for an app it has a name for, and reads
+    /// their icon from a file.
     fn notifier() -> Result<ToastNotifier> {
-        let name = HSTRING::from(NAME);
         let key = HSTRING::from(format!(r"Software\Classes\AppUserModelId\{ID}"));
-        // SAFETY: the size is that of the words with the nought after them.
-        unsafe {
-            let bytes = (name.len() as u32 + 1) * 2;
-            let words = Some(name.as_ptr().cast());
-            RegSetKeyValueW(
-                HKEY_CURRENT_USER,
-                &key,
-                w!("DisplayName"),
-                REG_SZ.0,
-                words,
-                bytes,
-            )
-            .ok()?;
+        let say = |what: PCWSTR, words: HSTRING| {
+            let bytes = (words.len() as u32 + 1) * 2;
+            let words = Some(words.as_ptr().cast());
+            // SAFETY: the size is that of the words with the nought after them.
+            unsafe { RegSetKeyValueW(HKEY_CURRENT_USER, &key, what, REG_SZ.0, words, bytes) }.ok()
+        };
+        say(w!("DisplayName"), HSTRING::from(NAME))?;
+        let icon = app_folder().join("icon.png");
+        if crate::kept::keep(&icon, Some(ICON_FILE)).is_ok() {
+            say(w!("IconUri"), HSTRING::from(icon.as_path()))?;
         }
         ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(ID))
     }

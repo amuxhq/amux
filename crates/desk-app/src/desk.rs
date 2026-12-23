@@ -95,14 +95,10 @@ impl Desk {
         }
     }
 
-    /// The main window, then the settings'.
-    /// Which of its windows the person is using, if either.
+    /// The window the person is in, if it is one of these.
     fn front(&self) -> Option<Which> {
         if let Some(unseen) = &self.start.unseen {
-            return Some(match unseen.settings_in_front.get() {
-                true => Which::Settings,
-                false => Which::Main,
-            });
+            return unseen.front.get();
         }
         match (self.main.active(), self.settings.active()) {
             (_, true) => Some(Which::Settings),
@@ -111,6 +107,7 @@ impl Desk {
         }
     }
 
+    /// The main window, then the settings'.
     pub fn windows(&self) -> &[Window; 2] {
         self.windows.get().expect("they are made as the app starts")
     }
@@ -240,7 +237,7 @@ impl Desk {
         running.level_settings();
         running.tell_keys(self);
         self.follow_windows(running);
-        running.follow_notices();
+        running.follow_notices(self);
         match running.outside.leaving.take() {
             Some(Leaving::Quit) => self.leave("quit", system::quit),
             Some(Leaving::Restart { quietly }) => self.leave("start it again", || {
@@ -347,7 +344,7 @@ impl system::App for Desk {
     fn quitting(&self) {
         if let Some(running) = self.running.get() {
             running.tell(|core| core.send(DeskIntent::Window(WindowAct::Quitting)));
-            running.follow_notices();
+            running.follow_notices(self);
             running.outside.files.finish();
         }
     }
@@ -522,8 +519,9 @@ impl Running {
 
     /// Where the keyboard is in the window in front.
     fn tell_keys(&self, desk: &Desk) {
+        let open = self.core.borrow().screen.frame.windows.settings;
         let shown = match desk.front() {
-            Some(Which::Settings) => &self.settings,
+            Some(Which::Settings) if open => &self.settings,
             _ => &self.main,
         };
         let (at, asked) = match shown.0.look(|_, ui| ui.keyboard_at()) {
@@ -540,7 +538,7 @@ impl Running {
     /// The system's notices of devices asking to pair: exactly those the core
     /// lists. A notice takes no answer of its own, since pairing takes looking
     /// at the number on the other device: clicking it opens the ask.
-    fn follow_notices(&self) {
+    fn follow_notices(&self, desk: &Desk) {
         let Some(notices) = &self.notices else {
             return;
         };
@@ -562,6 +560,7 @@ impl Running {
             let notice = told.notices.iter().find(|one| id(one) == clicked);
             if let Some(open) = notice.and_then(|it| it.open.ready().cloned()) {
                 self.tell(|core| core.send(open));
+                desk.windows()[0].show();
                 system::wake();
             }
         }

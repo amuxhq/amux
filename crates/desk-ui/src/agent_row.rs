@@ -12,7 +12,7 @@ use crate::controls::listed;
 use crate::marks::provider_mark;
 use crate::theme::*;
 use crate::tile::tile;
-use crate::title::agent_menu;
+use crate::title::{OpensIn, agent_menu};
 use crate::words::fleet::{self, Status, line, name, status};
 use crate::words::offer;
 use crate::{Do, icons, middle};
@@ -36,6 +36,7 @@ pub struct Listed {
     pub shape: Shape,
     /// All there is to say of it, for the pointer resting on it.
     pub about: String,
+    pub opens: OpensIn,
 }
 
 /// How tall the row of an agent at work is, and of a settled one.
@@ -79,7 +80,7 @@ pub fn agent_row(it: &Listed) -> El<Do> {
         .hover_group()
         .name(said)
         .help(it.about.clone())
-        .second_menu(agent_menu(&it.row.menu))
+        .second_menu(agent_menu(&it.row.menu, &it.opens, [None, None]))
         .press(opens);
     column([row]).pads([0.0, 0.0, APART, 0.0])
 }
@@ -200,10 +201,12 @@ fn quick(it: &Listed) -> El<Do> {
         return nothing();
     }
     let ground = if it.lit { SELECTION } else { HOVER };
-    let end = layers([row(buttons).pads([0.0, 5.0, 0.0, 4.0]).fill(ground)]);
+    let end = layers([row(buttons).pads([0.0, 4.0, 0.0, 4.0]).fill(ground)]);
     row([end.fill(SIDEBAR).on_hover().stiff()])
         .side(Align::End)
         .level(Align::Middle)
+        // Clear of the line around the one that is open.
+        .pads([0.0, 1.0, 0.0, 0.0])
 }
 
 /// The mark of how an agent stands, on a ground of its own while it needs

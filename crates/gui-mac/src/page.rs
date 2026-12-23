@@ -172,10 +172,6 @@ pub fn open(number: u64, how: NewPage) {
         web.setNavigationDelegate(Some(ProtocolObject::from_ref(&*watcher)));
         web.setUIDelegate(Some(ProtocolObject::from_ref(&*watcher)));
         web.setInspectable(true);
-        // WebKit rests the pages of windows it takes for covered, which one
-        // past the edge of every display is.
-        #[cfg(feature = "unseen")]
-        let _: () = msg_send![&*web, _setWindowOcclusionDetectionEnabled: false];
         for key in WATCHED {
             web.addObserver_forKeyPath_options_context(
                 &watcher,

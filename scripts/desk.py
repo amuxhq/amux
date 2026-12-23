@@ -65,7 +65,8 @@ def net(world: Path, new: bool) -> Iterator[str]:
                 log.seek(0)
                 sys.exit(f"desk: the net did not start\n{log.read().decode(errors='replace')}")
             ready = json.loads(line)
-            host = ready["hosts"][0]
+            first = json.loads(world.read_text())["hosts"][0]["name"]
+            host = next(it for it in ready["hosts"] if it["name"] == first)
             if not new:
                 ask(ready["control"], {"SetUp": {"host": host["name"]}})
             yield host["config"]

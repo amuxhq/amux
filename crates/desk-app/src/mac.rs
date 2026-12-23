@@ -188,16 +188,27 @@ const EDITORS: [&str; 26] = [
     "com.barebones.bbedit",
 ];
 
+fn app_called(id: &str) -> Option<Retained<NSURL>> {
+    NSWorkspace::sharedWorkspace().URLForApplicationWithBundleIdentifier(&NSString::from_str(id))
+}
+
+/// What [`edit`] opens a folder in, by name.
+pub fn editor() -> Rc<str> {
+    let app = EDITORS.iter().find_map(|id| app_called(id));
+    let path = app.and_then(|app| app.to_file_path());
+    let name = path.as_deref().and_then(Path::file_stem);
+    name.map_or("Finder".into(), |name| name.to_string_lossy().into())
+}
+
 /// Opens a file or folder in the person's editor. With none, a folder is
 /// shown in the Finder, and a file opened in the app that edits plain text:
 /// never in one that would run it.
 pub fn edit(path: &Path) {
     let workspace = NSWorkspace::sharedWorkspace();
-    let app = |id: &&str| workspace.URLForApplicationWithBundleIdentifier(&NSString::from_str(id));
-    let editor = EDITORS.iter().find_map(app);
+    let editor = EDITORS.iter().find_map(|id| app_called(id));
     let editor = editor.or_else(|| match path.is_dir() {
         true => None,
-        false => app(&"com.apple.TextEdit"),
+        false => app_called("com.apple.TextEdit"),
     });
     match editor {
         Some(editor) => {

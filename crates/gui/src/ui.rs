@@ -6,6 +6,7 @@
 //! [`crate::turns`].
 
 use std::any::Any;
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::time::Duration;
@@ -18,6 +19,7 @@ use crate::el::{
 use crate::geom::{Point, Rect, Round, Size, point, rect, size};
 use crate::layout::{Laid, Shop};
 use crate::paint::Frame;
+use crate::text::Paragraph;
 use crate::window::{
     Around, Ask, Button, Cursor, FieldNow, FilesDrag, Input, Key, KeyPress, Keyboard, MenuItem,
     Modifiers, ScrollBars, Time, Under,
@@ -70,6 +72,7 @@ pub struct Ui<A> {
 
     // Kept by id.
     parts: HashMap<Id, KeptPart<A>>,
+    words: HashMap<Id, Rc<RefCell<Words>>>,
     slots: HashMap<Id, (Filled<A>, Rc<dyn Any>)>,
     scrolls: HashMap<Id, f32>,
     motions: HashMap<(Id, usize), Motion>,
@@ -164,6 +167,7 @@ impl<A: Clone + 'static> Ui<A> {
             frame: Rc::default(),
             dirty: true,
             parts: HashMap::new(),
+            words: HashMap::new(),
             slots: HashMap::new(),
             scrolls: HashMap::new(),
             motions: HashMap::new(),
@@ -230,7 +234,7 @@ impl<A: Clone + 'static> Ui<A> {
             Kind::Column(kids) => (Is::Column, kids),
             Kind::Layers(kids) => (Is::Layers, kids),
             Kind::Hand(kids, place) => (Is::Hand(place), kids),
-            Kind::Words(said) => (Is::Words(Box::new(Words::Said(said).into())), Vec::new()),
+            Kind::Words(said) => (Is::Words(self.words(said, id)), Vec::new()),
             Kind::Mark(drawing, ink) => (Is::Mark(drawing, ink), Vec::new()),
             Kind::Picture(pixels) => (Is::Picture(pixels), Vec::new()),
             Kind::Page(page) => (Is::Page(page), Vec::new()),
@@ -271,6 +275,19 @@ impl<A: Clone + 'static> Ui<A> {
         };
         self.parts.insert(id, kept);
         node
+    }
+
+    /// The same words as before are not shaped again: it is most of what a
+    /// changed part would cost.
+    fn words(&mut self, said: Paragraph, id: Id) -> Rc<RefCell<Words>> {
+        if let Some(kept) = self.words.get(&id)
+            && *kept.borrow().paragraph() == said
+        {
+            return kept.clone();
+        }
+        let new = Rc::new(RefCell::new(Words::Said(said)));
+        self.words.insert(id, new.clone());
+        new
     }
 
     fn slot(&mut self, filling: &dyn AnyFilling<A>, id: Id) -> Filled<A> {
@@ -409,6 +426,7 @@ impl<A: Clone + 'static> Ui<A> {
     fn let_go(&mut self) {
         let here: HashSet<Id> = self.geometry.places.iter().map(|it| it.node.id).collect();
         self.parts.retain(|id, _| here.contains(id));
+        self.words.retain(|id, _| here.contains(id));
         self.slots.retain(|id, _| here.contains(id));
         self.scrolls.retain(|id, _| here.contains(id));
         self.motions.retain(|(id, _), _| here.contains(id));
@@ -956,7 +974,20 @@ impl<A: Clone + 'static> Ui<A> {
         let mut brush = Brush::new(scale, dark, whole.into());
         // For each place: how faded it is, and the control it belongs to.
         let mut lives: Vec<(f32, Option<usize>)> = Vec::with_capacity(geometry.places.len());
+        // The borders of what clips, drawn once everything in it is: it
+        // reaches to the very edge.
+        let mut borders: Vec<(usize, Round, f32)> = Vec::new();
+        let edge = |(at, clip, fade): (usize, Round, f32), brush: &mut Brush| {
+            let place = &geometry.places[at];
+            (brush.clip, brush.fade) = (clip, fade);
+            let style = &place.node.style;
+            brush.shape(place.at, style.radii, [Shade::CLEAR; 2], style.border);
+        };
         for (me, place) in geometry.places.iter().enumerate() {
+            while let Some(last) = borders.pop_if(|(at, ..)| place.parent.is_none_or(|it| it < *at))
+            {
+                edge(last, &mut brush);
+            }
             let node = &place.node;
             let style = &node.style;
             let (fade, control) = place.parent.map_or((1.0, None), |at| lives[at]);
@@ -986,9 +1017,12 @@ impl<A: Clone + 'static> Ui<A> {
                 _ => None,
             };
             let fill = over.map(|shade| [shade; 2]).or(style.fill);
-            if fill.is_some() || style.border.is_some() {
-                let fill = fill.unwrap_or_default();
-                brush.shape(place.at, style.radii, fill, style.border);
+            let border = style.border.filter(|_| !style.clips);
+            if fill.is_some() || border.is_some() {
+                brush.shape(place.at, style.radii, fill.unwrap_or_default(), border);
+            }
+            if style.clips && style.border.is_some() {
+                borders.push((me, clip, fade));
             }
             let ink = style.hover_ink.filter(|_| lit);
             match &node.is {
@@ -1019,6 +1053,9 @@ impl<A: Clone + 'static> Ui<A> {
                 let radii = style.radii.map(|radius| radius + 2.0);
                 brush.shape(place.at.inset(-2.0), radii, [Shade::CLEAR; 2], ring);
             }
+        }
+        while let Some(last) = borders.pop() {
+            edge(last, &mut brush);
         }
         self.scroll_bars(geometry, &mut brush);
         Frame {

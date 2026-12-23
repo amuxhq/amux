@@ -245,6 +245,12 @@ impl Fonts {
             .ranged_builder(&mut self.fonts, &words, 1.0, true);
         builder.push_default(LineHeight::MetricsRelative(1.0));
         builder.push_default(OverflowWrap::Anywhere);
+        // A line is at least as tall as the paragraph's own style makes it.
+        if let Some(first) = said.spans.first() {
+            let family = FontFamilyName::named(first.set.face.family());
+            builder.push_default(FontFamily::from(family));
+            builder.push_default(StyleProperty::FontSize(first.set.size));
+        }
         let mut from = 0;
         for (at, span) in said.spans.iter().enumerate() {
             let range = from..from + span.words.len();

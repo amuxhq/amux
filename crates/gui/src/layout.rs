@@ -8,7 +8,7 @@ use std::rc::Rc;
 use crate::brush::Marks;
 use crate::el::{Align, Is, Len, Node, Words};
 use crate::geom::{Rect, Size, rect, size};
-use crate::text::{Fonts, Lines};
+use crate::text::{Fonts, Lines, Paragraph};
 
 /// What measuring and painting share.
 #[derive(Default)]
@@ -412,6 +412,13 @@ impl<A> Node<A> {
 }
 
 impl Words {
+    pub fn paragraph(&self) -> &Paragraph {
+        match self {
+            Self::Said(said) => said,
+            Self::Shaped { shaped, .. } => shaped.said(),
+        }
+    }
+
     fn shaped(&mut self, fonts: &mut Fonts) {
         if let Self::Said(said) = self {
             *self = Self::Shaped {

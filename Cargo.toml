@@ -27,6 +27,7 @@ members = [
     "crates/core-ring",
     "crates/daemon-core",
     "crates/desk-stories",
+    "crates/desk-ui",
     "crates/phone-stories",
     "crates/exe-resource",
     "crates/fake-amux",
@@ -41,6 +42,7 @@ members = [
     "crates/journal",
     "crates/launch",
     "crates/log-file",
+    "crates/look",
     "crates/models",
     "crates/link-layer",
     "crates/net-harness",
@@ -131,6 +133,8 @@ attachments = { path = "crates/attachments" }
 preview = { path = "crates/preview" }
 ghostty-vt = { path = "crates/ghostty-vt" }
 git-facts = { path = "crates/git-facts" }
+desk-stories = { path = "crates/desk-stories" }
+desk-ui = { path = "crates/desk-ui" }
 gui = { path = "crates/gui" }
 gui-windows = { path = "crates/gui-windows" }
 highlight = { path = "crates/highlight" }

@@ -843,6 +843,8 @@ typed inputs and outputs, with no runtime, socket or lock in its graph.
 | [`tui`](../crates/tui/src/lib.rs) | The terminal client: the fleet and the chat, drawn from `app-term`. Built for Unix alone. See [the terminal client](TERMINAL.md). |
 | [`amux`](../crates/amux/src/main.rs) | The one binary: CLI verbs, the terminal client (not on Windows), the daemon, the supervisor, the relay, and the hidden subcommands agents run. On Windows the launcher ships beside it. |
 | [`launch`](../crates/launch/src/main.rs) | `amux-launch`, the program Windows' login item runs, built with no console: it starts the `amux` beside it with its own arguments and no window, and starts it again when the line dies. It shares only the lineage's pipe and two environment variables with amux, so a launcher of one release works with any release's amux ([the launcher](SUPERVISOR.md#the-launcher-windows)), and links `os` alone. |
+| [`gui`](../crates/gui/src/lib.rs) | A small toolkit for windows drawn by us: describing a screen, layout, text, input, and the list of what to paint. It knows nothing of amux, of any system or of the clock; `window.rs` and `paint.rs` are its boundary with a system. `cpu.rs` draws without a window. |
+| [`desk-ui`](../crates/desk-ui/src/lib.rs) | The desktop app's screens over `gui`: functions from what `app-desk` shows to a description. `theme.rs` has its colours, type, spacing and corners. |
 | [`app-values`](../crates/app-values/src/lib.rs) | UniFFI value definitions shared across Swift and Kotlin (config, lifecycle, account requests, highlighting and terminal helpers), plus re-exported scaffolding for `app-desk` and `app-phone` so storybooks draw without linking the runtime. |
 | [`app-embedded`](../crates/app-embedded/src/lib.rs) | The daemon's profile runtime hosted in the phone's process. |
 | [`app-bridge`](../crates/app-bridge/src/lib.rs) | The UniFFI bridge over `DeskApp`, `PhoneApp`, `ReadFile`, the embedded runtime, and the apps' stateless helpers ([embedding](EMBEDDED.md), [the cloud page](CLOUD.md)). Generates Swift bindings for iOS/macOS and Kotlin bindings for Android/JVM directly via [`uniffi-bindgen`](../crates/uniffi-bindgen/src/main.rs). |
@@ -853,7 +855,8 @@ typed inputs and outputs, with no runtime, socket or lock in its graph.
 |---|---|
 | [`app-test`](../crates/app-test/src/lib.rs) | Deterministic test driver (`TestApp`) and in-memory disk for stepping any `app-core` app (`DeskCore`, `PhoneCore`, `TermCore`) without a runtime or clock. |
 | [`app-world`](../crates/app-world/src/lib.rs) | Whole devices in memory (`World`, `Machine`) running real daemon and agent cores over a seeded network so apps attach and run end-to-end deterministically. |
-| [`desk-stories`](../crates/desk-stories/src/main.rs) | Named screens captured from `DeskCore` against `app-world` for the Mac storybook and screen tests. |
+| [`desk-stories`](../crates/desk-stories/src/lib.rs) | Named screens made by `DeskCore` against `app-world`: written to files for the Mac storybook and screen tests, or handed over live for `look`. |
+| [`look`](../crates/look/src/main.rs) | `just look STORY`: draws a desktop screen from `desk-ui` to a picture without a window, says what is on it, and presses or plays it. |
 | [`phone-stories`](../crates/phone-stories/src/main.rs) | Named screens captured from `PhoneCore` against `app-world` for the iPhone and Android storybooks and screen tests. |
 | [`patience`](../crates/patience/src/lib.rs) | Waiting in tests: one deadline, one way to fail, and what was last seen. Every test crate waits through it; the harness builds its stream and cursor waits on it. |
 | [`net-harness`](../crates/net-harness/src/lib.rs) | The many-daemons harness: topologies of production runtimes in one process, faults, observations and the served door, with the many-daemon specifications as its tests. The harness alone, so a test that only needs a net to talk to links no client and no model. See [testnet](TESTNET.md). |
@@ -883,7 +886,7 @@ mirroring every crate's `Cargo.toml` edge list):
 1. **Production never depends on test support.** `app-test`, `app-world`,
    `desk-stories`, `phone-stories`, `patience`,
    `net-harness`, `simnet`, `testnet`, `qualification`, `provider-fakes`,
-   `provider-script`, `fake-amux`, `shot`, `models`, `replay-support`,
+   `provider-script`, `fake-amux`, `shot`, `look`, `models`, `replay-support`,
    `test-chats` and `chat-bench` may be depended on only by each other.
 2. **The UI never reaches the daemon or a provider.** `client`, `ui-state`,
    `ui-format`, `ui-code`, `app-core`, `app-desk`, `app-phone`, `app-term`,
@@ -937,6 +940,8 @@ The allowed sets encode the layering above:
 | `ui-state` → `wire`; `ui-format` → `attachments`, `preview`, `wire`; `ui-code` → `highlight`, `ui-format` | | the shared model and formatting library; `ui-format` stays free of highlighting and session/fleet state so clients that draw no code (such as the browser extension) do not pull them in; each client that draws code colours what it parses out of a chat through `ui-code` |
 | `app-core` → at most `attachments`, `highlight`, `ui-code`, `ui-format`, `ui-state`, `wire`; `app-desk`, `app-phone`, `app-term` → at most `app-core`; `app-driver` → `app-core`, `client`, `wire` | | what all four apps decide, held to the cores' rule (no async runtime or locks); and the driver that waits on daemon calls for them, which may link the async runtime |
 | `tui` | `app-core`, `app-driver`, `app-term`, `attachments`, `client`, `os`, `settings`, `ui-code`, `ui-format`, `ui-state`, `wire` | `os` for the home folder a path is shown from; its own OS calls (opening a link, the terminal's raw input) live in `src/platform.rs`; built for Unix alone |
+| `gui` | nothing in the workspace | the toolkit; one with a system, an async runtime or amux in it could not be tested on made-up screens |
+| `desk-ui` | `app-core`, `app-desk`, `gui`, `ui-state`, `wire` | the desktop screens, described from the core's values |
 | `app-values` | `app-core`, `app-desk`, `app-phone`, `ui-code`, `ui-format`, `ui-state`, `wire` | UniFFI value definitions shared across Swift and Kotlin, and the colouring of the code an app draws; it carries the desktop and phone cores' values too, so a storybook draws them without a runtime |
 | `app-embedded` | `analytics`, `app-values`, `client`, `log-file`, `node`, `os`, `settings`, `wire` | the daemon in the phone's process; `os` for the wake descriptor an app's run loop watches |
 | `app-bridge` | `app-core`, `app-desk`, `app-driver`, `app-embedded`, `app-phone`, `app-values`, `client`, `installer` (desktop only), `node`, `tls`, `ui-format`, `wire` | the UniFFI bridge over `DeskApp`, `PhoneApp` and `ReadFile` (`libamux_app.a` on Apple, `libamux_app.so` on Android/JVM), and the apps' account-service client, over the HTTP stack the profile runtime already links |
@@ -952,6 +957,7 @@ The allowed sets encode the layering above:
 | `app-test` | `app-core` | deterministic test driver (`TestApp`) for stepping any `app-core` app without a runtime or clock |
 | `app-world` | `agent`, `agent-core`, `app-core`, `app-driver`, `app-test`, `daemon-core`, `git-facts`, `interpret`, `models`, `node`, `settings`, `store`, `terminal-core`, `ui-state`, `wire` | whole devices in memory over real daemon and agent cores, for testing `DeskCore`, `PhoneCore` and `TermCore` deterministically |
 | `desk-stories`, `phone-stories` | `app-core`, `app-desk` / `app-phone`, `app-test`, `app-world`, `ui-format`, `wire` (plus `os`, `ui-state` in `desk-stories`) | build-time screen captures from the real cores for the Mac, iPhone and Android storybooks |
+| `look` | `app-desk`, `app-test`, `app-world`, `desk-stories`, `desk-ui`, `gui` | draws a story's screen with the toolkit's own painter |
 | `source-tree`, `patience`, `provider-script`, `dev-only` | nothing in the workspace | leaves: where a crate's files are when a test or tool reads them; the one wait every test crate shares; the script a fake plays; the third-party crates only tests use, listed so Buck2's build has them |
 | `test-chats` | `provider-script` | the benchmark chats, as the script a fake plays them from |
 | `provider-fakes` | `acp-protocol`, `claude-protocol`, `codex-protocol`, `os`, `provider-script` | speak each protocol from its recordings and check what they compose against the protocol crates' types, never through a host crate, so a host bug cannot hide behind shared host code; `os` for the session a scripted tool shell leads |

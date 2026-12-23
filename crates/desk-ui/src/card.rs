@@ -20,6 +20,7 @@ use crate::controls::{Controls, Tone, alert, button, cross_button, harmless, hel
 use crate::marks::provider_mark;
 use crate::theme::*;
 use crate::title::OpensIn;
+use crate::words::composer::not_done;
 use crate::words::fleet::{age, name};
 use crate::words::{card as said, first_line, offer, plural};
 use crate::{Do, icons, middle};
@@ -47,8 +48,8 @@ pub fn card(
     }
     rows.extend(view.parent.as_ref().map(parent));
     // One about a setting is said where the settings are, by the composer.
-    let not_done = (view.not_done.as_ref()).filter(|it| it.asked == AskedOfAgent::Stop);
-    rows.extend(not_done.map(not_stopped));
+    let stop_failed = (view.not_done.as_ref()).filter(|it| it.asked == AskedOfAgent::Stop);
+    rows.extend(stop_failed.map(not_stopped));
     let stop = line(icons::SQUARE, SECONDARY, [said_in("Stop This Agent", TEXT)]);
     rows.push(opens(stop, "Stop This Agent", offer(&view.stop_agent)));
     let mut folded = false;
@@ -237,7 +238,7 @@ fn not_stopped(view: &NotDoneView) -> El<Do> {
         mark(icons::TRIANGLE_ALERT, 13.0, CAUTION)
             .stiff()
             .pads([1.0, 0.0, 0.0, 0.0]),
-        words(span(said::not_done(view), SMALL, TEXT)).grow(),
+        words(span(not_done(view), SMALL, TEXT)).grow(),
         cross_button("Dismiss", offer(&view.put_away)).size(18.0, 18.0),
     ])
     .cross(Align::Start)

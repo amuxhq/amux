@@ -12,7 +12,7 @@ use crate::marks::provider_mark;
 use crate::theme::*;
 use crate::tile::tile;
 use crate::title::{OpensIn, agent_menu};
-use crate::words::fleet::{self, Status, line, name, status};
+use crate::words::fleet::{self, Stands, line, name, stands};
 use crate::words::offer;
 use crate::{Do, icons, middle};
 
@@ -56,7 +56,7 @@ pub fn agent_row(it: &Listed) -> El<Do> {
         true => format!("{}, new", name(card)),
         false => name(card).to_owned(),
     };
-    let word = status(card).map(|status| status.word.to_owned());
+    let word = stands(card).map(|stands| stands.word().to_owned());
     let said = match it.shape {
         Shape::Card => [
             Some(card.place_and_device.clone()),
@@ -90,7 +90,7 @@ fn tall(it: &Listed) -> El<Do> {
     let quiet = |said: String, ink| words(span(said, SMALL, ink)).lines(1);
     // One that needs the person, or stopped with something they have not
     // seen, reads bright.
-    let bright = card.unseen || status(card).is_some_and(|it| it.needs_you);
+    let bright = card.unseen || stands(card) == Some(Stands::NeedsYou);
     let (weight, ink) = match bright {
         true => (MEDIUM, TEXT),
         false => (REGULAR, TEXT.alpha(191, 191)),
@@ -104,7 +104,7 @@ fn tall(it: &Listed) -> El<Do> {
             mark(pin, 11.0, TERTIARY)
         }),
         space(),
-        stands(it, status(card)),
+        marked(it, stands(card)),
     ])
     .gap(6.0)
     .height(16.0)
@@ -149,7 +149,7 @@ fn slim(it: &Listed) -> El<Do> {
         tile(card.repository.as_ref(), card.native, 14.0).fade(fade),
         words(span(name(card).to_owned(), set, ink)).lines(1),
         space(),
-        stands(it, status(card).filter(|_| !working)),
+        marked(it, stands(card).filter(|_| !working)),
     ])
     .gap(8.0)
     .height(tall)
@@ -159,11 +159,11 @@ fn slim(it: &Listed) -> El<Do> {
 
 /// How the agent stands, at the end of its row, until the pointer is on it
 /// and [`quick`] is there.
-fn stands(it: &Listed, status: Option<Status>) -> El<Do> {
+fn marked(it: &Listed, stands: Option<Stands>) -> El<Do> {
     let covered = quick_ones(it).next().is_some();
-    maybe(status, |status| match covered {
-        true => badge(status).off_hover(),
-        false => badge(status),
+    maybe(stands, |stands| match covered {
+        true => badge(stands).off_hover(),
+        false => badge(stands),
     })
 }
 
@@ -208,16 +208,22 @@ fn quick(it: &Listed) -> El<Do> {
 
 /// The mark of how an agent stands, on a ground of its own while it needs
 /// the person.
-pub fn badge(status: Status) -> El<Do> {
-    let ground = match status.needs_you {
-        true => status.ink.faded(0.14),
-        false => gui::color::Shade::CLEAR,
+pub fn badge(stands: Stands) -> El<Do> {
+    let ink = match stands {
+        Stands::NeedsYou => YOU,
+        Stands::Failed => FAILURE,
+        Stands::Done => TEXT,
+        Stands::Working | Stands::Starting | Stands::Offline | Stands::Draft => TERTIARY,
     };
-    middle(mark(status.icon, 14.0, status.ink))
+    let ground = match stands {
+        Stands::NeedsYou => ink.faded(0.14),
+        _ => gui::color::Shade::CLEAR,
+    };
+    middle(mark(stands.icon(), 14.0, ink))
         .size(22.0, 22.0)
         .round(11.0)
         .fill(ground)
-        .name(status.word)
+        .name(stands.word())
 }
 
 /// The same line said of an agent wherever it is listed, by when it is.

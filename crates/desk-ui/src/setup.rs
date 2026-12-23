@@ -774,9 +774,10 @@ fn repositories(it: &SetupRepositories, profile: &ByteKey) -> El<Do> {
     .cross(Align::Middle)
     .side(Align::Middle);
     let target = layers([
+        // Under the words, or it takes the presses meant for them.
+        dashes(QUATERNARY, CARD_CORNER),
         column([drop]).pad_xy(0.0, 11.0),
         column([]).fill(HOVER).round(CARD_CORNER).on_drag(),
-        dashes(QUATERNARY, CARD_CORNER),
     ])
     .round(CARD_CORNER)
     .most_width(440.0)

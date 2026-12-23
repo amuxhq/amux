@@ -799,13 +799,17 @@ impl View {
         if ivars.drew.replace(Some(app::now())).is_none() {
             self.rest_in(SPARES);
         }
-        if let Some(window) = self.window() {
+        let before = ivars.shown.replace(Some(frame.clone()));
+        // Given its colour again, the same one too, AppKit lays the whole
+        // window out anew.
+        if before.is_none_or(|it| it.ground != frame.ground)
+            && let Some(window) = self.window()
+        {
             let [red, green, blue, alpha] = frame.ground.0.map(|it| f64::from(it) / 255.0);
             let ground = NSColor::colorWithSRGBRed_green_blue_alpha(red, green, blue, alpha);
             // Shows only where the window is ever a step ahead of the frame.
             window.setBackgroundColor(Some(&ground));
         }
-        ivars.shown.replace(Some(frame));
         ivars.access.update(&ivars.content);
     }
 

@@ -6,6 +6,8 @@
 //! or notice of its is opened for them, its clipboard is its own, and its
 //! dialogs are answered by the script.
 
+use std::cell::{Cell, RefCell};
+use std::collections::VecDeque;
 use std::io::{BufRead as _, Write as _};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -13,21 +15,23 @@ use std::sync::mpsc::channel;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use app_desk::Window as Which;
-use desk_ui::Do;
+use desk_ui::{Do, Editor};
 use gui::film::Film;
 use gui::geom::{Point, Size};
 use gui::seen::Took;
 use gui::steps::{self, Player as _, Step};
 use gui::ui::Ui;
 use gui::window::{
-    Ask, Button, Clip, Content as _, FilesDrag, Input, Life as _, MenuItem, Modifiers, ScrollBars,
-    Under,
+    Ask, Button, Clip, Content as _, FilesDrag, Input, Life as _, MenuItem, Modifiers, Opening,
+    ScrollBars, Under,
 };
+use jiff::Zoned;
 
 use crate::desk::{Desk, Start};
-use crate::outside::{Unseen, write_png};
+use crate::outside::write_png;
 use crate::pane::{Filming, Pane, Pretend};
-use crate::system;
+use crate::reach::{Crashed, Pick, Picked, Place, Reach};
+use crate::system::{self, Notices, Window};
 
 const USAGE: &str = "\
 desk-unseen [--out DIR] [--dark] [--size WxH] STEPS
@@ -183,12 +187,17 @@ fn play() -> Result<(), String> {
     let config = config.ok_or("AMUX_CONFIG names no amux to run on")?;
     let out = PathBuf::from(out.unwrap_or_else(|| "target/desk".to_owned()));
     std::fs::create_dir_all(&out).map_err(|error| error.to_string())?;
-    let unseen = Rc::new(Unseen::default());
+    let unseen = Rc::new(Unseen {
+        front: Cell::new(Some(Which::Main)),
+        answers: RefCell::default(),
+        held: Rc::default(),
+        moment: RefCell::default(),
+    });
     let desk = Rc::new(Desk::new(Start {
         kept: crate::kept_in(Some(&config)),
         config: Some(config),
         for_ask: false,
-        unseen: Some(unseen.clone()),
+        reach: unseen.clone(),
     }));
     system::unseen::start(desk.clone());
     system::wear(dark);
@@ -369,9 +378,9 @@ impl Player {
                         ..Clip::default()
                     },
                 };
-                self.unseen.clip.replace(clip);
+                self.unseen.held.clip.replace(clip);
             }
-            "copied" => println!("{:?}", self.unseen.clip.borrow().text),
+            "copied" => println!("{:?}", self.unseen.held.clip.borrow().text),
             "menus" => say(&self.pane().wants().menus, 0),
             _ => return Err(format!("no step is called {does:?}\n{}", usage())),
         }
@@ -381,7 +390,6 @@ impl Player {
     fn turn_to(&mut self, which: Which) {
         self.which = which;
         self.unseen.front.set(Some(which));
-        self.pane().closed.set(false);
         system::wake();
     }
 
@@ -404,7 +412,7 @@ impl Player {
     }
 
     fn choose(&mut self, name: &str) -> Result<(), String> {
-        let menu = self.unseen.menu.take();
+        let menu = self.unseen.held.menu.take();
         if menu.is_empty() {
             let bar = self.pane().wants().menus;
             let number = number_of(&bar, name).ok_or("the menu bar has it off, or not at all")?;
@@ -586,30 +594,146 @@ fn say(menu: &[MenuItem], within: usize) {
     }
 }
 
+/// An app nobody sees reaches nothing of the person's: it says what it would
+/// have opened, and is told what its dialogs answer.
+struct Unseen {
+    /// The window they are in: both are drawn as the one in front. None while
+    /// they use another app.
+    front: Cell<Option<Which>>,
+    answers: RefCell<VecDeque<Vec<PathBuf>>>,
+    held: Rc<Held>,
+    /// The time its screens tell and count from, where that stands still.
+    moment: RefCell<Option<Zoned>>,
+}
+
+fn says(what: std::fmt::Arguments<'_>) {
+    println!("asks its system to {what}");
+}
+
+impl Unseen {
+    fn answer(&self, what: &str) -> Vec<PathBuf> {
+        let answer = self.answers.borrow_mut().pop_front().unwrap_or_default();
+        says(format_args!("{what}, and is told {answer:?}"));
+        answer
+    }
+}
+
+impl Reach for Unseen {
+    fn window(&self, how: Opening, pane: &Rc<Pane>) -> Window {
+        pane.closed.set(true);
+        Window::unseen(how, pane.clone())
+    }
+
+    fn asked(&self, _: &Window, pane: &Rc<Pane>) -> Rc<dyn gui::window::Window> {
+        Rc::new(Quiet {
+            held: self.held.clone(),
+            pane: pane.clone(),
+        })
+    }
+
+    fn front(&self, _: &Pane, _: &Pane) -> Option<Which> {
+        self.front.get()
+    }
+
+    fn shown(&self, _: &Window, pane: &Pane) -> bool {
+        !pane.closed.get()
+    }
+
+    fn show(&self, window: &Window, pane: &Pane, show: bool) {
+        pane.closed.set(!show);
+        let does = if show { "bring up" } else { "hide" };
+        says(format_args!("{does} the {} window", window.name()));
+        system::wake();
+    }
+
+    fn ask_which(&self, what: Pick, answer: Picked) {
+        answer(self.answer(&format!("pick {what:?}")));
+    }
+
+    fn ask_where(&self, name: &str, answer: Place) {
+        let to = self.answer(&format!("ask where to save {name}"));
+        answer(to.into_iter().next());
+    }
+
+    fn open(&self, address: &str) {
+        says(format_args!("open {address}"));
+    }
+
+    fn open_file(&self, path: &Path) {
+        says(format_args!("open {}", path.display()));
+    }
+
+    fn edit(&self, path: &Path, editor: &Editor) {
+        says(format_args!("open in {} {}", editor.name, path.display()));
+    }
+
+    fn reveal(&self, path: &Path) {
+        says(format_args!("show the folder of {}", path.display()));
+    }
+
+    fn share(&self, path: &Path) {
+        says(format_args!("share {}", path.display()));
+    }
+
+    fn ask_to_notify(&self) {
+        says(format_args!("let it notify"));
+    }
+
+    fn notices(&self) -> Option<Notices> {
+        None
+    }
+
+    fn follow_crashes(&self, _: Crashed) {}
+
+    fn remembers(&self) -> bool {
+        false
+    }
+
+    fn moment(&self) -> Zoned {
+        self.moment.borrow().clone().unwrap_or_else(Zoned::now)
+    }
+
+    fn quit(&self) {
+        says(format_args!("quit"));
+    }
+
+    fn restart(&self, _: bool) {
+        says(format_args!("start it again"));
+    }
+}
+
+/// In place of the person's own clipboard and menus.
+#[derive(Default)]
+struct Held {
+    clip: RefCell<Clip>,
+    /// The menu that is open.
+    menu: RefCell<Vec<MenuItem>>,
+}
+
 /// What a window nobody sees is asked. None of it reaches the system, whose
 /// clipboard and menus are the person's.
-pub struct Quiet {
-    pub unseen: Rc<Unseen>,
-    pub pane: Rc<Pane>,
+struct Quiet {
+    held: Rc<Held>,
+    pane: Rc<Pane>,
 }
 
 impl gui::window::Window for Quiet {
     fn ask(&self, ask: Ask) {
         match ask {
             Ask::Copy(clip) => {
-                self.unseen.says(format_args!("copy {:?}", clip.text));
-                self.unseen.clip.replace(clip);
+                says(format_args!("copy {:?}", clip.text));
+                self.held.clip.replace(clip);
             }
             Ask::Paste => {
-                let clip: Clip = self.unseen.clip.borrow().clone();
+                let clip: Clip = self.held.clip.borrow().clone();
                 self.pane.input(Input::Pasted(clip), system::now());
             }
             Ask::Menu { items, .. } => {
                 println!("opens a menu:");
                 say(&items, 1);
-                self.unseen.menu.replace(items);
+                self.held.menu.replace(items);
             }
-            Ask::DragWindow => self.unseen.says(format_args!("drag the window")),
+            Ask::DragWindow => says(format_args!("drag the window")),
         }
     }
 }

@@ -25,8 +25,9 @@ use gui::window::{Around, Content, Input as Given, Life, Opening, Time};
 
 use crate::NAME;
 use crate::attach::attach;
-use crate::outside::{Leaving, Outside, Ready, Unseen};
+use crate::outside::{Leaving, Outside, Ready};
 use crate::pane::Pane;
+use crate::reach::Reach;
 use crate::system::{self, Window};
 use crate::view::{Core, View};
 
@@ -43,7 +44,7 @@ pub struct Start {
     pub kept: PathBuf,
     /// Opened only to tell of a device asking to pair: with no window.
     pub for_ask: bool,
-    pub unseen: Option<Rc<Unseen>>,
+    pub reach: Rc<dyn Reach>,
 }
 
 pub struct Desk {
@@ -100,14 +101,7 @@ impl Desk {
 
     /// The window the person is in, if it is one of these.
     fn front(&self) -> Option<Which> {
-        if let Some(unseen) = &self.start.unseen {
-            return unseen.front.get();
-        }
-        match (self.main.active(), self.settings.active()) {
-            (_, true) => Some(Which::Settings),
-            (true, _) => Some(Which::Main),
-            _ => None,
-        }
+        self.start.reach.front(&self.main, &self.settings)
     }
 
     /// The main window, then the settings'.
@@ -163,28 +157,20 @@ impl Desk {
             ..DeskConfig::default()
         };
         let owned = Owned::<DeskCore>::start(seed(), config, driver);
-        if self.start.unseen.is_none() {
-            let core = owned.poster();
-            system::follow_crashes(move |crash| core.post(Input::Host(HostNews::Crashed(crash))));
-        }
+        let told = owned.poster();
+        let crashed = move |crash| told.post(Input::Host(HostNews::Crashed(crash)));
+        self.start.reach.follow_crashes(Box::new(crashed));
         let outside = Rc::new(Outside::new(
             owned.poster(),
             self.runtime.handle().clone(),
             self.start.kept.clone(),
-            self.start.unseen.clone(),
+            self.start.reach.clone(),
         ));
         let core = Rc::new(RefCell::new(Core::new(owned)));
         let view = |which, pane: &Rc<Pane>, window: &Window| {
             let view = View::new(core.clone(), outside.clone(), which);
             let turns = turns(view);
-            let window: Rc<dyn gui::window::Window> = match &self.start.unseen {
-                #[cfg(feature = "unseen")]
-                Some(unseen) => Rc::new(crate::unseen::Quiet {
-                    unseen: unseen.clone(),
-                    pane: pane.clone(),
-                }),
-                _ => Rc::new(window.clone()),
-            };
+            let window = self.start.reach.asked(window, pane);
             turns.in_window(&window);
             pane.put(turns.clone(), system::now());
             (turns, window)
@@ -197,7 +183,7 @@ impl Desk {
             core,
             outside,
             told: RefCell::default(),
-            notices: self.start.unseen.is_none().then(system::Notices::new),
+            notices: self.start.reach.notices(),
         };
         let newer = self.newer.borrow().clone();
         running.tell(|core| {
@@ -213,14 +199,14 @@ impl Desk {
     fn round(&self) {
         match self.asked.take() {
             Some(Starts::Again) => self.attach(),
-            Some(Starts::Newer) => self.leave("start it again", || system::restart(false)),
+            Some(Starts::Newer) => self.start.reach.restart(false),
             None => {}
         }
         while let Ok(came) = self.attached.1.try_recv() {
             match came {
                 Ok(installation) => self.run(installation),
                 // Opened with no window, it has nothing to say so in.
-                Err(_) if self.for_ask.get() => system::quit(),
+                Err(_) if self.for_ask.get() => self.start.reach.quit(),
                 Err(why) => self.launch_says(Launch::Failed(why)),
             }
         }
@@ -245,19 +231,12 @@ impl Desk {
         self.follow_windows(running);
         running.follow_notices(self);
         match running.outside.leaving.take() {
-            Some(Leaving::Quit) => self.leave("quit", system::quit),
-            Some(Leaving::Restart { quietly }) => self.leave("start it again", || {
+            Some(Leaving::Quit) => self.start.reach.quit(),
+            Some(Leaving::Restart { quietly }) => {
                 running.outside.files.finish();
-                system::restart(quietly);
-            }),
+                self.start.reach.restart(quietly);
+            }
             None => {}
-        }
-    }
-
-    fn leave(&self, what: &str, leave: impl FnOnce()) {
-        match &self.start.unseen {
-            Some(unseen) => unseen.says(format_args!("{what}")),
-            None => leave(),
         }
     }
 
@@ -278,9 +257,9 @@ impl Desk {
         // Shown again only for the person asking: it comes in front of
         // whatever they are at.
         let asked = [false, running.outside.settings.take()];
-        let unseen = self.start.unseen.as_ref();
+        let panes = [&self.main, &self.settings];
         for (at, window) in self.windows().iter().enumerate() {
-            let shown = unseen.map_or_else(|| window.shown(), |it| it.shown.get()[at]);
+            let shown = self.start.reach.shown(window, panes[at]);
             match wanted[at] {
                 true if asked[at] || !shown => self.show(at, true),
                 false if shown => self.show(at, false),
@@ -291,17 +270,8 @@ impl Desk {
 
     /// Brings one of the windows up in front of the person, or hides it.
     fn show(&self, at: usize, show: bool) {
-        let window = &self.windows()[at];
-        match (&self.start.unseen, show) {
-            (Some(unseen), _) => {
-                unseen.show(at, window.name(), show);
-                #[cfg(feature = "unseen")]
-                [&self.main, &self.settings][at].closed.set(!show);
-                system::wake();
-            }
-            (None, true) => window.show(),
-            (None, false) => window.hide(),
-        }
+        let pane = [&self.main, &self.settings][at];
+        self.start.reach.show(&self.windows()[at], pane, show);
     }
 }
 
@@ -311,14 +281,7 @@ impl Life for Desk {
     }
 
     fn started(&self) {
-        let open = |how: Opening, pane: &Rc<Pane>| -> Window {
-            let content: Rc<dyn Content> = pane.clone();
-            match self.start.unseen {
-                #[cfg(feature = "unseen")]
-                Some(_) => Window::unseen(how, content),
-                _ => Window::open(how, content),
-            }
-        };
+        let reach = &self.start.reach;
         let main = Opening {
             name: "main",
             size: size(1280.0, 820.0),
@@ -329,12 +292,13 @@ impl Life for Desk {
             size: size(540.0, 720.0),
             title_row: None,
         };
-        let windows = [open(main, &self.main), open(settings, &self.settings)];
+        let windows = [
+            reach.window(main, &self.main),
+            reach.window(settings, &self.settings),
+        ];
         if self.windows.set(windows).is_err() {
             unreachable!("an app starts once");
         }
-        #[cfg(feature = "unseen")]
-        self.settings.closed.set(self.start.unseen.is_some());
         if !self.start.for_ask {
             self.show(0, true);
         }
@@ -360,7 +324,7 @@ impl Life for Desk {
     fn closed(&self, window: &str) {
         let main = window == self.windows()[0].name();
         if main && !system::STAYS {
-            system::quit();
+            self.start.reach.quit();
         } else if let Some(running) = self.running.get() {
             let closed = match main {
                 true => WindowAct::Close,
@@ -550,8 +514,8 @@ impl Running {
 
     fn take(&self, ready: Ready) {
         match ready {
-            Ready::Share(file) => self.outside.share(&file),
-            Ready::Open(file) => self.outside.open_file(&file),
+            Ready::Share(file) => self.outside.reach.share(&file),
+            Ready::Open(file) => self.outside.reach.open_file(&file),
             Ready::Attach {
                 to,
                 over,

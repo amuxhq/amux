@@ -15,6 +15,7 @@ mod outside;
 mod pages;
 mod pane;
 mod picked;
+mod reach;
 #[cfg(target_os = "macos")]
 #[path = "mac.rs"]
 mod system;
@@ -29,6 +30,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 use desk::{Desk, Start};
+use reach::Real;
 
 /// As people know it, and what the system keeps its windows' places under.
 const NAME: &str = "amux desk";
@@ -40,7 +42,7 @@ pub fn main() -> ! {
         kept: kept_in(config.as_deref()),
         config,
         for_ask: system::opened_for_ask(),
-        unseen: None,
+        reach: Rc::new(Real),
     };
     system::run(Rc::new(Desk::new(start)))
 }

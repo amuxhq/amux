@@ -150,10 +150,11 @@ impl Fleet {
             FleetAct::Rename(agent) => {
                 if self.may(profile, &agent, Change::Rename, cx.told()) {
                     let mut name = Field::default();
-                    // Its name, and not the title its provider gave it,
-                    // which could not be one.
-                    let now = &listed(cx.told(), profile, &agent)?.name;
-                    name.give(Words::plain(now.clone()));
+                    // What its title makes: nobody need have seen the name its
+                    // device chose.
+                    let now = listed(cx.told(), profile, &agent)?;
+                    let made = now.title().and_then(|title| wire::agent_name(title).ok());
+                    name.give(Words::plain(made.unwrap_or_else(|| now.name.clone())));
                     self.asking = Some(Asking::Rename {
                         agent,
                         name,
@@ -235,8 +236,10 @@ impl Fleet {
         else {
             return;
         };
-        let name = name.words().text.clone();
-        if *asked != agent || !may || wire::agent_name_problem(&name).is_some() {
+        let Ok(name) = wire::agent_name(&name.words().text) else {
+            return;
+        };
+        if *asked != agent || !may {
             return;
         }
         *refused = None;

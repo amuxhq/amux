@@ -40,6 +40,8 @@ pub enum Do {
     PickFolders(Folders),
     /// Adds the folders among what was let go over somewhere to add them.
     DroppedFolders(Folders, Vec<std::path::PathBuf>),
+    /// Has the person asked to let nearby devices through this one's firewall.
+    LetNearbyIn,
     /// Has folders open in this app from now on, known by its id, and does
     /// this.
     OpenIn(String, Box<Do>),

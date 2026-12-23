@@ -24,8 +24,8 @@ pub struct Pane {
     /// How the window is to be told it stands, whatever the system says.
     #[cfg(feature = "unseen")]
     pub pretend: Cell<Pretend>,
-    /// Its window is closed. It is off every display either way, so the
-    /// system does not know to stop asking it for frames.
+    /// Its window would be hidden. It is off every display either way, so
+    /// the system does not know to stop asking it for frames.
     #[cfg(feature = "unseen")]
     pub closed: Cell<bool>,
 }

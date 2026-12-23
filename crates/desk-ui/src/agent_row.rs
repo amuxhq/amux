@@ -7,7 +7,7 @@ use gui::brush::Drawing;
 use gui::el::{Align, El, column, layers, mark, maybe, nothing, row, space, words};
 use gui::text::span;
 
-use crate::controls::listed;
+use crate::controls::{Controls, listed};
 use crate::marks::provider_mark;
 use crate::theme::*;
 use crate::tile::tile;
@@ -189,11 +189,9 @@ fn quick(it: &Listed) -> El<Do> {
             middle(mark(icon, 13.0, SECONDARY).hover_ink(TEXT))
                 .size(20.0, 18.0)
                 .round(TAG)
-                .hover(HOVER)
-                .held(PRESSED)
                 .name(name)
                 .help(name)
-                .press(offer(does))
+                .pressable(offer(does))
         })
         .collect();
     if buttons.is_empty() {

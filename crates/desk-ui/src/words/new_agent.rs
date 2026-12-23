@@ -3,13 +3,13 @@
 
 use app_core::Why;
 use app_core::new_agent::{FolderGroupOf, FoldersView, NewAgentView, Offered, WhyNot};
-use wire::AgentNameProblem;
 
 use super::{capital, composer, devices, files};
 
 pub const HEADING: &str = "What should we build";
 pub const PROMPT: &str = "Ask anything";
 pub const CHOOSE: &str = "Choose a folder";
+pub const LOADING: &str = "Loading…";
 pub const RUNS_ON: &str = "Agent, model and effort";
 pub const WORKSPACE: &str = "New workspace";
 pub const EVERYWHERE: &str = "All devices";
@@ -86,14 +86,8 @@ pub fn stands(page: &NewAgentView, device: Option<&str>) -> Vec<String> {
             None => None,
         }
     });
-    let name = page.name_problem.as_ref().map(|problem| {
-        match problem {
-            AgentNameProblem::Empty => "A name needs at least one letter.",
-            AgentNameProblem::TooLong => "That name is too long.",
-            AgentNameProblem::Characters => "A name can have letters, numbers, dashes and dots.",
-        }
-        .to_owned()
-    });
+    let name = page.name_problem;
+    let name = name.map(|problem| format!("{}.", super::why_not(&Why::NotAName(problem))));
     [waiting, start, gone, agent, name]
         .into_iter()
         .flatten()

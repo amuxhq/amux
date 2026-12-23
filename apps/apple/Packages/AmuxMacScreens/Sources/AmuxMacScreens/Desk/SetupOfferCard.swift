@@ -124,7 +124,7 @@ private final class FinishSettingUpRow: MacView {
     private var isHovered = false
 
     private let button: MacButton
-    private let countLabel = MacLabel("", size: .meta, digits: true, color: Palette.nsTextTertiary, lines: 1)
+    private let stepsLabel = MacLabel("", size: .meta, color: Palette.nsTextTertiary, lines: 0)
     private let dismissButton: MacBarButton
 
     init(finish: SetupFinish, desk: DeskDoing) {
@@ -140,15 +140,15 @@ private final class FinishSettingUpRow: MacView {
 
         let title = MacLabel("Finish setting up", size: .row, color: Palette.nsText, lines: 1)
 
-        let spacer = NSView()
-        spacer.translatesAutoresizingMaskIntoConstraints = false
-        spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        let words = MacVStackView(spacing: 1, alignment: .leading, arrangedSubviews: [title, stepsLabel])
+        stepsLabel.pinHorizontal(to: words)
 
+        // The right inset is where the dismiss shows.
         let row = MacHStackView(
             spacing: 8,
             alignment: .centerY,
-            insets: NSEdgeInsets(top: 0, left: 10, bottom: 0, right: 10),
-            arrangedSubviews: [iconBox, title, spacer, countLabel]
+            insets: NSEdgeInsets(top: 6, left: 10, bottom: 6, right: 30),
+            arrangedSubviews: [iconBox, words]
         )
 
         self.button = MacButton(label: "Finish setting up", cornerRadius: Radius.row, content: row)
@@ -156,7 +156,6 @@ private final class FinishSettingUpRow: MacView {
 
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
-        constrainSize(height: 30)
 
         button.onClick = { [weak self] in
             guard let self else { return }
@@ -184,15 +183,27 @@ private final class FinishSettingUpRow: MacView {
 
     func update(finish: SetupFinish) {
         self.finish = finish
-        countLabel.stringValue = "\(finish.left)"
+        let left = finish.steps.map(Self.stepLeft).joined(separator: ", ")
+        stepsLabel.stringValue = left.prefix(1).uppercased() + left.dropFirst()
         button.isEnabled = finish.finish.ready != nil
         button.toolTip = finish.finish.why.map(ChatWords.why)
         syncHoverAccessories()
     }
 
+    /// A step still to do, as the offer to finish lists it.
+    private static func stepLeft(_ step: SetupStep) -> String {
+        switch step {
+        case .welcome: "welcome"
+        case .pairPhone: "your phone"
+        case .keepReachable: "staying reachable"
+        case .signIn: "your account"
+        case .repositories: "folders"
+        case .firstAgent: "a first agent"
+        }
+    }
+
     private func syncHoverAccessories() {
         let canDismiss = finish.dismiss.ready != nil
-        countLabel.isHidden = isHovered && canDismiss
         dismissButton.isHidden = !(isHovered && canDismiss)
     }
 }

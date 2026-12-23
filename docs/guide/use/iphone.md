@@ -8,7 +8,7 @@ sidebar:
 The amux iPhone app is your fleet in your pocket. It shows every agent on every
 device you've paired. You can start new agents from it, answer their
 questions, review what they changed and keep the conversation going. Your
-agents run on your Mac or Linux machines, never on the phone, so they keep working when
+agents run on your Mac, Linux or Windows machines, never on the phone, so they keep working when
 you put it away.
 
 The app is free on the [App Store](https://apps.apple.com/us/app/amux/id6760197635)

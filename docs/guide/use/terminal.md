@@ -268,7 +268,8 @@ amux config set keybinds.leader ctrl+b
 
 ## Answering an agent
 
-When an agent needs you, its question takes over the message box. Choices are
+When an agent needs you, its question takes over the message box, or stands
+above it while there's a message in it. Choices are
 numbered and worded as what will happen, such as `1. Yes`,
 `2. Yes, and always allow cargo test in this project` and `3. No`. Press a
 number, or move to a choice and press Enter. Where the agent takes a reason
@@ -276,10 +277,11 @@ with a refusal, Tab on `No` adds a note. Agents other than Claude and Codex
 offer their own choices, such as `Always allow`, and take a note on `No` or on
 `Decline` as what to do instead.
 
-For half a second after a question appears, your keys still go to what you
-were typing, so a key you'd already started pressing can't answer something
-you haven't read. In a subagent's chat, which has nothing to type in, those
-keys do nothing.
+A question never interrupts a message you're writing: what you type goes on
+into the message, and Tab turns to the question when you're ready to answer.
+With nothing written, a question takes your keys half a second after it
+appears, or three seconds after you last typed a letter, so a key you'd
+already started pressing can't answer something you haven't read.
 
 A plan offers to implement it, to implement it and switch to a mode that
 asks less, or to keep planning with a note. Questions with several parts come

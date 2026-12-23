@@ -132,7 +132,9 @@ impl App for Asked {
             preview: None,
         };
         let (stop, patches) = (Offered::Hidden, Patches::default());
-        column([asks(&self.0, &self.1, &stop, None, &leads, &patches, true)])
+        column([asks(
+            &self.0, &self.1, &stop, true, None, &leads, &patches, true,
+        )])
     }
 
     fn carry_out(&mut self, (): (), _: &dyn Window) {}
@@ -230,6 +232,80 @@ fn all_of_what_is_to_be_allowed_can_be_read() {
         let reply = named(&turns, "Reply Instead");
         assert!(reply.bottom() < 400.0, "it scrolls: {reply:?}");
     }
+}
+
+#[test]
+fn a_path_a_tool_is_given_is_all_there_in_a_narrow_card() {
+    let path = "C:/Users/ada/source/tally/crates/ledger/src/entries/reconcile";
+    let tool = AskBody::Tool {
+        server: String::new(),
+        tool: "Glob".to_owned(),
+        arguments: format!("path: {path}"),
+    };
+    let tall = |wide| {
+        let turns = show(Asked(chat(1), view(tool.clone())), wide);
+        assert!(words(&turns).contains(path), "{}", words(&turns));
+        named(&turns, "Reply Instead").y
+    };
+    assert!(tall(316) > tall(700), "it goes on in the next line");
+}
+
+#[test]
+fn a_card_says_how_its_keys_are_had_while_a_message_is_being_written() {
+    let shown = |takes_keys| {
+        let view = AsksView {
+            takes_keys,
+            ..view(command("ls"))
+        };
+        words(&show(Asked(chat(1), view), 600)).contains(says::BY_TAB)
+    };
+    assert!(shown(false) && !shown(true));
+}
+
+#[test]
+fn tab_comes_to_the_option_that_is_chosen_and_passes_the_others() {
+    let mut asked = question(false, "");
+    let AskBody::Question(mut each) = asked.card.body.clone() else {
+        panic!("it is a question");
+    };
+    each[0].options = ["red", "green", "blue"]
+        .map(|label| OptionView {
+            label: label.to_owned(),
+            description: String::new(),
+            preview: String::new(),
+            recommended: false,
+            label_runs: Vec::new(),
+            description_runs: Vec::new(),
+        })
+        .to_vec();
+    asked.card = Shared::new(AskCard {
+        body: AskBody::Question(each),
+        ..(*asked.card).clone()
+    });
+    let offers = [false, true, false].map(|picked| PickOffer {
+        picked,
+        pick: does(),
+        look: Offered::Hidden,
+    });
+    asked.questions.as_mut().expect("it has them").each[0].options = offers.to_vec();
+    let turns = show(Asked(chat(1), asked), 600);
+    let mut had = Vec::new();
+    for _ in 0..8 {
+        let tab = KeyPress {
+            key: Key::Tab,
+            modifiers: Modifiers::default(),
+            repeat: false,
+        };
+        turns.input(Input::Key(tab), Time::ZERO);
+        turns.frame(Time::ZERO);
+        let words = words(&turns);
+        let radio = words
+            .lines()
+            .find(|line| line.contains("RadioButton") && line.ends_with("focused"));
+        had.extend(radio.map(|line| line.trim().to_owned()));
+    }
+    assert!(!had.is_empty(), "Tab never came to an option");
+    assert!(had.iter().all(|line| line.contains("green")), "{had:?}");
 }
 
 fn named(turns: &Turns<Asked>, name: &str) -> Rect {

@@ -537,6 +537,7 @@ fn clipboard() {
         text: Some("some words\n".into()),
         files: vec!["/tmp/a file.txt".into()],
         picture: Some(window.photograph().expect("a picture").png()),
+        own: None,
     };
     window.ask(Ask::Copy(clip.clone()));
     window.ask(Ask::Paste);

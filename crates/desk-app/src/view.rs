@@ -215,20 +215,21 @@ impl App for View {
             around,
             widths: self.widths,
             now: &Now {
-                at: self.outside.moment(),
+                at: self.outside.reach.moment(),
                 halves: system::halves(),
             },
             drawn: &core.drawn,
             pages: &pages,
             opens: &self.outside.opens.borrow(),
             frozen: frozen.as_ref(),
+            nearby: self.outside.nearby(),
             shortcuts: self.shortcuts,
         };
         desk_ui::screen(&core.screen, self.which, &app)
     }
 
     fn stands_until(&self, now: Time) -> Option<Time> {
-        let moment = self.outside.moment().timestamp().as_millisecond();
+        let moment = self.outside.reach.moment().timestamp().as_millisecond();
         let more = desk_ui::stands_for(&self.desk(), self.which, moment)?;
         Some(now + more)
     }

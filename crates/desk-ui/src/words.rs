@@ -303,7 +303,7 @@ pub fn bytes(size: u64) -> String {
 }
 
 /// What the message field says while nothing is written in it.
-pub fn message_hint(wait: Option<&ComposerWait>, host: &str, working: bool) -> String {
+pub fn message_hint(wait: Option<&ComposerWait>, host: &str, working: bool, mac: bool) -> String {
     let why = match wait {
         None if working => return "Queue a message".to_owned(),
         None => return "Reply".to_owned(),
@@ -312,8 +312,10 @@ pub fn message_hint(wait: Option<&ComposerWait>, host: &str, working: bool) -> S
         Some(ComposerWait::HostAway { host: named, away }) => {
             let host = named.as_deref().unwrap_or(host);
             match away {
-                AwayReason::DeviceRevoked => format!("{host} unpaired this device"),
-                AwayReason::DeviceSignedOut => "This device is signed out".to_owned(),
+                AwayReason::DeviceRevoked => format!("{host} unpaired {}", devices::here(mac)),
+                AwayReason::DeviceSignedOut => {
+                    capital(&format!("{} is signed out", devices::here(mac)))
+                }
                 AwayReason::Offline | AwayReason::RelayNeedsPro => {
                     format!("{host} is out of reach")
                 }
@@ -336,24 +338,24 @@ mod tests {
             host: host.map(str::to_owned),
             away,
         };
-        let hint = |wait: ComposerWait| message_hint(Some(&wait), "studio", true);
+        let hint = |wait: ComposerWait| message_hint(Some(&wait), "studio", true, true);
         let kept = [
             (ComposerWait::CatchingUp, "Catching up"),
             (away(AwayReason::Offline, None), "studio is out of reach"),
             (
                 away(AwayReason::DeviceRevoked, Some("attic")),
-                "attic unpaired this device",
+                "attic unpaired this Mac",
             ),
             (
                 away(AwayReason::DeviceSignedOut, None),
-                "This device is signed out",
+                "This Mac is signed out",
             ),
         ];
         for (wait, why) in kept {
             assert_eq!(hint(wait), format!("{why} · your draft is kept"));
         }
-        assert_eq!(message_hint(None, "studio", false), "Reply");
-        assert_eq!(message_hint(None, "studio", true), "Queue a message");
+        assert_eq!(message_hint(None, "studio", false, true), "Reply");
+        assert_eq!(message_hint(None, "studio", true, true), "Queue a message");
     }
 
     #[test]

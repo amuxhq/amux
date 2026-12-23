@@ -105,15 +105,15 @@ fn a_click_overtakes_a_request_still_waiting() {
 }
 
 #[test]
-fn a_question_in_place_of_the_message_being_typed_takes_the_keys() {
+fn a_question_leaves_the_keys_in_the_message_and_gives_them_back_to_it() {
     let mut home = at_home();
     let agent = home.agent("fix-login");
     home.open(&agent);
     home.asks_to_run(&agent);
-    assert_eq!(
-        home.app.keys(),
-        Some(KeysTarget::Ask(home.here.chat(&agent)))
-    );
+    assert_eq!(home.app.keys(), Some(home.message(&agent)));
+    let ask = KeysTarget::Ask(home.here.chat(&agent));
+    home.app.click_into(Some(ask.clone()));
+    assert_eq!(home.app.keys(), Some(ask));
     home.stops_asking(&agent);
     assert_eq!(home.app.keys(), Some(home.message(&agent)));
 }
@@ -202,11 +202,10 @@ fn the_chat_shown_again_from_full_width_gives_its_message_the_keys() {
 }
 
 #[test]
-fn a_chat_opened_while_its_agent_asks_gives_the_question_the_keys() {
+fn a_chat_opened_while_its_agent_asks_gives_its_message_the_keys() {
     let mut home = at_home();
     let agent = home.agent("fix-login");
     home.asks_to_run(&agent);
     home.open(&agent);
-    let ask = KeysTarget::Ask(home.here.chat(&agent));
-    assert_eq!(home.app.keys(), Some(ask));
+    assert_eq!(home.app.keys(), Some(home.message(&agent)));
 }

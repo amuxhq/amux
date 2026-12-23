@@ -17,7 +17,7 @@ use gui::window::{Clip, Key};
 
 use crate::chat::{FOOT, column_in};
 use crate::composer::{attach, chips, frame, message_field, round, with_code};
-use crate::controls::{dismiss, help, small_switch, typed_in};
+use crate::controls::{Controls, dismiss, help, small_switch, typed_in};
 use crate::marks::provider_mark;
 use crate::picker::{chip, close, face, panel};
 use crate::pictures::{Pictures, pictured};
@@ -139,9 +139,13 @@ fn shelf(desk: &DeskScreen, page: &NewAgentView) -> El<Do> {
             folder.name.as_str(),
             TEXT,
         ),
+        // With no device listed yet there is nothing to choose among.
         None => (
             middle(mark(icons::FOLDER, 14.0, SECONDARY)).size(16.0, 16.0),
-            said::CHOOSE,
+            match page.devices.is_empty() {
+                true => said::LOADING,
+                false => said::CHOOSE,
+            },
             SECONDARY,
         ),
     };
@@ -149,7 +153,7 @@ fn shelf(desk: &DeskScreen, page: &NewAgentView) -> El<Do> {
     let on = on.filter(|_| page.devices.len() > 1);
     let on = on.map(|device| format!("on {}", crate::words::device(&device.name)));
     let called = match (&page.folder, &on) {
-        (None, _) => said::CHOOSE.to_owned(),
+        (None, _) => name.to_owned(),
         (Some(_), None) => format!("Folder: {name}"),
         (Some(_), Some(on)) => format!("Folder: {name} {on}"),
     };
@@ -199,8 +203,7 @@ fn shelf(desk: &DeskScreen, page: &NewAgentView) -> El<Do> {
         .pad_xy(8.0, 0.0)
         .stiff()
         .round(CONTROL)
-        .hover(HOVER)
-        .held(PRESSED)
+        .lights()
         .name(said::WORKSPACE)
         .help(said::workspace(on))
         .role(Role::Switch)
@@ -294,7 +297,10 @@ fn runs_on(
     let rest = rest
         .into_iter()
         .chain(mode.map(|mode| mode.display_name.clone()));
-    let rest = facts(rest);
+    let rest = match agent {
+        Some(agent) if agent.offered == Told::Asking => said::LOADING.to_owned(),
+        _ => facts(rest),
+    };
     let icon = agent.and_then(|agent| provider_mark(&agent.agent, 13.0, TEXT));
     let name = agent.map_or("Agent", |agent| &agent.name).to_owned();
     let now = facts([

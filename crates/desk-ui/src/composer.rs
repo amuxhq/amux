@@ -18,7 +18,7 @@ use gui::window::{Clip, Key};
 use ui_format::draft_inks;
 use ui_state::Composer as Mode;
 
-use crate::controls::{dismiss, icon_button, typed_in};
+use crate::controls::{Controls, dismiss, icon_button, typed_in};
 use crate::picker::runs_on;
 use crate::pictures::{Here, Pictures, pictured};
 use crate::theme::*;
@@ -52,7 +52,7 @@ pub fn composer(
             let working = !matches!(view.button, SendOrStop::Send(_));
             let hint = match chat.gone {
                 Some(_) => String::new(),
-                None => message_hint(view.wait.as_ref(), device, working),
+                None => message_hint(view.wait.as_ref(), device, working, mac),
             };
             let here = pictures
                 .all()
@@ -63,6 +63,7 @@ pub fn composer(
                 (Key::Up, &does.up),
                 (Key::Down, &does.down),
                 (Key::Tab, &does.tab),
+                (Key::Escape, &does.escape),
             ];
             for (key, does) in own {
                 // One the core has nothing for is the field's own: Tab goes
@@ -84,7 +85,10 @@ pub fn composer(
             let provider = card.map_or("", |card| &card.provider);
             let runs = maybe(chat.card.as_ref(), |card| {
                 let runs = &card.runs_on;
-                runs_on(provider, &runs.controls, offer(&runs.settings), picker)
+                let mut permissions = runs.permissions.iter().map(|it| &it.choice);
+                let permission = permissions.find(|it| it.current);
+                let turn = offer(&runs.settings);
+                runs_on(provider, &runs.controls, permission, turn, picker)
             });
             let foot = [attach, space(), runs, send(&view.button, mac)];
             frame(&to, over, typed_in(written.name("Message"), at, keys), foot)
@@ -186,7 +190,6 @@ fn waits(
     };
     let choices = choices.map(|(name, does)| {
         let does = offer(does);
-        let fade = if does.ready().is_some() { 1.0 } else { 0.4 };
         middle(
             words(span(name.to_owned(), SMALL, SECONDARY))
                 .lines(1)
@@ -194,11 +197,8 @@ fn waits(
         )
         .height(22.0)
         .pad_xy(8.0, 0.0)
-        .hover(HOVER)
-        .held(PRESSED)
         .round(TAG)
-        .fade(fade)
-        .press(does)
+        .pressable(does)
     });
     row([
         mark(icon, 13.0, ink),
@@ -229,7 +229,7 @@ fn commands(offered: &[CommandOffer]) -> El<Do> {
         .height(26.0)
         .pad_xy(10.0, 0.0)
         .round(CONTROL)
-        .hover(HOVER)
+        .lights()
         .role(Role::ListBoxOption)
         .on(one.lit);
         let row = if one.lit { row.fill(PRESSED) } else { row };
@@ -462,6 +462,7 @@ mod tests {
             files: files.iter().map(Into::into).collect(),
             picture: picture.then(|| vec![0]),
             text: text.map(str::to_owned),
+            own: None,
         };
         assert!(attaches(&clip(&[], true, None)), "a screenshot");
         assert!(attaches(&clip(&["a.txt"], false, Some("a.txt"))), "a file");

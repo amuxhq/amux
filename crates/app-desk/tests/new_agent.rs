@@ -704,7 +704,7 @@ fn an_agent_starts_on_its_devices_defaults_where_its_offer_cannot_be_had() {
 fn a_name_that_is_not_allowed_is_said_before_anything_starts() {
     let mut desk = two_devices();
     desk.write("fix the login");
-    desk.name("Fix Login");
+    desk.name("修复登录");
     let problem = desk.page().name_problem.expect("it is not a name");
     assert_eq!(desk.page().start, Offer::Disabled(Why::NotAName(problem)));
     assert_eq!(desk.written(), "fix the login");

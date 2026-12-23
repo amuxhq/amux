@@ -12,7 +12,7 @@ use gui::window::{Around, Shortcut};
 
 use crate::agent_row::badge;
 use crate::columns::Columns;
-use crate::controls::{SLIDE, Tone, icon_button, small_button};
+use crate::controls::{Controls, SLIDE, Tone, icon_button, small_button};
 use crate::does::Do;
 use crate::screen::FromApp;
 use crate::theme::*;
@@ -161,8 +161,7 @@ fn name(chat: &ChatId, agent: &AgentView, covered: bool, opens: &OpensIn) -> El<
         .height(BUTTON)
         .pad_xy(6.0, 0.0)
         .stiff()
-        .hover(HOVER)
-        .held(PRESSED)
+        .lights()
         .round(CONTROL)
         .menu(
             agent

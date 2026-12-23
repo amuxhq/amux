@@ -288,6 +288,8 @@ pub enum Channel {
 pub struct Stepped {
     pub step: Step,
     pub effects: Vec<Effect>,
+    /// The agent changed files in its folder.
+    pub changed_files: bool,
     /// The first of [`checks::CHECKS`] the step broke.
     pub broken: Option<checks::Violation>,
 }

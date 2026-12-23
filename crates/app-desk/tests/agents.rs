@@ -498,7 +498,7 @@ fn a_new_name_is_so_on_every_device() {
 }
 
 #[test]
-fn renaming_starts_from_the_name_and_not_the_title() {
+fn renaming_starts_from_what_is_shown() {
     let mut home = at_home();
     // Nobody named it, so its device chose a name and its provider's title
     // is what shows.
@@ -514,7 +514,7 @@ fn renaming_starts_from_the_name_and_not_the_title() {
     let AgentQuestion::Rename { name, .. } = home.question() else {
         panic!("it asks for a name: {:?}", home.question());
     };
-    assert_eq!(name.words.text, home.studio.name_of(&agent));
+    assert_eq!(name.words.text, "fix-the-login-bug");
 }
 
 #[test]
@@ -538,7 +538,7 @@ fn a_name_that_is_not_one_says_why_before_it_is_sent() {
     home.act(FleetAct::Rename(agent.clone()));
     let field = home.name_field(&agent);
     for (name, problem) in [
-        ("Bad Name", AgentNameProblem::Characters),
+        ("Zürich", AgentNameProblem::Characters),
         ("", AgentNameProblem::Empty),
     ] {
         home.app.write_over(&field, name);
@@ -550,6 +550,14 @@ fn a_name_that_is_not_one_says_why_before_it_is_sent() {
         assert_eq!(home.app.written(&field).text, name);
     }
     assert_eq!(home.studio.name_of(&agent), "fix-login");
+}
+
+#[test]
+fn words_make_a_name() {
+    let mut home = at_home();
+    let agent = home.agent("fix-login");
+    home.rename_to(&agent, " My Sea, v1.2 – don’t! ");
+    assert_eq!(home.studio.name_of(&agent), "my-sea-v1-2-dont");
 }
 
 #[test]

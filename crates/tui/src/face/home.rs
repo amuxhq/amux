@@ -209,7 +209,7 @@ pub(super) fn draw(
                 rows.push(Laid { line, spots });
             }
             Item::Finish(finish) => {
-                let words = format!("Finish setting up ({})", finish.left);
+                let words = format!("Finish setting up ({})", finish.steps.len());
                 rows.push(setup_line(
                     "○",
                     &words,
@@ -553,8 +553,7 @@ fn hint_line(
         .and_then(|a| a.question.as_ref());
     let hints: Vec<(&str, &str, Click)> = match (question, footer) {
         (Some(AgentQuestion::Rename { name, refused, .. }), _) => {
-            let typed = name.words.text.trim().to_owned();
-            if let Some(problem) = wire::agent_name_problem(&typed) {
+            if let Err(problem) = wire::agent_name(&name.words.text) {
                 let room = width.saturating_sub(MARGIN + text::str_width(" · esc cancel"));
                 push(
                     &mut line,
@@ -770,12 +769,12 @@ fn delete_sentences(name: &str, warning: Option<&DeleteWarning>) -> Vec<String> 
     let goes = match warning {
         None => return sentences,
         Some(DeleteWarning::Checking) => {
-            sentences.push("Checking whether its worktree goes too\u{2026}".to_owned());
+            sentences.push("Checking whether its worktree is removed too\u{2026}".to_owned());
             return sentences;
         }
         Some(DeleteWarning::Unknown) => {
             sentences.push(
-                "Its worktree could not be checked: if one goes too, it stays on disk \
+                "Its worktree could not be checked: if one is removed too, it stays on disk \
                  while it has uncommitted changes."
                     .to_owned(),
             );
@@ -784,13 +783,13 @@ fn delete_sentences(name: &str, warning: Option<&DeleteWarning>) -> Vec<String> 
         Some(DeleteWarning::Goes(goes)) => {
             sentences.push(match goes.uncommitted {
                 Some(totals) => format!(
-                    "Its worktree goes too, with {} uncommitted {} (+{} \u{2212}{}).",
+                    "Its worktree is removed too, with {} uncommitted {} (+{} \u{2212}{}).",
                     totals.files,
                     if totals.files == 1 { "file" } else { "files" },
                     totals.added,
                     totals.removed
                 ),
-                None => "Its worktree goes too.".to_owned(),
+                None => "Its worktree is removed too.".to_owned(),
             });
             goes
         }

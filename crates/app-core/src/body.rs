@@ -227,20 +227,25 @@ impl Chat {
         self.around.gone
     }
 
-    /// What in the chat is typed in: the question its agent asks, which
-    /// takes the place of the message, else the message, while there is
-    /// either.
+    /// What in the chat is typed in: the message, also while its agent asks
+    /// something, so that words meant for it are never lost; else, where
+    /// there is nowhere to write one, what the agent asks.
     pub fn typed_in(&self, id: &ChatId, told: &Told) -> Option<KeysTarget> {
         // Nothing of a chat is on screen before its profile's list is.
         told.fleet_so_far(&id.profile)?;
         if self.around.gone.is_some() {
             return None;
         }
-        if self.asks.covers(id, told) {
-            return Some(KeysTarget::Ask(id.clone()));
+        if self.composer.takes_words(id, told) {
+            return Some(KeysTarget::Field(FieldId::Message(id.clone())));
         }
-        let field = FieldId::Message(id.clone());
-        (self.composer.takes_words(id, told)).then_some(KeysTarget::Field(field))
+        self.shows_ask(id, told)
+            .then(|| KeysTarget::Ask(id.clone()))
+    }
+
+    /// Whether what its agent asks can have the keyboard.
+    pub fn shows_ask(&self, id: &ChatId, told: &Told) -> bool {
+        self.around.gone.is_none() && self.asks.covers(id, told)
     }
 
     /// Nothing written to it reaches another agent, or comes back later.
@@ -712,10 +717,10 @@ impl Body {
                 }
                 let tools = &interest.tools;
                 chat.feed.settle(id, chat.around.open, cx);
-                if let Some(why) = chat.asks.settle(id, self.questions, chat.around.open, cx) {
+                let (open, writing) = (chat.around.open, chat.composer.writing(&chat.around));
+                if let Some(why) = chat.asks.settle(id, self.questions, open, writing, cx) {
                     chat.composer.turned_away(why);
                 }
-                let open = chat.around.open;
                 chat.card.settle(id, open, &mut self.cards, cx);
                 chat.review.settle(id, tools, open, cx);
                 let files = FilesOf::Agent(id.clone());
@@ -945,6 +950,17 @@ impl Body {
             // on its way back.
             (feed.problem, feed.activity, feed.live) = (None, None, None);
         }
+        let mut composer = chat.composer.view(id, &chat.around, told)?;
+        let asks = match chat.around.gone {
+            None => chat.asks.view(id, self.questions, told),
+            // Nobody is left to answer.
+            Some(_) => None,
+        };
+        let stands = asks.as_ref().filter(|_| chat.asks.covers(id, told));
+        if let Some(asks) = stands {
+            let keys = composer.keys;
+            composer.keys = chat.composer.keys_beside(id, &chat.around, asks, keys);
+        }
         Some(ChatPane {
             rows: chat.feed.rows(id, told)?,
             terminal: chat.terminals.lines(),
@@ -956,12 +972,8 @@ impl Body {
                 gone: chat.around.gone,
                 start: (self.profiles.get(&id.profile))
                     .and_then(|profile| profile.new_agent.unsure(id)),
-                composer: chat.composer.view(id, &chat.around, told)?,
-                // Nobody is left to answer.
-                asks: match chat.around.gone {
-                    None => chat.asks.view(id, self.questions, told),
-                    Some(_) => None,
-                },
+                composer,
+                asks,
                 card: chat.card.view(id, &self.cards, told),
                 review: chat.review.view(id, chat.around.gone),
                 review_map: chat.review.map(),

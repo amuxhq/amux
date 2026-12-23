@@ -1835,6 +1835,7 @@ mod hosting {
                 }
             }
             stepped.step.agents.extend(parts);
+            stepped.changed_files |= fact["edits"] == true;
             stepped
         }
 
@@ -2106,6 +2107,22 @@ mod hosting {
             "the continued subagent runs"
         );
         assert_eq!(marked_last(&host.ends_into_a_turn("sub-a")), Some(true));
+    }
+
+    /// Its row says what changed while the turn still runs, not only once it
+    /// ended.
+    #[test]
+    fn files_the_agent_changed_are_read_from_git_at_once() {
+        let mut host = Host::one_shot_working();
+        // The read at its start is in.
+        host.on(Input::JobDone {
+            job: JobId(1),
+            result: JobResult::Git(None),
+        });
+        let quiet = host.fact(json!({"type": "progress"}));
+        assert!(git_reads(&quiet).is_empty());
+        let edited = host.fact(json!({"type": "progress", "edits": true}));
+        assert_eq!(git_reads(&edited).len(), 1);
     }
 
     /// The live set is part of the core's value, so a restored core judges

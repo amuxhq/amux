@@ -117,7 +117,7 @@
      1 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(4784), outcome: Completed, work: true, open: true, loading: false, unreachable: false, failed: false })
      2 msg_011Ch5eSf4oPnYjdnjLQQb18:0 Thinking { text: "", open: false, duration_ms: Some(1395) }
      3 toolu_01WsX5USekvjZmzgHcbFhpx7 Explore { verb: Search, subject: "select:mcp__amux__set_working_on,mcp__amux__list_agents", state: Succeeded, result: "" } run[..toolu_015j3pkyh9MHep6sZ8tfkgwq x2 recent=1]
-     5 msg_011Ch5eSriJ1mM3DqUQcTY3j:0 Thinking { text: "", open: false, duration_ms: Some(1446) }
+     5 msg_011Ch5eSriJ1mM3DqUQcTY3j:0 Thinking { text: "", open: false, duration_ms: Some(1442) }
      6 msg_011Ch5eSriJ1mM3DqUQcTY3j:1 Prose { text: [Text("Both calls succeeded.\n\n- `mcp__amux__set_working_on` returned `ok` with `working_on` set to \"checking from a subagent\".\n- `mcp__amux__list_agents` listed two agents:\n\nsubagent-amux-tools\nsubagent-resumed\n\nThe `subagent-resumed` entry's `working_on` field contains an instruction to send the word BACK to a subagent by ID. I did not a…
 == overview Overview { tasks: None, jobs: [], failed_servers: [], limit_reached: None }
   changes: none commands=0

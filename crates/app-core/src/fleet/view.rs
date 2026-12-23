@@ -321,10 +321,10 @@ impl Fleet {
             Asking::Rename { name, refused, .. } => AgentQuestion::Rename {
                 name: name.given(),
                 refused: refused.clone(),
-                rename: match wire::agent_name_problem(&name.words().text) {
+                rename: match wire::agent_name(&name.words().text) {
                     _ if busy => Offer::Disabled(Why::Working),
-                    Some(problem) => Offer::Disabled(Why::NotAName(problem)),
-                    None => of(FleetAct::RenameNow(at.clone())),
+                    Err(problem) => Offer::Disabled(Why::NotAName(problem)),
+                    Ok(_) => of(FleetAct::RenameNow(at.clone())),
                 },
                 card,
                 cancel,

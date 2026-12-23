@@ -406,7 +406,7 @@ final class DeskWiringTests: XCTestCase {
                 guard let expected = offer.ready else { continue }
                 XCTAssertTrue(host.sent.contains(expected), "Tool row '\(title)' did not send \(expected): \(host.sent)")
             }
-            if let termOffer = chat.parts.terminals?.open, let expected = termOffer.ready.map(DeskIntent.act) {
+            if let termOffer = chat.parts.terminals?.new, let expected = termOffer.ready.map(DeskIntent.act) {
                 XCTAssertTrue(host.sent.contains(expected), "Tool row 'Terminal' did not send \(expected): \(host.sent)")
             }
         }

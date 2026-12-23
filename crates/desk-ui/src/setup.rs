@@ -22,7 +22,8 @@ use gui::window::Key;
 use gui::window::accesskit::Role;
 use wire::ByteKey;
 
-use crate::controls::{Tone, button, dismiss, spinner, typed_in};
+use crate::controls::{Tone, button, dismiss, faded, spinner, typed_in};
+use crate::devices::{Nearby, let_nearby_in};
 use crate::does::{Do, Folders};
 use crate::drawing::{Scene, dashes, drawing};
 use crate::fields::line_field;
@@ -48,13 +49,19 @@ const WHAT_AMUX_SENDS: &str = "https://amux.sh/docs/understand/what-amux-sends";
 
 /// The step on show, which takes the window; nothing while setting up is
 /// not.
-pub fn setup(desk: &DeskScreen, mac: bool) -> Option<El<Do>> {
+pub fn setup(desk: &DeskScreen, mac: bool, nearby: Nearby) -> Option<El<Do>> {
     let setup = desk.pages.setup.as_ref()?;
     let step = setup.step.as_ref()?;
-    Some(whole(desk, setup, step, mac))
+    Some(whole(desk, setup, step, mac, nearby))
 }
 
-fn whole(desk: &DeskScreen, setup: &SetupView, step: &SetupStepView, mac: bool) -> El<Do> {
+fn whole(
+    desk: &DeskScreen,
+    setup: &SetupView,
+    step: &SetupStepView,
+    mac: bool,
+    nearby: Nearby,
+) -> El<Do> {
     let account = desk.pages.account.as_ref();
     let profile = &setup.profile;
     let shown = match &step.screen {
@@ -74,7 +81,11 @@ fn whole(desk: &DeskScreen, setup: &SetupView, step: &SetupStepView, mac: bool) 
         .gap(8.0)
         .cross(Align::Start)
     });
-    let words = column([shown, problem])
+    let nearby = match &step.screen {
+        SetupScreen::PairPhone(_) => let_nearby_in(nearby),
+        _ => nothing(),
+    };
+    let words = column([shown, nearby, problem])
         .gap(14.0)
         .pads([64.0, 44.0, 24.0, 44.0])
         .grow()
@@ -107,7 +118,14 @@ fn buttons_bar(step: &SetupStepView, account: Option<&AccountView>) -> El<Do> {
     );
     let not_now = match asked {
         true => nothing(),
-        false => button("Not now", Tone::Quiet, offer(&step.later)).key(Key::Escape),
+        false => {
+            let later = button("Not now", Tone::Quiet, offer(&step.later));
+            // In the help, Escape goes back to the code.
+            match in_help(step) {
+                true => later,
+                false => later.key(Key::Escape),
+            }
+        }
     };
     let working = [&step.next, &step.later]
         .iter()
@@ -143,6 +161,16 @@ fn buttons_bar(step: &SetupStepView, account: Option<&AccountView>) -> El<Do> {
     .height(59.0)
     .pad_xy(20.0, 0.0);
     column([column([]).height(1.0).fill(LINE), bar])
+}
+
+/// The pairing step shows its help in the code's place.
+fn in_help(step: &SetupStepView) -> bool {
+    matches!(
+        &step.screen,
+        SetupScreen::PairPhone(it) if it.way_round
+            && it.ask.is_none()
+            && !matches!(it.way, SetupPairingWay::ThroughAccount { .. })
+    ) && step.paired.is_none()
 }
 
 /// What Enter does on the step, and what stands beside it.
@@ -309,9 +337,7 @@ fn readiness(agent: &SetupReadiness) -> El<Do> {
             };
             row([meta("Not installed", TERTIARY), install])
         }
-        SetupAgentState::SignedOut { hint } => {
-            row([meta("Not signed in", CAUTION).help(hint.clone())])
-        }
+        SetupAgentState::SignedOut { .. } => row([meta("Not signed in", CAUTION)]),
         SetupAgentState::SignedIn => row([
             mark(icons::CHECK, 12.0, SECONDARY),
             meta("Signed in", SECONDARY),
@@ -321,6 +347,11 @@ fn readiness(agent: &SetupReadiness) -> El<Do> {
     };
     let shown = provider_mark(&agent.provider, 18.0, SECONDARY);
     let shown = shown.unwrap_or_else(|| mark(icons::AGENT, 18.0, SECONDARY));
+    let sign_in = match &agent.state {
+        SetupAgentState::SignedOut { hint } => Some(sign_in_steps(hint)),
+        _ => None,
+    };
+    let sign_in = maybe(sign_in, |said| words(span(said, SMALL, SECONDARY)));
     row([
         middle(shown)
             .size(20.0, 20.0)
@@ -329,6 +360,7 @@ fn readiness(agent: &SetupReadiness) -> El<Do> {
         column([
             words(span(agent.name.clone(), BODY, TEXT)).lines(1),
             meta(&detail, SECONDARY),
+            sign_in,
         ])
         .gap(1.0)
         .grow(),
@@ -338,6 +370,14 @@ fn readiness(agent: &SetupReadiness) -> El<Do> {
     .cross(Align::Middle)
     .pads([11.0, 2.0, 11.0, 2.0])
     .id(&agent.provider)
+}
+
+/// How to sign an agent in, from its program's own words.
+fn sign_in_steps(hint: &str) -> String {
+    match hint.trim().trim_end_matches('.') {
+        "" => "Sign it in from a terminal.".to_owned(),
+        steps => format!("{steps} in a terminal."),
+    }
 }
 
 fn pair_phone(
@@ -426,7 +466,7 @@ fn code_section(it: &SetupPairing, put_off: bool, mac: bool) -> El<Do> {
     let code = code_row(
         it,
         150.0,
-        "It gets amux. Scan again once it’s installed, or press Pair in the app.",
+        "A phone without amux is shown where to get it. Then scan again, or press Pair in the app.",
     );
     let toggle = offer(&it.show_way_round);
     let help = link(&format!("Phone can’t find {}?", here(mac)), SMALL, toggle);
@@ -435,7 +475,16 @@ fn code_section(it: &SetupPairing, put_off: bool, mac: bool) -> El<Do> {
 
 /// What usually keeps a phone from finding this computer.
 fn help_card(it: &SetupPairing, mac: bool) -> El<Do> {
-    let bullet = |said: &str| words(span(format!("•  {said}"), BODY, SECONDARY));
+    let bullet = |said: &str| {
+        row([
+            words(span("•", BODY, SECONDARY)).stiff(),
+            words(span(said.to_owned(), BODY, SECONDARY)).grow(),
+        ])
+        .gap(8.0)
+        .cross(Align::Start)
+    };
+    let firewall =
+        (!mac).then(|| bullet("Windows Firewall may be blocking amux: allow it on this step."));
     let through = offer(&it.through_account);
     let through_shown = !matches!(through, Offer::Hidden);
     let pro = through_shown.then_some(
@@ -451,19 +500,29 @@ fn help_card(it: &SetupPairing, mac: bool) -> El<Do> {
             BODY.weight(MEDIUM),
             TEXT,
         )),
-        column([
-            bullet("Is it on the same Wi-Fi? Guest and office networks often keep devices apart."),
-            bullet("A VPN on either device can hide it."),
-        ])
+        column(
+            [
+                bullet(
+                    "Is it on the same Wi-Fi? Guest and office networks often keep devices apart.",
+                ),
+                bullet("A VPN on either device can hide it."),
+            ]
+            .into_iter()
+            .chain(firewall)
+            .collect::<Vec<_>>(),
+        )
         .gap(4.0),
         maybe(pro, |pro| words(span(pro, BODY, SECONDARY))),
+        // The way back is first, where the link into the help was, so a
+        // second click of a double click cannot start pairing by account.
         row([
-            button("Pair Through My Account", Tone::Primary, through),
             button(
                 "Show the Code Again",
                 Tone::Quiet,
                 offer(&it.show_way_round),
-            ),
+            )
+            .key(Key::Escape),
+            button("Pair Through My Account", Tone::Primary, through),
         ])
         .gap(8.0)
         .pads([4.0, 0.0, 0.0, 0.0]),
@@ -791,7 +850,10 @@ fn repositories(it: &SetupRepositories, profile: &ByteKey) -> El<Do> {
     column([
         heading(
             "Where should agents work?",
-            "Where your agents ran lately. New agents offer these first.",
+            match it.ran {
+                true => "Where your agents ran lately. New agents offer these first.",
+                false => "New agents offer these folders first.",
+            },
         ),
         column([list, target]).gap(10.0).pads([18.0, 0.0, 0.0, 0.0]),
         column([bring_in]).pads([16.0, 0.0, 0.0, 0.0]),
@@ -805,7 +867,7 @@ fn repository(it: &SetupRepository, ruled: bool) -> El<Do> {
         None => (String::new(), it.path.clone()),
     };
     let does = offer(&it.tick.turn);
-    let fade = if does.ready().is_some() { 1.0 } else { 0.45 };
+    let fade = faded(&does);
     let shown = row([
         tile(it.mark.as_ref(), false, 22.0),
         column([

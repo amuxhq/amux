@@ -23,7 +23,7 @@ use gui::text::span;
 use gui::window::Key;
 use gui::window::accesskit::Role;
 
-use crate::controls::{Tone, line_across, popover, small_button, typed_in};
+use crate::controls::{Controls, Tone, faded, line_across, popover, small_button, typed_in};
 use crate::fields::line_field;
 use crate::theme::*;
 use crate::tile::tile;
@@ -127,8 +127,7 @@ fn devices_of(view: &FoldersView) -> El<Do> {
             .name(name)
             .role(Role::ListBoxOption)
             .on(place.shown)
-            .hover(HOVER)
-            .held(PRESSED)
+            .lights()
             .press(offer(&place.show));
         let row = if place.shown { row.fill(CHIP) } else { row };
         match place.device {
@@ -281,8 +280,7 @@ fn pill(kids: impl IntoIterator<Item = El<Do>>) -> El<Do> {
         .height(ROW_TALL)
         .pads([0.0, 4.0, 0.0, 8.0])
         .round(CONTROL)
-        .hover(HOVER)
-        .held(PRESSED)
+        .lights()
 }
 
 fn lighted(row: El<Do>, lit: bool) -> El<Do> {
@@ -329,7 +327,7 @@ fn folder(
         mark(check, 13.0, SECONDARY).stiff()
     });
     let press = offer(&row_of.press);
-    let fade = if press.ready().is_some() { 1.0 } else { 0.5 };
+    let fade = faded(&press);
     let name = plain(&folder.name);
     let name = match on {
         Some((device, _)) => format!("{name} on {device}"),
@@ -375,8 +373,7 @@ fn folder(
             let look_in = middle(arrow)
                 .size(BUTTON, BUTTON)
                 .round(CONTROL)
-                .hover(HOVER)
-                .held(PRESSED)
+                .lights()
                 .name(format!("Look in {name}"))
                 .help(format!("Look in {name}"))
                 .press(look_in);

@@ -8,8 +8,8 @@ sidebar:
 The amux Android app is your fleet in your pocket. It shows every agent on every
 device you've paired. You can start new agents from it, answer their
 questions, review what they changed and keep the conversation going. Your
-agents run on your Mac or Linux machines, never on the phone, so they keep
-working when you put it away.
+agents run on your Mac, Linux or Windows machines, never on the phone, so they
+keep working when you put it away.
 
 The app runs on Android phones with Android 14 or newer (portrait orientation).
 You don't need an account to use it on your local network.

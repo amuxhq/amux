@@ -507,7 +507,7 @@ fn own_lines(shown: &Shown, lines: &mut Vec<Line>) -> Option<El<Do>> {
                 called(*state, icons::FILE_PEN, "Editing".to_owned()).facts(meta)
             } else {
                 for (at, file) in files.iter().enumerate() {
-                    let (icon, did, change) = changed(file);
+                    let (icon, did, change) = changed(file, *state);
                     let mut line = called(*state, icon, did).subject(file.path.clone());
                     line.path = true;
                     line.change = change;
@@ -838,17 +838,24 @@ fn to_chat(shown: &Shown, standing: AgentStanding, line: Line) -> Line {
     line
 }
 
-fn changed(file: &FileRow) -> (Drawing, String, Option<(u32, u32)>) {
+fn changed(file: &FileRow, state: CallPhase) -> (Drawing, String, Option<(u32, u32)>) {
     let both = Some((file.added, file.removed));
+    let wants = state == CallPhase::Asking;
+    let does = |wanted: &str, did: &str| if wants { wanted } else { did }.to_owned();
     match &file.change {
-        FileChangeView::Edited => (icons::FILE_PEN, String::new(), both),
+        FileChangeView::Edited => (icons::FILE_PEN, does("Wants to edit", ""), both),
         FileChangeView::Created { lines } => {
-            (icons::FILE_PLUS, "Created".to_owned(), Some((*lines, 0)))
+            let did = does("Wants to create", "Created");
+            (icons::FILE_PLUS, did, Some((*lines, 0)))
         }
-        FileChangeView::Deleted => (icons::FILE_X, "Deleted".to_owned(), None),
-        FileChangeView::Moved { to } => (icons::FILE_SYMLINK, format!("Moved to {to}"), None),
+        FileChangeView::Deleted => (icons::FILE_X, does("Wants to delete", "Deleted"), None),
+        FileChangeView::Moved { to } => {
+            let did = format!("{} {to}", does("Wants to move to", "Moved to"));
+            (icons::FILE_SYMLINK, did, None)
+        }
         FileChangeView::Writing { lines } => {
-            (icons::FILE_PLUS, "Writing".to_owned(), Some((*lines, 0)))
+            let did = does("Wants to write", "Writing");
+            (icons::FILE_PLUS, did, Some((*lines, 0)))
         }
     }
 }

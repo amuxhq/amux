@@ -5,7 +5,6 @@
 //! input method has not finished. Rows are counted from the first of the
 //! history on, so a selection stays on its words as more is printed.
 
-use std::cell::RefCell;
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::ops::Range;

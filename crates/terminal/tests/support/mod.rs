@@ -33,7 +33,6 @@ pub enum Shell {
     Pwsh,
     /// The PowerShell that comes with Windows, told to run no scripts, as it
     /// is until somebody allows them.
-    #[cfg(windows)]
     NoScripts,
     /// A POSIX shell amux has no integration for.
     Plain,
@@ -106,6 +105,11 @@ impl Shell {
         }
     }
 
+    /// Whether this device has it.
+    pub fn is_here(self) -> bool {
+        self.program().is_some()
+    }
+
     fn program(self) -> Option<PathBuf> {
         let candidates: &[&str] = match self {
             Shell::Zsh => &["/bin/zsh", "/usr/bin/zsh"],
@@ -128,7 +132,6 @@ impl Shell {
                     == terminal::shell::Kind::PowerShell)
                     .then_some(shell);
             }
-            #[cfg(windows)]
             Shell::NoScripts => &["C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"],
             Shell::Plain => &["/bin/sh"],
         };
@@ -202,7 +205,6 @@ impl Term {
         };
         agent_dir::terminal::write_spec(dir.path(), &spec).expect("the spec");
         let home_text = home_path.display().to_string();
-        #[cfg_attr(not(windows), expect(unused_mut))]
         let mut options = Options {
             timing: timing(),
             env: vec![
@@ -217,7 +219,6 @@ impl Term {
             ],
         };
         // What `-ExecutionPolicy` sets, for that process alone.
-        #[cfg(windows)]
         if shell == Shell::NoScripts {
             let policy = ("PSExecutionPolicyPreference".into(), "Restricted".into());
             options.env.push(policy);

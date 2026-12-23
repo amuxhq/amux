@@ -242,9 +242,11 @@ async fn a_plain_shell_is_watched_from_the_terminal() {
 
 /// Where PowerShell may run no scripts a terminal opens without a word of
 /// ours, and works without marks.
-#[cfg(windows)] // Windows only by nature: PowerShell's execution policy
 #[tokio::test]
 async fn a_powershell_that_runs_no_scripts_opens_clean() {
+    if !Shell::NoScripts.is_here() {
+        return;
+    }
     let term = Term::start(Shell::NoScripts).await;
     let mut view = term.view("mac", 80, 24).await;
     view.until("a prompt", |v| v.lines().iter().any(|l| l.ends_with('>')))

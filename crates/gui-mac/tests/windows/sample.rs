@@ -3,6 +3,7 @@
 //! over part of it. It is laid out by hand and keeps what it was told.
 
 use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::ops::Range;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -11,7 +12,7 @@ use std::time::Duration;
 use gui::color::Shade;
 use gui::geom::{Point, Rect, Round, point, rect, size};
 use gui::paint::{Frame, Layer, PagePlace, Paint, Rgba, Shape, Text, What};
-use gui::text::{Cut, Fonts, Paragraph, Type, span};
+use gui::text::{Cut, Fonts, Lines, Paragraph, Type, span};
 use gui::window::accesskit::{self, Action, Node, NodeId, Role, TreeId, TreeInfo, TreeUpdate};
 use gui::window::{
     Around, Content, Cursor, Edit, FieldNow, Input, Key, Keyboard, MenuItem, Modifiers, Selection,
@@ -37,6 +38,8 @@ pub const PRESS: u32 = 8;
 
 pub struct Sample {
     fonts: RefCell<Fonts>,
+    /// Words as they were last set, at a width.
+    set: RefCell<HashMap<(String, u32), Lines>>,
     around: Cell<Option<Around>>,
     frame: RefCell<Option<Rc<Frame>>>,
     wants: RefCell<Wants>,
@@ -70,6 +73,7 @@ impl Sample {
                 name: "Edit".into(),
                 items: vec![item(COPY, "Copy", 'c', Some(Edit::Copy))],
             },
+            // Named like the app, so its items join the app's own menu.
             MenuItem::Under {
                 name: "Sample".into(),
                 items: vec![item(PRESS, "Press", 'p', None)],
@@ -77,6 +81,7 @@ impl Sample {
         ];
         Rc::new(Self {
             fonts: RefCell::new(Fonts::new()),
+            set: RefCell::default(),
             around: Cell::new(None),
             frame: RefCell::default(),
             wants: RefCell::new(Wants {
@@ -100,6 +105,10 @@ impl Sample {
         self.frame.replace(None);
     }
 
+    pub fn last(&self) -> Option<Rc<Frame>> {
+        self.frame.borrow().clone()
+    }
+
     pub fn around_now(&self) -> Around {
         self.around.get().expect("a window tells how it stands first")
     }
@@ -118,7 +127,7 @@ impl Sample {
         let (width, height) = (around.width as f32, around.height as f32);
         let whole = Round::from(rect(0.0, 0.0, width, height));
         let mut under = Vec::new();
-        let mut paint = |to: &mut Vec<Paint>, clip: Round, what| to.push(Paint { clip, what });
+        let paint = |to: &mut Vec<Paint>, clip: Round, what| to.push(Paint { clip, what });
         let shape = |at: Rect, radius: f32, fill: Shade, border: f32, soft: f32| {
             What::Shape(Shape {
                 at: Round {
@@ -139,15 +148,19 @@ impl Sample {
             let breath = (now.as_secs_f32() * 3.0).sin() * 0.5 + 0.5;
             paint(&mut under, whole, shape(DOT, 6.0, ACCENT.faded(breath), 0.0, 0.0));
         }
-        let mut words = |to: &mut Vec<Paint>, clip: Rect, at: Point, said: &str, set: Type, ink: Shade| {
-            let mut fonts = self.fonts.borrow_mut();
-            let mut shaped = fonts.shape(Paragraph {
-                spans: vec![span(said.to_owned(), set, ink)],
-                lines: None,
-                cut: Cut::End,
-                leading: 0.0,
+        let words = |to: &mut Vec<Paint>, clip: Rect, at: Point, said: &str, set: Type, ink: Shade| {
+            let room = clip.right() - at.x;
+            let mut kept = self.set.borrow_mut();
+            let lines = kept.entry((said.to_owned(), room as u32)).or_insert_with(|| {
+                let mut fonts = self.fonts.borrow_mut();
+                let mut shaped = fonts.shape(Paragraph {
+                    spans: vec![span(said.to_owned(), set, ink)],
+                    lines: None,
+                    cut: Cut::End,
+                    leading: 0.0,
+                });
+                fonts.lines(&mut shaped, room)
             });
-            let lines = fonts.lines(&mut shaped, clip.right() - at.x);
             for run in &lines.runs {
                 let start = (at + run.at) * scale;
                 let glyphs: Vec<_> = run
@@ -410,6 +423,6 @@ impl Typing for Field {
     }
 }
 
-pub fn near(one: [u8; 4], other: Rgba) -> bool {
-    one.iter().zip(other.0).all(|(a, b)| a.abs_diff(b) <= 3)
+pub fn near(one: Option<[u8; 4]>, other: Rgba) -> bool {
+    one.is_some_and(|it| it.iter().zip(other.0).all(|(a, b)| a.abs_diff(b) <= 3))
 }

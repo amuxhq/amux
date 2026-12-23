@@ -11,11 +11,14 @@ use objc2::runtime::NSObjectProtocol;
 use objc2::{AnyThread, MainThreadMarker, MainThreadOnly, define_class};
 use objc2_app_kit::{
     NSApplication, NSApplicationActivationPolicy, NSBitmapImageFileType, NSBitmapImageRep,
-    NSColorRenderingIntent, NSColorSpace, NSEvent, NSEventMask, NSScreen, NSView, NSWindow,
+    NSEvent, NSEventMask, NSScreen, NSView, NSWindow,
 };
 use objc2_core_foundation::{CFRetained, CGRect};
-use objc2_core_graphics::{CGImage, CGWindowImageOption, CGWindowListOption};
-use objc2_foundation::{NSDate, NSDefaultRunLoopMode, NSDictionary, NSPoint, NSRect, NSSize};
+use objc2_core_graphics::{
+    CGBitmapContextCreate, CGColorSpace, CGContext, CGImage, CGImageAlphaInfo, CGWindowImageOption,
+    CGWindowListOption, kCGColorSpaceSRGB,
+};
+use objc2_foundation::{NSActivityOptions, NSProcessInfo, ns_string, NSDate, NSDefaultRunLoopMode, NSDictionary, NSPoint, NSRect, NSSize};
 
 use crate::app::{self, App};
 use crate::window::{Opening, Panel, Window};
@@ -27,6 +30,12 @@ pub fn start(app: Rc<dyn App>) {
     let application = app::prepare(app, mtm);
     application.setActivationPolicy(NSApplicationActivationPolicy::Accessory);
     application.finishLaunching();
+    // macOS lets an app with nothing in sight sleep between its timers.
+    let awake = NSProcessInfo::processInfo().beginActivityWithOptions_reason(
+        NSActivityOptions::UserInitiated | NSActivityOptions::LatencyCritical,
+        ns_string!("Drawing windows nobody sees"),
+    );
+    std::mem::forget(awake);
 }
 
 /// Runs the app for this long.
@@ -80,8 +89,7 @@ impl Window {
         self.system()
     }
 
-    /// The window as the window server shows it, without its shadow: red,
-    /// green, blue and alpha in sRGB, and how wide a row is.
+    /// The window as the window server shows it, without its shadow.
     pub fn photograph(&self) -> Option<Photograph> {
         #[expect(
             deprecated,
@@ -97,47 +105,53 @@ impl Window {
             self.system().windowNumber() as u32,
             CGWindowImageOption::BoundsIgnoreFraming | CGWindowImageOption::BestResolution,
         );
-        picture.map(Photograph)
+        let picture = picture?;
+        let (width, height) = (CGImage::width(Some(&picture)), CGImage::height(Some(&picture)));
+        let mut pixels = vec![0; width * height * 4];
+        let space = unsafe { CGColorSpace::with_name(Some(kCGColorSpaceSRGB)) };
+        let context = unsafe {
+            CGBitmapContextCreate(
+                pixels.as_mut_ptr().cast(),
+                width,
+                height,
+                8,
+                width * 4,
+                space.as_deref(),
+                CGImageAlphaInfo::PremultipliedLast.0,
+            )
+        }?;
+        let whole = CGRect::new(NSPoint::ZERO, NSSize::new(width as f64, height as f64));
+        CGContext::draw_image(Some(&context), whole, Some(&picture));
+        Some(Photograph {
+            width,
+            height,
+            pixels,
+            picture,
+        })
     }
 }
 
-pub struct Photograph(CFRetained<CGImage>);
+pub struct Photograph {
+    pub width: usize,
+    pub height: usize,
+    pixels: Vec<u8>,
+    picture: CFRetained<CGImage>,
+}
 
 impl Photograph {
-    fn picture(&self) -> Retained<NSBitmapImageRep> {
-        let plain = NSBitmapImageRep::initWithCGImage(NSBitmapImageRep::alloc(), &self.0);
-        let same = plain.bitmapImageRepByConvertingToColorSpace_renderingIntent(
-            &NSColorSpace::sRGBColorSpace(),
-            NSColorRenderingIntent::Default,
-        );
-        same.unwrap_or(plain)
-    }
-
-    pub fn size(&self) -> (usize, usize) {
-        let picture = self.picture();
-        (picture.pixelsWide() as usize, picture.pixelsHigh() as usize)
-    }
-
-    /// The colours at some places.
-    pub fn at(&self, places: &[(usize, usize)]) -> Vec<[u8; 4]> {
-        let picture = self.picture();
-        let color = |&(x, y): &(usize, usize)| {
-            let Some(color) = picture.colorAtX_y(x as isize, y as isize) else {
-                return [0; 4];
-            };
-            let (mut red, mut green, mut blue, mut alpha) = (0.0, 0.0, 0.0, 0.0);
-            unsafe {
-                color.getRed_green_blue_alpha(&mut red, &mut green, &mut blue, &mut alpha);
-            }
-            [red, green, blue, alpha].map(|it: f64| (it * 255.0).round() as u8)
-        };
-        places.iter().map(color).collect()
+    /// The colour at a place: red, green, blue and alpha in sRGB.
+    pub fn at(&self, x: usize, y: usize) -> Option<[u8; 4]> {
+        let row = self.pixels.chunks_exact(self.width * 4).nth(y)?;
+        row.chunks_exact(4).nth(x)?.try_into().ok()
     }
 
     pub fn png(&self) -> Vec<u8> {
+        let picture = NSBitmapImageRep::initWithCGImage(NSBitmapImageRep::alloc(), &self.picture);
         let png = unsafe {
-            self.picture()
-                .representationUsingType_properties(NSBitmapImageFileType::PNG, &NSDictionary::new())
+            picture.representationUsingType_properties(
+                NSBitmapImageFileType::PNG,
+                &NSDictionary::new(),
+            )
         };
         png.map(|it| it.to_vec()).unwrap_or_default()
     }

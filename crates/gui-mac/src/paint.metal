@@ -16,7 +16,7 @@ struct Paint {
     float2 unused;
 };
 
-enum Kind : uint { shape = 0, shadow = 1, mask = 2, colour = 3, own_mask = 4, own_colour = 5 };
+enum Kind : uint { shape = 0, shadow = 1, mask = 2, colour = 3, own_mask = 4, own_colour = 5, emoji = 6 };
 
 struct Quad {
     float4 at;
@@ -109,6 +109,8 @@ fragment float4 colour_of(
         return float4(paint.top.rgb, 1) * paint.top.a * masks.sample(exact, in.texel).r * shown;
     case colour:
         return colours.sample(exact, in.texel) * float4(paint.top.rgb, 1) * paint.top.a * shown;
+    case emoji:
+        return colours.sample(exact, in.texel) * paint.top.a * shown;
     case own_mask:
     case own_colour: {
         shown *= saturate(0.5 - outside(paint.at, paint.radii, in.place));

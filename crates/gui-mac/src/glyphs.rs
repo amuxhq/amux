@@ -2,10 +2,14 @@
 //! of coverage and one of colour, for emoji.
 
 use std::collections::HashMap;
+use std::ffi::c_void;
 use std::ptr::{self, NonNull};
 use std::sync::{Arc, Weak};
 
-use gui::paint::Font;
+use block2::RcBlock;
+use gui::paint::{Font, Rgba};
+use objc2::AnyThread;
+use objc2::rc::Retained;
 use objc2_core_foundation::{
     CFArray, CFData, CFDictionary, CFNumber, CFRetained, CFString, CFType, CGAffineTransform,
     CGFloat, CGPoint,
@@ -13,6 +17,7 @@ use objc2_core_foundation::{
 use objc2_core_graphics::{
     CGBitmapContextCreate, CGColorSpace, CGContext, CGImageAlphaInfo, kCGColorSpaceSRGB,
 };
+use objc2_foundation::NSData;
 use objc2_core_text::{
     CTFont, CTFontDescriptor, CTFontManagerCreateFontDescriptorsFromData, CTFontOrientation,
     CTFontSymbolicTraits, kCTFontVariationAttribute, kCTFontVariationAxisDefaultValueKey, kCTFontVariationAxisIdentifierKey,
@@ -21,6 +26,19 @@ use objc2_core_text::{
 /// Core Text places a letter to a quarter of a pixel, so four pictures of
 /// each are all there are.
 pub const STEPS: f32 = 4.0;
+
+/// Roughly the colour a letter is for. Core Graphics thickens light letters,
+/// which look thin on a dark ground, as it does for every other app's, so a
+/// letter's coverage depends on it; how finely was measured, not promised.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Ink([u8; 3]);
+
+impl Ink {
+    pub fn of(color: Rgba) -> Self {
+        let [red, green, blue, _] = color.0;
+        Self([red, green, blue].map(|it| it >> 5))
+    }
+}
 
 /// One letter as drawn: pixels, how wide, and where they start from its
 /// place on the baseline, down being positive.
@@ -51,9 +69,16 @@ struct Face {
 impl Fonts {
     /// Draws one glyph `step` quarters of a pixel right of a whole one.
     /// `None` where it leaves no mark, as a space.
-    pub fn draw(&mut self, font: &Arc<Font>, size: f32, glyph: u32, step: u8) -> Option<Letter> {
+    pub fn draw(
+        &mut self,
+        font: &Arc<Font>,
+        size: f32,
+        glyph: u32,
+        step: u8,
+        ink: Ink,
+    ) -> Option<Letter> {
         let sized = self.sized(font, size)?;
-        letter(&sized, glyph as u16, f64::from(step) / f64::from(STEPS))
+        letter(&sized, glyph as u16, f64::from(step) / f64::from(STEPS), ink)
     }
 
     fn sized(&mut self, font: &Arc<Font>, size: f32) -> Option<CFRetained<CTFont>> {
@@ -72,10 +97,11 @@ impl Fonts {
 impl Face {
     fn open(font: &Arc<Font>) -> Option<Self> {
         let bytes = (*font.file).as_ref();
-        let data = unsafe { CFData::new(None, bytes.as_ptr(), bytes.len().try_into().ok()?) }?;
-        let found = unsafe { CTFontManagerCreateFontDescriptorsFromData(&data) };
+        let data = shared(&font.file);
+        let data: &CFData = data.as_ref();
+        let found = unsafe { CTFontManagerCreateFontDescriptorsFromData(data) };
         let found: &CFArray<CTFontDescriptor> = unsafe { found.cast_unchecked() };
-        let mut descriptor = found.get(font.face as usize).or_else(|| found.get(0))?;
+        let mut descriptor = found.get(place(bytes, font.face))?;
         let axes = axes(&descriptor, &font.axes);
         if !axes.is_empty() {
             let (tags, values): (Vec<_>, Vec<_>) = axes
@@ -106,6 +132,47 @@ impl Face {
     }
 }
 
+/// A font's bytes as Core Text takes them, not copied: the one for emoji is
+/// 190 MB.
+fn shared(file: &Arc<dyn AsRef<[u8]> + Send + Sync>) -> Retained<NSData> {
+    let bytes = (**file).as_ref();
+    let held = file.clone();
+    let let_go = RcBlock::new(move |_: NonNull<c_void>, _: usize| {
+        // Holding it is all that is asked.
+        let _ = &held;
+    });
+    unsafe {
+        NSData::initWithBytesNoCopy_length_deallocator(
+            NSData::alloc(),
+            NonNull::from(bytes).cast(),
+            bytes.len(),
+            Some(&let_go),
+        )
+    }
+}
+
+/// Where Core Text lists the first of a face: it lists every named weight of
+/// a variable font as a face, and a file's faces one after another.
+fn place(file: &[u8], face: u32) -> usize {
+    let long = |at: usize| {
+        let bytes = file.get(at..at + 4)?.try_into().ok()?;
+        Some(u32::from_be_bytes(bytes) as usize)
+    };
+    let short = |at: usize| Some(long(at)? >> 16);
+    if face == 0 || file.get(..4) != Some(b"ttcf") {
+        return 0;
+    }
+    let named = |face: usize| {
+        let head = long(12 + 4 * face)?;
+        let mut tables = (0..short(head + 4)?).map(|table| head + 12 + 16 * table);
+        let varied = tables.find(|at| file.get(*at..at + 4) == Some(b"fvar"))?;
+        short(long(varied + 8)? + 12)
+    };
+    (0..face as usize)
+        .map(|face| named(face).unwrap_or(0).max(1))
+        .sum()
+}
+
 /// Where a face stands on each of its axes: where it was asked to, or else in
 /// the font's own middle. Core Text begins a variable font at the first of
 /// its named weights, which is its thinnest.
@@ -131,7 +198,7 @@ fn axes(of: &CTFontDescriptor, asked: &[([u8; 4], f32)]) -> Vec<(i64, f64)> {
         .collect()
 }
 
-fn letter(font: &CTFont, glyph: u16, along: CGFloat) -> Option<Letter> {
+fn letter(font: &CTFont, glyph: u16, along: CGFloat, ink: Ink) -> Option<Letter> {
     let glyphs = NonNull::from(&glyph);
     let bounds = unsafe {
         font.bounding_rects_for_glyphs(CTFontOrientation::Horizontal, glyphs, ptr::null_mut(), 1)
@@ -146,32 +213,34 @@ fn letter(font: &CTFont, glyph: u16, along: CGFloat) -> Option<Letter> {
     let high = (bounds.origin.y + bounds.size.height).ceil() + 1.0;
     let (width, height) = ((right - left) as usize, (high - low) as usize);
     let colour = unsafe { font.symbolic_traits() }.contains(CTFontSymbolicTraits::TraitColorGlyphs);
-    let each = if colour { 4 } else { 1 };
-    let mut pixels = vec![0; width * height * each];
-    let space = colour.then(|| unsafe { CGColorSpace::with_name(Some(kCGColorSpaceSRGB)) }).flatten();
-    let info = if colour {
-        CGImageAlphaInfo::PremultipliedLast
-    } else {
-        CGImageAlphaInfo::Only
-    };
+    // In colour even for coverage: Core Graphics looks at the ink's only then.
+    let mut pixels = vec![0; width * height * 4];
+    let space = unsafe { CGColorSpace::with_name(Some(kCGColorSpaceSRGB)) };
     let context = unsafe {
         CGBitmapContextCreate(
             pixels.as_mut_ptr().cast(),
             width,
             height,
             8,
-            width * each,
+            width * 4,
             space.as_deref(),
-            info.0,
+            CGImageAlphaInfo::PremultipliedLast.0,
         )
     }?;
     let context = Some(&*context);
+    CGContext::set_allows_font_smoothing(context, true);
+    CGContext::set_should_smooth_fonts(context, true);
     CGContext::set_allows_font_subpixel_positioning(context, true);
     CGContext::set_should_subpixel_position_fonts(context, true);
     CGContext::set_allows_font_subpixel_quantization(context, false);
     CGContext::set_should_subpixel_quantize_fonts(context, false);
+    let [red, green, blue] = ink.0.map(|it| f64::from(it) / 7.0);
+    CGContext::set_rgb_fill_color(context, red, green, blue, 1.0);
     let at = CGPoint::new(along - left, -low);
     unsafe { font.draw_glyphs(glyphs, NonNull::from(&at), 1, context?) };
+    if !colour {
+        pixels = pixels.iter().skip(3).step_by(4).copied().collect();
+    }
     Some(Letter {
         pixels,
         width,
@@ -180,4 +249,30 @@ fn letter(font: &CTFont, glyph: u16, along: CGFloat) -> Option<Letter> {
         top: -(high as i32),
         colour,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The faces of a collection are drawn as themselves, whether Core Text
+    /// lists each once or once for every weight it has a name for.
+    #[test]
+    fn a_face_in_a_collection_is_the_one_asked_for() {
+        for (file, face, name) in [
+            ("/System/Library/Fonts/Hiragino Sans GB.ttc", 2, "HiraginoSansGB-W6"),
+            ("/System/Library/Fonts/SFIndia.ttc", 1, ".SFDevanagari-Regular"),
+        ] {
+            let font = Arc::new(Font {
+                id: gui::paint::new_id(),
+                file: Arc::new(std::fs::read(file).expect("a font every Mac has")),
+                face,
+                axes: Vec::new(),
+                lean: 0.0,
+            });
+            let opened = Face::open(&font).expect("it opens");
+            let plain = unsafe { CTFont::with_font_descriptor(&opened.descriptor, 0.0, ptr::null()) };
+            assert_eq!(unsafe { plain.post_script_name() }.to_string(), name);
+        }
+    }
 }

@@ -9,7 +9,7 @@ MAC = ["prelude//os:macos"]
 amux_rust_library(
     deps = DEPS,
     features = FEATURES,
-    unit_tests = False,
+    target_compatible_with = MAC,
 )
 
 # A program of its own rather than libtest's: AppKit runs on a process's

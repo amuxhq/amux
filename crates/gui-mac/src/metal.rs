@@ -8,14 +8,14 @@ use std::rc::Rc;
 use std::sync::{Arc, Weak};
 
 use gui::geom::{Rect, rect};
-use gui::paint::{Data, Font, Paint, Picture, Pixels, Rgba, Shape, Text, What};
+use gui::paint::{Data, Paint, Picture, Pixels, Rgba, Shape, Text, What};
 use objc2::rc::Retained;
 use objc2::runtime::ProtocolObject;
 use objc2_foundation::NSString;
 use objc2_metal::*;
 use objc2_quartz_core::{CAMetalDrawable, CAMetalLayer};
 
-use crate::glyphs::{Fonts, Letter, STEPS};
+use crate::glyphs::{Fonts, Ink, Letter, STEPS};
 
 type Device = Retained<ProtocolObject<dyn MTLDevice>>;
 type Texture = Retained<ProtocolObject<dyn MTLTexture>>;
@@ -53,6 +53,7 @@ enum Key {
         size: u32,
         glyph: u32,
         step: u8,
+        ink: Ink,
     },
     Picture(u64),
 }
@@ -101,6 +102,7 @@ enum Kind {
     Colour,
     OwnMask,
     OwnColour,
+    Emoji,
 }
 
 /// Everything a layer draws, ready for the card.
@@ -280,6 +282,7 @@ impl Gpu {
     }
 
     fn text(&self, text: &Text, clip: Rect, paint: u32, out: &mut Drawing) -> Result<(), Full> {
+        let ink = Ink::of(text.color);
         for glyph in text.glyphs.iter() {
             let (x, y) = (text.at.x + glyph.x, (text.at.y + glyph.y).round());
             // Twice its size either way holds any glyph but a ligature many
@@ -294,7 +297,7 @@ impl Gpu {
             let quarters = (x * STEPS).round();
             let whole = (quarters / STEPS).floor();
             let step = (quarters - whole * STEPS) as u8;
-            let Some(tile) = self.letter(&text.font, text.size, glyph.id, step)? else {
+            let Some(tile) = self.letter(text, glyph.id, step, ink)? else {
                 continue;
             };
             out.quads.push(Quad {
@@ -306,19 +309,21 @@ impl Gpu {
                 ],
                 from: tile.from,
                 paint,
-                kind: if tile.colour { Kind::Colour } else { Kind::Mask },
+                kind: if tile.colour { Kind::Emoji } else { Kind::Mask },
                 unused: [0; 2],
             });
         }
         Ok(())
     }
 
-    fn letter(&self, font: &Arc<Font>, size: f32, glyph: u32, step: u8) -> Result<Option<Tile>, Full> {
+    fn letter(&self, text: &Text, glyph: u32, step: u8, ink: Ink) -> Result<Option<Tile>, Full> {
+        let (font, size) = (&text.font, text.size);
         let key = Key::Letter {
             font: font.id,
             size: size.to_bits(),
             glyph,
             step,
+            ink,
         };
         if let Some(tile) = self.masks.borrow().kept.get(&key) {
             return Ok(*tile);
@@ -326,7 +331,7 @@ impl Gpu {
         if let Some(tile) = self.colours.borrow().kept.get(&key) {
             return Ok(*tile);
         }
-        let Some(letter) = self.fonts.borrow_mut().draw(font, size, glyph, step) else {
+        let Some(letter) = self.fonts.borrow_mut().draw(font, size, glyph, step, ink) else {
             self.masks.borrow_mut().kept.insert(key, None);
             return Ok(None);
         };

@@ -34,6 +34,8 @@ pub struct Inner {
     title_row: Option<f64>,
     /// Drawn as the window in front though no display shows it.
     unseen: bool,
+    /// The system's clipboard; a window nobody sees leaves the person's be.
+    board: Retained<NSPasteboard>,
     around: Cell<Option<Around>>,
     /// What the content wanted when last looked at, and was given.
     done: RefCell<Wants>,
@@ -133,17 +135,16 @@ define_class!(
 
         #[unsafe(method(refresh:))]
         fn refresh(&self, link: &CADisplayLink) {
-            let now = app::at(link.targetTimestamp());
-            if self.ivars().stale.get() || self.wanted().frame.is_some_and(|it| it <= now) {
-                self.draw(now);
-            }
-            app::look_round();
+            self.refreshed(app::at(link.targetTimestamp()));
         }
 
         #[unsafe(method(timeCame:))]
         fn time_came(&self, _: &NSTimer) {
             self.ivars().timer.replace(None);
-            self.schedule(Some(app::now()));
+            match self.ivars().unseen {
+                true => self.refreshed(app::now()),
+                false => self.schedule(Some(app::now())),
+            }
         }
     }
 
@@ -519,6 +520,10 @@ impl View {
             gpu: Gpu::shared(),
             title_row,
             unseen,
+            board: match unseen {
+                true => NSPasteboard::pasteboardWithUniqueName(),
+                false => NSPasteboard::generalPasteboard(),
+            },
             around: Cell::new(None),
             done: RefCell::default(),
             shown: RefCell::default(),
@@ -650,6 +655,13 @@ impl View {
 
     // Drawing.
 
+    fn refreshed(&self, now: Time) {
+        if self.ivars().stale.get() || self.wanted().frame.is_some_and(|it| it <= now) {
+            self.draw(now);
+        }
+        app::look_round();
+    }
+
     fn draw(&self, now: Time) {
         let ivars = self.ivars();
         if ivars.around.get().is_none() {
@@ -692,14 +704,22 @@ impl View {
                 return;
             }
         };
-        // Within a frame or so the display's own next refresh is the one.
-        let soon = wait.as_secs_f64() < 0.02;
+        let mut wait = wait.as_secs_f64();
+        // Within a frame or so the display's own next refresh is the one. No
+        // display tells a window it does not show, which goes by the clock.
+        let soon = wait < 0.02 && !ivars.unseen;
         link.setPaused(!soon);
+        if ivars.unseen {
+            if ivars.timer.borrow().is_some() && wait < 0.02 {
+                return;
+            }
+            wait = wait.max(0.026);
+        }
         self.stop_waiting();
         if !soon {
             let timer = unsafe {
                 NSTimer::timerWithTimeInterval_target_selector_userInfo_repeats(
-                    wait.as_secs_f64() - 0.01,
+                    wait - 0.01,
                     self,
                     sel!(timeCame:),
                     None,
@@ -796,10 +816,10 @@ impl View {
     }
 
     pub(crate) fn ask(&self, ask: Ask) {
-        let board = NSPasteboard::generalPasteboard;
+        let board = &self.ivars().board;
         match ask {
-            Ask::Copy(clip) => clipboard::write(&board(), &clip),
-            Ask::Paste => self.tell(Input::Pasted(clipboard::read(&board()))),
+            Ask::Copy(clip) => clipboard::write(board, &clip),
+            Ask::Paste => self.tell(Input::Pasted(clipboard::read(board))),
             Ask::Menu { items, at } => {
                 self.ivars().menu.replace(items);
                 let at = Rect { x: at.x, y: at.y, ..Rect::default() };

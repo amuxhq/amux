@@ -32,7 +32,7 @@ pub struct NewPage {
     pub proxy: Option<Proxy>,
     /// Whether it may reach servers on this Mac by a literal loopback
     /// address, which no proxy is asked for.
-    pub this_mac: bool,
+    pub this_device: bool,
     /// The scheme whose addresses the app answers itself ([`Said::Asks`]).
     pub answered: Option<&'static str>,
     /// Whether the page may go to an address by itself. One it may not is
@@ -70,7 +70,7 @@ pub enum Said {
     /// It wanted to go where it may not; by sending a form, or a link.
     Went { address: String, form: bool },
     /// It called a literal loopback address, which is this Mac.
-    CalledThisMac { host: String },
+    CalledThisDevice { host: String },
     /// It wants something under the scheme the app answers for: [`answer`]
     /// with the number.
     Asks { request: u64, path: String },
@@ -178,14 +178,14 @@ pub fn open(number: u64, how: NewPage) {
         watcher,
         store,
         proxy: RefCell::default(),
-        waiting: RefCell::new((!how.this_mac).then_some(None)),
+        waiting: RefCell::new((!how.this_device).then_some(None)),
     });
     PAGES.with(|pages| pages.open.borrow_mut().insert(number, made.clone()));
     if let Some(through) = how.proxy {
         proxy(number, through);
     }
-    if !how.this_mac {
-        block_this_mac(&made, mtm);
+    if !how.this_device {
+        block_this_device(&made, mtm);
     }
 }
 
@@ -310,7 +310,7 @@ impl Page {
 }
 
 /// Content rules match without alternation, so each name is its own rule.
-const NOT_THIS_MAC: &str = r#"[
+const NOT_THIS_DEVICE: &str = r#"[
   {"trigger": {"url-filter": "^[a-z]+://localhost[:/]"}, "action": {"type": "block"}},
   {"trigger": {"url-filter": "^[a-z]+://127\\.[0-9]+\\.[0-9]+\\.[0-9]+[:/]"}, "action": {"type": "block"}},
   {"trigger": {"url-filter": "^[a-z]+://\\[::1\\][:/]"}, "action": {"type": "block"}},
@@ -320,7 +320,7 @@ const NOT_THIS_MAC: &str = r#"[
 /// Fails calls to literal loopback addresses, which WebKit never sends
 /// through a proxy: another device's page would reach a server here. The
 /// page goes nowhere until the rules are in.
-fn block_this_mac(page: &Rc<Page>, mtm: MainThreadMarker) {
+fn block_this_device(page: &Rc<Page>, mtm: MainThreadMarker) {
     let page = page.clone();
     let done = RcBlock::new(move |rules: *mut WKContentRuleList, error: *mut NSError| unsafe {
         let Some(rules) = rules.as_ref() else {
@@ -342,8 +342,8 @@ fn block_this_mac(page: &Rc<Page>, mtm: MainThreadMarker) {
     unsafe {
         let store = WKContentRuleListStore::defaultStore(mtm).expect("WebKit keeps rules");
         store.compileContentRuleListForIdentifier_encodedContentRuleList_completionHandler(
-            Some(ns_string!("not-this-mac")),
-            Some(&NSString::from_str(NOT_THIS_MAC)),
+            Some(ns_string!("not-this-device")),
+            Some(&NSString::from_str(NOT_THIS_DEVICE)),
             Some(&done),
         );
     }
@@ -532,7 +532,7 @@ define_class!(
         fn called(&self, _: &WKUserContentController, message: &WKScriptMessage) {
             let host = unsafe { message.body() }.downcast::<NSString>();
             if let Ok(host) = host {
-                self.say(Said::CalledThisMac { host: host.to_string() });
+                self.say(Said::CalledThisDevice { host: host.to_string() });
             }
         }
     }

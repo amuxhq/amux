@@ -176,8 +176,15 @@ impl Player {
                 let (width, height) = pair(rest, 'x').ok_or("size WxH")?;
                 self.window().resize(width.into(), height.into());
             }
-            "main" => self.which = Which::Main,
-            "settings" => self.which = Which::Settings,
+            "main" | "settings" => {
+                let settings = does == "settings";
+                self.which = if settings {
+                    Which::Settings
+                } else {
+                    Which::Main
+                };
+                self.unseen.settings_in_front.set(settings);
+            }
             "answer" => {
                 let paths = rest.split_whitespace().map(PathBuf::from).collect();
                 self.unseen.answers.borrow_mut().push_back(paths);

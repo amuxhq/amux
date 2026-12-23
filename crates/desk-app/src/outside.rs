@@ -86,6 +86,8 @@ pub struct Unseen {
     /// What its clipboard holds, and the menu it has open.
     pub clip: RefCell<Clip>,
     pub menu: RefCell<Vec<MenuItem>>,
+    /// The window its steps are for: the one a person would have in front.
+    pub settings_in_front: Cell<bool>,
 }
 
 impl Unseen {

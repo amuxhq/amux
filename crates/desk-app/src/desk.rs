@@ -96,6 +96,21 @@ impl Desk {
     }
 
     /// The main window, then the settings'.
+    /// Which of its windows the person is using, if either.
+    fn front(&self) -> Option<Which> {
+        if let Some(unseen) = &self.start.unseen {
+            return Some(match unseen.settings_in_front.get() {
+                true => Which::Settings,
+                false => Which::Main,
+            });
+        }
+        match (self.main.active(), self.settings.active()) {
+            (_, true) => Some(Which::Settings),
+            (true, _) => Some(Which::Main),
+            _ => None,
+        }
+    }
+
     pub fn windows(&self) -> &[Window; 2] {
         self.windows.get().expect("they are made as the app starts")
     }
@@ -431,11 +446,7 @@ impl Running {
     fn tell_facts(&self, desk: &Desk) {
         let now = system::now();
         let mut told = self.told.borrow_mut();
-        let front = match (desk.main.active(), desk.settings.active()) {
-            (_, true) => Some(Which::Settings),
-            (true, _) => Some(Which::Main),
-            _ => None,
-        };
+        let front = desk.front();
         if told.active.replace(front.is_some()) != Some(front.is_some()) {
             let active = front.is_some();
             self.tell(move |core| core.host(HostNews::Active(active)));
@@ -488,9 +499,9 @@ impl Running {
 
     /// Where the keyboard is in the window in front.
     fn tell_keys(&self, desk: &Desk) {
-        let shown = match desk.settings.active() {
-            true => &self.settings,
-            false => &self.main,
+        let shown = match desk.front() {
+            Some(Which::Settings) => &self.settings,
+            _ => &self.main,
         };
         let (at, asked) = match shown.0.look(|_, ui| ui.keyboard_at()) {
             Some(Some(Do::KeysAt(at, asked))) => (Some(at), asked),

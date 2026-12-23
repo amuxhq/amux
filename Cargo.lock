@@ -2869,6 +2869,7 @@ dependencies = [
  "desk-stories",
  "desk-ui",
  "gui",
+ "gui-mac",
  "jiff",
  "png",
 ]

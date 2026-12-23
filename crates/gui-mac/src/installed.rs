@@ -8,16 +8,17 @@ use std::sync::Arc;
 
 use gui::text::{Face, SystemFont, SystemFonts, Type};
 use memmap2::MmapOptions;
-use objc2_core_foundation::{CFArray, CFRange, CFRetained, CFString, CFType};
+use objc2_core_foundation::{CFArray, CFData, CFRange, CFRetained, CFString, CFType};
 use objc2_core_text::{
-    CTFont, CTFontDescriptor, CTFontManagerCreateFontDescriptorsFromURL, CTFontUIFontType,
-    kCTFontNameAttribute, kCTFontURLAttribute,
+    CTFont, CTFontDescriptor, CTFontManagerCreateFontDescriptorsFromData,
+    CTFontManagerCreateFontDescriptorsFromURL, kCTFontNameAttribute, kCTFontURLAttribute,
 };
-use objc2_foundation::NSURL;
+use objc2_foundation::{NSData, NSURL};
 
 use crate::glyphs::{places, tables};
 
-/// The fonts Core Text would fill in from, by the person's languages.
+/// The fonts Core Text would fill in from beside the app's own, as in any
+/// field of the system's set in them, by the person's languages.
 pub struct Installed;
 
 struct Opened {
@@ -30,15 +31,17 @@ struct Opened {
 thread_local! {
     /// By path. Many letters are asked about, and few files hold them all.
     static OPENED: RefCell<HashMap<String, Opened>> = RefCell::default();
+    static WORDS: Option<CFRetained<CTFont>> = own(Face::Words);
+    static CODE: Option<CFRetained<CTFont>> = own(Face::Code);
 }
 
 impl SystemFonts for Installed {
     fn font_for(&self, sign: char, like: Type) -> Option<SystemFont> {
         let beside = match like.face {
-            Face::Words => CTFontUIFontType::System,
-            Face::Code => CTFontUIFontType::UserFixedPitch,
+            Face::Words => &WORDS,
+            Face::Code => &CODE,
         };
-        let beside = unsafe { CTFont::new_ui_font_for_language(beside, 0.0, None) }?;
+        let beside = beside.with(Clone::clone)?;
         let words = CFString::from_str(&sign.to_string());
         let all = CFRange::new(0, sign.len_utf16() as isize);
         let found = unsafe { beside.for_string(&words, all) };
@@ -62,6 +65,21 @@ impl SystemFonts for Installed {
             })
         })
     }
+}
+
+/// The app's own face at its regular weight, which what fills in for it
+/// takes after.
+fn own(face: Face) -> Option<CFRetained<CTFont>> {
+    let data = NSData::with_bytes(face.file());
+    let data: &CFData = data.as_ref();
+    let found = unsafe { CTFontManagerCreateFontDescriptorsFromData(data) };
+    let found: &CFArray<CTFontDescriptor> = unsafe { found.cast_unchecked() };
+    let regular = found.iter().find(|it| {
+        let name = unsafe { it.attribute(kCTFontNameAttribute) };
+        let name = name.and_then(|it| it.downcast::<CFString>().ok());
+        name.is_some_and(|it| it.to_string().ends_with("-Regular"))
+    })?;
+    Some(unsafe { CTFont::with_font_descriptor(&regular, 0.0, std::ptr::null()) })
 }
 
 impl Opened {
@@ -125,7 +143,7 @@ mod tests {
     fn other_scripts_are_set_in_the_macs_fonts() {
         let mut fonts = Fonts::default();
         fonts.from_system(Installed);
-        for sign in ['日', 'あ', '한', 'ا', 'ก', 'अ', 'א', '😀'] {
+        for sign in ['⌘', '日', 'あ', '한', 'ا', 'ก', 'अ', 'א', '😀'] {
             let set = Type::words(14.0);
             let said = Paragraph::of(vec![span(sign.to_string(), set, Shade::default())]);
             let mut shaped = fonts.shape(said);
@@ -147,5 +165,24 @@ mod tests {
             assert_ne!(ours[0], 0, "{sign}");
             assert_eq!(run.glyphs[0].id, u32::from(ours[0]), "{sign}");
         }
+    }
+
+    /// The Command sign as wide as every other app of this Mac set in the
+    /// same face has it: the system's own is narrower beside its own words.
+    #[test]
+    fn a_shortcuts_signs_are_those_the_system_puts_beside_this_face() {
+        let mut fonts = Fonts::default();
+        fonts.from_system(Installed);
+        let set = Type::words(12.0);
+        let said = Paragraph::of(vec![span("⌘".to_owned(), set, Shade::default())]);
+        let mut shaped = fonts.shape(said);
+        let lines = fonts.lines(&mut shaped, 500.0);
+        let opened = Opened::open(&lines.runs[0].font).expect("it opens");
+        let font =
+            unsafe { CTFont::with_font_descriptor(&opened.descriptor, 0.0, std::ptr::null()) };
+        assert_eq!(
+            unsafe { font.post_script_name() }.to_string(),
+            "LucidaGrande"
+        );
     }
 }

@@ -39,6 +39,9 @@ const BUTTONS_IN: f64 = 17.0;
 const BUTTONS_APART: f64 = 20.0;
 pub(crate) const BUTTONS_ROOM: f64 = 80.0;
 
+/// A window's frame, and the name its place is remembered under.
+type Was = (NSRect, Retained<NSString>);
+
 /// A window with its content. Copies are the same window.
 #[derive(Clone)]
 pub struct Window {
@@ -47,7 +50,7 @@ pub struct Window {
     name: &'static str,
     /// Where it was before it was made compact, and the name its place was
     /// remembered under.
-    was: Rc<RefCell<Option<(NSRect, Retained<NSString>)>>>,
+    was: Rc<RefCell<Option<Was>>>,
 }
 
 impl Window {

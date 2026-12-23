@@ -28,6 +28,9 @@ use crate::{app, clipboard, keys, menus, page, window};
 /// system has already sped a fast turn up.
 const LINE: f64 = 40.0;
 
+/// How often a window nobody sees is drawn while it moves.
+const REFRESH: Time = Time::from_millis(16);
+
 pub struct Inner {
     content: Rc<dyn Content>,
     gpu: Rc<Gpu>,
@@ -45,6 +48,8 @@ pub struct Inner {
     stack: Stack,
     link: OnceCell<Retained<CADisplayLink>>,
     timer: RefCell<Option<Retained<NSTimer>>>,
+    /// When a window nobody sees is to be drawn next.
+    due: Cell<Option<Time>>,
     /// A press with Control held is the second button until it is let go.
     second: Cell<bool>,
     modifiers: Cell<Modifiers>,
@@ -147,10 +152,7 @@ define_class!(
         #[unsafe(method(timeCame:))]
         fn time_came(&self, _: &NSTimer) {
             self.ivars().timer.replace(None);
-            match self.ivars().unseen {
-                true => self.refreshed(app::now()),
-                false => self.schedule(Some(app::now())),
-            }
+            self.schedule(Some(app::now()));
         }
     }
 
@@ -588,6 +590,7 @@ impl View {
             stack: Stack::default(),
             link: OnceCell::new(),
             timer: RefCell::default(),
+            due: Cell::new(None),
             second: Cell::new(false),
             modifiers: Cell::default(),
             menu: RefCell::default(),
@@ -739,6 +742,16 @@ impl View {
 
     // Drawing.
 
+    /// What a display's refresh is to the others.
+    #[cfg(feature = "unseen")]
+    pub(crate) fn refresh_unseen(&self) {
+        let now = app::now();
+        if self.ivars().due.get().is_some_and(|due| due <= now) {
+            self.ivars().due.set(None);
+            self.refreshed(now);
+        }
+    }
+
     fn refreshed(&self, now: Time) {
         if self.ivars().stale.get() || self.wanted().frame.is_some_and(|it| it <= now) {
             self.draw(now);
@@ -792,25 +805,22 @@ impl View {
         let wait = match at {
             Some(at) if visible => at.saturating_sub(app::now()),
             _ => {
+                ivars.due.set(None);
                 self.stop_waiting();
                 link.setPaused(true);
                 return;
             }
         };
-        let mut wait = wait.as_secs_f64();
-        // Within a frame or so the display's own next refresh is the one. No
-        // display tells a window it does not show, which goes by the clock.
-        let soon = wait < 0.02 && !ivars.unseen;
-        link.setPaused(!soon);
+        // No display tells a window it does not show, which goes by the clock.
         if ivars.unseen {
-            let set = ivars.timer.borrow();
-            let due = set.as_ref().map(|it| it.fireDate().timeIntervalSinceNow());
-            if wait < 0.02 && due.is_some_and(|due| due < 0.02) {
-                return;
-            }
-            drop(set);
-            wait = wait.max(0.026);
+            let next = app::now() + wait.max(REFRESH);
+            let due = ivars.due.get().filter(|due| *due < next);
+            return ivars.due.set(Some(due.unwrap_or(next)));
         }
+        let wait = wait.as_secs_f64();
+        // Within a frame or so the display's own next refresh is the one.
+        let soon = wait < 0.02;
+        link.setPaused(!soon);
         self.stop_waiting();
         if !soon {
             let timer = unsafe {

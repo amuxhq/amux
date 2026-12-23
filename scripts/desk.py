@@ -7,7 +7,8 @@ such a net unless `--here` says this checkout's amux.
 
 For a made net, `--world FILE` takes another topology than
 crates/desk-app/world.json. Its first host is as one set up long ago; with
-`--new` the app opens on setting up.
+`--new` the app opens on setting up. `--fast` is the app compiled as a release
+is: for films, where a slow build draws too few frames to see what moves.
 """
 
 from __future__ import annotations
@@ -16,6 +17,7 @@ import argparse
 import contextlib
 import json
 import os
+import platform
 import signal
 import socket
 import subprocess
@@ -27,11 +29,16 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 # The sh scripts, which Windows can't start itself.
 SH = ["sh"] if os.name == "nt" else []
+HOST = "macos" if sys.platform == "darwin" else "windows"
+if HOST == "windows" and platform.machine().lower() in ("arm64", "aarch64"):
+    HOST = "windows-arm64"
+# As a release is compiled, with what drives it.
+FAST = [f"--target-platforms=root//build/platforms:{HOST}-testing-release"]
 WORLD = ROOT / "crates/desk-app/world.json"
 
 
-def built(target: str) -> Path:
-    command = [*SH, str(ROOT / "scripts/built"), target]
+def built(target: str, *options: str) -> Path:
+    command = [*SH, str(ROOT / "scripts/built"), target, *options]
     done = subprocess.run(command, cwd=ROOT, check=False, capture_output=True, text=True)
     if done.returncode != 0:
         sys.exit(f"{done.stderr}\ndesk: {target} was not built")
@@ -107,9 +114,10 @@ def main() -> int:
     on.add_argument("--here", action="store_true")
     parser.add_argument("--world", type=Path, default=WORLD)
     parser.add_argument("--new", action="store_true")
+    parser.add_argument("--fast", action="store_true")
     given, rest = parser.parse_known_args()
     if given.how == "unseen":
-        app = built("//crates/desk-app:desk-unseen")
+        app = built("//crates/desk-app:desk-unseen", *(FAST if given.fast else []))
     elif sys.platform == "darwin":
         app = built("//apps/apple:AmuxDesk") / "Contents/MacOS/AmuxDesk"
     else:

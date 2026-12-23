@@ -121,7 +121,11 @@ fn play() -> Result<(), String> {
         let step = step.trim();
         if !step.is_empty() {
             println!("> {step}");
-            player.step(step)?;
+            if let Err(why) = player.step(step) {
+                // What was filmed so far is what shows why.
+                let _ = player.step("cut");
+                return Err(why);
+            }
         }
     }
     Ok(())

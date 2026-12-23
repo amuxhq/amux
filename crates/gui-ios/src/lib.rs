@@ -14,8 +14,10 @@
 mod access;
 mod keyboard;
 mod menu;
+mod scroll;
 mod stack;
 mod view;
 
 pub use gui_apple::Installed;
+pub use scroll::Scroll;
 pub use view::{View, now};

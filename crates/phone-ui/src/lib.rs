@@ -19,10 +19,10 @@ mod step;
 
 use std::rc::Rc;
 
-pub use chat::chat;
+pub use chat::{chat, stands_for};
 pub use does::Do;
 pub use drawn::{Drawn, Made, Work};
-pub use fields::{Written, written};
+pub use fields::{Written, number, written};
 use gui::window::Around;
 pub use look::{Look, System, theme};
 pub use ui_parts::said::Now;

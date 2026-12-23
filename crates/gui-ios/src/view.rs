@@ -53,6 +53,8 @@ pub struct Inner {
     finger: Cell<Option<CGPoint>>,
     access: Access,
     menus: Menus,
+    /// Feels a finger for the keyboard's sake alone.
+    drag: OnceCell<Retained<UIPanGestureRecognizer>>,
 }
 
 define_class!(
@@ -303,6 +305,7 @@ impl View {
             finger: Cell::new(None),
             access: Access::default(),
             menus: Menus::default(),
+            drag: OnceCell::new(),
         });
         let view: Retained<Self> = unsafe { msg_send![super(made), initWithFrame: CGRect::ZERO] };
         view.setMultipleTouchEnabled(false);
@@ -373,6 +376,10 @@ impl View {
             true => Input::PageHasKeys(number),
             false => Input::PageLostKeys(number),
         });
+    }
+
+    pub(crate) fn dragged_by(&self, pan: Retained<UIPanGestureRecognizer>) {
+        let _ = self.ivars().drag.set(pan);
     }
 
     // Where it stands.
@@ -580,6 +587,9 @@ impl View {
             return true;
         };
         let by = pan.translationInView(Some(self));
+        if self.ivars().drag.get().is_some_and(|it| **it == *pan) {
+            return by.y.abs() >= by.x.abs();
+        }
         let Some(from) = self.ivars().finger.get() else {
             return true;
         };

@@ -319,6 +319,13 @@ mod phone {
             }
             PhoneChanges::new(changes.screen, changes.effects)
         }
+
+        /// Reads what a page drawn here needs beside the screen. The core
+        /// waits meanwhile.
+        #[cfg(target_os = "ios")]
+        pub(crate) fn drawing<T>(&self, read: impl FnOnce(&PhoneCore) -> T) -> T {
+            self.runner.with(read)
+        }
     }
 
     #[uniffi::export]
@@ -343,8 +350,12 @@ mod phone {
 
         /// A chat's page drawn by us, for the app to put where its own would
         /// be. None on a phone whose pages are all its own.
-        pub fn chat_page(&self, chat: ChatId, host: Arc<dyn PageHost>) -> Option<Arc<DrawnPage>> {
-            DrawnPage::chat(chat, self.runner.shown()?, host).map(Arc::new)
+        pub fn chat_page(
+            self: Arc<Self>,
+            chat: ChatId,
+            host: Arc<dyn PageHost>,
+        ) -> Option<Arc<DrawnPage>> {
+            DrawnPage::chat(chat, self.runner.shown()?, &self, host).map(Arc::new)
         }
 
         // --- the core thread ---------------------------------------------------

@@ -1,6 +1,8 @@
 //! A chat's page: its rows down the whole of it, behind the system's bars,
 //! and over their end what the agent asks or the message being written.
 
+use std::time::Duration;
+
 use app_core::feed::FeedAct;
 use app_core::kit::ChatId;
 use app_core::{Act, AgentExit, AwayReason, CardState, ChatPane, ChatProblem, ComposerWait};
@@ -100,6 +102,16 @@ pub fn chat(screen: &PhoneScreen, id: &ChatId, app: &FromApp) -> El<Do> {
         height
     })
     .grow()
+}
+
+/// How long a chat's page stands as it is though nothing happens: what the
+/// agent is at says for how many seconds.
+pub fn stands_for(screen: &PhoneScreen, id: &ChatId, now_ms: i64) -> Option<Duration> {
+    let view = &screen.chats.get(id)?.feed;
+    let timed = view.live.as_ref().is_none_or(|live| live.timed);
+    let activity = view.activity.as_ref().filter(|_| timed)?;
+    let more = around::activity_stands_for(activity, now_ms)?;
+    Some(Duration::from_millis(more.unsigned_abs()))
 }
 
 /// Why there is nothing of the chat to read yet.

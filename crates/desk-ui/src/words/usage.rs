@@ -198,7 +198,7 @@ pub fn short(count: f64) -> String {
 }
 
 /// With a comma every three digits.
-fn grouped(number: u64) -> String {
+pub fn grouped(number: u64) -> String {
     let digits = number.to_string();
     let mut said = String::new();
     for (at, digit) in digits.chars().enumerate() {

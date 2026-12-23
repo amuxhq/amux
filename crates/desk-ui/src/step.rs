@@ -354,8 +354,8 @@ fn well(what: impl IntoIterator<Item = El<Do>>) -> El<Do> {
 fn tail(lines: &[String], all: u32, trimmed: bool, failed: bool) -> El<Do> {
     let before = (all as usize).saturating_sub(lines.len());
     let before = (before > 0).then(|| {
-        let lines = said::plural(before, "earlier line", "earlier lines");
-        format!("… {lines}")
+        let lines = if before == 1 { "line" } else { "lines" };
+        format!("… {} earlier {lines}", said::usage::grouped(before as u64))
     });
     let trimmed = trimmed.then(|| "… earlier output trimmed".to_owned());
     let before: Vec<_> = trimmed.into_iter().chain(before).collect();

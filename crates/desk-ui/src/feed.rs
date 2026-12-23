@@ -594,3 +594,7 @@ fn notice(item: &Item) -> El<Do> {
         Item::Row(_) | Item::Run(_) | Item::Landing(_) => nothing(),
     }
 }
+
+#[cfg(test)]
+#[path = "feed_tests.rs"]
+mod tests;

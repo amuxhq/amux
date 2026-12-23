@@ -137,8 +137,8 @@ pub fn button(name: &str, tone: Tone, does: Offer<Do>) -> El<Do> {
         .stiff()
 }
 
-/// The key that gives an answer, and whether it does so now: until then only
-/// its room is there.
+/// The key that gives an answer, and whether it does so now: until then its
+/// sign is faint.
 #[derive(Default)]
 pub struct AnswersBy {
     pub key: String,
@@ -150,7 +150,7 @@ pub struct AnswersBy {
 #[track_caller]
 pub fn answer(name: &str, by: &AnswersBy, tone: Tone, does: Offer<Do>) -> El<Do> {
     let key = maybe(Some(&by.key).filter(|key| !key.is_empty()), |key| {
-        let ink = tone.ink().faded(if by.works { 0.6 } else { 0.0 });
+        let ink = tone.ink().faded(if by.works { 0.6 } else { 0.25 });
         words(span(key.clone(), CAPTION, ink)).lines(1).stiff()
     });
     pill(

@@ -135,6 +135,12 @@ enum Confirming {
 }
 
 impl Setup {
+    /// Whether the step on show is the one that names this computer.
+    pub fn naming(&self) -> bool {
+        let run = self.run.as_ref();
+        run.is_some_and(|run| run.step == SetupStep::Welcome)
+    }
+
     pub fn act(&mut self, profile: &ProfileId, act: SetupAct, cx: &mut Cx<'_>) {
         let told = cx.told().setup(profile).newest();
         let Some(onboarding) = told.and_then(|told| told.onboarding.clone()) else {

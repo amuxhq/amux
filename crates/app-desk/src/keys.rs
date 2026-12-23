@@ -35,6 +35,8 @@ pub(crate) struct Keys {
     owed: Option<(Owed, u64)>,
     /// What was typed in the middle of the window when last settled.
     words: Option<KeysTarget>,
+    /// Whose setting up was naming this computer when last settled.
+    naming: Option<ByteKey>,
 }
 
 impl Place {
@@ -134,6 +136,18 @@ impl Place {
             };
             owed = owed.or(Some((heir, moved)));
             cx.keys_lost();
+        }
+        // The name is what there is to type on arriving, and only then is it
+        // given the keys: they stay wherever the person puts them after.
+        let front = self.front.as_ref().filter(|_| self.setting_up(body));
+        let naming = front
+            .filter(|front| body.profiles.get(*front).is_some_and(|at| at.setup.naming()))
+            .map(|front| ByteKey(front.clone()));
+        if naming != self.keys.naming {
+            if let Some(profile) = naming.clone() {
+                cx.give_keys(KeysTarget::Field(FieldId::SetupName(profile)));
+            }
+            self.keys.naming = naming;
         }
         let words = self.target(Owed::Words, body, cx.told());
         if words != self.keys.words {

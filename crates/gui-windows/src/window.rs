@@ -83,6 +83,8 @@ pub struct Inner {
     locked: Cell<bool>,
     /// What is on screen is not what it should be, whatever the content says.
     stale: Cell<bool>,
+    /// When it last could not be drawn, if the last try failed.
+    failed: Cell<Option<Time>>,
     /// The frame that is on screen.
     shown: RefCell<Option<Rc<gui::paint::Frame>>>,
     buttons: Cell<Buttons>,
@@ -169,6 +171,7 @@ impl Window {
             front: Cell::default(),
             locked: Cell::default(),
             stale: Cell::new(true),
+            failed: Cell::default(),
             shown: RefCell::default(),
             buttons: Cell::default(),
             drawn_buttons: Cell::default(),
@@ -557,6 +560,7 @@ impl Inner {
     pub fn due(&self, now: Time) -> Option<Time> {
         // Covered, it looks now and then whether it still is, if there is
         // anything to draw. Nothing tells a window that it came to light.
+        // Nor does anything say when drawing that failed will do again.
         const LOOKS: Time = Time::from_millis(250);
         let frame = self.content.wants().frame;
         let moving = self.pad.borrow().as_ref().is_some_and(Pad::moving);
@@ -571,15 +575,17 @@ impl Inner {
         if gone || self.locked.get() {
             return None;
         }
-        Some(match !self.unseen && self.covered() {
-            true => due.max(now + LOOKS),
-            false => due,
-        })
+        if !self.unseen && self.covered() {
+            return Some(due.max(now + LOOKS));
+        }
+        Some(self.failed.get().map_or(due, |at| due.max(at + LOOKS)))
     }
 
     fn is_stale(&self) -> bool {
         let front = self.around.get().is_some_and(|around| around.active);
-        self.stale.get() || self.drawn_buttons.get() != Some((self.buttons.get(), front))
+        !self.scene.borrow().stands()
+            || self.stale.get()
+            || self.drawn_buttons.get() != Some((self.buttons.get(), front))
     }
 
     /// On another desktop, or behind a window that hides all of it.
@@ -663,8 +669,12 @@ impl Inner {
             .scene
             .borrow_mut()
             .show(&frame, buttons.unwrap_or_default(), page::visual);
+        self.failed.set((!shown).then(app::now));
+        if !shown {
+            return;
+        }
         page::placed(self, &frame);
-        self.stale.set(!shown);
+        self.stale.set(false);
         self.drawn_buttons.set(Some((stand, around.active)));
         if !same {
             *self.shown.borrow_mut() = Some(frame);

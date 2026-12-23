@@ -106,14 +106,13 @@ impl Stage {
         }
     }
 
-    /// Whether the graphics device was lost, and all drawn on it with it.
-    pub fn let_go_if_lost(&self) -> bool {
+    /// Lets go of a graphics device that was lost, and all drawn on it: no
+    /// frame of any window [stands](Scene::stands) then.
+    pub fn let_go_if_lost(&self) {
         let mut drawing = self.drawing.borrow_mut();
-        let lost = drawing.as_ref().is_some_and(|it| it.painter.gpu.lost());
-        if lost {
+        if drawing.as_ref().is_some_and(|it| it.painter.gpu.lost()) {
             *drawing = None;
         }
-        lost
     }
 
     pub fn commit(&self) {
@@ -163,9 +162,18 @@ impl Scene {
         }
     }
 
+    /// Whether the frame it was given last is on screen: one that could not
+    /// be drawn is not, nor is any once the graphics device it was drawn on
+    /// was lost, whichever window found that out.
+    pub fn stands(&self) -> bool {
+        let drawing = self.stage.drawing.borrow();
+        let drawn = self.drawn.as_ref().map(|drawn| drawn.device);
+        drawn.is_some() && drawn == drawing.as_ref().map(|drawing| drawing.number)
+    }
+
     /// Puts a frame on screen, with the window's own buttons on top of its
-    /// last layer. False when the graphics device was lost and could not be
-    /// made again yet: it is worth trying at the next refresh.
+    /// last layer. False when it could not be drawn: what was there before
+    /// stays, and trying again later may do.
     pub fn show(
         &mut self,
         frame: &Rc<Frame>,
@@ -180,9 +188,8 @@ impl Scene {
                     let mut drawing = self.stage.drawing.borrow_mut();
                     let lost = drawing.as_ref().is_none_or(|it| it.painter.gpu.lost());
                     if !lost && !is_loss(&error) {
-                        // Nothing a new device would mend. The last picture
-                        // stays up.
-                        return true;
+                        // Nothing a new device would mend.
+                        return false;
                     }
                     *drawing = None;
                 }

@@ -214,7 +214,9 @@ define_class!(
 
         #[unsafe(method(applicationWillTerminate:))]
         fn terminating(&self, _: &NSNotification) {
-            if let Some(app) = app() {
+            // Taken out first: the system closes the windows after this,
+            // which is not the person closing them.
+            if let Some(app) = RUNNING.with(|running| running.app.take()) {
                 app.quitting();
             }
         }

@@ -50,8 +50,9 @@ pub struct Inner {
     modifiers: Cell<Modifiers>,
     /// The items of the menu open now, or being opened.
     menu: RefCell<Vec<MenuItem>>,
-    /// Whether the keystroke being handled typed something.
-    pub(crate) typed: Cell<bool>,
+    /// Whether the keystroke being handled turned out to be one that does
+    /// something rather than types.
+    pub(crate) commanded: Cell<bool>,
     /// Whether the input method has words it has not finished with.
     pub(crate) composing: Cell<bool>,
     access: Access,
@@ -466,8 +467,9 @@ define_class!(
 
         #[unsafe(method(doCommandBySelector:))]
         fn do_command(&self, _: Sel) {
-            // The key itself is told: the toolkit has its own list of what
-            // keys do, the same one its tests press.
+            // Not what the system would have it do: the toolkit has its own
+            // list of what keys do, the same one its tests press.
+            self.ivars().commanded.set(true);
         }
 
         #[unsafe(method(setMarkedText:selectedRange:replacementRange:))]
@@ -548,7 +550,7 @@ impl View {
             second: Cell::new(false),
             modifiers: Cell::default(),
             menu: RefCell::default(),
-            typed: Cell::new(false),
+            commanded: Cell::new(false),
             composing: Cell::new(false),
             access: Access::default(),
         });

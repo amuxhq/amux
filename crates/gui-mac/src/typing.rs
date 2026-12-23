@@ -28,18 +28,13 @@ impl View {
     }
 
     /// Lets the field's input method have a key first. False when it is still
-    /// a key: it typed nothing and nothing is being composed with it.
+    /// a key: nothing took it, or what took it looked up what the key does.
     pub(crate) fn type_with(&self, event: &NSEvent) -> bool {
         let (Some(_), Some(input)) = (self.field(), self.inputContext()) else {
             return false;
         };
-        let ivars = self.ivars();
-        ivars.typed.set(false);
-        let composing = ivars.composing.get();
-        let taken = input.handleEvent(event);
-        // While composing it takes keys without a word, to move among its
-        // candidates; otherwise it only looked the key up.
-        ivars.typed.replace(false) || (taken && composing)
+        self.ivars().commanded.set(false);
+        input.handleEvent(event) && !self.ivars().commanded.get()
     }
 
     /// After the field, its words or its place changed: the input method is
@@ -65,7 +60,6 @@ impl View {
         let Some(field) = self.field() else { return };
         how(&*field);
         let ivars = self.ivars();
-        ivars.typed.set(true);
         ivars
             .composing
             .set(field.composing().is_some_and(|it| !it.is_empty()));

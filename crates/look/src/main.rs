@@ -6,6 +6,7 @@
 //! comes of it is drawn.
 
 mod play;
+mod signs;
 
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
@@ -14,7 +15,7 @@ use std::rc::Rc;
 use std::sync::{Arc, mpsc};
 
 use app_core::kit::{HostNews, KeysTarget};
-use app_desk::DeskCore;
+use app_desk::{DeskCore, Window as Which};
 use app_test::TestApp;
 use app_world::World;
 use clap::Parser;
@@ -22,7 +23,7 @@ use desk_ui::drawn::Drawn;
 use desk_ui::words::Now;
 use desk_ui::{Do, Editor, FromApp, Launch, OpensIn, Pages, Widths};
 use gui::cpu::Cpu;
-use gui::el::{El, Offer};
+use gui::el::{El, Item, Offer};
 use gui::geom::{Point, Size, point};
 use gui::paint::{Data, Frame, Pixels};
 use gui::turns::{App, Turns};
@@ -59,6 +60,9 @@ struct Args {
     /// Writes times as "3:04 PM" rather than "15:04".
     #[arg(long)]
     halves: bool,
+    /// As it is on Windows: its keys, and the window's buttons at the right.
+    #[arg(long)]
+    windows: bool,
     /// Where the picture goes.
     #[arg(long, value_name = "DIR", default_value = "target/look")]
     out: PathBuf,
@@ -93,6 +97,7 @@ struct Desk<'a> {
     launch: Option<Launch>,
     /// There with a newer app in place of this one.
     newer: bool,
+    opens: OpensIn,
 }
 
 impl Desk<'_> {
@@ -164,14 +169,7 @@ impl App for Desk<'_> {
             drawn: &self.drawn,
             // Nothing here draws a web page.
             pages: &Pages::new(),
-            opens: &OpensIn {
-                editors: Rc::new([Editor {
-                    id: "zed".into(),
-                    name: "Zed".into(),
-                }]),
-                picked: None,
-                mac: around.command,
-            },
+            opens: &self.opens,
             frozen: screen.pages.report.as_ref().map(|_| &self.frozen),
         };
         desk_ui::screen(screen, &app)
@@ -187,6 +185,17 @@ impl App for Desk<'_> {
             Some(news) => self.step(news, now),
             None => Vec::new(),
         }
+    }
+
+    fn menus(&self) -> Vec<Item<Do>> {
+        if self.launch.is_some() {
+            return Vec::new();
+        }
+        let which = match self.settings() {
+            true => Which::Settings,
+            false => Which::Main,
+        };
+        desk_ui::menus(self.app.screen(), which, "amux", &self.opens)
     }
 
     fn carry_out(&mut self, effect: String, _: &dyn Window) {
@@ -207,6 +216,21 @@ struct Shown<'a> {
 }
 
 impl Shown<'_> {
+    /// Lets time pass, on screen and in the world behind it. That one counts
+    /// whole milliseconds, so what a frame's comes to is told from the time
+    /// so far, or each would lose its part of one.
+    fn pass(&mut self, time: Time) {
+        let ms = |time: Time| (time.as_secs_f64() * 1000.0).round() as i64;
+        let was = ms(self.now);
+        self.now += time;
+        let by = ms(self.now) - was;
+        let advance = move |desk: &mut Desk<'_>| {
+            desk.w.advance(by);
+            Vec::new()
+        };
+        self.turns.raise(advance, self.now);
+    }
+
     fn input(&self, input: Input) {
         self.turns.input(input, self.now);
         self.tell_keys();
@@ -335,14 +359,20 @@ fn look(args: &Args, w: &mut World, app: &mut TestApp<DeskCore>) -> Result<(), S
         width: 0,
         height: 0,
         scale: args.scale,
-        buttons: [80.0 * args.scale, 0.0],
+        buttons: match args.windows {
+            true => [0.0, 138.0 * args.scale],
+            false => [80.0 * args.scale, 0.0],
+        },
         dark: args.dark,
         more_contrast: false,
         reduced_motion: false,
         scroll_bars: ScrollBars::Overlay,
-        bounce: Bounce::Long,
+        bounce: match args.windows {
+            true => Bounce::Short,
+            false => Bounce::Long,
+        },
         active: true,
-        command: true,
+        command: !args.windows,
     };
     app.fields_elsewhere();
     // Grey, in bands to tell its parts by.
@@ -359,6 +389,14 @@ fn look(args: &Args, w: &mut World, app: &mut TestApp<DeskCore>) -> Result<(), S
         drawn: Drawn::default(),
         launch: launching(&args.story),
         newer: args.story == "app.newer",
+        opens: OpensIn {
+            editors: Rc::new([Editor {
+                id: "zed".into(),
+                name: "Zed".into(),
+            }]),
+            picked: None,
+            mac: !args.windows,
+        },
     };
     desk.draw_all();
     let mut shown = Shown {
@@ -369,16 +407,12 @@ fn look(args: &Args, w: &mut World, app: &mut TestApp<DeskCore>) -> Result<(), S
         cpu: Cpu::default(),
         drawn: None,
     };
-    // The signs the app's own fonts lack, as the app has them.
-    #[cfg(target_os = "macos")]
-    shown
-        .turns
-        .look(|_, ui| ui.fonts().from_system(gui_mac::Installed));
+    shown.turns.look(|_, ui| signs::from_system(ui));
     shown.resize(args.size);
     std::fs::create_dir_all(&args.out).map_err(|error| error.to_string())?;
     for name in &args.press {
         shown.press(name)?;
-        shown.now += Time::from_secs(1);
+        shown.pass(Time::from_secs(1));
     }
     if let Some(script) = &args.play {
         let to = args.out.join(format!("{}.play", args.story));

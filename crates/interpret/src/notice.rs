@@ -23,12 +23,19 @@ fn clip(text: &str) -> String {
     format!("{}…", &text[..text.floor_char_boundary(MOST_BYTES)])
 }
 
+/// What an agent wrote for a person, its markdown read rather than shown, as
+/// every line quoted from a reply is. A command, a path or a tool's name is
+/// quoted as it is: a mark dropped from one would say another thing.
+fn prose(text: &str) -> String {
+    clip(&preview::plain_words(text))
+}
+
 fn wants_ask(key: &str, wants: ask_notice::Wants, why: &str, more: u32) -> Notice {
     Notice {
         of: Some(notice::Of::Ask(AskNotice {
             key: key.to_owned(),
             wants: Some(wants),
-            why: clip(why),
+            why: prose(why),
             more,
         })),
     }
@@ -50,7 +57,7 @@ fn use_tool(server: &str, tool: &str) -> ask_notice::Wants {
 fn question(asked: &wire::QuestionAsk) -> ask_notice::Wants {
     let first = asked.questions.first();
     ask_notice::Wants::Question(QuestionWant {
-        text: clip(first.map_or("", |question| {
+        text: prose(first.map_or("", |question| {
             if question.question.is_empty() {
                 &question.header
             } else {
@@ -61,23 +68,28 @@ fn question(asked: &wire::QuestionAsk) -> ask_notice::Wants {
 }
 
 fn plan(title: &str) -> ask_notice::Wants {
-    ask_notice::Wants::Plan(PlanWant { title: clip(title) })
+    ask_notice::Wants::Plan(PlanWant {
+        title: prose(title),
+    })
 }
 
 fn other(text: &str) -> ask_notice::Wants {
-    from_server("", text)
+    ask_notice::Wants::Other(OtherWant {
+        text: clip(text),
+        server: String::new(),
+    })
 }
 
 fn from_server(server: &str, text: &str) -> ask_notice::Wants {
     ask_notice::Wants::Other(OtherWant {
-        text: clip(text),
+        text: prose(text),
         server: clip(server),
     })
 }
 
 fn access(reason: &str) -> ask_notice::Wants {
     ask_notice::Wants::Access(AccessWant {
-        reason: clip(reason),
+        reason: prose(reason),
     })
 }
 
@@ -275,6 +287,37 @@ mod tests {
         assert!(clipped.len() <= MOST_BYTES + '…'.len_utf8());
         assert!(clipped.ends_with('…'));
         assert_eq!(clip("  short  "), "short");
+    }
+
+    #[test]
+    fn what_an_agent_wrote_is_quoted_without_its_markdown_and_a_command_as_it_is() {
+        let asked = |text: &str| {
+            let question = wire::Question {
+                question: text.to_owned(),
+                ..Default::default()
+            };
+            question_of(wire::QuestionAsk {
+                questions: vec![question],
+            })
+        };
+        assert_eq!(
+            asked("Which **harbours** should `tides` know?\n\n- [Whitby](x)\n- `Vec<T>` or <b>?"),
+            "Which harbours should tides know? Whitby Vec<T> or <b>?"
+        );
+        let command = "echo **a** `b` _c_";
+        assert_eq!(
+            run(command),
+            ask_notice::Wants::Run(RunWant {
+                command: command.to_owned()
+            })
+        );
+    }
+
+    fn question_of(asked: wire::QuestionAsk) -> String {
+        match question(&asked) {
+            ask_notice::Wants::Question(question) => question.text,
+            other => panic!("a question: {other:?}"),
+        }
     }
 
     #[test]

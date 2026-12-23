@@ -434,7 +434,11 @@ impl Outside {
         // Links come from what agents write: nothing but a page, or a letter
         // to write, is opened for one.
         let web = ["https://", "http://", "mailto:"];
-        if !web.iter().any(|scheme| url.starts_with(scheme)) {
+        let is = |scheme: &&str| {
+            let starts = url.get(..scheme.len());
+            starts.is_some_and(|it| it.eq_ignore_ascii_case(scheme))
+        };
+        if !web.iter().any(is) {
             return;
         }
         match &self.unseen {
@@ -580,7 +584,7 @@ mod tests {
     use super::*;
 
     // Recent chats are counted under the true path of their folder.
-    #[cfg(unix)]
+    #[cfg(unix)] // Unix only by nature: a link anyone may make
     #[test]
     fn a_folder_picked_through_a_link_is_kept_by_its_true_path() {
         let dir = std::env::temp_dir().join(format!("amux-true-path-{}", std::process::id()));

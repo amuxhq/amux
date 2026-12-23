@@ -23,7 +23,7 @@ use crate::desk::{Desk, Start};
 use crate::film::Film;
 use crate::outside::Unseen;
 use crate::pane::{Pane, Pretend};
-use crate::system;
+use crate::system::{self, App as _};
 
 const USAGE: &str = "\
 desk-unseen [--out DIR] [--dark] [--size WxH] STEPS
@@ -58,6 +58,7 @@ points.
   settings, main    the steps after this are for that window, now in front
   away              they turn to another app
   answer PATH...    what the next dialog is told
+  quit              quits it as its menu does; the end of the steps kills it
   newer VERSION     a newer app is put in place of this one
   drop X,Y PATH...  lets go of files there
   clip PATH...      puts files in its clipboard, or \"picture PATH\", or words,
@@ -377,6 +378,10 @@ impl Player {
             "answer" => {
                 let paths = rest.split_whitespace().map(PathBuf::from).collect();
                 self.unseen.answers.borrow_mut().push_back(paths);
+            }
+            "quit" => {
+                self.desk.quitting();
+                std::process::exit(0)
             }
             "newer" => self.desk.newer(rest.to_owned()),
             "drop" => {

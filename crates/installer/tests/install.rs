@@ -184,7 +184,7 @@ async fn a_download_is_installed_only_once_its_signature_and_hash_check_out() {
 
 /// Windows on Arm runs x64's builds: a channel with no other is installed
 /// from, its launcher too, and one with a build for Arm gives that.
-#[cfg(all(windows, target_arch = "aarch64"))]
+#[cfg(all(windows, target_arch = "aarch64"))] // Windows only by nature: Arm runs x64 builds there
 #[tokio::test(flavor = "multi_thread")]
 async fn windows_on_arm_takes_the_x64_build_where_there_is_no_other() {
     const X64: &str = "x86_64-pc-windows-msvc";

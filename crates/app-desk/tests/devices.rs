@@ -376,6 +376,45 @@ fn both_devices_show_one_number_and_nothing_pairs_until_both_say_it_matches() {
 }
 
 #[test]
+fn that_a_device_was_paired_is_said_until_either_side_unpairs_it() {
+    let unpair = |two: &mut Two, on_the_laptop: bool| {
+        let (from, whom) = match on_the_laptop {
+            true => (two.laptop, two.studio),
+            false => (two.studio, two.laptop),
+        };
+        let mut other = two.w.attach::<DeskCore>(from);
+        other.press_stale(DeskIntent::OpenPage(Page::Devices));
+        two.w.settle();
+        let profile = ByteKey(from.profile());
+        let host = ByteKey(whom.host_id());
+        other.press_stale(Act::Devices(profile.clone(), DevicesAct::Unpair(host)));
+        other.press_stale(Act::Devices(profile, DevicesAct::ConfirmUnpair));
+        two.w.settle();
+    };
+    for on_the_laptop in [true, false] {
+        let mut two = two();
+        two.asks_the_studio();
+        two.says_they_match_here();
+        two.studio_says(true);
+        assert_eq!(stage(&two.here), &PairingStage::Paired);
+        unpair(&mut two, on_the_laptop);
+        assert!(page(&two.here).pairing.is_none());
+    }
+}
+
+#[test]
+fn a_device_opened_from_the_list_takes_the_place_of_a_pairing_that_is_over() {
+    let mut two = two();
+    two.asks_the_studio();
+    two.says_they_match_here();
+    two.studio_says(true);
+    let host = ByteKey(two.studio.host_id());
+    two.here_does(DevicesAct::Open(host.clone()));
+    assert!(page(&two.here).pairing.is_none());
+    assert_eq!(page(&two.here).open, Some(host));
+}
+
+#[test]
 fn a_pairing_put_away_is_withdrawn_on_the_other_device_too() {
     let mut two = two();
     two.asks_the_studio();
@@ -870,6 +909,20 @@ fn the_list_comes_back_with_its_ssh_machines_and_then_any_new_one() {
     let mut now = names(&two);
     now.sort();
     assert_eq!(now, ["attic", "studio"]);
+}
+
+#[test]
+fn a_device_paired_while_the_list_is_open_is_offered_to_the_next_one_added() {
+    let mut two = over_ssh(&[]);
+    two.chooses_the_studio();
+    assert!(
+        choices(&two.here).introduce.is_none(),
+        "there are no others"
+    );
+    let pixel = two.w.phone("pixel");
+    two.w.pair(two.laptop, pixel);
+    let introduce = choices(&two.here).introduce.clone();
+    assert!(introduce.is_some_and(|tick| tick.on));
 }
 
 #[test]

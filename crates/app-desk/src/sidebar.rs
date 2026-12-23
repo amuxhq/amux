@@ -105,10 +105,6 @@ impl Place {
                     self.owe(Owed::Agents, cx);
                 }
             }
-            SidebarAct::Open(agent) => {
-                self.stop_at(body, Some(agent), cx);
-                self.owe(Owed::Agents, cx);
-            }
             SidebarAct::Step(arrow) => {
                 if self.arrow(body, arrow, cx) {
                     self.owe(Owed::Words, cx);

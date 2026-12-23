@@ -40,7 +40,7 @@ use app_core::settings::Switch;
 use app_core::terminals::{TerminalsAct, TerminalsNews};
 use app_core::usage::UsageAct;
 use app_core::{
-    Act, AgentKey, Body, ByteKey, Core, FieldId, News, Page, Screen, Shape, Tool, Wanted,
+    Act, Body, ByteKey, Core, FieldId, News, Page, Screen, Shape, Tool, Wanted,
 };
 pub use history::Way;
 use keys::Owed;
@@ -117,9 +117,6 @@ pub enum SidebarAct {
     /// An arrow pressed in the list: the chat it comes to opens beside it,
     /// and the keys stay in the list.
     Walk(Arrow),
-    /// A row pressed: its chat opens beside the list, which has the keys, so
-    /// the arrows go on from there.
-    Open(AgentKey),
     /// The next or previous agent from wherever the keys are.
     Step(Arrow),
     /// Down from the search into what it found.

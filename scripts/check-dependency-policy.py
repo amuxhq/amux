@@ -102,9 +102,11 @@ OS_FFI_HOMES = {
     "agent-dir",
     "app-bridge",
     "dev-only",
+    "gui-mac",
     "link-layer",
     "node",
     "os",
+    "page-proxy",
     "qualification",
     "tui",
 }

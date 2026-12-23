@@ -565,7 +565,6 @@ CRATES = {
             "//crates/app-core:app-core",
             "//crates/app-desk:app-desk",
             "//crates/app-driver:app-driver",
-            "//crates/attachments:attachments",
             "//crates/client:client",
             "//crates/desk-ui:desk-ui",
             "//crates/gui:gui",

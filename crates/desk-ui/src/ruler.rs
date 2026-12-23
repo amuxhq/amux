@@ -2,11 +2,10 @@
 //! the oldest at the top. One is lit: the message being read, or the one
 //! under the pointer, with a card beside it of what it says.
 
-use std::rc::Rc;
 use std::time::Duration;
 
 use app_core::Act;
-use app_core::feed::{FeedAct, MessageCard, RulerView};
+use app_core::feed::{FeedAct, MessageCard, MessageMark, RulerView};
 use app_core::kit::ChatId;
 use gui::el::{Align, El, Offer, Opens, column, layers, nothing, row, words};
 use gui::list::{Go, RowId, Spot, To, list_of};
@@ -45,8 +44,7 @@ pub fn ruler(id: &ChatId, view: &RulerView, now: &Now) -> El<Do> {
         return nothing();
     }
     let act = |act| Do::from(Act::Feed(id.clone(), act));
-    let orders: Vec<u64> = view.marks.iter().map(|mark| mark.order).collect();
-    let shown = orders.len().min(MOST);
+    let shown = view.marks.len().min(MOST);
     let to = |order: u64| To::Row {
         row: RowId::of(order),
         at: Spot::Middle,
@@ -60,14 +58,14 @@ pub fn ruler(id: &ChatId, view: &RulerView, now: &Now) -> El<Do> {
     });
     let marks = list_of(
         ("ruler", id),
-        Rc::new(orders),
-        |order| RowId::of(order),
+        view.marks.clone(),
+        |mark| RowId::of(mark.order),
         mark_at(id, view, now),
         mark,
     );
     let marks = marks.about(PITCH).fades(28.0, CONTENT).go(go);
     let marks = match view.at {
-        Some(order) => marks.starts(to(order)),
+        Some(order) => marks.starts(move |_| to(order)),
         None => marks,
     };
     marks
@@ -77,12 +75,16 @@ pub fn ruler(id: &ChatId, view: &RulerView, now: &Now) -> El<Do> {
         .name("Your messages")
 }
 
-fn mark_at(id: &ChatId, view: &RulerView, now: &Now) -> impl Fn(&[u64], usize) -> Mark + 'static {
+fn mark_at(
+    id: &ChatId,
+    view: &RulerView,
+    now: &Now,
+) -> impl Fn(&[MessageMark], usize) -> Mark + 'static {
     let (chat, read, looked_at) = (id.clone(), view.at, view.looked_at);
     let card = view.cards.iter().find(|card| Some(card.order) == looked_at);
     let card = card.map(|card| (card.clone(), when(card.at_ms, now)));
-    move |orders, at| {
-        let order = orders[at];
+    move |marks, at| {
+        let order = marks[at].order;
         let lit = match looked_at {
             Some(looked_at) if looked_at == order => Lit::Pointed,
             None if read == Some(order) => Lit::Read,
@@ -91,7 +93,7 @@ fn mark_at(id: &ChatId, view: &RulerView, now: &Now) -> impl Fn(&[u64], usize) -
         Mark {
             chat: chat.clone(),
             order,
-            number: (at + 1, orders.len()),
+            number: (at + 1, marks.len()),
             lit,
             card: card.clone().filter(|_| lit == Lit::Pointed),
         }

@@ -110,14 +110,7 @@ impl Playing<'_, '_> {
     /// Lets a frame's time pass and draws it.
     fn frame(&mut self, by_person: bool) -> Result<(), String> {
         self.frames += 1;
-        self.shown.now += FRAME;
-        self.shown.turns.raise(
-            |desk| {
-                desk.w.advance(FRAME.as_millis() as i64);
-                Vec::new()
-            },
-            self.shown.now,
-        );
+        self.shown.pass(FRAME);
         self.shown
             .draw(&self.to.join(format!("{:04}.png", self.frames)))?;
         let seen = self.shown.turns.look(|_, ui| ui.all_seen());

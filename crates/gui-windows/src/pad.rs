@@ -19,7 +19,7 @@ use windows::core::{Ref, Result, implement};
 
 use crate::window::Inner;
 
-/// The sheet's side. Its middle is where it is brought back to.
+/// The side of the part that shows, which only has to be there.
 const SIDE: i32 = 1000;
 
 pub struct Pad {
@@ -96,16 +96,16 @@ impl Pad {
         made.ok()
     }
 
-    pub fn message(&self, _: &Inner, message: u32, w: WPARAM) -> Option<LRESULT> {
+    pub fn message(&self, message: u32, w: WPARAM) -> Option<LRESULT> {
         if message != DM_POINTERHITTEST {
             return None;
         }
-        let pointer = u32::from(w.0 as u16);
+        let id = u32::from(w.0 as u16);
         let mut kind = POINTER_INPUT_TYPE::default();
         // SAFETY: the pointer the message is about.
         unsafe {
-            GetPointerType(pointer, &mut kind).ok()?;
-            if kind == PT_TOUCHPAD && self.viewport.SetContact(pointer).is_ok() {
+            GetPointerType(id, &mut kind).ok()?;
+            if kind == PT_TOUCHPAD && self.viewport.SetContact(id).is_ok() {
                 self.stand.moving.set(true);
             }
         }
@@ -152,7 +152,7 @@ impl Hears {
 impl IDirectManipulationViewportEventHandler_Impl for Hears_Impl {
     fn OnViewportStatusChanged(
         &self,
-        viewport: Ref<IDirectManipulationViewport>,
+        _: Ref<IDirectManipulationViewport>,
         now: DIRECTMANIPULATION_STATUS,
         was: DIRECTMANIPULATION_STATUS,
     ) -> Result<()> {
@@ -177,12 +177,6 @@ impl IDirectManipulationViewportEventHandler_Impl for Hears_Impl {
                 }
                 stand.moving.set(false);
                 stand.coasting.set(false);
-                if stand.last.take() != Point::default() {
-                    // Back to the middle of the sheet for the next time.
-                    let side = SIDE as f32;
-                    // SAFETY: the viewport this is told about.
-                    unsafe { viewport.ok()?.ZoomToRect(0.0, 0.0, side, side, false)? };
-                }
             }
             _ => {}
         }
@@ -205,10 +199,6 @@ impl IDirectManipulationViewportEventHandler_Impl for Hears_Impl {
         unsafe { content.ok()?.GetContentTransform(&mut now)? };
         let now = point(now[4], now[5]);
         let stand = &self.stand;
-        if !stand.moving.get() {
-            // Being brought back is no scroll.
-            return Ok(());
-        }
         let by = now - stand.last.replace(now);
         if by != Point::default() {
             self.tell(

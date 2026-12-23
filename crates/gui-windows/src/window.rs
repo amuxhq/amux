@@ -18,6 +18,7 @@ use windows::Win32::System::Registry::{
 use windows::Win32::System::RemoteDesktop::{
     NOTIFY_FOR_THIS_SESSION, WTSRegisterSessionNotification,
 };
+use windows::Win32::System::SystemServices::{MK_CONTROL, MK_SHIFT};
 use windows::Win32::UI::Controls::WM_MOUSELEAVE;
 use windows::Win32::UI::HiDpi::{
     AdjustWindowRectExForDpi, GetDpiForWindow, GetSystemMetricsForDpi,
@@ -68,6 +69,8 @@ pub struct Inner {
     pub access: Access,
     pub texts: Texts,
     pad: RefCell<Option<Pad>>,
+    /// What is left of a page's turns of the wheel, which are whole.
+    owed: Cell<Point>,
     asks: RefCell<VecDeque<Ask>>,
 
     look: Cell<Look>,
@@ -144,6 +147,7 @@ impl Window {
             access: Access::new(hwnd),
             texts: Texts::new(hwnd, content.clone()),
             pad: RefCell::default(),
+            owed: Cell::default(),
             asks: RefCell::default(),
             look: Cell::new(Look::now()),
             around: Cell::default(),
@@ -917,34 +921,13 @@ impl Inner {
         }
         let mut across = message == WM_MOUSEHWHEEL;
         let turned = f32::from((w.0 >> 16) as i16) / WHEEL_DELTA as f32;
-        let mut lines = 3u32;
-        let which = match across {
-            true => SPI_GETWHEELSCROLLCHARS,
-            false => SPI_GETWHEELSCROLLLINES,
-        };
-        // SAFETY: the value is of the kind asked for.
-        unsafe {
-            let to = Some((&raw mut lines).cast());
-            let _ = SystemParametersInfoW(which, 0, to, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0));
-        }
-        // What browsers take for a line of the wheel.
-        const LINE: f32 = 100.0 / 3.0;
-        let notch = match lines {
-            // How the system says "a page".
-            u32::MAX => self.size()[1] as f32 * 0.9,
-            lines => lines as f32 * LINE * self.scale(),
-        };
         // To the right is above zero to the system, and below to us, whose
         // numbers say how far what is shown moves.
-        let mut by = if across {
-            -turned * notch
-        } else {
-            turned * notch
-        };
+        let by = if across { -turned } else { turned } * self.notch(across);
         if !across && keys::modifiers().shift {
             across = true;
         }
-        by = by.round();
+        let by = by.round();
         self.told(Input::Scroll(Scroll {
             at,
             by: if across {
@@ -956,8 +939,51 @@ impl Inner {
         }));
     }
 
+    /// How far a notch of the wheel moves things, as browsers have it too.
+    fn notch(&self, across: bool) -> f32 {
+        let mut lines = 3u32;
+        let which = match across {
+            true => SPI_GETWHEELSCROLLCHARS,
+            false => SPI_GETWHEELSCROLLLINES,
+        };
+        // SAFETY: the value is of the kind asked for.
+        unsafe {
+            let to = Some((&raw mut lines).cast());
+            let _ = SystemParametersInfoW(which, 0, to, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0));
+        }
+        match lines {
+            // How the system says "a page".
+            u32::MAX => self.size()[1] as f32 * 0.9,
+            lines => lines as f32 * 100.0 / 3.0 * self.scale(),
+        }
+    }
+
+    /// Fingers on a pad moved things by this much.
     pub fn scrolled(&self, at: Point, by: Point, how: Scrolling) {
-        self.told(Input::Scroll(Scroll { at, by, how }));
+        let Some(page) = self.page_at(at) else {
+            return self.told(Input::Scroll(Scroll { at, by, how }));
+        };
+        // A page hears of nothing finer than a wheel, so it is given turns
+        // worth this distance. Left to itself the system turns fingers into
+        // wheel messages too, but they go several times as far as in a
+        // browser.
+        let held = keys::modifiers();
+        let held = usize::from(held.shift) * MK_SHIFT.0 as usize
+            + usize::from(held.control) * MK_CONTROL.0 as usize;
+        let owed = self.owed.get();
+        let turn = |message, by: f32| {
+            let whole = by.round();
+            if whole != 0.0 {
+                let w = WPARAM(usize::from(whole as i16 as u16) << 16 | held);
+                page::pointer(page, message, w, at);
+            }
+            by - whole
+        };
+        let turns = |across, by: f32| by / self.notch(across).max(1.0) * WHEEL_DELTA as f32;
+        self.owed.set(point(
+            turn(WM_MOUSEHWHEEL, owed.x - turns(true, by.x)),
+            turn(WM_MOUSEWHEEL, owed.y + turns(false, by.y)),
+        ));
     }
 
     fn point_with(&self, cursor: Cursor) {
@@ -1301,7 +1327,7 @@ impl Inner {
                 }
             }
             WM_GETOBJECT => return self.access.answer(w, l, &*self.content),
-            _ => return self.pad.borrow().as_ref()?.message(self, message, w),
+            _ => return self.pad.borrow().as_ref()?.message(message, w),
         }
         DONE
     }

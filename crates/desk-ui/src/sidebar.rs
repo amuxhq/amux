@@ -310,7 +310,12 @@ fn foot(desk: &DeskScreen, list: &AgentListView) -> El<Do> {
         these.map(|it| it.count).sum()
     };
     // While a search narrows them they count what it found, not what is there.
-    let number = |of: u32| maybe(list.search.words.text.is_empty().then_some(of), count);
+    let all = list.search.words.text.is_empty();
+    let number = |of: u32| maybe(all.then_some(of), count);
+    let named = |name: &str, of: u32| match all {
+        true => format!("{name}, {of}"),
+        false => name.to_owned(),
+    };
     let title = |said: &'static str| words(span(said, SMALL.weight(MEDIUM), SECONDARY)).lines(1);
     let arrow = |icon| mark(icon, 12.0, TERTIARY);
     let (back, others) = (offer(&side.show_others), held(false));
@@ -323,7 +328,7 @@ fn foot(desk: &DeskScreen, list: &AgentListView) -> El<Do> {
             number(away),
             arrow(icons::CHEVRON_RIGHT),
         ])
-        .name(format!("Settled, {away}"))
+        .name(named("Settled", away))
         .press(does),
         (does, _) => foot_row([
             arrow(icons::CHEVRON_LEFT),
@@ -331,7 +336,7 @@ fn foot(desk: &DeskScreen, list: &AgentListView) -> El<Do> {
             space(),
             number(others),
         ])
-        .name(format!("Agents, {others}"))
+        .name(named("Agents", others))
         .help("Back (Esc)")
         .press(does),
     };

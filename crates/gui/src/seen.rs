@@ -127,7 +127,7 @@ impl<A: Clone + 'static> Ui<A> {
             if r.both(place.clip.rect).is_empty() {
                 continue;
             }
-            let name = place.node.name();
+            let name = place.called();
             let _ = write!(
                 out,
                 "{:indent$}{role:?} {name:?} [{:.0},{:.0} {:.0}x{:.0}]",

@@ -302,6 +302,9 @@ private fun PhonePages(
             PhonePage.Usage -> mirror.shared.pages.usage.value?.let { page ->
                 CoreUsage(page, press, goBack)
             }
+            PhonePage.UsageAccount -> mirror.shared.pages.usage.value?.let { page ->
+                page.open?.let { CoreUsage(page, press, goBack, it) }
+            }
             PhonePage.Pro -> mirror.shared.pages.pro.value?.let { pro ->
                 CorePro(pro = pro, email = mirror.shared.pages.account.value?.account?.email, press = press, back = goBack)
             }

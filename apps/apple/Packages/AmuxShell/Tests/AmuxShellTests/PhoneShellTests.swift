@@ -559,6 +559,20 @@ final class PhoneShellTests: XCTestCase {
                 "Changing Usage range segmented control did not send .usage act: \(host.sent)")
         }
 
+        // CoreUsagePage (`usage.account`): the account is a page of its own,
+        // and the one beneath still shows every account.
+        do {
+            let mirror = PhoneScreens.phone("usage.account")
+            XCTAssertEqual(mirror.frame.stack.map(\.page), [.usage, .usageAccount])
+            let beneath = PhoneHost()
+            beneath.mountNav { doing in CoreUsagePageController(mirror: mirror, phone: doing) }
+            XCTAssertTrue(beneath.hasElement("usage.account.codex"), "Usage lost its accounts: \(beneath.ids)")
+            let account = PhoneHost()
+            account.mountNav { doing in CoreUsagePageController(mirror: mirror, phone: doing, ofAccount: true) }
+            XCTAssertTrue(account.hasElement("usage.redeem"), "The account's page has no reset: \(account.ids)")
+            XCTAssertFalse(account.hasElement("usage.account.codex"), "The account's page lists accounts")
+        }
+
         // ReportOverlayView (`report.ready`): Send control.
         do {
             let mirror = PhoneScreens.phone("report.ready")

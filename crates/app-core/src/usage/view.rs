@@ -16,13 +16,23 @@ pub struct UsagePage {
     pub accounts: Vec<AccountLine>,
     /// The one nearest its limit, by its place in `accounts`.
     pub nearest: Option<u32>,
-    /// The account whose own page is up; its activity is what is shown.
+    /// The account whose own page is up.
     pub open: Option<AccountPage>,
     pub ranges: Vec<RangeLine>,
-    /// What was used over the range picked, as it was last answered; absent
-    /// until it has been.
+    /// What was used on every account over the range picked, as it was last
+    /// answered; absent until it has been.
     pub activity: Option<Shared<ActivityPage>>,
     pub question: Option<RedeemQuestion>,
+}
+
+impl UsagePage {
+    /// What was used on the account open, or on every one.
+    pub fn shown_activity(&self) -> Option<&Shared<ActivityPage>> {
+        match &self.open {
+            Some(open) => open.activity.as_ref(),
+            None => self.activity.as_ref(),
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
@@ -37,6 +47,8 @@ pub struct AccountPage {
     pub resets: Vec<ResetLine>,
     /// What is becoming, or became, of a reset redeemed of it.
     pub redeem: Option<RedeemStanding>,
+    /// What was used on it alone, absent until it has been answered.
+    pub activity: Option<Shared<ActivityPage>>,
     pub close: Offer,
 }
 
@@ -85,7 +97,7 @@ pub enum Summed {
     Some,
 }
 
-/// What agents used over one range, on every account or on the open one.
+/// What agents used over one range, on every account or on one.
 /// Each list is most tokens first.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct ActivityPage {
@@ -111,8 +123,15 @@ pub struct AgentLine {
     pub open: Offer,
 }
 
-/// The page built last, by the fleet, the answer and the account it is of.
-pub(super) type Drawn = Memo<(u64, u64, Option<Vec<u8>>), ActivityPage>;
+/// What was used on every account, and on the open one.
+#[derive(Debug)]
+pub(super) struct Pages {
+    all: Shared<ActivityPage>,
+    open: Option<Shared<ActivityPage>>,
+}
+
+/// The pages built last, by the fleet, the answer and the account open.
+pub(super) type Drawn = Memo<(u64, u64, Option<Vec<u8>>), Pages>;
 
 impl Usage {
     pub fn view(&self, profile: &ProfileId, told: &Told) -> UsagePage {
@@ -130,6 +149,7 @@ impl Usage {
                 Err(why) => Offer::Disabled(why),
             }
         };
+        let drawn = self.drawn(profile, told);
         let ranges = [
             ActivityRange::Today,
             ActivityRange::Week,
@@ -156,6 +176,7 @@ impl Usage {
                     })
                     .collect(),
                 redeem: self.standing(&account.key.0),
+                activity: drawn.as_ref().and_then(|drawn| drawn.open.clone()),
                 close: of(UsageAct::CloseAccount),
             }),
             ranges: ranges
@@ -165,7 +186,7 @@ impl Usage {
                     pick: of(UsageAct::Pick(range)),
                 })
                 .to_vec(),
-            activity: self.activity_page(profile, told),
+            activity: drawn.as_ref().map(|drawn| drawn.all.clone()),
             question: self.question.as_ref().and_then(|asked| {
                 let account = find(&asked.account.0)?;
                 let mut resets = account.resets.iter();
@@ -187,7 +208,7 @@ impl Usage {
         Some(self.came.get(account)?.what.clone())
     }
 
-    fn activity_page(&self, profile: &ProfileId, told: &Told) -> Option<Shared<ActivityPage>> {
+    fn drawn(&self, profile: &ProfileId, told: &Told) -> Option<Shared<Pages>> {
         let answered = self
             .activity
             .get(&self.range)
@@ -202,50 +223,53 @@ impl Usage {
                 answered.edges(),
                 &answered.answers,
             );
-            let summary = match &self.open {
-                None => all.all,
-                Some(key) => {
-                    let mut accounts = all.accounts.into_iter();
-                    let of = accounts.find(|of| of.key.0 == *key);
-                    of.map(|of| of.activity).unwrap_or_default()
-                }
+            let page = |summary: ActivitySummary| {
+                let ActivitySummary {
+                    used,
+                    bars,
+                    providers,
+                    models,
+                    repositories,
+                    agents,
+                } = summary;
+                let summed = if answered.answers.is_empty() {
+                    Summed::Unanswered
+                } else if agents.is_empty() {
+                    Summed::Nothing
+                } else {
+                    Summed::Some
+                };
+                let agents = agents.into_iter().map(|used| AgentLine {
+                    open: match fleet.agent(&used.agent) {
+                        Some(_) if !used.deleted => Offer::Ready(Act::Usage(
+                            ByteKey(profile.clone()),
+                            UsageAct::OpenAgent(used.agent.clone()),
+                        )),
+                        _ => Offer::Hidden,
+                    },
+                    used,
+                });
+                Shared::new(ActivityPage {
+                    range: self.range,
+                    summed,
+                    used,
+                    bars,
+                    providers,
+                    models,
+                    repositories,
+                    agents: agents.collect(),
+                    devices: all.devices,
+                    missing: all.missing.clone(),
+                })
             };
-            let ActivitySummary {
-                used,
-                bars,
-                providers,
-                models,
-                repositories,
-                agents,
-            } = summary;
-            let summed = if answered.answers.is_empty() {
-                Summed::Unanswered
-            } else if agents.is_empty() {
-                Summed::Nothing
-            } else {
-                Summed::Some
-            };
-            let agents = agents.into_iter().map(|used| AgentLine {
-                open: match fleet.agent(&used.agent) {
-                    Some(_) if !used.deleted => Offer::Ready(Act::Usage(
-                        ByteKey(profile.clone()),
-                        UsageAct::OpenAgent(used.agent.clone()),
-                    )),
-                    _ => Offer::Hidden,
-                },
-                used,
+            let open = self.open.as_ref().map(|key| {
+                let mut accounts = all.accounts.into_iter();
+                let of = accounts.find(|of| of.key.0 == *key);
+                page(of.map(|of| of.activity).unwrap_or_default())
             });
-            ActivityPage {
-                range: self.range,
-                summed,
-                used,
-                bars,
-                providers,
-                models,
-                repositories,
-                agents: agents.collect(),
-                devices: all.devices,
-                missing: all.missing,
+            Pages {
+                all: page(all.all),
+                open,
             }
         }))
     }

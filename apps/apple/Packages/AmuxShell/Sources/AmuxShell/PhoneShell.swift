@@ -264,6 +264,8 @@ public final class PhoneShellController: AmuxViewController,
             return AgentsHomeController(mirror: mirror, scope: .closed, phone: phone, design: design)
         case .usage:
             return CoreUsagePageController(mirror: mirror, phone: phone)
+        case .usageAccount:
+            return CoreUsagePageController(mirror: mirror, phone: phone, ofAccount: true)
         case .pro:
             return PaywallController(mirror: mirror, phone: phone, close: leave, design: design)
         case .newAgent:

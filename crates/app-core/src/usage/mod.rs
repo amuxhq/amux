@@ -111,6 +111,11 @@ impl Usage {
         None
     }
 
+    /// Whether an account's own page is open.
+    pub fn account_open(&self) -> bool {
+        self.open.is_some()
+    }
+
     pub fn settle(&mut self, profile: &ProfileId, shown: bool, cx: &mut Cx<'_>) {
         let revision = cx.told().fleet_revision(profile);
         if revision != self.revision || cx.now >= self.at + LOOK_MS {

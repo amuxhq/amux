@@ -8,6 +8,7 @@ use std::rc::Rc;
 use crate::brush::Marks;
 use crate::el::{Align, Is, Len, Node, Words};
 use crate::geom::{Rect, Size, point, rect, size};
+use crate::list::{tall, whole};
 use crate::text::{Fonts, Lines, Paragraph, Shaped};
 
 /// As narrow as something that scrolls sideways gets beside others.
@@ -20,6 +21,8 @@ pub struct Shop {
     pub(crate) marks: Marks,
     /// The room a scroll bar takes beside what it scrolls.
     pub(crate) bar: f32,
+    /// How many of the display's pixels a point is.
+    pub(crate) scale: f32,
     /// Moves when what was measured no longer holds though no element is
     /// another: while something eases, or as the scroll bars change.
     pub(crate) round: u32,
@@ -377,7 +380,14 @@ impl<A> Node<A> {
             }
             Is::List(_) => {
                 let room = room - shop.bar;
-                self.kids.iter().map(|kid| kid.height(shop, room)).sum()
+                let kids = self.kids.iter().map(|kid| kid.height(shop, room));
+                // In the whole pixels it is scrolled by: a part of one less
+                // would leave something to scroll to.
+                let [top, _, bottom, _] = self.style.pad;
+                let tall = tall(kids.sum::<f32>() * shop.scale)
+                    + whole(top * shop.scale)
+                    + whole(bottom * shop.scale);
+                tall as f32 / shop.scale - self.pad_y()
             }
             Is::Sideways(_) => {
                 let kids = self.kids.iter();

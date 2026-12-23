@@ -879,6 +879,31 @@ fn a_line_across_a_card_stops_at_its_border() {
     }
 }
 
+/// Its rows take whole pixels, and a part of one too few would leave something
+/// to scroll to.
+#[test]
+fn a_scroll_as_tall_as_what_is_in_it_does_not_fade() {
+    fn view(_: &Made) -> El<Do> {
+        let one = |at: usize| {
+            let what = layers([]).height(18.3 + at as f32).pad_xy(0.0, 10.0);
+            scroll(at, what).pad_xy(0.0, 3.7).fades(RED)
+        };
+        column((0..6).map(one)).gap(3.1)
+    }
+    for scale in [1.0, 1.25, 1.5, 1.75, 2.0] {
+        let turns = shown(view);
+        let around = Around {
+            height: 800,
+            scale,
+            ..AROUND
+        };
+        turns.around(around, Time::ZERO);
+        let canvas = Cpu::default().draw(&turns.frame(Time::ZERO));
+        let faded = canvas.pixels.chunks(4).filter(|it| it[1] < 255).count();
+        assert_eq!(faded, 0, "at {scale}");
+    }
+}
+
 fn focus(turns: &Turns<Made>) -> Option<String> {
     turns.look(|_, ui| {
         let focus = ui.focused()?;

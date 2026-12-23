@@ -307,7 +307,10 @@ impl<A: Clone + 'static> Ui<A> {
     pub fn new(theme: Theme<A>) -> Self {
         Self {
             theme,
-            shop: Shop::default(),
+            shop: Shop {
+                scale: 1.0,
+                ..Shop::default()
+            },
             around: Around {
                 width: 0,
                 height: 0,
@@ -386,6 +389,7 @@ impl<A: Clone + 'static> Ui<A> {
                 self.causes.clear();
             }
             self.around = around;
+            self.shop.scale = around.scale;
             self.shop.bar = match around.scroll_bars {
                 ScrollBars::Overlay => 0.0,
                 ScrollBars::Always => BAR,

@@ -174,9 +174,9 @@ pub fn glance(desk: &DeskScreen, mac: bool, tall: f32, now: &Zoned) -> Option<El
 }
 
 fn glanced(account: &UsageAccount, now: &Zoned) -> El<Do> {
-    let mark = provider_mark(&account.provider, 14.0, TEXT);
+    let badge = provider_mark(&account.provider, 14.0, TEXT);
     let head = row([
-        maybe(mark, |mark| mark),
+        maybe(badge, |it| it),
         words(span(account.provider_name.clone(), BODY.weight(MEDIUM), TEXT))
             .lines(1)
             .stiff(),

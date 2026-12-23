@@ -5,7 +5,7 @@
 use std::time::Duration;
 
 use app_core::HomeCard;
-use app_core::setup::SetupFinish;
+use app_core::setup::{SetupFinish, SetupStep};
 use app_desk::DeskScreen;
 use gui::color::Shade;
 use gui::el::{Align, El, Offer, column, layers, mark, maybe, nothing, picture, row, space, words};
@@ -50,7 +50,11 @@ pub fn home_offers(desk: &DeskScreen, tall: f32) -> El<Do> {
 /// Until the steps left are done or it is put away: a row as any other, with
 /// its way out under the pointer.
 fn finish(it: &SetupFinish) -> El<Do> {
-    let left = words(span(it.left.to_string(), SMALL.even_digits(), TERTIARY)).lines(1);
+    let left = it.steps.iter().map(|step| step_left(*step));
+    let mut left = left.collect::<Vec<_>>().join(", ");
+    if let Some(first) = left.get_mut(..1) {
+        first.make_ascii_uppercase();
+    }
     let away = middle(mark(icons::X, 12.0, SECONDARY))
         .size(20.0, 20.0)
         .round(TAG)
@@ -60,18 +64,32 @@ fn finish(it: &SetupFinish) -> El<Do> {
     let end = |what: El<Do>| what.side(Align::End).level(Align::Middle);
     row([
         middle(mark(icons::LIST_CHECKS, 15.0, SECONDARY)).size(18.0, 18.0),
-        words(span("Finish setting up", ROW, TEXT)).lines(1),
-        space(),
-        layers([end(left.off_hover()), end(away.on_hover())]).stiff(),
+        column([
+            words(span("Finish setting up", ROW, TEXT)).lines(1),
+            words(span(left, SMALL, TERTIARY)),
+        ])
+        .grow(),
+        end(away.on_hover()).stiff(),
     ])
     .gap(8.0)
-    .height(30.0)
-    .pads([0.0, 6.0, 0.0, 10.0])
+    .pads([6.0, 6.0, 6.0, 10.0])
     .hover_group()
     .lights()
     .round(CONTROL)
     .name("Finish setting up")
     .press(offer(&it.finish))
+}
+
+/// A step still to do, as the offer to finish lists it.
+fn step_left(step: SetupStep) -> &'static str {
+    match step {
+        SetupStep::Welcome => "welcome",
+        SetupStep::PairPhone => "your phone",
+        SetupStep::KeepReachable => "staying reachable",
+        SetupStep::SignIn => "your account",
+        SetupStep::Repositories => "folders",
+        SetupStep::FirstAgent => "a first agent",
+    }
 }
 
 fn card(card: &HomeCard, pictured: bool, trial: Offer<Do>, away: Offer<Do>) -> El<Do> {

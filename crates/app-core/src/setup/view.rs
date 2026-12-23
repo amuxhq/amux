@@ -26,6 +26,8 @@ pub struct SetupStepView {
     pub part: u8,
     /// The phone this run paired, for the steps after it to name.
     pub paired: Option<String>,
+    /// A phone is paired, by this run or before it.
+    pub phone: bool,
     pub screen: SetupScreen,
     pub problem: Option<SetupProblem>,
     /// Puts the step off, or goes on from one already done.
@@ -148,6 +150,8 @@ pub struct SetupAlso {
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct SetupRepositories {
     pub rows: Vec<SetupRepository>,
+    /// An agent has run here, so some folders are where it did.
+    pub ran: bool,
     /// How many recent chats from outside amux keeping them brings in.
     pub recent_chats: u32,
     /// Absent while there are none to bring in.
@@ -180,7 +184,8 @@ pub struct SetupHome {
 /// What was put off, offered again.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct SetupFinish {
-    pub left: u32,
+    /// The steps left, in setup's order.
+    pub steps: Vec<SetupStep>,
     pub finish: Offer,
     pub dismiss: Offer,
 }
@@ -226,9 +231,9 @@ impl Setup {
 }
 
 fn home(profile: &ProfileId, onboarding: &wire::Onboarding, arrived: bool) -> SetupHome {
-    let left = crate::onboarding_view(onboarding).to_finish;
-    let finish = (left > 0).then(|| SetupFinish {
-        left,
+    let steps = super::onboarding::steps_left(onboarding);
+    let finish = (!steps.is_empty()).then(|| SetupFinish {
+        steps,
         finish: offer(SetupAct::Finish, profile),
         dismiss: offer(SetupAct::Dismiss, profile),
     });
@@ -346,6 +351,10 @@ impl Run {
                 let recent = crate::recent_chats_in(onboarding, &self.kept());
                 SetupScreen::Repositories(SetupRepositories {
                     rows: rows.collect(),
+                    ran: folders.is_some_and(|folders| {
+                        let mut folders = folders.iter();
+                        folders.any(|at| at.kind() == wire::FolderKind::History)
+                    }),
                     recent_chats: recent,
                     bring_in: (recent > 0).then(|| tick(self.bring_in, SetupAct::BringIn)),
                 })
@@ -361,6 +370,7 @@ impl Run {
             order,
             part: crate::setup_part(self.step, order).unwrap_or_default(),
             paired: self.paired.as_ref().map(|paired| paired.name.clone()),
+            phone: self.paired.is_some() || !onboarding.paired_phone.is_empty(),
             screen,
             problem: self.problem.as_ref().map(|why| SetupProblem {
                 why: why.clone(),

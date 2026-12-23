@@ -265,7 +265,10 @@ fn putting_each_step_off_walks_the_phone_first_and_home_offers_to_finish_them() 
             SetupStep::Repositories
         ]
     );
-    assert_eq!(home(&s.desk).finish.as_ref().map(|it| it.left), Some(3));
+    assert_eq!(
+        home(&s.desk).finish.as_ref().map(|it| it.steps.len()),
+        Some(3)
+    );
     assert!(s.desk.screen().pages.fleet.is_some());
 }
 
@@ -286,7 +289,7 @@ fn finishing_later_walks_only_the_steps_still_open() {
     s.laptop.sign_in(ADA);
     s.w.settle();
     let finish = home(&s.desk).finish.clone().expect("it offers to finish");
-    assert_eq!(finish.left, 2);
+    assert_eq!(finish.steps.len(), 2);
     s.press(&finish.finish);
     let mut walked = Vec::new();
     while let Some(step) = at(&s.desk) {
@@ -314,7 +317,10 @@ fn dismissing_the_offer_to_finish_takes_it_off_every_client_until_another_step_o
     assert_eq!(home(&other).finish, None);
     s.laptop.sign_out();
     s.w.settle();
-    assert_eq!(home(&s.desk).finish.as_ref().map(|it| it.left), Some(1));
+    assert_eq!(
+        home(&s.desk).finish.as_ref().map(|it| it.steps.len()),
+        Some(1)
+    );
 }
 
 #[test]
@@ -473,7 +479,10 @@ fn a_step_being_saved_cannot_be_put_off_or_confirmed_again() {
     s.w.settle();
     assert_eq!(at(&s.desk), None);
     // Kept, not put off: only the phone and the account are left.
-    assert_eq!(home(&s.desk).finish.as_ref().map(|it| it.left), Some(2));
+    assert_eq!(
+        home(&s.desk).finish.as_ref().map(|it| it.steps.len()),
+        Some(2)
+    );
 }
 
 #[test]

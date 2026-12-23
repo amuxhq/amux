@@ -288,6 +288,10 @@ public final class SetupScreenView: MacWindowGroundView {
         if case .pairPhone(let pairing) = step.screen, let ask = pairing.ask, !ask.waiting {
             return ask.no
         }
+        // In the help, Escape goes back to the code.
+        if case .pairPhone(let pairing) = step.screen, pairing.wayRound, pairing.ask == nil, step.paired == nil {
+            if case .throughAccount = pairing.way {} else { return pairing.showWayRound }
+        }
         return step.later.shown ? step.later : nil
     }
 
@@ -325,9 +329,9 @@ extension SetupScene {
             } else {
                 self = .pair
             }
-        case .keepReachable: self = .paired
-        case .signIn: self = .signIn
-        case .repositories: self = .repositories
+        case .keepReachable: self = step.phone ? .paired : .welcome
+        case .signIn: self = step.phone ? .signIn : .signInAlone
+        case .repositories: self = step.phone ? .repositories : .repositoriesAlone
         }
     }
 }
@@ -746,6 +750,7 @@ private final class ReadyRowView: MacView {
     private let nameLabel = MacLabel("", size: .body, color: Palette.nsText, lines: 1)
     private let detailLabel = MacLabel("", size: .meta, color: Palette.nsTextSecondary, lines: 1)
     private let stateStack = MacHStackView(spacing: 4, alignment: .centerY)
+    private let signInLabel = MacLabel("", size: .meta, color: Palette.nsTextSecondary, lines: 0)
 
     init(agent: SetupReadiness) {
         self.iconView = MacIconView(
@@ -764,7 +769,7 @@ private final class ReadyRowView: MacView {
         iconBox.addSubview(iconView)
         iconView.center(in: iconBox)
 
-        let textStack = MacVStackView(spacing: 1, alignment: .leading, arrangedSubviews: [nameLabel, detailLabel])
+        let textStack = MacVStackView(spacing: 1, alignment: .leading, arrangedSubviews: [nameLabel, detailLabel, signInLabel])
         let spacer = NSView()
         spacer.translatesAutoresizingMaskIntoConstraints = false
         spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
@@ -798,6 +803,7 @@ private final class ReadyRowView: MacView {
             subview.removeFromSuperview()
         }
         stateStack.spacing = 5
+        signInLabel.isHidden = true
         switch agent.state {
         case .notInstalled(let urlString):
             stateStack.spacing = 0
@@ -809,8 +815,10 @@ private final class ReadyRowView: MacView {
             }
         case .signedOut(let hint):
             let lbl = MacLabel("Not signed in", size: .meta, color: Palette.nsCaution, lines: 1)
-            lbl.toolTip = hint
             stateStack.addArrangedSubview(lbl)
+            let steps = hint.trimmingCharacters(in: CharacterSet(charactersIn: ". \n"))
+            signInLabel.stringValue = steps.isEmpty ? "Sign it in from a terminal." : "\(steps) in a terminal."
+            signInLabel.isHidden = false
         case .signedIn:
             stateStack.addArrangedSubview(MacIconView(.check, size: 12, tint: Palette.nsTextSecondary))
             stateStack.addArrangedSubview(MacLabel("Signed in", size: .meta, color: Palette.nsTextSecondary, lines: 1))
@@ -1053,7 +1061,7 @@ private final class SetupPairPhoneView: MacView {
                 link: pairing.code,
                 joining: pairing.joining,
                 size: 150,
-                detail: "It gets amux. Scan again once it’s installed, or press Pair in the app."
+                detail: "A phone without amux is shown where to get it. Then scan again, or press Pair in the app."
             )
             stack.setCustomSpacing(22, after: heading)
             stack.addArrangedSubview(codeRow)
@@ -1083,21 +1091,19 @@ private final class SetupPairPhoneView: MacView {
             color: Palette.nsText,
             lines: 0
         )
-        let bullet1 = MacLabel(
-            "•  Is it on the same Wi-Fi? Guest and office networks often keep devices apart.",
-            size: .body,
-            color: Palette.nsTextSecondary,
-            lines: 0
-        )
-        let bullet2 = MacLabel(
-            "•  A VPN on either device can hide it.",
-            size: .body,
-            color: Palette.nsTextSecondary,
-            lines: 0
-        )
-        let bullets = MacVStackView(spacing: 4, alignment: .leading, arrangedSubviews: [bullet1, bullet2])
-        bullet1.pinHorizontal(to: bullets)
-        bullet2.pinHorizontal(to: bullets)
+        let bulletRows = [
+            "Is it on the same Wi-Fi? Guest and office networks often keep devices apart.",
+            "A VPN on either device can hide it.",
+        ].map { said in
+            // The dot stands apart, so a second line starts under the first.
+            let dot = MacLabel("•", size: .body, color: Palette.nsTextSecondary, lines: 1)
+            dot.setContentHuggingPriority(.required, for: .horizontal)
+            dot.setContentCompressionResistancePriority(.required, for: .horizontal)
+            let label = MacLabel(said, size: .body, color: Palette.nsTextSecondary, lines: 0)
+            return MacHStackView(spacing: 8, alignment: .firstBaseline, arrangedSubviews: [dot, label])
+        }
+        let bullets = MacVStackView(spacing: 4, alignment: .leading, arrangedSubviews: bulletRows)
+        for row in bulletRows { row.pinHorizontal(to: bullets) }
 
         let inner = MacVStackView(
             spacing: 10,
@@ -1120,20 +1126,22 @@ private final class SetupPairPhoneView: MacView {
         }
 
         let buttons = MacHStackView(spacing: 8, alignment: .centerY)
-        if pairing.throughAccount.shown {
-            let btn = MacPillButton("Pair Through My Account", style: .prominent) { [desk] in
-                desk.press(pairing.throughAccount)
-            }
-            btn.isEnabled = pairing.throughAccount.ready != nil
-            btn.toolTip = pairing.throughAccount.why.map(ChatWords.why)
-            buttons.addArrangedSubview(btn)
-        }
+        // The way back is first, where the link into the help was, so a
+        // second click of a double click cannot start pairing by account.
         if pairing.showWayRound.shown {
             let btn = MacPillButton("Show the Code Again", style: .quiet) { [desk] in
                 desk.press(pairing.showWayRound)
             }
             btn.isEnabled = pairing.showWayRound.ready != nil
             btn.toolTip = pairing.showWayRound.why.map(ChatWords.why)
+            buttons.addArrangedSubview(btn)
+        }
+        if pairing.throughAccount.shown {
+            let btn = MacPillButton("Pair Through My Account", style: .prominent) { [desk] in
+                desk.press(pairing.throughAccount)
+            }
+            btn.isEnabled = pairing.throughAccount.ready != nil
+            btn.toolTip = pairing.throughAccount.why.map(ChatWords.why)
             buttons.addArrangedSubview(btn)
         }
         if let last = inner.arrangedSubviews.last {
@@ -1530,7 +1538,9 @@ private final class SetupRepositoriesView: MacView {
 
         let heading = SetupHeadingView(
             "Where should agents work?",
-            "Where your agents ran lately. New agents offer these first."
+            repositories.ran
+                ? "Where your agents ran lately. New agents offer these first."
+                : "New agents offer these folders first."
         )
 
         listScroll.translatesAutoresizingMaskIntoConstraints = false

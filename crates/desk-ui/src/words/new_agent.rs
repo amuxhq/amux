@@ -10,6 +10,7 @@ use super::{capital, composer, devices, files};
 pub const HEADING: &str = "What should we build";
 pub const PROMPT: &str = "Ask anything";
 pub const CHOOSE: &str = "Choose a folder";
+pub const LOADING: &str = "Loading…";
 pub const RUNS_ON: &str = "Agent, model and effort";
 pub const WORKSPACE: &str = "New workspace";
 pub const EVERYWHERE: &str = "All devices";

@@ -114,22 +114,23 @@ fn screens(onboarding: &wire::Onboarding) -> impl Iterator<Item = (SetupStep, St
 
 /// What setup calls for now.
 pub fn onboarding_view(onboarding: &wire::Onboarding) -> OnboardingView {
-    let count = |wanted: StepState| {
-        screens(onboarding)
-            .filter(|(_, state)| *state == wanted)
-            .count()
-    };
     let opens_at = next_step(onboarding, None, SetupRun::default());
-    let skipped = if onboarding.dismissed {
-        0
-    } else {
-        count(StepState::Skipped)
-    };
-    let left = count(StepState::Needed) + skipped;
+    let left = steps_left(onboarding).len();
     OnboardingView {
         opens_at,
         to_finish: u32::try_from(left).unwrap_or(u32::MAX),
     }
+}
+
+/// The screens home offers to finish: those still needed, and those skipped
+/// unless the person dismissed finishing them.
+pub(crate) fn steps_left(onboarding: &wire::Onboarding) -> Vec<SetupStep> {
+    let left = screens(onboarding).filter(|(_, state)| match state {
+        StepState::Needed => true,
+        StepState::Skipped => !onboarding.dismissed,
+        _ => false,
+    });
+    left.map(|(step, _)| step).collect()
 }
 
 /// One run through setup's screens, as far as it decides which come next.

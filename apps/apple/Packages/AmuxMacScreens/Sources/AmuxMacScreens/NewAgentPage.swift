@@ -387,7 +387,8 @@ final class NewAgentPageView: MacView, NSPopoverDelegate {
             placeFolderBox.isHidden = false
             placeFolderIcon.iconSize = 14
             placeFolderIcon.tint = Palette.nsTextSecondary
-            placeNameLabel.stringValue = "Choose a folder"
+            // With no device listed yet there is nothing to choose among.
+            placeNameLabel.stringValue = page.devices.isEmpty ? "Loading…" : "Choose a folder"
             placeNameLabel.textColor = Palette.nsTextSecondary
         }
 
@@ -428,7 +429,7 @@ final class NewAgentPageView: MacView, NSPopoverDelegate {
         agentChipLabel.update(
             icon: glyph,
             text: text,
-            detail: model == nil ? nil : effort,
+            detail: agent?.offered == .asking ? "Loading…" : (model == nil ? nil : effort),
             tint: Palette.nsText,
             menu: true
         )

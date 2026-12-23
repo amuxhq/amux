@@ -209,7 +209,7 @@ pub(super) fn draw(
                 rows.push(Laid { line, spots });
             }
             Item::Finish(finish) => {
-                let words = format!("Finish setting up ({})", finish.left);
+                let words = format!("Finish setting up ({})", finish.steps.len());
                 rows.push(setup_line(
                     "○",
                     &words,

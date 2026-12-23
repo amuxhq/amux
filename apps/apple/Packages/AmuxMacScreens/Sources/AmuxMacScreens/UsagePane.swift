@@ -154,7 +154,7 @@ public final class UsagePaneView: MacView {
             }
         }
 
-        let activitySnapshot = (ranges: page.ranges, activity: page.activity, hasOpen: page.open != nil)
+        let activitySnapshot = (ranges: page.ranges, activity: page.shownActivity, hasOpen: page.open != nil)
         let activityChanged = lastActivitySnapshot.map {
             $0.ranges != activitySnapshot.ranges
                 || $0.activity != activitySnapshot.activity
@@ -191,6 +191,13 @@ public final class UsagePaneView: MacView {
 
     private func dismissRedeemAlert() {
         redeemAlert.dismiss()
+    }
+}
+
+extension AmuxAppCore.UsagePage {
+    /// What was used on the account open, or on every one.
+    fileprivate var shownActivity: ActivityPage? {
+        if let open { open.activity } else { activity }
     }
 }
 
@@ -580,7 +587,7 @@ private final class ActivitySectionView: MacView {
             rangeControl.selectedSegment = selectedIndex
         }
 
-        guard let activity = page.activity else {
+        guard let activity = page.shownActivity else {
             missingLabel.isHidden = true
             tilesRow.isHidden = true
             chartCard.isHidden = true

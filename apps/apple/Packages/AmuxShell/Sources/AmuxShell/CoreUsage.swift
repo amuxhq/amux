@@ -6,12 +6,14 @@ import AmuxValues
 import AmuxWords
 import UIKit
 
-/// Drives `UsageScreenController` directly from `mirror.shared.pages.usage` and
-/// reconciles the reset confirmation `UIAlertController`.
+/// Drives `UsageScreenController` directly from `mirror.shared.pages.usage`: every
+/// account, or the one open, which is a page of its own over the first. The
+/// account's page reconciles the reset confirmation `UIAlertController`.
 @MainActor
 final class CoreUsagePageController: AmuxViewController {
     private let mirror: PhoneMirror
     private let phone: PhoneDoing
+    private let ofAccount: Bool
 
     private var usageController: UsageScreenController?
     private let placeholder = PagePlaceholderView(
@@ -19,9 +21,10 @@ final class CoreUsagePageController: AmuxViewController {
     private weak var presentedQuestionAlert: UIAlertController?
     private var lastQuestionPresent = false
 
-    init(mirror: PhoneMirror, phone: PhoneDoing) {
+    init(mirror: PhoneMirror, phone: PhoneDoing, ofAccount: Bool = false) {
         self.mirror = mirror
         self.phone = phone
+        self.ofAccount = ofAccount
         super.init(design: .app)
     }
 
@@ -43,9 +46,17 @@ final class CoreUsagePageController: AmuxViewController {
             return
         }
 
+        let open = ofAccount ? usagePage.open : nil
+        // The account closes in the core as its page leaves, which keeps
+        // what it showed until it has gone.
+        if ofAccount, open == nil, usageController != nil {
+            reconcileQuestion(nil)
+            return
+        }
         placeholder.isHidden = true
         let range = usagePage.ranges.first(where: \.picked)?.range ?? .week
-        let activity: ActivityView? = usagePage.activity.map { act in
+        let shown = ofAccount ? open?.activity : usagePage.activity
+        let activity: ActivityView? = shown.map { act in
             let summary = ActivitySummary(
                 used: act.used,
                 bars: act.bars,
@@ -54,7 +65,7 @@ final class CoreUsagePageController: AmuxViewController {
                 repositories: act.repositories,
                 agents: act.agents.map(\.used)
             )
-            let accounts: [AccountActivity] = usagePage.open.map {
+            let accounts: [AccountActivity] = open.map {
                 [AccountActivity(key: $0.account.key, activity: summary)]
             } ?? []
             return ActivityView(
@@ -77,19 +88,19 @@ final class CoreUsagePageController: AmuxViewController {
             now: AmuxEnvironment.current.photographedAt ?? Date()
         )
         let openable = Set(
-            usagePage.activity?.agents.compactMap { $0.open.ready != nil ? $0.used.agent : nil } ?? [])
+            shown?.agents.compactMap { $0.open.ready != nil ? $0.used.agent : nil } ?? [])
 
         if let existing = usageController {
             existing.view.isHidden = false
             existing.update(
                 page: wordsPage,
-                account: usagePage.open?.account.key,
+                account: open?.account.key,
                 opens: { key in openable.contains(key) }
             )
         } else {
             let child = UsageScreenController(
                 page: wordsPage,
-                account: usagePage.open?.account.key,
+                account: open?.account.key,
                 opens: { key in openable.contains(key) },
                 redeem: { [weak self] reset, _ in
                     guard let self, let current = self.mirror.shared.pages.usage else { return "" }
@@ -118,7 +129,7 @@ final class CoreUsagePageController: AmuxViewController {
                             self.phone.press(line.open)
                         }
                     case .openAgent(let agent):
-                        if let line = current.activity?.agents.first(where: { $0.used.agent == agent }) {
+                        if let line = (self.ofAccount ? current.open?.activity : current.activity)?.agents.first(where: { $0.used.agent == agent }) {
                             self.phone.press(line.open)
                         }
                     }
@@ -135,7 +146,7 @@ final class CoreUsagePageController: AmuxViewController {
 
         navigationItem.title = usageController?.navigationItem.title ?? String(localized: "Usage")
         navigationItem.largeTitleDisplayMode = .never
-        reconcileQuestion(usagePage.question)
+        reconcileQuestion(ofAccount ? usagePage.question : nil)
     }
 
     private func reconcileQuestion(_ question: RedeemQuestion?) {

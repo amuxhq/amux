@@ -12,7 +12,8 @@ use app_core::kit::{
 use app_core::new_agent::NotMade;
 use app_core::previews::PreviewsAct;
 use app_core::reports::ReportView;
-use app_core::{Act, Body, FieldId, Gone, Page, Tool, Wanted};
+use app_core::usage::UsageAct;
+use app_core::{Act, Body, ByteKey, FieldId, Gone, Page, Tool, Wanted};
 
 use crate::screen::{
     GoneAgent, KeysTo, PhoneFrame, PhoneOffer, PhoneOffers, PhoneTabView, SheetView,
@@ -202,9 +203,11 @@ impl Place {
                 let showing = self.config.settings;
                 self.show(showing, SheetKind::Settings, PhonePage::Settings);
             }
-            PhonePage::Message(_) | PhonePage::Tool(..) | PhonePage::Settled | PhonePage::Usage => {
-                self.push(Tab::Agents, page);
-            }
+            PhonePage::Message(_)
+            | PhonePage::Tool(..)
+            | PhonePage::Settled
+            | PhonePage::Usage
+            | PhonePage::UsageAccount => self.push(Tab::Agents, page),
             PhonePage::Pro => self.push(self.tab, page),
             PhonePage::DeviceFiles(..) => self.push(Tab::Devices, page),
         }
@@ -363,6 +366,24 @@ impl Place {
         gone
     }
 
+    /// Whether Usage has an account open.
+    fn account_open(body: &Body) -> bool {
+        let profile = body.accounts.current();
+        let profile = profile.and_then(|id| body.profiles.get(id));
+        profile.is_some_and(|at| at.usage.account_open())
+    }
+
+    /// Closes the account open in Usage once its page has gone, so Usage
+    /// opens on every account again.
+    pub(crate) fn account_left(&self, body: &Body) -> Option<Act> {
+        let there = self.pages().any(|at| at.page == PhonePage::UsageAccount);
+        if there || !Self::account_open(body) {
+            return None;
+        }
+        let profile = ByteKey(body.accounts.current()?.clone());
+        Some(Act::Usage(profile, UsageAct::CloseAccount))
+    }
+
     /// A page whose view went, wherever it is.
     pub(crate) fn drop_page(&mut self, page: &PhonePage) {
         for tab in [Tab::Agents, Tab::Devices] {
@@ -482,6 +503,12 @@ impl Place {
                 Have::Off | Have::Loading | Have::Failed(_) => false,
             });
         moved |= std::mem::replace(&mut self.unpaired, unpaired) != unpaired;
+        // An account no device lists any more is closed, and its page goes.
+        let account = PhonePage::UsageAccount;
+        if !Self::account_open(body) && self.pages().any(|at| at.page == account) {
+            self.drop_page(&account);
+            moved = true;
+        }
         // Nothing can be done on a page of an agent deleted elsewhere: its
         // pages go wherever they are, and the person is told.
         let mut deleted: BTreeSet<ChatId> = self
@@ -690,7 +717,13 @@ impl Place {
             return Offer::Hidden;
         }
         match self.tab {
-            Tab::Devices => Offer::Ready(PhoneIntent::Tab(Tab::Agents)),
+            // An open device's page goes before the tab does.
+            Tab::Devices => {
+                let front = body.accounts.current();
+                let list = front.and_then(|id| Some(body.profiles.get(id)?.devices.view(id, told)));
+                let close = list.and_then(|list| list.add_device.ready().cloned());
+                Offer::Ready(close.map_or(PhoneIntent::Tab(Tab::Agents), PhoneIntent::Act))
+            }
             // A search of the list goes before the app does.
             Tab::Agents => {
                 let front = body.accounts.current();
@@ -749,7 +782,7 @@ impl Place {
 fn page_of(page: &PhonePage) -> Option<Page> {
     match page {
         PhonePage::Settled => Some(Page::Fleet),
-        PhonePage::Usage => Some(Page::Usage),
+        PhonePage::Usage | PhonePage::UsageAccount => Some(Page::Usage),
         PhonePage::Pro => Some(Page::Pro),
         PhonePage::NewAgent => Some(Page::NewAgent),
         PhonePage::Settings => Some(Page::Settings),

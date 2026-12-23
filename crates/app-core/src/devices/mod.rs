@@ -121,6 +121,9 @@ pub struct Devices {
     pairing: Option<Pairing>,
     asked: Asked,
     code: Option<Code>,
+    /// The device a finished pairing or code says it is paired with, once
+    /// the list has it so too.
+    stands: Option<Vec<u8>>,
     ssh: Ssh,
     unpairing: Option<Unpairing>,
     changing: Vec<Changing>,
@@ -169,8 +172,13 @@ impl Devices {
                     matches!(fleet, crate::kit::Have::Have(fleet) if fleet.host(&host.0).is_none());
                 if !unlisted {
                     // The code is on the way to add a device, which this
-                    // takes the place of.
+                    // takes the place of, as it does of a pairing that is
+                    // over.
                     self.code = None;
+                    let busy = matches!(&self.pairing, Some(Pairing::Asking(it)) if it.busy());
+                    if !busy {
+                        self.put_away_pairing(cx);
+                    }
                     self.open = Some(host.0);
                 }
             }
@@ -421,6 +429,7 @@ impl Devices {
             news.extend(code.settle(profile, cx));
         }
         self.settle_unpairing(profile, cx);
+        self.settle_paired(profile, cx);
         // A page goes with its device.
         if let crate::kit::Have::Have(fleet) = cx.told().fleet(profile) {
             self.open.take_if(|host| fleet.host(host).is_none());
@@ -429,6 +438,31 @@ impl Devices {
             self.settle_seen(profile, cx);
         }
         news
+    }
+
+    /// That a device was paired is no longer so once either side unpaired
+    /// it. The list may hear of the pairing later than the one who paired.
+    fn settle_paired(&mut self, profile: &ProfileId, cx: &mut Cx<'_>) {
+        let said = match &self.pairing {
+            Some(Pairing::Asking(asking)) => asking.paired(),
+            Some(Pairing::Answering { host, .. }) => Some(&**host),
+            None => self.code.as_ref().and_then(Code::paired),
+        };
+        let Some(host) = said.map(<[u8]>::to_vec) else {
+            self.stands = None;
+            return;
+        };
+        if !matches!(cx.told().fleet(profile), crate::kit::Have::Have(_)) {
+            return;
+        }
+        if unpair_asked(profile, &host, cx.told()) {
+            self.stands = Some(host);
+        } else if self.stands.take_if(|stood| *stood == host).is_some() {
+            match self.pairing.is_some() {
+                true => self.put_away_pairing(cx),
+                false => self.code = None,
+            }
+        }
     }
 
     fn settle_changes(&mut self, cx: &mut Cx<'_>) {

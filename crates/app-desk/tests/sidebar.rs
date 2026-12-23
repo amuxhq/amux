@@ -60,11 +60,15 @@ fn the_arrows_go_from_the_new_agent_page_through_the_chats_with_the_keys_staying
 }
 
 #[test]
-fn a_row_pressed_opens_its_chat_and_the_arrows_go_on_from_it() {
+fn a_row_pressed_opens_its_chat_to_write_in_and_the_arrows_go_on_from_it() {
     let (mut home, [one, two, _]) = three();
-    home.go(DeskIntent::Sidebar(SidebarAct::Open(two.clone())));
-    assert_eq!(home.centre(), Some(two));
-    assert_eq!(home.app.keys(), Some(KeysTarget::Agents));
+    // Pressing a row puts the keys in the list, and then opens the chat.
+    home.app.click_into(Some(KeysTarget::Agents));
+    let rows = home.app.screen().agents.iter();
+    let row = rows.cloned().find(|row| row.row.card.agent == two);
+    home.app.press(&row.expect("listed").menu.open);
+    assert_eq!(home.centre(), Some(two.clone()));
+    assert_eq!(home.app.keys(), Some(home.message_of(&two)));
     home.arrow(Walk::Down);
     assert_eq!(home.centre(), Some(one));
 }

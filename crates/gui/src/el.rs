@@ -568,6 +568,61 @@ impl<A> El<A> {
         self
     }
 
+    /// It and all in it larger or smaller, words and the room around them
+    /// alike. A list, a page or a slot within it is not.
+    pub fn scaled(mut self, by: f32) -> Self {
+        if by == 1.0 {
+            return self;
+        }
+        let style = &mut self.style;
+        for length in [&mut style.width, &mut style.height] {
+            if let Len::Exactly(length) = length {
+                *length *= by;
+            }
+        }
+        for size in [&mut style.least, &mut style.most] {
+            *size = Size {
+                width: size.width * by,
+                height: size.height * by,
+            };
+        }
+        style.pad = style.pad.map(|pad| pad * by);
+        style.gap *= by;
+        style.radii = style.radii.map(|radius| radius * by);
+        if let Some((width, _)) = &mut style.border {
+            *width *= by;
+        }
+        let all = |kids: Vec<Self>| kids.into_iter().map(|kid| kid.scaled(by)).collect();
+        self.kind = match self.kind {
+            Kind::Row(kids) => Kind::Row(all(kids)),
+            Kind::Column(kids) => Kind::Column(all(kids)),
+            Kind::Layers(kids) => Kind::Layers(all(kids)),
+            Kind::Hand(kids, Hand { place, widths }) => {
+                let hand = Hand {
+                    place: Rc::new(move |room| room.scaled(by, |room| place(room)) * by),
+                    widths: widths.map(|widths| -> Widths {
+                        Rc::new(move |room| {
+                            let (least, natural) = room.scaled(by, |room| widths(room));
+                            (least * by, natural * by)
+                        })
+                    }),
+                };
+                Kind::Hand(all(kids), hand)
+            }
+            Kind::Words(mut words, kids) => {
+                words.leading *= by;
+                for span in &mut words.spans {
+                    span.set.size *= by;
+                }
+                Kind::Words(words, all(kids))
+            }
+            Kind::Scroll(kid) => Kind::Scroll(Box::new(kid.scaled(by))),
+            Kind::Sideways(kid) => Kind::Sideways(Box::new(kid.scaled(by))),
+            kind => kind,
+        };
+        self
+    }
+
     /// Nothing in it shows outside it.
     pub fn clip(mut self) -> Self {
         self.style.clips = true;

@@ -384,6 +384,7 @@ fn strip(said: String, ink: Shade, away: Offer<Do>) -> El<Do> {
         .press(away);
     column([
         row([words(span(said, SMALL, ink)).grow(), away])
+            .cross(Align::Start)
             .gap(6.0)
             .pad_xy(12.0, 8.0),
         line_across(),

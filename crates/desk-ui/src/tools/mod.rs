@@ -23,7 +23,7 @@ use gui::text::{Type, span};
 use gui::window::Key;
 use gui::window::accesskit::Role;
 
-use crate::controls::{Tone, icon_button, line_across, small_button, spinner};
+use crate::controls::{Tone, icon_button_in, line_across, small_button, spinner};
 use crate::drawn::Drawn;
 use crate::theme::*;
 use crate::words::{offer, tools as say};
@@ -283,11 +283,8 @@ fn menu_button(icon: Drawing, name: &str, items: Vec<Item<Do>>) -> El<Do> {
 /// Shows or hides the list of files that goes with what is read. Where it
 /// has no room beside that it stands `over` it, until it is put `away`.
 fn list_button(name: &str, on: bool, does: Do, away: Do, over: El<Do>) -> El<Do> {
-    let button = icon_button(icons::LIST, name, "", Offer::Ready(does));
-    let button = match on {
-        true => button.fill(CHIP),
-        false => button,
-    };
+    let ink = if on { TEXT } else { SECONDARY };
+    let button = icon_button_in(ink, icons::LIST, name, "", Offer::Ready(does));
     let over = match over.is_nothing() {
         true => over,
         false => over

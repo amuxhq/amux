@@ -86,6 +86,24 @@ impl Placing<'_> {
     pub fn put(&mut self, kid: usize, at: Rect) {
         self.put[kid] = at;
     }
+
+    /// The same room to one whose lengths are all to be so much larger.
+    pub(crate) fn scaled<R>(&mut self, by: f32, ask: impl FnOnce(&mut Placing<'_>) -> R) -> R {
+        let mut measure = |kid: usize, of: Of| match of {
+            Of::HeightAt(width) => (self.measure)(kid, Of::HeightAt(width * by)) / by,
+            of => (self.measure)(kid, of) / by,
+        };
+        let mut placing = Placing {
+            width: self.width / by,
+            height: self.height.map(|height| height / by),
+            count: self.count,
+            measure: &mut measure,
+            put: vec![Rect::default(); self.count],
+        };
+        let said = ask(&mut placing);
+        self.put = placing.put.into_iter().map(|at| at * by).collect();
+        said
+    }
 }
 
 impl<A> Node<A> {

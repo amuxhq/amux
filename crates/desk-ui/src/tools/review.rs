@@ -275,14 +275,22 @@ fn banner(it: &ReviewBanner, refresh: Option<&app_core::Offer>) -> El<Do> {
         _ => SECONDARY,
     };
     let does = say::banner_action(it).zip(refresh);
+    // The icon and the button are level with the first line, however many
+    // there are.
+    let above = if does.is_some() { 3.5 } else { 0.0 };
     column([
         row([
-            mark(banner_icon(it), 13.0, ink).stiff(),
-            words(span(say::banner(it), SMALL, SECONDARY)).grow(),
+            crate::middle(mark(banner_icon(it), 13.0, ink))
+                .height(17.0 + 2.0 * above)
+                .stiff(),
+            words(span(say::banner(it), SMALL, SECONDARY))
+                .pads([above, 0.0, 0.0, 0.0])
+                .grow(),
             maybe(does, |(name, does)| {
                 small_button(name, Tone::Quiet, offer(does))
             }),
         ])
+        .cross(Align::Start)
         .gap(8.0)
         .pad_xy(12.0, 8.0),
         line_across(),
@@ -789,7 +797,7 @@ fn head_row(kids: impl IntoIterator<Item = El<Do>>, fill: Shade) -> El<Do> {
 
 /// Marks a file read, or no longer.
 fn tick(read: bool, does: Offer<Do>) -> El<Do> {
-    let ring = layers([]).size(18.0, 18.0).round(9.0).border(1.5, RULE);
+    let ring = layers([]).size(18.0, 18.0).round(9.0).border(1.4, TERTIARY);
     let icon = match read {
         true => mark(icons::CIRCLE_CHECK, 18.0, DONE),
         false => ring,

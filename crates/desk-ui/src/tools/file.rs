@@ -10,6 +10,7 @@ use app_core::files::{
 };
 use app_core::kit::{ChatId, KeysTarget};
 use app_core::{Act, ByteKey, FieldId, MarkedLines};
+use app_desk::CODE_USUAL;
 use gui::code::Inks;
 use gui::color::Shade;
 use gui::el::{
@@ -373,6 +374,8 @@ fn foot(file: &FileView) -> El<Do> {
 #[derive(PartialEq)]
 struct Block {
     prose: Markdown,
+    /// How much larger than in a chat.
+    scale: f32,
     leads: Rc<Leads>,
     at: usize,
 }
@@ -392,18 +395,21 @@ fn reads(look: &Look<'_>, file: &FileView, prose: &Markdown) -> El<Do> {
     });
     let blocks: Rc<Vec<u32>> = Rc::new((1..=prose.blocks.len() as u32).collect());
     let prose = prose.clone();
+    let scale = look.desk.frame.code_size as f32 / CODE_USUAL as f32;
     let value = move |rows: &[u32], at: usize| Block {
         prose: prose.clone(),
+        scale,
         leads: leads.clone(),
         at: rows[at] as usize - 1,
     };
     let view = |block: &Block| {
         let part = part(&block.prose.blocks, block.at, &block.leads);
         column([column([part])
-            .pad_xy(GUTTER, 0.0)
+            .pad_xy(BESIDE, 0.0)
             .grow()
-            .most_width(READING_WIDTH + 2.0 * GUTTER)
+            .most_width(READING_WIDTH + 2.0 * BESIDE)
             .side(Align::Middle)])
+        .scaled(block.scale)
     };
     let (of, id) = (look.of.clone(), file.id);
     let mut list = list_of(
@@ -423,13 +429,13 @@ fn reads(look: &Look<'_>, file: &FileView, prose: &Markdown) -> El<Do> {
         list = list.starts(to);
     }
     list.el()
-        .pad_xy(0.0, READS_AT)
+        .pads([18.0 * scale, 0.0, 30.0 * scale, 0.0])
         .selects()
         .name(file.name.clone())
 }
 
-/// Above prose and below it.
-const READS_AT: f32 = 24.0;
+/// To either side of prose.
+const BESIDE: f32 = 20.0;
 
 /// In the middle, as large as it is or as there is room across. Two of its
 /// pixels make a point, as on the screens most were taken from.

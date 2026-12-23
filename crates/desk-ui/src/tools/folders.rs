@@ -513,7 +513,10 @@ pub(super) fn go_to_file(desk: &DeskScreen, command: bool) -> El<Do> {
     .height(HEAD)
     .pad_xy(14.0, 0.0);
     let under = match tall > 0.0 {
-        true => column([line_across(), list.height(tall.min(TALLEST - HEAD - 1.0))]),
+        true => {
+            let tall = (tall - 6.0).min(TALLEST - HEAD - 1.0);
+            column([line_across(), list.pads([0.0, 0.0, 6.0, 0.0]).height(tall)])
+        }
         false => nothing(),
     };
     let Some(close) = close.ready().cloned() else {

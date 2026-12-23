@@ -799,9 +799,10 @@ impl<A> El<A> {
         self
     }
 
-    /// What is done at every key pressed, wherever the keyboard is and before
-    /// the key does what it is for: something that waits until the person has
-    /// stopped typing.
+    /// What is done at every key pressed, wherever the keyboard is: it waits
+    /// until the person has stopped typing, and till then a key that comes to
+    /// it or to a button in it does nothing else. What is typed into a field
+    /// in it is written there.
     pub fn every_key(mut self, action: A) -> Self {
         self.says.every_key = Some(action);
         self

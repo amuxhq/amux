@@ -17,7 +17,7 @@ use gui::text::span;
 use gui::window::Key;
 use gui::window::accesskit::Role;
 
-use crate::controls::popover;
+use crate::controls::{help, popover};
 use crate::fields::line_field;
 use crate::marks::provider_mark;
 use crate::theme::*;
@@ -39,21 +39,15 @@ pub fn chip(
     turn: Offer<Do>,
     panel: Option<(Do, El<Do>)>,
 ) -> El<Do> {
-    let opens = turn != Offer::Hidden;
-    let chevron = opens.then(|| mark(icons::CHEVRON_DOWN, 11.0, TERTIARY).stiff());
-    let chip = row([icon.stiff(), said, chevron.unwrap_or_else(nothing)])
-        .gap(5.0)
-        .height(BUTTON)
-        .pad_xy(8.0, 0.0)
-        .round(CONTROL);
-    if !opens {
-        return chip;
+    if turn == Offer::Hidden {
+        return row([icon.stiff(), said])
+            .gap(5.0)
+            .height(BUTTON)
+            .pad_xy(8.0, 0.0);
     }
-    let chip = chip
-        .hover(HOVER)
-        .held(PRESSED)
+    let chip = face(row([icon.stiff(), said]).gap(5.0))
         .name(name)
-        .help(name)
+        .help(help(name, "", &turn))
         .press(turn);
     let above = Opens::Beside(el::Beside {
         below: false,
@@ -63,6 +57,17 @@ pub fn chip(
         Some((close, panel)) => chip.opens(above, close, panel),
         None => chip,
     }
+}
+
+/// How such a chip looks, with a sign that it opens something.
+pub fn face(said: El<Do>) -> El<Do> {
+    row([said, mark(icons::CHEVRON_DOWN, 11.0, TERTIARY).stiff()])
+        .gap(5.0)
+        .height(BUTTON)
+        .pad_xy(8.0, 0.0)
+        .round(CONTROL)
+        .hover(HOVER)
+        .held(PRESSED)
 }
 
 /// The model, its effort, and what of the rest is not as usual.

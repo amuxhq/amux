@@ -4,12 +4,11 @@ use std::rc::Rc;
 
 use app_core::fleet::{AgentMenu, AgentView};
 use app_core::kit::{ChatId, Offer as Offered};
-use app_core::{FleetCard, Reach, Why};
+use app_core::{FleetCard, Why};
 use app_desk::{DeskIntent, DeskScreen, Rail};
 use gui::el::{El, Item, Offer, column, mark, maybe, nothing, row, words};
 use gui::text::span;
 use gui::window::{Around, Shortcut};
-use wire::RouteKind;
 
 use crate::agent_row::badge;
 use crate::columns::Columns;
@@ -113,10 +112,7 @@ fn name(chat: &ChatId, agent: &AgentView, covered: bool, opens: &OpensIn) -> El<
     let quiet = |said: &str, ink| words(span(said.to_owned(), ROW, ink)).lines(1);
     let slash = || quiet("/", QUATERNARY).stiff();
     let card = agent.card.as_ref();
-    let elsewhere = card
-        // This device alone is reached by no route.
-        .filter(|card| card.host_reach != Reach::Online(RouteKind::Unspecified))
-        .filter(|card| !card.host.is_empty());
+    let device = card.filter(|card| !card.host.is_empty());
     let waits = card.filter(|_| covered).and_then(status);
     let waits = waits.filter(|status| status.needs_you);
     let place = |card: &FleetCard| {
@@ -168,7 +164,7 @@ fn name(chat: &ChatId, agent: &AgentView, covered: bool, opens: &OpensIn) -> El<
                 .map_or_else(Vec::new, |menu| agent_menu(menu, opens, [None, None])),
         )
         .name(agent.name.clone()),
-        maybe(elsewhere, |card| {
+        maybe(device, |card| {
             let tag = words(span(
                 fleet::device(&card.host).to_owned(),
                 CAPTION.weight(MEDIUM),

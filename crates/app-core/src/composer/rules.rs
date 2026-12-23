@@ -1,8 +1,8 @@
 use ui_state::{
-    Composer as Mode, InputOutcome, InputState, InputWhat, ItemClass, JobStop, PhaseView, Refusal,
+    Composer as Mode, InputOutcome, InputState, InputWhat, ItemClass, PhaseView, Refusal,
     RefusalReason, SessionState,
 };
-use wire::{Input, PromptInput, PromptSubmission, SendQueuedNow, StopJob, WithdrawQueued};
+use wire::{Input, PromptInput, PromptSubmission, SendQueuedNow, WithdrawQueued};
 
 use super::{
     Around, Carried, Commanding, Comments, Composer, ComposerAct, ComposerNews, Dictated,

@@ -6,10 +6,10 @@ use accesskit::{
     TextSelection,
 };
 
+use crate::caret::Caret;
 use crate::el::Id;
 use crate::geom::{Point, Rect};
-use crate::page::Page;
-use crate::spot::Spot;
+use crate::paragraphs::Paragraphs;
 use crate::text::HOLE;
 
 /// A line's letters, each with where it starts and what is said for it: a
@@ -21,12 +21,17 @@ struct Line {
     at: Rect,
 }
 
-/// The lines of the words that are set in a page.
+/// The lines of the words that are set in paragraphs.
 pub(crate) struct Lines(Vec<Line>);
 
 impl Lines {
-    pub fn new(id: Id, page: &Page, words: &str, chip: impl Fn(usize) -> String) -> Self {
-        let lines = page.lines().enumerate().map(|(at, (range, place))| {
+    pub fn new(
+        id: Id,
+        paragraphs: &Paragraphs,
+        words: &str,
+        chip: impl Fn(usize) -> String,
+    ) -> Self {
+        let lines = paragraphs.lines().enumerate().map(|(at, (range, place))| {
             let said = &words[range.clone()];
             let mut from = 0;
             let signs = crate::edit::letters(said).into_iter().map(|end| {
@@ -49,15 +54,15 @@ impl Lines {
         Self(lines.collect())
     }
 
-    fn position(&self, spot: Spot) -> TextPosition {
-        let on = self.0.partition_point(|line| match spot.back {
-            true => line.end < spot.at,
-            false => line.end <= spot.at,
+    fn position(&self, caret: Caret) -> TextPosition {
+        let on = self.0.partition_point(|line| match caret.back {
+            true => line.end < caret.at,
+            false => line.end <= caret.at,
         });
         let line = &self.0[on.min(self.0.len() - 1)];
         TextPosition {
             node: line.id,
-            character_index: line.signs.partition_point(|sign| sign.0 < spot.at),
+            character_index: line.signs.partition_point(|sign| sign.0 < caret.at),
         }
     }
 
@@ -72,9 +77,9 @@ impl Lines {
     pub fn tell(
         &self,
         field: &mut Told,
-        page: &Page,
+        paragraphs: &Paragraphs,
         words: &str,
-        [anchor, caret]: [Spot; 2],
+        [anchor, caret]: [Caret; 2],
         from: Point,
         scale: f32,
     ) -> Vec<(NodeId, Told)> {
@@ -113,17 +118,19 @@ impl Lines {
                 y1: at.bottom().into(),
             });
             let ends = line.signs.iter().skip(1).map(|sign| sign.0);
-            let end = Spot {
+            let end = Caret {
                 at: line.end,
                 back: true,
             };
             let last = match words[..line.end].ends_with('\n') {
-                true => line.signs.last().map(|sign| Spot::new(sign.0)),
+                true => line.signs.last().map(|sign| Caret::new(sign.0)),
                 false => Some(end),
             };
-            let starts = line.signs.first().map(|sign| Spot::new(sign.0));
-            let edges = starts.into_iter().chain(ends.map(Spot::new)).chain(last);
-            let edges: Vec<f32> = edges.map(|spot| page.caret(spot).x * scale).collect();
+            let starts = line.signs.first().map(|sign| Caret::new(sign.0));
+            let edges = starts.into_iter().chain(ends.map(Caret::new)).chain(last);
+            let edges: Vec<f32> = edges
+                .map(|caret| paragraphs.caret(caret).x * scale)
+                .collect();
             // Where directions mix, letters do not follow each other across,
             // which is all there is a way to say.
             if edges.is_sorted() && !line.signs.is_empty() {

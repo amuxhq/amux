@@ -144,6 +144,9 @@ pub struct SidebarView {
     pub show_others: DeskOffer,
     /// The New Agent row: not among the settled, nor while searching.
     pub new_agent: DeskOffer,
+    /// Return in the search: opens the first agent found, and the search is
+    /// over.
+    pub open_found: DeskOffer,
 }
 
 impl Default for SidebarView {
@@ -156,6 +159,7 @@ impl Default for SidebarView {
             show_settled: Offer::Hidden,
             show_others: Offer::Hidden,
             new_agent: Offer::Hidden,
+            open_found: Offer::Hidden,
         }
     }
 }

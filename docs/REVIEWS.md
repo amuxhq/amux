@@ -475,7 +475,12 @@ no longer holds, or whose comments have all been deleted.
 ### What the agent reads
 
 The attachment's text (`sent_review::text`), escaped like any text
-attachment ([the element](ATTACHMENTS.md#the-element)), holds for each
+attachment ([the element](ATTACHMENTS.md#the-element)), opens in the
+person's voice: they read the changes, wrote these comments themselves, and
+want each acted on, also where they have changed their mind. A send often has
+no message of its own, and comments that say only that they are from a review
+read as somebody else's: Claude's smallest model refused them in most trials
+where they differed from what was first asked for. It then holds for each
 comment its path from the repository's top, its lines, the definitions it
 sits in, the code it is on as a fenced `diff` and then the person's words;
 and last, that the line numbers are a snapshot's, with a command that shows

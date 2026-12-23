@@ -318,8 +318,6 @@ pub fn message_field(
         ink: TEXT,
         placeholder: TERTIARY,
         caret: TEXT,
-        wash: WASH,
-        idle_wash: IDLE_WASH,
     };
     let given = Given {
         rev: draft.rev,

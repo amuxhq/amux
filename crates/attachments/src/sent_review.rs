@@ -8,7 +8,7 @@
 //! text holds only the comments. It reads like this:
 //!
 //! ````text
-//! 1 comment from a review of your changes.
+//! I read your changes and wrote this comment myself. Act on it, …
 //!
 //! ## src/store.rs, lines 12–13, in impl Store › fn open
 //!
@@ -92,10 +92,7 @@ pub fn attachment(summary: &ReviewSummary, comments: &[ReviewComment]) -> Attach
 /// that diffs the working tree against the snapshot.
 pub fn text(summary: &ReviewSummary, comments: &[ReviewComment]) -> String {
     let (root, snapshot) = (summary.root.as_str(), summary.snapshot.as_str());
-    let mut out = format!(
-        "{} from a review of your changes.\n",
-        counted(comments.len(), "comment")
-    );
+    let mut out = opening(comments.len());
     let mut elsewhere = false;
     for comment in comments {
         let (commit, path, lines) = position(comment, snapshot);
@@ -276,10 +273,19 @@ fn quoted(value: &str) -> String {
     }
 }
 
-fn counted(n: usize, noun: &str) -> String {
-    if n == 1 {
-        format!("1 {noun}")
-    } else {
-        format!("{n} {noun}s")
+/// Who the comments are from and what is wanted, in the person's voice. The
+/// message is often empty, and comments that only say they are of a review
+/// read as a third party's: a small model then keeps to what it was asked
+/// for first and refuses those that differ. What the person does write in
+/// the message still goes before this.
+fn opening(comments: usize) -> String {
+    match comments {
+        1 => "I read your changes and wrote this comment myself. Act on it, also where I have \
+              changed my mind since I asked, or answer it if it asks something.\n"
+            .to_owned(),
+        n => format!(
+            "I read your changes and wrote these {n} comments myself. Act on each one, also where \
+             I have changed my mind since I asked, and answer the ones that ask something.\n"
+        ),
     }
 }

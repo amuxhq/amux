@@ -170,7 +170,7 @@ panel, repository tiles, rows, tabs, chips, cards).
   leads back ("‹ Agents"), so one spot goes there and back; Escape does too
   while the list has the keys (and only then, so an
   ask or a comment keeps its Escape). Search narrows the list through the
-  runtime's filter: Return opens the first agent found, the down arrow
+  runtime's filter: Return opens the first agent found and ends the search, the down arrow
   goes on into the list, and Escape clears the search and leaves it. The
   arrow keys move the selection, opening each agent while the keys stay
   with the list, so the chat they open leaves its composer alone; Go ▸
@@ -405,7 +405,9 @@ panel, repository tiles, rows, tabs, chips, cards).
   one with its round, an outdated one folded. Long lines wrap rather than
   being cut, hanging under their own indent; an added or removed line takes
   its tint across the numbers, and the words an edited line changed are
-  marked more strongly. A click picks a line and opens a comment on it;
+  marked more strongly. The line under the pointer has a plus that comments on
+  it, or on all that is picked where it is part of that, and a file's head a
+  button that comments on the file. A click picks a line;
   Shift-click or a drag takes in more, within one file, the list running
   under a pointer held at its top or bottom edge; the arrow keys move and
   Shift with them takes in more, and Return opens a comment on what is

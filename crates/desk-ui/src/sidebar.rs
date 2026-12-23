@@ -6,7 +6,7 @@ use app_core::fleet::{AgentListView, AgentRow, AgentSection, FleetAct, NoAgents,
 use app_core::kit::{KeysTarget, Shared};
 use app_core::{Act, FieldId, SectionKind};
 use app_desk::{DeskIntent, DeskScreen, SidebarAct};
-use gui::el::{Align, El, Id, Offer, column, layers, mark, maybe, nothing, row, space, words};
+use gui::el::{Align, El, Offer, column, layers, mark, maybe, nothing, row, space, words};
 use gui::list::{Go, RowId, Spot, To, list_of};
 use gui::text::span;
 use gui::window::Key;
@@ -31,7 +31,8 @@ pub fn agents(desk: &DeskScreen, tall: f32, opens: &OpensIn, now_ms: i64) -> El<
     let rows = |shape: Shape| {
         let rows = desk.agents.iter().filter(|row| match row.section {
             SectionKind::Working => shape == Shape::Working,
-            SectionKind::Closed => shape == Shape::Settled,
+            // Among the others they are only while a search finds them.
+            SectionKind::Closed => shape != Shape::Working,
             _ => shape == Shape::Card,
         });
         rows.cloned().collect::<Vec<_>>()
@@ -120,13 +121,13 @@ fn several(
         .iter()
         .find(|row| Some(&row.row.card.agent) == lit.as_ref());
     // The one opened from elsewhere is brought into sight, once.
-    let go = open.map(|row| Go {
-        number: Id::ROOT.within(&row.row.card.agent).0,
-        to: To::Row {
+    let go = open.map(|row| {
+        let to = To::Row {
             row: id(row),
             at: Spot::Near,
             glides: true,
-        },
+        };
+        Go::once(id(row), to)
     });
     let value = move |rows: &[Shared<AgentRow>], at: usize| {
         let row = &rows[at];
@@ -160,7 +161,7 @@ fn top(desk: &DeskScreen, list: &AgentListView, mac: bool) -> El<Do> {
         let typed = move |edit| Act::Fleet(profile.clone(), FleetAct::Search(edit));
         let sidebar = |act| Some(DeskIntent::Sidebar(act).into());
         let field = line_field(("find agents", &list.profile), &list.search, BODY, typed)
-            .on(Key::Enter, offer(&list.open_first).ready().cloned())
+            .on(Key::Enter, offer(&side.open_found).ready().cloned())
             .on(Key::Down, sidebar(SidebarAct::IntoList))
             .on(Key::Escape, sidebar(SidebarAct::LeaveSearch));
         let empty = list.search.words.text.is_empty();

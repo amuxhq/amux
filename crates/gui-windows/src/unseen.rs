@@ -7,21 +7,21 @@ use std::sync::LazyLock;
 use std::time::{Duration, Instant};
 
 use gui::geom::point;
-use gui::window::{Content, Took, Under, Used};
+use gui::seen::{Took, Used};
+use gui::window::{Content, Life, Opening, Under};
 use windows::Win32::Foundation::{FILETIME, LPARAM, RECT, WPARAM};
 use windows::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS_EX};
 use windows::Win32::System::Threading::{GetCurrentProcess, GetCurrentThread, GetProcessTimes};
 use windows::Win32::System::WindowsProgramming::QueryThreadCycleTime;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
-use crate::app::{self, App};
 use crate::look::WORN;
-use crate::page;
-use crate::window::{Opening, Window};
+use crate::window::Window;
+use crate::{app, page};
 
 /// Starts the app without running it: [`turn`] does that a little at a time.
 /// It is none that a second start would find.
-pub fn start(app: Rc<dyn App>) {
+pub fn start(app: Rc<dyn Life>) {
     app::prepare(app);
 }
 

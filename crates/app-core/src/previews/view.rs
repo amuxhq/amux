@@ -38,6 +38,9 @@ pub struct PageView {
     /// It loaded again because the app was away long enough for its
     /// connections to end.
     pub reloaded: bool,
+    /// On a page with nothing on it yet, what a program in one of the chat's
+    /// terminals printed that it serves.
+    pub served: Vec<ServedPage>,
     /// The agent runs on this device: a literal loopback address reaches
     /// it, and nothing need be kept from the page.
     pub here: bool,
@@ -45,6 +48,13 @@ pub struct PageView {
     pub copy_address: Offer,
     pub dismiss: Offer,
     pub close: Offer,
+}
+
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct ServedPage {
+    pub address: String,
+    /// Goes there.
+    pub open: Offer,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Enum)]
@@ -65,13 +75,24 @@ pub enum PageKind {
 }
 
 impl Previews {
-    pub fn view(&self, chat: &ChatId, proxies: &Proxies, told: &Told) -> Option<PreviewsView> {
+    /// `printed` finds every address the programs in the chat's terminals
+    /// have on their screens.
+    pub fn view(
+        &self,
+        chat: &ChatId,
+        proxies: &Proxies,
+        printed: impl Fn() -> Vec<String>,
+        told: &Told,
+    ) -> Option<PreviewsView> {
         let device = target(chat, told).map(|target| target.device);
         if device.is_none() && self.pages.is_empty() {
             return None;
         }
         let here = here(chat, told);
-        let pages = self.pages.iter().map(|page| page.view(chat, proxies, here));
+        let blank = self.pages.iter().any(|page| page.go.is_none());
+        let printed = if blank { printed() } else { Vec::new() };
+        let pages = self.pages.iter();
+        let pages = pages.map(|page| page.view(chat, proxies, &printed, here));
         Some(PreviewsView {
             device,
             pages: pages.collect(),
@@ -90,7 +111,7 @@ impl Previews {
 }
 
 impl Page {
-    fn view(&self, chat: &ChatId, proxies: &Proxies, here: bool) -> PageView {
+    fn view(&self, chat: &ChatId, proxies: &Proxies, printed: &[String], here: bool) -> PageView {
         let act = |act| Offer::Ready(Act::Previews(chat.clone(), act));
         let page = self.id;
         let (kind, go, failure) = match &self.of {
@@ -114,6 +135,20 @@ impl Page {
                 (kind, self.go.clone(), self.failure.clone())
             }
         };
+        let mut served: Vec<ServedPage> = Vec::new();
+        if let (Of::Preview(target), None) = (&self.of, &self.go) {
+            for url in printed {
+                let Some(there) = crate::preview_link(url, &target.name) else {
+                    continue;
+                };
+                let address = crate::shown_address(&there, &target.name);
+                if served.iter().all(|it| it.address != address) {
+                    let typed = address.clone();
+                    let open = act(PreviewsAct::Go { page, typed });
+                    served.push(ServedPage { address, open });
+                }
+            }
+        }
         let can_reload = self.at.is_some() || self.asked.is_some();
         PageView {
             id: page,
@@ -132,6 +167,7 @@ impl Page {
             failure,
             notice: self.notice.clone(),
             reloaded: self.reloaded,
+            served,
             here,
             reload: match can_reload {
                 true => act(PreviewsAct::Reload { page }),

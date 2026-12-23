@@ -30,7 +30,7 @@ use gui::text::span;
 use gui::window::{Key, KeyPress, Modifiers};
 use ui_format::LineKind;
 
-use super::lines::{PICKED, Set, line as numbered, picked as picked_line};
+use super::lines::{AFTER, PICKED, Set, line as numbered, picked as picked_line};
 use super::review_files::files;
 use super::{Of, bar, centre, counts, foot_bar, list_button, menu_button, note};
 use crate::composer::core_edit;
@@ -438,16 +438,17 @@ fn code_rows(of: &Of<'_>, page: &ReviewPageView) -> El<Do> {
         }
         shown
     };
-    let jump = page.jump.as_ref().map(|jump| Go {
-        number: jump.n,
-        to: To::Row {
+    let asked = page.jump.as_ref().map(|jump| jump.n);
+    let jump = page.jump.as_ref().map(|jump| {
+        let to = To::Row {
             row: RowId::of(&jump.row),
             at: match jump.near {
                 true => Spot::Near,
                 false => Spot::Line(jump.below as f32),
             },
             glides: false,
-        },
+        };
+        Go::once(jump.n, to)
     });
     let (told, chosen, keyed) = (of.id.clone(), of.id.clone(), of.id.clone());
     let comment = page.picked.as_ref().map(|it| offer(&it.comment));
@@ -462,7 +463,7 @@ fn code_rows(of: &Of<'_>, page: &ReviewPageView) -> El<Do> {
     .about(look.set.tall())
     .pages()
     .go(jump)
-    .tells(move |reading| vec![act(&told, reads(&reading))])
+    .tells(move |reading| vec![act(&told, reads(&reading, asked))])
     .picks(move |pick| Some(act(&chosen, picks(&pick)?)))
     .keys(move |press| keys(press, &keyed, comment.as_ref()));
     if let Some(jump) = jump {
@@ -472,8 +473,8 @@ fn code_rows(of: &Of<'_>, page: &ReviewPageView) -> El<Do> {
 }
 
 /// Where the reader is, for the core: all of it once they rest, and only
-/// the row at the top on the way.
-fn reads(reading: &Reading<'_, Arc<ReviewRow>>) -> ReviewAct {
+/// the row at the top on the way. `asked` is the jump they were asked to make.
+fn reads(reading: &Reading<'_, Arc<ReviewRow>>, asked: Option<u64>) -> ReviewAct {
     if let Some(row) = reading.row.filter(|_| !reading.rests) {
         return ReviewAct::Passing(row.key.clone());
     }
@@ -489,7 +490,7 @@ fn reads(reading: &Reading<'_, Arc<ReviewRow>>) -> ReviewAct {
             below: reading.below.round() as i32,
         }),
         files,
-        jump: reading.went,
+        jump: asked.filter(|n| reading.went_for(n)).unwrap_or(0),
     }
 }
 
@@ -530,13 +531,14 @@ fn shown_row(shown: &Shown) -> El<Do> {
     let look = &*shown.look;
     let row = match &shown.row.of {
         ReviewRowOf::File(head) => file_head(head, shown),
-        ReviewRowOf::Line(line) => match (shown.picked, shown.fresh) {
-            (picked, None) => code_line(line, look, picked),
-            (picked, Some(n)) => {
-                let cause = ("fresh", &look.chat, n);
-                code_line(line, look, picked).flashes(FRESH, cause)
+        ReviewRowOf::Line(line) => {
+            let begins = (!look.fixed).then(|| plus(shown));
+            let row = code_line(line, look, shown.picked, begins).hover_group();
+            match shown.fresh {
+                None => row,
+                Some(n) => row.flashes(FRESH, ("fresh", &look.chat, n)),
             }
-        },
+        }
         ReviewRowOf::Break(hidden) => gap(hidden, look),
         ReviewRowOf::Comment(comment) => comment_card(comment, shown.offers.as_ref(), look),
         ReviewRowOf::Loading { .. } => said(look, "Loading…"),
@@ -554,7 +556,37 @@ fn said(look: &Look2, what: &'static str) -> El<Do> {
         .pads([0.0, 16.0, 0.0, look.set.gutter])
 }
 
-fn code_line(line: &ReviewCodeLine, look: &Look2, picked: bool) -> El<Do> {
+/// Begins a comment on the line the pointer is over, or on all that is picked
+/// where that is one of the lines. From the keyboard the arrows pick a line
+/// and Return comments on it.
+fn plus(shown: &Shown) -> El<Do> {
+    const SIDE: f32 = 12.0;
+    let (name, begins) = match shown.picked {
+        true => (say::COMMENT_ON_PICKED, ReviewAct::Comment),
+        false => (
+            say::COMMENT_ON_LINE,
+            ReviewAct::CommentOn(shown.row.key.clone()),
+        ),
+    };
+    let tall = shown.look.set.tall();
+    let button = crate::middle(mark(icons::PLUS, 10.0, ON_COLOR))
+        .size(SIDE, SIDE)
+        .round(4.0)
+        .fill(ACCENT);
+    // It is easier to hit than it is large.
+    crate::middle(button)
+        .size(AFTER + 6.0, tall)
+        .pads([0.0, 0.0, 0.0, 6.0])
+        .side(Align::End)
+        .level(Align::Start)
+        .on_hover()
+        .for_pointer()
+        .name(name)
+        .help(name)
+        .press(shown.look.does(begins))
+}
+
+fn code_line(line: &ReviewCodeLine, look: &Look2, picked: bool, begins: Option<El<Do>>) -> El<Do> {
     let mut inks = Vec::new();
     let mut marks: Vec<(Range<usize>, Shade)> = Vec::new();
     let mut at = 0;
@@ -588,6 +620,7 @@ fn code_line(line: &ReviewCodeLine, look: &Look2, picked: bool) -> El<Do> {
     let row = numbered(
         look.set,
         number.map(|number| (number, number_ink)),
+        begins,
         &line.text,
         Arc::new(inks),
         Arc::new(marks),
@@ -724,6 +757,7 @@ fn file_head(head: &ReviewFileHead, shown: &Shown) -> El<Do> {
         )
         .into(),
     );
+    let comments = look.does(ReviewAct::CommentOn(shown.row.key.clone()));
     let small = |icon, name: &str, does| {
         crate::middle(mark(icon, 14.0, SECONDARY))
             .size(24.0, 24.0)
@@ -760,6 +794,11 @@ fn file_head(head: &ReviewFileHead, shown: &Shown) -> El<Do> {
                 small(icons::FOLD_VERTICAL, say::ONLY_CHANGES, does)
             }),
             counts(head.added, head.removed, SMALL),
+            small(
+                icons::MESSAGE_SQUARE_PLUS,
+                say::COMMENT_ON_FILE,
+                comments.clone(),
+            ),
             maybe((!deleted).then(|| whole.clone()), |does| {
                 small(icons::FILE_TEXT, say::WHOLE_FILE, does)
             }),
@@ -782,17 +821,14 @@ fn file_head(head: &ReviewFileHead, shown: &Shown) -> El<Do> {
         head.read,
     );
     let mut menu = vec![
-        item(
-            "Comment on the File",
-            look.does(ReviewAct::CommentOn(shown.row.key.clone())),
-        ),
+        item("Comment on the File", comments),
         item(
             if head.folded { "Show Changes" } else { "Fold" },
             folds.clone(),
         ),
     ];
     if !deleted {
-        menu.push(item(say::WHOLE_FILE, whole));
+        menu.push(item("Open the Whole File", whole));
     }
     menu.extend([
         Item::Line,
@@ -899,7 +935,7 @@ fn named(head: &ReviewFileHead, scope: &[String], since: bool) -> El<Do> {
 fn snippet(lines: &[ReviewCodeLine], look: &Look2) -> El<Do> {
     match lines {
         [] => nothing(),
-        lines => column(lines.iter().map(|line| code_line(line, look, false)))
+        lines => column(lines.iter().map(|line| code_line(line, look, false, None)))
             .pad_xy(0.0, 4.0)
             .fill(INSET)
             .round(CONTROL - 2.0)
@@ -992,8 +1028,6 @@ fn editor(view: &ReviewWritingView, wanted: Option<&KeysWanted>, look: &Look2) -
         ink: TEXT,
         placeholder: TERTIARY,
         caret: TEXT,
-        wash: WASH,
-        idle_wash: IDLE_WASH,
     };
     let given = Given {
         rev: view.field.rev,

@@ -86,6 +86,7 @@ enum class AmuxIcon(val id: String, val drawn: Boolean) {
     Mail("mail", false),
     Maximize2("maximize-2", false),
     MessageCircleQuestion("message-circle-question", false),
+    MessageSquarePlus("message-square-plus", false),
     MessageSquareText("message-square-text", false),
     Mic("mic", false),
     Minimize2("minimize-2", false),
@@ -219,6 +220,7 @@ enum class AmuxIcon(val id: String, val drawn: Boolean) {
             Mail -> listOf(IconOp.Stroke("m22 7-8.991 5.727a2 2 0 0 1-2.009 0L2 7"), IconOp.Stroke("M4.0 4.0H20.0A2.0 2.0 0 0 1 22.0 6.0V18.0A2.0 2.0 0 0 1 20.0 20.0H4.0A2.0 2.0 0 0 1 2.0 18.0V6.0A2.0 2.0 0 0 1 4.0 4.0Z"))
             Maximize2 -> listOf(IconOp.Stroke("M15 3h6v6"), IconOp.Stroke("m21 3-7 7"), IconOp.Stroke("m3 21 7-7"), IconOp.Stroke("M9 21H3v-6"))
             MessageCircleQuestion -> listOf(IconOp.Stroke("M2.992 16.342a2 2 0 0 1 .094 1.167l-1.065 3.29a1 1 0 0 0 1.236 1.168l3.413-.998a2 2 0 0 1 1.099.092 10 10 0 1 0-4.777-4.719"), IconOp.Stroke("M9 9.5a3 2.5 0 0 1 6 0c0 2-2 2-3 3.5"), IconOp.Stroke("M12 17h.01"))
+            MessageSquarePlus -> listOf(IconOp.Stroke("M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z"), IconOp.Stroke("M12 8v6"), IconOp.Stroke("M9 11h6"))
             MessageSquareText -> listOf(IconOp.Stroke("M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z"), IconOp.Stroke("M7 11h10"), IconOp.Stroke("M7 15h6"), IconOp.Stroke("M7 7h8"))
             Mic -> listOf(IconOp.Stroke("M12 19v3"), IconOp.Stroke("M19 10v2a7 7 0 0 1-14 0v-2"), IconOp.Stroke("M12.0 2.0H12.0A3.0 3.0 0 0 1 15.0 5.0V12.0A3.0 3.0 0 0 1 12.0 15.0H12.0A3.0 3.0 0 0 1 9.0 12.0V5.0A3.0 3.0 0 0 1 12.0 2.0Z"))
             Minimize2 -> listOf(IconOp.Stroke("m14 10 7-7"), IconOp.Stroke("M20 10h-6V4"), IconOp.Stroke("m3 21 7-7"), IconOp.Stroke("M4 14h6v6"))

@@ -16,6 +16,7 @@ use crate::paint::{Layer, What};
 use crate::tests::{AROUND, INK, say, theme};
 use crate::text::{HOLE, Type};
 use crate::turns::{App, Turns};
+use crate::ui::Theme;
 use crate::window::{
     Around, Ask, Button, Clip, Content, FilesDrag, Input, Key, KeyPress, Keyboard, MenuItem,
     Modifiers, Press, Scroll, Scrolling, Selection, Time, Typing, Window,
@@ -27,9 +28,10 @@ const LOOK: Look = Look {
     ink: INK,
     placeholder: Shade::hex(0x999999, 0x999999),
     caret: Shade::hex(0x0000FF, 0x0000FF),
-    wash: Shade::hex(0xAACCFF, 0xAACCFF),
-    idle_wash: Shade::hex(0xDDDDDD, 0xDDDDDD),
 };
+
+const WASH: Shade = Shade::hex(0xAACCFF, 0xAACCFF);
+const IDLE_WASH: Shade = Shade::hex(0xDDDDDD, 0xDDDDDD);
 
 #[derive(Clone, Debug, PartialEq)]
 enum Do {
@@ -96,7 +98,7 @@ impl App for Made {
     type Action = Do;
     type Effect = ();
 
-    fn step(&mut self, action: Do, _: Time) -> Vec<()> {
+    fn step(&mut self, action: Do) -> Vec<()> {
         match action {
             Do::Typed(edit) => {
                 let mut held = crate::edit::Writing::new(Given {
@@ -118,7 +120,7 @@ impl App for Made {
         Vec::new()
     }
 
-    fn screen(&self, _: &Around, _: Time) -> El<Do> {
+    fn screen(&self, _: &Around) -> El<Do> {
         if self.left {
             return say("gone");
         }
@@ -234,7 +236,14 @@ fn on(words: &str, mut made: Made, mac: bool) -> Hands {
         made.text.words = words.to_owned();
     }
     let asks = made.asks;
-    let turns = Rc::new(Turns::new(made, theme()));
+    let turns = Rc::new(Turns::new(
+        made,
+        Theme {
+            wash: WASH,
+            idle_wash: IDLE_WASH,
+            ..theme()
+        },
+    ));
     let around = Around {
         command: mac,
         ..AROUND
@@ -1013,10 +1022,10 @@ fn the_caret_blinks_from_the_last_key_and_only_where_the_keyboard_is() {
         ..AROUND
     };
     hands.key(Key::Char('a'), COMMAND);
-    assert!(!hands.painted(LOOK.wash).is_empty());
+    assert!(!hands.painted(WASH).is_empty());
     hands.turns.around(away, hands.now.get());
     assert!(hands.painted(LOOK.caret).is_empty());
-    assert!(!hands.painted(LOOK.idle_wash).is_empty());
+    assert!(!hands.painted(IDLE_WASH).is_empty());
     assert_eq!(
         hands.turns.wants().frame,
         None,

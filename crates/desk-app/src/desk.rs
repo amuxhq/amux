@@ -21,13 +21,13 @@ use desk_ui::{Do, Launch};
 use gui::el::{El, Offer};
 use gui::geom::{Size, size};
 use gui::turns::{App, Turns};
-use gui::window::{Around, Content, Input as Given, Time};
+use gui::window::{Around, Content, Input as Given, Life, Opening, Time};
 
 use crate::NAME;
 use crate::attach::attach;
 use crate::outside::{Leaving, Outside, Ready, Unseen};
 use crate::pane::Pane;
-use crate::system::{self, Opening, Window};
+use crate::system::{self, Window};
 use crate::view::{Core, View};
 
 /// The most of a frame that goes on what came back, at 120 a second. The
@@ -241,7 +241,7 @@ impl Desk {
         running.show_drawn();
         running.show_pages();
         running.level_settings();
-        running.tell_keys(self);
+        running.follow_keys(self);
         self.follow_windows(running);
         running.follow_notices(self);
         match running.outside.leaving.take() {
@@ -300,7 +300,7 @@ impl Desk {
     }
 }
 
-impl system::App for Desk {
+impl Life for Desk {
     fn name(&self) -> &str {
         NAME
     }
@@ -350,8 +350,8 @@ impl system::App for Desk {
         }
     }
 
-    fn closed(&self, window: &Window) {
-        let main = window.name() == self.windows()[0].name();
+    fn closed(&self, window: &str) {
+        let main = window == self.windows()[0].name();
         if main && !system::STAYS {
             system::quit();
         } else if let Some(running) = self.running.get() {
@@ -400,7 +400,6 @@ struct Told {
     locked: bool,
     zone: Option<Zone>,
     touched: Option<Time>,
-    keys: Option<KeysTarget>,
     /// The notices put up, by their asks' tokens.
     notices: Vec<DeskNotice>,
 }
@@ -534,13 +533,12 @@ impl Running {
             clip,
         } = &does
         {
-            let at = main.look(|_, ui| ui.keyboard_at());
             let field = KeysTarget::Field(to.field());
-            if matches!(at, Some(Some(Do::KeysAt(at, _))) if at == field) {
+            if main.look(|view, _| view.keys.as_ref() == Some(&field)) {
                 return main.input(Given::Pasted(clip.clone()), now);
             }
         }
-        main.raise(move |view| App::step(view, does, now), now);
+        main.raise(move |view| App::step(view, does), now);
     }
 
     fn take(&self, ready: Ready) {
@@ -559,21 +557,15 @@ impl Running {
         }
     }
 
-    /// Where the keyboard is in the window in front.
-    fn tell_keys(&self, desk: &Desk) {
+    /// The core knows of one keyboard: the one of the window in front.
+    fn follow_keys(&self, desk: &Desk) {
         let open = self.core.borrow().screen.frame.windows.settings;
-        let shown = match desk.front() {
-            Some(Which::Settings) if open => &self.settings,
-            _ => &self.main,
+        let (which, shown) = match desk.front() {
+            Some(Which::Settings) if open => (Which::Settings, &self.settings),
+            _ => (Which::Main, &self.main),
         };
-        let (at, asked) = match shown.0.look(|_, ui| ui.keyboard_at()) {
-            Some(Some(Do::KeysAt(at, asked))) => (Some(at), asked),
-            Some(_) => (Some(KeysTarget::Other), None),
-            None => (None, None),
-        };
-        let was = std::mem::replace(&mut self.told.borrow_mut().keys, at.clone());
-        if was != at || asked.is_some() {
-            self.tell(move |core| core.host(HostNews::Keys { at, asked }));
+        if self.outside.typed_in.replace(which) != which {
+            shown.0.raise(View::tell_keys, system::now());
         }
     }
 
@@ -648,13 +640,13 @@ impl App for Starting {
     type Action = Starts;
     type Effect = ();
 
-    fn step(&mut self, asked: Starts, _: Time) -> Vec<()> {
+    fn step(&mut self, asked: Starts) -> Vec<()> {
         self.asked.set(Some(asked));
         system::wake();
         Vec::new()
     }
 
-    fn screen(&self, _: &Around, _: Time) -> El<Starts> {
+    fn screen(&self, _: &Around) -> El<Starts> {
         let newer = match self.newer {
             true => Offer::Ready(Starts::Newer),
             false => Offer::Hidden,

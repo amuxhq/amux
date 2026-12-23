@@ -303,9 +303,9 @@ pub(crate) struct Says<A> {
     pub role: Option<Role>,
     /// It can be on or off, and is this.
     pub on: Option<bool>,
-    pub takes_keys: Option<u64>,
+    pub takes_keys: Option<Id>,
     pub first: bool,
-    pub keys_are: Option<A>,
+    pub has_keys: Option<A>,
     pub appears: Option<A>,
     pub pointed: Option<A>,
     pub left: Option<A>,
@@ -320,6 +320,7 @@ pub(crate) struct Says<A> {
     pub selects: Option<Option<Picks<A>>>,
     /// Not part of what is selected around it.
     pub aside: bool,
+    pub for_pointer: bool,
     /// The row that stays where it is as this is pressed.
     pub holds: Option<RowId>,
     /// What copying puts between the words above it and its own.
@@ -347,12 +348,13 @@ impl<A> Says<A> {
             every_key: None,
             takes_keys: None,
             first: false,
-            keys_are: None,
+            has_keys: None,
             appears: None,
             pointed: None,
             left: None,
             selects: None,
             aside: false,
+            for_pointer: false,
             holds: None,
             joined: None,
             links: Vec::new(),
@@ -869,11 +871,11 @@ impl<A> El<A> {
         self
     }
 
-    /// Takes the keyboard each time this is a higher number than any before:
-    /// what asks counts its asking, so that the same thing can be asked for
-    /// again, and is not asked for by a screen that is only drawn again.
-    pub fn takes_keys(mut self, asked: Option<u64>) -> Self {
-        self.says.takes_keys = asked;
+    /// Takes the keyboard, once for as long as the cause is the same: a
+    /// screen that is only drawn again does not take it back from where the
+    /// person went.
+    pub fn takes_keys(mut self, cause: Option<impl Hash>) -> Self {
+        self.says.takes_keys = cause.map(|cause| Id::ROOT.within(cause));
         self
     }
 
@@ -884,10 +886,10 @@ impl<A> El<A> {
         self
     }
 
-    /// What says that this, or something in it, has the keyboard, for
-    /// [`crate::ui::Ui::keyboard_at`].
-    pub fn keys_are(mut self, at: A) -> Self {
-        self.says.keys_are = Some(at);
+    /// Said as the keyboard comes to this, or to something in it that has
+    /// nothing of its own to say.
+    pub fn has_keys(mut self, says: A) -> Self {
+        self.says.has_keys = Some(says);
         self
     }
 
@@ -930,6 +932,14 @@ impl<A> El<A> {
     /// there.
     pub fn aside(mut self) -> Self {
         self.says.aside = true;
+        self
+    }
+
+    /// Only the pointer presses it: Tab passes it by and a screen reader is
+    /// not told of it, because it stands on every one of many rows and the
+    /// keyboard does the same in another way.
+    pub fn for_pointer(mut self) -> Self {
+        self.says.for_pointer = true;
         self
     }
 
@@ -1201,6 +1211,8 @@ pub struct Stands {
     pub focused: bool,
     /// Its window is the one in front.
     pub active: bool,
+    /// Behind what is selected in it.
+    pub wash: Shade,
     /// Shortcuts are made with Command rather than Control.
     pub command: bool,
     /// Where the pointer is, while it is over this and nothing in it.

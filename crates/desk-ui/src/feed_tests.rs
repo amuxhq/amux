@@ -18,11 +18,11 @@ impl App for Made {
     type Action = Do;
     type Effect = ();
 
-    fn step(&mut self, _: Do, _: Time) -> Vec<()> {
+    fn step(&mut self, _: Do) -> Vec<()> {
         Vec::new()
     }
 
-    fn screen(&self, _: &Around, _: Time) -> El<Do> {
+    fn screen(&self, _: &Around) -> El<Do> {
         row_of(&self.0)
     }
 

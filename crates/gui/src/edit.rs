@@ -19,7 +19,7 @@ use std::ops::Range;
 
 use icu_segmenter::{GraphemeClusterSegmenter, WordSegmenter};
 
-use crate::spot::Spot;
+use crate::caret::Caret;
 use crate::text::HOLE;
 use crate::window::Selection;
 
@@ -213,14 +213,14 @@ struct Step {
     now: Text,
     by: By,
     /// What was selected before it.
-    selected: (usize, Spot),
+    selected: (usize, Caret),
 }
 
 #[derive(Clone, Debug)]
 struct Composing {
     range: Range<usize>,
     before: Text,
-    selected: (usize, Spot),
+    selected: (usize, Caret),
 }
 
 #[derive(Clone, Debug, Default)]
@@ -228,7 +228,7 @@ pub struct Writing {
     text: Text,
     rev: u64,
     from: usize,
-    to: Spot,
+    to: Caret,
     composing: Option<Composing>,
     /// Given while something was being composed.
     later: Option<Given>,
@@ -251,7 +251,7 @@ impl Writing {
             text: given.text,
             rev: given.rev,
             from: end,
-            to: Spot::new(end),
+            to: Caret::new(end),
             ..Self::default()
         }
     }
@@ -297,7 +297,7 @@ impl Writing {
 
     // Where the caret is.
 
-    pub fn caret(&self) -> Spot {
+    pub fn caret(&self) -> Caret {
         self.to
     }
 
@@ -325,7 +325,7 @@ impl Writing {
         self.composing.as_ref().map(|it| it.range.clone())
     }
 
-    fn put_caret(&mut self, from: usize, to: Spot) {
+    fn put_caret(&mut self, from: usize, to: Caret) {
         if (self.from, self.to) != (from, to) {
             (self.from, self.to) = (from, to);
             self.caret_moved += 1;
@@ -334,10 +334,10 @@ impl Writing {
 
     /// The caret goes here, ending what is composed; the selection goes with
     /// it unless it `extends`.
-    pub fn go(&mut self, to: Spot, extends: bool) {
+    pub fn go(&mut self, to: Caret, extends: bool) {
         self.finish();
         let end = self.words().len();
-        let to = Spot {
+        let to = Caret {
             at: to.at.min(end),
             ..to
         };
@@ -347,14 +347,14 @@ impl Writing {
     }
 
     pub fn select(&mut self, from: usize, to: usize) {
-        self.go(Spot::new(from), false);
-        self.go(Spot::new(to), true);
+        self.go(Caret::new(from), false);
+        self.go(Caret::new(to), true);
     }
 
     /// What an input method selects, which may be within what it composes.
     pub fn select_units(&mut self, selection: Selection) {
         let (from, to) = (self.bytes(selection.from), self.bytes(selection.to));
-        self.put_caret(from, Spot::new(to));
+        self.put_caret(from, Caret::new(to));
         self.apart = true;
     }
 
@@ -366,7 +366,7 @@ impl Writing {
         self.words_moved += 1;
         // At the end of what was typed, on its line where that wraps.
         let back = !with.words.is_empty() && !with.words.ends_with('\n');
-        self.put_caret(end, Spot { at: end, back });
+        self.put_caret(end, Caret { at: end, back });
     }
 
     fn tell(&mut self, range: Range<usize>, with: &Text) {
@@ -381,7 +381,7 @@ impl Writing {
         let selected = (self.from, self.to);
         let was = self.text.slice(range.clone());
         if was == with {
-            self.go(Spot::new(range.end), false);
+            self.go(Caret::new(range.end), false);
             return;
         }
         self.tell(range.clone(), &with);
@@ -391,7 +391,7 @@ impl Writing {
 
     /// Remembers a change for undo, as part of the last where both are
     /// somebody typing on.
-    fn keep(&mut self, at: usize, was: Text, now: Text, by: By, selected: (usize, Spot)) {
+    fn keep(&mut self, at: usize, was: Text, now: Text, by: By, selected: (usize, Caret)) {
         self.undone.clear();
         let apart = std::mem::replace(&mut self.apart, by == By::Once);
         if let Some(last) = self.done.last_mut()
@@ -489,7 +489,7 @@ impl Writing {
         let at = self.selected().end;
         let end = self.paragraph(at).end;
         let end = if end == at { self.after(at) } else { end };
-        self.go(Spot::new(at), false);
+        self.go(Caret::new(at), false);
         self.cut_line = Text::said(&self.text.slice(at..end), |_| String::new());
         self.rub_out(at..end);
     }
@@ -581,7 +581,7 @@ impl Writing {
         let start = self.units(range.start);
         let from = self.bytes(start + selected.start).min(end);
         let to = self.bytes(start + selected.end).min(end);
-        self.put_caret(from, Spot { at: to, back: true });
+        self.put_caret(from, Caret { at: to, back: true });
     }
 
     /// Words already there are composed again.
@@ -641,7 +641,7 @@ impl Writing {
             true => words.len() - after.words.len(),
             false => words.len(),
         };
-        self.put_caret(at, Spot::new(at));
+        self.put_caret(at, Caret::new(at));
         if self.text.is_empty() {
             // What went with a message does not come back by undo.
             (self.done, self.undone) = (Vec::new(), Vec::new());

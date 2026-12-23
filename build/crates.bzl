@@ -721,6 +721,46 @@ CRATES = {
         "optional": {},
         "dev": []
     },
+    "gui-apple": {
+        "version": "0.1.0",
+        "deps": [
+            "//crates/gui:gui"
+        ],
+        "when": {
+            "cfg(target_vendor = \"apple\")": [
+                "//third-party/rust:block2",
+                "//third-party/rust:memmap2",
+                "//third-party/rust:objc2",
+                "//third-party/rust:objc2-core-foundation",
+                "//third-party/rust:objc2-core-graphics",
+                "//third-party/rust:objc2-core-text",
+                "//third-party/rust:objc2-foundation",
+                "//third-party/rust:objc2-metal",
+                "//third-party/rust:objc2-quartz-core"
+            ]
+        },
+        "optional": {},
+        "dev": []
+    },
+    "gui-ios": {
+        "version": "0.1.0",
+        "deps": [
+            "//crates/gui:gui"
+        ],
+        "when": {
+            "cfg(target_os = \"ios\")": [
+                "//crates/gui-apple:gui-apple",
+                "//third-party/rust:accesskit_ios",
+                "//third-party/rust:objc2",
+                "//third-party/rust:objc2-core-foundation",
+                "//third-party/rust:objc2-foundation",
+                "//third-party/rust:objc2-quartz-core",
+                "//third-party/rust:objc2-ui-kit"
+            ]
+        },
+        "optional": {},
+        "dev": []
+    },
     "gui-mac": {
         "version": "0.1.0",
         "deps": [
@@ -728,17 +768,16 @@ CRATES = {
         ],
         "when": {
             "cfg(target_os = \"macos\")": [
+                "//crates/gui-apple:gui-apple",
                 "//crates/page-proxy:page-proxy",
                 "//third-party/rust:accesskit_macos",
                 "//third-party/rust:block2",
                 "//third-party/rust:dispatch2",
                 "//third-party/rust:libc",
-                "//third-party/rust:memmap2",
                 "//third-party/rust:objc2",
                 "//third-party/rust:objc2-app-kit",
                 "//third-party/rust:objc2-core-foundation",
                 "//third-party/rust:objc2-core-graphics",
-                "//third-party/rust:objc2-core-text",
                 "//third-party/rust:objc2-foundation",
                 "//third-party/rust:objc2-metal",
                 "//third-party/rust:objc2-quartz-core",

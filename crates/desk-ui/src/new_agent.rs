@@ -24,7 +24,7 @@ use crate::pictures::{Pictures, pictured};
 use crate::places::places;
 use crate::theme::*;
 use crate::tile::tile;
-use crate::words::{composer as says, fleet, keys_said, new_agent as said, notices, offer};
+use crate::words::{composer as says, facts, fleet, keys_said, new_agent as said, notices, offer};
 use crate::{Do, Message, icons, middle};
 
 /// How far in from the composer's sides its shelf stands, how much of it
@@ -299,8 +299,14 @@ fn runs_on(
     let effort = settings
         .filter(|it| it.changeable.effort && model.is_some())
         .and_then(|it| it.efforts.iter().find(|effort| effort.current));
-    let effort = maybe(effort, |effort| {
-        words(span(says::effort(&effort.value), BODY, SECONDARY)).lines(1)
+    // Tab steps through planning too, and it has to show.
+    let mode = settings.and_then(|it| it.modes.iter().find(|mode| mode.current && !mode.normal));
+    let rest = effort.map(|effort| says::effort(&effort.value));
+    let rest = rest
+        .into_iter()
+        .chain(mode.map(|mode| mode.display_name.clone()));
+    let rest = maybe(Some(facts(rest)).filter(|it| !it.is_empty()), |rest| {
+        words(span(rest, BODY, SECONDARY)).lines(1)
     });
     let icon = agent.and_then(|agent| provider_mark(&agent.agent, 13.0, TEXT));
     let name = agent.map_or("Agent", |agent| &agent.name).to_owned();
@@ -309,7 +315,7 @@ fn runs_on(
         (Some(model), false) => format!("{name} · {model}"),
         (None, _) => name,
     };
-    let named = row([words(span(named, BODY, TEXT)).lines(1), effort]).gap(5.0);
+    let named = row([words(span(named, BODY, TEXT)).lines(1), rest]).gap(5.0);
     let panel = picker.and_then(|view| Some((close(view)?, panel(view, device))));
     chip(
         icon.unwrap_or_else(nothing),

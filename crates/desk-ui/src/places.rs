@@ -144,7 +144,7 @@ enum Row {
     Up(String, Offers),
     Heading(String, bool),
     Folder {
-        row: PlaceRow,
+        row: Box<PlaceRow>,
         /// The device it is on, where they are of several.
         on: Option<(String, Drawing)>,
         /// It says where it is.
@@ -201,7 +201,7 @@ fn folders(view: &FoldersView) -> El<Do> {
                     let icon = devices::icon(place.platform?);
                     Some((say::device(&place.name).to_owned(), icon))
                 }),
-                row: row.clone(),
+                row: Box::new(row.clone()),
                 placed: !walking(&group.of),
             }
         }));
@@ -293,7 +293,7 @@ fn folder(row_of: &PlaceRow, on: Option<&(String, Drawing)>, placed: bool) -> El
         true => span(run.text.clone(), BODY.weight(SEMIBOLD), ACCENT),
         false => span(run.text.clone(), BODY, TEXT),
     }));
-    let place = maybe(Some(&folder.shown).filter(|_| placed), |shown| {
+    let place = maybe(placed.then_some(&folder.shown), |shown| {
         words(span(shown.clone(), SMALL, TERTIARY)).cut_start()
     });
     let on = maybe(on, |(name, icon)| {

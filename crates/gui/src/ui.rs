@@ -949,8 +949,10 @@ impl<A: Clone + 'static> Ui<A> {
             true => under + height <= window.bottom() || over < 0.0,
             false => over < 0.0,
         };
+        // Off the window's own edge, where it has the room.
+        let free = window.width - width;
         let at = rect(
-            x.min(window.right() - width).max(0.0),
+            x.min(free - APART).max(APART.min(free)),
             if below { under } else { over }
                 .min(window.bottom() - height)
                 .max(0.0),

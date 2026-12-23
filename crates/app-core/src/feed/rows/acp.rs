@@ -137,7 +137,7 @@ fn tool_row(
     let place = || {
         tool.locations
             .first()
-            .map(|location| within(folder, &location.path))
+            .map(|location| super::file_named(state, &location.path))
             .filter(|path| !path.is_empty())
             .unwrap_or_else(title)
     };

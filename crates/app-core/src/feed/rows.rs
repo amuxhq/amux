@@ -943,11 +943,7 @@ pub(crate) fn tally_step(state: &SessionState, held: &Held) -> Option<StepTally>
                 });
             }
             if let Some(verb) = explore_verb(tool.class) {
-                return Some(explore_tally(
-                    verb,
-                    || within(&state.agent().folder, named),
-                    denied,
-                ));
+                return Some(explore_tally(verb, || file_named(state, named), denied));
             }
             Some(match of {
                 Some(claude_tool_input::Of::Shell(_)) if tool.background => StepTally::Command,
@@ -1411,8 +1407,8 @@ fn thinking(state: &SessionState, held: &Held, complete: bool) -> RowKind {
     }
 }
 
-/// "Thought for 8s": the thinking item's time minus the item before it,
-/// passing over Claude's status items. Claude records one as each
+/// "Thought for 8s": the thinking item's time minus the item before it, or
+/// when the calls before it were done, passing over Claude's status items. Claude records one as each
 /// request goes out, and timing from it would leave out the time between
 /// the person's prompt or the last tool result and that request. None when
 /// the window does not hold the item before it, as above a running turn's
@@ -1422,11 +1418,27 @@ fn thinking_duration(state: &SessionState, held: &Held, complete: bool) -> Optio
     if !complete {
         return None;
     }
-    let before = (0..held.item.order)
+    let mut before = (0..held.item.order)
         .rev()
         .map_while(|order| state.transcript().at(order))
-        .find(|before| !is_status(before))?;
-    Some(held.item.at_ms - before.item.at_ms).filter(|ms| *ms > 0)
+        .filter(|before| !is_status(before))
+        .peekable();
+    let last = before.peek()?.item.at_ms;
+    // It thinks once the calls before it are done, which may have taken long,
+    // or waited for the person.
+    let calls = before.map_while(ended_at);
+    let since = calls.fold(last, i64::max);
+    Some(held.item.at_ms - since).filter(|ms| *ms > 0)
+}
+
+/// When a call was done; none for what is not one, or is not done.
+fn ended_at(held: &Held) -> Option<i64> {
+    match &held.body {
+        ItemBody::Claude(wire::claude_item::Kind::Tool(tool)) => tool.ended_at_ms,
+        ItemBody::Codex(wire::codex_item::Kind::Work(work)) => work.ended_at_ms,
+        ItemBody::Acp(wire::acp_item::Kind::Tool(tool)) => tool.ended_at_ms,
+        _ => None,
+    }
 }
 
 fn is_status(held: &Held) -> bool {
@@ -1589,6 +1601,27 @@ fn output_tail(text: &str) -> Vec<String> {
     tail
 }
 
+/// A file as a step names it: from the agent's folder where it is in it,
+/// and one that came with a message by the name it had there. The agent
+/// reads that one where amux keeps it, under a code.
+fn file_named(state: &SessionState, path: &str) -> String {
+    let kept = path.rsplit_once(['/', '\\']);
+    let kept = kept.filter(|(folder, _)| folder.ends_with("blobs"));
+    let hash = kept.and_then(|(_, code)| bytes_of(code));
+    match hash.and_then(|hash| state.attached_name(&hash)) {
+        Some(name) => name.to_owned(),
+        None => within(&state.agent().folder, path),
+    }
+}
+
+/// The bytes that hexadecimal digits say.
+fn bytes_of(digits: &str) -> Option<Vec<u8>> {
+    let digits = digits.as_bytes().chunks(2);
+    digits
+        .map(|pair| u8::from_str_radix(std::str::from_utf8(pair).ok()?, 16).ok())
+        .collect()
+}
+
 fn image_of(attachments: &[Attachment]) -> Option<BlobRef> {
     attachments
         .iter()
@@ -1598,17 +1631,39 @@ fn image_of(attachments: &[Attachment]) -> Option<BlobRef> {
         })
 }
 
+/// Claude edits files and runs commands one after another, so a call written
+/// after one that waits for the person has not begun, though its item says it
+/// runs.
+fn waits_its_turn(
+    state: &SessionState,
+    held: &Held,
+    tool: &ClaudeToolCall,
+    of: Option<&claude_tool_input::Of>,
+) -> bool {
+    use claude_tool_input::Of;
+    let in_turn = matches!(of, Some(Of::Edit(_) | Of::Shell(_)));
+    let asks = state.open_asks().iter();
+    let mut asked = asks.filter_map(|ask| state.transcript().get(ask.item_key()));
+    in_turn
+        && tool.started_at_ms.is_none()
+        && asked
+            .any(|asked| asked.item.turn == held.item.turn && asked.item.order < held.item.order)
+}
+
 fn claude_tool(
     state: &SessionState,
     held: &Held,
     tool: &ClaudeToolCall,
 ) -> (RowKind, Option<Decision>, bool) {
     let decision = decision_view(tool.decision.as_ref(), &state.agent_state().permissions);
-    let view = call_phase(state, held, tool.state, decision.as_ref());
-    let failed = view == CallPhase::Failed;
     let (named, of) = read_input(tool);
+    let view = match call_phase(state, held, tool.state, decision.as_ref()) {
+        CallPhase::Running if waits_its_turn(state, held, tool, of) => CallPhase::Pending,
+        view => view,
+    };
+    let failed = view == CallPhase::Failed;
     // Paths in the agent's folder are named from it.
-    let subject = within(&state.agent().folder, named);
+    let subject = file_named(state, named);
     let duration_ms = duration(claude_started(held, tool), tool.ended_at_ms);
     let kind = if !tool.server.is_empty() {
         amux_call(

@@ -519,6 +519,16 @@ impl SessionState {
             .any(|held| references(&held.item, hash))
     }
 
+    /// What the person called the file `hash` that came with a message.
+    pub fn attached_name(&self, hash: &[u8]) -> Option<&str> {
+        self.transcript
+            .iter()
+            .chain(self.arrivals.rows.values())
+            .find_map(|held| attached(&held.item.attachments, hash))
+            .map(|blob| blob.name.as_str())
+            .filter(|name| !name.is_empty())
+    }
+
     /// Whether any held row or unsettled client input references `hash`.
     pub fn references_blob(&self, hash: &[u8]) -> bool {
         self.transcript_references_blob(hash)
@@ -1509,14 +1519,20 @@ fn references(item: &Item, hash: &[u8]) -> bool {
 }
 
 fn attachments_reference(attachments: &[wire::Attachment], hash: &[u8]) -> bool {
+    attached(attachments, hash).is_some()
+}
+
+fn attached<'a>(attachments: &'a [wire::Attachment], hash: &[u8]) -> Option<&'a wire::BlobRef> {
     use wire::attachment::Of;
-    attachments.iter().any(|attachment| match &attachment.of {
-        Some(Of::Image(blob) | Of::File(blob)) => blob.hash == hash,
-        Some(Of::Page(page)) => page
-            .comments
-            .iter()
-            .filter_map(|comment| comment.image.as_ref())
-            .any(|image| image.hash == hash),
-        Some(Of::Text(_)) | None => false,
-    })
+    attachments
+        .iter()
+        .find_map(|attachment| match &attachment.of {
+            Some(Of::Image(blob) | Of::File(blob)) => Some(blob).filter(|blob| blob.hash == hash),
+            Some(Of::Page(page)) => page
+                .comments
+                .iter()
+                .filter_map(|comment| comment.image.as_ref())
+                .find(|image| image.hash == hash),
+            Some(Of::Text(_)) | None => None,
+        })
 }

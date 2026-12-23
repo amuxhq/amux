@@ -6,10 +6,12 @@ use app_core::usage::{
     Summed, UsageList, UsagePage,
 };
 use app_core::{ActivityRange, LimitStanding, LimitView, ProviderPart, UsageAccount, UsedView};
+use std::time::Duration;
+
 use app_desk::DeskScreen;
 use gui::color::Shade;
 use gui::el::{
-    Align, El, Offer, by_hand, column, layers, mark, maybe, nothing, row, scroll, space, words,
+    Align, El, Offer, Opens, by_hand, column, layers, mark, maybe, nothing, row, scroll, space, words,
 };
 use gui::geom::rect;
 use gui::text::span;
@@ -622,7 +624,15 @@ fn chart(activity: &ActivityPage, now: &Now) -> El<Do> {
             .map(|part| (part.colour, (part.used.tokens as f64 / top) as f32))
             .collect();
         let spoken = bar_spoken(bar, activity.range, now);
-        kids.push(stack(parts).name(spoken).role(Role::Image));
+        let column = stack(parts).name(spoken).role(Role::Image);
+        kids.push(match bar.parts.is_empty() {
+            true => column,
+            false => column.hover(HOVER).glances(
+                Opens::After(Align::Start),
+                Duration::ZERO,
+                bar_card(bar, activity.range, now),
+            ),
+        });
     }
     for at in 0..=steps {
         let label = said::short(step * at as f64);
@@ -670,6 +680,49 @@ fn chart(activity: &ActivityPage, now: &Now) -> El<Do> {
         .fill(CARD)
         .border(1.0, LINE)
         .round(CARD_CORNER)
+}
+
+/// What one bar is, while the pointer is on it: all of its tokens, and each
+/// provider's, the topmost first as they are stacked.
+fn bar_card(bar: &app_core::ActivityBar, range: ActivityRange, now: &Now) -> El<Do> {
+    let tokens: u64 = bar.parts.iter().map(|it| it.used.tokens).sum();
+    let counted = |tokens: u64, ink: Shade| {
+        words(span(said::tokens(tokens), SMALL.even_digits(), ink))
+            .lines(1)
+            .stiff()
+    };
+    let head = row([
+        words(span(said::bar_title(bar, range, now), SMALL.weight(MEDIUM), TEXT)).lines(1),
+        space().least(8.0, 0.0),
+        counted(tokens, TEXT),
+    ]);
+    let parts: Vec<_> = match bar.parts.len() {
+        1 => vec![words(span(bar.parts[0].provider_name.clone(), SMALL, SECONDARY)).lines(1)],
+        _ => bar
+            .parts
+            .iter()
+            .rev()
+            .map(|part| {
+                let name = words(span(part.provider_name.clone(), SMALL, SECONDARY)).lines(1);
+                row([
+                    swatch(part),
+                    name,
+                    space().least(8.0, 0.0),
+                    counted(part.used.tokens, SECONDARY),
+                ])
+                .gap(6.0)
+                .cross(Align::Middle)
+            })
+            .collect(),
+    };
+    column([head].into_iter().chain(parts))
+        .gap(5.0)
+        .pad(10.0)
+        .width(168.0)
+        .fill(CARD)
+        .border(1.0, LINE)
+        .round(CONTROL)
+        .shadow(FLOATING)
 }
 
 fn bar_spoken(bar: &app_core::ActivityBar, range: ActivityRange, now: &Now) -> String {

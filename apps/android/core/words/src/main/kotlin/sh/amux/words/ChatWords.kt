@@ -1280,7 +1280,7 @@ object ChatWords {
 
     /** Formats Rust's pre-resolved [AgentExit] badge (`Failed > Settled > Finished > Stopped`). */
     fun exited(exit: AgentExit): String = when (exit) {
-        is AgentExit.Failed -> exit.detail.replaceFirstChar { it.titlecase(Locale.ROOT) }
+        is AgentExit.Failed -> exit.detail?.replaceFirstChar { it.titlecase(Locale.ROOT) } ?: "Ended"
         AgentExit.Settled -> "Settled"
         AgentExit.Finished -> "Finished"
         AgentExit.Stopped -> "Stopped"

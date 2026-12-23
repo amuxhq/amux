@@ -3,11 +3,13 @@
 
 use std::sync::Arc;
 
+use ui_format::LineKind;
 use wire::{
-    EditReviewResponse, ReviewAnchor, ReviewComment, ReviewPutComment, ReviewSummary, review_edit,
-    review_placement,
+    EditReviewResponse, ReviewAnchor, ReviewComment, ReviewLine, ReviewLineKind, ReviewPlacement,
+    ReviewPutComment, ReviewSummary, review_edit, review_placement,
 };
 
+use super::To;
 use super::place::{self, Stretch};
 use super::rules::edit;
 use super::sheet::{Drawn, Sheet};
@@ -41,6 +43,19 @@ pub(super) struct Writing {
     /// same lines of the next snapshot.
     pub lost: bool,
     pub failed: Option<NotDone>,
+}
+
+/// One as it outlives the app.
+#[derive(Clone, PartialEq, prost::Message)]
+pub(super) struct Kept {
+    /// With the words written so far.
+    #[prost(message, optional, tag = "1")]
+    comment: Option<ReviewComment>,
+    #[prost(string, tag = "2")]
+    begun: String,
+    /// The review has none of it.
+    #[prost(bool, tag = "3")]
+    new: bool,
 }
 
 /// Where a comment on the rows picked goes.
@@ -130,6 +145,60 @@ impl Writing {
                 },
             )
         }
+    }
+
+    pub fn kept(&self, words: &str) -> Kept {
+        let lines = self.anchor.lines.unwrap_or_default();
+        let at = match self.removed {
+            true => review_placement::At::Compared(Default::default()),
+            false => review_placement::At::Lines(lines),
+        };
+        let snippet = self.code.iter().map(|line| ReviewLine {
+            kind: match line.kind {
+                LineKind::Added => ReviewLineKind::Added,
+                LineKind::Removed => ReviewLineKind::Removed,
+                LineKind::Context => ReviewLineKind::Context,
+            } as i32,
+            old_line: line.old_line.unwrap_or_default(),
+            new_line: line.new_line.unwrap_or_default(),
+            text: line.text.clone(),
+            runs: Vec::new(),
+        });
+        Kept {
+            comment: Some(ReviewComment {
+                id: self.id.clone(),
+                anchor: Some(self.anchor.clone()),
+                text: words.to_owned(),
+                snippet: snippet.collect(),
+                round: match self.of {
+                    WrittenOf::Sent { round } => Some(round),
+                    _ => None,
+                },
+                placement: Some(ReviewPlacement {
+                    at: Some(at),
+                    path: self.path.clone(),
+                    ..ReviewPlacement::default()
+                }),
+                ..ReviewComment::default()
+            }),
+            begun: self.begun.clone(),
+            new: matches!(self.of, WrittenOf::New | WrittenOf::SentMeanwhile { .. }),
+        }
+    }
+
+    /// One that was kept, and its words; none when none was.
+    pub fn of_kept(kept: Kept) -> Option<(Self, String)> {
+        let mut writing = Self::change(&kept.comment?);
+        let words = std::mem::replace(&mut writing.begun, kept.begun);
+        if kept.new {
+            writing.of = WrittenOf::New;
+        }
+        Some((writing, words))
+    }
+
+    /// Where the page goes to show it.
+    pub fn place(&self) -> To {
+        self.stretch.clone().map_or(To::Head, To::Code)
     }
 
     pub fn is_new(&self) -> bool {

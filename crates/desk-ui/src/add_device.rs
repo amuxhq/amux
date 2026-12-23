@@ -248,7 +248,7 @@ pub fn choices(desk: &DeskScreen, it: &AddChoices, profile: &ByteKey, mac: bool)
             .gap(8.0),
         ])
         .gap(18.0)
-        .width(440.0)
+        .width(SHEET)
         .pad(20.0),
     )
 }
@@ -351,8 +351,8 @@ fn question(desk: &DeskScreen, it: &SshQuestionView, profile: &ByteKey) -> El<Do
     column([
         words(span(it.text.clone(), CODE, TEXT)).selects(),
         row([
-            field.width(260.0),
-            button("Answer", Tone::Quiet, offer(&it.send)),
+            field.grow().most_width(260.0),
+            button("Answer", Tone::Quiet, offer(&it.send)).stiff(),
         ])
         .gap(8.0),
     ])
@@ -391,7 +391,7 @@ pub fn unpairs(it: &UnpairQuestion, mac: bool) -> El<Do> {
             .gap(8.0),
         ])
         .gap(18.0)
-        .width(440.0)
+        .width(SHEET)
         .pad(20.0),
     )
 }

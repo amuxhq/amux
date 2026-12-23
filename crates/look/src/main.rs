@@ -192,7 +192,8 @@ impl App for Desk<'_> {
         if self.launch.is_some() {
             return Vec::new();
         }
-        desk_ui::menus(self.app.screen(), self.which(), "amux", &self.opens)
+        let screen = self.app.screen();
+        desk_ui::menus(screen, self.which(), "amux", &self.opens, self.shortcuts)
     }
 
     fn keys_go(&self, somewhere: bool) -> Option<Do> {

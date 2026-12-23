@@ -6,6 +6,8 @@
 
 
 
+
+
     Apply the migrations.                                                                            hh:mm
 
 
@@ -20,9 +22,7 @@
   ╭────────────────────────────────────────────────────────────────────────────────────────────────────────╮
   │ ● Wants to use                                                                                         │
   │ Delete the build folder                                                                                │
-  │ {                                                                                                      │
-  │   "command": "rm -rf build"                                                                            │
-  │ }                                                                                                      │
+  │ command: rm -rf build                                                                                  │
   │                                                                                                        │
   │ › 1. Yes                                                                                               │
   │   2. Always allow                                                                                      │

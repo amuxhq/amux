@@ -271,7 +271,10 @@ final class ReviewMapPaneView: MacView {
             let here = cut.map { String(file.path[..<$0]) } ?? ""
             if here != folder {
                 folder = here
-                if !here.isEmpty { rows.append(.heading(here, id: "d/\(here)/\(here.count)")) }
+                // After a folder's files those in none have a heading too, or
+                // they would stand under that folder's.
+                let heading = here.isEmpty ? ChatWords.topFolder : here
+                rows.append(.heading(heading, id: "d/\(here)/\(here.count)"))
             }
             let open = file.outline.isEmpty ? nil : outlined[file.path] ?? ("f/\(file.path)" == openedFile)
             var row = DrawnRow(

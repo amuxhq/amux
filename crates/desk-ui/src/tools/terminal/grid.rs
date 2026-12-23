@@ -5,7 +5,6 @@
 //! input method has not finished. Rows are counted from the first of the
 //! history on, so a selection stays on its words as more is printed.
 
-use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::ops::Range;
@@ -21,14 +20,14 @@ use app_core::terminals::{
 };
 use gui::brush::Brush;
 use gui::color::Shade;
-use gui::edit::{Given, Writing};
 use gui::el::{Came, Filling, Id, Item, Kept, Offer, Stands, Told};
 use gui::geom::{Point, Rect, point, rect};
 use gui::layout::Shop;
 use gui::text::{Lines, Paragraph, span};
+use gui::typed::Typed;
 use gui::window::accesskit::{Action, ActionData, CustomAction, Node, Role};
 use gui::window::{
-    Ask, Button, Cursor, Edit, Input, Key, KeyPress, Modifiers, Press, Selection, Time, Typing,
+    Ask, Button, Cursor, Edit, Input, Key, KeyPress, Modifiers, Press, Time, Typing,
 };
 
 use super::boxes::Curves;
@@ -55,97 +54,6 @@ pub struct Grid {
     /// Of its letters, in points.
     pub size: f32,
     pub dark: bool,
-}
-
-/// What is typed, on its way to the core. An input method sees only what it
-/// has not finished: a terminal has no words to go back to.
-#[derive(Default)]
-struct Typed {
-    writing: RefCell<Writing>,
-    /// How much of it the core has, in bytes.
-    taken: Cell<usize>,
-    /// Where the cursor's cell is, in pixels.
-    place: Cell<Rect>,
-    /// Moves with that.
-    moved: Cell<u64>,
-}
-
-impl Typed {
-    fn composing(&self) -> String {
-        let writing = self.writing.borrow();
-        let range = writing.composing();
-        range.map_or(String::new(), |range| writing.words()[range].to_owned())
-    }
-
-    /// What was finished since it was last asked.
-    fn take(&self) -> String {
-        let mut writing = self.writing.borrow_mut();
-        let composing = writing.composing();
-        let end = composing
-            .as_ref()
-            .map_or(writing.words().len(), |it| it.start);
-        let from = self.taken.replace(end).min(end);
-        let said = writing.words()[from..end].to_owned();
-        if composing.is_none() && !writing.words().is_empty() {
-            let moved = writing.words_moved;
-            *writing = Writing::new(Given::default());
-            writing.words_moved = moved + 1;
-            self.taken.set(0);
-        }
-        said
-    }
-}
-
-impl Typing for Typed {
-    fn len(&self) -> usize {
-        let writing = self.writing.borrow();
-        writing.units(writing.words().len())
-    }
-
-    fn words(&self, range: Range<usize>) -> String {
-        let writing = self.writing.borrow();
-        let start = writing.bytes(range.start);
-        let end = writing.bytes(range.end).max(start);
-        writing.words()[start..end].to_owned()
-    }
-
-    fn selection(&self) -> Selection {
-        self.writing.borrow().selection()
-    }
-
-    fn composing(&self) -> Option<Range<usize>> {
-        let writing = self.writing.borrow();
-        let range = writing.composing()?;
-        Some(writing.units(range.start)..writing.units(range.end))
-    }
-
-    fn place(&self, _: Range<usize>) -> Rect {
-        self.place.get()
-    }
-
-    fn nearest(&self, _: Point) -> usize {
-        0
-    }
-
-    fn replace(&self, range: Option<Range<usize>>, with: &str) {
-        self.writing.borrow_mut().typed(range, with.to_owned());
-    }
-
-    fn compose(&self, range: Option<Range<usize>>, with: &str, selected: Range<usize>) {
-        self.writing.borrow_mut().compose(range, with, selected);
-    }
-
-    fn recompose(&self, _: Range<usize>) {}
-
-    fn finish(&self) {
-        self.writing.borrow_mut().finish();
-    }
-
-    fn select(&self, _: Selection) {}
-
-    fn raw(&self) -> bool {
-        true
-    }
 }
 
 /// The button is down.
@@ -802,9 +710,7 @@ impl GridKept {
             None => self.place(0, 0),
         };
         let place = place * self.stands.scale;
-        if self.typed.place.replace(place) != place {
-            self.typed.moved.set(self.typed.moved.get() + 1);
-        }
+        self.typed.stands(place);
     }
 
     fn paint_mark(&self, mark: &TerminalMarkView, down: u64, brush: &mut Brush) {
@@ -1103,8 +1009,7 @@ impl Kept<Do> for GridKept {
     }
 
     fn now(&self) -> (u64, u64) {
-        let writing = self.typed.writing.borrow();
-        (writing.words_moved, self.typed.moved.get())
+        self.typed.now()
     }
 
     fn cursor(&self) -> Option<Cursor> {

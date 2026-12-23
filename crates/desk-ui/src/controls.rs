@@ -408,7 +408,7 @@ pub fn alert(title: String, detail: String, answers: Vec<El<Do>>) -> El<Do> {
             words(span(detail, BODY, SECONDARY)).pads([6.0, 0.0, 18.0, 0.0]),
             row(end).gap(8.0),
         ])
-        .width(400.0)
+        .width(SHEET)
         .pad(20.0),
     )
 }

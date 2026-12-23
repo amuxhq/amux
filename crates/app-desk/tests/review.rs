@@ -1263,6 +1263,49 @@ fn a_comment_begun_takes_the_keys_and_gives_them_back_once_saved() {
 }
 
 #[test]
+fn words_typed_on_a_line_picked_begin_its_comment_and_go_on_in_it() {
+    let mut on = at_the_desk();
+    on.opens();
+    let row = on.row("+new");
+    on.does(ReviewAct::Tap(row));
+    on.does(ReviewAct::Write(" ".to_owned()));
+    assert_eq!(on.page().writing, None, "a space alone says nothing");
+    on.does_now(ReviewAct::Write("s".to_owned()));
+    // Typed before the field had the keys.
+    on.does(ReviewAct::Write("ay".to_owned()));
+    assert_eq!(on.words(), "say");
+    assert_eq!(on.app.keys(), Some(KeysTarget::Field(on.field())));
+    on.saves();
+    assert_eq!(on.notes(), ["\"say\""]);
+}
+
+#[test]
+fn a_review_read_with_the_arrows_has_the_keys_again_after_each_comment() {
+    let mut on = at_the_desk();
+    // On the button that opens it.
+    on.app.click_into(Some(KeysTarget::Other));
+    on.opens();
+    let review = KeysTarget::Review(on.chat.clone());
+    assert_eq!(on.app.keys(), Some(review.clone()));
+    on.looks_at(" one");
+    let step = ReviewAct::Step {
+        on: true,
+        stretch: false,
+    };
+    on.does(step.clone());
+    let comment = on.page().picked.clone().expect("a line is picked").comment;
+    on.press(&comment);
+    assert_eq!(on.app.keys(), Some(KeysTarget::Field(on.field())));
+    let field = on.field();
+    on.app.type_into(&field, "say more");
+    on.saves();
+    assert_eq!(on.app.keys(), Some(review));
+    on.does(step);
+    let picked = on.page().picked.clone().expect("a line is picked");
+    assert_eq!(picked.first, on.row("-two"), "on from the line before");
+}
+
+#[test]
 fn a_comment_begun_before_a_refresh_follows_its_code_not_its_line_number() {
     let mut on = at_the_desk();
     on.opens();
@@ -1447,6 +1490,48 @@ fn a_comment_half_written_waits_while_the_person_is_elsewhere() {
 }
 
 #[test]
+fn a_comment_half_written_is_there_again_after_the_app_was_quit() {
+    let mut on = far_away();
+    on.opens();
+    on.writes("+TWO", "say");
+    let field = on.field();
+    on.app.type_into(&field, " mo");
+    on.app.host(HostNews::Active(false));
+    on.w.settle();
+    on.w.advance(1_000);
+    let starts_again = |on: Reader| {
+        let mut desk = on.desk;
+        desk.app = desk.w.relaunch(desk.app);
+        let chat = desk.chat.clone();
+        desk.app.press_stale(DeskIntent::OpenChat(chat));
+        let mut on = Reader { desk };
+        on.opens();
+        on
+    };
+    on = starts_again(on);
+    assert_eq!(on.words(), "say mo");
+    let seat = on.row("+TWO");
+    assert_eq!(on.writing().under.as_ref(), Some(&seat));
+    on.saves();
+    assert_eq!(on.notes(), ["\"say mo\""]);
+
+    // So are other words for one the review has.
+    let id = on.comment_id("say mo");
+    on.does(ReviewAct::Edit(id));
+    on.app.write_over(&field, "say more");
+    on.w.advance(1_000);
+    on = starts_again(on);
+    assert_eq!(
+        (on.words(), &on.writing().of),
+        ("say more".to_owned(), &WrittenOf::Draft)
+    );
+    on.does(ReviewAct::Cancel);
+    on = starts_again(on);
+    assert_eq!(on.page().writing, None);
+    assert_eq!(on.notes(), ["\"say mo\""]);
+}
+
+#[test]
 fn a_comment_on_a_file_the_view_leaves_out_has_lines_out_of_sight_not_changed() {
     let mut on = after_a_round();
     on.does(ReviewAct::View(ReviewView::All));
@@ -1487,6 +1572,7 @@ fn changed_words_of_a_draft_deleted_elsewhere_put_it_back() {
     other.press_stale(Act::Review(on.chat.clone(), ReviewAct::Open(None)));
     on.w.settle();
     other.press_stale(Act::Review(on.chat.clone(), ReviewAct::Delete(id)));
+    other.press_stale(Act::Review(on.chat.clone(), ReviewAct::GoAhead));
     on.w.settle();
     assert_eq!(on.writing().of, WrittenOf::Deleted);
     on.saves();
@@ -1525,6 +1611,17 @@ fn a_comment_on_the_page_offers_to_change_and_delete_it() {
     assert_eq!(offers(&on).edit, Offer::Hidden);
     on.does(ReviewAct::Cancel);
     on.press(&offers(&on).delete);
+    let asked = |on: &Reader| match on.shown().question.clone() {
+        Some(ReviewQuestion::Delete { confirm, cancel }) => (confirm, cancel),
+        other => panic!("it asks first, not {other:?}"),
+    };
+    let (_, cancel) = asked(&on);
+    on.press(&cancel);
+    assert_eq!(on.shown().question, None);
+    assert_eq!(on.notes(), ["\"say more\""]);
+    on.press(&offers(&on).delete);
+    let (confirm, _) = asked(&on);
+    on.press(&confirm);
     assert_eq!(on.notes(), [""; 0]);
     assert!(on.page().comments.is_empty());
 }
@@ -1537,6 +1634,7 @@ fn a_deleted_comment_goes_from_every_device() {
     on.does(ReviewAct::View(ReviewView::All));
     let id = on.comment_id("say more");
     on.does(ReviewAct::Delete(id));
+    on.does(ReviewAct::GoAhead);
     assert_eq!(on.notes(), [""; 0]);
     assert!(
         !reads_on(&other, &on.chat)

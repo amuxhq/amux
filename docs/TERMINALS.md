@@ -44,7 +44,9 @@ The person's login shell starts with amux's integration scripts
 They mark where prompts, commands and output begin (OSC 133) and the folder
 (OSC 7), without writing to the person's own configuration. fish 4 marks its
 own as well, and a person's startup files may bring another integration, so a
-step marked twice counts once. Any other shell,
+step marked twice counts once. Windows may draw a prompt again on another row
+after a change of size, so as a command is run its mark is put beside its
+prompt's words. Any other shell,
 and the bash 3.2 macOS carries, runs without marks: there a terminal is at
 its prompt when the shell is the PTY's foreground group, and has no commands
 to copy, send or report. Windows has no foreground group, so there a shell

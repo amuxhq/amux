@@ -314,6 +314,7 @@ pub(crate) struct Says<A> {
     pub drops: Option<Drops<A>>,
     pub drags: Option<Rc<dyn Fn(Point) -> A>>,
     pub keys: Option<Keys<A>>,
+    pub types: Option<Types<A>>,
     pub every_key: Option<A>,
     /// What is in it is selected as one text, with what a menu over the
     /// selection offers.
@@ -349,6 +350,7 @@ impl<A> Says<A> {
             drops: None,
             drags: None,
             keys: None,
+            types: None,
             every_key: None,
             takes_keys: None,
             first: false,
@@ -383,6 +385,7 @@ pub struct Link<A> {
 
 type Drops<A> = Rc<dyn Fn(Vec<PathBuf>) -> A>;
 type Keys<A> = Rc<dyn Fn(&KeyPress) -> Option<A>>;
+type Types<A> = Rc<dyn Fn(String) -> Option<A>>;
 
 /// How something placed by hand places it, and says how wide it is.
 #[derive(Clone)]
@@ -820,6 +823,14 @@ impl<A> El<A> {
     /// a button in it presses that.
     pub fn keys(mut self, keys: impl Fn(&KeyPress) -> Option<A> + 'static) -> Self {
         self.says.keys = Some(Rc::new(keys));
+        self
+    }
+
+    /// What is typed while this itself has the keyboard, though it is no
+    /// field. An input method's words come once they are finished. With none
+    /// for them they are lost.
+    pub fn types(mut self, types: impl Fn(String) -> Option<A> + 'static) -> Self {
+        self.says.types = Some(Rc::new(types));
         self
     }
 

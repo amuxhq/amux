@@ -40,6 +40,7 @@ enum FeedItem: Hashable {
 @MainActor
 public final class ChatFeedView: NSScrollView, MacFileOpening {
     func open(file: FileLink) { context.actions.openFile(file) }
+    func open(ofStep file: FileLink) { context.actions.openStep(file) }
     func open(web url: URL) { context.actions.openWeb(url) }
     var previewDevice: String? { context.actions.previewDevice() }
     func openAsPreview(_ url: URL) { context.actions.openAsPreview(url) }
@@ -1198,6 +1199,7 @@ struct FeedContext: Equatable {
 struct FeedActions {
     var openAgent: @MainActor (AgentKey) -> Void = { _ in }
     var openFile: @MainActor (FileLink) -> Void = { _ in }
+    var openStep: @MainActor (FileLink) -> Void = { _ in }
     var openSentReview: @MainActor (SentReviewChip.Sent) -> Void = { _ in }
     var openWeb: @MainActor (URL) -> Void = { Outside.current.open($0) }
     var openAsPreview: @MainActor (URL) -> Void = { _ in }

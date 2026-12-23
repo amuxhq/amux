@@ -113,6 +113,8 @@ impl Place {
         let keyed = field.is_some_and(|field| keys.at() == Some(&field) || wanted == Some(field));
         SidebarView {
             on: self.sidebar,
+            fits: self.fits,
+            alone: self.list_alone(),
             settled,
             search: !settled && (typed || keyed),
             lit: self.lit(&stops, told).flatten(),
@@ -279,6 +281,7 @@ impl Place {
             larger: unless(off.clone(), DeskIntent::Code(CodeStep::Larger)),
             smaller: unless(off.clone(), DeskIntent::Code(CodeStep::Smaller)),
             usual_size: unless(off.clone(), DeskIntent::Code(CodeStep::Usual)),
+            sizes_page: matches!(terminal, Some(Shows::Page(_))),
             agents: unless(off.clone(), DeskIntent::OpenPage(Page::Fleet)),
             devices: unless(off.clone(), DeskIntent::OpenPage(Page::Devices)),
             usage: unless(off.clone(), DeskIntent::OpenPage(Page::Usage)),

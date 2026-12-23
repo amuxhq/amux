@@ -110,6 +110,9 @@ pub enum FilesAct {
         link: FileLink,
         aside: bool,
     },
+    /// Opens a file a step changed, at the change. Nobody asked for the line,
+    /// so it is not picked.
+    OpenStep(FileLink),
     /// Opens a changed file where a review names it: from the top of the
     /// repository, at the line being read.
     OpenChanged {
@@ -257,6 +260,12 @@ impl Files {
                 let page = of.chat().is_some() && crate::opens_as_page(&link);
                 let opened = page::OpenFile::new(link, false, page, aside);
                 return self.opened(opened);
+            }
+            FilesAct::OpenStep(link) => {
+                let page = of.chat().is_some() && crate::opens_as_page(&link);
+                let mut file = page::OpenFile::new(link, false, page, false);
+                file.picks = false;
+                return self.opened(file);
             }
             FilesAct::OpenChanged { path, line } => {
                 let link = FileLink {

@@ -21,7 +21,7 @@ pub(crate) enum Owed {
     /// question its agent asks where there is none, or the New Agent page's.
     Words,
     /// The tab in front if it is typed in (a terminal, a blank page's
-    /// address, a comment being written on the review), else the words.
+    /// address, a review), else the words.
     Front,
     /// The list of agents.
     Agents,
@@ -36,13 +36,24 @@ pub(crate) struct Keys {
     owed: Option<(Owed, u64)>,
     /// What was typed in the middle of the window when last settled.
     words: Option<KeysTarget>,
+    /// The lines of the review were last picked with the arrows, which have
+    /// the keys back once a comment on them is done with.
+    pub(crate) by_arrows: bool,
     /// Whose setting up was naming this computer when last settled.
     naming: Option<ByteKey>,
+}
+
+/// Whether what has the keyboard is nothing somebody types in, as a button
+/// they came to by Tab.
+pub(crate) fn on_no_field(cx: &Cx<'_>) -> bool {
+    matches!(cx.keys().at(), None | Some(KeysTarget::Other))
 }
 
 impl Place {
     /// The person did something that says where the keys go.
     pub(crate) fn owe(&mut self, owed: Owed, cx: &Cx<'_>) {
+        // Whoever goes on to a chat is done with a list in its place.
+        self.alone &= matches!(owed, Owed::Agents | Owed::Search);
         self.keys.owed = Some((owed, cx.keys().moved()));
     }
 
@@ -50,6 +61,7 @@ impl Place {
     fn target(&self, owed: Owed, body: &Body, told: &Told) -> Option<KeysTarget> {
         let profile = || self.front.clone().map(ByteKey);
         match owed {
+            Owed::Words if self.list_alone() => None,
             Owed::Words if self.new_agent_shown() => {
                 Some(KeysTarget::Field(FieldId::NewAgent(profile()?)))
             }
@@ -62,10 +74,12 @@ impl Place {
                     Some(Shows::Terminal(terminal)) => {
                         Some(KeysTarget::Terminal(chat.clone(), *terminal))
                     }
-                    Some(Shows::Review)
-                        if body.chats.get(chat).is_some_and(|at| at.review.writes()) =>
-                    {
-                        Some(KeysTarget::Field(FieldId::ReviewComment(chat.clone())))
+                    Some(Shows::Review) => {
+                        let writes = body.chats.get(chat).is_some_and(|at| at.review.writes());
+                        Some(match writes {
+                            true => KeysTarget::Field(FieldId::ReviewComment(chat.clone())),
+                            false => KeysTarget::Review(chat.clone()),
+                        })
                     }
                     Some(Shows::Page(page))
                         if body
@@ -105,7 +119,8 @@ impl Place {
                     && (!opened || body.opened_on(chat, ask).contains(field))
             }
             KeysTarget::Field(FieldId::NewAgent(profile)) => {
-                self.new_agent_shown() && self.front.as_ref() == Some(&profile.0)
+                let shown = self.new_agent_shown() && !self.list_alone();
+                shown && self.front.as_ref() == Some(&profile.0)
             }
             KeysTarget::Field(FieldId::AgentSearch(_)) => {
                 self.target(Owed::Search, body, told).as_ref() == Some(target)
@@ -113,6 +128,9 @@ impl Place {
             KeysTarget::Terminal(..) | KeysTarget::Field(FieldId::ReviewComment(_)) => {
                 self.target(Owed::Front, body, told).as_ref() == Some(target)
             }
+            KeysTarget::Review(chat) => self.tools_shown().is_some_and(|(at, tools)| {
+                at == chat && tools.front().map(|tab| &tab.shows) == Some(&Shows::Review)
+            }),
             KeysTarget::Address(chat, page) | KeysTarget::Page(chat, page) => {
                 self.tools_shown().is_some_and(|(at, tools)| {
                     at == chat && tools.front().map(|tab| &tab.shows) == Some(&Shows::Page(*page))
@@ -130,7 +148,8 @@ impl Place {
 
     /// What this chat's agent asks is on screen.
     fn shows_ask(&self, chat: &ChatId, body: &Body, told: &Told) -> bool {
-        let shown = self.chat_shown() == Some(chat) && !self.new_agent_shown() && !self.covered();
+        let shown =
+            self.chat_shown() == Some(chat) && !self.new_agent_shown() && !self.middle_hidden();
         shown && (body.chats.get(chat)).is_some_and(|at| at.shows_ask(chat, told))
     }
 
@@ -153,6 +172,7 @@ impl Place {
                 KeysTarget::Terminal(..) | KeysTarget::Address(..) | KeysTarget::Page(..) => {
                     Owed::Front
                 }
+                KeysTarget::Field(FieldId::ReviewComment(_)) if self.keys.by_arrows => Owed::Front,
                 _ => Owed::Words,
             };
             cx.keys_lost();

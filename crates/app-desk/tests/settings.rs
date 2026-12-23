@@ -276,8 +276,12 @@ fn a_name_typed_is_taken_as_the_keyboard_goes_elsewhere() {
 #[test]
 fn leaving_a_name_keeps_the_old_one() {
     let mut p = at_the_settings();
+    let leaves = |p: &Person| p.lines().leave_name.clone();
+    assert_eq!(leaves(&p), Offer::Hidden, "there is nothing to leave");
     p.name_it("study");
+    assert!(leaves(&p).ready().is_some());
     p.act(SettingsAct::LeaveName);
+    assert_eq!(leaves(&p), Offer::Hidden);
     assert_eq!(p.name(), "laptop");
     p.close();
     assert_eq!(p.laptop.settings().host_name, "laptop");

@@ -20,6 +20,7 @@
 
 pub mod diff_rows;
 pub mod find;
+mod keep;
 pub mod page;
 mod place;
 mod round;
@@ -33,6 +34,7 @@ mod writing;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+pub use keep::forget;
 use place::Stretch;
 pub use rows::{ReviewMoved, ReviewRows};
 use sheet::Sheet;
@@ -135,6 +137,9 @@ pub enum ReviewAct {
     /// another, and lets go of the only one.
     Tap(String),
     Unselect,
+    /// Words typed with rows picked and no field to go to: they begin a
+    /// comment on what is picked, or go on with the one begun.
+    Write(String),
     /// Begins a comment on what is picked.
     Comment,
     /// The same, on one row: a file's head is the whole file.
@@ -145,6 +150,7 @@ pub enum ReviewAct {
     Save,
     /// Drops what is being written, which nothing else does.
     Cancel,
+    /// Asks whether to delete a comment, which nothing brings back.
     Delete(ByteKey),
 
     AskDiscard,
@@ -187,6 +193,7 @@ pub struct Review {
     /// The review was on screen when last settled.
     up: bool,
     writing: Option<Writing>,
+    keeping: keep::Keeping,
     /// The comment's words. One field for every comment, so that a native
     /// one is told of each change of what is written.
     words: Field,
@@ -288,6 +295,9 @@ struct Page {
     jump: Option<ReviewJump>,
     jumps: u64,
     picked_rows: Option<Picked>,
+    /// The last row of those a comment was begun on, and where the reader
+    /// was: the arrows go on from it.
+    left: Option<(String, Option<ReviewSpot>)>,
     /// Something the rows are made of moved.
     stale: bool,
     /// It has moved on since a comment lost the code it was begun on.
@@ -365,10 +375,11 @@ struct Picked {
     to: String,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 enum Question {
     Discard,
     StartOver,
+    Delete(ByteKey),
 }
 
 /// Something asked of the review, beside saving a comment.

@@ -16,8 +16,44 @@ use crate::words::offer;
 const GUIDE: &str = "https://amux.sh/docs";
 
 /// What they hold while this window is in front. On the Mac the app's own
-/// menu carries its name.
-pub fn menus(desk: &DeskScreen, which: Window, app: &str, opens: &OpensIn) -> Vec<Item<Do>> {
+/// menu carries its name. `listed` while the shortcuts are over the window.
+pub fn menus(
+    desk: &DeskScreen,
+    which: Window,
+    app: &str,
+    opens: &OpensIn,
+    listed: bool,
+) -> Vec<Item<Do>> {
+    let bar = all(desk, which, app, opens);
+    match listed || is_covered(desk, which, opens.mac) {
+        true => bar.into_iter().map(set_aside).collect(),
+        false => bar,
+    }
+}
+
+/// An item while a sheet stands over the window: nothing changes behind that,
+/// and what is typed in it is still edited. The shortcuts go by the key that
+/// lists them.
+fn set_aside(item: Item<Do>) -> Item<Do> {
+    match item {
+        Item::Do {
+            name,
+            offer: Offer::Ready(does),
+            ticked,
+            shortcut,
+        } if does != Do::Shortcuts => Item::Do {
+            name,
+            offer: Offer::Off("Answer what is asked first".to_owned()),
+            ticked,
+            shortcut,
+        },
+        Item::Under(name, items) => Item::Under(name, items.into_iter().map(set_aside).collect()),
+        item => item,
+    }
+}
+
+/// Every item, whatever stands over the window.
+pub(crate) fn all(desk: &DeskScreen, which: Window, app: &str, opens: &OpensIn) -> Vec<Item<Do>> {
     let mac = opens.mac;
     let menu = &desk.frame.menu;
     let keys = Keys { mac };
@@ -88,8 +124,16 @@ pub fn menus(desk: &DeskScreen, which: Window, app: &str, opens: &OpensIn) -> Ve
                     &menu.terminal,
                 ),
                 Item::Line,
-                keys.does("Larger Text", keys.main('='), &menu.larger),
-                keys.does("Smaller Text", keys.main('-'), &menu.smaller),
+                keys.does(
+                    either(menu.sizes_page, "Larger Page", "Larger Code"),
+                    keys.main('='),
+                    &menu.larger,
+                ),
+                keys.does(
+                    either(menu.sizes_page, "Smaller Page", "Smaller Code"),
+                    keys.main('-'),
+                    &menu.smaller,
+                ),
                 keys.does("Actual Size", keys.main('0'), &menu.usual_size),
                 Item::Line,
                 keys.does("Agents", keys.main('1'), &menu.agents),
@@ -137,10 +181,6 @@ pub fn menus(desk: &DeskScreen, which: Window, app: &str, opens: &OpensIn) -> Ve
                     let stop = match stop {
                         None | Some(Offer::Hidden) => {
                             Offer::Off("The agent is not working".to_owned())
-                        }
-                        // Its key puts away what is asked first.
-                        Some(_) if is_covered(desk, mac) => {
-                            Offer::Off("Answer what is asked first".to_owned())
                         }
                         Some(stop) => stop,
                     };
@@ -315,10 +355,21 @@ mod tests {
             (Window::Main, WindowAct::Close),
             (Window::Settings, WindowAct::CloseSettings),
         ] {
-            let bar = menus(&desk, which, "amux", &opens(true));
+            let bar = menus(&desk, which, "amux", &opens(true), false);
             let does = under(&bar, "Close").and_then(Offer::ready);
             assert_eq!(does, Some(&Do::Core(DeskIntent::Window(closes))));
         }
+    }
+
+    #[test]
+    fn nothing_changes_behind_a_sheet() {
+        let mut desk = DeskScreen::default();
+        desk.frame.menu.devices = Offered::Ready(DeskIntent::OpenPage(app_core::Page::Devices));
+        let bar = |listed| menus(&desk, Window::Main, "amux", &opens(false), listed);
+        let ready = |bar: &[Item<Do>], name| under(bar, name).unwrap().ready().is_some();
+        assert!(ready(&bar(false), "Devices"));
+        assert!(!ready(&bar(true), "Devices"));
+        assert!(ready(&bar(true), "Keyboard Shortcuts"), "by its own key");
     }
 
     fn shortcuts(menu: &[Item<Do>], found: &mut Vec<(Shortcut, String)>) {
@@ -337,7 +388,7 @@ mod tests {
     fn no_shortcut_is_for_two_things() {
         for mac in [true, false] {
             let mut found = Vec::new();
-            let bar = menus(&DeskScreen::default(), Window::Main, "amux", &opens(mac));
+            let bar = all(&DeskScreen::default(), Window::Main, "amux", &opens(mac));
             shortcuts(&bar, &mut found);
             for (at, (keys, name)) in found.iter().enumerate() {
                 let other = found[..at].iter().find(|(its, _)| its == keys);

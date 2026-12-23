@@ -921,7 +921,20 @@ fn prose_opens_as_it_reads_unless_a_line_is_named_with_its_source_one_press_away
     assert!(matches!(desk.file().shows, FileShows::Lines(_)));
     desk.open_link(line("../docs/notes.md", 3));
     assert!(matches!(desk.file().shows, FileShows::Lines(_)));
-    assert_eq!(desk.file().opens_at, Some(LineRange { first: 3, last: 3 }));
+    let third = Some(LineRange { first: 3, last: 3 });
+    assert_eq!((desk.file().opens_at, desk.file().picked), (third, third));
+}
+
+#[test]
+fn a_file_opened_from_the_step_that_changed_it_is_at_the_change_with_nothing_picked() {
+    let mut desk = reading();
+    let of = FilesOf::Agent(desk.chat.clone());
+    let link = line("../docs/notes.md", 3);
+    desk.app
+        .press_stale(Act::Files(of, FilesAct::OpenStep(link)));
+    desk.w.settle();
+    let third = Some(LineRange { first: 3, last: 3 });
+    assert_eq!((desk.file().opens_at, desk.file().picked), (third, None));
 }
 
 #[test]

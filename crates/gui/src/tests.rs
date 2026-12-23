@@ -1067,6 +1067,17 @@ impl App for Pads {
     fn carry_out(&mut self, (): (), _: &dyn Window) {}
 }
 
+fn press_nowhere(turns: &Turns<Pads>) {
+    let press = Press {
+        at: point(AROUND.width as f32 - 1.0, AROUND.height as f32 - 1.0),
+        button: Button::Main,
+        clicks: 1,
+        modifiers: Modifiers::default(),
+    };
+    turns.input(Input::Down(press), Time::ZERO);
+    turns.input(Input::Up(press), Time::ZERO);
+}
+
 #[test]
 fn an_app_is_told_where_the_keyboard_goes_and_that_what_it_asked_for_was_done() {
     let turns = Turns::new(Pads::default(), theme());
@@ -1097,6 +1108,8 @@ fn an_app_is_told_where_the_keyboard_goes_and_that_what_it_asked_for_was_done() 
         turns.input(Input::Key(press), Time::ZERO);
     }
     assert_eq!(told(|_| ())[2..], [Do::Hide, Do::Late]);
+    // Whoever goes about by Tab would go on from there, once it is gone.
+    press_nowhere(&turns);
     told(|pads| {
         pads.asked = Some(3);
         pads.told.clear();
@@ -1242,6 +1255,26 @@ fn return_does_what_has_the_keyboard_at_first_until_somebody_goes_elsewhere() {
     key(&turns, Key::Tab);
     key(&turns, Key::Enter);
     assert_eq!(count(&turns), 10);
+}
+
+#[test]
+fn the_only_list_in_a_sheet_scrolls_by_the_keys_wherever_the_keyboard_is() {
+    const LINES: [&str; 3] = ["first", "second", "third"];
+    let turns = shown(|_| {
+        let lines = LINES.map(|name| column([say(name)]).height(80.0));
+        let sheet = column([scroll("lines", column(lines))]).height(100.0);
+        button("Open", Do::Wide).opens(Opens::Middle, None, sheet)
+    });
+    let after = |ms| turns.frame(Time::ZERO + Duration::from_millis(ms));
+    let top = |name| place(&turns, name).y;
+    let start = top("first");
+    key(&turns, Key::Down);
+    after(1000);
+    assert!(top("first") < start);
+    key(&turns, Key::End);
+    after(2000);
+    after(3000);
+    assert_eq!(top("third"), start + 100.0 - 80.0);
 }
 
 #[test]
@@ -1738,6 +1771,62 @@ fn what_takes_keys_as_a_whole_has_them_from_a_press_beside_its_buttons() {
     assert_eq!(focus(&turns).as_deref(), Some("Row"));
     key(&turns, Key::Down);
     assert_eq!(count(&turns), 2, "and what is in it");
+}
+
+#[test]
+fn what_is_given_the_keyboard_is_ringed_for_whoever_goes_about_by_tab() {
+    fn view(made: &Made) -> El<Do> {
+        let card = layers([]).height(50.0).name("card").keys(|_| None);
+        let card = card.takes_keys((made.count > 0).then_some(made.count));
+        column([button("Go", Do::Count), card])
+    }
+    let ringed = |turns: &Turns<Made>| {
+        assert_eq!(focus(turns).as_deref(), Some("card"));
+        ring(turns).is_some()
+    };
+    let turns = shown(view);
+    key(&turns, Key::Tab);
+    key(&turns, Key::Enter);
+    assert!(ringed(&turns));
+    let turns = shown(view);
+    press_at(&turns, place(&turns, "Go").centre());
+    assert!(!ringed(&turns), "with the pointer they see where they went");
+}
+
+#[test]
+fn what_is_no_field_takes_what_is_typed_while_it_has_the_keyboard_itself() {
+    fn view(made: &Made) -> El<Do> {
+        let lines = column([button("In", Do::Wide), space().height(50.0)]);
+        let lines = lines.name("lines").keys(|_| None);
+        let lines = lines.types(|words| match &*words {
+            "é" => Some(Do::Count),
+            _ => None,
+        });
+        column([lines, space().height(made.count as f32)])
+    }
+    let turns = shown(view);
+    assert!(turns.typing().is_none());
+    let lines = place(&turns, "lines");
+    press_at(&turns, point(lines.x + 5.0, lines.bottom() - 5.0));
+    assert!(matches!(
+        turns.wants().keyboard,
+        crate::window::Keyboard::Field(_)
+    ));
+    // With a dead key: nothing is typed until the letter is whole.
+    let typing = || turns.typing().expect("it is typed into");
+    typing().compose(None, "´", 1..1);
+    turns.wants();
+    assert_eq!((count(&turns), typing().composing()), (0, Some(0..1)));
+    typing().replace(None, "é");
+    turns.wants();
+    assert_eq!((count(&turns), typing().len()), (1, 0));
+    key(&turns, Key::Tab);
+    assert_eq!(focus(&turns).as_deref(), Some("In"));
+    assert_eq!(
+        turns.wants().keyboard,
+        crate::window::Keyboard::Keys,
+        "not a button in it"
+    );
 }
 
 #[test]

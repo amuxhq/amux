@@ -3,7 +3,8 @@
 //!
 //! In a window too narrow for all three at their widths the tools give way
 //! to their narrowest first, then the list to its own, then the list steps
-//! aside, so that the chat is always wide enough to read. The lists of
+//! aside, so that the chat is always wide enough to read. Asked for there, it
+//! has the chat's place until the person goes on to one. The lists of
 //! devices and accounts are the only way to what is beside them, and stand
 //! above it instead.
 
@@ -60,6 +61,8 @@ pub struct Columns {
     pub fits: bool,
     /// The list stands over the middle, having no room beside it.
     pub stacked: bool,
+    /// The list has the middle's place, having no room beside it.
+    pub alone: bool,
     /// Nothing while no tools are open.
     pub tools: f32,
     /// The chat has room beside the tools, wanted there or not.
@@ -77,8 +80,22 @@ impl Columns {
         let window = around.width as f32 / around.scale;
         let on = desk.frame.sidebar.on;
         let columns = Self::share(window, on, open, widths);
-        let stacked = desk.frame.rail != Rail::Agents && on && !columns.fits;
-        Self { stacked, ..columns }
+        if columns.fits || !on {
+            return columns;
+        }
+        match desk.frame.rail == Rail::Agents {
+            false => Self {
+                stacked: true,
+                ..columns
+            },
+            true if desk.frame.sidebar.alone => Self {
+                sidebar: window - RAIL_WIDTH - GAP,
+                alone: true,
+                middle: 0.0,
+                ..columns
+            },
+            true => columns,
+        }
     }
 
     /// `tools` is whether open ones are to stand over the chat. They do
@@ -107,6 +124,7 @@ impl Columns {
             sidebar,
             fits,
             stacked: false,
+            alone: false,
             tools,
             beside,
             wide,
@@ -114,12 +132,12 @@ impl Columns {
         }
     }
 
-    /// What the core does not know yet: that the list it takes to be on
-    /// screen has no room there, or has it again.
+    /// What the core does not know yet: that the list of agents has no room
+    /// beside the rest, or has it again.
     pub fn news(&self, desk: &DeskScreen) -> Option<Do> {
         let frame = &desk.frame;
-        let listed = frame.windows.main && frame.rail == Rail::Agents && frame.sidebar.on;
-        let other = listed && frame.menu.sidebar_shown != self.fits;
+        let listed = frame.windows.main && frame.rail == Rail::Agents;
+        let other = listed && frame.sidebar.fits != self.fits;
         other.then(|| DeskIntent::Sidebar(SidebarAct::Fits(self.fits)).into())
     }
 }

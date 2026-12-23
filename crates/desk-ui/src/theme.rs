@@ -123,6 +123,8 @@ pub const RAIL_WIDTH: f32 = 52.0;
 pub const BAR: f32 = 44.0;
 /// The narrowest a chat and the tools beside it go.
 pub const CHAT_LEAST: f32 = 380.0;
+/// What is asked over the window, with room beside it in the narrowest.
+pub const SHEET: f32 = 400.0;
 pub const TOOLS_LEAST: f32 = 340.0;
 /// Between the windows inside the frame, and around them.
 pub const GAP: f32 = 6.0;

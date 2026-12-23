@@ -294,4 +294,8 @@ pub fn discard(comments: u32) -> String {
 
 pub const DISCARD_DETAIL: &str = "Comments not yet sent are deleted. Sent comments stay.";
 pub const START_OVER: &str = "Start the review over?";
+/// Over the files that are in no folder, after those that are.
+pub const NO_FOLDER: &str = "Top folder";
+pub const DELETE: &str = "Delete this comment?";
+pub const DELETE_DETAIL: &str = "This can’t be undone.";
 pub const START_OVER_DETAIL: &str = "Every comment on it is deleted, sent or not, and the next look is a first look. The chat keeps what was sent.";

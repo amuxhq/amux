@@ -42,6 +42,11 @@ const APART: f32 = 14.0;
 /// A press that moves less than this marks nothing.
 const LEAST_DRAG: f32 = 4.0;
 const BADGE: f32 = 16.0;
+/// The room the marks have, from before there are any: a mark made must not
+/// move the picture under the pointer. It is two of them, and more scroll.
+const MARKS: f32 = 2.0 * MARK + BETWEEN;
+const MARK: f32 = 32.0;
+const BETWEEN: f32 = 8.0;
 
 /// With what putting it away does.
 pub fn report<'a>(
@@ -97,26 +102,26 @@ fn written(desk: &DeskScreen, open: &OpenReport, app: &FromApp) -> El<Do> {
     let frame = extent(&open.size);
     let most = size(
         INSIDE[1].min(window.width - 4.0 * AROUND),
-        (window.height * 0.5).min(window.height - 330.0).max(160.0),
+        (window.height * 0.5).min(window.height - 385.0).max(160.0),
     );
     let scale = (most.width / frame.width).min(most.height / frame.height);
     let drawn = size(frame.width * scale, frame.height * scale);
+    let inset = |parts: Vec<El<Do>>| column(parts).gap(APART).pad_xy(AROUND, 0.0);
     let screen = maybe(app.frozen, |pixels| {
+        let shown = marked(open, pixels, scale).side(Align::Middle);
+        scroll("report", inset(vec![shown])).fades(CARD)
+    });
+    let marks = maybe(app.frozen, |_| {
         let hint = "Drag across what is wrong to mark it. A mark can also black out what is \
                     in it.";
-        column([
-            marked(open, pixels, scale).side(Align::Middle),
-            words(span(hint, SMALL, SECONDARY)),
-        ])
-        .gap(6.0)
+        let rows = open.marks.iter().enumerate();
+        let rows = rows.map(|(at, it)| mark_row(at + 1, it, desk));
+        let shown = match open.marks.is_empty() {
+            true => words(span(hint, SMALL, SECONDARY)),
+            false => column(rows).gap(BETWEEN),
+        };
+        layers([scroll("marks", inset(vec![shown])).fades(CARD)]).height(MARKS)
     });
-
-    let marks = open.marks.iter().enumerate();
-    let marks = marks.map(|(at, it)| mark_row(at + 1, it, desk));
-    let marks = match open.marks.is_empty() {
-        true => nothing(),
-        false => column(marks).gap(8.0),
-    };
     let whose = desk.pages.accounts.as_ref().zip(open.of_another.as_ref());
     let whose = whose.and_then(|(all, of)| all.accounts.iter().find(|it| it.profile == *of));
     let quiet = |said: String| words(span(said, SMALL, SECONDARY));
@@ -148,7 +153,6 @@ fn written(desk: &DeskScreen, open: &OpenReport, app: &FromApp) -> El<Do> {
         }
     };
     let sending = open.standing == ReportStanding::Sending;
-    let inset = |parts: Vec<El<Do>>| column(parts).gap(APART).pad_xy(AROUND, 0.0);
     let whose = maybe(whose, |it| quiet(format!("It goes as {}.", called(it))));
     let title = "Report a problem";
     let foot = row([
@@ -167,7 +171,8 @@ fn written(desk: &DeskScreen, open: &OpenReport, app: &FromApp) -> El<Do> {
                 words(span(title, READING.weight(SEMIBOLD), TEXT)),
                 note,
             ]),
-            scroll("report", inset(vec![screen, marks])),
+            screen,
+            marks,
             // What goes with it, and that it did not go, stay in sight.
             inset(vec![records, whose, standing, foot]),
         ])
@@ -277,6 +282,7 @@ fn mark_row(number: usize, it: &MarkLine, desk: &DeskScreen) -> El<Do> {
         away.stiff(),
     ])
     .gap(10.0)
+    .height(MARK)
     .id(("mark", id))
 }
 

@@ -43,6 +43,9 @@ pub struct Place {
     pub(crate) sidebar: bool,
     /// The platform says the list fits beside the chat and its tools.
     pub(crate) fits: bool,
+    /// The person asked for the list where it does not fit: it has the
+    /// chat's place until they go on to one.
+    pub(crate) alone: bool,
     /// The list of agents was on screen as last settled.
     pub(crate) listed: bool,
     pub(crate) main: bool,
@@ -72,6 +75,7 @@ impl Default for Place {
             tools: BTreeMap::new(),
             sidebar: true,
             fits: true,
+            alone: false,
             listed: false,
             main: true,
             settings: false,
@@ -125,13 +129,18 @@ impl Place {
 
     /// The list of agents is.
     pub(crate) fn sidebar_shown(&self) -> bool {
-        self.agents_shown() && self.sidebar && self.fits
+        self.agents_shown() && self.sidebar && (self.fits || self.alone)
+    }
+
+    /// The list has the chat's place, in a window too narrow for both.
+    pub(crate) fn list_alone(&self) -> bool {
+        self.sidebar_shown() && !self.fits
     }
 
     /// The list of the part in front is: only the agents' gives way in a
     /// window too narrow for it.
     pub(crate) fn a_list_shown(&self) -> bool {
-        self.main && self.sidebar && (self.fits || self.rail != Rail::Agents)
+        self.sidebar_shown() || self.main && self.sidebar && self.rail != Rail::Agents
     }
 
     /// The tools beside the chat on screen.
@@ -143,6 +152,11 @@ impl Place {
     /// The chat on screen is hidden by its tools.
     pub(crate) fn covered(&self) -> bool {
         self.tools_shown().is_some_and(|(_, tools)| tools.wide())
+    }
+
+    /// The middle of the window is, by its tools or by the list.
+    pub(crate) fn middle_hidden(&self) -> bool {
+        self.covered() || self.list_alone()
     }
 
     pub(crate) fn tools_of(&mut self, chat: &ChatId) -> &mut Tools {
@@ -180,22 +194,31 @@ impl Place {
         self.main = true;
     }
 
-    /// Brings back the list of agents. One the window's width set aside for
-    /// the tools comes back in their place.
+    /// Brings back the list of agents. Where the window is too narrow for it
+    /// the tools go, and where that is not enough it has the chat's place.
     pub(crate) fn bring_sidebar(&mut self) {
-        if self.sidebar && !self.fits {
+        if !self.fits {
             let chat = self.chat_shown().cloned();
             if let Some(chat) = chat {
                 self.tools_of(&chat).shut();
             }
+            self.alone = true;
         }
         self.sidebar = true;
+    }
+
+    /// The window has room for the list beside the rest, or has it no more.
+    pub(crate) fn fit(&mut self, fits: bool) {
+        self.fits = fits;
+        self.alone &= !fits;
     }
 
     /// The button does what is visible: hides a list on screen, and brings
     /// back one that is not.
     pub(crate) fn toggle_sidebar(&mut self) {
-        if self.a_list_shown() {
+        if self.list_alone() {
+            self.alone = false;
+        } else if self.a_list_shown() {
             self.sidebar = false;
         } else {
             self.bring_sidebar();

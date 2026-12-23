@@ -56,6 +56,8 @@ public final class DeskScreenView: MacView {
 
     private struct Shape: Equatable {
         var sidebar: Bool
+        /// The list has the chat's place, where both do not fit.
+        var alone: Bool
         var inspecting: Bool
         var wide: Bool
         var chat: ChatId?
@@ -156,7 +158,8 @@ public final class DeskScreenView: MacView {
         let inspecting = tools?.open == true
         let currentChat = frame.rail == .agents ? mirror.chat : nil
         let next = Shape(
-            sidebar: frame.sidebar.on, inspecting: inspecting, wide: tools?.wide == true, chat: currentChat?.id)
+            sidebar: frame.sidebar.on, alone: frame.sidebar.alone, inspecting: inspecting,
+            wide: tools?.wide == true, chat: currentChat?.id)
         let shapeChanged = shape != next
         if let shape, shape.chat == next.chat, shape != next {
             // Another chat comes with its own tool window, open or shut, at
@@ -251,8 +254,8 @@ public final class DeskScreenView: MacView {
         // layout before `updateProperties` sees it and asks for a slide.
         let frame = mirror.frame
         let shape = self.shape ?? Shape(
-            sidebar: frame.sidebar.on, inspecting: frame.tools?.open == true, wide: frame.tools?.wide == true,
-            chat: mirror.chat?.id)
+            sidebar: frame.sidebar.on, alone: frame.sidebar.alone, inspecting: frame.tools?.open == true,
+            wide: frame.tools?.wide == true, chat: mirror.chat?.id)
         let inspecting = shape.inspecting
         let columns = ColumnLayout(
             width: size.width - Metrics.rail - Metrics.gap,
@@ -265,7 +268,9 @@ public final class DeskScreenView: MacView {
             let desk = desk
             DispatchQueue.main.async { desk.send(.sidebar(.fits(fits))) }
         }
-        let shows = shape.sidebar && columns.showsSidebar
+        // Too narrow for both, the list has the chat's place when asked for.
+        let alone = shape.sidebar && shape.alone && !columns.showsSidebar
+        let shows = shape.sidebar && columns.showsSidebar || alone
 
         ground.frame = bounds
         titleRow.frame = NSRect(x: 0, y: 0, width: size.width - Metrics.gap, height: Metrics.titleRow)
@@ -283,11 +288,11 @@ public final class DeskScreenView: MacView {
 
         let room = window.width
         let height = window.height
-        let sidebarWidth = shows ? columns.sidebar : 0
+        let sidebarWidth = alone ? room : shows ? columns.sidebar : 0
         let inspectorWidth = inspecting ? (columns.wide ? room - sidebarWidth : columns.inspector) : 0
 
         var frames: [(NSView, NSRect)] = []
-        frames.append((sidebarSlot, NSRect(x: 0, y: 0, width: max(0, columns.sidebar - 1), height: height)))
+        frames.append((sidebarSlot, NSRect(x: 0, y: 0, width: alone ? room : max(0, columns.sidebar - 1), height: height)))
         let grab = MacColumnEdge.grab
         frames.append((sidebarEdge, NSRect(x: sidebarWidth - 1 - grab, y: 0, width: 1 + 2 * grab, height: height)))
         let detailWidth = columns.wide ? 0 : room - sidebarWidth - inspectorWidth
@@ -297,7 +302,7 @@ public final class DeskScreenView: MacView {
         let inspectorX = columns.wide ? toolsX : toolsX + 1
         frames.append((inspectorSlot, NSRect(x: inspectorX, y: 0, width: max(0, room - inspectorX), height: height)))
 
-        sidebarEdge.isHidden = !shows
+        sidebarEdge.isHidden = !shows || alone
         inspectorEdge.isHidden = !inspecting || columns.wide
         // Moving the tool column takes its whole tree out of the window and
         // back, so it only moves when it is on the wrong side of the chat.
@@ -308,7 +313,7 @@ public final class DeskScreenView: MacView {
         }
 
         let visible: [(NSView, Bool)] = [
-            (sidebarSlot, shows), (detailSlot, !columns.wide), (inspectorSlot, inspecting),
+            (sidebarSlot, shows), (detailSlot, !columns.wide && !alone), (inspectorSlot, inspecting),
         ]
         if animateNextLayout {
             animateNextLayout = false
@@ -391,8 +396,9 @@ public final class DeskScreenView: MacView {
         titleRow.slide(1)
         (detailSlot.activeContent as? ChatPartView)?.slidingTo = nil
         let still = shape
-        sidebarSlot.isHidden = !(still?.sidebar == true && reportedFits == true)
-        detailSlot.isHidden = still?.wide == true && still?.inspecting == true
+        let alone = still?.alone == true && reportedFits == false
+        sidebarSlot.isHidden = !(still?.sidebar == true && (reportedFits == true || alone))
+        detailSlot.isHidden = still?.wide == true && still?.inspecting == true || alone
         inspectorSlot.isHidden = still?.inspecting != true
     }
 
@@ -500,6 +506,8 @@ private final class AgentQuestionsObserverView: MacView {
                 "Discard Drafts", confirm, cancel)
         case .startOver(_, let confirm, let cancel)?:
             ask("startOver", ChatWords.startOverQuestion, ChatWords.startOverDetail, "Start Over", confirm, cancel)
+        case .delete(let confirm, let cancel)?:
+            ask("delete", ChatWords.deleteCommentQuestion, ChatWords.deleteCommentDetail, "Delete", confirm, cancel)
         case nil:
             reviewQuestions.dismiss()
         }

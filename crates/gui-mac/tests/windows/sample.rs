@@ -9,6 +9,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use gui::color::Shade;
+use gui::el::Align;
 use gui::geom::{Point, Rect, Round, point, rect, size};
 use gui::paint::{Frame, Layer, PagePlace, Paint, Rgba, Shape, Text, What};
 use gui::text::{Cut, Fonts, Lines, Paragraph, Type, span};
@@ -164,6 +165,7 @@ impl Sample {
                         let mut fonts = self.fonts.borrow_mut();
                         let mut shaped = fonts.shape(Paragraph {
                             spans: vec![span(said.to_owned(), set, ink)],
+                            align: Align::Start,
                             lines: None,
                             cut: Cut::End,
                             leading: 0.0,

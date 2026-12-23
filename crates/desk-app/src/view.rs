@@ -5,6 +5,8 @@ use std::rc::Rc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use app_core::ByteKey;
+use app_core::kit::Effect;
+use app_core::message::MessageAct;
 use app_desk::{DeskCore, DeskScreen, Rail, Window as Which};
 use app_driver::Owned;
 use desk_ui::Do;
@@ -38,19 +40,20 @@ impl Core {
     }
 
     /// Says what the core wants done for it.
-    pub fn step(&mut self, step: impl FnOnce(&mut Owned<DeskCore>)) -> Vec<Job> {
+    pub fn step(&mut self, step: impl FnOnce(&mut Owned<DeskCore>)) -> Vec<Effect> {
         step(&mut self.owned);
         if let Some(screen) = self.owned.screen() {
             self.screen = Rc::new(screen);
             self.made += 1;
         }
-        let mut jobs: Vec<Job> = self.owned.effects().into_iter().map(Job::Core).collect();
-        for key in self.pictures.unread(&self.screen) {
-            if let Some(bytes) = self.app().blob(&key.0) {
-                jobs.push(Job::ReadPicture(key, bytes));
-            }
-        }
-        jobs
+        self.owned.effects()
+    }
+
+    /// The pictures that came and are still to be read.
+    fn unread(&mut self) -> Vec<Job> {
+        let keys = self.pictures.unread(&self.screen).into_iter();
+        let read = |key: ByteKey| Some(Job::ReadPicture(key.clone(), self.app().blob(&key.0)?));
+        keys.filter_map(read).collect()
     }
 
     pub fn picture(&mut self, key: ByteKey, read: Read) {
@@ -85,7 +88,13 @@ impl View {
     }
 
     pub fn step(&mut self, step: impl FnOnce(&mut Owned<DeskCore>)) -> Vec<Job> {
-        self.core.borrow_mut().step(step)
+        let effects = self.core.borrow_mut().step(step);
+        self.jobs(effects)
+    }
+
+    fn jobs(&self, effects: Vec<Effect>) -> Vec<Job> {
+        let effects = effects.into_iter().map(Job::Core);
+        effects.chain(self.core.borrow_mut().unread()).collect()
     }
 
     pub fn picture(&mut self, key: ByteKey, read: Read) {
@@ -107,6 +116,14 @@ impl App for View {
         system::wake();
         match action {
             Do::Core(intent) => View::step(self, |core| core.send(intent)),
+            Do::Attach { to, at, clip } => {
+                let give = |files| {
+                    let attach = to.write(MessageAct::Attach { files, at });
+                    self.core.borrow_mut().step(|core| core.send(attach))
+                };
+                let effects = self.outside.picked.borrow_mut().attach(clip, give);
+                self.jobs(effects)
+            }
             other => vec![Job::Do(other)],
         }
     }
@@ -130,7 +147,7 @@ impl App for View {
     }
 
     fn menus(&self) -> Vec<Item<Do>> {
-        desk_ui::menus(&self.desk(), NAME, cfg!(target_os = "macos"))
+        desk_ui::menus(&self.desk(), self.which, NAME, cfg!(target_os = "macos"))
     }
 
     fn title(&self) -> String {

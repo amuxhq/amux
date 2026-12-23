@@ -198,7 +198,7 @@ impl<A> Geometry<A> {
         let over = self.over(place.at.centre());
         over.iter()
             .map(|&at| &self.places[at].node)
-            .find(|node| node.is_control())
+            .find(|node| node.is_control() || node.takes_keys())
             .is_some_and(|node| node.id == place.node.id)
     }
 }

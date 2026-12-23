@@ -36,6 +36,7 @@ pub fn key(code: u16) -> Option<Key> {
         VK_END => Key::End,
         VK_PRIOR => Key::PageUp,
         VK_NEXT => Key::PageDown,
+        VK_APPS => Key::Menu,
         VIRTUAL_KEY(code @ 0x70..=0x87) => Key::F((code - 0x6F) as u8),
         // Windows gives each layout's keys these names by what they type, or
         // on a layout with no Latin letters by where they are, which is where

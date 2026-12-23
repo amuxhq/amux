@@ -10,10 +10,10 @@ mod app;
 mod caption;
 mod clip;
 mod drop;
-mod fonts;
 mod front;
 mod glyphs;
 mod gpu;
+mod installed;
 mod keys;
 mod look;
 mod menu;
@@ -21,11 +21,11 @@ mod pad;
 pub mod page;
 mod painter;
 mod stage;
-#[cfg(test)]
-mod tests;
 mod typing;
+#[cfg(feature = "unseen")]
+pub mod unseen;
 mod window;
 
 pub use app::{App, now, quit, run, wake};
-pub use fonts::SystemFonts;
+pub use installed::Installed;
 pub use window::{Opening, Window};

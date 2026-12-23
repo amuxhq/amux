@@ -140,17 +140,18 @@ impl<A> Node<A> {
     }
 
     /// How much of its length along its parent it takes there: less while it
-    /// comes or goes, unless its length is a share of what is left.
+    /// comes or goes, unless its length is a share of what is left. Then only
+    /// its least length is less, and it has no share once it is gone.
     fn part_of(&self, grows: bool) -> f32 {
         if grows { 1.0 } else { self.here() }
     }
 
     fn grows_across(&self) -> bool {
-        self.style.width == Len::Grow && self.exact_width().is_none()
+        self.style.width == Len::Grow && self.exact_width().is_none() && !self.is_gone()
     }
 
     fn grows_along(&self) -> bool {
-        self.style.height == Len::Grow && self.exact_height().is_none()
+        self.style.height == Len::Grow && self.exact_height().is_none() && !self.is_gone()
     }
 
     /// What shows of a kid that is coming or going, which was put here whole.
@@ -266,7 +267,7 @@ impl<A> Node<A> {
         let measured = self.kids.iter().map(|kid| {
             let part = kid.part_of(kid.grows_across());
             let (least, natural) = kid.widths(shop);
-            (least * part, natural * part)
+            (least * kid.here(), natural * part)
         });
         let measured: Vec<_> = measured.collect();
         let mut widths: Vec<f32> = self
@@ -516,7 +517,7 @@ impl<A> Node<A> {
                         let (x, width) = stand(align, width, room.width);
                         let grows = kid.grows_along();
                         let tall = match grows {
-                            true => kid.style.least.height,
+                            true => kid.style.least.height * kid.here(),
                             false => kid.height(shop, width),
                         };
                         (x, width, tall, grows)

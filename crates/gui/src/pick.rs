@@ -13,6 +13,7 @@ use crate::edit::{paragraph_around, word_around};
 use crate::el::{Came, Id, Is, Item, Link, Node, Words};
 use crate::geom::{Point, Rect, point, rect};
 use crate::text::{Fonts, HOLE};
+use crate::touch::EDGE;
 use crate::ui::{Geometry, Place, Ui};
 use crate::window::{Ask, Clip, Edit, Press, Time};
 
@@ -417,9 +418,14 @@ impl<A: Clone + 'static> Ui<A> {
     /// The same, and how far past its edge the pointer is.
     fn pulled(&self) -> Option<(Id, f32)> {
         let (id, at) = self.scroller()?;
-        let at = match self.finger {
-            Some(_) => self.reached(at),
-            None => at,
+        let at = match (&self.finger, self.geometry.find(id)) {
+            // Short of its ends, and of what lies over them.
+            (Some(_), Some(list)) => {
+                let clear = list.inside();
+                let height = (clear.height - 2.0 * EDGE).max(0.0);
+                rect(clear.x, clear.y + EDGE, clear.width, height)
+            }
+            _ => at,
         };
         let pointer = self.picks_at()?;
         let past = (pointer.y - at.bottom()).max(0.0) - (at.y - pointer.y).max(0.0);

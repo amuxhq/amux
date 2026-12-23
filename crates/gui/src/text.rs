@@ -11,9 +11,9 @@ use std::sync::Arc;
 
 use parley::fontique::{Blob, Collection, CollectionOptions, FamilyId, FontInfo};
 use parley::{
-    Alignment, AlignmentOptions, FontContext, FontFamily, FontFamilyName, FontFeature, FontStyle,
-    FontWeight, GenericFamily, IndentOptions, InlineBox, LayoutContext, LineHeight, OverflowWrap,
-    PositionedLayoutItem, StyleProperty, TextWrapMode, VerticalAlign,
+    Alignment, AlignmentOptions, BreakReason, FontContext, FontFamily, FontFamilyName, FontFeature,
+    FontStyle, FontWeight, GenericFamily, IndentOptions, InlineBox, LayoutContext, LineHeight,
+    OverflowWrap, PositionedLayoutItem, StyleProperty, TextWrapMode, VerticalAlign,
 };
 
 use crate::color::Shade;
@@ -287,6 +287,10 @@ pub struct Shaped {
     pub natural: f32,
     /// Its longest word.
     pub least: f32,
+    /// The layout holds pieces of long words together, for the width it was
+    /// last broken at.
+    held: bool,
+    hangs: f32,
 }
 
 /// A paragraph at a width.
@@ -424,7 +428,7 @@ impl Fonts {
     }
 
     pub fn shape(&mut self, said: Paragraph) -> Shaped {
-        let layout = self.build(&said);
+        let layout = self.build(&said, &[]);
         let widths = layout.calculate_content_widths();
         let empty = said.spans.iter().all(|span| span.words.is_empty());
         Shaped {
@@ -432,10 +436,13 @@ impl Fonts {
             layout,
             natural: if empty { 0.0 } else { widths.max },
             least: if empty { 0.0 } else { widths.min },
+            held: false,
+            hangs: 0.0,
         }
     }
 
-    fn build(&mut self, said: &Paragraph) -> parley::Layout<u16> {
+    /// A line ends inside a `held` stretch only where nothing else fits.
+    fn build(&mut self, said: &Paragraph, held: &[Range<usize>]) -> parley::Layout<u16> {
         // No font has a sign for a tab or another control sign. Each is one
         // byte, as a space is, so every place in the words stays.
         let mut words = said.said();
@@ -506,11 +513,7 @@ impl Fonts {
                 range.clone(),
             );
             if span.whole {
-                // Whether a line may end after a letter goes by that letter,
-                // and after the last it may.
-                let last = words[range.clone()].chars().next_back();
-                let to = range.end - last.map_or(0, char::len_utf8);
-                builder.push(TextWrapMode::NoWrap, range.start..to);
+                builder.push(TextWrapMode::NoWrap, up_to_last(&words, range.clone()));
             }
             if set.italic {
                 builder.push(StyleProperty::FontStyle(FontStyle::Italic), range.clone());
@@ -536,6 +539,9 @@ impl Fonts {
                 builder.push(StyleProperty::FontFeatures(features.into()), range);
             }
         }
+        for held in held {
+            builder.push(TextWrapMode::NoWrap, up_to_last(&words, held.clone()));
+        }
         let mut layout = builder.build(&words);
         let align = match said.align {
             Align::Start | Align::Stretch => Alignment::Start,
@@ -558,7 +564,18 @@ impl Fonts {
             let mut loose = self.shape(loose);
             return self.lines(&mut loose, width);
         }
+        if std::mem::take(&mut shaped.held) {
+            shaped.lay(self.build(&shaped.said, &[]));
+        }
         shaped.layout.break_all_lines(Some(room));
+        if shaped.said.lines != Some(1) {
+            let held = pieces(shaped, room);
+            if !held.is_empty() {
+                shaped.lay(self.build(&shaped.said, &held));
+                shaped.held = true;
+                shaped.layout.break_all_lines(Some(room));
+            }
+        }
         let over = (shaped.said.lines).is_some_and(|most| {
             shaped.layout.len() > most || (most == 1 && shaped.layout.width() > room)
         });
@@ -566,7 +583,7 @@ impl Fonts {
             return self.read(&shaped.said, &shaped.layout, false);
         }
         let short = self.shorten(shaped, room);
-        let mut layout = self.build(&short);
+        let mut layout = self.build(&short, &[]);
         layout.break_all_lines(if short.lines == Some(1) {
             None
         } else {
@@ -597,7 +614,7 @@ impl Fonts {
         let Some(sign) = last.map(|like| span("…", like.set, like.color)) else {
             return said.clone();
         };
-        let sign = self.build(&Paragraph::of(vec![sign])).width();
+        let sign = self.build(&Paragraph::of(vec![sign]), &[]).width();
         // The last line it may take starts where the wrapped one does, and
         // takes in as much of the rest as fits beside the ellipsis.
         let (from, first_break) = match most {
@@ -785,15 +802,79 @@ fn is_picture(sign: char) -> bool {
     matches!(sign, '\u{1f000}'..='\u{1faff}' | '\u{2600}'..='\u{27bf}')
 }
 
+/// Whether a line may end after a letter goes by that letter, so that to hold
+/// a stretch together is to say so of all but its last.
+fn up_to_last(words: &str, range: Range<usize>) -> Range<usize> {
+    let last = words[range.clone()].chars().next_back();
+    range.start..range.end - last.map_or(0, char::len_utf8)
+}
+
+/// Where a line had to end inside a word, such as a path, the pieces of that
+/// word up to each sign that joins them. One that is wider than the room has
+/// to give way itself.
+fn pieces(shaped: &Shaped, room: f32) -> Vec<Range<usize>> {
+    let lines = shaped.layout.lines();
+    let breaks = lines.filter(|line| line.break_reason() == BreakReason::Emergency);
+    let breaks: Vec<usize> = breaks.map(|line| line.text_range().end).collect();
+    if breaks.is_empty() {
+        return Vec::new();
+    }
+    let words = shaped.said.said();
+    let mut found: Vec<Range<usize>> = Vec::new();
+    for at in breaks {
+        if found.last().is_some_and(|last| at < last.end) {
+            continue;
+        }
+        let blank = char::is_whitespace;
+        let start = words[..at].trim_end_matches(|sign| !blank(sign)).len();
+        let end = words[at..].find(blank).map_or(words.len(), |to| at + to);
+        let joins = |sign: char| matches!(sign, '/' | '\\' | '.' | '-' | '_');
+        let mut from = start;
+        let mut signs = words[start..end].char_indices().peekable();
+        while let Some((at, sign)) = signs.next() {
+            let ends = joins(sign) && signs.peek().is_some_and(|(_, next)| !joins(*next));
+            if ends || signs.peek().is_none() {
+                let to = start + at + sign.len_utf8();
+                found.push(from..to);
+                from = to;
+            }
+        }
+    }
+    let mut wide = vec![0.0; found.len()];
+    for run in shaped.layout.lines().flat_map(|line| line.runs()) {
+        for cluster in run.clusters() {
+            let at = cluster.text_range().start;
+            let piece = found.partition_point(|piece| piece.end <= at);
+            if found.get(piece).is_some_and(|piece| piece.contains(&at)) {
+                wide[piece] += cluster.advance();
+            }
+        }
+    }
+    let fits = found.into_iter().zip(wide);
+    let fits = fits.filter(|(_, wide)| *wide <= room);
+    fits.map(|(piece, _)| piece).collect()
+}
+
 impl Shaped {
     /// Lines that go on from the one above start this far in. For the next
     /// time it is broken into lines.
     pub fn hang(&mut self, by: f32) {
+        self.hangs = by;
+        self.indent();
+    }
+
+    /// Takes another layout of the same words.
+    fn lay(&mut self, layout: parley::Layout<u16>) {
+        self.layout = layout;
+        self.indent();
+    }
+
+    fn indent(&mut self) {
         let options = IndentOptions {
             hanging: true,
             each_line: false,
         };
-        self.layout.set_text_indent(by, options);
+        self.layout.set_text_indent(self.hangs, options);
     }
 
     pub fn said(&self) -> &Paragraph {
@@ -900,12 +981,47 @@ mod tests {
             assert!("ada@example.com · Max".ends_with(after));
             let mut wide = |words: &str| {
                 let one = span(words.to_owned(), Type::words(15.0), INK);
-                fonts.build(&Paragraph::of(vec![one])).width()
+                fonts.build(&Paragraph::of(vec![one]), &[]).width()
             };
             let (before, after, whole) = (wide(before), wide(after), wide(&said));
             assert!((before - after).abs() < 16.0, "{said}: {before} {after}");
             assert!(whole <= room && whole > room - 16.0, "{said}: {whole}");
         }
+    }
+
+    #[test]
+    fn a_path_wider_than_its_room_breaks_after_its_joining_signs() {
+        let mut fonts = Fonts::new();
+        let mut broken = |words: &'static str, room: f32| {
+            let mut shaped = fonts.shape(paragraph(words, None));
+            // At another width first, which leaves nothing behind.
+            fonts.lines(&mut shaped, 70.0);
+            let lines = fonts.lines(&mut shaped, room);
+            assert!(lines.size.width <= room, "{words}: {:?}", lines.size);
+            let lines = lines.lines.iter();
+            lines.map(|it| &words[it.words.clone()]).collect::<Vec<_>>()
+        };
+        assert_eq!(
+            broken(
+                "Open ~/source/old/harbours-map_of.the.north/tides.rs",
+                110.0
+            ),
+            [
+                "Open ~/source/",
+                "old/harbours-",
+                "map_of.the.",
+                "north/tides.rs"
+            ]
+        );
+        assert_eq!(
+            broken(r"C:\Users\ada\harbours", 90.0),
+            [r"C:\Users\", r"ada\", "harbours"]
+        );
+        // A piece with no room for it gives way, and it alone.
+        assert_eq!(
+            broken("a/incomprehensibilities/tide", 90.0),
+            ["a/", "incomprehen", "sibilities/tide"]
+        );
     }
 
     #[test]

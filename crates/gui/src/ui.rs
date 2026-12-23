@@ -44,7 +44,9 @@ pub struct Theme<A> {
 }
 
 /// How long the pointer rests on something before its help shows.
-const RESTS: Duration = Duration::from_millis(600);
+const RESTS: Duration = Duration::from_millis(1500);
+/// The same where another has only just gone: the person is looking round.
+const LOOKS_ON: Duration = Duration::from_millis(500);
 /// How long a card for a glance stays once the pointer is neither over it nor
 /// over what it belongs to: there is a gap between the two.
 const LEAVES: Duration = Duration::from_millis(180);
@@ -153,8 +155,12 @@ pub struct Ui<A> {
     /// What that was as the button went down. Letting go does what the person
     /// saw as they pressed, even where the screen has changed under them.
     said: Option<Rc<Node<A>>>,
-    /// What moved last over something with help, and since when it rests.
-    resting: Option<(Id, Time)>,
+    /// What the pointer is over that has help, and when that is due. It is not
+    /// before the pointer moves there: neither where the screen changed under
+    /// it, nor after a key, a press or a scroll.
+    resting: Option<(Id, Option<Time>)>,
+    /// When help last went.
+    helped: Option<Time>,
     /// Its help, beside this place.
     help: Option<(Id, Rect, Rc<Node<A>>)>,
     glance: Glance,
@@ -308,6 +314,7 @@ impl<A: Clone + 'static> Ui<A> {
             grip: Point::default(),
             said: None,
             resting: None,
+            helped: None,
             help: None,
             glance: Glance::default(),
             crossed: Crossed::default(),
@@ -748,6 +755,8 @@ impl<A: Clone + 'static> Ui<A> {
             said.extend(kept.borrow_mut().drain());
         }
         if self.field_now() != self.laid_for {
+            // An input method types without a key being heard of.
+            self.rested();
             self.shop.round += 1;
             (self.stale, self.dirty) = (true, true);
         }
@@ -1061,8 +1070,11 @@ impl<A: Clone + 'static> Ui<A> {
         let mut came = Came::default();
         match input {
             Input::Moved(at) => {
-                self.pointer = Some(self.in_points(at));
+                let was = self.pointer.replace(self.in_points(at));
                 self.point();
+                if was != self.pointer {
+                    self.moved();
+                }
                 if let Some(held) = self.held {
                     self.drag_list(held, self.in_points(at), Dragged::Moved);
                     let to = self.in_points(at) - self.grip;
@@ -1191,7 +1203,10 @@ impl<A: Clone + 'static> Ui<A> {
                     }
                 }
             }
-            Input::Key(press) => self.key(press, &mut came),
+            Input::Key(press) => {
+                self.rested();
+                self.key(press, &mut came);
+            }
             Input::Modifiers(modifiers) => {
                 self.modifiers = modifiers;
                 if let Some(focus) = self.focus {
@@ -1735,10 +1750,8 @@ impl<A: Clone + 'static> Ui<A> {
             place.is_some_and(|it| it.node.says.help.is_some() || it.node.why_not().is_some())
         }));
         if self.resting.map(|(id, _)| id) != helped {
-            self.resting = helped.map(|id| (id, self.now));
-            if self.help.take().is_some() {
-                (self.stale, self.dirty) = (true, true);
-            }
+            self.resting = helped.map(|id| (id, None));
+            self.drop_help();
         }
         self.glance();
     }
@@ -1826,24 +1839,40 @@ impl<A: Clone + 'static> Ui<A> {
         }
     }
 
-    /// A press or a scroll: no help until the pointer comes to something
-    /// again.
+    /// A key, a press or a scroll: no help until the pointer moves.
     fn rested(&mut self) {
-        if let Some((_, since)) = &mut self.resting {
-            *since = Time::MAX - RESTS;
+        if let Some((_, due)) = &mut self.resting {
+            *due = None;
         }
+        self.drop_help();
+    }
+
+    fn drop_help(&mut self) {
         if self.help.take().is_some() {
+            self.helped = Some(self.now);
             (self.stale, self.dirty) = (true, true);
         }
     }
 
+    /// The pointer moved: help is due once it has rested on what it is over.
+    fn moved(&mut self) {
+        let looks_on = self.helped.is_some_and(|gone| self.now < gone + LOOKS_ON);
+        let rests = if looks_on { LOOKS_ON } else { RESTS };
+        if let Some((_, due @ None)) = &mut self.resting
+            && self.help.is_none()
+        {
+            *due = Some(self.now + rests);
+        }
+    }
+
     fn show_help(&mut self) {
-        let Some((id, since)) = self.resting else {
+        let Some((id, due)) = &mut self.resting else {
             return;
         };
-        if self.help.is_some() || self.now < since + RESTS {
+        if due.take_if(|due| *due <= self.now).is_none() {
             return;
         }
+        let id = *id;
         let geometry = self.geometry.clone();
         let at = self.pointer.and_then(|at| self.link_at(at));
         let link = at.and_then(|(link, at)| Some((link.0, at, self.link(link)?)));
@@ -1938,9 +1967,7 @@ impl<A: Clone + 'static> Ui<A> {
             return Some(Time::ZERO);
         }
         let moving = self.moving().then_some(Time::ZERO);
-        let help = self.resting.filter(|_| self.help.is_none());
-        let help = help.map(|(_, since)| since + RESTS);
-        let help = help.filter(|at| *at < Time::MAX);
+        let help = self.resting.and_then(|(_, due)| due);
         let shown = self.geometry.places.iter();
         let shown = shown.filter(|place| place.shows());
         let own = shown.filter_map(|place| match &place.node.is {

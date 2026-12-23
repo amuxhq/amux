@@ -72,8 +72,10 @@ pub(super) struct Row {
     /// The same with the key for shortcuts held.
     pub aside: Option<Do>,
     pub menu: Vec<Item<Do>>,
-    /// What it is, aloud and under the pointer.
+    /// What it is, aloud, and under the pointer where that is no more.
     pub said: String,
+    /// Under the pointer.
+    pub path: String,
 }
 
 const START: f32 = 14.0;
@@ -164,7 +166,10 @@ impl Row {
         let mut pill = pill
             .on(self.lit)
             .name(self.said.clone())
-            .help(self.said.clone())
+            .help(match self.path.as_str() {
+                "" => self.said.clone(),
+                path => path.to_owned(),
+            })
             .hover_group();
         if self.press.is_some() {
             pill = pill.press(does);

@@ -368,6 +368,10 @@ impl Body {
                 let ask = FleetAct::Rename(chat.agent.clone());
                 self.act(Act::Fleet(ByteKey(chat.profile.clone()), ask), cx);
             }
+            // It has been read by now, where what is written goes.
+            News::Composer(chat, ComposerNews::Sent) => {
+                self.in_chat(chat, |chat| chat.card.put_away_not_done());
+            }
             News::Paired { profile, host } => {
                 self.accounts.paired(profile.clone(), host.clone());
             }

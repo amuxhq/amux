@@ -19,7 +19,6 @@ import sh.amux.appcore.Act
 import sh.amux.appcore.AgentSetting
 import sh.amux.appcore.CardAct
 import sh.amux.appcore.CardView
-import sh.amux.appcore.NotDoneView
 import sh.amux.appcore.Offer
 import sh.amux.appcore.RunsOn
 import sh.amux.appcore.TerminalRunState
@@ -31,7 +30,6 @@ import sh.amux.appcore.ChildStanding
 import sh.amux.appcore.SettingChange
 import sh.amux.appcore.SettingsView
 import sh.amux.words.ChatCard
-import sh.amux.words.ChatNotices
 import sh.amux.words.ChatWords
 import sh.amux.words.LiveWork
 import sh.amux.appcore.LiveWork as CoreLiveWork
@@ -245,6 +243,3 @@ private fun RunsOn.pick(change: SettingChange): Offer? = when (change) {
     is SettingChange.Permission -> permissions.firstOrNull { it.choice.value == change.v1 }?.pick
     is SettingChange.Mode -> modes.firstOrNull { it.choice.value == change.v1 }?.pick
 }
-
-/** What the agent was asked and did not do, or may not have. */
-internal fun notDoneWords(notDone: NotDoneView): String = notDone.why?.let(ChatNotices::notDone) ?: ChatNotices.MAY_NOT_BE_DONE

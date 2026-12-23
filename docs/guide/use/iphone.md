@@ -96,7 +96,9 @@ Tap an agent to open its chat.
   remembered for later agents of that kind. Planning is a mode, beside the
   permission: for Claude and Antigravity, picking a permission while the agent
   plans stops planning, and switching planning off goes back to the permission
-  it planned under.
+  it planned under. If a change doesn't go
+  through, the app says why above the message box, and a message you sent right
+  after it comes back there instead of going to the old model.
 - **Code:** code blocks in the agent's replies are coloured as an editor
   colours them when they're in a common language: Rust, Swift, TypeScript,
   JavaScript, Python, Go, C, C++, Java, Kotlin, shell, HTML, CSS, JSON,

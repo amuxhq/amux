@@ -649,6 +649,13 @@ impl Cx<'_> {
         });
     }
 
+    /// The messages that did not go because a setting before them did not
+    /// take, oldest first. Each is answered once.
+    pub fn unsent(&mut self, chat: &ChatId) -> Vec<wire::PromptInput> {
+        let session = self.kit.told.session_mut(chat);
+        session.map(|it| it.take_unsent()).unwrap_or_default()
+    }
+
     /// Whether the reader is at the newest of the chat or in its history.
     pub fn reader_at_newest(&mut self, chat: &ChatId, newest: bool) {
         self.on_session(chat, |session, now, flight| {

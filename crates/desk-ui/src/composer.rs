@@ -1,6 +1,7 @@
 //! Where a message to the agent is written, and what stands over it: why
 //! something was not sent, how to sign in, and the messages still waiting.
 
+use app_core::card::AskedOfAgent;
 use app_core::composer::{CommandOffer, SendOrStop};
 use app_core::kit::{self, ChatId, FileId, KeysTarget, KeysWanted, Offer as Offered};
 use app_core::message::{self, MessageAct};
@@ -21,6 +22,7 @@ use crate::controls::{icon_button, typed_in};
 use crate::picker::runs_on;
 use crate::pictures::{Here, Pictures, pictured};
 use crate::theme::*;
+use crate::words::card::not_done;
 use crate::words::{chip_words, composer as says, keys_said, message_hint, offer, plural};
 use crate::{Do, Message, icons, message as sent, middle};
 
@@ -36,9 +38,14 @@ pub fn composer(
     let card = chat.agent.card.as_ref();
     let device = card.map_or("", |card| &card.host);
     let agent = card.map_or("", |card| &card.provider_name);
-    let notice = maybe(view.notice.as_ref(), |notice| {
-        said(says::notice(notice, agent), offer(&view.put_away_notice))
-    });
+    let setting = (chat.card.as_ref())
+        .and_then(|card| card.not_done.as_ref())
+        .filter(|it| it.asked != AskedOfAgent::Stop);
+    let notice = match (&view.notice, setting) {
+        (Some(notice), _) => said(says::notice(notice, agent), offer(&view.put_away_notice)),
+        (None, Some(it)) => said(not_done(it), offer(&it.put_away)),
+        (None, None) => nothing(),
+    };
     let writes = match &view.field {
         Some(draft) => {
             let to = Message::Chat(id.clone());

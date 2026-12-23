@@ -1,6 +1,9 @@
 package sh.amux.words
 
+import sh.amux.appcore.AskedOfAgent
 import sh.amux.appcore.Notice
+import sh.amux.appcore.NotDoneView
+import sh.amux.appcore.SettingChange
 import sh.amux.appcore.NotAttachedWhy
 import sh.amux.appcore.ClientCommand
 import sh.amux.uistate.Refusal
@@ -64,11 +67,21 @@ object ChatNotices {
         return "No $what named $value. It offers ${offered.joinToString(", ")}."
     }
 
-    /** Something asked of the agent, such as a setting, that it did not do. */
-    fun notDone(refused: Refusal): String = "Not done: ${refusal(refused)}"
-
-    /** Something asked of the agent that nobody knows was done. */
-    const val MAY_NOT_BE_DONE: String = "The agent didn’t say whether it was done."
+    /** What was asked of the agent and not done, and why, or that it may not have been. */
+    fun notDone(view: NotDoneView): String {
+        val (not, mayNot) = when (val asked = view.asked) {
+            AskedOfAgent.Stop -> "The agent didn’t stop" to "The agent may not have stopped"
+            is AskedOfAgent.Set -> {
+                val (what, to) = when (val change = asked.v1) {
+                    is SettingChange.Model -> "model" to " to ${change.v1}"
+                    is SettingChange.Effort -> "effort" to " to ${change.v1}"
+                    else -> "setting" to ""
+                }
+                "The $what didn’t change$to" to "The $what may not have changed$to"
+            }
+        }
+        return view.why?.let { "$not: ${refusal(it)}" } ?: mayNot
+    }
 
     /** Why something was refused: the agent's own words when it gave some, else the reason's. */
     fun refusal(refused: Refusal): String {

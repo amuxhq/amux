@@ -440,6 +440,10 @@ impl Composer {
         if made {
             self.send_parcels(chat, cx);
         }
+        // What did not take is said with the agent's settings.
+        for unsent in cx.unsent(chat).into_iter().rev() {
+            (self.message).put_back(&unsent.text, &unsent.attachments);
+        }
         self.hear_refused(chat, cx);
         self.hear_withdrawn(chat, cx);
         self.hear_restart(chat, cx);
@@ -700,11 +704,17 @@ impl Composer {
             None => return,
             Some(Commanding::Setting { id, .. }) => {
                 let state = cx.told().session(chat).map(|session| session.state());
-                let landed = match state.and_then(|state| state.input_state(id)) {
-                    Some(InputState::Sent | InputState::Queued) => return,
-                    Some(InputState::Settled) => Ok(()),
-                    Some(InputState::Rejected(why)) => Err(Notice::NotSent(why)),
-                    Some(InputState::Uncertain) | None => Err(Notice::NotConfirmed),
+                let landed = match state.map(|state| state.input_state(id)) {
+                    Some(Some(InputState::Sent | InputState::Queued)) => return,
+                    Some(Some(InputState::Settled)) => Ok(()),
+                    Some(Some(InputState::Rejected(why))) => Err(Notice::NotSent(why)),
+                    Some(Some(InputState::Uncertain)) | None => Err(Notice::NotConfirmed),
+                    // One before it did not take, which is said with the
+                    // agent's settings: this one never went.
+                    Some(None) => {
+                        self.commanding = None;
+                        return;
+                    }
                 };
                 let id = id.clone();
                 cx.discard(chat, id);

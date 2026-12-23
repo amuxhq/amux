@@ -229,6 +229,7 @@ fn top(
         maybe(read, |read| {
             words(span(read, SMALL, SECONDARY))
                 .lines(1)
+                .stiff()
                 .pads([0.0, 4.0, 0.0, 0.0])
         }),
         refresh,

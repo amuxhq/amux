@@ -182,7 +182,10 @@ mod tests {
         .unwrap();
         assert_eq!(rings.load(Ordering::SeqCst), 1, "once for a burst");
 
-        assert!(owned.work(Duration::ZERO), "one step takes the time there is");
+        assert!(
+            owned.work(Duration::ZERO),
+            "one step takes the time there is"
+        );
         owned.send("typed");
         assert!(owned.work(Duration::ZERO));
         let screen = owned.screen().expect("it was stepped");

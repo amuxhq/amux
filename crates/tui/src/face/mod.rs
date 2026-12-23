@@ -262,9 +262,7 @@ impl Job {
     pub fn run(self) -> Made {
         match self {
             Job::Picture(picture) => picture.make(),
-            Job::Code(key, content, theme) => {
-                Made::Code(key, crate::code::file(&content, theme))
-            }
+            Job::Code(key, content, theme) => Made::Code(key, crate::code::file(&content, theme)),
         }
     }
 }

@@ -268,7 +268,12 @@ impl Desk {
             let shown = self.start.reach.shown(window, panes[at]);
             match wanted[at] {
                 true if asked[at] || !shown => self.show(at, true),
-                false if shown => self.show(at, false),
+                false if shown => {
+                    self.show(at, false);
+                    if at == 0 && !system::STAYS {
+                        self.start.reach.quit();
+                    }
+                }
                 _ => {}
             }
         }

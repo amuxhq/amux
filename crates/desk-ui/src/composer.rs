@@ -23,6 +23,7 @@ use crate::picker::runs_on;
 use crate::pictures::{Here, Pictures, pictured};
 use crate::theme::*;
 use crate::words::card::not_done;
+use crate::words::fleet::called;
 use crate::words::{chip_words, composer as says, count_of, keys_said, message_hint, offer};
 use crate::{Do, Message, icons, message as sent, middle};
 
@@ -81,7 +82,7 @@ pub fn composer(
                     comments(chip, chat.parts.review.as_ref())
                 }),
             ];
-            let attach = attach(&to, &chat.agent.name);
+            let attach = attach(&to, called(&chat.agent.name));
             let provider = card.map_or("", |card| &card.provider);
             let runs = maybe(chat.card.as_ref(), |card| {
                 let runs = &card.runs_on;

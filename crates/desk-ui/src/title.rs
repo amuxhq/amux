@@ -17,7 +17,7 @@ use crate::does::Do;
 use crate::screen::FromApp;
 use crate::theme::*;
 use crate::tile::tile;
-use crate::words::fleet::status;
+use crate::words::fleet::{called, status};
 use crate::words::{self, keys_said, offer};
 use crate::{icons, open_chat};
 
@@ -142,10 +142,7 @@ fn name(chat: &ChatId, agent: &AgentView, covered: bool, opens: &OpensIn) -> El<
         .gap(6.0)
     };
     let parent = agent.parent.as_ref().map(|parent| {
-        let name = match &*parent.name {
-            "" => "New agent",
-            name => name,
-        };
+        let name = called(&parent.name);
         let to = ChatId {
             profile: chat.profile.clone(),
             agent: parent.agent.clone(),
@@ -159,11 +156,12 @@ fn name(chat: &ChatId, agent: &AgentView, covered: bool, opens: &OpensIn) -> El<
         .gap(6.0)
         .pads([0.0, 0.0, 0.0, 6.0])
     });
+    let name = called(&agent.name);
     row([
         maybe(card, place),
         maybe(parent, |parent| parent),
         row([
-            words(span(agent.name.clone(), ROW.weight(MEDIUM), TEXT)).lines(1),
+            words(span(name.to_owned(), ROW.weight(MEDIUM), TEXT)).lines(1),
             maybe(waits, badge),
             mark(icons::CHEVRON_DOWN, 12.0, TERTIARY),
         ])
@@ -179,7 +177,7 @@ fn name(chat: &ChatId, agent: &AgentView, covered: bool, opens: &OpensIn) -> El<
                 .as_ref()
                 .map_or_else(Vec::new, |menu| agent_menu(menu, opens, [None, None])),
         )
-        .name(agent.name.clone()),
+        .name(name),
         maybe(device, |card| {
             let tag = words(span(
                 words::device(&card.host).to_owned(),

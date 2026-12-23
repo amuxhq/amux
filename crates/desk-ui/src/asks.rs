@@ -23,8 +23,8 @@ use gui::window::accesskit::Role;
 use gui::window::{Key, KeyPress, Modifiers};
 
 use crate::controls::{
-    Controls, Tone, UNUSABLE, answer, button, chip, faded, field_frame, small_button, spinner,
-    typed_in,
+    AnswersBy, Controls, Tone, UNUSABLE, answer, button, chip, faded, field_frame, small_button,
+    spinner, typed_in,
 };
 use crate::fields::line_field;
 use crate::forms::tick;
@@ -83,7 +83,7 @@ pub fn asks(
         content,
         besides,
         ask.state(),
-        ask.buttons(stop),
+        ask.buttons(stop, tab),
     ])
     .gap(16.0)
     .pad(20.0)
@@ -160,13 +160,24 @@ impl Ask<'_> {
             _ => (icons::SHIELD, YOU),
         };
         let said = |said: String, ink| words(span(said, SMALL.weight(MEDIUM), ink)).lines(1);
+        // Said where there is always room: an answer is there in a moment,
+        // and a line of its own would make the card jump for that long.
+        let sending = card.state == CardState::Sending;
+        let aside = match sending {
+            true => row([
+                spinner("Sending"),
+                said("Sending…".to_owned(), SECONDARY).stiff(),
+            ])
+            .gap(6.0),
+            false => maybe(tab.then_some(says::BY_TAB), |by| {
+                said(by.to_owned(), TERTIARY).stiff()
+            }),
+        };
         row([
             mark(icon, 14.0, ink).stiff(),
             said(says::headline(&card.body), SECONDARY),
             space(),
-            maybe(tab.then_some(says::BY_TAB), |by| {
-                said(by.to_owned(), TERTIARY).stiff()
-            }),
+            aside.stiff(),
             maybe(says::position(card), |at| said(at, TERTIARY).stiff()),
         ])
         .gap(8.0)
@@ -424,16 +435,11 @@ impl Ask<'_> {
         column(parts).gap(4.0)
     }
 
-    /// How the answer that was given fares.
+    /// What became of the answer that was given.
     fn state(&self) -> El<Do> {
         let said = |said: String, ink| words(span(said, SMALL, ink));
         match &self.view.card.state {
-            CardState::Open | CardState::Dismissed => nothing(),
-            CardState::Sending => row([
-                spinner("Sending"),
-                said("Sending…".to_owned(), SECONDARY).lines(1),
-            ])
-            .gap(6.0),
+            CardState::Open | CardState::Dismissed | CardState::Sending => nothing(),
             CardState::Rejected(refusal) => {
                 let why = refusal.detail.clone();
                 said(
@@ -463,14 +469,21 @@ impl Ask<'_> {
         if more { format!("{said}…") } else { said }
     }
 
-    fn buttons(&self, stop: &Offered) -> El<Do> {
+    /// `tab` says that the keyboard is with a message that is being written.
+    fn buttons(&self, stop: &Offered, tab: bool) -> El<Do> {
         let view = self.view;
-        let shown = |by: &Offered, key: &str| match by {
-            Offered::Hidden => String::new(),
-            _ => keys_said(key, self.mac),
+        // A key's room is there before the key works, which is a moment after
+        // the ask came: no button moves away from under the pointer.
+        let shown = |by: &Offered, key: &str| AnswersBy {
+            key: match tab {
+                true => String::new(),
+                false => keys_said(key, self.mac),
+            },
+            works: *by != Offered::Hidden,
         };
         let enter = shown(&view.by_return, "⏎");
-        let quiet = |name: &str, does| answer(name, "", Tone::Quiet, offer(does));
+        let none = AnswersBy::default();
+        let quiet = |name: &str, does| answer(name, &none, Tone::Quiet, offer(does));
         let first = |name: &str, does| answer(name, &enter, Tone::Primary, offer(does));
         match view.mode {
             AskMode::ReplyInstead => {
@@ -518,7 +531,7 @@ impl Ask<'_> {
                 } else {
                     let escape = shown(&view.by_escape, "Esc");
                     for (at, no) in view.refusals.iter().enumerate() {
-                        let key = if at == 0 { &*escape } else { "" };
+                        let key = if at == 0 { &escape } else { &none };
                         let name = self.named(&no.outcome);
                         kids.push(answer(&name, key, Tone::Quiet, offer(&no.press)));
                     }

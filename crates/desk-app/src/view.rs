@@ -12,6 +12,7 @@ use app_desk::{DeskCore, DeskIntent, DeskScreen, Rail, Window as Which};
 use app_driver::Owned;
 use desk_ui::drawn::{Drawn, Made};
 use desk_ui::words::Now;
+use desk_ui::words::fleet::called;
 use desk_ui::{Do, FromApp, Message, Widths};
 use gui::el::{El, Item};
 use gui::geom::Size;
@@ -253,7 +254,7 @@ impl App for View {
         match self.which {
             Which::Settings => "Settings".to_owned(),
             Which::Main => match chat.filter(|_| desk.frame.rail == Rail::Agents) {
-                Some(chat) => chat.agent.name.clone(),
+                Some(chat) => called(&chat.agent.name).to_owned(),
                 None => NAME.to_owned(),
             },
         }

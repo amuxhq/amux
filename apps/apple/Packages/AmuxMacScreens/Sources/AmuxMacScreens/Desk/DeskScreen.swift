@@ -849,8 +849,10 @@ private final class TitleNameView: MacView {
         row.setCustomSpacing(agent.parent == nil ? 0 : 6, after: placeSlash)
         row.setCustomSpacing(0, after: parentSlash)
         menuButton.isHidden = false
-        agentName.stringValue = agent.name
-        menuButton.button.setAccessibilityLabel(agent.name)
+        // Its device has not named one that was only just started.
+        let name = agent.name.isEmpty ? String(localized: "New agent") : agent.name
+        agentName.stringValue = name
+        menuButton.button.setAccessibilityLabel(name)
         waits.isHidden = !(behindTools && card?.state == .needsYou)
         menuButton.isEnabled = agent.menu != nil
         if let card, !card.host.isEmpty, card.hostReach != .online(.local) {

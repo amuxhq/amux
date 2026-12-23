@@ -673,6 +673,8 @@ fn a_search_typed_before_the_repository_is_known_runs_once_it_is() {
     desk.app
         .press_stale(desk.tools(ToolsAct::Open(Shows::Files)));
     desk.w.until_held(&first);
+    // What the search says it looks through does not change as that comes.
+    assert!(desk.looked().folders[0].repository);
     desk.search("login");
     desk.w.advance(1000);
     assert!(desk.names_found().is_empty());

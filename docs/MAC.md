@@ -173,7 +173,8 @@ panel, repository tiles, rows, tabs, chips, cards).
   runtime's filter: Return opens the first agent found and ends the search, the down arrow
   goes on into the list, and Escape clears the search and leaves it. The
   arrow keys move the selection, opening each agent while the keys stay
-  with the list, so the chat they open leaves its composer alone; Go ▸
+  with the list, so the chat they open leaves its composer alone; Return
+  goes on to that chat and ends the search. Go ▸
   Next Agent and Previous Agent (⌥⌘↓, ⌥⌘↑) step through the same rows from
   anywhere, the sidebar shown or not. New Agent is the first of them, and a
   place Back and Forward go through as they do chats.

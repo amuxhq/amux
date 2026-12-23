@@ -182,6 +182,8 @@ public final class DeskSidebarView: MacView {
             desk.send(.sidebar(.walk(.up)))
         case 125: // Down arrow
             desk.send(.sidebar(.walk(.down)))
+        case 36, 76: // Return, Enter
+            desk.send(.sidebar(.enter))
         case 53: // Escape
             if currentBackOffer.ready != nil {
                 desk.press(currentBackOffer)

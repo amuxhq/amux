@@ -270,7 +270,8 @@ public final class ChatComposerView: MacView {
                 composer.mode, wait: composer.wait, host: host, working: working, device: .mac)
             fieldView.bind(chat)
             fieldHandle.take()
-            attachButton.message = "Attach files for \(agent.name)"
+            let name = agent.name.isEmpty ? String(localized: "New agent") : agent.name
+            attachButton.message = "Attach files for \(name)"
 
             switch composer.button {
             case .send(let offer):

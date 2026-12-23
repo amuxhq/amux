@@ -645,7 +645,11 @@ fn putting_the_account_off_on_the_way_round_brings_the_code_back_for_a_phone_nea
     p.s.walk_to(SetupStep::PairPhone);
     let through = pairing(&p.s.desk).through_account.clone();
     p.s.press(&through);
-    p.s.later();
+    let later = step(&p.s.desk).later.clone();
+    p.s.desk.press(&later);
+    let way = |s: &Setting| pairing(&s.desk).way.clone();
+    assert_eq!(way(&p.s), SetupPairingWay::AccountPutOff, "at once");
+    p.s.w.settle();
     let after = pairing(&p.s.desk);
     assert_eq!(after.way, SetupPairingWay::AccountPutOff);
     assert!(after.code.is_some());

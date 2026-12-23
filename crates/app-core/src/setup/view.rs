@@ -433,8 +433,11 @@ impl Run {
             });
             return SetupPairingWay::ThroughAccount { free };
         }
+        // They are past signing in and are not signed in. That it was skipped
+        // the daemon says only a moment after this step shows.
         let put_off = onboarding.steps.iter().any(|step| {
-            step.id() == wire::OnboardingStepId::SignIn && step.state() == StepState::Skipped
+            step.id() == wire::OnboardingStepId::SignIn
+                && matches!(step.state(), StepState::Needed | StepState::Skipped)
         });
         match put_off {
             true => SetupPairingWay::AccountPutOff,

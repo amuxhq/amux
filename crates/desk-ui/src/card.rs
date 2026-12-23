@@ -40,7 +40,10 @@ pub fn card(
     let open = open.map_or(Offer::Hidden, offer);
     let mut rows = vec![head(&view.works_in, open, opens_in)];
     if view.works_in.reviews {
-        rows.push(changes(&view.works_in, chat.feed.live.is_some()));
+        // A turn goes on between its steps, and while it waits for an answer:
+        // as long as it can be stopped.
+        let works = chat.composer.stop != Offered::Hidden;
+        rows.push(changes(&view.works_in, works));
     }
     rows.extend(view.parent.as_ref().map(parent));
     // One about a setting is said where the settings are, by the composer.

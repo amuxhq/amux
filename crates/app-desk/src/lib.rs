@@ -122,6 +122,9 @@ pub enum SidebarAct {
     /// Return in the search: the first agent found opens, and the whole list
     /// is back around it.
     OpenFound,
+    /// Return in the list: the keys go to the chat that is open, and the whole
+    /// list is back.
+    Enter,
     /// Escape in the search: it is cleared, and the list has the keys.
     LeaveSearch,
     /// Find: the list with its search ready to type in.

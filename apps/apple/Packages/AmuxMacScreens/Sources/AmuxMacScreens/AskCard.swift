@@ -28,6 +28,10 @@ public final class AskCardView: MacView {
     private let headerTitle = MacLabel("", size: .meta, weight: .medium, color: Palette.nsTextSecondary, lines: 1)
     private let headerPosition = MacLabel("", size: .meta, weight: .medium, color: Palette.nsTextTertiary, lines: 1)
 
+    /// In the head, where there is always room: an answer is there in a moment,
+    /// and a line of its own would make the card jump for that long.
+    private let headerSending = MacHStackView(spacing: 6, alignment: .centerY)
+
     private let contentStack = MacVStackView(spacing: 16, alignment: .width)
     private let switchCheckbox = NSButton(checkboxWithTitle: "", target: nil, action: nil)
     private let stateContainer = MacVStackView(spacing: 6, alignment: .width)
@@ -83,7 +87,7 @@ public final class AskCardView: MacView {
         let headerRow = MacHStackView(
             spacing: 8,
             alignment: .centerY,
-            arrangedSubviews: [headerIcon, headerTitle, headerSpacer, headerPosition]
+            arrangedSubviews: [headerIcon, headerTitle, headerSpacer, headerSending, headerPosition]
         )
 
         switchCheckbox.translatesAutoresizingMaskIntoConstraints = false
@@ -675,20 +679,20 @@ public final class AskCardView: MacView {
 
     private func renderState() {
         clearStack(stateContainer)
-        switch card.state {
-        case .sending:
+        clearStack(headerSending)
+        headerSending.isHidden = card.state != .sending
+        if card.state == .sending {
             let spinner = NSProgressIndicator()
             spinner.translatesAutoresizingMaskIntoConstraints = false
             spinner.style = .spinning
             spinner.controlSize = .mini
             spinner.isIndeterminate = true
             spinner.startAnimation(nil)
-            let label = MacLabel("Sending…", size: .meta, color: Palette.nsTextSecondary, lines: 1)
-            let spacer = NSView()
-            spacer.translatesAutoresizingMaskIntoConstraints = false
-            spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
-            stateContainer.addArrangedSubview(
-                MacHStackView(spacing: 6, alignment: .centerY, arrangedSubviews: [spinner, label, spacer]))
+            headerSending.addArrangedSubview(spinner)
+            headerSending.addArrangedSubview(
+                MacLabel("Sending…", size: .meta, weight: .medium, color: Palette.nsTextSecondary, lines: 1))
+        }
+        switch card.state {
         case .rejected(let refusal):
             stateContainer.addArrangedSubview(
                 MacLabel(
@@ -708,7 +712,7 @@ public final class AskCardView: MacView {
                 items.append(makeOfferPill("Send Again", offer: asks.resend, style: .prominent, small: true))
             }
             stateContainer.addArrangedSubview(MacHStackView(spacing: 8, alignment: .centerY, arrangedSubviews: items))
-        case .open, .dismissed:
+        case .open, .dismissed, .sending:
             break
         }
         stateContainer.isHidden = stateContainer.arrangedSubviews.isEmpty
@@ -734,7 +738,8 @@ public final class AskCardView: MacView {
                     items.append(
                         makeHintedPill(
                             "Reply",
-                            key: asks.byReturn.shown ? "⏎" : nil,
+                            key: "⏎",
+                            works: asks.byReturn.shown,
                             offer: reply.send,
                             prominent: true
                         ))
@@ -767,7 +772,8 @@ public final class AskCardView: MacView {
                     items.append(
                         makeHintedPill(
                             noteTitle(note.send),
-                            key: asks.byReturn.shown ? "⏎" : nil,
+                            key: "⏎",
+                            works: asks.byReturn.shown,
                             offer: note.send.press,
                             prominent: true
                         ))
@@ -795,7 +801,8 @@ public final class AskCardView: MacView {
                     items.append(
                         makeHintedPill(
                             "Answer",
-                            key: asks.byReturn.shown ? "⏎" : nil,
+                            key: "⏎",
+                            works: asks.byReturn.shown,
                             offer: all.send,
                             prominent: true
                         ))
@@ -811,7 +818,8 @@ public final class AskCardView: MacView {
                     items.append(
                         makeHintedPill(
                             ChatWords.button(choice(refusal.outcome)),
-                            key: at == 0 && asks.byEscape.shown ? "Esc" : nil,
+                            key: at == 0 ? "Esc" : nil,
+                            works: asks.byEscape.shown,
                             offer: refusal.press,
                             prominent: false
                         ))
@@ -821,7 +829,8 @@ public final class AskCardView: MacView {
                     if hasOthers {
                         let mainButton = makeHintedPill(
                             ChatWords.button(choice(main.outcome)),
-                            key: asks.byReturn.shown ? "⏎" : nil,
+                            key: "⏎",
+                            works: asks.byReturn.shown,
                             offer: main.press,
                             prominent: true,
                             joined: true
@@ -834,7 +843,8 @@ public final class AskCardView: MacView {
                         items.append(
                             makeHintedPill(
                                 ChatWords.button(choice(main.outcome)),
-                                key: asks.byReturn.shown ? "⏎" : nil,
+                                key: "⏎",
+                                works: asks.byReturn.shown,
                                 offer: main.press,
                                 prominent: true
                             ))
@@ -872,9 +882,12 @@ public final class AskCardView: MacView {
         return button
     }
 
+    /// A key's room is there before the key works, which is a moment after the
+    /// ask came: no button moves away from under the pointer.
     private func makeHintedPill(
         _ title: String,
         key: String?,
+        works: Bool = false,
         offer: Offer,
         prominent: Bool,
         joined: Bool = false
@@ -882,6 +895,7 @@ public final class AskCardView: MacView {
         let button = AskHintedPillButton(
             title: title,
             keyHint: key,
+            keyWorks: works,
             prominent: prominent,
             joined: joined,
             help: offer.why.map(ChatWords.why)
@@ -1000,6 +1014,7 @@ private final class AskHintedPillButton: MacView {
     init(
         title: String,
         keyHint: String?,
+        keyWorks: Bool,
         prominent: Bool,
         joined: Bool = false,
         help: String? = nil,
@@ -1013,7 +1028,7 @@ private final class AskHintedPillButton: MacView {
         if let keyHint {
             let label = MacLabel(
                 keyHint, size: .caption,
-                color: (prominent ? Palette.nsOnPrimary : Palette.nsText).withAlphaComponent(0.6), lines: 1)
+                color: (prominent ? Palette.nsOnPrimary : Palette.nsText).withAlphaComponent(keyWorks ? 0.6 : 0), lines: 1)
             hint = label
         } else {
             hint = nil

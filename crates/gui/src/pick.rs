@@ -453,6 +453,12 @@ impl<A: Clone + 'static> Ui<A> {
         }
     }
 
+    /// Where words are being selected from, while the button is still down.
+    pub(crate) fn picks_from(&self) -> Option<Id> {
+        let picked = self.picked.as_ref()?;
+        (picked.held.is_some() && picked.from != picked.to).then_some(picked.from.leaf)
+    }
+
     /// The elements the selection begins and ends in. They have to stay in
     /// the layout for it to, on screen or not.
     pub(crate) fn picked_ends(&self) -> Option<[Id; 2]> {

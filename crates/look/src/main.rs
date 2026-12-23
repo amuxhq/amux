@@ -37,8 +37,12 @@ use play::Shown;
 #[command(after_help = format!("Steps, with places and sizes in points:\n{}", steps::USAGE))]
 struct Args {
     /// As `--list` names it: chat.conversation.
-    #[arg(required_unless_present = "list")]
+    #[arg(required_unless_present_any = ["list", "all"])]
     story: Option<String>,
+    /// Draws every story, and says nothing of what is on them: to compare the
+    /// pictures with those of another tree.
+    #[arg(long)]
+    all: bool,
     /// Says what every story is called, and draws none.
     #[arg(long)]
     list: bool,
@@ -89,6 +93,9 @@ struct Desk<'a> {
     opens: OpensIn,
     /// The shortcuts are listed over it.
     shortcuts: bool,
+    /// Its screen is only drawn: the scene it is from goes on after, and may
+    /// find nothing changed.
+    still: bool,
 }
 
 impl Desk<'_> {
@@ -112,6 +119,9 @@ impl App for Desk<'_> {
     type Effect = String;
 
     fn step(&mut self, action: Do) -> Vec<String> {
+        if self.still {
+            return Vec::new();
+        }
         if let Do::KeysAt(at) = action {
             let news = desk_ui::keys_news(self.app.screen(), at);
             self.app.host(news);
@@ -213,6 +223,9 @@ fn main() -> ExitCode {
         }
         return ExitCode::SUCCESS;
     }
+    if args.all {
+        return draw_all(args);
+    }
     let story = args.story.clone().unwrap_or_default();
     // The window before amux answers has no screen of the core's, so any
     // story's app stands in behind it.
@@ -222,7 +235,7 @@ fn main() -> ExitCode {
     };
     desk_stories::each(move |name, w, app| {
         if name == made {
-            let code = match look(&args, w, app) {
+            let code = match look(&args, name, w, app) {
                 Ok(()) => 0,
                 Err(why) => {
                     eprintln!("{why}");
@@ -240,6 +253,21 @@ fn main() -> ExitCode {
     });
     eprintln!("no story is called {story:?}; `just look --list` says what there is");
     ExitCode::FAILURE
+}
+
+fn draw_all(args: Args) -> ExitCode {
+    let made = Arc::new(Mutex::new(0));
+    let count = made.clone();
+    desk_stories::each(move |name, w, app| {
+        let shown = show(&args, name, w, app);
+        std::fs::create_dir_all(&args.out).expect("the folder is made");
+        let to = args.out.join(format!("{name}.png"));
+        write_png(&to, &shown.picture()).expect("the picture is written");
+        *count.lock().expect("no story panicked") += 1;
+    });
+    let made = made.lock().expect("no story panicked");
+    println!("{made} pictures");
+    ExitCode::SUCCESS
 }
 
 fn names() -> BTreeSet<String> {
@@ -273,8 +301,13 @@ fn launching(story: &str) -> Option<Launch> {
     }
 }
 
-fn look(args: &Args, w: &mut World, app: &mut TestApp<DeskCore>) -> Result<(), String> {
-    let story = args.story.as_deref().unwrap_or_default();
+/// The screen of a story, drawn once.
+fn show<'a>(
+    args: &Args,
+    story: &str,
+    w: &'a mut World,
+    app: &'a mut TestApp<DeskCore>,
+) -> Shown<'a> {
     let around = Around {
         width: 0,
         height: 0,
@@ -294,7 +327,9 @@ fn look(args: &Args, w: &mut World, app: &mut TestApp<DeskCore>) -> Result<(), S
         active: true,
         command: !args.windows,
     };
-    app.fields_elsewhere();
+    if !args.all {
+        app.fields_elsewhere();
+    }
     // Grey, in bands to tell its parts by.
     let bands = (0..820 * 1280).flat_map(|at| {
         let grey = 170 + (at / 1280 / 82 % 2 * 40) as u8;
@@ -319,10 +354,21 @@ fn look(args: &Args, w: &mut World, app: &mut TestApp<DeskCore>) -> Result<(), S
             mac: !args.windows,
         },
         shortcuts: false,
+        still: args.all,
     };
     desk.draw_all();
     let mut shown = Shown::new(Turns::new(desk, desk_ui::theme::theme()), around);
     shown.resize(args.size);
+    shown
+}
+
+fn look(
+    args: &Args,
+    story: &str,
+    w: &mut World,
+    app: &mut TestApp<DeskCore>,
+) -> Result<(), String> {
+    let mut shown = show(args, story, w, app);
     std::fs::create_dir_all(&args.out).map_err(|error| error.to_string())?;
     for name in &args.press {
         shown.does(Step::Press(name.clone()))?;

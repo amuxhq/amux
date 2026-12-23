@@ -612,6 +612,42 @@ final class PhoneShellTests: XCTestCase {
         }
     }
 
+    /// The page that pushed one is covered by it, so what the core closes has
+    /// to leave by itself.
+    func testAPageTheCoreClosesLeavesTheScreen() throws {
+        do {
+            let mirror = PhoneScreens.phone("new-agent.browsing")
+            let host = PhoneHost()
+            host.mountNav { doing in NewAgentController(mirror: mirror, phone: doing) }
+            let nav = try XCTUnwrap(host.window.rootViewController as? UINavigationController)
+            host.wait { nav.topViewController is CoreFolderPickerController && nav.transitionCoordinator == nil }
+            var page = try XCTUnwrap(mirror.shared.pages.newAgent)
+            let folders = page.folders
+            page.folders = nil
+            mirror.shared.pages.set(\.newAgent, page)
+            host.wait { nav.viewControllers.count == 1 && nav.transitionCoordinator == nil }
+            XCTAssertTrue(nav.topViewController is NewAgentController, "The folder picker stayed")
+            // It opens again.
+            page.folders = folders
+            mirror.shared.pages.set(\.newAgent, page)
+            host.wait { nav.topViewController is CoreFolderPickerController }
+            XCTAssertTrue(nav.topViewController is CoreFolderPickerController, "The folder picker did not reopen")
+        }
+        do {
+            let mirror = PhoneScreens.phone("host.page")
+            let host = PhoneHost()
+            host.mountNav { doing in HostsTabController(mirror: mirror, phone: doing) }
+            let nav = try XCTUnwrap(host.window.rootViewController as? UINavigationController)
+            host.wait { nav.topViewController is HostPageController && nav.transitionCoordinator == nil }
+            XCTAssertTrue(nav.topViewController is HostPageController, "The device's page did not open")
+            var devices = try XCTUnwrap(mirror.shared.pages.devices)
+            devices.open = nil
+            mirror.shared.pages.set(\.devices, devices)
+            host.wait { nav.viewControllers.count == 1 && nav.transitionCoordinator == nil }
+            XCTAssertTrue(nav.topViewController is HostsTabController, "The device's page stayed")
+        }
+    }
+
     func testPoppingBackFromChatKeepsAgentsBarAndSearchCollapsedWithoutGap() throws {
         let (changes, _) = PhoneScreens.visit("iphone")
         let mirror = PhoneMirror.starting()
@@ -788,6 +824,13 @@ private final class PhoneHost {
         window.rootViewController = vc
         window.makeKeyAndVisible()
         flush()
+    }
+
+    /// Runs the app until this holds, or for two seconds.
+    func wait(until holds: () -> Bool) {
+        let end = Date(timeIntervalSinceNow: 2)
+        flush()
+        while !holds(), Date() < end { flush() }
     }
 
     func flush() {

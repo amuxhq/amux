@@ -241,6 +241,14 @@ pub(crate) fn create_from_config(journey: &mut TerminalJourney) -> Proved {
     if calls(&sent, "session/new").len() != 1 {
         return Err(format!("Helper was not opened one session: {sent:?}"));
     }
+    // A reply is read once it has been on screen a moment, which takes the
+    // finished mark off its row; home is drawn after that, however quick the
+    // machine.
+    journey.wait_inventory(
+        DESK,
+        |agents| listed(agents, &id).is_some_and(|agent| agent["unseenTurn"] == 0),
+        "the reply read",
+    )?;
     // Home lists it among the fleet, under the words its agent gives it.
     journey.home(&pane)?;
     journey.wait_terms(&pane, &["Helper"])?;

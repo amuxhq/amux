@@ -915,7 +915,7 @@ public enum ChatWords {
         switch at {
         case .lines: nil
         case .file: String(localized: "On the file")
-        case .outdated: String(localized: "Outdated")
+        case .outdated: String(localized: "The lines changed since")
         }
     }
 

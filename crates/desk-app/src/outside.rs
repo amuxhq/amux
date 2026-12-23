@@ -253,7 +253,7 @@ impl Outside {
                 });
             }
             // The window's own view does these, or they only tell of something.
-            Do::Report | Do::KeysAt(_) | Do::OpenIn(..) => {}
+            Do::Report | Do::Shortcuts | Do::KeysAt(_) | Do::OpenIn(..) => {}
             Do::Attach { to, over, clip } => self.sort(to, over, clip),
             Do::Widths(widths) => self.keep_widths(widths),
             Do::DroppedFolders(to, paths) => {

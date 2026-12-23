@@ -1,8 +1,8 @@
 //! Where every screen is made and written: one person at one device with
 //! one agent, and the files the screens are written to.
 
-use std::cell::RefCell;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use app_core::composer::ComposerAct;
 use app_core::files::FileShows;
@@ -17,27 +17,19 @@ use ui_state::{AgentKey, BlobStatus};
 use uniffi::Lower;
 use wire::ByteKey;
 
-type Then = Box<dyn FnOnce(&mut World, &mut TestApp<DeskCore>)>;
+pub type See = Arc<dyn Fn(&str, &mut World, &mut TestApp<DeskCore>) + Send + Sync>;
 
 /// Where the screens go as they are made.
 pub enum Screens {
     To(PathBuf),
-    /// Only the one of this name, to what waits for it.
-    Catch(String, RefCell<Option<Then>>),
+    /// To somebody who looks at each while the app is still there.
+    Each(See),
 }
 
 impl Screens {
     pub fn to(to: PathBuf) -> Self {
         std::fs::create_dir_all(&to).expect("the folder is made");
         Self::To(to)
-    }
-
-    pub fn catch(name: &str, then: Then) -> Self {
-        Self::Catch(name.to_owned(), RefCell::new(Some(then)))
-    }
-
-    pub fn caught(&self) -> bool {
-        matches!(self, Self::Catch(_, then) if then.borrow().is_none())
     }
 
     /// What `app` shows, whole, under `name`; and beside it, under
@@ -51,12 +43,7 @@ impl Screens {
                 std::fs::write(to.join(format!("{name}.held")), held(app))
                     .expect("what it holds is written");
             }
-            Self::Catch(wanted, then) if wanted == name => {
-                if let Some(then) = then.take() {
-                    then(w, app);
-                }
-            }
-            Self::Catch(..) => {}
+            Self::Each(see) => see(name, w, app),
         }
     }
 }

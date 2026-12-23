@@ -1834,3 +1834,44 @@ fn scripts(seeds: Range<u64>, scale: f32) {
         assert!(held > 5 || seed % 3 != 0, "seed {seed} held {held}");
     }
 }
+
+// What a list moves under the pointer.
+
+#[test]
+fn a_second_press_is_not_for_the_row_that_came_under_the_pointer() {
+    let folds = |id| Line {
+        blocks: Vec::new(),
+        folded: Some((false, 10.0)),
+        ..line(id, 0.0)
+    };
+    let mut screen = shown((0..5).map(folds).collect(), plain);
+    let open = |screen: &Screen| {
+        let is = |line: &&Rc<Line>| line.folded.is_some_and(|(open, _)| open);
+        screen.made(|made| {
+            made.lines
+                .iter()
+                .filter(is)
+                .map(|line| line.id)
+                .collect::<Vec<_>>()
+        })
+    };
+    let goes = |screen: &Screen, id| {
+        screen.change(move |made| made.lines().retain(|line| line.id != id));
+        screen.turns.frame(screen.now);
+    };
+    let press = |screen: &Screen| {
+        screen.pointer(5.0, 50.0, Input::Down);
+        screen.pointer(5.0, 50.0, Input::Up);
+    };
+    press(&screen);
+    assert_eq!(open(&screen), [0]);
+    goes(&screen, 0);
+    press(&screen);
+    assert_eq!(open(&screen), [], "it was meant for the row before");
+    screen.pass(600);
+    press(&screen);
+    assert_eq!(open(&screen), [1], "they have seen what is there now");
+    goes(&screen, 1);
+    screen.press("fold 3");
+    assert_eq!(open(&screen), [3], "another is pressed at once");
+}

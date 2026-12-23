@@ -775,7 +775,7 @@ internal fun dedentOf(lines: List<ReviewCodeLine>): Int =
     lines.filter { it.text.isNotBlank() }.minOfOrNull { leadOf(it.text) } ?: 0
 
 /**
- * "Draft", "Sent in round 2 · Outdated", "Draft · On the file · Lines
+ * "Draft", "Sent in round 2 · The lines changed since", "Draft · On the file · Lines
  * 41–42": its state, and where it sits when not under its lines.
  */
 internal fun commentHeading(comment: ReviewCommentRow): String {

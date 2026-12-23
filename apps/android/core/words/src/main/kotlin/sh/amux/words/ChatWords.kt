@@ -992,7 +992,7 @@ object ChatWords {
     fun reviewCommentAt(at: ReviewCommentAt): String? = when (at) {
         is ReviewCommentAt.Lines -> null
         ReviewCommentAt.File -> "On the file"
-        ReviewCommentAt.Outdated -> "Outdated"
+        ReviewCommentAt.Outdated -> "The lines changed since"
     }
 
     /** Beside a sent comment whose code nearby changed since it was sent. */

@@ -7,23 +7,26 @@
 //! dialogs are answered by the script.
 
 use std::io::{BufRead as _, Write as _};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::mpsc::channel;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use app_desk::Window as Which;
-use gui::geom::{Point, Rect, point};
+use desk_ui::Do;
+use gui::film::Film;
+use gui::geom::{Point, Size};
 use gui::seen::Took;
+use gui::steps::{self, Player as _, Step};
+use gui::ui::Ui;
 use gui::window::{
-    Ask, Button, Clip, Content as _, FilesDrag, Input, Key, KeyPress, Life as _, MenuItem,
-    Modifiers, Press, Scroll, ScrollBars, Scrolling, Under,
+    Ask, Button, Clip, Content as _, FilesDrag, Input, Life as _, MenuItem, Modifiers, ScrollBars,
+    Under,
 };
 
 use crate::desk::{Desk, Start};
-use crate::film::Film;
-use crate::outside::Unseen;
-use crate::pane::{Pane, Pretend};
+use crate::outside::{Unseen, write_png};
+use crate::pane::{Filming, Pane, Pretend};
 use crate::system;
 
 const USAGE: &str = "\
@@ -31,26 +34,17 @@ desk-unseen [--out DIR] [--dark] [--size WxH] STEPS
 
 STEPS are done one after another, with \";\" or a new line between them; with
 \"-\" they are read a line at a time as they come. Places and sizes are in
-points.
-  press NAME        presses the control of this name; second NAME or X,Y, for its menu
+points.";
+
+/// The steps that only the whole app can take.
+const OWN: &str = "\
+  second NAME       or X,Y, for its menu
   open NAME         opens the agent of this name, in sight in the list or not
   choose NAME       chooses from the menu that opened, else the menu bar
-  click X,Y [HELD]  as in click 40,300 shift
-  move X,Y          scroll X,Y BY [TIMES [WORDS]]
-  drag X,Y X,Y      presses at the first and lets go at the second
-                    BY is up, or down where it is below nothing. A scroll
-                    goes on, a frame apart, so many times, or until WORDS are
-                    on screen
-  key KEYS          as in enter, cmd+n, shift+tab
-  type WORDS        a letter at a time, into the field with the keyboard, or
-                    as keys where no field has it
-  wait MS           until WORDS, for them to be on screen, 10 s at most
   rest              until it has nothing more to do, two minutes at most
   time              measures from here on, rather than from the start
   took NAME         says what it took since, as a line of JSON
-  see               says in words what is on screen
-  at X,Y            says what is there, and the line of source that made it
-  picture [NAME]    size WxH          wear dark, or light
+  picture [NAME]    wear dark, or light
   film NAME         from here, keeps every frame the window is given
   cut               writes them, numbered, to a folder NAME, with frames.txt:
                     what each changed; says which flashed
@@ -69,7 +63,7 @@ points.
   copied, menus     says what was last copied, and what the menus hold";
 
 /// How long something is waited for.
-const PATIENCE: Duration = Duration::from_secs(10);
+const PATIENCE: Duration = Duration::from_millis(steps::PATIENCE_MS);
 
 /// A frame at 120 a second.
 const FRAME: Duration = Duration::from_micros(8_333);
@@ -167,6 +161,10 @@ impl Timed {
     }
 }
 
+fn usage() -> String {
+    format!("{USAGE}\n{}\n{OWN}", steps::USAGE)
+}
+
 fn play() -> Result<(), String> {
     let (mut out, mut dark, mut big, mut steps) = (None, false, None, Vec::new());
     let mut given = std::env::args().skip(1);
@@ -179,7 +177,7 @@ fn play() -> Result<(), String> {
         }
     }
     if steps.is_empty() {
-        return Err(format!("no steps\n{USAGE}"));
+        return Err(format!("no steps\n{}", usage()));
     }
     let config = crate::given("AMUX_CONFIG").map(PathBuf::from);
     let config = config.ok_or("AMUX_CONFIG names no amux to run on")?;
@@ -203,22 +201,21 @@ fn play() -> Result<(), String> {
         timed: Timed::new(),
         filming: String::new(),
     };
-    player.until("reaching amux", |it| it.desk.running.get().is_some())?;
+    player
+        .comes(|it| it.desk.running.get().is_some())
+        .map_err(|()| "amux was not reached")?;
     if let Some(big) = big {
         player.step(&format!("size {big}"))?;
     }
     if steps == ["-"] {
         return player.as_they_come();
     }
-    for step in steps.join(";").split([';', '\n']) {
-        let step = step.trim();
-        if !step.is_empty() {
-            println!("> {step}");
-            if let Err(why) = player.step(step) {
-                // What was filmed so far is what shows why.
-                let _ = player.step("cut");
-                return Err(why);
-            }
+    for step in steps::steps(&steps.join(";")) {
+        println!("> {step}");
+        if let Err(why) = player.step(step) {
+            // What was filmed so far is what shows why.
+            let _ = player.step("cut");
+            return Err(why);
         }
     }
     Ok(())
@@ -247,17 +244,24 @@ impl Player {
     }
 
     fn step(&mut self, step: &str) -> Result<(), String> {
-        let (does, rest) = step.split_once(' ').unwrap_or((step, ""));
-        let rest = rest.trim();
-        if let Some(film) = &*self.pane().film.borrow() {
-            film.step(step);
+        if let Some(filming) = &mut *self.pane().film.borrow_mut() {
+            filming.film.step(step);
         }
+        match Step::read(step)? {
+            Some(shared) => self.does(shared)?,
+            None => self.own(step)?,
+        }
+        // What it raised, and what that raised.
+        if !matches!(steps::parts(step).0, "time" | "took") {
+            self.turn(30);
+        }
+        Ok(())
+    }
+
+    /// Does one of the steps only the whole app can take.
+    fn own(&mut self, step: &str) -> Result<(), String> {
+        let (does, rest) = steps::parts(step);
         match does {
-            "press" => self.press(
-                self.named(rest)?.centre(),
-                Button::Main,
-                Modifiers::default(),
-            ),
             "open" => {
                 let running = self.desk.running.get().expect("it was waited for");
                 let screen = running.core.borrow().screen.clone();
@@ -268,57 +272,11 @@ impl Player {
                 system::wake();
             }
             "second" => {
-                let at = place(rest).or_else(|_| Ok::<_, String>(self.named(rest)?.centre()));
+                let at = steps::place(rest);
+                let at = at.or_else(|_| Ok::<_, String>(self.named(rest)?.centre()));
                 self.press(at?, Button::Second, Modifiers::default());
             }
-            "click" => {
-                let (at, keys) = rest.split_once(' ').unwrap_or((rest, ""));
-                self.press(place(at)?, Button::Main, held(keys)?);
-            }
-            "move" => self.input(Input::Moved(self.pixels(place(rest)?))),
             "choose" => self.choose(rest)?,
-            "drag" => {
-                let (from, to) = rest.split_once(' ').ok_or("drag X,Y X,Y")?;
-                self.drag(place(from)?, place(to)?);
-            }
-            "scroll" => {
-                let mut parts = rest.splitn(4, ' ');
-                let at = place(parts.next().unwrap_or_default())?;
-                let by = parts.next().and_then(|by| by.parse().ok());
-                let by = by.ok_or("scroll X,Y BY")?;
-                let times = parts.next().map_or(Ok(1), str::parse::<u32>);
-                let times = times.map_err(|_| "TIMES is a number")?;
-                let until = parts.next();
-                for _ in 0..times {
-                    self.input(Input::Scroll(Scroll {
-                        at: self.pixels(at),
-                        by: self.pixels(point(0.0, by)),
-                        how: Scrolling::Wheel,
-                    }));
-                    if times > 1 {
-                        self.turn(16);
-                    }
-                    if until.is_some_and(|words| self.words().contains(words)) {
-                        break;
-                    }
-                }
-            }
-            "key" => self.input(Input::Key(key(rest)?)),
-            "type" => {
-                for letter in rest.chars() {
-                    match self.pane().typing() {
-                        Some(field) => field.replace(None, &letter.to_string()),
-                        None => self.input(Input::Key(KeyPress {
-                            key: Key::Char(letter),
-                            modifiers: Modifiers::default(),
-                            repeat: false,
-                        })),
-                    }
-                    system::wake();
-                    turn(5);
-                }
-            }
-            "wait" => self.turn(rest.parse().map_err(|_| "wait MS")?),
             "rest" => {
                 let began = Instant::now();
                 self.timed.busy = began;
@@ -337,27 +295,21 @@ impl Player {
                 self.timed.look();
                 println!("{}", self.timed.said(rest));
             }
-            "until" => {
-                let done = self.until(rest, |it| it.words().contains(rest));
-                done.map_err(|why| format!("{why}\n{}", self.words()))?;
-            }
-            "see" => print!("{}", self.words()),
-            "at" => self.at(place(rest)?),
             "picture" => self.picture(rest)?,
-            "size" => {
-                let (width, height) = pair(rest, 'x').ok_or("size WxH")?;
-                self.window().resize(width.into(), height.into());
-            }
             "film" => {
                 let (desk, which) = (self.desk.clone(), self.which);
                 let look = move || shown(&desk, which).0.look(|_, ui| ui.in_words());
                 self.filming = rest.to_owned();
-                let film = Film::new(Box::new(look));
-                self.pane().film.replace(Some(film));
+                self.pane().film.replace(Some(Filming {
+                    film: Film::new(system::now()),
+                    words: Box::new(look),
+                }));
             }
             "cut" => {
-                let film = self.pane().film.take().ok_or("nothing is being filmed")?;
-                println!("{}", film.cut(&self.out.join(&self.filming))?);
+                let filming = self.pane().film.take();
+                let filming = filming.ok_or("nothing is being filmed")?;
+                let to = self.out.join(&self.filming);
+                println!("{}", cut(filming.film, &to)?);
             }
             "bars" => self.pane().pretend(Pretend {
                 scroll_bars: Some(match rest {
@@ -396,9 +348,9 @@ impl Player {
             }
             "newer" => self.desk.newer(rest.to_owned()),
             "drop" => {
-                let (at, files) = rest.split_once(' ').ok_or("drop X,Y PATH...")?;
+                let (at, files) = steps::parts(rest);
                 let files = files.split_whitespace().map(PathBuf::from).collect();
-                let at = self.pixels(place(at)?);
+                let at = self.pixels(steps::place(at)?);
                 self.input(Input::Files(FilesDrag::Over(at)));
                 self.input(Input::Files(FilesDrag::Dropped { at, files }));
             }
@@ -421,11 +373,7 @@ impl Player {
             }
             "copied" => println!("{:?}", self.unseen.clip.borrow().text),
             "menus" => say(&self.pane().wants().menus, 0),
-            _ => return Err(format!("no step is called {does:?}\n{USAGE}")),
-        }
-        // What it raised, and what that raised.
-        if !matches!(does, "time" | "took") {
-            self.turn(30);
+            _ => return Err(format!("no step is called {does:?}\n{}", usage())),
         }
         Ok(())
     }
@@ -451,80 +399,11 @@ impl Player {
         }
     }
 
-    fn input(&self, input: Input) {
-        system::unseen::event(|| self.pane().input(input, system::now()));
-        system::wake();
-    }
-
-    fn pixels(&self, at: Point) -> Point {
-        at * self.pane().scale()
-    }
-
     fn shown(&self) -> &crate::desk::Shown {
         shown(&self.desk, self.which)
     }
 
-    fn words(&self) -> String {
-        self.shown().0.look(|_, ui| ui.in_words())
-    }
-
-    fn named(&self, name: &str) -> Result<Rect, String> {
-        let found = self.shown().0.look(|_, ui| ui.named(name))?;
-        Ok(found.at)
-    }
-
-    fn at(&self, at: Point) {
-        for seen in self.shown().0.look(|_, ui| ui.seen_at(at)) {
-            let Rect {
-                x,
-                y,
-                width,
-                height,
-            } = seen.at;
-            let (kind, name) = (seen.kind, seen.name);
-            let from = seen.from;
-            println!(
-                "{kind} {name:?} [{x},{y} {width}x{height}] {from} {:?}",
-                seen.offer
-            );
-        }
-    }
-
-    fn press(&self, at: Point, button: Button, modifiers: Modifiers) {
-        let press = Press {
-            at: self.pixels(at),
-            button,
-            clicks: 1,
-            modifiers,
-        };
-        if let Under::Page(_) = self.pane().under(press.at) {
-            return self.window().press_page(at.x.into(), at.y.into());
-        }
-        self.input(Input::Moved(press.at));
-        self.input(Input::Down(press));
-        self.input(Input::Up(press));
-    }
-
-    /// By way of the middle, as a hand goes: the first move past a few points
-    /// is what makes it a drag.
-    fn drag(&self, from: Point, to: Point) {
-        let press = |at| Press {
-            at: self.pixels(at),
-            button: Button::Main,
-            clicks: 1,
-            modifiers: Modifiers::default(),
-        };
-        self.input(Input::Moved(self.pixels(from)));
-        self.input(Input::Down(press(from)));
-        for part in 1..=12 {
-            let at = from + (to - from) * (part as f32 / 12.0);
-            self.input(Input::Moved(self.pixels(at)));
-            turn(20);
-        }
-        self.input(Input::Up(press(to)));
-    }
-
-    fn choose(&self, name: &str) -> Result<(), String> {
+    fn choose(&mut self, name: &str) -> Result<(), String> {
         let menu = self.unseen.menu.take();
         if menu.is_empty() {
             let bar = self.pane().wants().menus;
@@ -555,13 +434,13 @@ impl Player {
 
     /// Looks again only once more was drawn: looking lays out what the next
     /// frame would, which is the app's to do where it is measured.
-    fn until(&mut self, what: &str, done: impl Fn(&Self) -> bool) -> Result<(), String> {
+    fn comes(&mut self, done: impl Fn(&Self) -> bool) -> Result<(), ()> {
         let began = Instant::now();
         while !done(self) {
             let drawn = self.pane().drawn.get();
             while self.pane().drawn.get() == drawn {
                 if began.elapsed() > PATIENCE {
-                    return Err(format!("{what:?} did not come"));
+                    return Err(());
                 }
                 self.turn(4);
             }
@@ -574,6 +453,64 @@ impl Player {
         turn(ms);
         self.timed.look();
     }
+}
+
+impl steps::Player for Player {
+    type Action = Do;
+
+    fn look<R>(&self, look: impl FnOnce(&mut Ui<Do>) -> R) -> R {
+        self.shown().0.look(|_, ui| look(ui))
+    }
+
+    fn input(&mut self, input: Input) {
+        system::unseen::event(|| self.pane().input(input, system::now()));
+        system::wake();
+    }
+
+    fn write(&mut self, words: &str) -> bool {
+        let field = self.pane().typing();
+        if let Some(field) = &field {
+            field.replace(None, words);
+            system::wake();
+        }
+        field.is_some()
+    }
+
+    fn resize(&mut self, to: Size) {
+        self.window().resize(to.width.into(), to.height.into());
+    }
+
+    fn passes(&mut self, ms: u64) {
+        self.turn(ms);
+    }
+
+    fn press_over(&mut self, at: Point) -> bool {
+        let page = matches!(self.pane().under(self.pixels(at)), Under::Page(_));
+        if page {
+            self.window().press_page(at.x.into(), at.y.into());
+        }
+        page
+    }
+
+    fn until(&mut self, words: &str) -> Result<(), String> {
+        let came = self.comes(|it| it.shows(words));
+        came.map_err(|()| self.did_not_come(words))
+    }
+}
+
+/// Writes a film's frames to a folder of its own.
+fn cut(film: Film, to: &Path) -> Result<String, String> {
+    if to.exists() {
+        std::fs::remove_dir_all(to).map_err(|error| error.to_string())?;
+    }
+    std::fs::create_dir_all(to).map_err(|error| error.to_string())?;
+    let cut = film.cut(&|name, canvas| {
+        let png = write_png(&canvas.pixels, canvas.width, canvas.height)?;
+        let file = to.join(name).with_extension("png");
+        std::fs::write(file, png).map_err(|error| error.to_string())
+    })?;
+    std::fs::write(to.join("frames.txt"), cut.log).map_err(|error| error.to_string())?;
+    Ok(format!("{}: {}", to.display(), cut.said))
 }
 
 fn shown(desk: &Desk, which: Which) -> &crate::desk::Shown {
@@ -610,94 +547,6 @@ fn turn(ms: u64) {
     system::unseen::turn(Duration::from_millis(ms));
 }
 
-fn pair(text: &str, between: char) -> Option<(f32, f32)> {
-    let (a, b) = text.split_once(between)?;
-    Some((a.trim().parse().ok()?, b.trim().parse().ok()?))
-}
-
-fn place(text: &str) -> Result<Point, String> {
-    let (x, y) = pair(text, ',').ok_or("a place is X,Y")?;
-    Ok(point(x, y))
-}
-
-/// "shift", or "cmd+shift", or nothing.
-fn held(text: &str) -> Result<Modifiers, String> {
-    match text.trim() {
-        "" => Ok(Modifiers::default()),
-        // Any key will do to be held with.
-        keys => Ok(key(&format!("{keys}+a"))?.modifiers),
-    }
-}
-
-fn key(text: &str) -> Result<KeyPress, String> {
-    let mut modifiers = Modifiers::default();
-    let mut key = None;
-    for part in text.split('+') {
-        let named = match part.to_lowercase().as_str() {
-            "shift" => {
-                modifiers.shift = true;
-                continue;
-            }
-            "ctrl" | "control" => {
-                modifiers.control = true;
-                continue;
-            }
-            "alt" | "option" => {
-                modifiers.alt = true;
-                continue;
-            }
-            "cmd" | "command" => {
-                modifiers.command = true;
-                continue;
-            }
-            "enter" => Key::Enter,
-            "tab" => Key::Tab,
-            "space" => Key::Space,
-            "escape" => Key::Escape,
-            "backspace" => Key::Backspace,
-            "delete" => Key::Delete,
-            "insert" => Key::Insert,
-            "left" => Key::Left,
-            "right" => Key::Right,
-            "up" => Key::Up,
-            "down" => Key::Down,
-            "home" => Key::Home,
-            "end" => Key::End,
-            "pageup" => Key::PageUp,
-            "pagedown" => Key::PageDown,
-            other => {
-                let mut letters = other.chars();
-                match (letters.next(), letters.next()) {
-                    (Some(letter), None) => Key::Char(letter),
-                    _ => return Err(format!("no key is called {part:?}")),
-                }
-            }
-        };
-        key = Some(named);
-    }
-    Ok(KeyPress {
-        key: key.ok_or("no key is named")?,
-        modifiers,
-        repeat: false,
-    })
-}
-
-/// As a script writes them.
-fn keys(modifiers: Modifiers, key: Key) -> String {
-    let held = [
-        (modifiers.control, "ctrl+"),
-        (modifiers.alt, "alt+"),
-        (modifiers.shift, "shift+"),
-        (modifiers.command, "cmd+"),
-    ];
-    let mut said: String = held.iter().filter(|it| it.0).map(|it| it.1).collect();
-    match key {
-        Key::Char(letter) => said.push(letter),
-        other => said += &format!("{other:?}").to_lowercase(),
-    }
-    said
-}
-
 fn number_of(menu: &[MenuItem], wanted: &str) -> Option<u32> {
     menu.iter().find_map(|item| match item {
         MenuItem::Item {
@@ -729,7 +578,7 @@ fn say(menu: &[MenuItem], within: usize) {
             } => {
                 let ticked = if *ticked { " (ticked)" } else { "" };
                 let off = off.as_ref().map(|why| format!(" off: {why}"));
-                let keys = shortcut.map(|it| format!(" ({})", keys(it.modifiers, it.key)));
+                let keys = shortcut.map(|it| format!(" ({})", steps::keys(it.modifiers, it.key)));
                 let (off, keys) = (off.unwrap_or_default(), keys.unwrap_or_default());
                 println!("{room}{name}{ticked}{keys}{off}");
             }

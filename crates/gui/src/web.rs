@@ -76,6 +76,8 @@ pub struct Standing {
     pub progress: f32,
     pub back: bool,
     pub forward: bool,
+    /// What the page calls itself, if anything.
+    pub title: String,
 }
 
 pub enum Answer {

@@ -47,6 +47,7 @@ pub struct Around {
     pub more_contrast: bool,
     pub reduced_motion: bool,
     pub scroll_bars: ScrollBars,
+    pub bounce: Bounce,
     /// It has the keyboard, and is drawn as the window in front.
     pub active: bool,
     /// Shortcuts are made with Command rather than Control.
@@ -60,6 +61,17 @@ pub enum ScrollBars {
     Overlay,
     /// Always there, with room of their own.
     Always,
+}
+
+/// How what scrolls gives way past its ends, under fingers and to a coast.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Bounce {
+    /// Far and softly, as on a Mac.
+    #[default]
+    Long,
+    /// A tenth of its height at most, and quickly back: what Edge and
+    /// Settings do in Windows.
+    Short,
 }
 
 /// Something that happened to the window.
@@ -169,6 +181,7 @@ pub enum Key {
     Escape,
     Backspace,
     Delete,
+    Insert,
     Left,
     Right,
     Up,
@@ -371,6 +384,13 @@ pub trait Typing {
     fn recompose(&self, range: Range<usize>);
     /// What is being composed stays as it is.
     fn finish(&self);
+    /// It is no text but takes what is typed as it comes, as a terminal does:
+    /// between words being composed a key that types nothing is its own
+    /// before the input method's, and a letter held down repeats rather than
+    /// offering its accents.
+    fn raw(&self) -> bool {
+        false
+    }
     fn select(&self, selection: Selection);
 }
 

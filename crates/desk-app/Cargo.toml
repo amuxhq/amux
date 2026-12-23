@@ -37,6 +37,7 @@ objc2-user-notifications = { workspace = true }
 
 [target.'cfg(windows)'.dependencies]
 gui-windows = { workspace = true }
+serde_json = { workspace = true }
 windows = { workspace = true }
 
 # The icon, application manifest and version information it is linked with on

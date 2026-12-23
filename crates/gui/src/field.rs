@@ -1112,6 +1112,15 @@ impl<A: Clone + 'static> Kept<A> for FieldKept<A> {
                 placed.gone = placed.gone - scroll.by;
                 self.shared.placed.set(placed);
             }
+            Input::Key(press) if press.key == Key::Menu => {
+                let selected = self.shared.selection();
+                let range = selected.from.min(selected.to)..selected.from.max(selected.to);
+                // In pixels, as an input method is told it.
+                let at = self.shared.place(range);
+                let scale = self.shared.placed.get().scale;
+                let corner = point(at.x, at.bottom()) * (1.0 / scale);
+                came.menu = Some((self.menu(), corner));
+            }
             Input::Key(press) => self.key(press, &mut came),
             Input::Files(FilesDrag::Over(at)) => {
                 self.lands = Some(self.shared.nearest_in(self.shared.inside(*at)));
@@ -1180,7 +1189,7 @@ impl<A: Clone + 'static> Kept<A> for FieldKept<A> {
     }
 
     fn takes_key(&self, press: &KeyPress) -> bool {
-        if self.bound(press).is_some() {
+        if self.bound(press).is_some() || press.key == Key::Menu {
             return true;
         }
         let one_line = self.shared.one_line;

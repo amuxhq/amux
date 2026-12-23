@@ -6,8 +6,8 @@ use std::rc::Rc;
 
 use gui::geom::{Point, Size, point};
 use gui::window::{
-    Around, Ask, Button, Content, Cursor, Input, Key, KeyPress, Keyboard, MenuItem, Modifiers,
-    Press, Scroll, ScrollBars, Scrolling, Time, Under,
+    Around, Ask, Bounce, Button, Content, Cursor, Input, Key, KeyPress, Keyboard, MenuItem,
+    Modifiers, Press, Scroll, ScrollBars, Scrolling, Time, Under,
 };
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Dwm::*;
@@ -93,6 +93,8 @@ pub struct Inner {
     /// Tab with Shift was the last key: the page the keyboard goes to is
     /// entered from its end.
     back: Cell<Option<bool>>,
+    /// The first half of a letter whose other half is to come.
+    half: Cell<Option<u16>>,
 
     /// The pointer is over the window, and leaving it will be told.
     inside: Cell<bool>,
@@ -103,6 +105,8 @@ pub struct Inner {
     clicks: Cell<Clicks>,
     /// It was maximized when it was last left.
     maximize: Cell<bool>,
+    /// Where it was before it was made compact.
+    was: Cell<Option<WINDOWPLACEMENT>>,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -172,12 +176,14 @@ impl Window {
             keyboard: Cell::default(),
             modifiers: Cell::default(),
             back: Cell::default(),
+            half: Cell::default(),
             inside: Cell::default(),
             inside_frame: Cell::default(),
             held: Cell::default(),
             pressed_page: Cell::default(),
             clicks: Cell::default(),
             maximize: Cell::default(),
+            was: Cell::default(),
             content,
         });
         app::add(inner.clone());
@@ -212,6 +218,13 @@ impl Window {
             }
             let _ = SetForegroundWindow(hwnd);
         }
+    }
+
+    /// Holds it at `size` points of content, about the same middle, where
+    /// nobody can size it; and with none, gives it back the place and size it
+    /// had. The held size is not remembered for the next launch.
+    pub fn compact(&self, size: Option<Size>) {
+        self.0.compact(size);
     }
 
     pub fn hide(&self) {
@@ -345,8 +358,59 @@ impl Inner {
         }
     }
 
+    fn compact(&self, size: Option<Size>) {
+        const SIZING: u32 = WS_THICKFRAME.0 | WS_MAXIMIZEBOX.0;
+        let held = self.was.get();
+        // SAFETY: our own window, and plain numbers of the kinds it takes.
+        unsafe {
+            let style = GetWindowLongPtrW(self.hwnd, GWL_STYLE) as u32;
+            let visible = IsWindowVisible(self.hwnd).as_bool();
+            match (size, held) {
+                (Some(size), None) => {
+                    let mut place = WINDOWPLACEMENT {
+                        length: size_of::<WINDOWPLACEMENT>() as u32,
+                        ..Default::default()
+                    };
+                    if GetWindowPlacement(self.hwnd, &mut place).is_err() {
+                        return;
+                    }
+                    self.was.set(Some(place));
+                    if self.maximized() && visible {
+                        let _ = ShowWindow(self.hwnd, SW_RESTORE);
+                    }
+                    let style = GetWindowLongPtrW(self.hwnd, GWL_STYLE) as u32;
+                    SetWindowLongPtrW(self.hwnd, GWL_STYLE, (style & !SIZING) as isize);
+                    let mut now = RECT::default();
+                    let _ = GetWindowRect(self.hwnd, &mut now);
+                    let scale = self.scale();
+                    let mut at = RECT {
+                        right: (size.width * scale).round() as i32,
+                        bottom: (size.height * scale).round() as i32,
+                        ..Default::default()
+                    };
+                    let _ =
+                        AdjustWindowRectExForDpi(&mut at, STYLE, false, STYLE_EX, self.dpi());
+                    let (wide, tall) = (at.right - at.left, at.bottom - at.top);
+                    let x = (now.left + now.right - wide) / 2;
+                    let y = (now.top + now.bottom - tall) / 2;
+                    let how = SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED;
+                    let _ = SetWindowPos(self.hwnd, None, x, y, wide, tall, how);
+                }
+                (None, Some(mut place)) => {
+                    self.was.set(None);
+                    SetWindowLongPtrW(self.hwnd, GWL_STYLE, (style | SIZING) as isize);
+                    if !visible {
+                        place.showCmd = SW_HIDE.0 as u32;
+                    }
+                    let _ = SetWindowPlacement(self.hwnd, &place);
+                }
+                _ => {}
+            }
+        }
+    }
+
     pub fn remember(&self) {
-        if self.unseen {
+        if self.unseen || self.was.get().is_some() {
             return;
         }
         let mut place = WINDOWPLACEMENT {
@@ -394,6 +458,7 @@ impl Inner {
                 true => ScrollBars::Always,
                 false => ScrollBars::Overlay,
             },
+            bounce: Bounce::Short,
             active: self.unseen || (self.front.get() && !self.locked.get()),
             command: false,
         };
@@ -711,7 +776,8 @@ impl Inner {
         let edge = unsafe { DefWindowProcW(self.hwnd, WM_NCHITTEST, WPARAM(0), packed(screen)) };
         let edge = edge.0 as u32;
         let at = self.client(screen);
-        let top = !self.maximized() && at.y < self.grip() as f32;
+        let sizable = !self.maximized() && self.was.get().is_none();
+        let top = sizable && at.y < self.grip() as f32;
         match edge {
             HTLEFT if top => return HTTOPLEFT,
             HTRIGHT if top => return HTTOPRIGHT,
@@ -1045,8 +1111,7 @@ impl Inner {
             return true;
         }
         let typed = keys::typed(self.hwnd, message, w, l);
-        if field && !typed.is_empty() {
-            self.typed(&typed);
+        if field && self.typed(&typed) {
             return true;
         }
         match (VIRTUAL_KEY(code), held.alt) {
@@ -1085,10 +1150,19 @@ impl Inner {
         self.back.set(None);
     }
 
-    fn typed(&self, typed: &str) {
-        if let Some(field) = self.content.typing() {
-            field.replace(None, typed);
+    /// Whether these units typed anything.
+    fn typed(&self, units: &[u16]) -> bool {
+        if units.is_empty() {
+            return false;
         }
+        let (typed, half) = keys::words(self.half.take(), units);
+        self.half.set(half);
+        if let Some(field) = self.content.typing()
+            && !typed.is_empty()
+        {
+            field.replace(None, &typed);
+        }
+        !typed.is_empty()
     }
 
     pub fn system_changed(&self) {
@@ -1342,11 +1416,8 @@ impl Inner {
             }
             WM_CHAR => {
                 // From another program, with no key pressed.
-                let unit = char::from_u32(w.0 as u32).filter(|it| !it.is_control());
-                if let Some(unit) = unit
-                    && matches!(self.keyboard.get(), Keyboard::Field(_))
-                {
-                    self.typed(unit.encode_utf8(&mut [0; 4]));
+                if matches!(self.keyboard.get(), Keyboard::Field(_)) {
+                    self.typed(&[w.0 as u16]);
                 }
             }
 

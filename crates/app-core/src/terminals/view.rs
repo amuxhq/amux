@@ -7,7 +7,7 @@ use super::{
     TerminalProblem, TerminalRowKey, Terminals, TerminalsAct, TerminalsProblem, View,
 };
 use crate::act::{Act, Offer, Why};
-use crate::kit::{ChatId, Have, Told};
+use crate::kit::{ChatId, Given, Have, Told};
 
 /// The terminals of a chat's folder, and this app's views of them.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
@@ -25,6 +25,7 @@ pub struct TerminalsView {
     /// Something asked that did not happen.
     pub problem: Option<TerminalsProblem>,
     pub dismiss: Offer,
+    pub naming: Option<NameAsk>,
 }
 
 /// A shell, as a list shows it.
@@ -164,6 +165,15 @@ pub struct EndAsk {
     pub keep: Offer,
 }
 
+/// A new name for a terminal, as it is written.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct NameAsk {
+    pub view: u64,
+    pub name: Given,
+    pub rename: Offer,
+    pub cancel: Offer,
+}
+
 impl Terminals {
     pub fn view(&self, chat: &ChatId, told: &Told) -> Option<TerminalsView> {
         let act = |act| Offer::Ready(Act::Terminals(chat.clone(), act));
@@ -215,6 +225,15 @@ impl Terminals {
                 Some(_) => act(TerminalsAct::Dismiss),
                 None => Offer::Hidden,
             },
+            naming: self.naming.as_ref().map(|(view, name)| NameAsk {
+                view: *view,
+                name: name.given(),
+                rename: act(TerminalsAct::Rename {
+                    view: *view,
+                    name: name.words().text.trim().to_owned(),
+                }),
+                cancel: act(TerminalsAct::KeepName),
+            }),
         })
     }
 

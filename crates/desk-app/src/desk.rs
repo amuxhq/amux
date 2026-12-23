@@ -19,7 +19,7 @@ use app_driver::{Driver, Owned, Wake};
 use client::{Installation, SystemClock};
 use desk_ui::{Do, Launch};
 use gui::el::{El, Offer};
-use gui::geom::size;
+use gui::geom::{Size, size};
 use gui::turns::{App, Turns};
 use gui::window::{Around, Content, Input as Given, Time};
 
@@ -224,7 +224,7 @@ impl Desk {
         running.level_settings();
         running.tell_keys(self);
         self.follow_windows(running);
-        running.follow_notices();
+        running.follow_notices(self);
         match running.outside.leaving.take() {
             Some(Leaving::Quit) => self.leave("quit", system::quit),
             Some(Leaving::Restart { quietly }) => self.leave("start it again", || {
@@ -244,6 +244,13 @@ impl Desk {
 
     /// Shows and hides the windows as the core says they are.
     fn follow_windows(&self, running: &Running) {
+        // Setting up has a small window of its own size.
+        let setting_up = {
+            let screen = &running.core.borrow().screen;
+            let setup = screen.pages.setup.as_ref();
+            setup.is_some_and(|setup| setup.step.is_some())
+        };
+        self.windows()[0].compact(setting_up.then_some(SETTING_UP));
         if self.start.unseen.is_some() {
             return;
         }
@@ -324,7 +331,7 @@ impl system::App for Desk {
     fn quitting(&self) {
         if let Some(running) = self.running.get() {
             running.tell(|core| core.send(DeskIntent::Window(WindowAct::Quitting)));
-            running.follow_notices();
+            running.follow_notices(self);
             running.outside.files.finish();
         }
     }
@@ -507,7 +514,7 @@ impl Running {
     /// The system's notices of devices asking to pair: exactly those the core
     /// lists. A notice takes no answer of its own, since pairing takes looking
     /// at the number on the other device: clicking it opens the ask.
-    fn follow_notices(&self) {
+    fn follow_notices(&self, desk: &Desk) {
         let Some(notices) = &self.notices else {
             return;
         };
@@ -529,6 +536,7 @@ impl Running {
             let notice = told.notices.iter().find(|one| id(one) == clicked);
             if let Some(open) = notice.and_then(|it| it.open.ready().cloned()) {
                 self.tell(|core| core.send(open));
+                desk.windows()[0].show();
                 system::wake();
             }
         }
@@ -545,6 +553,9 @@ fn turns<M: App>(app: M) -> Rc<Turns<M>> {
 fn hex(key: &ByteKey) -> String {
     key.0.iter().map(|byte| format!("{byte:02x}")).collect()
 }
+
+/// The size of the main window while setting up.
+const SETTING_UP: Size = size(960.0, 580.0);
 
 fn seed() -> Seed {
     let mut seed = Seed::default();

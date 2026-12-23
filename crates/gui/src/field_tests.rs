@@ -969,6 +969,21 @@ fn its_menu_offers_what_can_be_done_and_does_it() {
         .turns
         .input(Input::Chosen(number("Cut").expect("on")), Time::ZERO);
     assert_eq!(hands.has(), "one ");
+    // Windows has a key for it, which opens it where the caret is.
+    let twice = Around {
+        scale: 2.0,
+        width: AROUND.width * 2,
+        height: AROUND.height * 2,
+        ..AROUND
+    };
+    hands.turns.around(twice, Time::ZERO);
+    hands.turns.frame(Time::ZERO);
+    hands.key(Key::Menu, NONE);
+    let caret = hands.typing().place(4..4);
+    let Some(Ask::Menu { at, .. }) = hands.asked.0.borrow_mut().pop() else {
+        panic!("a menu")
+    };
+    assert_eq!(at, point(caret.x, caret.bottom()));
 }
 
 #[test]

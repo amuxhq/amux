@@ -56,7 +56,7 @@ use app_desk::DeskScreen;
 pub use columns::{Columns, Widths};
 pub use does::{Do, Folders, Message};
 use gui::el::{Align, El, layers};
-pub use launch::{Launch, launch};
+pub use launch::{ICON_FILE, Launch, launch};
 pub use menus::menus;
 pub use screen::{FromApp, least, news, screen, stands_for};
 pub use settings::settings;

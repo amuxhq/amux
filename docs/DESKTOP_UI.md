@@ -159,10 +159,37 @@ keyboard's height at this moment and the person's text size in
 - **Holding on** opens a `second_menu`, which the system draws, or takes a word
   where words are `selects`.
 
+- **The field with the keyboard stays in sight.** The window says which has it
+  with `Input::PageHasKeys`, and what scrolls around it shows it whole as the
+  keyboard comes up and as it grows.
+
 The system asks what a hold opens and times that itself, since it lifts what
 the menu is of from the page. The hold that takes a word is timed here.
 
 A script has fingers too: `tap`, `hold`, `swipe` and `choose`.
+
+**The pages** are in `phone-ui`, a function each: `chat(screen, id, app)` takes
+the phone core's screen and returns an `El<Do>`. The app that shows one draws
+its own bar over it, says how the phone is in `Around`, and carries out what
+comes back, as `Do` (`phone-ui/src/does.rs`): what the core offered, and the few
+things only an app can do. Three things to know when writing one:
+
+- **Both phones have one page.** The colours, type and spacing are the same;
+  what differs is in `Look` and in `controls.rs`, which draws a switch or a
+  choice of two as each system does. A page asks for a switch and never which
+  phone it is on.
+- **Text grows with the person's setting.** Sizes of type come from `Look`,
+  which has grown them, and a height that has words in it goes through
+  `look.grown`. Past `look.stacks()` what stood side by side stands one under
+  another.
+- **`written(screen, id, now)` says what each field on the page is of**, by the
+  number the page gave its place: which field of the core's, what is in it and
+  what it says while empty.
+
+`just look chat.asking --iphone` draws a page, with plain stand-ins for the
+bars, the keyboard and the field; `--android`, `--dark`, `--screen small`,
+`--text 2` and `--keyboard` say on what phone. `phone-ui/src/stories.rs` lays
+out every story of a chat on both.
 
 ## Seeing it
 

@@ -267,8 +267,10 @@ impl Shows for Handset<'_> {
         Rc::new(frame)
     }
 
-    fn writes(&mut self, words: &str) -> bool {
-        let Some(field) = self.fields().into_iter().next() else {
+    fn writes(&mut self, to: Option<u64>, words: &str) -> bool {
+        let mut fields = self.fields().into_iter();
+        let field = fields.find(|field| to.is_none_or(|to| field.number == to));
+        let Some(field) = field else {
             return false;
         };
         self.app.type_into(&field.field, words);

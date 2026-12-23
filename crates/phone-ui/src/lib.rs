@@ -16,6 +16,8 @@ mod feed;
 mod fields;
 mod look;
 mod step;
+#[cfg(test)]
+mod stories;
 
 use std::rc::Rc;
 

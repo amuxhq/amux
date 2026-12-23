@@ -21,7 +21,7 @@ amux_android_library(
 # it handed over through one long visit (crates/phone-stories).
 configured_alias(
     name = "phone-stories",
-    actual = "//crates/phone-stories:phone-stories",
+    actual = "//crates/phone-stories:phone-stories-bin",
     platform = "root//build/platforms:linux-testing-dev",
 )
 

@@ -1212,7 +1212,10 @@ CRATES = {
         ],
         "when": {},
         "optional": {},
-        "dev": []
+        "dev": [
+            "//crates/phone-stories:phone-stories",
+            "//third-party/rust:jiff"
+        ]
     },
     "preview": {
         "version": "0.1.0",

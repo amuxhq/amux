@@ -458,7 +458,11 @@ impl Ask<'_> {
     fn written(&self, which: AskField, least: f32, most: f32) -> El<Do> {
         let line = self.look.grown(20.0);
         let field = FieldId::Ask(self.id.clone(), self.view.card.key.clone(), which);
-        let field = hosted(number(&field));
+        // One that opened by a press on the card is what the person goes on
+        // to write in.
+        let opened = !matches!(which, AskField::Form(_));
+        let number = number(&field);
+        let field = hosted(number).takes_keys(opened.then_some(number));
         let field = field.least(0.0, least * line).most_height(most * line);
         let ink = match which {
             AskField::Form(_) | AskField::QuestionNote(_) => LINE,

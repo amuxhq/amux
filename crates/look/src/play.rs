@@ -14,7 +14,7 @@ use gui::paint::Frame;
 use gui::steps::{self, Player, Step};
 use gui::turns::{App, Turns};
 use gui::ui::Ui;
-use gui::window::{Around, Content, Input, Time};
+use gui::window::{Around, Content, Input, Keyboard, Time};
 
 use crate::{signs, write_png};
 
@@ -31,8 +31,9 @@ pub trait Shows: App<Action: Debug> + Sized {
         turns.frame(now)
     }
 
-    /// Writes into the field the system draws, while that has the keyboard.
-    fn writes(&mut self, _: &str) -> bool {
+    /// Writes into the field the system draws that has the keyboard, by its
+    /// number, or into the one a person would press first.
+    fn writes(&mut self, _: Option<u64>, _: &str) -> bool {
         false
     }
 }
@@ -195,8 +196,12 @@ impl<A: Shows> Player for Shown<A> {
         }
         let wrote = Rc::new(Cell::new(false));
         let (said, words) = (wrote.clone(), words.to_owned());
+        let field = match self.turns.wants().keyboard {
+            Keyboard::Page(field) => Some(field),
+            _ => None,
+        };
         let write = move |app: &mut A| {
-            said.set(app.writes(&words));
+            said.set(app.writes(field, &words));
             Vec::new()
         };
         self.turns.raise(write, self.now);

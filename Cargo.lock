@@ -3699,6 +3699,8 @@ dependencies = [
  "app-core",
  "app-phone",
  "gui",
+ "jiff",
+ "phone-stories",
  "ui-format",
  "ui-parts",
  "ui-state",

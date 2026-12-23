@@ -564,6 +564,14 @@ impl Inner {
         }
     }
 
+    /// A page is here from now on. The keyboard may have been waiting to go
+    /// to it.
+    pub fn page_came(&self, page: u64) {
+        if self.front.get() && self.keyboard.get() == Keyboard::Page(page) {
+            page::take_keys(page, self.back.get());
+        }
+    }
+
     /// When it is to be drawn next, if it can be seen.
     pub fn due(&self, now: Time) -> Option<Time> {
         // Covered, it looks now and then whether it still is, if there is

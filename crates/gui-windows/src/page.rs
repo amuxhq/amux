@@ -7,7 +7,7 @@
 //! pointer does over it is handed on.
 //!
 //! A page of another device's is sent through that device's proxy and never
-//! falls back to this one ([`crate::front`]). Nothing is shown before the
+//! falls back to this one ([`crate::front`]). There is no page before the
 //! browser was seen to keep to that: its arguments can be undone from
 //! outside the app, with no error.
 
@@ -15,6 +15,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::rc::Rc;
+use std::sync::mpsc::{Receiver, TryRecvError, channel};
 
 use gui::geom::Point;
 use gui::paint::{Frame, Layer, PagePlace};
@@ -23,7 +24,7 @@ use webview2_com::Microsoft::Web::WebView2::Win32::*;
 use webview2_com::*;
 use windows::Win32::Foundation::{E_FAIL, HWND, POINT, RECT, WPARAM};
 use windows::Win32::System::Com::{IDataObject, IStream};
-use windows::Win32::System::Ole::DROPEFFECT;
+use windows::Win32::System::Ole::{DROPEFFECT, DROPEFFECT_NONE};
 use windows::Win32::System::SystemServices::MODIFIERKEYS_FLAGS;
 use windows::Win32::UI::Shell::SHCreateMemStream;
 use windows::Win32::UI::WindowsAndMessaging::*;
@@ -113,19 +114,32 @@ pub enum Answer {
 }
 
 /// A browser: a process with its folder and its proxy, for the pages that
-/// share what their sites remember.
+/// share what their sites remember. It is here until the process has ended,
+/// which is some time after its last page closed.
 struct Browser {
     remembered: Option<[u8; 16]>,
+    answered: Option<&'static str>,
     folder: PathBuf,
     front: Front,
-    made: RefCell<Option<ICoreWebView2Environment3>>,
+    made: RefCell<Option<ICoreWebView2Environment5>>,
     checked: Cell<Check>,
+    /// Its process runs, or is being started.
+    runs: Cell<bool>,
+    /// Who waits for the folder to be removed.
+    forgotten: RefCell<Vec<Told>>,
 }
 
+/// Hears whether a folder was removed.
+type Told = Box<dyn Fn(bool)>;
+
+/// Whether this process of the browser was seen to go by its proxy.
 #[derive(Clone, Copy, PartialEq)]
 enum Check {
+    /// Its pages are made once it was.
     Waits,
     Passed,
+    /// Its pages were told why there will be none. One that is to go
+    /// somewhere has it tried again.
     Failed,
 }
 
@@ -138,6 +152,9 @@ struct Page {
     /// Where it goes once it may.
     waiting: RefCell<Option<Go>>,
     standing: RefCell<Standing>,
+    /// The system's number for the load that the standing is of. One it
+    /// replaced is still heard of after.
+    load: Cell<u64>,
     /// The window it is in, and where; hidden, it is in none.
     at: Cell<Option<(HWND, PagePlace)>>,
 }
@@ -161,11 +178,17 @@ struct Pages {
     browsers: RefCell<Vec<Rc<Browser>>>,
     asked: RefCell<HashMap<u64, Asked>>,
     numbered: Cell<u64>,
+    /// Folders being removed, on threads of their own.
+    removing: RefCell<Vec<(Receiver<bool>, Vec<Told>)>>,
     /// The page the pointer is over.
     over: Cell<Option<u64>>,
 }
 
-thread_local!(static PAGES: Pages = Pages::default());
+thread_local! {
+    /// Never let go of, as with all the app keeps on its thread: a browser
+    /// let go of as the process ends waits for threads that are gone.
+    static PAGES: &'static Pages = Box::leak(Box::default());
+}
 
 fn page(number: u64) -> Option<Rc<Page>> {
     PAGES.with(|pages| pages.open.borrow().get(&number).cloned())
@@ -216,12 +239,7 @@ fn tidy() {
 
 pub fn open(number: u64, how: NewPage) {
     let visual = app::here_do(|here| here.stage.page()).expect("the desktop is composed");
-    let known = PAGES.with(|pages| {
-        let browsers = pages.browsers.borrow();
-        let same = |it: &&Rc<Browser>| how.remembered.is_some() && it.remembered == how.remembered;
-        browsers.iter().find(same).cloned()
-    });
-    let fresh = known.is_none();
+    let known = how.remembered.and_then(browser_of);
     let browser = match known {
         Some(browser) => {
             if let Some(through) = &how.proxy {
@@ -239,16 +257,18 @@ pub fn open(number: u64, how: NewPage) {
             };
             let made = Rc::new(Browser {
                 remembered: how.remembered,
+                answered: how.answered,
                 folder: folder(how.remembered),
                 front: Front::new(rules).expect("this machine has a port to spare"),
                 made: RefCell::default(),
-                checked: Cell::new(Check::Waits),
+                checked: Cell::new(Check::Failed),
+                runs: Cell::default(),
+                forgotten: RefCell::default(),
             });
             PAGES.with(|pages| pages.browsers.borrow_mut().push(made.clone()));
             made
         }
     };
-    let answered = how.answered;
     let page = Rc::new(Page {
         number,
         browser: browser.clone(),
@@ -257,20 +277,23 @@ pub fn open(number: u64, how: NewPage) {
         view: RefCell::default(),
         waiting: RefCell::default(),
         standing: RefCell::default(),
+        load: Cell::default(),
         at: Cell::default(),
     });
     PAGES.with(|pages| pages.open.borrow_mut().insert(number, page.clone()));
-    let started = if fresh {
-        browser.start(answered)
-    } else if browser.made.borrow().is_some() {
-        page.make()
-    } else {
-        // The browser makes it once it is up itself.
-        Ok(())
-    };
-    if let Err(error) = started {
-        page.failed(None, &error.message());
+    match browser.checked.get() {
+        Check::Waits => {}
+        Check::Passed => page.make(),
+        Check::Failed => browser.start(),
     }
+}
+
+fn browser_of(remembered: [u8; 16]) -> Option<Rc<Browser>> {
+    PAGES.with(|pages| {
+        let browsers = pages.browsers.borrow();
+        let mut all = browsers.iter();
+        all.find(|it| it.remembered == Some(remembered)).cloned()
+    })
 }
 
 /// Lets a page go, and all it holds but what its sites remember.
@@ -287,9 +310,10 @@ pub fn close(number: u64) {
         if pages.over.get() == Some(number) {
             pages.over.set(None);
         }
-        let used = |it: &Rc<Browser>| all().iter().any(|page| Rc::ptr_eq(&page.browser, it));
-        pages.browsers.borrow_mut().retain(used);
     });
+    if page.browser.pages().is_empty() {
+        page.browser.left();
+    }
 }
 
 pub(crate) fn close_all() {
@@ -300,10 +324,12 @@ pub(crate) fn close_all() {
 
 pub fn go(number: u64, to: Go) {
     let Some(page) = page(number) else { return };
-    if page.browser.checked.get() == Check::Passed && page.view.borrow().is_some() {
-        page.go(to);
-    } else {
-        *page.waiting.borrow_mut() = Some(to);
+    if page.view.borrow().is_some() {
+        return page.go(to);
+    }
+    *page.waiting.borrow_mut() = Some(to);
+    if page.browser.checked.get() == Check::Failed {
+        page.browser.start();
     }
 }
 
@@ -345,26 +371,46 @@ pub fn answer(request: u64, with: Answer) {
 /// Removes what sites were remembered under one name. `done` hears whether
 /// it went: what an open page still uses does not.
 pub fn forget(remembered: [u8; 16], done: impl Fn(bool) + 'static) {
-    let used = all()
-        .iter()
-        .any(|page| page.browser.remembered == Some(remembered));
-    let folder = folder(Some(remembered));
-    done(!used && (!folder.exists() || std::fs::remove_dir_all(folder).is_ok()));
+    match browser_of(remembered) {
+        Some(used) if !used.pages().is_empty() => done(false),
+        Some(leaving) => leaving.forgotten.borrow_mut().push(Box::new(done)),
+        None => remove(folder(Some(remembered)), vec![Box::new(done)]),
+    }
 }
 
-/// What the fronts have to tell, on the app's thread.
+/// Removes a folder no browser uses. It has many files.
+fn remove(folder: PathBuf, told: Vec<Told>) {
+    let (tell, hears) = channel();
+    let removes = move || {
+        let _ = tell.send(!folder.exists() || std::fs::remove_dir_all(folder).is_ok());
+        app::wake_pages();
+    };
+    // With no thread to be had, the channel's end is the answer.
+    let _ = std::thread::Builder::new().spawn(removes);
+    PAGES.with(|pages| pages.removing.borrow_mut().push((hears, told)));
+}
+
+/// What other threads have to tell, on the app's.
 pub(crate) fn news() {
     let browsers = PAGES.with(|pages| pages.browsers.borrow().clone());
     for browser in browsers {
         for host in browser.front.called() {
             // Which of the pages that share a browser it was is not known.
-            for page in all()
-                .iter()
-                .filter(|page| Rc::ptr_eq(&page.browser, &browser))
-            {
+            for page in browser.pages() {
                 page.say(Said::CalledThisDevice { host: host.clone() });
             }
         }
+    }
+    for (hears, told) in PAGES.with(|pages| pages.removing.take()) {
+        let went = match hears.try_recv() {
+            Err(TryRecvError::Empty) => {
+                PAGES.with(|pages| pages.removing.borrow_mut().push((hears, told)));
+                continue;
+            }
+            Ok(went) => went,
+            Err(TryRecvError::Disconnected) => false,
+        };
+        told.iter().for_each(|told| told(went));
     }
 }
 
@@ -383,7 +429,71 @@ fn flag(get: impl FnOnce(*mut BOOL) -> Result<()>) -> bool {
 }
 
 impl Browser {
-    fn start(self: &Rc<Self>, answered: Option<&'static str>) -> Result<()> {
+    fn pages(self: &Rc<Self>) -> Vec<Rc<Page>> {
+        let mut all = all();
+        all.retain(|page| Rc::ptr_eq(&page.browser, self));
+        all
+    }
+
+    /// Starts it, and makes its pages once it was checked. All of them hear
+    /// why if it cannot be.
+    fn start(self: &Rc<Self>) {
+        self.checked.set(Check::Waits);
+        let known = self.made.borrow().clone();
+        let started = match known {
+            Some(made) => self.check(&made),
+            None => self.make(),
+        };
+        if let Err(error) = started {
+            self.failed(&error.message());
+        }
+    }
+
+    fn failed(self: &Rc<Self>, why: &str) {
+        self.checked.set(Check::Failed);
+        for page in self.pages() {
+            page.failed(None, why);
+        }
+    }
+
+    /// Its last page closed.
+    fn left(self: &Rc<Self>) {
+        // A page opened from here on is made by the process after this one.
+        self.checked.set(Check::Waits);
+        if !self.runs.get() {
+            self.gone();
+        }
+    }
+
+    /// Its process ended, by itself after the last page or for another
+    /// reason before.
+    fn ended(self: &Rc<Self>) {
+        self.runs.set(false);
+        let pages = self.pages();
+        if pages.is_empty() {
+            return self.gone();
+        }
+        for told in self.forgotten.take() {
+            told(false);
+        }
+        for page in &pages {
+            if page.view.take().is_some() {
+                page.say(Said::Died);
+            }
+        }
+        self.start();
+    }
+
+    fn gone(self: &Rc<Self>) {
+        let is_other = |it: &Rc<Self>| !Rc::ptr_eq(it, self);
+        PAGES.with(|pages| pages.browsers.borrow_mut().retain(is_other));
+        let told = self.forgotten.take();
+        if self.remembered.is_none() || !told.is_empty() {
+            remove(self.folder.clone(), told);
+        }
+    }
+
+    fn make(self: &Rc<Self>) -> Result<()> {
         let options = CoreWebView2EnvironmentOptions::default();
         // `<-loopback>` takes back the exception browsers make of themselves
         // for names of this machine's. The last one is for WebRTC, which
@@ -396,7 +506,7 @@ impl Browser {
         // SAFETY: options of our own, set before anything reads them.
         unsafe {
             options.set_additional_browser_arguments(arguments);
-            if let Some(scheme) = answered {
+            if let Some(scheme) = self.answered {
                 let scheme = CoreWebView2CustomSchemeRegistration::new(scheme.into());
                 scheme.set_treat_as_secure(true);
                 scheme.set_has_authority_component(true);
@@ -406,26 +516,14 @@ impl Browser {
         let options: ICoreWebView2EnvironmentOptions = options.into();
         let browser = self.clone();
         let done = move |error: Result<()>, made: Option<ICoreWebView2Environment>| {
-            let made = error.and_then(|()| {
-                let made = made.ok_or(E_FAIL)?;
-                browser.check(&made)?;
-                made.cast()
-            });
-            let pages = all()
-                .into_iter()
-                .filter(|page| Rc::ptr_eq(&page.browser, &browser));
-            match made {
-                Ok(made) => {
-                    *browser.made.borrow_mut() = Some(made);
-                    for page in pages {
-                        if let Err(error) = page.make() {
-                            page.failed(None, &error.message());
-                        }
-                    }
+            // All its pages may have been closed meanwhile.
+            if !browser.pages().is_empty() {
+                let made = error.and_then(|()| browser.made(made.ok_or(E_FAIL)?));
+                if let Err(error) = made {
+                    browser.failed(&error.message());
                 }
-                Err(error) => pages.for_each(|page| page.failed(None, &error.message())),
+                app::settle();
             }
-            app::settle();
             Ok(())
         };
         let done = CreateCoreWebView2EnvironmentCompletedHandler::create(Box::new(done));
@@ -437,28 +535,54 @@ impl Browser {
         }
     }
 
+    fn made(self: &Rc<Self>, made: ICoreWebView2Environment) -> Result<()> {
+        let made: ICoreWebView2Environment5 = made.cast()?;
+        let browser = Rc::downgrade(self);
+        let ended = BrowserProcessExitedEventHandler::create(Box::new(move |_, _| {
+            if let Some(browser) = browser.upgrade() {
+                browser.ended();
+                app::settle();
+            }
+            Ok(())
+        }));
+        // SAFETY: an environment of our own.
+        unsafe { made.add_BrowserProcessExited(&ended, &mut 0) }?;
+        *self.made.borrow_mut() = Some(made.clone());
+        self.check(&made)
+    }
+
     /// Asks for a name only a check asks for, in a view nobody sees: a page
     /// that had asked would have it to go back to.
-    fn check(self: &Rc<Self>, made: &ICoreWebView2Environment) -> Result<()> {
+    fn check(self: &Rc<Self>, made: &ICoreWebView2Environment5) -> Result<()> {
         let browser = self.clone();
         let done = move |error: Result<()>, made: Option<ICoreWebView2Controller>| {
-            let asked = error.and_then(|()| browser.ask(made.ok_or(E_FAIL)?));
-            if asked.is_err() {
-                browser.was_checked();
+            let asked = error.and_then(|()| {
+                let view = made.ok_or(E_FAIL)?;
+                // SAFETY: our own view; nothing of it is used after.
+                browser.ask(&view).inspect_err(|_| unsafe {
+                    let _ = view.Close();
+                })
+            });
+            if let Err(error) = asked {
+                browser.failed(&error.message());
+                app::settle();
             }
             Ok(())
         };
         let done = CreateCoreWebView2ControllerCompletedHandler::create(Box::new(done));
         // SAFETY: a window of ours, which outlives the view.
-        unsafe { made.CreateCoreWebView2Controller(app::hub_window(), &done) }
+        unsafe { made.CreateCoreWebView2Controller(app::hub_window(), &done) }?;
+        self.runs.set(true);
+        Ok(())
     }
 
-    fn ask(self: &Rc<Self>, controller: ICoreWebView2Controller) -> Result<()> {
+    fn ask(self: &Rc<Self>, controller: &ICoreWebView2Controller) -> Result<()> {
         let name = gui::paint::new_id() ^ u64::from(std::process::id()) << 20;
         let to = format!("http://{CHECK}{name:x}.localhost:{}/", self.front.port);
         let (browser, view) = (self.clone(), controller.clone());
         let done = NavigationCompletedEventHandler::create(Box::new(move |_, _| {
             browser.was_checked();
+            app::settle();
             // SAFETY: our own view; nothing of it is used after.
             unsafe { view.Close() }
         }));
@@ -472,13 +596,20 @@ impl Browser {
     }
 
     fn was_checked(self: &Rc<Self>) {
-        let passed = self.front.checked();
-        self.checked
-            .set(if passed { Check::Passed } else { Check::Failed });
-        for page in all().iter().filter(|page| Rc::ptr_eq(&page.browser, self)) {
-            page.ready();
+        let pages = self.pages();
+        if pages.is_empty() {
+            return;
         }
-        app::settle();
+        if !self.front.checked() {
+            return self.failed(
+                "Something on this PC changes how web pages are opened, so amux can’t keep this \
+                 one to its device.",
+            );
+        }
+        self.checked.set(Check::Passed);
+        for page in pages {
+            page.make();
+        }
     }
 }
 
@@ -494,23 +625,34 @@ impl Page {
         });
     }
 
-    fn make(self: &Rc<Self>) -> Result<()> {
-        let browser = self.browser.made.borrow().clone().ok_or(E_FAIL)?;
+    fn make(self: &Rc<Self>) {
         let number = self.number;
         let done = move |error: Result<()>, made: Option<ICoreWebView2CompositionController>| {
-            // It may have been closed meanwhile.
-            if let Some(page) = page(number) {
-                let made = error.and_then(|()| page.made(made.ok_or(E_FAIL)?));
-                if let Err(error) = made {
-                    page.failed(None, &error.message());
+            let Some(page) = page(number) else {
+                // It was closed meanwhile.
+                if let Some(made) = made {
+                    let made: ICoreWebView2Controller = made.cast()?;
+                    // SAFETY: our own view, which nothing uses.
+                    unsafe { made.Close() }?;
                 }
-                app::settle();
+                return Ok(());
+            };
+            let made = error.and_then(|()| page.made(made.ok_or(E_FAIL)?));
+            if let Err(error) = made {
+                page.failed(None, &error.message());
             }
+            app::settle();
             Ok(())
         };
         let done = CreateCoreWebView2CompositionControllerCompletedHandler::create(Box::new(done));
+        let browser = self.browser.made.borrow().clone();
         // SAFETY: a window of ours, which outlives the page.
-        unsafe { browser.CreateCoreWebView2CompositionController(app::hub_window(), &done) }
+        let asked = browser.ok_or(E_FAIL.into()).and_then(|browser| unsafe {
+            browser.CreateCoreWebView2CompositionController(app::hub_window(), &done)
+        });
+        if let Err(error) = asked {
+            self.failed(None, &error.message());
+        }
     }
 
     fn made(self: &Rc<Self>, composed: ICoreWebView2CompositionController) -> Result<()> {
@@ -521,36 +663,22 @@ impl Page {
             controller.SetIsVisible(false)?;
             controller.CoreWebView2()?
         };
+        // The window's frame may be there already, and stand as it is.
+        app::here_do(|here| here.stage.commit());
         let view = View {
             web,
             controller,
             composed: composed.cast()?,
         };
         self.watch(&view)?;
-        *self.view.borrow_mut() = Some(view.clone());
+        *self.view.borrow_mut() = Some(view);
         if let Some((window, place)) = self.at.take() {
             self.stand(window, place);
         }
-        self.ready();
-        Ok(())
-    }
-
-    /// Goes where it was to go, once there is a view and the browser was
-    /// checked.
-    fn ready(&self) {
-        let checked = self.browser.checked.get();
-        if checked == Check::Waits || self.view.borrow().is_none() {
-            return;
-        }
-        let first = self.waiting.take();
-        if checked == Check::Failed {
-            let why = "Something on this PC changes how web pages are opened, so amux can’t keep \
-                       this one to its device.";
-            return self.failed(None, why);
-        }
-        if let Some(first) = first {
+        if let Some(first) = self.waiting.take() {
             self.go(first);
         }
+        Ok(())
     }
 
     fn go(&self, to: Go) {
@@ -637,6 +765,9 @@ impl Page {
                             });
                             return page.say(Said::Went { address, form });
                         }
+                        let mut load = 0;
+                        let _ = args.NavigationId(&mut load);
+                        page.load.set(load);
                         page.say(Said::Started);
                         page.stands(|now| {
                             (now.address, now.loading, now.progress) = (address, true, 0.1);
@@ -646,8 +777,13 @@ impl Page {
                 &mut token,
             )?;
             view.web.add_ContentLoading(
-                &ContentLoadingEventHandler::create(Box::new(move |_, _| {
-                    with(number, |page| page.stands(|now| now.progress = 0.5))
+                &ContentLoadingEventHandler::create(Box::new(move |_, args| {
+                    let Some(args) = args else { return Ok(()) };
+                    with(number, |page| {
+                        if page.is_load(|to| args.NavigationId(to)) {
+                            page.stands(|now| now.progress = 0.5);
+                        }
+                    })
                 })),
                 &mut token,
             )?;
@@ -655,8 +791,10 @@ impl Page {
                 &NavigationCompletedEventHandler::create(Box::new(move |_, args| {
                     let Some(args) = args else { return Ok(()) };
                     with(number, |page| {
-                        page.stands(|now| (now.loading, now.progress) = (false, 1.0));
-                        page.done(&args);
+                        if page.is_load(|to| args.NavigationId(to)) {
+                            page.stands(|now| (now.loading, now.progress) = (false, 1.0));
+                            page.done(&args);
+                        }
                     })
                 })),
                 &mut token,
@@ -673,12 +811,16 @@ impl Page {
                 })),
                 &mut token,
             )?;
-            // A link that opens a new window opens here. One nobody answers
-            // for leaves its browser running after the app has gone.
+            // A link that opens a new window opens here; a window the page
+            // opens by itself does not. One nobody answers for leaves its
+            // browser running after the app has gone.
             view.web.add_NewWindowRequested(
                 &NewWindowRequestedEventHandler::create(Box::new(move |_, args| {
                     let Some(args) = args else { return Ok(()) };
                     let _ = args.SetHandled(true);
+                    if !flag(|to| args.IsUserInitiated(to)) {
+                        return Ok(());
+                    }
                     let address = text(|to| args.Uri(to));
                     with(number, |page| page.go(Go::To(address)))
                 })),
@@ -686,25 +828,15 @@ impl Page {
             )?;
             view.web.add_ProcessFailed(
                 &ProcessFailedEventHandler::create(Box::new(move |_, args| {
-                    let mut kind = COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED;
-                    if let Some(args) = args {
-                        let _ = args.ProcessFailedKind(&mut kind);
+                    let Some(args) = args else { return Ok(()) };
+                    let mut kind = COREWEBVIEW2_PROCESS_FAILED_KIND_UNKNOWN_PROCESS_EXITED;
+                    let _ = args.ProcessFailedKind(&mut kind);
+                    // The browser sees to its own end, and the others start
+                    // again by themselves.
+                    if kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED {
+                        return with(number, |page| page.say(Said::Died));
                     }
-                    let whole = kind == COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED;
-                    let page_too = kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED;
-                    if !whole && !page_too {
-                        // The others start again by themselves.
-                        return Ok(());
-                    }
-                    with(number, |page| {
-                        if whole {
-                            // The view went with it. Another from the same
-                            // browser starts it again, as it was started.
-                            page.view.take();
-                            let _ = page.make();
-                        }
-                        page.say(Said::Died);
-                    })
+                    Ok(())
                 })),
                 &mut token,
             )?;
@@ -808,6 +940,12 @@ impl Page {
         Ok(())
     }
 
+    /// Whether what is told is of the load this stands for.
+    fn is_load(&self, which: impl FnOnce(*mut u64) -> Result<()>) -> bool {
+        let mut load = 0;
+        which(&mut load).is_ok() && load == self.load.get()
+    }
+
     /// A load ended, one way or another.
     fn done(&self, args: &ICoreWebView2NavigationCompletedEventArgs) {
         let mut why = COREWEBVIEW2_WEB_ERROR_STATUS_UNKNOWN;
@@ -868,6 +1006,11 @@ impl Page {
             }
             view.controller.NotifyParentWindowPositionChanged()
         };
+        if was.is_none_or(|(before, _)| before != window)
+            && let Some(window) = self.window()
+        {
+            window.page_came(self.number);
+        }
     }
 
     fn hide(&self) {
@@ -882,8 +1025,12 @@ impl Page {
 
 fn is_shortcut(items: &[MenuItem], press: &KeyPress) -> bool {
     items.iter().any(|item| match item {
+        // The commands for editing are the page's own while it has the
+        // keyboard.
         MenuItem::Item {
             shortcut: Some(keys),
+            off: None,
+            edit: None,
             ..
         } => (keys.key, keys.modifiers) == (press.key, press.modifiers),
         MenuItem::Under { items, .. } => is_shortcut(items, press),
@@ -950,7 +1097,7 @@ pub(crate) fn window_moved(window: HWND, visible: bool) {
     }
 }
 
-/// The keyboard goes to a page: to where it last was in it, or after Tab to
+/// The keyboard goes to a page, once it is there: to where it last was in it, or after Tab to
 /// its first control, or after Shift Tab to its last.
 pub(crate) fn take_keys(number: u64, back: Option<bool>) {
     let how = match back {
@@ -1022,30 +1169,47 @@ pub(crate) fn cursor(number: u64) -> Option<HCURSOR> {
     Some(cursor)
 }
 
+/// Tells a page of a drag, and what the page would do with what is dragged:
+/// nothing, if it is not there to be told.
+fn dragged(
+    number: u64,
+    at: Point,
+    offered: DROPEFFECT,
+    tell: impl FnOnce(&ICoreWebView2CompositionController3, POINT, *mut u32) -> Result<()>,
+) -> DROPEFFECT {
+    let (Some(page), Some(view)) = (page(number), view(number)) else {
+        return DROPEFFECT_NONE;
+    };
+    let mut effect = offered.0;
+    match tell(&view.composed, page.within(at), &mut effect) {
+        Ok(()) => DROPEFFECT(effect),
+        Err(_) => DROPEFFECT_NONE,
+    }
+}
+
 pub(crate) fn drag_came(
     number: u64,
     data: &IDataObject,
     keys: MODIFIERKEYS_FLAGS,
     at: Point,
-    effect: *mut DROPEFFECT,
-) {
-    if let (Some(page), Some(view)) = (page(number), view(number)) {
-        // SAFETY: a call on a view of our own, with what the drag came with.
-        let _ = unsafe {
-            view.composed
-                .DragEnter(data, keys.0, page.within(at), effect.cast())
-        };
-    }
+    offered: DROPEFFECT,
+) -> DROPEFFECT {
+    // SAFETY: a call on a view of our own, with what the drag came with.
+    dragged(number, at, offered, |view, at, effect| unsafe {
+        view.DragEnter(data, keys.0, at, effect)
+    })
 }
 
-pub(crate) fn drag_over(number: u64, keys: MODIFIERKEYS_FLAGS, at: Point, effect: *mut DROPEFFECT) {
-    if let (Some(page), Some(view)) = (page(number), view(number)) {
-        // SAFETY: as above.
-        let _ = unsafe {
-            view.composed
-                .DragOver(keys.0, page.within(at), effect.cast())
-        };
-    }
+pub(crate) fn drag_over(
+    number: u64,
+    keys: MODIFIERKEYS_FLAGS,
+    at: Point,
+    offered: DROPEFFECT,
+) -> DROPEFFECT {
+    // SAFETY: as above.
+    dragged(number, at, offered, |view, at, effect| unsafe {
+        view.DragOver(keys.0, at, effect)
+    })
 }
 
 pub(crate) fn drag_left(number: u64) {
@@ -1060,13 +1224,10 @@ pub(crate) fn dropped(
     data: &IDataObject,
     keys: MODIFIERKEYS_FLAGS,
     at: Point,
-    effect: *mut DROPEFFECT,
-) {
-    if let (Some(page), Some(view)) = (page(number), view(number)) {
-        // SAFETY: as above.
-        let _ = unsafe {
-            view.composed
-                .Drop(data, keys.0, page.within(at), effect.cast())
-        };
-    }
+    offered: DROPEFFECT,
+) -> DROPEFFECT {
+    // SAFETY: as above.
+    dragged(number, at, offered, |view, at, effect| unsafe {
+        view.Drop(data, keys.0, at, effect)
+    })
 }

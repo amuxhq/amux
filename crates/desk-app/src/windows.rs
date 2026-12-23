@@ -37,7 +37,7 @@ use windows::Win32::UI::Shell::{
     AssocIsDangerous, FOS_ALLOWMULTISELECT, FOS_FORCEFILESYSTEM, FOS_PICKFOLDERS, FileOpenDialog,
     FileSaveDialog, IFileOpenDialog, IFileSaveDialog, IShellItem, SIGDN_FILESYSPATH, ShellExecuteW,
 };
-use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+use windows::Win32::UI::WindowsAndMessaging::{AllowSetForegroundWindow, SW_SHOWNORMAL};
 use windows::core::{HSTRING, PCWSTR, Result, w};
 
 use crate::NAME;
@@ -257,16 +257,19 @@ fn path_of(item: &IShellItem) -> Result<PathBuf> {
     }
 }
 
-/// Quits, and starts this app again once it has gone, on the same amux. The
-/// system puts it in front only if the person is in no other app by then.
-pub fn restart(_quietly: bool) {
+/// Quits, and starts this app again once it has gone, on the same amux. If
+/// this one is in front, so is that one, but for `quietly`.
+pub fn restart(quietly: bool) {
     let again = std::env::current_exe().and_then(|app| {
         Command::new(app)
             .env(AFTER, std::process::id().to_string())
             .spawn()
     });
-    if let Err(error) = again {
-        eprintln!("could not start again: {error}");
+    match again {
+        // SAFETY: gives on what may be this process's to give.
+        Ok(again) if !quietly => _ = unsafe { AllowSetForegroundWindow(again.id()) },
+        Ok(_) => {}
+        Err(error) => eprintln!("could not start again: {error}"),
     }
     quit();
 }

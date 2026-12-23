@@ -6,6 +6,7 @@ use app_core::kit::{self, ChatId, FileId, KeysTarget, KeysWanted, Offer as Offer
 use app_core::message::{self, MessageAct};
 use app_core::review::ReviewShown;
 use app_core::{Act, ChatPane, Lands, ReviewChip, SignInView, Why};
+use app_desk::PickerView;
 use gui::edit::{Edit, Given, Text};
 use gui::el::{Align, El, Offer, column, layers, mark, maybe, nothing, rich, row, space, words};
 use gui::field::{Chip, Look, Styled, field};
@@ -16,6 +17,7 @@ use ui_format::draft_inks;
 use ui_state::Composer as Mode;
 
 use crate::controls::{icon_button, typed_in};
+use crate::picker::runs_on;
 use crate::pictures::{Here, Pictures, pictured};
 use crate::theme::*;
 use crate::words::{chip_words, composer as says, message_hint, offer, plural};
@@ -26,6 +28,7 @@ pub fn composer(
     chat: &ChatPane,
     keys: Option<&KeysWanted>,
     pictures: &Pictures,
+    picker: Option<&PickerView>,
 ) -> El<Do> {
     let view = &chat.composer;
     let card = chat.agent.card.as_ref();
@@ -61,7 +64,12 @@ pub fn composer(
                 }),
             ];
             let attach = attach(&to, &chat.agent.name);
-            let foot = [attach, space(), send(&view.button)];
+            let provider = card.map_or("", |card| &card.provider);
+            let runs = maybe(chat.card.as_ref(), |card| {
+                let runs = &card.runs_on;
+                runs_on(provider, &runs.controls, offer(&runs.settings), picker)
+            });
+            let foot = [attach, space(), runs, send(&view.button)];
             frame(&to, over, typed_in(written.name("Message"), at, keys), foot)
         }
         None if view.mode == Mode::Ended => {
@@ -255,7 +263,7 @@ pub fn frame(
     let over = over.into_iter();
     // Two lines each with the room under them that a line after would have.
     let words = column([words])
-        .least(0.0, 50.0)
+        .least(0.0, 66.0)
         .pads([14.0, 16.0, 4.0, 16.0]);
     let foot = row(foot).gap(6.0).pads([0.0, 8.0, 8.0, 8.0]);
     layers([column(over.chain([words, foot])), dropped])

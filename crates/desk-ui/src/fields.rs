@@ -2,8 +2,8 @@
 
 use std::hash::Hash;
 
-use app_core::Act;
 use app_core::kit::{self, KeysTarget, KeysWanted};
+use app_desk::DeskIntent;
 use gui::edit::{Given, Text};
 use gui::el::{Align, El, Offer, layers, mark, nothing, row, words};
 use gui::field::{Field, Look, field};
@@ -15,11 +15,11 @@ use crate::theme::*;
 use crate::{Do, icons, middle};
 
 /// A field of one line for words the core holds.
-pub fn line_field(
+pub fn line_field<I: Into<DeskIntent>>(
     key: impl Hash,
     given: &kit::Given,
     set: Type,
-    typed: impl Fn(kit::Edit) -> Act + 'static,
+    typed: impl Fn(kit::Edit) -> I + 'static,
 ) -> Field<Do> {
     let look = Look {
         set,
@@ -34,7 +34,9 @@ pub fn line_field(
         rev: given.rev,
         text: Text::plain(given.words.text.clone()),
     };
-    field(key, given, look, move |edit| typed(core_edit(edit)).into())
+    field(key, given, look, move |edit| {
+        Do::Core(typed(core_edit(edit)).into())
+    })
 }
 
 /// Takes away all that is written in a field.

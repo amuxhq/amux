@@ -72,6 +72,9 @@ pub struct PickerView {
     /// What there is to pick beside the models: of the model that is lit, or
     /// else of the one in force.
     pub beside: Vec<PickerBeside>,
+    /// One more for each arrow pressed: what is lit then is brought into
+    /// sight, as it is not where the pointer lit it.
+    pub moved: u32,
     pub close: DeskOffer,
 }
 
@@ -172,6 +175,7 @@ pub(crate) struct Picker {
     model: Option<PickerRow>,
     beside: Option<PickerRow>,
     older: bool,
+    moved: u32,
 }
 
 /// What there is to pick from now.
@@ -414,6 +418,7 @@ impl Picker {
     }
 
     fn step(&mut self, listed: &Listed, way: PickerWay) {
+        self.moved += 1;
         let by = match way {
             PickerWay::Left => return self.across(listed, false),
             PickerWay::Right => return self.across(listed, true),
@@ -561,6 +566,7 @@ impl Picker {
                 turn: pick(PickerRow::Older),
             }),
             beside: beside.collect(),
+            moved: self.moved,
             close: offer(PickerAct::Close),
         }
     }

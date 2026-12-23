@@ -123,13 +123,21 @@ pub fn button(name: &str, tone: Tone, does: Offer<Do>) -> El<Do> {
         .stiff()
 }
 
+/// The key that gives an answer, and whether it does so now: until then only
+/// its room is there.
+#[derive(Default)]
+pub struct AnswersBy {
+    pub key: String,
+    pub works: bool,
+}
+
 /// An answer to an agent, with the key that gives it. All that it says it
 /// does can be read: it goes on below where it has not the width.
 #[track_caller]
-pub fn answer(name: &str, key: &str, tone: Tone, does: Offer<Do>) -> El<Do> {
-    let key = maybe(Some(key).filter(|key| !key.is_empty()), |key| {
-        let ink = tone.ink().faded(0.6);
-        words(span(key.to_owned(), CAPTION, ink)).lines(1).stiff()
+pub fn answer(name: &str, by: &AnswersBy, tone: Tone, does: Offer<Do>) -> El<Do> {
+    let key = maybe(Some(&by.key).filter(|key| !key.is_empty()), |key| {
+        let ink = tone.ink().faded(if by.works { 0.6 } else { 0.0 });
+        words(span(key.clone(), CAPTION, ink)).lines(1).stiff()
     });
     pill(
         row([said(name, tone, BODY), key]).gap(6.0),

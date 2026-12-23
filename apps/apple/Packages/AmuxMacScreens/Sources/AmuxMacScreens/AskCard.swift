@@ -716,7 +716,8 @@ public final class AskCardView: MacView {
                     items.append(
                         makeHintedPill(
                             "Reply",
-                            key: asks.byReturn.shown ? "⏎" : nil,
+                            key: "⏎",
+                            works: asks.byReturn.shown,
                             offer: reply.send,
                             prominent: true
                         ))
@@ -749,7 +750,8 @@ public final class AskCardView: MacView {
                     items.append(
                         makeHintedPill(
                             noteTitle(note.send),
-                            key: asks.byReturn.shown ? "⏎" : nil,
+                            key: "⏎",
+                            works: asks.byReturn.shown,
                             offer: note.send.press,
                             prominent: true
                         ))
@@ -777,7 +779,8 @@ public final class AskCardView: MacView {
                     items.append(
                         makeHintedPill(
                             "Answer",
-                            key: asks.byReturn.shown ? "⏎" : nil,
+                            key: "⏎",
+                            works: asks.byReturn.shown,
                             offer: all.send,
                             prominent: true
                         ))
@@ -793,7 +796,8 @@ public final class AskCardView: MacView {
                     items.append(
                         makeHintedPill(
                             ChatWords.button(choice(refusal.outcome)),
-                            key: at == 0 && asks.byEscape.shown ? "Esc" : nil,
+                            key: at == 0 ? "Esc" : nil,
+                            works: asks.byEscape.shown,
                             offer: refusal.press,
                             prominent: false
                         ))
@@ -803,7 +807,8 @@ public final class AskCardView: MacView {
                     if hasOthers {
                         let mainButton = makeHintedPill(
                             ChatWords.button(choice(main.outcome)),
-                            key: asks.byReturn.shown ? "⏎" : nil,
+                            key: "⏎",
+                            works: asks.byReturn.shown,
                             offer: main.press,
                             prominent: true,
                             joined: true
@@ -816,7 +821,8 @@ public final class AskCardView: MacView {
                         items.append(
                             makeHintedPill(
                                 ChatWords.button(choice(main.outcome)),
-                                key: asks.byReturn.shown ? "⏎" : nil,
+                                key: "⏎",
+                                works: asks.byReturn.shown,
                                 offer: main.press,
                                 prominent: true
                             ))
@@ -854,9 +860,12 @@ public final class AskCardView: MacView {
         return button
     }
 
+    /// A key's room is there before the key works, which is a moment after the
+    /// ask came: no button moves away from under the pointer.
     private func makeHintedPill(
         _ title: String,
         key: String?,
+        works: Bool = false,
         offer: Offer,
         prominent: Bool,
         joined: Bool = false
@@ -864,6 +873,7 @@ public final class AskCardView: MacView {
         let button = AskHintedPillButton(
             title: title,
             keyHint: key,
+            keyWorks: works,
             prominent: prominent,
             joined: joined,
             help: offer.why.map(ChatWords.why)
@@ -982,6 +992,7 @@ private final class AskHintedPillButton: MacView {
     init(
         title: String,
         keyHint: String?,
+        keyWorks: Bool,
         prominent: Bool,
         joined: Bool = false,
         help: String? = nil,
@@ -995,7 +1006,7 @@ private final class AskHintedPillButton: MacView {
         if let keyHint {
             let label = MacLabel(
                 keyHint, size: .caption,
-                color: (prominent ? Palette.nsOnPrimary : Palette.nsText).withAlphaComponent(0.6), lines: 1)
+                color: (prominent ? Palette.nsOnPrimary : Palette.nsText).withAlphaComponent(keyWorks ? 0.6 : 0), lines: 1)
             hint = label
         } else {
             hint = nil

@@ -239,8 +239,9 @@ pub struct Beside {
 pub enum Opens {
     /// Beside what opened it.
     Beside(Beside),
-    /// To its right, level with its middle.
-    After,
+    /// To its right, or its left where there is no room: their tops level,
+    /// their middles or their bottoms.
+    After(Align),
     /// In the middle of the window, which is dimmed behind it.
     Middle,
 }
@@ -254,10 +255,18 @@ impl From<Beside> for Opens {
 /// Something over the rest of the screen.
 pub(crate) struct Floating<A, What> {
     pub stands: Opens,
-    /// What a press outside it does. Without one it is only drawn over the
-    /// screen, and takes nothing from it.
-    pub dismissed: Option<A>,
+    pub until: Until<A>,
     pub what: What,
+}
+
+/// How long something stays open.
+#[derive(Clone)]
+pub(crate) enum Until<A> {
+    /// Until the app takes it away, which a press outside it asks for.
+    Dismissed(A),
+    /// While the pointer is over what it belongs to, once it has rested there
+    /// for so long, or over it.
+    Left(Time),
 }
 
 /// A part of a screen, described.
@@ -822,13 +831,19 @@ impl<A> El<A> {
         self
     }
 
-    /// Something that stands beside this, over everything else, and leaves
-    /// the rest as it is.
-    pub fn floats(mut self, stands: impl Into<Opens>, what: El<A>) -> Self {
+    /// A card for a glance: it stands beside this once the pointer has rested
+    /// here for `rests`, and stays while that is here or over the card, or on
+    /// its way there across others that have one. What is in it can be
+    /// pressed. It takes no keyboard and leaves the rest of the screen as it
+    /// is. A press here puts it away until the pointer comes again.
+    ///
+    /// It has to have a [fill](Self::fill), or the pointer is not over it but
+    /// over what lies behind.
+    pub fn glances(mut self, stands: impl Into<Opens>, rests: Time, card: El<A>) -> Self {
         self.float = Some(Box::new(Floating {
             stands: stands.into(),
-            dismissed: None,
-            what,
+            until: Until::Left(rests),
+            what: card,
         }));
         self
     }
@@ -841,7 +856,7 @@ impl<A> El<A> {
     pub fn opens(mut self, stands: Opens, dismissed: A, what: El<A>) -> Self {
         self.float = Some(Box::new(Floating {
             stands,
-            dismissed: Some(dismissed),
+            until: Until::Dismissed(dismissed),
             what,
         }));
         self
@@ -859,6 +874,14 @@ impl<A> El<A> {
     pub fn cut_start(mut self) -> Self {
         if let Kind::Words(said, _) = &mut self.kind {
             (said.lines, said.cut) = (Some(1), Cut::Start);
+        }
+        self
+    }
+
+    /// The same, cut in their middle: an address, whose ends both tell.
+    pub fn cut_middle(mut self) -> Self {
+        if let Kind::Words(said, _) = &mut self.kind {
+            (said.lines, said.cut) = (Some(1), Cut::Middle);
         }
         self
     }
@@ -1063,6 +1086,9 @@ pub struct Stands {
     pub active: bool,
     /// Shortcuts are made with Command rather than Control.
     pub command: bool,
+    /// The person asked for less motion: what only moves to be lively stays
+    /// as it is.
+    pub still: bool,
 }
 
 /// Something a screen reader is told of, under its number.
@@ -1129,7 +1155,9 @@ pub trait Kept<A> {
     fn now(&self) -> (u64, u64) {
         (0, 0)
     }
-    /// When it next wants to be looked at though nothing happened.
+    /// When it next wants to be settled and painted though nothing happened:
+    /// for as long as it says now, on every frame. It is not asked while it is
+    /// out of sight or its window cannot be seen.
     fn wakes(&self, _now: Time) -> Option<Time> {
         None
     }
@@ -1239,6 +1267,12 @@ impl<A> Node<A> {
     /// Nothing of it is left.
     pub fn is_gone(&self) -> bool {
         self.leaving.get() && self.here() <= 0.0
+    }
+
+    /// The card it has for a glance.
+    pub fn card(&self) -> Option<&Floating<A, Rc<Node<A>>>> {
+        let float = self.float.as_ref()?;
+        matches!(float.until, Until::Left(_)).then_some(float)
     }
 
     /// Can be pressed, now or at another time.

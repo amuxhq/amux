@@ -113,7 +113,7 @@ mod tests {
     use std::ptr::NonNull;
 
     use gui::color::Shade;
-    use gui::text::{Cut, Fonts, Paragraph, span};
+    use gui::text::{Fonts, Paragraph, span};
 
     use super::*;
     use crate::glyphs::Face as Opened;

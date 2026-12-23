@@ -3,6 +3,7 @@
 //! under the pointer, with a card beside it of what it says.
 
 use std::rc::Rc;
+use std::time::Duration;
 
 use app_core::Act;
 use app_core::feed::{FeedAct, MessageCard, RulerView};
@@ -119,7 +120,11 @@ fn mark(mark: &Mark) -> El<Do> {
         .pointed(act(FeedAct::LookAt(mark.order)))
         .press(Offer::Ready(act(FeedAct::Message(mark.order))));
     match &mark.card {
-        Some((card, sent)) => what.floats(Opens::After, card_of(card, sent)),
+        Some((card, sent)) => what.glances(
+            Opens::After(Align::Middle),
+            Duration::ZERO,
+            card_of(card, sent),
+        ),
         None => what,
     }
 }

@@ -650,6 +650,15 @@ CRATES = {
             "//crates/os:os"
         ]
     },
+    "gui": {
+        "version": "0.1.0",
+        "deps": [
+            "//third-party/rust:accesskit"
+        ],
+        "when": {},
+        "optional": {},
+        "dev": []
+    },
     "highlight": {
         "version": "0.1.0",
         "deps": [],

@@ -32,6 +32,7 @@ members = [
     "crates/fake-amux",
     "crates/ghostty-vt",
     "crates/git-facts",
+    "crates/gui",
     "crates/highlight",
     "crates/installer",
     "crates/interpret",
@@ -129,6 +130,7 @@ attachments = { path = "crates/attachments" }
 preview = { path = "crates/preview" }
 ghostty-vt = { path = "crates/ghostty-vt" }
 git-facts = { path = "crates/git-facts" }
+gui = { path = "crates/gui" }
 highlight = { path = "crates/highlight" }
 ui-code = { path = "crates/ui-code" }
 ui-state = { path = "crates/ui-state" }
@@ -235,6 +237,8 @@ semver = { version = "1", features = ["serde"] }
 sha2 = "0.11"
 fontdue = "0.9"
 png = "0.18.1"
+# What a screen reader is told, as plain data; each system's adapter reads it.
+accesskit = "0.25"
 # The system clipboard, for pasting an image or a file into a chat draft.
 arboard = "3.6"
 socket2 = "0.6"

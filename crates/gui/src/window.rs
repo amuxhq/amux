@@ -1,0 +1,335 @@
+//! What a window and the toolkit say to each other.
+//!
+//! A window holds a [`Content`] and calls it; the toolkit holds a [`Window`]
+//! and asks things of it. Neither knows which system it is on.
+//!
+//! Every place that crosses is in the window's pixels from the top left of
+//! its content, whatever the system counts in: only the toolkit knows points.
+//! Time is counted from any fixed moment and only ever passed in.
+//!
+//! A system calls a window at awkward moments: asking where a word is while
+//! the window is being told to take the keyboard, say. So a [`Content`] is
+//! called through `&self` at any time, from inside [`Window::ask`] too. What
+//! it is told then waits its turn; what it is asked is answered at once, from
+//! the last finished layout for places, and from the field as it stands for
+//! words.
+//!
+//! A window's round is: tell the content what happened; look at
+//! [`Content::wants`]; when `wants().frame` is due, at the next refresh, take
+//! [`Content::frame`] and draw it. It draws nothing otherwise.
+
+use std::ops::Range;
+use std::path::PathBuf;
+use std::rc::Rc;
+use std::time::Duration;
+
+pub use accesskit;
+
+use crate::geom::{Point, Rect};
+use crate::paint::Frame;
+
+/// Time since a moment the window picked.
+pub type Time = Duration;
+
+/// How the window stands on its system. Told whole, first of all and whenever
+/// any of it changes.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Around {
+    pub width: u32,
+    pub height: u32,
+    /// Pixels to a point: 2 on most Macs, 1, 1.25, 1.5 and so on in Windows.
+    pub scale: f32,
+    pub dark: bool,
+    pub reduced_motion: bool,
+    pub scroll_bars: ScrollBars,
+    /// It has the keyboard, and is drawn as the window in front.
+    pub active: bool,
+    /// Shortcuts are made with Command rather than Control.
+    pub command: bool,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ScrollBars {
+    /// Over what scrolls, while it scrolls.
+    #[default]
+    Overlay,
+    /// Always there, with room of their own.
+    Always,
+}
+
+/// Something that happened to the window.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Input {
+    /// The pointer, or a finger, moved to here.
+    Moved(Point),
+    /// It left the window with no button held. While one is held the window
+    /// keeps telling where it is, outside its edges too.
+    Left,
+    Down(Press),
+    Up(Press),
+    Scroll(Scroll),
+    /// A key went down, or repeats. One an input method or the system's menu
+    /// took is not told, nor is what a key typed: that goes to the field
+    /// ([`Typing::replace`]).
+    Key(KeyPress),
+    /// Which of these are held, whenever that changes.
+    Modifiers(Modifiers),
+    /// Files dragged over the window from outside it.
+    Files(FilesDrag),
+    /// The answer to [`Ask::Paste`], or a paste the system began itself.
+    Pasted(Clip),
+    /// An item was chosen, by its number.
+    Chosen(u32),
+    /// The menu asked for with [`Ask::Menu`] went away, with a choice or not.
+    MenuClosed,
+    /// A page took the keyboard, by a click in it.
+    PageHasKeys(u64),
+    /// Tab went past a page's last control, or Shift Tab past its first.
+    LeftPage {
+        page: u64,
+        back: bool,
+    },
+    /// Something a screen reader was told to do.
+    Access(accesskit::ActionRequest),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Press {
+    pub at: Point,
+    pub button: Button,
+    /// 2 for the second press of a double click, as the system counts them.
+    pub clicks: u32,
+    pub modifiers: Modifiers,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Button {
+    #[default]
+    Main,
+    /// The one that asks for a menu.
+    Second,
+    Middle,
+    Back,
+    Forward,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Scroll {
+    pub at: Point,
+    /// How far what is shown moves, in pixels: below zero down is towards the
+    /// end. A wheel's notch is turned into pixels by the window, which knows
+    /// how many lines the person set.
+    pub by: Point,
+    /// From fingers, or their momentum, rather than a wheel's notches.
+    pub smooth: bool,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct Modifiers {
+    pub shift: bool,
+    pub control: bool,
+    pub alt: bool,
+    /// The Mac's Command, the Windows key.
+    pub command: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct KeyPress {
+    pub key: Key,
+    pub modifiers: Modifiers,
+    pub repeat: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Key {
+    /// What the key types in the person's layout with nothing held.
+    Char(char),
+    Enter,
+    Tab,
+    Space,
+    Escape,
+    Backspace,
+    Delete,
+    Left,
+    Right,
+    Up,
+    Down,
+    Home,
+    End,
+    PageUp,
+    PageDown,
+    F(u8),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum FilesDrag {
+    Over(Point),
+    Left,
+    Dropped { at: Point, files: Vec<PathBuf> },
+}
+
+/// What is on the clipboard, in every form it is there in.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Clip {
+    pub text: Option<String>,
+    pub files: Vec<PathBuf>,
+    /// A picture, as a PNG file.
+    pub picture: Option<Vec<u8>>,
+}
+
+/// Something the window is to do once.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Ask {
+    Copy(Clip),
+    /// Answered with [`Input::Pasted`].
+    Paste,
+    /// Opens a menu with its corner here.
+    Menu {
+        items: Vec<MenuItem>,
+        at: Point,
+    },
+    /// The press being held moves the window.
+    DragWindow,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum MenuItem {
+    Line,
+    Item {
+        /// Given back in [`Input::Chosen`].
+        number: u32,
+        name: String,
+        /// Why it cannot be chosen now. Such an item is drawn dimmed.
+        off: Option<String>,
+        ticked: bool,
+        shortcut: Option<Shortcut>,
+    },
+    Under {
+        name: String,
+        items: Vec<MenuItem>,
+    },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Shortcut {
+    pub key: Key,
+    pub modifiers: Modifiers,
+}
+
+/// What the content wants of its window for as long as it says so. A window
+/// compares it with what it last did.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Wants {
+    /// When the next frame is wanted, if one is; a moment already past means
+    /// the next refresh.
+    pub frame: Option<Time>,
+    pub cursor: Cursor,
+    pub keyboard: Keyboard,
+    /// The menu bar, where the system has one. Its items are numbered
+    /// together with those of a menu that is open. The toolkit takes their
+    /// shortcuts from [`Input::Key`] itself where the system has none.
+    pub menus: Rc<Vec<MenuItem>>,
+    pub title: String,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Cursor {
+    #[default]
+    Arrow,
+    Hand,
+    Text,
+    /// Between two columns.
+    Columns,
+}
+
+/// Who takes what is typed.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Keyboard {
+    /// The window, as keys. No input method is wanted.
+    #[default]
+    Keys,
+    /// The field in [`Content::typing`].
+    Field(FieldNow),
+    /// A web page has the system's own focus.
+    Page(u64),
+}
+
+/// Which field has the keyboard and how it stands. An input method that did
+/// not make a change itself is told when `words` or `place` moves.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct FieldNow {
+    pub field: u64,
+    /// Moves with its words.
+    pub words: u64,
+    /// Moves with its selection, and with where it is on screen.
+    pub place: u64,
+}
+
+/// What is at a place in the window.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Under {
+    /// The toolkit's own: presses go to it.
+    Content,
+    /// Empty room in the title row, which moves the window.
+    Title,
+    /// A web page, with nothing drawn over it here.
+    Page(u64),
+}
+
+/// The inside of a window.
+pub trait Content {
+    fn around(&self, around: Around, now: Time);
+    fn input(&self, input: Input, now: Time);
+    /// The screen at this moment. The same one as last time when nothing
+    /// moved, which need not be drawn again.
+    fn frame(&self, now: Time) -> Rc<Frame>;
+    fn wants(&self) -> Wants;
+    fn under(&self, at: Point) -> Under;
+    /// The field with the keyboard, while [`Wants::keyboard`] says there is
+    /// one.
+    fn typing(&self) -> Option<Rc<dyn Typing>>;
+    /// Everything on screen for a screen reader, whole. Asked for only while
+    /// one listens.
+    fn access(&self) -> accesskit::TreeUpdate;
+}
+
+/// A text field as an input method sees it. Places in its words count UTF-16
+/// units, as both systems do.
+pub trait Typing {
+    fn len(&self) -> usize;
+    fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+    fn words(&self, range: Range<usize>) -> String;
+    fn selection(&self) -> Selection;
+    /// What is being composed, underlined and not yet the person's.
+    fn composing(&self) -> Option<Range<usize>>;
+    /// Around these words, or the caret where the range is empty: on their
+    /// first line, where they run over several.
+    fn place(&self, range: Range<usize>) -> Rect;
+    fn nearest(&self, at: Point) -> usize;
+    /// Puts these words in place of a range; with none given, of what is
+    /// being composed, or else of the selection. Ends the composing.
+    fn replace(&self, range: Option<Range<usize>>, with: &str);
+    /// The same, with the words still being composed, and what is selected
+    /// within them.
+    fn compose(&self, range: Option<Range<usize>>, with: &str, selected: Range<usize>);
+    /// Marks words already there as being composed again.
+    fn recompose(&self, range: Range<usize>);
+    /// What is being composed stays as it is.
+    fn finish(&self);
+    fn select(&self, selection: Selection);
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Selection {
+    /// Where it began.
+    pub from: usize,
+    /// Where the caret is.
+    pub to: usize,
+}
+
+/// The system's side.
+pub trait Window {
+    fn ask(&self, ask: Ask);
+}

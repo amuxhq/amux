@@ -7324,6 +7324,12 @@ third_party_rust_library(
     ],
 )
 
+alias(
+    name = "icu_segmenter",
+    actual = ":icu_segmenter-2",
+    visibility = ["PUBLIC"],
+)
+
 third_party_http_archive(
     name = "icu_segmenter-2.4.0.crate",
     sha256 = "61b195dc605f81aa181bec9b3bd14e26cc71b903e4644f6af578ca9772c7a710",
@@ -11443,7 +11449,10 @@ third_party_rust_library(
         "CARGO_PKG_VERSION_PATCH": "0",
         "CARGO_PKG_VERSION_PRE": "",
     },
-    features = ["std"],
+    features = [
+        "complex-scripts",
+        "std",
+    ],
     visibility = [],
     deps = [
         ":fontique-0.14",
@@ -11563,7 +11572,10 @@ third_party_rust_library(
         "CARGO_PKG_VERSION_PATCH": "0",
         "CARGO_PKG_VERSION_PRE": "",
     },
-    features = ["std"],
+    features = [
+        "complex-scripts",
+        "std",
+    ],
     visibility = [],
     deps = [
         ":harfrust-0.16",

@@ -22,6 +22,9 @@ pub mod keys;
 pub mod layout;
 mod page;
 pub mod paint;
+pub mod pick;
+#[cfg(test)]
+mod pick_tests;
 pub mod seen;
 pub mod spot;
 #[cfg(test)]

@@ -8,13 +8,12 @@
 mod play;
 mod signs;
 
-use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::rc::Rc;
 use std::sync::{Arc, mpsc};
 
-use app_core::kit::{HostNews, KeysTarget};
+use app_core::kit::KeysTarget;
 use app_desk::{DeskCore, Window as Which};
 use app_test::TestApp;
 use app_world::World;
@@ -102,8 +101,11 @@ struct Desk<'a> {
 
 impl Desk<'_> {
     /// The window a story is of: the settings', where it opened them.
-    fn settings(&self) -> bool {
-        self.app.screen().frame.windows.settings
+    fn which(&self) -> Which {
+        match self.app.screen().frame.windows.settings {
+            true => Which::Settings,
+            false => Which::Main,
+        }
     }
 
     /// Makes all there is to make for the screen, at once.
@@ -125,7 +127,14 @@ impl App for Desk<'_> {
     type Action = Do;
     type Effect = String;
 
-    fn step(&mut self, action: Do, _: Time) -> Vec<String> {
+    fn step(&mut self, action: Do) -> Vec<String> {
+        if let Do::KeysAt(at) = action {
+            let news = desk_ui::keys_news(self.app.screen(), at);
+            self.app.host(news);
+            self.w.settle();
+            self.draw_all();
+            return Vec::new();
+        }
         println!("does {action:?}");
         let action = match action {
             Do::Core(action) => action,
@@ -142,7 +151,7 @@ impl App for Desk<'_> {
         effects.iter().map(|effect| format!("{effect:?}")).collect()
     }
 
-    fn screen(&self, around: &Around, _: Time) -> El<Do> {
+    fn screen(&self, around: &Around) -> El<Do> {
         if let Some(state) = &self.launch {
             // Trying again has nobody to reach here.
             let nothing = Do::Widths(self.widths);
@@ -151,9 +160,6 @@ impl App for Desk<'_> {
                 false => Offer::Hidden,
             };
             return desk_ui::launch(state, nothing, restart);
-        }
-        if self.settings() {
-            return desk_ui::settings(self.app.screen(), around.command);
         }
         // The day is told as somebody in one place reads it, wherever this runs.
         let now = Timestamp::from_millisecond(self.app.now()).expect("a story has a time");
@@ -172,17 +178,17 @@ impl App for Desk<'_> {
             opens: &self.opens,
             frozen: screen.pages.report.as_ref().map(|_| &self.frozen),
         };
-        desk_ui::screen(screen, &app)
+        desk_ui::screen(screen, self.which(), &app)
     }
 
     fn stands_until(&self, now: Time) -> Option<Time> {
-        let more = desk_ui::stands_for(self.app.screen(), self.app.now())?;
+        let more = desk_ui::stands_for(self.app.screen(), self.which(), self.app.now())?;
         Some(now + more)
     }
 
-    fn stands_in(&mut self, around: &Around, now: Time) -> Vec<String> {
-        match desk_ui::news(self.app.screen(), around, self.widths) {
-            Some(news) => self.step(news, now),
+    fn stands_in(&mut self, around: &Around) -> Vec<String> {
+        match desk_ui::news(self.app.screen(), self.which(), around, self.widths) {
+            Some(news) => self.step(news),
             None => Vec::new(),
         }
     }
@@ -191,11 +197,11 @@ impl App for Desk<'_> {
         if self.launch.is_some() {
             return Vec::new();
         }
-        let which = match self.settings() {
-            true => Which::Settings,
-            false => Which::Main,
-        };
-        desk_ui::menus(self.app.screen(), which, "amux", &self.opens)
+        desk_ui::menus(self.app.screen(), self.which(), "amux", &self.opens)
+    }
+
+    fn keys_go(&self, somewhere: bool) -> Option<Do> {
+        Some(Do::KeysAt(somewhere.then_some(KeysTarget::Other)))
     }
 
     fn carry_out(&mut self, effect: String, _: &dyn Window) {
@@ -207,9 +213,6 @@ struct Shown<'a> {
     turns: Turns<Desk<'a>>,
     around: Around,
     now: Time,
-    /// What had the keyboard when the core was last told, and the asking
-    /// that gave it.
-    keys: RefCell<Option<(Option<KeysTarget>, Option<u64>)>>,
     cpu: Cpu,
     /// The frame drawn last, and where.
     drawn: Option<(Rc<Frame>, PathBuf)>,
@@ -233,25 +236,6 @@ impl Shown<'_> {
 
     fn input(&self, input: Input) {
         self.turns.input(input, self.now);
-        self.tell_keys();
-    }
-
-    /// Tells the core where the keyboard went, as the app does.
-    fn tell_keys(&self) {
-        let keys = match self.turns.look(|_, ui| ui.keyboard_at()) {
-            Some(Some(Do::KeysAt(at, asked))) => (Some(at), asked),
-            Some(_) => (Some(KeysTarget::Other), None),
-            None => (None, None),
-        };
-        if self.keys.replace(Some(keys.clone())) != Some(keys.clone()) {
-            let (at, asked) = keys;
-            let tell = move |desk: &mut Desk<'_>| {
-                desk.app.host(HostNews::Keys { at, asked });
-                desk.w.settle();
-                Vec::new()
-            };
-            self.turns.raise(tell, self.now);
-        }
     }
 
     fn resize(&mut self, size: Size) {
@@ -403,7 +387,6 @@ fn look(args: &Args, w: &mut World, app: &mut TestApp<DeskCore>) -> Result<(), S
         turns: Turns::new(desk, desk_ui::theme::theme()),
         around,
         now: Time::ZERO,
-        keys: RefCell::default(),
         cpu: Cpu::default(),
         drawn: None,
     };

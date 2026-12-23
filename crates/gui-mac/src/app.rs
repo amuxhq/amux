@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use dispatch2::DispatchQueue;
-use gui::window::{Input, MenuItem, Time};
+use gui::window::{Input, Life, MenuItem, Time};
 use objc2::rc::Retained;
 use objc2::runtime::{NSObjectProtocol, ProtocolObject};
 use objc2::{MainThreadMarker, MainThreadOnly, define_class, msg_send};
@@ -21,25 +21,8 @@ use objc2_quartz_core::CACurrentMediaTime;
 use crate::menus;
 use crate::window::Window;
 
-/// What the app does about its own life. Every call is on the first thread,
-/// and every window is looked at again after it.
-pub trait App {
-    /// Heads the menu bar, and is what its items hide and quit.
-    fn name(&self) -> &str;
-    /// Ready for windows.
-    fn started(&self);
-    /// Clicked in the Dock, or started again, with no window in sight.
-    fn reopened(&self);
-    /// The person closed a window. It is kept, to show again.
-    fn closed(&self, window: &Window);
-    /// The last thing before the process ends.
-    fn quitting(&self);
-    /// After [`wake`].
-    fn woken(&self);
-}
-
 /// Runs the app until it quits, which ends the process.
-pub fn run(app: Rc<dyn App>) -> ! {
+pub fn run(app: Rc<dyn Life>) -> ! {
     let mtm = MainThreadMarker::new().expect("AppKit runs on the first thread");
     let application = prepare(app, mtm);
     application.setActivationPolicy(NSApplicationActivationPolicy::Regular);
@@ -54,7 +37,7 @@ pub fn quit() {
     }
 }
 
-/// Has [`App::woken`] called soon on the first thread. From any thread; many
+/// Has [`Life::woken`] called soon on the first thread. From any thread; many
 /// calls before it runs make one.
 pub fn wake() {
     static ASKED: AtomicBool = AtomicBool::new(false);
@@ -71,7 +54,7 @@ pub fn wake() {
 
 #[derive(Default)]
 struct Running {
-    app: RefCell<Option<Rc<dyn App>>>,
+    app: RefCell<Option<Rc<dyn Life>>>,
     /// AppKit holds its delegate only weakly.
     delegate: RefCell<Option<Retained<Delegate>>>,
     windows: RefCell<Vec<Window>>,
@@ -83,7 +66,7 @@ struct Running {
 
 thread_local!(static RUNNING: Running = Running::default());
 
-pub(crate) fn prepare(app: Rc<dyn App>, mtm: MainThreadMarker) -> Retained<NSApplication> {
+pub(crate) fn prepare(app: Rc<dyn Life>, mtm: MainThreadMarker) -> Retained<NSApplication> {
     let application = NSApplication::sharedApplication(mtm);
     let delegate: Retained<Delegate> = unsafe { msg_send![Delegate::alloc(mtm), init] };
     application.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
@@ -154,12 +137,12 @@ pub(crate) fn closed(window: &NSWindow) {
         windows.iter().find(|it| it.is(window)).cloned()
     });
     if let (Some(app), Some(window)) = (app(), found) {
-        app.closed(&window);
+        app.closed(window.name());
     }
     look_round();
 }
 
-fn app() -> Option<Rc<dyn App>> {
+fn app() -> Option<Rc<dyn Life>> {
     RUNNING.with(|running| running.app.borrow().clone())
 }
 

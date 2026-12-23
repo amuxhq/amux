@@ -19,8 +19,8 @@ use std::sync::mpsc::{Receiver, TryRecvError, channel};
 
 use gui::geom::Point;
 use gui::paint::{Frame, Layer, PagePlace};
+use gui::web::{Answer, NewPage, Proxy, Said, Standing, Visit};
 use gui::window::{Input, KeyPress, Keyboard, MenuItem};
-pub use page_proxy::Proxy;
 use page_proxy::{CHECK, Front, Rules};
 use webview2_com::Microsoft::Web::WebView2::Win32::*;
 use webview2_com::*;
@@ -35,77 +35,6 @@ use windows::core::{BOOL, HSTRING, Interface, PCWSTR, PWSTR, Result};
 use crate::stage::PageVisual;
 use crate::window::Inner;
 use crate::{app, keys};
-
-/// How a page is made.
-pub struct NewPage {
-    /// What its sites are remembered under, the same for pages that share
-    /// their sign-ins; nothing is remembered without one.
-    pub remembered: Option<[u8; 16]>,
-    pub proxy: Option<Proxy>,
-    /// Whether it may reach servers on this device by a literal loopback
-    /// address, which no proxy is asked for.
-    pub this_device: bool,
-    /// The scheme whose addresses the app answers itself ([`Said::Asks`]).
-    pub answered: Option<&'static str>,
-    /// Whether the page may go to an address by itself. One it may not is
-    /// told ([`Said::Went`]) and goes nowhere.
-    pub may_go: Rc<dyn Fn(&str) -> bool>,
-    pub said: Rc<dyn Fn(Said)>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Go {
-    To(String),
-    Again,
-    Back,
-    Forward,
-}
-
-/// What a page tells of itself.
-#[derive(Clone, Debug, PartialEq)]
-pub enum Said {
-    Stands(Standing),
-    Started,
-    Loaded,
-    Failed {
-        address: Option<String>,
-        why: String,
-    },
-    /// Its load was replaced by another or stopped, which is no failure.
-    GaveUp,
-    /// The process that ran it ended.
-    Died,
-    /// It wanted to go where it may not; by sending a form, or a link.
-    Went {
-        address: String,
-        form: bool,
-    },
-    /// It called an address that is this device, and was refused.
-    CalledThisDevice {
-        host: String,
-    },
-    /// It wants something under the scheme the app answers for: [`answer`]
-    /// with the number.
-    Asks {
-        request: u64,
-        address: String,
-    },
-}
-
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct Standing {
-    pub address: String,
-    pub loading: bool,
-    /// How much of the load is done, to 1.
-    pub progress: f32,
-    pub back: bool,
-    pub forward: bool,
-}
-
-pub enum Answer {
-    Found { mime: String, bytes: Vec<u8> },
-    Missing,
-}
 
 /// A browser: a process with its folder and its proxy, for the pages that
 /// share what their sites remember. A page that may reach this device and
@@ -146,7 +75,7 @@ struct Page {
     visual: PageVisual,
     view: RefCell<Option<View>>,
     /// Where it goes once it may.
-    waiting: RefCell<Option<Go>>,
+    waiting: RefCell<Option<Visit>>,
     standing: RefCell<Standing>,
     /// The system's number for the load that the standing is of. One it
     /// replaced is still heard of after.
@@ -326,7 +255,7 @@ pub(crate) fn close_all() {
     }
 }
 
-pub fn go(number: u64, to: Go) {
+pub fn go(number: u64, to: Visit) {
     let Some(page) = page(number) else { return };
     if page.view.borrow().is_some() {
         return page.go(to);
@@ -701,7 +630,7 @@ impl Page {
         Ok(())
     }
 
-    fn go(&self, to: Go) {
+    fn go(&self, to: Visit) {
         let Some(view) = self.view.borrow().clone() else {
             return;
         };
@@ -710,19 +639,19 @@ impl Page {
         let stood = self.standing.borrow().address.clone();
         let to = match to {
             // A view made anew after the browser died has been nowhere.
-            Go::Again if at == "about:blank" && !stood.is_empty() => Go::To(stood),
+            Visit::Again if at == "about:blank" && !stood.is_empty() => Visit::To(stood),
             to => to,
         };
         // SAFETY: calls on a view of our own.
         let went = unsafe {
             match &to {
-                Go::To(address) => view.web.Navigate(&HSTRING::from(address)),
-                Go::Again => view.web.Reload(),
-                Go::Back => view.web.GoBack(),
-                Go::Forward => view.web.GoForward(),
+                Visit::To(address) => view.web.Navigate(&HSTRING::from(address)),
+                Visit::Again => view.web.Reload(),
+                Visit::Back => view.web.GoBack(),
+                Visit::Forward => view.web.GoForward(),
             }
         };
-        if let (Err(error), Go::To(address)) = (went, to) {
+        if let (Err(error), Visit::To(address)) = (went, to) {
             self.failed(Some(address), &error.message());
         }
     }
@@ -842,7 +771,7 @@ impl Page {
                         return Ok(());
                     }
                     let address = text(|to| args.Uri(to));
-                    with(number, |page| page.go(Go::To(address)))
+                    with(number, |page| page.go(Visit::To(address)))
                 })),
                 &mut token,
             )?;

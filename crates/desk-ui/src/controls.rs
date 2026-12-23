@@ -20,7 +20,7 @@ use crate::{Do, icons, middle};
 pub fn typed_in(what: El<Do>, at: KeysTarget, wanted: Option<&KeysWanted>) -> El<Do> {
     let wanted = wanted.filter(|wanted| wanted.target == at);
     let asked = wanted.map(|wanted| wanted.asked);
-    what.takes_keys(asked).keys_are(Do::KeysAt(at, asked))
+    what.takes_keys(asked).has_keys(Do::KeysAt(Some(at)))
 }
 
 /// How long something takes to come over the screen, and to go.

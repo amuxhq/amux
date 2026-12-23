@@ -6,13 +6,13 @@
 use std::ops::Range;
 
 use app_core::composer::ComposerAct;
-use app_core::kit::{ChatId, KeysTarget};
+use app_core::kit::{ChatId, HostNews, KeysTarget};
 use app_core::message::MessageAct;
 use app_core::new_agent::NewAgentAct;
 use app_core::settings::SettingsAct;
 use app_core::setup::SetupAct;
 use app_core::{Act, ByteKey, FieldId};
-use app_desk::DeskIntent;
+use app_desk::{DeskIntent, DeskScreen};
 use gui::window::Clip;
 
 use crate::Widths;
@@ -47,9 +47,20 @@ pub enum Do {
     Report,
     /// Keeps the columns at these widths.
     Widths(Widths),
-    /// Nothing to be done: it names what has the keyboard, and the asking
-    /// that gave it, for the app to tell the core.
-    KeysAt(KeysTarget, Option<u64>),
+    /// The keyboard has come here, or gone from everywhere: the core is told
+    /// ([`keys_news`]).
+    KeysAt(Option<KeysTarget>),
+}
+
+/// What the core is told as the keyboard comes to this. Where it is what the
+/// core wanted it at, that was done.
+pub fn keys_news(desk: &DeskScreen, at: Option<KeysTarget>) -> HostNews {
+    let wanted = desk.pages.keys.as_ref();
+    let done = wanted.filter(|wanted| Some(&wanted.target) == at.as_ref());
+    HostNews::Keys {
+        asked: done.map(|wanted| wanted.asked),
+        at,
+    }
 }
 
 /// A message being written.

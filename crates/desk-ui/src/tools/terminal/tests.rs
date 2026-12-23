@@ -139,7 +139,7 @@ impl App for Shell {
     type Action = Do;
     type Effect = ();
 
-    fn step(&mut self, action: Do, _: Time) -> Vec<()> {
+    fn step(&mut self, action: Do) -> Vec<()> {
         match action {
             Do::Core(DeskIntent::Act(Act::Terminals(_, act))) => self.heard.push(act),
             other => self.did.push(other),
@@ -147,7 +147,7 @@ impl App for Shell {
         Vec::new()
     }
 
-    fn screen(&self, around: &Around, _: Time) -> El<Do> {
+    fn screen(&self, around: &Around) -> El<Do> {
         let lines = self.lines.iter().cloned().map(Shared::new);
         let grid = Grid {
             chat: chat(),

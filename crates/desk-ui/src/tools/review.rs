@@ -438,16 +438,17 @@ fn code_rows(of: &Of<'_>, page: &ReviewPageView) -> El<Do> {
         }
         shown
     };
-    let jump = page.jump.as_ref().map(|jump| Go {
-        number: jump.n,
-        to: To::Row {
+    let asked = page.jump.as_ref().map(|jump| jump.n);
+    let jump = page.jump.as_ref().map(|jump| {
+        let to = To::Row {
             row: RowId::of(&jump.row),
             at: match jump.near {
                 true => Spot::Near,
                 false => Spot::Line(jump.below as f32),
             },
             glides: false,
-        },
+        };
+        Go::once(jump.n, to)
     });
     let (told, chosen, keyed) = (of.id.clone(), of.id.clone(), of.id.clone());
     let comment = page.picked.as_ref().map(|it| offer(&it.comment));
@@ -462,7 +463,7 @@ fn code_rows(of: &Of<'_>, page: &ReviewPageView) -> El<Do> {
     .about(look.set.tall())
     .pages()
     .go(jump)
-    .tells(move |reading| vec![act(&told, reads(&reading))])
+    .tells(move |reading| vec![act(&told, reads(&reading, asked))])
     .picks(move |pick| Some(act(&chosen, picks(&pick)?)))
     .keys(move |press| keys(press, &keyed, comment.as_ref()));
     if let Some(jump) = jump {
@@ -472,8 +473,8 @@ fn code_rows(of: &Of<'_>, page: &ReviewPageView) -> El<Do> {
 }
 
 /// Where the reader is, for the core: all of it once they rest, and only
-/// the row at the top on the way.
-fn reads(reading: &Reading<'_, Arc<ReviewRow>>) -> ReviewAct {
+/// the row at the top on the way. `asked` is the jump they were asked to make.
+fn reads(reading: &Reading<'_, Arc<ReviewRow>>, asked: Option<u64>) -> ReviewAct {
     if let Some(row) = reading.row.filter(|_| !reading.rests) {
         return ReviewAct::Passing(row.key.clone());
     }
@@ -489,7 +490,7 @@ fn reads(reading: &Reading<'_, Arc<ReviewRow>>) -> ReviewAct {
             below: reading.below.round() as i32,
         }),
         files,
-        jump: reading.went,
+        jump: asked.filter(|n| reading.went_for(n)).unwrap_or(0),
     }
 }
 
@@ -991,8 +992,6 @@ fn editor(view: &ReviewWritingView, wanted: Option<&KeysWanted>, look: &Look2) -
         ink: TEXT,
         placeholder: TERTIARY,
         caret: TEXT,
-        wash: WASH,
-        idle_wash: IDLE_WASH,
     };
     let given = Given {
         rev: view.field.rev,

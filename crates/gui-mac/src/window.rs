@@ -5,7 +5,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use gui::geom::Size;
-use gui::window::{Ask, Content};
+use gui::window::{Ask, Content, Opening};
 use objc2::rc::{Allocated, Retained};
 use objc2::runtime::ProtocolObject;
 use objc2::{ClassType, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send};
@@ -18,20 +18,6 @@ use objc2_foundation::{NSObjectProtocol, NSPoint, NSRect, NSSize, NSString};
 
 use crate::app;
 use crate::view::View;
-
-/// How a window is first put up.
-#[derive(Clone, Copy, Debug)]
-pub struct Opening {
-    /// Tells the app's windows apart, and is what the system remembers the
-    /// window's place and size under.
-    pub name: &'static str,
-    /// The content's size in points, the first time.
-    pub size: Size,
-    /// How tall in points the content draws its own title row, with the
-    /// system's buttons in the middle of it. Without one the window has the
-    /// system's title bar.
-    pub title_row: Option<f32>,
-}
 
 /// How far in the first of the system's buttons stands, how far apart they
 /// are, and the room all three take.

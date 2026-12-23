@@ -122,13 +122,13 @@ pub struct Ui<A> {
     asked: u64,
     /// The focus came by Tab, and is shown.
     ringed: bool,
-    /// What opened the menu that is open.
-    opener: Option<Id>,
     /// The layers that are open, each with what had the keyboard before and
     /// whether that was shown.
     returns: Vec<(Id, Option<Id>, bool)>,
     /// What files held over the window would come to.
     drops_on: Option<Id>,
+    /// What opened the menu that is open.
+    opener: Option<Id>,
     modifiers: Modifiers,
     /// What the items of the menus are, by their number.
     menu_bar: (Rc<Vec<MenuItem>>, Vec<Item<A>>),
@@ -245,9 +245,9 @@ impl<A: Clone + 'static> Ui<A> {
             focus: None,
             asked: 0,
             ringed: false,
-            opener: None,
             returns: Vec::new(),
             drops_on: None,
+            opener: None,
             modifiers: Modifiers::default(),
             menu_bar: (Rc::default(), Vec::new()),
             opened: Vec::new(),
@@ -557,13 +557,7 @@ impl<A: Clone + 'static> Ui<A> {
                 active: self.around.active,
                 command: self.around.command,
             };
-            let [top, right, bottom, left] = place.node.style.pad;
-            let at = rect(
-                place.at.x + left,
-                place.at.y + top,
-                place.at.width - left - right,
-                place.at.height - top - bottom,
-            );
+            let at = place.inside();
             self.dirty |= kept.borrow_mut().settle(&mut self.shop, at, &stands);
         }
         self.laid_for = self.field_now();
@@ -1125,7 +1119,7 @@ impl<A: Clone + 'static> Ui<A> {
             }
             other => other,
         };
-        let more = kept.borrow_mut().input(&input, place.at, self.now);
+        let more = kept.borrow_mut().input(&input, place.inside(), self.now);
         self.add(more, came);
         // It may stand another way now, and be of another size.
         self.shop.round += 1;
@@ -1278,11 +1272,13 @@ impl<A: Clone + 'static> Ui<A> {
             self.tab(held.shift);
             return;
         }
-        if let (Key::Enter | Key::Space, true, Some(focus)) = (press.key, plain, self.focus)
-            && self.is_control(focus)
-        {
-            if !press.repeat {
-                self.act(focus, came);
+        if press.key == Key::Menu {
+            let at = self.focus.and_then(|id| geometry.at(id));
+            let mut around = at.into_iter().flat_map(|at| geometry.within(at));
+            let place = around.find(|&at| !geometry.places[at].node.says.second.is_empty());
+            if let Some(place) = place.map(|at| &geometry.places[at]) {
+                let corner = point(place.at.x, place.at.bottom());
+                self.open(&place.node.says.second, corner * self.around.scale, came);
             }
             return;
         }
@@ -1290,16 +1286,21 @@ impl<A: Clone + 'static> Ui<A> {
             key: press.key,
             modifiers: held,
         };
-        let mut pressed = geometry
-            .live_places()
-            .filter(|it| !press.repeat && it.node.is_ready());
-        if let Some(place) = pressed.find(|it| it.node.says.key == Some(keys)) {
-            self.act(place.node.id, came);
+        let button = self.focus.filter(|focus| self.is_control(*focus));
+        let button = button.filter(|_| plain && matches!(press.key, Key::Enter | Key::Space));
+        let mut keyed = geometry.live_places().filter(|it| it.node.is_ready());
+        let keyed = keyed.find(|it| it.node.says.key == Some(keys));
+        // Held down, a key presses a button once.
+        if let Some(button) = button.or(keyed.map(|place| place.node.id)) {
+            if !press.repeat {
+                self.act(button, came);
+            }
         } else if keys == Key::Escape.into()
-            && !press.repeat
             && let Some(layer) = geometry.top()
         {
-            came.actions.push(layer.dismissed.clone());
+            if !press.repeat {
+                came.actions.push(layer.dismissed.clone());
+            }
         } else if let Some(action) = self.key_to_list(&press) {
             came.actions.extend(action);
         }
@@ -1580,9 +1581,15 @@ impl<A: Clone + 'static> Ui<A> {
         // group it belongs to.
         let mut lives: Vec<(f32, Option<usize>, Option<usize>)> =
             Vec::with_capacity(geometry.places.len());
-        let ringed = self.focus.filter(|_| self.ringed);
-        let ringed = ringed.and_then(|id| geometry.by_id.get(&id));
-        let ringed: Vec<usize> = ringed.map_or(Vec::new(), |&at| geometry.within(at).collect());
+        // What has the keyboard, and all it is in.
+        let focused = self.focus.and_then(|id| geometry.by_id.get(&id));
+        let focused: Vec<usize> = focused.map_or(Vec::new(), |&at| geometry.within(at).collect());
+        let border_of = |at: usize| {
+            let style = &geometry.places[at].node.style;
+            let focus = style.focus_border.filter(|_| focused.contains(&at));
+            let (wide, usual) = style.border?;
+            Some((wide, focus.unwrap_or(usual)))
+        };
         // The borders of what clips, drawn once everything in it is: it
         // reaches to the very edge.
         let mut borders: Vec<(usize, Round, f32)> = Vec::new();
@@ -1590,7 +1597,7 @@ impl<A: Clone + 'static> Ui<A> {
             let place = &geometry.places[at];
             (brush.clip, brush.fade) = (clip, fade);
             let style = &place.node.style;
-            brush.shape(place.at, style.radii, [Shade::CLEAR; 2], style.border);
+            brush.shape(place.at, style.radii, [Shade::CLEAR; 2], border_of(at));
         };
         let mut picks = self.picks().into_iter().peekable();
         let wash = match self.around.active {
@@ -1610,7 +1617,8 @@ impl<A: Clone + 'static> Ui<A> {
             let group = if style.hover_group { Some(me) } else { group };
             let lit = |at: Option<usize>| {
                 at.is_some_and(|at| {
-                    self.over.contains(&geometry.places[at].node.id) || ringed.contains(&at)
+                    self.over.contains(&geometry.places[at].node.id)
+                        || (self.ringed && focused.contains(&at))
                 })
             };
             debug_assert!(
@@ -1648,7 +1656,7 @@ impl<A: Clone + 'static> Ui<A> {
                 _ => None,
             };
             let fill = over.map(|shade| [shade; 2]).or(style.fill);
-            let border = style.border.filter(|_| !style.clips);
+            let border = border_of(me).filter(|_| !style.clips);
             if fill.is_some() || border.is_some() {
                 brush.shape(place.at, style.radii, fill.unwrap_or_default(), border);
             }
@@ -1685,9 +1693,10 @@ impl<A: Clone + 'static> Ui<A> {
                 }
                 Is::Picture(pixels) => brush.picture(place.at, style.radii, pixels, None),
                 Is::Page(page) => brush.page(*page, place.at),
-                Is::Slot(kept) => kept
-                    .borrow_mut()
-                    .paint(&mut self.shop, place.at, &mut brush),
+                Is::Slot(kept) => {
+                    kept.borrow_mut()
+                        .paint(&mut self.shop, place.inside(), &mut brush)
+                }
                 Is::Bar(roll) => {
                     let always = self.around.scroll_bars == ScrollBars::Always;
                     let over = hovered || held;
@@ -1830,6 +1839,19 @@ fn numbered<A: Clone>(items: &[Item<A>], from: u32, does: &mut Vec<Does<A>>) -> 
         })
     });
     items.collect()
+}
+
+impl<A> Place<A> {
+    /// Without the room inside its edges.
+    pub(crate) fn inside(&self) -> Rect {
+        let [top, right, bottom, left] = self.node.style.pad;
+        rect(
+            self.at.x + left,
+            self.at.y + top,
+            (self.at.width - left - right).max(0.0),
+            (self.at.height - top - bottom).max(0.0),
+        )
+    }
 }
 
 impl<A> Node<A> {

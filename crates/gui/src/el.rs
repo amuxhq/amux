@@ -159,6 +159,7 @@ pub(crate) struct Style {
     /// hovered.
     pub hover_ink: Option<Shade>,
     pub border: Option<(f32, Shade)>,
+    pub focus_border: Option<Shade>,
     pub radii: [f32; 4],
     pub shadow: Option<Shadow>,
     pub fade: f32,
@@ -195,6 +196,7 @@ impl Default for Style {
             held: None,
             hover_ink: None,
             border: None,
+            focus_border: None,
             radii: [0.0; 4],
             shadow: None,
             fade: 1.0,
@@ -258,6 +260,8 @@ pub(crate) struct Says<A> {
     pub name: Option<String>,
     pub help: Option<String>,
     pub role: Option<Role>,
+    /// It can be on or off, and is this.
+    pub on: Option<bool>,
     pub takes_keys: Option<u64>,
     /// Presses it from anywhere in the topmost layer.
     pub key: Option<Shortcut>,
@@ -283,9 +287,10 @@ impl<A> Says<A> {
             name: None,
             help: None,
             role: None,
-            takes_keys: None,
+            on: None,
             key: None,
             drops: None,
+            takes_keys: None,
             selects: None,
             aside: false,
             joined: None,
@@ -477,6 +482,12 @@ impl<A> El<A> {
         self
     }
 
+    /// What its border turns to while something in it has the keyboard.
+    pub fn focus_border(mut self, shade: Shade) -> Self {
+        self.style.focus_border = Some(shade);
+        self
+    }
+
     pub fn round(self, radius: f32) -> Self {
         self.rounds([radius; 4])
     }
@@ -613,6 +624,12 @@ impl<A> El<A> {
     /// again, and is not asked for by a screen that is only drawn again.
     pub fn takes_keys(mut self, asked: Option<u64>) -> Self {
         self.says.takes_keys = asked;
+        self
+    }
+
+    /// Whether it is on, for something pressed to turn it on or off.
+    pub fn on(mut self, on: bool) -> Self {
+        self.says.on = Some(on);
         self
     }
 

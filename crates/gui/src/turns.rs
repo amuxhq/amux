@@ -27,7 +27,8 @@ pub trait App {
     type Effect;
 
     fn step(&mut self, action: Self::Action, now: Time) -> Vec<Self::Effect>;
-    fn screen(&self, now: Time) -> El<Self::Action>;
+    /// Its screen in a window that stands like this.
+    fn screen(&self, around: &Around, now: Time) -> El<Self::Action>;
     /// When the screen it made at `now` stops being so though nothing
     /// happens, as one with a clock on it does.
     fn stands_until(&self, _now: Time) -> Option<Time> {
@@ -76,7 +77,8 @@ struct Inside<M: App> {
 
 impl<M: App> Inside<M> {
     fn show(&mut self, now: Time) {
-        self.ui.show(self.app.screen(now), now);
+        let around = self.ui.how_it_stands();
+        self.ui.show(self.app.screen(&around, now), now);
         self.ui.menus(self.app.menus());
         self.stands_until = self.app.stands_until(now);
     }
@@ -156,7 +158,11 @@ impl<M: App> Turns<M> {
         self.hear(now);
         let came = match turn {
             Turn::Around(around) => {
-                self.inside.borrow_mut().ui.around(around);
+                let inside = &mut *self.inside.borrow_mut();
+                if inside.ui.how_it_stands() != around {
+                    inside.ui.around(around);
+                    inside.show(now);
+                }
                 Came::default()
             }
             Turn::Input(input) => self.inside.borrow_mut().ui.input(input, now),

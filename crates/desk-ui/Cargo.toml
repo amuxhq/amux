@@ -10,6 +10,7 @@ publish = false
 app-core = { workspace = true }
 app-desk = { workspace = true }
 gui = { workspace = true }
+ui-format = { workspace = true }
 ui-state = { workspace = true }
 wire = { workspace = true }
 

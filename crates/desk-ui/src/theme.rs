@@ -25,11 +25,16 @@ pub const INSET: Shade = Shade::hex(0xF5F5F6, 0x0A0A0A);
 pub const EDGE: Shade = INK.alpha(20, 18);
 pub const LINE: Shade = INK.alpha(20, 20);
 pub const RULE: Shade = INK.alpha(41, 51);
+/// Around a field with the keyboard.
+pub const FOCUSED: Shade = TEXT.alpha(41, 41);
 
 // What a control under the pointer turns to.
 pub const HOVER: Shade = INK.alpha(11, 15);
 pub const PRESSED: Shade = INK.alpha(20, 26);
 pub const CHIP: Shade = INK.alpha(18, 28);
+/// Behind the words of a button beside a louder one.
+pub const QUIET: Shade = TEXT.alpha(17, 17);
+pub const QUIET_HOVER: Shade = TEXT.alpha(26, 26);
 /// A filled button that cannot be used now.
 pub const UNREADY: Shade = INK.alpha(28, 28);
 pub const SELECTION: Shade = Shade::hex(0xFFFFFF, 0xFFFFFF).alpha(255, 31);
@@ -58,6 +63,9 @@ pub const CAUTION: Shade = Shade::hex(0xC2410C, 0xF08A4B);
 /// What is left of a limit is little: in words, and as a filled bar.
 pub const NEARLY_OUT: Shade = Shade::hex(0x9A6700, 0xF5B83D);
 pub const NEARLY_OUT_FILL: Shade = Shade::hex(0xE0A20B, 0xF5B83D);
+/// Behind selected words, and the same where the keyboard is elsewhere.
+pub const WASH: Shade = ACCENT.alpha(64, 96);
+pub const IDLE_WASH: Shade = INK.alpha(28, 40);
 pub const ADDED: Shade = Shade::hex(0x087F51, 0x3DBE7E);
 pub const REMOVED: Shade = Shade::hex(0xCB3544, 0xE05561);
 
@@ -77,6 +85,7 @@ pub mod code {
 }
 
 // Type.
+pub const REGULAR: u16 = 400;
 pub const MEDIUM: u16 = 500;
 pub const SEMIBOLD: u16 = 600;
 pub const BOLD: u16 = 700;
@@ -121,6 +130,12 @@ pub const LYING: Shadow = Shadow {
     soft: 10.0,
     down: 3.0,
 };
+/// Under the knob of a switch.
+pub const KNOB: Shadow = Shadow {
+    color: Shade::hex(0x000000, 0x000000).alpha(51, 51),
+    soft: 0.5,
+    down: 0.5,
+};
 /// Under what floats over the page.
 pub const FLOATING: Shadow = Shadow {
     color: Shade::hex(0x000000, 0x000000).alpha(26, 102),
@@ -134,8 +149,8 @@ pub fn theme<A>() -> Theme<A> {
         ring: ACCENT,
         dim: DIM,
         scroll_bar: INK.alpha(64, 72),
-        wash: ACCENT.alpha(64, 96),
-        idle_wash: INK.alpha(28, 40),
+        wash: WASH,
+        idle_wash: IDLE_WASH,
         help,
     }
 }

@@ -997,7 +997,10 @@ impl<A: 'static> Roll<A> {
                 _ => self.picking = None,
             }
         }
-        self.tall.splice(head..was - tail, tall);
+        // Before it was ever laid out there are no heights to change.
+        if self.tall.len() == was {
+            self.tall.splice(head..was - tail, tall);
+        }
         let beside = pressed.as_ref().is_some_and(|(_, beside)| *beside);
         self.answer(pressed.map(|(held, _)| held), beside, changed, is);
         // Until they are laid out again, all is told from the row held.

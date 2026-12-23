@@ -138,7 +138,7 @@ impl App for Made {
         Vec::new()
     }
 
-    fn screen(&self, _: Time) -> El<Do> {
+    fn screen(&self, _: &Around, _: Time) -> El<Do> {
         let rows = list("rows", self.lines.clone(), row_id, view)
             .go(self.go)
             .notices(|line| line.notice);
@@ -192,12 +192,12 @@ fn shown_in(around: Around, lines: Vec<Line>, list: Dressed) -> Screen {
         keys: Vec::new(),
     };
     let theme = Theme {
+        dim: INK,
         ground: Shade::hex(0xFFFFFF, 0),
         ring: INK,
         scroll_bar: INK,
         wash: INK,
         idle_wash: INK,
-        dim: INK,
         help: |help| words(span(help.to_owned(), Type::words(13.0), INK)),
     };
     let screen = Screen {

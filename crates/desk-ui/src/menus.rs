@@ -128,7 +128,18 @@ pub fn menus(desk: &DeskScreen, which: Window, app: &str, mac: bool) -> Vec<Item
         Item::Under(
             "Agent".into(),
             match &menu.agent {
-                Some(agent) => agent_menu(agent),
+                Some(agent) => {
+                    let stop = open_chat(desk).map(|(_, chat)| offer(&chat.composer.stop));
+                    let stop = match stop {
+                        None | Some(Offer::Hidden) => {
+                            Offer::Off("The agent is not working".to_owned())
+                        }
+                        Some(stop) => stop,
+                    };
+                    let mut items = vec![item("Stop", keys.main('.'), stop), Item::Line];
+                    items.extend(agent_menu(agent));
+                    items
+                }
                 None => vec![item(
                     "Settle",
                     None,

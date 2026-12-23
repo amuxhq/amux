@@ -8,8 +8,7 @@ use gui::color::Shade;
 use ui_state::{DeleteWarning, WorkspaceGoes};
 use wire::{Said, Wants};
 
-use super::first_line;
-use super::settings::sentence;
+use super::{capital, first_line};
 use crate::icons;
 use crate::theme::*;
 
@@ -97,7 +96,7 @@ pub fn line(row: &FleetRow) -> Option<(String, bool)> {
         SecondLine::Said(said) => wants(said, &card.provider_name),
         SecondLine::Step(step) => first_line(&step.words).to_owned(),
         SecondLine::LastSaid(said) => said.clone(),
-        SecondLine::Exited(ExitCause::Failed(why)) => sentence(why),
+        SecondLine::Exited(ExitCause::Failed(why)) => capital(why),
         SecondLine::HostRevoked => "Unpaired by its device · pair again to reach it".to_owned(),
         SecondLine::Exited(_) | SecondLine::Blank => String::new(),
     };

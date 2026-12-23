@@ -71,6 +71,11 @@ impl Card {
         }
     }
 
+    /// Which setting the list that is open is to pick.
+    pub fn picking(&self) -> Option<AgentSetting> {
+        self.picking
+    }
+
     /// Opens the list to pick this from.
     pub fn pick_from(&mut self, setting: AgentSetting) {
         self.picking = Some(setting);

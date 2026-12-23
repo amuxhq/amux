@@ -184,8 +184,22 @@ pub fn stands_for(desk: &DeskScreen, now_ms: i64) -> Option<Duration> {
 
 fn chat_stands_for(desk: &DeskScreen, now_ms: i64) -> Option<Duration> {
     let (_, chat) = open_chat(desk)?;
-    chat.feed.live.as_ref().filter(|live| live.timed)?;
-    let since = began(chat.feed.activity.as_ref()?);
-    let over = (now_ms - since).rem_euclid(1000);
-    Some(Duration::from_millis(1000 - over as u64))
+    let live = chat.feed.live.as_ref().filter(|live| live.timed);
+    let turn = live.and_then(|_| Some(began(chat.feed.activity.as_ref()?)));
+    // A job is said to have run for so many seconds, and then minutes.
+    let jobs = chat.card.iter().flat_map(|card| &card.jobs);
+    let jobs = jobs.map(|job| job.started_at_ms);
+    let jobs = jobs.map(|since| {
+        (
+            since,
+            if now_ms - since < 60_000 {
+                1000
+            } else {
+                60_000
+            },
+        )
+    });
+    let clocks = turn.map(|since| (since, 1000)).into_iter().chain(jobs);
+    let next = clocks.map(|(since, every)| every - (now_ms - since).rem_euclid(every));
+    next.min().map(|ms| Duration::from_millis(ms as u64))
 }

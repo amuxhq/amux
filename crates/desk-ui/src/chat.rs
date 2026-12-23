@@ -46,8 +46,19 @@ pub fn chat(desk: &DeskScreen, now: &Now, pictures: &Pictures) -> El<Do> {
     let Some((id, chat)) = open_chat(desk) else {
         return nothing();
     };
-    let card = false;
-    let foot = column([notices(chat), composer(id, chat, desk.pages.keys.as_ref())]).gap(8.0);
+    let beside = chat.card.as_ref().filter(|card| card.worth_showing);
+    let card = beside.is_some();
+    let foot = column([
+        notices(chat),
+        composer(
+            id,
+            chat,
+            desk.pages.keys.as_ref(),
+            pictures,
+            desk.frame.picker.as_ref(),
+        ),
+    ])
+    .gap(8.0);
     let fade = column([]).fade_down(CONTENT, CONTENT.alpha(0, 0)).unfelt();
     let kids = [
         feed(id, chat, card, now_ms, pictures).id("feed"),
@@ -55,12 +66,16 @@ pub fn chat(desk: &DeskScreen, now: &Now, pictures: &Pictures) -> El<Do> {
         to_newest(id, chat).id("to newest"),
         foot,
         column([ruler(id, &chat.ruler, now)]).id("ruler"),
+        column([maybe(beside, |view| {
+            crate::card::card(id, view, chat, now_ms)
+        })])
+        .id("card"),
     ];
     by_hand(kids, move |room| {
         let Some(height) = room.height else {
             return 0.0;
         };
-        let (x, width, _) = column_in(room.width, card);
+        let (x, width, card) = column_in(room.width, card);
         let foot = room.height_at(3, width);
         let rows = (height - FOOT - foot).max(0.0);
         room.put(0, rect(0.0, 0.0, room.width, rows));
@@ -75,6 +90,12 @@ pub fn chat(desk: &DeskScreen, now: &Now, pictures: &Pictures) -> El<Do> {
         let marks = if marks < 3.0 * PITCH { 0.0 } else { marks };
         let top = ((rows - marks) / 2.0).round();
         room.put(4, rect(0.0, top, GUTTER, marks));
+        if card {
+            let tall = room.height_at(5, CARD_WIDTH);
+            let tall = tall.min(height - 2.0 * CARD_INSET);
+            let x = room.width - CARD_INSET - CARD_WIDTH;
+            room.put(5, rect(x, CARD_INSET, CARD_WIDTH, tall));
+        }
         height
     })
     .grow()

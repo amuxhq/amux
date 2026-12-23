@@ -18,7 +18,7 @@ use crate::theme::*;
 use crate::tile::face;
 use crate::words::devices::here;
 use crate::words::fleet::folder;
-use crate::words::{notices, offer, settings as said};
+use crate::words::{capital, notices, offer, settings as said};
 use crate::{Do, Folders, icons, middle};
 
 /// The widest it is.
@@ -115,7 +115,7 @@ fn device(desk: &DeskScreen, lines: &SettingLines, mac: bool) -> El<Do> {
     let name = boxed(name, "Name", at, desk.pages.keys.as_ref());
     let here = here(mac);
     group(
-        &said::sentence(here),
+        &capital(here),
         [
             noted(
                 "Name",
@@ -292,7 +292,7 @@ fn experiments(all: &[ExperimentLine]) -> El<Do> {
         return nothing();
     }
     let rows = all.iter().map(|it| {
-        let name = said::sentence(&it.name);
+        let name = capital(&it.name);
         match it.applying {
             true => noted(
                 &name,
@@ -361,7 +361,7 @@ fn asked(desk: &DeskScreen, mac: bool) -> Option<(Do, El<Do>)> {
             };
             let detail = format!(
                 "{} forgets the account’s devices. The account and its agents stay.",
-                said::sentence(here(mac))
+                capital(here(mac))
             );
             let go = button("Remove", Tone::Destroys, offer(remove));
             (cancel, alert(title, detail, vec![quiet(cancel), go]))

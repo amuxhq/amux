@@ -43,7 +43,9 @@ pub enum InputWhat {
         target: InputId,
     },
     Interrupt,
-    /// Settings, clear, a job stop.
+    /// A model, an effort, a permission or a mode.
+    Setting,
+    /// Clear, a job stop.
     Other,
 }
 
@@ -74,11 +76,9 @@ impl InputWhat {
                     claude::Of::Permission(_)
                     | claude::Of::Mode(_)
                     | claude::Of::Model(_)
-                    | claude::Of::Clear(_)
-                    | claude::Of::Effort(_)
-                    | claude::Of::StopJob(_),
-                )
-                | None => InputWhat::Other,
+                    | claude::Of::Effort(_),
+                ) => InputWhat::Setting,
+                Some(claude::Of::Clear(_) | claude::Of::StopJob(_)) | None => InputWhat::Other,
             },
             Some(KindInput::Codex(input)) => match &input.of {
                 Some(codex::Of::Prompt(p)) => prompt(p),
@@ -90,10 +90,9 @@ impl InputWhat {
                     codex::Of::Permission(_)
                     | codex::Of::Mode(_)
                     | codex::Of::Model(_)
-                    | codex::Of::Effort(_)
-                    | codex::Of::StopJob(_),
-                )
-                | None => InputWhat::Other,
+                    | codex::Of::Effort(_),
+                ) => InputWhat::Setting,
+                Some(codex::Of::StopJob(_)) | None => InputWhat::Other,
             },
             Some(KindInput::Acp(input)) => match &input.of {
                 Some(acp::Of::Prompt(p)) => prompt(p),
@@ -106,8 +105,8 @@ impl InputWhat {
                     | acp::Of::Permission(_)
                     | acp::Of::Model(_)
                     | acp::Of::Effort(_),
-                )
-                | None => InputWhat::Other,
+                ) => InputWhat::Setting,
+                None => InputWhat::Other,
             },
             None => InputWhat::Other,
         }

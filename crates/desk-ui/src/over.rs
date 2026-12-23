@@ -44,9 +44,15 @@ pub fn over(desk: &DeskScreen, app: &FromApp) -> Option<(Do, El<Do>)> {
                 None => {
                     let id = desk.frame.chat.as_ref()?;
                     let chat = desk.chats.get(id)?;
-                    let review = chat.parts.review.as_ref();
-                    let review = review.and_then(crate::tools::asks);
-                    review.or_else(|| crate::tools::terminal_asks(desk, id, chat))?
+                    let stops = chat.card.as_ref().and_then(|card| card.stopping.as_ref());
+                    match stops {
+                        Some(question) => (&question.keep, crate::card::stops(question)),
+                        None => {
+                            let review = chat.parts.review.as_ref();
+                            let review = review.and_then(crate::tools::asks);
+                            review.or_else(|| crate::tools::terminal_asks(desk, id, chat))?
+                        }
+                    }
                 }
             },
         },

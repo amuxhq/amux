@@ -42,9 +42,10 @@ impl Work {
 impl Drawn {
     /// What this screen needs that nobody is making yet.
     pub fn work(&mut self, desk: &DeskScreen, core: &DeskCore) -> Vec<Work> {
-        let pictures = self.pictures.unread(desk).into_iter();
-        let pictures =
-            pictures.filter_map(|key| Some(Work::Picture(key.clone(), core.blob(&key.0)?)));
+        let pictures = self.pictures.unread(desk, |hash| core.blob(hash));
+        let pictures = pictures
+            .into_iter()
+            .map(|(key, bytes)| Work::Picture(key, bytes));
         let files = self.files.work(desk, |key| core.file(key)).into_iter();
         pictures.chain(files.map(Work::File)).collect()
     }

@@ -20,7 +20,7 @@ mod view;
 
 pub(crate) use rules::{accepted, show_prompt};
 use ui_state::InputId;
-pub use view::{ComposerKeys, ComposerView, QueuedView, SendOrStop, UnderwayView};
+pub use view::{CommandOffer, ComposerKeys, ComposerView, QueuedView, SendOrStop, UnderwayView};
 use wire::{Attachment, ByteKey, PromptInput};
 
 use crate::ReviewChip;

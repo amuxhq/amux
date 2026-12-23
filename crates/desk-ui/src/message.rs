@@ -13,12 +13,12 @@ use ui_format::terminal::TerminalCard;
 use ui_format::{AttachmentView, ProseBlock, ProsePart};
 use wire::BlobRef;
 
-use crate::ansi;
 use crate::does::Do;
-use crate::pictures::{Here, Of, drawn, framed, whole};
+use crate::pictures::{Here, Of, drawn, framed, pictured, whole};
 use crate::prose::{Leads, block, in_line};
 use crate::theme::*;
 use crate::words::{chat as says, chip_icon, chip_words, facts};
+use crate::{ansi, icons, middle};
 
 /// How much of a paste shows until all of it is asked for.
 const PASTE_LINES: usize = 8;
@@ -233,7 +233,7 @@ fn said(line: &[InLine<'_>], message: &Message<'_>) -> El<Do> {
             InLine::Words(runs) => in_line(runs, message.leads, &mut spans, &mut links),
             InLine::Chip(view) => {
                 spans.push(Span::hole(READING, size(0.0, 0.0)));
-                let chip = chip(view, false, &message.of.here);
+                let chip = chip(view, false, &message.of.here, None);
                 let opens = opened(view, message);
                 kids.push(match opens {
                     Some(does) => chip.press(Offer::Ready(does)),
@@ -284,15 +284,12 @@ impl Message<'_> {
     }
 }
 
-/// A file among words, no taller than their line.
-pub fn chip(view: &AttachmentView, waiting: bool, here: &Here) -> El<Do> {
+/// A file among words, no taller than their line, with a cross that takes it
+/// `away` where it can be taken out.
+pub fn chip(view: &AttachmentView, waiting: bool, here: &Here, away: Option<Offer<Do>>) -> El<Do> {
     let (name, detail) = chip_words(view);
     let ink = if waiting { TERTIARY } else { TEXT };
-    let file = match view {
-        AttachmentView::Image(file) | AttachmentView::Video(file) => Some(file),
-        _ => None,
-    };
-    let pixels = file.and_then(|file| here.pixels(file));
+    let pixels = pictured(view).and_then(|file| here.pixels(file));
     let sign = match pixels {
         Some(pixels) => {
             let (wide, tall) = (pixels.width as f32, pixels.height as f32);
@@ -306,23 +303,38 @@ pub fn chip(view: &AttachmentView, waiting: bool, here: &Here) -> El<Do> {
         None => mark(chip_icon(view), 12.0, SECONDARY),
     };
     let start = if pixels.is_some() { 3.0 } else { 5.0 };
-    row([
-        sign,
+    let end = if away.is_some() { 0.0 } else { 7.0 };
+    let cross = maybe(away, |away| {
+        let name = format!("Remove {name}");
+        middle(mark(icons::X, 10.0, SECONDARY))
+            .size(18.0, 19.0)
+            .stiff()
+            .name(name.clone())
+            .help(name)
+            .press(away)
+    });
+    let chip = row([
+        row([sign]).pads([0.0, 0.0, 0.0, start]).width(22.0).stiff(),
         words(span(name.replace(['\n', '\r'], " "), BODY, ink)).lines(1),
         match detail.as_str() {
             "" => gui::el::nothing(),
             _ => words(span(detail.clone(), SMALL, SECONDARY))
                 .lines(1)
-                .stiff(),
+                .stiff()
+                .pads([0.0, 0.0, 0.0, 6.0]),
         },
-    ])
-    .gap(5.0)
-    .height(19.0)
-    .pads([0.0, 7.0, 0.0, start])
-    .most_width(280.0)
-    .fill(CHIP)
-    .round(TAG)
-    .name(facts([name, detail]))
+        cross,
+    ]);
+    let chip = chip
+        .height(19.0)
+        .pads([0.0, end, 0.0, 0.0])
+        .most_width(280.0)
+        .fill(CHIP)
+        .round(TAG)
+        .name(facts([name, detail]));
+    // Its line stays as tall as one of words alone, and it stands in the
+    // middle of their capitals.
+    layers([chip]).pads([-3.5, 0.0, -0.5, 0.0])
 }
 
 /// The first of a long paste, and whether that is all of it.

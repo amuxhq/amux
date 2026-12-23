@@ -4,21 +4,14 @@ use app_core::accounts::{ProfileLine, Seller, Standing};
 use app_core::settings::Setting;
 
 use super::devices::here;
-use super::facts;
 use super::fleet::folder;
-
-/// The words with a capital first.
-pub fn sentence(words: &str) -> String {
-    let mut letters = words.chars();
-    let first = letters.next().into_iter().flat_map(char::to_uppercase);
-    first.chain(letters).collect()
-}
+use super::{capital, facts};
 
 pub fn not_changed(setting: &Setting) -> String {
     match setting {
         Setting::Name => "The name wasn’t changed".to_owned(),
         Setting::Switch(_) => "The setting wasn’t changed".to_owned(),
-        Setting::Experiment(name) => format!("{} wasn’t switched", sentence(name)),
+        Setting::Experiment(name) => format!("{} wasn’t switched", capital(name)),
         Setting::Repository(path) => format!("{} wasn’t changed", folder(path)),
     }
 }

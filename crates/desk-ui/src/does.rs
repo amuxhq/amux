@@ -11,7 +11,7 @@ use app_core::message::MessageAct;
 use app_core::new_agent::NewAgentAct;
 use app_core::settings::SettingsAct;
 use app_core::setup::SetupAct;
-use app_core::{Act, ByteKey};
+use app_core::{Act, ByteKey, FieldId};
 use app_desk::DeskIntent;
 use gui::window::Clip;
 
@@ -54,6 +54,14 @@ pub enum Message {
 }
 
 impl Message {
+    /// The field it is written in.
+    pub fn field(&self) -> FieldId {
+        match self.clone() {
+            Message::Chat(chat) => FieldId::Message(chat),
+            Message::NewAgent(profile) => FieldId::NewAgent(profile),
+        }
+    }
+
     pub fn write(&self, act: MessageAct) -> DeskIntent {
         DeskIntent::Act(match self.clone() {
             Message::Chat(chat) => Act::Composer(chat, ComposerAct::Write(act)),

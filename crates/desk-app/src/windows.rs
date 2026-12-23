@@ -46,7 +46,7 @@ use windows::Win32::UI::WindowsAndMessaging::{AllowSetForegroundWindow, SW_SHOWN
 use windows::core::{HSTRING, PCWSTR, Result, w};
 
 use crate::NAME;
-use crate::outside::Pick;
+use crate::reach::Pick;
 
 /// What the system keeps this app's own things under.
 const ID: &str = "sh.amux.desk.dev";

@@ -5,7 +5,6 @@
 //! nothing here decides what the app does.
 
 use std::cell::{Cell, RefCell};
-use std::collections::VecDeque;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -21,14 +20,14 @@ use desk_ui::drawn::{Made, Work};
 use desk_ui::{Do, Folders, Message, OpensIn, Widths};
 use gui::paint::{Data, Pixels};
 use gui::web::Visit;
-use gui::window::{Ask, Clip, MenuItem, Window};
-use jiff::Zoned;
+use gui::window::{Ask, Clip, Window};
 use tokio::runtime::Handle;
 
 use crate::copies::Copies;
 use crate::kept::{self, Files};
 use crate::pages::WebPages;
 use crate::picked::PickedFiles;
+use crate::reach::{Pick, Reach};
 use crate::system;
 use crate::system::page;
 use crate::view::Core;
@@ -106,63 +105,7 @@ pub struct Outside {
     frozen: RefCell<Option<Kept>>,
     /// What was made for the screens, until they have it.
     pub drawn: (Sender<Made>, Receiver<Made>),
-    unseen: Option<Rc<Unseen>>,
-}
-
-/// An app nobody sees reaches nothing of the person's: it says what it would
-/// have opened, and is told what its dialogs answer.
-pub struct Unseen {
-    /// The window they are in: both are drawn as the one in front. None while
-    /// they use another app.
-    pub front: Cell<Option<Which>>,
-    pub answers: RefCell<VecDeque<Vec<PathBuf>>>,
-    /// Whether each window would be on a screen: the main one, the settings'.
-    pub shown: Cell<[bool; 2]>,
-    /// What its clipboard holds, and the menu it has open.
-    pub clip: RefCell<Clip>,
-    pub menu: RefCell<Vec<MenuItem>>,
-    /// The time its screens tell and count from, where that stands still.
-    pub moment: RefCell<Option<Zoned>>,
-}
-
-impl Default for Unseen {
-    fn default() -> Self {
-        Self {
-            front: Cell::new(Some(Which::Main)),
-            answers: RefCell::default(),
-            shown: Cell::default(),
-            clip: RefCell::default(),
-            menu: RefCell::default(),
-            moment: RefCell::default(),
-        }
-    }
-}
-
-impl Unseen {
-    pub fn says(&self, what: std::fmt::Arguments<'_>) {
-        println!("asks its system to {what}");
-    }
-
-    pub fn show(&self, at: usize, name: &str, show: bool) {
-        let mut shown = self.shown.get();
-        shown[at] = show;
-        self.shown.set(shown);
-        let does = if show { "bring up" } else { "hide" };
-        self.says(format_args!("{does} the {name} window"));
-    }
-
-    fn answer(&self, what: &str) -> Vec<PathBuf> {
-        let answer = self.answers.borrow_mut().pop_front().unwrap_or_default();
-        self.says(format_args!("{what}, and is told {answer:?}"));
-        answer
-    }
-}
-
-/// What the person is asked to pick.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Pick {
-    Files,
-    Folders,
+    pub reach: Rc<dyn Reach>,
 }
 
 impl Outside {
@@ -170,10 +113,10 @@ impl Outside {
         core: Poster<DeskIntent>,
         runtime: Handle,
         kept: PathBuf,
-        unseen: Option<Rc<Unseen>>,
+        reach: Rc<dyn Reach>,
     ) -> Self {
         let (ready, files) = (channel(), Files::new());
-        let sites = unseen.is_none().then(|| kept::file(&kept, SITES));
+        let sites = reach.remembers().then(|| kept::file(&kept, SITES));
         Self {
             pages: WebPages::new(core.clone(), files.kept.clone(), sites),
             picked: RefCell::default(),
@@ -193,7 +136,7 @@ impl Outside {
             report: Cell::default(),
             frozen: RefCell::default(),
             drawn: channel(),
-            unseen,
+            reach,
             core,
             runtime,
             kept,
@@ -206,14 +149,6 @@ impl Outside {
 
     pub fn ready(&self) -> Option<Ready> {
         self.ready.1.try_recv().ok()
-    }
-
-    pub fn share(&self, file: &Path) {
-        self.reach("share", file, system::share);
-    }
-
-    pub fn open_file(&self, file: &Path) {
-        self.reach("open", file, system::open_file);
     }
 
     pub fn carry_out(&self, job: Job, window: &dyn Window, core: &Core) {
@@ -285,13 +220,6 @@ impl Outside {
         });
     }
 
-    /// What time the screens take it to be.
-    pub fn moment(&self) -> Zoned {
-        let still = self.unseen.as_ref();
-        let still = still.and_then(|it| it.moment.borrow().clone());
-        still.unwrap_or_else(Zoned::now)
-    }
-
     /// As wide as the person last made the columns.
     pub fn widths(&self) -> Widths {
         let kept = std::fs::read_to_string(kept::file(&self.kept, WIDTHS)).unwrap_or_default();
@@ -335,11 +263,9 @@ impl Outside {
 
     fn edit(&self, path: &Path) {
         let opens = self.opens.borrow();
-        let Some(editor) = opens.chosen() else {
-            return;
-        };
-        let what = format!("open in {}", editor.name);
-        self.reach(&what, path, |path| system::edit(path, &editor.id));
+        if let Some(editor) = opens.chosen() {
+            self.reach.edit(path, editor);
+        }
     }
 
     /// Asks the person, and goes on once they picked something.
@@ -349,10 +275,7 @@ impl Outside {
                 then(paths);
             }
         };
-        match &self.unseen {
-            Some(unseen) => then(unseen.answer(&format!("pick {what:?}"))),
-            None => system::ask_which(what, Box::new(then)),
-        }
+        self.reach.ask_which(what, Box::new(then));
     }
 
     fn effect(&self, effect: Effect, window: &dyn Window, core: &Core) {
@@ -394,15 +317,12 @@ impl Outside {
                 }
             }
             Effect::EditFile(path) => self.edit(Path::new(&path)),
-            Effect::RevealFile(path) => self.reach("show the folder of", &path, system::reveal),
-            Effect::Share(path) => self.reach("share", &path, system::share),
+            Effect::RevealFile(path) => self.reach.reveal(Path::new(&path)),
+            Effect::Share(path) => self.reach.share(Path::new(&path)),
             Effect::CopyOut { copy, step } => self.copy_out(copy, step, core),
             Effect::Quit => self.leave(Leaving::Quit),
             Effect::Restart { quietly } => self.leave(Leaving::Restart { quietly }),
-            Effect::AskToNotify => match &self.unseen {
-                Some(unseen) => unseen.says(format_args!("let it notify")),
-                None => system::ask_to_notify(),
-            },
+            Effect::AskToNotify => self.reach.ask_to_notify(),
             // A message takes the system's own dictation, in its field.
             Effect::Listen => self
                 .core
@@ -453,21 +373,8 @@ impl Outside {
             let starts = url.get(..scheme.len());
             starts.is_some_and(|it| it.eq_ignore_ascii_case(scheme))
         };
-        if !web.iter().any(is) {
-            return;
-        }
-        match &self.unseen {
-            Some(unseen) => unseen.says(format_args!("open {url}")),
-            None => system::open(url),
-        }
-    }
-
-    /// Does something of the system's with a file or folder of this device's.
-    fn reach(&self, what: &str, path: impl AsRef<Path>, with: impl Fn(&Path)) {
-        let path = path.as_ref();
-        match &self.unseen {
-            Some(unseen) => unseen.says(format_args!("{what} {}", path.display())),
-            None => with(path),
+        if web.iter().any(is) {
+            self.reach.open(url);
         }
     }
 
@@ -520,13 +427,7 @@ impl Outside {
         if let CopyStep::Ask { name } = &step {
             let (copies, copy) = (self.copies.clone(), copy.clone());
             let answer = move |to| copies.to(copy, to);
-            match &self.unseen {
-                Some(unseen) => {
-                    let to = unseen.answer(&format!("ask where to save {name}"));
-                    answer(to.into_iter().next());
-                }
-                None => system::ask_where(name, Box::new(answer)),
-            }
+            self.reach.ask_where(name, Box::new(answer));
         }
         self.copies.step(copy, step, |key| core.app().file(key));
     }

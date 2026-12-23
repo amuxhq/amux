@@ -44,6 +44,10 @@ enum Do {
     CaretAway(bool),
 }
 
+fn over(at: Point) -> FilesDrag {
+    FilesDrag::Over { at, folders: false }
+}
+
 /// An app as the core is one to a field: it holds the words, and puts words
 /// of its own ahead of them.
 #[derive(Default)]
@@ -1079,9 +1083,7 @@ fn files_go_where_they_are_dropped_and_leave_what_is_selected_to_the_app() {
         ..Clip::default()
     };
     let at = hands.letter(4) - point(3.0, 0.0);
-    hands
-        .turns
-        .input(Input::Files(FilesDrag::Over(at)), Time::ZERO);
+    hands.turns.input(Input::Files(over(at)), Time::ZERO);
     let shown = hands.painted(LOOK.caret);
     assert!((shown[0].x - at.x).abs() < 8.0, "where they would land");
     let dropped = FilesDrag::Dropped {
@@ -1274,11 +1276,11 @@ fn files_carried_away_again_leave_the_caret() {
         hands.turns.input(Input::Files(drag), Time::ZERO);
     };
     let at = hands.letter(1);
-    files(FilesDrag::Over(at));
+    files(over(at));
     assert_ne!(hands.painted(LOOK.caret), caret);
-    files(FilesDrag::Over(point(390.0, 290.0)));
+    files(over(point(390.0, 290.0)));
     assert_eq!(hands.painted(LOOK.caret), caret, "beside the field");
-    files(FilesDrag::Over(at));
+    files(over(at));
     files(FilesDrag::Left);
     assert_eq!(hands.painted(LOOK.caret), caret, "out of the window");
 }

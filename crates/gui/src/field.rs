@@ -1187,7 +1187,7 @@ impl<A: Clone + 'static> Kept<A> for FieldKept<A> {
                 came.menu = Some((self.menu(), corner));
             }
             Input::Key(press) => self.key(press, &mut came),
-            Input::Files(FilesDrag::Over(at)) => {
+            Input::Files(FilesDrag::Over { at, .. }) => {
                 self.lands = Some(self.shared.nearest_in(self.shared.inside(*at)));
             }
             Input::Files(FilesDrag::Left) => self.lands = None,

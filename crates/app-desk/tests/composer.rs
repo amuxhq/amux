@@ -1616,7 +1616,11 @@ fn while_the_caret_is_away_from_the_end_no_command_is_offered_and_return_sends()
     desk.act(ComposerAct::CaretAway(true));
     let composer = desk.composer();
     assert_eq!(composer.commands, []);
-    assert_eq!(composer.keys.up, Offer::Hidden, "the arrows are the field's");
+    assert_eq!(
+        composer.keys.up,
+        Offer::Hidden,
+        "the arrows are the field's"
+    );
     assert_eq!(composer.keys.enter, composer.send);
 
     desk.act(ComposerAct::CaretAway(false));

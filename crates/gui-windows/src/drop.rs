@@ -1,6 +1,7 @@
 //! Files dragged over a window from another program.
 
 use std::cell::{Cell, RefCell};
+use std::path::PathBuf;
 use std::rc::{Rc, Weak};
 
 use gui::geom::Point;
@@ -24,6 +25,8 @@ pub struct Drops {
     data: RefCell<Option<IDataObject>>,
     /// It has files.
     files: Cell<bool>,
+    /// There is a folder among them.
+    folders: Cell<bool>,
     /// The page it is over.
     page: Cell<Option<u64>>,
     /// Draws the picture of what is dragged, which else is gone while it is
@@ -41,12 +44,23 @@ fn format() -> FORMATETC {
     }
 }
 
+fn files(data: &IDataObject) -> Result<Vec<PathBuf>> {
+    // SAFETY: the data is let go of once its names are read.
+    unsafe {
+        let mut medium = data.GetData(&format())?;
+        let files = clip::files(HDROP(medium.u.hGlobal.0));
+        ReleaseStgMedium(&mut medium);
+        Ok(files)
+    }
+}
+
 impl Drops {
     pub fn register(window: &Rc<Inner>) {
         let target: IDropTarget = Self {
             window: Rc::downgrade(window),
             data: RefCell::default(),
             files: Cell::default(),
+            folders: Cell::default(),
             page: Cell::default(),
             // SAFETY: makes one of the shell's objects.
             picture: unsafe { CoCreateInstance(&CLSID_DragDropHelper, None, CLSCTX_INPROC_SERVER) }
@@ -84,7 +98,13 @@ impl Drops {
         if let Some(page) = page {
             return page::drag_over(page, keys, here, offered);
         }
-        self.tell(&window, FilesDrag::Over(here));
+        self.tell(
+            &window,
+            FilesDrag::Over {
+                at: here,
+                folders: self.folders.get(),
+            },
+        );
         self.copies(offered)
     }
 
@@ -115,8 +135,13 @@ impl IDropTarget_Impl for Drops_Impl {
     ) -> Result<()> {
         let data = data.cloned();
         // SAFETY: asks what is dragged whether it has files.
-        let files = |data: &IDataObject| unsafe { data.QueryGetData(&format()) }.is_ok();
-        self.files.set(data.as_ref().is_some_and(files));
+        let has_files = |data: &&IDataObject| unsafe { data.QueryGetData(&format()) }.is_ok();
+        let dragged = data.as_ref().filter(has_files);
+        self.files.set(dragged.is_some());
+        let dragged = dragged
+            .and_then(|data| files(data).ok())
+            .unwrap_or_default();
+        self.folders.set(dragged.iter().any(|it| it.is_dir()));
         *self.data.borrow_mut() = data.clone();
         // SAFETY: the caller's room for the answer.
         unsafe { *effect = self.over(keys, at, *effect) };
@@ -186,13 +211,7 @@ impl IDropTarget_Impl for Drops_Impl {
             return Ok(());
         }
         if self.files.get() {
-            // SAFETY: the data is let go of once its names are read.
-            let files = unsafe {
-                let mut medium = data.GetData(&format())?;
-                let files = clip::files(HDROP(medium.u.hGlobal.0));
-                ReleaseStgMedium(&mut medium);
-                files
-            };
+            let files = files(data)?;
             self.tell(&window, FilesDrag::Dropped { at: here, files });
         }
         // SAFETY: as above.

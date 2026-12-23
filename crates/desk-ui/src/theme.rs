@@ -133,6 +133,8 @@ pub fn theme<A>() -> Theme<A> {
         ground: FRAME,
         ring: ACCENT,
         scroll_bar: INK.alpha(64, 72),
+        wash: ACCENT.alpha(64, 96),
+        idle_wash: INK.alpha(28, 40),
         help,
     }
 }

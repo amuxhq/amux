@@ -11,6 +11,7 @@
 //! and what it asks about places from the last finished layout.
 
 use std::cell::{Cell, RefCell};
+use std::hash::Hash;
 use std::ops::Range;
 use std::rc::Rc;
 use std::time::Duration;
@@ -18,11 +19,12 @@ use std::time::Duration;
 use crate::brush::Brush;
 use crate::color::Shade;
 use crate::edit::{Edit, Given, Text, Writing, cleaned, paragraph_around, word_around};
-use crate::el::{Came, El, Filling, Item, Kept, Stands, slot_with};
+use crate::el::{Came, El, Filling, Id, Item, Kept, Stands, slot_with};
 use crate::geom::{Point, Rect, Size, point, rect, size};
 use crate::keys::{Does, Go, does};
 use crate::layout::Shop;
 use crate::page::Page;
+use crate::pick::By;
 use crate::spot::Spot;
 use crate::text::{HOLE, Span, Type, span};
 use crate::window::{
@@ -50,6 +52,7 @@ pub type Styled = (Range<usize>, Type, Shade);
 
 /// A field as a screen describes it. See [`field`].
 pub struct Field<A> {
+    key: Id,
     given: Given,
     typed: Rc<dyn Fn(Edit) -> A>,
     look: Look,
@@ -74,8 +77,18 @@ pub struct Chip<A> {
 
 /// A field for these words. `typed` makes the action that tells the app of
 /// an edit.
-pub fn field<A>(given: Given, look: Look, typed: impl Fn(Edit) -> A + 'static) -> Field<A> {
+///
+/// The caret, the selection and undo belong to `key`, which says whose words
+/// they are, such as a chat's draft. They stay wherever on the screen the
+/// field is, and are never another's. No two fields on a screen have one key.
+pub fn field<A>(
+    key: impl Hash,
+    given: Given,
+    look: Look,
+    typed: impl Fn(Edit) -> A + 'static,
+) -> Field<A> {
     Field {
+        key: Id::ROOT.within(("field", key)),
         given,
         typed: Rc::new(typed),
         look,
@@ -141,7 +154,8 @@ impl<A: Clone + 'static> Field<A> {
             self.chips.push((chip.id, chip.name));
             drawn.push(chip.el.id(("chip", chip.id)));
         }
-        slot_with(self, drawn).clip()
+        let key = self.key;
+        slot_with(self, drawn).clip().id_anywhere(key)
     }
 }
 
@@ -293,13 +307,6 @@ enum Drag {
     Select(By, Range<usize>),
     /// Moving what is selected, once the pointer has gone some way.
     Carry(Point, Option<Spot>),
-}
-
-#[derive(Clone, Copy, Debug, PartialEq)]
-enum By {
-    Letter,
-    Word,
-    Paragraph,
 }
 
 const BLINK: Duration = Duration::from_millis(530);
@@ -745,11 +752,7 @@ impl<A: Clone + 'static> FieldKept<A> {
         if press.button != Button::Main {
             return;
         }
-        let by = match press.clicks {
-            0 | 1 => By::Letter,
-            2 => By::Word,
-            _ => By::Paragraph,
-        };
+        let by = By::clicks(press.clicks);
         if by == By::Letter && on_selected && !press.modifiers.shift && !shared.secret {
             self.drag = Some(Drag::Carry(press.at, None));
             return;
@@ -769,7 +772,14 @@ impl<A: Clone + 'static> FieldKept<A> {
 
     fn dragged(&mut self) {
         let shared = self.shared.clone();
-        let near = shared.nearest_in(shared.inside(self.pointer));
+        // Past an edge it is what shows there, as far as it has scrolled.
+        let at = shared.placed.get().at;
+        let within = |here: f32, from: f32, to: f32| here.clamp(from, (to - 1.0).max(from));
+        let within = point(
+            within(self.pointer.x, at.x, at.right()),
+            within(self.pointer.y, at.y, at.bottom()),
+        );
+        let near = shared.nearest_in(shared.inside(within));
         match &mut self.drag {
             Some(Drag::Select(By::Letter, _)) => shared.writing.borrow_mut().go(near, true),
             Some(Drag::Select(by, first)) => {

@@ -1949,9 +1949,9 @@ name = "gui"
 version = "0.1.0"
 dependencies = [
  "accesskit",
+ "icu_segmenter",
  "parley",
  "swash",
- "unicode-segmentation",
 ]
 
 [[package]]
@@ -1962,6 +1962,7 @@ dependencies = [
  "block2 0.6.2",
  "dispatch2",
  "gui",
+ "memmap2",
  "objc2 0.6.4",
  "objc2-app-kit 0.3.2",
  "objc2-core-foundation",

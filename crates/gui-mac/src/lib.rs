@@ -15,6 +15,7 @@ mod access;
 mod app;
 mod clipboard;
 mod glyphs;
+mod installed;
 mod keys;
 mod menus;
 mod metal;
@@ -27,4 +28,5 @@ mod view;
 mod window;
 
 pub use app::{App, now, quit, run, wake};
+pub use installed::Installed;
 pub use window::{Opening, Window};

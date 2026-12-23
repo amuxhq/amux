@@ -1066,6 +1066,18 @@ fn a_file_read_again_keeps_the_readers_place_and_one_that_cannot_be_stays_and_sa
 }
 
 #[test]
+fn a_file_read_again_that_did_not_change_is_not_drawn_afresh() {
+    let mut desk = reading();
+    desk.open_file("login.rs");
+    let shows = desk.file().shows.clone();
+    desk.on_file(FileAct::Again);
+    assert_eq!(desk.file().shows, shows);
+    desk.studio.write("code/src/login.rs", "fn other() {}\n");
+    desk.on_file(FileAct::Again);
+    assert_ne!(desk.file().shows, shows);
+}
+
+#[test]
 fn of_two_readings_the_one_asked_for_last_stands() {
     let mut desk = reading();
     desk.open_file("login.rs");

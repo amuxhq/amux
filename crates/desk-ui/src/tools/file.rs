@@ -447,14 +447,15 @@ const BESIDE: f32 = 20.0;
 /// pixels make a point, as on the screens most were taken from.
 fn drawing(of: &FilesOf, file: &FileView, pixels: &Arc<Pixels>) -> El<Do> {
     let (wide, tall) = (pixels.width as f32 / 2.0, pixels.height as f32 / 2.0);
-    let shown = by_hand([picture(pixels.clone())], move |room| {
+    let named = picture(pixels.clone()).name(file.name.clone());
+    let shown = by_hand([named], move |room| {
         let width = wide.min(room.width);
         let height = tall * width / wide;
         room.put(0, rect((room.width - width) / 2.0, 0.0, width, height));
         height
     });
     let shown = column([shown.level(Align::Middle)]).pad(16.0);
-    scroll(("picture", of, file.id), shown.name(file.name.clone()))
+    scroll(("picture", of, file.id), shown)
 }
 
 #[cfg(test)]

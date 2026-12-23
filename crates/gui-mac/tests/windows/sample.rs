@@ -1,10 +1,9 @@
-//! A made-up screen for the window to hold: a title row, a button, a field,
+//! A made-up screen for the window to hold: a title row, a button,
 //! something that scrolls, a dot that breathes, and a web page with a card
 //! over part of it. It is laid out by hand and keeps what it was told.
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
-use std::ops::Range;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
@@ -15,14 +14,13 @@ use gui::paint::{Frame, Layer, PagePlace, Paint, Rgba, Shape, Text, What};
 use gui::text::{Cut, Fonts, Lines, Paragraph, Type, span};
 use gui::window::accesskit::{self, Action, Node, NodeId, Role, TreeId, TreeInfo, TreeUpdate};
 use gui::window::{
-    Around, Content, Cursor, Edit, FieldNow, Input, Key, Keyboard, MenuItem, Modifiers, Selection,
-    Shortcut, Time, Typing, Under, Wants,
+    Around, Content, Cursor, Edit, Input, Key, Keyboard, MenuItem, Modifiers, Shortcut, Time,
+    Typing, Under, Wants,
 };
 
 pub const TITLE_ROW: f32 = 48.0;
 /// In points.
 pub const BUTTON: Rect = rect(24.0, 72.0, 120.0, 32.0);
-pub const FIELD: Rect = rect(24.0, 120.0, 360.0, 36.0);
 pub const PAGE: Rect = rect(24.0, 180.0, 360.0, 240.0);
 pub const CARD: Rect = rect(204.0, 300.0, 240.0, 80.0);
 const DOT: Rect = rect(160.0, 82.0, 12.0, 12.0);
@@ -49,7 +47,6 @@ pub struct Sample {
     pub breathing: Cell<bool>,
     pub page: Cell<Option<u64>>,
     pub scrolled: Cell<f32>,
-    pub field: Rc<Field>,
 }
 
 impl Sample {
@@ -96,7 +93,6 @@ impl Sample {
             breathing: Cell::new(false),
             page: Cell::new(None),
             scrolled: Cell::new(0.0),
-            field: Rc::new(Field::default()),
         })
     }
 
@@ -150,7 +146,6 @@ impl Sample {
         );
         paint(&mut under, whole, shape(panel, 10.0, PANEL, 1.0, 0.0));
         paint(&mut under, whole, shape(BUTTON, 6.0, ACCENT, 0.0, 0.0));
-        paint(&mut under, whole, shape(FIELD, 8.0, GROUND, 1.0, 0.0));
         if self.breathing.get() {
             let breath = (now.as_secs_f32() * 3.0).sin() * 0.5 + 0.5;
             paint(
@@ -219,15 +214,6 @@ impl Sample {
             set,
             white,
         );
-        let typed = self.field.all();
-        words(
-            &mut under,
-            FIELD,
-            point(FIELD.x + 10.0, FIELD.y + 10.0),
-            &typed,
-            set,
-            INK,
-        );
         let list = rect(
             400.0,
             TITLE_ROW + 1.0,
@@ -295,7 +281,6 @@ impl Content for Sample {
             Input::Moved(to) => {
                 let cursor = match at(to) {
                     to if BUTTON.holds(to) => Cursor::Hand,
-                    to if FIELD.holds(to) => Cursor::Text,
                     _ => Cursor::Arrow,
                 };
                 self.wants.borrow_mut().cursor = cursor;
@@ -303,9 +288,6 @@ impl Content for Sample {
             Input::Down(press) if BUTTON.holds(at(press.at)) => {
                 self.presses.set(self.presses.get() + 1);
                 self.moved();
-            }
-            Input::Down(press) if FIELD.holds(at(press.at)) => {
-                self.give_keys(Keyboard::Field(self.field.now.get()));
             }
             Input::Down(_) => self.give_keys(Keyboard::Keys),
             Input::Chosen(PRESS) => {
@@ -321,10 +303,6 @@ impl Content for Sample {
                     .set((self.scrolled.get() + scroll.by.y).min(0.0));
                 self.moved();
             }
-            Input::Key(press) if press.key == Key::Backspace => {
-                let end = self.field.len();
-                self.field.replace(Some(end.saturating_sub(1)..end), "");
-            }
             Input::PageHasKeys(page) => self.give_keys(Keyboard::Page(page)),
             Input::LeftPage { .. } => self.give_keys(Keyboard::Keys),
             _ => {}
@@ -332,7 +310,7 @@ impl Content for Sample {
     }
 
     fn frame(&self, now: Time) -> Rc<Frame> {
-        if self.breathing.get() || self.field.changed.replace(false) {
+        if self.breathing.get() {
             self.moved();
         }
         if let Some(frame) = &*self.frame.borrow() {
@@ -346,12 +324,9 @@ impl Content for Sample {
 
     fn wants(&self) -> Wants {
         let mut wants = self.wants.borrow().clone();
-        let now = self.breathing.get() || self.field.changed.get() || self.frame.borrow().is_none();
+        let now = self.breathing.get() || self.frame.borrow().is_none();
         wants.frame = now.then_some(Duration::ZERO);
         wants.least = size(400.0 * self.scale(), 300.0 * self.scale());
-        if let Keyboard::Field(_) = wants.keyboard {
-            wants.keyboard = Keyboard::Field(self.field.now.get());
-        }
         wants
     }
 
@@ -365,8 +340,7 @@ impl Content for Sample {
     }
 
     fn typing(&self) -> Option<Rc<dyn Typing>> {
-        let field: Rc<dyn Typing> = self.field.clone();
-        matches!(self.wants.borrow().keyboard, Keyboard::Field(_)).then_some(field)
+        None
     }
 
     fn access(&self) -> TreeUpdate {
@@ -392,94 +366,6 @@ impl Content for Sample {
             tree_id: TreeId::ROOT,
             focus: NodeId(1),
         }
-    }
-}
-
-/// The least a field can be: words, a caret and what is being composed.
-#[derive(Default)]
-pub struct Field {
-    words: RefCell<Vec<u16>>,
-    selection: Cell<Selection>,
-    composing: RefCell<Option<Range<usize>>>,
-    now: Cell<FieldNow>,
-    changed: Cell<bool>,
-}
-
-impl Field {
-    pub fn all(&self) -> String {
-        String::from_utf16_lossy(&self.words.borrow())
-    }
-
-    fn put(&self, range: Option<Range<usize>>, with: &str) -> Range<usize> {
-        let selection = self.selection.get();
-        let selected = selection.from.min(selection.to)..selection.from.max(selection.to);
-        let range = range
-            .or(self.composing.borrow().clone())
-            .unwrap_or(selected);
-        let with: Vec<u16> = with.encode_utf16().collect();
-        let put = range.start..range.start + with.len();
-        self.words.borrow_mut().splice(range, with);
-        self.stands(put.end, put.end);
-        let mut now = self.now.get();
-        now.words += 1;
-        self.now.set(now);
-        put
-    }
-
-    fn stands(&self, from: usize, to: usize) {
-        self.selection.set(Selection { from, to });
-        let mut now = self.now.get();
-        now.place += 1;
-        self.now.set(now);
-        self.changed.set(true);
-    }
-}
-
-impl Typing for Field {
-    fn len(&self) -> usize {
-        self.words.borrow().len()
-    }
-    fn words(&self, range: Range<usize>) -> String {
-        String::from_utf16_lossy(&self.words.borrow()[range])
-    }
-    fn selection(&self) -> Selection {
-        self.selection.get()
-    }
-    fn composing(&self) -> Option<Range<usize>> {
-        self.composing.borrow().clone()
-    }
-    fn place(&self, range: Range<usize>) -> Rect {
-        // Letters of one width, at two pixels to a point.
-        let width = 16.0 * range.len() as f32;
-        rect(
-            2.0 * FIELD.x + 16.0 * range.start as f32,
-            2.0 * FIELD.y,
-            width,
-            2.0 * FIELD.height,
-        )
-    }
-    fn nearest(&self, at: Point) -> usize {
-        (((at.x - 2.0 * FIELD.x) / 16.0).round().max(0.0) as usize).min(self.len())
-    }
-    fn replace(&self, range: Option<Range<usize>>, with: &str) {
-        self.put(range, with);
-        self.composing.replace(None);
-    }
-    fn compose(&self, range: Option<Range<usize>>, with: &str, selected: Range<usize>) {
-        let put = self.put(range, with);
-        self.stands(put.start + selected.start, put.start + selected.end);
-        // Taken back to nothing, which ends it.
-        self.composing.replace((!put.is_empty()).then_some(put));
-    }
-    fn recompose(&self, range: Range<usize>) {
-        self.composing.replace(Some(range));
-    }
-    fn finish(&self) {
-        self.composing.replace(None);
-        self.changed.set(true);
-    }
-    fn select(&self, selection: Selection) {
-        self.stands(selection.from, selection.to);
     }
 }
 

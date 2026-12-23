@@ -298,10 +298,7 @@ jobs:
         run: |
           nix develop .#ci --command sh -eu -c '
             just check-windows
-            forge=/usr/local/bin/forge
-            if [ ! -x "$forge" ]; then
-              forge=$(scripts/built //crates/forge:forge-bin)
-            fi
+            forge=$(scripts/built //crates/forge:forge-bin)
             T0=$(date +%s)
             scripts/buck2 kill
             targets=$(scripts/buck2 uquery "attrfilter(labels, platform, //crates/...)")

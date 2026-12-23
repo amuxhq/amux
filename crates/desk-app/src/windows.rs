@@ -15,8 +15,7 @@ use windows::Foundation::TypedEventHandler;
 use windows::UI::Notifications::{ToastNotification, ToastNotificationManager, ToastNotifier};
 use windows::Win32::Foundation::{CloseHandle, HWND};
 use windows::Win32::System::Com::{
-    CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx,
-    CoTaskMemFree,
+    CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree,
 };
 use windows::Win32::System::Registry::{HKEY_CURRENT_USER, REG_SZ, RegSetKeyValueW};
 use windows::Win32::System::Threading::{
@@ -84,7 +83,10 @@ pub fn version() -> String {
 /// The app's own folder for what it keeps.
 pub fn app_folder() -> PathBuf {
     let local = crate::given("LOCALAPPDATA").map(PathBuf::from);
-    local.or_else(os::paths::home_dir).unwrap_or_default().join(ID)
+    local
+        .or_else(os::paths::home_dir)
+        .unwrap_or_default()
+        .join(ID)
 }
 
 /// Fills in what the app's fonts have no sign for from the system's.
@@ -149,7 +151,12 @@ const EDITORS: [&str; 7] = [
 pub fn edit(path: &Path) {
     let folders = std::env::var_os("PATH").unwrap_or_default();
     let folders: Vec<PathBuf> = std::env::split_paths(&folders).collect();
-    let there = |name: &&str| folders.iter().map(|it| it.join(name)).find(|it| it.is_file());
+    let there = |name: &&str| {
+        folders
+            .iter()
+            .map(|it| it.join(name))
+            .find(|it| it.is_file())
+    };
     let editor = EDITORS.iter().find_map(there);
     let editor = editor.unwrap_or_else(|| match path.is_dir() {
         true => "explorer.exe".into(),
@@ -169,7 +176,8 @@ pub fn ask_where(name: &str, answer: Box<dyn FnOnce(Option<PathBuf>) + Send>) {
     let name = HSTRING::from(name);
     // SAFETY: the dialog lives on the one thread that made it.
     let ask = move |over| unsafe {
-        let dialog: IFileSaveDialog = CoCreateInstance(&FileSaveDialog, None, CLSCTX_INPROC_SERVER)?;
+        let dialog: IFileSaveDialog =
+            CoCreateInstance(&FileSaveDialog, None, CLSCTX_INPROC_SERVER)?;
         dialog.SetOptions(dialog.GetOptions()? | FOS_FORCEFILESYSTEM)?;
         dialog.SetFileName(&name)?;
         dialog.Show(Some(over))?;
@@ -181,7 +189,8 @@ pub fn ask_where(name: &str, answer: Box<dyn FnOnce(Option<PathBuf>) + Send>) {
 pub fn ask_which(what: Pick, answer: Box<dyn FnOnce(Vec<PathBuf>) + Send>) {
     // SAFETY: the dialog lives on the one thread that made it.
     let ask = move |over| unsafe {
-        let dialog: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER)?;
+        let dialog: IFileOpenDialog =
+            CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER)?;
         let mut options = dialog.GetOptions()? | FOS_FORCEFILESYSTEM | FOS_ALLOWMULTISELECT;
         if what == Pick::Folders {
             options |= FOS_PICKFOLDERS;
@@ -266,8 +275,15 @@ impl Notices {
         unsafe {
             let bytes = (name.len() as u32 + 1) * 2;
             let words = Some(name.as_ptr().cast());
-            RegSetKeyValueW(HKEY_CURRENT_USER, &key, w!("DisplayName"), REG_SZ.0, words, bytes)
-                .ok()?;
+            RegSetKeyValueW(
+                HKEY_CURRENT_USER,
+                &key,
+                w!("DisplayName"),
+                REG_SZ.0,
+                words,
+                bytes,
+            )
+            .ok()?;
         }
         ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(ID))
     }

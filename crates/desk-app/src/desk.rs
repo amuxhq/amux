@@ -23,12 +23,12 @@ use gui::paint::{Data, Pixels};
 use gui::turns::{App, Turns};
 use gui::window::{Around, Content, Time};
 
+use crate::NAME;
 use crate::attach::attach;
 use crate::outside::{Leaving, Outside, Unseen, read_png};
 use crate::pane::Pane;
 use crate::system::{self, Opening, Window};
 use crate::view::{Core, View};
-use crate::NAME;
 
 /// The most of a frame that goes on what came back, at 120 a second. The
 /// person's own presses and the drawing have the rest.

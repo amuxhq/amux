@@ -11,19 +11,20 @@ use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::rc::Rc;
-use std::sync::mpsc;
+use std::sync::{Arc, mpsc};
 
 use app_core::kit::{HostNews, KeysTarget};
 use app_desk::DeskCore;
 use app_test::TestApp;
 use app_world::World;
 use clap::Parser;
-use desk_ui::pictures::{Pictures, read};
-use desk_ui::{Do, Widths};
+use desk_ui::drawn::Drawn;
+use desk_ui::words::Now;
+use desk_ui::{Do, FromApp, Launch, Widths};
 use gui::cpu::Cpu;
 use gui::el::{El, Offer};
 use gui::geom::{Point, Size, point};
-use gui::paint::Frame;
+use gui::paint::{Data, Frame, Pixels};
 use gui::turns::{App, Turns};
 use gui::window::{
     Around, Bounce, Button, Content, Input, Modifiers, Press, ScrollBars, Time, Window,
@@ -55,6 +56,9 @@ struct Args {
     scale: f32,
     #[arg(long)]
     dark: bool,
+    /// Writes times as "3:04 PM" rather than "15:04".
+    #[arg(long)]
+    halves: bool,
     /// Where the picture goes.
     #[arg(long, value_name = "DIR", default_value = "target/look")]
     out: PathBuf,
@@ -80,14 +84,31 @@ struct Desk<'a> {
     w: &'a mut World,
     app: &'a mut TestApp<DeskCore>,
     widths: Widths,
-    pictures: Pictures,
+    /// Times are written as "3:04 PM".
+    halves: bool,
+    /// Stands for the picture of a screen that a report is about.
+    frozen: Arc<Pixels>,
+    drawn: Drawn,
+    /// The window before amux answers, shown in place of any story's screen.
+    launch: Option<Launch>,
 }
 
 impl Desk<'_> {
-    fn read_pictures(&mut self) {
-        for key in self.pictures.unread(self.app.screen()) {
-            if let Some(bytes) = self.app.beside(|core| core.blob(&key.0)) {
-                self.pictures.put(key, read(&bytes), self.app.screen());
+    /// The window a story is of: the settings', where it opened them.
+    fn settings(&self) -> bool {
+        self.app.screen().frame.windows.settings
+    }
+
+    /// Makes all there is to make for the screen, at once.
+    fn draw_all(&mut self) {
+        loop {
+            let screen = self.app.screen().clone();
+            let work = self.app.beside(|core| self.drawn.work(&screen, core));
+            if work.is_empty() {
+                break;
+            }
+            for work in work {
+                self.drawn.take(work.run(), &screen);
             }
         }
     }
@@ -109,16 +130,34 @@ impl App for Desk<'_> {
         };
         self.app.press_stale(action);
         self.w.settle();
-        self.read_pictures();
+        self.draw_all();
         let effects = self.app.effects();
         effects.iter().map(|effect| format!("{effect:?}")).collect()
     }
 
     fn screen(&self, around: &Around, _: Time) -> El<Do> {
+        if let Some(state) = &self.launch {
+            // Trying again has nobody to reach here.
+            return desk_ui::launch(state, Do::Widths(self.widths), Offer::Hidden);
+        }
+        if self.settings() {
+            return desk_ui::settings(self.app.screen(), around.command);
+        }
         // The day is told as somebody in one place reads it, wherever this runs.
         let now = Timestamp::from_millisecond(self.app.now()).expect("a story has a time");
         let now = now.to_zoned(TimeZone::UTC);
-        desk_ui::screen(self.app.screen(), around, self.widths, &now, &self.pictures)
+        let screen = self.app.screen();
+        let app = FromApp {
+            around,
+            widths: self.widths,
+            now: &Now {
+                at: now,
+                halves: self.halves,
+            },
+            drawn: &self.drawn,
+            frozen: screen.pages.report.as_ref().map(|_| &self.frozen),
+        };
+        desk_ui::screen(screen, &app)
     }
 
     fn stands_until(&self, now: Time) -> Option<Time> {
@@ -234,7 +273,13 @@ fn main() -> ExitCode {
     // for, so its thread stops where it is once the screen is drawn and ends
     // with the process.
     std::thread::spawn(move || {
-        let (story, failed) = (args.story.clone(), done.clone());
+        // The window before amux answers has no screen of the core's, so any
+        // story's app stands in behind it.
+        let story = match launching(&args.story) {
+            Some(_) => "onboarding.welcome".to_owned(),
+            None => args.story.clone(),
+        };
+        let failed = done.clone();
         let found = desk_stories::catch(&story, move |w, app| {
             let _ = done.send(look(&args, w, app));
             loop {
@@ -257,6 +302,17 @@ fn main() -> ExitCode {
     }
 }
 
+fn launching(story: &str) -> Option<Launch> {
+    match story {
+        "app.installing" => Some(Launch::Installing),
+        "app.connecting" => Some(Launch::Attaching),
+        "app.not-running" => Some(Launch::Failed(
+            "Could not reach the amux daemon at ~/.amux/amux.sock.".to_owned(),
+        )),
+        _ => None,
+    }
+}
+
 fn look(args: &Args, w: &mut World, app: &mut TestApp<DeskCore>) -> Result<(), String> {
     let around = Around {
         width: 0,
@@ -272,13 +328,21 @@ fn look(args: &Args, w: &mut World, app: &mut TestApp<DeskCore>) -> Result<(), S
         command: true,
     };
     app.fields_elsewhere();
+    // Grey, in bands to tell its parts by.
+    let bands = (0..820 * 1280).flat_map(|at| {
+        let grey = 170 + (at / 1280 / 82 % 2 * 40) as u8;
+        [grey, grey, grey, 255]
+    });
     let mut desk = Desk {
         w,
         app,
         widths: Widths::default(),
-        pictures: Pictures::default(),
+        halves: args.halves,
+        frozen: Pixels::new(1280, 820, Data::Colour(bands.collect())),
+        drawn: Drawn::default(),
+        launch: launching(&args.story),
     };
-    desk.read_pictures();
+    desk.draw_all();
     let mut shown = Shown {
         turns: Turns::new(desk, desk_ui::theme::theme()),
         around,

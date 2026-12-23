@@ -13,6 +13,7 @@ mod history;
 mod keys;
 mod menus;
 mod notices;
+mod picker;
 mod place;
 mod screen;
 mod sidebar;
@@ -33,6 +34,7 @@ use app_core::kit::{
 };
 use app_core::new_agent::{Manner, NewAgentNews, NotMade};
 use app_core::previews::{PreviewsAct, PreviewsNews};
+use app_core::reports::ReportsAct;
 use app_core::review::{ReviewAct, ReviewPlace};
 use app_core::settings::Switch;
 use app_core::terminals::{TerminalsAct, TerminalsNews};
@@ -42,6 +44,10 @@ use app_core::{
 };
 pub use history::Way;
 use keys::Owed;
+pub use picker::{
+    Beside, NoModels, PickerAct, PickerAgent, PickerBeside, PickerFor, PickerModel, PickerOlder,
+    PickerRow, PickerView, PickerWay,
+};
 pub use place::{Place, Rail, Window};
 pub use screen::{
     DeskChanges, DeskFrame, DeskNotice, DeskOffer, DeskOfferView, DeskOpened, DeskPart,
@@ -91,7 +97,13 @@ pub enum DeskIntent {
         profile: ByteKey,
         host: ByteKey,
     },
+    /// What [`ToolsAct::Beside`] and [`ToolsAct::Over`] do beside a chat, for
+    /// the files of a device.
+    DeviceBeside(bool),
+    DeviceOver(bool),
     CloseFiles,
+    /// In the panel an agent's settings are picked from, while it is open.
+    Picker(PickerAct),
 }
 
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
@@ -134,6 +146,11 @@ pub enum ToolsAct {
     Terminal,
     /// A blank page of the agent's workspace.
     Browser,
+    /// Stands the list of files beside a review or an open file, or takes it
+    /// away. That is remembered, and is how every later one opens.
+    Beside(bool),
+    /// Brings the same list up over it, where there is no room beside.
+    Over(bool),
     /// Searches what is in front, with the keys: the folders of the Files
     /// tab, the review, or a file aside in its own text.
     Find,
@@ -221,11 +238,28 @@ impl Shape for Desk {
                     }
                     _ => None,
                 };
+                // Going to a file is done with the list that led there.
+                let left = match &act {
+                    Act::Review(chat, ReviewAct::GoTo { .. } | ReviewAct::GoToFound)
+                    | Act::Files(FilesOf::Agent(chat), FilesAct::Open { .. }) => Some(chat),
+                    _ => None,
+                };
+                if let Some(tools) = left.and_then(|chat| place.tools.get_mut(chat)) {
+                    tools.list_over = false;
+                }
+                let marks = matches!(act, Act::Reports(ReportsAct::Mark(_)));
                 body.act(act, cx);
+                // What is wrong with a part just marked is typed at once.
+                if let Some(mark) = body.reports.last_mark().filter(|_| marks) {
+                    cx.give_keys(KeysTarget::Field(FieldId::ReportMark(mark)));
+                }
                 if writes {
                     place.owe(Owed::Front, cx);
                 }
                 if let Some(field) = find {
+                    if let FieldId::FindFiles(FilesOf::Device { .. }, _) = field {
+                        place.device_over(true);
+                    }
                     cx.give_keys(KeysTarget::Field(field));
                 }
                 let chosen = ssh.filter(|profile| {
@@ -275,7 +309,13 @@ impl Shape for Desk {
                     walk.not_made = None;
                 }
             }
+            DeskIntent::DeviceBeside(beside) => {
+                place.device_over(false);
+                place.start.list_beside(beside, cx);
+            }
+            DeskIntent::DeviceOver(over) => place.device_over(over),
             DeskIntent::CloseFiles => place.device = None,
+            DeskIntent::Picker(act) => place.picker_act(body, act, cx),
         }
     }
 
@@ -364,6 +404,7 @@ impl Shape for Desk {
     fn settle(place: &mut Place, body: &mut Body, cx: &mut Cx<'_>) -> bool {
         let resumed = place.settle_start(body, cx);
         let moved = place.settle(body, cx);
+        place.settle_picker(body, cx.told());
         place.settle_notices(cx);
         // A shell a notification named shows once its chat is there.
         let asked = (place.asked).take_if(|(chat, _)| body.chats.contains_key(chat));
@@ -550,6 +591,15 @@ impl Place {
                 }
                 None
             }
+            ToolsAct::Beside(beside) => {
+                tools.list_over = false;
+                self.start.list_beside(beside, cx);
+                return;
+            }
+            ToolsAct::Over(over) => {
+                tools.list_over = over;
+                return;
+            }
             ToolsAct::Browser => {
                 body.act(Act::Previews(chat, PreviewsAct::Browse), cx);
                 return;
@@ -560,6 +610,7 @@ impl Place {
             }
             // A review in front is searched in its own field.
             ToolsAct::Find if tools.front().is_some_and(|tab| tab.shows == Shows::Review) => {
+                tools.list_over = true;
                 if shown {
                     cx.give_keys(KeysTarget::Field(FieldId::ReviewSearch(chat)));
                 }
@@ -582,6 +633,7 @@ impl Place {
                     ToolsAct::Find => Finder::In(Listing::Tree),
                     _ => Finder::Over,
                 };
+                tools.list_over = act == ToolsAct::Find;
                 let of = FilesOf::Agent(chat);
                 let find = FilesAct::Find(finder.clone(), FindAct::Open);
                 body.act(Act::Files(of.clone(), find), cx);

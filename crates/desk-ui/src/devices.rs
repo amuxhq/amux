@@ -7,22 +7,22 @@ use app_desk::DeskScreen;
 use gui::el::{Align, El, Item, Offer, column, mark, maybe, nothing, row, scroll, space, words};
 use gui::text::span;
 use gui::window::accesskit::Role;
-use jiff::Zoned;
 
 use crate::controls::{
     SLIDE, Tone, foot_row, icon_button, line_across, listed, small_button, waiting,
 };
 use crate::device_page::device_page;
+use crate::drawing::{Scene, still_drawing};
 use crate::forms::link;
 use crate::pairing::{asked_others, number, pairing_page, waits_for};
 use crate::theme::*;
 use crate::tile::device_tile;
 use crate::words::fleet::device;
-use crate::words::{devices as said, notices, offer};
+use crate::words::{Now, devices as said, notices, offer};
 use crate::{Do, icons, middle};
 
 /// Where shortcuts are made with Command the device is a Mac.
-pub fn devices(desk: &DeskScreen, mac: bool, now: &Zoned) -> El<Do> {
+pub fn devices(desk: &DeskScreen, mac: bool, now: &Now) -> El<Do> {
     let Some(list) = &desk.pages.devices else {
         return waiting("Loading devices");
     };
@@ -82,7 +82,7 @@ fn below(what: El<Do>) -> El<Do> {
 
 /// What is in the middle beside the list: the most pressing of what is
 /// under way, else the device picked, else the ways to add one.
-pub fn device_middle(desk: &DeskScreen, mac: bool, now: &Zoned) -> El<Do> {
+pub fn device_middle(desk: &DeskScreen, mac: bool, now: &Now) -> El<Do> {
     let Some(list) = &desk.pages.devices else {
         return nothing();
     };
@@ -118,7 +118,7 @@ fn problem(list: &DevicesView) -> El<Do> {
     })
 }
 
-fn device_row(row_of: &DeviceRow, list: &DevicesView, mac: bool, now: &Zoned) -> El<Do> {
+fn device_row(row_of: &DeviceRow, list: &DevicesView, mac: bool, now: &Now) -> El<Do> {
     let status = said::status(row_of, mac, now);
     let present = said::present(row_of);
     let ink = if present { TEXT } else { TEXT.alpha(191, 191) };
@@ -241,8 +241,13 @@ fn ask_failed(failed: &AskFailed) -> El<Do> {
 }
 
 fn nobody() -> El<Do> {
-    column([words(span("Devices you pair show up here.", SMALL, TERTIARY)).side(Align::Middle)])
-        .pads([16.0, 8.0, 0.0, 8.0])
+    let said = words(span("Devices you pair show up here.", SMALL, TERTIARY));
+    column([
+        still_drawing(Scene::Welcome).side(Align::Middle),
+        said.side(Align::Middle),
+    ])
+    .gap(10.0)
+    .pads([22.0, 9.0, 0.0, 9.0])
 }
 
 /// The ignored are out of the way until they are asked for.

@@ -75,6 +75,14 @@ pub struct Go {
     pub to: To,
 }
 
+impl Go {
+    /// Once for as long as the cause is the same.
+    pub fn once(cause: impl Hash, to: To) -> Self {
+        let number = Id::ROOT.within(cause).0;
+        Self { number, to }
+    }
+}
+
 /// Where the reader is.
 pub struct Reading<'a, T> {
     /// They are at the end and are kept there as rows arrive.
@@ -89,6 +97,8 @@ pub struct Reading<'a, T> {
     pub wants_before: bool,
     /// The last [`Go`] it has carried out.
     pub went: u64,
+    /// It moves no more, for now.
+    pub rests: bool,
 }
 
 /// Rows picked by the pointer.
@@ -108,6 +118,8 @@ const SLACK: f32 = 24.0;
 /// How far beyond the view rows are measured, so that they are ready before
 /// they are scrolled to.
 const AHEAD: f32 = 600.0;
+/// How much around something is brought into sight with it.
+const ROUND: f32 = 10.0;
 /// The first rows are near when one of so many comes into sight, or the view
 /// is within two of itself of the start.
 const NEAR_START: usize = 20;
@@ -141,6 +153,7 @@ pub(crate) const BAR: f32 = 12.0;
 pub(crate) struct How {
     follows: bool,
     pages: bool,
+    steps: bool,
     about: f32,
     line: f32,
     starts: Option<To>,
@@ -151,6 +164,7 @@ pub(crate) struct How {
 const PLAIN: How = How {
     follows: false,
     pages: false,
+    steps: false,
     about: 60.0,
     line: 0.0,
     starts: None,
@@ -269,6 +283,13 @@ impl<A: 'static, T: PartialEq + 'static> List<A, T> {
         self
     }
 
+    /// Up and Down go between the rows that can be pressed, from the one that
+    /// has the keyboard: one pressed has it. Escape lets it go.
+    pub fn steps(mut self) -> Self {
+        self.how.steps = true;
+        self
+    }
+
     /// How tall a row is, about, until it is measured.
     pub fn about(mut self, height: f32) -> Self {
         self.how.about = height;
@@ -324,15 +345,16 @@ impl<A: 'static, T: PartialEq + 'static> List<A, T> {
     }
 
     /// Says where the reader is whenever that is somewhere else: which row at
-    /// once, how far down it once the list rests.
+    /// once, how far down it once the list rests, and that it rests.
     pub fn tells(mut self, tells: impl Fn(Reading<'_, T>) -> Vec<A> + 'static) -> Self {
         self.tells = Some(Box::new(tells));
         self
     }
 
     /// Rows are picked by pressing one, or by dragging over several; held
-    /// near an edge, the list runs under the pointer. The row pressed is always
-    /// said first and by itself, as not dragged.
+    /// near an edge, the list runs under the pointer. A drag says the
+    /// row it was pressed on first, by itself. Where the list's words are
+    /// selected, only what is [`aside`](El::aside) from them picks.
     pub fn picks(mut self, picks: impl Fn(Pick<'_, T>) -> Option<A> + 'static) -> Self {
         self.picks = Some(Box::new(picks));
         self
@@ -441,6 +463,7 @@ impl<A: 'static, T: PartialEq + 'static> Listed<A> for List<A, T> {
                 seen: &rows[told.seen.0.clone()],
                 wants_before: told.before.is_some(),
                 went: told.went,
+                rests: told.rests,
             })
         })
     }
@@ -532,6 +555,7 @@ pub(crate) struct Told {
     /// asks again.
     before: Option<RowId>,
     went: u64,
+    rests: bool,
 }
 
 impl Told {
@@ -542,7 +566,9 @@ impl Told {
     }
 
     fn is(&self, other: &Self) -> bool {
-        self.nearly(other) && self.below == other.below && self.seen.1 == other.seen.1
+        self.nearly(other)
+            && (self.below, self.rests) == (other.below, other.rests)
+            && self.seen.1 == other.seen.1
     }
 }
 
@@ -1668,9 +1694,14 @@ impl<A: 'static> Roll<A> {
         )
     }
 
+    pub fn steps(&self) -> bool {
+        self.list.how().steps
+    }
+
     /// The next row after this one, or before it, with something in it that
-    /// takes the keyboard: that row is put in place for the next layout.
-    pub fn seek(&mut self, ui: &mut Ui<A>, row: Id, back: bool) -> Option<Id>
+    /// takes the keyboard: that row is put in place for the next layout. What
+    /// it finds there is the first of it, or the last.
+    pub fn seek(&mut self, ui: &mut Ui<A>, row: Id, back: bool, last: bool) -> Option<Id>
     where
         A: Clone,
     {
@@ -1685,7 +1716,7 @@ impl<A: 'static> Roll<A> {
         };
         for at in rows {
             self.measure(ui, at);
-            let stop = self.node(at).and_then(|node| stop_in(&node, back));
+            let stop = self.node(at).and_then(|node| stop_in(&node, last));
             if stop.is_some() {
                 self.asked_for = Some(at..at + 1);
                 return stop;
@@ -1755,6 +1786,7 @@ impl<A: 'static> Roll<A> {
         } else {
             below <= 0
         };
+        let rests = self.glide.is_none() && !self.is_moving(now);
         let told = Told {
             at_end,
             row: row.map(|(at, ..)| (*at, self.list.id(*at))),
@@ -1768,8 +1800,8 @@ impl<A: 'static> Roll<A> {
             },
             before: (wants && !self.tall.is_empty()).then(|| self.list.id(0)),
             went: self.went,
+            rests,
         };
-        let rests = self.glide.is_none() && !self.is_moving(now);
         let news = match &self.told {
             None => true,
             Some(was) if rests => !was.is(&told),
@@ -2268,7 +2300,7 @@ impl<A: 'static> Roll<A> {
         while to != at {
             if !picking.dragged {
                 picking.dragged = true;
-                let first = self.list.pick(from, from, false, picking.modifiers);
+                let first = self.list.pick(from, from, true, picking.modifiers);
                 self.said.extend(first);
             }
             to = if at > to { to + 1 } else { to - 1 };
@@ -2532,7 +2564,25 @@ impl<A: Clone + 'static> Ui<A> {
             return None;
         }
         let row = self.row_of(focus, list)?;
-        let found = roll.borrow_mut().seek(self, row, back)?;
+        let found = roll.borrow_mut().seek(self, row, back, back)?;
+        self.stale = true;
+        self.level(self.now);
+        Some(found)
+    }
+
+    /// The list whose rows the arrows go between, where the keyboard is on
+    /// one of them.
+    pub(crate) fn stepped(&self) -> Option<(Id, Rolled<A>)> {
+        let focus = self.focus?;
+        let found = self.list_around(focus)?;
+        (found.0 != focus && found.1.borrow().steps()).then_some(found)
+    }
+
+    /// An arrow in such a list: what there is to press in the next row.
+    pub(crate) fn step_to(&mut self, back: bool) -> Option<Id> {
+        let (list, roll) = self.stepped()?;
+        let row = self.row_of(self.focus?, list)?;
+        let found = roll.borrow_mut().seek(self, row, back, false)?;
         self.stale = true;
         self.level(self.now);
         Some(found)
@@ -2662,8 +2712,12 @@ impl<A: Clone + 'static> Ui<A> {
     /// Scrolls the rows a place is in until it shows.
     pub(crate) fn reveal_in(&mut self, roll: &Rolled<A>, row: Rect, row_id: Id, what: Rect) {
         let px = |y: f32| whole((y - row.y) * self.around.scale);
-        let within = px(what.y)..px(what.bottom());
-        roll.borrow_mut().reveal(row_id, within, self.now);
+        // With what stands close around it: a field's frame, the ring round a
+        // button.
+        let top = (what.y - ROUND).max(row.y);
+        let bottom = (what.bottom() + ROUND).min(row.bottom());
+        roll.borrow_mut()
+            .reveal(row_id, px(top)..px(bottom), self.now);
         (self.stale, self.dirty) = (true, true);
     }
 

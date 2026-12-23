@@ -40,7 +40,15 @@ pub(super) struct OpenFile {
     /// Where the reader is in it as it reads, and in its lines.
     places: [Option<FileAt>; 2],
     /// What its text is searched for, while that is open.
-    pub search: Option<Field>,
+    pub search: Option<InFile>,
+}
+
+/// The search of an open file's text.
+#[derive(Debug, Default)]
+pub(super) struct InFile {
+    pub words: Field,
+    /// How many matches on from the first the reader stepped.
+    pub at: i32,
 }
 
 #[derive(Debug)]
@@ -310,7 +318,16 @@ impl Files {
             }
             FileAct::Find(FileFind::Typed(edit)) => {
                 if let Some(search) = &mut file.search {
-                    search.edit(edit);
+                    let was = search.words.words().text.clone();
+                    search.words.edit(edit);
+                    if search.words.words().text != was {
+                        search.at = 0;
+                    }
+                }
+            }
+            FileAct::Find(FileFind::Step(on)) => {
+                if let Some(search) = &mut file.search {
+                    search.at += if on { 1 } else { -1 };
                 }
             }
             FileAct::Find(FileFind::Close) => file.search = None,

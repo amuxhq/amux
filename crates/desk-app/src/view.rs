@@ -4,13 +4,13 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use app_core::ByteKey;
 use app_core::kit::Effect;
 use app_core::message::MessageAct;
 use app_desk::{DeskCore, DeskScreen, Rail, Window as Which};
 use app_driver::Owned;
-use desk_ui::pictures::{Pictures, Read};
-use desk_ui::{Do, Widths};
+use desk_ui::drawn::{Drawn, Made};
+use desk_ui::words::Now;
+use desk_ui::{Do, FromApp, Widths};
 use gui::el::{El, Item};
 use gui::geom::{Size, size};
 use gui::turns::App;
@@ -24,8 +24,8 @@ use crate::{NAME, system};
 pub struct Core {
     owned: Owned<DeskCore>,
     pub screen: Rc<DeskScreen>,
-    pictures: Pictures,
-    /// Moves with the screen and the pictures.
+    drawn: Drawn,
+    /// Moves with the screen and with what is made for it.
     pub made: u64,
 }
 
@@ -35,7 +35,7 @@ impl Core {
         Self {
             owned,
             screen: Rc::new(screen),
-            pictures: Pictures::default(),
+            drawn: Drawn::default(),
             made: 1,
         }
     }
@@ -50,16 +50,10 @@ impl Core {
         self.owned.effects()
     }
 
-    /// The pictures that came and are still to be read.
-    fn unread(&mut self) -> Vec<Job> {
-        let keys = self.pictures.unread(&self.screen).into_iter();
-        let read = |key: ByteKey| Some(Job::ReadPicture(key.clone(), self.app().blob(&key.0)?));
-        keys.filter_map(read).collect()
-    }
-
-    pub fn picture(&mut self, key: ByteKey, read: Read) {
-        self.pictures.put(key, read, &self.screen);
-        self.made += 1;
+    /// What is still to be made for the screen.
+    fn work(&mut self) -> Vec<Job> {
+        let work = self.drawn.work(&self.screen, self.owned.app());
+        work.into_iter().map(Job::Draw).collect()
     }
 
     /// The core, to read what is too large to be on its screen.
@@ -97,11 +91,15 @@ impl View {
 
     fn jobs(&self, effects: Vec<Effect>) -> Vec<Job> {
         let effects = effects.into_iter().map(Job::Core);
-        effects.chain(self.core.borrow_mut().unread()).collect()
+        effects.chain(self.core.borrow_mut().work()).collect()
     }
 
-    pub fn picture(&mut self, key: ByteKey, read: Read) {
-        self.core.borrow_mut().picture(key, read);
+    pub fn drawn(&mut self, made: Made) -> Vec<Job> {
+        let mut core = self.core.borrow_mut();
+        let core = &mut *core;
+        core.drawn.take(made, &core.screen);
+        core.made += 1;
+        core.work()
     }
 }
 
@@ -129,6 +127,11 @@ impl App for View {
                 let effects = self.outside.picked.borrow_mut().attach(clip, give);
                 self.jobs(effects)
             }
+            // Once the turn is over, and the menu it was chosen from is gone.
+            Do::Report => {
+                self.outside.report.set(Some(self.which));
+                Vec::new()
+            }
             Do::Widths(widths) => {
                 self.widths = widths;
                 vec![Job::Do(action)]
@@ -140,16 +143,20 @@ impl App for View {
     fn screen(&self, around: &Around, _: Time) -> El<Do> {
         match self.which {
             Which::Main => {
-                let core = self.core.borrow();
-                desk_ui::screen(
-                    &core.screen,
+                let (core, frozen) = (self.core.borrow(), self.outside.frozen());
+                let app = FromApp {
                     around,
-                    self.widths,
-                    &Zoned::now(),
-                    &core.pictures,
-                )
+                    widths: self.widths,
+                    now: &Now {
+                        at: Zoned::now(),
+                        halves: system::halves(),
+                    },
+                    drawn: &core.drawn,
+                    frozen: frozen.as_ref(),
+                };
+                desk_ui::screen(&core.screen, &app)
             }
-            Which::Settings => desk_ui::settings(&self.desk()),
+            Which::Settings => desk_ui::settings(&self.desk(), around.command),
         }
     }
 

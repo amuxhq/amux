@@ -256,6 +256,10 @@ impl<F> Screen<F> {
             };
             Some((FieldId::AgentName(chat), name.clone()))
         });
+        let terminals = self.chats.iter().filter_map(|(id, chat)| {
+            let naming = chat.terminals.as_ref()?.naming.as_ref()?;
+            Some((FieldId::TerminalName(id.clone()), naming.name.clone()))
+        });
         let finds = self.files.iter().flat_map(|(of, files)| {
             let finds = files.finds.iter();
             finds.map(|find| {
@@ -285,6 +289,7 @@ impl<F> Screen<F> {
             .chain(file_finds)
             .chain(search)
             .chain(name)
+            .chain(terminals)
             .chain(page);
         let fields = fields.chain(asks).chain(settings).chain(account);
         let fields = fields.chain(reply).chain(ssh);

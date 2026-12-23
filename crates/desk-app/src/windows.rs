@@ -10,6 +10,7 @@ use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 
+use desk_ui::ICON_FILE;
 #[cfg(feature = "unseen")]
 pub use gui_windows::unseen::{self, wear};
 pub use gui_windows::{App, Opening, Window, now, quit, wake};
@@ -17,6 +18,7 @@ use windows::Data::Xml::Dom::XmlDocument;
 use windows::Foundation::TypedEventHandler;
 use windows::UI::Notifications::{ToastNotification, ToastNotificationManager, ToastNotifier};
 use windows::Win32::Foundation::{CloseHandle, HMODULE, HWND};
+use windows::Win32::Globalization::{GetLocaleInfoEx, LOCALE_SSHORTTIME};
 use windows::Win32::Storage::FileSystem::{
     GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW,
 };
@@ -74,6 +76,16 @@ fn wait_for(process: u32) {
             let _ = CloseHandle(process);
         }
     }
+}
+
+/// Whether the person has the time written as "3:04 PM" rather than "15:04".
+pub fn halves() -> bool {
+    let mut written = [0; 80];
+    // SAFETY: it writes no further than the room it is given.
+    let count = unsafe { GetLocaleInfoEx(PCWSTR::null(), LOCALE_SSHORTTIME, Some(&mut written)) };
+    let written = &written[..count.max(0) as usize];
+    // The hour is an "h" of twelve, or an "H" of twenty-four.
+    written.contains(&u16::from(b'h'))
 }
 
 /// While the screen is locked no window is said to be in front, which is all
@@ -397,7 +409,7 @@ impl Notices {
         };
         say(w!("DisplayName"), HSTRING::from(NAME))?;
         let icon = app_folder().join("icon.png");
-        if crate::kept::keep(&icon, Some(include_bytes!("../icon/128@2x.png"))).is_ok() {
+        if crate::kept::keep(&icon, Some(ICON_FILE)).is_ok() {
             say(w!("IconUri"), HSTRING::from(icon.as_path()))?;
         }
         ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(ID))

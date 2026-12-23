@@ -20,11 +20,17 @@ const EDGE_IN: f32 = 14.0;
 /// another starts from its top.
 #[track_caller]
 pub fn page(key: impl Hash, parts: impl IntoIterator<Item = El<Do>>) -> El<Do> {
+    wide_page(key, WIDEST, parts)
+}
+
+/// The same, as wide as `widest`.
+#[track_caller]
+pub fn wide_page(key: impl Hash, widest: f32, parts: impl IntoIterator<Item = El<Do>>) -> El<Do> {
     let parts = column(parts)
         .gap(26.0)
         .pads([24.0, GUTTER, 24.0, GUTTER])
         .grow()
-        .most_width(WIDEST + 2.0 * GUTTER)
+        .most_width(widest + 2.0 * GUTTER)
         .side(Align::Middle);
     scroll(key, column([parts]))
 }
@@ -76,6 +82,19 @@ pub fn line(said: El<Do>, end: impl IntoIterator<Item = El<Do>>) -> El<Do> {
     row(kids).gap(8.0).least(0.0, 36.0).pad_xy(EDGE_IN, 0.0)
 }
 
+/// A row of a card that says more under its name, with what it is set by at
+/// its end.
+#[track_caller]
+pub fn noted(name: &str, note: &str, end: impl IntoIterator<Item = El<Do>>) -> El<Do> {
+    let note = maybe(Some(note).filter(|note| !note.is_empty()), |note| {
+        words(span(note.to_owned(), SMALL, SECONDARY))
+    });
+    let said = column([words(span(name.to_owned(), BODY, TEXT)), note]);
+    let mut kids = vec![said.gap(2.0).grow()];
+    kids.extend(end);
+    row(kids).gap(12.0).least(0.0, 44.0).pad_xy(EDGE_IN, 10.0)
+}
+
 /// A row with a picture before two lines of words, or before a field.
 #[track_caller]
 pub fn pictured(tile: El<Do>, said: El<Do>, end: El<Do>) -> El<Do> {
@@ -102,16 +121,12 @@ pub fn tick(name: &str, detail: &str, on: bool, does: Offer<Do>) -> El<Do> {
         Offer::Off(why) => why.clone(),
         _ => String::new(),
     };
-    let square = match on {
-        true => middle(mark(icons::CHECK, 11.0, ON_PRIMARY)).fill(PRIMARY),
-        false => layers([]).border(1.0, TEXT.alpha(77, 77)),
-    };
     let detail = match detail {
         "" => nothing(),
         detail => words(span(detail.to_owned(), SMALL, SECONDARY)),
     };
     row([
-        layers([square.size(16.0, 16.0).round(4.0)])
+        column([check_square(on)])
             .pads([1.0, 0.0, 0.0, 0.0])
             .stiff(),
         column([words(span(name.to_owned(), BODY, TEXT)), detail]).gap(2.0),
@@ -124,6 +139,16 @@ pub fn tick(name: &str, detail: &str, on: bool, does: Offer<Do>) -> El<Do> {
     .role(Role::CheckBox)
     .on(on)
     .press(does)
+}
+
+/// The box of a tick.
+#[track_caller]
+pub fn check_square(on: bool) -> El<Do> {
+    let square = match on {
+        true => middle(mark(icons::CHECK, 11.0, ON_PRIMARY)).fill(PRIMARY),
+        false => layers([]).border(1.0, TEXT.alpha(77, 77)),
+    };
+    square.size(16.0, 16.0).round(4.0).stiff()
 }
 
 /// Words that lead somewhere, or do something small.

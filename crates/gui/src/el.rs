@@ -34,7 +34,7 @@ use crate::paint::Pixels;
 use crate::pick::Reads;
 use crate::sideways::Sideways;
 use crate::text::{Cut, Lines, Paragraph, Shaped, Span};
-use crate::window::{Ask, Edit, Input, KeyPress, Shortcut, Time, Typing};
+use crate::window::{Ask, Cursor, Edit, Input, KeyPress, Modifiers, Shortcut, Time, Typing};
 
 /// What tells one element from the others for as long as it is on screen: its
 /// own key if it was given one, or else its place among its siblings, within
@@ -171,6 +171,8 @@ pub(crate) struct Style {
     pub on_drag: bool,
     pub moves_window: bool,
     pub unfelt: bool,
+    pub leads_to_field: bool,
+    pub leads_across: bool,
     /// How long its width, height and fade take to come to a new value.
     pub eases: Option<Time>,
     /// They take that long only as this becomes another.
@@ -178,7 +180,7 @@ pub(crate) struct Style {
     /// How long it takes to come on screen, and to leave it.
     pub comes: Option<Time>,
     pub breathes: Option<Time>,
-    /// Lit up in a shade, for the first time at this number.
+    /// The shade it is lit up in, and what for.
     pub flashes: Option<(Shade, u64)>,
     /// For how long after a press it is there, or is not.
     pub pressed: Option<(Time, bool)>,
@@ -216,6 +218,8 @@ impl Default for Style {
             on_drag: false,
             moves_window: false,
             unfelt: false,
+            leads_to_field: false,
+            leads_across: false,
             eases: None,
             cause: None,
             comes: None,
@@ -239,8 +243,9 @@ pub struct Beside {
 pub enum Opens {
     /// Beside what opened it.
     Beside(Beside),
-    /// To its right, level with its middle.
-    After,
+    /// To its right, or its left where there is no room: their tops level,
+    /// their middles or their bottoms.
+    After(Align),
     /// In the middle of the window, which is dimmed behind it.
     Middle,
 }
@@ -254,10 +259,18 @@ impl From<Beside> for Opens {
 /// Something over the rest of the screen.
 pub(crate) struct Floating<A, What> {
     pub stands: Opens,
-    /// What a press outside it does. Without one it is only drawn over the
-    /// screen, and takes nothing from it.
-    pub dismissed: Option<A>,
+    pub until: Until<A>,
     pub what: What,
+}
+
+/// How long something stays open.
+#[derive(Clone)]
+pub(crate) enum Until<A> {
+    /// Until the app takes it away, which a press outside it asks for.
+    Dismissed(A),
+    /// While the pointer is over what it belongs to, once it has rested there
+    /// for so long, or over it.
+    Left(Time),
 }
 
 /// A part of a screen, described.
@@ -275,6 +288,7 @@ pub struct El<A> {
 /// What an element is to the person, apart from how it looks.
 pub(crate) struct Says<A> {
     pub press: Option<Offer<A>>,
+    pub press_aside: Option<A>,
     /// Opens when pressed.
     pub menu: Vec<Item<A>>,
     /// Opens with the pointer's second button.
@@ -312,6 +326,7 @@ impl<A> Says<A> {
     fn nothing(from: &'static Location<'static>) -> Self {
         Self {
             press: None,
+            press_aside: None,
             menu: Vec::new(),
             second: Vec::new(),
             name: None,
@@ -557,6 +572,61 @@ impl<A> El<A> {
         self
     }
 
+    /// It and all in it larger or smaller, words and the room around them
+    /// alike. A list, a page or a slot within it is not.
+    pub fn scaled(mut self, by: f32) -> Self {
+        if by == 1.0 {
+            return self;
+        }
+        let style = &mut self.style;
+        for length in [&mut style.width, &mut style.height] {
+            if let Len::Exactly(length) = length {
+                *length *= by;
+            }
+        }
+        for size in [&mut style.least, &mut style.most] {
+            *size = Size {
+                width: size.width * by,
+                height: size.height * by,
+            };
+        }
+        style.pad = style.pad.map(|pad| pad * by);
+        style.gap *= by;
+        style.radii = style.radii.map(|radius| radius * by);
+        if let Some((width, _)) = &mut style.border {
+            *width *= by;
+        }
+        let all = |kids: Vec<Self>| kids.into_iter().map(|kid| kid.scaled(by)).collect();
+        self.kind = match self.kind {
+            Kind::Row(kids) => Kind::Row(all(kids)),
+            Kind::Column(kids) => Kind::Column(all(kids)),
+            Kind::Layers(kids) => Kind::Layers(all(kids)),
+            Kind::Hand(kids, Hand { place, widths }) => {
+                let hand = Hand {
+                    place: Rc::new(move |room| room.scaled(by, |room| place(room)) * by),
+                    widths: widths.map(|widths| -> Widths {
+                        Rc::new(move |room| {
+                            let (least, natural) = room.scaled(by, |room| widths(room));
+                            (least * by, natural * by)
+                        })
+                    }),
+                };
+                Kind::Hand(all(kids), hand)
+            }
+            Kind::Words(mut words, kids) => {
+                words.leading *= by;
+                for span in &mut words.spans {
+                    span.set.size *= by;
+                }
+                Kind::Words(words, all(kids))
+            }
+            Kind::Scroll(kid) => Kind::Scroll(Box::new(kid.scaled(by))),
+            Kind::Sideways(kid) => Kind::Sideways(Box::new(kid.scaled(by))),
+            kind => kind,
+        };
+        self
+    }
+
     /// Nothing in it shows outside it.
     pub fn clip(mut self) -> Self {
         self.style.clips = true;
@@ -640,10 +710,11 @@ impl<A> El<A> {
         self
     }
 
-    /// Its fill lights up in this shade and goes back, once for each
-    /// number above none.
-    pub fn flashes(mut self, shade: Shade, number: u64) -> Self {
-        self.style.flashes = Some((shade, number));
+    /// It is lit up in this shade for a moment, once for each cause: from
+    /// when the first thing with that cause comes into sight, so what comes
+    /// later is not lit again.
+    pub fn flashes(mut self, shade: Shade, cause: impl Hash) -> Self {
+        self.style.flashes = Some((shade, Id::ROOT.within(cause).0));
         self
     }
 
@@ -689,6 +760,13 @@ impl<A> El<A> {
         self
     }
 
+    /// What pressing it does with the key for shortcuts held, Command or
+    /// Control: a link opened beside what is read, say.
+    pub fn press_aside(mut self, action: A) -> Self {
+        self.says.press_aside = Some(action);
+        self
+    }
+
     /// The key that presses it wherever the keyboard is, unless what has it
     /// takes that key. While something is open over the screen, only the
     /// keys of what is in that do anything.
@@ -715,6 +793,20 @@ impl<A> El<A> {
     /// What a field in it makes of a key comes first.
     pub fn keys(mut self, keys: impl Fn(&KeyPress) -> Option<A> + 'static) -> Self {
         self.says.keys = Some(Rc::new(keys));
+        self
+    }
+
+    /// Its columns lead on from one to the next: what the pointer crosses in
+    /// one on its way to the next is not [pointed at](Self::pointed).
+    pub fn leads_across(mut self) -> Self {
+        self.style.leads_across = true;
+        self
+    }
+
+    /// A press on it, where nothing in it takes that, gives the keyboard to
+    /// the first field in it.
+    pub fn leads_to_field(mut self) -> Self {
+        self.style.leads_to_field = true;
         self
     }
 
@@ -812,13 +904,19 @@ impl<A> El<A> {
         self
     }
 
-    /// Something that stands beside this, over everything else, and leaves
-    /// the rest as it is.
-    pub fn floats(mut self, stands: impl Into<Opens>, what: El<A>) -> Self {
+    /// A card for a glance: it stands beside this once the pointer has rested
+    /// here for `rests`, and stays while that is here or over the card, or on
+    /// its way there across others that have one. What is in it can be
+    /// pressed. It takes no keyboard and leaves the rest of the screen as it
+    /// is. A press here puts it away until the pointer comes again.
+    ///
+    /// It has to have a [fill](Self::fill), or the pointer is not over it but
+    /// over what lies behind.
+    pub fn glances(mut self, stands: impl Into<Opens>, rests: Time, card: El<A>) -> Self {
         self.float = Some(Box::new(Floating {
             stands: stands.into(),
-            dismissed: None,
-            what,
+            until: Until::Left(rests),
+            what: card,
         }));
         self
     }
@@ -831,7 +929,7 @@ impl<A> El<A> {
     pub fn opens(mut self, stands: Opens, dismissed: A, what: El<A>) -> Self {
         self.float = Some(Box::new(Floating {
             stands,
-            dismissed: Some(dismissed),
+            until: Until::Dismissed(dismissed),
             what,
         }));
         self
@@ -849,6 +947,14 @@ impl<A> El<A> {
     pub fn cut_start(mut self) -> Self {
         if let Kind::Words(said, _) = &mut self.kind {
             (said.lines, said.cut) = (Some(1), Cut::Start);
+        }
+        self
+    }
+
+    /// The same, cut in their middle: an address, whose ends both tell.
+    pub fn cut_middle(mut self) -> Self {
+        if let Kind::Words(said, _) = &mut self.kind {
+            (said.lines, said.cut) = (Some(1), Cut::Middle);
         }
         self
     }
@@ -1053,6 +1159,12 @@ pub struct Stands {
     pub active: bool,
     /// Shortcuts are made with Command rather than Control.
     pub command: bool,
+    /// Where the pointer is, while it is over this and nothing in it.
+    pub over: Option<Point>,
+    pub held: Modifiers,
+    /// The person asked for less motion: what only moves to be lively stays
+    /// as it is.
+    pub still: bool,
 }
 
 /// Something a screen reader is told of, under its number.
@@ -1070,6 +1182,8 @@ pub trait Kept<A> {
     fn places(&mut self, _shop: &mut Shop, _whole: Size) -> Vec<Rect> {
         Vec::new()
     }
+    /// One of them has the keyboard now, and all of it should be in sight.
+    fn show(&mut self, _kid: usize) {}
     /// The layout is finished and it is here, or time has passed. Says
     /// whether it now looks another way.
     fn settle(&mut self, _shop: &mut Shop, _at: Rect, _stands: &Stands) -> bool {
@@ -1100,6 +1214,10 @@ pub trait Kept<A> {
     fn takes_key(&self, press: &KeyPress) -> bool {
         press.key != crate::window::Key::Tab
     }
+    /// Whether a key is its own even where the menus have it as a shortcut.
+    fn keeps_key(&self, _press: &KeyPress) -> bool {
+        false
+    }
     /// Whether it scrolls this way, rather than what it is in.
     fn takes_scroll(&self, _by: Point) -> bool {
         true
@@ -1117,7 +1235,18 @@ pub trait Kept<A> {
     fn now(&self) -> (u64, u64) {
         (0, 0)
     }
-    /// When it next wants to be looked at though nothing happened.
+    /// Whether [`Self::drain`] would find something the keyboard did not put
+    /// there, as what came of being given another size.
+    fn has_news(&self) -> bool {
+        false
+    }
+    /// The pointer over it, where that is not the usual one.
+    fn cursor(&self) -> Option<Cursor> {
+        None
+    }
+    /// When it next wants to be settled and painted though nothing happened:
+    /// for as long as it says now, on every frame. It is not asked while it is
+    /// out of sight or its window cannot be seen.
     fn wakes(&self, _now: Time) -> Option<Time> {
         None
     }
@@ -1227,6 +1356,12 @@ impl<A> Node<A> {
     /// Nothing of it is left.
     pub fn is_gone(&self) -> bool {
         self.leaving.get() && self.here() <= 0.0
+    }
+
+    /// The card it has for a glance.
+    pub fn card(&self) -> Option<&Floating<A, Rc<Node<A>>>> {
+        let float = self.float.as_ref()?;
+        matches!(float.until, Until::Left(_)).then_some(float)
     }
 
     /// Can be pressed, now or at another time.

@@ -3,6 +3,7 @@
 //! under the pointer, with a card beside it of what it says.
 
 use std::rc::Rc;
+use std::time::Duration;
 
 use app_core::Act;
 use app_core::feed::{FeedAct, MessageCard, RulerView};
@@ -10,11 +11,10 @@ use app_core::kit::ChatId;
 use gui::el::{Align, El, Offer, Opens, column, layers, nothing, row, words};
 use gui::list::{Go, RowId, Spot, To, list_of};
 use gui::text::span;
-use jiff::Zoned;
 
 use crate::does::Do;
 use crate::theme::*;
-use crate::words::when;
+use crate::words::{Now, when};
 
 /// From one mark to the next.
 pub const PITCH: f32 = 8.0;
@@ -40,7 +40,7 @@ enum Lit {
     Pointed,
 }
 
-pub fn ruler(id: &ChatId, view: &RulerView, now: &Zoned) -> El<Do> {
+pub fn ruler(id: &ChatId, view: &RulerView, now: &Now) -> El<Do> {
     if !view.shown {
         return nothing();
     }
@@ -48,7 +48,7 @@ pub fn ruler(id: &ChatId, view: &RulerView, now: &Zoned) -> El<Do> {
     let orders: Vec<u64> = view.marks.iter().map(|mark| mark.order).collect();
     let shown = orders.len().min(MOST);
     let to = |order: u64| To::Row {
-        row: RowId::of(&order),
+        row: RowId::of(order),
         at: Spot::Middle,
         glides: true,
     };
@@ -77,7 +77,7 @@ pub fn ruler(id: &ChatId, view: &RulerView, now: &Zoned) -> El<Do> {
         .name("Your messages")
 }
 
-fn mark_at(id: &ChatId, view: &RulerView, now: &Zoned) -> impl Fn(&[u64], usize) -> Mark + 'static {
+fn mark_at(id: &ChatId, view: &RulerView, now: &Now) -> impl Fn(&[u64], usize) -> Mark + 'static {
     let (chat, read, looked_at) = (id.clone(), view.at, view.looked_at);
     let card = view.cards.iter().find(|card| Some(card.order) == looked_at);
     let card = card.map(|card| (card.clone(), when(card.at_ms, now)));
@@ -120,7 +120,11 @@ fn mark(mark: &Mark) -> El<Do> {
         .pointed(act(FeedAct::LookAt(mark.order)))
         .press(Offer::Ready(act(FeedAct::Message(mark.order))));
     match &mark.card {
-        Some((card, sent)) => what.floats(Opens::After, card_of(card, sent)),
+        Some((card, sent)) => what.glances(
+            Opens::After(Align::Middle),
+            Duration::ZERO,
+            card_of(card, sent),
+        ),
         None => what,
     }
 }

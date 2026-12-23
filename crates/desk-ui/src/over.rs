@@ -14,14 +14,22 @@ use gui::window::Key;
 use ui_state::DeleteWarning;
 
 use crate::add_device::{choices, unpairs};
-use crate::controls::{Tone, alert, button, sheet, spinner, typed_in};
+use crate::controls::{Tone, alert, button, sheet, spinner};
 use crate::fields::{boxed, line_field, refused};
+use crate::report::report;
+use crate::screen::FromApp;
 use crate::theme::*;
 use crate::words::{fleet, notices, offer};
 use crate::{Do, icons, middle};
 
 /// With what putting it away does.
-pub fn over(desk: &DeskScreen, mac: bool) -> Option<(Do, El<Do>)> {
+pub fn over(desk: &DeskScreen, app: &FromApp) -> Option<(Do, El<Do>)> {
+    let mac = app.around.command;
+    // It may be about whatever else is asked.
+    if let Some(it) = &desk.pages.report {
+        let (away, shown) = report(desk, it, app);
+        return Some((offer(away).ready()?.clone(), shown));
+    }
     let question = desk
         .pages
         .agents
@@ -29,9 +37,24 @@ pub fn over(desk: &DeskScreen, mac: bool) -> Option<(Do, El<Do>)> {
         .and_then(|it| it.question.as_ref());
     let (away, shown) = match question {
         Some(question) => asked(desk, question),
-        None => match of_devices(desk, mac) {
+        None => match of_devices(desk, mac).or_else(|| of_usage(desk)) {
             Some(asked) => asked,
-            None => told(desk)?,
+            None => match told(desk) {
+                Some(told) => told,
+                None => {
+                    let id = desk.frame.chat.as_ref()?;
+                    let chat = desk.chats.get(id)?;
+                    let stops = chat.card.as_ref().and_then(|card| card.stopping.as_ref());
+                    match stops {
+                        Some(question) => (&question.keep, crate::card::stops(question)),
+                        None => {
+                            let review = chat.parts.review.as_ref();
+                            let review = review.and_then(crate::tools::asks);
+                            review.or_else(|| crate::tools::terminal_asks(desk, id, chat))?
+                        }
+                    }
+                }
+            },
         },
     };
     Some((offer(away).ready()?.clone(), shown))
@@ -81,6 +104,13 @@ fn of_devices(desk: &DeskScreen, mac: bool) -> Option<(&Offered, El<Do>)> {
     choosing.map(|it| (&it.cancel, choices(desk, it, &list.profile, mac)))
 }
 
+/// What the Usage page asks before it spends something that cannot be had
+/// back.
+fn of_usage(desk: &DeskScreen) -> Option<(&Offered, El<Do>)> {
+    let question = desk.pages.usage.as_ref()?.question.as_ref()?;
+    Some((&question.no, crate::usage::redeems(question)))
+}
+
 fn renames(
     desk: &DeskScreen,
     card: &FleetCard,
@@ -100,13 +130,24 @@ fn renames(
         .placeholder("Name")
         .on(Key::Enter, offer(rename).ready().cloned());
     let at = KeysTarget::Field(FieldId::AgentName(chat));
-    let field = typed_in(boxed(field, "Name"), at, desk.pages.keys.as_ref());
+    let field = boxed(field, "Name", at, desk.pages.keys.as_ref());
+    let refused = refused(why.as_ref().map(fleet::not_renamed));
+    asks_name(&title, field, refused, [cancel, rename])
+}
+
+/// Asks for a new name.
+pub fn asks_name(
+    title: &str,
+    field: El<Do>,
+    refused: El<Do>,
+    [cancel, rename]: [&Offered; 2],
+) -> El<Do> {
     sheet(
-        &title,
+        title,
         column([
-            words(span(title.clone(), READING.weight(SEMIBOLD), TEXT)),
+            words(span(title.to_owned(), READING.weight(SEMIBOLD), TEXT)),
             field,
-            refused(why.as_ref().map(fleet::not_renamed)),
+            refused,
             row([
                 space(),
                 button("Cancel", Tone::Quiet, offer(cancel)),

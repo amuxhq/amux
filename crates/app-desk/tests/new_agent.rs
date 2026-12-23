@@ -9,7 +9,7 @@ use app_core::new_agent::{
     NewAgentView, Offered, PlaceRow, UnsureStart, WhyNot,
 };
 use app_core::{Act, ChatPane, FieldId, NewAgentPick, Offer, Page, RowKind, Why};
-use app_desk::{DeskConfig, DeskCore, DeskIntent, Rail};
+use app_desk::{Beside, DeskConfig, DeskCore, DeskIntent, PickerAct, PickerRow, PickerWay, Rail};
 use app_test::TestApp;
 use app_world::{Machine, Step, World};
 use ui_format::ProsePart;
@@ -608,6 +608,39 @@ fn the_agent_picker_stays_open_through_choosing_an_agent_and_closes_on_a_setting
     let close = desk.page().turn_picker.clone();
     desk.press(&close);
     assert!(!desk.page().picking);
+}
+
+#[test]
+fn an_agent_that_is_lit_shows_its_models_and_is_chosen_with_what_is_picked_of_it() {
+    let mut desk = two_devices();
+    let open = desk.page().turn_picker.clone();
+    desk.press(&open);
+    let picker = |desk: &Desk| desk.app.screen().frame.picker.clone().expect("it is open");
+    let of_claude = picker(&desk).models;
+    assert!(of_claude.iter().any(|it| it.chosen));
+    desk.go(DeskIntent::Picker(PickerAct::Move(PickerWay::Left)));
+    desk.go(DeskIntent::Picker(PickerAct::Move(PickerWay::Down)));
+    let lit = picker(&desk);
+    assert!(lit.agents[1].lit && lit.agents[0].chosen);
+    assert_ne!(lit.models, of_claude);
+    assert!(!lit.models.iter().any(|it| it.chosen), "none is in force");
+    assert_eq!(desk.agent().name, "Claude");
+    let last = lit.models.last().unwrap().choice.clone();
+    desk.go(DeskIntent::Picker(PickerAct::Point(PickerRow::Model(
+        last.value.clone(),
+    ))));
+    let Some(Beside::Effort(effort)) = picker(&desk).beside.first().map(|it| it.what.clone())
+    else {
+        panic!("its efforts come first");
+    };
+    let pick = PickerRow::Effort(effort.value.clone());
+    desk.go(DeskIntent::Picker(PickerAct::Pick(pick)));
+    assert_eq!(desk.agent().name, "Codex");
+    assert_eq!(
+        (desk.model(), desk.effort()),
+        (&*last.value, &*effort.value)
+    );
+    assert!(desk.app.screen().frame.picker.is_none());
 }
 
 #[test]

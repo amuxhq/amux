@@ -21,7 +21,10 @@ pub fn menus(desk: &DeskScreen, which: Window, app: &str, mac: bool) -> Vec<Item
     let keys = Keys { mac };
     let either = |on: bool, yes: &'static str, no: &'static str| if on { yes } else { no };
     let settings = keys.does("Settings…", keys.main(','), &menu.settings);
-    let mut file = vec![keys.does("New Agent", keys.main('n'), &menu.new_agent)];
+    let mut file = vec![
+        keys.does("New Agent", keys.main('n'), &menu.new_agent),
+        keys.does("New Terminal", Some(new_terminal(mac)), &menu.new_terminal),
+    ];
     file.push(Item::Line);
     let closes = match which {
         Window::Main => &desk.frame.windows.close,
@@ -125,7 +128,18 @@ pub fn menus(desk: &DeskScreen, which: Window, app: &str, mac: bool) -> Vec<Item
         Item::Under(
             "Agent".into(),
             match &menu.agent {
-                Some(agent) => agent_menu(agent),
+                Some(agent) => {
+                    let stop = open_chat(desk).map(|(_, chat)| offer(&chat.composer.stop));
+                    let stop = match stop {
+                        None | Some(Offer::Hidden) => {
+                            Offer::Off("The agent is not working".to_owned())
+                        }
+                        Some(stop) => stop,
+                    };
+                    let mut items = vec![item("Stop", keys.main('.'), stop), Item::Line];
+                    items.extend(agent_menu(agent));
+                    items
+                }
                 None => vec![item(
                     "Settle",
                     None,
@@ -135,14 +149,30 @@ pub fn menus(desk: &DeskScreen, which: Window, app: &str, mac: bool) -> Vec<Item
         ),
         Item::Under(
             "Help".into(),
-            vec![item(
-                "amux Help",
-                mac.then(|| shifted(keys.with(Key::Char('/'), false, false, true))),
-                Offer::Ready(Do::Open(GUIDE.to_owned())),
-            )],
+            vec![
+                item(
+                    "amux Help",
+                    mac.then(|| shifted(keys.with(Key::Char('/'), false, false, true))),
+                    Offer::Ready(Do::Open(GUIDE.to_owned())),
+                ),
+                Item::Line,
+                report_item(),
+            ],
         ),
     ]);
     bar
+}
+
+/// Control with a letter is for what runs in a terminal, so where shortcuts
+/// are made with Control this one takes Shift too.
+pub fn new_terminal(mac: bool) -> Shortcut {
+    let keys = Keys { mac }.with(Key::Char('t'), false, false, true);
+    if mac { keys } else { shifted(keys) }
+}
+
+/// Tells the people who make amux of a problem with what is on screen.
+pub(crate) fn report_item() -> Item<Do> {
+    item("Report a Problem…", None, Offer::Ready(Do::Report))
 }
 
 fn edit(keys: &Keys, find: &Offered<DeskIntent, Why>) -> Vec<Item<Do>> {

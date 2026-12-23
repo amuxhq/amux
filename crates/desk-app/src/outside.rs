@@ -14,16 +14,18 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use app_core::ByteKey;
 use app_core::kit::{CopySaid, CopyStep, Effect, FileBytes, Hearing, HostNews, Input};
-use app_core::reports::Area;
-use app_desk::DeskIntent;
+use app_core::reports::{self, Area, FrameSize, Frozen};
+use app_desk::{DeskIntent, Window as Which};
 use app_driver::Poster;
+use desk_ui::drawn::{Made, Work};
 use desk_ui::{Do, Widths};
+use gui::paint::{Data, Pixels};
 use gui::window::{Ask, Clip, MenuItem, Window};
 use tokio::runtime::Handle;
 
 use crate::copies::{Copies, Then};
 use crate::kept::{self, InOrder};
-use crate::picked::{Held, PickedFiles};
+use crate::picked::PickedFiles;
 use crate::system;
 use crate::view::Core;
 
@@ -32,8 +34,17 @@ pub enum Job {
     Core(Effect),
     /// A press does it, and it is not the core's.
     Do(Do),
-    /// A picture came, and is to be read for the screens.
-    ReadPicture(ByteKey, Arc<[u8]>),
+    /// Something is to be made for the screens to draw.
+    Draw(Work),
+}
+
+/// The screen as it was when a report of a problem was begun. It stays until
+/// the report is gone: one that was not sent is sent again with it.
+struct Kept {
+    source: u64,
+    pixels: Arc<Pixels>,
+    /// Pixels to a point.
+    scale: f64,
 }
 
 /// How the app is to end, once what is under way is over.
@@ -43,7 +54,6 @@ pub enum Leaving {
     Restart { quietly: bool },
 }
 
-type Picture = (ByteKey, desk_ui::pictures::Read);
 /// What the columns' widths are kept in.
 const WIDTHS: &str = "desk/columns";
 
@@ -60,8 +70,11 @@ pub struct Outside {
     /// The columns' widths, while they are still to be written.
     widths: Arc<Mutex<Option<Widths>>>,
     pub leaving: Cell<Option<Leaving>>,
-    /// The pictures read, until the screens have them.
-    pub pictures: (Sender<Picture>, Receiver<Picture>),
+    /// The person asks to report a problem with what is in this window.
+    pub report: Cell<Option<Which>>,
+    frozen: RefCell<Option<Kept>>,
+    /// What was made for the screens, until they have it.
+    pub drawn: (Sender<Made>, Receiver<Made>),
     unseen: Option<Rc<Unseen>>,
 }
 
@@ -111,7 +124,9 @@ impl Outside {
             copies: RefCell::default(),
             widths: Arc::default(),
             leaving: Cell::default(),
-            pictures: channel(),
+            report: Cell::default(),
+            frozen: RefCell::default(),
+            drawn: channel(),
             unseen,
         }
     }
@@ -124,10 +139,10 @@ impl Outside {
         match job {
             Job::Core(effect) => self.effect(effect, window, core),
             Job::Do(what) => self.does(what, window),
-            Job::ReadPicture(key, bytes) => {
-                let done = self.pictures.0.clone();
+            Job::Draw(work) => {
+                let done = self.drawn.0.clone();
                 self.runtime.spawn_blocking(move || {
-                    let _ = done.send((key, desk_ui::pictures::read(&bytes)));
+                    let _ = done.send(work.run());
                     system::wake();
                 });
             }
@@ -154,9 +169,16 @@ impl Outside {
                     system::wake();
                 });
             }
-            // The core is given these as they are done, and told of these.
-            Do::Attach { .. } | Do::KeysAt(..) => {}
+            // The window's own view does these, or they only tell of something.
+            Do::Attach { .. } | Do::Report | Do::KeysAt(..) => {}
             Do::Widths(widths) => self.keep_widths(widths),
+            Do::DroppedFolders(to, paths) => {
+                let paths = paths.iter().filter(|path| path.is_dir());
+                let paths = paths.map(|path| true_path(path)).collect();
+                for add in to.add(paths) {
+                    self.core.post(Input::Intent(add));
+                }
+            }
             Do::PickFolders(to) => {
                 let core = self.core.clone();
                 self.pick(Pick::Folders, move |paths| {
@@ -211,9 +233,18 @@ impl Outside {
         match effect {
             Effect::OpenUrl(url) => self.open(&url),
             Effect::Copy(text) => copy(text, window),
-            Effect::ReadFile { source } => self.read(source, Ok),
+            Effect::ReadFile { source } => {
+                let held = self.picked.borrow_mut().take(source);
+                self.answer(source, || held.ok_or("The file is gone.")?.read());
+            }
             Effect::ReadPicture { source, hidden } => {
-                self.read(source, move |png| black_out(&png, &hidden));
+                let kept = self.frozen.borrow();
+                let kept = kept.as_ref().filter(|kept| kept.source == source);
+                let kept = kept.map(|kept| (kept.pixels.clone(), kept.scale));
+                self.answer(source, move || {
+                    let (pixels, scale) = kept.ok_or("The picture is gone.")?;
+                    black_out(&pixels, scale, &hidden)
+                });
             }
             Effect::Keep { name, bytes } => {
                 let file = kept::file(&self.kept, &name);
@@ -307,18 +338,49 @@ impl Outside {
         }
     }
 
-    fn read(
-        &self,
-        source: u64,
-        made: impl FnOnce(Vec<u8>) -> Result<Vec<u8>, String> + Send + 'static,
-    ) {
-        let held = self.picked.borrow_mut().take(source);
+    /// Tells the core what a file it asked for holds.
+    fn answer(&self, source: u64, read: impl FnOnce() -> Result<Vec<u8>, String> + Send + 'static) {
         let core = self.core.clone();
         self.runtime.spawn_blocking(move || {
-            let read = held.map_or_else(|| Err("The file is gone.".to_owned()), Held::read);
-            let read = read.and_then(made).map(FileBytes::of);
+            let read = read().map(FileBytes::of);
             core.post(Input::FileRead { source, read });
         });
+    }
+
+    /// Keeps a picture of the screen for a report, and says what the core is
+    /// to know of it.
+    pub fn freeze(&self, pixels: Arc<Pixels>, scale: f64) -> Frozen {
+        let source = self.picked.borrow_mut().number();
+        let points = |pixels: u32| f64::from(pixels) / scale;
+        let frozen = Frozen {
+            size: FrameSize::Points {
+                width: points(pixels.width),
+                height: points(pixels.height),
+                scale: scale.round().max(1.0) as u32,
+            },
+            pictures: vec![reports::Picture {
+                name: "frame.png".to_owned(),
+                source,
+            }],
+            detail: None,
+            build: system::version(),
+            git_sha: String::new(),
+        };
+        self.frozen.replace(Some(Kept {
+            source,
+            pixels,
+            scale,
+        }));
+        frozen
+    }
+
+    pub fn frozen(&self) -> Option<Arc<Pixels>> {
+        let kept = self.frozen.borrow();
+        kept.as_ref().map(|kept| kept.pixels.clone())
+    }
+
+    pub fn thaw(&self) {
+        self.frozen.take();
     }
 
     /// Opens a file of a chat's in the app for its kind.
@@ -395,15 +457,16 @@ fn true_path(path: &Path) -> String {
     found.to_string_lossy().into_owned()
 }
 
-/// A picture with the parts the person hid painted over.
-fn black_out(png: &[u8], hidden: &[Area]) -> Result<Vec<u8>, String> {
-    if hidden.is_empty() {
-        return Ok(png.to_vec());
-    }
-    let (mut pixels, width, height) = read_png(png)?;
+/// A picture's file, with the parts the person hid, in points, painted over.
+fn black_out(picture: &Pixels, scale: f64, hidden: &[Area]) -> Result<Vec<u8>, String> {
+    let Data::Colour(pixels) = &picture.data else {
+        return Err("it has no colours".to_owned());
+    };
+    let (mut pixels, width, height) = (pixels.clone(), picture.width, picture.height);
     let along = |from: f64, long: f64, most: u32| {
-        let end = (from + long).ceil().clamp(0.0, most.into()) as u32;
-        (from.floor().clamp(0.0, most.into()) as u32).min(end)..end
+        let end = ((from + long) * scale).ceil().clamp(0.0, most.into()) as u32;
+        let start = (from * scale).floor().clamp(0.0, most.into()) as u32;
+        start.min(end)..end
     };
     for area in hidden {
         for y in along(area.y, area.height, height) {
@@ -414,32 +477,6 @@ fn black_out(png: &[u8], hidden: &[Area]) -> Result<Vec<u8>, String> {
         }
     }
     write_png(&pixels, width, height)
-}
-
-/// Red, green, blue and alpha, with the picture's width and height.
-pub fn read_png(png: &[u8]) -> Result<(Vec<u8>, u32, u32), String> {
-    let mut decoder = png::Decoder::new(std::io::Cursor::new(png));
-    decoder.set_transformations(
-        png::Transformations::normalize_to_color8() | png::Transformations::ALPHA,
-    );
-    let mut reader = decoder.read_info().map_err(|error| error.to_string())?;
-    let room = reader
-        .output_buffer_size()
-        .ok_or("the picture is too large")?;
-    let mut read = vec![0; room];
-    let frame = reader
-        .next_frame(&mut read)
-        .map_err(|error| error.to_string())?;
-    read.truncate(frame.buffer_size());
-    let pixels = match frame.color_type {
-        png::ColorType::GrayscaleAlpha => {
-            let grey = read.as_chunks::<2>().0.iter();
-            grey.flat_map(|[grey, alpha]| [*grey, *grey, *grey, *alpha])
-                .collect()
-        }
-        _ => read,
-    };
-    Ok((pixels, frame.width, frame.height))
 }
 
 fn write_png(pixels: &[u8], width: u32, height: u32) -> Result<Vec<u8>, String> {
@@ -457,6 +494,32 @@ fn write_png(pixels: &[u8], width: u32, height: u32) -> Result<Vec<u8>, String> 
 mod tests {
     use super::*;
 
+    /// Red, green, blue and alpha, with the picture's width and height.
+    fn read_png(png: &[u8]) -> Result<(Vec<u8>, u32, u32), String> {
+        let mut decoder = png::Decoder::new(std::io::Cursor::new(png));
+        decoder.set_transformations(
+            png::Transformations::normalize_to_color8() | png::Transformations::ALPHA,
+        );
+        let mut reader = decoder.read_info().map_err(|error| error.to_string())?;
+        let room = reader
+            .output_buffer_size()
+            .ok_or("the picture is too large")?;
+        let mut read = vec![0; room];
+        let frame = reader
+            .next_frame(&mut read)
+            .map_err(|error| error.to_string())?;
+        read.truncate(frame.buffer_size());
+        let pixels = match frame.color_type {
+            png::ColorType::GrayscaleAlpha => {
+                let grey = read.as_chunks::<2>().0.iter();
+                grey.flat_map(|[grey, alpha]| [*grey, *grey, *grey, *alpha])
+                    .collect()
+            }
+            _ => read,
+        };
+        Ok((pixels, frame.width, frame.height))
+    }
+
     #[test]
     fn a_file_another_device_named_stays_in_its_folder() {
         for (name, stays) in [
@@ -472,15 +535,16 @@ mod tests {
 
     #[test]
     fn what_was_hidden_in_a_picture_is_gone_from_the_file() {
-        let white = write_png(&[255; 4 * 4 * 4], 4, 4).unwrap();
-        // It covers a part of a pixel at each side, and runs off the picture.
+        let white = Pixels::new(4, 4, Data::Colour(vec![255; 4 * 4 * 4]));
+        // It covers a part of a pixel at each side, and runs off the picture,
+        // which has two pixels to a point.
         let hidden = Area {
-            x: 1.5,
-            y: 2.2,
-            width: 1.0,
-            height: 9.0,
+            x: 0.75,
+            y: 1.1,
+            width: 0.5,
+            height: 4.5,
         };
-        let (pixels, ..) = read_png(&black_out(&white, &[hidden]).unwrap()).unwrap();
+        let (pixels, ..) = read_png(&black_out(&white, 2.0, &[hidden]).unwrap()).unwrap();
         let black: Vec<usize> = (0..16).filter(|at| pixels[at * 4] == 0).collect();
         assert_eq!(black, [9, 10, 13, 14]);
     }

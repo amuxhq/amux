@@ -11,21 +11,21 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::Duration;
 
-use app_core::ByteKey;
 use app_core::kit::{HostNews, Input, KeysTarget, Seed, Zone};
+use app_core::reports::ReportsAct;
+use app_core::{Act, ByteKey};
 use app_desk::{DeskConfig, DeskCore, DeskIntent, DeskNotice, Window as Which, WindowAct};
 use app_driver::{Driver, Owned, Wake};
 use client::{Installation, SystemClock};
 use desk_ui::{Do, Launch};
-use gui::el::El;
+use gui::el::{El, Offer};
 use gui::geom::size;
-use gui::paint::{Data, Pixels};
 use gui::turns::{App, Turns};
-use gui::window::{Around, Content, Time};
+use gui::window::{Around, Content, Input as Given, Time};
 
 use crate::NAME;
 use crate::attach::attach;
-use crate::outside::{Leaving, Outside, Unseen, read_png};
+use crate::outside::{Leaving, Outside, Unseen};
 use crate::pane::Pane;
 use crate::system::{self, Opening, Window};
 use crate::view::{Core, View};
@@ -53,8 +53,9 @@ pub struct Desk {
     pub settings: Rc<Pane>,
     windows: OnceCell<[Window; 2]>,
     launch: Rc<Turns<Starting>>,
-    /// The person asks to try again.
-    again: Rc<Cell<bool>>,
+    asked: Rc<Cell<Option<Starts>>>,
+    /// The newer app that is in place of this one.
+    newer: RefCell<Option<String>>,
     attached: (Sender<Attached>, Receiver<Attached>),
     pub running: OnceCell<Running>,
 }
@@ -69,13 +70,12 @@ impl Desk {
             .enable_all()
             .build()
             .expect("threads can be started");
-        let again = Rc::new(Cell::new(false));
-        let icon = icon();
+        let asked = Rc::new(Cell::new(None));
         let starting = || {
             let starting = Starting {
                 state: Launch::Attaching,
-                icon: icon.clone(),
-                again: again.clone(),
+                asked: asked.clone(),
+                newer: false,
             };
             turns(starting)
         };
@@ -88,7 +88,8 @@ impl Desk {
             settings: Rc::new(settings),
             windows: OnceCell::new(),
             launch,
-            again,
+            asked,
+            newer: RefCell::default(),
             attached: channel(),
             running: OnceCell::new(),
         }
@@ -110,6 +111,20 @@ impl Desk {
             let _ = done.send(attach(config.as_deref()).await);
             system::wake();
         });
+    }
+
+    /// A newer app is in place of this one: starting again starts that.
+    pub fn newer(&self, version: String) {
+        self.newer.replace(Some(version.clone()));
+        let says = |it: &mut Starting| {
+            it.newer = true;
+            Vec::new()
+        };
+        self.launch.raise(says, system::now());
+        if let Some(running) = self.running.get() {
+            running.tell(|core| core.host(HostNews::Update(Some(version))));
+        }
+        system::wake();
     }
 
     fn launch_says(&self, state: Launch) {
@@ -169,7 +184,11 @@ impl Desk {
             told: RefCell::default(),
             notices: self.start.unseen.is_none().then(system::Notices::new),
         };
-        running.tell(|core| core.host(HostNews::Version(system::version())));
+        let newer = self.newer.borrow().clone();
+        running.tell(|core| {
+            core.host(HostNews::Version(system::version()));
+            core.host(HostNews::Update(newer));
+        });
         if self.running.set(running).is_err() {
             unreachable!("amux is reached once");
         }
@@ -177,8 +196,10 @@ impl Desk {
 
     /// Everything there is to do after anything happened.
     fn round(&self) {
-        if self.again.take() {
-            self.attach();
+        match self.asked.take() {
+            Some(Starts::Again) => self.attach(),
+            Some(Starts::Newer) => self.leave("start it again", || system::restart(false)),
+            None => {}
         }
         while let Ok(came) = self.attached.1.try_recv() {
             match came {
@@ -193,16 +214,13 @@ impl Desk {
         };
         running.tell_facts(self);
         while let Some(does) = running.outside.answered() {
-            let now = system::now();
-            running
-                .main
-                .0
-                .raise(move |view| App::step(view, does, now), now);
+            running.answer(does);
         }
         if running.work() {
             system::wake();
         }
-        running.show_pictures();
+        running.report(self);
+        running.show_drawn();
         running.level_settings();
         running.tell_keys(self);
         self.follow_windows(running);
@@ -265,7 +283,7 @@ impl system::App for Desk {
         };
         let settings = Opening {
             name: "settings",
-            size: size(480.0, 640.0),
+            size: size(540.0, 720.0),
             title_row: None,
         };
         let windows = [open(main, &self.main), open(settings, &self.settings)];
@@ -335,6 +353,8 @@ pub struct Running {
 struct Told {
     active: Option<bool>,
     front: Option<Which>,
+    /// How times are written on the screens.
+    halves: Option<bool>,
     locked: bool,
     zone: Option<Zone>,
     touched: Option<Time>,
@@ -359,12 +379,42 @@ impl Running {
         more.get()
     }
 
-    fn show_pictures(&self) {
-        while let Ok((key, read)) = self.outside.pictures.1.try_recv() {
-            let put = move |view: &mut View| {
-                view.picture(key, read);
-                Vec::new()
-            };
+    /// Begins a report where one was asked for, with the window as it is, and
+    /// lets go of that picture once the report is gone.
+    fn report(&self, desk: &Desk) {
+        let writing = self.core.borrow().screen.pages.report.is_some();
+        let Some(which) = self.outside.report.take() else {
+            if !writing {
+                self.outside.thaw();
+            }
+            return;
+        };
+        let [main, settings] = desk.windows();
+        let taken = match which {
+            Which::Main => main.photograph(),
+            Which::Settings => settings.photograph(),
+        };
+        // One being written is only shown again.
+        let begin = taken.filter(|_| !writing).map(|taken| {
+            let frozen = self.outside.freeze(taken.pixels(), taken.scale);
+            Act::Reports(ReportsAct::Begin(frozen))
+        });
+        self.tell(move |core| {
+            core.send(DeskIntent::Window(WindowAct::Show));
+            if let Some(begin) = begin {
+                core.send(begin.into());
+            }
+        });
+        // It is written over the main window.
+        if which == Which::Settings && desk.start.unseen.is_none() {
+            main.show();
+        }
+        system::wake();
+    }
+
+    fn show_drawn(&self) {
+        while let Ok(made) = self.outside.drawn.1.try_recv() {
+            let put = move |view: &mut View| view.drawn(made);
             self.main.0.raise(put, system::now());
         }
     }
@@ -400,6 +450,12 @@ impl Running {
         {
             self.tell(move |core| core.send(DeskIntent::Window(WindowAct::Front(which))));
         }
+        let halves = system::halves();
+        if told.halves.replace(halves).is_some_and(|was| was != halves) {
+            for turns in [&self.main.0, &self.settings.0] {
+                turns.raise(|_| Vec::new(), now);
+            }
+        }
         let locked = system::locked();
         if std::mem::replace(&mut told.locked, locked) != locked {
             self.tell(move |core| core.host(HostNews::Locked(locked)));
@@ -409,6 +465,25 @@ impl Running {
             told.touched = Some(now);
             self.tell(|core| core.host(HostNews::Touched));
         }
+    }
+
+    /// Does what a dialog was answered with. Files picked for the message
+    /// with the keyboard go where its caret is, as if they were pasted.
+    fn answer(&self, does: Do) {
+        let (main, now) = (&self.main.0, system::now());
+        if let Do::Attach {
+            to,
+            over: None,
+            clip,
+        } = &does
+        {
+            let at = main.look(|_, ui| ui.keyboard_at());
+            let field = KeysTarget::Field(to.field());
+            if matches!(at, Some(Some(Do::KeysAt(at, _))) if at == field) {
+                return main.input(Given::Pasted(clip.clone()), now);
+            }
+        }
+        main.raise(move |view| App::step(view, does, now), now);
     }
 
     /// Where the keyboard is in the window in front.
@@ -477,40 +552,37 @@ fn seed() -> Seed {
     seed
 }
 
-fn icon() -> Arc<Pixels> {
-    let png = include_bytes!("../icon/128@2x.png");
-    let (mut pixels, width, height) = read_png(png).expect("the app's own icon is a picture");
-    for pixel in pixels.as_chunks_mut::<4>().0 {
-        let alpha = u16::from(pixel[3]);
-        for part in &mut pixel[..3] {
-            *part = (u16::from(*part) * alpha / 255) as u8;
-        }
-    }
-    Pixels::new(width, height, Data::Colour(pixels))
-}
-
 /// The window before amux answers.
 struct Starting {
     state: Launch,
-    icon: Arc<Pixels>,
-    again: Rc<Cell<bool>>,
+    asked: Rc<Cell<Option<Starts>>>,
+    /// A newer app is in place of this one.
+    newer: bool,
 }
 
-#[derive(Clone, PartialEq)]
-struct Again;
+/// What the person can do before amux answers.
+#[derive(Clone, Copy, PartialEq)]
+enum Starts {
+    Again,
+    Newer,
+}
 
 impl App for Starting {
-    type Action = Again;
+    type Action = Starts;
     type Effect = ();
 
-    fn step(&mut self, Again: Again, _: Time) -> Vec<()> {
-        self.again.set(true);
+    fn step(&mut self, asked: Starts, _: Time) -> Vec<()> {
+        self.asked.set(Some(asked));
         system::wake();
         Vec::new()
     }
 
-    fn screen(&self, _: &Around, _: Time) -> El<Again> {
-        desk_ui::launch(&self.state, self.icon.clone(), Again)
+    fn screen(&self, _: &Around, _: Time) -> El<Starts> {
+        let newer = match self.newer {
+            true => Offer::Ready(Starts::Newer),
+            false => Offer::Hidden,
+        };
+        desk_ui::launch(&self.state, Starts::Again, newer)
     }
 
     fn title(&self) -> String {

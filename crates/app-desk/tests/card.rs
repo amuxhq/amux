@@ -65,7 +65,7 @@ fn runs_on(studio: Machine, agent: &AgentKey, model: &str, permission: &str, mod
 }
 
 /// What Claude offers: planning takes the place of the permission.
-fn offers() -> Catalogue {
+pub fn offers() -> Catalogue {
     let model = |value: &str, efforts: &[&str]| OfferedModel {
         value: value.to_owned(),
         display_name: value.to_uppercase(),
@@ -99,7 +99,7 @@ fn offers() -> Catalogue {
     }
 }
 
-fn with_offers(desk: Desk) -> Desk {
+pub fn with_offers(desk: Desk) -> Desk {
     desk.studio.agent_offers(&desk.agent, &offers());
     desk.runs_on("opus", "default", "default");
     desk

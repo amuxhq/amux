@@ -4,11 +4,15 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;
 
+use crate::brush::Brush;
 use crate::color::Shade;
 use crate::cpu::Cpu;
 use crate::el::*;
 use crate::geom::{Point, Rect, point, rect};
+use crate::layout::Shop;
 use crate::paint::{Frame, Layer, What};
+use crate::sketch::{Drawn, Line, Sketch, dot, rounded};
+use crate::strip::strip;
 use crate::text::{Type, span};
 use crate::turns::{App, Turns};
 use crate::ui::Theme;
@@ -293,6 +297,19 @@ fn tab_goes_round_what_can_be_done_and_scrolls_it_into_sight() {
     assert!(turns.look(|made, _| made.wide));
     key(&turns, Key::Tab);
     assert_eq!(place(&turns, "Count").y - 6.0, 0.0, "round to the first");
+}
+
+#[test]
+fn what_is_given_the_keyboard_comes_into_sight_with_what_is_close_around_it() {
+    fn view(made: &Made) -> El<Do> {
+        let asked = made.wide.then_some(1);
+        let pad = slot("pad", Pad).takes_keys(asked);
+        let below = layers([]).height(600.0);
+        scroll("list", column([layers([]).height(600.0), pad, below]))
+    }
+    let turns = shown(view);
+    turns.raise(|app| app.step(Do::Wide, Time::ZERO), Time::ZERO);
+    assert_eq!(place(&turns, "pressed 0").bottom(), 290.0);
 }
 
 #[test]
@@ -807,6 +824,63 @@ fn files_let_go_over_an_area_come_to_it_and_it_says_so_while_they_are_held() {
     assert_eq!(count(&turns), 11);
 }
 
+/// Tabs this wide, with the last in front.
+fn tabs(widths: &'static [f32], room: f32) -> El<Do> {
+    let tab = |(at, width): (usize, &f32)| {
+        let tab = layers([]).size(*width, 20.0);
+        let tab = layers([tab]).name(format!("tab {at}"));
+        tab.press(Offer::Ready(Do::Count))
+    };
+    let kids: Vec<_> = widths.iter().enumerate().map(tab).collect();
+    let tabs = strip("tabs", 50.0, 4.0, Some(widths.len() - 1), kids);
+    row([row([tabs]).width(room)])
+}
+
+#[test]
+fn the_widest_of_a_strip_give_way_first() {
+    let turns = shown(|_| tabs(&[60.0, 200.0, 180.0], 268.0));
+    let width = |name| place(&turns, name).width;
+    assert_eq!(
+        [width("tab 0"), width("tab 1"), width("tab 2")],
+        [60.0, 100.0, 100.0]
+    );
+}
+
+#[test]
+fn a_strip_too_long_scrolls_and_shows_the_one_in_front_or_with_the_keyboard() {
+    let turns = shown(|_| tabs(&[100.0; 5], 150.0));
+    let x = |name| place(&turns, name).x;
+    assert_eq!((x("tab 4"), x("tab 3")), (100.0, 46.0));
+    let wheel = |by: f32| {
+        let scroll = Scroll {
+            at: point(20.0, place(&turns, "tab 4").y + 5.0),
+            by: point(0.0, by),
+            how: Scrolling::Wheel,
+        };
+        turns.input(Input::Scroll(scroll), Time::ZERO);
+    };
+    wheel(30.0);
+    assert_eq!(x("tab 4"), 130.0, "a wheel moves it too");
+    wheel(1000.0);
+    assert_eq!(x("tab 0"), 0.0);
+    wheel(-1000.0);
+    let tab = |shift| {
+        let press = KeyPress {
+            key: Key::Tab,
+            modifiers: Modifiers {
+                shift,
+                ..Modifiers::default()
+            },
+            repeat: false,
+        };
+        turns.input(Input::Key(press), Time::ZERO);
+    };
+    tab(false);
+    assert_eq!(x("tab 2"), 0.0, "cut off at the edge, and the first to see");
+    tab(true);
+    assert_eq!(x("tab 1"), 0.0);
+}
+
 /// The colours of the boxes drawn, and how many things there are.
 fn drawn(turns: &Turns<Made>, now: Time) -> Vec<What> {
     let frame = turns.frame(now);
@@ -839,28 +913,6 @@ fn what_a_press_did_shows_for_a_while_in_place_of_what_it_would_do() {
     let next = turns.look(|_, ui| ui.next());
     assert_eq!(next, Some(LONG), "and looks again then");
     assert_eq!(shows(LONG), red);
-}
-
-#[test]
-fn a_flash_comes_once_for_each_number_and_goes() {
-    fn view(made: &Made) -> El<Do> {
-        let box_ = layers([]).size(10.0, 10.0).fill(RED);
-        box_.flashes(BLUE, made.count.into())
-    }
-    let turns = shown(view);
-    let fill = |now| match &drawn(&turns, now)[..] {
-        [What::Shape(shape)] => shape.fill,
-        other => panic!("one box, not {other:?}"),
-    };
-    let ms = Duration::from_millis;
-    let usual = fill(ms(0));
-    turns.raise(move |app| app.step(Do::Count, ms(100)), ms(100));
-    let lit = fill(ms(100));
-    assert_ne!(lit, usual);
-    assert_ne!(fill(ms(700)), usual, "on its way back");
-    assert_eq!(fill(ms(1100)), usual);
-    turns.raise(move |app| app.step(Do::Wide, ms(1200)), ms(1200));
-    assert_eq!(fill(ms(1200)), usual, "another screen, the same number");
 }
 
 #[test]
@@ -947,6 +999,38 @@ fn coming_onto_something_and_leaving_it_are_done_once_each_and_it_is_left_as_it_
 }
 
 #[test]
+fn what_the_pointer_crosses_on_its_way_to_the_next_column_is_pointed_at_only_if_it_stops() {
+    fn view(_: &Made) -> El<Do> {
+        let one = || layers([]).size(80.0, 20.0).pointed(Do::Count);
+        let first = column([one(), one(), one(), one()]);
+        let next = layers([]).size(80.0, 200.0).name("next");
+        row([first, next]).cross(Align::Start).leads_across()
+    }
+    let turns = shown(view);
+    let made = || turns.look(|made, _| made.count);
+    let to = |x, y, at| turns.input(Input::Moved(point(x, y)), after(at));
+    to(10.0, 10.0, 0);
+    assert_eq!(made(), 1);
+    to(30.0, 25.0, 20);
+    to(50.0, 45.0, 40);
+    to(70.0, 65.0, 60);
+    to(90.0, 75.0, 80);
+    turns.frame(after(1000));
+    assert_eq!(made(), 1, "it went on into the next column");
+    to(10.0, 10.0, 1000);
+    assert_eq!(made(), 2);
+    to(30.0, 25.0, 1020);
+    turns.frame(after(1199));
+    assert_eq!(made(), 2);
+    assert_eq!(turns.wants().frame, Some(after(1200)));
+    turns.frame(after(1200));
+    turns.wants();
+    assert_eq!(made(), 3, "it stopped on the way");
+    to(30.0, 45.0, 1300);
+    assert_eq!(made(), 4, "down the same column is not across");
+}
+
+#[test]
 fn an_edge_follows_the_pointer_at_once_and_slides_when_a_press_sends_it() {
     fn view(made: &Made) -> El<Do> {
         let edge = column([]).width(5.0).name("edge");
@@ -1015,6 +1099,36 @@ fn what_takes_keys_as_a_whole_has_them_from_a_press_beside_its_buttons() {
 }
 
 #[test]
+fn a_flash_comes_once_for_each_cause_and_not_again_for_what_comes_into_sight_later() {
+    fn view(made: &Made) -> El<Do> {
+        let lit = |name: &str| {
+            let it = column([]).size(20.0, 20.0).name(name);
+            it.flashes(BLUE, made.wide)
+        };
+        let late = match made.count {
+            0 => nothing(),
+            _ => lit("late"),
+        };
+        column([lit("first"), late])
+    }
+    let turns = shown(view);
+    // How much of its white is left, for each of the two.
+    let red = |at: u64| {
+        let canvas = Cpu::default().draw(&turns.frame(after(at)));
+        [10, 30].map(|y| canvas.pixels[((y * canvas.width + 10) * 4) as usize])
+    };
+    assert_eq!(red(0), [0, 255]);
+    let [halfway, _] = red(600);
+    assert!((1..255).contains(&halfway), "{halfway}");
+    assert_eq!(red(1000), [255, 255]);
+    assert_eq!(turns.wants().frame, None);
+    turns.raise(|app| app.step(Do::Count, Time::ZERO), after(1100));
+    assert_eq!(red(1100), [255, 255], "the same cause, seen late");
+    turns.raise(|app| app.step(Do::Wide, Time::ZERO), after(1200));
+    assert_eq!(red(1200), [0, 0]);
+}
+
+#[test]
 fn what_fits_the_first_window_is_there_at_once_and_what_a_later_one_lets_in_comes() {
     struct Fits;
     impl App for Fits {
@@ -1078,4 +1192,270 @@ fn the_menu_key_is_about_the_row_chosen_in_the_list_that_has_the_keyboard() {
     assert!(matches!(&items[..], [MenuItem::Item { name, .. }] if name == "two"));
     let [one, two] = ["one", "two"].map(|name| place(&turns, name));
     assert!(at.y >= two.bottom() && two.y > one.y, "under it");
+}
+
+#[test]
+fn what_is_left_out_by_hand_is_neither_seen_nor_stopped_at() {
+    fn view(_: &Made) -> El<Do> {
+        let kids = [
+            row([button("Count", Do::Count), say("/").stiff()]),
+            button("Wide", Do::Wide),
+        ];
+        by_hand(kids, |room| {
+            room.put(1, rect(0.0, 0.0, 100.0, 30.0));
+            30.0
+        })
+        .pad(4.0)
+    }
+    let turns = shown(view);
+    assert!(turns.look(|_, ui| ui.named("Count").is_err() && ui.named("/").is_err()));
+    key(&turns, Key::Tab);
+    assert_eq!(focus(&turns).as_deref(), Some("Wide"));
+}
+
+/// So many rows down the side, each with a card beside it.
+fn glancing(rows: &[&'static str]) -> El<Do> {
+    let row = |name: &&'static str| {
+        let card = column([button("In it", Do::Count), layers([]).height(100.0)])
+            .size(100.0, 200.0)
+            .fill(BLUE)
+            .name(format!("card of {name}"));
+        layers([])
+            .size(100.0, 40.0)
+            .name(*name)
+            .press(Offer::Ready(Do::Late))
+            .glances(Opens::After(Align::End), after(250), card)
+    };
+    column(rows.iter().map(row)).cross(Align::Start)
+}
+
+/// The cards there are at this moment.
+fn cards(turns: &Turns<Made>, at: u64) -> Vec<String> {
+    turns.frame(after(at));
+    let seen = turns.look(|_, ui| ui.all_seen());
+    let names = seen.into_iter().map(|it| it.name);
+    names.filter(|name| name.starts_with("card")).collect()
+}
+
+#[test]
+fn a_card_comes_after_a_rest_and_stays_while_the_pointer_is_over_it() {
+    fn view(_: &Made) -> El<Do> {
+        column([space().height(200.0), glancing(&["one"])])
+    }
+    let turns = shown(view);
+    let to = |x, y, at| turns.input(Input::Moved(point(x, y)), after(at));
+    to(50.0, 220.0, 0);
+    assert_eq!(cards(&turns, 249), [""; 0]);
+    assert_eq!(turns.wants().frame, Some(after(250)));
+    assert_eq!(cards(&turns, 250), ["card of one"]);
+    let (one, card) = (place(&turns, "one"), place(&turns, "card of one"));
+    assert_eq!((card.x, card.bottom()), (one.right() + 6.0, one.bottom()));
+    to(103.0, 220.0, 300);
+    assert_eq!(cards(&turns, 479).len(), 1, "between the two");
+    to(120.0, 220.0, 479);
+    assert_eq!(cards(&turns, 2000).len(), 1);
+    press_at(&turns, place(&turns, "In it").centre());
+    assert_eq!(count(&turns), 1);
+    press_at(&turns, point(150.0, 220.0));
+    assert_eq!(
+        count(&turns),
+        1,
+        "beside its button is not what it belongs to"
+    );
+    assert_eq!(focus(&turns), None);
+    to(350.0, 20.0, 2000);
+    assert_eq!(cards(&turns, 2179).len(), 1);
+    assert_eq!(cards(&turns, 2180), [""; 0]);
+    assert_eq!(turns.wants().frame, None);
+}
+
+#[test]
+fn a_press_on_what_has_a_card_puts_that_away_until_the_pointer_comes_again() {
+    let turns = shown(|_| glancing(&["one"]));
+    let to = |x, at| turns.input(Input::Moved(point(x, 20.0)), after(at));
+    to(50.0, 0);
+    assert_eq!(cards(&turns, 250).len(), 1);
+    press_at(&turns, point(50.0, 20.0));
+    assert_eq!(count(&turns), 10);
+    assert_eq!(cards(&turns, 2000), [""; 0]);
+    to(350.0, 2000);
+    to(50.0, 2000);
+    assert_eq!(cards(&turns, 2250).len(), 1);
+}
+
+#[test]
+fn a_card_stays_for_a_pointer_on_its_way_to_it_across_others() {
+    let turns = shown(|_| glancing(&["one", "two", "three", "four"]));
+    let to = |x, y, at| turns.input(Input::Moved(point(x, y)), after(at));
+    to(10.0, 10.0, 0);
+    assert_eq!(cards(&turns, 250), ["card of one"]);
+    for step in 1..=5_u8 {
+        let (far, at) = (f32::from(step), 250 + u64::from(step) * 100);
+        to(10.0 + 17.0 * far, 10.0 + 25.0 * far, at);
+        assert_eq!(cards(&turns, at + 99), ["card of one"], "step {step}");
+    }
+    to(110.0, 140.0, 850);
+    assert_eq!(cards(&turns, 2000), ["card of one"]);
+    // Straight down is on to the next.
+    to(50.0, 10.0, 2000);
+    to(50.0, 50.0, 2050);
+    assert_eq!(cards(&turns, 2229), ["card of one"]);
+    assert_eq!(cards(&turns, 2230), ["card of two"]);
+}
+
+#[test]
+fn a_press_beside_a_field_gives_it_the_keyboard_where_nothing_else_takes_the_press() {
+    fn view(_: &Made) -> El<Do> {
+        let look = crate::field::Look {
+            set: Type::words(15.0),
+            leading: 0.0,
+            ink: INK,
+            placeholder: INK,
+            caret: INK,
+            wash: INK,
+            idle_wash: INK,
+        };
+        let given = crate::edit::Given::default();
+        let words = crate::field::field("draft", given, look, |_| Do::Late);
+        let foot = row([button("Send", Do::Count), space()]);
+        let frame = column([words.el([]).name("Message"), foot.height(40.0)]);
+        column([frame.name("frame").leads_to_field(), space().height(40.0)])
+    }
+    let turns = shown(view);
+    press_at(&turns, place(&turns, "Send").centre());
+    assert_eq!((count(&turns), focus(&turns)), (1, None));
+    let frame = place(&turns, "frame");
+    press_at(&turns, point(frame.right() - 5.0, frame.bottom() - 5.0));
+    assert_eq!(focus(&turns).as_deref(), Some("Message"));
+}
+
+/// A line with dashes that run along it, over a box and in a round one.
+struct Runs;
+#[derive(Default)]
+struct Running {
+    stands: Stands,
+    drawn: Drawn,
+}
+
+impl Filling<Do> for Runs {
+    type Kept = Running;
+    fn make(&self) -> Running {
+        Running::default()
+    }
+    fn update(&self, _: &mut Running) {}
+}
+
+impl Kept<Do> for Running {
+    fn widths(&mut self, _: &mut Shop) -> (f32, f32) {
+        (100.0, 100.0)
+    }
+    fn height(&mut self, _: &mut Shop, _: f32) -> f32 {
+        60.0
+    }
+    fn settle(&mut self, _: &mut Shop, _: Rect, stands: &Stands) -> bool {
+        self.stands = *stands;
+        false
+    }
+    fn wakes(&self, now: Time) -> Option<Time> {
+        (!self.stands.still).then_some(now)
+    }
+    fn paint(&mut self, _: &mut Shop, at: Rect, brush: &mut Brush) {
+        let gone = match self.stands.still {
+            true => 0.0,
+            false => self.stands.now.as_millis() as f32 / 10.0,
+        };
+        let mut sketch = Sketch::default();
+        sketch.fill("M0 0H100V20H0Z", BLUE);
+        let line = Line {
+            wide: 4.0,
+            dash: Some([10.0, 20.0]),
+            phase: -gone,
+        };
+        sketch.stroke("M15 10H100", RED, line);
+        sketch.within(rounded(rect(0.0, 30.0, 40.0, 30.0), 10.0), |sketch| {
+            sketch.fill(dot(point(0.0, 30.0), 100.0), RED.alpha(51, 51));
+        });
+        brush.sketch(at, sketch, &mut self.drawn);
+    }
+    fn input(&mut self, _: &Input, _: Rect, _: Time) -> Came<Do> {
+        Came::default()
+    }
+    fn said(&self) -> String {
+        "runs".into()
+    }
+}
+
+#[test]
+fn a_slot_draws_paths_anew_each_frame_unless_the_person_wants_less_motion() {
+    fn view(made: &Made) -> El<Do> {
+        let above = space().height(if made.wide { 2000.0 } else { 0.0 });
+        scroll(
+            "all",
+            column([above, slot("runs", Runs)]).cross(Align::Start),
+        )
+    }
+    let turns = shown(view);
+    let draw = |at: u64| {
+        let canvas = Cpu::default().draw(&turns.frame(after(at)));
+        move |x: u32, y: u32| {
+            let at = ((y * canvas.width + x) * 4) as usize;
+            [0, 1, 2].map(|part| canvas.pixels[at + part])
+        }
+    };
+    let (red, blue) = ([255, 0, 0], [0, 0, 255]);
+    let start = draw(0);
+    assert_eq!(
+        (start(20, 10), start(35, 10), start(50, 10)),
+        (red, blue, red)
+    );
+    assert_eq!(
+        (start(20, 4), start(14, 10)),
+        (blue, red),
+        "its ends are round"
+    );
+    assert_eq!(start(20, 45), [255, 204, 204], "a fifth of it");
+    assert_eq!(start(1, 31), [255; 3], "the round corner");
+    assert_eq!(start(45, 45), [255; 3], "outside");
+    assert_eq!(turns.wants().frame, Some(after(0)));
+    let later = draw(150);
+    assert_eq!((later(20, 10), later(35, 10)), (blue, red), "15 points on");
+    let still = Around {
+        reduced_motion: true,
+        ..AROUND
+    };
+    turns.around(still, after(150));
+    let rests = turns.frame(after(200));
+    assert_eq!(turns.wants().frame, None);
+    turns.input(Input::Moved(point(5.0, 5.0)), after(300));
+    turns.around(still, after(300));
+    assert!(*turns.frame(after(300)) == *rests, "nor is it drawn again");
+    turns.around(AROUND, after(300));
+    turns.frame(after(300));
+    turns.raise(|made| made.step(Do::Wide, Time::ZERO), after(300));
+    turns.frame(after(310));
+    assert_eq!(turns.wants().frame, None, "it is out of sight");
+}
+
+#[test]
+fn what_is_scaled_is_laid_out_as_before_only_larger() {
+    fn screen(by: f32) -> El<Do> {
+        let kids = [
+            say("one").name("one"),
+            column([say("some words that take more than a line")]).name("two"),
+        ];
+        let placed = by_hand(kids, |room| {
+            let tall = room.height_at(1, 90.0);
+            room.put(0, rect(0.0, 0.0, 40.0, 20.0));
+            room.put(1, rect(40.0, 20.0, 90.0, tall));
+            20.0 + tall
+        });
+        let end = layers([]).size(10.0, 10.0).name("end");
+        column([placed, end]).pad(5.0).gap(7.0).scaled(by)
+    }
+    let once = shown(|_| screen(1.0));
+    let twice = shown(|_| screen(2.0));
+    for name in ["one", "two", "end"] {
+        let (was, is) = (place(&once, name), place(&twice, name));
+        assert_eq!((is.x, is.y), (was.x * 2.0, was.y * 2.0), "{name}");
+    }
 }

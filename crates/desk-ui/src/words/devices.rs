@@ -5,13 +5,12 @@ use app_core::devices::{
 };
 use app_core::{AddStepState, DeviceLine, DevicePlace, NotTaken, PairEnd};
 use gui::brush::Drawing;
-use jiff::civil::Date;
-use jiff::{Timestamp, Zoned};
 use wire::Platform;
 
-use super::facts;
 use super::fleet::device;
+use super::{capital, facts};
 use crate::icons;
+use crate::words::Now;
 
 pub fn icon(platform: Platform) -> Drawing {
     match platform {
@@ -46,17 +45,10 @@ pub fn here(mac: bool) -> &'static str {
     }
 }
 
-fn sentence(words: &str) -> String {
-    let mut letters = words.chars();
-    let first = letters.next().into_iter().flat_map(char::to_uppercase);
-    first.chain(letters).collect()
-}
-
 /// "today", "yesterday", else the date, with its year when that is not this
 /// one.
-fn day(at_ms: i64, now: &Zoned) -> String {
-    let at = Timestamp::from_millisecond(at_ms).unwrap_or(now.timestamp());
-    let (at, today): (Date, Date) = (at.to_zoned(now.time_zone().clone()).date(), now.date());
+fn day(at_ms: i64, now: &Now) -> String {
+    let (at, today) = (now.there(at_ms).date(), now.at.date());
     if at >= today {
         "today".to_owned()
     } else if at.tomorrow().is_ok_and(|next| next == today) {
@@ -71,7 +63,7 @@ fn day(at_ms: i64, now: &Zoned) -> String {
 /// A row's second line: "Connected · Local", "Offline · seen yesterday".
 /// Until somebody has looked at a device another one brought along, which
 /// one did stands before how it is reached.
-pub fn status(row: &DeviceRow, mac: bool, now: &Zoned) -> String {
+pub fn status(row: &DeviceRow, mac: bool, now: &Now) -> String {
     let seen = || row.last_seen_ms.map(|at| format!("seen {}", day(at, now)));
     let words = |words: &str| words.to_owned();
     let (over, short) = match &row.line {
@@ -83,7 +75,7 @@ pub fn status(row: &DeviceRow, mac: bool, now: &Zoned) -> String {
             Some(seen) => ("Offline", seen),
             None => ("", words("Offline")),
         },
-        DeviceLine::ThisDevice => ("", sentence(here(mac))),
+        DeviceLine::ThisDevice => ("", capital(here(mac))),
         DeviceLine::Online => ("", words("Connected")),
         DeviceLine::Connecting => ("", words("Connecting")),
         DeviceLine::Away => ("", words("Online, needs Pro")),
@@ -103,7 +95,7 @@ pub fn status(row: &DeviceRow, mac: bool, now: &Zoned) -> String {
 }
 
 /// "Connected · Local · macOS · amux 0.11.0", over its own page.
-pub fn summary(row: &DeviceRow, mac: bool, now: &Zoned) -> String {
+pub fn summary(row: &DeviceRow, mac: bool, now: &Now) -> String {
     let version = row.version.as_ref().map(|it| format!("amux {it}"));
     let system = system(row.platform).map(str::to_owned);
     let status = Some(status(row, mac, now));
@@ -135,16 +127,16 @@ pub fn meaning(row: &DeviceRow, mac: bool) -> Option<String> {
 }
 
 /// None where no such day is kept, as for this device itself.
-pub fn last_seen(row: &DeviceRow, now: &Zoned) -> Option<String> {
+pub fn last_seen(row: &DeviceRow, now: &Now) -> Option<String> {
     match row.last_seen_ms {
         None => (row.line == DeviceLine::NotYet).then(|| "Not yet".to_owned()),
         Some(_) if row.reach.online() => Some("Now".to_owned()),
-        Some(at) => Some(sentence(&day(at, now))),
+        Some(at) => Some(capital(&day(at, now))),
     }
 }
 
-pub fn paired_on(row: &DeviceRow, now: &Zoned) -> Option<String> {
-    row.paired_at_ms.map(|at| sentence(&day(at, now)))
+pub fn paired_on(row: &DeviceRow, now: &Now) -> Option<String> {
+    row.paired_at_ms.map(|at| capital(&day(at, now)))
 }
 
 /// Paired and there, or near enough to be: the rest are drawn quieter.
@@ -320,14 +312,17 @@ mod tests {
 
     #[test]
     fn a_day_is_the_one_it_was_where_the_person_is() {
-        let now: Zoned = "2026-03-02T00:30[Europe/Berlin]".parse().expect("a time");
+        let now = Now {
+            at: "2026-03-02T00:30[Europe/Berlin]".parse().expect("a time"),
+            halves: false,
+        };
         for (at, said) in [
             ("2026-03-02T00:10[Europe/Berlin]", "today"),
             ("2026-03-01T23:50[Europe/Berlin]", "yesterday"),
             ("2026-02-28T23:50[Europe/Berlin]", "28 Feb"),
             ("2025-12-31T12:00[Europe/Berlin]", "31 Dec 2025"),
         ] {
-            let at: Zoned = at.parse().expect("a time");
+            let at: jiff::Zoned = at.parse().expect("a time");
             assert_eq!(day(at.timestamp().as_millisecond(), &now), said);
         }
     }

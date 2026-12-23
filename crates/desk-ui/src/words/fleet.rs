@@ -8,7 +8,7 @@ use gui::color::Shade;
 use ui_state::{DeleteWarning, WorkspaceGoes};
 use wire::{Said, Wants};
 
-use super::first_line;
+use super::{capital, first_line};
 use crate::icons;
 use crate::theme::*;
 
@@ -106,12 +106,6 @@ pub fn line(row: &FleetRow) -> Option<(String, bool)> {
         true if card.state == RowState::Unsupported => Some(("Unknown agent".to_owned(), false)),
         true => None,
     }
-}
-
-fn capital(words: &str) -> String {
-    let mut letters = words.chars();
-    let first = letters.next().into_iter().flat_map(char::to_uppercase);
-    first.chain(letters).collect()
 }
 
 /// What an agent wants of the person, or what stopped it.
@@ -273,7 +267,7 @@ fn worktree(goes: &WorkspaceGoes) -> String {
         true => String::new(),
         false => format!(" ({})", lines.join(" ")),
     };
-    let files = count_of(left.files as u32, "uncommitted file");
+    let files = count_of(left.files, "uncommitted file");
     format!("Its worktree is removed too, with {files}{lines}.")
 }
 

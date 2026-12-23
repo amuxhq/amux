@@ -11,6 +11,10 @@ use crate::text::without_direction_controls;
 /// A run of text or one attachment, in reading order. Each placeholder in
 /// the text is the next attachment, so attachments keep their positions.
 #[derive(Clone, Debug, PartialEq, Serialize, uniffi::Enum)]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "a message has few, and each is drawn once"
+)]
 pub enum Segment {
     Text(String),
     Attachment(AttachmentView),

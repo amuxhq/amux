@@ -31,6 +31,7 @@ public final class DeskMirror {
             case .device(let now): frame.set(\.device, now)
             case .usage(let now): frame.set(\.usage, now)
             case .usageAt(let now): frame.set(\.usageAt, now)
+            case .picker(let now): frame.set(\.picker, now)
             case .waiting(let now): frame.set(\.waiting, now)
             case .notMade(let now): frame.set(\.notMade, now)
             case .notices(let now): frame.set(\.notices, now)

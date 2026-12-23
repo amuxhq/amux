@@ -5,14 +5,18 @@
 mod add_device;
 mod agent_row;
 mod ansi;
+mod card;
 mod chat;
 pub mod code;
 mod columns;
 pub mod composer;
+mod contents;
 pub mod controls;
 mod device_page;
 mod devices;
 mod does;
+mod drawing;
+pub mod drawn;
 mod feed;
 pub mod fields;
 pub mod forms;
@@ -25,18 +29,23 @@ mod message;
 mod offers;
 mod over;
 mod pairing;
-pub mod pictures;
+mod picker;
+mod pictures;
 pub mod prose;
 mod qr;
 mod rail;
+mod report;
 mod ruler;
 mod screen;
+mod settings;
+mod setup;
 mod sidebar;
 pub mod step;
 pub mod theme;
 pub mod tile;
 pub mod title;
 mod tools;
+mod usage;
 pub mod words;
 
 use app_core::ChatPane;
@@ -45,9 +54,10 @@ use app_desk::DeskScreen;
 pub use columns::{Columns, Widths};
 pub use does::{Do, Folders, Message};
 use gui::el::{Align, El, layers};
-pub use launch::{Launch, launch};
+pub use launch::{ICON_FILE, Launch, launch};
 pub use menus::menus;
-pub use screen::{least, news, screen, settings, stands_for};
+pub use screen::{FromApp, least, news, screen, stands_for};
+pub use settings::settings;
 
 /// The chat in the middle of the window.
 fn open_chat(desk: &DeskScreen) -> Option<(&ChatId, &ChatPane)> {

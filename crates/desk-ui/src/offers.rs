@@ -8,10 +8,11 @@ use app_core::HomeCard;
 use app_core::setup::SetupFinish;
 use app_desk::DeskScreen;
 use gui::color::Shade;
-use gui::el::{Align, El, Offer, column, layers, mark, maybe, nothing, row, space, words};
+use gui::el::{Align, El, Offer, column, layers, mark, maybe, nothing, picture, row, space, words};
 use gui::text::span;
 
 use crate::controls::{Tone, button};
+use crate::launch::app_icon;
 use crate::theme::*;
 use crate::words::offer;
 use crate::{Do, icons, middle};
@@ -44,7 +45,7 @@ pub fn home_offers(desk: &DeskScreen, tall: f32) -> El<Do> {
         .collect();
     match shown.is_empty() {
         true => nothing(),
-        false => column(shown).gap(8.0).pads([0.0, 8.0, 8.0, 8.0]),
+        false => column(shown).gap(8.0),
     }
 }
 
@@ -165,10 +166,7 @@ fn phone_told() -> El<Do> {
     let said = |said: &'static str, weight, ink: Shade| {
         words(span(said, CAPTION.sized(10.0).weight(weight), ink)).lines(1)
     };
-    let icon = middle(mark(icons::NEEDS_YOU, 13.0, ON_COLOR))
-        .size(22.0, 22.0)
-        .round(6.0)
-        .fill(ACCENT);
+    let icon = picture(app_icon()).size(22.0, 22.0);
     let told = row([
         icon.stiff(),
         column([

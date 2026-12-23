@@ -6,6 +6,7 @@ use app_core::usage::UsageView;
 use app_core::{AgentKey, Pages, ScreenMoved, SharedMoved, Why, parts};
 
 use crate::DeskIntent;
+use crate::picker::PickerView;
 use crate::place::Rail;
 use crate::tools::Shows;
 
@@ -14,6 +15,10 @@ pub struct DeviceFilesView {
     pub of: FilesOf,
     /// The name of the device they are on; empty until it is known.
     pub device: String,
+    /// The folders stand beside an open file, or were brought up over it, as
+    /// [`ToolsView`] says of an agent's.
+    pub list_beside: bool,
+    pub list_over: bool,
     /// Opens the search of them, which takes the keys.
     pub find: DeskOffer,
     pub close: DeskOffer,
@@ -68,6 +73,8 @@ parts! {
         usage: Usage(Option<Shared<UsageView>>),
         /// Opens Usage at each of those accounts.
         usage_at: UsageAt(Vec<UsageAt>),
+        /// The panel an agent's settings are picked from, while it is open.
+        picker: Picker(Option<PickerView>),
         /// How the message waiting on the New Agent page begins.
         waiting: Waiting(Option<String>),
         /// An agent that was not started, while the person was busy with
@@ -164,6 +171,12 @@ pub struct ToolsView {
     pub wide: bool,
     pub tabs: Vec<TabView>,
     pub new_tab: DeskOffer,
+    /// The list of files stands beside a review or an open file, where there
+    /// is room.
+    pub list_beside: bool,
+    /// It was brought up for now: over what is read, or beside it where
+    /// there is room.
+    pub list_over: bool,
     /// What a tab for choosing offers.
     pub review: DeskOffer,
     pub files: DeskOffer,
@@ -174,6 +187,10 @@ pub struct ToolsView {
 pub struct TabView {
     pub id: u64,
     pub shows: Shows,
+    /// What the file, terminal or page in it is called, once that is known;
+    /// empty for a tool there is one of. Terminals called the same are
+    /// numbered.
+    pub name: String,
     pub front: bool,
     /// A page's own text size, in percent; code's is the frame's.
     pub zoom: u32,
@@ -204,6 +221,7 @@ pub struct MenuView {
     pub wide: DeskOffer,
     pub terminal_shown: bool,
     pub terminal: DeskOffer,
+    pub new_terminal: DeskOffer,
     pub larger: DeskOffer,
     pub smaller: DeskOffer,
     pub usual_size: DeskOffer,
@@ -239,6 +257,7 @@ impl Default for MenuView {
             wide: off(),
             terminal_shown: false,
             terminal: off(),
+            new_terminal: off(),
             larger: off(),
             smaller: off(),
             usual_size: off(),

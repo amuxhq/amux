@@ -236,6 +236,26 @@ fn a_new_terminal_leaves_the_others_as_they_were() {
 }
 
 #[test]
+fn a_tab_is_called_what_its_terminal_is_and_two_alike_are_numbered() {
+    let mut desk = at_the_desk();
+    desk.open_terminal();
+    desk.new_terminal();
+    let names = |desk: &Desk| -> Vec<String> {
+        let tools = desk.app.screen().frame.tools.as_ref();
+        let tabs = tools.expect("a chat is on screen").tabs.iter();
+        tabs.map(|tab| tab.name.clone()).collect()
+    };
+    let [one, two] = &names(&desk)[..] else {
+        panic!("two tabs: {:?}", names(&desk));
+    };
+    assert!(!one.is_empty());
+    assert_eq!(*two, format!("{one} 2"));
+    desk.studio.terminals()[1].runs("top");
+    desk.w.advance(300);
+    assert_eq!(names(&desk)[1], "top", "after the command in it");
+}
+
+#[test]
 fn each_shell_listed_says_which_tab_has_it() {
     let mut desk = at_the_desk();
     let first = desk.open_terminal();
@@ -707,6 +727,50 @@ fn a_rename_that_did_not_happen_is_said() {
     desk.w.advance(11_000);
     let problem = desk.terminals().problem.clone().expect("it is said");
     assert_eq!(problem.did, TerminalsDid::Rename);
+}
+
+#[test]
+fn the_menus_start_another_terminal_beside_the_one_in_front() {
+    let mut desk = at_the_desk();
+    let first = desk.open_terminal();
+    let new = desk.app.screen().frame.menu.new_terminal.clone();
+    desk.app
+        .press_stale(new.ready().expect("the device runs them").clone());
+    let second = desk.sized();
+    assert_ne!(first, second);
+    assert_eq!(desk.views(), [first, second]);
+    desk.w.advance(300);
+    assert_eq!(desk.studio.terminals().len(), 2);
+}
+
+#[test]
+fn a_new_name_is_written_over_the_old_one_and_can_be_let_go() {
+    let mut desk = at_the_desk();
+    let view = desk.open_terminal();
+    desk.w.advance(300);
+    let old = desk.terminals().shells[0].name.clone();
+    let field = FieldId::TerminalName(desk.chat.clone());
+    let naming = |desk: &Desk| desk.terminals().naming.clone();
+    desk.terminal(TerminalsAct::AskName { view });
+    let ask = naming(&desk).expect("it asks for a name");
+    assert_eq!((ask.view, &ask.name.words.text), (view, &old));
+    desk.app.write_over(&field, "logs");
+    desk.press_offer(&naming(&desk).unwrap().cancel);
+    assert_eq!(naming(&desk), None);
+    desk.terminal(TerminalsAct::AskName { view });
+    assert_eq!(naming(&desk).unwrap().name.words.text, old, "from anew");
+    desk.app.write_over(&field, " server ");
+    desk.press_offer(&naming(&desk).unwrap().rename);
+    desk.w.advance(300);
+    assert_eq!(naming(&desk), None);
+    assert_eq!(desk.terminals().shells[0].name, "server");
+    // A question about a terminal that went goes with it.
+    desk.terminal(TerminalsAct::AskName { view });
+    desk.terminal(TerminalsAct::End { view });
+    desk.w.advance(300);
+    assert!(desk.views().is_empty());
+    let chat = desk.pane().terminals.as_ref();
+    assert!(chat.is_none_or(|it| it.naming.is_none()));
 }
 
 #[test]

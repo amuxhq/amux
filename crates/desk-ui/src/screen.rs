@@ -1,10 +1,11 @@
+use std::sync::Arc;
 use std::time::Duration;
 
 use app_desk::{DeskScreen, Rail};
 use gui::el::{Align, El, Opens, column, layers, nothing, row};
 use gui::geom::{Size, size};
+use gui::paint::Pixels;
 use gui::window::Around;
-use jiff::Zoned;
 
 use crate::agent_row::AGES;
 use crate::chat::chat;
@@ -12,32 +13,51 @@ use crate::columns::{Columns, GRAB, Widths};
 use crate::controls::SLIDE;
 use crate::devices::{device_middle, devices};
 use crate::does::Do;
+use crate::drawn::Drawn;
 use crate::feed::began;
 use crate::open_chat;
 use crate::over::{not_made, over};
-use crate::pictures::Pictures;
 use crate::rail::rail;
+use crate::setup::setup;
 use crate::sidebar::agents;
 use crate::theme::*;
 use crate::title::title_row;
+use crate::usage::{accounts, usage_middle};
+use crate::words::Now;
+
+/// What the app gives the screens beside what the core shows.
+#[derive(Clone, Copy)]
+pub struct FromApp<'a> {
+    pub around: &'a Around,
+    pub widths: Widths,
+    pub now: &'a Now,
+    /// What was made of files and pictures.
+    pub drawn: &'a Drawn,
+    /// What was on screen as they asked to report a problem, while they write
+    /// of it.
+    pub frozen: Option<&'a Arc<Pixels>>,
+}
 
 /// The main window at a moment where the person is, with its columns as wide
 /// as they made them.
-pub fn screen(
-    desk: &DeskScreen,
-    around: &Around,
-    widths: Widths,
-    now: &Zoned,
-    pictures: &Pictures,
-) -> El<Do> {
-    let now_ms = now.timestamp().as_millisecond();
+pub fn screen(desk: &DeskScreen, app: &FromApp) -> El<Do> {
+    let FromApp {
+        around,
+        widths,
+        now,
+        drawn,
+        ..
+    } = *app;
+    if let Some(setting_up) = setup(desk, around.command) {
+        return setting_up;
+    }
     let columns = Columns::of(desk, around, widths);
     let window = around.width as f32 / around.scale;
     let tall = around.height as f32 / around.scale - TITLE_ROW - GAP;
     let list = match desk.frame.rail {
-        Rail::Agents => agents(desk, tall, around.command, now_ms),
+        Rail::Agents => agents(desk, tall, around.command, now.ms()),
         Rail::Devices => devices(desk, around.command, now),
-        Rail::Usage => nothing(),
+        Rail::Usage => accounts(desk),
     };
     let sidebar = match columns.sidebar > 0.0 {
         true => row([
@@ -52,17 +72,28 @@ pub fn screen(
     };
     let middle = match (desk.frame.rail, columns.wide) {
         // It is behind the tools, which have all the room.
-        (_, true) | (Rail::Usage, _) => nothing(),
-        (Rail::Devices, _) => device_middle(desk, around.command, now),
-        (Rail::Agents, false) => layers([chat(desk, now, pictures).least(CHAT_LEAST, 0.0)])
+        (_, true) => nothing(),
+        (Rail::Usage, _) => usage_middle(desk, now),
+        (Rail::Devices, _) => {
+            let room = window - RAIL_WIDTH - GAP - columns.sidebar;
+            match crate::tools::of_device(desk, drawn, room, around.command) {
+                Some(files) => files.grow(),
+                None => device_middle(desk, around.command, now),
+            }
+        }
+        (Rail::Agents, false) => layers([chat(desk, now, &drawn.pictures).least(CHAT_LEAST, 0.0)])
             .grow()
             .clip()
             .comes_and_goes(SLIDE),
     };
     let tools = match columns.tools > 0.0 {
         true => row([
-            column([]).width(1.0).fill(LINE),
-            crate::tools::panel(desk, columns.tools - 1.0, now_ms).stiff(),
+            // Where they cover the chat the sidebar's own line is there.
+            match columns.wide && columns.sidebar > 0.0 {
+                true => column([]).width(1.0),
+                false => column([]).width(1.0).fill(LINE),
+            },
+            crate::tools::panel(desk, drawn, columns.tools - 1.0, around).stiff(),
         ])
         .cross(Align::Stretch)
         .width(columns.tools)
@@ -113,15 +144,15 @@ pub fn screen(
     let whole = layers([
         column([
             title_row(desk, around, &columns),
-            row([rail(desk, around.command), workspace])
+            row([rail(desk, around.command, tall, now), workspace])
                 .cross(Align::Stretch)
                 .grow_down()
                 .pads([0.0, GAP, GAP, 0.0]),
         ]),
-        crate::tools::over(desk),
+        crate::tools::over(desk, around.command),
         layers([not_made(desk)]).pad(16.0),
     ]);
-    match over(desk, around.command) {
+    match over(desk, app) {
         Some((away, sheet)) => whole.opens(Opens::Middle, away, sheet),
         None => whole,
     }
@@ -140,26 +171,35 @@ pub fn least(desk: &DeskScreen) -> Size {
     size(RAIL_WIDTH + CHAT_LEAST + tools + GAP, 560.0)
 }
 
-/// The settings, in a window of their own.
-pub fn settings(_: &DeskScreen) -> El<Do> {
-    // The window is there before its screen is.
-    column([]).fill(CONTENT)
-}
-
 /// How much longer the screen reads as it does if nothing happens: until a
 /// clock on it moves on, or among the devices the day may have.
 pub fn stands_for(desk: &DeskScreen, now_ms: i64) -> Option<Duration> {
     let until = |every: i64| Duration::from_millis((every - now_ms.rem_euclid(every)) as u64);
     let ages = desk.frame.menu.sidebar_shown.then(|| until(AGES));
-    let days = (desk.frame.rail == Rail::Devices).then(|| until(60_000));
+    // Days among the devices, and times of day among the limits.
+    let days = (desk.frame.rail != Rail::Agents).then(|| until(60_000));
     let ages = ages.into_iter().chain(days);
     ages.chain(chat_stands_for(desk, now_ms)).min()
 }
 
 fn chat_stands_for(desk: &DeskScreen, now_ms: i64) -> Option<Duration> {
     let (_, chat) = open_chat(desk)?;
-    chat.feed.live.as_ref().filter(|live| live.timed)?;
-    let since = began(chat.feed.activity.as_ref()?);
-    let over = (now_ms - since).rem_euclid(1000);
-    Some(Duration::from_millis(1000 - over as u64))
+    let live = chat.feed.live.as_ref().filter(|live| live.timed);
+    let turn = live.and_then(|_| Some(began(chat.feed.activity.as_ref()?)));
+    // A job is said to have run for so many seconds, and then minutes.
+    let jobs = chat.card.iter().flat_map(|card| &card.jobs);
+    let jobs = jobs.map(|job| job.started_at_ms);
+    let jobs = jobs.map(|since| {
+        (
+            since,
+            if now_ms - since < 60_000 {
+                1000
+            } else {
+                60_000
+            },
+        )
+    });
+    let clocks = turn.map(|since| (since, 1000)).into_iter().chain(jobs);
+    let next = clocks.map(|(since, every)| every - (now_ms - since).rem_euclid(every));
+    next.min().map(|ms| Duration::from_millis(ms as u64))
 }

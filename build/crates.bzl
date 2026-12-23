@@ -930,6 +930,7 @@ CRATES = {
     "look": {
         "version": "0.1.0",
         "deps": [
+            "//crates/app-core:app-core",
             "//crates/app-desk:app-desk",
             "//crates/app-test:app-test",
             "//crates/app-world:app-world",

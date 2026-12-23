@@ -2856,6 +2856,7 @@ dependencies = [
 name = "look"
 version = "0.1.0"
 dependencies = [
+ "app-core",
  "app-desk",
  "app-test",
  "app-world",

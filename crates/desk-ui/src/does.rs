@@ -13,6 +13,8 @@ use app_core::{Act, ByteKey};
 use app_desk::DeskIntent;
 use gui::window::Clip;
 
+use crate::Widths;
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Do {
     Core(DeskIntent),
@@ -33,6 +35,8 @@ pub enum Do {
     },
     /// Asks the person for folders to add.
     PickFolders(Folders),
+    /// Keeps the columns at these widths.
+    Widths(Widths),
     /// Nothing to be done: it names what has the keyboard, and the asking
     /// that gave it, for the app to tell the core.
     KeysAt(KeysTarget, Option<u64>),

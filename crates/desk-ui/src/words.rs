@@ -15,6 +15,9 @@ use wire::AgentNameProblem;
 use crate::does::Do;
 use crate::icons;
 
+pub mod fleet;
+pub mod notices;
+
 /// What a control does, or why it cannot be used now.
 pub fn offer<A: Clone + Into<DeskIntent>>(offered: &Offered<A, Why>) -> Offer<Do> {
     match offered {
@@ -62,6 +65,23 @@ pub fn why_not(why: &Why) -> &'static str {
         Why::NowhereToGo => "There is nowhere to go",
         Why::NoPreview => "No device shows its pages",
     }
+}
+
+/// Keys written as they are held on the Mac, as this system has them: there
+/// Control stands for Command, and Alt for a Control held beside it.
+pub fn keys_said(keys: &str, mac: bool) -> String {
+    if mac {
+        return keys.to_owned();
+    }
+    let has = |sign| keys.contains(sign);
+    let held = [
+        (has('⌘'), "Ctrl"),
+        (has('⌥') || has('⌃'), "Alt"),
+        (has('⇧'), "Shift"),
+    ];
+    let held = held.into_iter().filter_map(|(on, name)| on.then_some(name));
+    let key = keys.trim_start_matches(['⌘', '⌥', '⌃', '⇧']);
+    held.chain([key]).collect::<Vec<_>>().join("+")
 }
 
 /// What the system says of a device asking to pair while nobody looks at the

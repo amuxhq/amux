@@ -8,7 +8,7 @@ use app_core::kit::Effect;
 use app_core::message::MessageAct;
 use app_desk::{DeskCore, DeskScreen, Rail, Window as Which};
 use app_driver::Owned;
-use desk_ui::Do;
+use desk_ui::{Do, Widths};
 use gui::el::{El, Item};
 use gui::geom::{Size, size};
 use gui::turns::App;
@@ -56,11 +56,13 @@ pub struct View {
     core: Rc<RefCell<Core>>,
     outside: Rc<Outside>,
     which: Which,
+    widths: Widths,
 }
 
 impl View {
     pub fn new(core: Rc<RefCell<Core>>, outside: Rc<Outside>, which: Which) -> Self {
         Self {
+            widths: outside.widths(),
             core,
             outside,
             which,
@@ -101,13 +103,17 @@ impl App for View {
                 };
                 jobs(self.outside.picked.borrow_mut().attach(clip, give))
             }
+            Do::Widths(widths) => {
+                self.widths = widths;
+                vec![Job::Do(action)]
+            }
             other => vec![Job::Do(other)],
         }
     }
 
     fn screen(&self, around: &Around, _: Time) -> El<Do> {
         match self.which {
-            Which::Main => desk_ui::screen(&self.desk(), around, now_ms()),
+            Which::Main => desk_ui::screen(&self.desk(), around, self.widths, now_ms()),
             Which::Settings => desk_ui::settings(&self.desk()),
         }
     }
@@ -118,6 +124,14 @@ impl App for View {
             Which::Settings => None,
         };
         Some(now + more?)
+    }
+
+    fn stands_in(&mut self, around: &Around, now: Time) -> Vec<Job> {
+        let news = match self.which {
+            Which::Main => desk_ui::news(&self.desk(), around, self.widths),
+            Which::Settings => None,
+        };
+        news.map_or_else(Vec::new, |news| App::step(self, news, now))
     }
 
     fn menus(&self) -> Vec<Item<Do>> {

@@ -1,0 +1,326 @@
+//! The list of agents beside the chat: a way to a new one, the agents in the
+//! core's order, those at work in a line each at the foot, and the way to
+//! the settled ones and back.
+
+use app_core::fleet::{AgentListView, AgentRow, AgentSection, FleetAct, NoAgents, Walk};
+use app_core::kit::{KeysTarget, Shared};
+use app_core::{Act, FieldId, SectionKind};
+use app_desk::{DeskIntent, DeskScreen, SidebarAct};
+use gui::el::{Align, El, Id, Offer, column, mark, maybe, nothing, row, space, words};
+use gui::list::{Go, RowId, Spot, To, list_of};
+use gui::text::span;
+use gui::window::Key;
+
+use crate::agent_row::{APART, LINE_TALL, Listed, Shape, about, agent_row};
+use crate::controls::{SLIDE, line_across, listed as in_list, typed_in, waiting};
+use crate::fields::{line_field, search};
+use crate::offers::home_offers;
+use crate::theme::*;
+use crate::words::{keys_said, offer};
+use crate::{Do, icons};
+
+/// In room this tall. `mac` where shortcuts are made with Command.
+pub fn agents(desk: &DeskScreen, tall: f32, mac: bool, now_ms: i64) -> El<Do> {
+    let side = &desk.frame.sidebar;
+    let Some(list) = &desk.pages.fleet else {
+        return waiting("Loading agents");
+    };
+    let rows = |shape: Shape| {
+        let rows = desk.agents.iter().filter(|row| match row.section {
+            SectionKind::Working => shape == Shape::Working,
+            SectionKind::Closed => shape == Shape::Settled,
+            _ => shape == Shape::Card,
+        });
+        rows.cloned().collect::<Vec<_>>()
+    };
+    let shape = if side.settled {
+        Shape::Settled
+    } else {
+        Shape::Card
+    };
+    let (listed, at_work) = (rows(shape), rows(Shape::Working));
+    let middle = match (listed.is_empty(), at_work.is_empty()) {
+        (false, _) => several(desk, "agents", listed, shape, now_ms).pads([4.0, 8.0, 8.0, 8.0]),
+        (true, true) => nobody(list, side.settled),
+        (true, false) => space().grow_down(),
+    };
+    let working = list.sections.iter();
+    let working = working.clone().find(|it| it.kind == SectionKind::Working);
+    let back = offer(&side.show_others);
+    let whole = column([
+        top(desk, list, mac),
+        new_agent(desk, mac),
+        middle,
+        home_offers(desk, tall),
+        maybe(working, |it| {
+            column([
+                line_across(),
+                heading(it),
+                match at_work.is_empty() {
+                    true => nothing(),
+                    false => {
+                        let tall = at_work_tall(at_work.len(), tall);
+                        several(desk, "at work", at_work, Shape::Working, now_ms)
+                            .pads([0.0, 8.0, 4.0, 8.0])
+                            .height(tall)
+                    }
+                }
+                .comes_and_goes(SLIDE),
+            ])
+        }),
+        foot(desk, list),
+    ]);
+    let whole = whole
+        .name("Agents")
+        .grow_down()
+        .keys(move |press| match press.key {
+            Key::Up => Some(DeskIntent::Sidebar(SidebarAct::Walk(Walk::Up)).into()),
+            Key::Down => Some(DeskIntent::Sidebar(SidebarAct::Walk(Walk::Down)).into()),
+            Key::Escape => back.ready().cloned(),
+            _ => None,
+        });
+    typed_in(whole, KeysTarget::Agents, desk.pages.keys.as_ref())
+}
+
+/// Those at work have at most a third of the room, and then scroll.
+fn at_work_tall(count: usize, room: f32) -> f32 {
+    let under = 4.0;
+    let all = count as f32 * (LINE_TALL + APART) + under;
+    all.min((room / 3.0).max(LINE_TALL + under))
+}
+
+fn several(
+    desk: &DeskScreen,
+    key: &str,
+    rows: Vec<Shared<AgentRow>>,
+    shape: Shape,
+    now_ms: i64,
+) -> El<Do> {
+    let id = |row: &Shared<AgentRow>| RowId::of(&row.row.card.agent);
+    let lit = desk.frame.sidebar.lit.clone();
+    let open = rows
+        .iter()
+        .find(|row| Some(&row.row.card.agent) == lit.as_ref());
+    // The one opened from elsewhere is brought into sight, once.
+    let go = open.map(|row| Go {
+        number: Id::ROOT.within(&row.row.card.agent).0,
+        to: To::Row {
+            row: id(row),
+            at: Spot::Near,
+            glides: true,
+        },
+    });
+    let value = move |rows: &[Shared<AgentRow>], at: usize| {
+        let row = &rows[at];
+        Listed {
+            row: row.clone(),
+            lit: Some(&row.row.card.agent) == lit.as_ref(),
+            shape,
+            about: about(row, now_ms),
+        }
+    };
+    let tall = if shape == Shape::Card { 74.0 } else { 30.0 };
+    list_of(key, std::rc::Rc::new(rows), id, value, agent_row)
+        .about(tall)
+        .go(go)
+        .el()
+}
+
+/// The search as a plain row until it is used, so that an idle list holds
+/// rows and not an empty box.
+fn top(desk: &DeskScreen, list: &AgentListView, mac: bool) -> El<Do> {
+    let side = &desk.frame.sidebar;
+    let keys = keys_said("⌘F", mac);
+    let title = |said: &'static str| words(span(said, ROW.weight(MEDIUM), SECONDARY)).lines(1);
+    let shown = if side.settled {
+        row([title("Settled")]).pad_xy(6.0, 0.0)
+    } else if side.search {
+        let act = |act| Act::Fleet(list.profile.clone(), act);
+        let profile = list.profile.clone();
+        let typed = move |edit| Act::Fleet(profile.clone(), FleetAct::Search(edit));
+        let sidebar = |act| Some(DeskIntent::Sidebar(act).into());
+        let field = line_field(("find agents", &list.profile), &list.search, BODY, typed)
+            .on(Key::Enter, offer(&list.open_first).ready().cloned())
+            .on(Key::Down, sidebar(SidebarAct::IntoList))
+            .on(Key::Escape, sidebar(SidebarAct::LeaveSearch));
+        let empty = list.search.words.text.is_empty();
+        let at = KeysTarget::Field(FieldId::AgentSearch(list.profile.clone()));
+        let clear = Offer::Ready(act(FleetAct::ShowAll).into());
+        let wanted = desk.pages.keys.as_ref();
+        search(field, "Search", empty, &keys, clear, at, wanted).grow()
+    } else {
+        row([mark(icons::SEARCH, 16.0, SECONDARY), title("Search")])
+            .gap(8.0)
+            .height(BUTTON)
+            .grow()
+            .pad_xy(6.0, 0.0)
+            .hover(HOVER)
+            .held(PRESSED)
+            .round(CONTROL)
+            .help(format!("Search agents ({keys})"))
+            .press(Offer::Ready(DeskIntent::Sidebar(SidebarAct::Find).into()))
+    };
+    row([shown]).height(BAR).pad_xy(8.0, 0.0)
+}
+
+/// The way to the New Agent page: a message begun there and left is in
+/// sight, and a press away.
+fn new_agent(desk: &DeskScreen, mac: bool) -> El<Do> {
+    let side = &desk.frame.sidebar;
+    let waiting = desk.frame.waiting.as_deref();
+    let keys = keys_said("⌘N", mac);
+    let end = match waiting {
+        Some(_) => "Draft".to_owned(),
+        None => keys.clone(),
+    };
+    let name = match waiting {
+        Some(waiting) => format!("New agent, draft: {waiting}"),
+        None => "New agent".to_owned(),
+    };
+    let does = offer(&side.new_agent);
+    let shown = row([
+        mark(icons::NEW_AGENT, 16.0, SECONDARY),
+        words(span(
+            waiting.unwrap_or("New agent").to_owned(),
+            ROW.weight(MEDIUM),
+            TEXT,
+        ))
+        .lines(1),
+        space(),
+        words(span(end, SMALL, TERTIARY)).lines(1).stiff(),
+    ])
+    .gap(8.0)
+    .height(34.0)
+    .pad_xy(10.0, 0.0);
+    let lit = side.lit.is_none() && desk.frame.chat.is_none();
+    match does {
+        Offer::Hidden => nothing(),
+        does => column([in_list(shown, lit)
+            .name(name)
+            .help(format!("New agent ({keys})"))
+            .press(does)])
+        .pads([0.0, 8.0, 2.0, 8.0]),
+    }
+}
+
+/// Why no agent is listed. Where there are none at all, the places the first
+/// will take fade out down the list.
+fn nobody(list: &AgentListView, settled: bool) -> El<Do> {
+    let nothing_yet = matches!(list.nothing, Some(NoAgents::None { .. }));
+    let said = match &list.nothing {
+        Some(NoAgents::Unknown) => return waiting("Loading agents"),
+        _ if settled => "Nothing settled yet.".to_owned(),
+        Some(NoAgents::NoneFound) => {
+            format!("No agents match “{}”.", list.search.words.text)
+        }
+        _ => "Your agents will show up here.".to_owned(),
+    };
+    let place = |fade: f32| {
+        let bar = |width: f32, tall: f32| {
+            column([])
+                .size(width, tall)
+                .round(tall / 2.0)
+                .fill(WELL)
+                .side(Align::Start)
+        };
+        row([
+            column([]).size(18.0, 18.0).round(5.0).fill(WELL),
+            column([bar(112.0, 5.0), bar(72.0, 4.0).fade(0.6)]).gap(7.0),
+        ])
+        .gap(10.0)
+        .height(52.0)
+        .pad_xy(12.0, 0.0)
+        .border(1.0, EDGE)
+        .round(CONTROL)
+        .fade(fade)
+    };
+    let places = match nothing_yet && !settled {
+        true => column([1.0, 0.65, 0.3].map(place))
+            .gap(8.0)
+            .pads([0.0, 0.0, 16.0, 0.0]),
+        false => nothing(),
+    };
+    column([
+        places,
+        words(span(said, SMALL, TERTIARY)).side(Align::Middle),
+    ])
+    .grow_down()
+    .pads([14.0, 8.0, 0.0, 8.0])
+}
+
+/// Over the agents at work, folding them and unfolding them.
+fn heading(section: &AgentSection) -> El<Do> {
+    let (chevron, stands) = match section.folded {
+        true => (icons::CHEVRON_RIGHT, "Collapsed"),
+        false => (icons::CHEVRON_DOWN, "Expanded"),
+    };
+    let shown = foot_row([
+        mark(icons::WORKING, 14.0, TERTIARY),
+        words(span("Working", SMALL.weight(MEDIUM), SECONDARY))
+            .lines(1)
+            .pads([0.0, 0.0, 0.0, 2.0]),
+        space(),
+        count(section.count),
+        mark(chevron, 12.0, TERTIARY),
+    ]);
+    // What a search finds is never folded away, so there is nothing to do.
+    let shown = match offer(&section.fold) {
+        Offer::Hidden => shown,
+        fold => shown.press(fold),
+    };
+    let name = format!("{} working, {stands}", section.count);
+    column([shown.name(name)]).pads([4.0, 8.0, 4.0, 8.0])
+}
+
+fn count(count: u32) -> El<Do> {
+    let set = SMALL.weight(MEDIUM).even_digits();
+    words(span(count.to_string(), set, TERTIARY))
+        .lines(1)
+        .stiff()
+}
+
+fn foot_row<const N: usize>(kids: [El<Do>; N]) -> El<Do> {
+    row(kids)
+        .gap(6.0)
+        .height(30.0)
+        .pad_xy(10.0, 0.0)
+        .hover(HOVER)
+        .held(PRESSED)
+        .round(CONTROL)
+}
+
+/// Swaps the list for the other one: "Settled 4 ›", and from there
+/// "‹ Agents 5".
+fn foot(desk: &DeskScreen, list: &AgentListView) -> El<Do> {
+    let side = &desk.frame.sidebar;
+    let held = |settled: bool| -> u32 {
+        let sections = list.sections.iter();
+        let these = sections.filter(|it| (it.kind == SectionKind::Closed) == settled);
+        these.map(|it| it.count).sum()
+    };
+    let title = |said: &'static str| words(span(said, SMALL.weight(MEDIUM), SECONDARY)).lines(1);
+    let arrow = |icon| mark(icon, 12.0, TERTIARY);
+    let (back, others) = (offer(&side.show_others), held(false));
+    let (settled, away) = (offer(&side.show_settled), held(true));
+    let shown = match (back, settled) {
+        (Offer::Hidden, Offer::Hidden) => return nothing(),
+        (Offer::Hidden, does) => foot_row([
+            title("Settled"),
+            space(),
+            count(away),
+            arrow(icons::CHEVRON_RIGHT),
+        ])
+        .name(format!("Settled, {away}"))
+        .press(does),
+        (does, _) => foot_row([
+            arrow(icons::CHEVRON_LEFT),
+            title("Agents"),
+            space(),
+            count(others),
+        ])
+        .name(format!("Agents, {others}"))
+        .help("Back (Esc)")
+        .press(does),
+    };
+    column([line_across(), column([shown]).pads([4.0, 8.0, 4.0, 8.0])])
+}

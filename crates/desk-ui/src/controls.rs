@@ -6,8 +6,8 @@ use std::time::Duration;
 
 use app_core::kit::{KeysTarget, KeysWanted};
 use gui::brush::Drawing;
-use gui::el::{El, Offer, layers, mark, maybe, row, words};
-use gui::text::span;
+use gui::el::{Align, El, Offer, column, layers, mark, maybe, row, space, words};
+use gui::text::{Type, span};
 use gui::window::accesskit::Role;
 
 use crate::theme::*;
@@ -24,6 +24,8 @@ pub fn typed_in(what: El<Do>, at: KeysTarget, wanted: Option<&KeysWanted>) -> El
 /// How long something takes to come over the screen, and to go.
 const COMES: Duration = Duration::from_millis(120);
 const SWITCHES: Duration = Duration::from_millis(150);
+/// How long a column takes to open, and to shut.
+pub const SLIDE: Duration = Duration::from_millis(200);
 
 /// How a button of words stands out from those beside it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -67,6 +69,19 @@ pub fn icon_button(icon: Drawing, name: &str, keys: &str, does: Offer<Do>) -> El
 
 #[track_caller]
 pub fn button(name: &str, tone: Tone, does: Offer<Do>) -> El<Do> {
+    pill(name, tone, does, BODY)
+        .height(BUTTON)
+        .pad_xy(12.0, 0.0)
+}
+
+/// The same beside words, or in a row of a list.
+#[track_caller]
+pub fn small_button(name: &str, tone: Tone, does: Offer<Do>) -> El<Do> {
+    pill(name, tone, does, SMALL).height(24.0).pad_xy(10.0, 0.0)
+}
+
+#[track_caller]
+fn pill(name: &str, tone: Tone, does: Offer<Do>, set: Type) -> El<Do> {
     let (fill, hover, ink) = match tone {
         Tone::Quiet => (QUIET, QUIET_HOVER, TEXT),
         Tone::Destructive => (QUIET, QUIET_HOVER, FAILURE),
@@ -79,9 +94,7 @@ pub fn button(name: &str, tone: Tone, does: Offer<Do>) -> El<Do> {
         Tone::Primary | Tone::Accent | Tone::Destroys => MEDIUM,
     };
     let fade = if does.ready().is_some() { 1.0 } else { 0.45 };
-    middle(words(span(name.to_owned(), BODY.weight(weight), ink)).lines(1))
-        .height(BUTTON)
-        .pad_xy(12.0, 0.0)
+    middle(words(span(name.to_owned(), set.weight(weight), ink)).lines(1))
         .stiff()
         .fill(fill)
         .hover(hover)
@@ -136,6 +149,60 @@ pub fn switch(name: &str, on: bool, does: Offer<Do>) -> El<Do> {
         .role(Role::Switch)
         .on(on)
         .press(does)
+}
+
+/// A row of a list with a choice in it: the one chosen, `lit`, stands out.
+#[track_caller]
+pub fn listed(row: El<Do>, lit: bool) -> El<Do> {
+    let row = layers([row])
+        .round(CONTROL)
+        .role(Role::ListBoxOption)
+        .on(lit);
+    match lit {
+        true => row.fill(SELECTION).border(1.0, SELECTION_RING),
+        false => row.hover(HOVER).held(PRESSED),
+    }
+}
+
+/// A thin line between what is above and below it.
+#[track_caller]
+pub fn line_across() -> El<Do> {
+    column([]).height(1.0).fill(LINE)
+}
+
+/// Something is under way; `name` says what.
+#[track_caller]
+pub fn spinner(name: &str) -> El<Do> {
+    column([])
+        .size(6.0, 6.0)
+        .round(3.0)
+        .fill(SECONDARY)
+        .breathes(Duration::from_millis(1600))
+        .name(name)
+}
+
+/// In place of what is not known yet.
+#[track_caller]
+pub fn waiting(name: &str) -> El<Do> {
+    middle(spinner(name)).grow_down()
+}
+
+/// Something asked or told over the window, with what can be answered. The
+/// answers are in order, the one that goes on last.
+#[track_caller]
+pub fn alert(title: String, detail: String, answers: Vec<El<Do>>) -> El<Do> {
+    let mut end = vec![space()];
+    end.extend(answers);
+    sheet(
+        &title,
+        column([
+            words(span(title.clone(), READING.weight(SEMIBOLD), TEXT)),
+            words(span(detail, BODY, SECONDARY)).pads([6.0, 0.0, 18.0, 0.0]),
+            row(end).gap(8.0),
+        ])
+        .width(400.0)
+        .pad(20.0),
+    )
 }
 
 /// Around a field to write in.

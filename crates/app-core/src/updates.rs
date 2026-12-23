@@ -28,6 +28,9 @@ pub struct UpdateView {
 pub struct Updates {
     /// How long untouched before it restarts by itself.
     idle: Ms,
+    /// It is a terminal's: it may restart in front of the person, and is
+    /// updated with the amux that runs.
+    terminal: bool,
     /// When it last restarted by itself: an app that is still here waits its
     /// whole turn again.
     tried: Ms,
@@ -37,14 +40,15 @@ pub struct Updates {
 
 impl Default for Updates {
     fn default() -> Self {
-        Self::new(IDLE_MS)
+        Self::new(IDLE_MS, false)
     }
 }
 
 impl Updates {
-    pub fn new(idle: Ms) -> Self {
+    pub fn new(idle: Ms, terminal: bool) -> Self {
         Self {
             idle,
+            terminal,
             tried: 0,
             due: None,
         }
@@ -60,11 +64,10 @@ impl Updates {
         }
     }
 
-    /// `anywhere` for an app that may restart in front of the person.
-    pub fn settle(&mut self, half_written: bool, anywhere: bool, cx: &mut Cx<'_>) {
+    pub fn settle(&mut self, half_written: bool, cx: &mut Cx<'_>) {
         let facts = cx.facts();
         let seen = facts.active && !facts.locked;
-        if facts.update.is_none() || half_written || (seen && !anywhere) {
+        if facts.update.is_none() || half_written || (seen && !self.terminal) {
             return;
         }
         let (quietly, at) = (!facts.active, facts.touched.max(self.tried) + self.idle);
@@ -94,6 +97,11 @@ impl Updates {
                 version,
                 restart: Offer::Ready(Act::Updates(UpdatesAct::Restart)),
             });
+        }
+        // Any other app is updated apart from the amux that runs, so starting
+        // it again would bring back the very same one.
+        if !self.terminal {
+            return None;
         }
         let running = fleet?.here()?.version()?;
         let other = !running.is_empty() && !about.version.is_empty() && running != about.version;

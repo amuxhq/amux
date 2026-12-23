@@ -38,7 +38,7 @@ impl Shape for Commented {
 
     const QUESTIONS: Questions = App::QUESTIONS;
     const OVERVIEW: Overview = App::OVERVIEW;
-    const RESTARTS_IN_FRONT: bool = App::RESTARTS_IN_FRONT;
+    const TERMINAL: bool = App::TERMINAL;
 
     fn new(config: DeskConfig) -> Place {
         App::new(config)

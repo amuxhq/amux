@@ -280,8 +280,14 @@ fn a_profile_removed_elsewhere_gives_way_to_another() {
     let mut p = at_a_computer();
     let work = p.here.add_profile("work");
     p.act(AccountsAct::Switch(ByteKey(work.profile())));
+    p.app.effects();
+    let profile: ProfileId = work.profile();
     work.remove_profile();
     p.w.settle();
+    assert!(p.app.effects().contains(&Effect::KeepPreviewData {
+        profile,
+        workspaces: Vec::new(),
+    }));
     assert_eq!(p.in_front().profile.0, p.here.profile());
     assert_eq!(p.page().accounts.len(), 1);
 }

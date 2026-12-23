@@ -27,7 +27,7 @@ pub(super) struct Writing {
     /// Where it was begun, and so where it is saved.
     anchor: ReviewAnchor,
     /// It is on lines that were taken out.
-    removed: bool,
+    pub removed: bool,
     /// The lines themselves, to find them in later code; none for a comment
     /// on the whole file.
     stretch: Option<Stretch>,
@@ -217,10 +217,20 @@ impl Writing {
                 at: SeatAt::Lines,
             };
         }
+        // On the newest code its lines have not changed: this view only
+        // leaves them out.
+        let newest = match self.removed {
+            true => &sheet.summary.base_commit,
+            false => &sheet.summary.snapshot,
+        };
+        let unseen = match self.anchor.commit == *newest {
+            true => SeatAt::Hidden,
+            false => SeatAt::Changed,
+        };
         let (Some(header), Some(rows)) = (drawn.header(), drawn.rows.file(&self.path)) else {
             return Seat {
                 row: None,
-                at: SeatAt::Changed,
+                at: unseen,
             };
         };
         let head = rows.first().map(|row| row.key.clone());
@@ -256,8 +266,8 @@ impl Writing {
                 row: Some(row.key.clone()),
                 at: SeatAt::Lines,
             },
-            None if same || sheet.summary.snapshot == self.anchor.commit => at_head(SeatAt::Hidden),
-            None => at_head(SeatAt::Changed),
+            None if same => at_head(SeatAt::Hidden),
+            None => at_head(unseen),
         }
     }
 

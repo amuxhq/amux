@@ -6,7 +6,7 @@ use std::time::Duration;
 use app_core::feed::FeedAct;
 use app_core::{
     AgentStanding, AskRow, CallPhase, ChildAction, DecisionView, ExploreVerb, FileChangeView,
-    FileRow, NoticeSeverity, Placement, PlanVerdict, Resolution, RowKind,
+    FileRow, NoticeSeverity, PlanVerdict, Resolution, RowKind, RunClause,
 };
 use gui::brush::Drawing;
 use gui::color::Shade;
@@ -38,7 +38,8 @@ struct Line {
     plain: bool,
     /// The subject is a path, whose end says which it is.
     path: bool,
-    file: Option<FileLink>,
+    /// The whole path of the file the subject names, and what opens it.
+    file: Option<(String, Do)>,
     /// Lines added and removed.
     change: Option<(u32, u32)>,
     facts: Vec<(String, Shade)>,
@@ -137,32 +138,44 @@ impl Line {
     }
 }
 
+/// The one line of a run of steps, over them or in their place.
+#[derive(PartialEq)]
+pub struct RunLine {
+    pub clauses: Vec<RunClause>,
+    pub open: bool,
+    /// The agent is at a step it folds away.
+    pub works: bool,
+    /// What it is the line of is under it.
+    pub goes_on: bool,
+    pub does: Do,
+}
+
+/// How tall it is over what goes on under it.
+pub const RUN_LINE: f32 = 20.0 + GOES_ON;
+/// Between two steps of one run, and after the last.
+const GOES_ON: f32 = 8.0;
+const ENDS: f32 = 14.0;
+
+pub fn run_line(run: &RunLine) -> El<Do> {
+    let mut line = Line::new(icons::LAYERS, says::run(&run.clauses));
+    line.opens = Opens::More(run.open);
+    line.does = Offer::Ready(run.does.clone());
+    line.works = run.works;
+    drawn(line).pads([0.0, 0.0, if run.goes_on { GOES_ON } else { ENDS }, 0.0])
+}
+
 /// The rows a step draws, and nothing for a row that is none.
 pub fn step(shown: &Shown) -> El<Do> {
     let mut lines = Vec::new();
     // Lines before the last of a row belong to what goes on under them.
     let mut below = None;
     let row = &shown.row;
-    let run_line = |lines: &mut Vec<Line>, clauses: &[app_core::RunClause], open| {
-        let mut line = Line::new(icons::LAYERS, says::run(clauses));
-        line.opens = Opens::More(open);
-        line.does = Offer::Ready(shown.act(FeedAct::Run(row.id.clone())));
-        lines.push(line);
-    };
-    let own = match (&row.group, &row.placement) {
-        (Some(group), _) if group.first == row.id => {
+    let own = match &row.group {
+        Some(group) if group.first == row.id => {
             lines.push(group_line(shown, group.open));
             group.open
         }
-        (_, Placement::Own | Placement::Kept) => true,
-        (_, Placement::Under { clauses, open, .. }) => {
-            run_line(&mut lines, clauses, *open);
-            true
-        }
-        (_, Placement::Folded { clauses, kept, .. }) => {
-            run_line(&mut lines, clauses, false);
-            *kept
-        }
+        _ => true,
     };
     if own {
         below = own_lines(shown, &mut lines);
@@ -174,12 +187,12 @@ pub fn step(shown: &Shown) -> El<Do> {
     let last = lines.len().saturating_sub(1);
     let lines = lines.into_iter().enumerate().map(|(at, line)| {
         let goes_on = at < last || shown.goes_on;
-        drawn(shown, line).pads([0.0, 0.0, if goes_on { 8.0 } else { 14.0 }, 0.0])
+        drawn(line).pads([0.0, 0.0, if goes_on { GOES_ON } else { ENDS }, 0.0])
     });
     column(lines.chain([maybe(below, |below| below)]))
 }
 
-fn drawn(shown: &Shown, line: Line) -> El<Do> {
+fn drawn(line: Line) -> El<Do> {
     let ink = if line.failed { FAILURE } else { SECONDARY };
     let icon = match line.works || line.clock.is_some() {
         true => working(),
@@ -202,10 +215,10 @@ fn drawn(shown: &Shown, line: Line) -> El<Do> {
             false => subject.lines(1),
         };
         match line.file {
-            Some(link) => subject
+            Some((path, opens)) => subject
                 .role(Role::Link)
-                .help(link.path.clone())
-                .press(Offer::Ready(shown.leads().file(&link))),
+                .help(path)
+                .press(Offer::Ready(opens)),
             None => subject,
         }
     });
@@ -276,6 +289,11 @@ fn drawn(shown: &Shown, line: Line) -> El<Do> {
     });
     let more = line.more.into_iter().map(|more| under(column([more])));
     column([head, command, note, refused].into_iter().chain(more))
+}
+
+fn opens(shown: &Shown, link: FileLink) -> (String, Do) {
+    let does = shown.leads().file(&link);
+    (link.path, does)
 }
 
 fn some(words: String) -> Option<String> {
@@ -481,7 +499,10 @@ fn own_lines(shown: &Shown, lines: &mut Vec<Line>) -> Option<El<Do>> {
                     line.path = true;
                     line.change = change;
                     let landed = *state == CallPhase::Succeeded;
-                    line.file = file.link().filter(|_| landed);
+                    line.file = file
+                        .link()
+                        .filter(|_| landed)
+                        .map(|link| opens(shown, link));
                     if at == 0 {
                         line = line.facts(meta.clone());
                         line.clock = clock.clone();
@@ -551,7 +572,7 @@ fn own_lines(shown: &Shown, lines: &mut Vec<Line>) -> Option<El<Do>> {
                 .subject(subject.clone())
                 .facts(meta(vec![stands(*state)], None));
             line.path = true;
-            line.file = row.reads.clone();
+            line.file = row.reads.clone().map(|link| opens(shown, link));
             line.opens(shown, !result.is_empty(), || {
                 printed(result, None, SECONDARY)
             })

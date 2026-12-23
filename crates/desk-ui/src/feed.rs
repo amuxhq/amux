@@ -7,8 +7,8 @@ use app_core::feed::{self, FeedAct};
 use app_core::files::FilesOf;
 use app_core::kit::{ChatId, Shared};
 use app_core::{
-    Act, ActivityNotice, ChatPane, GroupState, Lands, OpenedAgent, Row, RowKind, SentPrompt,
-    compaction_kind,
+    Act, ActivityNotice, ChatPane, GroupState, Lands, OpenedAgent, Placement, Row, RowKind,
+    SentPrompt, compaction_kind,
 };
 use gui::el::{Align, El, Offer, by_hand, column, mark, maybe, nothing, rich, row, words};
 use gui::geom::rect;
@@ -23,7 +23,7 @@ use crate::icons;
 use crate::message::{Message, bubble};
 use crate::pictures::{Of, Pictures, drawn};
 use crate::prose::{Leads, prose};
-use crate::step::{step, working};
+use crate::step::{RUN_LINE, RunLine, run_line, step, working};
 use crate::theme::*;
 use crate::words::{self as said, chat as says};
 
@@ -31,6 +31,9 @@ use crate::words::{self as said, chat as says};
 #[derive(Clone, PartialEq)]
 enum Item {
     Row(Shared<Row>),
+    /// The line of a run of steps, which stays where it is as the run opens
+    /// and folds. The core says it on the step it stands at.
+    Run(Shared<Row>),
     /// About the rows before the first of these.
     Older(String),
     Loading(String),
@@ -49,6 +52,7 @@ impl Item {
     fn id(&self) -> RowId {
         match self {
             Item::Row(row) => RowId::of(&row.id),
+            Item::Run(row) => RowId::of(("run", row.run.as_ref().map(|run| &run.last))),
             Item::Older(_) => RowId::of("older"),
             Item::Loading(_) => RowId::of("loading"),
             Item::NothingYet => RowId::of("nothing yet"),
@@ -111,6 +115,7 @@ struct Value {
 #[derive(PartialEq)]
 enum What {
     Row(Box<Shown>),
+    Run(RunLine),
     Landing {
         prompt: SentPrompt,
         caption: Option<String>,
@@ -147,6 +152,16 @@ pub fn feed(id: &ChatId, chat: &ChatPane, card: bool, now_ms: i64, pictures: &Pi
             to: To::End,
         },
     };
+    let left_at = view.left_at.as_ref().map(|spot| {
+        let of = |row: &Row| row.id == spot.row;
+        let there = |item: &&Item| match item {
+            Item::Row(row) => of(row),
+            Item::Run(row) => folded(row) && of(row),
+            _ => false,
+        };
+        let row = items.iter().find(there);
+        (row.map_or(RowId::of(&spot.row), Item::id), spot.below)
+    });
     let list = list_of(
         ("chat", id),
         items,
@@ -161,10 +176,10 @@ pub fn feed(id: &ChatId, chat: &ChatPane, card: bool, now_ms: i64, pictures: &Pi
         .notices(|item| matches!(item, Item::Older(_) | Item::Loading(_)))
         .go(Some(go))
         .tells(reading(id, view.has_older));
-    let list = match &view.left_at {
-        Some(spot) => list.starts(To::Row {
-            row: RowId::of(&spot.row),
-            at: Spot::Line(spot.below as f32),
+    let list = match left_at {
+        Some((row, below)) => list.starts(To::Row {
+            row,
+            at: Spot::Line(below as f32),
             glides: false,
         }),
         None => list,
@@ -181,6 +196,12 @@ fn reading(id: &ChatId, has_older: bool) -> impl Fn(Reading<'_, Item>) -> Vec<Do
                 row: row.id.clone(),
                 below: reading.below as i32,
             }),
+            // Told as its step's place, which is under the line where it
+            // shows at all.
+            Item::Run(row) => Some(feed::Spot {
+                row: row.id.clone(),
+                below: (reading.below + if folded(row) { 0.0 } else { RUN_LINE }) as i32,
+            }),
             _ => None,
         });
         let newest = reading.at_end;
@@ -192,6 +213,11 @@ fn reading(id: &ChatId, has_older: bool) -> impl Fn(Reading<'_, Item>) -> Vec<Do
 
 /// How far below the top a message the reader is taken to stands.
 const LANDS: f32 = 58.0;
+
+/// A step that shows as its run's line alone.
+fn folded(row: &Row) -> bool {
+    matches!(row.placement, Placement::Folded { kept: false, .. })
+}
 
 fn items(chat: &ChatPane, host: &str, now_ms: i64) -> Vec<Item> {
     let view = &chat.feed;
@@ -206,7 +232,17 @@ fn items(chat: &ChatPane, host: &str, now_ms: i64) -> Vec<Item> {
     // What the agent asks stands under the rows, with its answers.
     let asked = chat.asks.as_ref().map(|asks| &asks.card.item_key);
     let rows = chat.rows.iter().filter(|row| Some(&row.id) != asked);
-    items.extend(rows.cloned().map(Item::Row));
+    for row in rows {
+        if matches!(
+            row.placement,
+            Placement::Under { .. } | Placement::Folded { .. }
+        ) {
+            items.push(Item::Run(row.clone()));
+        }
+        if !folded(row) {
+            items.push(Item::Row(row.clone()));
+        }
+    }
     let landing = chat.composer.underway.iter();
     let landing = landing.filter(|it| it.prompt.lands == Lands::Feed);
     items.extend(landing.map(|it| Item::Landing(it.prompt.clone())));
@@ -269,12 +305,11 @@ fn value(
                     let mut groups = agents.groups.iter();
                     groups.find(|it| it.first == group.first)
                 });
-                let next = items.get(at + 1);
                 let lit = jump.as_ref().filter(|jump| jump.row == row.id);
                 What::Row(Box::new(Shown {
                     open: expanded.contains(&row.id),
                     live: live.map(|(_, since)| since.clone()),
-                    goes_on: matches!(next, Some(Item::Row(next)) if goes_on(row, next)),
+                    goes_on: goes_on(row, items.get(at + 1)),
                     opened: opened.cloned(),
                     go: go.unwrap_or(Offer::Hidden),
                     group: group.map(|it| it.state.clone()),
@@ -285,6 +320,18 @@ fn value(
                     row: row.clone(),
                 }))
             }
+            Item::Run(row) => What::Run(RunLine {
+                clauses: match &row.placement {
+                    Placement::Under { clauses, .. } | Placement::Folded { clauses, .. } => {
+                        clauses.clone()
+                    }
+                    Placement::Own | Placement::Kept => Vec::new(),
+                },
+                open: matches!(row.placement, Placement::Under { open: true, .. }),
+                works: folded(row) && matches!(&live, Some((live, None)) if *live == row.id),
+                goes_on: goes_on(row, items.get(at + 1)),
+                does: Act::Feed(id.clone(), FeedAct::Run(row.id.clone())).into(),
+            }),
             Item::Landing(prompt) => What::Landing {
                 caption: says::underway(prompt.underway, &device),
                 of: of(attached(&prompt.text).collect()),
@@ -297,8 +344,11 @@ fn value(
     }
 }
 
-/// The next row goes on with what this one is part of.
-fn goes_on(row: &Row, next: &Row) -> bool {
+/// The next entry goes on with what this row is part of.
+fn goes_on(row: &Row, next: Option<&Item>) -> bool {
+    let Some(Item::Row(next) | Item::Run(next)) = next else {
+        return false;
+    };
     let run = row.run.as_ref().zip(next.run.as_ref());
     let group = row.group.as_ref().zip(next.group.as_ref());
     run.is_some_and(|(run, next)| run.last == next.last)
@@ -345,6 +395,7 @@ pub fn began(activity: &ActivityNotice) -> i64 {
 fn drawn_item(value: &Value) -> El<Do> {
     let what = match &value.what {
         What::Row(shown) => row_of(shown),
+        What::Run(line) => run_line(line),
         What::Landing {
             prompt,
             caption,
@@ -533,6 +584,6 @@ fn notice(item: &Item) -> El<Do> {
                 .height(20.0)
                 .pads([3.0, 0.0, 8.0, 0.0])
         }
-        Item::Row(_) | Item::Landing(_) => nothing(),
+        Item::Row(_) | Item::Run(_) | Item::Landing(_) => nothing(),
     }
 }

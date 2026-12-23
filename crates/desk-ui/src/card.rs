@@ -16,7 +16,7 @@ use gui::text::span;
 use gui::window::Time;
 use wire::BackgroundKind;
 
-use crate::controls::{Tone, alert, button, help, icon_button, popover};
+use crate::controls::{Tone, alert, button, harmless, help, icon_button, popover};
 use crate::marks::provider_mark;
 use crate::theme::*;
 use crate::title::OpensIn;
@@ -79,7 +79,7 @@ pub fn stops(question: &StopQuestion) -> El<Do> {
         None => "Stop this agent?".to_owned(),
     };
     let answers = vec![
-        button("Cancel", Tone::Quiet, offer(&question.keep)),
+        harmless("Cancel", offer(&question.keep)),
         button("Stop", Tone::Destroys, offer(&question.stop)),
     ];
     alert(title, "It can’t be had back.".to_owned(), answers)

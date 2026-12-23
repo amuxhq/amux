@@ -213,6 +213,7 @@ pub struct MenuView {
     /// To the next or previous file of the review in front.
     pub next_file: DeskOffer,
     pub previous_file: DeskOffer,
+    /// The list of the part in front is on screen.
     pub sidebar_shown: bool,
     pub sidebar: DeskOffer,
     pub tools_shown: bool,

@@ -19,7 +19,7 @@ use gui::text::span;
 use gui::window::{Key, Shortcut};
 
 use super::{Of, menu_button};
-use crate::controls::{Tone, alert, button, spinner, typed_in};
+use crate::controls::{Tone, alert, button, harmless, spinner, typed_in};
 use crate::fields::{boxed, line_field};
 use crate::menus::new_terminal;
 use crate::theme::*;
@@ -214,20 +214,19 @@ pub fn asks<'a>(
         return Some((&ask.cancel, renames(chat, ask, keys)));
     }
     let screen = terminals.screen.as_ref()?;
+    let answers = |name: &str, tone, no: &Offered, yes: &Offered| {
+        vec![
+            harmless("Cancel", offer(no)),
+            button(name, tone, offer(yes)),
+        ]
+    };
     if let Some(ask) = &screen.paste {
-        let answers = vec![
-            button("Cancel", Tone::Quiet, offer(&ask.keep)),
-            button("Paste", Tone::Accent, offer(&ask.paste)).key(Key::Enter),
-        ];
+        let answers = answers("Paste", Tone::Accent, &ask.keep, &ask.paste);
         let sheet = alert(say::paste(ask), say::PASTE_DETAIL.to_owned(), answers);
         return Some((&ask.keep, sheet));
     }
     let ask = screen.ending.as_ref()?;
-    // Return typed at the shell as the question came must not end it.
-    let answers = vec![
-        button("Cancel", Tone::Quiet, offer(&ask.keep)),
-        button("End", Tone::Destroys, offer(&ask.end)),
-    ];
+    let answers = answers("End", Tone::Destroys, &ask.keep, &ask.end);
     let sheet = alert("End Terminal?".to_owned(), say::ends(ask), answers);
     Some((&ask.keep, sheet))
 }

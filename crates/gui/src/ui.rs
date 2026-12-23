@@ -101,7 +101,7 @@ struct Crossed {
 struct Layer<A> {
     /// Its first place.
     from: usize,
-    dismissed: A,
+    dismissed: Option<A>,
     /// The window is dimmed behind it.
     dims: bool,
 }
@@ -727,8 +727,10 @@ impl<A: Clone + 'static> Ui<A> {
                 Is::Slot(kept) => kept.borrow().typing().is_some(),
                 _ => false,
             });
+            let first = geometry.live_places().find(|place| place.node.says.first);
             let stop = geometry.stops().first().copied().filter(|_| self.ringed);
-            self.bring(field.map(|place| place.node.id).or(stop), self.ringed);
+            let place = field.or(first).map(|place| place.node.id);
+            self.bring(place.or(stop), self.ringed);
         }
         let asks = geometry.live_places().filter_map(|place| {
             let asked = place.node.says.takes_keys?;
@@ -1155,7 +1157,7 @@ impl<A: Clone + 'static> Ui<A> {
                 if let Some(layer) = self.geometry.top()
                     && self.over.is_empty()
                 {
-                    came.actions.push(layer.dismissed.clone());
+                    came.actions.extend(layer.dismissed.clone());
                     return came;
                 }
                 if press.button == Button::Second {
@@ -1465,8 +1467,7 @@ impl<A: Clone + 'static> Ui<A> {
     fn takes_presses(&self, id: Id) -> bool {
         let found = self.geometry.find(id);
         found.is_some_and(|place| match &place.node.is {
-            // One the keyboard has no use for has none for a press either.
-            Is::Slot(kept) => kept.borrow().takes_keys(),
+            Is::Slot(kept) => kept.borrow().takes_presses(),
             Is::Page(_) | Is::Bar(_) => true,
             Is::List(roll) => roll.borrow().takes_presses(),
             _ => place.node.is_control() || place.node.says.drags.is_some(),
@@ -1670,7 +1671,7 @@ impl<A: Clone + 'static> Ui<A> {
             && let Some(layer) = geometry.top()
         {
             if !press.repeat {
-                came.actions.push(layer.dismissed.clone());
+                came.actions.extend(layer.dismissed.clone());
             }
         } else if keys == Key::Escape.into() && self.stepped().is_some() {
             self.focus(None, false);

@@ -28,7 +28,7 @@ pub fn title_row(desk: &DeskScreen, around: &Around, columns: &Columns, opens: &
     let button = |icon, name: &str, keys: &str, does: &Offered<DeskIntent, Why>| {
         icon_button(icon, name, &keys_said(keys, mac), offer(does))
     };
-    let shown = columns.sidebar > 0.0;
+    let shown = columns.sidebar > 0.0 || columns.stacked;
     let (sidebar, sidebar_name) = match shown {
         true => (icons::PANEL_LEFT_CLOSE, "Hide sidebar"),
         false => (icons::PANEL_LEFT_OPEN, "Show sidebar"),
@@ -46,7 +46,7 @@ pub fn title_row(desk: &DeskScreen, around: &Around, columns: &Columns, opens: &
         .gap(GAP)
         .pads([0.0, 0.0, 0.0, left])
         .width(taken.max(RAIL_WIDTH + columns.sidebar) + 9.0)
-        .slides(SLIDE, shown)
+        .slides(SLIDE, columns.sidebar > 0.0)
         .stiff();
     let page = |name: &str| words(span(name.to_owned(), ROW.weight(MEDIUM), TEXT)).lines(1);
     let front = match (desk.frame.rail, open_chat(desk)) {

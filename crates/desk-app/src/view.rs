@@ -5,7 +5,7 @@ use std::ops::Range;
 use std::rc::Rc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use app_core::kit::Effect;
+use app_core::kit::{Effect, KeysTarget};
 use app_core::message::MessageAct;
 use app_core::new_agent::NewAgentAct;
 use app_core::{Act, ByteKey, Page};
@@ -71,6 +71,8 @@ pub struct View {
     outside: Rc<Outside>,
     which: Which,
     widths: Widths,
+    /// What has the keyboard in its window.
+    pub keys: Option<KeysTarget>,
 }
 
 impl View {
@@ -80,6 +82,7 @@ impl View {
             core,
             outside,
             which,
+            keys: None,
         }
     }
 
@@ -111,6 +114,12 @@ impl View {
         };
         let start = Act::NewAgent(profile.clone(), start);
         self.core.borrow_mut().step(|core| core.send(start.into()))
+    }
+
+    /// Tells the core where the keyboard is in its window.
+    pub fn tell_keys(&mut self) -> Vec<Job> {
+        let news = desk_ui::keys_news(&self.desk(), self.keys.clone());
+        self.step(|core| core.host(news))
     }
 
     /// Puts files into a message, and has a new agent run in the folder.
@@ -163,6 +172,13 @@ impl View {
             Do::Report => {
                 self.outside.report.set(Some(self.which));
                 Vec::new()
+            }
+            Do::KeysAt(at) => {
+                self.keys = at;
+                match self.outside.typed_in.get() == self.which {
+                    true => self.tell_keys(),
+                    false => Vec::new(),
+                }
             }
             Do::OpenIn(editor, then) => {
                 self.outside.open_in(editor);
@@ -233,6 +249,10 @@ impl App for View {
 
     fn menus(&self) -> Vec<Item<Do>> {
         desk_ui::menus(&self.desk(), self.which, NAME, &self.outside.opens.borrow())
+    }
+
+    fn keys_go(&self, somewhere: bool) -> Option<Do> {
+        Some(Do::KeysAt(somewhere.then_some(KeysTarget::Other)))
     }
 
     fn title(&self) -> String {

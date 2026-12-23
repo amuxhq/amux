@@ -97,6 +97,8 @@ pub struct Outside {
     /// The person asks for the settings, whose window may be open already,
     /// behind another or out of sight.
     pub settings: Cell<bool>,
+    /// The window whose keyboard the core knows of.
+    pub typed_in: Cell<Which>,
     /// The person asks to report a problem with what is in this window.
     pub report: Cell<Option<Which>>,
     frozen: RefCell<Option<Kept>>,
@@ -182,6 +184,7 @@ impl Outside {
             }),
             leaving: Cell::default(),
             settings: Cell::default(),
+            typed_in: Cell::new(Which::Main),
             report: Cell::default(),
             frozen: RefCell::default(),
             drawn: channel(),
@@ -245,7 +248,7 @@ impl Outside {
                 });
             }
             // The window's own view does these, or they only tell of something.
-            Do::Report | Do::KeysAt(..) | Do::OpenIn(..) => {}
+            Do::Report | Do::KeysAt(_) | Do::OpenIn(..) => {}
             Do::Attach { to, over, clip } => self.sort(to, over, clip),
             Do::Widths(widths) => self.keep_widths(widths),
             Do::DroppedFolders(to, paths) => {

@@ -180,8 +180,10 @@ pub struct Ui<A> {
     glance: Glance,
     crossed: Crossed,
     pub(crate) focus: Option<Id>,
-    /// The highest number something took the keyboard by.
+    /// The cause something last took the keyboard for.
     asked: Option<Id>,
+    /// It took the keyboard since this was last read, or had it already.
+    pub(crate) given: bool,
     /// Since when things have been lit up, by what for.
     lit: HashMap<u64, Time>,
     /// What was pressed last, and when.
@@ -335,6 +337,7 @@ impl<A: Clone + 'static> Ui<A> {
             crossed: Crossed::default(),
             focus: None,
             asked: None,
+            given: false,
             lit: HashMap::new(),
             pressed_at: None,
             appeared: HashSet::new(),
@@ -740,7 +743,7 @@ impl<A: Clone + 'static> Ui<A> {
             .next_back()
             .filter(|(cause, _)| self.asked != Some(*cause))
         {
-            self.asked = Some(cause);
+            (self.asked, self.given) = (Some(cause), true);
             self.bring(Some(id), false);
             self.reveal(id);
         }
@@ -829,12 +832,12 @@ impl<A: Clone + 'static> Ui<A> {
         }
     }
 
-    /// What has the keyboard: the innermost [`El::keys_are`] around it, or
+    /// What the innermost [`El::has_keys`] around the keyboard says, or
     /// `Some(None)` where nothing around it says.
-    pub fn keyboard_at(&self) -> Option<Option<A>> {
+    pub(crate) fn keys_say(&self) -> Option<Option<A>> {
         let geometry = &self.geometry;
         let at = *geometry.by_id.get(&self.focus?)?;
-        let says = |at: usize| geometry.places[at].node.says.keys_are.clone();
+        let says = |at: usize| geometry.places[at].node.says.has_keys.clone();
         Some(geometry.within(at).find_map(says))
     }
 

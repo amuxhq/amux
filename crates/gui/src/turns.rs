@@ -42,6 +42,11 @@ pub trait App {
     fn menus(&self) -> Vec<Item<Self::Action>> {
         Vec::new()
     }
+    /// What it is told as the keyboard comes `somewhere` that nothing says of
+    /// ([`El::has_keys`]), or else as nothing has it any more.
+    fn keys_go(&self, _somewhere: bool) -> Option<Self::Action> {
+        None
+    }
     fn title(&self) -> String {
         String::new()
     }
@@ -78,9 +83,24 @@ struct Inside<M: App> {
     app: M,
     ui: Ui<M::Action>,
     stands_until: Option<Time>,
+    /// What the app was last told of where the keyboard is.
+    keys: Option<M::Action>,
 }
 
 impl<M: App> Inside<M> {
+    /// Where the keyboard is now, for the app, if it was told of another
+    /// place or something was given it anew.
+    fn keys_news(&mut self) -> Option<M::Action> {
+        let given = std::mem::take(&mut self.ui.given);
+        let at = match self.ui.keys_say() {
+            Some(Some(says)) => Some(says),
+            other => self.app.keys_go(other.is_some()),
+        };
+        let news = given || at != self.keys;
+        self.keys.clone_from(&at);
+        at.filter(|_| news)
+    }
+
     fn show(&mut self, now: Time) {
         let around = self.ui.how_it_stands();
         self.ui.show(self.app.screen(&around, now), now);
@@ -112,6 +132,7 @@ impl<M: App> Turns<M> {
             app,
             ui: Ui::new(theme),
             stands_until: None,
+            keys: None,
         };
         inside.show(Time::ZERO);
         let finished = Finished {
@@ -194,13 +215,17 @@ impl<M: App> Turns<M> {
     }
 
     /// Takes to the app what was typed into its fields by somebody else than
-    /// its turns.
+    /// its turns, and where the keyboard has gone once all that is over.
     fn hear(&self, now: Time) {
         loop {
             let (said, typed_into) = {
-                let ui = &mut self.inside.borrow_mut().ui;
-                let typed_into = ui.typed_into();
-                (ui.drain(), typed_into)
+                let inside = &mut *self.inside.borrow_mut();
+                let typed_into = inside.ui.typed_into();
+                let mut said = inside.ui.drain();
+                if said.is_empty() {
+                    said.extend(inside.keys_news());
+                }
+                (said, typed_into)
             };
             for action in said.iter().cloned() {
                 self.step(|app| app.step(action, now), now);
@@ -249,6 +274,7 @@ impl<M: App> Turns<M> {
             app,
             ui,
             stands_until,
+            ..
         } = &mut *self.inside.borrow_mut();
         let geometry = ui.level(now);
         let scale = ui.how_it_stands().scale;

@@ -303,7 +303,7 @@ pub(crate) struct Says<A> {
     pub on: Option<bool>,
     pub takes_keys: Option<Id>,
     pub first: bool,
-    pub keys_are: Option<A>,
+    pub has_keys: Option<A>,
     pub appears: Option<A>,
     pub pointed: Option<A>,
     pub left: Option<A>,
@@ -345,7 +345,7 @@ impl<A> Says<A> {
             every_key: None,
             takes_keys: None,
             first: false,
-            keys_are: None,
+            has_keys: None,
             appears: None,
             pointed: None,
             left: None,
@@ -875,10 +875,10 @@ impl<A> El<A> {
         self
     }
 
-    /// What says that this, or something in it, has the keyboard, for
-    /// [`crate::ui::Ui::keyboard_at`].
-    pub fn keys_are(mut self, at: A) -> Self {
-        self.says.keys_are = Some(at);
+    /// Said as the keyboard comes to this, or to something in it that has
+    /// nothing of its own to say.
+    pub fn has_keys(mut self, says: A) -> Self {
+        self.says.has_keys = Some(says);
         self
     }
 

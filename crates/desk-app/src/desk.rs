@@ -241,7 +241,7 @@ impl Desk {
         running.show_drawn();
         running.show_pages();
         running.level_settings();
-        running.tell_keys(self);
+        running.follow_keys(self);
         self.follow_windows(running);
         running.follow_notices(self);
         match running.outside.leaving.take() {
@@ -400,7 +400,6 @@ struct Told {
     locked: bool,
     zone: Option<Zone>,
     touched: Option<Time>,
-    keys: Option<KeysTarget>,
     /// The notices put up, by their asks' tokens.
     notices: Vec<DeskNotice>,
 }
@@ -534,9 +533,8 @@ impl Running {
             clip,
         } = &does
         {
-            let at = main.look(|_, ui| ui.keyboard_at());
             let field = KeysTarget::Field(to.field());
-            if matches!(at, Some(Some(Do::KeysAt(at, _))) if at == field) {
+            if main.look(|view, _| view.keys.as_ref() == Some(&field)) {
                 return main.input(Given::Pasted(clip.clone()), now);
             }
         }
@@ -559,21 +557,15 @@ impl Running {
         }
     }
 
-    /// Where the keyboard is in the window in front.
-    fn tell_keys(&self, desk: &Desk) {
+    /// The core knows of one keyboard: the one of the window in front.
+    fn follow_keys(&self, desk: &Desk) {
         let open = self.core.borrow().screen.frame.windows.settings;
-        let shown = match desk.front() {
-            Some(Which::Settings) if open => &self.settings,
-            _ => &self.main,
+        let (which, shown) = match desk.front() {
+            Some(Which::Settings) if open => (Which::Settings, &self.settings),
+            _ => (Which::Main, &self.main),
         };
-        let (at, asked) = match shown.0.look(|_, ui| ui.keyboard_at()) {
-            Some(Some(Do::KeysAt(at, asked))) => (Some(at), asked),
-            Some(_) => (Some(KeysTarget::Other), None),
-            None => (None, None),
-        };
-        let was = std::mem::replace(&mut self.told.borrow_mut().keys, at.clone());
-        if was != at || asked.is_some() {
-            self.tell(move |core| core.host(HostNews::Keys { at, asked }));
+        if self.outside.typed_in.replace(which) != which {
+            shown.0.raise(View::tell_keys, system::now());
         }
     }
 

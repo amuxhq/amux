@@ -917,6 +917,73 @@ fn something_takes_the_keyboard_each_time_it_is_asked_for_and_not_each_time_it_i
     );
 }
 
+/// Two pads, one of which may be asked for, and what it was told of the
+/// keyboard.
+#[derive(Default)]
+struct Pads {
+    asked: Option<u32>,
+    one_gone: bool,
+    told: Vec<&'static str>,
+}
+
+impl App for Pads {
+    type Action = &'static str;
+    type Effect = ();
+
+    fn step(&mut self, action: &'static str, _: Time) -> Vec<()> {
+        self.told.push(action);
+        Vec::new()
+    }
+
+    fn screen(&self, _: &Around, _: Time) -> El<&'static str> {
+        let one = slot("one", Pad).takes_keys(self.asked).has_keys("one");
+        column([
+            if self.one_gone { nothing() } else { one },
+            slot("two", Pad).has_keys("two"),
+            say("other").press(Offer::Ready("pressed")),
+        ])
+    }
+
+    fn keys_go(&self, somewhere: bool) -> Option<&'static str> {
+        Some(if somewhere { "elsewhere" } else { "nowhere" })
+    }
+
+    fn carry_out(&mut self, (): (), _: &dyn Window) {}
+}
+
+#[test]
+fn an_app_is_told_where_the_keyboard_goes_and_that_what_it_asked_for_was_done() {
+    let turns = Turns::new(Pads::default(), theme());
+    turns.around(AROUND, Time::ZERO);
+    let told = |change: fn(&mut Pads)| {
+        let step = move |pads: &mut Pads| {
+            change(pads);
+            Vec::new()
+        };
+        turns.raise(step, Time::ZERO);
+        turns.look(|pads, _| pads.told.clone())
+    };
+    assert_eq!(told(|pads| pads.told.clear()), [""; 0]);
+    assert_eq!(told(|pads| pads.asked = Some(1)), ["one"]);
+    assert_eq!(told(|_| ()), ["one"], "it is there still");
+    let asked_again = told(|pads| pads.asked = Some(2));
+    assert_eq!(asked_again, ["one", "one"], "it had it, and that is news");
+    for _ in 0..2 {
+        let press = KeyPress {
+            key: Key::Tab,
+            modifiers: Modifiers::default(),
+            repeat: false,
+        };
+        turns.input(Input::Key(press), Time::ZERO);
+    }
+    assert_eq!(told(|_| ())[2..], ["two", "elsewhere"]);
+    told(|pads| {
+        pads.asked = Some(3);
+        pads.told.clear();
+    });
+    assert_eq!(told(|pads| pads.one_gone = true), ["one", "nowhere"]);
+}
+
 #[test]
 fn a_hover_group_shows_what_is_hidden_in_it_from_anywhere_over_it() {
     fn view(_: &Made) -> El<Do> {

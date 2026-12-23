@@ -68,7 +68,7 @@ pub struct Field<A> {
     secret: bool,
 }
 
-type Takes<A> = Rc<dyn Fn(&Clip, usize) -> Option<A>>;
+type Takes<A> = Rc<dyn Fn(&Clip, Range<usize>) -> Option<A>>;
 
 /// A chip among a field's words: its number, what copying it says, and how
 /// it is drawn.
@@ -131,8 +131,10 @@ impl<A: Clone + 'static> Field<A> {
     }
 
     /// What the app would rather have of what is pasted or dropped, with the
-    /// place in the words it goes to; the field takes the rest as words.
-    pub fn takes(mut self, takes: impl Fn(&Clip, usize) -> Option<A> + 'static) -> Self {
+    /// words it goes over; the field takes the rest as words. Those it goes
+    /// over stay until the app puts something in their place, since it may
+    /// refuse what it is given.
+    pub fn takes(mut self, takes: impl Fn(&Clip, Range<usize>) -> Option<A> + 'static) -> Self {
         self.takes = Some(Rc::new(takes));
         self
     }
@@ -279,10 +281,7 @@ impl Typing for Shared {
     }
 
     fn replace(&self, range: Option<Range<usize>>, with: &str) {
-        let with = match self.one_line && with == "\n" {
-            true => String::new(),
-            false => cleaned(with, self.one_line),
-        };
+        let with = cleaned(with, self.one_line);
         self.writing.borrow_mut().typed(range, with);
     }
 
@@ -328,6 +327,8 @@ pub struct FieldKept<A> {
     /// How far across Up and Down keep to.
     goal: Option<f32>,
     drag: Option<Drag>,
+    /// Which words that is over, as they are counted.
+    drags_over: u64,
     /// Where files or carried words would land.
     lands: Option<Spot>,
     pointer: Point,
@@ -387,6 +388,7 @@ impl<A: Clone + 'static> Filling<A> for Field<A> {
             line: 0.0,
             goal: None,
             drag: None,
+            drags_over: 0,
             lands: None,
             pointer: Point::default(),
             stands: Stands::default(),
@@ -763,9 +765,19 @@ impl<A: Clone + 'static> FieldKept<A> {
         }
     }
 
+    /// Ends a drag whose words have changed under it, since what it holds is
+    /// places in them.
+    fn keep_drag(&mut self) {
+        let moved = self.shared.writing.borrow().words_moved;
+        if std::mem::replace(&mut self.drags_over, moved) != moved {
+            (self.drag, self.lands) = (None, None);
+        }
+    }
+
     fn down(&mut self, press: &Press) {
         let shared = self.shared.clone();
         shared.writing.borrow_mut().finish();
+        self.keep_drag();
         self.goal = None;
         let at = shared.inside(press.at);
         let near = shared.nearest_in(at);
@@ -874,13 +886,13 @@ impl<A: Clone + 'static> FieldKept<A> {
     fn take(&mut self, clip: &Clip, came: &mut Came<A>) {
         let shared = self.shared.clone();
         shared.writing.borrow_mut().finish();
-        let at = {
+        let over = {
             let writing = shared.writing.borrow();
-            writing.units(writing.selected().start)
+            let selected = writing.selected();
+            writing.units(selected.start)..writing.units(selected.end)
         };
-        let taken = self.said.takes.as_ref().and_then(|takes| takes(clip, at));
-        if let Some(action) = taken {
-            shared.writing.borrow_mut().rub_out(0..0);
+        let taken = self.said.takes.as_ref();
+        if let Some(action) = taken.and_then(|takes| takes(clip, over)) {
             came.actions.extend(self.drain());
             came.actions.push(action);
             return;
@@ -970,6 +982,7 @@ impl<A: Clone + 'static> Kept<A> for FieldKept<A> {
     }
 
     fn settle(&mut self, shop: &mut Shop, at: Rect, stands: &Stands) -> bool {
+        self.keep_drag();
         self.level(shop, at.width);
         let was = self.stands;
         self.stands = *stands;
@@ -1080,6 +1093,7 @@ impl<A: Clone + 'static> Kept<A> for FieldKept<A> {
 
     fn input(&mut self, input: &Input, _: Rect, _: Time) -> Came<A> {
         let mut came = Came::default();
+        self.keep_drag();
         match input {
             Input::Down(press) => {
                 self.pointer = press.at;

@@ -1,4 +1,11 @@
-//! What the desktop app says about the core's values.
+//! What the desktop app says about the core's values: here what more than
+//! one screen says, and below it what each has to itself.
+
+pub mod chat;
+pub mod devices;
+pub mod fleet;
+pub mod notices;
+pub mod usage;
 
 use app_core::devices::AskView;
 use app_core::kit::Offer as Offered;
@@ -8,6 +15,7 @@ use app_core::{
 use app_desk::DeskIntent;
 use gui::brush::Drawing;
 use gui::el::Offer;
+use jiff::{Timestamp, Zoned};
 use ui_format::AttachmentView;
 use ui_state::Waiting;
 use wire::AgentNameProblem;
@@ -15,10 +23,22 @@ use wire::AgentNameProblem;
 use crate::does::Do;
 use crate::icons;
 
-pub mod devices;
-pub mod fleet;
-pub mod notices;
-pub mod usage;
+/// When something was, as short as says it: "3:04 PM", "Yesterday 3:04 PM",
+/// "Thu, 3 Dec", "3 Dec 2025".
+pub fn when(at_ms: i64, now: &Zoned) -> String {
+    let at = Timestamp::from_millisecond(at_ms).unwrap_or_default();
+    let at = at.to_zoned(now.time_zone().clone());
+    let clock = at.strftime("%-I:%M %p");
+    if at.date() >= now.date() {
+        clock.to_string()
+    } else if at.date().tomorrow().is_ok_and(|next| next == now.date()) {
+        format!("Yesterday {clock}")
+    } else if at.year() == now.year() {
+        at.strftime("%a, %-d %b").to_string()
+    } else {
+        at.strftime("%-d %b %Y").to_string()
+    }
+}
 
 /// What a control does, or why it cannot be used now.
 pub fn offer<A: Clone + Into<DeskIntent>>(offered: &Offered<A, Why>) -> Offer<Do> {
@@ -110,6 +130,24 @@ pub fn duration(ms: i64) -> String {
     }
 }
 
+/// "1 file", "3 files".
+pub fn plural(count: usize, one: &str, many: &str) -> String {
+    match count {
+        1 => format!("1 {one}"),
+        count => format!("{count} {many}"),
+    }
+}
+
+/// A device by its name, without the `.local` a Mac adds to its own on its
+/// network, which is on every one of them.
+pub fn device(name: &str) -> &str {
+    let bare = name.len().checked_sub(".local".len()).filter(|at| *at > 0);
+    match bare.and_then(|at| name.split_at_checked(at)) {
+        Some((bare, end)) if end.eq_ignore_ascii_case(".local") => bare,
+        _ => name,
+    }
+}
+
 pub fn first_line(words: &str) -> &str {
     words.lines().next().unwrap_or_default()
 }
@@ -182,10 +220,13 @@ pub fn chip_words(view: &AttachmentView) -> (String, String) {
         AttachmentView::Page {
             title, comments, ..
         } => (title.clone(), count(*comments, "comment")),
-        AttachmentView::Terminal(card) if card.command.is_empty() => {
-            (card.name.clone(), String::new())
+        AttachmentView::Terminal(card) => {
+            let name = match card.command.as_str() {
+                "" => card.name.clone(),
+                command => format!("$ {command}"),
+            };
+            (name, chat::outcome(card))
         }
-        AttachmentView::Terminal(card) => (format!("$ {}", card.command), String::new()),
         AttachmentView::Empty => ("Attachment".to_owned(), String::new()),
     }
 }
@@ -204,7 +245,7 @@ pub fn chip_icon(view: &AttachmentView) -> Drawing {
 }
 
 /// "812 bytes", "24 KB", "1.4 MB".
-fn bytes(size: u64) -> String {
+pub fn bytes(size: u64) -> String {
     let of = |unit: f64| size as f64 / unit;
     match size {
         0..1000 => format!("{size} bytes"),
@@ -233,4 +274,26 @@ pub fn message_hint(wait: Option<&ComposerWait>, host: &str, working: bool) -> S
         }
     };
     format!("{why} · your draft is kept")
+}
+
+#[cfg(test)]
+mod tests {
+    use jiff::civil::date;
+    use jiff::tz::TimeZone;
+
+    use super::*;
+
+    #[test]
+    fn a_time_of_today_is_a_clock_s_and_an_older_one_a_day_s() {
+        let at = |date: jiff::civil::Date, hour| {
+            let at = date.at(hour, 4, 0, 0).to_zoned(TimeZone::UTC);
+            at.expect("a moment")
+        };
+        let now = at(date(2026, 12, 23), 9);
+        let says = |then: Zoned| when(then.timestamp().as_millisecond(), &now);
+        assert_eq!(says(at(date(2026, 12, 23), 0)), "12:04 AM");
+        assert_eq!(says(at(date(2026, 12, 22), 15)), "Yesterday 3:04 PM");
+        assert_eq!(says(at(date(2026, 12, 3), 15)), "Thu, 3 Dec");
+        assert_eq!(says(at(date(2025, 12, 3), 15)), "3 Dec 2025");
+    }
 }

@@ -21,6 +21,7 @@ pub mod field;
 #[cfg(test)]
 mod field_tests;
 pub mod geom;
+mod heights;
 pub mod keys;
 pub mod layout;
 pub mod list;

@@ -1,33 +1,36 @@
 use std::time::Duration;
 
-use app_core::kit::{ChatId, Shared};
-use app_core::{ActivityNotice, ChatPane, Row};
 use app_desk::{DeskScreen, Rail};
 use gui::el::{Align, El, Opens, column, layers, nothing, row};
 use gui::geom::{Size, size};
-use gui::list::{Go, RowId, To, list_of};
 use gui::window::Around;
 use jiff::Zoned;
 
 use crate::agent_row::AGES;
+use crate::chat::chat;
 use crate::columns::{Columns, GRAB, Widths};
-use crate::composer::composer;
 use crate::controls::SLIDE;
 use crate::devices::{device_middle, devices};
 use crate::does::Do;
+use crate::feed::began;
 use crate::open_chat;
 use crate::over::{not_made, over};
+use crate::pictures::Pictures;
 use crate::rail::rail;
 use crate::sidebar::agents;
-use crate::step::{Step, step_row};
 use crate::theme::*;
 use crate::title::title_row;
 use crate::usage::{accounts, usage_middle};
-use crate::words::duration;
 
 /// The main window at a moment where the person is, with its columns as wide
 /// as they made them.
-pub fn screen(desk: &DeskScreen, around: &Around, widths: Widths, now: &Zoned) -> El<Do> {
+pub fn screen(
+    desk: &DeskScreen,
+    around: &Around,
+    widths: Widths,
+    now: &Zoned,
+    pictures: &Pictures,
+) -> El<Do> {
     let now_ms = now.timestamp().as_millisecond();
     let columns = Columns::of(desk, around, widths);
     let window = around.width as f32 / around.scale;
@@ -53,7 +56,7 @@ pub fn screen(desk: &DeskScreen, around: &Around, widths: Widths, now: &Zoned) -
         (_, true) => nothing(),
         (Rail::Usage, _) => usage_middle(desk, now),
         (Rail::Devices, _) => device_middle(desk, around.command, now),
-        (Rail::Agents, false) => layers([chat(desk, now_ms).least(CHAT_LEAST, 0.0)])
+        (Rail::Agents, false) => layers([chat(desk, now, pictures).least(CHAT_LEAST, 0.0)])
             .grow()
             .clip()
             .comes_and_goes(SLIDE),
@@ -162,83 +165,4 @@ fn chat_stands_for(desk: &DeskScreen, now_ms: i64) -> Option<Duration> {
     let since = began(chat.feed.activity.as_ref()?);
     let over = (now_ms - since).rem_euclid(1000);
     Some(Duration::from_millis(1000 - over as u64))
-}
-
-/// When what the agent does now began.
-fn began(activity: &ActivityNotice) -> i64 {
-    match activity {
-        ActivityNotice::Working { since_ms }
-        | ActivityNotice::Thinking { since_ms }
-        | ActivityNotice::Running { since_ms, .. }
-        | ActivityNotice::SubagentsWorking { since_ms, .. }
-        | ActivityNotice::SubagentsWaiting { since_ms, .. }
-        | ActivityNotice::BackgroundJobs { since_ms, .. }
-        | ActivityNotice::Compacting { since_ms }
-        | ActivityNotice::SafetyCheck { since_ms }
-        | ActivityNotice::Retrying { since_ms, .. } => *since_ms,
-    }
-}
-
-fn chat(desk: &DeskScreen, now_ms: i64) -> El<Do> {
-    let Some((id, chat)) = open_chat(desk) else {
-        return nothing();
-    };
-    let newest = Go {
-        number: chat.feed.to_newest,
-        to: To::End,
-    };
-    let feed = list_of(
-        ("chat", id),
-        chat.rows.clone(),
-        |row| RowId::of(&row.id),
-        step(id, chat, now_ms),
-        |step| reading_width(step_row(step)),
-    );
-    column([
-        feed.follows()
-            .pages()
-            .go(Some(newest))
-            .el()
-            .pads([16.0, 0.0, 16.0, 0.0]),
-        reading_width(composer(id, chat, desk.pages.keys.as_ref()))
-            .pads([0.0, GUTTER, 18.0, GUTTER]),
-    ])
-    .grow()
-}
-
-/// As wide as a chat is read at, in the middle of what is wider.
-fn reading_width(what: El<Do>) -> El<Do> {
-    column([what])
-        .pad_xy(GUTTER, 0.0)
-        .grow()
-        .most_width(READING_WIDTH + 2.0 * GUTTER)
-        .side(Align::Middle)
-}
-
-/// What the row at a place shows, which is more than the row's own value.
-fn step(
-    id: &ChatId,
-    chat: &ChatPane,
-    now_ms: i64,
-) -> impl Fn(&[Shared<Row>], usize) -> Step + 'static {
-    let (id, expanded) = (id.clone(), chat.feed.expanded.clone());
-    // Whole seconds that have passed, so it starts from nothing.
-    let since = |activity| duration((now_ms - began(activity)) / 1000 * 1000);
-    let live = chat.feed.live.as_ref().map(|live| {
-        let activity = chat.feed.activity.as_ref().filter(|_| live.timed);
-        (live.row.clone(), activity.map(since))
-    });
-    move |rows, at| {
-        let row = &rows[at];
-        let run = |row: &Row| row.run.as_ref().map(|run| run.last.clone());
-        let next = rows.get(at + 1);
-        let live = live.as_ref().filter(|(live, _)| *live == row.id);
-        Step {
-            chat: id.clone(),
-            row: row.clone(),
-            open: expanded.contains(&row.id),
-            live: live.map(|(_, since)| since.clone()),
-            goes_on: row.run.is_some() && next.is_some_and(|next| run(next) == run(row)),
-        }
-    }
 }

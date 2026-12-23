@@ -4,12 +4,16 @@
 
 mod add_device;
 mod agent_row;
+mod ansi;
+mod chat;
+pub mod code;
 mod columns;
 pub mod composer;
 pub mod controls;
 mod device_page;
 mod devices;
 mod does;
+mod feed;
 pub mod fields;
 pub mod forms;
 #[rustfmt::skip]
@@ -17,11 +21,15 @@ pub mod icons;
 mod launch;
 pub mod marks;
 mod menus;
+mod message;
 mod offers;
 mod over;
 mod pairing;
+pub mod pictures;
+pub mod prose;
 mod qr;
 mod rail;
+mod ruler;
 mod screen;
 mod sidebar;
 pub mod step;

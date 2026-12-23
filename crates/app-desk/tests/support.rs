@@ -275,6 +275,7 @@ impl Desk {
         self.write(MessageAct::Attach {
             files: vec![file],
             at,
+            over: 0,
         });
         self.app.effects()
     }

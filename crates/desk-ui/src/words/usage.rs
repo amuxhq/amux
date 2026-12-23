@@ -63,9 +63,9 @@ fn moment(at_ms: i64, now: &Zoned) -> String {
     let at = zoned(at_ms, now);
     let ahead = at_ms - now.timestamp().as_millisecond();
     let format = if ahead < 12 * 3_600_000 || at.date() == now.date() {
-        "%-H:%M"
+        "%-I:%M %p"
     } else if ahead < 7 * 86_400_000 {
-        "%a %-H:%M"
+        "%a %-I:%M %p"
     } else {
         "%-d %b"
     };
@@ -328,7 +328,7 @@ pub fn bar_label(
 ) -> Option<String> {
     let starts = zoned(bar.starts_at_ms, now);
     let format = match range {
-        ActivityRange::Today => at.is_multiple_of(6).then_some("%-H:%M")?,
+        ActivityRange::Today => at.is_multiple_of(6).then_some("%-I:%M %p")?,
         ActivityRange::Week => "%a %-d",
         // Counted back from today, so the last bar always has its date.
         ActivityRange::Month => (count - 1 - at).is_multiple_of(7).then_some("%-d %b")?,
@@ -340,7 +340,7 @@ pub fn bar_label(
 /// see it.
 pub fn bar_title(bar: &ActivityBar, range: ActivityRange, now: &Zoned) -> String {
     let format = match range {
-        ActivityRange::Today => "%-H:%M",
+        ActivityRange::Today => "%-I:%M %p",
         _ => "%a %-d %b",
     };
     zoned(bar.starts_at_ms, now).strftime(format).to_string()

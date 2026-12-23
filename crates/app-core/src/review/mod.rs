@@ -174,7 +174,7 @@ pub struct ReviewSpot {
 
 /// What a comment's seat is worked out from: the rows made, the comment and
 /// the lines picked.
-type SeatKey = (u64, Vec<u8>, Option<(u32, u32)>);
+type SeatKey = (u64, Vec<u8>, (bool, Option<(u32, u32)>));
 
 #[derive(Debug, Default)]
 pub struct Review {

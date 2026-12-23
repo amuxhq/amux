@@ -495,7 +495,8 @@ impl Review {
     pub(super) fn seat(&self) -> Option<Shared<Seat>> {
         let writing = self.writing.as_ref()?;
         let (sheet, view, drawn) = self.page.drawn()?;
-        let key = (self.drawn, writing.id.clone(), writing.lines());
+        let on = (writing.removed, writing.lines());
+        let key = (self.drawn, writing.id.clone(), on);
         Some(self.seat.get(key, || {
             writing.seat(sheet, drawn, sheet.waits_for(view, &writing.path))
         }))

@@ -62,7 +62,7 @@ pub struct SignIn {
 /// Why the registry refused.
 #[derive(Debug, thiserror::Error)]
 pub enum ProfileRefusal {
-    #[error("the daemon is shutting down")]
+    #[error("amux is shutting down")]
     Stopping,
     #[error("no profile {0}")]
     NoProfile(ProfileId),

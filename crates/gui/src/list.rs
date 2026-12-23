@@ -1470,7 +1470,11 @@ impl<A: 'static> Roll<A> {
             let [above, below] = self.view.pad;
             let over = i64::from(self.view.height - above - below);
             let over = over - self.tall.above(self.tall.len());
-            let left = if over >= 0 { left.min(over as i32) } else { left };
+            let left = if over >= 0 {
+                left.min(over as i32)
+            } else {
+                left
+            };
             self.blank = left;
             if room > left {
                 self.shift(room - left);

@@ -31,10 +31,10 @@ pub fn chat(screen: &PhoneScreen, id: &ChatId, app: &FromApp) -> El<Do> {
     let look = app.look;
     let [top, right, bottom, left] = app.around.clear();
     let parent = chat.card.as_ref().and_then(|card| card.parent.as_ref());
-    let line = look.grown(34.0);
+    let line = look.grown(30.0);
     let under_line = if parent.is_some() { line + 8.0 } else { 0.0 };
     let head = top + under_line;
-    let clear = [head + 8.0, right + MARGIN, 12.0, left + MARGIN];
+    let clear = [head + 8.0, right + MARGIN, 0.0, left + MARGIN];
     let foot = column([
         held(look, chat),
         notices(look, chat),
@@ -44,11 +44,11 @@ pub fn chat(screen: &PhoneScreen, id: &ChatId, app: &FromApp) -> El<Do> {
     let fade = column([]).fade_down(GROUND.alpha(0, 0), GROUND).unfelt();
     let kids = [
         feed(id, chat, app, clear).id("feed"),
-        maybe(blank(chat), |said| notice(look, said)),
+        column([maybe(blank(chat), |said| notice(look, said))]).unfelt(),
         fade,
         to_newest(look, id, chat).id("to newest"),
         foot,
-        maybe(parent, |parent| {
+        column([maybe(parent, |parent| {
             let said = format!("From {}", parent.card.name);
             row([
                 column([]).size(8.0, 8.0).round(4.0).fill(ACCENT).stiff(),
@@ -62,7 +62,7 @@ pub fn chat(screen: &PhoneScreen, id: &ChatId, app: &FromApp) -> El<Do> {
             .round(line / 2.0)
             .held(HELD)
             .press(offer(&parent.go))
-        }),
+        })]),
     ];
     by_hand(kids, move |room| {
         let Some(height) = room.height else {

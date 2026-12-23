@@ -9,21 +9,21 @@ use app_test::TestApp;
 use app_world::{Machine, World};
 use wire::ByteKey;
 
-use crate::pocket::{ADA, BarePhone, HOUR, MAC, PHONE, Pocket, Screens, qr_link_for};
+use crate::pocket::{ADA, BarePhone, HOUR, MAC, PHONE, Pocket, Scene, Screens, qr_link_for};
 
-pub fn write(screens: &Screens) {
-    hosts(screens);
-    unpaired(screens);
-    empty_and_refused(screens);
-    on_the_account_free(screens);
-    asking_and_paired(screens);
-    nobody(screens);
-    unreachable(screens);
-    already_paired(screens);
-    needs_pro(screens);
-    scanned(screens);
-    needs_account(screens);
-}
+pub const SCENES: &[Scene] = &[
+    hosts,
+    unpaired,
+    empty_and_refused,
+    on_the_account_free,
+    asking_and_paired,
+    nobody,
+    unreachable,
+    already_paired,
+    needs_pro,
+    scanned,
+    needs_account,
+];
 
 fn open_devices(w: World, phone: Machine) -> Pocket {
     let mut p = Pocket::at(w, phone, PhoneConfig::android());
@@ -162,7 +162,7 @@ fn unpaired(screens: &Screens) {
     assert_eq!(row(&app, "build-box").place, DevicePlace::Paired);
     assert_eq!(row(&app, "old-studio").line, DeviceLine::Unpaired);
     assert_eq!(row(&app, "winvm").line, DeviceLine::NotYet);
-    screens.write("hosts.unpaired", &app);
+    screens.write("hosts.unpaired", &mut there.w, &mut app);
 }
 
 fn empty_and_refused(screens: &Screens) {

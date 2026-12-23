@@ -35,7 +35,7 @@ pub fn run_line_height(look: &Look) -> f32 {
 }
 
 fn line_height(look: &Look) -> f32 {
-    look.grown(22.0)
+    look.grown(21.0)
 }
 
 pub fn run_line(look: &Look, run: &Run<Do>) -> El<Do> {

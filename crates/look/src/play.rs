@@ -1,24 +1,44 @@
 //! A story's screen with somebody at it, and what is filmed of it.
 
+use std::cell::Cell;
 use std::collections::HashMap;
+use std::fmt::Debug;
 use std::path::Path;
+use std::rc::Rc;
 
-use desk_ui::Do;
 use gui::cpu::{Canvas, Cpu};
 use gui::el::Id;
 use gui::film::Film;
 use gui::geom::{Rect, Size};
+use gui::paint::Frame;
 use gui::steps::{self, Player, Step};
-use gui::turns::Turns;
+use gui::turns::{App, Turns};
 use gui::ui::Ui;
 use gui::window::{Around, Content, Input, Time};
 
-use crate::{Desk, signs, write_png};
+use crate::{signs, write_png};
 
 const FRAME: Time = Time::from_micros(16_667);
 
-pub struct Shown<'a> {
-    turns: Turns<Desk<'a>>,
+/// An app of ours with its story's world behind it.
+pub trait Shows: App<Action: Debug> + Sized {
+    /// Time goes on in that world too.
+    fn passes(&mut self, ms: i64);
+
+    /// Its screen as somebody sees it now, what the system draws over it and
+    /// all.
+    fn frame(turns: &Turns<Self>, now: Time) -> Rc<Frame> {
+        turns.frame(now)
+    }
+
+    /// Writes into the field the system draws, while that has the keyboard.
+    fn writes(&mut self, _: &str) -> bool {
+        false
+    }
+}
+
+pub struct Shown<A: Shows> {
+    turns: Turns<A>,
     around: Around,
     now: Time,
     filming: Option<Filming>,
@@ -33,8 +53,8 @@ struct Filming {
     moved_by_itself: Option<String>,
 }
 
-impl<'a> Shown<'a> {
-    pub fn new(turns: Turns<Desk<'a>>, around: Around) -> Self {
+impl<A: Shows> Shown<A> {
+    pub fn new(turns: Turns<A>, around: Around) -> Self {
         turns.look(|_, ui| signs::from_system(ui));
         Self {
             turns,
@@ -45,7 +65,7 @@ impl<'a> Shown<'a> {
     }
 
     pub fn picture(&self) -> Canvas {
-        Cpu::default().draw(&self.turns.frame(self.now))
+        Cpu::default().draw(&A::frame(&self.turns, self.now))
     }
 
     /// Lets time pass, on screen and in the world behind it. That one counts
@@ -56,8 +76,8 @@ impl<'a> Shown<'a> {
         let was = ms(self.now);
         self.now += time;
         let by = ms(self.now) - was;
-        let advance = move |desk: &mut Desk<'_>| {
-            desk.w.advance(by);
+        let advance = move |app: &mut A| {
+            app.passes(by);
             Vec::new()
         };
         self.turns.raise(advance, self.now);
@@ -97,7 +117,7 @@ impl<'a> Shown<'a> {
     /// Lets a frame's time pass, and films it.
     fn frame(&mut self) {
         self.pass(FRAME);
-        let frame = self.turns.frame(self.now);
+        let frame = A::frame(&self.turns, self.now);
         let Some(filming) = &mut self.filming else {
             return;
         };
@@ -148,10 +168,10 @@ impl<'a> Shown<'a> {
     }
 }
 
-impl Player for Shown<'_> {
-    type Action = Do;
+impl<A: Shows> Player for Shown<A> {
+    type Action = A::Action;
 
-    fn look<R>(&self, look: impl FnOnce(&mut Ui<Do>) -> R) -> R {
+    fn look<R>(&self, look: impl FnOnce(&mut Ui<A::Action>) -> R) -> R {
         self.turns.look(|_, ui| look(ui))
     }
 
@@ -171,8 +191,17 @@ impl Player for Shown<'_> {
             // The field is heard as soon as the window looks.
             self.turns.wants();
             self.done();
+            return true;
         }
-        field.is_some()
+        let wrote = Rc::new(Cell::new(false));
+        let (said, words) = (wrote.clone(), words.to_owned());
+        let write = move |app: &mut A| {
+            said.set(app.writes(&words));
+            Vec::new()
+        };
+        self.turns.raise(write, self.now);
+        self.done();
+        wrote.get()
     }
 
     fn resize(&mut self, to: Size) {

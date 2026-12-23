@@ -160,6 +160,10 @@ impl Player for Shown<'_> {
         self.done();
     }
 
+    fn now(&self) -> Time {
+        self.now
+    }
+
     fn write(&mut self, words: &str) -> bool {
         let field = self.turns.typing();
         if let Some(field) = &field {

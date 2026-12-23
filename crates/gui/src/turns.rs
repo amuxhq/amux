@@ -284,6 +284,7 @@ impl<M: App> Turns<M> {
             stands_until,
             ..
         } = &mut *self.inside.borrow_mut();
+        let over_words = ui.over_words(now);
         let geometry = ui.level(now);
         let scale = ui.how_it_stands().scale;
         let least = app.least();
@@ -297,7 +298,8 @@ impl<M: App> Turns<M> {
             cursor: ui.cursor(),
             keyboard: ui.keyboard(),
             menus: ui.menu_items(),
-            over_words: None,
+            over_words,
+            ticks: ui.ticks,
             title: app.title(),
             least: Size {
                 width: least.width * scale,

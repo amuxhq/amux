@@ -1,6 +1,8 @@
 //! What is scrolled sideways within its room: how far, and the thin bar that
 //! shows while it moves.
 
+use std::cell::RefCell;
+use std::rc::Rc;
 use std::time::Duration;
 
 use crate::brush::Brush;
@@ -11,6 +13,10 @@ use crate::window::{Fingers, Time};
 
 /// How long the bar shows after it moved.
 const SHOWS: Duration = Duration::from_millis(900);
+
+/// What something kept scrolls sideways within itself.
+#[derive(Clone, Default)]
+pub struct Aside(pub(crate) Rc<RefCell<Sideways>>);
 
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct Sideways {

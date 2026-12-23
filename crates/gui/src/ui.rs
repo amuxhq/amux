@@ -21,7 +21,7 @@ use crate::geom::{Point, Rect, Round, Size, point, rect, size};
 use crate::layout::{Laid, Shop};
 use crate::list::{BAR, Dragged, One, Rolled};
 use crate::paint::Frame;
-use crate::pick::{Picked, Pressed, follow};
+use crate::pick::{Ends, Picked, Pressed, follow};
 use crate::sideways::Sideways;
 use crate::text::Paragraph;
 use crate::touch::{Finger, Lit, SlotCoast};
@@ -182,6 +182,9 @@ pub struct Ui<A> {
     over_link: Option<Id>,
     pub(crate) finger: Option<Finger<A>>,
     pub(crate) coast: Option<SlotCoast>,
+    pub(crate) ticks: u32,
+    /// The menu beside words a finger selected, and which words those were.
+    beside: Option<WordsMenu<A>>,
     /// What a finger is on, or was a moment ago.
     pub(crate) lit_up: Option<Lit>,
     /// What the main button went down on.
@@ -233,6 +236,8 @@ pub struct Ui<A> {
     /// What the items of the menus are, by their number.
     menu_bar: (Rc<Vec<MenuItem>>, Vec<Item<A>>),
     opened: Vec<ItemDoes<A>>,
+    /// The menu last opened.
+    menu: Vec<MenuItem>,
     barred: Vec<ItemDoes<A>>,
     /// What fields that left the screen, or lost the keyboard, had not said.
     pub(crate) parting: Vec<A>,
@@ -317,8 +322,16 @@ enum ItemDoes<A> {
     Edit(Edit),
 }
 
-/// The numbers of an open menu's items start here, over those of the bar.
+/// The numbers of an open menu's items start here, over those of the bar, and
+/// those of the menu beside selected words here.
 const OPENED: u32 = 1 << 16;
+const BESIDE: u32 = 1 << 17;
+
+struct WordsMenu<A> {
+    of: [(Id, usize); 2],
+    items: Vec<MenuItem>,
+    does: Vec<ItemDoes<A>>,
+}
 
 impl<A: Clone + 'static> Ui<A> {
     pub fn new(theme: Theme<A>) -> Self {
@@ -366,6 +379,9 @@ impl<A: Clone + 'static> Ui<A> {
             over_link: None,
             finger: None,
             coast: None,
+            ticks: 0,
+            beside: None,
+            menu: Vec::new(),
             lit_up: None,
             held: None,
             grip: Point::default(),
@@ -604,6 +620,7 @@ impl<A: Clone + 'static> Ui<A> {
     /// The finished places of everything, level with the screen and the time.
     pub fn level(&mut self, now: Time) -> Rc<Geometry<A>> {
         self.now = self.now.max(now);
+        self.rest_finger();
         self.run_coast();
         if self.lists_are_due() || self.asides_run() {
             (self.stale, self.dirty) = (true, true);
@@ -1399,6 +1416,18 @@ impl<A: Clone + 'static> Ui<A> {
                     self.tell(focus, Input::Pasted(clip), &mut came);
                 }
             }
+            Input::Chosen(number) if number >= BESIDE => {
+                let beside = self.beside.as_ref();
+                let does = beside.and_then(|menu| menu.does.get((number - BESIDE) as usize));
+                if let Some(does) = does.cloned() {
+                    // They are done with, unless it was to select more.
+                    let more = matches!(does, ItemDoes::Edit(Edit::SelectAll));
+                    self.does(does, &mut came);
+                    if !more {
+                        self.unpick();
+                    }
+                }
+            }
             Input::Chosen(number) => {
                 let does = match number.checked_sub(OPENED) {
                     Some(at) => self.opened.get(at as usize),
@@ -1685,6 +1714,7 @@ impl<A: Clone + 'static> Ui<A> {
     fn open(&mut self, items: &[Item<A>], at: Point, of: Option<Rect>, came: &mut Came<A>) {
         self.opened.clear();
         let items = numbered(items, OPENED, &mut self.opened);
+        self.menu.clone_from(&items);
         let of = of.map(|of| of * self.around.scale);
         came.asks.push(Ask::Menu { items, at, of });
     }
@@ -1693,13 +1723,55 @@ impl<A: Clone + 'static> Ui<A> {
     pub(crate) fn menu_of(&mut self, items: &[Item<A>], of: Round) -> MenuOf {
         self.opened.clear();
         let scale = self.around.scale;
+        let items = numbered(items, OPENED, &mut self.opened);
+        self.menu.clone_from(&items);
         MenuOf {
-            items: numbered(items, OPENED, &mut self.opened),
+            items,
             of: Round {
                 rect: of.rect * scale,
                 radii: of.radii.map(|radius| radius * scale),
             },
         }
+    }
+
+    /// The menu beside what a finger has selected.
+    pub(crate) fn over_words(&mut self, now: Time) -> Option<MenuOf> {
+        self.level(now);
+        let of = self.picked_shows().filter(|_| !self.finger_moves())?;
+        let marks = self.picked_marks()?;
+        if self.beside.as_ref().is_none_or(|menu| menu.of != marks) {
+            let mut does = Vec::new();
+            let items = numbered(&self.picked_items()?, BESIDE, &mut does);
+            self.beside = Some(WordsMenu {
+                of: marks,
+                items,
+                does,
+            });
+        }
+        Some(MenuOf {
+            items: self.beside.as_ref()?.items.clone(),
+            of: (of * self.around.scale).into(),
+        })
+    }
+
+    /// The number of an item in the menu last opened, or beside selected
+    /// words, by its name.
+    pub(crate) fn item_named(&self, name: &str) -> Option<u32> {
+        fn find(items: &[MenuItem], wanted: &str) -> Option<u32> {
+            items.iter().find_map(|item| match item {
+                MenuItem::Item {
+                    number,
+                    name,
+                    off: None,
+                    ..
+                } if name == wanted => Some(*number),
+                MenuItem::Under { items, .. } => find(items, wanted),
+                _ => None,
+            })
+        }
+        let beside = self.beside.as_ref().filter(|_| self.picked.is_some());
+        let beside = beside.and_then(|menu| find(&menu.items, name));
+        beside.or_else(|| find(&self.menu, name))
     }
 
     fn second(&mut self, press: &crate::window::Press, came: &mut Came<A>) {
@@ -2291,7 +2363,8 @@ impl<A: Clone + 'static> Ui<A> {
         let pulls = self.is_pulling().then(|| self.now + PULLS);
         let touched = self.lit_up.and_then(|lit| lit.wakes(self.painted));
         let coasts = self.coast.as_ref().map(|_| Time::ZERO);
-        let own = own.chain(touched).chain(coasts);
+        let rests = self.finger.as_ref().and_then(Finger::rests);
+        let own = own.chain(touched).chain(coasts).chain(rests);
         let all = own.chain(moving).chain(help).chain(pulls).chain(lit);
         let crossed = self.crossed.what.map(|(_, due)| due);
         all.chain(self.glance.due).chain(crossed).min()
@@ -2319,6 +2392,7 @@ impl<A: Clone + 'static> Ui<A> {
 
     fn paint(&mut self, geometry: &Geometry<A>) -> Frame {
         self.flashing = false;
+        let mut ends = self.pick_ends();
         let Around {
             width,
             height,
@@ -2370,6 +2444,9 @@ impl<A: Clone + 'static> Ui<A> {
         let touched = self.lit_up.filter(|lit| lit.shows(self.now));
         let is_touched = |id: Id| touched.is_some_and(|lit| lit.what == id);
         for (me, place) in geometry.places.iter().enumerate() {
+            if let Some(ends) = ends.take_if(|ends| ends.before == me) {
+                self.paint_handles(&ends, &mut brush);
+            }
             let picked = picks.next_if(|(at, _)| *at == me).map(|(_, words)| words);
             while let Some(last) = borders.pop_if(|(at, ..)| place.parent.is_none_or(|it| it < *at))
             {
@@ -2521,6 +2598,9 @@ impl<A: Clone + 'static> Ui<A> {
         while let Some(last) = borders.pop() {
             edge(last, &mut brush);
         }
+        if let Some(ends) = ends {
+            self.paint_handles(&ends, &mut brush);
+        }
         if let Some(ring) = ring {
             let fade = lives[ring.of].0;
             draw_ring(ring, fade, &mut brush);
@@ -2532,6 +2612,17 @@ impl<A: Clone + 'static> Ui<A> {
             ground: self.theme.ground.now(dark),
             layers,
             breaths,
+        }
+    }
+
+    fn paint_handles(&self, ends: &Ends, brush: &mut Brush) {
+        brush.stretch = None;
+        brush.clip = brush.box_at(ends.shows, [0.0; 4]);
+        (brush.fade, brush.breathes) = (1.0, None);
+        for (last, caret) in [false, true].into_iter().zip(ends.carets) {
+            for (at, radii) in self.around.phone.fingers.handle(caret, last) {
+                brush.fill(at, radii, self.theme.ring);
+            }
         }
     }
 

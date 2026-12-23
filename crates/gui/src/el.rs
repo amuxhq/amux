@@ -32,7 +32,7 @@ use crate::layout::{Laid, Placing, Shop};
 use crate::list::{Listed, Rolled, RowId};
 use crate::paint::Pixels;
 use crate::pick::Reads;
-use crate::sideways::Sideways;
+use crate::sideways::{Aside, Sideways};
 use crate::text::{Cut, Lines, Paragraph, Shaped, Span};
 use crate::window::{Ask, Cursor, Edit, Input, KeyPress, Modifiers, Shortcut, Time, Typing};
 
@@ -1325,6 +1325,10 @@ pub trait Kept<A> {
     /// Whether it scrolls this way, rather than what it is in.
     fn takes_scroll(&self, _by: Point) -> bool {
         true
+    }
+    /// What of it scrolls sideways as [`sideways`] does, under a finger too.
+    fn goes_aside(&self) -> Option<Aside> {
+        None
     }
     /// Its words, where they can be selected with those around it.
     fn reads(&mut self) -> Option<&mut dyn Reads> {

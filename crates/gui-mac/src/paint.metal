@@ -99,9 +99,8 @@ fragment float4 colour_of(
         float away = outside(paint.at, paint.radii, in.place);
         float4 fill = mix(paint.top, paint.bottom, saturate((in.place.y - paint.at.y) / paint.at.w));
         float whole = saturate(0.5 - away), inner = saturate(0.5 - away - paint.border);
-        float4 c = float4(fill.rgb, 1) * fill.a * whole;
-        c = over(float4(paint.edge.rgb, 1) * paint.edge.a * (whole - inner), c);
-        return c * shown;
+        float4 edge = paint.border > 0 ? paint.edge * (1 - inner) : 0;
+        return over(float4(paint.edge.rgb, 1) * edge.a, float4(fill.rgb, 1) * fill.a) * whole * shown;
     }
     case shadow:
         return float4(paint.top.rgb, 1) * paint.top.a * blurred(paint.at, paint.radii, paint.soft, in.place) * shown;

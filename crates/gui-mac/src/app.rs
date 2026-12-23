@@ -91,9 +91,9 @@ pub(crate) fn prepare(app: Rc<dyn App>, mtm: MainThreadMarker) -> Retained<NSApp
     application
 }
 
-/// Seconds on the clock the display's refreshes are told in, counted from
-/// when the Mac started.
-pub(crate) fn now() -> Time {
+/// The time now, on the clock every content is told the time by: the one the
+/// display's refreshes are told in, counted from when the Mac started.
+pub fn now() -> Time {
     at(CACurrentMediaTime())
 }
 

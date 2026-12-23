@@ -231,7 +231,8 @@ fn a_press_removes_its_own_button_and_what_is_raised_meanwhile_waits() {
     }
     impl Window for Calls {
         fn ask(&self, _: Ask) {
-            self.turns.raise(|app| app.step(Do::Late, Time::ZERO), Time::ZERO);
+            self.turns
+                .raise(|app| app.step(Do::Late, Time::ZERO), Time::ZERO);
             self.turns.input(Input::Left, Time::ZERO);
             let frame = self.turns.frame(Time::ZERO);
             let shows = |text: &Frame| text.layers.len() == 1;

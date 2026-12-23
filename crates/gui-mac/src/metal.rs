@@ -569,3 +569,138 @@ fn premultiplied(color: Rgba) -> [f32; 4] {
     let [r, g, b, a] = straight(color);
     [r * a, g * a, b * a, a]
 }
+
+#[cfg(test)]
+mod tests {
+    use gui::cpu::Cpu;
+    use gui::geom::Round;
+    use gui::paint::{Frame, Layer};
+
+    use super::*;
+
+    /// Reads back what is drawn into a texture.
+    fn drawn(gpu: &Gpu, frame: &Frame) -> Vec<u8> {
+        let (width, height) = (frame.width as usize, frame.height as usize);
+        let how = unsafe {
+            MTLTextureDescriptor::texture2DDescriptorWithPixelFormat_width_height_mipmapped(
+                MTLPixelFormat::BGRA8Unorm,
+                width,
+                height,
+                false,
+            )
+        };
+        how.setUsage(MTLTextureUsage::RenderTarget);
+        let target = gpu.device.newTextureWithDescriptor(&how).expect("room");
+        let [Layer::Paint(paints)] = &frame.layers[..] else {
+            panic!("one layer");
+        };
+        let commands = gpu.encode(&target, frame.ground, paints);
+        commands.commit();
+        commands.waitUntilCompleted();
+        let mut pixels = vec![0; width * height * 4];
+        unsafe {
+            target.getBytes_bytesPerRow_fromRegion_mipmapLevel(
+                NonNull::from(&mut pixels[..]).cast(),
+                width * 4,
+                MTLRegion {
+                    origin: MTLOrigin { x: 0, y: 0, z: 0 },
+                    size: MTLSize {
+                        width,
+                        height,
+                        depth: 1,
+                    },
+                },
+                0,
+            );
+        }
+        for pixel in pixels.as_chunks_mut::<4>().0 {
+            pixel.swap(0, 2);
+        }
+        pixels
+    }
+
+    /// Both painters draw a frame alike, so a picture made without a window
+    /// speaks for what the window shows. Letters are the system's own here
+    /// and so left out.
+    #[test]
+    fn it_draws_what_the_painter_without_a_window_draws() {
+        let round = |x, y, radius: f32| Round {
+            rect: rect(x, y, 56.0, 40.0),
+            radii: [radius, radius / 2.0, 0.0, radius],
+        };
+        let whole = Round::from(rect(0.0, 0.0, 256.0, 128.0));
+        let shape = |at, fill, border, soft| {
+            What::Shape(Shape {
+                at,
+                fill,
+                border,
+                border_color: Rgba([255, 255, 255, 90]),
+                soft,
+            })
+        };
+        let (red, blue) = (Rgba::hex(0xC83232), Rgba([40, 80, 220, 160]));
+        let mask = Pixels::new(16, 16, Data::Mask((0..=255).collect()));
+        let colour = |side: u32| {
+            let pixels = (0..side * side).flat_map(|at| [(at % 200) as u8, 60, 20, 200]);
+            Pixels::new(side, side, Data::Colour(pixels.collect()))
+        };
+        let picture = |x, y, side: f32, radius, pixels, tint| {
+            What::Picture(Picture {
+                at: Round {
+                    rect: rect(x, y, side, side),
+                    radii: [radius; 4],
+                },
+                pixels,
+                tint,
+            })
+        };
+        let faded = Rgba([255, 255, 255, 128]);
+        let whats = [
+            (whole, shape(round(8.0, 8.0, 12.0), [red; 2], 0.0, 0.0)),
+            (whole, shape(round(72.0, 8.0, 12.0), [red, blue], 2.0, 0.0)),
+            (
+                whole,
+                shape(round(136.0, 8.5, 30.0), [Rgba::CLEAR; 2], 1.0, 0.0),
+            ),
+            // Square: the other painter takes a round corner's edge to be
+            // straight, which is a few levels off.
+            (whole, shape(round(8.0, 72.0, 0.0), [blue; 2], 0.0, 5.0)),
+            // Cut by a round clip that ends inside it.
+            (
+                round(92.0, 60.0, 16.0),
+                shape(round(80.0, 56.0, 0.0), [red; 2], 0.0, 0.0),
+            ),
+            (whole, picture(160.0, 60.0, 16.0, 0.0, mask, red)),
+            (whole, picture(184.0, 60.0, 16.0, 0.0, colour(16), faded)),
+            (
+                whole,
+                picture(208.0, 60.0, 32.0, 10.0, colour(32), Rgba::WHITE),
+            ),
+        ];
+        let paints = whats.map(|(clip, what)| Paint { clip, what });
+        let frame = Frame {
+            width: 256,
+            height: 128,
+            ground: Rgba::hex(0x202024),
+            layers: vec![Layer::Paint(paints.into())],
+        };
+        let (metal, plain) = (
+            drawn(&Gpu::new(), &frame),
+            Cpu::default().draw(&frame).pixels,
+        );
+        let mut far: Vec<_> = metal
+            .iter()
+            .zip(&plain)
+            .enumerate()
+            .filter(|(_, (one, other))| one.abs_diff(**other) > 4)
+            .map(|(at, (one, other))| (at / 4 % 256, at / 1024, *one, *other))
+            .collect();
+        far.dedup_by_key(|it| (it.0, it.1));
+        assert!(
+            far.is_empty(),
+            "{} pixels differ: {:?}",
+            far.len(),
+            &far[..far.len().min(20)]
+        );
+    }
+}

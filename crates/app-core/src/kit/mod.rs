@@ -36,7 +36,7 @@ pub use device::{
     UsageEvent,
 };
 pub use failure::{Failure, NotSent};
-pub use field::{FILE, Field, FileId, Given, Words, making};
+pub use field::{Edit, FILE, Field, FileId, Given, Words, making};
 pub use flight::{Address, Asked, CallId, Landing, Listening, Outcome, Talking};
 pub use keys::{Keyboard, KeysTarget, KeysWanted};
 pub use screen::{

@@ -233,7 +233,8 @@ private final class CoreFilesModel: FilesSource {
     private var of: FilesOf
     private var asked: String
     private var phone: PhoneDoing
-    private var findRev: UInt64 = 0
+    private var mirror: FilesMirror?
+    private var held: Given?
     private var findOpen = false
     private var refreshOffer: AmuxAppCore.Offer = .hidden
 
@@ -250,6 +251,7 @@ private final class CoreFilesModel: FilesSource {
         self.of = of
         self.asked = asked
         self.phone = phone
+        self.mirror = mirror
         guard let mirror else { return }
         refreshOffer = mirror.parts.refresh.press
         let listing = Listing.folder(asked)
@@ -276,7 +278,6 @@ private final class CoreFilesModel: FilesSource {
         }
         let find = mirror.parts.finds.first { $0.at == .in(listing) }
         findOpen = find != nil
-        if let find { findRev = find.words.rev }
         filesModel.apply(
             FilesDelta(
                 tree: nil,
@@ -302,7 +303,11 @@ private final class CoreFilesModel: FilesSource {
                 findOpen = true
                 phone.act(.files(of, .find(finder, .open)))
             }
-            phone.act(.files(of, .find(finder, .typed(words: Words(text: words, files: []), rev: findRev))))
+            let given = mirror?.parts.finds.first { $0.at == finder }?.words
+            if given?.rev != held?.rev { held = given }
+            if let edit = held?.typed(Words(text: words, files: [])) {
+                phone.act(.files(of, .find(finder, .typed(edit))))
+            }
         } else if findOpen {
             findOpen = false
             phone.act(.files(of, .find(finder, .close)))

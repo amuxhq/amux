@@ -66,19 +66,14 @@ impl Asks {
                 };
                 self.change(chat, &card, event, cx);
             }
-            AsksAct::Typed {
-                ask,
-                field,
-                words,
-                rev,
-            } => {
+            AsksAct::Typed { ask, field, edit } => {
                 let Some(entered) = self.entered.as_mut().filter(|_| ask == card.key) else {
                     return;
                 };
                 let Some(held) = entered.fields.get_mut(&field) else {
                     return;
                 };
-                held.typed(words, rev);
+                held.edit(edit);
                 let text = held.words().text.clone();
                 let event = match field {
                     AskField::Note => AskEvent::SetNote(text),

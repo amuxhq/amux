@@ -20,7 +20,7 @@ public final class ReviewMapSheetController: AmuxViewController {
     /// other way.
     private var turned: Set<String> = []
     private var words = ""
-    private var rev: UInt64?
+    private var held: Given?
     private var searching = false
     private var focused = false
     private var didScrollToReading = false
@@ -196,8 +196,7 @@ public final class ReviewMapSheetController: AmuxViewController {
     }
 
     private func sendSearchIfNeeded(_ now: String) {
-        guard let rev, let page = chat.parts.review?.page, now != page.search.words.text else { return }
-        phone.act(fieldTyped(field: .reviewSearch(id), words: AmuxAppCore.Words(text: now, files: []), rev: rev))
+        if let act = held?.typed(now, in: .reviewSearch(id)) { phone.act(act) }
     }
 
     public override func updateProperties() {
@@ -205,8 +204,8 @@ public final class ReviewMapSheetController: AmuxViewController {
         let page = chat.parts.review?.page
         let mapFiles = chat.parts.reviewMap
 
-        if let search = page?.search, search.rev != rev {
-            rev = search.rev
+        if let search = page?.search, search.rev != held?.rev {
+            held = search
             words = search.words.text
             if !words.isEmpty { searching = true }
             searchBar.setSearching(searching || focused, text: words)

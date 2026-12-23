@@ -1049,8 +1049,7 @@ private final class AskHintedPillButton: MacView {
 private final class AskSecureGivenFieldView: NSSecureTextField, NSTextFieldDelegate {
     private let fieldId: FieldId
     private let desk: DeskDoing
-    private var rev: UInt64?
-    private var lastGivenText = ""
+    private var held: Given?
     var onSubmit: (@MainActor () -> Void)?
 
     init(field: FieldId, given: Given, prompt: String, desk: DeskDoing) {
@@ -1071,20 +1070,15 @@ private final class AskSecureGivenFieldView: NSSecureTextField, NSTextFieldDeleg
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
     func update(given: Given) {
-        lastGivenText = given.words.text
-        guard given.rev != rev else { return }
-        rev = given.rev
+        guard given.rev != held?.rev else { return }
+        held = given
         if stringValue != given.words.text {
             stringValue = given.words.text
         }
     }
 
     func controlTextDidChange(_ obj: Notification) {
-        guard let rev else { return }
-        let now = stringValue
-        guard now != lastGivenText else { return }
-        lastGivenText = now
-        desk.act(fieldTyped(field: fieldId, words: AmuxAppCore.Words(text: now, files: []), rev: rev))
+        if let act = held?.typed(stringValue, in: fieldId) { desk.act(act) }
     }
 
     func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {

@@ -31,7 +31,7 @@ public final class ReviewScreenController: AmuxViewController {
     private let back: @MainActor () -> Void
 
     private let hands = ReviewHands()
-    private var writingRev: UInt64?
+    private var writingHeld: Given?
     private var wasWriting = false
     private var currentWriting: ReviewWritingView?
     private var currentPicked: ReviewPicked?
@@ -182,10 +182,8 @@ public final class ReviewScreenController: AmuxViewController {
         ])
 
         commentFieldView.onTextChanged = { [weak self] now in
-            guard let self, let rev = self.writingRev, let writing = self.currentWriting,
-                  now != writing.field.words.text
-            else { return }
-            self.phone.act(fieldTyped(field: .reviewComment(self.id), words: AmuxAppCore.Words(text: now, files: []), rev: rev))
+            guard let self, let act = self.writingHeld?.typed(now, in: .reviewComment(self.id)) else { return }
+            self.phone.act(act)
         }
         commentFieldView.onDelete = { [weak self] in
             guard let self, let writing = self.currentWriting else { return }
@@ -309,8 +307,8 @@ public final class ReviewScreenController: AmuxViewController {
             pickedBarView.isHidden = true
             waitingBarView.isHidden = true
             let textToSync: String?
-            if writing.field.rev != writingRev {
-                writingRev = writing.field.rev
+            if writing.field.rev != writingHeld?.rev {
+                writingHeld = writing.field
                 textToSync = writing.field.words.text
             } else {
                 textToSync = nil
@@ -327,7 +325,7 @@ public final class ReviewScreenController: AmuxViewController {
         } else {
             if wasWriting {
                 wasWriting = false
-                writingRev = nil
+                writingHeld = nil
                 commentFieldView.resign()
             }
             commentFieldWrap.isHidden = true

@@ -20,9 +20,9 @@ use wire::BlobRef;
 use crate::chat::column_in;
 use crate::does::Do;
 use crate::icons;
-use crate::message::{Message, bubble};
+use crate::message::{Message, attached_to, bubble};
 use crate::pictures::{Of, Pictures, drawn};
-use crate::prose::{Leads, prose};
+use crate::prose::{Leads, aside, prose};
 use crate::step::{RUN_LINE, RunLine, run_line, step, working};
 use crate::theme::*;
 use crate::words::{self as said, chat as says};
@@ -373,7 +373,7 @@ fn files(row: &Row) -> impl Iterator<Item = &BlobRef> {
         _ => None,
     };
     let parts = match &row.kind {
-        RowKind::Prompt { text, .. } => &text[..],
+        RowKind::Prompt { text, .. } | RowKind::Prose { text, .. } => &text[..],
         _ => &[],
     };
     image.into_iter().chain(attached(parts))
@@ -451,17 +451,13 @@ fn row_of(shown: &Shown) -> El<Do> {
         RowKind::Prose {
             text, working_note, ..
         } => {
-            let blocks = text.iter().filter_map(|part| match part {
-                ProsePart::Text(text) => Some(&text.blocks[..]),
-                ProsePart::Attachment(_) => None,
-            });
-            let blocks: Vec<_> = blocks.flatten().cloned().collect();
             let leads = shown.leads();
-            let said = match working_note {
-                true => crate::prose::aside(&blocks, &leads),
-                false => prose(&blocks, &leads),
-            };
-            column([said]).pads([0.0, 0.0, 14.0, 0.0])
+            let set = if *working_note { aside } else { prose };
+            let parts = text.iter().map(|part| match part {
+                ProsePart::Text(text) => set(&text.blocks, &leads),
+                ProsePart::Attachment(view) => attached_to(&shown.of, view),
+            });
+            column(parts).gap(10.0).pads([0.0, 0.0, 14.0, 0.0])
         }
         RowKind::TurnLine(line) => fold(
             shown,

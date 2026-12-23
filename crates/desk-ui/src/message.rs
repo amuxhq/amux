@@ -234,7 +234,7 @@ fn said(line: &[InLine<'_>], message: &Message<'_>) -> El<Do> {
             InLine::Chip(view) => {
                 spans.push(Span::hole(READING, size(0.0, 0.0)));
                 let chip = chip(view, false, &message.of.here, None);
-                let opens = opened(view, message);
+                let opens = opened(view, message.of);
                 kids.push(match opens {
                     Some(does) => chip.press(Offer::Ready(does)),
                     None => chip,
@@ -262,17 +262,17 @@ fn said(line: &[InLine<'_>], message: &Message<'_>) -> El<Do> {
 }
 
 /// What pressing a file in a message opens.
-fn opened(view: &AttachmentView, message: &Message<'_>) -> Option<Do> {
+fn opened(view: &AttachmentView, of: &Of) -> Option<Do> {
     match view {
         AttachmentView::Image(file) | AttachmentView::Video(file) | AttachmentView::File(file) => {
-            Some(message.feed(FeedAct::Open(file.clone())))
+            Some(app_core::Act::Feed(of.chat.clone(), FeedAct::Open(file.clone())).into())
         }
         AttachmentView::SentReview { review, text, .. } => {
             let open = app_core::review::ReviewAct::OpenRound {
                 sent: review.clone(),
                 text: text.clone(),
             };
-            Some(app_core::Act::Review(message.of.chat.clone(), open).into())
+            Some(app_core::Act::Review(of.chat.clone(), open).into())
         }
         _ => None,
     }
@@ -282,6 +282,22 @@ impl Message<'_> {
     fn feed(&self, act: FeedAct) -> Do {
         app_core::Act::Feed(self.of.chat.clone(), act).into()
     }
+}
+
+/// What an agent attached to its words: a picture or video as itself, any
+/// other file by its name.
+pub fn attached_to(of: &Of, view: &AttachmentView) -> El<Do> {
+    let one = match drawn(view) {
+        Some(file) => whole(of, file, 420.0, 320.0),
+        None => {
+            let chip = chip(view, false, &of.here, None);
+            match opened(view, of) {
+                Some(does) => chip.press(Offer::Ready(does)),
+                None => chip,
+            }
+        }
+    };
+    row([one]).cross(Align::Start)
 }
 
 /// A file among words, no taller than their line, with a cross that takes it

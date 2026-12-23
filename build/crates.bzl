@@ -621,7 +621,9 @@ CRATES = {
             "//crates/gui:gui",
             "//crates/ui-format:ui-format",
             "//crates/ui-state:ui-state",
-            "//crates/wire:wire"
+            "//crates/wire:wire",
+            "//third-party/rust:jiff",
+            "//third-party/rust:qrcode"
         ],
         "when": {},
         "optional": {},
@@ -938,6 +940,7 @@ CRATES = {
             "//crates/desk-ui:desk-ui",
             "//crates/gui:gui",
             "//third-party/rust:clap",
+            "//third-party/rust:jiff",
             "//third-party/rust:png"
         ],
         "when": {},

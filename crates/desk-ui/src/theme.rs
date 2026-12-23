@@ -97,8 +97,10 @@ pub const BODY: Type = Type::words(13.0);
 pub const ROW: Type = Type::words(14.0);
 /// What the agent says, and what is written to it.
 pub const READING: Type = Type::words(15.0);
-pub const HEADING: Type = Type::words(20.0);
+pub const HEADING: Type = Type::words(22.0);
 pub const DISPLAY: Type = Type::words(26.0);
+/// The number two devices show as they pair.
+pub const NUMBER: Type = Type::code(38.0);
 pub const CODE: Type = Type::code(13.0);
 pub const SMALL_CODE: Type = Type::code(12.0);
 

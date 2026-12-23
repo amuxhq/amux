@@ -7,11 +7,13 @@ use gui::el::{Align, El, Opens, column, layers, nothing, row};
 use gui::geom::{Size, size};
 use gui::list::{Go, RowId, To, list_of};
 use gui::window::Around;
+use jiff::Zoned;
 
 use crate::agent_row::AGES;
 use crate::columns::{Columns, GRAB, Widths};
 use crate::composer::composer;
 use crate::controls::SLIDE;
+use crate::devices::{device_middle, devices};
 use crate::does::Do;
 use crate::open_chat;
 use crate::over::{not_made, over};
@@ -22,15 +24,17 @@ use crate::theme::*;
 use crate::title::title_row;
 use crate::words::duration;
 
-/// The main window at a moment, in milliseconds since 1970, with its columns
-/// as wide as the person made them.
-pub fn screen(desk: &DeskScreen, around: &Around, widths: Widths, now_ms: i64) -> El<Do> {
+/// The main window at a moment where the person is, with its columns as wide
+/// as they made them.
+pub fn screen(desk: &DeskScreen, around: &Around, widths: Widths, now: &Zoned) -> El<Do> {
+    let now_ms = now.timestamp().as_millisecond();
     let columns = Columns::of(desk, around, widths);
     let window = around.width as f32 / around.scale;
     let tall = around.height as f32 / around.scale - TITLE_ROW - GAP;
     let list = match desk.frame.rail {
         Rail::Agents => agents(desk, tall, around.command, now_ms),
-        Rail::Devices | Rail::Usage => nothing(),
+        Rail::Devices => devices(desk, around.command, now),
+        Rail::Usage => nothing(),
     };
     let sidebar = match columns.sidebar > 0.0 {
         true => row([
@@ -45,7 +49,8 @@ pub fn screen(desk: &DeskScreen, around: &Around, widths: Widths, now_ms: i64) -
     };
     let middle = match (desk.frame.rail, columns.wide) {
         // It is behind the tools, which have all the room.
-        (_, true) | (Rail::Devices | Rail::Usage, _) => nothing(),
+        (_, true) | (Rail::Usage, _) => nothing(),
+        (Rail::Devices, _) => device_middle(desk, around.command, now),
         (Rail::Agents, false) => layers([chat(desk, now_ms).least(CHAT_LEAST, 0.0)])
             .grow()
             .clip()
@@ -113,7 +118,7 @@ pub fn screen(desk: &DeskScreen, around: &Around, widths: Widths, now_ms: i64) -
         crate::tools::over(desk),
         layers([not_made(desk)]).pad(16.0),
     ]);
-    match over(desk) {
+    match over(desk, around.command) {
         Some((away, sheet)) => whole.opens(Opens::Middle, away, sheet),
         None => whole,
     }
@@ -139,11 +144,13 @@ pub fn settings(_: &DeskScreen) -> El<Do> {
 }
 
 /// How much longer the screen reads as it does if nothing happens: until a
-/// clock on it moves on.
+/// clock on it moves on, or among the devices the day may have.
 pub fn stands_for(desk: &DeskScreen, now_ms: i64) -> Option<Duration> {
     let until = |every: i64| Duration::from_millis((every - now_ms.rem_euclid(every)) as u64);
     let ages = desk.frame.menu.sidebar_shown.then(|| until(AGES));
-    ages.into_iter().chain(chat_stands_for(desk, now_ms)).min()
+    let days = (desk.frame.rail == Rail::Devices).then(|| until(60_000));
+    let ages = ages.into_iter().chain(days);
+    ages.chain(chat_stands_for(desk, now_ms)).min()
 }
 
 fn chat_stands_for(desk: &DeskScreen, now_ms: i64) -> Option<Duration> {

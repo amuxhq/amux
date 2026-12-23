@@ -97,7 +97,7 @@ private and domain networks reach amux, never on public ones such as a café's,
 and lasts across updates, because amux is always started from the same
 place, `~\.amux\bin\amux.exe`.
 
-If you dismissed Windows' own prompt to allow amux when it first appeared,
+If you dismissed a prompt of Windows' own to allow amux on networks,
 Windows added a rule that blocks it instead. `amux status` says so, and
 `amux setup firewall` replaces that rule with its own. It removes nothing
 else: if a rule you made blocks amux, or you changed the rule Windows

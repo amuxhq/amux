@@ -60,8 +60,6 @@ amux setup firewall
 Windows asks for an administrator's approval, then the rule lasts across
 updates. Without it, your PC still reaches your other devices, because it
 dials them, but they can't dial it, and your phone doesn't find it nearby.
-If Windows asks whether to allow amux on networks when it first starts, you
-can allow it, or cancel and run `amux setup firewall` instead.
 [Troubleshooting](../use/troubleshooting.md#devices-nearby-cant-reach-a-windows-device)
 has more.
 

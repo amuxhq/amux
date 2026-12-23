@@ -82,7 +82,7 @@ pub fn chat(desk: &DeskScreen, app: &FromApp) -> El<Do> {
     let foot = column([notices(chat), writes]).gap(8.0);
     let fade = column([]).fade_down(CONTENT, CONTENT.alpha(0, 0)).unfelt();
     let kids = [
-        feed(id, chat, card, now_ms, pictures).id("feed"),
+        feed(id, chat, card, now_ms, drawn).id("feed"),
         fade,
         to_newest(id, chat).id("to newest"),
         foot,

@@ -186,7 +186,7 @@ fn code_lines(look: &Look<'_>, file: &FileView, key: &ByteKey, lines: &Arc<Lines
         })
     });
     if let Some(to) = opens_at(file) {
-        list = list.starts(to);
+        list = list.starts(move |_| to);
     }
     list.el()
         .pad_xy(0.0, MARGIN)
@@ -432,7 +432,7 @@ fn reads(look: &Look<'_>, file: &FileView, prose: &Prose) -> El<Do> {
         at.map(does).into_iter().collect()
     });
     if let Some(to) = opens_at(file) {
-        list = list.starts(to);
+        list = list.starts(move |_| to);
     }
     list.el()
         .pads([18.0 * scale, 0.0, 30.0 * scale, 0.0])

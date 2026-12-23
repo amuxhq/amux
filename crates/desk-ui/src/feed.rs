@@ -1,12 +1,11 @@
 //! A chat's rows, and what stands around them in the same list: that older
 //! ones are coming, messages on their way, what the agent is at.
 
-use std::rc::Rc;
-
 use app_core::composer::ComposerAct;
 use app_core::feed::{self, FeedAct};
 use app_core::files::FilesOf;
-use app_core::kit::{ChatId, Shared};
+use app_core::feed::FeedRows;
+use app_core::kit::{ChatId, Memo, Shared};
 use app_core::message::MessageAct;
 use app_core::{
     Act, ActivityNotice, ChatPane, GroupState, Lands, OpenedAgent, Placement, Row, RowKind,
@@ -24,9 +23,10 @@ use wire::BlobRef;
 
 use crate::chat::column_in;
 use crate::does::Do;
+use crate::drawn::Drawn;
 use crate::icons;
 use crate::message::{Message, attached_to, bubble};
-use crate::pictures::{Of, Pictures, drawn};
+use crate::pictures::{All, Of, drawn};
 use crate::prose::{Leads, aside, prose};
 use crate::step::{RUN_LINE, RunLine, run_line, step, working};
 use crate::theme::*;
@@ -46,11 +46,22 @@ enum Item {
     /// A message of the person's that is not in the chat yet.
     Landing(SentPrompt),
     /// What the agent is at, where no row shows it.
-    Activity {
-        words: String,
-        clock: Option<String>,
-        more: Option<String>,
-    },
+    Activity,
+}
+
+/// The entries of the chat last shown, with what they are of. A long chat's
+/// are gone through once for each change of its rows, not for each frame,
+/// and the list knows them for the same.
+#[derive(Default)]
+pub struct Entries(Memo<MadeOf, Vec<Item>>);
+
+#[derive(Clone, PartialEq)]
+struct MadeOf {
+    before: Vec<Item>,
+    rows: FeedRows,
+    /// What the agent asks about.
+    asked: Option<String>,
+    after: Vec<Item>,
 }
 
 impl Item {
@@ -62,7 +73,7 @@ impl Item {
             Item::Loading(_) => RowId::of("loading"),
             Item::NothingYet => RowId::of("nothing yet"),
             Item::Landing(prompt) => RowId::of(("landing", &prompt.input_id)),
-            Item::Activity { .. } => RowId::of("activity"),
+            Item::Activity => RowId::of("activity"),
         }
     }
 }
@@ -132,11 +143,12 @@ enum What {
         of: Of,
         leads: Leads,
     },
+    Activity(Option<AtWork>),
     Notice(Item),
 }
 
 /// The chat's rows, from its oldest to what the agent is at now.
-pub fn feed(id: &ChatId, chat: &ChatPane, card: bool, now_ms: i64, pictures: &Pictures) -> El<Do> {
+pub fn feed(id: &ChatId, chat: &ChatPane, card: bool, now_ms: i64, drawn: &Drawn) -> El<Do> {
     let view = &chat.feed;
     let host = chat
         .agent
@@ -144,7 +156,7 @@ pub fn feed(id: &ChatId, chat: &ChatPane, card: bool, now_ms: i64, pictures: &Pi
         .as_ref()
         .map(|card| said::device(&card.host));
     let host = host.unwrap_or("its device").to_owned();
-    let items = Rc::new(items(chat, &host, now_ms));
+    let items = drawn.entries.of(chat, &host);
     let jump = view.jump.as_ref();
     // Both count from the chat's start, so the later of the two is the one
     // to follow.
@@ -162,21 +174,11 @@ pub fn feed(id: &ChatId, chat: &ChatPane, card: bool, now_ms: i64, pictures: &Pi
             to: To::End,
         },
     };
-    let left_at = view.left_at.as_ref().map(|spot| {
-        let of = |row: &Row| row.id == spot.row;
-        let there = |item: &&Item| match item {
-            Item::Row(row) => of(row),
-            Item::Run(row) => folded(row) && of(row),
-            _ => false,
-        };
-        let row = items.iter().find(there);
-        (row.map_or(RowId::of(&spot.row), Item::id), spot.below)
-    });
     let list = list_of(
         ("chat", id),
         items,
         Item::id,
-        value(id, chat, card, host, now_ms, pictures),
+        value(id, chat, card, host, now_ms, drawn.pictures.all()),
         drawn_item,
     );
     let list = list
@@ -186,10 +188,10 @@ pub fn feed(id: &ChatId, chat: &ChatPane, card: bool, now_ms: i64, pictures: &Pi
         .notices(|item| matches!(item, Item::Older(_) | Item::Loading(_)))
         .go(Some(go))
         .tells(reading(id, view.has_older));
-    let list = match left_at {
-        Some((row, below)) => list.starts(To::Row {
-            row,
-            at: Spot::Line(below as f32),
+    let list = match view.left_at.clone() {
+        Some(spot) => list.starts(move |items| To::Row {
+            row: shows(items, &spot.row),
+            at: Spot::Line(spot.below as f32),
             glides: false,
         }),
         None => list,
@@ -252,44 +254,76 @@ fn folded(row: &Row) -> bool {
     matches!(row.placement, Placement::Folded { kept: false, .. })
 }
 
-fn items(chat: &ChatPane, host: &str, now_ms: i64) -> Vec<Item> {
-    let view = &chat.feed;
-    let mut items = Vec::with_capacity(chat.rows.len() + 4);
-    items.extend(says::older(view.older, host).map(Item::Older));
-    if chat.rows.is_empty() && view.loading {
-        items.push(Item::Loading(host.to_owned()));
+impl Entries {
+    fn of(&self, chat: &ChatPane, host: &str) -> Shared<Vec<Item>> {
+        let view = &chat.feed;
+        let loading = chat.rows.is_empty() && view.loading;
+        let older = says::older(view.older, host).map(Item::Older);
+        let loading = loading.then(|| Item::Loading(host.to_owned()));
+        let nothing = view.nothing_yet.then_some(Item::NothingYet);
+        let landing = chat.composer.underway.iter();
+        let landing = landing.filter(|it| it.prompt.lands == Lands::Feed);
+        let landing = landing.map(|it| Item::Landing(it.prompt.clone()));
+        let works = view.activity.is_some() && view.live.is_none();
+        let from = MadeOf {
+            before: older.into_iter().chain(loading).chain(nothing).collect(),
+            rows: chat.rows.clone(),
+            asked: chat.asks.as_ref().map(|asks| asks.card.item_key.clone()),
+            after: landing.chain(works.then_some(Item::Activity)).collect(),
+        };
+        self.0.get(from.clone(), || {
+            let rows = from.rows.iter();
+            let rows = rows.flat_map(|row| entries(row, from.asked.as_ref()));
+            let around = from.before.len() + from.after.len();
+            let mut items = Vec::with_capacity(from.rows.len() + around);
+            items.extend(from.before.iter().cloned());
+            items.extend(rows);
+            items.extend(from.after.iter().cloned());
+            items
+        })
     }
-    if view.nothing_yet {
-        items.push(Item::NothingYet);
-    }
-    let asked = chat.asks.as_ref().map(|asks| &asks.card.item_key);
-    items.extend(chat.rows.iter().flat_map(|row| entries(row, asked)));
-    let landing = chat.composer.underway.iter();
-    let landing = landing.filter(|it| it.prompt.lands == Lands::Feed);
-    items.extend(landing.map(|it| Item::Landing(it.prompt.clone())));
-    if let (Some(activity), None) = (&view.activity, &view.live) {
-        let (words, clock) = says::activity(activity, now_ms);
-        let jobs = chat.agent.card.as_ref().map_or(0, |it| it.background_jobs);
-        let told = matches!(activity, ActivityNotice::BackgroundJobs { .. });
-        let more = (jobs > 0 && !told).then(|| format!("{jobs} in background"));
-        items.push(Item::Activity { words, clock, more });
-    }
-    items
+}
+
+/// The entry that shows a row, or the line of the run it is folded in.
+fn shows(items: &[Item], row: &str) -> RowId {
+    let of = |it: &Row| it.id == row;
+    let there = |item: &&Item| match item {
+        Item::Row(row) => of(row),
+        Item::Run(row) => folded(row) && of(row),
+        _ => false,
+    };
+    let found = items.iter().find(there);
+    found.map_or(RowId::of(row), Item::id)
+}
+
+/// What the agent is at, and for how long.
+#[derive(Clone, PartialEq)]
+struct AtWork {
+    words: String,
+    clock: Option<String>,
+    more: Option<String>,
+}
+
+fn at_work(chat: &ChatPane, now_ms: i64) -> Option<AtWork> {
+    let activity = chat.feed.activity.as_ref()?;
+    let (words, clock) = says::activity(activity, now_ms);
+    let jobs = chat.agent.card.as_ref().map_or(0, |it| it.background_jobs);
+    let told = matches!(activity, ActivityNotice::BackgroundJobs { .. });
+    let more = (jobs > 0 && !told).then(|| format!("{jobs} in background"));
+    Some(AtWork { words, clock, more })
 }
 
 /// A row as entries of the list: the line of the run it is in, where it has
 /// one, and itself. What the agent asks about stands under the rows, with its
 /// answers; what the run did before that is still said.
-fn entries(row: &Shared<Row>, asked: Option<&String>) -> Vec<Item> {
+fn entries(row: &Shared<Row>, asked: Option<&String>) -> impl Iterator<Item = Item> + use<> {
     let run = matches!(
         row.placement,
         Placement::Under { .. } | Placement::Folded { .. }
     );
     let own = !folded(row) && Some(&row.id) != asked;
     let run = run.then(|| Item::Run(row.clone()));
-    run.into_iter()
-        .chain(own.then(|| Item::Row(row.clone())))
-        .collect()
+    run.into_iter().chain(own.then(|| Item::Row(row.clone())))
 }
 
 /// Gathers what an entry shows, which is more than its own value.
@@ -299,7 +333,7 @@ fn value(
     card: bool,
     device: String,
     now_ms: i64,
-    pictures: &Pictures,
+    pictures: All,
 ) -> impl Fn(&[Item], usize) -> Value + 'static {
     let id = id.clone();
     let view = &chat.feed;
@@ -315,14 +349,11 @@ fn value(
     });
     let jump = view.jump.clone();
     let preview = preview_of(chat);
-    let in_rows = chat.rows.iter().flat_map(|row| files(row));
-    let sent = chat.composer.underway.iter();
-    let sent = sent.flat_map(|it| attached(&it.prompt.text));
-    let here = pictures.among(in_rows.chain(sent));
+    let at_work = at_work(chat, now_ms);
     move |items, at| {
         let of = |files: Vec<&BlobRef>| Of {
             chat: id.clone(),
-            here: here.only(files),
+            here: pictures.among(files),
         };
         let what = match &items[at] {
             Item::Row(row) => {
@@ -373,6 +404,7 @@ fn value(
                 leads: leads(&id, &preview),
                 prompt: prompt.clone(),
             },
+            Item::Activity => What::Activity(at_work.clone()),
             item => What::Notice(item.clone()),
         };
         Value { card, what }
@@ -454,6 +486,7 @@ fn drawn_item(value: &Value) -> El<Do> {
             };
             bubble(&message, 0)
         }
+        What::Activity(at_work) => maybe(at_work.as_ref(), working_line),
         What::Notice(item) => notice(item),
     };
     let card = value.card;
@@ -608,24 +641,21 @@ fn notice(item: &Item) -> El<Do> {
             let said = "Nothing here yet. Write to the agent below to start.";
             column([middle(words(span(said, ROW, TERTIARY)).aside())]).pads([39.0, 0.0, 1.0, 0.0])
         }
-        Item::Activity {
-            words: said,
-            clock,
-            more,
-        } => {
-            let even = ROW.even_digits();
-            let mut spans = vec![span(said.clone(), ROW, SECONDARY)];
-            for more in [clock, more].into_iter().flatten() {
-                spans.push(span(format!("  {more}"), even, TERTIARY));
-            }
-            let dot = row([working()]).pad_xy(6.0, 0.0);
-            row([dot, rich(spans).lines(1).aside()])
-                .gap(12.0)
-                .height(28.0)
-                .pads([2.0, 0.0, 8.0, 0.0])
-        }
-        Item::Row(_) | Item::Run(_) | Item::Landing(_) => nothing(),
+        Item::Row(_) | Item::Run(_) | Item::Landing(_) | Item::Activity => nothing(),
     }
+}
+
+fn working_line(at_work: &AtWork) -> El<Do> {
+    let even = ROW.even_digits();
+    let mut spans = vec![span(at_work.words.clone(), ROW, SECONDARY)];
+    for more in [&at_work.clock, &at_work.more].into_iter().flatten() {
+        spans.push(span(format!("  {more}"), even, TERTIARY));
+    }
+    let dot = row([working()]).pad_xy(6.0, 0.0);
+    row([dot, rich(spans).lines(1).aside()])
+        .gap(12.0)
+        .height(28.0)
+        .pads([2.0, 0.0, 8.0, 0.0])
 }
 
 #[cfg(test)]

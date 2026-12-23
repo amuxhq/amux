@@ -3,6 +3,7 @@
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::io::Cursor;
+use std::rc::Rc;
 use std::sync::Arc;
 
 use app_core::feed::FeedAct;
@@ -38,14 +39,20 @@ pub enum Read {
 /// Every picture that was read, by its hash. A chat that is left and come
 /// back to, or a message that moves from being written to being sent, finds
 /// its pictures here rather than showing their places again.
+///
+/// [`Pictures::all`] is for a row to look up its own as it is drawn.
 #[derive(Default)]
 pub struct Pictures {
-    read: HashMap<ByteKey, Read>,
+    read: All,
     /// In the order they were read.
     order: VecDeque<ByteKey>,
     held: usize,
     reading: HashSet<ByteKey>,
 }
+
+/// What was read, as it was when it was asked for.
+#[derive(Clone, Default)]
+pub struct All(Rc<HashMap<ByteKey, Read>>);
 
 impl Pictures {
     /// What is here and has still to be read, each said once, with its bytes
@@ -55,37 +62,54 @@ impl Pictures {
         desk: &DeskScreen,
         bytes: impl Fn(&[u8]) -> Option<Arc<[u8]>>,
     ) -> Vec<(ByteKey, Arc<[u8]>)> {
-        let of = |key: ByteKey| Some((key.clone(), bytes(&key.0)?));
-        let new = shown(desk).filter(|key| !self.read.contains_key(key));
-        let new: Vec<_> = new.filter(|key| !self.reading.contains(key)).collect();
-        let new: Vec<_> = new.into_iter().filter_map(of).collect();
-        self.reading.extend(new.iter().map(|(key, _)| key.clone()));
+        self.fresh(shown(desk), bytes)
+    }
+
+    fn fresh(
+        &mut self,
+        keys: impl Iterator<Item = ByteKey>,
+        bytes: impl Fn(&[u8]) -> Option<Arc<[u8]>>,
+    ) -> Vec<(ByteKey, Arc<[u8]>)> {
+        let mut new = Vec::new();
+        for key in keys {
+            if self.read.0.contains_key(&key) || self.reading.contains(&key) {
+                continue;
+            }
+            if let Some(bytes) = bytes(&key.0) {
+                self.reading.insert(key.clone());
+                new.push((key, bytes));
+            }
+        }
         new
     }
 
     pub fn put(&mut self, key: ByteKey, read: Read, desk: &DeskScreen) {
         self.reading.remove(&key);
         self.held += size(&read);
-        self.read.insert(key.clone(), read);
+        let kept = Rc::make_mut(&mut self.read.0);
+        kept.insert(key.clone(), read);
         self.order.push_back(key);
         let shown: HashSet<_> = shown(desk).collect();
         while self.held > KEPT
             && let Some(at) = self.order.iter().position(|key| !shown.contains(key))
             && let Some(old) = self.order.remove(at)
         {
-            self.held -= self.read.remove(&old).as_ref().map_or(0, size);
+            self.held -= kept.remove(&old).as_ref().map_or(0, size);
         }
     }
 
-    pub fn get(&self, hash: &[u8]) -> Option<&Read> {
-        self.read.get(&ByteKey(hash.to_vec()))
+    pub fn all(&self) -> All {
+        self.read.clone()
     }
+}
 
+impl All {
     /// Those of these files that were read, for a row to be drawn from.
     pub fn among<'a>(&self, files: impl IntoIterator<Item = &'a BlobRef>) -> Here {
         let read = files.into_iter().filter_map(|file| {
-            let read = self.get(&file.hash)?;
-            Some((ByteKey(file.hash.clone()), read.clone()))
+            let key = ByteKey(file.hash.clone());
+            let read = self.0.get(&key)?.clone();
+            Some((key, read))
         });
         Here(read.collect())
     }
@@ -128,15 +152,6 @@ impl Here {
     pub fn get(&self, file: &BlobRef) -> Option<&Read> {
         let found = self.0.iter().find(|(key, _)| key.0 == file.hash);
         found.map(|(_, read)| read)
-    }
-
-    /// Only those of these files.
-    pub fn only(&self, files: Vec<&BlobRef>) -> Self {
-        let found = files.into_iter().filter_map(|file| {
-            let found = self.0.iter().find(|(key, _)| key.0 == file.hash);
-            found.cloned()
-        });
-        Self(found.collect())
     }
 
     pub fn pixels(&self, file: &BlobRef) -> Option<&Arc<Pixels>> {
@@ -242,6 +257,16 @@ mod tests {
     use image::{ImageFormat, Rgba, RgbaImage};
 
     use super::*;
+
+    #[test]
+    fn a_picture_shown_twice_is_read_once() {
+        let mut pictures = Pictures::default();
+        let key = |it: u8| ByteKey(vec![it]);
+        let keys = [key(1), key(2), key(1)];
+        let new = pictures.fresh(keys.into_iter(), |hash| Some(hash.into()));
+        let new: Vec<_> = new.into_iter().map(|(key, _)| key).collect();
+        assert_eq!(new, [key(1), key(2)]);
+    }
 
     #[test]
     fn a_large_picture_is_kept_no_larger_than_it_is_drawn_and_clear_ink_is_none() {

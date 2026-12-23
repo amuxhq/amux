@@ -28,7 +28,7 @@ use gui::geom::{Point, Size};
 use gui::paint::{Data, Pixels};
 use gui::steps::{self, Player as _, Step};
 use gui::turns::{App, Turns};
-use gui::window::{Around, Bounce, ScrollBars, Time, Window};
+use gui::window::{Around, Bounce, Phone, ScrollBars, Time, Window};
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use play::Shown;
@@ -326,6 +326,7 @@ fn show<'a>(
         },
         active: true,
         command: !args.windows,
+        phone: Phone::NONE,
     };
     if !args.all {
         app.fields_elsewhere();

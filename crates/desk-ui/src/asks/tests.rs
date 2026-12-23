@@ -7,7 +7,7 @@ use app_core::{AskCard, FilePatch, QuestionAnswerSummary};
 use gui::geom::Rect;
 use gui::turns::{App, Turns};
 use gui::window::{
-    Around, Bounce, Button, Content as _, Input, KeyPress, Press, ScrollBars, Time, Window,
+    Around, Bounce, Button, Content as _, Input, KeyPress, Phone, Press, ScrollBars, Time, Window,
 };
 use ui_state::AgentKey;
 
@@ -154,6 +154,7 @@ fn show(asked: Asked, width: u32) -> Turns<Asked> {
         reduced_motion: true,
         scroll_bars: ScrollBars::Overlay,
         bounce: Bounce::default(),
+        phone: Phone::NONE,
     };
     turns.around(around, Time::ZERO);
     turns.frame(Time::ZERO);

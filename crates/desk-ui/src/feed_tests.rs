@@ -6,7 +6,7 @@ use app_core::{
     SubagentGroup, TurnClosing, TurnEnding, TurnLine,
 };
 use gui::turns::{App, Turns};
-use gui::window::{Around, Bounce, Content, ScrollBars, Time, Window};
+use gui::window::{Around, Bounce, Content, Phone, ScrollBars, Time, Window};
 use ui_format::Markdown;
 use wire::{ByteKey, EnvelopeKind, ReviewStatus, SendState};
 
@@ -100,6 +100,7 @@ fn says(shown: Shown) -> String {
         bounce: Bounce::Long,
         active: true,
         command: true,
+        phone: Phone::NONE,
     };
     turns.around(around, Time::ZERO);
     let words = turns.look(|_, ui| ui.in_words());

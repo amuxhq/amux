@@ -18,7 +18,7 @@ use crate::geom::{Point, Size};
 use crate::paint::Frame;
 use crate::ui::{Geometry, Theme, Ui};
 use crate::window::accesskit::TreeUpdate;
-use crate::window::{Around, Ask, Content, Input, Time, Typing, Under, Wants, Window};
+use crate::window::{Around, Ask, Content, Input, MenuOf, Time, Typing, Under, Wants, Window};
 
 /// What is behind a screen.
 pub trait App {
@@ -297,6 +297,7 @@ impl<M: App> Turns<M> {
             cursor: ui.cursor(),
             keyboard: ui.keyboard(),
             menus: ui.menu_items(),
+            over_words: None,
             title: app.title(),
             least: Size {
                 width: least.width * scale,
@@ -347,6 +348,19 @@ impl<M: App> Content for Turns<M> {
     fn under(&self, at: Point) -> Under {
         let finished = self.finished.borrow();
         finished.geometry.under(at * (1.0 / finished.scale))
+    }
+
+    fn menu(&self, at: Point) -> Option<MenuOf> {
+        // In the middle of a turn there is no finger that just came down.
+        let ui = &mut self.inside.try_borrow_mut().ok()?.ui;
+        ui.menu_held(ui.in_points(at))
+    }
+
+    fn sideways(&self, at: Point) -> [bool; 2] {
+        let inside = self.inside.try_borrow();
+        inside.map_or([false; 2], |inside| {
+            inside.ui.goes_sideways(inside.ui.in_points(at))
+        })
     }
 
     fn typing(&self) -> Option<Rc<dyn Typing>> {

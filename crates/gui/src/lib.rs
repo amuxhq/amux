@@ -47,6 +47,9 @@ pub mod strip;
 mod tests;
 pub mod text;
 mod told;
+mod touch;
+#[cfg(test)]
+mod touch_tests;
 pub mod turns;
 pub mod typed;
 pub mod ui;

@@ -107,6 +107,12 @@ impl Rect {
         at.x >= self.x && at.y >= self.y && at.x < self.right() && at.y < self.bottom()
     }
 
+    /// How far a place is from it: nothing for one in it.
+    pub fn distance(&self, at: Point) -> f32 {
+        let past = |here: f32, from: f32, to: f32| (from - here).max(here - to).max(0.0);
+        past(at.x, self.x, self.right()).hypot(past(at.y, self.y, self.bottom()))
+    }
+
     /// Whether something that went from one place to another gets here by
     /// going straight on.
     pub fn is_ahead(&self, from: Point, to: Point) -> bool {

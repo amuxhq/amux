@@ -4,20 +4,23 @@
 
 use std::time::{Duration, Instant};
 
-use anyhow::{Context as _, Result};
+use anyhow::{Context as _, Result, ensure};
 use crossterm::event::{KeyCode, KeyModifiers};
 use net_harness::door::Control;
 use test_chats::Chat;
 use test_chats::bench::Recorder;
 
 use crate::proxy::Counted;
-use crate::screen::{HEIGHT, Screen, ms};
+use crate::screen::{HEIGHT, Pass, Screen, ms};
 use crate::served::{Agent, Served};
 
 /// How long a chat may take to open before the run is called stuck.
 const OPEN_PATIENCE: Duration = Duration::from_secs(60);
 /// The pages scrolled back through.
 const PAGES: usize = 30;
+/// Between two keys, on average: a fast typist's pace, with the same
+/// unevenness every run.
+const KEY_EVERY_MS: u64 = 80;
 /// A frame's budget at 60 Hz.
 const FRAME_BUDGET: Duration = Duration::from_micros(8_300);
 
@@ -29,12 +32,21 @@ pub async fn run(recorder: &mut Recorder) -> Result<()> {
         seed: test_chats::SEED,
         turns: vec![test_chats::stream()],
     };
+    let again = Chat {
+        name: "again".to_owned(),
+        seed: test_chats::SEED,
+        turns: vec![test_chats::stream_ending("The second stream ends here.")],
+    };
     let mut served = Served::start(
         &["desk"],
         &[],
         &[
             Agent::new("short", "desk", vec![short.clone()]),
-            Agent::new("long", "desk", vec![long.clone(), stream.clone()]),
+            Agent::new(
+                "long",
+                "desk",
+                vec![long.clone(), stream.clone(), again.clone()],
+            ),
         ],
     )?;
     let played = served.play("short", &short, 0)? + served.play("long", &long, 0)?;
@@ -78,12 +90,7 @@ pub async fn run(recorder: &mut Recorder) -> Result<()> {
             .await?;
         screen.keep(&case.replace(' ', "-"));
         recorder.add(&case, "time to drawn frame", ms(drawn - began), "ms");
-        recorder.add(
-            &case,
-            "longest main-thread stretch",
-            ms(screen.stretch_since(began)),
-            "ms",
-        );
+        stretch(recorder, &case, &screen, began);
         recorder.add(
             &case,
             "bytes received by the drawn frame",
@@ -145,12 +152,7 @@ pub async fn run(recorder: &mut Recorder) -> Result<()> {
             .until("the chat's newest turn", OPEN_PATIENCE, |s| s.shows(mark))
             .await?;
         recorder.add(&case, "time to drawn frame", ms(drawn - began), "ms");
-        recorder.add(
-            &case,
-            "longest main-thread stretch",
-            ms(screen.stretch_since(began)),
-            "ms",
-        );
+        stretch(recorder, &case, &screen, began);
         screen
             .settle(
                 || proxy.received(),
@@ -184,12 +186,7 @@ pub async fn run(recorder: &mut Recorder) -> Result<()> {
             .until("the other chat", OPEN_PATIENCE, |s| s.shows(mark))
             .await?;
         recorder.add(case, "time to drawn frame", ms(drawn - began), "ms");
-        recorder.add(
-            case,
-            "longest main-thread stretch",
-            ms(screen.stretch_since(began)),
-            "ms",
-        );
+        stretch(recorder, case, &screen, began);
     }
 
     screen.open(long_id);
@@ -226,9 +223,25 @@ pub async fn run(recorder: &mut Recorder) -> Result<()> {
         .await;
     idle_open(recorder, &mut screen).await;
     stream_into(recorder, &mut screen, &mut served, &stream).await?;
+    type_into(recorder, &mut screen, &mut served, &again).await?;
+    reset(recorder, &mut screen, &mut served, &proxy).await?;
     drop(screen);
     drop(proxy);
     served.shutdown()
+}
+
+/// The longest the loop's thread was busy at a stretch since `began`: the
+/// time that passed, and how much of it a pass ran for. On a busy machine
+/// the first is mostly the scheduler's.
+fn stretch(recorder: &mut Recorder, case: &str, screen: &Screen, began: Instant) {
+    let longest = |of: fn(&Pass) -> Duration| {
+        let passes = screen.passes_since(began);
+        ms(passes.map(of).max().unwrap_or_default())
+    };
+    let busy = longest(|pass| pass.busy);
+    recorder.add(case, "longest main-thread stretch", busy, "ms");
+    let ran = longest(|pass| pass.ran);
+    recorder.add(case, "longest main-thread stretch, CPU", ran, "ms");
 }
 
 /// Case 4: page older from the newest turn, `PAGES` times, each page timed
@@ -267,12 +280,7 @@ async fn scroll_back(recorder: &mut Recorder, screen: &mut Screen, proxy: &Count
         times.iter().copied().fold(0.0, f64::max),
         "ms",
     );
-    recorder.add(
-        case,
-        "longest main-thread stretch",
-        ms(screen.stretch_since(began)),
-        "ms",
-    );
+    stretch(recorder, case, screen, began);
     recorder.add(
         case,
         "bytes received",
@@ -299,12 +307,7 @@ async fn open_fold(recorder: &mut Recorder, screen: &mut Screen) -> Result<()> {
                 .await?;
             screen.keep("fold-after");
             recorder.add(case, "time to rows drawn", ms(drawn - began), "ms");
-            recorder.add(
-                case,
-                "longest main-thread stretch",
-                ms(screen.stretch_since(began)),
-                "ms",
-            );
+            stretch(recorder, case, screen, began);
             return Ok(());
         }
         let shown = screen.rows().to_vec();
@@ -355,6 +358,7 @@ async fn stream_into(
     let before = memory()?;
     let written = screen.written();
     let began = Instant::now();
+    let ran = os::system::process_time()?;
     served.call(Control::Send {
         agent: "long".to_owned(),
         text: turn.prompt.clone(),
@@ -367,11 +371,13 @@ async fn stream_into(
         )
         .await?;
     screen.keep("stream-end");
+    let ran = os::system::process_time()? - ran;
     let after = memory()?;
     let elapsed = (ended - began).as_secs_f64();
     let passes: Vec<_> = screen.passes_since(began).copied().collect();
     let busy: f64 = passes.iter().map(|pass| ms(pass.busy)).sum();
     recorder.add(case, "main-thread busy", busy / elapsed, "ms/s");
+    recorder.add(case, "process CPU", ms(ran) / elapsed, "ms/s");
     recorder.add(
         case,
         "frames over budget",
@@ -382,12 +388,7 @@ async fn stream_into(
         "count",
     );
     recorder.add(case, "frames drawn", passes.len() as f64, "count");
-    recorder.add(
-        case,
-        "longest main-thread stretch",
-        ms(screen.stretch_since(began)),
-        "ms",
-    );
+    stretch(recorder, case, screen, began);
     recorder.add(
         case,
         "memory growth",
@@ -410,14 +411,119 @@ async fn stream_into(
     Ok(())
 }
 
+/// Case 6: the streaming turn again, while a person types: how long after
+/// each key the frame that shows it was drawn.
+async fn type_into(
+    recorder: &mut Recorder,
+    screen: &mut Screen,
+    served: &mut Served,
+    stream: &Chat,
+) -> Result<()> {
+    let case = "type into a stream";
+    let turn = &stream.turns[0];
+    let began = Instant::now();
+    let ran = os::system::process_time()?;
+    served.call(Control::Send {
+        agent: "long".to_owned(),
+        text: turn.prompt.clone(),
+    })?;
+    let most = Duration::from_secs(test_chats::STREAM_SECONDS as u64 * 4);
+    let mut due = began;
+    let mut waits = Vec::new();
+    while !screen.shows(&turn.mark) {
+        ensure!(began.elapsed() < most, "the stream did not end");
+        let keys = waits.len() as u64;
+        due += Duration::from_millis(KEY_EVERY_MS / 2 + (keys * 37) % KEY_EVERY_MS);
+        while screen.next(due).await {}
+        let key = if keys % 6 == 5 { ' ' } else { 'a' };
+        screen.press(KeyCode::Char(key), KeyModifiers::NONE);
+        waits.push(ms(screen.last_end() - due));
+    }
+    screen.keep("typed-into-a-stream");
+    let elapsed = began.elapsed().as_secs_f64();
+    let ran = os::system::process_time()? - ran;
+    recorder.add(case, "keys", waits.len() as f64, "count");
+    waits.sort_by(f64::total_cmp);
+    recorder.add(
+        case,
+        "key to drawn, median",
+        test_chats::bench::median(&waits),
+        "ms",
+    );
+    recorder.add(
+        case,
+        "key to drawn, 99th",
+        waits[waits.len() * 99 / 100],
+        "ms",
+    );
+    recorder.add(
+        case,
+        "key to drawn, longest",
+        waits.last().copied().unwrap_or_default(),
+        "ms",
+    );
+    stretch(recorder, case, screen, began);
+    recorder.add(case, "process CPU", ms(ran) / elapsed, "ms/s");
+    // What was typed goes, for the case after this.
+    screen.press(KeyCode::Char('c'), KeyModifiers::CONTROL);
+    Ok(())
+}
+
+/// Case 7: the daemon starts again under a new generation, so the chat on
+/// screen is sent anew in place of all the client held.
+async fn reset(
+    recorder: &mut Recorder,
+    screen: &mut Screen,
+    served: &mut Served,
+    proxy: &Counted,
+) -> Result<()> {
+    let case = "reset long";
+    let quiet = |screen: &Screen| {
+        let mut chats = screen.client.face.screen.chats.values();
+        chats.any(|chat| chat.feed.problem.is_none())
+    };
+    served.call(Control::KillDaemon {
+        host: "desk".to_owned(),
+    })?;
+    screen
+        .until("the chat to miss its device", OPEN_PATIENCE, |s| !quiet(s))
+        .await?;
+    let (before, began) = (proxy.received(), Instant::now());
+    served.call(Control::RestartDaemon {
+        host: "desk".to_owned(),
+    })?;
+    screen
+        .until("the chat to be current", OPEN_PATIENCE, quiet)
+        .await?;
+    screen
+        .settle(
+            || proxy.received(),
+            Duration::from_secs(1),
+            Duration::from_secs(20),
+        )
+        .await;
+    screen.keep("reset");
+    stretch(recorder, case, screen, began);
+    recorder.add(
+        case,
+        "bytes received",
+        (proxy.received() - before) as f64,
+        "bytes",
+    );
+    Ok(())
+}
+
 /// Five seconds with the long chat open at rest: counts stray ticks, redraws,
 /// and main-thread busy time when nothing is arriving.
 async fn idle_open(recorder: &mut Recorder, screen: &mut Screen) {
     let case = "idle open long";
     let written = screen.written();
     let began = Instant::now();
+    let ran = os::system::process_time().unwrap_or_default();
     screen.run_for(Duration::from_secs(5)).await;
     let elapsed = began.elapsed().as_secs_f64().max(0.001);
+    let ran = os::system::process_time().unwrap_or_default() - ran;
+    recorder.add(case, "process CPU", ms(ran) / elapsed, "ms/s");
     let passes: Vec<_> = screen.passes_since(began).copied().collect();
     let busy: f64 = passes.iter().map(|pass| ms(pass.busy)).sum();
     recorder.add(case, "main-thread busy", busy / elapsed, "ms/s");

@@ -162,6 +162,16 @@ impl Main<'_> {
         })
     }
 
+    /// Takes what comes until the core has been left alone a while.
+    fn settle(&mut self, times: &Mutex<Times>) -> Result<()> {
+        let steps = || times.lock().unwrap().steps.len();
+        let mut was = usize::MAX;
+        while std::mem::replace(&mut was, steps()) != was {
+            self.until(Instant::now() + Duration::from_millis(500))?;
+        }
+        Ok(())
+    }
+
     /// Takes what comes until it is time, or the core thread is gone.
     fn until(&mut self, at: Instant) -> Result<()> {
         loop {
@@ -243,12 +253,16 @@ fn type_through(
     times: &Mutex<Times>,
 ) -> Result<()> {
     let read = |act| DeskIntent::Act(Act::Feed(chat.clone(), act));
+    main.settle(times)?;
+    *times.lock().unwrap() = Times::default();
     main.send(DeskIntent::OpenChat(chat.clone()));
     let opening = Instant::now();
     while main.rows() == 0 {
         ensure!(opening.elapsed() < OPEN_PATIENCE, "the chat did not open");
         main.until(Instant::now() + Duration::from_millis(20))?;
     }
+    main.settle(times)?;
+    held(recorder, "open long", times);
     // Read all of it, then go back to following the newest row: the most a
     // person holds while an answer streams.
     main.send(read(FeedAct::Reading {
@@ -262,6 +276,8 @@ fn type_through(
         main.send(read(FeedAct::Older));
         main.until(Instant::now() + Duration::from_millis(20))?;
     }
+    main.settle(times)?;
+    held(recorder, "read back long", times);
     main.send(read(FeedAct::ToNewest));
     let case = "type into a stream";
     recorder.add(case, "rows held", main.rows() as f64, "count");
@@ -292,7 +308,41 @@ fn type_through(
         main.send(DeskIntent::Act(Act::Composer(chat.clone(), write)));
     }
 
-    let times = times.lock().unwrap();
+    typed_into(recorder, case, keys, main, &times.lock().unwrap());
+
+    // The daemon starts again under a new generation, and the chat is sent
+    // anew in place of all that was read back.
+    main.settle(times)?;
+    *times.lock().unwrap() = Times::default();
+    let host = || "desk".to_owned();
+    let quiet = |main: &Main<'_>| main.pane().is_some_and(|pane| pane.feed.problem.is_none());
+    served.call(Control::KillDaemon { host: host() })?;
+    for current in [false, true] {
+        if current {
+            served.call(Control::RestartDaemon { host: host() })?;
+        }
+        let began = Instant::now();
+        while quiet(main) != current {
+            ensure!(began.elapsed() < OPEN_PATIENCE, "the restart went unseen");
+            main.until(Instant::now() + Duration::from_millis(20))?;
+        }
+    }
+    main.settle(times)?;
+    recorder.add("reset long", "rows held", main.rows() as f64, "count");
+    held(recorder, "reset long", times);
+    Ok(())
+}
+
+/// The longest the core was held at a time since this was last asked.
+fn held(recorder: &mut Recorder, case: &str, times: &Mutex<Times>) {
+    let times = std::mem::take(&mut *times.lock().unwrap());
+    let longest = |samples: &[f64]| samples.iter().copied().fold(0.0, f64::max);
+    recorder.add(case, "steps", times.steps.len() as f64, "count");
+    recorder.add(case, "longest step", longest(&times.steps), "ms");
+    recorder.add(case, "longest screen", longest(&times.screens), "ms");
+}
+
+fn typed_into(recorder: &mut Recorder, case: &str, keys: u64, main: &Main<'_>, times: &Times) {
     recorder.add(case, "keys", keys as f64, "count");
     recorder.add(case, "steps", times.steps.len() as f64, "count");
     for (what, samples) in [
@@ -316,5 +366,4 @@ fn type_through(
             "ms",
         );
     }
-    Ok(())
 }

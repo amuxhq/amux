@@ -493,7 +493,8 @@ that the opens measure stays the same from run to run.
 | `open folded long` | The newest folded row on screen, opened by a click or tap. Measures the time until the frame changes. A folded row is a folded run of steps today, and a turn's line once finished turns fold; the benchmark finds it by its fold mark (`▸` or `›`) in the terminal and by its tag on Android. The Mac opens up to five folded turns (among the rows it opened with) and the iPhone up to five runs, and both count how many they opened |
 | `stream into long` | The streaming turn arriving while the reader follows the newest row. Measures main-thread busy time per second, frames whose work took more than the 8.3 ms of a 120 Hz frame, the longest stretch, and memory growth. The Apple clients watch for 30 s from the moment the turn is sent |
 | `stream into long, marks still` | Android only: the same stream again with every mark at work held still, so the breath's cost and the stream's are told apart |
-| `type into a stream` | A key pressed about every 80 ms while the streaming turn arrives in the long chat. Measures what an app's main thread waits for the core, how long each key and each taking of changes keeps it, and how long the core is held at a time |
+| `type into a stream` | A key pressed about every 80 ms while the streaming turn arrives in the long chat. The terminal client measures each key from when it was due to the end of the frame that shows it. The apps' core measures what an app's main thread waits for the core, how long each key and each taking of changes keeps it, and how long the core is held at a time |
+| `reset long` | The terminal client and the apps' core: the daemon is killed and started again under a new generation, so the open chat is sent anew in place of all the client held. Measures the longest stretch or step until the chat is current again |
 | `copy up to date with <chat>` | Bytes on the link between two paired hosts while a copy catches up with a chat it last saw empty. A copy keeps itself up to date with its peer's agents before anyone opens a chat, so this is the main cost of a chat to a copy |
 | `open on this node <chat>`, `open on a copy <chat>` | Bytes a client receives opening the chat on the chat's own host and on a copy, and the bytes the copy's link carries for the open |
 | `copy catch-up after 3 heavy turns` | The long chat is open on a copy, the link is cut, three heavy turns play, and the link comes back. Measures the link's bytes and the client's bytes until the copy shows the third turn's answer |
@@ -506,14 +507,16 @@ link bytes stop growing past 48 turns.
 
 **The terminal client** (`crates/chat-bench`) runs in the benchmark's own process, so the measurements include only
 the client. The served net runs in a process of its own. The client draws to a 120×40 terminal in memory and runs
-the same loop as `tui::run`: it wakes for a key, a driver's change, a finished task or a tick, then draws once. Each
-pass is timed whole. The longest pass is the longest the thread was busy at one stretch. A pass over 8.3 ms counts
+the same loop as `tui::run`: it wakes for a key, something that came back or a tick, works through it and draws once.
+Each pass is timed whole, by the clock and by the processor time it ran for: on a busy machine the clock's longest is
+mostly the scheduler's, so compare the second. `process CPU` is all of the client's threads. The longest pass is the longest the thread was busy at one stretch. A pass over 8.3 ms counts
 as a frame over budget. The client dials its profile's socket through a counting proxy, so "bytes received" means
 bytes on the socket, HTTP/2 framing included. Memory is the process's footprint. With `CHAT_BENCH_SCREENS=<dir>` the
 benchmark saves what the screen showed at each measured point, to check that a run measured what it says.
 
 **The apps' core** (`chat-bench core`) is the desktop app without its window: its core (`app-desk`), run by `app-driver`
-over the host's socket in the benchmark's own process. One thread stands for the app's main thread, pressing keys and
+over the host's socket in the benchmark's own process. The longest step and the longest building of the screen are
+measured while the long chat opens, is read back and is reset, as well as while typing. One thread stands for the app's main thread, pressing keys and
 taking changes, and another steps the core with what the daemon says. The long chat is read back to its first turn, then
 followed. The main thread is to wait at most 1 ms for the core, and its frames leave 8.3 ms for everything it does at
 120 Hz. The longest times are wall time, and on a busy machine mostly the scheduler's: a key that kept the main thread

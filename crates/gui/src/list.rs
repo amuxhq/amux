@@ -2698,7 +2698,14 @@ impl<A: Clone + 'static> Ui<A> {
                 lists.next()?
             }
         };
-        let pages = matches!(press.key, Key::PageUp | Key::PageDown);
+        // A field leaves these where they do nothing in it. The letters and
+        // arrows it leaves are not for scrolling.
+        let command = press.modifiers.command;
+        let pages = match press.key {
+            Key::PageUp | Key::PageDown | Key::Home | Key::End => true,
+            Key::Up | Key::Down => command,
+            _ => false,
+        };
         if typing && !pages {
             return None;
         }

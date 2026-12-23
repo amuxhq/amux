@@ -11,6 +11,7 @@ use crate::edit::{Edit, Given, Text};
 use crate::el::*;
 use crate::field::{Chip, Field, Look, field};
 use crate::geom::{Point, Rect, point};
+use crate::list::{RowId, list};
 use crate::paint::{Layer, What};
 use crate::tests::{AROUND, INK, say, theme};
 use crate::text::{HOLE, Type};
@@ -64,6 +65,8 @@ struct Made {
     asks: bool,
     /// It waits until nobody types.
     waits: bool,
+    /// A long list over the field, which pages.
+    history: bool,
 }
 
 impl Made {
@@ -147,6 +150,15 @@ impl App for Made {
             false => field,
         };
         let all = column([field, press]).pad(20.0).cross(Align::Start);
+        let all = match self.history {
+            true => {
+                let rows = Rc::new((0..90).collect::<Vec<u32>>());
+                let row = |row: &u32| say(&format!("row {row}"));
+                let rows = list("history", rows, |row| RowId::of(row), row);
+                column([rows.follows().pages().el().height(100.0), all])
+            }
+            false => all,
+        };
         let all = match self.asks {
             true => all.keys(|press| (press.key == Key::Enter).then_some(Do::Sent)),
             false => all,
@@ -1194,4 +1206,29 @@ fn what_waits_until_nobody_types_hears_of_every_key_and_answers_none() {
     let heard = hands.did().len();
     hands.key(Key::Enter, NONE).key(Key::Space, NONE);
     assert_eq!(hands.did()[heard..], [Do::Listed, Do::Listed]);
+}
+
+#[test]
+fn the_end_keys_are_the_words_first_and_then_what_is_read_over_them() {
+    let shows = |hands: &Hands, row: &str| hands.turns.look(|_, ui| ui.in_words().contains(row));
+    for mac in [true, false] {
+        let made = Made {
+            history: true,
+            lines: (2, 4),
+            ..Made::default()
+        };
+        let hands = on("two words", made, mac);
+        let held = if mac { NONE } else { CONTROL };
+        hands.key(Key::End, held);
+        hands.key(Key::Home, held);
+        assert_eq!(hands.selected(), (0, 0));
+        assert!(shows(&hands, "\"row 89\""), "only the caret went");
+        hands.key(Key::Home, held);
+        assert!(shows(&hands, "\"row 0\""));
+        hands.key(Key::End, held);
+        assert_eq!(hands.selected(), (9, 9));
+        assert!(shows(&hands, "\"row 0\""));
+        hands.key(Key::End, held);
+        assert!(shows(&hands, "\"row 89\""));
+    }
 }

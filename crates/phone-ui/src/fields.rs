@@ -1,0 +1,95 @@
+//! The fields on a page, which the system draws where the page leaves them
+//! room.
+
+use std::hash::{DefaultHasher, Hash, Hasher};
+
+use app_core::asks::AskField;
+use app_core::composer::SendOrStop;
+use app_core::kit::{ChatId, Given};
+use app_core::{AskBody, CardState, ChatPane, FieldId, FormFieldKind};
+use app_phone::PhoneScreen;
+use ui_parts::said::{Now, when};
+use ui_parts::writing::message_hint;
+use ui_state::Composer as Mode;
+
+use crate::HERE;
+use crate::composer::device;
+
+/// A field the system draws.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Written {
+    /// The number of the place it has on the page.
+    pub number: u64,
+    pub field: FieldId,
+    /// What is written in it.
+    pub given: Given,
+    /// What it says while nothing is written in it.
+    pub hint: String,
+    /// What is written is not shown.
+    pub secret: bool,
+    /// It takes a number.
+    pub number_wanted: bool,
+}
+
+/// The number of a field's place, which is the same for as long as the app
+/// runs.
+pub fn number(field: &FieldId) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    field.hash(&mut hasher);
+    hasher.finish()
+}
+
+/// Every field on a chat's page.
+pub fn written(screen: &PhoneScreen, id: &ChatId, now: &Now) -> Vec<Written> {
+    let Some(chat) = screen.chats.get(id) else {
+        return Vec::new();
+    };
+    let one = |field: FieldId, given: Given, hint: String| Written {
+        number: number(&field),
+        field,
+        given,
+        hint,
+        secret: false,
+        number_wanted: false,
+    };
+    let asks = chat.asks.as_ref();
+    let Some(asks) = asks.filter(|asks| asks.card.state != CardState::Dismissed) else {
+        let field = chat.composer.field.as_ref();
+        let message = field.map(|given| {
+            let field = FieldId::Message(id.clone());
+            one(field, given.clone(), hint(chat, now))
+        });
+        return message.into_iter().collect();
+    };
+    let card = &asks.card;
+    let fields = asks.fields().into_iter().map(|(which, given)| {
+        let field = FieldId::Ask(id.clone(), card.key.clone(), which);
+        match (which, &card.body) {
+            (AskField::Other(at), AskBody::Question(all)) => Written {
+                secret: all[at as usize].secret,
+                ..one(field, given, "Something else".to_owned())
+            },
+            (AskField::Form(at), AskBody::Form { fields, .. }) => {
+                let asked = &fields[at as usize];
+                Written {
+                    number_wanted: matches!(asked.kind, FormFieldKind::Number { .. }),
+                    ..one(field, given, asked.title.clone())
+                }
+            }
+            (AskField::QuestionNote(_), _) => one(field, given, "A note on this answer".to_owned()),
+            _ => one(field, given, String::new()),
+        }
+    });
+    fields.collect()
+}
+
+fn hint(chat: &ChatPane, now: &Now) -> String {
+    let view = &chat.composer;
+    if let (None, Mode::Send, Some(limit)) = (&view.wait, &view.mode, &view.limit) {
+        let at = limit.resets_at_ms;
+        let at = at.map(|at| format!(" · resets {}", when(at, now)));
+        return format!("Usage limit reached{}", at.unwrap_or_default());
+    }
+    let working = !matches!(view.button, SendOrStop::Send(_));
+    message_hint(view.wait.as_ref(), device(chat), working, HERE)
+}

@@ -334,7 +334,7 @@ fn a_card_says_how_its_keys_are_had_while_a_message_is_being_written() {
             takes_keys,
             ..view(command("ls"))
         };
-        words(&show(Asked(chat(1), view), 600)).contains(says::BY_TAB)
+        words(&show(Asked(chat(1), view), 600)).contains(BY_TAB)
     };
     assert!(shown(false) && !shown(true));
 }
@@ -450,47 +450,4 @@ fn every_answer_is_in_a_narrow_card_and_all_in_a_line_in_a_wide_one() {
     let all = names.map(|name| named(&turns, name));
     assert!(all.iter().all(|it| it.y == all[0].y), "{all:?}");
     assert_eq!(all[0].x, 20.0);
-}
-
-#[test]
-fn a_patch_is_the_one_asked_about_though_two_asks_have_one_name() {
-    let edit = |path: &str| {
-        let body = AskBody::Edit {
-            path: path.to_owned(),
-            files: 1,
-            added: 1,
-            removed: 0,
-            patch: vec![FilePatch {
-                file: None,
-                hunks: vec![ui_format::PatchHunk {
-                    start: None,
-                    lines: vec![ui_format::PatchLine {
-                        number: None,
-                        kind: ui_format::LineKind::Added,
-                        text: format!("// {path}"),
-                    }],
-                }],
-            }],
-            line: None,
-            reason: String::new(),
-            created: None,
-        };
-        view(body).card
-    };
-    let mut patches = Patches::default();
-    let shown = |patches: &Patches| format!("{:?}", patches.lines());
-    let first = patches.wants(Some((&chat(1), &edit("a.rs"))));
-    assert!(shown(&patches).contains("a.rs"));
-    let second = patches.wants(Some((&chat(2), &edit("b.rs"))));
-    assert!(shown(&patches).contains("b.rs"));
-    // Its colours come late, when it is no longer the one on screen.
-    patches.take(first.expect("to be coloured").run());
-    assert!(shown(&patches).contains("b.rs") && !shown(&patches).contains("a.rs"));
-    patches.take(second.expect("this too").run());
-    assert!(shown(&patches).contains("b.rs"));
-    // An agent that starts again counts from one again, in the same chat.
-    assert!(patches.wants(Some((&chat(2), &edit("c.rs")))).is_some());
-    assert!(shown(&patches).contains("c.rs"));
-    let same = edit("c.rs");
-    assert!(patches.wants(Some((&chat(2), &same))).is_none());
 }

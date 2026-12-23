@@ -334,6 +334,40 @@ fn a_view_of_the_systems_has_the_height_it_says_and_the_keyboard() {
 }
 
 #[test]
+fn a_view_with_the_keyboard_stays_in_sight_as_the_keyboard_comes_up() {
+    let screen = |around: &Around, _: &Made| {
+        let [_, _, bottom, _] = around.clear();
+        let field = hosted(7).name("field").most_height(90.0);
+        let form = column([space().height(200.0), field, space().height(400.0)]);
+        column([scroll("form", form)]).pads([0.0, 0.0, bottom, 0.0])
+    };
+    let mut hand = hand(screen);
+    let tall = Input::PageTall {
+        page: 7,
+        height: 40.0,
+    };
+    hand.turns.input(tall, hand.now);
+    hand.turns.input(Input::PageHasKeys(7), hand.now);
+    hand.passes(1_000);
+    assert_eq!(hand.at("field").y, 200.0, "it was in sight");
+    let phone = Phone {
+        keyboard: 150.0,
+        ..Phone::NONE
+    };
+    hand.turns.around(Around { phone, ..AROUND }, hand.now);
+    hand.passes(16);
+    hand.passes(1_000);
+    let field = hand.at("field");
+    assert!(field.y > 0.0 && field.bottom() <= 150.0, "{field:?}");
+    hand.flick(point(200.0, 100.0), point(200.0, 20.0), 200);
+    hand.passes(3_000);
+    assert!(
+        hand.at("field").y < field.y,
+        "the person may scroll it away"
+    );
+}
+
+#[test]
 fn a_menu_opened_by_a_tap_is_told_what_was_pressed() {
     let screen = |_: &Around, _: &Made| {
         let menu = vec![Item::Line];

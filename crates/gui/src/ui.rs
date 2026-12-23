@@ -250,6 +250,9 @@ pub struct Ui<A> {
     /// How the field with the keyboard stood when the screen was last laid
     /// out.
     laid_for: (u64, u64),
+    /// The view of the system's with the keyboard, and its height and room
+    /// when it was last brought into sight.
+    shown: Option<(Id, f32, Around)>,
     /// What of a tall row is put in place, from its top to its bottom.
     pub(crate) sight: Option<[f32; 2]>,
     /// How many screens it has been shown.
@@ -413,6 +416,7 @@ impl<A: Clone + 'static> Ui<A> {
             typed: Rc::default(),
             leaves: Vec::new(),
             laid_for: (0, 0),
+            shown: None,
             sight: None,
             shows: 0,
             ran: 0,
@@ -643,10 +647,27 @@ impl<A: Clone + 'static> Ui<A> {
         self.refocus(&was);
         self.let_go();
         self.settle();
+        self.keep_in_sight();
         self.point();
         self.pick_on();
         self.come_into_sight();
         self.geometry.clone()
+    }
+
+    /// A view of the system's that has the keyboard shows whole as it gets
+    /// it, as the keyboard comes up over what it is in, and as it grows. After
+    /// that the person may scroll it away.
+    fn keep_in_sight(&mut self) {
+        let geometry = self.geometry.clone();
+        let place = self.focus.and_then(|id| geometry.find(id));
+        let place = place.filter(|place| matches!(place.node.is, Is::Page(_)));
+        let shown = place.map(|place| (place.node.id, place.at.height, self.around));
+        if self.shown != shown {
+            self.shown = shown;
+            if let Some((id, ..)) = shown {
+                self.reveal(id);
+            }
+        }
     }
 
     fn come_into_sight(&mut self) {

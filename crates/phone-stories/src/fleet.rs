@@ -9,18 +9,18 @@ use app_phone::{PhoneConfig, PhoneIntent, PhonePage};
 use app_world::{Step, World};
 
 use crate::pocket::{
-    ADA, BarePhone, HOUR, MAC, MINUTE, PHONE, Pocket, Screens, asks_to_run, finishes, repositories,
-    said, titled, works,
+    ADA, BarePhone, HOUR, MAC, MINUTE, PHONE, Pocket, Scene, Screens, asks_to_run, finishes,
+    repositories, said, titled, works,
 };
 
-pub fn write(screens: &Screens) {
-    first_run(screens);
-    no_agents(screens);
-    busy_and_friends(screens);
-    unsent(screens);
-    subagents(screens);
-    signed_out(screens);
-}
+pub const SCENES: &[Scene] = &[
+    first_run,
+    no_agents,
+    busy_and_friends,
+    unsent,
+    subagents,
+    signed_out,
+];
 
 fn first_run(screens: &Screens) {
     // 1. fleet.first-run: unpaired, signed in, one nearby machine found.
@@ -29,7 +29,7 @@ fn first_run(screens: &Screens) {
     let mac = w.machine(MAC);
     phone.sign_in(ADA);
     w.nearby(phone, mac);
-    let p = Pocket::at(w, phone, PhoneConfig::android());
+    let mut p = Pocket::at(w, phone, PhoneConfig::android());
     let list = p
         .app
         .screen()
@@ -102,7 +102,7 @@ fn first_run(screens: &Screens) {
         })),
         ..Default::default()
     };
-    let bare = BarePhone::new(Some((ADA, wire::Tier::Free)), vec![on_account]);
+    let mut bare = BarePhone::new(Some((ADA, wire::Tier::Free)), vec![on_account]);
     let devices = bare
         .app
         .screen()
@@ -125,7 +125,7 @@ fn no_agents(screens: &Screens) {
     let mac = w.machine(MAC);
     phone.sign_in(ADA);
     w.pair(phone, mac);
-    let p = Pocket::at(w, phone, PhoneConfig::android());
+    let mut p = Pocket::at(w, phone, PhoneConfig::android());
     let list = p
         .app
         .screen()
@@ -299,10 +299,10 @@ fn busy_and_friends(screens: &Screens) {
         .as_ref()
         .expect("fleet is on screen");
     assert_eq!(list.nothing, Some(NoAgents::NoneFound));
+    let show_all = list.show_all.clone();
     p.write(screens, "fleet.no-matches");
 
     // Clear search and open Settled page for fleet.settled extra story
-    let show_all = list.show_all.clone();
     p.press(&show_all);
     p.go(PhoneIntent::Open(PhonePage::Settled));
     assert_eq!(p.settled_names().len(), 3);
@@ -368,6 +368,6 @@ fn subagents(screens: &Screens) {
 }
 
 fn signed_out(screens: &Screens) {
-    let p = make_busy(false);
+    let mut p = make_busy(false);
     p.write(screens, "fleet.signed-out");
 }

@@ -34,7 +34,8 @@
 //!
 //! Where a test needs more of an agent than its asks and turns, a fact
 //! carries the wire's own message, in hex: `ask` with a `body` asks the
-//! [`ClaudeAsk`] it holds, `stands` says everything a provider reports of
+//! [`ClaudeAsk`] it holds, `tool_result` with one is that whole
+//! [`ClaudeToolCall`], `stands` says everything a provider reports of
 //! its session in one [`Snapshot`] (with a `child`, of a subagent it runs),
 //! and `offers` is its [`wire::Catalogue`]. A change of setting or a job's
 //! stop is written as `input`, and what comes of it is the provider's to
@@ -303,16 +304,18 @@ impl<const FORGET: bool> TestKind<FORGET> {
             "tool_result" => {
                 shared.close_asks_for_item(&id);
                 let name = state.tools.get(&id).cloned().unwrap_or_default();
+                let plain = || ClaudeToolCall {
+                    name,
+                    state: ToolState::Succeeded as i32,
+                    outcome_text: text_of(&value, "output"),
+                    ..Default::default()
+                };
+                let call = message(&value, "body").unwrap_or_else(plain);
                 shared.item(
                     emit,
                     ItemDraft {
                         key: id,
-                        body: body(claude_item::Kind::Tool(ClaudeToolCall {
-                            name,
-                            state: ToolState::Succeeded as i32,
-                            outcome_text: text_of(&value, "output"),
-                            ..Default::default()
-                        })),
+                        body: body(claude_item::Kind::Tool(call)),
                         complete: true,
                         ..Default::default()
                     },

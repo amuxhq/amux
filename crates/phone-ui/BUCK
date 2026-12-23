@@ -1,0 +1,6 @@
+load("//build:rust.bzl", "amux_rust_library", "cargo_deps", "cargo_dev_deps")
+
+amux_rust_library(
+    deps = cargo_deps(),
+    test_deps = cargo_dev_deps(),
+)

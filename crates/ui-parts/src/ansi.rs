@@ -1,4 +1,4 @@
-//! What a terminal printed, in the colours the app has for a terminal's own.
+//! What a terminal printed, in the colours the apps have for a terminal's own.
 //!
 //! Programs name colours chosen for some other ground, so every ink is held
 //! to a least contrast against the ground it is drawn on: light yellow and
@@ -9,8 +9,6 @@ use gui::el::{El, rich, words};
 use gui::paint::Rgba;
 use gui::text::{Span, Type, span};
 use ui_format::{TerminalInk, TerminalSpan, TerminalUnderlineStyle};
-
-use crate::does::Do;
 
 pub const GROUND: Shade = Shade::hex(0xFFFFFF, 0x000000);
 pub const INK: Shade = Shade::hex(0x2E2D31, 0xDEDEE2);
@@ -151,7 +149,7 @@ pub fn inks(of: &TerminalSpan, own: Shade) -> (Option<Shade>, Shade) {
 }
 
 /// One line of it, as cut as its room makes it.
-pub fn line(line: &[TerminalSpan], set: Type) -> El<Do> {
+pub fn line<A>(line: &[TerminalSpan], set: Type) -> El<A> {
     let mut at = 0;
     let mut spans: Vec<Span> = Vec::new();
     for one in line {

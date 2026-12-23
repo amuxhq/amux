@@ -6,10 +6,12 @@ use app_phone::{PhoneConfig, PhoneIntent, PhonePage};
 use app_world::World;
 
 use crate::pocket::{
-    ADA, HOUR, MAC, MINUTE, PHONE, Pocket, Screens, finishes, repositories, titled,
+    ADA, HOUR, MAC, MINUTE, PHONE, Pocket, Scene, Screens, finishes, repositories, titled,
 };
 
-pub fn write(screens: &Screens) {
+pub const SCENES: &[Scene] = &[new_agent];
+
+fn new_agent(screens: &Screens) {
     let mut w = World::new(1);
     let phone = w.phone(PHONE);
     let mac = w.machine(MAC);
@@ -108,10 +110,10 @@ pub fn write(screens: &Screens) {
         .find(|agent| agent.chosen)
         .expect("an agent is chosen");
     assert!(chosen.name == "Claude" && chosen.settings.is_some());
+    let choose = page.choose_folder.clone();
     p.write(screens, "new-agent.claude");
     p.write(screens, "new-agent.large-text");
 
-    let choose = page.choose_folder.clone();
     p.press(&choose);
     let page = p
         .app

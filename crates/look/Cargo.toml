@@ -3,12 +3,13 @@ name = "look"
 version = "0.1.0"
 edition.workspace = true
 license.workspace = true
-description = "Draws a screen of the desktop app to a file and says in words what is on it"
+description = "Draws a screen of the desktop or the phone app to a file and says in words what is on it"
 publish = false
 
 [dependencies]
 app-core = { workspace = true }
 app-desk = { workspace = true }
+app-phone = { workspace = true }
 app-test = { workspace = true }
 app-world = { workspace = true }
 clap = { workspace = true }
@@ -16,7 +17,10 @@ desk-stories = { workspace = true }
 desk-ui = { workspace = true }
 gui = { workspace = true }
 jiff = { workspace = true }
+phone-stories = { workspace = true }
+phone-ui = { workspace = true }
 png = { workspace = true }
+ui-parts = { workspace = true }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 gui-mac = { workspace = true }

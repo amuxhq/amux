@@ -1,13 +1,7 @@
-load("//build:rust.bzl", "amux_files", "amux_rust_library", "cargo_deps", "cargo_dev_deps")
+load("//build:rust.bzl", "amux_rust_library", "cargo_deps", "cargo_dev_deps")
 
 amux_rust_library(
     srcs = glob(["src/**", "icon/**"]),
     deps = cargo_deps(),
     test_deps = cargo_dev_deps(),
-)
-
-# What `just icons` writes, for the root BUCK's icons-check.
-amux_files(
-    name = "icons",
-    srcs = ["src/icons.rs"],
 )

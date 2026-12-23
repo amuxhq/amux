@@ -1,14 +1,16 @@
 //! What each kind of row says, as it is read and as a screen reader hears it.
 
+use app_core::kit::Shared;
 use app_core::{
     AgentKey, AnswerView, AskRow, CallPhase, ChildAction, Decision, DecisionView, ExploreVerb,
-    FileChangeView, FileRow, NoticeReason, NoticeSeverity, PlanVerdict, QuestionView, Resolution,
-    SubagentGroup, TurnClosing, TurnEnding, TurnLine,
+    FileChangeView, FileRow, GroupState, NoticeReason, NoticeSeverity, Placement, PlanVerdict,
+    QuestionView, Resolution, Row, SubagentGroup, TurnClosing, TurnLine,
 };
 use gui::turns::{App, Turns};
 use gui::window::{Around, Bounce, Content, Phone, ScrollBars, Time, Window};
-use ui_format::Markdown;
-use wire::{ByteKey, EnvelopeKind, ReviewStatus, SendState};
+use ui_format::{AttachmentView, Markdown};
+use ui_parts::pictures::Of;
+use wire::{BlobRef, ByteKey, EnvelopeKind, ReviewStatus, SendState};
 
 use super::*;
 
@@ -525,23 +527,4 @@ fn files_stand_among_the_words_they_came_with() {
         steered: true,
     };
     assert_eq!(says(shown(steered)), "Go on | steered");
-}
-
-#[test]
-fn what_was_done_before_an_ask_is_said_over_it() {
-    let step = with(command(CallPhase::Pending, "", None), |row| {
-        row.placement = Placement::Under {
-            counts: Default::default(),
-            clauses: Vec::new(),
-            open: false,
-        };
-    });
-    let there = |asked| {
-        let row = &step.row;
-        let all = entries(row, asked);
-        let kinds = all.map(|item| matches!(item, Item::Run(_)));
-        kinds.collect::<Vec<_>>()
-    };
-    assert_eq!(there(None), [true, false]);
-    assert_eq!(there(Some(&"row".to_owned())), [true]);
 }

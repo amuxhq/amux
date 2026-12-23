@@ -1,0 +1,230 @@
+//! A chat's page: its rows down the whole of it, behind the system's bars,
+//! and over their end what the agent asks or the message being written.
+
+use app_core::feed::FeedAct;
+use app_core::kit::ChatId;
+use app_core::{Act, AgentExit, AwayReason, CardState, ChatPane, ChatProblem, ComposerWait};
+use app_phone::PhoneScreen;
+use gui::el::{Align, El, Offer, by_hand, column, layers, mark, maybe, nothing, row, words};
+use gui::geom::rect;
+use gui::text::span;
+use ui_parts::feed::{leads, preview_of};
+use ui_parts::look::{MEDIUM, SEMIBOLD};
+use ui_parts::said::offer;
+use ui_parts::{around, icons, middle, writing};
+
+use crate::asks::asks;
+use crate::composer::{composer, device};
+use crate::controls::{Tone, button, cross, panel};
+use crate::does::Do;
+use crate::feed::{feed, notice};
+use crate::look::*;
+use crate::{FromApp, HERE};
+
+/// Between what stands over the end of the rows and what is under it.
+const FOOT: f32 = 10.0;
+/// What is left of the rows over something asked at length.
+const GLIMPSE: f32 = 48.0;
+
+pub fn chat(screen: &PhoneScreen, id: &ChatId, app: &FromApp) -> El<Do> {
+    let Some(chat) = screen.chats.get(id) else {
+        return nothing();
+    };
+    let look = app.look;
+    let [top, right, bottom, left] = app.around.clear();
+    let parent = chat.card.as_ref().and_then(|card| card.parent.as_ref());
+    let line = look.grown(30.0);
+    let under_line = if parent.is_some() { line + 8.0 } else { 0.0 };
+    let head = top + under_line;
+    let clear = [head + 8.0, right + MARGIN, 0.0, left + MARGIN];
+    // An ask takes the composer's place, but for one whose agent has exited:
+    // a message starts that again.
+    let asked = chat.asks.as_ref().map(|asks| &asks.card.state);
+    let writes = asked.is_none_or(|state| *state == CardState::Dismissed);
+    let foot = column([
+        held(look, chat),
+        notices(look, chat),
+        maybe(chat.asks.as_ref(), |view| {
+            let leads = leads(id, &preview_of(chat));
+            let stop = &chat.composer.stop;
+            asks(look, id, view, stop, leads, &app.drawn.patches)
+        }),
+        maybe(writes.then_some(()), |()| composer(id, chat, app)),
+    ])
+    .gap(8.0);
+    let fade = column([]).fade_down(GROUND.alpha(0, 0), GROUND).unfelt();
+    let kids = [
+        feed(id, chat, app, clear).id("feed"),
+        column([maybe(blank(chat), |said| notice(look, said))]).unfelt(),
+        fade,
+        to_newest(look, id, chat).id("to newest"),
+        foot,
+        column([maybe(parent, |parent| {
+            let said = format!("From {}", parent.card.name);
+            row([
+                column([]).size(8.0, 8.0).round(4.0).fill(ACCENT).stiff(),
+                words(span(said, look.caption.weight(MEDIUM), INK)).lines(1),
+            ])
+            .gap(6.0)
+            .height(line)
+            .pad_xy(12.0, 0.0)
+            .fill(RAISED)
+            .border(look.hair, LINE)
+            .round(line / 2.0)
+            .held(HELD)
+            .press(offer(&parent.go))
+        })]),
+    ];
+    by_hand(kids, move |room| {
+        let Some(height) = room.height else {
+            return 0.0;
+        };
+        let (across, wide) = (room.width, room.width - left - right);
+        let floats = wide - 2.0 * FLOATS_IN;
+        let ends = height - bottom - FOOT;
+        let foot = room.height_at(4, floats).min(ends - head - GLIMPSE);
+        let rows = ends - foot;
+        room.put(0, rect(0.0, 0.0, across, rows));
+        room.put(
+            1,
+            rect(left + MARGIN, head, wide - 2.0 * MARGIN, rows - head),
+        );
+        room.put(2, rect(0.0, rows - 16.0, across, 16.0));
+        let one = room.natural(3);
+        let tall = room.height_at(3, one);
+        let middle = (left + (wide - one) / 2.0).round();
+        room.put(3, rect(middle, rows - FOOT - tall, one, tall));
+        room.put(4, rect(left + FLOATS_IN, rows, floats, foot));
+        let named = room.natural(5).min(floats);
+        room.put(5, rect(left + FLOATS_IN, top, named, line));
+        height
+    })
+    .grow()
+}
+
+/// Why there is nothing of the chat to read yet.
+fn blank(chat: &ChatPane) -> Option<String> {
+    if !chat.rows.is_empty() || chat.feed.loading || chat.feed.nothing_yet {
+        return None;
+    }
+    let Some(ComposerWait::HostAway { host, away }) = &chat.composer.wait else {
+        return None;
+    };
+    let host = host.as_deref().unwrap_or(device(chat));
+    Some(match away {
+        AwayReason::DeviceRevoked => {
+            format!("{host} unpaired {HERE}. Pair again to see this chat.")
+        }
+        AwayReason::DeviceSignedOut => format!(
+            "This phone is signed out, so {host} is out of reach. This chat fills in when you \
+             sign in again."
+        ),
+        AwayReason::RelayNeedsPro => format!(
+            "{host} is away because reaching it from another network needs Pro. This chat fills \
+             in once it can be reached."
+        ),
+        AwayReason::Offline => {
+            format!("{host} is away. This chat fills in when it is back.")
+        }
+    })
+}
+
+/// The way back to the newest row, for a reader in the chat's history.
+fn to_newest(look: &Look, id: &ChatId, chat: &ChatPane) -> El<Do> {
+    let view = &chat.feed;
+    if view.following || chat.rows.is_empty() {
+        return column([]);
+    }
+    let does = Act::Feed(id.clone(), FeedAct::ToNewest);
+    let what = match view.new_activity {
+        false => middle(mark(icons::ARROW_DOWN, 20.0, INK))
+            .size(44.0, 44.0)
+            .name("Go to newest"),
+        true => row([
+            mark(icons::ARROW_DOWN, look.grown(16.0), INK),
+            words(span("New activity", look.detail.weight(SEMIBOLD), INK)).lines(1),
+        ])
+        .gap(7.0)
+        .height(44.0)
+        .pad_xy(16.0, 0.0),
+    };
+    let what = what
+        .fill(RAISED)
+        .held(HELD)
+        .border(look.hair, LINE)
+        .round(22.0)
+        .press(Offer::Ready(does.into()));
+    layers([match look.floating() {
+        Some(shadow) => what.shadow(shadow),
+        None => what,
+    }])
+}
+
+/// The agent is settled once its device is back.
+fn held(look: &Look, chat: &ChatPane) -> El<Do> {
+    let card = chat.agent.card.as_ref().filter(|card| card.close_held);
+    maybe(card, |card| {
+        let said = format!("Settle held · sends when {} is back", card.host);
+        let cancel = chat.agent.menu.as_ref();
+        let cancel = cancel.map_or(Offer::Hidden, |menu| offer(&menu.cancel_settle));
+        let said = row([
+            mark(icons::CLOCK, look.grown(18.0), MUTED).stiff(),
+            words(span(said, look.detail, INK)).grow(),
+            button(look, "Cancel", Tone::Beside, cancel).stiff(),
+        ])
+        .gap(10.0)
+        .pad_xy(14.0, 8.0);
+        panel(look, [said])
+    })
+}
+
+/// What was not done, over what it was asked with. Why the chat is not
+/// current is said by the field and the system's bar, but for how its agent
+/// ended.
+fn notices(look: &Look, chat: &ChatPane) -> El<Do> {
+    let view = &chat.feed;
+    let agent = chat.agent.card.as_ref();
+    let agent = agent.map_or("", |card| &card.provider_name);
+    let resumes = chat.composer.mode == ui_state::Composer::Resume;
+    let ended = view.problem.as_ref().filter(|problem| {
+        let (ChatProblem::Exited(exit) | ChatProblem::ExitedAway { exit, .. }) = problem else {
+            return false;
+        };
+        matches!(exit, AgentExit::Failed { .. })
+    });
+    let ended = ended.and_then(|it| around::problem(it, resumes, HERE));
+    let gone = chat.gone.map(|gone| around::gone(gone).to_owned());
+    let not_sent = chat.composer.notice.as_ref().map(|it| {
+        let away = offer(&chat.composer.put_away_notice);
+        (writing::notice(it, agent), away)
+    });
+    let opening = view.opening.as_ref();
+    let not_opened = opening.and_then(|it| {
+        let said = format!("It couldn’t be opened: {}", it.failed.as_ref()?);
+        Some((said, offer(&it.put_away)))
+    });
+    let not_read = view.not_read.as_ref().map(around::not_read);
+    let not_done = chat.card.as_ref().and_then(|card| card.not_done.as_ref());
+    let not_done = not_done.map(|it| (writing::not_done(it), offer(&it.put_away)));
+    let plain = |said: String| (said, Offer::Hidden);
+    let all = [
+        gone.or(ended).map(plain),
+        not_sent,
+        not_opened,
+        not_read.map(plain),
+        not_done,
+    ];
+    let all = all.into_iter().flatten().map(|(said, away)| {
+        row([
+            words(span(said, look.detail, REMOVED)).selects().grow(),
+            cross(look, "Dismiss", away).level(Align::Start),
+        ])
+        .gap(8.0)
+        .pad_xy(6.0, 0.0)
+    });
+    let all: Vec<_> = all.collect();
+    match all.is_empty() {
+        true => nothing(),
+        false => column(all).gap(4.0),
+    }
+}

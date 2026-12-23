@@ -1504,6 +1504,7 @@ dependencies = [
  "qrcode",
  "ui-code",
  "ui-format",
+ "ui-parts",
  "ui-state",
  "wire",
 ]
@@ -2869,6 +2870,7 @@ version = "0.1.0"
 dependencies = [
  "app-core",
  "app-desk",
+ "app-phone",
  "app-test",
  "app-world",
  "clap",
@@ -2877,7 +2879,10 @@ dependencies = [
  "gui",
  "gui-mac",
  "jiff",
+ "phone-stories",
+ "phone-ui",
  "png",
+ "ui-parts",
 ]
 
 [[package]]
@@ -3747,8 +3752,24 @@ dependencies = [
  "app-phone",
  "app-test",
  "app-world",
+ "serde_json",
  "ui-format",
  "uniffi",
+ "wire",
+]
+
+[[package]]
+name = "phone-ui"
+version = "0.1.0"
+dependencies = [
+ "app-core",
+ "app-phone",
+ "gui",
+ "jiff",
+ "phone-stories",
+ "ui-format",
+ "ui-parts",
+ "ui-state",
  "wire",
 ]
 
@@ -5884,6 +5905,20 @@ dependencies = [
  "serde",
  "serde_json",
  "uniffi",
+ "wire",
+]
+
+[[package]]
+name = "ui-parts"
+version = "0.1.0"
+dependencies = [
+ "app-core",
+ "gui",
+ "image",
+ "jiff",
+ "ui-code",
+ "ui-format",
+ "ui-state",
  "wire",
 ]
 

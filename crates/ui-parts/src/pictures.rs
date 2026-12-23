@@ -8,9 +8,9 @@ use std::sync::Arc;
 
 use app_core::feed::FeedAct;
 use app_core::kit::ChatId;
-use app_core::{Act, ByteKey};
-use app_desk::DeskScreen;
+use app_core::{Act, ByteKey, Screen};
 use gui::brush::{Drawing, Step};
+use gui::color::Shade;
 use gui::el::{Align, El, Offer, column, layers, mark, maybe, nothing, picture, row, words};
 use gui::paint::{Data, Pixels};
 use gui::text::span;
@@ -19,10 +19,10 @@ use ui_format::{AttachmentView, THUMBNAIL_SIZE_LIMIT};
 use ui_state::BlobStatus;
 use wire::BlobRef;
 
-use crate::does::Do;
+use crate::does::Does;
 use crate::icons;
-use crate::theme::*;
-use crate::words::chip_words;
+use crate::look::{Look, MEDIUM};
+use crate::said::{chip_words, facts};
 
 /// The longest side a picture is kept at: the largest one is drawn, where
 /// two pixels make a point.
@@ -52,6 +52,10 @@ pub struct Still {
 /// would have this ending, which the system goes by.
 pub type Film = fn(&[u8], ending: &str, longest: u32) -> Option<Still>;
 
+/// What is said over a picture, and the shade that shows it on any.
+const OVER: Shade = Shade::hex(0xFFFFFF, 0xFFFFFF);
+const SHADE: Shade = Shade::hex(0x000000, 0x000000).alpha(140, 140);
+
 /// Every picture that was read, by its hash. A chat that is left and come
 /// back to, or a message that moves from being written to being sent, finds
 /// its pictures here rather than showing their places again.
@@ -73,12 +77,12 @@ pub struct All(Rc<HashMap<ByteKey, Read>>);
 impl Pictures {
     /// What is here and has still to be read, each said once, with its bytes
     /// as the core has them by their hash.
-    pub fn unread(
+    pub fn unread<F>(
         &mut self,
-        desk: &DeskScreen,
+        screen: &Screen<F>,
         bytes: impl Fn(&[u8]) -> Option<Arc<[u8]>>,
     ) -> Vec<(ByteKey, Arc<[u8]>)> {
-        self.fresh(shown(desk), bytes)
+        self.fresh(shown(screen), bytes)
     }
 
     fn fresh(
@@ -99,13 +103,13 @@ impl Pictures {
         new
     }
 
-    pub fn put(&mut self, key: ByteKey, read: Read, desk: &DeskScreen) {
+    pub fn put<F>(&mut self, key: ByteKey, read: Read, screen: &Screen<F>) {
         self.reading.remove(&key);
         self.held += size(&read);
         let kept = Rc::make_mut(&mut self.read.0);
         kept.insert(key.clone(), read);
         self.order.push_back(key);
-        let shown: HashSet<_> = shown(desk).collect();
+        let shown: HashSet<_> = shown(screen).collect();
         while self.held > KEPT
             && let Some(at) = self.order.iter().position(|key| !shown.contains(key))
             && let Some(old) = self.order.remove(at)
@@ -132,11 +136,11 @@ impl All {
 }
 
 /// The pictures chats have here, and those in messages being written.
-fn shown(desk: &DeskScreen) -> impl Iterator<Item = ByteKey> {
-    let sent = desk.chats.values().flat_map(|chat| &chat.bytes);
+fn shown<F>(screen: &Screen<F>) -> impl Iterator<Item = ByteKey> {
+    let sent = screen.chats.values().flat_map(|chat| &chat.bytes);
     let sent = sent.filter(|it| it.status == BlobStatus::Ready);
-    let written = desk.chats.values().flat_map(|chat| &chat.composer.chips);
-    let new = desk.pages.new_agent.iter().flat_map(|page| &page.chips);
+    let written = screen.chats.values().flat_map(|chat| &chat.composer.chips);
+    let new = screen.pages.new_agent.iter().flat_map(|page| &page.chips);
     let written = written.chain(new).filter_map(|chip| pictured(&chip.view));
     // One still being read off the disk has no hash yet.
     let written = written.filter(|file| !file.hash.is_empty());
@@ -198,11 +202,11 @@ impl Here {
 }
 
 /// Reads a picture, or a still of a video.
-pub fn read_any(bytes: &[u8], film: Film) -> Read {
-    if let Some(pixels) = read(bytes, LONGEST) {
+pub fn read_any(bytes: &[u8], longest: u32, film: Film) -> Read {
+    if let Some(pixels) = read(bytes, longest) {
         return Read::Picture(pixels);
     }
-    let still = video_ending(bytes).and_then(|ending| film(bytes, ending, LONGEST));
+    let still = video_ending(bytes).and_then(|ending| film(bytes, ending, longest));
     still.map_or(Read::Not, Read::Video)
 }
 
@@ -220,7 +224,7 @@ fn video_ending(bytes: &[u8]) -> Option<&'static str> {
 
 /// Stands for a still where there is no system to read one: evening, over
 /// hills.
-pub(crate) fn made_up(_: &[u8], _: &str, _: u32) -> Option<Still> {
+pub fn made_up(_: &[u8], _: &str, _: u32) -> Option<Still> {
     let (width, height) = (480, 270);
     let colours = (0..width * height).flat_map(|at| {
         let (x, y) = ((at % width) as f32, (at / width) as f32);
@@ -278,22 +282,34 @@ pub struct Of {
 
 /// All of a picture in a box no larger than this. One smaller stands at its
 /// own size, two of its pixels to a point as a screenshot has them.
-pub fn whole(of: &Of, file: &BlobRef, width: f32, height: f32) -> El<Do> {
+pub fn whole<A: Does>(look: &Look, of: &Of, file: &BlobRef, [width, height]: [f32; 2]) -> El<A> {
     let Some((wide, tall)) = of.here.size(file) else {
-        return framed(of, file, width, height, CONTROL);
+        return framed(look, of, file, [width, height], look.round);
     };
     let (wide, tall) = (wide / 2.0, tall / 2.0);
     let scale = (width / wide).min(height / tall).min(1.0);
     // A sliver keeps enough of a side to be pressed.
     let side = |length: f32, most: f32| (length * scale).round().max(40.0).min(most);
-    framed(of, file, side(wide, width), side(tall, height), CONTROL)
+    framed(
+        look,
+        of,
+        file,
+        [side(wide, width), side(tall, height)],
+        look.round,
+    )
 }
 
 /// A picture that fills this room, its middle in the middle.
-pub fn framed(of: &Of, file: &BlobRef, width: f32, height: f32, round: f32) -> El<Do> {
+pub fn framed<A: Does>(
+    look: &Look,
+    of: &Of,
+    file: &BlobRef,
+    [width, height]: [f32; 2],
+    round: f32,
+) -> El<A> {
     let pixels = of.here.pixels(file);
     let video = file.mime.starts_with("video/");
-    let middle = |what: El<Do>| what.side(Align::Middle).level(Align::Middle);
+    let middle = |what: El<A>| what.side(Align::Middle).level(Align::Middle);
     let image = maybe(pixels, |pixels| {
         let (wide, tall) = (pixels.width as f32, pixels.height as f32);
         let scale = (width / wide).max(height / tall);
@@ -301,7 +317,7 @@ pub fn framed(of: &Of, file: &BlobRef, width: f32, height: f32, round: f32) -> E
     });
     let sign = match (video, pixels) {
         (true, _) => middle(plays(width.min(height))),
-        (false, None) => middle(mark(icons::IMAGE, 18.0, TERTIARY)),
+        (false, None) => middle(mark(icons::IMAGE, 18.0, look.tertiary)),
         (false, Some(_)) => nothing(),
     };
     let seconds = match of.here.get(file) {
@@ -310,21 +326,22 @@ pub fn framed(of: &Of, file: &BlobRef, width: f32, height: f32, round: f32) -> E
         _ => None,
     };
     let lasts = maybe(seconds, |seconds| {
-        let words = words(span(length(seconds), CAPTION.weight(MEDIUM), ON_COLOR));
-        let tag = row([words]).pad_xy(6.0, 2.0).fill(SHADE).round(TAG);
+        let said = span(length(seconds), look.caption.weight(MEDIUM), OVER);
+        let tag = row([words(said)]).pad_xy(6.0, 2.0);
+        let tag = tag.fill(SHADE).round(look.small_round);
         column([tag]).pad(6.0).side(Align::End).level(Align::End)
     });
-    let act = |act| Do::from(Act::Feed(of.chat.clone(), act));
+    let act = |act| A::from(Act::Feed(of.chat.clone(), act));
     let (name, detail) = chip_words(&AttachmentView::Image(file.clone()));
     let frame = layers([image, sign, lasts])
         .size(width, height)
         .stiff()
-        .fill(CHIP)
-        .border(1.0, LINE)
+        .fill(look.waiting)
+        .border(1.0, look.line)
         .round(round)
         .clip()
         .name(name.clone())
-        .help(crate::words::facts([name, detail]))
+        .help(facts([name, detail]))
         .press(Offer::Ready(act(FeedAct::Open(file.clone()))));
     match of.here.get(file) {
         None => frame.appears(act(FeedAct::Fetch(ByteKey(file.hash.clone())))),
@@ -341,9 +358,9 @@ const PLAY: Drawing = Drawing {
 };
 
 /// What says that it plays, on a picture whose shorter side is this long.
-fn plays(side: f32) -> El<Do> {
+fn plays<A: Does>(side: f32) -> El<A> {
     let side = (side * 0.36).clamp(18.0, 52.0).round();
-    let sign = mark(PLAY, (side * 0.5).round(), ON_COLOR);
+    let sign = mark(PLAY, (side * 0.5).round(), OVER);
     // The shade shows the white on any frame.
     layers([sign.side(Align::Middle).level(Align::Middle)])
         .size(side, side)

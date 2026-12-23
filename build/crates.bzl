@@ -622,6 +622,7 @@ CRATES = {
             "//crates/gui:gui",
             "//crates/ui-code:ui-code",
             "//crates/ui-format:ui-format",
+            "//crates/ui-parts:ui-parts",
             "//crates/ui-state:ui-state",
             "//crates/wire:wire",
             "//third-party/rust:image",
@@ -944,11 +945,15 @@ CRATES = {
         "deps": [
             "//crates/app-core:app-core",
             "//crates/app-desk:app-desk",
+            "//crates/app-phone:app-phone",
             "//crates/app-test:app-test",
             "//crates/app-world:app-world",
             "//crates/desk-stories:desk-stories",
             "//crates/desk-ui:desk-ui",
             "//crates/gui:gui",
+            "//crates/phone-stories:phone-stories",
+            "//crates/phone-ui:phone-ui",
+            "//crates/ui-parts:ui-parts",
             "//third-party/rust:clap",
             "//third-party/rust:jiff",
             "//third-party/rust:png"
@@ -1189,11 +1194,30 @@ CRATES = {
             "//crates/app-world:app-world",
             "//crates/ui-format:ui-format",
             "//crates/wire:wire",
+            "//third-party/rust:serde_json",
             "//third-party/rust:uniffi"
         ],
         "when": {},
         "optional": {},
         "dev": []
+    },
+    "phone-ui": {
+        "version": "0.1.0",
+        "deps": [
+            "//crates/app-core:app-core",
+            "//crates/app-phone:app-phone",
+            "//crates/gui:gui",
+            "//crates/ui-format:ui-format",
+            "//crates/ui-parts:ui-parts",
+            "//crates/ui-state:ui-state",
+            "//crates/wire:wire"
+        ],
+        "when": {},
+        "optional": {},
+        "dev": [
+            "//crates/phone-stories:phone-stories",
+            "//third-party/rust:jiff"
+        ]
     },
     "preview": {
         "version": "0.1.0",
@@ -1640,6 +1664,22 @@ CRATES = {
         "dev": [
             "//third-party/rust:serde_json"
         ]
+    },
+    "ui-parts": {
+        "version": "0.1.0",
+        "deps": [
+            "//crates/app-core:app-core",
+            "//crates/gui:gui",
+            "//crates/ui-code:ui-code",
+            "//crates/ui-format:ui-format",
+            "//crates/ui-state:ui-state",
+            "//crates/wire:wire",
+            "//third-party/rust:image",
+            "//third-party/rust:jiff"
+        ],
+        "when": {},
+        "optional": {},
+        "dev": []
     },
     "ui-state": {
         "version": "0.5.0",

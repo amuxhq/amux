@@ -2,13 +2,10 @@
 
 use app_core::{AskBody, AskCard, ChoiceOutcome, FieldProblem};
 
-use super::chat::scope;
-use super::{count_of, plural};
+use crate::said::{count_of, plural, scope};
 
 pub const UNKNOWN: &str = "The agent is asking something this version of amux can’t read. \
                            Stop the turn to move on.";
-/// While the keyboard is on the message under it.
-pub const BY_TAB: &str = "Tab to answer";
 pub const NOT_CONFIRMED: &str = "Your answer may not have arrived";
 pub const NOT_ACCEPTED: &str = "Your answer wasn’t accepted";
 

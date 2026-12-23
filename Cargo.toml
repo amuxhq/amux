@@ -30,6 +30,7 @@ members = [
     "crates/desk-stories",
     "crates/desk-ui",
     "crates/phone-stories",
+    "crates/phone-ui",
     "crates/exe-resource",
     "crates/fake-amux",
     "crates/ghostty-vt",
@@ -76,6 +77,7 @@ members = [
     "crates/ui-code",
     "crates/ui-state",
     "crates/ui-format",
+    "crates/ui-parts",
     "crates/uniffi-bindgen",
     "crates/release",
     "crates/wire",
@@ -146,6 +148,9 @@ highlight = { path = "crates/highlight" }
 ui-code = { path = "crates/ui-code" }
 ui-state = { path = "crates/ui-state" }
 ui-format = { path = "crates/ui-format" }
+phone-stories = { path = "crates/phone-stories" }
+phone-ui = { path = "crates/phone-ui" }
+ui-parts = { path = "crates/ui-parts" }
 tui = { path = "crates/tui" }
 shot = { path = "crates/shot" }
 provider-fakes = { path = "crates/provider-fakes" }

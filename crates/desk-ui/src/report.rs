@@ -30,7 +30,7 @@ use crate::forms::tick;
 use crate::rail::called;
 use crate::screen::FromApp;
 use crate::theme::*;
-use crate::words::devices::here;
+use crate::words::here;
 use crate::words::{notices, offer};
 use crate::{Do, icons, middle};
 

@@ -3,7 +3,7 @@
 use app_core::accounts::{ProfileLine, Seller, Standing};
 use app_core::settings::Setting;
 
-use super::devices::here;
+use super::here;
 use super::fleet::folder;
 use super::{capital, facts};
 

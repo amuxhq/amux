@@ -20,7 +20,7 @@ use crate::feed::feed;
 use crate::new_agent::new_agent;
 use crate::ruler::{PITCH, ruler};
 use crate::theme::*;
-use crate::words::devices::here;
+use crate::words::here;
 use crate::words::{chat as says, offer};
 use crate::{FromApp, icons, middle, open_chat};
 

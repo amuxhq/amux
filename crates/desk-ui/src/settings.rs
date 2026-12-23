@@ -22,7 +22,7 @@ use crate::screen::FromApp;
 use crate::shortcuts::shortcuts;
 use crate::theme::*;
 use crate::tile::face;
-use crate::words::devices::here;
+use crate::words::here;
 use crate::words::fleet::folder;
 use crate::words::{capital, notices, offer, settings as said};
 use crate::{Do, Folders, icons, middle};

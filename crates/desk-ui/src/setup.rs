@@ -236,7 +236,7 @@ fn line_under() -> El<Do> {
 }
 
 fn here(mac: bool) -> &'static str {
-    crate::words::devices::here(mac)
+    crate::words::here(mac)
 }
 
 fn welcome(desk: &DeskScreen, it: &SetupWelcome, profile: &ByteKey, mac: bool) -> El<Do> {

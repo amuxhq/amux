@@ -23,7 +23,7 @@ use crate::picker::runs_on;
 use crate::pictures::{Here, Pictures, pictured};
 use crate::theme::*;
 use crate::words::card::not_done;
-use crate::words::devices::here;
+use crate::words::here;
 use crate::words::fleet::called;
 use crate::words::{chip_words, composer as says, count_of, keys_said, offer};
 use crate::{Do, Message, icons, middle};

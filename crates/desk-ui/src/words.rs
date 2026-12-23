@@ -2,7 +2,6 @@
 //! one screen says, and below it what each has to itself.
 
 pub mod card;
-pub mod devices;
 pub mod files;
 pub mod fleet;
 pub mod new_agent;
@@ -13,7 +12,6 @@ pub mod review;
 pub mod settings;
 pub mod terminal;
 pub mod tools;
-pub mod usage;
 
 use app_core::Why;
 use app_core::devices::AskView;
@@ -24,7 +22,7 @@ pub use ui_parts::said::{
     Now, bytes, capital, chip_icon, chip_words, count_of, device, duration, explored, facts,
     first_line, plural, state, verb, when, why_not,
 };
-pub use ui_parts::{around as chat, asking as asks, writing as composer};
+pub use ui_parts::{around as chat, asking as asks, devices, usage, writing as composer};
 
 use crate::does::Do;
 
@@ -34,6 +32,14 @@ pub fn offer<A: Clone + Into<DeskIntent>>(offered: &Offered<A, Why>) -> Offer<Do
         Offered::Hidden => Offer::Hidden,
         Offered::Disabled(why) => Offer::Off(why_not(why).to_owned()),
         Offered::Ready(act) => Offer::Ready(Do::Core(act.clone().into())),
+    }
+}
+
+/// The device this window is on.
+pub fn here(mac: bool) -> &'static str {
+    match mac {
+        true => "this Mac",
+        false => "this PC",
     }
 }
 

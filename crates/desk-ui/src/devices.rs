@@ -18,7 +18,7 @@ use crate::forms::link;
 use crate::pairing::{asked_others, number, pairing_page, waits_for};
 use crate::theme::*;
 use crate::tile::device_tile;
-use crate::words::{Now, device, devices as said, notices, offer};
+use crate::words::{Now, device, devices as said, here, notices, offer};
 use crate::{Do, icons, middle};
 
 /// Where shortcuts are made with Command the device is a Mac.
@@ -151,7 +151,7 @@ fn problem(list: &DevicesView) -> El<Do> {
 }
 
 fn device_row(row_of: &DeviceRow, list: &DevicesView, mac: bool, now: &Now) -> El<Do> {
-    let status = said::status(row_of, mac, now);
+    let status = said::status(row_of, here(mac), now);
     let present = said::present(row_of);
     let ink = if present { TEXT } else { TEXT.alpha(191, 191) };
     let name = device(&row_of.name).to_owned();

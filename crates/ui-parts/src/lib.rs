@@ -8,6 +8,7 @@ pub mod ansi;
 pub mod around;
 pub mod asking;
 pub mod code;
+pub mod devices;
 mod does;
 pub mod feed;
 #[rustfmt::skip]
@@ -21,6 +22,7 @@ pub mod prose;
 pub mod said;
 pub mod step;
 pub mod tile;
+pub mod usage;
 pub mod writing;
 
 pub use does::Does;

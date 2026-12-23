@@ -32,7 +32,7 @@ pub fn workspace(on: bool) -> &'static str {
 pub fn device(page: &NewAgentView, mac: bool) -> Option<String> {
     let chosen = page.devices.iter().find(|device| device.chosen)?;
     Some(match chosen.here {
-        true => devices::here(mac).to_owned(),
+        true => super::here(mac).to_owned(),
         false => super::device(&chosen.name).to_owned(),
     })
 }

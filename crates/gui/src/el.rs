@@ -318,6 +318,7 @@ pub(crate) struct Says<A> {
     pub selects: Option<Option<Picks<A>>>,
     /// Not part of what is selected around it.
     pub aside: bool,
+    pub for_pointer: bool,
     /// The row that stays where it is as this is pressed.
     pub holds: Option<RowId>,
     /// What copying puts between the words above it and its own.
@@ -351,6 +352,7 @@ impl<A> Says<A> {
             left: None,
             selects: None,
             aside: false,
+            for_pointer: false,
             holds: None,
             joined: None,
             links: Vec::new(),
@@ -921,6 +923,14 @@ impl<A> El<A> {
     /// there.
     pub fn aside(mut self) -> Self {
         self.says.aside = true;
+        self
+    }
+
+    /// Only the pointer presses it: Tab passes it by and a screen reader is
+    /// not told of it, because it stands on every one of many rows and the
+    /// keyboard does the same in another way.
+    pub fn for_pointer(mut self) -> Self {
+        self.says.for_pointer = true;
         self
     }
 

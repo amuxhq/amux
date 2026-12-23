@@ -15,7 +15,7 @@ use crate::sketch::{Drawn, Line, Sketch, dot, rounded};
 use crate::strip::strip;
 use crate::text::{Type, span};
 use crate::turns::{App, Turns};
-use crate::ui::Theme;
+use crate::ui::{RESTS, Theme};
 use crate::window::{
     Around, Ask, Bounce, Button, Content, FilesDrag, Input, Key, KeyPress, MenuItem, Modifiers,
     Press, Scroll, ScrollBars, Scrolling, Shortcut, Time, Under, Window,
@@ -474,7 +474,7 @@ fn help_goes_at_a_key_a_press_or_a_scroll_and_waits_for_the_pointer_to_move() {
         Input::Scroll(scroll),
     ] {
         to(on + point(1.0, 0.0), now);
-        assert!(!helps(now + 1499));
+        assert!(!helps(now + RESTS.as_millis() as u64 - 1));
         assert!(helps(now + 1500));
         turns.input(goes, after(now + 1600));
         assert!(!helps(now + 1600));
@@ -711,6 +711,27 @@ fn a_screen_reader_hears_controls_by_name_and_presses_them() {
         Time::ZERO,
     );
     assert_eq!(turns.look(|made, _| made.count), 1);
+}
+
+#[test]
+fn what_is_for_the_pointer_is_pressed_by_it_and_by_nothing_else() {
+    use crate::window::accesskit::Role;
+    fn view(_: &Made) -> El<Do> {
+        let plus = button("Plus", Do::Late).for_pointer();
+        row([button("Count", Do::Count), plus])
+    }
+    let turns = shown(view);
+    let told = turns.access();
+    let buttons = told.nodes.iter().filter(|it| it.1.role() == Role::Button);
+    let names: Vec<_> = buttons.filter_map(|it| it.1.label()).collect();
+    assert_eq!(names, ["Count"]);
+    for _ in 0..2 {
+        key(&turns, Key::Tab);
+    }
+    key(&turns, Key::Space);
+    assert_eq!(turns.look(|made, _| made.count), 1, "Tab came round to it");
+    press_at(&turns, place(&turns, "Plus").centre());
+    assert_eq!(turns.look(|made, _| made.count), 11);
 }
 
 #[test]

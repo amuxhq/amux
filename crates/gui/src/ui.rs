@@ -43,8 +43,12 @@ pub struct Theme<A> {
     pub help: fn(&str) -> El<A>,
 }
 
-/// How long the pointer rests on something before its help shows.
-const RESTS: Duration = Duration::from_millis(1500);
+/// How long the pointer rests on something before its help shows: as long as
+/// in the system's own apps.
+pub(crate) const RESTS: Duration = match cfg!(target_os = "macos") {
+    true => Duration::from_millis(1500),
+    false => Duration::from_millis(500),
+};
 /// The same where another has only just gone: the person is looking round.
 const LOOKS_ON: Duration = Duration::from_millis(500);
 /// How long a card for a glance stays once the pointer is neither over it nor
@@ -2514,7 +2518,7 @@ impl<A> Node<A> {
             Is::Slot(kept) => kept.borrow().takes_keys(),
             Is::Page(_) => true,
             Is::List(roll) => roll.borrow().takes_keys(),
-            _ => self.is_ready() || self.says.keys.is_some(),
+            _ => (self.is_ready() && !self.says.for_pointer) || self.says.keys.is_some(),
         }
     }
 }

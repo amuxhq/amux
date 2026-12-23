@@ -1157,6 +1157,10 @@ impl<A: 'static> Roll<A> {
             let part = self.list.part(held.at);
             if beside || part.is_none_or(|part| !is(self.row_id(held.row), &*part)) {
                 (self.held, self.latched) = (Some(held), Latched::Now);
+                // What was pressed for may have taken the reader for gone
+                // from the end, and where they are then is news to it even
+                // if they never moved.
+                self.told = None;
                 return;
             }
         }

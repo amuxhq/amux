@@ -466,6 +466,18 @@ fn a_move_that_is_not_the_readers_follows_only_by_landing_on_the_end() {
 }
 
 #[test]
+fn a_press_that_opens_something_is_told_where_the_reader_is_though_all_still_fits() {
+    let mut lines = many(0..3, 20.0);
+    lines[1].folded = Some((false, 60.0));
+    let mut screen = shown(lines, chat);
+    let told = |screen: &Screen| screen.made(|made| made.told.len());
+    let before = told(&screen);
+    screen.press("fold 1");
+    assert!(told(&screen) > before);
+    assert!(screen.told().at_end);
+}
+
+#[test]
 fn the_newest_is_gone_to_once_for_each_number_and_not_on_the_first_look() {
     let mut screen = shown(many(0..50, 20.0), chat);
     screen.go(To::End);

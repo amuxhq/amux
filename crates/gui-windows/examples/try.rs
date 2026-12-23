@@ -345,9 +345,7 @@ mod sample {
                 },
             };
             let turns = Rc::new(Turns::new(screen, theme));
-            if let Ok(fonts) = SystemFonts::new() {
-                turns.look(|_, ui| ui.fonts().from_system(fonts));
-            }
+            turns.look(|_, ui| ui.fonts().from_system(Installed));
             turns.raise(
                 |screen: &mut Screen| {
                     screen.ready = true;

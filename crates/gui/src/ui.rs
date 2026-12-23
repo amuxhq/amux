@@ -1579,6 +1579,12 @@ impl<A: Clone + 'static> Ui<A> {
             self.does(does, came);
             return;
         }
+        // The way out of what keeps Tab for itself.
+        let held = press.modifiers;
+        if press.key == Key::Tab && held.control && !(held.alt || held.command) {
+            self.tab(held.shift);
+            return;
+        }
         let mac = self.around.command;
         let does = crate::keys::does(&press, mac);
         let copies = does == Some(crate::keys::Does::Edit(Edit::Copy));
@@ -1595,7 +1601,6 @@ impl<A: Clone + 'static> Ui<A> {
             }
             return;
         }
-        let held = press.modifiers;
         let plain = !(held.control || held.alt || held.command);
         let focus = self.focus.and_then(|id| geometry.at(id));
         let mut around = focus.into_iter().flat_map(|at| geometry.within(at));

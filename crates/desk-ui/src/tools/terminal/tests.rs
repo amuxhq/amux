@@ -963,33 +963,143 @@ fn pasting_ending_and_naming_ask_over_the_window() {
 }
 
 #[test]
+fn return_pastes_but_never_ends_a_running_terminal() {
+    let answered = |screen: TerminalScreenView| {
+        let (_, shown) = super::asks(&chat(), &beside(screen), None).expect("it asks");
+        let mut ui = gui::ui::Ui::new(theme());
+        ui.show(shown, Time::ZERO);
+        ui.level(Time::ZERO);
+        let enter = KeyPress {
+            key: Key::Enter,
+            modifiers: Modifiers::default(),
+            repeat: false,
+        };
+        ui.input(Input::Key(enter), Time::ZERO).actions.len()
+    };
+    let (yes, no) = (
+        ready(TerminalsAct::PasteAnyway { view: VIEW }),
+        ready(TerminalsAct::KeepPaste { view: VIEW }),
+    );
+    let paste = Some(PasteAsk {
+        lines: 3,
+        paste: yes.clone(),
+        keep: no.clone(),
+    });
+    let ending = Some(EndAsk {
+        command: "make".to_owned(),
+        end: yes,
+        keep: no,
+    });
+    let screen = shell().screen;
+    assert_eq!(
+        answered(TerminalScreenView {
+            paste,
+            ..screen.clone()
+        }),
+        1
+    );
+    assert_eq!(answered(TerminalScreenView { ending, ..screen }), 0);
+}
+
+impl Here {
+    /// What a screen reader is told of the terminal, and what it can do.
+    fn told(&self) -> (String, Vec<(i32, String)>) {
+        let nodes = self.turns.access().nodes;
+        let terminal = nodes.iter().find(|(_, it)| it.role() == Role::Terminal);
+        let (_, node) = terminal.expect("it is told of");
+        assert_eq!(node.label(), Some("Terminal"));
+        let actions = node.custom_actions().iter();
+        let actions = actions.map(|it| (it.id, it.description.to_string()));
+        (
+            node.value().unwrap_or_default().to_owned(),
+            actions.collect(),
+        )
+    }
+
+    fn asks_for(&self, action: i32) {
+        let told = self.turns.access();
+        let mut nodes = told.nodes.iter();
+        let (id, _) = nodes
+            .find(|(_, node)| node.role() == Role::Terminal)
+            .expect("it is told of");
+        let request = ActionRequest {
+            action: Action::CustomAction,
+            target_tree: told.tree_id,
+            target_node: *id,
+            data: Some(ActionData::CustomAction(action)),
+        };
+        self.turns.input(Input::Access(request), self.now);
+    }
+}
+
+#[test]
 fn a_screen_reader_hears_the_screen_and_can_do_what_a_pointer_can() {
     let here = open(shell(), true);
     here.heard();
-    let told = here.turns.access();
-    let mut nodes = told.nodes.into_iter();
-    let (id, node) = nodes
-        .find(|(_, node)| node.role() == Role::Terminal)
-        .expect("it is told of");
-    assert_eq!(node.label(), Some("Terminal"));
-    assert!(node.value().is_some_and(|it| it.contains("$ git commit")));
-    let actions = node.custom_actions().iter();
-    let actions: Vec<_> = actions
-        .map(|it| (it.id, it.description.to_string()))
-        .collect();
+    let (value, actions) = here.told();
+    assert!(value.contains("$ git commit"), "{value}");
+    let names: Vec<_> = actions.iter().map(|(_, name)| &**name).collect();
     let named = [
-        (0, "Send “cargo test” to Chat".to_owned()),
-        (1, "Copy the output of “cargo test”".to_owned()),
-        (2, "Open “src/main.rs”".to_owned()),
+        "Send “cargo test” to Chat",
+        "Copy the output of “cargo test”",
+        "Open “src/main.rs”",
     ];
-    assert_eq!(actions, named);
-    let request = ActionRequest {
-        action: Action::CustomAction,
-        target_tree: told.tree_id,
-        target_node: id,
-        data: Some(ActionData::CustomAction(1)),
-    };
-    here.turns.input(Input::Access(request), here.now);
+    assert_eq!(names, named);
+    // Another command comes before the reader asks: it is about the one it
+    // was offered for, and nothing once that is out of sight.
+    here.change(|shell| {
+        shell.lines[2].mark = Some(TerminalMarkView {
+            command: "git commit".to_owned(),
+            exit_code: None,
+            duration_ms: None,
+        });
+    });
+    let copy = actions[1].0;
+    here.asks_for(copy);
     let of = TerminalCopyOf::Output { row: 100 };
     assert_eq!(here.heard(), [TerminalsAct::Copy { view: VIEW, of }]);
+    here.change(|shell| shell.lines[0] = line(100, ""));
+    here.asks_for(copy);
+    assert_eq!(here.heard(), []);
+}
+
+#[test]
+fn a_screen_reader_hears_what_is_in_sight_and_nothing_a_program_hides() {
+    let mut shell = shell();
+    shell.lines[3] = line(103, "Password: hunter2");
+    let mut hidden = shell.lines[3].spans[0].clone();
+    shell.lines[3].spans[0].text.truncate("Password: ".len());
+    shell.lines[3].spans[0].cells = 10;
+    hidden.text = "hunter2".to_owned();
+    (hidden.column, hidden.cells, hidden.invisible) = (10, 7, true);
+    shell.lines[3].spans.push(hidden);
+    shell.screen.history = (90..100).map(|row| line(row, "earlier")).collect();
+    let here = open(shell, true);
+    let (value, _) = here.told();
+    assert!(value.contains("Password:"), "{value}");
+    assert!(!value.contains("hunter2"), "{value}");
+    here.wheel(10.0);
+    let (value, actions) = here.told();
+    assert!(value.starts_with("earlier"), "{value}");
+    assert!(!value.contains("cargo test"), "{value}");
+    assert_eq!(actions, []);
+}
+
+#[test]
+fn tab_is_the_shells_and_with_control_leaves_it() {
+    let here = open(shell(), true);
+    here.heard();
+    let control = Modifiers {
+        control: true,
+        ..Modifiers::default()
+    };
+    here.press(Key::Tab, Modifiers::default());
+    assert!(matches!(here.heard()[..], [TerminalsAct::Key { .. }]));
+    here.press(Key::Tab, control);
+    assert!(
+        !here
+            .heard()
+            .iter()
+            .any(|act| matches!(act, TerminalsAct::Key { .. }))
+    );
 }

@@ -458,22 +458,78 @@ async fn resizing_the_top_view_resizes_the_program() {
 /// was made small is large again.
 #[tokio::test]
 async fn text_outlives_a_window_made_small() {
+    let sizes = [(80, 3), (80, 1), (80, 24), (20, 4), (90, 30)];
     let term = Term::start(Shell::any()).await;
     let mut view = term.view("mac", 80, 24).await;
     view.until("a prompt", |v| {
         v.summary().state == TerminalState::Prompt as i32
     })
     .await;
+    said_outlives(&mut view, "", &sizes).await;
+    term.end().await;
+}
+
+/// A prompt that wraps in the narrower window takes fewer rows in the wider
+/// one, and the shell goes up as many as it took before to draw it again: not
+/// into the output above. Nor when it has a line above it, or a long command
+/// is typed at it.
+#[tokio::test]
+async fn text_outlives_a_prompt_that_wraps() {
+    const PROMPT: &str = "a-prompt-of-forty-columns-in-all-says $ ";
+    const TYPED: &str = "echo and a command of some length that is not run";
+    let sizes = [(60, 24), (20, 24), (12, 24), (35, 24), (20, 6), (90, 30)];
+    let mut cases = tokio::task::JoinSet::new();
+    for shell in Shell::integrated() {
+        for above in ["", "the-line-above\\n"] {
+            let (file, prompt) = match shell {
+                Shell::Zsh => (".zshrc", format!("PROMPT=$'{above}{PROMPT}'")),
+                Shell::Bash => (".bash_profile", format!("PS1='{above}{PROMPT}'")),
+                Shell::Fish => (
+                    ".config/fish/config.fish",
+                    format!("function fish_prompt; printf '{above}{PROMPT}'; end"),
+                ),
+                // Its prompt is a function, and the console draws it again.
+                _ => continue,
+            };
+            for typed in ["", TYPED] {
+                let prompt = prompt.clone();
+                cases.spawn(async move {
+                    let term = Term::start_at(shell, file, &prompt).await;
+                    let mut view = term.view("mac", 80, 24).await;
+                    view.until("the prompt", |v| {
+                        v.summary().integrated && v.lines().iter().any(|l| l == PROMPT.trim_end())
+                    })
+                    .await;
+                    said_outlives(&mut view, typed, &sizes).await;
+                    term.end().await;
+                });
+            }
+        }
+    }
+    while let Some(case) = cases.join_next().await {
+        case.expect("what was said, whole");
+    }
+}
+
+/// Says two lines, types `typed`, gives the window each of `sizes` and says
+/// another: all three are there, once each.
+async fn said_outlives(view: &mut support::View, typed: &str, sizes: &[(u32, u32)]) {
     view.type_text("echo one-two; echo three-four\r").await;
     view.until("the lines", |v| v.lines().iter().any(|l| l == "three-four"))
         .await;
-    // Rows alone, and then lines that wrap and are whole again.
-    for (cols, rows) in [(80, 3), (80, 1), (80, 24), (20, 4), (90, 30)] {
+    view.drain().await;
+    view.type_text(typed).await;
+    for &(cols, rows) in sizes {
+        view.drain().await;
         let size = TerminalSize { cols, rows };
         view.send(attach_terminal_request::Of::Resize(size)).await;
         view.until("the size", |v| v.size() == (cols, rows)).await;
-        // Windows' console draws its screen again a moment later.
+        // The shell, or Windows' console, draws again a moment later.
         tokio::time::sleep(Duration::from_millis(300)).await;
+    }
+    view.drain().await;
+    if !typed.is_empty() {
+        view.input(ctrl('c')).await;
         view.drain().await;
     }
     view.type_text("echo five-six\r").await;
@@ -492,7 +548,6 @@ async fn text_outlives_a_window_made_small() {
     let said = all.iter().filter(|line| lines.contains(&line.as_str()));
     let said: Vec<&String> = said.collect();
     assert_eq!(said, lines, "{all:#?}");
-    term.end().await;
 }
 
 /// Closing the last view at the prompt ends the terminal; closing it while

@@ -516,12 +516,22 @@ impl TerminalCore {
             true => self.term.mark_history_row(top).ok(),
             false => None,
         };
+        // Not before bash has marked a command: one that never does (before
+        // 4.4) may be running one, whose output would be cleared.
+        let waits = self.commands.outputs && !self.commands.running;
+        let typed = match waits && self.shell.ends_with("bash") {
+            true => self.typed_line(),
+            false => None,
+        };
         if let Err(error) = self.term.resize(cols, rows) {
             tracing::warn!(%error, "resizing the emulator");
             return;
         }
         if let Some(top) = top {
             self.keep_history_above(top);
+        }
+        if let Some((start, down)) = typed {
+            self.make_room_for_typed_line(start, down);
         }
         out.push(Out::Resize { cols, rows });
         self.size = (cols, rows);
@@ -532,6 +542,37 @@ impl TerminalCore {
             view.full = true;
         }
         self.summary_dirty = true;
+    }
+
+    /// Where the line being typed starts, which is where the last line of its
+    /// prompt does, and how many rows further down the cursor is.
+    fn typed_line(&mut self) -> Option<(ghostty_vt::MarkId, u32)> {
+        let (mut start, _) = self.commands.input_start(&self.term)?;
+        while start > 0 && self.term.history_row(start - 1)?.wrap {
+            start -= 1;
+        }
+        let cursor = self.term.screen().ok()?.cursor?;
+        let cursor = self.term.scrollback_rows() as u32 + u32::from(cursor.y);
+        let down = cursor.checked_sub(start)?;
+        Some((self.term.mark_history_row(start).ok()?, down))
+    }
+
+    /// Clears the line being typed and puts the cursor as many rows below its
+    /// start as before the resize.
+    ///
+    /// Bash goes up that many rows and draws the line again from there. Where
+    /// a wider screen has joined the line's rows, it would go up into the
+    /// output above, and clear that. The emulator does this itself for shells
+    /// whose mark says that they draw all of their prompt again. Of bash's,
+    /// which draws only the last line, it clears no more than the cursor's row.
+    fn make_room_for_typed_line(&mut self, start: ghostty_vt::MarkId, down: u32) {
+        let row = self.term.mark_row(start);
+        self.term.unmark(start);
+        let Some(row) = row else { return };
+        let y = row.saturating_sub(self.term.scrollback_rows() as u32) + 1;
+        let down = "\n".repeat(down as usize);
+        self.term
+            .write(format!("\x1b[{y};1H\x1b[J{down}").as_bytes());
     }
 
     /// Scrolls back up the history that came down as the screen grew. Windows'

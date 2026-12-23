@@ -1145,6 +1145,33 @@ fn a_note_opened_by_its_key_takes_the_keys_from_the_list_of_agents() {
 }
 
 #[test]
+fn a_note_that_is_sent_gives_its_keys_to_the_ask_and_then_to_the_message() {
+    let mut desk = while_it_works();
+    desk.asked("one", to_run("ls"));
+    desk.answer(|ask| ask.refusals[1].press.clone());
+    let note = KeysTarget::Field(desk.ask_field(AskField::Note));
+    assert_eq!(desk.app.keys(), Some(note));
+    let held = desk.hold_request(Kind::SendInput);
+    let press = desk
+        .ask()
+        .note
+        .as_ref()
+        .expect("it is open")
+        .send
+        .press
+        .clone();
+    desk.app.press(&press);
+    desk.w.until_held(&held);
+    assert_eq!(desk.ask().card.state, CardState::Sending);
+    let ask = KeysTarget::Ask(desk.chat.clone());
+    assert_eq!(desk.app.keys(), Some(ask), "its field is shut");
+    desk.w.release(held);
+    desk.w.settle();
+    let message = KeysTarget::Field(FieldId::Message(desk.chat.clone()));
+    assert_eq!(desk.app.keys(), Some(message));
+}
+
+#[test]
 fn a_note_that_is_opened_takes_the_keys_and_gives_them_back_to_the_ask() {
     let mut desk = while_it_works();
     desk.asked("one", to_run("ls"));

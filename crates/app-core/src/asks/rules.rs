@@ -254,6 +254,12 @@ impl Asks {
         entered.is_some_and(|entered| entered.draft.ask_key == ask)
     }
 
+    /// Whether words are still written in this ask: an answer on its way, or
+    /// one that may not have arrived, has its fields shut.
+    pub fn written_in(&self, chat: &ChatId, ask: &str, told: &Told) -> bool {
+        self.stands(ask) && self.card(chat, told).is_some_and(|card| answerable(&card))
+    }
+
     /// Whether one stands where the message would be written. What an agent
     /// that exited had asked is only a record.
     pub fn covers(&self, chat: &ChatId, told: &Told) -> bool {

@@ -113,7 +113,7 @@ impl Person {
     }
 
     fn activity(&self) -> &ActivityPage {
-        self.page().activity.as_ref().expect("it was answered")
+        self.page().shown_activity().expect("it was answered")
     }
 
     fn pick(&mut self, range: ActivityRange) {
@@ -677,6 +677,8 @@ fn an_open_account_shows_what_was_used_on_it_alone() {
     assert_eq!(p.activity().used.tokens, 4_000);
     p.open_account(WORK);
     assert_eq!(p.activity().used.tokens, 1_000);
+    let all = p.page().activity.as_ref().expect("it was answered");
+    assert_eq!(all.used.tokens, 4_000, "the page beneath still shows all");
 }
 
 #[test]

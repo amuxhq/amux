@@ -434,3 +434,68 @@ fn the_agents_of_a_phone_paired_with_nothing_are_the_devices_it_could_pair_with(
         assert!(p.app.screen().pages.devices.is_some());
     });
 }
+
+/// Opens Usage, then the account on it.
+fn open_account(p: &mut Pocket) {
+    p.go(PhoneIntent::Open(PhonePage::Usage));
+    let page = p.app.screen().pages.usage.as_ref();
+    let open = page.expect("Usage is open").accounts[0].open.clone();
+    p.app.press(&open);
+    p.w.settle();
+    assert_eq!(p.stack(), [PhonePage::Usage, PhonePage::UsageAccount]);
+}
+
+fn account_open(p: &Pocket) -> bool {
+    let page = p.app.screen().pages.usage.as_ref();
+    page.expect("Usage is open").open.is_some()
+}
+
+#[test]
+fn back_from_an_account_returns_to_every_account() {
+    on_each_phone(|mut p| {
+        p.studio.signs_in_to("claude", "sam@example.com");
+        p.w.settle();
+        open_account(&mut p);
+        assert!(account_open(&p));
+        p.back();
+        assert_eq!(p.stack(), [PhonePage::Usage]);
+        assert!(!account_open(&p));
+    });
+}
+
+#[test]
+fn usage_opens_on_every_account_however_an_account_was_left() {
+    on_each_phone(|mut p| {
+        p.studio.signs_in_to("claude", "sam@example.com");
+        p.w.settle();
+        open_account(&mut p);
+        // The foot of the tab takes every page at once.
+        p.go(PhoneIntent::Tab(Tab::Agents));
+        assert_eq!(p.stack(), []);
+        p.go(PhoneIntent::Open(PhonePage::Usage));
+        assert!(!account_open(&p));
+    });
+}
+
+#[test]
+fn a_phone_with_a_back_of_its_own_leaves_a_devices_page_for_the_list_first() {
+    on_each_phone(|mut p| {
+        p.go(PhoneIntent::Tab(Tab::Devices));
+        let devices = p.app.screen().pages.devices.as_ref();
+        let open = devices.expect("Devices is open").rows[0].open.clone();
+        p.app.press(&open);
+        p.w.settle();
+        let open = |p: &Pocket| {
+            let devices = p.app.screen().pages.devices.as_ref();
+            devices.expect("Devices is open").open.is_some()
+        };
+        assert!(open(&p));
+        if p.config.system_back {
+            p.back();
+            assert!(!open(&p));
+            assert_eq!(p.frame().tab, Tab::Devices);
+            p.back();
+            assert_eq!(p.frame().tab, Tab::Agents);
+        }
+    });
+}

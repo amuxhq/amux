@@ -419,6 +419,15 @@ class PhoneShellTest {
     }
 
     @Test
+    fun backFromAUsageAccountLeavesItsPageOnly() {
+        val mirror = draw(PhoneScreens.phone("usage.account"))
+        val stack = mirror.frame.stack.value
+        assertEquals(listOf(PhonePage.Usage, PhonePage.UsageAccount), stack.map { it.page })
+        compose.onNodeWithTag(UsageTags.BACK).performClick()
+        assertEquals(listOf<PhoneIntent>(PhoneIntent.Leave(stack.last().id)), sent)
+    }
+
+    @Test
     fun thePairingSheetSendsConfirmAndCancelThroughTheCore() {
         val mirror = draw(PhoneScreens.phone("pair.compare"))
         val compare = mirror.shared.pages.devices.value!!.pairing!!.stage as PairingStage.Compare

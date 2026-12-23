@@ -298,3 +298,18 @@ final class ListHeadingView: AmuxView {
         accessibilityLabel = [title, count].compactMap { $0 }.joined(separator: ", ")
     }
 }
+
+extension UIViewController {
+    /// Pops this page off its navigation stack if it is the one on top, and
+    /// says whether it did. A page the core closes pops itself this way: the
+    /// page that pushed it is out of the window while covered, and UIKit does
+    /// not run its `updateProperties()` until it is back.
+    @discardableResult
+    func popIfOnTop() -> Bool {
+        guard let nav = navigationController, nav.topViewController === self, nav.viewControllers.count > 1 else {
+            return false
+        }
+        nav.popViewController(animated: !AmuxEnvironment.current.motionDisabled)
+        return true
+    }
+}

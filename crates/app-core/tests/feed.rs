@@ -253,7 +253,21 @@ fn steer() -> Item {
         kind: Some(wire::claude_item::Kind::Steer(wire::Steer::default())),
     }
     .encode_to_vec();
+    steer.from_person = true;
     steer
+}
+
+/// A message another agent sent.
+fn agent_message(text: &'static str) -> Item {
+    let mut message = item(0, &It::Say(text));
+    message.body = wire::ClaudeItem {
+        kind: Some(wire::claude_item::Kind::AgentMessage(wire::AgentMessage {
+            kind: wire::EnvelopeKind::Message as i32,
+            ..Default::default()
+        })),
+    }
+    .encode_to_vec();
+    message
 }
 
 fn notification(description: &str, state: wire::TaskState, result: &str) -> Item {
@@ -305,6 +319,44 @@ fn a_finished_turn_folds_to_opener_steers_line_and_answer() {
     assert_eq!(line.outcome, TurnEnding::Completed);
     assert_eq!(line.duration_ms, Some(36_000));
     assert!(!line.open && !line.loading && !line.unreachable && !line.failed);
+}
+
+/// What other agents send into a turn is part of its work: folded it draws
+/// only a person's steers, and opened each message is at its place. A
+/// message that opened the turn draws above its line, whoever sent it.
+#[test]
+fn other_agents_messages_fold_with_the_turns_work() {
+    let mut chat = Chat::new();
+    chat.open();
+    chat.put(agent_message("start on the parser"));
+    chat.add(It::Say("starting"));
+    chat.put(agent_message("the lexer moved"));
+    chat.put(steer());
+    chat.add(It::Say("noted"));
+    chat.put(agent_message("and the tests"));
+    chat.add(It::Say("done"));
+    let steers = ["k3", "k4", "k6"];
+    chat.end(TurnOutcome::Completed, "", &["k1"], &steers, &["k7"]);
+    assert_eq!(chat.folded(), ["k1", "k4", "turn-line:1", "k7"]);
+    assert_eq!(
+        chat.opened(&[1]),
+        ["k1", "turn-line:1", "k2", "k3", "k4", "k5", "k6", "k7"]
+    );
+}
+
+/// A turn whose only other items are messages from agents still opens, to
+/// read them.
+#[test]
+fn a_turn_that_only_took_an_agents_message_opens_to_it() {
+    let mut chat = Chat::new();
+    chat.open();
+    chat.add(It::Prompt("wait for the parser"));
+    chat.put(agent_message("the parser is in"));
+    chat.add(It::Say("it is in"));
+    chat.end(TurnOutcome::Completed, "", &["k1"], &["k2"], &["k3"]);
+    assert_eq!(chat.folded(), ["k1", "turn-line:1", "k3"]);
+    assert!(line(&chat.feed(&FoldState::default()), 1).work);
+    assert_eq!(chat.opened(&[1]), ["k1", "turn-line:1", "k2", "k3"]);
 }
 
 /// A turn that did nothing but answer has nothing to open: its line says
@@ -779,15 +831,7 @@ fn a_call_in_a_turn_an_agent_message_opened_draws_apart_from_the_last_turns() {
     chat.add(It::Say("asked"));
     chat.end(TurnOutcome::Completed, "", &["k1"], &[], &["k3"]);
     chat.open();
-    let mut message = item(0, &It::Say("look at the second half too"));
-    message.body = wire::ClaudeItem {
-        kind: Some(wire::claude_item::Kind::AgentMessage(wire::AgentMessage {
-            kind: wire::EnvelopeKind::Message as i32,
-            ..Default::default()
-        })),
-    }
-    .encode_to_vec();
-    chat.put(message);
+    chat.put(agent_message("look at the second half too"));
     chat.put(call("sub-2"));
     let feed = chat.feed(&FoldState::default());
     let drawn = ids(&feed);
@@ -979,14 +1023,14 @@ fn at(order: u64, turn: u64, it: It) -> Item {
 }
 
 /// A chat opened mid-way through a running turn: turn 1 finished (orders
-/// 1–3), then turn 2, opened by its prompt at 4, `steered` at 100 or not,
+/// 1–3), then turn 2, opened by its prompt at 4, steered at 100 by `steer` or not,
 /// and 300 items long, of which the opening carries its newest 24.
-fn opened_mid_turn(steered: bool) -> Chat {
-    opened_mid_turn_on(steered, || It::Say("more"))
+fn opened_mid_turn(steer: Option<Item>) -> Chat {
+    opened_mid_turn_on(steer, || It::Say("more"))
 }
 
 /// The same, its newest 24 items each `newest`.
-fn opened_mid_turn_on(steered: bool, newest: impl Fn() -> It) -> Chat {
+fn opened_mid_turn_on(steer: Option<Item>, newest: impl Fn() -> It) -> Chat {
     let mut chat = Chat::new();
     chat.send(
         wire::Turn {
@@ -1005,8 +1049,7 @@ fn opened_mid_turn_on(steered: bool, newest: impl Fn() -> It) -> Chat {
     );
     let mut shown = vec![at(4, 2, It::Prompt("go on"))];
     let mut steers = Vec::new();
-    if steered {
-        let mut steer = steer();
+    if let Some(mut steer) = steer {
         (steer.key, steer.order, steer.turn, steer.revision) = ("k100".into(), 100, 2, 100);
         shown.push(steer);
         steers.push("k100".to_owned());
@@ -1053,7 +1096,7 @@ fn keys(orders: std::ops::RangeInclusive<u64>) -> Vec<String> {
 /// draws above the row as a plain bubble.
 #[test]
 fn a_chat_opened_mid_turn_draws_its_prompt_earlier_work_and_newest_items() {
-    let chat = opened_mid_turn(false);
+    let chat = opened_mid_turn(None);
     let folded = chat.feed(&FoldState::default());
     let mut expected = vec!["k1", "turn-line:1", "k3", "k4", "earlier-work:2"]
         .into_iter()
@@ -1063,7 +1106,7 @@ fn a_chat_opened_mid_turn_draws_its_prompt_earlier_work_and_newest_items() {
     assert_eq!(ids(&folded), expected);
     assert_eq!(earlier(&folded, 2), (false, false, false, false));
 
-    let chat = opened_mid_turn(true);
+    let chat = opened_mid_turn(Some(steer()));
     let folded = chat.feed(&FoldState::default());
     assert_eq!(
         ids(&folded)[3..6],
@@ -1074,6 +1117,13 @@ fn a_chat_opened_mid_turn_draws_its_prompt_earlier_work_and_newest_items() {
         row(&folded, "k100").kind,
         RowKind::Prompt { steered: false, .. }
     ));
+
+    let chat = opened_mid_turn(Some(agent_message("the parser is in")));
+    assert_eq!(
+        chat.folded(),
+        expected,
+        "another agent's message is among the earlier work"
+    );
 }
 
 /// Expanding the earlier work leaves every row on screen where it is: the
@@ -1081,7 +1131,7 @@ fn a_chat_opened_mid_turn_draws_its_prompt_earlier_work_and_newest_items() {
 /// the newest items. Closed again, the chat is as it opened.
 #[test]
 fn expanding_earlier_work_inserts_between_the_prompt_and_the_newest_items() {
-    let mut chat = opened_mid_turn(false);
+    let mut chat = opened_mid_turn(None);
     let folded = chat.feed(&FoldState::default());
     let open = opening(&[2]);
     let opened = chat.feed(&open);
@@ -1152,7 +1202,7 @@ fn expanding_earlier_work_inserts_between_the_prompt_and_the_newest_items() {
 #[test]
 fn a_run_the_earlier_work_cuts_is_not_counted() {
     // The newest items start with a run of reads that the gap cuts.
-    let mut chat = opened_mid_turn_on(false, || It::Read("c.rs"));
+    let mut chat = opened_mid_turn_on(None, || It::Read("c.rs"));
     for (order, it) in [
         (301, It::Read("a.rs")),
         (302, It::Think),
@@ -1188,7 +1238,7 @@ fn a_run_the_earlier_work_cuts_is_not_counted() {
 /// since the turn's prompt; it has one once that work is read in.
 #[test]
 fn a_thought_under_the_earlier_work_is_not_timed_from_the_prompt() {
-    let mut chat = opened_mid_turn_on(false, || It::Think);
+    let mut chat = opened_mid_turn_on(None, || It::Think);
     let took = |feed: &Feed, key: &str| match row(feed, key).kind {
         RowKind::Thinking { duration_ms, .. } => duration_ms,
         ref other => panic!("not a thought: {other:?}"),
@@ -1244,7 +1294,7 @@ fn a_failed_sign_in_says_its_words_once() {
 /// open.
 #[test]
 fn the_running_turn_ending_folds_it() {
-    let mut chat = opened_mid_turn(true);
+    let mut chat = opened_mid_turn(Some(steer()));
     let end = wire::Turn {
         id: 2,
         revision: 401,

@@ -23,6 +23,7 @@ use app_core::new_agent::{Manner, NewAgentNews};
 use app_core::previews::PreviewsNews;
 use app_core::settings::Switch;
 use app_core::terminals::{TerminalsAct, TerminalsNews};
+use app_core::usage::UsageAct;
 use app_core::{Act, Body, Core, News, Screen, Shape, Tool, Wanted};
 pub use place::{Place, StackPage};
 pub use screen::{
@@ -100,6 +101,8 @@ pub enum PhonePage {
     /// The list of settled agents, over the Agents tab.
     Settled,
     Usage,
+    /// The provider account open in Usage, over it.
+    UsageAccount,
     NewAgent,
     Settings,
     /// Buying Pro in the phone's own store, over the tab on show.
@@ -116,6 +119,7 @@ impl PhonePage {
             PhonePage::DeviceFiles(..)
             | PhonePage::Settled
             | PhonePage::Usage
+            | PhonePage::UsageAccount
             | PhonePage::Pro
             | PhonePage::NewAgent
             | PhonePage::Settings => None,
@@ -215,6 +219,10 @@ impl Shape for Phone {
                 );
                 place.open(body, PhonePage::Pro);
             }
+            PhoneIntent::Act(act @ Act::Usage(_, UsageAct::OpenAccount(_))) => {
+                body.act(act, cx);
+                place.open(body, PhonePage::UsageAccount);
+            }
             PhoneIntent::Act(act) => body.act(act, cx),
             PhoneIntent::Tab(tab) => {
                 if let Some(profile) = body.accounts.current().cloned() {
@@ -311,7 +319,12 @@ impl Shape for Phone {
         for close in closed {
             body.act(close, cx);
         }
-        place.settle(body, cx.told()) || asked.is_some() || closing
+        let account = place.account_left(body);
+        let left = account.is_some();
+        if let Some(close) = account {
+            body.act(close, cx);
+        }
+        place.settle(body, cx.told()) || left || asked.is_some() || closing
     }
 
     fn wanted(place: &Place, body: &Body, facts: &HostFacts) -> Wanted {

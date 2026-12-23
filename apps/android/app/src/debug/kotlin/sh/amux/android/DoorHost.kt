@@ -1223,7 +1223,7 @@ internal object DoorHost {
             is PhonePage.DeviceFiles -> "folder"
             PhonePage.Settled -> "settled"
             PhonePage.Settings -> "settings"
-            PhonePage.Usage -> "usage"
+            PhonePage.Usage, PhonePage.UsageAccount -> "usage"
             PhonePage.NewAgent -> "new-agent"
             PhonePage.Pro -> "paywall"
         }

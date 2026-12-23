@@ -7,6 +7,7 @@ import sh.amux.features.UsageAction
 import sh.amux.features.UsageScreen
 import sh.amux.features.act
 import sh.amux.appcore.AccountActivity
+import sh.amux.appcore.AccountPage
 import sh.amux.appcore.ActivityRange
 import sh.amux.appcore.ActivitySummary
 import sh.amux.appcore.ActivityView
@@ -17,16 +18,18 @@ import androidx.compose.ui.res.stringResource
 
 /**
  * The Usage page as the core has it: what is left of each account, and what
- * the agents used over the range picked, of every account or the one open.
+ * the agents used over the range picked, of every account or of [open], which
+ * is a page of its own over the first.
  */
 @Composable
 internal fun CoreUsage(
     page: sh.amux.appcore.UsagePage,
     press: (Offer) -> Unit,
     back: () -> Unit,
+    open: AccountPage? = null,
 ) {
-    val open = page.open
-    val activity = page.activity?.let { used ->
+    val shown = if (open != null) open.activity else page.activity
+    val activity = shown?.let { used ->
         val summary = ActivitySummary(
             used = used.used,
             bars = used.bars,
@@ -52,7 +55,7 @@ internal fun CoreUsage(
             nowMs = System.currentTimeMillis(),
         ),
         account = open?.account?.key,
-        opens = { agent -> page.activity?.agents?.firstOrNull { it.used.agent == agent }?.open?.act != null },
+        opens = { agent -> shown?.agents?.firstOrNull { it.used.agent == agent }?.open?.act != null },
         onRedeem = { reset -> open?.resets?.firstOrNull { it.reset.id == reset.id }?.let { press(it.redeem) } },
         asking = page.question?.account,
         onAnswer = { yes -> page.question?.let { press(if (yes) it.yes else it.no) } },
@@ -64,11 +67,11 @@ internal fun CoreUsage(
         },
         onAction = { action ->
             when (action) {
-                UsageAction.Back -> if (open != null) press(open.close) else back()
+                UsageAction.Back -> back()
                 is UsageAction.Range -> page.ranges.firstOrNull { it.range == action.range }?.let { press(it.pick) }
                 is UsageAction.OpenAccount -> page.accounts.firstOrNull { it.account.key == action.key }?.let { press(it.open) }
                 is UsageAction.OpenAgent ->
-                    page.activity?.agents?.firstOrNull { it.used.agent == action.agent }?.let { press(it.open) }
+                    shown?.agents?.firstOrNull { it.used.agent == action.agent }?.let { press(it.open) }
             }
         },
     )

@@ -303,20 +303,20 @@ Enter on a row opens its chat. From top to bottom:
 - **The feed**, the shared feed of the chat (`app_core::feed`, [CLIENT.md](CLIENT.md)) laid out upward from the newest
   row or from wherever the reader scrolled; the chat reads its history by outline entries and draws only the rows
   the feed holds, each placed in its run:
-  - a finished turn folds to what opened it, its steers as plain messages, its line and its final message. The line
+  - a finished turn folds to what opened it, a person's steers as plain messages, its line and its final message. The line
     says how it ended and for how long (`Worked for 1m 31s ›`, `Stopped after 40s ›`, `Failed after 3s ›` in the
     failure ink, `Ended after 3m ›`); a failure's words, or `Claude exited: exit code 1`, sit under the final
     message, or under the line when the turn left none, where the feed puts them. A turn with nothing folded under its
     line has no `›` and opens nothing. Clicking the line opens the turn in place: its
-    intermediate messages and its runs, each folded to its line, between the line and the answer, the steers at
-    their place with their mark. The line keeps its row on screen through the opening, each page of work landing
+    intermediate messages, other agents' messages and its runs, each folded to its line, between the line and the
+    answer, the steers at their place with their mark. The line keeps its row on screen through the opening, each page of work landing
     and the close: the feed holds its top (or a short chat's blank lead) rather than following, so the work
     pushes the answer down past the bottom and nothing already on screen moves. Work the device does not hold is
     read as the turn opens (`· loading…` on the line); with the agent's device away the turn stays folded and its
     line says so, and a read that fails otherwise says `couldn't load this turn`. A Reset keeps the open turns
     open and reads their work again, and a turn opened stays open after the chat lets it go and pages it back in.
     The running turn's end folds it, unless the reader is scrolled back anywhere in the chat;
-  - a chat opened while a turn runs holds what opened it, its steers and its newest items: between them its earlier
+  - a chat opened while a turn runs draws what opened it, a person's steers and its newest items: between them its earlier
     work is one row, `Earlier work ›`, which opens and closes as a turn's line does (click, Enter, the leader then
     `o`), with the same loading, away and failure words, the work read in under it while the row keeps its screen
     row;

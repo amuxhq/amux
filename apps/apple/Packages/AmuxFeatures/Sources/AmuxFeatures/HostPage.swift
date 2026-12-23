@@ -110,6 +110,11 @@ public final class HostPageController: AmuxViewController {
     public override func updateProperties() {
         super.updateProperties()
         let devices = mirror.shared.pages.devices
+        // The list beneath is not updated while this page covers it, so the
+        // page itself goes once the core has closed it.
+        if let devices, devices.open != host {
+            isProgrammaticPop = popIfOnTop()
+        }
         let row = devices?.rows.first(where: { $0.host == host })
         let unpairQuestion = devices?.unpair.flatMap { $0.host == host ? $0 : nil }
         let now = AmuxEnvironment.current.photographedAt ?? Date()

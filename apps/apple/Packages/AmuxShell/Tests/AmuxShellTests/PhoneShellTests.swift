@@ -559,6 +559,20 @@ final class PhoneShellTests: XCTestCase {
                 "Changing Usage range segmented control did not send .usage act: \(host.sent)")
         }
 
+        // CoreUsagePage (`usage.account`): the account is a page of its own,
+        // and the one beneath still shows every account.
+        do {
+            let mirror = PhoneScreens.phone("usage.account")
+            XCTAssertEqual(mirror.frame.stack.map(\.page), [.usage, .usageAccount])
+            let beneath = PhoneHost()
+            beneath.mountNav { doing in CoreUsagePageController(mirror: mirror, phone: doing) }
+            XCTAssertTrue(beneath.hasElement("usage.account.codex"), "Usage lost its accounts: \(beneath.ids)")
+            let account = PhoneHost()
+            account.mountNav { doing in CoreUsagePageController(mirror: mirror, phone: doing, ofAccount: true) }
+            XCTAssertTrue(account.hasElement("usage.redeem"), "The account's page has no reset: \(account.ids)")
+            XCTAssertFalse(account.hasElement("usage.account.codex"), "The account's page lists accounts")
+        }
+
         // ReportOverlayView (`report.ready`): Send control.
         do {
             let mirror = PhoneScreens.phone("report.ready")
@@ -595,6 +609,42 @@ final class PhoneShellTests: XCTestCase {
             }
             host.flush()
             XCTAssertTrue(host.hasElement("shell"), "PhoneShellController lost shell after full iPhone visit replay")
+        }
+    }
+
+    /// The page that pushed one is covered by it, so what the core closes has
+    /// to leave by itself.
+    func testAPageTheCoreClosesLeavesTheScreen() throws {
+        do {
+            let mirror = PhoneScreens.phone("new-agent.browsing")
+            let host = PhoneHost()
+            host.mountNav { doing in NewAgentController(mirror: mirror, phone: doing) }
+            let nav = try XCTUnwrap(host.window.rootViewController as? UINavigationController)
+            host.wait { nav.topViewController is CoreFolderPickerController && nav.transitionCoordinator == nil }
+            var page = try XCTUnwrap(mirror.shared.pages.newAgent)
+            let folders = page.folders
+            page.folders = nil
+            mirror.shared.pages.set(\.newAgent, page)
+            host.wait { nav.viewControllers.count == 1 && nav.transitionCoordinator == nil }
+            XCTAssertTrue(nav.topViewController is NewAgentController, "The folder picker stayed")
+            // It opens again.
+            page.folders = folders
+            mirror.shared.pages.set(\.newAgent, page)
+            host.wait { nav.topViewController is CoreFolderPickerController }
+            XCTAssertTrue(nav.topViewController is CoreFolderPickerController, "The folder picker did not reopen")
+        }
+        do {
+            let mirror = PhoneScreens.phone("host.page")
+            let host = PhoneHost()
+            host.mountNav { doing in HostsTabController(mirror: mirror, phone: doing) }
+            let nav = try XCTUnwrap(host.window.rootViewController as? UINavigationController)
+            host.wait { nav.topViewController is HostPageController && nav.transitionCoordinator == nil }
+            XCTAssertTrue(nav.topViewController is HostPageController, "The device's page did not open")
+            var devices = try XCTUnwrap(mirror.shared.pages.devices)
+            devices.open = nil
+            mirror.shared.pages.set(\.devices, devices)
+            host.wait { nav.viewControllers.count == 1 && nav.transitionCoordinator == nil }
+            XCTAssertTrue(nav.topViewController is HostsTabController, "The device's page stayed")
         }
     }
 
@@ -774,6 +824,13 @@ private final class PhoneHost {
         window.rootViewController = vc
         window.makeKeyAndVisible()
         flush()
+    }
+
+    /// Runs the app until this holds, or for two seconds.
+    func wait(until holds: () -> Bool) {
+        let end = Date(timeIntervalSinceNow: 2)
+        flush()
+        while !holds(), Date() < end { flush() }
     }
 
     func flush() {

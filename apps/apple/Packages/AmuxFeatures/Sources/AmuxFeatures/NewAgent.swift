@@ -82,7 +82,6 @@ public final class NewAgentController: AmuxViewController,
     private var lastFooterKey: FooterKey?
     private var nameHeld: Given?
     private weak var pushedFolderPicker: CoreFolderPickerController?
-    private weak var presentedFolderNav: UINavigationController?
 
     public init(
         mirror: PhoneMirror,
@@ -827,38 +826,25 @@ public final class NewAgentController: AmuxViewController,
 
     // MARK: - Folder picker navigation
 
+    /// Pushes the picker while the core has it open. The picker pops itself:
+    /// this page is not updated while the picker covers it.
     private func reconcileFolderPicker(folders: FoldersView?, device: String) {
-        if folders != nil {
-            if pushedFolderPicker != nil || presentedFolderNav != nil {
-                pushedFolderPicker?.updateDevice(device)
-                return
-            }
-            let picker = CoreFolderPickerController(
-                mirror: mirror,
-                phone: phone,
-                device: device,
-                design: design
-            )
-            pushedFolderPicker = picker
-            if let nav = navigationController {
-                nav.pushViewController(picker, animated: !AmuxEnvironment.current.motionDisabled)
-            } else {
-                let nav = UINavigationController(rootViewController: picker)
-                presentedFolderNav = nav
-                present(nav, animated: !AmuxEnvironment.current.motionDisabled)
-            }
-        } else {
-            if let picker = pushedFolderPicker,
-               let nav = navigationController,
-               nav.viewControllers.contains(picker)
-            {
-                nav.popToViewController(self, animated: !AmuxEnvironment.current.motionDisabled)
-            } else if let nav = presentedFolderNav, nav.presentingViewController != nil {
-                nav.dismiss(animated: !AmuxEnvironment.current.motionDisabled)
-            }
+        guard folders != nil else {
             pushedFolderPicker = nil
-            presentedFolderNav = nil
+            return
         }
+        if let pushedFolderPicker {
+            pushedFolderPicker.updateDevice(device)
+            return
+        }
+        let picker = CoreFolderPickerController(
+            mirror: mirror,
+            phone: phone,
+            device: device,
+            design: design
+        )
+        pushedFolderPicker = picker
+        navigationController?.pushViewController(picker, animated: !AmuxEnvironment.current.motionDisabled)
     }
 
     // MARK: - Attachments (native PHPicker & UIDocumentPicker)
@@ -1336,7 +1322,9 @@ public final class CoreFolderPickerController: AmuxViewController {
 
     public override func updateProperties() {
         super.updateProperties()
-        guard let page = mirror.shared.pages.newAgent, let folders = page.folders else {
+        guard let page = mirror.shared.pages.newAgent else { return }
+        guard let folders = page.folders else {
+            popIfOnTop()
             return
         }
         currentProfile = page.profile

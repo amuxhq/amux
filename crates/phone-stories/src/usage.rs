@@ -206,7 +206,7 @@ fn nearly_out(screens: &Screens) {
         .expect("Codex is listed")
         .account;
     assert_eq!(codex.limits[1].standing, LimitStanding::NearlyOut);
-    let activity = u.page().activity.as_ref().expect("it was answered");
+    let activity = u.page().shown_activity().expect("it was answered");
     assert_eq!(activity.missing, ["build-box"]);
     assert!(activity.used.unpriced);
     u.p.write(screens, "usage.overview");
@@ -219,7 +219,7 @@ fn nearly_out(screens: &Screens) {
     let account = u.page().open.as_ref().expect("an account is open");
     assert_eq!(account.resets.len(), 2);
     assert!(matches!(account.resets[0].redeem, Offer::Ready(_)));
-    let activity = u.page().activity.as_ref().expect("it was answered");
+    let activity = u.page().shown_activity().expect("it was answered");
     assert_eq!(activity.range, ActivityRange::Month);
     assert!(activity.agents.iter().any(|line| line.used.deleted));
     u.p.write(screens, "usage.account");
@@ -258,7 +258,7 @@ fn today(screens: &Screens) {
     });
     u.open();
     u.pick(ActivityRange::Today);
-    let activity = u.page().activity.as_ref().expect("it was answered");
+    let activity = u.page().shown_activity().expect("it was answered");
     assert_eq!(
         (activity.range, activity.summed),
         (ActivityRange::Today, Summed::Some)

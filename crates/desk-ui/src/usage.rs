@@ -480,7 +480,7 @@ fn meter(limit: &LimitView) -> El<Do> {
 
 /// What the agents used over the range picked.
 fn activity(page: &UsagePage, now: &Now) -> El<Do> {
-    let activity = page.activity.as_deref();
+    let activity = page.shown_activity().map(|it| &**it);
     let missing = activity.and_then(said::missing);
     let ranges = page.ranges.iter().map(|line| {
         let name = said::range(line.range);

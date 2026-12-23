@@ -266,7 +266,7 @@ fn activity(doc: &mut Doc, page: &UsagePage) {
             }
         }
     }
-    let Some(activity) = &page.activity else {
+    let Some(activity) = page.shown_activity() else {
         rule(doc, None);
         doc.para("Asking your devices…", LABEL_COL, theme.faint());
         return;

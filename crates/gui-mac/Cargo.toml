@@ -29,8 +29,10 @@ libc = { workspace = true }
 memmap2 = { workspace = true }
 objc2 = { workspace = true }
 objc2-app-kit = { workspace = true }
+objc2-av-foundation = { workspace = true }
 objc2-core-foundation = { workspace = true }
 objc2-core-graphics = { workspace = true }
+objc2-core-media = { workspace = true }
 objc2-core-text = { workspace = true }
 objc2-foundation = { workspace = true }
 objc2-metal = { workspace = true }

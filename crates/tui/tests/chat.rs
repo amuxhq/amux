@@ -260,6 +260,32 @@ fn arrows_and_tab_select_a_slash_command() {
 }
 
 #[test]
+fn enter_sends_a_command_whose_line_the_caret_went_back_in() {
+    let (mut seen, agent) = Seen::in_a_chat();
+    let compact = wire::OfferedCommand {
+        name: "compact".to_owned(),
+        description: "Summarise the conversation".to_owned(),
+        ..Default::default()
+    };
+    let offers = wire::Catalogue {
+        commands: vec![compact],
+        ..Default::default()
+    };
+    seen.here.agent_offers(&agent, &offers);
+    seen.w.settle();
+    seen.typed("/compact");
+    assert!(seen.text().contains("Summarise"));
+    seen.code(KeyCode::Home);
+    assert!(!seen.text().contains("Summarise"));
+    seen.code(KeyCode::End);
+    assert!(seen.text().contains("Summarise"));
+    seen.code(KeyCode::Home);
+    seen.code(KeyCode::Enter);
+    let chat = seen.chat_of(&agent);
+    assert_eq!(seen.app.written(&app_core::FieldId::Message(chat)).text, "");
+}
+
+#[test]
 fn tool_and_overview_focus_hide_composer_footer_hints() {
     let (mut seen, agent) = Seen::in_a_chat();
     let perm = |value: &str, name: &str| wire::OfferedPermission {

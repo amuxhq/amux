@@ -14,7 +14,7 @@ use app_core::composer::ComposerView;
 use app_core::feed::{FeedAct, Spot as Reading};
 use app_core::kit::ChatId;
 use app_core::{
-    Act, ChatPane, ChatProblem, ControlsSummary, FieldId, Lands, RowState, Tool, Underway,
+    Act, AgentExit, ChatPane, ChatProblem, ControlsSummary, FieldId, Lands, Tool, Underway,
 };
 use app_term::{ChatAt, Code, Go, Key, Keys, TermIntent, TermScreen};
 use ratatui::Frame as Paint;
@@ -274,17 +274,16 @@ fn problem_words(problem: &ChatProblem, theme: Theme) -> (String, Style) {
             away: why,
         } => {
             let away = away(host.as_deref(), *why);
-            let ended = match exit {
-                app_core::AgentExit::Failed { .. } => Some("ended".to_owned()),
-                exit => words::exit_words(exit),
-            };
-            let words = match ended {
+            let words = match words::exit_words(exit) {
                 Some(ended) => format!("{ended} · {away}"),
                 None => away,
             };
             (words, theme.warning())
         }
-        ChatProblem::Exited(exit) => (words::exit_words(exit).unwrap_or_default(), theme.faint()),
+        ChatProblem::Exited(exit) => (
+            words::exit_words(exit).unwrap_or_default().to_owned(),
+            theme.faint(),
+        ),
         ChatProblem::HostAway { host, away: why } => (away(host.as_deref(), *why), theme.warning()),
         ChatProblem::Detached { host } => (
             away(host.as_deref(), app_core::AwayReason::Offline),
@@ -1245,22 +1244,18 @@ fn tail(pane: &ChatPane, host: &str, width: usize, theme: Theme) -> Vec<Line<'st
         };
         tail.extend(feed::pending_prompt(&prompt.text, &when, width, theme));
     }
-    if let Some(card) = &pane.agent.card
-        && let Some(cause) = &card.exit_cause
-        && let Some(words) = words::exit_words(&app_core::AgentExit::of(
-            cause,
-            card.state == RowState::Settled,
-        ))
-    {
-        let rows: Vec<app_core::Row> = pane
-            .rows
-            .iter()
-            .map(|row| app_core::Row::clone(row))
-            .collect();
-        if !words::ends_with_exit(&rows, &words) {
-            tail.push(crate::chat::rows::rule(&words, width, theme));
-            tail.push(Line::default());
-        }
+    let exit = match &pane.feed.problem {
+        Some(ChatProblem::Exited(exit) | ChatProblem::ExitedAway { exit, .. }) => Some(exit),
+        _ => None,
+    };
+    let ended = match exit {
+        // Without its words the last turn has closed with them.
+        Some(AgentExit::Failed { detail }) => detail.as_deref(),
+        exit => exit.and_then(words::exit_words),
+    };
+    if let Some(words) = ended {
+        tail.push(crate::chat::rows::rule(words, width, theme));
+        tail.push(Line::default());
     }
     tail
 }

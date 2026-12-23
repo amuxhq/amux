@@ -10,6 +10,7 @@
 mod attach;
 mod copies;
 mod desk;
+mod film;
 mod kept;
 mod outside;
 mod pages;

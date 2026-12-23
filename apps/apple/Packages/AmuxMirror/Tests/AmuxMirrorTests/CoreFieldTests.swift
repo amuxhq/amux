@@ -27,6 +27,8 @@ final class CoreFieldTests: XCTestCase {
     /// The core's side: what it has for the field, and the edits it heard.
     private var given = GivenView(rev: 1, words: Words(text: "", files: []))
     private var heard: [Edit] = []
+    /// What it heard of the caret.
+    private var away: [Bool] = []
     /// What the core does with the next edit, when it is more than keep it.
     private var answer: (() -> GivenView)?
 
@@ -45,7 +47,8 @@ final class CoreFieldTests: XCTestCase {
                 heard.append(edit)
                 if let answer { given = answer() }
                 answer = nil
-            })
+            },
+            caretAway: .init(known: { false }, says: { [unowned self] in away.append($0) }))
     }
 
     private func edit(_ text: String, at: Range<UInt32>, rev: UInt64 = 1) -> Edit {
@@ -116,6 +119,20 @@ final class CoreFieldTests: XCTestCase {
         XCTAssertEqual(field.caret, 5)
         type("x")
         XCTAssertEqual(heard.last, edit("x", at: 5..<5, rev: 3))
+    }
+
+    func testTheCaretLeavingTheEndIsSaidOnceAndSoIsItsReturn() {
+        type("/comp")
+        XCTAssertEqual(away, [], "typing keeps it at the end")
+        place(0)
+        place(2)
+        XCTAssertEqual(away, [true])
+        type("x")
+        place(6)
+        XCTAssertEqual(away, [true, false])
+        place(1)
+        give("", rev: 2)
+        XCTAssertEqual(away, [true, false, true, false], "the core's own words leave it at their end")
     }
 
     func testFilesStandWhereTheCoreHasThem() {
@@ -219,9 +236,11 @@ final class CoreFieldTests: XCTestCase {
 #if canImport(AppKit)
 extension CoreFieldTests: NSTextViewDelegate {
     func textDidChange(_: Notification) { field?.edited() }
+    func textViewDidChangeSelection(_: Notification) { field?.selected() }
 }
 #else
 extension CoreFieldTests: UITextViewDelegate {
     func textViewDidChange(_: UITextView) { field?.edited() }
+    func textViewDidChangeSelection(_: UITextView) { field?.selected() }
 }
 #endif

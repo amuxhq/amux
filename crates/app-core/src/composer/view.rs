@@ -51,8 +51,11 @@ pub struct ComposerView {
     /// With nothing written, writes the chat's last message again.
     pub recall: Offer,
     /// The agent's commands that match what is being written, and what is
-    /// written once one is picked.
+    /// written once one is picked. None while the caret is away from the
+    /// end: the person is changing what they wrote, not finishing a name.
     pub commands: Vec<CommandOffer>,
+    /// What the core was last told by [`ComposerAct::CaretAway`].
+    pub caret_away: bool,
     pub keys: ComposerKeys,
     /// The review comments that go with the next message.
     pub comments: Option<ReviewChip>,
@@ -212,7 +215,7 @@ impl Composer {
             recalls: rules::last_message(state).is_some(),
         });
         let shown = crate::composer(state);
-        let commands = if writes {
+        let commands = if writes && !self.caret_away {
             self.commands(state, &of)
         } else {
             Vec::new()
@@ -266,6 +269,7 @@ impl Composer {
             stop,
             recall,
             commands,
+            caret_away: self.caret_away,
             comments: self.comments(around).map(|waiting| waiting.chip.clone()),
             queue: lists.queue.clone(),
             underway: lists.underway.clone(),

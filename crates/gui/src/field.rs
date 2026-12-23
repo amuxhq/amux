@@ -61,10 +61,13 @@ pub struct Field<A> {
     takes: Option<Takes<A>>,
     styled: Option<fn(&str) -> Vec<Styled>>,
     chips: Vec<(u64, String)>,
+    caret: Option<CaretAway<A>>,
     secret: bool,
     hugs: bool,
 }
 
+/// What the app knows of the caret, and what tells it otherwise.
+type CaretAway<A> = (bool, Rc<dyn Fn(bool) -> A>);
 type Takes<A> = Rc<dyn Fn(&Clip, Range<usize>) -> Option<A>>;
 
 /// A chip among a field's words: its number, what copying it says, and how
@@ -100,6 +103,7 @@ pub fn field<A>(
         takes: None,
         styled: None,
         chips: Vec::new(),
+        caret: None,
         secret: false,
         hugs: false,
     }
@@ -136,6 +140,15 @@ impl<A: Clone + 'static> Field<A> {
     /// refuse what it is given.
     pub fn takes(mut self, takes: impl Fn(&Clip, Range<usize>) -> Option<A> + 'static) -> Self {
         self.takes = Some(Rc::new(takes));
+        self
+    }
+
+    /// For an app that does otherwise while the words are being changed
+    /// rather than gone on with: `says` tells it that the caret left the end
+    /// of them, or something in them was selected, and that it is back.
+    /// `told` is what the app knows.
+    pub fn caret_away(mut self, told: bool, says: impl Fn(bool) -> A + 'static) -> Self {
+        self.caret = Some((told, Rc::new(says)));
         self
     }
 
@@ -366,6 +379,7 @@ struct Said<A> {
     takes: Option<Takes<A>>,
     styled: Option<fn(&str) -> Vec<Styled>>,
     chips: Vec<(u64, String)>,
+    caret: Option<CaretAway<A>>,
     hugs: bool,
 }
 
@@ -381,6 +395,7 @@ impl<A: Clone + 'static> Field<A> {
             takes: self.takes.clone(),
             styled: self.styled,
             chips: self.chips.clone(),
+            caret: self.caret.clone(),
             hugs: self.hugs,
         }
     }
@@ -1222,11 +1237,18 @@ impl<A: Clone + 'static> Kept<A> for FieldKept<A> {
     }
 
     fn drain(&mut self) -> Vec<A> {
-        let edits = self.shared.writing.borrow_mut().take_edits();
-        edits
-            .into_iter()
-            .map(|edit| (self.said.typed)(edit))
-            .collect()
+        let mut writing = self.shared.writing.borrow_mut();
+        let edits = writing.take_edits().into_iter();
+        let mut said: Vec<A> = edits.map(|edit| (self.said.typed)(edit)).collect();
+        let end = writing.words().len();
+        let away = (writing.anchor(), writing.caret().at) != (end, end);
+        if let Some((told, says)) = &mut self.said.caret
+            && *told != away
+        {
+            *told = away;
+            said.push(says(away));
+        }
+        said
     }
 
     fn leave(&mut self) {

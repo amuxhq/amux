@@ -33,42 +33,47 @@ impl Window {
             CGWindowImageOption::BoundsIgnoreFraming | CGWindowImageOption::BestResolution,
         );
         let picture = picture?;
-        let (width, height) = (
-            CGImage::width(Some(&picture)),
-            CGImage::height(Some(&picture)),
-        );
-        let mut pixels = vec![0; width * height * 4];
-        let space = unsafe { CGColorSpace::with_name(Some(kCGColorSpaceSRGB)) };
-        let context = unsafe {
-            CGBitmapContextCreate(
-                pixels.as_mut_ptr().cast(),
-                width,
-                height,
-                8,
-                width * 4,
-                space.as_deref(),
-                CGImageAlphaInfo::PremultipliedLast.0,
-            )
-        }?;
-        let whole = CGRect::new(NSPoint::ZERO, NSSize::new(width as f64, height as f64));
-        CGContext::draw_image(Some(&context), whole, Some(&picture));
+        let pixels = pixels_of(&picture)?;
         Some(Photograph {
-            width,
-            height,
-            scale: width as f64 / self.system().frame().size.width,
+            scale: f64::from(pixels.width) / self.system().frame().size.width,
             pixels,
             picture,
         })
     }
 }
 
+/// A picture of the system's, to be drawn as it is.
+pub(crate) fn pixels_of(picture: &CGImage) -> Option<Arc<Pixels>> {
+    let (width, height) = (
+        CGImage::width(Some(picture)),
+        CGImage::height(Some(picture)),
+    );
+    let mut pixels = vec![0; width * height * 4];
+    let space = unsafe { CGColorSpace::with_name(Some(kCGColorSpaceSRGB)) };
+    // SAFETY: the room is as large as is said, and outlasts what is drawn.
+    let context = unsafe {
+        CGBitmapContextCreate(
+            pixels.as_mut_ptr().cast(),
+            width,
+            height,
+            8,
+            width * 4,
+            space.as_deref(),
+            CGImageAlphaInfo::PremultipliedLast.0,
+        )
+    }?;
+    let whole = CGRect::new(NSPoint::ZERO, NSSize::new(width as f64, height as f64));
+    CGContext::draw_image(Some(&context), whole, Some(picture));
+    drop(context);
+    let (width, height) = (width as u32, height as u32);
+    Some(Pixels::new(width, height, Data::Colour(pixels)))
+}
+
 pub struct Photograph {
-    pub width: usize,
-    pub height: usize,
     /// How many of its pixels make a point: fewer than the window's own
     /// while the display sleeps.
     pub scale: f64,
-    pixels: Vec<u8>,
+    pixels: Arc<Pixels>,
     picture: CFRetained<CGImage>,
 }
 
@@ -76,7 +81,12 @@ impl Photograph {
     /// The colour at a place in points: red, green, blue and alpha in sRGB.
     pub fn at(&self, at: Point) -> Option<[u8; 4]> {
         let [x, y] = [at.x, at.y].map(|it| (f64::from(it) * self.scale) as usize);
-        let row = self.pixels.chunks_exact(self.width * 4).nth(y)?;
+        let Data::Colour(colours) = &self.pixels.data else {
+            return None;
+        };
+        let row = colours
+            .chunks_exact(self.pixels.width as usize * 4)
+            .nth(y)?;
         row.as_chunks().0.get(x).copied()
     }
 
@@ -93,7 +103,6 @@ impl Photograph {
 
     /// To be drawn as it is.
     pub fn pixels(&self) -> Arc<Pixels> {
-        let (width, height) = (self.width as u32, self.height as u32);
-        Pixels::new(width, height, Data::Colour(self.pixels.clone()))
+        self.pixels.clone()
     }
 }

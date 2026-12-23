@@ -56,21 +56,43 @@ public final class CoreField {
     private let given: () -> GivenView?
     /// Hands the core an edit.
     private let typed: (Edit) -> Void
+    private let caretAway: CaretAway?
+    /// Where the core knows the caret to be, as ``CaretAway`` has it.
+    private var toldAway = false
     /// The words as the core knows the view to hold them.
     private var held: GivenView?
     private var putting = false
 
-    /// The view tells it of every change to its text with ``edited()``.
+    /// For a core that does otherwise while the words are being changed
+    /// rather than gone on with: whether the caret is away from their end, or
+    /// something in them is selected.
+    public struct CaretAway {
+        let known: () -> Bool
+        let says: (Bool) -> Void
+
+        /// `known` is what the core has now, and `says` tells it otherwise.
+        public init(known: @escaping () -> Bool, says: @escaping (Bool) -> Void) {
+            self.known = known
+            self.says = says
+        }
+    }
+
+    /// The view tells it of every change to its text with ``edited()``, and
+    /// with `caretAway` of every change to its selection with
+    /// ``selected()``.
     public init(
         _ view: NativeTextView, plain: [NSAttributedString.Key: Any],
         piece: @escaping (FileId) -> any FilePiece,
-        given: @escaping () -> GivenView?, typed: @escaping (Edit) -> Void
+        given: @escaping () -> GivenView?, typed: @escaping (Edit) -> Void,
+        caretAway: CaretAway? = nil
     ) {
         self.view = view
         self.plain = plain
         self.piece = piece
         self.given = given
         self.typed = typed
+        self.caretAway = caretAway
+        toldAway = caretAway?.known() ?? false
         level()
     }
 
@@ -79,6 +101,19 @@ public final class CoreField {
         guard !view.composing, !putting else { return }
         if let edit = held?.typed(words) { typed(edit) }
         level()
+        selected()
+    }
+
+    /// The view's selection changed. A toolkit moves it before it says that
+    /// the text changed; then the core hears of it after the edit.
+    public func selected() {
+        guard let caretAway, let held, !view.composing, !putting,
+            view.words.length == held.words.text.utf16.count
+        else { return }
+        let away = view.selection != NSRange(location: view.words.length, length: 0)
+        guard away != toldAway else { return }
+        toldAway = away
+        caretAway.says(away)
     }
 
     /// Ends what an input method is composing, as the person leaving the
@@ -103,6 +138,7 @@ public final class CoreField {
     public func reset() {
         finish()
         held = nil
+        toldAway = caretAway?.known() ?? false
         level()
     }
 

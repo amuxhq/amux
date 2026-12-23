@@ -3,7 +3,9 @@
 use app_core::feed::{FeedAct, NotRead, Spot};
 use app_core::fleet::FleetAct;
 use app_core::kit::{Effect, Kind, Offer, Older};
-use app_core::{Act, AwayReason, ChatProblem, ComposerWait, Gone, RowKind, RowState, TurnLine};
+use app_core::{
+    Act, AgentExit, AwayReason, ChatProblem, ComposerWait, Gone, RowKind, RowState, TurnLine,
+};
 use app_desk::{DeskCore, DeskIntent};
 use app_world::Step;
 use ui_format::{AttachmentView, ProsePart};
@@ -638,17 +640,26 @@ fn what_was_read_stays_up_when_its_agent_is_deleted() {
 }
 
 #[test]
-fn a_chat_of_an_agent_that_exited_stays_up_and_says_how_it_ended() {
+fn a_chat_of_an_agent_that_exited_stays_up_and_says_once_why_it_ended() {
+    let why = "Claude exited: exit code 3";
+    // Under a turn, the answer it broke off closes with why.
     let mut desk = at_the_desk();
     desk.say("hello");
     desk.agent_does(&[text("hi"), Step::Exit { code: 3 }]);
     assert_eq!(desk.read(), ["> hello", "hi"]);
-    let problem = desk.pane().feed.problem.clone();
-    assert!(
-        matches!(problem, Some(ChatProblem::Exited(_))),
-        "{problem:?}"
-    );
+    let closes = desk.pane().rows.iter().find_map(|row| row.closing.clone());
+    assert_eq!(closes.map(|it| it.words).as_deref(), Some(why));
+    let failed = |detail| Some(ChatProblem::Exited(AgentExit::Failed { detail }));
+    assert_eq!(desk.pane().feed.problem, failed(None));
     assert!(matches!(desk.composer().restart, Offer::Ready(_)));
+
+    // At rest no turn has it to say.
+    let mut desk = at_the_desk();
+    desk.say("hello");
+    desk.agent_says("hi");
+    desk.agent_does(&[Step::Exit { code: 3 }]);
+    assert!(desk.pane().rows.iter().all(|row| row.closing.is_none()));
+    assert_eq!(desk.pane().feed.problem, failed(Some(why.to_owned())));
 }
 
 #[test]

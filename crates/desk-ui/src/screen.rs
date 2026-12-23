@@ -103,8 +103,7 @@ fn workspace(desk: &DeskScreen, app: &FromApp) -> El<Do> {
                 column([]).height(1.0).fill(LINE),
             ])
             .height(tall * ABOVE)
-            .clip()
-            .stiff();
+            .clip();
             (nothing(), above)
         }
         (false, false) => (nothing(), nothing()),

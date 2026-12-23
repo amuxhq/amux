@@ -303,13 +303,13 @@ impl Face {
         }
     }
 
-    /// What the last frame drawn wants made, each asked for once, out of the
-    /// bytes `read` has.
+    /// What the last frame drawn wants made, out of the bytes `read` has:
+    /// each picture once, and one file at a time.
     pub fn jobs(
         &mut self,
         read: impl Fn(&[u8]) -> Option<std::sync::Arc<[u8]>>,
     ) -> (Vec<Job>, Missing) {
-        let mut jobs = self.files.jobs(self.theme);
+        let mut jobs = Vec::from_iter(self.files.job(self.theme));
         let missing = self.thumbs.jobs(read, &mut jobs);
         (jobs, missing)
     }

@@ -831,6 +831,38 @@ fn the_room_around_it_changing_leaves_the_line_and_follows_the_end() {
 }
 
 #[test]
+fn what_comes_in_over_a_list_that_may_be_covered_moves_nothing_at_its_start_either() {
+    let mut screen = shown(many(0..60, 20.0), |list| list.covered());
+    screen.change(|made| made.above = 37.0);
+    assert_eq!(screen.row(3), 60);
+    screen.wheel(37.0);
+    assert_eq!(screen.row(0), 37, "a reader can go up to what it covers");
+    screen.wheel(-37.0);
+    screen.change(|made| made.above = 0.0);
+    assert_eq!(screen.row(0), 0);
+}
+
+#[test]
+fn rows_that_come_between_those_in_sight_move_the_smaller_side_of_a_chat() {
+    let mut screen = shown(many(0..60, 20.0), chat);
+    // The view is 300 high: rows 40 to 54.
+    screen.wheel(100.0);
+    let come = |id: u32, before: u32| {
+        screen.change(move |made| {
+            let mut lines = made.lines().iter();
+            let to = lines.position(|line| line.id == before).expect("a row");
+            made.lines().insert(to, Rc::new(line(id, 50.0)));
+        });
+    };
+    let first = screen.row(43);
+    come(100, 43);
+    assert_eq!(screen.row(43), first, "most of what is read is under it");
+    let last = screen.row(45);
+    come(101, 50);
+    assert_eq!(screen.row(45), last, "and now over it");
+}
+
+#[test]
 fn a_reader_at_the_start_sees_what_comes_first_where_the_list_is_read_from_there() {
     fn from_start(list: List<Do, Rc<Line>>) -> List<Do, Rc<Line>> {
         list.from_start().tells(told)

@@ -462,6 +462,7 @@ fn code_rows(of: &Of<'_>, page: &ReviewPageView) -> El<Do> {
     .heads(is_head)
     .about(look.set.tall())
     .pages()
+    .covered()
     .go(jump)
     .tells(move |reading| vec![act(&told, reads(&reading, asked))])
     .picks(move |pick| Some(act(&chosen, picks(&pick)?)))

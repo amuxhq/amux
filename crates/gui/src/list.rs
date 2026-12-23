@@ -165,6 +165,7 @@ pub const BAR: f32 = 12.0;
 pub(crate) struct How {
     follows: bool,
     from_start: bool,
+    covered: bool,
     pages: bool,
     steps: bool,
     about: f32,
@@ -175,6 +176,7 @@ pub(crate) struct How {
 const PLAIN: How = How {
     follows: false,
     from_start: false,
+    covered: false,
     pages: false,
     steps: false,
     about: 60.0,
@@ -295,6 +297,13 @@ impl<A: 'static, T: PartialEq + 'static> List<A, T> {
     /// moves the others down. One who went down keeps their line.
     pub fn from_start(mut self) -> Self {
         self.how.from_start = true;
+        self
+    }
+
+    /// What comes in above the list covers its first lines, for a reader at
+    /// its very start too, and does not move them.
+    pub fn covered(mut self) -> Self {
+        self.how.covered = true;
         self
     }
 
@@ -1231,6 +1240,9 @@ impl<A: 'static> Roll<A> {
         let Some(held) = &mut self.held else { return };
         if let Some(at) = goes(held.at) {
             held.at = at;
+            if self.list.how().follows && self.latched == Latched::No {
+                self.held = self.most_of(old, goes).or(self.held.take());
+            }
             return;
         }
         let from = held.at;
@@ -1249,6 +1261,31 @@ impl<A: 'static> Roll<A> {
         let all = within.chain(stuck).chain(under).chain(over);
         let mut all = all.chain(far.map(|at| (at, line)));
         self.held = all.find_map(|(at, y)| goes(at).map(|now| Held::row(old.id(at), now, y)));
+    }
+
+    /// Where rows came or went between those in sight, one side of them has to
+    /// move: the first of the larger side, if the reader's line is not in it.
+    fn most_of(&self, old: &dyn Listed<A>, goes: impl Fn(usize) -> Option<usize>) -> Option<Held> {
+        let (line, end) = (self.readable(), self.view.height);
+        let held = self.held.as_ref()?.at;
+        // What stayed together: its first row, its last, and how much shows.
+        let mut parts: Vec<(Held, usize, i32)> = Vec::new();
+        let mut was = 0;
+        for (at, y, tall) in self.placed() {
+            let seen = (y + tall).min(end) - y.max(line);
+            let Some(now) = goes(at).filter(|_| seen > 0) else {
+                continue;
+            };
+            match parts.last_mut() {
+                Some((_, last, most)) if (was + 1, *last + 1) == (at, now) => {
+                    (*last, *most) = (now, *most + seen);
+                }
+                _ => parts.push((Held::row(old.id(at), now, y), now, seen)),
+            }
+            was = at;
+        }
+        let (first, last, _) = parts.into_iter().rev().max_by_key(|part| part.2)?;
+        (!(first.at..=last).contains(&held)).then_some(first)
     }
 
     // Laying it out.
@@ -1610,11 +1647,14 @@ impl<A: 'static> Roll<A> {
                     by(px);
                 }
             }
-        } else if was.base != self.view.base && !(self.rows.start == 0 && self.top == was.pad[0]) {
+        } else if was.base != self.view.base {
             // Something came in above the list. The line read stays where it
             // is in the window, but for a reader at the very start, who would
-            // have the first lines covered.
-            if let Some(held) = &mut self.held {
+            // have the first lines covered, unless the list is to be.
+            let first = self.rows.start == 0 && self.top == was.pad[0];
+            if let Some(held) = &mut self.held
+                && (!first || self.list.how().covered)
+            {
                 held.y -= self.view.base - was.base;
             }
         }

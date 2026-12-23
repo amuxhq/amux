@@ -92,7 +92,7 @@ pub fn asks(
     };
     // Another ask is another card: nothing written or scrolled in this one
     // is left in it.
-    column([whole.id(&card.key)])
+    column([whole.id(&card.key).grow_down()])
 }
 
 impl Ask<'_> {

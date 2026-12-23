@@ -454,7 +454,11 @@ fn fold(
 ) -> El<Do> {
     let ink = if failed { FAILURE } else { SECONDARY };
     let line = row([
-        words(span(said, READING, ink)).lines(1),
+        // The face sits low in its line: this puts the middle of its letters
+        // at the arrow's.
+        words(span(said, READING, ink))
+            .lines(1)
+            .pads([0.0, 0.0, 4.0, 0.0]),
         maybe(open, |open| {
             let icon = if open {
                 icons::CHEVRON_DOWN
@@ -525,9 +529,9 @@ fn notice(item: &Item) -> El<Do> {
             }
             let dot = row([working()]).pad_xy(6.0, 0.0);
             row([dot, rich(spans).lines(1).aside()])
-                .gap(10.0)
+                .gap(12.0)
                 .height(20.0)
-                .pads([0.0, 0.0, 8.0, 0.0])
+                .pads([3.0, 0.0, 8.0, 0.0])
         }
         Item::Row(_) | Item::Landing(_) => nothing(),
     }

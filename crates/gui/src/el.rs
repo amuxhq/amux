@@ -29,9 +29,10 @@ use crate::brush::{Brush, Drawing};
 use crate::color::Shade;
 use crate::geom::{Point, Rect, Size};
 use crate::layout::{Laid, Placing, Shop};
-use crate::list::{Listed, Rolled};
+use crate::list::{Listed, Rolled, RowId};
 use crate::paint::Pixels;
 use crate::pick::Reads;
+use crate::sideways::Sideways;
 use crate::text::{Cut, Lines, Paragraph, Shaped, Span};
 use crate::window::{Ask, Edit, Input, KeyPress, Shortcut, Time, Typing};
 
@@ -168,6 +169,7 @@ pub(crate) struct Style {
     pub on_hover: bool,
     pub on_drag: bool,
     pub moves_window: bool,
+    pub unfelt: bool,
     /// How long its width, height and fade take to come to a new value.
     pub eases: Option<Time>,
     /// How long it takes to come on screen, and to leave it.
@@ -209,6 +211,7 @@ impl Default for Style {
             on_hover: false,
             on_drag: false,
             moves_window: false,
+            unfelt: false,
             eases: None,
             comes: None,
             breathes: None,
@@ -231,8 +234,16 @@ pub struct Beside {
 pub enum Opens {
     /// Beside what opened it.
     Beside(Beside),
+    /// To its right, level with its middle.
+    After,
     /// In the middle of the window, which is dimmed behind it.
     Middle,
+}
+
+impl From<Beside> for Opens {
+    fn from(beside: Beside) -> Self {
+        Self::Beside(beside)
+    }
 }
 
 /// Something over the rest of the screen.
@@ -271,6 +282,8 @@ pub(crate) struct Says<A> {
     pub takes_keys: Option<u64>,
     pub keys_are: Option<A>,
     pub appears: Option<A>,
+    pub pointed: Option<A>,
+    pub left: Option<A>,
     /// Presses it from anywhere in the topmost layer.
     pub key: Option<Shortcut>,
     pub drops: Option<Drops<A>>,
@@ -279,6 +292,8 @@ pub(crate) struct Says<A> {
     pub selects: Option<Option<Picks<A>>>,
     /// Not part of what is selected around it.
     pub aside: bool,
+    /// The row that stays where it is as this is pressed.
+    pub holds: Option<RowId>,
     /// What copying puts between the words above it and its own.
     pub joined: Option<&'static str>,
     pub links: Vec<Rc<Link<A>>>,
@@ -301,8 +316,11 @@ impl<A> Says<A> {
             takes_keys: None,
             keys_are: None,
             appears: None,
+            pointed: None,
+            left: None,
             selects: None,
             aside: false,
+            holds: None,
             joined: None,
             links: Vec::new(),
             from,
@@ -344,6 +362,7 @@ pub(crate) enum Kind<A> {
     Picture(Arc<Pixels>),
     Page(u64),
     Scroll(Box<El<A>>),
+    Sideways(Box<El<A>>),
     List(Rc<dyn Listed<A>>),
     Slot(Box<dyn AnyFilling<A>>, Vec<El<A>>),
 }
@@ -554,6 +573,12 @@ impl<A> El<A> {
         self
     }
 
+    /// It is only drawn: the pointer is over what lies under it.
+    pub fn unfelt(mut self) -> Self {
+        self.style.unfelt = true;
+        self
+    }
+
     /// Shows only while files are held over the [`Self::drops`] around it,
     /// where they would come to it. It takes nothing itself.
     pub fn on_drag(mut self) -> Self {
@@ -613,6 +638,18 @@ impl<A> El<A> {
     /// Done again if it comes back after it was let go of.
     pub fn appears(mut self, action: A) -> Self {
         self.says.appears = Some(action);
+        self
+    }
+
+    /// What is done as the pointer comes onto it.
+    pub fn pointed(mut self, action: A) -> Self {
+        self.says.pointed = Some(action);
+        self
+    }
+
+    /// What is done as the pointer leaves it.
+    pub fn left(mut self, action: A) -> Self {
+        self.says.left = Some(action);
         self
     }
 
@@ -690,6 +727,15 @@ impl<A> El<A> {
         self
     }
 
+    /// Pressing it keeps this row of the list it is in where it is, until the
+    /// reader moves the list: what it asks for may come a good while later.
+    /// Without this it is the row pressed that stays, through what changes at
+    /// once.
+    pub fn holds(mut self, row: RowId) -> Self {
+        self.says.holds = Some(row);
+        self
+    }
+
     /// All the words in it can be selected, across the elements they are in,
     /// and copied as one text.
     pub fn selects(mut self) -> Self {
@@ -726,9 +772,9 @@ impl<A> El<A> {
 
     /// Something that stands beside this, over everything else, and leaves
     /// the rest as it is.
-    pub fn floats(mut self, beside: Beside, what: El<A>) -> Self {
+    pub fn floats(mut self, stands: impl Into<Opens>, what: El<A>) -> Self {
         self.float = Some(Box::new(Floating {
-            stands: Opens::Beside(beside),
+            stands: stands.into(),
             dismissed: None,
             what,
         }));
@@ -895,6 +941,15 @@ pub fn page<A>(page: u64) -> El<A> {
 pub fn scroll<A>(key: impl Hash, what: El<A>) -> El<A> {
     let el = El::new(Kind::Scroll(Box::new(what)));
     el.id(key).grow_down().clip()
+}
+
+/// Scrolls sideways what cannot be as narrow as its room. It is as tall as
+/// what is in it, and what goes more down than sideways scrolls what is
+/// around it. Where it is scrolled to is kept by its key.
+#[track_caller]
+pub fn sideways<A>(key: impl Hash, what: El<A>) -> El<A> {
+    let el = El::new(Kind::Sideways(Box::new(what)));
+    el.id(key).clip()
 }
 
 /// Something with a life of its own, made once and kept by its key: a text
@@ -1089,6 +1144,8 @@ pub(crate) enum Is<A> {
     Page(u64),
     /// Rows, or one element that scrolls, which is then its only kid.
     List(Rolled<A>),
+    /// One element that may be wider than its room.
+    Sideways(Rc<RefCell<Sideways>>),
     /// A list's scroll bar.
     Bar(Rolled<A>),
     Slot(Filled<A>),

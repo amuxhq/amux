@@ -43,7 +43,7 @@ def run(arguments: list[str]) -> int:
     if subprocess.run([amux, "status"], check=False, **quiet).returncode != 0:
         subprocess.run([amux, "server", "start"], check=True)
     if sys.platform == "darwin":
-        app = built("//crates/desk-app:AmuxDesk") / "Contents/MacOS/AmuxDesk"
+        app = built("//apps/apple:AmuxDesk") / "Contents/MacOS/AmuxDesk"
     else:
         app = built("//crates/desk-app:desk-app-bin")
     return subprocess.run([str(app), *arguments], check=False).returncode

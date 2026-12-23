@@ -16,6 +16,7 @@ mod menus;
 mod message;
 pub mod pictures;
 pub mod prose;
+mod ruler;
 mod screen;
 pub mod step;
 pub mod theme;

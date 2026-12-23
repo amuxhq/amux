@@ -503,7 +503,11 @@ impl Fonts {
                 range.clone(),
             );
             if span.whole {
-                builder.push(TextWrapMode::NoWrap, range.clone());
+                // Whether a line may end after a letter goes by that letter,
+                // and after the last it may.
+                let last = words[range.clone()].chars().next_back();
+                let to = range.end - last.map_or(0, char::len_utf8);
+                builder.push(TextWrapMode::NoWrap, range.start..to);
             }
             if set.italic {
                 builder.push(StyleProperty::FontStyle(FontStyle::Italic), range.clone());
@@ -866,6 +870,14 @@ mod tests {
         let mut shaped = fonts.shape(said);
         assert_eq!(starts(&fonts.lines(&mut shaped, 150.0)), [0, 15]);
         assert!(fonts.lines(&mut shaped, 30.0).size.width <= 31.0);
+        let said = Paragraph::of(vec![
+            span("words (", set, INK),
+            span("http://", set, INK).whole(),
+            span("localhost", set, INK).whole(),
+        ]);
+        let mut shaped = fonts.shape(said);
+        let parted = starts(&fonts.lines(&mut shaped, 125.0));
+        assert_eq!(parted, [0, 14], "between two of them");
     }
 
     #[test]

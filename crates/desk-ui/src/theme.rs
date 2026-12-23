@@ -27,6 +27,9 @@ pub const INSET: Shade = Shade::hex(0xF5F5F6, 0x0A0A0A);
 pub const EDGE: Shade = INK.alpha(20, 18);
 pub const LINE: Shade = INK.alpha(20, 20);
 pub const RULE: Shade = INK.alpha(41, 51);
+/// A message's mark beside the chat, and that of the one being read.
+pub const MARK: Shade = Shade::hex(0x18181B, 0xFFFFFF).alpha(43, 43);
+pub const MARK_READ: Shade = Shade::hex(0x18181B, 0xFFFFFF).alpha(153, 158);
 /// Around a field with the keyboard.
 pub const FOCUSED: Shade = TEXT.alpha(41, 41);
 

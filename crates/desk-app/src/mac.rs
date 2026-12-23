@@ -10,12 +10,10 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use block2::RcBlock;
 #[cfg(feature = "unseen")]
 pub use gui_mac::unseen;
-pub use gui_mac::{Installed, App, Opening, Window, now, quit, wake};
+pub use gui_mac::{App, Opening, Window, now, quit, wake};
 use objc2::rc::Retained;
 use objc2::runtime::{NSObject, NSObjectProtocol, ProtocolObject};
-use objc2::{
-    AllocAnyThread as _, DefinedClass as _, MainThreadMarker, define_class, msg_send,
-};
+use objc2::{AllocAnyThread as _, DefinedClass as _, MainThreadMarker, define_class, msg_send};
 use objc2_app_kit::{
     NSApplication, NSModalResponse, NSModalResponseOK, NSOpenPanel, NSSavePanel,
     NSSharingServicePicker, NSWorkspace, NSWorkspaceOpenConfiguration,
@@ -24,6 +22,7 @@ use objc2_foundation::{
     NSArray, NSBundle, NSDistributedNotificationCenter, NSError, NSNotification, NSPoint, NSRect,
     NSRectEdge, NSSize, NSString, NSURL, ns_string,
 };
+use objc2_metric_kit::{MXDiagnosticPayload, MXMetricManager, MXMetricManagerSubscriber};
 use objc2_user_notifications::{
     UNAuthorizationOptions, UNMutableNotificationContent, UNNotification,
     UNNotificationDefaultActionIdentifier, UNNotificationPresentationOptions,
@@ -106,6 +105,11 @@ pub fn app_folder() -> PathBuf {
     home.join("Library/Application Support").join(name)
 }
 
+/// Fills in what the app's fonts have no sign for from the system's.
+pub fn fill_in(fonts: &mut gui::text::Fonts) {
+    fonts.from_system(gui_mac::Installed);
+}
+
 fn url(path: &Path) -> Retained<NSURL> {
     NSURL::fileURLWithPath(&NSString::from_str(&path.to_string_lossy()))
 }
@@ -160,9 +164,7 @@ const EDITORS: [&str; 26] = [
 /// never in one that would run it.
 pub fn edit(path: &Path) {
     let workspace = NSWorkspace::sharedWorkspace();
-    let app = |id: &&str| {
-        workspace.URLForApplicationWithBundleIdentifier(&NSString::from_str(id))
-    };
+    let app = |id: &&str| workspace.URLForApplicationWithBundleIdentifier(&NSString::from_str(id));
     let editor = EDITORS.iter().find_map(app);
     let editor = editor.or_else(|| match path.is_dir() {
         true => None,
@@ -191,12 +193,10 @@ pub fn share(path: &Path) {
     let Some(view) = window.and_then(|window| window.contentView()) else {
         return;
     };
-    let files = NSArray::from_retained_slice(&[Retained::into_super(Retained::into_super(
-        url(path),
-    ))]);
-    let picker = unsafe {
-        NSSharingServicePicker::initWithItems(NSSharingServicePicker::alloc(), &files)
-    };
+    let files =
+        NSArray::from_retained_slice(&[Retained::into_super(Retained::into_super(url(path)))]);
+    let picker =
+        unsafe { NSSharingServicePicker::initWithItems(NSSharingServicePicker::alloc(), &files) };
     let whole = view.bounds().size;
     let middle = NSPoint::new(whole.width / 2.0, whole.height / 2.0);
     let at = NSRect::new(middle, NSSize::new(1.0, 1.0));
@@ -228,7 +228,11 @@ pub fn ask_which(what: Pick, answer: Box<dyn FnOnce(Vec<PathBuf>) + Send>) {
     }
     let asked = panel.clone();
     over_window(&panel, mtm, move |said| {
-        let picked = if said { asked.URLs().to_vec() } else { Vec::new() };
+        let picked = if said {
+            asked.URLs().to_vec()
+        } else {
+            Vec::new()
+        };
         answer(picked.iter().filter_map(|url| path_of(url)).collect());
     });
 }
@@ -256,7 +260,13 @@ pub fn restart(quietly: bool) {
     const AGAIN: &str = r#"pid=$1; app=$2; shift 2; while kill -0 "$pid" 2>/dev/null; do sleep 0.2; done; exec /usr/bin/open "$@" "$app""#;
     let mut again = Command::new("/bin/sh");
     let bundle = NSBundle::mainBundle().bundlePath().to_string();
-    again.args(["-c", AGAIN, "again", &std::process::id().to_string(), &bundle]);
+    again.args([
+        "-c",
+        AGAIN,
+        "again",
+        &std::process::id().to_string(),
+        &bundle,
+    ]);
     if let Some(config) = crate::given("AMUX_CONFIG") {
         again.args(["--env", &format!("AMUX_CONFIG={config}")]);
     }
@@ -268,6 +278,36 @@ pub fn restart(quietly: bool) {
     }
     quit();
 }
+
+/// Has `tell` called, from any thread, with each crash of this app's the
+/// system wrote down and has not told of before.
+pub fn follow_crashes(tell: impl Fn(Vec<u8>) + Send + Sync + 'static) {
+    let follower = CrashFollower::alloc().set_ivars(Box::new(tell));
+    let follower: Retained<CrashFollower> = unsafe { msg_send![super(follower), init] };
+    let follower = ProtocolObject::from_retained(follower);
+    unsafe { MXMetricManager::sharedManager().addSubscriber(&follower) };
+    // Told for as long as the app runs.
+    std::mem::forget(follower);
+}
+
+define_class!(
+    #[unsafe(super(NSObject))]
+    #[name = "AmuxCrashFollower"]
+    #[ivars = Box<dyn Fn(Vec<u8>) + Send + Sync>]
+    struct CrashFollower;
+
+    unsafe impl NSObjectProtocol for CrashFollower {}
+
+    unsafe impl MXMetricManagerSubscriber for CrashFollower {
+        #[unsafe(method(didReceiveDiagnosticPayloads:))]
+        fn received(&self, payloads: &NSArray<MXDiagnosticPayload>) {
+            let crashes = payloads.iter().filter_map(|it| unsafe { it.crashDiagnostics() });
+            for crash in crashes.flat_map(|it| it.to_vec()) {
+                self.ivars()(unsafe { crash.JSONRepresentation() }.to_vec());
+            }
+        }
+    }
+);
 
 /// The system's list of notifications. A program that is not an app, run on
 /// its own, has none.

@@ -10,6 +10,9 @@ use crate::el::{Align, Is, Len, Node, Words};
 use crate::geom::{Rect, Size, point, rect, size};
 use crate::text::{Fonts, Lines, Paragraph, Shaped};
 
+/// As narrow as something that scrolls sideways gets beside others.
+const LEAST_ASIDE: f32 = 64.0;
+
 /// What measuring and painting share.
 #[derive(Default)]
 pub struct Shop {
@@ -177,6 +180,10 @@ impl<A> Node<A> {
                     Is::List(_) => {
                         let (least, natural) = kids(shop, f32::max);
                         (least + shop.bar, natural + shop.bar)
+                    }
+                    Is::Sideways(_) => {
+                        let (least, natural) = kids(shop, f32::max);
+                        (least.min(LEAST_ASIDE), natural)
                     }
                     Is::Words(words) => {
                         self.fit(words, shop, f32::INFINITY);
@@ -354,6 +361,14 @@ impl<A> Node<A> {
                 let room = room - shop.bar;
                 self.kids.iter().map(|kid| kid.height(shop, room)).sum()
             }
+            Is::Sideways(_) => {
+                let kids = self.kids.iter();
+                let tall = kids.map(|kid| {
+                    let width = kid.widths(shop).0.max(room);
+                    kid.height(shop, width)
+                });
+                tall.sum()
+            }
             Is::Hand(_) => self.by_hand(shop, room, None).0,
             Is::Words(words) => {
                 self.fit(words, shop, room);
@@ -509,6 +524,11 @@ impl<A> Node<A> {
                     rect(x, y, width, tall)
                 })
                 .collect()
+            }
+            Is::Sideways(_) => {
+                let kids = self.kids.iter();
+                kids.map(|kid| rect(0.0, 0.0, kid.widths(shop).0.max(room.width), room.height))
+                    .collect()
             }
             Is::Hand(_) => self.by_hand(shop, room.width, Some(room.height)).1,
             Is::Words(words) if !self.kids.is_empty() => {

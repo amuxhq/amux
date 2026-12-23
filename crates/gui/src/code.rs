@@ -11,7 +11,6 @@ use std::hash::Hash;
 use std::ops::Range;
 use std::rc::Rc;
 use std::sync::Arc;
-use std::time::Duration;
 
 use crate::brush::Brush;
 use crate::color::Shade;
@@ -20,6 +19,7 @@ use crate::el::{Came, El, Filling, Kept, Stands, slot};
 use crate::geom::{Point, Rect, point, rect};
 use crate::layout::Shop;
 use crate::pick::{By, Reads};
+use crate::sideways::Sideways;
 use crate::text::{Fonts, Lines, Paragraph, Shaped, Type, span};
 use crate::window::{Input, Time};
 
@@ -85,8 +85,6 @@ impl Code {
 
 /// How many letters a tab reaches to the next of.
 const TAB: usize = 4;
-/// How long the bar under what scrolls sideways shows after it did.
-const SHOWS: Duration = Duration::from_millis(900);
 
 /// One line, set.
 struct Set {
@@ -139,11 +137,7 @@ pub struct CodeKept {
     row: f32,
     /// The longest line, where they do not wrap.
     longest: Option<f32>,
-    /// How far it is scrolled sideways, and when it last was.
-    gone: f32,
-    scrolled: Option<Time>,
-    seen: Rect,
-    now: Time,
+    aside: Sideways,
 }
 
 fn starts_of(text: &str, from: usize) -> impl Iterator<Item = usize> + '_ {
@@ -211,10 +205,7 @@ impl<A: 'static> Filling<A> for Code {
             letter: 0.0,
             row: 0.0,
             longest: None,
-            gone: 0.0,
-            scrolled: None,
-            seen: Rect::default(),
-            now: Time::ZERO,
+            aside: Sideways::default(),
         }
     }
 
@@ -237,9 +228,7 @@ impl<A: 'static> Filling<A> for Code {
                 kept.set.remove(&last);
             } else {
                 *kept = CodeKept {
-                    gone: kept.gone,
-                    seen: kept.seen,
-                    now: kept.now,
+                    aside: kept.aside,
                     ..Filling::<A>::make(self)
                 };
             }
@@ -464,15 +453,7 @@ impl CodeKept {
 
     /// Where a line's words start, from the top left of all.
     fn from(&self, line: usize) -> Point {
-        point(self.gutter() - self.gone, self.top(line))
-    }
-
-    /// How far it can go on sideways.
-    fn most(&self) -> f32 {
-        match (self.said.wraps, self.longest) {
-            (false, Some(longest)) => (longest - (self.seen.width - self.gutter())).max(0.0),
-            _ => 0.0,
-        }
+        point(self.gutter() - self.aside.gone(), self.top(line))
     }
 }
 
@@ -552,17 +533,11 @@ impl Reads for CodeKept {
     }
 
     fn aside(&mut self, by: f32) -> bool {
-        let gone = (self.gone + by).clamp(0.0, self.most());
-        let moved = gone != self.gone;
-        self.gone = gone;
-        if moved {
-            self.scrolled = Some(self.now);
-        }
-        moved
+        self.aside.go(by)
     }
 
     fn room_aside(&self) -> [f32; 2] {
-        [self.gone, self.most() - self.gone]
+        self.aside.room()
     }
 }
 
@@ -579,18 +554,12 @@ impl<A> Kept<A> for CodeKept {
     }
 
     fn settle(&mut self, shop: &mut Shop, at: Rect, stands: &Stands) -> bool {
-        self.seen = at;
-        self.now = stands.now;
-        if !self.said.wraps {
-            self.natural(&mut shop.fonts);
-        }
-        let gone = self.gone.min(self.most());
-        let mut changed = std::mem::replace(&mut self.gone, gone) != gone;
-        if self.scrolled.is_some_and(|at| at + SHOWS <= self.now) {
-            self.scrolled = None;
-            changed = true;
-        }
-        changed
+        let most = match self.said.wraps {
+            true => 0.0,
+            false => self.natural(&mut shop.fonts) + self.gutter() - at.width,
+        };
+        let moved = self.aside.fit(most);
+        self.aside.pass(stands.now) || moved
     }
 
     fn paint(&mut self, shop: &mut Shop, at: Rect, brush: &mut Brush) {
@@ -626,29 +595,23 @@ impl<A> Kept<A> for CodeKept {
             brush.words(from, &lines, None);
         }
         brush.clip = whole;
-        if self.scrolled.is_some() && self.most() > 0.0 {
-            let share = words.width / (words.width + self.most());
-            let long = (words.width * share).max(24.0);
-            let x = words.x + (words.width - long) * self.gone / self.most();
-            let bar = rect(x, at.bottom() - 5.0, long, 4.0);
-            brush.fill(bar, [2.0; 4], self.said.ink.faded(0.35));
-        }
+        self.aside.paint(brush, words, self.said.ink.faded(0.35));
         brush.clip = outer;
     }
 
     fn input(&mut self, input: &Input, _: Rect, _: Time) -> Came<A> {
         if let Input::Scroll(scroll) = input {
-            self.aside(-scroll.by.x);
+            self.aside.go(-scroll.by.x);
         }
         Came::default()
     }
 
     fn takes_scroll(&self, by: Point) -> bool {
-        self.most() > 0.0 && by.x.abs() > by.y.abs()
+        self.aside.takes(by)
     }
 
     fn wakes(&self, _: Time) -> Option<Time> {
-        self.scrolled.map(|at| at + SHOWS)
+        self.aside.wakes()
     }
 
     fn reads(&mut self) -> Option<&mut dyn Reads> {

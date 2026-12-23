@@ -490,7 +490,7 @@ fn a_screen_reader_hears_controls_by_name_and_presses_them() {
     fn view(made: &Made) -> El<Do> {
         column([
             button("Count", Do::Count),
-            say(&format!("counted {}", made.count)),
+            scroll("words", say(&format!("counted {}", made.count))),
         ])
     }
     let turns = shown(view);
@@ -502,6 +502,9 @@ fn a_screen_reader_hears_controls_by_name_and_presses_them() {
     let (id, count) = named(Role::Button);
     assert_eq!(count.label(), Some("Count"));
     assert_eq!(named(Role::Label).1.value(), Some("counted 0"));
+    let around = &named(Role::ScrollView).1;
+    assert!(around.label().is_none(), "not by all that is in it");
+    assert!(around.clips_children());
     turns.input(
         Input::Access(ActionRequest {
             action: Action::Click,
@@ -878,4 +881,66 @@ fn what_scrolls_into_sight_says_so_once() {
         turns.input(Input::Scroll(scroll(by)), Time::ZERO);
     }
     assert_eq!(count(), 1);
+}
+
+#[test]
+fn the_wheel_goes_to_what_a_list_that_all_shows_lies_over_but_not_through_a_fill() {
+    fn view(made: &Made) -> El<Do> {
+        let tall = column([button("Mark", Do::Count), layers([]).height(1000.0)]);
+        let short = scroll("short", layers([]).height(20.0)).height(60.0);
+        let over = match made.wide {
+            false => short,
+            true => short.fill(INK),
+        };
+        layers([scroll("tall", tall), over])
+    }
+    let turns = shown(view);
+    let scroll = |y| {
+        let scroll = Scroll {
+            at: point(50.0, 50.0),
+            by: point(0.0, y),
+            how: Scrolling::Wheel,
+        };
+        turns.input(Input::Scroll(scroll), Time::ZERO);
+        turns.frame(Time::from_secs(1));
+        turns.input(
+            Input::Scroll(Scroll {
+                by: point(0.0, 0.0),
+                ..scroll
+            }),
+            Time::from_secs(1),
+        );
+    };
+    let top = || place(&turns, "Mark").y;
+    let first = top();
+    scroll(-30.0);
+    assert!(top() < first);
+    let there = top();
+    turns.raise(|app| app.step(Do::Wide, Time::ZERO), Time::ZERO);
+    scroll(-30.0);
+    assert_eq!(top(), there);
+}
+
+#[test]
+fn coming_onto_something_and_leaving_it_are_done_once_each_and_it_is_left_as_it_goes() {
+    fn view(made: &Made) -> El<Do> {
+        let kid = |x| layers([]).size(x, 40.0).pointed(Do::Count);
+        let what = column([row([kid(40.0), kid(60.0)]).left(Do::Late)]);
+        match made.count {
+            13.. => nothing(),
+            _ => what,
+        }
+    }
+    let turns = shown(view);
+    let made = || turns.look(|made, _| made.count);
+    let to = |x| turns.input(Input::Moved(point(x, 10.0)), Time::ZERO);
+    to(10.0);
+    to(20.0);
+    assert_eq!(made(), 1);
+    to(50.0);
+    assert_eq!(made(), 2, "still over what holds both");
+    to(190.0);
+    assert_eq!(made(), 12);
+    to(10.0);
+    assert_eq!(made(), 23, "it went from under the pointer");
 }

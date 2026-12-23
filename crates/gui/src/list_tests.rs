@@ -46,6 +46,8 @@ struct Line {
     blocks: Vec<(u32, Block)>,
     /// Shown under the others while it is open.
     folded: Option<(bool, f32)>,
+    /// The row that stays as it is opened, if not this one.
+    holds: Option<u32>,
     head: bool,
     notice: bool,
 }
@@ -56,6 +58,7 @@ fn line(id: u32, height: f32) -> Line {
         version: 0,
         blocks: vec![(0, Block::Box(height))],
         folded: None,
+        holds: None,
         head: false,
         notice: false,
     }
@@ -85,6 +88,10 @@ fn view(line: &Rc<Line>) -> El<Do> {
             .id("fold")
             .name(format!("fold {id}"))
             .press(Offer::Ready(Do::Fold(id)));
+        let button = match line.holds {
+            Some(row) => button.holds(RowId::of(row)),
+            None => button,
+        };
         let work = match open {
             true => layers([]).height(height).name(format!("{id}/work")),
             false => nothing(),
@@ -774,6 +781,32 @@ fn what_is_pressed_stays_under_the_pointer_as_it_opens_and_closes() {
 }
 
 #[test]
+fn a_press_can_hold_another_row_until_the_reader_moves() {
+    let mut lines = many(0..60, 20.0);
+    lines[30].folded = Some((false, 0.0));
+    lines[30].holds = Some(29);
+    let mut screen = shown(lines, plain);
+    screen.go(to(25, Spot::Line(0.0), false));
+    let stood = screen.row(29);
+    screen.press("fold 30");
+    assert_eq!(screen.row(29), stood);
+    // What was asked for comes later, more than once.
+    for lines in [100..110, 200..220] {
+        screen.pass(3000);
+        let new = many(lines, 20.0).into_iter().map(Rc::new);
+        let new: Vec<_> = new.collect();
+        screen.change(move |made| {
+            let gap = made.lines.iter().position(|line| line.id == 30);
+            let gap = gap.expect("it is there");
+            made.lines().splice(gap..gap, new);
+        });
+        assert_eq!(screen.row(29), stood);
+    }
+    screen.wheel(-60.0);
+    assert_eq!(screen.row(29), stood - 60);
+}
+
+#[test]
 fn a_press_that_changes_nothing_there_does_not_stop_a_follower() {
     let mut screen = shown(folds(49, false, 50), chat);
     // Its press does nothing to any row, and then the row grows by itself.
@@ -1097,7 +1130,12 @@ fn a_drag_picks_every_row_on_its_way_and_runs_the_list_at_an_edge() {
     let picked = screen.made(|made| made.picked[1..].to_vec());
     assert_eq!(
         picked,
-        [(102, 103, true), (102, 104, true), (102, 105, true)]
+        [
+            (102, 102, false),
+            (102, 103, true),
+            (102, 104, true),
+            (102, 105, true)
+        ]
     );
     screen
         .turns

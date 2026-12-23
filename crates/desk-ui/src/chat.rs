@@ -14,6 +14,7 @@ use crate::controls::icon_button;
 use crate::does::Do;
 use crate::feed::feed;
 use crate::pictures::Pictures;
+use crate::ruler::{PITCH, ruler};
 use crate::theme::*;
 use crate::words::{chat as says, offer};
 use crate::{icons, middle, open_chat};
@@ -46,12 +47,13 @@ pub fn chat(desk: &DeskScreen, now_ms: i64, pictures: &Pictures) -> El<Do> {
     };
     let card = false;
     let foot = column([notices(chat), composer(id, chat, desk.pages.keys.as_ref())]).gap(8.0);
-    let fade = column([]).fade_down(CONTENT, CONTENT.alpha(0, 0));
+    let fade = column([]).fade_down(CONTENT, CONTENT.alpha(0, 0)).unfelt();
     let kids = [
         feed(id, chat, card, now_ms, pictures).id("feed"),
         fade,
         to_newest(id, chat).id("to newest"),
         foot,
+        column([ruler(id, &chat.ruler, now_ms)]).id("ruler"),
     ];
     by_hand(kids, move |room| {
         let Some(height) = room.height else {
@@ -67,6 +69,11 @@ pub fn chat(desk: &DeskScreen, now_ms: i64, pictures: &Pictures) -> El<Do> {
         let middle = (x + (width - wide) / 2.0).round();
         room.put(2, rect(middle, (rows - 10.0 - tall).max(0.0), wide, tall));
         room.put(3, rect(x, rows, width, foot));
+        let marks = room.height_at(4, GUTTER);
+        let marks = marks.min(((rows - 16.0) / PITCH).floor() * PITCH);
+        let marks = if marks < 3.0 * PITCH { 0.0 } else { marks };
+        let top = ((rows - marks) / 2.0).round();
+        room.put(4, rect(0.0, top, GUTTER, marks));
         height
     })
     .grow()

@@ -18,6 +18,27 @@ use wire::AgentNameProblem;
 use crate::does::Do;
 use crate::icons;
 
+/// A moment on this device's clock.
+pub fn local(at_ms: i64) -> jiff::Zoned {
+    let at = jiff::Timestamp::from_millisecond(at_ms).unwrap_or_default();
+    at.to_zoned(jiff::tz::TimeZone::system())
+}
+
+/// When something was, as short as says it: "3:04 PM", "Yesterday 3:04 PM",
+/// "Thu, 3 Dec", "3 Dec 2025".
+pub fn when(at: &jiff::Zoned, now: &jiff::Zoned) -> String {
+    let clock = at.strftime("%-I:%M %p");
+    if at.date() >= now.date() {
+        clock.to_string()
+    } else if at.date().tomorrow().is_ok_and(|next| next == now.date()) {
+        format!("Yesterday {clock}")
+    } else if at.year() == now.year() {
+        at.strftime("%a, %-d %b").to_string()
+    } else {
+        at.strftime("%-d %b %Y").to_string()
+    }
+}
+
 /// What a control does, or why it cannot be used now.
 pub fn offer<A: Clone + Into<DeskIntent>>(offered: &Offered<A, Why>) -> Offer<Do> {
     match offered {
@@ -235,4 +256,25 @@ pub fn message_hint(wait: Option<&ComposerWait>, host: &str, working: bool) -> S
         }
     };
     format!("{why} · your draft is kept")
+}
+
+#[cfg(test)]
+mod tests {
+    use jiff::civil::date;
+    use jiff::tz::TimeZone;
+
+    use super::*;
+
+    #[test]
+    fn a_time_of_today_is_a_clock_s_and_an_older_one_a_day_s() {
+        let at = |date: jiff::civil::Date, hour| {
+            let at = date.at(hour, 4, 0, 0).to_zoned(TimeZone::UTC);
+            at.expect("a moment")
+        };
+        let now = at(date(2026, 12, 23), 9);
+        assert_eq!(when(&at(date(2026, 12, 23), 0), &now), "12:04 AM");
+        assert_eq!(when(&at(date(2026, 12, 22), 15), &now), "Yesterday 3:04 PM");
+        assert_eq!(when(&at(date(2026, 12, 3), 15), &now), "Thu, 3 Dec");
+        assert_eq!(when(&at(date(2025, 12, 3), 15), &now), "3 Dec 2025");
+    }
 }

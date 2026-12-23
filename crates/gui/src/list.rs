@@ -24,6 +24,7 @@ use std::panic::Location;
 use std::rc::Rc;
 use std::time::Duration;
 
+use crate::color::Shade;
 use crate::el::{Align, AnyPart, El, Id, Is, Kind, Node, Part};
 use crate::geom::{Point, Rect, Round, Size, rect, size};
 use crate::layout::Shop;
@@ -61,6 +62,7 @@ pub enum Spot {
     Line(f32),
     /// A third of the way down, with what leads up to it above.
     Third,
+    Middle,
     /// No further than brings all of it into sight.
     Near,
 }
@@ -142,6 +144,7 @@ pub(crate) struct How {
     line: f32,
     starts: Option<To>,
     go: Option<Go>,
+    fades: Option<(f32, Shade)>,
 }
 
 const PLAIN: How = How {
@@ -151,13 +154,15 @@ const PLAIN: How = How {
     line: 0.0,
     starts: None,
     go: None,
+    fades: None,
 };
 
 /// Describes the row that far into the list.
 type Describes<A, T> = dyn Fn(&[T], usize) -> Box<dyn AnyPart<A>>;
 
-/// What a list says of where the reader is.
+type Keys<A> = dyn Fn(&KeyPress) -> Option<A>;
 type Tells<A, T> = dyn Fn(Reading<'_, T>) -> Vec<A>;
+type Picks<A, T> = dyn Fn(Pick<'_, T>) -> Option<A>;
 
 /// A list being described. [`List::el`] makes it an element.
 pub struct List<A, T> {
@@ -167,9 +172,9 @@ pub struct List<A, T> {
     part: Box<Describes<A, T>>,
     head: Option<fn(&T) -> bool>,
     notice: Option<fn(&T) -> bool>,
-    keys: Option<fn(&KeyPress) -> Option<A>>,
+    keys: Option<Box<Keys<A>>>,
     tells: Option<Box<Tells<A, T>>>,
-    picks: Option<fn(Pick<'_, T>) -> Option<A>>,
+    picks: Option<Box<Picks<A, T>>>,
     how: How,
     from: &'static Location<'static>,
 }
@@ -288,6 +293,13 @@ impl<A: 'static, T: PartialEq + 'static> List<A, T> {
         self
     }
 
+    /// It has no scroll bar: an end with more past it fades over this much
+    /// into what is behind the list.
+    pub fn fades(mut self, over: f32, into: Shade) -> Self {
+        self.how.fades = Some((over, into));
+        self
+    }
+
     /// Rows that stand at the top for as long as what is under them does, up
     /// to the next.
     pub fn heads(mut self, head: fn(&T) -> bool) -> Self {
@@ -305,8 +317,8 @@ impl<A: 'static, T: PartialEq + 'static> List<A, T> {
 
     /// A press on a row that nothing in it takes gives the list the keyboard,
     /// as Tab does, and it has the first word on what a key then does.
-    pub fn keys(mut self, keys: fn(&KeyPress) -> Option<A>) -> Self {
-        self.keys = Some(keys);
+    pub fn keys(mut self, keys: impl Fn(&KeyPress) -> Option<A> + 'static) -> Self {
+        self.keys = Some(Box::new(keys));
         self
     }
 
@@ -318,9 +330,10 @@ impl<A: 'static, T: PartialEq + 'static> List<A, T> {
     }
 
     /// Rows are picked by pressing one, or by dragging over several; held
-    /// near an edge, the list runs under the pointer.
-    pub fn picks(mut self, picks: fn(Pick<'_, T>) -> Option<A>) -> Self {
-        self.picks = Some(picks);
+    /// near an edge, the list runs under the pointer. The row pressed is always
+    /// said first and by itself, as not dragged.
+    pub fn picks(mut self, picks: impl Fn(Pick<'_, T>) -> Option<A> + 'static) -> Self {
+        self.picks = Some(Box::new(picks));
         self
     }
 
@@ -410,7 +423,7 @@ impl<A: 'static, T: PartialEq + 'static> Listed<A> for List<A, T> {
     }
 
     fn key(&self, press: &KeyPress) -> Option<A> {
-        self.keys.and_then(|keys| keys(press))
+        self.keys.as_ref().and_then(|keys| keys(press))
     }
 
     fn tells(&self) -> bool {
@@ -437,7 +450,7 @@ impl<A: 'static, T: PartialEq + 'static> Listed<A> for List<A, T> {
 
     fn pick(&self, from: usize, to: usize, dragged: bool, modifiers: Modifiers) -> Option<A> {
         let rows = self.rows.rows();
-        self.picks.and_then(|picks| {
+        self.picks.as_ref().and_then(|picks| {
             picks(Pick {
                 from: &rows[from],
                 to: &rows[to],
@@ -753,6 +766,16 @@ struct Drag {
     at: f32,
 }
 
+/// Whether what the reader holds is what they pressed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Latched {
+    No,
+    /// It changed, and stays put until other rows do.
+    Now,
+    /// It was to stay put until the reader moves.
+    Long,
+}
+
 /// A press that picks rows.
 #[derive(Clone, Copy, Debug)]
 struct Picking {
@@ -821,9 +844,8 @@ pub(crate) struct Roll<A> {
     following: bool,
     /// The row pressed, and in which screen the answer to that is due.
     pressed: Option<(u64, Held)>,
-    /// What is held is what was pressed, and it changed: it stays put even
-    /// from the end.
-    latched: bool,
+    /// What is held stays put for a press, even from the end.
+    latched: Latched,
     /// Room left empty under the last row, for a row closed under the pointer
     /// to stay there.
     blank: i32,
@@ -879,7 +901,7 @@ impl<A: 'static> Roll<A> {
             went: how.go.map_or(0, |go| go.number),
             following: how.follows,
             pressed: None,
-            latched: false,
+            latched: Latched::No,
             blank: 0,
             moved: None,
             fingers: false,
@@ -1029,12 +1051,12 @@ impl<A: 'static> Roll<A> {
         if let Some((_, held)) = pressed {
             let part = self.list.part(held.at);
             if beside || part.is_none_or(|part| !is(self.row_id(held.row), &*part)) {
-                (self.held, self.latched) = (Some(held), true);
+                (self.held, self.latched) = (Some(held), Latched::Now);
                 return;
             }
         }
-        if changed {
-            self.latched = false;
+        if changed && self.latched == Latched::Now {
+            self.latched = Latched::No;
         }
     }
 
@@ -1265,8 +1287,8 @@ impl<A: 'static> Roll<A> {
         if self.rows.end == self.tall.len() {
             let room = self.view.height - self.view.pad[1] - self.bottom;
             let left = match self.latched {
-                true => room.max(0),
-                false => room.min(self.blank).max(0),
+                Latched::No => room.min(self.blank).max(0),
+                Latched::Now | Latched::Long => room.max(0),
             };
             self.blank = left;
             if room > left {
@@ -1316,13 +1338,14 @@ impl<A: 'static> Roll<A> {
             });
         }
         let pushed = self.pushed.take();
-        let keeps = self.following && !self.latched && !self.is_moving(now) && self.glide.is_none();
+        let still = self.latched != Latched::No;
+        let keeps = self.following && !still && !self.is_moving(now) && self.glide.is_none();
         let mut anew = pushed.is_some() || self.glide.is_some();
         let held = self.held.clone();
         match (self.aim.take(), held) {
             (Some(aim), _) => {
                 anew = true;
-                self.latched = false;
+                self.latched = Latched::No;
                 self.lay_aim(ui, aim);
             }
             (None, Some(held)) if !keeps || self.blank > 0 => {
@@ -1453,7 +1476,7 @@ impl<A: 'static> Roll<A> {
             self.following = under <= slack;
         } else if under <= 0 {
             self.following = self.glide.is_none();
-        } else if self.latched && under > slack {
+        } else if self.latched != Latched::No && under > slack {
             self.following = false;
         }
     }
@@ -1754,6 +1777,10 @@ impl<A: 'static> Roll<A> {
         match spot {
             Spot::Line(below) => Some(line + self.view.px(self.list.how().line + below)),
             Spot::Third => Some(line.max(self.view.height / 3)),
+            Spot::Middle => {
+                let tall = self.measure(ui, at);
+                Some(line.max((self.view.height - tall) / 2))
+            }
             Spot::Near => {
                 let tall = self.measure(ui, at);
                 let y = self.start_of(at);
@@ -1770,7 +1797,7 @@ impl<A: 'static> Roll<A> {
     /// and it is not far.
     fn go_to(&mut self, at: usize, to: i32, glides: bool, reader: bool) {
         self.pull = Pull::default();
-        (self.latched, self.pressed) = (false, None);
+        (self.latched, self.pressed) = (Latched::No, None);
         let known = !self.rows.is_empty() && self.held.is_some();
         let far = (self.start_of(at) - i64::from(to)).abs();
         if glides && known && far <= i64::from(self.view.px(FURTHEST_GLIDE)) {
@@ -1828,7 +1855,7 @@ impl<A: 'static> Roll<A> {
         self.moved = Some(now);
         self.glide = None;
         self.aim = None;
-        (self.latched, self.pressed) = (false, None);
+        (self.latched, self.pressed) = (Latched::No, None);
         // They have gone somewhere else than where it was told to go.
         if let Some(go) = self.list.how().go {
             self.went = go.number;
@@ -2030,7 +2057,24 @@ impl<A: 'static> Roll<A> {
         self.pressed = Some((due, held));
     }
 
+    /// Something was pressed that says which row is to stay where it is.
+    pub fn hold(&mut self, row: RowId) {
+        // All between it and what shows is laid out for as long as it is held.
+        let near = i64::from(self.view.height) * 2;
+        let at = self.find(row).map(|at| (at, self.start_of(at)));
+        let Some((at, y)) = at.filter(|(_, y)| y.abs() <= near) else {
+            return;
+        };
+        self.held = Some(Held::row(row, at, y as i32));
+        (self.latched, self.pressed) = (Latched::Long, None);
+    }
+
     // Its bar.
+
+    /// Whether it has more than shows.
+    pub fn moves(&self) -> bool {
+        !self.tall.is_empty() && self.beyond().iter().any(|it| *it > 0)
+    }
 
     /// The bar's start and length, from the top of the view, in pixels; none
     /// where everything shows.
@@ -2148,8 +2192,12 @@ impl<A: 'static> Roll<A> {
         };
         let [from, mut to] = picking.rows;
         while to != at {
+            if !picking.dragged {
+                picking.dragged = true;
+                let first = self.list.pick(from, from, false, picking.modifiers);
+                self.said.extend(first);
+            }
             to = if at > to { to + 1 } else { to - 1 };
-            picking.dragged = true;
             self.said
                 .extend(self.list.pick(from, to, true, picking.modifiers));
         }
@@ -2302,12 +2350,14 @@ impl<A: Clone + 'static> Ui<A> {
         let node = places[me].node.clone();
         let scale = self.around.scale;
         let [top, right, bottom, left] = node.style.pad;
+        let fades = roll.borrow().list.how().fades;
+        let room = if fades.is_some() { 0.0 } else { self.shop.bar };
         let base = whole(at.y * scale);
         let view = View {
             base,
             height: whole(at.bottom() * scale) - base,
             pad: [whole(top * scale), whole(bottom * scale)],
-            width: at.width - left - right - self.shop.bar,
+            width: at.width - left - right - room,
             scale,
         };
         if view.height <= 0 || view.width <= 0.0 {
@@ -2341,6 +2391,28 @@ impl<A: Clone + 'static> Ui<A> {
             }
         }
         self.sight = sight;
+        if let Some((over, into)) = fades {
+            let clear = into.alpha(0, 0);
+            let [above, below] = roll.borrow().beyond().map(|it| it > 0);
+            let first = rect(at.x, at.y, at.width, over);
+            let last = rect(at.x, at.bottom() - over, at.width, over);
+            let ends = [(above, first, [into, clear]), (below, last, [clear, into])];
+            for (number, (more, at, fill)) in ends.into_iter().enumerate() {
+                if more {
+                    let id = node.id.within(("fade", number));
+                    let mut fade = Node::plain(id, Is::Layers, node.says.from);
+                    fade.style.fill = Some(fill);
+                    fade.style.unfelt = true;
+                    places.push(Place {
+                        node: Rc::new(fade),
+                        at,
+                        clip,
+                        parent: Some(me),
+                    });
+                }
+            }
+            return;
+        }
         let bar = node.id.within("bar");
         let over = self.over.contains(&bar);
         let shows = roll.borrow().bar(self.now, self.always(), over).is_some();
@@ -2403,7 +2475,10 @@ impl<A: Clone + 'static> Ui<A> {
         let mut look = vec![node];
         while let Some(node) = look.pop() {
             let id = node.id;
-            if self.slots.contains_key(&id) || self.lists.contains_key(&id) {
+            if self.slots.contains_key(&id)
+                || self.lists.contains_key(&id)
+                || self.sideways.contains_key(&id)
+            {
                 kept.push(id);
             }
             look.extend(node.kids.iter().map(|kid| &**kid));
@@ -2419,6 +2494,7 @@ impl<A: Clone + 'static> Ui<A> {
         let Some(mut at) = self.geometry.at(id) else {
             return;
         };
+        let holds = places[at].node.says.holds;
         let scale = self.around.scale;
         let mut path = Vec::new();
         while let Some(up) = places[at].parent {
@@ -2428,7 +2504,12 @@ impl<A: Clone + 'static> Ui<A> {
                 let path = path.iter().rev();
                 let path = path.map(|(id, y)| (*id, whole((y - row) * scale)));
                 let due = self.shows + 1;
-                return roll.borrow_mut().press(path.collect(), due);
+                let mut roll = roll.borrow_mut();
+                roll.press(path.collect(), due);
+                if let Some(row) = holds {
+                    roll.hold(row);
+                }
+                return;
             }
             at = up;
         }

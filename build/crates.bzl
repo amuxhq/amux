@@ -585,6 +585,10 @@ CRATES = {
                 "//third-party/rust:objc2-foundation",
                 "//third-party/rust:objc2-metric-kit",
                 "//third-party/rust:objc2-user-notifications"
+            ],
+            "cfg(windows)": [
+                "//crates/gui-windows:gui-windows",
+                "//third-party/rust:windows"
             ]
         },
         "optional": {},
@@ -619,7 +623,8 @@ CRATES = {
             "//crates/ui-format:ui-format",
             "//crates/ui-state:ui-state",
             "//crates/wire:wire",
-            "//third-party/rust:image"
+            "//third-party/rust:image",
+            "//third-party/rust:jiff"
         ],
         "when": {},
         "optional": {},
@@ -732,6 +737,22 @@ CRATES = {
                 "//third-party/rust:objc2-metal",
                 "//third-party/rust:objc2-quartz-core",
                 "//third-party/rust:objc2-web-kit"
+            ]
+        },
+        "optional": {},
+        "dev": []
+    },
+    "gui-windows": {
+        "version": "0.1.0",
+        "deps": [],
+        "when": {
+            "cfg(windows)": [
+                "//crates/gui:gui",
+                "//third-party/rust:accesskit_windows",
+                "//third-party/rust:webview2-com",
+                "//third-party/rust:windows",
+                "//third-party/rust:windows-core",
+                "//third-party/rust:windows-numerics"
             ]
         },
         "optional": {},

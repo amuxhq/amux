@@ -13,7 +13,7 @@ use gui::code::code;
 use gui::color::Shade;
 use gui::el::{
     Align, El, Item, Link, Offer, by_hand, by_hand_wide, column, layers, mark, nothing, rich, row,
-    words,
+    sideways, words,
 };
 use gui::geom::rect;
 use gui::layout::Placing;
@@ -185,9 +185,24 @@ fn stack(blocks: &[ProseBlock], look: Look, apart: f32, leads: &Leads) -> El<Do>
             _ if heads(above) => BELOW_HEADING,
             _ => apart,
         };
+        // Lines of words stand apart by more than the letters are high, and
+        // so do blocks of them.
+        let room = match above {
+            Some(above) if flows(above) && flows(block) => room + LEADING,
+            _ => room,
+        };
         column([one(block, look, leads)]).pads([room, 0.0, 0.0, 0.0])
     });
     column(stacked)
+}
+
+/// Whether it is lines of words and nothing else.
+fn flows(block: &ProseBlock) -> bool {
+    match block {
+        ProseBlock::Paragraph { .. } | ProseBlock::Heading { .. } => true,
+        ProseBlock::List { items, .. } => items.iter().all(|item| item.blocks.iter().all(flows)),
+        _ => false,
+    }
 }
 
 fn one(block: &ProseBlock, look: Look, leads: &Leads) -> El<Do> {
@@ -216,7 +231,8 @@ fn one(block: &ProseBlock, look: Look, leads: &Leads) -> El<Do> {
         } => {
             let apart = if *tight { CLOSE } else { APART };
             let first = ordered.then_some(*start);
-            list(first, items, look, apart, leads)
+            let between = if flows(block) { apart + LEADING } else { apart };
+            list(first, items, look, (apart, between), leads)
         }
         ProseBlock::Quote { blocks } => row([
             column([]).width(3.0).round(1.5).fill(LINE),
@@ -236,13 +252,23 @@ fn one(block: &ProseBlock, look: Look, leads: &Leads) -> El<Do> {
 
 /// Each item's words start at one edge, after the widest of its markers,
 /// which end at one.
-fn list(first: Option<u64>, items: &[ProseItem], look: Look, apart: f32, leads: &Leads) -> El<Do> {
+fn list(
+    first: Option<u64>,
+    items: &[ProseItem],
+    look: Look,
+    (apart, between): (f32, f32),
+    leads: &Leads,
+) -> El<Do> {
     let kids = items.iter().enumerate().flat_map(|(at, item)| {
+        let said = |marker: String| words(span(marker, look.set.even_digits(), SECONDARY));
         let marker = match (item.task, first) {
-            (Some(true), _) => "\u{2713}".to_owned(),
-            (Some(false), _) => "\u{25CB}".to_owned(),
-            (None, Some(first)) => format!("{}.", first + at as u64),
-            (None, None) => "\u{2022}".to_owned(),
+            // Its sign is in few of the faces a system has.
+            (Some(true), _) => middle(mark(icons::CHECK, 13.0, SECONDARY))
+                .size(13.0, 19.0)
+                .name("Done"),
+            (Some(false), _) => said("\u{25CB}".to_owned()).name("Not done"),
+            (None, Some(first)) => said(format!("{}.", first + at as u64)),
+            (None, None) => said("\u{2022}".to_owned()),
         };
         let look = match item.task {
             Some(true) => Look {
@@ -251,7 +277,6 @@ fn list(first: Option<u64>, items: &[ProseItem], look: Look, apart: f32, leads: 
             },
             _ => look,
         };
-        let marker = words(span(marker, look.set.even_digits(), SECONDARY));
         let said = stack(&item.blocks, look, apart, leads);
         [marker, said.joined(" ")]
     });
@@ -268,9 +293,9 @@ fn list(first: Option<u64>, items: &[ProseItem], look: Look, apart: f32, leads: 
             let wide = (room.width - x).max(1.0);
             let said = room.height_at(marker + 1, wide);
             room.put(marker + 1, rect(x, y, wide, said));
-            y += height.max(said) + apart;
+            y += height.max(said) + between;
         }
-        (y - apart).max(0.0)
+        (y - between).max(0.0)
     })
 }
 
@@ -292,8 +317,8 @@ fn fenced(language: &str, text: &str) -> El<Do> {
                 .level(Align::Start)
                 .pads([4.0, 0.0, 0.0, 0.0]),
         ])
-        .gap(10.0)
-        .pads([0.0, 4.0, 0.0, 0.0]),
+        .gap(2.0)
+        .pads([0.0, 12.0, 0.0, 0.0]),
         language => column([
             row([
                 words(span(language.to_owned(), SMALL, TERTIARY))
@@ -304,7 +329,7 @@ fn fenced(language: &str, text: &str) -> El<Do> {
             ])
             .gap(8.0)
             .height(26.0)
-            .pads([0.0, 4.0, 0.0, 12.0]),
+            .pads([0.0, 12.0, 0.0, 14.0]),
             lines.pads([2.0, 12.0, 10.0, 12.0]),
         ]),
     };
@@ -367,11 +392,13 @@ fn table(
         columns,
         rows: rows.len() + 1,
     };
-    by_hand_wide(
+    let grid = by_hand_wide(
         kids,
         move |room| grid.widths(room),
         move |room| grid.place(room),
-    )
+    );
+    // In something of its own, so that each table of a text has its place.
+    layers([sideways("table", grid)])
 }
 
 #[derive(Clone, Copy)]

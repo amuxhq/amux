@@ -225,12 +225,17 @@ fn drawn(shown: &Shown, line: Line) -> El<Do> {
     });
     let facts: Vec<_> = facts.collect();
     let has_facts = !facts.is_empty();
+    // The face sits low in its line: this puts the middle of its letters at
+    // the icon's.
+    let raised = |words: El<Do>| words.pads([0.0, 0.0, 2.0, 0.0]);
     let head = row([
-        words(span(line.verb, ROW, ink)).lines(1),
-        subject,
-        change,
+        maybe(some(line.verb), |verb| {
+            raised(words(span(verb, ROW, ink)).lines(1))
+        }),
+        raised(subject),
+        raised(change),
         match has_facts {
-            true => rich(facts).lines(1),
+            true => raised(rich(facts).lines(1)),
             false => nothing(),
         },
         match line.opens {
@@ -260,7 +265,7 @@ fn drawn(shown: &Shown, line: Line) -> El<Do> {
     let under = |what: El<Do>| what.pads([UNDER, 0.0, 0.0, WORDS]);
     let command = maybe(line.command, |command| {
         let command = words(span(command, SMALL_CODE, TERTIARY)).lines(1);
-        under(row([command]))
+        under(row([command])).pads([UNDER, 0.0, 0.0, WORDS + 2.0])
     });
     let note = maybe(line.note, |note| {
         under(column([words(span(note, SMALL, SECONDARY)).lines(3)]))

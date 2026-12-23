@@ -1,10 +1,10 @@
 //! What stands beside a chat, and how its agent is set to run.
 
-use app_core::card::{AgentSetting, CardAct, CardView, LiveWork, Section, Urgent};
+use app_core::card::{AgentSetting, AskedOfAgent, CardAct, CardView, LiveWork, Section, Urgent};
 use app_core::feed::FeedAct;
-use app_core::kit::{Kind, Offer};
+use app_core::kit::{HostNews, Kind, Offer};
 use app_core::{Act, SettingChange, Why};
-use app_world::{Machine, Step};
+use app_world::{Held, Machine, Step};
 use ui_state::{AgentKey, RefusalReason};
 use wire::claude_input::Of as Asked;
 use wire::{
@@ -238,6 +238,98 @@ fn a_setting_refused_because_its_device_is_away_stays_and_is_not_set_later() {
     let put_away = desk.card().not_done.clone().unwrap().put_away;
     desk.press(&put_away);
     assert_eq!(desk.card().not_done, None);
+}
+
+#[test]
+fn a_message_that_waits_behind_a_setting_is_a_draft_again_after_quitting() {
+    let (mut desk, held) = a_message_behind_a_model(at_the_desk());
+    desk.app.host(HostNews::Quitting);
+    desk.w.release(held);
+    desk.w.settle();
+    assert!(desk.app.saved());
+    let desk = desk.quit_and_open();
+    assert_eq!(desk.heard(), Vec::<String>::new());
+    let written = desk.written();
+    assert!(written.contains(" for haiku\n"), "{written:?}");
+    assert!(written.ends_with("and then"), "{written:?}");
+    assert_eq!(desk.files(), ["notes.md"]);
+}
+
+/// Asks for another model and one of its efforts, sends a message with a file
+/// after them, and goes on writing, before the agent has heard any of it.
+fn a_message_behind_a_model(desk: Desk) -> (Desk, Held) {
+    let mut desk = with_offers(desk);
+    desk.pick("notes.md", 5, None);
+    desk.file_is(Ok(b"notes"));
+    let held = desk.hold_request(Kind::SendInput);
+    for change in [model("haiku"), SettingChange::Effort("low".to_owned())] {
+        let act = Act::Card(desk.chat.clone(), CardAct::Set(change));
+        desk.app.press_stale(act);
+    }
+    desk.type_words(" for haiku");
+    desk.press_send();
+    desk.w.until_held(&held);
+    desk.type_words("and then");
+    (desk, held)
+}
+
+fn came_back(desk: &Desk) {
+    assert_eq!(
+        desk.heard(),
+        Vec::<String>::new(),
+        "it was for another model"
+    );
+    assert_eq!(desk.underway(), []);
+    let written = desk.written();
+    let (first, then) = written.split_once('\n').expect("both are there");
+    assert!(first.ends_with(" for haiku"), "{written:?}");
+    assert!(then.ends_with("and then"), "{written:?}");
+    assert_eq!(desk.files(), ["notes.md"]);
+    let not_done = desk.card().not_done.as_ref().expect("it says so");
+    assert_eq!(not_done.asked, AskedOfAgent::Set(model("haiku")));
+}
+
+#[test]
+fn nothing_goes_after_a_setting_that_was_refused() {
+    let (mut desk, held) = a_message_behind_a_model(far_away());
+    let (studio, here) = (desk.studio, desk.here);
+    desk.w.cut(studio, here);
+    desk.w.release(held);
+    desk.w.settle();
+    came_back(&desk);
+    assert!(desk.card().not_done.as_ref().unwrap().why.is_some());
+}
+
+#[test]
+fn nothing_goes_after_a_setting_that_may_not_have_arrived() {
+    let (mut desk, held) = a_message_behind_a_model(at_the_desk());
+    desk.w.lose(held);
+    desk.w.advance(60_000);
+    assert_eq!(desk.was_told(), []);
+    came_back(&desk);
+    // It is theirs to send again, to whatever model there is, and with that
+    // what became of the setting has been read.
+    desk.press_send();
+    desk.w.settle();
+    assert_eq!(desk.heard().len(), 1);
+    assert_eq!(desk.card().not_done, None);
+}
+
+#[test]
+fn a_message_behind_a_setting_refused_after_they_left_is_in_the_draft_later() {
+    let (mut desk, held) = a_message_behind_a_model(at_the_desk());
+    desk.leave();
+    desk.w.advance(60_000);
+    desk.w.lose(held);
+    desk.w.settle();
+    let desk = desk.quit_and_open();
+    assert_eq!(desk.heard(), Vec::<String>::new());
+    assert!(
+        desk.written().contains(" for haiku\n"),
+        "{:?}",
+        desk.written()
+    );
+    assert_eq!(desk.files(), ["notes.md"]);
 }
 
 #[test]

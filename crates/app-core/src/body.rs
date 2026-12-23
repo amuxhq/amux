@@ -368,6 +368,10 @@ impl Body {
                 let ask = FleetAct::Rename(chat.agent.clone());
                 self.act(Act::Fleet(ByteKey(chat.profile.clone()), ask), cx);
             }
+            // It has been read by now, where what is written goes.
+            News::Composer(chat, ComposerNews::Sent) => {
+                self.in_chat(chat, |chat| chat.card.put_away_not_done());
+            }
             News::Paired { profile, host } => {
                 self.accounts.paired(profile.clone(), host.clone());
             }
@@ -577,6 +581,13 @@ impl Body {
                 at.fleet.half_written()
                     || (pages.contains(&Page::NewAgent) && at.new_agent.half_written())
             })
+    }
+
+    /// Whether every chat's words are with the daemon. An agent that is gone
+    /// has no place for them.
+    fn saved(&self, told: &Told) -> bool {
+        let mut chats = self.chats.iter();
+        chats.all(|(id, chat)| chat.around.gone.is_some() || !chat.composer.unsaved(id, told))
     }
 
     fn settle_profiles(&mut self, pages: &BTreeSet<Page>, cx: &mut Cx<'_>) {
@@ -1130,6 +1141,10 @@ impl<S: Shape> App for Core<S> {
             chats: panes.collect(),
             files: body.files_on_screen(&wanted, told),
         }
+    }
+
+    fn saved(&self) -> bool {
+        !self.kit.changing() && self.body.saved(self.kit.told())
     }
 
     fn check(&self) -> Result<(), Broken> {

@@ -49,7 +49,7 @@ fun rememberHeldWords(given: GivenView): HeldWords {
 }
 
 /**
- * Holds what a text field shows and the core's words for it level.
+ * Holds what a field of plain text shows and the core's words for it level.
  *
  * The field owns what is being written: its caret, its selection, whatever
  * the keyboard is composing. Each edit is handed to the core as it is made,
@@ -69,16 +69,12 @@ class CoreField internal constructor(
     var value: TextFieldValue by mutableStateOf(TextFieldValue())
         private set
 
-    /** The files the marks in [value] stand for, in order. */
-    private var files: List<UInt> = emptyList()
-
     private val held = HeldWords()
 
     /** The field changed: the person typed, deleted, moved the caret or the keyboard finished a word. */
     fun edited(now: TextFieldValue) {
-        files = filesAfter(value.text, now.text, files)
         value = now
-        held.typed(Words(text = now.text, files = files))?.let(typed)
+        held.typed(now.text)?.let(typed)
         level()
     }
 
@@ -88,7 +84,6 @@ class CoreField internal constructor(
         if (value.composition != null || given.rev == held.rev) return
         held.take(given)
         val text = given.words.text
-        files = given.words.files
         if (text == value.text) return
         value = TextFieldValue(text = text, selection = TextRange(caretIn(text)))
     }
@@ -100,18 +95,6 @@ class CoreField internal constructor(
     private fun caretIn(now: String): Int {
         val after = value.text.substring(value.selection.max.coerceAtMost(value.text.length))
         return if (now.endsWith(after)) now.length - after.length else now.length
-    }
-
-    private companion object {
-        /** The files left once [was] became [now]: those whose marks went in between are gone. */
-        fun filesAfter(was: String, now: String, files: List<UInt>): List<UInt> {
-            if (files.isEmpty()) return files
-            val head = was.commonPrefixWith(now).length
-            val tail = was.substring(head).commonSuffixWith(now.substring(head)).length
-            val before = was.substring(0, head).count { it == FILE_PLACE }
-            val cut = was.substring(head, was.length - tail).count { it == FILE_PLACE }
-            return files.take(before) + files.drop(before + cut)
-        }
     }
 }
 

@@ -41,6 +41,12 @@ pub trait App: Sized {
     /// What is true after every step of every app. A test checks it each
     /// time; a shipped app does not.
     fn check(&self) -> Result<(), Broken>;
+
+    /// Whether everything a person wrote is where it outlives the app. It is
+    /// waited for after [`HostNews::Quitting`].
+    fn saved(&self) -> bool {
+        true
+    }
 }
 
 /// What happened.
@@ -379,6 +385,10 @@ pub enum HostNews {
     /// A phone put the app in the background, where its streams cannot be
     /// kept. Always in the foreground on a desk.
     Foreground(bool),
+    /// The app is ending. What was written is kept at once, and a message
+    /// that still waits its turn is written again rather than sent. The app
+    /// ends once it is all [`App::saved`], or after a short wait.
+    Quitting,
     /// The person pressed, clicked or scrolled somewhere in the app, said now
     /// and then while they go on.
     Touched,

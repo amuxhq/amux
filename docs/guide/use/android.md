@@ -112,7 +112,9 @@ Tap an agent to open its chat.
   remembered for later agents of that kind. Planning is a mode, beside the
   permission: for Claude and Antigravity, picking a permission while the agent
   plans stops planning, and switching planning off goes back to the permission
-  it planned under.
+  it planned under. If a change doesn't go
+  through, the app says why above the message box, and a message you sent right
+  after it comes back there instead of going to the old model.
 - **Finished turns:** each finished turn folds to your message, any messages
   you sent while it worked, one line saying how it went and the agent's last
   reply. The line reads **Worked for 1m 31s**, **Stopped after 40s**,

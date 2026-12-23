@@ -27,7 +27,12 @@ pub trait App {
     type Effect;
 
     fn step(&mut self, action: Self::Action, now: Time) -> Vec<Self::Effect>;
-    fn screen(&self) -> El<Self::Action>;
+    fn screen(&self, now: Time) -> El<Self::Action>;
+    /// When the screen it made at `now` stops being so though nothing
+    /// happens, as one with a clock on it does.
+    fn stands_until(&self, _now: Time) -> Option<Time> {
+        None
+    }
     fn menus(&self) -> Vec<Item<Self::Action>> {
         Vec::new()
     }
@@ -62,6 +67,15 @@ pub struct Turns<M: App> {
 struct Inside<M: App> {
     app: M,
     ui: Ui<M::Action>,
+    stands_until: Option<Time>,
+}
+
+impl<M: App> Inside<M> {
+    fn show(&mut self, now: Time) {
+        self.ui.show(self.app.screen(now), now);
+        self.ui.menus(self.app.menus());
+        self.stands_until = self.app.stands_until(now);
+    }
 }
 
 /// What can be asked at any moment.
@@ -83,11 +97,14 @@ impl Window for NoWindow {
 
 impl<M: App> Turns<M> {
     pub fn new(app: M, theme: Theme<M::Action>) -> Self {
-        let mut ui = Ui::new(theme);
-        ui.show(app.screen(), Time::ZERO);
-        ui.menus(app.menus());
+        let mut inside = Inside {
+            app,
+            ui: Ui::new(theme),
+            stands_until: None,
+        };
+        inside.show(Time::ZERO);
         let finished = Finished {
-            geometry: ui.level(Time::ZERO),
+            geometry: inside.ui.level(Time::ZERO),
             scale: 1.0,
             frame: Rc::default(),
             wants: Wants::default(),
@@ -97,7 +114,7 @@ impl<M: App> Turns<M> {
         Self {
             waiting: RefCell::default(),
             busy: Cell::new(false),
-            inside: RefCell::new(Inside { app, ui }),
+            inside: RefCell::new(inside),
             window: RefCell::new(Weak::<NoWindow>::new()),
             finished: RefCell::new(finished),
         }
@@ -148,10 +165,9 @@ impl<M: App> Turns<M> {
 
     fn step(&self, step: impl FnOnce(&mut M) -> Vec<M::Effect>, now: Time) {
         let effects = {
-            let Inside { app, ui } = &mut *self.inside.borrow_mut();
-            let effects = step(app);
-            ui.show(app.screen(), now);
-            ui.menus(app.menus());
+            let inside = &mut *self.inside.borrow_mut();
+            let effects = step(&mut inside.app);
+            inside.show(now);
             effects
         };
         self.finish(now);
@@ -167,7 +183,11 @@ impl<M: App> Turns<M> {
 
     /// Lays the screen out, for what is asked from here on.
     fn finish(&self, now: Time) {
-        let Inside { app, ui } = &mut *self.inside.borrow_mut();
+        let Inside {
+            app,
+            ui,
+            stands_until,
+        } = &mut *self.inside.borrow_mut();
         let geometry = ui.level(now);
         let scale = ui.how_it_stands().scale;
         let least = app.least();
@@ -177,7 +197,7 @@ impl<M: App> Turns<M> {
         finished.typing = ui.typing();
         finished.focus = ui.focused();
         finished.wants = Wants {
-            frame: ui.next(),
+            frame: ui.next().into_iter().chain(*stands_until).min(),
             cursor: ui.cursor(),
             keyboard: ui.keyboard(),
             menus: ui.menu_items(),
@@ -191,7 +211,7 @@ impl<M: App> Turns<M> {
 
     /// Reads the app or its screen, between turns.
     pub fn look<R>(&self, look: impl FnOnce(&M, &mut Ui<M::Action>) -> R) -> R {
-        let Inside { app, ui } = &mut *self.inside.borrow_mut();
+        let Inside { app, ui, .. } = &mut *self.inside.borrow_mut();
         look(app, ui)
     }
 }
@@ -209,7 +229,13 @@ impl<M: App> Content for Turns<M> {
         // Asked for in the middle of a turn, as a system does while a window
         // is being resized, it is the last one.
         if !self.busy.get() {
-            let frame = self.inside.borrow_mut().ui.frame(now);
+            let frame = {
+                let mut inside = self.inside.borrow_mut();
+                if inside.stands_until.is_some_and(|until| until <= now) {
+                    inside.show(now);
+                }
+                inside.ui.frame(now)
+            };
             self.finish(now);
             self.finished.borrow_mut().frame = frame;
         }

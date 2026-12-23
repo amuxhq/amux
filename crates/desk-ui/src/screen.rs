@@ -1,5 +1,7 @@
+use std::time::Duration;
+
 use app_core::kit::ChatId;
-use app_core::{ChatPane, Row};
+use app_core::{ActivityNotice, ChatPane, Row};
 use app_desk::{DeskIntent, DeskScreen, Rail};
 use gui::el::{Align, El, column, nothing, part, row, scroll};
 
@@ -8,9 +10,10 @@ use crate::open_chat;
 use crate::step::{Step, step_row};
 use crate::theme::*;
 use crate::title::{Title, title_row};
+use crate::words::duration;
 
-/// The main window.
-pub fn screen(desk: &DeskScreen) -> El<DeskIntent> {
+/// The main window at a moment, in milliseconds since 1970.
+pub fn screen(desk: &DeskScreen, now_ms: i64) -> El<DeskIntent> {
     let agents = desk.frame.rail == Rail::Agents;
     column([
         part(Title::of(desk), title_row),
@@ -27,7 +30,7 @@ pub fn screen(desk: &DeskScreen) -> El<DeskIntent> {
                     false => nothing(),
                 },
                 match agents {
-                    true => chat(desk),
+                    true => chat(desk, now_ms),
                     false => nothing(),
                 },
             ])
@@ -44,11 +47,36 @@ pub fn screen(desk: &DeskScreen) -> El<DeskIntent> {
     ])
 }
 
-fn chat(desk: &DeskScreen) -> El<DeskIntent> {
+/// How much longer the screen reads as it does if nothing happens: until a
+/// clock on it moves on.
+pub fn stands_for(desk: &DeskScreen, now_ms: i64) -> Option<Duration> {
+    let (_, chat) = open_chat(desk)?;
+    chat.feed.live.as_ref().filter(|live| live.timed)?;
+    let since = began(chat.feed.activity.as_ref()?);
+    let over = (now_ms - since).rem_euclid(1000);
+    Some(Duration::from_millis(1000 - over as u64))
+}
+
+/// When what the agent does now began.
+fn began(activity: &ActivityNotice) -> i64 {
+    match activity {
+        ActivityNotice::Working { since_ms }
+        | ActivityNotice::Thinking { since_ms }
+        | ActivityNotice::Running { since_ms, .. }
+        | ActivityNotice::SubagentsWorking { since_ms, .. }
+        | ActivityNotice::SubagentsWaiting { since_ms, .. }
+        | ActivityNotice::BackgroundJobs { since_ms, .. }
+        | ActivityNotice::Compacting { since_ms }
+        | ActivityNotice::SafetyCheck { since_ms }
+        | ActivityNotice::Retrying { since_ms, .. } => *since_ms,
+    }
+}
+
+fn chat(desk: &DeskScreen, now_ms: i64) -> El<DeskIntent> {
     let Some((id, chat)) = open_chat(desk) else {
         return nothing();
     };
-    let steps = steps(id, chat).map(|step| {
+    let steps = steps(id, chat, now_ms).map(|step| {
         let row = step.row.clone();
         part(step, step_row).id(&row.id)
     });
@@ -78,14 +106,26 @@ fn composing(chat: &ChatPane) -> Composing {
     }
 }
 
-fn steps(id: &ChatId, chat: &ChatPane) -> impl Iterator<Item = Step> {
-    chat.rows.iter().enumerate().map(|(at, row)| {
+fn steps(id: &ChatId, chat: &ChatPane, now_ms: i64) -> impl Iterator<Item = Step> {
+    chat.rows.iter().enumerate().map(move |(at, row)| {
         let run = |row: &Row| row.run.as_ref().map(|run| run.last.clone());
         let next = chat.rows.get(at + 1);
+        let live = chat.feed.live.as_ref().filter(|live| live.row == row.id);
+        let live = live.map(|live| {
+            let began = chat
+                .feed
+                .activity
+                .as_ref()
+                .filter(|_| live.timed)
+                .map(began);
+            // Whole seconds that have passed, so it starts from nothing.
+            began.map(|began| duration((now_ms - began) / 1000 * 1000))
+        });
         Step {
             chat: id.clone(),
             row: row.clone(),
             open: chat.feed.expanded.contains(&row.id),
+            live,
             goes_on: row.run.is_some() && next.is_some_and(|next| run(next) == run(row)),
         }
     })

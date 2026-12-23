@@ -240,6 +240,27 @@ async fn a_plain_shell_is_watched_from_the_terminal() {
     term.end().await;
 }
 
+/// Where PowerShell may run no scripts a terminal opens without a word of
+/// ours, and works without marks.
+#[cfg(windows)] // Windows only by nature: PowerShell's execution policy
+#[tokio::test]
+async fn a_powershell_that_runs_no_scripts_opens_clean() {
+    let term = Term::start(Shell::NoScripts).await;
+    let mut view = term.view("mac", 80, 24).await;
+    view.until("a prompt", |v| v.lines().iter().any(|l| l.ends_with('>')))
+        .await;
+    let mut lines = view.lines().iter();
+    let line = lines.find(|l| !l.trim().is_empty()).expect("the prompt");
+    assert!(line.starts_with("PS "), "{line}");
+    assert!(!view.summary().integrated);
+    view.type_text("'a' + 'b'\r").await;
+    view.until("what it printed", |v| {
+        v.lines().iter().any(|l| l.trim() == "ab")
+    })
+    .await;
+    term.end().await;
+}
+
 /// ⌃C reaches the job in the foreground, which ends, with SIGINT's status
 /// where there is one.
 /// The job says when it has started: a ⌃C typed between Enter and the

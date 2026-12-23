@@ -70,11 +70,9 @@ impl Desk {
             .build()
             .expect("threads can be started");
         let again = Rc::new(Cell::new(false));
-        let icon = icon();
         let starting = || {
             let starting = Starting {
                 state: Launch::Attaching,
-                icon: icon.clone(),
                 again: again.clone(),
             };
             turns(starting)
@@ -476,22 +474,9 @@ fn seed() -> Seed {
     seed
 }
 
-fn icon() -> Arc<Pixels> {
-    let png = include_bytes!("../icon/128@2x.png");
-    let (mut pixels, width, height) = read_png(png).expect("the app's own icon is a picture");
-    for pixel in pixels.as_chunks_mut::<4>().0 {
-        let alpha = u16::from(pixel[3]);
-        for part in &mut pixel[..3] {
-            *part = (u16::from(*part) * alpha / 255) as u8;
-        }
-    }
-    Pixels::new(width, height, Data::Colour(pixels))
-}
-
 /// The window before amux answers.
 struct Starting {
     state: Launch,
-    icon: Arc<Pixels>,
     again: Rc<Cell<bool>>,
 }
 
@@ -509,7 +494,7 @@ impl App for Starting {
     }
 
     fn screen(&self, _: &Around, _: Time) -> El<Again> {
-        desk_ui::launch(&self.state, self.icon.clone(), Again)
+        desk_ui::launch(&self.state, Again)
     }
 
     fn title(&self) -> String {

@@ -189,7 +189,7 @@ fn heading(title: impl Into<String>, sub: impl Into<String>) -> El<Do> {
     column([
         words(span(title.into(), HEADING.weight(SEMIBOLD), TEXT)),
         maybe(Some(sub).filter(|sub| !sub.is_empty()), |sub| {
-            words(span(sub, BODY, SECONDARY)).leading(4.0)
+            words(span(sub, BODY, SECONDARY)).leading(3.0)
         }),
     ])
     .gap(8.0)
@@ -382,16 +382,17 @@ fn code_row(it: &SetupPairing, side: f32, detail: &str) -> El<Do> {
         Some(code) => qr(code, side),
         None => middle(spinner("Making a code")).size(side, side),
     };
-    let code = match &it.joining {
-        Some(_) => layers([code.fade(0.25), middle(spinner("Pairing"))]),
-        None => code,
-    };
     let code = layers([code.name("Code for a phone to scan")])
         .pad(CODE_EDGE)
         .fill(PAPER)
         .border(1.0, LINE)
-        .round(CARD_CORNER)
-        .stiff();
+        .round(CARD_CORNER);
+    // Once a phone has scanned it the whole card is done with.
+    let code = match &it.joining {
+        Some(_) => layers([code.fade(0.3), middle(spinner("Pairing"))]),
+        None => code,
+    }
+    .stiff();
     let said = match &it.joining {
         Some(joining) => column([under_way(format!("{joining} is pairing"))]),
         None => column([

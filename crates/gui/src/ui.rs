@@ -803,10 +803,12 @@ impl<A: Clone + 'static> Ui<A> {
         self.dirty = true;
     }
 
-    /// The same, not by a press on it.
+    /// The same, not by a press on it. What has the keyboard already is left
+    /// as the person has it, however it is asked for again.
     fn bring(&mut self, on: Option<Id>, ringed: bool) {
+        let came = on.filter(|_| on != self.focus);
         self.focus(on, ringed);
-        if let Some((kept, _)) = on.and_then(|id| self.slots.get(&id)) {
+        if let Some((kept, _)) = came.and_then(|id| self.slots.get(&id)) {
             kept.borrow_mut().brought();
         }
     }

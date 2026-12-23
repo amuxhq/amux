@@ -917,6 +917,33 @@ fn a_folder_added_that_is_listed_already_is_ticked_where_it_stands() {
 }
 
 #[test]
+fn recent_chats_in_the_folders_ticked_are_offered_to_be_brought_in() {
+    let mut s = used_outside();
+    s.laptop
+        .has_chats_outside(&[("code/app", 4), ("code/site", 9)]);
+    s.w.settle();
+    s.walk_to(SetupStep::Repositories);
+    let offered = |s: &Setting| {
+        let step = repositories(&s.desk);
+        (
+            step.recent_chats,
+            step.bring_in.as_ref().map(|tick| tick.on),
+        )
+    };
+    assert_eq!(offered(&s), (10, Some(true)), "the ten newest");
+    s.does(SetupAct::Tick {
+        path: path(&s, "code/site"),
+        on: false,
+    });
+    assert_eq!(offered(&s), (4, Some(true)));
+    s.does(SetupAct::Tick {
+        path: path(&s, "code/app"),
+        on: false,
+    });
+    assert_eq!(offered(&s), (0, None));
+}
+
+#[test]
 fn a_folder_that_cannot_be_kept_keeps_the_step_and_says_why() {
     let mut s = first_run();
     s.walk_to(SetupStep::Repositories);

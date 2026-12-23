@@ -210,6 +210,19 @@ impl Machine {
         self.said_again();
     }
 
+    /// How many recent chats held outside amux the device counts in each of
+    /// these folders under the person's home, as setup is told.
+    pub fn has_chats_outside(&self, counted: &[(&str, u32)]) {
+        let counted = counted.iter().map(|&(path, chats)| {
+            let folder = self.home().join(path).to_string_lossy().into_owned();
+            wire::RecentChats { folder, chats }
+        });
+        let profile = node::ProfileId::from_slice(&self.profile()).expect("a profile's id");
+        let onboarding = &self.here().shell.install.onboarding;
+        onboarding.found(profile, counted.collect());
+        self.said_again();
+    }
+
     /// From now on the device answers reviews as a host that does not say
     /// which of the row's counters a summary covers.
     pub fn names_no_review_counter(&self) {

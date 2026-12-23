@@ -836,21 +836,20 @@ impl Page {
         let Some(view) = self.view.borrow().clone() else {
             return;
         };
-        let size = |place: &PagePlace| (place.at.width as i32, place.at.height as i32);
         // SAFETY: calls on a view of our own.
         let _ = unsafe {
             if was.is_none_or(|(before, _)| before != window) {
                 let _ = view.controller.SetParentWindow(window);
                 let _ = view.controller.SetIsVisible(true);
             }
-            if was.is_none_or(|(_, before)| size(&before) != size(&place)) {
-                let (right, bottom) = size(&place);
-                // Where it is comes from its visual; this is its size.
+            if was.is_none_or(|(_, before)| before.at != place.at) {
+                // Its visual is what puts it here. Its menus, and the list of
+                // an input method, go by these.
                 let _ = view.controller.SetBounds(RECT {
-                    left: 0,
-                    top: 0,
-                    right,
-                    bottom,
+                    left: place.at.x as i32,
+                    top: place.at.y as i32,
+                    right: place.at.right() as i32,
+                    bottom: place.at.bottom() as i32,
                 });
             }
             view.controller.NotifyParentWindowPositionChanged()

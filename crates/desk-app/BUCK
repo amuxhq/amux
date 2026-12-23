@@ -1,9 +1,6 @@
 load("//build:rust.bzl", "TESTING", "amux_rust_binary", "amux_rust_library", "cargo_deps")
 
-FEATURES = select({
-    "DEFAULT": [],
-    "prelude//os:macos": select({"DEFAULT": [], TESTING: ["unseen"]}),
-})
+FEATURES = select({"DEFAULT": [], TESTING: ["unseen"]})
 
 DEPS = cargo_deps()
 
@@ -34,9 +31,6 @@ amux_rust_binary(
     name = "desk-unseen",
     crate_root = "src/bin/unseen.rs",
     deps = [],
-    target_compatible_with = select({
-        "DEFAULT": ["prelude//:none"],
-        "prelude//os:macos": [],
-    }),
+    target_compatible_with = DESKTOP,
     tool = True,
 )

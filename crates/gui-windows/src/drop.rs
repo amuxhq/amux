@@ -6,10 +6,12 @@ use std::rc::{Rc, Weak};
 use gui::geom::Point;
 use gui::window::{FilesDrag, Input, Under};
 use windows::Win32::Foundation::{POINT, POINTL};
-use windows::Win32::System::Com::{DVASPECT_CONTENT, FORMATETC, IDataObject, TYMED_HGLOBAL};
+use windows::Win32::System::Com::{
+    CLSCTX_INPROC_SERVER, CoCreateInstance, DVASPECT_CONTENT, FORMATETC, IDataObject, TYMED_HGLOBAL,
+};
 use windows::Win32::System::Ole::*;
 use windows::Win32::System::SystemServices::MODIFIERKEYS_FLAGS;
-use windows::Win32::UI::Shell::HDROP;
+use windows::Win32::UI::Shell::{CLSID_DragDropHelper, HDROP, IDropTargetHelper};
 use windows::core::{Ref, Result, implement};
 
 use crate::window::Inner;
@@ -24,6 +26,9 @@ pub struct Drops {
     files: Cell<bool>,
     /// The page it is over.
     page: Cell<Option<u64>>,
+    /// Draws the picture of what is dragged, which else is gone while it is
+    /// over the window.
+    picture: Option<IDropTargetHelper>,
 }
 
 fn format() -> FORMATETC {
@@ -43,6 +48,9 @@ impl Drops {
             data: RefCell::default(),
             files: Cell::default(),
             page: Cell::default(),
+            // SAFETY: makes one of the shell's objects.
+            picture: unsafe { CoCreateInstance(&CLSID_DragDropHelper, None, CLSCTX_INPROC_SERVER) }
+                .ok(),
         }
         .into();
         // SAFETY: our own window, which keeps the target.
@@ -107,8 +115,15 @@ impl IDropTarget_Impl for Drops_Impl {
         // SAFETY: asks what is dragged whether it has files.
         let files = |data: &IDataObject| unsafe { data.QueryGetData(&format()) }.is_ok();
         self.files.set(data.as_ref().is_some_and(files));
-        *self.data.borrow_mut() = data;
+        *self.data.borrow_mut() = data.clone();
         self.over(keys, at, effect);
+        if let (Some(picture), Some(data), Some(window)) =
+            (&self.picture, &data, self.window.upgrade())
+        {
+            let at = POINT { x: at.x, y: at.y };
+            // SAFETY: what the drag came with; the effect was just set.
+            let _ = unsafe { picture.DragEnter(window.hwnd, data, &at, *effect) };
+        }
         Ok(())
     }
 
@@ -119,10 +134,18 @@ impl IDropTarget_Impl for Drops_Impl {
         effect: *mut DROPEFFECT,
     ) -> Result<()> {
         self.over(keys, at, effect);
+        if let Some(picture) = &self.picture {
+            // SAFETY: the effect was just set.
+            let _ = unsafe { picture.DragOver(&POINT { x: at.x, y: at.y }, *effect) };
+        }
         Ok(())
     }
 
     fn DragLeave(&self) -> Result<()> {
+        if let Some(picture) = &self.picture {
+            // SAFETY: a call on our own object.
+            let _ = unsafe { picture.DragLeave() };
+        }
         match (self.page.take(), self.window.upgrade()) {
             (Some(page), _) => page::drag_left(page),
             (None, Some(window)) => self.tell(&window, FilesDrag::Left),
@@ -143,7 +166,12 @@ impl IDropTarget_Impl for Drops_Impl {
         let (data, Some(window)) = (data.ok()?, self.window.upgrade()) else {
             return Ok(());
         };
-        let here: Point = window.client(POINT { x: at.x, y: at.y });
+        let on_screen = POINT { x: at.x, y: at.y };
+        if let Some(picture) = &self.picture {
+            // SAFETY: what the drag came with.
+            let _ = unsafe { picture.Drop(data, &on_screen, *effect) };
+        }
+        let here: Point = window.client(on_screen);
         if let Some(page) = self.page.take() {
             page::dropped(page, data, keys, here, effect);
             return Ok(());
@@ -159,7 +187,12 @@ impl IDropTarget_Impl for Drops_Impl {
             self.tell(&window, FilesDrag::Dropped { at: here, files });
         }
         // SAFETY: the caller's room for the answer.
-        unsafe { *effect &= DROPEFFECT_COPY };
+        unsafe {
+            *effect = match self.files.get() {
+                true => *effect & DROPEFFECT_COPY,
+                false => DROPEFFECT_NONE,
+            }
+        };
         Ok(())
     }
 }

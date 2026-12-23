@@ -9,19 +9,23 @@ use std::time::Instant;
 
 use gui::window::Time;
 use windows::Win32::Foundation::{
-    ERROR_ALREADY_EXISTS, GetLastError, HWND, LPARAM, LRESULT, WPARAM,
+    ERROR_ALREADY_EXISTS, GetLastError, HANDLE, HWND, LPARAM, LRESULT, WPARAM,
 };
+use windows::Win32::Graphics::Direct3D11::ID3D11Device4;
 use windows::Win32::Graphics::DirectComposition::DCompositionWaitForCompositorClock;
 use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Ole::OleInitialize;
-use windows::Win32::System::Threading::{CreateMutexW, INFINITE};
+use windows::Win32::System::Threading::{
+    CreateEventW, CreateMutexW, INFINITE, WaitForSingleObject,
+};
 use windows::Win32::UI::HiDpi::{
     DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext,
 };
 use windows::Win32::UI::WindowsAndMessaging::*;
-use windows::core::{HSTRING, w};
+use windows::core::{HSTRING, Interface, Result, w};
 
+use crate::gpu::Gpu;
 use crate::stage::Stage;
 use crate::typing::TextServices;
 use crate::window::{Inner, Window};
@@ -47,6 +51,7 @@ const WAKE: u32 = WM_APP;
 const REFRESH: u32 = WM_APP + 1;
 const REOPEN: u32 = WM_APP + 2;
 const PAGES: u32 = WM_APP + 3;
+const LOST: u32 = WM_APP + 4;
 const NEXT_FRAME: usize = 1;
 
 /// The window that is never seen, which messages for the app go to.
@@ -94,19 +99,17 @@ pub fn quit() {
     unsafe { PostQuitMessage(0) };
 }
 
+fn hub_class(app: &dyn App) -> HSTRING {
+    HSTRING::from(format!("{} hub", app.name()))
+}
+
 /// Runs an app until it quits, and the process with it.
 pub fn run(app: Rc<dyn App>) -> ! {
-    // WebView2 adds these to what the app itself says, and the last one wins,
-    // so whoever sets them could send a page's requests past its proxy.
-    // SAFETY: no other thread of ours runs yet.
-    unsafe { std::env::remove_var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS") };
-    let class = HSTRING::from(format!("{} hub", app.name()));
-    // SAFETY: start-up calls, in the order the system wants them: scaling
-    // before any window, COM before anything that uses it.
+    // SAFETY: looks for another of this app, and tells it.
     unsafe {
-        let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         let one = CreateMutexW(None, false, &HSTRING::from(format!("{} runs", app.name())));
         if one.is_ok() && GetLastError() == ERROR_ALREADY_EXISTS {
+            let class = hub_class(&*app);
             if let Ok(hub) = FindWindowExW(Some(HWND_MESSAGE), None, &class, None) {
                 let mut process = 0;
                 GetWindowThreadProcessId(hub, Some(&mut process));
@@ -117,6 +120,50 @@ pub fn run(app: Rc<dyn App>) -> ! {
             }
             std::process::exit(0);
         }
+    }
+    prepare(app);
+    let mut message = MSG::default();
+    // SAFETY: the loop every window's messages come through.
+    unsafe {
+        while GetMessageW(&mut message, None, 0, 0).as_bool() {
+            pass_on(&message);
+        }
+    }
+    end()
+}
+
+/// Has a message seen to by the window it is for. Keys are translated by our
+/// windows themselves, which have to know what they typed.
+pub(crate) fn pass_on(message: &MSG) {
+    // SAFETY: a message as it came.
+    unsafe {
+        if !here_do(|here| here.ours(message.hwnd)) {
+            let _ = TranslateMessage(message);
+        }
+        DispatchMessageW(message);
+    }
+}
+
+pub(crate) fn end() -> ! {
+    for window in all_windows() {
+        window.remember();
+    }
+    here_do(|here| here.app.clone()).quitting();
+    page::close_all();
+    std::process::exit(0)
+}
+
+/// Makes the process one that has windows, and starts the app.
+pub(crate) fn prepare(app: Rc<dyn App>) {
+    // WebView2 adds these to what the app itself says, and the last one wins,
+    // so whoever sets them could send a page's requests past its proxy.
+    // SAFETY: no other thread of ours runs yet.
+    unsafe { std::env::remove_var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS") };
+    let class = hub_class(&*app);
+    // SAFETY: start-up calls, in the order the system wants them: scaling
+    // before any window, COM before anything that uses it.
+    unsafe {
+        let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
         // Drag and drop wants this over plain COM.
         let _ = OleInitialize(None);
@@ -157,23 +204,6 @@ pub fn run(app: Rc<dyn App>) -> ! {
     HERE.with(|it| it.set(here).ok().expect("an app is run once"));
     app.started();
     settle();
-    let mut message = MSG::default();
-    // SAFETY: the loop every window's messages come through. Keys are
-    // translated by the window they are for, which has to know what they typed.
-    unsafe {
-        while GetMessageW(&mut message, None, 0, 0).as_bool() {
-            if !here_do(|here| here.ours(message.hwnd)) {
-                let _ = TranslateMessage(&message);
-            }
-            DispatchMessageW(&message);
-        }
-    }
-    for window in all_windows() {
-        window.remember();
-    }
-    app.quitting();
-    page::close_all();
-    std::process::exit(0)
 }
 
 /// A thread that waits for the display, so the app's own can wait for
@@ -194,6 +224,28 @@ fn refreshes() -> Sender<()> {
         })
         .expect("a thread can be started");
     ask
+}
+
+/// Waits, on a thread of its own, for the graphics device to go. Its
+/// pictures go with it, and a window nothing happens in would not find out
+/// by drawing.
+pub(crate) fn watch(gpu: &Gpu) -> Result<()> {
+    let device: ID3D11Device4 = gpu.device.cast()?;
+    // SAFETY: the event is the thread's from here on.
+    let gone = unsafe {
+        let gone = CreateEventW(None, false, false, None)?;
+        device.RegisterDeviceRemovedEvent(gone)?;
+        gone.0 as isize
+    };
+    std::thread::spawn(move || {
+        // SAFETY: waits; then posts to our own window.
+        unsafe {
+            WaitForSingleObject(HANDLE(gone as _), INFINITE);
+            let hub = HWND(HUB.load(Ordering::Acquire) as _);
+            let _ = PostMessageW(Some(hub), LOST, WPARAM(0), LPARAM(0));
+        }
+    });
+    Ok(())
 }
 
 pub fn here_do<R>(with: impl FnOnce(&Here) -> R) -> R {
@@ -308,6 +360,14 @@ extern "system" fn hub(window: HWND, message: u32, w: WPARAM, l: LPARAM) -> LRES
         REOPEN => {
             app().reopened();
             settle();
+        }
+        LOST => {
+            if here_do(|here| here.stage.let_go_if_lost()) {
+                for window in all_windows() {
+                    window.redraw();
+                }
+                settle();
+            }
         }
         REFRESH => {
             here_do(|here| here.refreshing.set(false));

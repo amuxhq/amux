@@ -21577,6 +21577,8 @@ third_party_rust_library(
         "Win32_Graphics_Gdi",
         "Win32_Graphics_Imaging",
         "Win32_Security",
+        "Win32_Storage",
+        "Win32_Storage_Xps",
         "Win32_System",
         "Win32_System_Com",
         "Win32_System_Com_StructuredStorage",

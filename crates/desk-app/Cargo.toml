@@ -8,8 +8,8 @@ publish = false
 
 [features]
 # The app with its windows where nobody sees them, driven by a script
-# (src/unseen.rs). On a Mac only.
-unseen = ["gui-mac/unseen"]
+# (src/unseen.rs).
+unseen = ["gui-mac/unseen", "gui-windows/unseen"]
 
 [dependencies]
 app-core = { workspace = true }

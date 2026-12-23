@@ -36,8 +36,8 @@ struct Args {
     #[arg(long, value_name = "X,Y", value_parser = place)]
     at: Option<Point>,
     /// Does these one after another, drawing every frame: "move X,Y", "press
-    /// NAME", "scroll X,Y BY", "key NAME", "size WxH", "wait MS", with ";"
-    /// between them. Says what moved that nobody moved.
+    /// NAME", "scroll X,Y BY", "type WORDS", "key NAME", "size WxH", "wait
+    /// MS", with ";" between them. Says what moved that nobody moved.
     #[arg(long, value_name = "SCRIPT")]
     play: Option<String>,
     /// In points.
@@ -222,6 +222,7 @@ fn look(args: &Args, w: &mut World, app: &mut TestApp<DeskCore>) -> Result<(), S
         active: true,
         command: true,
     };
+    app.fields_elsewhere();
     let widths = Widths::default();
     let desk = Desk { w, app, widths };
     let mut shown = Shown {

@@ -491,7 +491,7 @@ fn a_screen_reader_hears_controls_by_name_and_presses_them() {
     fn view(made: &Made) -> El<Do> {
         column([
             button("Count", Do::Count),
-            say(&format!("counted {}", made.count)),
+            scroll("words", say(&format!("counted {}", made.count))),
         ])
     }
     let turns = shown(view);
@@ -503,6 +503,9 @@ fn a_screen_reader_hears_controls_by_name_and_presses_them() {
     let (id, count) = named(Role::Button);
     assert_eq!(count.label(), Some("Count"));
     assert_eq!(named(Role::Label).1.value(), Some("counted 0"));
+    let around = &named(Role::ScrollView).1;
+    assert!(around.label().is_none(), "not by all that is in it");
+    assert!(around.clips_children());
     turns.input(
         Input::Access(ActionRequest {
             action: Action::Click,

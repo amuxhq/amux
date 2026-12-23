@@ -8,7 +8,7 @@ publish = false
 
 [features]
 # The app with its windows where nobody sees them, driven by a script
-# (src/unseen.rs).
+# (src/unseen.rs). On a Mac only.
 unseen = ["gui-mac/unseen"]
 
 [dependencies]
@@ -34,6 +34,15 @@ objc2-app-kit = { workspace = true }
 objc2-foundation = { workspace = true }
 objc2-metric-kit = { workspace = true }
 objc2-user-notifications = { workspace = true }
+
+[target.'cfg(windows)'.dependencies]
+gui-windows = { workspace = true }
+windows = { workspace = true }
+
+# The icon, application manifest and version information it is linked with on
+# Windows; build.rs writes nothing for any other target.
+[build-dependencies]
+exe-resource = { workspace = true }
 
 [[bin]]
 name = "desk-unseen"

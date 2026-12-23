@@ -24,6 +24,21 @@ impl<A> Place<A> {
             _ => node.says.name.as_ref().map(|_| Role::Group),
         })
     }
+
+    /// What it is called. Only a control and what holds words of its own are
+    /// called by those: a chat is not called by all that was ever said in it.
+    pub(crate) fn called(&self) -> String {
+        let node = &self.node;
+        let by_words = match &node.is {
+            _ if node.is_control() => true,
+            // What is in a field is told line by line.
+            Is::Slot(kept) => kept.borrow().typing().is_none(),
+            Is::Words(_) => true,
+            _ => false,
+        };
+        let given = node.says.name.clone();
+        given.unwrap_or_else(|| if by_words { node.said() } else { String::new() })
+    }
 }
 
 impl<A> Geometry<A> {
@@ -67,11 +82,7 @@ impl<A> Geometry<A> {
                 Is::Slot(kept) if kept.borrow().typing().is_some() => Some(kept),
                 _ => None,
             };
-            let name = match field {
-                // What is in it is told line by line.
-                Some(_) => place.node.says.name.clone().unwrap_or_default(),
-                None => place.node.name(),
-            };
+            let name = place.called();
             match role {
                 Role::Label => one.set_value(name),
                 _ if !name.is_empty() => one.set_label(name),
@@ -86,9 +97,14 @@ impl<A> Geometry<A> {
                 (Some(on), _) => one.set_toggled(on.into()),
                 (None, _) => {}
             }
+            if place.node.style.clips || matches!(place.node.is, Is::List(_)) {
+                one.set_clips_children();
+            }
+            if place.node.takes_keys() {
+                one.add_action(Action::Focus);
+            }
             if place.node.is_ready() {
                 one.add_action(Action::Click);
-                one.add_action(Action::Focus);
             } else if place.node.is_control() {
                 one.set_disabled();
             }

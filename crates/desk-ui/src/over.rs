@@ -88,6 +88,7 @@ fn renames(
     let at = KeysTarget::Field(FieldId::AgentName(chat));
     let field = typed_in(boxed(field, "Name"), at, desk.pages.keys.as_ref());
     sheet(
+        &title,
         column([
             words(span(title.clone(), READING.weight(SEMIBOLD), TEXT)),
             field,
@@ -103,7 +104,6 @@ fn renames(
         .width(400.0)
         .pad(20.0),
     )
-    .name(title)
 }
 
 fn deletes(
@@ -127,6 +127,7 @@ fn deletes(
         words(span(fleet::deleting(card, warning), BODY, SECONDARY)),
     ]);
     sheet(
+        &title,
         column([
             row([tile, said.gap(6.0).grow()])
                 .gap(14.0)
@@ -146,7 +147,6 @@ fn deletes(
         .width(440.0)
         .pad(20.0),
     )
-    .name(title)
 }
 
 /// What there is to say wherever the person is.

@@ -1456,8 +1456,10 @@ dependencies = [
  "block2 0.6.2",
  "client",
  "desk-ui",
+ "exe-resource",
  "gui",
  "gui-mac",
+ "gui-windows",
  "installer",
  "jiff",
  "objc2 0.6.4",
@@ -1468,6 +1470,7 @@ dependencies = [
  "os",
  "png",
  "tokio",
+ "windows 0.62.2",
 ]
 
 [[package]]

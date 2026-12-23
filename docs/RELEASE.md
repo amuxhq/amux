@@ -928,6 +928,31 @@ through them ([Debugging](DEBUGGING.md#reading-a-crash)). Restamping only overwr
 slots, so code addresses, GNU debuglink CRCs, Mach-O UUIDs and PDB GUIDs remain
 unchanged.
 
+### The Windows app
+
+Releases don't have the Windows app ([DESKTOP_UI](DESKTOP_UI.md)) yet. Its
+packing is in [`crates/xtask/src/windows_app.rs`](../crates/xtask/src/windows_app.rs),
+switched off by `RELEASED` there. Until that is set only this makes it, on the
+release Mac or the build host:
+
+```sh
+just amux windows-app 0.90.0 <folder>
+```
+
+It builds the app for x64 and Arm64, writes the version into each, and packs
+`Amux-<version>-x64.exe`, `Amux-<version>-arm64.exe` and their `.pdb`.
+
+With `RELEASED` true, `build-nova` and `release cut` pack both, the manifest
+names them as `x86_64-pc-windows-msvc/amux-desk` and
+`aarch64-pc-windows-msvc/amux-desk`, and a deploy to stable also publishes the
+x64 one as `Amux.exe`, for a download link. The nightly's workflow needs no
+change: `build-nova` puts the files in the folder it already uploads, and its
+job builds two more programs. Before switching it on:
+
+- the operator's publish script has to serve `Amux.exe` beside `Amux.dmg`;
+- a nightly alone gives nobody a download, only installed apps an update, since
+  what amux.sh offers a new person is stable's.
+
 ## Nightly builds
 
 A nightly is a release CI cuts by itself: [`nightly-release.yml`](../.github/workflows/nightly-release.yml)

@@ -19,7 +19,7 @@ Usage counts are on by default, with nothing to accept first. Setting up a
 device says so in one line, on its first screen. To turn them
 off:
 
-- **On a Mac or Linux machine:** turn off **Send usage counts** in the terminal
+- **On a Mac, Linux or Windows machine:** turn off **Send usage counts** in the terminal
   app's Settings, or run `amux config set telemetry false`. amux
   stops sending at once, and nothing it records while off is sent later.
   `amux status` says whether it's on. A machine on nightly builds keeps

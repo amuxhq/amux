@@ -7,8 +7,8 @@ sidebar:
 
 amux for [iPhone](https://apps.apple.com/us/app/amux/id6760197635) and
 [Android](../use/android.md) shows the agents on your devices, lets you
-answer them, and starts new ones. The agents run on your Mac or Linux
-machines; the phone is where you follow and steer them.
+answer them, and starts new ones. The agents run on your Mac, Linux or
+Windows machines; the phone is where you follow and steer them.
 
 ## Pair your phone
 
@@ -44,7 +44,7 @@ to confirm.
 
 The first time the app looks for devices, iOS asks whether amux may find
 devices on your local network. Allow it: that's how the phone finds your
-Mac or Linux machine. If you said no, turn on **Local Network** for amux in
+computer. If you said no, turn on **Local Network** for amux in
 the iPhone's Settings.
 
 A QR code works once, and only while it's on the screen. The number is

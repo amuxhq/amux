@@ -12,7 +12,7 @@ phone away, and you can pick it up again from anything you've paired.
 ## Start one
 
 **From your phone.** Tap **+**, pick a repository, and say what the agent
-should work on. The agent runs on your Mac or Linux machine, not on the phone; the phone
+should work on. The agent runs on your Mac, Linux or Windows machine, not on the phone; the phone
 is just where you're steering it from.
 
 **From the Mac app.** Press **⌘N**, check the folder above the message, write

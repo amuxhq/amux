@@ -8,7 +8,7 @@ use std::rc::Rc;
 use crate::brush::Marks;
 use crate::el::{Align, Is, Len, Node, Words};
 use crate::geom::{Rect, Size, rect, size};
-use crate::text::{Fonts, Lines, Paragraph};
+use crate::text::{Fonts, Lines, Paragraph, Shaped};
 
 /// What measuring and painting share.
 #[derive(Default)]
@@ -127,7 +127,10 @@ impl<A> Node<A> {
                         let (least, natural) = kids(shop, f32::max);
                         (least + shop.bar, natural + shop.bar)
                     }
-                    Is::Words(words) => words.borrow_mut().widths(&mut shop.fonts),
+                    Is::Words(words) => {
+                        self.fit(words, shop, f32::INFINITY);
+                        words.borrow_mut().widths(&mut shop.fonts)
+                    }
                     Is::Picture(pixels) => (0.0, pixels.width as f32),
                     Is::Slot(kept) => {
                         let sizes = self.kid_sizes(shop, f32::INFINITY);
@@ -216,6 +219,14 @@ impl<A> Node<A> {
         widths
     }
 
+    /// Gives what stands among words the room it asks.
+    fn fit(&self, words: &RefCell<Words>, shop: &mut Shop, room: f32) {
+        if !self.kids.is_empty() {
+            let sizes = self.kid_sizes(shop, room);
+            words.borrow_mut().fit(&sizes);
+        }
+    }
+
     /// How large each kid would like to be where it has this much room.
     fn kid_sizes(&self, shop: &mut Shop, room: f32) -> Vec<Size> {
         let kids = self.kids.iter().map(|kid| {
@@ -273,6 +284,7 @@ impl<A> Node<A> {
             }
             Is::Hand(_) => self.by_hand(shop, room, None).0,
             Is::Words(words) => {
+                self.fit(words, shop, room);
                 let lines = words.borrow_mut().lines(&mut shop.fonts, room);
                 lines.size.height
             }
@@ -419,6 +431,11 @@ impl<A> Node<A> {
                     .collect()
             }
             Is::Hand(_) => self.by_hand(shop, room.width, Some(room.height)).1,
+            Is::Words(words) if !self.kids.is_empty() => {
+                self.fit(words, shop, room.width);
+                let lines = words.borrow_mut().lines(&mut shop.fonts, room.width);
+                lines.holes.clone()
+            }
             Is::Slot(kept) => {
                 let sizes = self.kid_sizes(shop, room.width);
                 kept.borrow_mut().kids(&sizes);
@@ -441,6 +458,24 @@ impl Words {
         match self {
             Self::Said(said) => said,
             Self::Shaped { shaped, .. } => shaped.said(),
+        }
+    }
+
+    /// As it was last shaped, if it has been.
+    pub fn set(&self) -> Option<&Shaped> {
+        match self {
+            Self::Said(_) => None,
+            Self::Shaped { shaped, .. } => Some(shaped),
+        }
+    }
+
+    fn fit(&mut self, sizes: &[Size]) {
+        let holes = self.paragraph().spans.iter().filter_map(|span| span.hole);
+        if !holes.eq(sizes.iter().copied()) {
+            let mut said = self.paragraph().clone();
+            let holes = said.spans.iter_mut().filter_map(|span| span.hole.as_mut());
+            holes.zip(sizes).for_each(|(hole, size)| *hole = *size);
+            *self = Self::Said(said);
         }
     }
 

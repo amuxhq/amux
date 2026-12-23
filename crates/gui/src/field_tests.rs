@@ -49,6 +49,8 @@ struct Made {
     heard: Vec<Edit>,
     did: Vec<Do>,
     left: bool,
+    chat: u32,
+    above: bool,
     lines: (usize, usize),
     chips: Vec<u64>,
     shape: Option<fn(Field<Do>) -> Field<Do>>,
@@ -106,7 +108,7 @@ impl App for Made {
             text: self.text.clone(),
         };
         let (least, most) = self.lines;
-        let mut made = field(given, LOOK, Do::Typed)
+        let mut made = field(("draft", self.chat), given, LOOK, Do::Typed)
             .placeholder("Reply")
             .lines(least.max(1), most.max(1));
         if let Some(shape) = self.shape {
@@ -118,9 +120,13 @@ impl App for Made {
             el: layers([]).size(60.0, 15.0).name(format!("chip {id}")),
         });
         let press = layers([say("Send")]).press(Offer::Ready(Do::Pressed));
-        column([made.el(chips).width(200.0).id("field").name("field"), press])
-            .pad(20.0)
-            .cross(Align::Start)
+        let field = made.el(chips).width(200.0).name("field");
+        // Not the same thing in the same place any more.
+        let field = match self.above {
+            true => column([say("above"), field]),
+            false => field,
+        };
+        column([field, press]).pad(20.0).cross(Align::Start)
     }
 
     fn carry_out(&mut self, _: (), _: &dyn Window) {}
@@ -714,6 +720,36 @@ fn a_field_that_leaves_keeps_its_half_word_and_answers_whoever_still_asks() {
     method.place(0..9);
     hands.turns.wants();
     assert_eq!(hands.turns.look(|made, _| made.heard.len()), 1);
+}
+
+#[test]
+fn a_caret_and_undo_belong_to_whose_words_they_are_not_to_the_place_on_screen() {
+    let hands = writing("", many());
+    hands.types("one").key(Key::Left, NONE);
+    hands.news(|made| made.above = true);
+    assert_eq!(hands.selected(), (2, 2), "the same one further down");
+    hands.key(Key::Char('z'), COMMAND);
+    assert_eq!(hands.has(), "");
+    hands.types("two").key(Key::Left, NONE);
+    hands.news(|made| made.chat = 2);
+    assert_eq!(hands.turns.wants().keyboard, Keyboard::Keys);
+    hands.key(Key::Tab, NONE);
+    assert_eq!(hands.selected(), (3, 3), "another chat's starts at its end");
+    hands.key(Key::Char('z'), COMMAND);
+    assert_eq!(hands.has(), "two", "and has nothing to undo");
+}
+
+#[test]
+fn words_written_with_no_spaces_between_them_are_found_all_the_same() {
+    let hands = writing("東京都に住んでいます", many());
+    hands.clicks(hands.letter(0), 2);
+    let (from, to) = hands.selected();
+    assert!(
+        from == 0 && (2..=3).contains(&to),
+        "a word, not {from}..{to}"
+    );
+    hands.key(Key::Up, COMMAND).key(Key::Right, ALT);
+    assert_eq!(hands.selected().1, to);
 }
 
 /// An input method asks and types in the middle of a turn, from inside what

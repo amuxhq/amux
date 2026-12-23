@@ -8,9 +8,11 @@ publish = false
 
 [dependencies]
 accesskit = { workspace = true }
+# The version Parley breaks lines with, for the same words from the same
+# dictionaries.
+icu_segmenter = { version = "~2.4.0", default-features = false, features = ["compiled_data"] }
 parley = { workspace = true }
 swash = { workspace = true }
-unicode-segmentation = "1"
 
 [lints]
 workspace = true

@@ -2147,7 +2147,8 @@ impl<A: Clone + 'static> Ui<A> {
         if view.height <= 0 || view.width <= 0.0 {
             return;
         }
-        let pins = [self.focus, self.held].into_iter().flatten();
+        let ends = self.picked_ends().into_iter().flatten();
+        let pins = [self.focus, self.held].into_iter().flatten().chain(ends);
         let pins: Vec<Id> = pins.filter_map(|pin| self.row_of(pin, node.id)).collect();
         roll.borrow_mut().settle(self, view, &pins);
         let (puts, pulled, head) = {

@@ -9,11 +9,11 @@ use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::Arc;
 
-use parley::fontique::{Blob, Collection, CollectionOptions};
+use parley::fontique::{Blob, Collection, CollectionOptions, FamilyId, FontInfo};
 use parley::{
     FontContext, FontFamily, FontFamilyName, FontFeature, FontStyle, FontWeight, GenericFamily,
-    InlineBox, LayoutContext, LineHeight, OverflowWrap, PositionedLayoutItem, StyleProperty,
-    VerticalAlign,
+    IndentOptions, InlineBox, LayoutContext, LineHeight, OverflowWrap, PositionedLayoutItem,
+    StyleProperty, VerticalAlign,
 };
 
 use crate::color::Shade;
@@ -213,7 +213,8 @@ pub struct SystemFont {
 /// Where the fonts of the system are found. Asked once for each character
 /// the bundled fonts lack, so none is read before it is needed.
 pub trait SystemFonts {
-    /// The font the system would draw this in, beside words in `like`.
+    /// The font the system would draw this in, beside words in `like`. The
+    /// same file is the same [`Arc`] each time.
     fn font_for(&self, sign: char, like: Type) -> Option<SystemFont>;
 }
 
@@ -228,6 +229,9 @@ pub struct Fonts {
     /// The family each character is drawn in that is not in a bundled face.
     /// None where nothing has a sign for it.
     lacked: HashMap<(Face, char), Option<Arc<str>>>,
+    /// The families in each file of the system's read so far, by where its
+    /// bytes are, and which faces each has.
+    files: HashMap<usize, Vec<(FamilyId, Vec<u32>)>>,
     /// How far apart lines of a face are, by its size.
     heights: HashMap<(Face, u32), f32>,
 }
@@ -303,6 +307,7 @@ impl Fonts {
             faces: HashMap::new(),
             system: None,
             lacked: HashMap::new(),
+            files: HashMap::new(),
             heights: HashMap::new(),
         }
     }
@@ -366,11 +371,14 @@ impl Fonts {
             return other.map(|face| face.family().into());
         };
         let fonts = &mut self.fonts.collection;
-        let made = fonts.register_fonts(Blob::new(found.file), None);
-        let has_face = |(_, faces): &&(_, Vec<parley::fontique::FontInfo>)| {
-            faces.iter().any(|face| face.index() == found.face)
-        };
-        let (family, _) = made.iter().find(has_face)?;
+        // One file has the signs of a whole script, and is read once.
+        let file = Arc::as_ptr(&found.file).cast::<()>() as usize;
+        let made = self.files.entry(file).or_insert_with(|| {
+            let made = fonts.register_fonts(Blob::new(found.file), None);
+            let faces = |faces: Vec<FontInfo>| faces.iter().map(FontInfo::index).collect();
+            made.into_iter().map(|(id, its)| (id, faces(its))).collect()
+        });
+        let (family, _) = made.iter().find(|(_, faces)| faces.contains(&found.face))?;
         if is_picture(sign) {
             fonts.set_generic_families(GenericFamily::Emoji, [*family].into_iter());
         }
@@ -682,6 +690,16 @@ fn is_picture(sign: char) -> bool {
 }
 
 impl Shaped {
+    /// Lines that go on from the one above start this far in. For the next
+    /// time it is broken into lines.
+    pub fn hang(&mut self, by: f32) {
+        let options = IndentOptions {
+            hanging: true,
+            each_line: false,
+        };
+        self.layout.set_text_indent(by, options);
+    }
+
     pub fn said(&self) -> &Paragraph {
         &self.said
     }

@@ -196,6 +196,8 @@ fn shown_in(
         ground: Shade::hex(0xFFFFFF, 0),
         ring: INK,
         scroll_bar: INK,
+        wash: INK,
+        idle_wash: INK,
         help: |help| words(span(help.to_owned(), Type::words(13.0), INK)),
     };
     let screen = Screen {
@@ -1014,7 +1016,7 @@ impl Kept<Do> for Pressed {
         }
         Came::default()
     }
-    fn takes_scroll(&self) -> bool {
+    fn takes_scroll(&self, _: crate::geom::Point) -> bool {
         false
     }
     fn takes_keys(&self) -> bool {

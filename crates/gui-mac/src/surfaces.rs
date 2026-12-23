@@ -1,7 +1,7 @@
 //! What stands in a window's view: a surface for each layer painted, and a
 //! web page's view between two of them.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use gui::geom::{Rect, Round};
@@ -23,6 +23,10 @@ use crate::page;
 #[derive(Default)]
 pub struct Stack {
     pieces: RefCell<Vec<Piece>>,
+    /// The system is moving the window to or from full screen. What is shown
+    /// as part of its changes to the window then never arrives, so until it
+    /// is done frames go up on their own.
+    pub moving: Cell<bool>,
 }
 
 #[derive(Clone)]
@@ -51,7 +55,12 @@ impl Stack {
         let mut whole = true;
         for (at, (piece, layer)) in pieces.iter().zip(&frame.layers).enumerate() {
             match (piece, layer) {
-                (Piece::Paint(surface), _) => whole &= surface.show(frame, at, gpu, scale),
+                (Piece::Paint(surface), _) => {
+                    surface
+                        .metal()
+                        .setPresentsWithTransaction(!self.moving.get());
+                    whole &= surface.show(frame, at, gpu, scale);
+                }
                 (Piece::Page(_, clip), Layer::Page(place)) => clip.place(place, scale),
                 (Piece::Page(..), Layer::Paint(_)) => {}
             }
@@ -180,7 +189,6 @@ impl Surface {
         layer.setPixelFormat(MTLPixelFormat::BGRA8Unorm);
         let space = unsafe { CGColorSpace::with_name(Some(kCGColorSpaceSRGB)) };
         layer.setColorspace(space.as_deref());
-        layer.setPresentsWithTransaction(true);
         // At its own size from the top left, should the window ever be a
         // step ahead of it, rather than stretched.
         layer.setContentsGravity(unsafe { kCAGravityTopLeft });

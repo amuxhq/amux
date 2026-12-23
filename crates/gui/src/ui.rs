@@ -15,7 +15,7 @@ use crate::brush::Brush;
 use crate::color::Shade;
 use crate::el::{
     Align, AnyFilling, AnyPart, Beside, Came, El, Filled, Floating, Id, Is, Item, Kind, Len, Link,
-    Node, Offer, Opens, Stands, Words,
+    Node, Offer, Opens, Stands, Until, Words,
 };
 use crate::geom::{Point, Rect, Round, Size, point, rect, size};
 use crate::layout::{Laid, Shop};
@@ -45,6 +45,9 @@ pub struct Theme<A> {
 
 /// How long the pointer rests on something before its help shows.
 const RESTS: Duration = Duration::from_millis(600);
+/// How long a card for a glance stays once the pointer is neither over it nor
+/// over what it belongs to: there is a gap between the two.
+const LEAVES: Duration = Duration::from_millis(180);
 /// How often something that breathes is drawn.
 const BREATH: Duration = Duration::from_millis(66);
 const FLASH: Duration = Duration::from_millis(960);
@@ -63,6 +66,19 @@ pub struct Geometry<A> {
     /// Which of the places can be pressed, tabbed to and read out: those of
     /// the topmost layer, without what is on its way out.
     live: Vec<bool>,
+}
+
+/// The card shown while the pointer rests on what it belongs to.
+#[derive(Default)]
+struct Glance {
+    /// Whose card is open.
+    open: Option<Id>,
+    /// Whose it is to be, and when.
+    to: Option<Id>,
+    due: Option<Time>,
+    /// Where the pointer was before, and when it last went towards the card.
+    from: Option<Point>,
+    headed: Option<Time>,
 }
 
 struct Layer<A> {
@@ -131,6 +147,7 @@ pub struct Ui<A> {
     resting: Option<(Id, Time)>,
     /// Its help, beside this place.
     help: Option<(Id, Rect, Rc<Node<A>>)>,
+    glance: Glance,
     pub(crate) focus: Option<Id>,
     /// The highest number something took the keyboard by.
     asked: u64,
@@ -281,6 +298,7 @@ impl<A: Clone + 'static> Ui<A> {
             said: None,
             resting: None,
             help: None,
+            glance: Glance::default(),
             focus: None,
             asked: 0,
             lit: HashMap::new(),
@@ -401,7 +419,7 @@ impl<A: Clone + 'static> Ui<A> {
             let what = self.resolve_as(float.what, id.within("float"))?;
             Some(Floating {
                 stands: float.stands,
-                dismissed: float.dismissed,
+                until: float.until,
                 what,
             })
         });
@@ -416,7 +434,7 @@ impl<A: Clone + 'static> Ui<A> {
             let was = was?.float.as_ref()?;
             leaves(&was.what).then(|| Floating {
                 stands: was.stands,
-                dismissed: was.dismissed.clone(),
+                until: was.until.clone(),
                 what: was.what.clone(),
             })
         });
@@ -554,7 +572,7 @@ impl<A: Clone + 'static> Ui<A> {
         while at < places.len() {
             let node = places[at].node.clone();
             if let Some(float) = &node.float
-                && let Some(dismissed) = &float.dismissed
+                && let Until::Dismissed(dismissed) = &float.until
                 && !float.what.is_gone()
                 && !leaving_within(&places, at)
             {
@@ -568,6 +586,18 @@ impl<A: Clone + 'static> Ui<A> {
                 self.float(&float.what, float.stands, by, None, &mut places);
             }
             at += 1;
+        }
+        let mut open = layers.iter().rev();
+        let open = open.find(|layer| !places[layer.from].node.leaving.get());
+        let live = open.map_or(0, |layer| layer.from);
+        let glance = self.glance.open.and_then(|id| {
+            let mut live = places[live..].iter();
+            live.find(|place| place.node.id == id && place.shows())
+        });
+        if let Some((by, node)) = glance.map(|place| (place.at, place.node.clone()))
+            && let Some(card) = node.card()
+        {
+            self.float(&card.what, card.stands, by, None, &mut places);
         }
         if let Some((id, by, help)) = self.help.clone() {
             let beside = Beside {
@@ -631,6 +661,7 @@ impl<A: Clone + 'static> Ui<A> {
                 focused: self.focus == Some(place.node.id),
                 active: self.around.active,
                 command: self.around.command,
+                still: self.around.reduced_motion,
             };
             let at = place.inside();
             self.dirty |= kept.borrow_mut().settle(&mut self.shop, at, &stands);
@@ -799,13 +830,6 @@ impl<A: Clone + 'static> Ui<A> {
             };
             self.walk(kid, place.moved(from), clip, Some(me), places);
         }
-        if let Some(float) = node.float.as_ref().filter(|it| it.dismissed.is_none())
-            && !float.what.is_gone()
-        {
-            let sight = self.sight.take();
-            self.float(&float.what, float.stands, at, Some(me), places);
-            self.sight = sight;
-        }
     }
 
     /// Puts something beside a place, or in the middle of the window, over
@@ -834,8 +858,17 @@ impl<A: Clone + 'static> Ui<A> {
                 self.walk(what, at, window.into(), within, places);
                 return;
             }
-            Opens::After => {
-                let (x, y) = (by.right() + APART, by.centre().y - height / 2.0);
+            Opens::After(align) => {
+                let (right, left) = (by.right() + APART, by.x - APART - width);
+                let x = match right + width <= window.right() || left < 0.0 {
+                    true => right,
+                    false => left,
+                };
+                let y = match align {
+                    Align::Start | Align::Stretch => by.y,
+                    Align::Middle => by.centre().y - height / 2.0,
+                    Align::End => by.bottom() - height,
+                };
                 let at = rect(
                     x.min(window.right() - width).max(0.0),
                     y.min(window.bottom() - height).max(0.0),
@@ -1027,6 +1060,11 @@ impl<A: Clone + 'static> Ui<A> {
                 self.pointer = Some(self.in_points(press.at));
                 self.point();
                 self.rested();
+                // Not a press in the card itself.
+                if self.over.iter().any(|id| Some(*id) == self.glance.open) {
+                    (self.glance.open, self.glance.due) = (None, None);
+                    (self.stale, self.dirty) = (true, true);
+                }
                 self.finish_composing();
                 // Beside what is open over the screen.
                 if let Some(layer) = self.geometry.top()
@@ -1646,6 +1684,56 @@ impl<A: Clone + 'static> Ui<A> {
                 (self.stale, self.dirty) = (true, true);
             }
         }
+        self.glance();
+    }
+
+    /// Sees which card the pointer asks for, and from when.
+    fn glance(&mut self) {
+        let geometry = self.geometry.clone();
+        let node = |id: Id| geometry.find(id).map(|place| &place.node);
+        let is = &mut self.glance;
+        let card = is.open.and_then(node).and_then(|node| node.card());
+        let card = card.and_then(|card| geometry.find(card.what.id));
+        let from = std::mem::replace(&mut is.from, self.pointer);
+        let on_its_way = card.zip(from.zip(self.pointer));
+        let on_its_way = on_its_way.is_some_and(|(card, (from, to))| card.at.is_ahead(from, to));
+        if on_its_way {
+            is.headed = Some(self.now);
+        }
+        // A button held down is for something else.
+        if self.held.is_some() {
+            return;
+        }
+        let over = &self.over;
+        let to = match card.is_some_and(|card| over.last() == Some(&card.node.id)) {
+            true => is.open,
+            false => over
+                .iter()
+                .copied()
+                .find(|id| node(*id).is_some_and(|node| node.card().is_some())),
+        };
+        if std::mem::replace(&mut is.to, to) == to && !on_its_way {
+            return;
+        }
+        let headed = is.headed.is_some_and(|since| self.now < since + LEAVES);
+        let rests = |id| match node(id)?.float.as_ref()?.until {
+            Until::Left(rests) => Some(rests),
+            Until::Dismissed(_) => None,
+        };
+        let rests = to.and_then(rests).unwrap_or(LEAVES);
+        let waits = match is.open {
+            None => rests,
+            Some(_) if headed => LEAVES,
+            Some(_) => rests.min(LEAVES),
+        };
+        is.due = (to != is.open).then_some(self.now + waits);
+    }
+
+    fn show_glance(&mut self) {
+        if self.glance.due.is_some_and(|due| due <= self.now) {
+            (self.glance.open, self.glance.due) = (self.glance.to, None);
+            (self.stale, self.dirty) = (true, true);
+        }
     }
 
     /// A press or a scroll: no help until the pointer comes to something
@@ -1782,7 +1870,8 @@ impl<A: Clone + 'static> Ui<A> {
         });
         let lit = self.flashing.then(|| self.painted + BREATH / 4);
         let pulls = self.is_pulling().then(|| self.now + PULLS);
-        own.chain(moving).chain(help).chain(pulls).chain(lit).min()
+        let all = own.chain(moving).chain(help).chain(pulls).chain(lit);
+        all.chain(self.glance.due).min()
     }
 
     // Painting.
@@ -1791,6 +1880,7 @@ impl<A: Clone + 'static> Ui<A> {
     pub fn frame(&mut self, now: Time) -> Rc<Frame> {
         self.level(now);
         self.show_help();
+        self.show_glance();
         let geometry = self.level(now);
         let breathes = geometry
             .places

@@ -99,19 +99,17 @@ pub fn quit() {
     unsafe { PostQuitMessage(0) };
 }
 
+fn hub_class(app: &dyn App) -> HSTRING {
+    HSTRING::from(format!("{} hub", app.name()))
+}
+
 /// Runs an app until it quits, and the process with it.
 pub fn run(app: Rc<dyn App>) -> ! {
-    // WebView2 adds these to what the app itself says, and the last one wins,
-    // so whoever sets them could send a page's requests past its proxy.
-    // SAFETY: no other thread of ours runs yet.
-    unsafe { std::env::remove_var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS") };
-    let class = HSTRING::from(format!("{} hub", app.name()));
-    // SAFETY: start-up calls, in the order the system wants them: scaling
-    // before any window, COM before anything that uses it.
+    // SAFETY: looks for another of this app, and tells it.
     unsafe {
-        let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         let one = CreateMutexW(None, false, &HSTRING::from(format!("{} runs", app.name())));
         if one.is_ok() && GetLastError() == ERROR_ALREADY_EXISTS {
+            let class = hub_class(&*app);
             if let Ok(hub) = FindWindowExW(Some(HWND_MESSAGE), None, &class, None) {
                 let mut process = 0;
                 GetWindowThreadProcessId(hub, Some(&mut process));
@@ -122,6 +120,50 @@ pub fn run(app: Rc<dyn App>) -> ! {
             }
             std::process::exit(0);
         }
+    }
+    prepare(app);
+    let mut message = MSG::default();
+    // SAFETY: the loop every window's messages come through.
+    unsafe {
+        while GetMessageW(&mut message, None, 0, 0).as_bool() {
+            pass_on(&message);
+        }
+    }
+    end()
+}
+
+/// Has a message seen to by the window it is for. Keys are translated by our
+/// windows themselves, which have to know what they typed.
+pub(crate) fn pass_on(message: &MSG) {
+    // SAFETY: a message as it came.
+    unsafe {
+        if !here_do(|here| here.ours(message.hwnd)) {
+            let _ = TranslateMessage(message);
+        }
+        DispatchMessageW(message);
+    }
+}
+
+pub(crate) fn end() -> ! {
+    for window in all_windows() {
+        window.remember();
+    }
+    here_do(|here| here.app.clone()).quitting();
+    page::close_all();
+    std::process::exit(0)
+}
+
+/// Makes the process one that has windows, and starts the app.
+pub(crate) fn prepare(app: Rc<dyn App>) {
+    // WebView2 adds these to what the app itself says, and the last one wins,
+    // so whoever sets them could send a page's requests past its proxy.
+    // SAFETY: no other thread of ours runs yet.
+    unsafe { std::env::remove_var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS") };
+    let class = hub_class(&*app);
+    // SAFETY: start-up calls, in the order the system wants them: scaling
+    // before any window, COM before anything that uses it.
+    unsafe {
+        let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
         // Drag and drop wants this over plain COM.
         let _ = OleInitialize(None);
@@ -162,23 +204,6 @@ pub fn run(app: Rc<dyn App>) -> ! {
     HERE.with(|it| it.set(here).ok().expect("an app is run once"));
     app.started();
     settle();
-    let mut message = MSG::default();
-    // SAFETY: the loop every window's messages come through. Keys are
-    // translated by the window they are for, which has to know what they typed.
-    unsafe {
-        while GetMessageW(&mut message, None, 0, 0).as_bool() {
-            if !here_do(|here| here.ours(message.hwnd)) {
-                let _ = TranslateMessage(&message);
-            }
-            DispatchMessageW(&message);
-        }
-    }
-    for window in all_windows() {
-        window.remember();
-    }
-    app.quitting();
-    page::close_all();
-    std::process::exit(0)
 }
 
 /// A thread that waits for the display, so the app's own can wait for

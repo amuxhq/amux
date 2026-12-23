@@ -9,7 +9,7 @@ use std::os::windows::io::AsRawHandle;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use gui::text::{SystemFont, Type};
+use gui::text::{SystemFont, SystemFonts, Type};
 use windows::Win32::Foundation::{CloseHandle, HANDLE};
 use windows::Win32::Globalization::GetUserDefaultLocaleName;
 use windows::Win32::Graphics::DirectWrite::*;
@@ -21,9 +21,11 @@ use windows::core::{Interface, Result, implement, w};
 
 type Bytes = Arc<dyn AsRef<[u8]> + Send + Sync>;
 
-/// Finds them as the system's own apps do. Given to
-/// [`gui::text::Fonts::from_system`].
-pub struct SystemFonts {
+/// The fonts the system's own apps would fill in from, by the person's
+/// language.
+pub struct Installed;
+
+struct Finder {
     fallback: IDWriteFontFallback,
     /// How the person's language is written: the same sign looks one way in
     /// Japanese and another in Chinese.
@@ -32,8 +34,13 @@ pub struct SystemFonts {
     files: RefCell<HashMap<PathBuf, Bytes>>,
 }
 
-impl SystemFonts {
-    pub fn new() -> Result<Self> {
+thread_local! {
+    /// Many signs are asked about, and few files hold them all.
+    static FINDER: Option<Finder> = Finder::new().ok();
+}
+
+impl Finder {
+    fn new() -> Result<Self> {
         let mut locale = vec![0; 85];
         // SAFETY: the room is as large as is said; the rest makes objects.
         let fallback = unsafe {
@@ -108,9 +115,9 @@ impl SystemFonts {
     }
 }
 
-impl gui::text::SystemFonts for SystemFonts {
+impl SystemFonts for Installed {
     fn font_for(&self, sign: char, like: Type) -> Option<SystemFont> {
-        self.find(sign, like).ok().flatten()
+        FINDER.with(|finder| finder.as_ref()?.find(sign, like).ok().flatten())
     }
 }
 

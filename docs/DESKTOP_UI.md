@@ -43,6 +43,11 @@ keeps its own state in `desk-kept` beside the config, and installs nothing.
 Without it, it installs amux where there is none and attaches to the person's
 own, as the Swift app does with the same code.
 
+**A report of a problem** is begun from the Help menu, or from the profile's
+where there is no menu bar. The app photographs the window it was asked in and
+keeps the picture until the report is gone. What the person hides is painted
+over in the pixels before they are written to a file.
+
 ## Seeing it
 
 - `just look STORY` draws one screen, made by the real core, to a picture. No

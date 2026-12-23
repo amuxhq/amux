@@ -11,7 +11,7 @@ use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::rc::Rc;
-use std::sync::mpsc;
+use std::sync::{Arc, mpsc};
 
 use app_core::kit::{HostNews, KeysTarget};
 use app_desk::DeskCore;
@@ -22,7 +22,7 @@ use desk_ui::{Do, Widths};
 use gui::cpu::Cpu;
 use gui::el::{El, Offer};
 use gui::geom::{Point, Size, point};
-use gui::paint::Frame;
+use gui::paint::{Data, Frame, Pixels};
 use gui::turns::{App, Turns};
 use gui::window::{Around, Button, Content, Input, Modifiers, Press, ScrollBars, Time, Window};
 use jiff::Timestamp;
@@ -77,6 +77,8 @@ struct Desk<'a> {
     w: &'a mut World,
     app: &'a mut TestApp<DeskCore>,
     widths: Widths,
+    /// Stands for the picture of a screen that a report is about.
+    frozen: Arc<Pixels>,
 }
 
 impl Desk<'_> {
@@ -113,7 +115,9 @@ impl App for Desk<'_> {
         // The day is told as somebody in one place reads it, wherever this runs.
         let now = Timestamp::from_millisecond(self.app.now()).expect("a story has a time");
         let now = now.to_zoned(TimeZone::UTC);
-        desk_ui::screen(self.app.screen(), around, self.widths, &now)
+        let screen = self.app.screen();
+        let frozen = screen.pages.report.as_ref().map(|_| &self.frozen);
+        desk_ui::screen(screen, around, self.widths, &now, frozen)
     }
 
     fn stands_until(&self, now: Time) -> Option<Time> {
@@ -267,7 +271,18 @@ fn look(args: &Args, w: &mut World, app: &mut TestApp<DeskCore>) -> Result<(), S
     };
     app.fields_elsewhere();
     let widths = Widths::default();
-    let desk = Desk { w, app, widths };
+    // Grey, in bands to tell its parts by.
+    let bands = (0..820 * 1280).flat_map(|at| {
+        let grey = 170 + (at / 1280 / 82 % 2 * 40) as u8;
+        [grey, grey, grey, 255]
+    });
+    let frozen = Pixels::new(1280, 820, Data::Colour(bands.collect()));
+    let desk = Desk {
+        w,
+        app,
+        widths,
+        frozen,
+    };
     let mut shown = Shown {
         turns: Turns::new(desk, desk_ui::theme::theme()),
         around,

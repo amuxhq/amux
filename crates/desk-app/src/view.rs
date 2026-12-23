@@ -104,6 +104,11 @@ impl App for View {
                 };
                 jobs(self.outside.picked.borrow_mut().attach(clip, give))
             }
+            // Once the turn is over, and the menu it was chosen from is gone.
+            Do::Report => {
+                self.outside.report.set(Some(self.which));
+                Vec::new()
+            }
             Do::Widths(widths) => {
                 self.widths = widths;
                 vec![Job::Do(action)]
@@ -114,7 +119,11 @@ impl App for View {
 
     fn screen(&self, around: &Around, _: Time) -> El<Do> {
         match self.which {
-            Which::Main => desk_ui::screen(&self.desk(), around, self.widths, &Zoned::now()),
+            Which::Main => {
+                let frozen = self.outside.frozen();
+                let now = Zoned::now();
+                desk_ui::screen(&self.desk(), around, self.widths, &now, frozen.as_ref())
+            }
             Which::Settings => desk_ui::settings(&self.desk(), around.command),
         }
     }

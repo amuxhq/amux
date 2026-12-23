@@ -1,3 +1,4 @@
+use std::sync::Arc;
 use std::time::Duration;
 
 use app_core::kit::{ChatId, Shared};
@@ -6,6 +7,7 @@ use app_desk::{DeskScreen, Rail};
 use gui::el::{Align, El, Opens, column, layers, nothing, row};
 use gui::geom::{Size, size};
 use gui::list::{Go, RowId, To, list_of};
+use gui::paint::Pixels;
 use gui::window::Around;
 use jiff::Zoned;
 
@@ -25,8 +27,15 @@ use crate::title::title_row;
 use crate::words::duration;
 
 /// The main window at a moment where the person is, with its columns as wide
-/// as they made them.
-pub fn screen(desk: &DeskScreen, around: &Around, widths: Widths, now: &Zoned) -> El<Do> {
+/// as they made them. `frozen` is what was on screen as they asked to report
+/// a problem, while they write of it.
+pub fn screen(
+    desk: &DeskScreen,
+    around: &Around,
+    widths: Widths,
+    now: &Zoned,
+    frozen: Option<&Arc<Pixels>>,
+) -> El<Do> {
     let now_ms = now.timestamp().as_millisecond();
     let columns = Columns::of(desk, around, widths);
     let window = around.width as f32 / around.scale;
@@ -118,7 +127,8 @@ pub fn screen(desk: &DeskScreen, around: &Around, widths: Widths, now: &Zoned) -
         crate::tools::over(desk),
         layers([not_made(desk)]).pad(16.0),
     ]);
-    match over(desk, around.command) {
+    let room = size(window, around.height as f32 / around.scale);
+    match over(desk, frozen, room, around.command) {
         Some((away, sheet)) => whole.opens(Opens::Middle, away, sheet),
         None => whole,
     }

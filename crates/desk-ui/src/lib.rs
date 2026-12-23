@@ -22,6 +22,7 @@ mod over;
 mod pairing;
 mod qr;
 mod rail;
+mod report;
 mod screen;
 mod settings;
 mod sidebar;

@@ -295,6 +295,19 @@ fn tab_goes_round_what_can_be_done_and_scrolls_it_into_sight() {
 }
 
 #[test]
+fn what_is_given_the_keyboard_comes_into_sight_with_what_is_close_around_it() {
+    fn view(made: &Made) -> El<Do> {
+        let asked = made.wide.then_some(1);
+        let pad = slot("pad", Pad).takes_keys(asked);
+        let below = layers([]).height(600.0);
+        scroll("list", column([layers([]).height(600.0), pad, below]))
+    }
+    let turns = shown(view);
+    turns.raise(|app| app.step(Do::Wide, Time::ZERO), Time::ZERO);
+    assert_eq!(place(&turns, "pressed 0").bottom(), 290.0);
+}
+
+#[test]
 fn a_scroll_keeps_its_place_and_stops_at_its_ends() {
     fn view(made: &Made) -> El<Do> {
         scroll(

@@ -2,6 +2,8 @@
 //! the most pressing first: what an agent is asked about before it goes, and
 //! what did not happen.
 
+use std::sync::Arc;
+
 use app_core::accounts::{SignInEnd, SignInOfferView};
 use app_core::crashes::CrashesView;
 use app_core::fleet::{AgentQuestion, FleetAct, NotDone};
@@ -9,19 +11,32 @@ use app_core::kit::{ChatId, Given, KeysTarget};
 use app_core::{Act, FieldId, FleetCard, Offer as Offered};
 use app_desk::DeskScreen;
 use gui::el::{Align, El, Offer, column, mark, maybe, nothing, rich, row, space, words};
+use gui::geom::Size;
+use gui::paint::Pixels;
 use gui::text::span;
 use gui::window::Key;
 use ui_state::DeleteWarning;
 
 use crate::add_device::{choices, unpairs};
-use crate::controls::{Tone, alert, button, sheet, spinner, typed_in};
+use crate::controls::{Tone, alert, button, sheet, spinner};
 use crate::fields::{boxed, line_field, refused};
+use crate::report::report;
 use crate::theme::*;
 use crate::words::{fleet, notices, offer};
 use crate::{Do, icons, middle};
 
 /// With what putting it away does.
-pub fn over(desk: &DeskScreen, mac: bool) -> Option<(Do, El<Do>)> {
+pub fn over(
+    desk: &DeskScreen,
+    frozen: Option<&Arc<Pixels>>,
+    window: Size,
+    mac: bool,
+) -> Option<(Do, El<Do>)> {
+    // It may be about whatever else is asked.
+    if let Some(it) = &desk.pages.report {
+        let (away, shown) = report(desk, it, frozen, window, mac);
+        return Some((offer(away).ready()?.clone(), shown));
+    }
     let question = desk
         .pages
         .agents
@@ -100,7 +115,7 @@ fn renames(
         .placeholder("Name")
         .on(Key::Enter, offer(rename).ready().cloned());
     let at = KeysTarget::Field(FieldId::AgentName(chat));
-    let field = typed_in(boxed(field, "Name"), at, desk.pages.keys.as_ref());
+    let field = boxed(field, "Name", at, desk.pages.keys.as_ref());
     sheet(
         &title,
         column([

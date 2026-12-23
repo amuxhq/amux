@@ -11,7 +11,7 @@ use gui::el::{Align, El, Offer, Opens, column, layers, mark, maybe, nothing, row
 use gui::text::span;
 use gui::window::Key;
 
-use crate::controls::{Tone, alert, button, small_button, spinner, switch, typed_in, waiting};
+use crate::controls::{Tone, alert, button, small_button, spinner, switch, waiting};
 use crate::fields::{boxed, line_field};
 use crate::forms::{group, noted};
 use crate::theme::*;
@@ -112,7 +112,7 @@ fn device(desk: &DeskScreen, lines: &SettingLines, mac: bool) -> El<Do> {
         .on(Key::Enter, act(SettingsAct::TakeName))
         .on(Key::Escape, act(SettingsAct::LeaveName));
     let at = KeysTarget::Field(FieldId::DeviceName);
-    let name = typed_in(boxed(name, "Name"), at, desk.pages.keys.as_ref());
+    let name = boxed(name, "Name", at, desk.pages.keys.as_ref());
     let here = here(mac);
     group(
         &said::sentence(here),

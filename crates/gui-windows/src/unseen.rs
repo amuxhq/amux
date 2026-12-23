@@ -1,21 +1,14 @@
 //! A real window past the edge of every display, drawn as the window in
-//! front and photographed as the system composes it, for tools that take
-//! pictures. It never takes the keyboard from whoever is at the device.
+//! front, for tools that take pictures. It never takes the keyboard from whoever is at the device.
 
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use gui::window::Content;
 use windows::Win32::Foundation::{LPARAM, RECT, WPARAM};
-use windows::Win32::Graphics::Dwm::{
-    DWMWA_EXTENDED_FRAME_BOUNDS, DWMWA_VISIBLE_FRAME_BORDER_THICKNESS, DwmGetWindowAttribute,
-};
-use windows::Win32::Graphics::Gdi::*;
-use windows::Win32::Storage::Xps::{PRINT_WINDOW_FLAGS, PrintWindow};
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 use crate::app::{self, App};
-use crate::clip;
 use crate::look::WORN;
 use crate::window::{Opening, Window};
 
@@ -87,76 +80,5 @@ impl Window {
             let how = SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE;
             let _ = SetWindowPos(hwnd, None, 0, 0, wide, tall, how);
         }
-    }
-
-    /// The window as the system composes it, pages included, without its
-    /// shadow.
-    pub fn photograph(&self) -> Option<Photograph> {
-        let hwnd = self.0.hwnd;
-        // The one that asks for what is drawn on the graphics card too.
-        const FULL: PRINT_WINDOW_FLAGS = PRINT_WINDOW_FLAGS(2);
-        let (mut whole, mut seen) = (RECT::default(), RECT::default());
-        // SAFETY: a picture of our own window in memory that is as large as
-        // is said, all of it let go of at the end.
-        unsafe {
-            GetWindowRect(hwnd, &mut whole).ok()?;
-            let size = size_of::<RECT>() as u32;
-            let at = (&raw mut seen).cast();
-            DwmGetWindowAttribute(hwnd, DWMWA_EXTENDED_FRAME_BOUNDS, at, size).ok()?;
-            // Its border is see-through, which a picture made this way is not.
-            let mut border = 0;
-            let at = (&raw mut border).cast();
-            DwmGetWindowAttribute(hwnd, DWMWA_VISIBLE_FRAME_BORDER_THICKNESS, at, 4).ok()?;
-            let _ = InflateRect(&mut seen, -border, -border);
-            let (wide, tall) = (whole.right - whole.left, whole.bottom - whole.top);
-            let screen = GetDC(None);
-            let picture = CreateCompatibleDC(Some(screen));
-            let bits = CreateCompatibleBitmap(screen, wide, tall);
-            let was = SelectObject(picture, bits.into());
-            let done = PrintWindow(hwnd, picture, FULL).as_bool();
-            // What is outside the border the system draws is for grabbing.
-            let (width, height) = (seen.right - seen.left, seen.bottom - seen.top);
-            let (x, y) = (seen.left - whole.left, seen.top - whole.top);
-            let cut = CreateCompatibleBitmap(screen, width, height);
-            let into = CreateCompatibleDC(Some(screen));
-            let before = SelectObject(into, cut.into());
-            let _ = BitBlt(into, 0, 0, width, height, Some(picture), x, y, SRCCOPY);
-            SelectObject(into, before);
-            let about = BITMAPINFOHEADER {
-                biSize: size_of::<BITMAPINFOHEADER>() as u32,
-                biWidth: width,
-                biHeight: height,
-                biPlanes: 1,
-                biBitCount: 32,
-                ..Default::default()
-            };
-            let mut dib = vec![0; size_of_val(&about) + (width * height * 4) as usize];
-            let (start, pixels) = dib.split_at_mut(size_of_val(&about));
-            start.copy_from_slice(std::slice::from_raw_parts(
-                (&raw const about).cast(),
-                size_of_val(&about),
-            ));
-            let to = Some(pixels.as_mut_ptr().cast());
-            let how = start.as_mut_ptr().cast();
-            GetDIBits(into, cut, 0, height as u32, to, how, DIB_RGB_COLORS);
-            SelectObject(picture, was);
-            let _ = DeleteDC(into);
-            let _ = DeleteDC(picture);
-            let _ = DeleteObject(cut.into());
-            let _ = DeleteObject(bits.into());
-            ReleaseDC(None, screen);
-            done.then_some(Photograph { dib })
-        }
-    }
-}
-
-pub struct Photograph {
-    /// As Windows holds a picture in memory.
-    dib: Vec<u8>,
-}
-
-impl Photograph {
-    pub fn png(&self) -> Vec<u8> {
-        clip::png_of(&self.dib).unwrap_or_default()
     }
 }

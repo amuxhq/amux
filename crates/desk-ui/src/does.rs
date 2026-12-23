@@ -35,6 +35,8 @@ pub enum Do {
     },
     /// Asks the person for folders to add.
     PickFolders(Folders),
+    /// Keeps the screen as it is now, for a report of a problem.
+    Report,
     /// Keeps the columns at these widths.
     Widths(Widths),
     /// Nothing to be done: it names what has the keyboard, and the asking

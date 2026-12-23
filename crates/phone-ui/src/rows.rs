@@ -65,7 +65,11 @@ pub fn group(look: &Look, from: f32, rows: impl IntoIterator<Item = El<Do>>) -> 
     }
     let rows = column(all);
     let rows = match look.system {
-        System::Android => rows.border(look.hair, LINE).round(CARD).clip(),
+        System::Android => rows
+            .fill(RAISED)
+            .border(look.hair, LINE)
+            .round(CARD)
+            .clip(),
         System::Iphone => rows,
     };
     column([rows]).pad_xy(MARGIN, 0.0)

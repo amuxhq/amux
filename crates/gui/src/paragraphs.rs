@@ -6,13 +6,13 @@ use std::ops::Range;
 use std::rc::Rc;
 
 use crate::brush::Brush;
+use crate::caret::Caret;
 use crate::color::Shade;
 use crate::geom::{Point, Rect, Size, point, rect, size};
-use crate::spot::Spot;
 use crate::text::{Fonts, Lines, Paragraph, Shaped, Span};
 
 #[derive(Default)]
-pub(crate) struct Page {
+pub(crate) struct Paragraphs {
     set: Vec<Set>,
     width: f32,
     leading: f32,
@@ -28,7 +28,7 @@ struct Set {
     lines: Rc<Lines>,
 }
 
-impl Page {
+impl Paragraphs {
     /// Sets these paragraphs, each the spans of one. Between two there is a
     /// line break in the text.
     pub fn level(
@@ -129,46 +129,46 @@ impl Page {
         after.saturating_sub(1)
     }
 
-    fn within(&self, spot: Spot) -> Option<(&Set, Spot)> {
-        let set = self.set.get(self.at(spot.at))?;
-        let at = (spot.at - set.start).min(set.long);
-        Some((set, Spot { at, ..spot }))
+    fn within(&self, caret: Caret) -> Option<(&Set, Caret)> {
+        let set = self.set.get(self.at(caret.at))?;
+        let at = (caret.at - set.start).min(set.long);
+        Some((set, Caret { at, ..caret }))
     }
 
-    fn out(set: &Set, spot: Spot) -> Spot {
-        Spot {
-            at: set.start + spot.at,
-            ..spot
+    fn out(set: &Set, caret: Caret) -> Caret {
+        Caret {
+            at: set.start + caret.at,
+            ..caret
         }
     }
 
-    pub fn caret(&self, spot: Spot) -> Rect {
-        let found = self.within(spot);
-        found.map_or(Rect::default(), |(set, spot)| {
-            set.shaped.caret(spot).moved(point(0.0, set.top))
+    pub fn caret(&self, caret: Caret) -> Rect {
+        let found = self.within(caret);
+        found.map_or(Rect::default(), |(set, caret)| {
+            set.shaped.caret(caret).moved(point(0.0, set.top))
         })
     }
 
-    pub fn nearest(&self, at: Point) -> Spot {
+    pub fn nearest(&self, at: Point) -> Caret {
         let below = self.set.partition_point(|set| set.top <= at.y);
         let Some(set) = self.set.get(below.saturating_sub(1)) else {
-            return Spot::default();
+            return Caret::default();
         };
         Self::out(set, set.shaped.nearest(at - point(0.0, set.top)))
     }
 
     /// One letter to the left, or the end of the paragraph before.
-    pub fn left(&self, spot: Spot) -> Spot {
-        self.aside(spot, true)
+    pub fn left(&self, caret: Caret) -> Caret {
+        self.aside(caret, true)
     }
 
-    pub fn right(&self, spot: Spot) -> Spot {
-        self.aside(spot, false)
+    pub fn right(&self, caret: Caret) -> Caret {
+        self.aside(caret, false)
     }
 
-    fn aside(&self, spot: Spot, left: bool) -> Spot {
-        let Some((set, within)) = self.within(spot) else {
-            return spot;
+    fn aside(&self, caret: Caret, left: bool) -> Caret {
+        let Some((set, within)) = self.within(caret) else {
+            return caret;
         };
         let next = match left {
             true => set.shaped.left(within),
@@ -179,16 +179,16 @@ impl Page {
         }
         // Past the edge is on in a paragraph that runs that way.
         let on = left == set.shaped.is_rtl();
-        let here = self.at(spot.at);
+        let here = self.at(caret.at);
         match on {
             true => match self.set.get(here + 1) {
-                Some(next) => Spot::new(next.start),
-                None => spot,
+                Some(next) => Caret::new(next.start),
+                None => caret,
             },
-            false if here == 0 => spot,
+            false if here == 0 => caret,
             false => {
                 let before = &self.set[here - 1];
-                Spot::new(before.start + before.long)
+                Caret::new(before.start + before.long)
             }
         }
     }
@@ -201,9 +201,9 @@ impl Page {
 
     /// So many lines down, or up, as near as can be to so far across; none
     /// past the first or the last.
-    pub fn lines_on(&self, spot: Spot, by: isize, x: f32) -> Option<Spot> {
-        let (set, within) = self.within(spot)?;
-        let mut paragraph = self.at(spot.at);
+    pub fn lines_on(&self, caret: Caret, by: isize, x: f32) -> Option<Caret> {
+        let (set, within) = self.within(caret)?;
+        let mut paragraph = self.at(caret.at);
         let mut line = set.shaped.line_of(within) as isize + by;
         while line < 0 {
             paragraph = paragraph.checked_sub(1)?;
@@ -221,9 +221,9 @@ impl Page {
     }
 
     /// The two ends of the line a place is on.
-    pub fn line_ends(&self, spot: Spot) -> [Spot; 2] {
-        let Some((set, within)) = self.within(spot) else {
-            return [spot; 2];
+    pub fn line_ends(&self, caret: Caret) -> [Caret; 2] {
+        let Some((set, within)) = self.within(caret) else {
+            return [caret; 2];
         };
         let ends = set.shaped.line_ends(set.shaped.line_of(within));
         ends.map(|end| Self::out(set, end))
@@ -247,7 +247,7 @@ impl Page {
             let own = set.shaped.washes(from..to.max(from));
             washes.extend(own.into_iter().map(|it| it.moved(down)));
             if words.end > set.start + set.long {
-                let end = set.shaped.caret(Spot::new(set.long)).moved(down);
+                let end = set.shaped.caret(Caret::new(set.long)).moved(down);
                 let x = if set.shaped.is_rtl() {
                     end.x - sliver
                 } else {

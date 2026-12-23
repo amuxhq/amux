@@ -128,6 +128,10 @@ impl Place {
                 true => ready(DeskIntent::OpenPage(Page::NewAgent)),
                 false => Offer::Hidden,
             },
+            open_found: match stops.iter().any(Option::is_some) {
+                true => ready(DeskIntent::Sidebar(SidebarAct::OpenFound)),
+                false => Offer::Hidden,
+            },
         }
     }
 

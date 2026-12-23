@@ -20,10 +20,21 @@ pub struct Pane {
     #[cfg(feature = "unseen")]
     pub drawn: Cell<u64>,
     #[cfg(feature = "unseen")]
-    pub film: RefCell<Option<crate::film::Film>>,
+    pub film: RefCell<Option<Filming>>,
     /// How the window is to be told it stands, whatever the system says.
     #[cfg(feature = "unseen")]
     pub pretend: Cell<Pretend>,
+    /// Its window is closed. It is off every display either way, so the
+    /// system does not know to stop asking it for frames.
+    #[cfg(feature = "unseen")]
+    pub closed: Cell<bool>,
+}
+
+#[cfg(feature = "unseen")]
+pub struct Filming {
+    pub film: gui::film::Film,
+    /// Says in words what is on screen.
+    pub words: Box<dyn Fn() -> String>,
 }
 
 #[cfg(feature = "unseen")]
@@ -45,6 +56,8 @@ impl Pane {
             film: RefCell::default(),
             #[cfg(feature = "unseen")]
             pretend: Cell::default(),
+            #[cfg(feature = "unseen")]
+            closed: Cell::default(),
         }
     }
 
@@ -58,12 +71,6 @@ impl Pane {
     /// Its window is the one the person is using.
     pub fn active(&self) -> bool {
         self.around.get().is_some_and(|around| around.active)
-    }
-
-    /// Pixels to a point.
-    #[cfg(feature = "unseen")]
-    pub fn scale(&self) -> f32 {
-        self.around.get().map_or(1.0, |around| around.scale)
     }
 
     #[cfg(feature = "unseen")]
@@ -111,14 +118,22 @@ impl Content for Pane {
         #[cfg(feature = "unseen")]
         self.drawn.set(self.drawn.get() + 1);
         #[cfg(feature = "unseen")]
-        if let Some(film) = &*self.film.borrow() {
-            film.take(now, &frame);
+        if let Some(Filming { film, words }) = &mut *self.film.borrow_mut() {
+            film.take(now, &frame, words);
         }
         frame
     }
 
     fn wants(&self) -> Wants {
-        self.inside().wants()
+        let wants = self.inside().wants();
+        #[cfg(feature = "unseen")]
+        if self.closed.get() {
+            return Wants {
+                frame: None,
+                ..wants
+            };
+        }
+        wants
     }
 
     fn under(&self, at: Point) -> Under {

@@ -152,6 +152,16 @@ public struct ReviewPainter {
 
     // MARK: Code
 
+    /// The plus on a line under the pointer, from where the code starts and
+    /// the middle of its first row.
+    private static let plus = CGRect(x: -13, y: -6, width: 12, height: 12)
+
+    /// Whether `point` in a line is on its plus, which is easier to hit than
+    /// it is large.
+    public func onPlus(_ point: CGPoint) -> Bool {
+        (metrics.gutter - 20...metrics.gutter).contains(point.x) && point.y <= metrics.lineHeight
+    }
+
     public func draw(
         _ line: ReviewCodeLine, key: String, revision: UInt64, dropping: Int, in frame: CGRect,
         picked: Bool, hovered: Bool = false, fresh: CGFloat = 0, _ context: CGContext
@@ -177,6 +187,13 @@ public struct ReviewPainter {
             }
             numbers.drawNumber(
                 number, rightEdge: metrics.numberEdge, baselineY: baseline, color: colour, in: context)
+        }
+        if hovered {
+            let box = Self.plus.offsetBy(dx: metrics.gutter, dy: frame.minY + metrics.lineHeight / 2)
+            context.addPath(CGPath(roundedRect: box, cornerWidth: 4, cornerHeight: 4, transform: nil))
+            context.setFillColor(ink.accent)
+            context.fillPath()
+            icon(.plus, in: box, side: 10, ink: CGColor(gray: 1, alpha: 1), context)
         }
         let rows = lines.rows(for: key, sectionRevision: revision, code: line, dropping: dropping)
         for (index, row) in rows.enumerated() {
@@ -279,6 +296,11 @@ public struct ReviewPainter {
             icon(
                 .foldVertical, in: placed(rect), side: compact ? 19 : 14,
                 ink: hovered == .onlyChanges ? ink.text : ink.secondary, context)
+        }
+        if let rect = head.comment {
+            icon(
+                .messageSquarePlus, in: placed(rect), side: 14,
+                ink: hovered == .comment ? ink.text : ink.secondary, context)
         }
         if let rect = head.whole {
             icon(
@@ -482,7 +504,7 @@ public struct ReviewBreakFace {
 /// A file's head: what it says and where each of its buttons is.
 @MainActor
 public struct ReviewHeadFace {
-    public enum Part: Hashable, Sendable { case onlyChanges, wholeFile, read }
+    public enum Part: Hashable, Sendable { case onlyChanges, comment, wholeFile, read }
 
     public let file: ReviewFileHead
     /// The definitions around the line at the top of the page; none until
@@ -496,6 +518,9 @@ public struct ReviewHeadFace {
     let comments: CGRect?
     public let only: CGRect?
     let counts: CGRect?
+    /// None on a phone, whose head has no room for it: its menu comments on
+    /// the file.
+    public let comment: CGRect?
     public let whole: CGRect?
     public let tick: CGRect?
 
@@ -532,6 +557,12 @@ public struct ReviewHeadFace {
         } else {
             whole = nil
         }
+        if marks, !compact {
+            comment = centred(right, 24)
+            right -= 24 + 4
+        } else {
+            comment = nil
+        }
         var counted: CGFloat = 0
         if file.added > 0 { counted += wide("+\(file.added)") }
         if file.removed > 0 { counted += wide("\u{2212}\(file.removed)") + (file.added > 0 ? 5 : 0) }
@@ -565,7 +596,7 @@ public struct ReviewHeadFace {
     /// The button at `point` in the head; nil for the rest of it, which
     /// folds the file. `slop` widens each for a finger.
     public func part(at point: CGPoint, slop: CGFloat = 4) -> Part? {
-        for (part, rect) in [(Part.read, tick), (.wholeFile, whole), (.onlyChanges, only)] {
+        for (part, rect) in [(Part.read, tick), (.wholeFile, whole), (.comment, comment), (.onlyChanges, only)] {
             if let rect, abs(point.x - rect.midX) <= rect.width / 2 + slop { return part }
         }
         return nil
@@ -574,6 +605,7 @@ public struct ReviewHeadFace {
     public func help(_ part: Part) -> String {
         switch part {
         case .onlyChanges: ChatWords.reviewOnlyChanges
+        case .comment: ChatWords.reviewCommentOn(start: 0, end: 0)
         case .wholeFile: ChatWords.reviewWholeFile
         case .read: file.read ? ChatWords.reviewMarkUnread : ChatWords.reviewMarkRead
         }

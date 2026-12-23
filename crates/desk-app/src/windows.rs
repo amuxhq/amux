@@ -11,9 +11,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 
 use desk_ui::{Editor, ICON_FILE};
+use gui::window::Life;
 #[cfg(feature = "unseen")]
 pub use gui_windows::unseen::{self, wear};
-pub use gui_windows::{App, Opening, Window, now, page, quit, wake};
+pub use gui_windows::{Window, now, page, quit, wake};
 use windows::Data::Xml::Dom::XmlDocument;
 use windows::Foundation::TypedEventHandler;
 use windows::UI::Notifications::{ToastNotification, ToastNotificationManager, ToastNotifier};
@@ -56,7 +57,7 @@ pub const STAYS: bool = false;
 /// Names the process a new one takes over from.
 const AFTER: &str = "AMUX_DESK_AFTER";
 
-pub fn run(app: Rc<dyn App>) -> ! {
+pub fn run(app: Rc<dyn Life>) -> ! {
     write_crashes();
     if let Some(before) = crate::given(AFTER) {
         // SAFETY: Windows guards its environment itself.
@@ -242,6 +243,7 @@ pub fn editors() -> Rc<[Editor]> {
     let all = all.map(|(id, name)| Editor {
         id: id.into(),
         name: name.into(),
+        files: id == EXPLORER,
     });
     all.collect()
 }

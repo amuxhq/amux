@@ -28,6 +28,6 @@ pub mod unseen;
 mod view;
 mod window;
 
-pub use app::{App, now, quit, run, wake};
+pub use app::{now, quit, run, wake};
 pub use installed::Installed;
-pub use window::{Opening, Window};
+pub use window::Window;

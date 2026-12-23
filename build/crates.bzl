@@ -630,7 +630,9 @@ CRATES = {
         ],
         "when": {},
         "optional": {},
-        "dev": []
+        "dev": [
+            "//crates/desk-stories:desk-stories"
+        ]
     },
     "exe-resource": {
         "version": "0.1.0",
@@ -1143,6 +1145,7 @@ CRATES = {
     "page-proxy": {
         "version": "0.1.0",
         "deps": [
+            "//crates/gui:gui",
             "//third-party/rust:if-addrs"
         ],
         "when": {

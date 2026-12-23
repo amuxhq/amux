@@ -127,7 +127,7 @@ private final class ReviewStickyHeaderView: NSView {
 extension ReviewHeadFace {
     /// Its buttons, for VoiceOver.
     func actions(_ use: @escaping @MainActor (Part) -> Void) -> [NSAccessibilityCustomAction] {
-        [(Part.read, tick), (.wholeFile, whole), (.onlyChanges, only)].filter { $0.1 != nil }.map { part, _ in
+        [(Part.read, tick), (.wholeFile, whole), (.comment, comment), (.onlyChanges, only)].filter { $0.1 != nil }.map { part, _ in
             NSAccessibilityCustomAction(name: help(part)) {
                 MainActor.assumeIsolated { use(part) }
                 return true
@@ -397,13 +397,14 @@ final class ReviewFeedView: NSScrollView {
 
     // What the pointer and the keys are on.
     private enum Spot: Equatable {
-        case line(Int)
+        /// `true` on its plus.
+        case line(Int, Bool)
         case head(Int, ReviewHeadFace.Part)
         case gap(Int, ReviewBreakFace.Part)
 
         var row: Int {
             switch self {
-            case .line(let row), .head(let row, _), .gap(let row, _): row
+            case .line(let row, _), .head(let row, _), .gap(let row, _): row
             }
         }
     }
@@ -819,7 +820,7 @@ final class ReviewFeedView: NSScrollView {
             case .line(let line):
                 painter.draw(
                     line, key: row.key, revision: section.revision, dropping: section.dropping(local), in: frame,
-                    picked: picked, hovered: hovered == .line(global),
+                    picked: picked, hovered: hovered.map { if case .line(global, _) = $0 { true } else { false } } ?? false,
                     fresh: fresh.contains(row.key) ? freshness : 0, context)
             case .break(let gap):
                 painter.draw(
@@ -1118,6 +1119,9 @@ final class ReviewFeedView: NSScrollView {
         switch part {
         case .onlyChanges:
             send(.onlyChanges(file.path))
+        case .comment:
+            guard let head = index.sections.first(where: { $0.path == file.path })?.rows.first else { return }
+            send(.commentOn(head.key))
         case .wholeFile:
             // The same line, at the same height: the file opens where the
             // reader was.
@@ -1133,7 +1137,7 @@ final class ReviewFeedView: NSScrollView {
         menu.addItem(ActionItem("Comment on the File") { [weak self] in self?.send(.commentOn(key)) })
         menu.addItem(ActionItem(file.folded ? "Show Changes" : "Fold") { [weak self] in self?.fold(file) })
         if file.status != .deleted {
-            menu.addItem(ActionItem(ChatWords.reviewWholeFile) { [weak self] in self?.use(.wholeFile, file) })
+            menu.addItem(ActionItem("Open the Whole File") { [weak self] in self?.use(.wholeFile, file) })
         }
         menu.addItem(.separator())
         menu.addItem(ActionItem("Copy Path") {
@@ -1156,7 +1160,7 @@ final class ReviewFeedView: NSScrollView {
         let section = index.sections[at.sectionIndex]
         let local = CGPoint(x: point.x, y: point.y - section.top - section.localTops[at.localIndex])
         switch section.rows[at.localIndex].of {
-        case .line: return .line(at.globalIndex)
+        case .line: return .line(at.globalIndex, painter.onPlus(local))
         case .file(let head):
             return face(head, scope: [], painter).part(at: local).map { .head(at.globalIndex, $0) }
         case .break(let gap): return face(gap, painter).item(at: local).map { .gap(at.globalIndex, $0.part) }
@@ -1173,6 +1177,7 @@ final class ReviewFeedView: NSScrollView {
             return
         }
         document.toolTip = switch (next, index.sections[at.sectionIndex].rows[at.localIndex].of) {
+        case (.line(let row, true), .line): selected?.contains(row) == true ? "Comment on what is selected" : "Comment on this line"
         case (.head(_, let part), .file(let head)): face(head, scope: [], painter).help(part)
         case (.gap(_, let part), .break(let gap)): face(gap, painter).items.first { $0.part == part }?.help
         default: nil
@@ -1215,7 +1220,9 @@ final class ReviewFeedView: NSScrollView {
         self.pressed = nil
         pressedFilePath = nil
         if dragSectionIndex != nil {
-            if let line = pressedLine, !dragged {
+            if let line = pressedLine, !dragged, let pressed, case .line(let row, true) = pressed, spot(point) == pressed {
+                send(selected?.contains(row) == true ? .comment : .commentOn(line.key))
+            } else if let line = pressedLine, !dragged {
                 send(line.shift && selected != nil ? .extend(line.key) : .tap(line.key))
             }
             endDrag()

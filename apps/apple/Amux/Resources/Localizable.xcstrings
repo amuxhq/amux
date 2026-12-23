@@ -8351,18 +8351,6 @@
         }
       }
     },
-    "Outdated": {
-      "comment": "English app copy. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/ChatWords.swift.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Outdated"
-          }
-        }
-      }
-    },
     "Overview": {
       "comment": "English app copy. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/OverviewCard.swift.",
       "extractionState": "manual",
@@ -11978,6 +11966,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "The code near it changed"
+          }
+        }
+      }
+    },
+    "The lines changed since": {
+      "comment": "English app copy. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/ChatWords.swift.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The lines changed since"
           }
         }
       }

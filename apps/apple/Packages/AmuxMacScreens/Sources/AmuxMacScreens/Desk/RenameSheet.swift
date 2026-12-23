@@ -15,7 +15,7 @@ final class RenameSheetView: MacView {
     private var nameField: GivenFieldView
     private let refusedLabel = MacLabel("", size: .body, color: Palette.nsFailure, lines: 0)
     private let cancelButton = MacPillButton("Cancel", style: .quiet)
-    private let renameButton = MacPillButton("Rename", style: .accent)
+    private let renameButton = MacPillButton("Rename", style: .prominent)
     private let root: MacVStackView
 
     static func words(_ refused: NotDone) -> String {

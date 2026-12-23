@@ -10,9 +10,10 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 
 use block2::RcBlock;
 use desk_ui::Editor;
+use gui::window::Life;
 #[cfg(feature = "unseen")]
 pub use gui_mac::unseen;
-pub use gui_mac::{App, Opening, Window, now, page, quit, wake};
+pub use gui_mac::{Window, now, page, quit, wake};
 use objc2::rc::Retained;
 use objc2::runtime::{NSObject, NSObjectProtocol, ProtocolObject};
 use objc2::{AllocAnyThread as _, DefinedClass as _, MainThreadMarker, define_class, msg_send};
@@ -56,7 +57,7 @@ pub const STAYS: bool = true;
 /// Said by the system as the screen locks and unlocks.
 static LOCKED: AtomicBool = AtomicBool::new(false);
 
-pub fn run(app: Rc<dyn App>) -> ! {
+pub fn run(app: Rc<dyn Life>) -> ! {
     follow_lock();
     gui_mac::run(app)
 }
@@ -224,6 +225,7 @@ pub fn editors() -> Rc<[Editor]> {
         Some(Editor {
             id: (*id).into(),
             name: path.file_stem()?.to_string_lossy().into(),
+            files: *id == FINDER,
         })
     });
     here.collect()

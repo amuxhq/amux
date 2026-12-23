@@ -3,9 +3,8 @@
 use std::cell::RefCell;
 use std::ops::Range;
 use std::rc::Rc;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use app_core::kit::Effect;
+use app_core::kit::{Effect, KeysTarget};
 use app_core::message::MessageAct;
 use app_core::new_agent::NewAgentAct;
 use app_core::{Act, ByteKey, Page};
@@ -15,10 +14,9 @@ use desk_ui::drawn::{Drawn, Made};
 use desk_ui::words::Now;
 use desk_ui::{Do, FromApp, Message, Widths};
 use gui::el::{El, Item};
-use gui::geom::{Size, size};
+use gui::geom::Size;
 use gui::turns::App;
 use gui::window::{Around, Clip, Time, Window};
-use jiff::Zoned;
 
 use crate::outside::{Job, Outside};
 use crate::{NAME, system};
@@ -71,6 +69,10 @@ pub struct View {
     outside: Rc<Outside>,
     which: Which,
     widths: Widths,
+    /// The shortcuts are listed over it.
+    shortcuts: bool,
+    /// What has the keyboard in its window.
+    pub keys: Option<KeysTarget>,
 }
 
 impl View {
@@ -80,6 +82,8 @@ impl View {
             core,
             outside,
             which,
+            shortcuts: false,
+            keys: None,
         }
     }
 
@@ -111,6 +115,12 @@ impl View {
         };
         let start = Act::NewAgent(profile.clone(), start);
         self.core.borrow_mut().step(|core| core.send(start.into()))
+    }
+
+    /// Tells the core where the keyboard is in its window.
+    pub fn tell_keys(&mut self) -> Vec<Job> {
+        let news = desk_ui::keys_news(&self.desk(), self.keys.clone());
+        self.step(|core| core.host(news))
     }
 
     /// Puts files into a message, and has a new agent run in the folder.
@@ -164,6 +174,17 @@ impl View {
                 self.outside.report.set(Some(self.which));
                 Vec::new()
             }
+            Do::Shortcuts => {
+                self.shortcuts = !self.shortcuts;
+                Vec::new()
+            }
+            Do::KeysAt(at) => {
+                self.keys = at;
+                match self.outside.typed_in.get() == self.which {
+                    true => self.tell_keys(),
+                    false => Vec::new(),
+                }
+            }
             Do::OpenIn(editor, then) => {
                 self.outside.open_in(editor);
                 self.does(*then)
@@ -177,63 +198,53 @@ impl View {
     }
 }
 
-fn now_ms() -> i64 {
-    let since = SystemTime::now().duration_since(UNIX_EPOCH);
-    since.map_or(0, |since| since.as_millis() as i64)
-}
-
 impl App for View {
     type Action = Do;
     type Effect = Job;
 
-    fn step(&mut self, action: Do, _: Time) -> Vec<Job> {
+    fn step(&mut self, action: Do) -> Vec<Job> {
         // The other window and all that follows the core look at it again.
         system::wake();
         self.does(action)
     }
 
-    fn screen(&self, around: &Around, _: Time) -> El<Do> {
-        match self.which {
-            Which::Main => {
-                let (core, frozen) = (self.core.borrow(), self.outside.frozen());
-                let pages = self.outside.pages.now();
-                let app = FromApp {
-                    around,
-                    widths: self.widths,
-                    now: &Now {
-                        at: Zoned::now(),
-                        halves: system::halves(),
-                    },
-                    drawn: &core.drawn,
-                    pages: &pages,
-                    opens: &self.outside.opens.borrow(),
-                    frozen: frozen.as_ref(),
-                    nearby: self.outside.nearby(),
-                };
-                desk_ui::screen(&core.screen, &app)
-            }
-            Which::Settings => desk_ui::settings(&self.desk(), around.command),
-        }
+    fn screen(&self, around: &Around) -> El<Do> {
+        let (core, frozen) = (self.core.borrow(), self.outside.frozen());
+        let pages = self.outside.pages.now();
+        let app = FromApp {
+            around,
+            widths: self.widths,
+            now: &Now {
+                at: self.outside.moment(),
+                halves: system::halves(),
+            },
+            drawn: &core.drawn,
+            pages: &pages,
+            opens: &self.outside.opens.borrow(),
+            frozen: frozen.as_ref(),
+            nearby: self.outside.nearby(),
+            shortcuts: self.shortcuts,
+        };
+        desk_ui::screen(&core.screen, self.which, &app)
     }
 
     fn stands_until(&self, now: Time) -> Option<Time> {
-        let more: Option<Duration> = match self.which {
-            Which::Main => desk_ui::stands_for(&self.desk(), now_ms()),
-            Which::Settings => None,
-        };
-        Some(now + more?)
+        let moment = self.outside.moment().timestamp().as_millisecond();
+        let more = desk_ui::stands_for(&self.desk(), self.which, moment)?;
+        Some(now + more)
     }
 
-    fn stands_in(&mut self, around: &Around, now: Time) -> Vec<Job> {
-        let news = match self.which {
-            Which::Main => desk_ui::news(&self.desk(), around, self.widths),
-            Which::Settings => None,
-        };
-        news.map_or_else(Vec::new, |news| App::step(self, news, now))
+    fn stands_in(&mut self, around: &Around) -> Vec<Job> {
+        let news = desk_ui::news(&self.desk(), self.which, around, self.widths);
+        news.map_or_else(Vec::new, |news| App::step(self, news))
     }
 
     fn menus(&self) -> Vec<Item<Do>> {
         desk_ui::menus(&self.desk(), self.which, NAME, &self.outside.opens.borrow())
+    }
+
+    fn keys_go(&self, somewhere: bool) -> Option<Do> {
+        Some(Do::KeysAt(somewhere.then_some(KeysTarget::Other)))
     }
 
     fn title(&self) -> String {
@@ -249,10 +260,7 @@ impl App for View {
     }
 
     fn least(&self) -> Size {
-        match self.which {
-            Which::Main => desk_ui::least(&self.desk()),
-            Which::Settings => size(480.0, 240.0),
-        }
+        desk_ui::least(&self.desk(), self.which)
     }
 
     fn carry_out(&mut self, job: Job, window: &dyn Window) {

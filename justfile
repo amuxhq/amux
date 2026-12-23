@@ -341,9 +341,9 @@ shot *ARGS:
     if [ "${1-}" = -- ]; then shift; fi; {{bounded}} 600 {{buck2}} run //crates/shot:amux-shot -- "$@"
 
 # Draw a screen of the desktop app to target/look/ without a window, and say
-# what is on it: `just look chat.conversation --dark --press "Back"`,
+# what is on it (docs/DESKTOP_UI.md): `just look chat.conversation --dark`,
 # `--at 400,20` for what is there and the line that made it, `--play
-# "press Show tools; wait 300"` for every frame, `--windows` for how it is there.
+# "press Show tools; wait 300"` for every frame, `--list` for the stories.
 look *ARGS:
     {{bounded}} 900 {{buck2}} run //crates/look:look -- "$@"
 

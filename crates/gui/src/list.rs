@@ -59,7 +59,8 @@ pub enum To {
 /// Where in the view a row that was gone to stands.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Spot {
-    /// Its top this far below the line the list is read at.
+    /// Its top this far below the line the list is read at: the top of the
+    /// view, or the bottom of the head that stands there.
     Line(f32),
     /// A third of the way down, with what leads up to it above.
     Third,
@@ -68,18 +69,17 @@ pub enum Spot {
     Near,
 }
 
-/// Somewhere to go, once for each number.
+/// Somewhere to go, once for as long as the cause is the same.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Go {
-    pub number: u64,
+    cause: Id,
     pub to: To,
 }
 
 impl Go {
-    /// Once for as long as the cause is the same.
     pub fn once(cause: impl Hash, to: To) -> Self {
-        let number = Id::ROOT.within(cause).0;
-        Self { number, to }
+        let cause = Id::ROOT.within(cause);
+        Self { cause, to }
     }
 }
 
@@ -95,10 +95,17 @@ pub struct Reading<'a, T> {
     pub seen: &'a [T],
     /// The first rows are near enough that any before them should be read in.
     pub wants_before: bool,
-    /// The last [`Go`] it has carried out.
-    pub went: u64,
+    /// The cause of the last [`Go`] it has carried out.
+    went: Option<Id>,
     /// It moves no more, for now.
     pub rests: bool,
+}
+
+impl<T> Reading<'_, T> {
+    /// Whether the last [`Go`] it has carried out is this cause's.
+    pub fn went_for(&self, cause: impl Hash) -> bool {
+        self.went == Some(Id::ROOT.within(cause))
+    }
 }
 
 /// Rows picked by the pointer.
@@ -156,7 +163,6 @@ pub(crate) struct How {
     pages: bool,
     steps: bool,
     about: f32,
-    line: f32,
     go: Option<Go>,
     fades: Option<(f32, Shade)>,
 }
@@ -167,7 +173,6 @@ const PLAIN: How = How {
     pages: false,
     steps: false,
     about: 60.0,
-    line: 0.0,
     go: None,
     fades: None,
 };
@@ -311,13 +316,6 @@ impl<A: 'static, T: PartialEq + 'static> List<A, T> {
     /// How tall a row is, about, until it is measured.
     pub fn about(mut self, height: f32) -> Self {
         self.how.about = height;
-        self
-    }
-
-    /// The line it is read at, below the top of the view or below the head
-    /// that stands there: where a row gone to comes to stand.
-    pub fn read_at(mut self, line: f32) -> Self {
-        self.how.line = line;
         self
     }
 
@@ -591,7 +589,7 @@ pub(crate) struct Told {
     /// The first row, where those before it are wanted. Another first row
     /// asks again.
     before: Option<RowId>,
-    went: u64,
+    went: Option<Id>,
     rests: bool,
 }
 
@@ -941,7 +939,7 @@ pub(crate) struct Roll<A> {
     held: Option<Held>,
     aim: Option<Aim>,
     opened: bool,
-    went: u64,
+    went: Option<Id>,
     following: bool,
     /// The row pressed, and in which screen the answer to that is due.
     pressed: Option<(u64, Held)>,
@@ -999,7 +997,7 @@ impl<A: 'static> Roll<A> {
             held: None,
             aim: None,
             opened: false,
-            went: how.go.map_or(0, |go| go.number),
+            went: how.go.map(|go| go.cause),
             following: how.follows,
             pressed: None,
             latched: Latched::No,
@@ -1052,9 +1050,9 @@ impl<A: 'static> Roll<A> {
             && self.glide.is_none();
         if let Some(go) = list.how().go
             && let To::Stay(row) = go.to
-            && go.number != self.went
+            && Some(go.cause) != self.went
         {
-            self.went = go.number;
+            self.went = Some(go.cause);
             let stays = self.placed().find(|(at, ..)| self.list.id(*at) == row);
             if let Some((at, y, _)) = stays {
                 at_start = false;
@@ -1861,11 +1859,10 @@ impl<A: 'static> Roll<A> {
 
     /// Works out what there would be to say of where the reader is.
     fn look(&mut self, now: Time) {
-        let how = self.list.how();
         if !self.list.tells() {
             return;
         }
-        let line = self.readable() + self.view.px(how.line);
+        let line = self.readable();
         let height = self.view.height;
         let placed: Vec<_> = self.placed().filter(|(.., tall)| *tall > 0).collect();
         let row = placed
@@ -1881,7 +1878,7 @@ impl<A: 'static> Roll<A> {
         let fits = above + below <= 0;
         let near = first.is_none_or(|first| first < NEAR_START) || above < 2 * i64::from(height);
         let wants = near && (!self.following || fits);
-        let at_end = if how.follows {
+        let at_end = if self.list.how().follows {
             self.following
         } else {
             below <= 0
@@ -1946,7 +1943,7 @@ impl<A: 'static> Roll<A> {
                 Some(To::Stay(_)) | None => {}
             }
         }
-        let Some(go) = how.go.filter(|go| go.number != self.went) else {
+        let Some(go) = how.go.filter(|go| Some(go.cause) != self.went) else {
             return;
         };
         match go.to {
@@ -1958,7 +1955,7 @@ impl<A: 'static> Roll<A> {
             To::Row { row, at, glides } => {
                 let Some(at_row) = self.find(row) else { return };
                 let Some(y) = self.spot(ui, at_row, at) else {
-                    self.went = go.number;
+                    self.went = Some(go.cause);
                     return;
                 };
                 self.following = false;
@@ -1967,7 +1964,7 @@ impl<A: 'static> Roll<A> {
             }
             To::Stay(_) => {}
         }
-        self.went = go.number;
+        self.went = Some(go.cause);
     }
 
     fn find(&self, row: RowId) -> Option<usize> {
@@ -1985,7 +1982,7 @@ impl<A: 'static> Roll<A> {
         };
         let line = head.map_or(0, |head| self.measure(ui, head));
         match spot {
-            Spot::Line(below) => Some(line + self.view.px(self.list.how().line + below)),
+            Spot::Line(below) => Some(line + self.view.px(below)),
             Spot::Third => Some(line.max(self.view.height / 3)),
             Spot::Middle => {
                 let tall = self.measure(ui, at);
@@ -2068,7 +2065,7 @@ impl<A: 'static> Roll<A> {
         (self.latched, self.pressed) = (Latched::No, None);
         // They have gone somewhere else than where it was told to go.
         if let Some(go) = self.list.how().go {
-            self.went = go.number;
+            self.went = Some(go.cause);
         }
     }
 

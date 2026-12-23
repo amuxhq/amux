@@ -7,7 +7,7 @@ use std::rc::Rc;
 use gui::geom::{Point, Size, point};
 use gui::window::{
     Around, Ask, Bounce, Button, Clip, Content, Cursor, Input, Key, KeyPress, Keyboard, MenuItem,
-    Modifiers, Press, Scroll, ScrollBars, Scrolling, Time, Under,
+    Modifiers, Opening, Press, Scroll, ScrollBars, Scrolling, Time, Under,
 };
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Dwm::*;
@@ -42,18 +42,6 @@ use crate::{app, clip, keys, menu, page};
 const STYLE: WINDOW_STYLE = WINDOW_STYLE(WS_OVERLAPPEDWINDOW.0 | WS_CLIPCHILDREN.0);
 /// Nothing is drawn with GDI, so the system need keep no picture for it.
 const STYLE_EX: WINDOW_EX_STYLE = WS_EX_NOREDIRECTIONBITMAP;
-
-/// How a window is to be.
-pub struct Opening {
-    /// Tells the app's windows apart, and is what its place and size are
-    /// remembered under.
-    pub name: &'static str,
-    /// Its size the first time, in points.
-    pub size: Size,
-    /// How tall the title row is that the content draws, in points. With none
-    /// the window has the system's own.
-    pub title_row: Option<f32>,
-}
 
 /// A window with a toolkit's content in it. A clone is the same window.
 #[derive(Clone)]

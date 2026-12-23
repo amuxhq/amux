@@ -10,7 +10,8 @@ use dispatch2::{
     _dispatch_source_type_timer, DispatchObject as _, DispatchQueue, DispatchSource, DispatchTime,
     dispatch_source_timer_flags_t,
 };
-use gui::window::{Content, Took, Used};
+use gui::seen::{Took, Used};
+use gui::window::{Content, Life, Opening};
 use objc2::rc::{Retained, autoreleasepool};
 use objc2::runtime::NSObjectProtocol;
 use objc2::{ClassType as _, MainThreadMarker, MainThreadOnly, define_class};
@@ -26,14 +27,14 @@ use objc2_foundation::{
     ns_string,
 };
 
-use crate::app::{self, App};
-use crate::window::{Opening, Panel, Window};
+use crate::app;
+use crate::window::{Panel, Window};
 
 const BEAT: Duration = Duration::from_millis(4);
 
 /// Starts the process as an app with nothing in the Dock, without running it:
 /// [`turn`] does that a little at a time.
-pub fn start(app: Rc<dyn App>) {
+pub fn start(app: Rc<dyn Life>) {
     let mtm = MainThreadMarker::new().expect("AppKit runs on the first thread");
     let application = app::prepare(app, mtm);
     application.setActivationPolicy(NSApplicationActivationPolicy::Accessory);

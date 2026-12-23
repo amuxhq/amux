@@ -166,7 +166,7 @@ mod tests {
         let mut review = Attachment {
             of: Some(wire::attachment::Of::Text(wire::InlineText {
                 name: "review".into(),
-                text: "2 comments from a review of your changes.".into(),
+                text: "I read your changes and wrote these 2 comments myself.".into(),
             })),
             ..Default::default()
         };

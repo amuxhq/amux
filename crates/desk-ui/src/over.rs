@@ -169,7 +169,7 @@ pub fn asks_name(
             row([
                 space(),
                 button("Cancel", Tone::Quiet, offer(cancel)),
-                button("Rename", Tone::Accent, offer(rename)),
+                button("Rename", Tone::Primary, offer(rename)),
             ])
             .gap(8.0),
         ])
@@ -244,7 +244,7 @@ fn deletes(
 fn told(desk: &DeskScreen) -> Option<(&Offered, El<Do>)> {
     let pages = &desk.pages;
     let does = |name: &str, tone, does: &Offered| button(name, tone, offer(does));
-    let main = |name: &str, act: &Offered| does(name, Tone::Accent, act).key(Key::Enter);
+    let main = |name: &str, act: &Offered| does(name, Tone::Primary, act).key(Key::Enter);
     match &pages.crashes {
         Some(CrashesView::MaySend {
             send,
@@ -255,7 +255,7 @@ fn told(desk: &DeskScreen) -> Option<(&Offered, El<Do>)> {
             let answers = vec![
                 harmless("Don’t Send", offer(dont_send)),
                 does("Always Send", Tone::Quiet, always_send),
-                does("Send", Tone::Accent, send),
+                does("Send", Tone::Primary, send),
             ];
             let detail = "Send a report so it can be fixed? It says where amux stopped, never \
                           your chats, code, or file names.";
@@ -269,7 +269,7 @@ fn told(desk: &DeskScreen) -> Option<(&Offered, El<Do>)> {
         }) => {
             let answers = vec![
                 harmless("Cancel", offer(dont_send)),
-                does("Try Again", Tone::Accent, try_again),
+                does("Try Again", Tone::Primary, try_again),
             ];
             let title = "The report wasn’t sent".to_owned();
             return Some((dont_send, alert(title, notices::not_taken(why), answers)));
@@ -301,7 +301,7 @@ fn told(desk: &DeskScreen) -> Option<(&Offered, El<Do>)> {
             }) => {
                 let answers = vec![
                     harmless("Let It Go", offer(let_go)),
-                    does(&format!("Keep {came}"), Tone::Accent, keep),
+                    does(&format!("Keep {came}"), Tone::Primary, keep),
                 ];
                 let detail = format!(
                     "This device was signing back in to {wanted}, and {came} came back. Keep \
@@ -340,7 +340,7 @@ fn told(desk: &DeskScreen) -> Option<(&Offered, El<Do>)> {
             );
             let answers = vec![
                 harmless("Not Now", offer(not_now)),
-                does(&format!("Sign In {device_name}"), Tone::Accent, make),
+                does(&format!("Sign In {device_name}"), Tone::Primary, make),
             ];
             let title = format!("Sign {device_name} in too?");
             return Some((not_now, alert(title, detail, answers)));

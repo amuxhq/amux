@@ -16,10 +16,11 @@ use app_desk::{DeskIntent, DeskScreen};
 use app_driver::Poster;
 use aws_lc_rs::digest::{Context, SHA256};
 use desk_ui::{PageNow, Pages};
+use gui::web::{Answer, NewPage, Proxy, Said, Visit};
 
 use crate::kept::{self, InOrder};
 use crate::system;
-use crate::system::page::{self, Answer, Go, NewPage, Proxy, Said};
+use crate::system::page;
 
 /// Where the files of an agent's `.html` pages are, for a page.
 const FILES: &str = "amux-page://file";
@@ -128,9 +129,9 @@ impl WebPages {
             page::go(
                 number,
                 match &go.to {
-                    PageTo::Address(url) => Go::To(url.clone()),
-                    PageTo::File(path) => Go::To(page_url(FILES, path)),
-                    PageTo::Again => Go::Again,
+                    PageTo::Address(url) => Visit::To(url.clone()),
+                    PageTo::File(path) => Visit::To(page_url(FILES, path)),
+                    PageTo::Again => Visit::Again,
                 },
             );
         }
@@ -161,6 +162,7 @@ impl WebPages {
                         now.back = stands.back;
                         now.forward = stands.forward;
                         now.loading = stands.loading.then_some(stands.progress);
+                        now.title.clone_from(&stands.title);
                         moved.set(true);
                     }
                     // It tells of every step of a load.

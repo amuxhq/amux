@@ -29,11 +29,11 @@ impl App for Made {
     type Action = ();
     type Effect = ();
 
-    fn step(&mut self, (): (), _: Time) -> Vec<()> {
+    fn step(&mut self, (): ()) -> Vec<()> {
         Vec::new()
     }
 
-    fn screen(&self, _: &Around, _: Time) -> El<()> {
+    fn screen(&self, _: &Around) -> El<()> {
         (self.view)(self)
     }
 

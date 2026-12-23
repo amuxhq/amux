@@ -57,6 +57,9 @@ agent's device, so `<img src="chart.png">` and
 A link that names a line, such as `report.html:12`, opens the source at
 that line instead.
 
+If the agent changes the page or one of those files, the page loads again
+when its turn ends.
+
 These pages don't need a dev server. Two limits:
 
 - **Links that start with `/`** are read from the top of the device's

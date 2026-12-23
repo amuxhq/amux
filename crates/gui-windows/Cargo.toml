@@ -20,10 +20,6 @@ windows = { workspace = true }
 windows-core = { workspace = true }
 windows-numerics = { workspace = true }
 
-[[example]]
-name = "gui-windows-try"
-path = "examples/try.rs"
-
 [package.metadata.cargo-shear]
 # Named only by what `#[implement]` writes.
 ignored = ["windows-core"]

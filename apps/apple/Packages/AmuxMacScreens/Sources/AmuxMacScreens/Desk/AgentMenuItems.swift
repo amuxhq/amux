@@ -31,7 +31,8 @@ public enum AgentMenuBuilder {
             ) {
                 menu.addItem(item)
             }
-            if let item = desk.menuItem(
+            // Opening it in Finder shows it there already.
+            if FolderAppChoice.shared.apps.editor != nil, let item = desk.menuItem(
                 "Show in Finder",
                 offer: agentMenu.revealFolder,
                 keyEquivalent: menuBar ? "r" : "",

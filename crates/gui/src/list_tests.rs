@@ -30,6 +30,7 @@ const AROUND: Around = Around {
     bounce: Bounce::Long,
     active: true,
     command: false,
+    phone: Phone::NONE,
 };
 
 /// Part of a row: a box this tall, or words.

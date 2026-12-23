@@ -1,0 +1,947 @@
+//! Fingers on made-up screens.
+
+use std::cell::RefCell;
+use std::rc::Rc;
+use std::time::Duration;
+
+use crate::color::Shade;
+use crate::el::*;
+use crate::geom::{Point, Rect, point};
+use crate::list::{RowId, list};
+use crate::paint::{Frame, Layer, What};
+use crate::steps;
+use crate::tests::{AROUND, say, theme};
+use crate::turns::{App, Turns};
+use crate::ui::Ui;
+use crate::window::{
+    Around, Ask, Content, Fingers, Input, Keyboard, MenuItem, Phone, Time, Touch, Touching, Window,
+};
+
+const LIT: Shade = Shade::hex(0x00FF00, 0x00FF00);
+
+type Draws = fn(&Around, &Made) -> El<&'static str>;
+
+struct Made {
+    draws: Draws,
+    said: Rc<Vec<u32>>,
+    did: Vec<&'static str>,
+}
+
+impl App for Made {
+    type Action = &'static str;
+    type Effect = ();
+
+    fn step(&mut self, action: &'static str) -> Vec<()> {
+        self.did.push(action);
+        Vec::new()
+    }
+
+    fn screen(&self, around: &Around) -> El<&'static str> {
+        (self.draws)(around, self)
+    }
+
+    fn carry_out(&mut self, (): (), _: &dyn Window) {}
+}
+
+#[derive(Default)]
+struct Asked(RefCell<Vec<Ask>>);
+
+impl Window for Asked {
+    fn ask(&self, ask: Ask) {
+        self.0.borrow_mut().push(ask);
+    }
+}
+
+/// A screen 400 by 300, with a finger over it.
+struct Hand {
+    turns: Turns<Made>,
+    now: Time,
+}
+
+fn hand(draws: Draws) -> Hand {
+    let did = Vec::new();
+    let turns = Turns::new(
+        Made {
+            draws,
+            did,
+            said: Rc::new((0..40).collect()),
+        },
+        theme(),
+    );
+    turns.around(AROUND, Time::ZERO);
+    // Nobody touches what was never drawn.
+    turns.frame(Time::ZERO);
+    let now = Time::ZERO;
+    Hand { turns, now }
+}
+
+impl Hand {
+    fn touch(&mut self, how: Touching, x: f32, y: f32) {
+        let touch = Touch {
+            at: point(x, y),
+            when: self.now,
+            how,
+        };
+        self.turns.input(Input::Touch(touch), self.now);
+    }
+
+    fn down(&mut self, x: f32, y: f32) {
+        self.touch(Touching::Down, x, y);
+    }
+
+    fn to(&mut self, x: f32, y: f32) {
+        self.touch(Touching::Moved, x, y);
+    }
+
+    fn up(&mut self, x: f32, y: f32) {
+        self.touch(Touching::Up, x, y);
+    }
+
+    fn tap(&mut self, x: f32, y: f32) {
+        self.down(x, y);
+        self.up(x, y);
+    }
+
+    fn passes(&mut self, ms: u64) -> Rc<Frame> {
+        self.now += Duration::from_millis(ms);
+        self.turns.frame(self.now)
+    }
+
+    /// Goes from one place to another at one speed and lets go.
+    fn flick(&mut self, from: Point, to: Point, ms: u64) {
+        self.down(from.x, from.y);
+        let steps = ms / 8;
+        for step in 1..=steps {
+            self.passes(8);
+            let at = from + (to - from) * (step as f32 / steps as f32);
+            self.to(at.x, at.y);
+        }
+        self.up(to.x, to.y);
+    }
+
+    fn uses(&self, fingers: Fingers) {
+        let phone = Phone {
+            fingers,
+            ..Phone::NONE
+        };
+        self.turns.around(Around { phone, ..AROUND }, self.now);
+    }
+
+    fn is_lit(&mut self) -> bool {
+        let frame = self.passes(0);
+        let paints = frame.layers.iter().flat_map(|layer| match layer {
+            Layer::Paint(paints) => &paints[..],
+            Layer::Page(_) => &[],
+        });
+        let lit = |what: &What| matches!(what, What::Shape(it) if it.fill[0] == LIT.light);
+        paints.into_iter().any(|paint| lit(&paint.what))
+    }
+
+    fn did(&self) -> Vec<&'static str> {
+        self.turns.look(|app, _| app.did.clone())
+    }
+
+    fn at(&self, name: &str) -> Rect {
+        self.turns.look(|_, ui| {
+            let seen = ui.all_seen();
+            let found = seen.iter().rev().find(|it| it.name == name);
+            found.unwrap_or_else(|| panic!("no {name:?}")).at
+        })
+    }
+}
+
+fn button(name: &'static str, height: f32) -> El<&'static str> {
+    let button = layers([]).height(height).name(name).held(LIT);
+    button.press(Offer::Ready(name))
+}
+
+/// Rows that scroll, each a button.
+fn rows(_: &Around, _: &Made) -> El<&'static str> {
+    let rows = ["a", "b", "c", "d", "e", "f"].map(|name| button(name, 100.0));
+    scroll("rows", column(rows))
+}
+
+#[test]
+fn a_tap_presses_what_it_was_on() {
+    let mut hand = hand(rows);
+    hand.tap(50.0, 150.0);
+    assert_eq!(hand.did(), ["b"]);
+}
+
+#[test]
+fn a_drag_scrolls_and_presses_nothing() {
+    let mut hand = hand(rows);
+    hand.down(50.0, 250.0);
+    for y in [245.0, 235.0, 215.0, 195.0] {
+        hand.passes(16);
+        hand.to(50.0, y);
+    }
+    hand.up(50.0, 195.0);
+    // What it took to become a drag is not part of it.
+    assert_eq!(hand.at("a").y, -40.0);
+    assert!(hand.did().is_empty());
+    assert!(!hand.is_lit());
+}
+
+#[test]
+fn what_scrolls_lights_up_only_under_a_finger_that_stays() {
+    let mut hand = hand(rows);
+    hand.down(50.0, 150.0);
+    hand.passes(100);
+    assert!(!hand.is_lit());
+    hand.passes(60);
+    assert!(hand.is_lit());
+    hand.to(50.0, 120.0);
+    assert!(!hand.is_lit(), "it scrolls now");
+    // One too quick to have lit up says so afterwards, and is dark again.
+    let mut hand = self::hand(rows);
+    hand.tap(50.0, 150.0);
+    assert!(hand.is_lit());
+    hand.passes(110);
+    assert!(!hand.is_lit());
+}
+
+#[test]
+fn a_finger_may_leave_a_button_and_come_back_where_nothing_scrolls() {
+    let one = |_: &Around, _: &Made| column([button("one", 50.0), space()]);
+    let mut hand = hand(one);
+    hand.down(50.0, 25.0);
+    assert!(hand.is_lit(), "at once");
+    hand.to(50.0, 200.0);
+    assert!(!hand.is_lit());
+    hand.to(50.0, 60.0);
+    assert!(hand.is_lit());
+    hand.to(50.0, 200.0);
+    hand.up(50.0, 200.0);
+    assert!(hand.did().is_empty());
+    hand.down(50.0, 25.0);
+    hand.up(50.0, 60.0);
+    assert_eq!(hand.did(), ["one"]);
+}
+
+#[test]
+fn what_the_system_takes_is_not_done() {
+    let mut hand = hand(rows);
+    hand.down(50.0, 150.0);
+    hand.passes(200);
+    hand.touch(Touching::Taken, 50.0, 150.0);
+    assert!(!hand.is_lit());
+    hand.up(50.0, 150.0);
+    assert!(hand.did().is_empty());
+}
+
+#[test]
+fn a_small_button_is_hit_from_beside_it_but_not_through_another() {
+    let small = |_: &Around, _: &Made| {
+        let close = || button("close", 20.0).width(20.0);
+        let card = row([space(), close()]).height(100.0).pad(30.0);
+        let two = ["left", "right"].map(|name| button(name, 20.0).width(20.0));
+        column([
+            card.name("card").press(Offer::Ready("card")),
+            row(two).height(60.0),
+        ])
+    };
+    // The button is from 350 to 370, and 40 to 60 down.
+    for (x, y, did) in [
+        (340.0, 50.0, "close"),
+        (360.0, 70.0, "close"),
+        (330.0, 50.0, "card"),
+        (12.0, 145.0, "left"),
+        (25.0, 145.0, "right"),
+        (15.0, 145.0, "left"),
+    ] {
+        let mut hand = hand(small);
+        hand.tap(x, y);
+        assert_eq!(hand.did(), [did], "at {x},{y}");
+    }
+}
+
+#[test]
+fn the_menu_of_what_is_held_is_told_with_its_place() {
+    let screen = |_: &Around, _: &Made| {
+        let item = Item::Do {
+            name: "Settle".to_owned(),
+            offer: Offer::Ready("settle"),
+            ticked: false,
+            shortcut: None,
+        };
+        column([button("row", 60.0).round(8.0).second_menu(vec![item])])
+    };
+    let mut hand = hand(screen);
+    assert_eq!(hand.turns.menu(point(50.0, 200.0)), None);
+    hand.down(50.0, 30.0);
+    let menu = hand.turns.menu(point(50.0, 30.0)).unwrap();
+    assert_eq!(menu.of.rect, hand.at("row"));
+    assert_eq!(menu.of.radii, [8.0; 4]);
+    hand.touch(Touching::Taken, 50.0, 30.0);
+    let MenuItem::Item { number, .. } = menu.items[0] else {
+        panic!("it has one");
+    };
+    hand.turns.input(Input::Chosen(number), hand.now);
+    assert_eq!(hand.did(), ["settle"]);
+}
+
+#[test]
+fn a_swipe_is_told_which_ways_there_is_something_to_see() {
+    let screen = |_: &Around, _: &Made| {
+        let wide = layers([]).size(1000.0, 50.0);
+        column([sideways("wide", wide).name("wide"), say("words")])
+    };
+    let mut hand = hand(screen);
+    assert_eq!(hand.turns.sideways(point(50.0, 25.0)), [false, true]);
+    assert_eq!(hand.turns.sideways(point(50.0, 60.0)), [false; 2]);
+    hand.down(200.0, 25.0);
+    hand.to(180.0, 25.0);
+    hand.to(100.0, 40.0);
+    assert_eq!(hand.turns.sideways(point(50.0, 25.0)), [true; 2]);
+}
+
+#[test]
+fn a_view_of_the_systems_has_the_height_it_says_and_the_keyboard() {
+    let screen = |around: &Around, _: &Made| {
+        let [_, _, bottom, _] = around.clear();
+        column([
+            space().grow_down(),
+            hosted(7)
+                .name("field")
+                .most_height(90.0)
+                .takes_keys(Some(1)),
+        ])
+        .pads([0.0, 0.0, bottom, 0.0])
+    };
+    let hand = hand(screen);
+    assert!(
+        hand.at("field").height > 0.0,
+        "so that its width can be told"
+    );
+    let tall = |height: f32| {
+        let tall = Input::PageTall { page: 7, height };
+        hand.turns.input(tall, hand.now);
+        hand.at("field")
+    };
+    assert_eq!((tall(40.0).y, tall(40.0).height), (260.0, 40.0));
+    assert_eq!(tall(500.0).height, 90.0);
+    assert_eq!(hand.turns.wants().keyboard, Keyboard::Page(7));
+    let phone = Phone {
+        edges: [50.0, 0.0, 30.0, 0.0],
+        keyboard: 120.0,
+        ..Phone::NONE
+    };
+    hand.turns.around(Around { phone, ..AROUND }, hand.now);
+    assert_eq!(hand.at("field").bottom(), 180.0);
+    hand.turns.input(Input::PageLostKeys(7), hand.now);
+    assert_eq!(hand.turns.wants().keyboard, Keyboard::Keys);
+}
+
+#[test]
+fn a_menu_opened_by_a_tap_is_told_what_was_pressed() {
+    let screen = |_: &Around, _: &Made| {
+        let menu = vec![Item::Line];
+        column([layers([]).height(50.0).name("more").menu(menu)])
+    };
+    let mut hand = hand(screen);
+    let asked = Rc::new(Asked::default());
+    let window: Rc<dyn Window> = asked.clone();
+    hand.turns.in_window(&window);
+    hand.tap(50.0, 25.0);
+    let asks = asked.0.borrow();
+    let Some(Ask::Menu { of, .. }) = asks.first() else {
+        panic!("it opens one");
+    };
+    assert_eq!(*of, Some(hand.at("more")));
+}
+
+/// Twenty screens of it.
+fn long(_: &Around, _: &Made) -> El<&'static str> {
+    let rows = column([
+        button("top", 100.0),
+        layers([]).height(5800.0),
+        button("end", 100.0),
+    ]);
+    scroll("long", rows)
+}
+
+#[test]
+fn what_is_let_go_coasts_alike_however_often_it_is_drawn() {
+    let went = |fingers, frame: u64| {
+        let mut hand = hand(long);
+        hand.uses(fingers);
+        hand.flick(point(50.0, 250.0), point(50.0, 170.0), 80);
+        let from = hand.at("top").y;
+        for _ in 0..4000 / frame {
+            hand.passes(frame);
+        }
+        assert_eq!(
+            hand.turns.wants().frame.filter(|at| at.is_zero()),
+            None,
+            "it rests"
+        );
+        hand.at("top").y - from
+    };
+    // At 1000 points a second.
+    for (fingers, far) in [(Fingers::Apple, -499.0), (Fingers::Android, -194.0)] {
+        for frame in [4, 16, 40] {
+            let went = went(fingers, frame);
+            assert!((went - far).abs() <= 1.0, "{fingers:?} {frame}: {went}");
+        }
+    }
+}
+
+#[test]
+fn a_finger_that_rests_before_it_lifts_leaves_it_there() {
+    let mut hand = hand(long);
+    hand.down(50.0, 250.0);
+    hand.passes(8);
+    hand.to(50.0, 200.0);
+    hand.passes(8);
+    hand.to(50.0, 150.0);
+    hand.passes(60);
+    hand.up(50.0, 150.0);
+    hand.passes(100);
+    assert_eq!(hand.at("top").y, -50.0);
+}
+
+#[test]
+fn a_touch_stops_a_coast_and_presses_nothing_and_a_flick_during_one_adds_to_it() {
+    let flicks = |fingers, times: usize| {
+        let mut hand = hand(long);
+        hand.uses(fingers);
+        for _ in 0..times {
+            hand.flick(point(50.0, 250.0), point(50.0, 170.0), 80);
+            hand.passes(50);
+        }
+        let from = hand.at("top").y;
+        hand.passes(50);
+        hand.at("top").y - from
+    };
+    assert!(flicks(Fingers::Apple, 2) < 1.4 * flicks(Fingers::Apple, 1));
+    let (one, two) = (flicks(Fingers::Android, 1), flicks(Fingers::Android, 2));
+    assert!((one - two).abs() <= 1.0);
+
+    let mut hand = hand(long);
+    hand.flick(point(50.0, 250.0), point(50.0, 170.0), 80);
+    hand.passes(50);
+    hand.down(50.0, 20.0);
+    let caught = hand.at("top").y;
+    hand.passes(300);
+    assert!(!hand.is_lit());
+    assert_eq!(hand.at("top").y, caught);
+    // It has it at once, with no way to stray first.
+    hand.to(50.0, 23.0);
+    assert_eq!(hand.at("top").y, caught + 3.0);
+    hand.passes(100);
+    hand.up(50.0, 23.0);
+    hand.passes(100);
+    assert_eq!(hand.at("top").y, caught + 3.0);
+    assert!(hand.did().is_empty());
+}
+
+#[test]
+fn an_end_gives_way_under_a_finger_and_comes_back() {
+    let mut hand = hand(long);
+    let pull = |hand: &mut Hand| {
+        hand.down(50.0, 50.0);
+        hand.to(50.0, 60.0);
+        hand.to(50.0, 160.0);
+        hand.passes(60);
+    };
+    pull(&mut hand);
+    // (1 - 1/(0.55 x 100/300 + 1)) x 300
+    assert_eq!(hand.at("top").y, 46.0);
+    hand.up(50.0, 160.0);
+    hand.passes(100);
+    let back = hand.at("top").y;
+    assert!((30.0..40.0).contains(&back), "{back}");
+    // Taken on its way it stays where it is.
+    hand.down(50.0, 100.0);
+    hand.passes(200);
+    assert_eq!(hand.at("top").y, back);
+    hand.up(50.0, 100.0);
+    hand.passes(1100);
+    assert_eq!(hand.at("top").y, 0.0);
+
+    // Flung back from there it goes on past its start.
+    pull(&mut hand);
+    hand.up(50.0, 160.0);
+    hand.passes(20);
+    hand.flick(point(50.0, 200.0), point(50.0, 180.0), 16);
+    hand.passes(600);
+    assert!(hand.at("top").y < -100.0, "{}", hand.at("top").y);
+
+    // Flung at its start it goes past it, slower and slower with no stumble
+    // where it meets it, and is back.
+    hand.passes(4000);
+    hand.flick(point(50.0, 50.0), point(50.0, 290.0), 64);
+    let mut was = hand.at("top").y;
+    let steps: Vec<f32> = (0..200)
+        .map(|_| {
+            hand.passes(16);
+            let is = hand.at("top").y;
+            is - std::mem::replace(&mut was, is)
+        })
+        .collect();
+    // The first begins as far behind the finger as the last frame was.
+    let out = steps[1..].iter().take_while(|step| **step > 0.0);
+    let out: Vec<_> = out.collect();
+    let slows = out.windows(2).all(|two| *two[1] <= *two[0] + 1.0);
+    assert!(out.len() > 3 && slows, "{steps:?}");
+    assert!(steps.iter().any(|step| *step < 0.0));
+    assert_eq!(was, 0.0);
+}
+
+#[test]
+fn an_end_on_android_stretches_what_is_drawn_and_moves_nothing() {
+    let screen = |_: &Around, _: &Made| {
+        let rows = [layers([]).height(100.0), layers([]).height(100.0).fill(LIT)];
+        let rows = rows.into_iter().chain([layers([]).height(900.0)]);
+        scroll("rows", column(rows).name("rows"))
+    };
+    let mut hand = hand(screen);
+    hand.uses(Fingers::Android);
+    let lit = |hand: &mut Hand| {
+        let frame = hand.passes(0);
+        let Layer::Paint(paints) = &frame.layers[0] else {
+            panic!("there is no page");
+        };
+        let mut shapes = paints.iter().filter_map(|paint| match &paint.what {
+            What::Shape(it) if it.fill[0] == LIT.light => Some(it.at.rect),
+            _ => None,
+        });
+        shapes.next().expect("it is there")
+    };
+    let was = lit(&mut hand);
+    hand.down(50.0, 50.0);
+    hand.to(50.0, 60.0);
+    hand.to(50.0, 260.0);
+    assert_eq!(hand.at("rows").y, 0.0);
+    // Of a pull of two thirds, 2.7 parts in a hundred.
+    let now = lit(&mut hand);
+    assert_eq!((now.y, now.bottom()), (was.y + 3.0, was.bottom() + 5.0));
+    hand.up(50.0, 260.0);
+    hand.passes(1100);
+    assert_eq!(lit(&mut hand), was);
+}
+
+#[test]
+fn what_goes_sideways_coasts_and_gives_way_too() {
+    let screen = |_: &Around, _: &Made| {
+        let wide = row([
+            button("one", 50.0).width(500.0).stiff(),
+            button("two", 50.0).width(500.0).stiff(),
+        ]);
+        column([sideways("wide", wide)])
+    };
+    let mut hand = hand(screen);
+    hand.flick(point(250.0, 25.0), point(210.0, 25.0), 80);
+    let from = hand.at("one").x;
+    hand.passes(3000);
+    assert!((hand.at("one").x - from + 249.0).abs() <= 1.0);
+    hand.flick(point(350.0, 25.0), point(50.0, 25.0), 80);
+    for _ in 0..4 {
+        hand.passes(16);
+    }
+    assert!(hand.at("two").right() < 390.0, "past its end");
+    for _ in 0..80 {
+        hand.passes(16);
+    }
+    assert_eq!(hand.at("two").right(), 400.0);
+    assert!(hand.did().is_empty());
+}
+
+#[test]
+fn a_drag_keeps_to_the_way_it_began() {
+    let screen = |_: &Around, _: &Made| {
+        let wide = layers([]).name("wide").size(2000.0, 200.0);
+        scroll(
+            "all",
+            column([sideways("table", wide), layers([]).height(900.0)]),
+        )
+    };
+    let mut hand = hand(screen);
+    hand.down(200.0, 100.0);
+    hand.to(185.0, 95.0);
+    hand.to(180.0, 20.0);
+    assert_eq!((hand.at("wide").x, hand.at("wide").y), (-5.0, 0.0));
+    hand.passes(100);
+    hand.up(180.0, 20.0);
+    hand.down(200.0, 100.0);
+    hand.to(195.0, 85.0);
+    hand.to(100.0, 80.0);
+    assert_eq!((hand.at("wide").x, hand.at("wide").y), (-5.0, -5.0));
+}
+
+/// A chat that follows its end, over the keyboard.
+fn chat(around: &Around, made: &Made) -> El<&'static str> {
+    let [top, _, bottom, _] = around.clear();
+    let row = |at: &u32| layers([say(&format!("row {at}"))]).height(50.0);
+    let rows = list("chat", made.said.clone(), |at| RowId::of(at), row);
+    rows.follows().el().pads([top, 0.0, bottom, 0.0])
+}
+
+impl Hand {
+    fn keyboard(&self, keyboard: f32) {
+        let phone = Phone {
+            keyboard,
+            edges: [40.0, 0.0, 20.0, 0.0],
+            ..Phone::NONE
+        };
+        self.turns.around(Around { phone, ..AROUND }, self.now);
+    }
+
+    fn arrives(&self, row: u32) {
+        let news = move |app: &mut Made| {
+            Rc::make_mut(&mut app.said).push(row);
+            Vec::new()
+        };
+        self.turns.raise(news, self.now);
+    }
+}
+
+#[test]
+fn the_keyboard_lifts_the_newest_rows_frame_by_frame_and_no_others() {
+    let mut hand = hand(chat);
+    hand.keyboard(0.0);
+    assert_eq!(hand.at("row 39").bottom(), 280.0);
+    for up in [0.0, 13.0, 55.0, 120.0, 180.0, 90.0, 3.0] {
+        hand.passes(8);
+        hand.keyboard(up);
+        assert_eq!(hand.at("row 39").bottom(), 300.0 - f32::max(up, 20.0));
+    }
+    // Further up it covers what is read, and moves nothing.
+    hand.keyboard(0.0);
+    hand.flick(point(50.0, 100.0), point(50.0, 200.0), 200);
+    hand.passes(4000);
+    let was = hand.at("row 30").y;
+    for up in [60.0, 180.0, 0.0] {
+        hand.keyboard(up);
+        assert_eq!(hand.at("row 30").y, was);
+    }
+}
+
+#[test]
+fn a_finger_that_drags_the_keyboard_away_has_the_rows_with_it() {
+    for keyboard_first in [true, false] {
+        let mut hand = hand(chat);
+        hand.keyboard(150.0);
+        hand.down(50.0, 100.0);
+        hand.to(50.0, 110.0);
+        let was = hand.at("row 38").y;
+        for down in [5.0, 30.0, 90.0, 140.0] {
+            hand.passes(8);
+            if keyboard_first {
+                hand.keyboard(150.0 - down);
+            }
+            hand.to(50.0, 110.0 + down);
+            hand.keyboard(150.0 - down);
+            assert_eq!(hand.at("row 38").y, was + down);
+        }
+    }
+}
+
+#[test]
+fn rows_that_arrive_do_not_move_what_a_finger_holds() {
+    let mut hand = hand(chat);
+    hand.keyboard(0.0);
+    hand.down(50.0, 100.0);
+    hand.to(50.0, 111.0);
+    hand.to(50.0, 112.0);
+    let was = hand.at("row 38").y;
+    // Longer than a pad is given to say that its fingers left.
+    hand.passes(3000);
+    hand.arrives(40);
+    hand.passes(16);
+    assert_eq!(hand.at("row 38").y, was);
+    hand.up(50.0, 112.0);
+    // It reads the rows there were, and goes back to the end for new ones.
+    hand.flick(point(50.0, 250.0), point(50.0, 50.0), 80);
+    hand.passes(3000);
+    hand.arrives(41);
+    hand.passes(16);
+    assert_eq!(hand.at("row 41").bottom(), 280.0);
+}
+
+/// Words to select in a chat, and a menu of its own for them.
+fn prose(around: &Around, _: &Made) -> El<&'static str> {
+    let [_, _, bottom, _] = around.clear();
+    let own = |_: &str| {
+        vec![Item::Do {
+            name: "Quote".to_owned(),
+            offer: Offer::Ready("quote"),
+            ticked: false,
+            shortcut: None,
+        }]
+    };
+    let all = Rc::new((0..30).collect::<Vec<u32>>());
+    let row = |at: &u32| layers([say(&format!("alpha{at} beta{at} gamma{at}"))]).height(50.0);
+    let rows = list("prose", all, |at| RowId::of(at), row);
+    layers([
+        rows.el().pads([0.0, 0.0, bottom, 0.0]).selects_with(own),
+        button("over", 50.0).fill(RED).level(Align::End),
+    ])
+}
+
+const RED: Shade = Shade::hex(0xFF0000, 0xFF0000);
+
+impl Hand {
+    fn picked(&self) -> Option<String> {
+        self.turns.look(|_, ui| ui.picked_words())
+    }
+
+    fn rests(&mut self, x: f32, y: f32) {
+        self.down(x, y);
+        // The window was told when to look again.
+        let due = self.turns.wants().frame.expect("it waits");
+        assert!(due <= self.now + Duration::from_millis(500));
+        self.passes(500);
+    }
+
+    fn menu(&self) -> Option<(Vec<String>, Rect)> {
+        let menu = self.turns.wants().over_words?;
+        let names = menu.items.iter().map(|item| match item {
+            MenuItem::Item { name, .. } => name.clone(),
+            other => panic!("{other:?}"),
+        });
+        Some((names.collect(), menu.of.rect))
+    }
+
+    fn choose(&self, name: &str) {
+        let number = self.turns.look(|_, ui| ui.item_named(name));
+        let number = number.unwrap_or_else(|| panic!("no {name:?}"));
+        self.turns.input(Input::Chosen(number), self.now);
+    }
+}
+
+#[test]
+fn a_finger_that_rests_on_words_takes_one_and_has_a_menu_as_it_lifts() {
+    let mut hand = hand(prose);
+    let asked = Rc::new(Asked::default());
+    let window: Rc<dyn Window> = asked.clone();
+    hand.turns.in_window(&window);
+    let words = hand.at("alpha1 beta1 gamma1");
+    let y = words.y + 8.0;
+    hand.rests(10.0, y);
+    assert_eq!(hand.picked().as_deref(), Some("alpha1"));
+    assert_eq!(hand.turns.wants().ticks, 1);
+    assert_eq!(hand.menu(), None);
+    // On to more of them, a word at a time.
+    hand.to(60.0, y);
+    assert_eq!(hand.picked().as_deref(), Some("alpha1 beta1"));
+    assert_eq!(
+        hand.at("alpha1 beta1 gamma1").y,
+        words.y,
+        "it scrolls nothing"
+    );
+    hand.up(60.0, y);
+    let (names, of) = hand.menu().unwrap();
+    assert_eq!(names, ["Quote", "Copy", "Select All"]);
+    assert!(of.x == 0.0 && of.right() > 60.0 && of.right() < words.right());
+
+    // It goes while the list moves, and comes back beside the words.
+    hand.down(300.0, 100.0);
+    hand.to(300.0, 85.0);
+    hand.to(300.0, 65.0);
+    assert_eq!(hand.menu(), None);
+    hand.passes(60);
+    hand.up(300.0, 65.0);
+    let (_, after) = hand.menu().unwrap();
+    assert_eq!(after, of.moved(point(0.0, -20.0)));
+
+    hand.choose("Copy");
+    let Some(Ask::Copy(clip)) = asked.0.borrow_mut().pop() else {
+        panic!("it copies");
+    };
+    assert_eq!(clip.text.as_deref(), Some("alpha1 beta1"));
+    assert_eq!((hand.picked(), hand.menu()), (None, None));
+}
+
+#[test]
+fn a_finger_takes_an_end_of_what_is_selected_by_its_handle_and_past_the_other() {
+    for fingers in [Fingers::Apple, Fingers::Android] {
+        let mut hand = hand(prose);
+        hand.uses(fingers);
+        let y = hand.at("alpha2 beta2 gamma2").y + 8.0;
+        hand.rests(75.0, y);
+        hand.up(75.0, y);
+        assert_eq!(hand.picked().as_deref(), Some("beta2"));
+        let (_, of) = hand.menu().unwrap();
+        // From below its end, as a finger goes that is not to cover it.
+        let grip = point(of.right(), of.bottom() + 6.0);
+        hand.down(grip.x, grip.y);
+        hand.to(grip.x + 5.0, grip.y + 50.0);
+        hand.to(390.0, grip.y + 50.0);
+        assert_eq!(
+            hand.picked().as_deref(),
+            Some("beta2 gamma2\nalpha3 beta3 gamma3")
+        );
+        // Past its start, which stays.
+        hand.to(0.0, grip.y);
+        assert_eq!(hand.picked().as_deref(), Some("alpha2 "));
+        hand.up(0.0, grip.y);
+        // A tap elsewhere is done with it.
+        hand.tap(300.0, 20.0);
+        assert_eq!((hand.picked(), hand.menu()), (None, None));
+    }
+}
+
+#[test]
+fn a_finger_that_selects_makes_the_list_run_near_its_end_and_over_the_keyboard() {
+    let mut hand = hand(prose);
+    hand.keyboard(100.0);
+    hand.rests(10.0, 60.0);
+    hand.to(10.0, 150.0);
+    hand.passes(500);
+    assert_eq!(hand.at("alpha0 beta0 gamma0").y, 0.0);
+    hand.to(10.0, 190.0);
+    for _ in 0..60 {
+        hand.passes(16);
+    }
+    assert!(hand.at("alpha5 beta5 gamma5").y < 150.0);
+    let picked = hand.picked().unwrap();
+    assert!(
+        picked.starts_with("alpha1 beta1 gamma1\nalpha2"),
+        "{picked}"
+    );
+}
+
+#[test]
+fn handles_are_over_the_words_and_under_what_is_over_the_list() {
+    let mut hand = hand(prose);
+    let y = hand.at("alpha4 beta4 gamma4").y + 8.0;
+    hand.rests(10.0, y);
+    hand.up(10.0, y);
+    let frame = hand.passes(0);
+    let Layer::Paint(paints) = &frame.layers[0] else {
+        panic!("there is no page");
+    };
+    let place = |of: &dyn Fn(&What) -> bool| paints.iter().rposition(|it| of(&it.what));
+    let shape = |shade: Shade| {
+        place(&move |what| matches!(what, What::Shape(it) if it.fill[0] == shade.light))
+    };
+    let handle = shape(theme::<()>().ring).expect("there are two");
+    let words = place(&|what| matches!(what, What::Text(it) if it.at.y < 240.0));
+    assert!(words < Some(handle) && Some(handle) < shape(RED));
+}
+
+#[test]
+fn a_button_among_words_is_pressed_however_long_it_is_held() {
+    let screen = |_: &Around, _: &Made| {
+        let button = layers([say("press me")])
+            .height(50.0)
+            .press(Offer::Ready("it"));
+        scroll("all", column([say("words around it"), button]).selects())
+    };
+    let mut hand = hand(screen);
+    let at = hand.at("press me").centre();
+    hand.down(at.x, at.y);
+    hand.passes(2000);
+    assert_eq!(hand.picked(), None);
+    hand.up(at.x, at.y);
+    assert_eq!(hand.did(), ["it"]);
+}
+
+impl steps::Player for Hand {
+    type Action = &'static str;
+
+    fn look<R>(&self, look: impl FnOnce(&mut Ui<&'static str>) -> R) -> R {
+        self.turns.look(|_, ui| look(ui))
+    }
+
+    fn input(&mut self, input: Input) {
+        self.turns.input(input, self.now);
+    }
+
+    fn now(&self) -> Time {
+        self.now
+    }
+
+    fn write(&mut self, _: &str) -> bool {
+        false
+    }
+
+    fn resize(&mut self, _: crate::geom::Size) {}
+
+    fn passes(&mut self, ms: u64) {
+        Hand::passes(self, ms);
+    }
+}
+
+#[test]
+fn a_script_has_fingers() {
+    let play = |hand: &mut Hand, script: &str| {
+        for step in steps::steps(script) {
+            let step = steps::Step::read(step).unwrap().expect("it is one");
+            steps::Player::does(hand, step).unwrap();
+        }
+    };
+    let mut hand = self::hand(rows);
+    play(&mut hand, "tap b; tap 50,250");
+    assert_eq!(hand.did(), ["b", "c"]);
+    let mut hand = self::hand(long);
+    play(&mut hand, "swipe 50,250 50,170 80; wait 4000");
+    let far = hand.at("top").y;
+    assert!((far + 569.0).abs() < 8.0, "{far}");
+    let mut hand = self::hand(prose);
+    play(&mut hand, "hold 10,60 60,60; choose Quote");
+    assert_eq!(hand.did(), ["quote"]);
+}
+
+#[test]
+fn a_list_shows_where_it_is_between_what_lies_over_its_ends_and_goes_to_its_top() {
+    let mut hand = hand(chat);
+    hand.keyboard(150.0);
+    let bar = |hand: &mut Hand| {
+        let frame = hand.passes(16);
+        let Layer::Paint(paints) = &frame.layers[0] else {
+            panic!("there is no page");
+        };
+        paints.iter().find_map(|paint| match &paint.what {
+            What::Shape(it) if it.at.rect.width == 3.0 => Some(it.at.rect),
+            _ => None,
+        })
+    };
+    assert_eq!(bar(&mut hand), None);
+    hand.down(50.0, 80.0);
+    hand.to(50.0, 91.0);
+    hand.to(50.0, 92.0);
+    let at = bar(&mut hand).expect("it scrolls");
+    assert!(at.y > 40.0 && at.bottom() <= 150.0, "{at:?}");
+    hand.passes(100);
+    hand.up(50.0, 92.0);
+    hand.turns.input(Input::ToTop, hand.now);
+    hand.passes(500);
+    assert_eq!(hand.at("row 0").y, 40.0);
+}
+
+#[test]
+fn letting_go_goes_on_at_the_pace_the_finger_had() {
+    let mut hand = hand(long);
+    let ms = Duration::from_millis;
+    let touch = |hand: &Hand, how, y: f32, when| {
+        let at = point(50.0, y);
+        let touch = Input::Touch(Touch { at, when, how });
+        hand.turns.input(touch, when + ms(5));
+    };
+    // As on a phone: 1000 points a second, felt every 8 ms, told 5 ms later,
+    // and drawn every 16 ms for 30 ms from then.
+    touch(&hand, Touching::Down, 290.0, ms(100));
+    let mut steps = Vec::new();
+    let mut was = 0.0;
+    for frame in 1..=20_u64 {
+        for half in [2 * frame - 1, 2 * frame] {
+            let when = ms(100 + 8 * half);
+            match half {
+                ..25 => touch(&hand, Touching::Moved, 290.0 - 8.0 * half as f32, when),
+                25 => touch(&hand, Touching::Up, 90.0, when),
+                _ => {}
+            }
+        }
+        hand.now = ms(100 + 16 * frame + 30);
+        hand.passes(0);
+        let is = hand.at("top").y;
+        steps.push(was - is);
+        was = is;
+    }
+    // Past the first, which begins it.
+    let even = steps[2..].iter().all(|step| (11.0..=17.0).contains(step));
+    assert!(even, "{steps:?}");
+}

@@ -24,6 +24,7 @@ use std::panic::Location;
 use std::rc::Rc;
 use std::time::Duration;
 
+use crate::coast::{Bends, Coast, Pull};
 use crate::color::Shade;
 use crate::el::{Align, AnyPart, El, Id, Is, Kind, Node, Part};
 use crate::geom::{Point, Rect, Round, Size, rect, size};
@@ -32,7 +33,7 @@ use crate::layout::Shop;
 use crate::pick::Reads;
 use crate::text::Fonts;
 use crate::ui::{Place, Ui};
-use crate::window::{Bounce, Key, KeyPress, Modifiers, ScrollBars, Scrolling, Time};
+use crate::window::{Fingers, Key, KeyPress, Modifiers, ScrollBars, Scrolling, Time};
 
 /// What tells one row from the others for as long as it is in the list.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -627,7 +628,7 @@ impl Told {
 }
 
 /// The view as it was last laid out, in pixels.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct View {
     /// Where it starts, from the top of the window.
     pub base: i32,
@@ -637,20 +638,25 @@ pub(crate) struct View {
     /// The width of a row, in points.
     pub width: f32,
     pub scale: f32,
-    pub bounce: Bounce,
+    /// How its ends give way. Until fingers have been on it, as the window's
+    /// do.
+    pub bends: Bends,
+}
+
+impl Default for View {
+    fn default() -> Self {
+        Self {
+            base: 0,
+            height: 0,
+            pad: [0; 2],
+            width: 0.0,
+            scale: 0.0,
+            bends: Bends::Mac,
+        }
+    }
 }
 
 impl View {
-    /// How much of a small pull shows, the most that ever does in pixels, and
-    /// how quickly it comes back, for each second.
-    fn bounce(&self) -> [f32; 3] {
-        let height = (self.height as f32).max(1.0);
-        match self.bounce {
-            Bounce::Long => [0.55, height, 13.0],
-            Bounce::Short => [0.3, height * 0.1, 22.0],
-        }
-    }
-
     fn px(&self, points: f32) -> i32 {
         whole(points * self.scale)
     }
@@ -818,54 +824,6 @@ struct Glide {
     reader: bool,
 }
 
-/// How far past its end the list has been pulled, and its way back.
-#[derive(Clone, Copy, Debug, Default)]
-struct Pull {
-    /// How far the fingers have pulled.
-    fingers: f32,
-    /// When it was let go, from where and how fast, in pixels a second. It
-    /// stands until the reader scrolls anew: a coast can go on for longer
-    /// than the bounce it began, and is not to begin another.
-    back: Option<(Time, f32, f32)>,
-}
-
-impl Pull {
-    fn px(&self, now: Time, view: &View) -> i32 {
-        let Some((since, from, fast)) = self.back else {
-            let [gives, most, _] = view.bounce();
-            let shows = most - most / (self.fingers.abs() * gives / most + 1.0);
-            return whole(shows.copysign(self.fingers));
-        };
-        if self.done(now) {
-            return 0;
-        }
-        let [_, most, stiff] = view.bounce();
-        // Pushed this fast it gets as far as `most`, and no further.
-        let fastest = most * stiff * std::f32::consts::E;
-        let gone = now.saturating_sub(since).as_secs_f32();
-        let far = from + (fast.clamp(-fastest, fastest) + stiff * from) * gone;
-        whole(far * (-stiff * gone).exp())
-    }
-
-    /// Taken again by the fingers, where it is.
-    fn caught(&mut self, now: Time, view: &View) {
-        if self.back.is_some() {
-            let [gives, most, _] = view.bounce();
-            let shows = self.px(now, view) as f32;
-            let left = (1.0 - shows.abs() / most).max(0.01);
-            *self = Pull {
-                fingers: ((1.0 / left - 1.0) * most / gives).copysign(shows),
-                back: None,
-            };
-        }
-    }
-
-    fn done(&self, now: Time) -> bool {
-        self.back
-            .is_none_or(|(since, ..)| now > since + Duration::from_millis(700))
-    }
-}
-
 /// The scroll bar while it is held.
 #[derive(Clone, Copy, Debug)]
 struct Drag {
@@ -981,8 +939,13 @@ pub(crate) struct Roll<A> {
     /// What is left of moves that were not whole pixels.
     part: f32,
     /// How fast it last coasted, in pixels a second.
-    coast: f32,
+    speed: f32,
     pull: Pull,
+    /// Whose finger last moved it, if one did, and whether it still holds it.
+    finger: Option<(Fingers, bool)>,
+    /// It goes on by itself after a finger let it go. What the system coasts
+    /// it tells as [`Scrolling::Momentum`].
+    coast: Option<Coast>,
     glide: Option<Glide>,
     drag: Option<Drag>,
     picking: Option<Picking>,
@@ -1043,8 +1006,10 @@ impl<A: 'static> Roll<A> {
             fingers: false,
             pushed: None,
             part: 0.0,
-            coast: 0.0,
+            speed: 0.0,
             pull: Pull::default(),
+            finger: None,
+            coast: None,
             glide: None,
             drag: None,
             picking: None,
@@ -1557,6 +1522,9 @@ impl<A: 'static> Roll<A> {
     {
         let now = ui.now;
         let was = std::mem::replace(&mut self.view, view);
+        if let Some((fingers, _)) = self.finger {
+            self.view.bends = fingers.into();
+        }
         self.round += 1;
         if self.tall.len() != self.list.len() {
             let about = vec![self.about(); self.list.len()];
@@ -1574,6 +1542,7 @@ impl<A: 'static> Roll<A> {
         self.come_from(was);
         self.ask(ui);
         self.run_glide(now);
+        self.run_coast(now);
         self.run_edge(now);
         if self.held.is_none() && self.aim.is_none() {
             self.aim = Some(match self.following {
@@ -1916,7 +1885,7 @@ impl<A: 'static> Roll<A> {
 
     fn is_moving(&self, now: Time) -> bool {
         let rests = if self.fingers { LOST } else { RESTS };
-        self.drag.is_some() || self.moved.is_some_and(|moved| now < moved + rests)
+        self.is_held() || self.drag.is_some() || self.moved.is_some_and(|moved| now < moved + rests)
     }
 
     /// Works out what there would be to say of where the reader is.
@@ -2012,6 +1981,7 @@ impl<A: 'static> Roll<A> {
         match go.to {
             To::End => {
                 (self.following, self.glide) = (how.follows, None);
+                self.coast = None;
                 (self.moved, self.drag) = (None, None);
                 self.aim = Some(Aim::End);
             }
@@ -2066,7 +2036,7 @@ impl<A: 'static> Roll<A> {
     /// Moves a row's start to a place in the view, gliding there if it may
     /// and it is not far.
     fn go_to(&mut self, at: usize, to: i32, glides: bool, reader: bool) {
-        self.pull = Pull::default();
+        (self.pull, self.coast) = (Pull::default(), None);
         (self.latched, self.pressed) = (Latched::No, None);
         let known = !self.rows.is_empty() && self.held.is_some();
         let far = (self.start_of(at) - i64::from(to)).abs();
@@ -2121,9 +2091,68 @@ impl<A: 'static> Roll<A> {
 
     // The reader's own moves.
 
+    fn is_held(&self) -> bool {
+        self.finger.is_some_and(|(_, holds)| holds)
+    }
+
+    /// It goes on by itself, or is on its way back from past an end.
+    pub fn is_coasting(&self, now: Time) -> bool {
+        self.coast.is_some() || !self.pull.is_back(now, self.view.bends)
+    }
+
+    /// A finger holds it, and stops it. Says how fast it went, in points a
+    /// second.
+    pub fn take(&mut self, fingers: Fingers, now: Time) -> f32 {
+        let fast = self.coast.map_or(0.0, |coast| coast.speed(now));
+        self.finger = Some((fingers, true));
+        self.view.bends = fingers.into();
+        self.scroll(0.0, Scrolling::Fingers, now);
+        fast / self.view.scale
+    }
+
+    /// The finger lets it go this fast, in points a second.
+    pub fn let_go_at(&mut self, fast: f32, when: Time, now: Time) {
+        let Some((fingers, holds)) = &mut self.finger else {
+            return;
+        };
+        *holds = false;
+        self.fingers = false;
+        self.moved = Some(now);
+        let (scale, bends) = (self.view.scale, self.view.bends);
+        let fast = fast * scale;
+        if self.pull.fingers == 0.0 {
+            self.coast = Coast::new(when, fast, *fingers, scale);
+        } else {
+            let long = self.view.height as f32;
+            self.pull = self.pull.let_go(when, fast, bends, long);
+        }
+    }
+
+    fn run_coast(&mut self, now: Time) {
+        if let Some((when, fast)) = self.pull.comes_through(now, self.view.bends)
+            && let Some((fingers, _)) = self.finger
+        {
+            self.pull = Pull::default();
+            self.coast = Coast::new(when, fast, fingers, self.view.scale);
+        }
+        let Some(mut coast) = self.coast else { return };
+        self.part += coast.goes_on(now);
+        let px = self.part.round();
+        self.part -= px;
+        self.speed = coast.speed(now);
+        self.coast = (!coast.is_over(now)).then_some(coast);
+        self.moved = Some(now);
+        if px != 0.0
+            && let Some(held) = &mut self.held
+        {
+            held.y += px as i32;
+            self.pushed = Some(Scrolling::Momentum);
+        }
+    }
+
     fn taken_over(&mut self, now: Time) {
         self.moved = Some(now);
-        self.glide = None;
+        (self.glide, self.coast) = (None, None);
         self.aim = None;
         (self.latched, self.pressed) = (Latched::No, None);
         // They have gone somewhere else than where it was told to go.
@@ -2138,16 +2167,13 @@ impl<A: 'static> Roll<A> {
         let since = self.moved.map_or(LOST, |moved| now.saturating_sub(moved));
         self.taken_over(now);
         self.fingers = how == Scrolling::Fingers;
+        let (bends, long) = (self.view.bends, self.view.height as f32);
         let mut by = by;
         match how {
             Scrolling::Wheel => self.pull = Pull::default(),
             Scrolling::Lifted => {
                 if self.pull.fingers != 0.0 {
-                    let from = self.pull.px(now, &self.view) as f32;
-                    self.pull = Pull {
-                        fingers: 0.0,
-                        back: Some((now, from, 0.0)),
-                    };
+                    self.pull = self.pull.let_go(now, 0.0, bends, long);
                 }
                 return;
             }
@@ -2155,7 +2181,7 @@ impl<A: 'static> Roll<A> {
             Scrolling::Momentum if self.pull.back.is_some() => return,
             Scrolling::Momentum => {}
             Scrolling::Fingers => {
-                self.pull.caught(now, &self.view);
+                self.pull.caught(now, bends, long);
                 if self.pull.fingers != 0.0 {
                     // First back to the edge, then on from it.
                     let left = self.pull.fingers + by;
@@ -2177,7 +2203,7 @@ impl<A: 'static> Roll<A> {
             self.pushed = Some(how);
             if how == Scrolling::Momentum {
                 // How fast, for a bounce.
-                self.coast = px / since.as_secs_f32().clamp(0.004, 0.034);
+                self.speed = px / since.as_secs_f32().clamp(0.004, 0.034);
             }
         }
     }
@@ -2191,7 +2217,15 @@ impl<A: 'static> Roll<A> {
         }
         match pushed {
             Some(Scrolling::Fingers) => self.pull.fingers += past as f32,
-            Some(Scrolling::Momentum) => self.pull.back = Some((now, 0.0, self.coast)),
+            // An end came in from under a finger, as when it drags the keyboard
+            // away: its own move is still to come, and starts from there.
+            None if self.is_held() => self.pull.fingers += past as f32,
+            Some(Scrolling::Momentum) => {
+                // The system's own coast is told frame by frame.
+                let past = if self.finger.is_some() { past } else { 0 };
+                self.pull = Pull::flung(now, past as f32, self.speed);
+                self.coast = None;
+            }
             _ => {}
         }
     }
@@ -2374,6 +2408,17 @@ impl<A: 'static> Roll<A> {
         Some((thumb, 1.0 - fades)).filter(|(_, by)| *by > 0.0)
     }
 
+    /// Where the bar is drawn on a list that fingers move: thin, and between
+    /// what lies over the list's ends, which its padding keeps clear of.
+    pub fn finger_bar(&self, y: f32, long: f32) -> Option<[f32; 2]> {
+        self.finger?;
+        let of = |px: i32| px as f32 / self.view.scale;
+        let [above, below] = self.view.pad.map(|px| of(px) + 3.0);
+        let height = of(self.view.height);
+        let part = ((height - above - below) / height).max(0.0);
+        Some([above + y * part, long * part])
+    }
+
     /// The pointer went down on its bar, `y` below the top of the view.
     pub fn take_bar(&mut self, y: f32, still: bool, now: Time) {
         let y = y * self.view.scale;
@@ -2527,7 +2572,8 @@ impl<A: 'static> Roll<A> {
         let [above, below] = self.beyond();
         let fast = self.runs();
         let runs = self.glide.is_some()
-            || !self.pull.done(self.settled)
+            || self.coast.is_some()
+            || !self.pull.is_back(self.settled, self.view.bends)
             || (fast > 0.0 && above > 0)
             || (fast < 0.0 && below > 0);
         if runs {
@@ -2549,7 +2595,14 @@ impl<A: 'static> Roll<A> {
 
     /// How far everything is drawn from its place, past an end.
     pub fn pulled(&self, now: Time) -> i32 {
-        self.pull.px(now, &self.view)
+        let long = self.view.height as f32;
+        whole(self.pull.shows(now, self.view.bends, long))
+    }
+
+    /// How much longer it is drawn past an end, where that is what ends do.
+    pub fn stretched(&self, now: Time) -> f32 {
+        let long = self.view.height as f32;
+        self.pull.stretch(now, self.view.bends, long)
     }
 
     pub fn key(&self, press: &KeyPress) -> Option<A> {
@@ -2627,7 +2680,7 @@ impl<A: Clone + 'static> Ui<A> {
             pad: [whole(top * scale), whole(bottom * scale)],
             width: at.width - left - right - room,
             scale,
-            bounce: self.around.bounce,
+            bends: self.around.bounce.into(),
         };
         if view.height <= 0 || view.width <= 0.0 {
             return;
@@ -2808,6 +2861,33 @@ impl<A: Clone + 'static> Ui<A> {
     /// below zero towards the end.
     pub(crate) fn scroll_by(&mut self, id: Id, by: f32) {
         self.scroll_list(id, by * self.around.scale, Scrolling::Wheel);
+    }
+
+    pub(crate) fn asides_run(&self) -> bool {
+        let asides = self.sideways.values();
+        let runs = asides.filter(|aside| aside.borrow_mut().runs(self.now));
+        // Every one of them has to go on.
+        runs.count() > 0
+    }
+
+    pub(crate) fn go_to_top(&mut self) {
+        let geometry = self.geometry.clone();
+        let lists = geometry
+            .live_places()
+            .filter_map(|place| match &place.node.is {
+                Is::List(roll) => Some((place.at.width * place.at.height, roll)),
+                _ => None,
+            });
+        if let Some((_, roll)) = lists.max_by(|a, b| a.0.total_cmp(&b.0)) {
+            roll.borrow_mut().go_end(false, self.still(), self.now);
+            (self.stale, self.dirty) = (true, true);
+        }
+    }
+
+    pub(crate) fn is_scrolling(&self) -> bool {
+        self.lists
+            .values()
+            .any(|roll| roll.borrow().is_coasting(self.now))
     }
 
     pub(crate) fn scroll_list(&mut self, id: Id, by: f32, how: Scrolling) {

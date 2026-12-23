@@ -5,7 +5,9 @@ use std::fmt::Debug;
 
 use crate::geom::{Point, Rect, Size, point, size};
 use crate::ui::Ui;
-use crate::window::{Button, Input, Key, KeyPress, Modifiers, Press, Scroll, Scrolling};
+use crate::window::{
+    Button, Input, Key, KeyPress, Modifiers, Press, Scroll, Scrolling, Time, Touch, Touching,
+};
 
 /// The steps every such program takes, for what it says of itself.
 pub const USAGE: &str = "\
@@ -16,6 +18,13 @@ pub const USAGE: &str = "\
                     BY is up, or down where it is below nothing. A scroll
                     goes on, a frame apart, so many times, or until WORDS are
                     on screen
+  tap X,Y           with a finger, or tap NAME
+  hold X,Y [X,Y]    a finger that rests there, and then goes on to the second.
+                    Says the menu that opens, if one does
+  swipe X,Y X,Y [MS]
+                    a finger that goes from one to the other in so long, 200
+                    where nothing is said, and lets go as it goes
+  choose NAME       an item of the menu last opened, or beside selected words
   key KEYS          as in enter, cmd+n, shift+tab
   type WORDS        a letter at a time, into the field with the keyboard, or
                     as keys where no field has it
@@ -38,6 +47,15 @@ pub enum Step {
     Click(Point, Modifiers),
     Move(Point),
     Drag(Point, Point),
+    Tap(Point),
+    TapNamed(String),
+    Hold(Point, Option<Point>),
+    Swipe {
+        from: Point,
+        to: Point,
+        ms: u64,
+    },
+    Choose(String),
     Scroll {
         at: Point,
         by: f32,
@@ -80,6 +98,28 @@ impl Step {
                 let (from, to) = parts(rest);
                 Step::Drag(place(from)?, place(to)?)
             }
+            "tap" => match place(rest) {
+                Ok(at) => Step::Tap(at),
+                Err(_) => Step::TapNamed(rest.to_owned()),
+            },
+            "hold" => {
+                let (at, to) = parts(rest);
+                let to = Some(to).filter(|to| !to.is_empty());
+                Step::Hold(place(at)?, to.map(place).transpose()?)
+            }
+            "swipe" => {
+                let (from, rest) = parts(rest);
+                let (to, ms) = parts(rest);
+                Step::Swipe {
+                    from: place(from)?,
+                    to: place(to)?,
+                    ms: match ms {
+                        "" => 200,
+                        ms => ms.parse().map_err(|_| "swipe X,Y X,Y MS")?,
+                    },
+                }
+            }
+            "choose" => Step::Choose(rest.to_owned()),
             "scroll" => {
                 let (at, rest) = parts(rest);
                 let (by, rest) = parts(rest);
@@ -113,6 +153,8 @@ pub trait Player {
     /// Reads the screen as it stands.
     fn look<R>(&self, look: impl FnOnce(&mut Ui<Self::Action>) -> R) -> R;
     fn input(&mut self, input: Input);
+    /// The time as [`Self::input`] tells it.
+    fn now(&self) -> Time;
     /// Writes into the field with the keyboard. Whether there is one.
     fn write(&mut self, words: &str) -> bool;
     fn resize(&mut self, to: Size);
@@ -153,6 +195,26 @@ pub trait Player {
                     self.passes(FRAME_MS);
                 }
                 self.input(Input::Up(main(self.pixels(to))));
+            }
+            Step::Tap(at) => {
+                self.touch(Touching::Down, at);
+                self.passes(FRAME_MS);
+                self.touch(Touching::Up, at);
+            }
+            Step::TapNamed(name) => {
+                let at = self.named(&name)?.centre();
+                self.does(Step::Tap(at))?;
+            }
+            Step::Hold(at, to) => self.hold(at, to),
+            Step::Swipe { from, to, ms } => {
+                self.touch(Touching::Down, from);
+                self.slide(from, to, ms);
+                self.touch(Touching::Up, to);
+            }
+            Step::Choose(name) => {
+                let number = self.look(|ui| ui.item_named(&name));
+                let number = number.ok_or_else(|| format!("no item is called {name:?}"))?;
+                self.input(Input::Chosen(number));
             }
             Step::Scroll {
                 at,
@@ -198,6 +260,40 @@ pub trait Player {
             }
         }
         Ok(())
+    }
+
+    fn touch(&mut self, how: Touching, at: Point) {
+        let (at, when) = (self.pixels(at), self.now());
+        self.input(Input::Touch(Touch { at, when, how }));
+    }
+
+    /// A finger that is down goes somewhere at one speed. It is told of once a
+    /// frame: who films lets no less than that pass.
+    fn slide(&mut self, from: Point, to: Point, ms: u64) {
+        let steps = (ms / FRAME_MS).max(1);
+        for step in 1..=steps {
+            self.passes(FRAME_MS);
+            let at = from + (to - from) * (step as f32 / steps as f32);
+            self.touch(Touching::Moved, at);
+        }
+    }
+
+    fn hold(&mut self, at: Point, to: Option<Point>) {
+        /// Longer than any system waits.
+        const RESTS_MS: u64 = 600;
+        self.touch(Touching::Down, at);
+        self.passes(RESTS_MS);
+        // The system's own to open, which takes the finger for it.
+        if let Some(menu) = self.look(|ui| ui.menu_held(at)) {
+            println!("opens a menu:\n{:#?}", menu.items);
+            self.touch(Touching::Taken, at);
+            return;
+        }
+        let to = to.unwrap_or(at);
+        if to != at {
+            self.slide(at, to, 200);
+        }
+        self.touch(Touching::Up, to);
     }
 
     fn press(&mut self, at: Point, button: Button, held: Modifiers) {

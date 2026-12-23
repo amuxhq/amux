@@ -508,6 +508,10 @@ impl steps::Player for Player {
         system::wake();
     }
 
+    fn now(&self) -> Duration {
+        system::now()
+    }
+
     fn write(&mut self, words: &str) -> bool {
         let field = self.pane().typing();
         if let Some(field) = &field {

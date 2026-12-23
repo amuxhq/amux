@@ -11,7 +11,7 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::time::Duration;
 
-use crate::brush::Brush;
+use crate::brush::{Brush, Stretch};
 use crate::color::Shade;
 use crate::el::{
     Align, AnyFilling, AnyPart, Beside, Came, El, Filled, Floating, Id, Is, Item, Kind, Len, Link,
@@ -21,13 +21,14 @@ use crate::geom::{Point, Rect, Round, Size, point, rect, size};
 use crate::layout::{Laid, Shop};
 use crate::list::{BAR, Dragged, One, Rolled};
 use crate::paint::Frame;
-use crate::pick::{Picked, Pressed, follow};
+use crate::pick::{Ends, Picked, Pressed, follow};
 use crate::sideways::Sideways;
 use crate::text::Paragraph;
+use crate::touch::{Finger, Lit, SlotCoast};
 use crate::typed::Typed;
 use crate::window::{
     Around, Ask, Bounce, Button, Cursor, Edit, FieldNow, FilesDrag, Input, Key, KeyPress, Keyboard,
-    MenuItem, Modifiers, ScrollBars, Shortcut, Time, Typing, Under,
+    MenuItem, MenuOf, Modifiers, Phone, Scroll, ScrollBars, Shortcut, Time, Typing, Under,
 };
 
 /// How a control the toolkit draws by itself looks.
@@ -117,8 +118,9 @@ struct Layer<A> {
     dims: bool,
 }
 
-/// How strong something is, and in what time it breathes if it does.
-type Faded = (f32, Option<Time>);
+/// How strong something is, in what time it breathes if it does, and how the
+/// list around it is stretched.
+type Faded = (f32, Option<Time>, Option<Stretch>);
 
 /// Around what has the keyboard.
 struct Ring {
@@ -178,6 +180,13 @@ pub struct Ui<A> {
     pub(crate) over: Vec<Id>,
     /// The link it is over.
     over_link: Option<Id>,
+    pub(crate) finger: Option<Finger<A>>,
+    pub(crate) coast: Option<SlotCoast>,
+    pub(crate) ticks: u32,
+    /// The menu beside words a finger selected, and which words those were.
+    beside: Option<WordsMenu<A>>,
+    /// What a finger is on, or was a moment ago.
+    pub(crate) lit_up: Option<Lit>,
     /// What the main button went down on.
     pub(crate) held: Option<Id>,
     /// How far from the pointer the corner of what is dragged is.
@@ -222,14 +231,16 @@ pub struct Ui<A> {
     /// What was last told of files held over it.
     files_over: Option<Id>,
     /// What opened the menu that is open.
-    opener: Option<Id>,
+    pub(crate) opener: Option<Id>,
     modifiers: Modifiers,
     /// What the items of the menus are, by their number.
     menu_bar: (Rc<Vec<MenuItem>>, Vec<Item<A>>),
     opened: Vec<ItemDoes<A>>,
+    /// The menu last opened.
+    menu: Vec<MenuItem>,
     barred: Vec<ItemDoes<A>>,
     /// What fields that left the screen, or lost the keyboard, had not said.
-    parting: Vec<A>,
+    pub(crate) parting: Vec<A>,
     /// The person last went somewhere by Tab, not with the pointer.
     by_tab: bool,
     /// What is typed into what is no field, by [`El::types`].
@@ -311,8 +322,16 @@ enum ItemDoes<A> {
     Edit(Edit),
 }
 
-/// The numbers of an open menu's items start here, over those of the bar.
+/// The numbers of an open menu's items start here, over those of the bar, and
+/// those of the menu beside selected words here.
 const OPENED: u32 = 1 << 16;
+const BESIDE: u32 = 1 << 17;
+
+struct WordsMenu<A> {
+    of: [(Id, usize); 2],
+    items: Vec<MenuItem>,
+    does: Vec<ItemDoes<A>>,
+}
 
 impl<A: Clone + 'static> Ui<A> {
     pub fn new(theme: Theme<A>) -> Self {
@@ -334,6 +353,7 @@ impl<A: Clone + 'static> Ui<A> {
                 bounce: Bounce::Long,
                 active: true,
                 command: false,
+                phone: Phone::NONE,
             },
             now: Time::ZERO,
             root: None,
@@ -357,6 +377,12 @@ impl<A: Clone + 'static> Ui<A> {
             pressed: None,
             over: Vec::new(),
             over_link: None,
+            finger: None,
+            coast: None,
+            ticks: 0,
+            beside: None,
+            menu: Vec::new(),
+            lit_up: None,
             held: None,
             grip: Point::default(),
             said: None,
@@ -594,7 +620,9 @@ impl<A: Clone + 'static> Ui<A> {
     /// The finished places of everything, level with the screen and the time.
     pub fn level(&mut self, now: Time) -> Rc<Geometry<A>> {
         self.now = self.now.max(now);
-        if self.lists_are_due() {
+        self.rest_finger();
+        self.run_coast();
+        if self.lists_are_due() || self.asides_run() {
             (self.stale, self.dirty) = (true, true);
         }
         if self.stale || self.easing {
@@ -929,7 +957,7 @@ impl<A: Clone + 'static> Ui<A> {
 
     /// Ends what an input method is composing, so that what is done next is
     /// done with the last word in.
-    fn finish_composing(&mut self) {
+    pub(crate) fn finish_composing(&mut self) {
         if let Some(typing) = self.typing() {
             typing.finish();
         }
@@ -974,7 +1002,7 @@ impl<A: Clone + 'static> Ui<A> {
                 let [_, right, ..] = node.style.pad;
                 let ends = kids.iter().map(Rect::right).fold(0.0, f32::max);
                 let mut aside = aside.borrow_mut();
-                aside.fit(ends + right - at.width);
+                aside.fit(ends + right - at.width, at.width);
                 from.x -= aside.gone();
             }
             _ => {}
@@ -1251,10 +1279,7 @@ impl<A: Clone + 'static> Ui<A> {
                 self.press_glance();
                 self.finish_composing();
                 // Beside what is open over the screen.
-                if let Some(layer) = self.geometry.top()
-                    && self.over.is_empty()
-                {
-                    came.actions.extend(layer.dismissed.clone());
+                if self.over.is_empty() && self.dismiss(&mut came) {
                     return came;
                 }
                 if press.button == Button::Second {
@@ -1274,20 +1299,7 @@ impl<A: Clone + 'static> Ui<A> {
                     self.held = takes;
                     let held = takes.and_then(|id| self.geometry.find(id));
                     self.said = held.map(|place| place.node.clone());
-                    // A button leaves the keyboard with the field it is
-                    // pressed beside.
-                    let mut around = over.iter().copied();
-                    let focuses = match takes {
-                        Some(id) => {
-                            Some(id).filter(|id| !self.is_control(*id) || self.is_step(*id))
-                        }
-                        None => around.find_map(|id| match self.takes_keys(id) {
-                            true => Some(id),
-                            false => self.field_of(id),
-                        }),
-                    };
-                    let focuses = focuses.filter(|id| self.takes_keys(*id));
-                    self.focus(focuses.or(self.focus), false);
+                    self.give_keys(self.keys_go_to(takes, &over));
                     if let Some(held) = self.held {
                         let place = self.geometry.find(held);
                         self.grip = place.map_or(at, |it| at - it.at.at());
@@ -1335,6 +1347,7 @@ impl<A: Clone + 'static> Ui<A> {
                 }
                 self.dirty = true;
             }
+            Input::Touch(touch) => self.touch(touch, &mut came),
             Input::Scroll(scroll) => {
                 self.clicked = None;
                 self.pointer = Some(self.in_points(scroll.at));
@@ -1342,15 +1355,7 @@ impl<A: Clone + 'static> Ui<A> {
                 self.rested();
                 let geometry = self.geometry.clone();
                 if let Some(place) = geometry.scrolled(self.in_points(scroll.at), scroll.by) {
-                    let id = place.node.id;
-                    match &place.node.is {
-                        Is::Sideways(aside) => {
-                            aside.borrow_mut().go(-scroll.by.x / self.around.scale);
-                            (self.stale, self.dirty) = (true, true);
-                        }
-                        Is::List(_) => self.scroll_list(id, scroll.by.y, scroll.how),
-                        _ => self.tell(id, Input::Scroll(scroll), &mut came),
-                    }
+                    self.scroll_what(place.node.id, scroll, &mut came);
                 }
             }
             Input::Key(mut press) => {
@@ -1414,6 +1419,18 @@ impl<A: Clone + 'static> Ui<A> {
                     self.tell(focus, Input::Pasted(clip), &mut came);
                 }
             }
+            Input::Chosen(number) if number >= BESIDE => {
+                let beside = self.beside.as_ref();
+                let does = beside.and_then(|menu| menu.does.get((number - BESIDE) as usize));
+                if let Some(does) = does.cloned() {
+                    // They are done with, unless it was to select more.
+                    let more = matches!(does, ItemDoes::Edit(Edit::SelectAll));
+                    self.does(does, &mut came);
+                    if !more {
+                        self.unpick();
+                    }
+                }
+            }
             Input::Chosen(number) => {
                 let does = match number.checked_sub(OPENED) {
                     Some(at) => self.opened.get(at as usize),
@@ -1438,6 +1455,19 @@ impl<A: Clone + 'static> Ui<A> {
                 self.focus(page, false);
             }
             Input::LeftPage { back, .. } => self.tab(back),
+            Input::PageTall { page, height } => {
+                let height = height / self.around.scale;
+                if self.shop.pages.insert(page, height) != Some(height) {
+                    self.shop.round += 1;
+                    (self.stale, self.dirty) = (true, true);
+                }
+            }
+            Input::PageLostKeys(page) => {
+                if self.keyboard() == Keyboard::Page(page) {
+                    self.focus(None, false);
+                }
+            }
+            Input::ToTop => self.go_to_top(),
             Input::Access(request) => {
                 let target = Id(request.target_node.0);
                 let link = self.link_called(target);
@@ -1461,6 +1491,49 @@ impl<A: Clone + 'static> Ui<A> {
             }
         }
         came
+    }
+
+    /// A press beside what is open over the screen. Whether something is.
+    pub(crate) fn dismiss(&self, came: &mut Came<A>) -> bool {
+        let layer = self.geometry.top();
+        came.actions
+            .extend(layer.and_then(|layer| layer.dismissed.clone()));
+        layer.is_some()
+    }
+
+    /// Where a press sends the keyboard, if anywhere else: `takes` is what it
+    /// is for, and `over` all it is on. A button leaves the keyboard with the
+    /// field it is pressed beside.
+    pub(crate) fn keys_go_to(&self, takes: Option<Id>, over: &[Id]) -> Option<Id> {
+        let mut around = over.iter().copied();
+        let to = match takes {
+            Some(id) => Some(id).filter(|id| !self.is_control(*id) || self.is_step(*id)),
+            None => around.find_map(|id| match self.takes_keys(id) {
+                true => Some(id),
+                false => self.field_of(id),
+            }),
+        };
+        to.filter(|id| self.takes_keys(*id))
+    }
+
+    pub(crate) fn give_keys(&mut self, to: Option<Id>) {
+        self.focus(to.or(self.focus), false);
+    }
+
+    /// Moves something that scrolls.
+    pub(crate) fn scroll_what(&mut self, id: Id, scroll: Scroll, came: &mut Came<A>) {
+        let geometry = self.geometry.clone();
+        let Some(place) = geometry.find(id) else {
+            return;
+        };
+        match &place.node.is {
+            Is::Sideways(aside) => {
+                aside.borrow_mut().go(-scroll.by.x / self.around.scale);
+                (self.stale, self.dirty) = (true, true);
+            }
+            Is::List(_) => self.scroll_list(id, scroll.by.y, scroll.how),
+            _ => self.tell(id, Input::Scroll(scroll), came),
+        }
     }
 
     pub(crate) fn in_points(&self, at: Point) -> Point {
@@ -1512,7 +1585,7 @@ impl<A: Clone + 'static> Ui<A> {
         came.actions.extend(more.actions);
         came.asks.extend(more.asks);
         if let Some((items, at)) = more.menu {
-            self.open(&items, at * self.around.scale, came);
+            self.open(&items, at * self.around.scale, None, came);
         }
     }
 
@@ -1623,7 +1696,7 @@ impl<A: Clone + 'static> Ui<A> {
     }
 
     /// What pressing an element did as it was described here.
-    fn act_as(&mut self, node: &Node<A>, aside: bool, came: &mut Came<A>) {
+    pub(crate) fn act_as(&mut self, node: &Node<A>, aside: bool, came: &mut Came<A>) {
         let geometry = self.geometry.clone();
         let Some(place) = geometry.find(node.id) else {
             return;
@@ -1640,14 +1713,72 @@ impl<A: Clone + 'static> Ui<A> {
             came.actions.push(action.clone());
         } else if !says.menu.is_empty() {
             let corner = point(place.at.x, place.at.bottom() + 2.0);
-            self.open(&says.menu, corner * self.around.scale, came);
+            self.open(&says.menu, corner * self.around.scale, Some(place.at), came);
         }
     }
 
-    fn open(&mut self, items: &[Item<A>], at: Point, came: &mut Came<A>) {
+    /// Opens a menu at a place in pixels; what it is of is in points.
+    fn open(&mut self, items: &[Item<A>], at: Point, of: Option<Rect>, came: &mut Came<A>) {
         self.opened.clear();
         let items = numbered(items, OPENED, &mut self.opened);
-        came.asks.push(Ask::Menu { items, at });
+        self.menu.clone_from(&items);
+        let of = of.map(|of| of * self.around.scale);
+        came.asks.push(Ask::Menu { items, at, of });
+    }
+
+    /// A menu the system opens by itself, and what it is of, in points.
+    pub(crate) fn menu_of(&mut self, items: &[Item<A>], of: Round) -> MenuOf {
+        self.opened.clear();
+        let scale = self.around.scale;
+        let items = numbered(items, OPENED, &mut self.opened);
+        self.menu.clone_from(&items);
+        MenuOf {
+            items,
+            of: Round {
+                rect: of.rect * scale,
+                radii: of.radii.map(|radius| radius * scale),
+            },
+        }
+    }
+
+    /// The menu beside what a finger has selected.
+    pub(crate) fn over_words(&mut self, now: Time) -> Option<MenuOf> {
+        self.level(now);
+        let of = self.picked_shows().filter(|_| !self.finger_moves())?;
+        let marks = self.picked_marks()?;
+        if self.beside.as_ref().is_none_or(|menu| menu.of != marks) {
+            let mut does = Vec::new();
+            let items = numbered(&self.picked_items()?, BESIDE, &mut does);
+            self.beside = Some(WordsMenu {
+                of: marks,
+                items,
+                does,
+            });
+        }
+        Some(MenuOf {
+            items: self.beside.as_ref()?.items.clone(),
+            of: (of * self.around.scale).into(),
+        })
+    }
+
+    /// The number of an item in the menu last opened, or beside selected
+    /// words, by its name.
+    pub(crate) fn item_named(&self, name: &str) -> Option<u32> {
+        fn find(items: &[MenuItem], wanted: &str) -> Option<u32> {
+            items.iter().find_map(|item| match item {
+                MenuItem::Item {
+                    number,
+                    name,
+                    off: None,
+                    ..
+                } if name == wanted => Some(*number),
+                MenuItem::Under { items, .. } => find(items, wanted),
+                _ => None,
+            })
+        }
+        let beside = self.beside.as_ref().filter(|_| self.picked.is_some());
+        let beside = beside.and_then(|menu| find(&menu.items, name));
+        beside.or_else(|| find(&self.menu, name))
     }
 
     fn second(&mut self, press: &crate::window::Press, came: &mut Came<A>) {
@@ -1655,20 +1786,20 @@ impl<A: Clone + 'static> Ui<A> {
         if let Some((link, _)) = self.link_at(self.in_points(at))
             && let Some(link) = self.link(link).filter(|link| !link.menu.is_empty())
         {
-            self.open(&link.menu, at, came);
+            self.open(&link.menu, at, None, came);
             return;
         }
         let place = self.geometry.over(self.in_points(at)).first().copied();
         let items = self.pick_menu(press, place);
         if !items.is_empty() {
-            self.open(&items, at, came);
+            self.open(&items, at, None, came);
             return;
         }
         let geometry = self.geometry.clone();
         let mut over = self.over.iter().filter_map(|id| geometry.find(*id));
         if let Some(place) = over.find(|place| !place.node.says.second.is_empty()) {
             self.opener = Some(place.node.id);
-            self.open(&place.node.says.second, at, came);
+            self.open(&place.node.says.second, at, None, came);
         }
     }
 
@@ -1747,7 +1878,8 @@ impl<A: Clone + 'static> Ui<A> {
             let place = around.or_else(|| (0..geometry.places.len()).find(chosen));
             if let Some(place) = place.map(|at| &geometry.places[at]) {
                 let corner = point(place.at.x, place.at.bottom());
-                self.open(&place.node.says.second, corner * self.around.scale, came);
+                let corner = corner * self.around.scale;
+                self.open(&place.node.says.second, corner, Some(place.at), came);
             }
             return;
         }
@@ -1901,6 +2033,14 @@ impl<A: Clone + 'static> Ui<A> {
     fn is_still(&self) -> bool {
         let both = self.clicked.zip(self.pointer);
         both.is_some_and(|(at, now)| (at.x - now.x).hypot(at.y - now.y) < STILL)
+    }
+
+    /// A finger is on the screen: there is no pointer for anything to be
+    /// under.
+    pub(crate) fn no_pointer(&mut self) {
+        if self.pointer.take().is_some() {
+            self.point();
+        }
     }
 
     /// Works out what the pointer is over.
@@ -2228,6 +2368,10 @@ impl<A: Clone + 'static> Ui<A> {
         });
         let lit = self.flashing.then(|| self.painted + FLASHES);
         let pulls = self.is_pulling().then(|| self.now + PULLS);
+        let touched = self.lit_up.and_then(|lit| lit.wakes(self.painted));
+        let coasts = self.coast.as_ref().map(|_| Time::ZERO);
+        let rests = self.finger.as_ref().and_then(Finger::rests);
+        let own = own.chain(touched).chain(coasts).chain(rests);
         let all = own.chain(moving).chain(help).chain(pulls).chain(lit);
         let crossed = self.crossed.what.map(|(_, due)| due);
         all.chain(self.glance.due).chain(crossed).min()
@@ -2242,6 +2386,9 @@ impl<A: Clone + 'static> Ui<A> {
         self.show_glance();
         self.point_at_crossed();
         let geometry = self.level(now);
+        if let Some(finger) = &mut self.finger {
+            finger.is_shown(now);
+        }
         if self.dirty || self.next().is_some_and(|at| at <= self.now) {
             self.dirty = false;
             self.painted = self.now;
@@ -2255,6 +2402,7 @@ impl<A: Clone + 'static> Ui<A> {
 
     fn paint(&mut self, geometry: &Geometry<A>) -> Frame {
         self.flashing = false;
+        let mut ends = self.pick_ends();
         let Around {
             width,
             height,
@@ -2283,7 +2431,7 @@ impl<A: Clone + 'static> Ui<A> {
         let edge = |(at, clip, faded): (usize, Round, Faded), brush: &mut Brush| {
             let place = &geometry.places[at];
             brush.clip = clip;
-            (brush.fade, brush.breathes) = faded;
+            (brush.fade, brush.breathes, brush.stretch) = faded;
             if let Is::Sideways(aside) = &place.node.is {
                 let aside = aside.borrow();
                 aside.paint(brush, place.at, self.theme.scroll_bar);
@@ -2297,13 +2445,18 @@ impl<A: Clone + 'static> Ui<A> {
         let mut ring = self.ring_of(geometry);
         let draw_ring = |ring: Ring, faded: Faded, brush: &mut Brush| {
             brush.clip = brush.box_at(ring.clip, [0.0; 4]);
-            (brush.fade, brush.breathes) = faded;
+            (brush.fade, brush.breathes, brush.stretch) = faded;
             let border = Some((RING, self.theme.ring));
             brush.shape(ring.at, ring.radii, [Shade::CLEAR; 2], border);
         };
         let mut picks = self.picks().into_iter().peekable();
         let wash = self.wash(true);
+        let touched = self.lit_up.filter(|lit| lit.shows(self.now));
+        let is_touched = |id: Id| touched.is_some_and(|lit| lit.what == id);
         for (me, place) in geometry.places.iter().enumerate() {
+            if let Some(ends) = ends.take_if(|ends| ends.before == me) {
+                self.paint_handles(&ends, &mut brush);
+            }
             let picked = picks.next_if(|(at, _)| *at == me).map(|(_, words)| words);
             while let Some(last) = borders.pop_if(|(at, ..)| place.parent.is_none_or(|it| it < *at))
             {
@@ -2318,12 +2471,14 @@ impl<A: Clone + 'static> Ui<A> {
             let node = &place.node;
             let style = &node.style;
             let life = place.parent.map(|at| lives[at]);
-            let ((fade, breathes), control, group) = life.unwrap_or(((1.0, None), None, None));
+            let life = life.unwrap_or(((1.0, None, None), None, None));
+            let ((fade, breathes, stretch), control, group) = life;
             let control = if node.is_control() { Some(me) } else { control };
             let group = if style.hover_group { Some(me) } else { group };
             let lit = |at: Option<usize>| {
                 at.is_some_and(|at| {
-                    self.over.contains(&geometry.places[at].node.id)
+                    is_touched(geometry.places[at].node.id)
+                        || self.over.contains(&geometry.places[at].node.id)
                         || (self.ringed && focused.contains(&at))
                 })
             };
@@ -2348,13 +2503,24 @@ impl<A: Clone + 'static> Ui<A> {
                     .is_some_and(|(long, after)| pressed(long).is_some() != after)
                 || (style.on_drag && !self.would_drop_on(geometry, me));
             let fade = if hidden { 0.0 } else { fade };
-            lives.push(((fade, breathes), control, group));
+            let within = match &node.is {
+                Is::List(roll) => {
+                    let by = roll.borrow().stretched(self.now);
+                    let of =
+                        || Stretch::new(by, place.at * scale, place.clip.both(place.at.into()));
+                    (by != 0.0).then(of).or(stretch)
+                }
+                _ => stretch,
+            };
+            lives.push(((fade, breathes, within), control, group));
             if geometry.layers.iter().any(|it| it.from == me && it.dims) {
                 (brush.clip, brush.fade, brush.breathes) = (whole.into(), fade, breathes);
+                brush.stretch = None;
                 let window = Rect::of(Point::default(), size(width as f32, height as f32));
                 brush.fill(window * (1.0 / scale), [0.0; 4], self.theme.dim);
             }
-            let clip = brush.box_at(place.clip.rect, place.clip.radii);
+            brush.stretch = stretch;
+            let clip = brush.clip_at(place.clip);
             let reach = style.shadow.map_or(0.0, |it| 3.0 * it.soft + it.down.abs());
             if fade <= 0.0 || place.at.inset(-reach).both(place.clip.rect).is_empty() {
                 continue;
@@ -2363,7 +2529,9 @@ impl<A: Clone + 'static> Ui<A> {
             if let Some(shadow) = style.shadow {
                 brush.shadow(place.at, style.radii, shadow);
             }
-            let (hovered, held) = (self.over.contains(&node.id), self.held == Some(node.id));
+            let touched = is_touched(node.id);
+            let hovered = touched || self.over.contains(&node.id);
+            let held = touched || self.held == Some(node.id);
             let ready = node.is_ready() || !node.is_control();
             let over = match (hovered && ready, held && ready) {
                 (true, true) => style.held.or(style.hover),
@@ -2376,7 +2544,7 @@ impl<A: Clone + 'static> Ui<A> {
                 brush.shape(place.at, style.radii, fill.unwrap_or_default(), border);
             }
             if style.clips && (style.border.is_some() || matches!(node.is, Is::Sideways(_))) {
-                borders.push((me, clip, (fade, breathes)));
+                borders.push((me, clip, (fade, breathes, stretch)));
             }
             if let Some((shade, cause)) = style.flashes
                 && let Some(since) = self.lit.get(&cause)
@@ -2426,11 +2594,19 @@ impl<A: Clone + 'static> Ui<A> {
                     let over = hovered || held;
                     let bar = roll.borrow().bar(self.now, always, over);
                     if let Some(([y, long], strong)) = bar {
-                        let wide = if over { 8.0 } else { 6.0 };
-                        let x = place.at.right() - wide - 3.0;
-                        let bar = rect(x, place.at.y + y + 2.0, wide, long - 4.0);
+                        let bar = match roll.borrow().finger_bar(y, long) {
+                            Some([y, long]) => {
+                                let wide = 3.0;
+                                rect(place.at.right() - 6.0, place.at.y + y, wide, long)
+                            }
+                            None => {
+                                let wide = if over { 8.0 } else { 6.0 };
+                                let x = place.at.right() - wide - 3.0;
+                                rect(x, place.at.y + y + 2.0, wide, long - 4.0)
+                            }
+                        };
                         brush.fade *= strong;
-                        brush.fill(bar, [wide / 2.0; 4], self.theme.scroll_bar);
+                        brush.fill(bar, [bar.width / 2.0; 4], self.theme.scroll_bar);
                     }
                 }
                 Is::Row | Is::Column | Is::Layers | Is::Hand(_) | Is::List(_) | Is::Sideways(_) => {
@@ -2439,6 +2615,9 @@ impl<A: Clone + 'static> Ui<A> {
         }
         while let Some(last) = borders.pop() {
             edge(last, &mut brush);
+        }
+        if let Some(ends) = ends {
+            self.paint_handles(&ends, &mut brush);
         }
         if let Some(ring) = ring {
             let fade = lives[ring.of].0;
@@ -2451,6 +2630,17 @@ impl<A: Clone + 'static> Ui<A> {
             ground: self.theme.ground.now(dark),
             layers,
             breaths,
+        }
+    }
+
+    fn paint_handles(&self, ends: &Ends, brush: &mut Brush) {
+        brush.stretch = None;
+        brush.clip = brush.box_at(ends.shows, [0.0; 4]);
+        (brush.fade, brush.breathes) = (1.0, None);
+        for (last, caret) in [false, true].into_iter().zip(ends.carets) {
+            for (at, radii) in self.around.phone.fingers.handle(caret, last) {
+                brush.fill(at, radii, self.theme.ring);
+            }
         }
     }
 
@@ -2785,7 +2975,7 @@ impl<A> Geometry<A> {
 impl<A: 'static> Geometry<A> {
     /// What the wheel scrolls here. A list that all shows leaves it to what
     /// it lies over, as far as nothing filled is between them.
-    fn scrolled(&self, at: Point, by: Point) -> Option<&Place<A>> {
+    pub(crate) fn scrolled(&self, at: Point, by: Point) -> Option<&Place<A>> {
         let mut covers = Vec::new();
         let mut still = None;
         for (index, place) in self.places.iter().enumerate().rev() {

@@ -11,10 +11,11 @@ use std::rc::Rc;
 
 use crate::edit::{paragraph_around, word_around};
 use crate::el::{Came, Id, Is, Item, Link, Node, Words};
-use crate::geom::{Point, Rect, point};
+use crate::geom::{Point, Rect, point, rect};
 use crate::text::{Fonts, HOLE};
+use crate::touch::EDGE;
 use crate::ui::{Geometry, Place, Ui};
-use crate::window::{Ask, Clip, Press, Time};
+use crate::window::{Ask, Clip, Edit, Press, Time};
 
 /// How much of the words a drag takes at a time.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -123,6 +124,15 @@ pub(crate) struct Picked {
     /// The button is still down, since this moment or the last that moved
     /// what is under it.
     held: Option<Time>,
+    /// A finger selected it: it has handles, and a menu beside it.
+    fingers: bool,
+}
+
+/// Where what a finger selected begins and ends.
+pub(crate) struct Ends {
+    pub carets: [Rect; 2],
+    pub shows: Rect,
+    pub before: usize,
 }
 
 /// Something pressed that opens when let go in the same place.
@@ -333,6 +343,7 @@ impl<A: Clone + 'static> Ui<A> {
             first,
             by,
             held: Some(self.now),
+            fingers: false,
         });
         true
     }
@@ -343,7 +354,7 @@ impl<A: Clone + 'static> Ui<A> {
 
     /// The pointer moved with the button held, or the words under it did.
     pub(crate) fn pick_on(&mut self) {
-        let (Some(at), Some(picked)) = (self.pointer, self.picked.clone()) else {
+        let (Some(at), Some(picked)) = (self.picks_at(), self.picked.clone()) else {
             return;
         };
         if picked.held.is_none() {
@@ -396,10 +407,27 @@ impl<A: Clone + 'static> Ui<A> {
         Some((places[scroller].node.id, places[scroller].at))
     }
 
+    /// Where the words being selected are selected to.
+    fn picks_at(&self) -> Option<Point> {
+        match &self.finger {
+            Some(finger) => finger.picks_at(),
+            None => self.pointer,
+        }
+    }
+
     /// The same, and how far past its edge the pointer is.
     fn pulled(&self) -> Option<(Id, f32)> {
         let (id, at) = self.scroller()?;
-        let pointer = self.pointer?;
+        let at = match (&self.finger, self.geometry.find(id)) {
+            // Short of its ends, and of what lies over them.
+            (Some(_), Some(list)) => {
+                let clear = list.inside();
+                let height = (clear.height - 2.0 * EDGE).max(0.0);
+                rect(clear.x, clear.y + EDGE, clear.width, height)
+            }
+            _ => at,
+        };
+        let pointer = self.picks_at()?;
         let past = (pointer.y - at.bottom()).max(0.0) - (at.y - pointer.y).max(0.0);
         (past != 0.0).then_some((id, past))
     }
@@ -408,7 +436,7 @@ impl<A: Clone + 'static> Ui<A> {
     /// side the pointer is.
     fn pulled_aside(&self) -> Option<(usize, f32)> {
         let picked = self.picked.as_ref().filter(|it| it.held.is_some())?;
-        let pointer = self.pointer?;
+        let pointer = self.picks_at()?;
         let places = &self.geometry.places;
         let to = places.iter().position(|it| it.node.id == picked.to.leaf)?;
         self.geometry.within(to).find_map(|up| {
@@ -451,6 +479,144 @@ impl<A: Clone + 'static> Ui<A> {
             };
             (self.stale, self.dirty) = (true, true);
         }
+    }
+
+    // Under a finger.
+
+    /// Takes the word nearest a place, and whether there was one.
+    pub(crate) fn pick_word(&mut self, at: Point) -> bool {
+        let geometry = self.geometry.clone();
+        let over = geometry.over(at).first().copied();
+        let scope = over
+            .filter(|over| geometry.places[*over].read(|_| ()).is_some())
+            .and_then(|over| geometry.scope(over));
+        let mark = scope.and_then(|scope| Some((scope, self.mark_near(scope, at)?)));
+        let Some((scope, mark)) = mark else {
+            return false;
+        };
+        let mut first = self.around_mark(mark, By::Word);
+        // On the last letter of a word the nearest place is after it, where
+        // the space is.
+        let place = geometry.find(mark.leaf);
+        let is_blank = |(from, to): (Mark, Mark)| {
+            let said = place.and_then(|it| it.read(|reads| reads.said(from.at..to.at)));
+            said.is_none_or(|said| said.trim().is_empty())
+        };
+        if is_blank(first) && first.0.at > 0 {
+            let at = first.0.at - 1;
+            let letter = self.around_mark(Mark { at, ..mark }, By::Letter).0;
+            first = self.around_mark(letter, By::Word);
+        }
+        self.picked = Some(Picked {
+            scope,
+            from: first.0,
+            to: first.1,
+            first,
+            by: By::Word,
+            held: Some(self.now),
+            fingers: true,
+        });
+        self.dirty = true;
+        true
+    }
+
+    /// Whether a finger here would select words.
+    pub(crate) fn has_words(&self, at: Point) -> bool {
+        let over = self.geometry.over(at).first().copied();
+        over.is_some_and(|over| {
+            self.geometry.places[over].read(|_| ()).is_some() && self.geometry.scope(over).is_some()
+        })
+    }
+
+    /// The carets a finger's selection is between, the first first, and what
+    /// of the window they show in; and before which place they are painted, to
+    /// be over all of the list they are in and under what is over that.
+    pub(crate) fn pick_ends(&mut self) -> Option<Ends> {
+        let picked = self.picked.as_ref().filter(|it| it.fingers)?;
+        let scope = picked.scope;
+        let around = self
+            .list_around(scope)
+            .or(self.list_around(picked.from.leaf));
+        let within = self.geometry.at(around.map_or(scope, |(list, _)| list))?;
+        let picks = self.picks();
+        let geometry = self.geometry.clone();
+        let mut washes = picks.into_iter().map(|(at, words)| {
+            let place = &geometry.places[at];
+            place.washes(&mut self.shop.fonts, words)
+        });
+        let first = washes.next()?;
+        let last = washes.last().unwrap_or_else(|| first.clone());
+        let (first, last) = (first.first()?, last.last()?);
+        let caret = |x: f32, it: &Rect| rect(x, it.y, 0.0, it.height);
+        let after = (within + 1..geometry.places.len())
+            .find(|&at| !geometry.within(at).any(|up| up == within));
+        let holder = &geometry.places[within];
+        Some(Ends {
+            carets: [caret(first.x, first), caret(last.right(), last)],
+            shows: holder.clip.rect.both(holder.at),
+            before: after.unwrap_or(geometry.places.len()),
+        })
+    }
+
+    /// A finger takes one end of its selection, the first or the last.
+    pub(crate) fn pick_up(&mut self, last: bool) {
+        let Some(picked) = self.picked.clone() else {
+            return;
+        };
+        let forwards = !self.is_before(picked.to, picked.from);
+        let (from, to) = match forwards == last {
+            true => (picked.from, picked.to),
+            false => (picked.to, picked.from),
+        };
+        self.picked = Some(Picked {
+            from,
+            to,
+            first: (from, from),
+            by: By::Letter,
+            held: Some(self.now),
+            ..picked
+        });
+    }
+
+    /// Where the words a finger selected are, for the menu beside them: all of
+    /// them that shows. None while they are still being selected.
+    pub(crate) fn picked_shows(&mut self) -> Option<Rect> {
+        let picked = self.picked.as_ref();
+        picked.filter(|it| it.fingers && it.held.is_none())?;
+        let shows = self.pick_ends()?.shows;
+        let geometry = self.geometry.clone();
+        let boxes = self.picks().into_iter().flat_map(|(at, words)| {
+            let place = &geometry.places[at];
+            let shows = shows.both(place.clip.rect);
+            let boxes = place.washes(&mut self.shop.fonts, words).into_iter();
+            boxes.map(move |it| it.both(shows))
+        });
+        let boxes = boxes.filter(|it| !it.is_empty());
+        boxes.reduce(|a, b| a.around(b))
+    }
+
+    /// What the menu beside a finger's selection has, made once for each.
+    pub(crate) fn picked_items(&mut self) -> Option<Vec<Item<A>>> {
+        let scope = self.picked.as_ref()?.scope;
+        let words = self.picked_words()?;
+        let place = self.geometry.find(scope);
+        let own = place.and_then(|scope| scope.node.says.selects.clone()?);
+        let mut items = own.map_or(Vec::new(), |menu| menu(&words));
+        for (name, edit) in [("Copy", Edit::Copy), ("Select All", Edit::SelectAll)] {
+            items.push(Item::Edit {
+                name: name.to_owned(),
+                edit,
+                on: true,
+                shortcut: None,
+            });
+        }
+        Some(items)
+    }
+
+    /// Tells one selection from another.
+    pub(crate) fn picked_marks(&self) -> Option<[(Id, usize); 2]> {
+        let picked = self.picked.as_ref()?;
+        Some([picked.from, picked.to].map(|mark| (mark.leaf, mark.at)))
     }
 
     /// Where words are being selected from, while the button is still down.
@@ -594,7 +760,7 @@ impl<A: Clone + 'static> Ui<A> {
         let mut items = own.map_or(Vec::new(), |menu| menu(&words));
         items.push(Item::Edit {
             name: "Copy".to_owned(),
-            edit: crate::window::Edit::Copy,
+            edit: Edit::Copy,
             on: true,
             shortcut: None,
         });

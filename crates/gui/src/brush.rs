@@ -188,7 +188,13 @@ impl Brush {
     /// Lines of words with their top left corner here, all in one ink where
     /// one is given.
     pub fn words(&mut self, at: Point, lines: &Lines, ink: Option<Shade>) {
+        let shows = self.shows();
         for run in &lines.runs {
+            // A paragraph may be taller than many screens.
+            let (base, reach) = (at.y + run.at.y, run.size * 2.0);
+            if base + reach < shows.y || base - reach > shows.bottom() {
+                continue;
+            }
             let start = (at + run.at) * self.scale;
             let start = point(start.x.round(), start.y.round());
             let color = self.color(ink.unwrap_or(run.color));

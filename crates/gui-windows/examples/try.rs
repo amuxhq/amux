@@ -20,9 +20,9 @@ mod sample {
     use gui::text::{Type, span};
     use gui::turns::{self, Turns};
     use gui::ui::Theme;
-    use gui::window::{Clip, Key, Modifiers, Selection, Shortcut, Time, Window as Asked};
+    use gui::window::{Around, Clip, Key, Modifiers, Selection, Shortcut, Time, Window as Asked};
     use gui_windows::page::{self, Answer, Go, NewPage, Said};
-    use gui_windows::{App, Opening, SystemFonts, Window, now, quit};
+    use gui_windows::{App, Installed, Opening, Window, now, quit};
 
     const GROUND: Shade = Shade::hex(0xF0F0F1, 0x1B1B1D);
     const PANEL: Shade = Shade::hex(0xFCFCFC, 0x101010);
@@ -63,7 +63,6 @@ mod sample {
         given: Given,
         said: Vec<String>,
         files: Vec<PathBuf>,
-        ready: bool,
         breathes: bool,
         card: bool,
         page: bool,
@@ -74,7 +73,7 @@ mod sample {
         words(span(said, Type::words(13.0), ink)).lines(1)
     }
 
-    fn button(name: &'static str, does: Do) -> El<Do> {
+    fn button_look(name: &'static str) -> El<Do> {
         row([say(name, INK)])
             .pad_xy(10.0, 6.0)
             .round(6.0)
@@ -82,8 +81,11 @@ mod sample {
             .hover(OVER)
             .border(1.0, LINE)
             .stiff()
-            .press(Offer::Ready(does))
             .help(name)
+    }
+
+    fn button(name: &'static str, does: Do) -> El<Do> {
+        button_look(name).press(Offer::Ready(does))
     }
 
     fn key(name: &str, key: char, does: Do) -> Item<Do> {
@@ -140,10 +142,7 @@ mod sample {
             Vec::new()
         }
 
-        fn screen(&self) -> El<Do> {
-            if !self.ready {
-                return nothing();
-            }
+        fn screen(&self, around: &Around, _: Time) -> El<Do> {
             let title = row([
                 say("A window drawn by us", INK),
                 say(self.at.clone(), QUIET),
@@ -153,7 +152,7 @@ mod sample {
                 button("Again", Do::Page(Turn::Again)),
             ])
             .height(ROW)
-            .pads([0.0, 150.0, 0.0, 14.0])
+            .pads([0.0, around.buttons[1] / around.scale + 8.0, 0.0, 14.0])
             .gap(10.0)
             .cross(Align::Middle)
             .moves_window();
@@ -165,7 +164,8 @@ mod sample {
             let tries = row([
                 dot,
                 button("Breathe", Do::Breathe),
-                button("Card", Do::Card).menu(vec![
+                button("Card", Do::Card),
+                button_look("Menu").menu(vec![
                     key("Card", 'k', Do::Card),
                     Item::Line,
                     Item::Under("More".into(), vec![key("Breathe", 'b', Do::Breathe)]),
@@ -190,7 +190,7 @@ mod sample {
                 .files
                 .iter()
                 .map(|it| say(it.display().to_string(), QUIET));
-            let list = scroll(column(lines.chain(said).chain(files)));
+            let list = scroll("lines", column(lines.chain(said).chain(files)));
 
             let look = Look {
                 set: Type::words(15.0),
@@ -201,7 +201,7 @@ mod sample {
                 wash: BLUE.faded(0.35),
                 idle_wash: QUIET.faded(0.3),
             };
-            let write = field(self.given.clone(), look, Do::Typed)
+            let write = field("write", self.given.clone(), look, Do::Typed)
                 .placeholder("Write here")
                 .lines(1, 8)
                 .on(Key::Enter, Some(Do::Sent))
@@ -209,7 +209,6 @@ mod sample {
                     (clip.text.is_none() || !clip.files.is_empty()).then(|| Do::Took(clip.clone()))
                 })
                 .el([])
-                .id("write")
                 .name("Message");
             let write = row([write.grow()])
                 .pad(10.0)
@@ -324,7 +323,6 @@ mod sample {
                 given: Given::default(),
                 said: Vec::new(),
                 files: Vec::new(),
-                ready: false,
                 breathes: false,
                 card: false,
                 page: false,
@@ -334,6 +332,9 @@ mod sample {
                 ground: GROUND,
                 ring: BLUE,
                 scroll_bar: QUIET.faded(0.6),
+                wash: BLUE.faded(0.35),
+                idle_wash: QUIET.faded(0.3),
+                dim: QUIET.faded(0.3),
                 help: |help| {
                     row([say(help.to_owned(), INK)])
                         .pad_xy(8.0, 5.0)
@@ -343,16 +344,7 @@ mod sample {
                 },
             };
             let turns = Rc::new(Turns::new(screen, theme));
-            if let Ok(fonts) = SystemFonts::new() {
-                turns.look(|_, ui| ui.fonts().from_system(fonts));
-            }
-            turns.raise(
-                |screen: &mut Screen| {
-                    screen.ready = true;
-                    Vec::new()
-                },
-                now(),
-            );
+            turns.look(|_, ui| ui.fonts().from_system(Installed));
             let how = Opening {
                 name: "main",
                 size: size(960.0, 620.0),

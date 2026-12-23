@@ -169,6 +169,8 @@ pub enum FieldId {
     AgentSearch(ByteKey),
     /// The new name of an agent, in the question that asks for it.
     AgentName(ChatId),
+    /// The new name of one of the terminals beside a chat.
+    TerminalName(ChatId),
     /// A comment on an agent's changes.
     ReviewComment(ChatId),
     /// What an agent's changes are searched for.
@@ -248,6 +250,7 @@ impl FieldId {
                 let profile = ByteKey(agent.profile.clone());
                 Act::Fleet(profile, FleetAct::Name(edit))
             }
+            FieldId::TerminalName(chat) => Act::Terminals(chat.clone(), TerminalsAct::Name(edit)),
             FieldId::ReviewComment(chat) => Act::Review(chat.clone(), ReviewAct::Typed(edit)),
             FieldId::ReviewSearch(chat) => Act::Review(chat.clone(), ReviewAct::Search(edit)),
             FieldId::FindFiles(of, at) => {

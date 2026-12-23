@@ -228,6 +228,7 @@ fn while_setting_up_has_the_window_only_settings_can_be_reached() {
         &menu.sidebar,
         &menu.tools,
         &menu.terminal,
+        &menu.new_terminal,
         &menu.larger,
         &menu.agents,
         &menu.devices,

@@ -646,6 +646,7 @@ impl<A: Clone + 'static> Ui<A> {
     /// Tells what is kept where it is now, and what time it is.
     fn settle(&mut self) {
         let geometry = self.geometry.clone();
+        let over = self.slot_over();
         for place in &geometry.places {
             let kept = match &place.node.is {
                 Is::Slot(kept) => kept,
@@ -661,6 +662,8 @@ impl<A: Clone + 'static> Ui<A> {
                 focused: self.focus == Some(place.node.id),
                 active: self.around.active,
                 command: self.around.command,
+                over: self.pointer.filter(|_| over == Some(place.node.id)),
+                held: self.modifiers,
                 still: self.around.reduced_motion,
             };
             let at = place.inside();
@@ -742,7 +745,11 @@ impl<A: Clone + 'static> Ui<A> {
     /// Whether [`Self::drain`] would find anything, or the screen has to be
     /// laid out again for what was typed.
     pub fn typed_into(&self) -> bool {
-        self.field_now() != self.laid_for || self.lists_have_news() || !self.parting.is_empty()
+        let mut slots = self.slots.values();
+        self.field_now() != self.laid_for
+            || self.lists_have_news()
+            || !self.parting.is_empty()
+            || slots.any(|(kept, _)| kept.borrow().has_news())
     }
 
     fn part_with(&mut self, id: Id) {
@@ -1457,13 +1464,17 @@ impl<A: Clone + 'static> Ui<A> {
     }
 
     fn key(&mut self, press: KeyPress, came: &mut Came<A>) {
-        if let Some(does) = self.shortcut(&press) {
+        let geometry = self.geometry.clone();
+        let place = self.focus.and_then(|id| geometry.find(id));
+        let keeps = place.is_some_and(|place| match &place.node.is {
+            Is::Slot(kept) => kept.borrow().keeps_key(&press),
+            _ => false,
+        });
+        if let Some(does) = self.shortcut(&press).filter(|_| !keeps) {
             self.does(does, came);
             return;
         }
         let mac = self.around.command;
-        let geometry = self.geometry.clone();
-        let place = self.focus.and_then(|id| geometry.find(id));
         let does = crate::keys::does(&press, mac);
         let copies = does == Some(crate::keys::Does::Edit(Edit::Copy));
         if let Some(Is::Slot(kept)) = place.map(|place| &place.node.is)
@@ -1803,6 +1814,7 @@ impl<A: Clone + 'static> Ui<A> {
             match &place.node.is {
                 _ if place.node.says.role == Some(accesskit::Role::Link) => return Cursor::Hand,
                 _ if place.node.is_control() => return Cursor::Arrow,
+                Is::Slot(kept) if let Some(cursor) = kept.borrow().cursor() => return cursor,
                 Is::Slot(kept) if kept.borrow().typing().is_some() => return Cursor::Text,
                 _ => {}
             }

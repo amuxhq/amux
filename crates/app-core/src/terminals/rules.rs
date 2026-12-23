@@ -18,7 +18,7 @@ use super::{
 };
 use crate::Tool;
 use crate::kit::calls::{Change, Host};
-use crate::kit::{ChatId, Cx, Effect, Failure, Follow, Ms, NotSent, Told};
+use crate::kit::{ChatId, Cx, Effect, Failure, Field, Follow, Ms, NotSent, Told, Words};
 
 /// How long what a person asked of a device out of reach waits for it:
 /// long enough for a phone back from another app to connect again.
@@ -169,9 +169,23 @@ impl Terminals {
                     }
                 }
             }
+            TerminalsAct::AskName { view } if self.views.get(&view).is_some_and(View::lives) => {
+                let mut name = Field::default();
+                name.give(Words::plain(
+                    self.name(chat, view, cx.told()).unwrap_or_default(),
+                ));
+                self.naming = Some((view, name));
+            }
+            TerminalsAct::Name(edit) => {
+                if let Some((_, name)) = &mut self.naming {
+                    name.edit(edit);
+                }
+            }
+            TerminalsAct::KeepName => self.naming = None,
             TerminalsAct::Rename { view, name }
                 if self.views.get(&view).is_some_and(View::lives) =>
             {
+                self.naming = None;
                 let folder = self.views[&view]
                     .folder
                     .clone()
@@ -314,6 +328,10 @@ impl Terminals {
                 news.push(TerminalsNews::Gone(id));
             }
         }
+        // It has nothing left to be the name of.
+        let views = &self.views;
+        self.naming =
+            (self.naming.take()).filter(|(view, _)| views.get(view).is_some_and(View::lives));
         for doing in std::mem::take(&mut self.doing) {
             let (did, landed) = match doing {
                 Doing::Close(mut close) => match close.landed(chat, cx) {
@@ -881,10 +899,11 @@ fn view_of(act: &TerminalsAct) -> Option<u64> {
         | A::End { view }
         | A::EndAnyway { view }
         | A::KeepRunning { view }
+        | A::AskName { view }
         | A::Rename { view, .. }
         | A::TryAgain { view }
         | A::Close { view } => Some(*view),
-        A::Open | A::New | A::Show { .. } | A::Dismiss => None,
+        A::Open | A::New | A::Show { .. } | A::Name(_) | A::KeepName | A::Dismiss => None,
     }
 }
 

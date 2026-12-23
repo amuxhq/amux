@@ -116,6 +116,7 @@ fn said(keys: Shortcut) -> String {
         Key::Escape => "Esc".into(),
         Key::Backspace => "Backspace".into(),
         Key::Delete => "Del".into(),
+        Key::Insert => "Ins".into(),
         Key::PageUp => "PgUp".into(),
         Key::PageDown => "PgDn".into(),
         Key::F(number) => format!("F{number}"),

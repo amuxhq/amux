@@ -6,16 +6,16 @@ use std::ops::Range;
 use std::rc::Rc;
 
 use gui::geom::{Point, Rect};
-use gui::window::{Keyboard, Typing};
+use gui::window::{Key, KeyPress, Keyboard, Typing};
 use objc2::DefinedClass;
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2_app_kit::NSEvent;
 use objc2_foundation::{NSAttributedString, NSNotFound, NSPoint, NSRange, NSRect, NSString};
 
-use crate::app;
 use crate::surfaces::points;
 use crate::view::View;
+use crate::{app, keys};
 
 const NOWHERE: NSRange = NSRange {
     location: NSNotFound as usize,
@@ -30,9 +30,24 @@ impl View {
     /// Lets the field's input method have a key first. False when it is still
     /// a key: nothing took it, or what took it looked up what the key does.
     pub(crate) fn type_with(&self, event: &NSEvent) -> bool {
-        let (Some(_), Some(input)) = (self.field(), self.inputContext()) else {
+        let (Some(field), Some(input)) = (self.field(), self.inputContext()) else {
             return false;
         };
+        if field.raw() && field.composing().is_none() {
+            let types = |press: KeyPress| {
+                let held = press.modifiers;
+                let letter = matches!(press.key, Key::Char(_) | Key::Space);
+                letter && !held.control && !held.command
+            };
+            if !keys::press(event).is_none_or(types) {
+                return false;
+            }
+            let held = event.characters().filter(|_| event.isARepeat());
+            if let Some(held) = held.filter(|held| !held.is_empty()) {
+                self.change(|field| field.replace(None, &held.to_string()));
+                return true;
+            }
+        }
         self.ivars().commanded.set(false);
         input.handleEvent(event) && !self.ivars().commanded.get()
     }

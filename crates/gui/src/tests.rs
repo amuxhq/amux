@@ -17,11 +17,11 @@ use crate::window::{
     Scrolling, Time, Under, Window,
 };
 
-const INK: Shade = Shade::hex(0x111111, 0xEEEEEE);
+pub(crate) const INK: Shade = Shade::hex(0x111111, 0xEEEEEE);
 const RED: Shade = Shade::hex(0xFF0000, 0xFF0000);
 const BLUE: Shade = Shade::hex(0x0000FF, 0x0000FF);
 
-fn say<A>(text: &str) -> El<A> {
+pub(crate) fn say<A>(text: &str) -> El<A> {
     words(span(text.to_owned(), Type::words(13.0), INK))
 }
 
@@ -29,7 +29,7 @@ fn button(name: &str, action: Do) -> El<Do> {
     layers([say(name)]).pad(6.0).press(Offer::Ready(action))
 }
 
-fn theme<A>() -> Theme<A> {
+pub(crate) fn theme<A>() -> Theme<A> {
     Theme {
         ground: Shade::hex(0xFFFFFF, 0),
         ring: BLUE,
@@ -38,7 +38,7 @@ fn theme<A>() -> Theme<A> {
     }
 }
 
-const AROUND: Around = Around {
+pub(crate) const AROUND: Around = Around {
     width: 400,
     height: 300,
     scale: 1.0,
@@ -416,14 +416,15 @@ impl Kept<Do> for Presses {
     fn paint(&mut self, _: &mut crate::layout::Shop, at: Rect, brush: &mut crate::brush::Brush) {
         brush.fill(at, [0.0; 4], RED);
     }
-    fn input(&mut self, input: &Input, at: Rect, _: Time) -> Vec<Do> {
-        match input {
-            Input::Down(press) if at.holds(press.at) => {
-                self.0 += 1;
-                vec![Do::Count]
-            }
-            _ => Vec::new(),
+    fn input(&mut self, input: &Input, at: Rect, _: Time) -> Came<Do> {
+        let mut came = Came::default();
+        if let Input::Down(press) = input
+            && at.holds(press.at)
+        {
+            self.0 += 1;
+            came.actions.push(Do::Count);
         }
+        came
     }
     fn takes_keys(&self) -> bool {
         true

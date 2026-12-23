@@ -11,12 +11,13 @@ use std::sync::Arc;
 
 use parley::fontique::{Blob, Collection, CollectionOptions};
 use parley::{
-    FontContext, FontFamily, FontFamilyName, FontFeature, FontStyle, FontWeight, LayoutContext,
-    LineHeight, OverflowWrap, PositionedLayoutItem, StyleProperty,
+    FontContext, FontFamily, FontFamilyName, FontFeature, FontStyle, FontWeight, GenericFamily,
+    InlineBox, LayoutContext, LineHeight, OverflowWrap, PositionedLayoutItem, StyleProperty,
+    VerticalAlign,
 };
 
 use crate::color::Shade;
-use crate::geom::{Point, Size, point, size};
+use crate::geom::{Point, Rect, Size, point, rect, size};
 use crate::paint::{Font, Glyph, new_id};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -111,7 +112,18 @@ pub struct Span {
     pub set: Type,
     pub color: Shade,
     pub under: Option<Shade>,
+    pub through: Option<Shade>,
+    /// Drawn behind the words, with rounded ends: a span of code.
+    pub behind: Option<Shade>,
+    /// Which of its element's links these words are.
+    pub link: Option<usize>,
+    /// Room for something else that stands among the words, which are then
+    /// [`HOLE`] alone.
+    pub hole: Option<Size>,
 }
+
+/// Stands in the words where something that is not words does.
+pub const HOLE: char = '\u{FFFC}';
 
 pub fn span(words: impl Into<Cow<'static, str>>, set: Type, color: Shade) -> Span {
     Span {
@@ -119,6 +131,49 @@ pub fn span(words: impl Into<Cow<'static, str>>, set: Type, color: Shade) -> Spa
         set,
         color,
         under: None,
+        through: None,
+        behind: None,
+        link: None,
+        hole: None,
+    }
+}
+
+impl Span {
+    /// Room in the words for something this large, its middle on the middle
+    /// of the words'.
+    pub fn hole(set: Type, room: Size) -> Self {
+        Self {
+            hole: Some(room),
+            ..span("\u{FFFC}", set, Shade::CLEAR)
+        }
+    }
+
+    pub fn under(self, shade: Shade) -> Self {
+        Self {
+            under: Some(shade),
+            ..self
+        }
+    }
+
+    pub fn through(self, shade: Shade) -> Self {
+        Self {
+            through: Some(shade),
+            ..self
+        }
+    }
+
+    pub fn behind(self, shade: Shade) -> Self {
+        Self {
+            behind: Some(shade),
+            ..self
+        }
+    }
+
+    pub fn link(self, link: usize) -> Self {
+        Self {
+            link: Some(link),
+            ..self
+        }
     }
 }
 
@@ -148,6 +203,20 @@ impl Paragraph {
     }
 }
 
+/// A font of the system's, for what the ones here have no sign for.
+pub struct SystemFont {
+    pub file: Arc<dyn AsRef<[u8]> + Send + Sync>,
+    /// Which face, in a file that holds several.
+    pub face: u32,
+}
+
+/// Where the fonts of the system are found. Asked once for each character
+/// the bundled fonts lack, so none is read before it is needed.
+pub trait SystemFonts {
+    /// The font the system would draw this in, beside words in `like`.
+    fn font_for(&self, sign: char, like: Type) -> Option<SystemFont>;
+}
+
 /// The fonts, and what shaping words with them keeps between uses.
 pub struct Fonts {
     fonts: FontContext,
@@ -155,6 +224,12 @@ pub struct Fonts {
     /// Each face as it has been used, by its file, its place in it and how it
     /// is varied.
     faces: HashMap<(u64, u32, u16), Arc<Font>>,
+    system: Option<Box<dyn SystemFonts>>,
+    /// The family each character is drawn in that is not in a bundled face.
+    /// None where nothing has a sign for it.
+    lacked: HashMap<(Face, char), Option<Arc<str>>>,
+    /// How far apart lines of a face are, by its size.
+    heights: HashMap<(Face, u32), f32>,
 }
 
 impl Default for Fonts {
@@ -165,8 +240,8 @@ impl Default for Fonts {
 
 /// A paragraph shaped, before it has a width.
 pub struct Shaped {
-    said: Paragraph,
-    layout: parley::Layout<u16>,
+    pub(crate) said: Paragraph,
+    pub(crate) layout: parley::Layout<u16>,
     /// On one line, or as many as its own line breaks make.
     pub natural: f32,
     /// Its longest word.
@@ -179,6 +254,8 @@ pub struct Lines {
     pub size: Size,
     pub lines: Vec<Line>,
     pub runs: Vec<Run>,
+    /// The room of each [`Span::hole`], in order.
+    pub holes: Vec<Rect>,
     /// Some of it does not show.
     pub cut: bool,
 }
@@ -198,6 +275,8 @@ pub struct Run {
     pub size: f32,
     pub color: Shade,
     pub under: Option<Shade>,
+    pub through: Option<Shade>,
+    pub behind: Option<Shade>,
     /// Where its first glyph stands on the baseline.
     pub at: Point,
     pub width: f32,
@@ -222,45 +301,141 @@ impl Fonts {
             fonts,
             shaping: LayoutContext::new(),
             faces: HashMap::new(),
+            system: None,
+            lacked: HashMap::new(),
+            heights: HashMap::new(),
         }
+    }
+
+    /// Where to look for what the bundled fonts lack.
+    pub fn from_system(&mut self, system: impl SystemFonts + 'static) {
+        self.system = Some(Box::new(system));
+        self.lacked.clear();
+    }
+
+    /// How far apart lines set this way are. Words another font fills in for
+    /// do not push them further, so a line keeps its height as they are
+    /// typed.
+    pub fn line_height(&mut self, set: Type) -> f32 {
+        let key = (set.face, set.size.to_bits());
+        if let Some(height) = self.heights.get(&key) {
+            return *height;
+        }
+        let mut builder = self.shaping.ranged_builder(&mut self.fonts, "x", 1.0, true);
+        builder.push_default(LineHeight::MetricsRelative(1.0));
+        builder.push_default(FontFamily::named(set.face.family()));
+        builder.push_default(StyleProperty::FontSize(set.size));
+        let mut layout = builder.build("x");
+        layout.break_all_lines(None);
+        let height = layout.height();
+        self.heights.insert(key, height);
+        height
+    }
+
+    /// The families that fill in for what these words' own face lacks.
+    fn fill_ins(&mut self, words: &str, set: Type) -> Vec<Arc<str>> {
+        let mut families: Vec<Arc<str>> = Vec::new();
+        for sign in words.chars().filter(|sign| may_be_lacking(*sign)) {
+            let family = match self.lacked.get(&(set.face, sign)) {
+                Some(family) => family.clone(),
+                None => {
+                    let family = self.find(sign, set);
+                    self.lacked.insert((set.face, sign), family.clone());
+                    family
+                }
+            };
+            families.extend(family.filter(|family| !families.contains(family)));
+        }
+        families
+    }
+
+    fn find(&mut self, sign: char, set: Type) -> Option<Arc<str>> {
+        let has = |face: Face| {
+            let file = FILES[if face == Face::Words { 0 } else { 2 }];
+            let font = swash::FontRef::from_index(file, 0);
+            font.is_some_and(|font| font.charmap().map(sign) != 0)
+        };
+        if has(set.face) {
+            return None;
+        }
+        let found = self.system.as_ref().and_then(|it| it.font_for(sign, set));
+        let Some(found) = found else {
+            let other = [Face::Words, Face::Code]
+                .into_iter()
+                .find(|face| has(*face));
+            return other.map(|face| face.family().into());
+        };
+        let fonts = &mut self.fonts.collection;
+        let made = fonts.register_fonts(Blob::new(found.file), None);
+        let has_face = |(_, faces): &&(_, Vec<parley::fontique::FontInfo>)| {
+            faces.iter().any(|face| face.index() == found.face)
+        };
+        let (family, _) = made.iter().find(has_face)?;
+        if is_picture(sign) {
+            fonts.set_generic_families(GenericFamily::Emoji, [*family].into_iter());
+        }
+        fonts.family_name(*family).map(Into::into)
     }
 
     pub fn shape(&mut self, said: Paragraph) -> Shaped {
         let layout = self.build(&said);
         let widths = layout.calculate_content_widths();
+        let empty = said.spans.iter().all(|span| span.words.is_empty());
         Shaped {
             said,
             layout,
-            natural: widths.max,
-            least: widths.min,
+            natural: if empty { 0.0 } else { widths.max },
+            least: if empty { 0.0 } else { widths.min },
         }
     }
 
     fn build(&mut self, said: &Paragraph) -> parley::Layout<u16> {
-        let words = said.said();
-        // Whole points: lines are then as far apart as the systems' own text
-        // puts them, and a column of them ends on a pixel.
+        let mut words = said.said();
+        // A line nothing is written on is as tall as one that has words.
+        if words.is_empty() {
+            words.push(' ');
+        }
+        let only = said.spans.len() == 1;
+        let ways: Vec<_> = said
+            .spans
+            .iter()
+            .map(|span| {
+                (
+                    self.line_height(span.set),
+                    self.fill_ins(&span.words, span.set),
+                )
+            })
+            .collect();
         let mut builder = self
             .shaping
             .ranged_builder(&mut self.fonts, &words, 1.0, true);
-        builder.push_default(LineHeight::MetricsRelative(1.0));
         builder.push_default(OverflowWrap::Anywhere);
         // A line is at least as tall as the paragraph's own style makes it.
-        if let Some(first) = said.spans.first() {
+        if let Some((first, (height, _))) = said.spans.first().zip(ways.first()) {
+            builder.push_default(LineHeight::Absolute(*height));
             let family = FontFamilyName::named(first.set.face.family());
             builder.push_default(FontFamily::from(family));
             builder.push_default(StyleProperty::FontSize(first.set.size));
         }
         let mut from = 0;
-        for (at, span) in said.spans.iter().enumerate() {
-            let range = from..from + span.words.len();
+        for (at, (span, (height, fill_ins))) in said.spans.iter().zip(&ways).enumerate() {
+            let range = match only {
+                true => 0..words.len(),
+                false => from..from + span.words.len(),
+            };
             from = range.end;
             let set = span.set;
             builder.push(StyleProperty::Brush(at as u16), range.clone());
-            builder.push(
-                FontFamily::from(FontFamilyName::named(set.face.family())),
-                range.clone(),
-            );
+            builder.push(LineHeight::Absolute(*height), range.clone());
+            let own = FontFamilyName::named(set.face.family());
+            let family = match fill_ins.is_empty() {
+                true => FontFamily::from(own),
+                false => {
+                    let others = fill_ins.iter().map(|name| FontFamilyName::named(name));
+                    FontFamily::List([own].into_iter().chain(others).collect())
+                }
+            };
+            builder.push(family, range.clone());
             builder.push(StyleProperty::FontSize(set.size), range.clone());
             builder.push(
                 StyleProperty::FontWeight(FontWeight::new(f32::from(set.weight))),
@@ -276,6 +451,16 @@ impl Fonts {
                 (Face::Words, true) => &[FontFeature::new(parley::setting::Tag::new(b"tnum"), 1)],
                 (Face::Words, false) => &[],
             };
+            if let Some(room) = span.hole {
+                builder.push_inline_box(InlineBox {
+                    id: at as u64,
+                    index: range.start,
+                    width: room.width,
+                    height: room.height,
+                    baseline: None,
+                    vertical_align: VerticalAlign::MIDDLE,
+                });
+            }
             if !features.is_empty() {
                 builder.push(StyleProperty::FontFeatures(features.into()), range);
             }
@@ -401,6 +586,7 @@ impl Fonts {
     fn read(&mut self, said: &Paragraph, layout: &parley::Layout<u16>, cut: bool) -> Lines {
         let mut lines = Vec::new();
         let mut runs = Vec::new();
+        let mut holes = Vec::new();
         for (count, line) in layout.lines().enumerate() {
             let down = count as f32 * said.leading;
             let measured = line.metrics();
@@ -411,8 +597,12 @@ impl Fonts {
                 words: line.text_range(),
             });
             for item in line.items() {
-                let PositionedLayoutItem::GlyphRun(run) = item else {
-                    continue;
+                let run = match item {
+                    PositionedLayoutItem::GlyphRun(run) => run,
+                    PositionedLayoutItem::InlineBox(it) => {
+                        holes.push((it.id, rect(it.x, it.y + down, it.width, it.height)));
+                        continue;
+                    }
                 };
                 let like = &said.spans[usize::from(run.style().brush)];
                 let mut x = 0.0;
@@ -431,16 +621,21 @@ impl Fonts {
                     size: run.run().font_size(),
                     color: like.color,
                     under: like.under,
+                    through: like.through,
+                    behind: like.behind,
                     at: point(run.offset(), run.baseline() + down),
                     width: run.advance(),
                 });
             }
         }
         let height = lines.last().map_or(0.0, |line| line.bottom);
+        // Where directions mix they stand in another order than they are said.
+        holes.sort_by_key(|(at, _)| *at);
         Lines {
             size: size(layout.width().ceil(), height.ceil()),
             lines,
             runs,
+            holes: holes.into_iter().map(|(_, room)| room).collect(),
             cut,
         }
     }
@@ -465,6 +660,25 @@ impl Fonts {
         });
         made.clone()
     }
+}
+
+/// Whether a character is one a font may have no sign for. What only says
+/// how its neighbours are drawn never has one.
+fn may_be_lacking(sign: char) -> bool {
+    !matches!(sign,
+        '\0'..='\u{7f}'
+        | '\u{200b}'..='\u{200f}'
+        | '\u{2028}'..='\u{202e}'
+        | '\u{2060}'..='\u{206f}'
+        | '\u{fe00}'..='\u{fe0f}'
+        | '\u{feff}'
+        | HOLE
+        | '\u{e0000}'..='\u{e0fff}')
+}
+
+/// Drawn as a small picture.
+fn is_picture(sign: char) -> bool {
+    matches!(sign, '\u{1f000}'..='\u{1faff}' | '\u{2600}'..='\u{27bf}')
 }
 
 impl Shaped {

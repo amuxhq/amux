@@ -26,11 +26,11 @@ use accesskit::Role;
 
 use crate::brush::{Brush, Drawing};
 use crate::color::Shade;
-use crate::geom::{Rect, Size};
+use crate::geom::{Point, Rect, Size};
 use crate::layout::{Laid, Placing, Shop};
 use crate::paint::Pixels;
 use crate::text::{Cut, Lines, Paragraph, Shaped, Span};
-use crate::window::{Input, Shortcut, Time, Typing};
+use crate::window::{Ask, Edit, Input, KeyPress, Shortcut, Time, Typing};
 
 /// What tells one element from the others for as long as it is on screen: its
 /// own key if it was given one, or else its place among its siblings, within
@@ -76,7 +76,33 @@ pub enum Item<A> {
         ticked: bool,
         shortcut: Option<Shortcut>,
     },
+    /// One of the system's own commands for words, done by whatever has the
+    /// keyboard or is selected.
+    Edit {
+        name: String,
+        edit: Edit,
+        on: bool,
+        shortcut: Option<Shortcut>,
+    },
     Under(String, Vec<Item<A>>),
+}
+
+/// What came of an input.
+pub struct Came<A> {
+    pub actions: Vec<A>,
+    pub asks: Vec<Ask>,
+    /// A menu to open, with its corner here.
+    pub menu: Option<(Vec<Item<A>>, Point)>,
+}
+
+impl<A> Default for Came<A> {
+    fn default() -> Self {
+        Self {
+            actions: Vec::new(),
+            asks: Vec::new(),
+            menu: None,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -220,7 +246,7 @@ pub(crate) enum Kind<A> {
     Page(u64),
     Scroll(Box<El<A>>),
     Part(Box<dyn AnyPart<A>>),
-    Slot(Box<dyn AnyFilling<A>>),
+    Slot(Box<dyn AnyFilling<A>>, Vec<El<A>>),
 }
 
 impl<A> El<A> {
@@ -595,7 +621,13 @@ pub fn part<A: 'static, T: PartialEq + 'static>(value: T, view: fn(&T) -> El<A>)
 /// field, a long list, a terminal.
 #[track_caller]
 pub fn slot<A: 'static, F: Filling<A>>(filling: F) -> El<A> {
-    El::new(Kind::Slot(Box::new(filling)))
+    slot_with(filling, Vec::new())
+}
+
+/// The same, with elements in it that what is kept puts in their places.
+#[track_caller]
+pub fn slot_with<A: 'static, F: Filling<A>>(filling: F, kids: Vec<El<A>>) -> El<A> {
+    El::new(Kind::Slot(Box::new(filling), kids))
 }
 
 struct Part<A, T> {
@@ -631,24 +663,76 @@ pub trait Filling<A>: 'static {
     fn update(&self, kept: &mut Self::Kept);
 }
 
+/// How things stand around a [`slot`].
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Stands {
+    pub now: Time,
+    /// Pixels to a point.
+    pub scale: f32,
+    /// It has the keyboard, in its window.
+    pub focused: bool,
+    /// Its window is the one in front.
+    pub active: bool,
+    /// Shortcuts are made with Command rather than Control.
+    pub command: bool,
+}
+
 /// What a [`slot`] keeps. It is asked in points.
 pub trait Kept<A> {
     /// The least width it works in, and the width it would like.
     fn widths(&mut self, shop: &mut Shop) -> (f32, f32);
+    /// How large the elements in it would like to be, told before it is
+    /// measured.
+    fn kids(&mut self, _sizes: &[Size]) {}
     fn height(&mut self, shop: &mut Shop, width: f32) -> f32;
+    /// Where each of them goes, from its own top left.
+    fn places(&mut self, _shop: &mut Shop, _whole: Size) -> Vec<Rect> {
+        Vec::new()
+    }
+    /// The layout is finished and it is here, or time has passed. Says
+    /// whether it now looks another way.
+    fn settle(&mut self, _shop: &mut Shop, _at: Rect, _stands: &Stands) -> bool {
+        false
+    }
     fn paint(&mut self, shop: &mut Shop, at: Rect, brush: &mut Brush);
-    /// Something happened over it, or while it has the keyboard. Says what
-    /// it wants done.
-    fn input(&mut self, input: &Input, at: Rect, now: Time) -> Vec<A>;
+    /// Something happened over it, or while it has the keyboard.
+    fn input(&mut self, input: &Input, at: Rect, now: Time) -> Came<A>;
+    /// One of the system's own commands for words was given while it has the
+    /// keyboard.
+    fn edit(&mut self, _edit: Edit) -> Came<A> {
+        Came::default()
+    }
+    /// What changed in it by itself, or by an input method, since it was last
+    /// asked.
+    fn drain(&mut self) -> Vec<A> {
+        Vec::new()
+    }
+    /// The keyboard goes elsewhere, or it leaves the screen. It is drained
+    /// after.
+    fn leave(&mut self) {}
     /// Whether a press or Tab gives it the keyboard.
     fn takes_keys(&self) -> bool {
         false
+    }
+    /// Whether a key is its own while it has the keyboard, rather than for
+    /// what is around it.
+    fn takes_key(&self, press: &KeyPress) -> bool {
+        press.key != crate::window::Key::Tab
+    }
+    /// Whether it scrolls, rather than what it is in.
+    fn takes_scroll(&self) -> bool {
+        true
     }
     /// It as an input method sees it, for a text field.
     fn typing(&self) -> Option<Rc<dyn Typing>> {
         None
     }
-    /// When it next wants to be painted though nothing happened.
+    /// For a text field: a number that moves with its words, and one that
+    /// moves with its selection and its place.
+    fn now(&self) -> (u64, u64) {
+        (0, 0)
+    }
+    /// When it next wants to be looked at though nothing happened.
     fn wakes(&self, _now: Time) -> Option<Time> {
         None
     }

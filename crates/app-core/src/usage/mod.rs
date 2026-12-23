@@ -16,8 +16,8 @@ use activity::Activity;
 use redeem::{Came, Redeeming};
 use ui_state::{AgentKey, FleetState, HostId};
 pub use view::{
-    AccountLine, AccountPage, ActivityPage, AgentLine, RangeLine, RedeemQuestion, RedeemStanding,
-    ResetLine, Summed, UsagePage,
+    AccountLine, AccountPage, ActivityPage, AgentLine, ListLine, RangeLine, RedeemQuestion,
+    RedeemStanding, ResetLine, Summed, UsagePage,
 };
 use wire::ByteKey;
 
@@ -43,6 +43,17 @@ pub enum UsageAct {
     /// Yes to the question about this one.
     Confirm(ResetOf),
     Cancel,
+    /// Shows the whole of one of the lists of what was used.
+    ShowAll(UsageList),
+}
+
+/// A list of what was used, of which only the first few show until the rest
+/// are asked for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, uniffi::Enum)]
+pub enum UsageList {
+    Models,
+    Repositories,
+    Agents,
 }
 
 /// A reset, and the account it is of.
@@ -65,6 +76,8 @@ pub struct Usage {
     /// moves.
     open: Option<Vec<u8>>,
     range: ActivityRange,
+    /// The lists shown whole, until another account or page is in front.
+    whole: BTreeSet<UsageList>,
     activity: HashMap<ActivityRange, Activity>,
     /// Counts the answers, to tell one from the next.
     answers: u64,
@@ -81,10 +94,12 @@ impl Usage {
         match act {
             UsageAct::OpenAccount(key) => {
                 self.question = None;
+                self.whole.clear();
                 self.open = Some(key.0);
             }
             UsageAct::CloseAccount => {
                 self.question = None;
+                self.whole.clear();
                 self.open = None;
             }
             UsageAct::Pick(range) => self.range = range,
@@ -107,6 +122,9 @@ impl Usage {
                 }
             }
             UsageAct::Cancel => self.question = None,
+            UsageAct::ShowAll(list) => {
+                self.whole.insert(list);
+            }
         }
         None
     }
@@ -120,6 +138,7 @@ impl Usage {
         if !shown {
             self.read.clear();
             self.question = None;
+            self.whole.clear();
             self.activity.values_mut().for_each(Activity::leave);
         }
         let Some(accounts) = self.accounts(profile, cx.told()) else {

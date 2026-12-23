@@ -152,6 +152,35 @@ pub fn switch(name: &str, on: bool, does: Offer<Do>) -> El<Do> {
         .press(does)
 }
 
+/// One of a few choices side by side, each as wide as `each`; `name` says
+/// what they are of.
+#[track_caller]
+pub fn segmented<'a>(
+    name: &str,
+    choices: impl IntoIterator<Item = (&'a str, bool, Offer<Do>)>,
+    each: f32,
+) -> El<Do> {
+    let choices = choices.into_iter().map(|(said, picked, does)| {
+        let ink = if picked { ON_COLOR } else { TEXT };
+        let shown = middle(words(span(said.to_owned(), BODY, ink)).lines(1))
+            .size(each, 24.0)
+            .round(6.0)
+            .name(said)
+            .role(Role::RadioButton)
+            .on(picked);
+        match picked {
+            true => shown.fill(ACCENT).press(does),
+            false => shown.hover(HOVER).held(PRESSED).press(does),
+        }
+    });
+    row(choices)
+        .fill(QUIET)
+        .round(CONTROL)
+        .stiff()
+        .role(Role::RadioGroup)
+        .name(name)
+}
+
 /// A row of a list with a choice in it: the one chosen, `lit`, stands out.
 #[track_caller]
 pub fn listed(row: El<Do>, lit: bool) -> El<Do> {

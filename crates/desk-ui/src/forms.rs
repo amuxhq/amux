@@ -20,11 +20,17 @@ const EDGE_IN: f32 = 14.0;
 /// another starts from its top.
 #[track_caller]
 pub fn page(key: impl Hash, parts: impl IntoIterator<Item = El<Do>>) -> El<Do> {
+    wide_page(key, WIDEST, parts)
+}
+
+/// The same, as wide as `widest`.
+#[track_caller]
+pub fn wide_page(key: impl Hash, widest: f32, parts: impl IntoIterator<Item = El<Do>>) -> El<Do> {
     let parts = column(parts)
         .gap(26.0)
         .pads([24.0, GUTTER, 24.0, GUTTER])
         .grow()
-        .most_width(WIDEST + 2.0 * GUTTER)
+        .most_width(widest + 2.0 * GUTTER)
         .side(Align::Middle);
     scroll(key, column([parts]))
 }

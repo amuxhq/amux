@@ -159,7 +159,7 @@ struct Of<'a> {
     chat: &'a ChatPane,
     width: f32,
     /// Shortcuts are held with ⌘ here, not Ctrl.
-    command: bool,
+    mac: bool,
     dark: bool,
 }
 
@@ -169,7 +169,7 @@ impl Of<'_> {
     }
 
     fn keys(&self, keys: &str) -> String {
-        crate::words::keys_said(keys, self.command)
+        crate::words::keys_said(keys, self.mac)
     }
 }
 
@@ -187,7 +187,7 @@ pub fn panel(desk: &DeskScreen, app: &FromApp, width: f32) -> El<Do> {
         id: &tools.chat,
         chat,
         width,
-        command: app.around.command,
+        mac: app.around.command,
         dark: app.around.dark,
     });
     let shown = match (&tab.shows, of) {
@@ -327,8 +327,8 @@ fn near(row: RowId) -> Go {
 }
 
 /// What stands over the whole window: the search for a file.
-pub fn over(desk: &DeskScreen, command: bool) -> El<Do> {
-    folders::go_to_file(desk, command)
+pub fn over(desk: &DeskScreen, mac: bool) -> El<Do> {
+    folders::go_to_file(desk, mac)
 }
 
 /// The tools there are, each with what it is for. One that cannot be opened

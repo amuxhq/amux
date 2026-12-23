@@ -36,7 +36,7 @@ pub(super) struct Look<'a> {
     pub device: &'a str,
     /// Opens the search of the folders.
     pub find: Offer<Do>,
-    pub command: bool,
+    pub mac: bool,
     width: f32,
     /// The file has a tab of its own, with no folders.
     alone: bool,
@@ -69,7 +69,7 @@ pub(super) fn beside_chat(tool: &Of<'_>, shows: &Shows) -> El<Do> {
         file,
         device: &tool.tools.device,
         find: offer(&tool.desk.frame.menu.find),
-        command: tool.command,
+        mac: tool.mac,
         width: tool.width,
         alone: alone.is_some(),
         list: [tool.tools.list_beside, tool.tools.list_over],
@@ -85,7 +85,7 @@ pub(super) fn beside_chat(tool: &Of<'_>, shows: &Shows) -> El<Do> {
 
 /// A device's own files, over the rest of the Devices part; nothing while
 /// they are not looked through.
-pub fn of_device(desk: &DeskScreen, drawn: &Drawn, width: f32, command: bool) -> Option<El<Do>> {
+pub fn of_device(desk: &DeskScreen, drawn: &Drawn, width: f32, mac: bool) -> Option<El<Do>> {
     let device = desk.frame.device.as_ref()?;
     let pane = desk.files.get(&device.of);
     Some(files(&Look {
@@ -96,7 +96,7 @@ pub fn of_device(desk: &DeskScreen, drawn: &Drawn, width: f32, command: bool) ->
         file: pane.and_then(|pane| pane.open.first()),
         device: &device.device,
         find: offer(&device.find),
-        command,
+        mac,
         width,
         alone: false,
         list: [device.list_beside, device.list_over],
@@ -179,7 +179,7 @@ fn top(look: &Look<'_>) -> El<Do> {
         false => icon_button(icons::CODE, "Show source", "", offer(&file.turn)),
     };
     // It opens where it can be written in, or else is shown where it lies.
-    let reveal = match look.command {
+    let reveal = match look.mac {
         true => "Show in Finder",
         false => "Show in Explorer",
     };

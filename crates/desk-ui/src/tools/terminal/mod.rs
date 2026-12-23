@@ -39,7 +39,7 @@ struct Look<'a> {
     keys: Option<&'a KeysWanted>,
     code_size: f32,
     dark: bool,
-    command: bool,
+    mac: bool,
 }
 
 pub(super) fn terminal(of: &Of<'_>, view: u64) -> El<Do> {
@@ -52,7 +52,7 @@ pub(super) fn terminal(of: &Of<'_>, view: u64) -> El<Do> {
             keys: of.desk.pages.keys.as_ref(),
             code_size: of.desk.frame.code_size as f32,
             dark: of.dark,
-            command: of.command,
+            mac: of.mac,
         })
     })
 }
@@ -182,7 +182,7 @@ fn more(look: &Look<'_>, screen: Option<&TerminalScreenView>) -> Vec<Item<Do>> {
         ticked: false,
         shortcut,
     };
-    let keys = Some(new_terminal(look.command));
+    let keys = Some(new_terminal(look.mac));
     let mut menu = vec![item("New Terminal", offer(&look.terminals.new), keys)];
     if let Some(it) = screen {
         // The core asks for the name first.

@@ -2,18 +2,21 @@
 
 use std::rc::Rc;
 
-use app_core::Act;
-use app_core::kit::{ChatId, Offer, Shared};
+use app_core::kit::{ChatId, Given, Shared, Words};
 use app_core::terminals::{
-    TerminalCaptureOf, TerminalControlKey, TerminalCopyOf, TerminalCursorShape, TerminalCursorView,
-    TerminalHeld, TerminalInk, TerminalKeyPress, TerminalLine, TerminalLink, TerminalLinkKind,
-    TerminalMarkView, TerminalNamedKey, TerminalPoint, TerminalScreenView, TerminalSelection,
-    TerminalSized, TerminalSpan, TerminalState, TerminalUnderlineStyle, TerminalsAct,
+    EndAsk, NameAsk, PasteAsk, TerminalCaptureOf, TerminalControlKey, TerminalCopyOf,
+    TerminalCursorShape, TerminalCursorView, TerminalHeld, TerminalInk, TerminalItem,
+    TerminalKeyPress, TerminalLine, TerminalLink, TerminalLinkKind, TerminalMarkView,
+    TerminalNamedKey, TerminalPoint, TerminalProblem, TerminalRunState, TerminalScreenView,
+    TerminalSelection, TerminalSized, TerminalSpan, TerminalState, TerminalTab,
+    TerminalUnderlineStyle, TerminalsAct, TerminalsDid, TerminalsProblem, TerminalsView,
 };
+use app_core::{Act, Offer};
 use app_desk::DeskIntent;
 use gui::el::{El, Item, Offer as Offered, slot};
 use gui::geom::{Point, point};
 use gui::turns::{App, Turns};
+use gui::window::accesskit::{Action, ActionData, ActionRequest, Role};
 use gui::window::{
     Around, Ask, Button, Clip, Content, Cursor, Edit, Input, Key, KeyPress, MenuItem, Modifiers,
     Press, Scroll, ScrollBars, Scrolling, Shortcut, Time, Window,
@@ -707,4 +710,284 @@ fn the_cursor_blinks_only_while_it_has_the_keys_and_the_program_asks() {
     let steady = open(shell(), true);
     let frame = steady.turns.wants().frame;
     assert_eq!(frame, None, "nothing moves");
+}
+
+/// The terminals of a chat with this one on screen.
+fn beside(screen: TerminalScreenView) -> TerminalsView {
+    let shell = TerminalItem {
+        id: "1".to_owned(),
+        name: "amux".to_owned(),
+        state: TerminalRunState::Prompt,
+        command: String::new(),
+        exit_code: None,
+        last_line: String::new(),
+        cwd: "/Users/ada/src/amux".to_owned(),
+        views: 1,
+        running_since_ms: 0,
+        used_at_ms: 0,
+        tab: Some(VIEW),
+        show: Offer::Hidden,
+    };
+    TerminalsView {
+        open: Offer::Hidden,
+        new: ready(TerminalsAct::New),
+        shells: Vec::new(),
+        tabs: vec![TerminalTab {
+            view: VIEW,
+            shell: Some(shell),
+            state: screen.state.clone(),
+            close: Offer::Hidden,
+        }],
+        screen: Some(screen),
+        problem: None,
+        dismiss: ready(TerminalsAct::Dismiss),
+        naming: None,
+    }
+}
+
+fn ready(act: TerminalsAct) -> Offer {
+    Offer::Ready(Act::Terminals(chat(), act))
+}
+
+/// The words on screen, and the names of what can be pressed.
+fn says(screen: El<Do>) -> String {
+    let mut ui = gui::ui::Ui::new(theme());
+    ui.around(Around {
+        width: 500,
+        height: 300,
+        scale: 1.0,
+        buttons: [0.0; 2],
+        dark: false,
+        more_contrast: false,
+        reduced_motion: false,
+        scroll_bars: ScrollBars::Overlay,
+        active: true,
+        command: true,
+    });
+    ui.show(screen, Time::ZERO);
+    ui.level(Time::ZERO);
+    ui.in_words()
+}
+
+fn pane_of(terminals: &TerminalsView, lines: Vec<TerminalLine>) -> El<Do> {
+    let lines = lines.into_iter().map(Shared::new).collect();
+    super::pane(&super::Look {
+        chat: &chat(),
+        view: VIEW,
+        terminals,
+        lines: &Shared::new(lines),
+        keys: None,
+        code_size: 14.0,
+        dark: false,
+        command: true,
+    })
+}
+
+#[track_caller]
+fn has(said: &str, wanted: &[&str]) {
+    for words in wanted {
+        assert!(said.contains(words), "no {words:?} in\n{said}");
+    }
+}
+
+#[test]
+fn a_terminal_says_where_it_is_and_what_became_of_what_was_typed() {
+    let Shell { screen, lines, .. } = shell();
+    let said = |screen: TerminalScreenView| says(pane_of(&beside(screen), lines.clone()));
+    has(
+        &said(screen.clone()),
+        &["~/src/amux", "\"More\"", "\"Terminal\""],
+    );
+    assert!(!said(screen.clone()).contains("another device"));
+    let shared = TerminalScreenView {
+        views: 2,
+        ..screen.clone()
+    };
+    has(&said(shared), &["Open on another device too"]);
+    let unsent = TerminalScreenView {
+        unsent: true,
+        ..screen.clone()
+    };
+    has(&said(unsent), &["What you typed wasn’t sent"]);
+    let lost = TerminalScreenView {
+        state: TerminalState::Lost,
+        ..screen
+    };
+    has(&said(lost), &["Reconnecting…"]);
+}
+
+#[test]
+fn a_terminal_with_nothing_to_show_says_that_it_comes_or_why_it_does_not() {
+    let screen = shell().screen;
+    let said = |state, try_again| {
+        let screen = TerminalScreenView {
+            state,
+            try_again,
+            ..screen.clone()
+        };
+        says(pane_of(&beside(screen), Vec::new()))
+    };
+    let making = said(TerminalState::Making, Offer::Hidden);
+    has(&making, &["Starting the terminal"]);
+    let coming = said(TerminalState::Coming, Offer::Hidden);
+    has(&coming, &["Loading the terminal"]);
+    for (why, words) in [
+        (
+            TerminalProblem::Unreachable,
+            "The device couldn’t be reached in time.",
+        ),
+        (
+            TerminalProblem::NotOffered,
+            "This device doesn’t run terminals.",
+        ),
+        (
+            TerminalProblem::Ended,
+            "The device no longer has this terminal.",
+        ),
+        (
+            TerminalProblem::Said("fork: too many processes".to_owned()),
+            "fork: too many processes",
+        ),
+    ] {
+        let again = ready(TerminalsAct::TryAgain { view: VIEW });
+        let failed = said(TerminalState::Failed { why }, again);
+        has(&failed, &[words, "Button \"Try Again\""]);
+    }
+}
+
+#[test]
+fn a_terminal_sized_elsewhere_ended_or_in_trouble_says_so_with_what_to_do() {
+    let Shell { screen, lines, .. } = shell();
+    let said = |terminals: &TerminalsView| says(pane_of(terminals, lines.clone()));
+    for (device, words) in [
+        ("build-box", "Sized for build-box"),
+        ("", "Sized for another window"),
+    ] {
+        let sized = TerminalSized::For {
+            device: device.to_owned(),
+            take: ready(TerminalsAct::Raise { view: VIEW }),
+        };
+        let elsewhere = beside(TerminalScreenView {
+            sized,
+            ..screen.clone()
+        });
+        has(&said(&elsewhere), &[words, "Button \"Use This Window\""]);
+    }
+    for (exit_code, words) in [
+        (Some(0), "\"Ended\""),
+        (None, "\"Ended\""),
+        (Some(2), "Ended with exit 2"),
+    ] {
+        let ended = beside(TerminalScreenView {
+            state: TerminalState::Ended { exit_code },
+            new: ready(TerminalsAct::New),
+            ..screen.clone()
+        });
+        has(&said(&ended), &[words, "Button \"New Terminal\""]);
+    }
+    for (did, words) in [
+        (TerminalsDid::Send, "Couldn’t send it to the chat"),
+        (TerminalsDid::Copy, "Couldn’t copy it"),
+        (TerminalsDid::End, "Couldn’t end the terminal"),
+        (TerminalsDid::Rename, "Couldn’t rename the terminal"),
+    ] {
+        let why = TerminalProblem::Unreadable;
+        let trouble = TerminalsView {
+            problem: Some(TerminalsProblem { did, why }),
+            ..beside(screen.clone())
+        };
+        let words = format!("{words}: Not all of it could be read in time.");
+        has(&said(&trouble), &[&words, "Button \"Dismiss\""]);
+    }
+}
+
+#[test]
+fn pasting_ending_and_naming_ask_over_the_window() {
+    let screen = shell().screen;
+    let asked = |terminals: &TerminalsView| {
+        let (away, shown) = super::asks(&chat(), terminals, None).expect("it asks");
+        (away.clone(), says(shown))
+    };
+    let keep = ready(TerminalsAct::KeepPaste { view: VIEW });
+    let paste = beside(TerminalScreenView {
+        paste: Some(PasteAsk {
+            lines: 3,
+            paste: ready(TerminalsAct::PasteAnyway { view: VIEW }),
+            keep: keep.clone(),
+        }),
+        ..screen.clone()
+    });
+    let (away, said) = asked(&paste);
+    assert_eq!(away, keep);
+    has(
+        &said,
+        &[
+            "Paste 3 lines?",
+            "Each line runs as a command as soon as it is pasted.",
+            "Button \"Paste\"",
+            "Button \"Cancel\"",
+        ],
+    );
+    for (command, words) in [
+        ("make", "make is running, and stops with it."),
+        ("", "The command running in it stops."),
+    ] {
+        let ends = beside(TerminalScreenView {
+            ending: Some(EndAsk {
+                command: command.to_owned(),
+                end: ready(TerminalsAct::EndAnyway { view: VIEW }),
+                keep: ready(TerminalsAct::KeepRunning { view: VIEW }),
+            }),
+            ..screen.clone()
+        });
+        let (_, said) = asked(&ends);
+        has(&said, &["End Terminal?", words, "Button \"End\""]);
+    }
+    let names = TerminalsView {
+        naming: Some(NameAsk {
+            view: VIEW,
+            name: Given {
+                rev: 0,
+                words: Shared::new(Words::plain("amux".to_owned())),
+            },
+            rename: ready(TerminalsAct::KeepName),
+            cancel: ready(TerminalsAct::KeepName),
+        }),
+        ..beside(screen.clone())
+    };
+    let (_, said) = asked(&names);
+    has(&said, &["Rename Terminal", "\"Name\"", "Button \"Rename\""]);
+    assert!(super::asks(&chat(), &beside(screen), None).is_none());
+}
+
+#[test]
+fn a_screen_reader_hears_the_screen_and_can_do_what_a_pointer_can() {
+    let here = open(shell(), true);
+    here.heard();
+    let told = here.turns.access();
+    let mut nodes = told.nodes.into_iter();
+    let (id, node) = nodes
+        .find(|(_, node)| node.role() == Role::Terminal)
+        .expect("it is told of");
+    assert_eq!(node.label(), Some("Terminal"));
+    assert!(node.value().is_some_and(|it| it.contains("$ git commit")));
+    let actions = node.custom_actions().iter();
+    let actions: Vec<_> = actions
+        .map(|it| (it.id, it.description.to_string()))
+        .collect();
+    let named = [
+        (0, "Send “cargo test” to Chat".to_owned()),
+        (1, "Copy the output of “cargo test”".to_owned()),
+        (2, "Open “src/main.rs”".to_owned()),
+    ];
+    assert_eq!(actions, named);
+    let request = ActionRequest {
+        action: Action::CustomAction,
+        target_tree: told.tree_id,
+        target_node: id,
+        data: Some(ActionData::CustomAction(1)),
+    };
+    here.turns.input(Input::Access(request), here.now);
+    let of = TerminalCopyOf::Output { row: 100 };
+    assert_eq!(here.heard(), [TerminalsAct::Copy { view: VIEW, of }]);
 }

@@ -205,15 +205,15 @@ impl Brush {
                 y: glyph.y * scale,
             });
             let line = (run.size / 16.0).max(1.0);
-            let across = |down: f32, tall: f32| {
-                rect(at.x + run.at.x, at.y + run.at.y + down, run.width, tall)
+            let across = |down: f32, wide: f32, tall: f32| {
+                rect(at.x + run.at.x, at.y + run.at.y + down, wide, tall)
             };
             if let Some(behind) = run.behind {
-                let at = across(-run.size, run.size * 1.3);
+                let at = across(-run.size, run.width, run.size * 1.3);
                 self.fill(at, [run.size * 0.25; 4], behind);
             }
             if let Some(under) = run.under {
-                let whole = across(2.0, line);
+                let whole = across(2.0, run.lined, line);
                 match run.dots {
                     false => self.fill(whole, [0.0; 4], under),
                     true => {
@@ -230,7 +230,7 @@ impl Brush {
                 }
             }
             if let Some(through) = run.through {
-                self.fill(across(-run.size * 0.3, line), [0.0; 4], through);
+                self.fill(across(-run.size * 0.3, run.lined, line), [0.0; 4], through);
             }
             self.put(What::Text(Text {
                 font: run.font.clone(),

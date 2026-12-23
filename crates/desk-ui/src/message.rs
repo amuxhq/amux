@@ -437,12 +437,33 @@ fn terminal(card: &TerminalCard, message: &Message<'_>) -> El<Do> {
         Some(file) => Some(message.feed(FeedAct::Open(file.clone()))),
         None => message.toggle.clone().filter(|_| more.is_some()),
     };
+    const BESIDE: f32 = 14.0;
     let shown = column([
-        row([
-            words(span(title, SMALL_CODE.weight(SEMIBOLD), ansi::INK)).lines(1),
-            words(span(went, SMALL_CODE, went_ink)).lines(1).stiff(),
-        ])
-        .gap(14.0),
+        // How it went stands under the command where the two do not fit on
+        // one line.
+        by_hand_wide(
+            [
+                words(span(title, SMALL_CODE.weight(SEMIBOLD), ansi::INK)).lines(1),
+                words(span(went, SMALL_CODE, went_ink)).lines(1),
+            ],
+            |room| {
+                let natural = room.natural(0) + BESIDE + room.natural(1);
+                (room.least(0).max(room.least(1)), natural)
+            },
+            |room| {
+                let [title, went] = [room.natural(0), room.natural(1)];
+                let beside = title + BESIDE + went <= room.width;
+                let [first, second] = [title, went].map(|wide| wide.min(room.width));
+                let tall = [room.height_at(0, first), room.height_at(1, second)];
+                room.put(0, rect(0.0, 0.0, first, tall[0]));
+                let (x, y) = match beside {
+                    true => (title + BESIDE, 0.0),
+                    false => (0.0, tall[0]),
+                };
+                room.put(1, rect(x, y, second, tall[1]));
+                y + tall[1]
+            },
+        ),
         last,
     ])
     .gap(6.0)

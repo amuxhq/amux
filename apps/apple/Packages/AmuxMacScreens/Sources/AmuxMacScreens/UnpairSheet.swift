@@ -119,7 +119,11 @@ final class UnpairSheetView: MacView {
         )
 
         if let failed = question.failed {
-            failedLabel.stringValue = "It’s still paired: \(NotTakenWords.why(failed))"
+            failedLabel.stringValue =
+                switch failed {
+                case .lost: "No answer came, so it may be unpaired already."
+                case .notRunning, .said: "It’s still paired: \(NotTakenWords.why(failed))"
+                }
             failedLabel.isHidden = false
         } else {
             failedLabel.isHidden = true

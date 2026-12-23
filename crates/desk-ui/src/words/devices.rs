@@ -243,7 +243,7 @@ pub fn unpairing(name: &str, platform: Platform, mac: bool) -> String {
 pub fn still_paired(why: &NotTaken) -> String {
     let why = match why {
         NotTaken::NotRunning => "The device can’t be reached.",
-        NotTaken::Lost => "The answer was lost, so it may have been done.",
+        NotTaken::Lost => return "No answer came, so it may be unpaired already.".to_owned(),
         NotTaken::Said(words) => words,
     };
     format!("It’s still paired: {why}")

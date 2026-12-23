@@ -62,7 +62,6 @@ pub const ON_COLOR: Shade = Shade::hex(0xFFFFFF, 0xFFFFFF);
 pub const ACCENT: Shade = Shade::hex(0x2563EB, 0x3E7BEE);
 /// The agent waits for the person.
 pub const YOU: Shade = Shade::hex(0x2563EB, 0x6EA8FE);
-pub const DONE: Shade = Shade::hex(0x15803D, 0x4ADE80);
 pub const FAILURE: Shade = Shade::hex(0xDC2626, 0xF26B6B);
 pub const CAUTION: Shade = Shade::hex(0xC2410C, 0xF08A4B);
 /// What is left of a limit is little: in words, and as a filled bar.

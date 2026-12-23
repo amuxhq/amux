@@ -650,11 +650,16 @@ impl View {
 /// The nearest whole pixel, always the same way for one halfway between two:
 /// places divided by the scale and multiplied by it again come back a hair to
 /// either side.
-fn whole(px: f32) -> i32 {
+pub(crate) fn whole(px: f32) -> i32 {
     (px + 0.5 + HAIR).floor() as i32
 }
 
 const HAIR: f32 = 0.01;
+
+/// The whole pixels something so tall takes.
+pub(crate) fn tall(px: f32) -> i32 {
+    (px - HAIR).ceil() as i32
+}
 
 /// A line of a row and where it stands.
 #[derive(Clone, Debug)]
@@ -1322,7 +1327,7 @@ impl<A: 'static> Roll<A> {
         let tall = node.as_ref().map_or(0, |node| {
             let (_, width) = self.across(node, &mut ui.shop);
             let height = node.height(&mut ui.shop, width) * self.view.scale;
-            let tall = (height - HAIR).ceil() as i32;
+            let tall = tall(height);
             // What scrolls is at least as tall as the view, to be centred in.
             let [above, below] = self.view.pad;
             match self.only {

@@ -94,25 +94,39 @@ pub fn help(name: &str, keys: &str, does: &Offer<Do>) -> String {
 /// `keys` are those that do the same, as the menu bar has them, or "".
 #[track_caller]
 pub fn icon_button(icon: Drawing, name: &str, keys: &str, does: Offer<Do>) -> El<Do> {
-    icon_button_in(SECONDARY, icon, name, keys, does)
+    icon_button_in(SECONDARY, 16.0, icon, name, keys, does)
 }
 
-/// The same in an ink of its own, as where what it opens is open.
+/// The same in an ink of its own, as where what it opens is open, and with
+/// the icon this large: one that fills its square looks larger than others.
 #[track_caller]
 pub fn icon_button_in(
     ink: Shade,
+    side: f32,
     icon: Drawing,
     name: &str,
     keys: &str,
     does: Offer<Do>,
 ) -> El<Do> {
-    middle(mark(icon, 16.0, ink))
+    middle(mark(icon, side, ink))
         .size(BUTTON, BUTTON)
         .stiff()
         .round(CONTROL)
         .name(name)
         .help(help(name, keys, &does))
         .pressable(does)
+}
+
+/// Reads again what is shown.
+#[track_caller]
+pub fn refresh_button(name: &str, does: Offer<Do>) -> El<Do> {
+    icon_button_in(SECONDARY, 14.0, icons::REFRESH_CW, name, "", does)
+}
+
+/// Puts away what it stands on, or lets go of it.
+#[track_caller]
+pub fn cross_button(name: &str, does: Offer<Do>) -> El<Do> {
+    icon_button_in(SECONDARY, 12.0, icons::X, name, "", does)
 }
 
 #[track_caller]

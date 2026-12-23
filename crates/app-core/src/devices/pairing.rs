@@ -106,8 +106,9 @@ impl PairEnd {
             Reason::BadInvitation => PairEnd::CodeUsed,
             Reason::SelfPairing => PairEnd::ThisDevice,
             Reason::Withdrawn => PairEnd::Withdrawn,
+            // Each app says it inside a sentence of its own.
             Reason::Unspecified | Reason::ProtocolViolation => PairEnd::Failed {
-                words: error.detail.clone(),
+                words: error.detail.trim_end_matches('.').to_owned(),
             },
         }
     }

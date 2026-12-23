@@ -199,7 +199,7 @@ impl Row {
     fn numbered(&self) -> El<Do> {
         match &*self.number {
             "" => nothing(),
-            number => words(span(number.to_owned(), CAPTION, TERTIARY))
+            number => words(span(number.to_owned(), CAPTION.even_digits(), TERTIARY))
                 .lines(1)
                 .stiff(),
         }
@@ -296,7 +296,7 @@ impl Row {
             maybe((self.comments > 0).then_some(self.comments), |count| {
                 row([
                     mark(icons::MESSAGE_SQUARE_TEXT, 12.0, ACCENT),
-                    words(span(count.to_string(), CAPTION, ACCENT)).lines(1),
+                    words(span(count.to_string(), CAPTION.even_digits(), ACCENT)).lines(1),
                 ])
                 .gap(3.0)
             }),

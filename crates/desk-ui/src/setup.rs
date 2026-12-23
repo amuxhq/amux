@@ -833,7 +833,7 @@ fn repositories(it: &SetupRepositories, profile: &ByteKey) -> El<Do> {
     ])
     .round(CARD_CORNER)
     .most_width(440.0)
-    .drops(move |paths| Do::DroppedFolders(dropped.clone(), paths));
+    .drops_folders(move |paths| Do::DroppedFolders(dropped.clone(), paths));
     let bring_in = maybe(it.bring_in.as_ref(), |bring| {
         let title = match it.recent_chats {
             1 => "Bring in 1 recent chat".to_owned(),

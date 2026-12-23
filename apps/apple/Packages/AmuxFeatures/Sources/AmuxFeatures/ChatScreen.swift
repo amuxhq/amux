@@ -746,10 +746,10 @@ public final class ChatScreenController: AmuxViewController, UIGestureRecognizer
                 ? [:] : Dictionary(uniqueKeysWithValues: agents.groups.map { ($0.first, $0.state) })
         }
         let attachmentRevision = chat.parts.bytes.count { $0.status == .ready }
-        let endedText: String? = if case .failed(let detail)? = agentCard?.exitCause, !detail.isEmpty {
-            ChatWords.exited(.failed(detail))
-        } else {
-            nil
+        // Why it failed, unless its last turn closes with that already.
+        let endedText: String? = switch feed.problem {
+        case .exited(.failed(let detail?)), .exitedAway(.failed(let detail?), _, _): ChatWords.exited(.failed(detail))
+        default: nil
         }
         let standing = (activity != nil && live == nil) || endedText != nil
         let landings = buildLandings()

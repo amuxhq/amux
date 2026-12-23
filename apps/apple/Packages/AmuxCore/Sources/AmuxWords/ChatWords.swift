@@ -1190,7 +1190,8 @@ public enum ChatWords {
     /// Formats Rust's pre-resolved `AgentExit` badge (Failed > Settled > Finished > Stopped).
     public static func exited(_ exit: AgentExit) -> String {
         switch exit {
-        case .failed(let detail): detail.prefix(1).uppercased() + detail.dropFirst()
+        case .failed(let detail?): detail.prefix(1).uppercased() + detail.dropFirst()
+        case .failed(nil): String(localized: "Ended")
         case .settled: String(localized: "Settled")
         case .finished: String(localized: "Finished")
         case .stopped: String(localized: "Stopped")

@@ -675,8 +675,13 @@ def _apple_bundle_impl(ctx: AnalysisContext) -> list[Provider]:
     # can be symbolicated (build/apple/sign.py). One directory, since Buck2
     # names only a single output to the command that asked for it.
     gathered = ctx.actions.copied_dir("dSYMs", {d.basename: d for d in dsyms})
+    sub_targets = {"dsyms": [DefaultInfo(default_output = gathered)]}
+    if binary:
+        # `[program]`: its executable where it was linked. rustc leaves the
+        # symbols of one of Rust's beside it, and not as an output of the build.
+        sub_targets["program"] = [DefaultInfo(default_output = binary.executable)]
     return [
-        DefaultInfo(default_output = out, sub_targets = {"dsyms": [DefaultInfo(default_output = gathered)]}),
+        DefaultInfo(default_output = out, sub_targets = sub_targets),
         AppleBundleInfo(bundle = out, name = product, identifier = ctx.attrs.identifier, binary = binary, dsyms = dsyms),
     ]
 

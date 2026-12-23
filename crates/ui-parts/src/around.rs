@@ -118,8 +118,10 @@ pub fn problem(problem: &ChatProblem, resumes: bool, here: &str) -> Option<Strin
 
 fn exited(exit: &AgentExit) -> Option<String> {
     match exit {
-        AgentExit::Failed { detail } if detail.is_empty() => Some("The agent ended.".to_owned()),
-        AgentExit::Failed { detail } => Some(format!("The agent ended: {detail}")),
+        AgentExit::Failed { detail: None } => Some("The agent ended.".to_owned()),
+        AgentExit::Failed {
+            detail: Some(detail),
+        } => Some(format!("The agent ended: {detail}")),
         AgentExit::Settled => None,
         AgentExit::Finished => Some("The agent finished.".to_owned()),
         AgentExit::Stopped => Some("The agent stopped.".to_owned()),
@@ -160,15 +162,20 @@ mod tests {
             Some("The agent stopped. A message resumes it.")
         );
         let failed = || AgentExit::Failed {
-            detail: "exit code 1".to_owned(),
+            detail: Some("could not start".to_owned()),
         };
         assert_eq!(
             ended(failed(), true).as_deref(),
-            Some("The agent ended: exit code 1. A message resumes it.")
+            Some("The agent ended: could not start. A message resumes it.")
         );
         assert_eq!(
             ended(failed(), false).as_deref(),
-            Some("The agent ended: exit code 1")
+            Some("The agent ended: could not start")
+        );
+        // The feed has said why.
+        assert_eq!(
+            ended(AgentExit::Failed { detail: None }, true).as_deref(),
+            Some("The agent ended. A message resumes it.")
         );
     }
 

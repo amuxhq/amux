@@ -151,19 +151,20 @@ jobs:
       # Build every target (including xtask) before importing the Developer ID
       # certificate so no build action or build script runs beside an unlocked
       # signing keychain.
-      - name: Build xtask, amux, and AmuxMac
+      - name: Build xtask, amux, and the Mac app
         timeout-minutes: 90
         run: |
           xtask=$(scripts/built //crates/xtask:xtask)
           echo "XTASK_BIN=$xtask" >> "$GITHUB_ENV"
           # Build every release dependency through forge ci first so all crate
-          # compiles are cached in Hetzner S3; only the final amux-macos-release
-          # link runs --prefer-local so rustc's sibling .dSYM bundle stays in
-          # buck-out beside the binary.
+          # compiles are cached in Hetzner S3; only the final links of
+          # amux-macos-release and the Mac app's program run --prefer-local so
+          # rustc's sibling .dSYM bundles stay in buck-out beside the binaries.
           scripts/buck2 build --target-platforms root//build/platforms:macos-shipping-release \
-            //apps/apple:AmuxMac '//apps/apple:AmuxMac[dsyms]' //crates/amux:amux
+            //crates/desk-app:desk-app-bin //crates/amux:amux
           scripts/buck2 build --target-platforms root//build/platforms:macos-shipping-release \
-            --prefer-local //crates/amux:amux-macos-release
+            --prefer-local //crates/amux:amux-macos-release \
+            //apps/apple:AmuxDesk '//apps/apple:AmuxDesk[dsyms]' '//apps/apple:AmuxDesk[program]'
       - name: Import the Developer ID certificate
         env:
           CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE_P12 }}

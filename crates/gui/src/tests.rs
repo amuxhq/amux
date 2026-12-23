@@ -1418,15 +1418,22 @@ fn files_let_go_over_an_area_come_to_it_and_it_says_so_while_they_are_held() {
             assert_eq!(files, [std::path::PathBuf::from("a")]);
             Do::Late
         });
-        column([area.size(100.0, 100.0)]).cross(Align::Start)
+        let hint = column([]).fill(RED).on_drag();
+        let folders = layers([hint]).drops_folders(|_| Do::Late);
+        column([area.size(100.0, 100.0), folders.size(100.0, 100.0)]).cross(Align::Start)
     }
     let turns = shown(view);
-    let red = || {
+    let red_at = |y| {
         let canvas = Cpu::default().draw(&turns.frame(Time::ZERO));
-        let at = ((90 * canvas.width + 90) * 4) as usize;
+        let at = ((y * canvas.width + 90) * 4) as usize;
         canvas.pixels[at..at + 3] == [255, 0, 0]
     };
-    let over = |at| turns.input(Input::Files(FilesDrag::Over(at)), Time::ZERO);
+    let red = || red_at(90);
+    let held = |at, folders| {
+        let drag = FilesDrag::Over { at, folders };
+        turns.input(Input::Files(drag), Time::ZERO);
+    };
+    let over = |at| held(at, false);
     press_at(&turns, place(&turns, "Count").centre());
     assert_eq!(count(&turns), 1, "nothing is in the way of a press");
     assert!(!red());
@@ -1439,6 +1446,11 @@ fn files_let_go_over_an_area_come_to_it_and_it_says_so_while_they_are_held() {
     turns.input(Input::Files(FilesDrag::Dropped { at, files }), Time::ZERO);
     assert!(!red());
     assert_eq!(count(&turns), 11);
+    // One for folders shows itself for nothing else.
+    held(point(50.0, 150.0), false);
+    assert!(!red_at(190));
+    held(point(50.0, 150.0), true);
+    assert!(red_at(190));
 }
 
 /// Tabs this wide, with the last in front.

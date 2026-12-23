@@ -2,7 +2,7 @@
 //! something was not sent, how to sign in, and the messages still waiting.
 
 use app_core::card::AskedOfAgent;
-use app_core::composer::{CommandOffer, SendOrStop};
+use app_core::composer::{CommandOffer, ComposerAct, SendOrStop};
 use app_core::kit::{self, ChatId, FileId, KeysTarget, KeysWanted, Offer as Offered};
 use app_core::message::{self, MessageAct};
 use app_core::review::ReviewShown;
@@ -59,7 +59,12 @@ pub fn composer(
             let here = pictures
                 .all()
                 .among(view.chips.iter().filter_map(|it| pictured(&it.view)));
-            let mut written = message_field(("draft", id), &to, draft).placeholder(hint);
+            let of = id.clone();
+            let mut written = message_field(("draft", id), &to, draft)
+                .placeholder(hint)
+                .caret_away(view.caret_away, move |away| {
+                    Do::Core(Act::Composer(of.clone(), ComposerAct::CaretAway(away)).into())
+                });
             let does = &view.keys;
             let own = [
                 (Key::Up, &does.up),

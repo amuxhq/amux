@@ -12,7 +12,7 @@ use gui::paint::Pixels;
 use ui_format::{CodeScope, FoundPlace, HighlightedCode, ProseBlock, TokenKind};
 
 use crate::code::shade;
-use crate::pictures::{self, Read};
+use crate::pictures;
 use crate::theme::LOOK;
 
 /// A text shorter than this is coloured before it is first shown, which
@@ -112,10 +112,8 @@ impl Work {
                 MadeOf::Shown(Shown::Prose(Prose { blocks, numbers }), None)
             }
             What::Picture => {
-                let shown = match pictures::read(content.bytes(), LONGEST) {
-                    Read::Picture(pixels) => Shown::Picture(pixels),
-                    Read::Not => Shown::Not,
-                };
+                let shown = pictures::read(content.bytes(), LONGEST);
+                let shown = shown.map_or(Shown::Not, Shown::Picture);
                 MadeOf::Shown(shown, None)
             }
             What::Code => MadeOf::Code(Code::of(&content)),

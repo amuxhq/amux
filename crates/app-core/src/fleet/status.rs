@@ -11,6 +11,7 @@ use ui_state::{
 };
 use wire::Filing;
 
+use crate::feed::fold::exit_closing;
 use crate::feed::rows::NoticeReason;
 use crate::feed::subagents::{GroupState, SubagentGroupSummary};
 use crate::fleet::projection::{Offline, Reach, SettleTurn, SettleWarning};
@@ -35,8 +36,11 @@ pub enum Tone {
 /// `Failed` > `Settled` > `Finished` > `Stopped`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Enum)]
 pub enum AgentExit {
-    /// Process or provider failed with its own diagnostic (opaque, not localized).
-    Failed { detail: String },
+    /// Process or provider failed with its own diagnostic (opaque, not
+    /// localized). None in a chat whose last turn closes with it: the feed
+    /// has said why, and what stands around it is left to say what can be
+    /// done.
+    Failed { detail: Option<String> },
     /// Person settled the agent and it did not fail.
     Settled,
     /// Completed normally.
@@ -49,7 +53,7 @@ impl AgentExit {
     pub fn of(cause: &ExitCause, settled: bool) -> Self {
         match cause {
             ExitCause::Failed(detail) => Self::Failed {
-                detail: detail.clone(),
+                detail: Some(detail.clone()),
             },
             _ if settled => Self::Settled,
             ExitCause::Finished => Self::Finished,
@@ -135,7 +139,12 @@ pub fn chat_problem(state: &SessionState, reach: Reach, host: Option<&str>) -> O
     let host = host.filter(|h| !h.is_empty()).map(str::to_owned);
     let settled = state.agent().filing() == Filing::Closed;
     if let PhaseView::Exited { cause } = state.phase() {
-        let exit = AgentExit::of(&cause, settled);
+        let mut exit = AgentExit::of(&cause, settled);
+        if let AgentExit::Failed { detail } = &mut exit
+            && *detail == exit_closing(state)
+        {
+            *detail = None;
+        }
         return match AwayReason::of(reach) {
             Some(away) => Some(ChatProblem::ExitedAway { exit, host, away }),
             None if exit == AgentExit::Settled => None,
@@ -437,7 +446,7 @@ mod tests {
         assert_eq!(
             AgentExit::of(&ExitCause::Failed("boom".into()), true),
             AgentExit::Failed {
-                detail: "boom".into()
+                detail: Some("boom".into())
             }
         );
         assert_eq!(

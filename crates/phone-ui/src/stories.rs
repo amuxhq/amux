@@ -1,4 +1,4 @@
-//! Every story of a chat, described and laid out as each phone would have it,
+//! Every story of a page here, described and laid out as each phone would have it,
 //! for what is wrong in any page: that it panics, that two things in it share
 //! what is kept for them, or that it has a control nobody could tell from its
 //! name.
@@ -8,13 +8,13 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 
-use app_phone::PhonePage;
+use gui::paint::Layer;
 use gui::ui::Ui;
 use gui::window::{Around, Bounce, Fingers, Phone, ScrollBars, Time};
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 
-use crate::{Drawn, FromApp, Look, Now, chat, theme, written};
+use crate::{Drawn, FromApp, Look, Now, on_show, theme};
 
 /// How wide and tall a phone is, how large its person reads, and how much of
 /// it the keyboard covers.
@@ -31,14 +31,11 @@ fn said(panicked: &dyn Any) -> String {
 }
 
 #[test]
-fn every_chat_can_be_shown_and_pressed() {
+fn every_page_can_be_shown_and_pressed() {
     let found = Arc::new(Mutex::new(Vec::new()));
     let to = found.clone();
     phone_stories::each(move |story, _, app| {
         let screen = app.screen();
-        let Some(PhonePage::Chat(id)) = screen.frame.stack.last().map(|page| &page.page) else {
-            return;
-        };
         let mut drawn = Drawn::default();
         app.beside(|core| drawn.make_all(screen, core));
         let at = Timestamp::from_millisecond(app.now()).expect("a story has a time");
@@ -46,8 +43,6 @@ fn every_chat_can_be_shown_and_pressed() {
             at: at.to_zoned(TimeZone::UTC),
             halves: false,
         };
-        // An app that leaves a field out has a hole where one would write.
-        let fields = written(screen, id, &now);
         for (width, height, text, keyboard) in PHONES {
             let looks = [
                 (Look::iphone(text), Fingers::Apple),
@@ -81,15 +76,19 @@ fn every_chat_can_be_shown_and_pressed() {
                         now: &now,
                         drawn: &drawn,
                     };
+                    let Some((page, fields)) = on_show(screen, &from_app) else {
+                        return Vec::new();
+                    };
                     let mut ui = Ui::new(theme());
                     ui.around(around);
-                    ui.show(chat(screen, id, &from_app), Time::ZERO);
+                    ui.show(page, Time::ZERO);
                     let mut faults = ui.faults();
                     let frame = ui.frame(Time::ZERO);
                     let holes = frame.layers.iter().filter_map(|layer| match layer {
-                        gui::paint::Layer::Page(place) => Some(place.page),
-                        gui::paint::Layer::Paint(_) => None,
+                        Layer::Page(place) => Some(place.page),
+                        Layer::Paint(_) => None,
                     });
+                    // An app would have nothing to put there.
                     let holes = holes.filter(|hole| !fields.iter().any(|it| it.number == *hole));
                     faults.extend(holes.map(|_| "a field nobody said of what is in it".to_owned()));
                     faults

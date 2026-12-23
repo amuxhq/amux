@@ -35,6 +35,7 @@ mod words;
 
 use std::collections::BTreeMap;
 
+use app_core::composer::ComposerAct;
 use app_core::feed::FeedAct;
 use app_core::files::FileContent;
 use app_core::kit::{ChatId, Edit, Given, HostNews, Shared, Words};
@@ -329,7 +330,6 @@ impl Face {
 
     /// Files from the clipboard, into the field they were pasted in.
     pub fn attach(&self, id: &FieldId, picked: app_core::message::Picked) -> Option<Act> {
-        use app_core::composer::ComposerAct;
         use app_core::message::MessageAct;
         use app_core::new_agent::NewAgentAct;
         let at = self.fields.get(id).map(|held| held.editor.caret());
@@ -435,6 +435,24 @@ impl Face {
     // --- what the person did -------------------------------------------------
 
     pub fn input(&mut self, event: Event) -> Vec<Out> {
+        let mut out = self.take(event);
+        out.extend(self.carets());
+        out
+    }
+
+    /// Tells the core of each message whose caret is not where it knows it
+    /// to be.
+    fn carets(&self) -> Vec<Out> {
+        let chats = self.screen.chats.iter();
+        let moved = chats.filter_map(|(chat, pane)| {
+            let away = !self.editor(&FieldId::Message(chat.clone()))?.at_end();
+            let act = Act::Composer(chat.clone(), ComposerAct::CaretAway(away));
+            (away != pane.composer.caret_away).then(|| TermIntent::Act(act).into())
+        });
+        moved.collect()
+    }
+
+    fn take(&mut self, event: Event) -> Vec<Out> {
         match event {
             Event::Key(key) if key.kind != KeyEventKind::Release => self.key(key),
             Event::Key(_) => Vec::new(),
@@ -1733,7 +1751,6 @@ pub(crate) fn key_of(event: KeyEvent) -> Option<Key> {
 
 /// A paste too long to be words goes into a message as a file of its own.
 fn attach_text(id: &FieldId, text: String, at: u32) -> Option<Act> {
-    use app_core::composer::ComposerAct;
     use app_core::message::MessageAct;
     use app_core::new_agent::NewAgentAct;
     let write = MessageAct::AttachText {

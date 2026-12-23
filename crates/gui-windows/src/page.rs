@@ -136,8 +136,7 @@ fn next_number() -> u64 {
 
 /// Where browsers keep what sites remember.
 fn folders() -> PathBuf {
-    let local = std::env::var_os("LOCALAPPDATA").map_or_else(std::env::temp_dir, PathBuf::from);
-    local.join(app::name()).join("Pages")
+    app::keeps().join("Pages")
 }
 
 const UNKEPT: &str = "unkept-";

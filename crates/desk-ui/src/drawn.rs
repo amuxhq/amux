@@ -8,7 +8,7 @@ use app_core::ByteKey;
 use app_desk::{DeskCore, DeskScreen};
 use ui_parts::feed::Entries;
 use ui_parts::patch::{self, Patches};
-use ui_parts::pictures::{self, Pictures};
+use ui_parts::pictures::{self, Film, LONGEST, Pictures};
 
 use crate::contents::{self, Contents};
 use crate::open_chat;
@@ -35,11 +35,11 @@ pub enum Made {
 }
 
 impl Work {
-    /// It takes a while.
-    pub fn run(self) -> Made {
+    /// It takes a while. The system reads a `film`.
+    pub fn run(self, film: Film) -> Made {
         match self {
             Work::Picture(key, bytes) => {
-                Made::Picture(key, pictures::read(&bytes, pictures::LONGEST))
+                Made::Picture(key, pictures::read_any(&bytes, LONGEST, film))
             }
             Work::File(work) => Made::File(work.run()),
             Work::Patch(work) => Made::Patch(work.run()),
@@ -61,7 +61,7 @@ impl Drawn {
     }
 
     /// Makes all this screen needs before it returns, where nobody waits for
-    /// a window.
+    /// a window. No system is asked for a frame of a video.
     pub fn make_all(&mut self, desk: &DeskScreen, core: &DeskCore) {
         loop {
             let work = self.work(desk, core);
@@ -69,7 +69,7 @@ impl Drawn {
                 break;
             }
             for work in work {
-                self.take(work.run(), desk);
+                self.take(work.run(pictures::made_up), desk);
             }
         }
     }

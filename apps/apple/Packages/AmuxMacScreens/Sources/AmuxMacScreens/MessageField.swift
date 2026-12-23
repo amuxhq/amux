@@ -37,7 +37,10 @@ final class MessageFieldView: MessageTextView, SurfaceActiveAware {
                 return FileChip(chip, bytes: bytes)
             },
             given: { [unowned self] in composer.field },
-            typed: { [unowned self] edit in write(.typed(edit)) })
+            typed: { [unowned self] edit in write(.typed(edit)) },
+            caretAway: .init(
+                known: { [unowned self] in composer.caretAway },
+                says: { [unowned self] away in act(.composer(chat.id, .caretAway(away))) }))
         submit = { [unowned self] in _ = press(composer.keys.enter) }
         key = { [unowned self] key in
             switch key {
@@ -166,6 +169,13 @@ final class MessageFieldView: MessageTextView, SurfaceActiveAware {
 
     // The field puts the core's first words in while it is being made.
     override func changed() { field?.edited() }
+
+    override func setSelectedRanges(
+        _ ranges: [NSValue], affinity: NSSelectionAffinity, stillSelecting: Bool
+    ) {
+        super.setSelectedRanges(ranges, affinity: affinity, stillSelecting: stillSelecting)
+        field?.selected()
+    }
 
     private func write(_ what: MessageAct) { act(.composer(chat.id, .write(what))) }
 

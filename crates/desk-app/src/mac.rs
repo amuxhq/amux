@@ -21,9 +21,9 @@ use objc2_app_kit::{
     NSSharingServicePicker, NSWorkspace, NSWorkspaceOpenConfiguration,
 };
 use objc2_foundation::{
-    NSArray, NSBundle, NSCurrentLocaleDidChangeNotification, NSDateFormatter,
+    NSArray, NSBundle, NSCurrentLocaleDidChangeNotification, NSDateFormatter, NSDictionary,
     NSDistributedNotificationCenter, NSError, NSLocale, NSNotification, NSNotificationCenter,
-    NSPoint, NSRect, NSRectEdge, NSSize, NSString, NSURL, ns_string,
+    NSPoint, NSRect, NSRectEdge, NSSize, NSString, NSURL, NSURLQuarantinePropertiesKey, ns_string,
 };
 use objc2_metric_kit::{MXDiagnosticPayload, MXMetricManager, MXMetricManagerSubscriber};
 use objc2_user_notifications::{
@@ -150,8 +150,24 @@ pub fn open(address: &str) {
     }
 }
 
+/// Opens a file in the app for its kind, once it is marked as what a browser
+/// fetched is. It came from an agent, and the system then asks before anything
+/// in it runs.
 pub fn open_file(path: &Path) {
-    NSWorkspace::sharedWorkspace().openURL(&url(path));
+    let url = url(path);
+    match quarantine(&url) {
+        Ok(()) => _ = NSWorkspace::sharedWorkspace().openURL(&url),
+        Err(_) => reveal(path),
+    }
+}
+
+fn quarantine(file: &NSURL) -> Result<(), Retained<NSError>> {
+    let marks = NSDictionary::from_slices(
+        &[ns_string!("LSQuarantineType")],
+        &[ns_string!("LSQuarantineTypeOtherAttachment")],
+    );
+    // SAFETY: a plain constant, and the dictionary it is written with.
+    unsafe { file.setResourceValue_forKey_error(Some(&marks), NSURLQuarantinePropertiesKey) }
 }
 
 pub fn reveal(path: &Path) {
@@ -457,3 +473,21 @@ define_class!(
         }
     }
 );
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_file_an_agent_sent_is_marked_so_that_nothing_in_it_runs_unasked() {
+        let name = format!("amux-marked-{}.terminal", std::process::id());
+        let file = std::env::temp_dir().join(name);
+        std::fs::write(&file, "words").unwrap();
+        quarantine(&url(&file)).unwrap();
+        let mut read = Command::new("/usr/bin/xattr");
+        read.args(["-p", "com.apple.quarantine"]).arg(&file);
+        let read = read.output().unwrap();
+        std::fs::remove_file(&file).unwrap();
+        assert!(read.status.success(), "{read:?}");
+    }
+}

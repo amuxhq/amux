@@ -464,6 +464,7 @@ mod tests {
         let editor = |name: &str| Editor {
             id: name.to_lowercase(),
             name: name.into(),
+            files: name == "Finder",
         };
         let mut opens = OpensIn {
             editors: Rc::new([editor("Cursor"), editor("Zed"), editor("Finder")]),

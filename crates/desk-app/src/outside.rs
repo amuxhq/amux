@@ -20,7 +20,9 @@ use app_driver::Poster;
 use desk_ui::drawn::{Made, Work};
 use desk_ui::{Do, Folders, Message, OpensIn, Widths};
 use gui::paint::{Data, Pixels};
+use gui::web::Visit;
 use gui::window::{Ask, Clip, MenuItem, Window};
+use jiff::Zoned;
 use tokio::runtime::Handle;
 
 use crate::copies::Copies;
@@ -28,7 +30,7 @@ use crate::kept::{self, Files};
 use crate::pages::WebPages;
 use crate::picked::PickedFiles;
 use crate::system;
-use crate::system::page::{self, Go};
+use crate::system::page;
 use crate::view::Core;
 
 pub enum Job {
@@ -97,6 +99,8 @@ pub struct Outside {
     /// The person asks for the settings, whose window may be open already,
     /// behind another or out of sight.
     pub settings: Cell<bool>,
+    /// The window whose keyboard the core knows of.
+    pub typed_in: Cell<Which>,
     /// The person asks to report a problem with what is in this window.
     pub report: Cell<Option<Which>>,
     frozen: RefCell<Option<Kept>>,
@@ -117,6 +121,8 @@ pub struct Unseen {
     /// What its clipboard holds, and the menu it has open.
     pub clip: RefCell<Clip>,
     pub menu: RefCell<Vec<MenuItem>>,
+    /// The time its screens tell and count from, where that stands still.
+    pub moment: RefCell<Option<Zoned>>,
 }
 
 impl Default for Unseen {
@@ -127,6 +133,7 @@ impl Default for Unseen {
             shown: Cell::default(),
             clip: RefCell::default(),
             menu: RefCell::default(),
+            moment: RefCell::default(),
         }
     }
 }
@@ -182,6 +189,7 @@ impl Outside {
             }),
             leaving: Cell::default(),
             settings: Cell::default(),
+            typed_in: Cell::new(Which::Main),
             report: Cell::default(),
             frozen: RefCell::default(),
             drawn: channel(),
@@ -227,8 +235,8 @@ impl Outside {
             Do::Core(intent) => self.core.post(Input::Intent(intent)),
             Do::Open(url) => self.open(&url),
             Do::Copy(text) => copy(text, window),
-            Do::Back(page) => page::go(page, Go::Back),
-            Do::Forward(page) => page::go(page, Go::Forward),
+            Do::Back(page) => page::go(page, Visit::Back),
+            Do::Forward(page) => page::go(page, Visit::Forward),
             Do::PickFiles(to) => {
                 let answer = self.answers.0.clone();
                 self.pick(Pick::Files, move |files| {
@@ -245,7 +253,7 @@ impl Outside {
                 });
             }
             // The window's own view does these, or they only tell of something.
-            Do::Report | Do::KeysAt(..) | Do::OpenIn(..) => {}
+            Do::Report | Do::Shortcuts | Do::KeysAt(_) | Do::OpenIn(..) => {}
             Do::Attach { to, over, clip } => self.sort(to, over, clip),
             Do::Widths(widths) => self.keep_widths(widths),
             Do::DroppedFolders(to, paths) => {
@@ -275,6 +283,13 @@ impl Outside {
             });
             system::wake();
         });
+    }
+
+    /// What time the screens take it to be.
+    pub fn moment(&self) -> Zoned {
+        let still = self.unseen.as_ref();
+        let still = still.and_then(|it| it.moment.borrow().clone());
+        still.unwrap_or_else(Zoned::now)
     }
 
     /// As wide as the person last made the columns.

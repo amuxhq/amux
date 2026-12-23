@@ -15,6 +15,7 @@ use std::sync::Once;
 
 use block2::{DynBlock, RcBlock};
 use dispatch2::DispatchQueue;
+use gui::web::{Answer, NewPage, Proxy, Said, Standing, Visit};
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, NSObjectProtocol, ProtocolObject};
 use objc2::{
@@ -27,80 +28,7 @@ use objc2_app_kit::{
 use objc2_core_foundation::{CFArray, CFString};
 use objc2_foundation::*;
 use objc2_web_kit::*;
-pub use page_proxy::Proxy;
 use page_proxy::{Front, Rules};
-
-/// How a page is made.
-pub struct NewPage {
-    /// What its sites are remembered under, the same for pages that share
-    /// their sign-ins; nothing is remembered without one.
-    pub remembered: Option<[u8; 16]>,
-    pub proxy: Option<Proxy>,
-    /// Whether it may reach servers on this Mac.
-    pub this_device: bool,
-    /// The scheme whose addresses the app answers itself ([`Said::Asks`]).
-    pub answered: Option<&'static str>,
-    /// Whether the page may go to an address by itself. One it may not is
-    /// told ([`Said::Went`]) and goes nowhere.
-    pub may_go: Rc<dyn Fn(&str) -> bool>,
-    pub said: Rc<dyn Fn(Said)>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Go {
-    To(String),
-    Again,
-    Back,
-    Forward,
-}
-
-/// What a page tells of itself.
-#[derive(Clone, Debug, PartialEq)]
-pub enum Said {
-    Stands(Standing),
-    Started,
-    Loaded,
-    Failed {
-        address: Option<String>,
-        why: String,
-    },
-    /// Its load was replaced by another or stopped, which is no failure.
-    GaveUp,
-    /// The process that ran it ended.
-    Died,
-    /// It wanted to go where it may not; by sending a form, or a link.
-    Went {
-        address: String,
-        form: bool,
-    },
-    /// It called an address that is this Mac, and may not have reached it.
-    CalledThisDevice {
-        host: String,
-    },
-    /// It wants something under the scheme the app answers for: [`answer`]
-    /// with the number.
-    Asks {
-        request: u64,
-        address: String,
-    },
-}
-
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct Standing {
-    pub address: String,
-    pub loading: bool,
-    /// How much of the load is done, to 1.
-    pub progress: f32,
-    pub back: bool,
-    pub forward: bool,
-    /// What the page calls itself, if anything.
-    pub title: String,
-}
-
-pub enum Answer {
-    Found { mime: String, bytes: Vec<u8> },
-    Missing,
-}
 
 struct Page {
     web: Retained<WKWebView>,
@@ -108,7 +36,7 @@ struct Page {
     watcher: Retained<Watcher>,
     store: Rc<Store>,
     /// Where to go first, while the rules it needs are being read.
-    waiting: RefCell<Option<Option<Go>>>,
+    waiting: RefCell<Option<Option<Visit>>>,
 }
 
 /// What pages that share their sign-ins share.
@@ -319,7 +247,7 @@ pub fn close(number: u64) {
     page.web.removeFromSuperview();
 }
 
-pub fn go(number: u64, to: Go) {
+pub fn go(number: u64, to: Visit) {
     let Some(page) = page(number) else { return };
     if let Some(waiting) = &mut *page.waiting.borrow_mut() {
         *waiting = Some(to);
@@ -402,28 +330,28 @@ pub fn forget(remembered: [u8; 16], done: impl Fn(bool) + 'static) {
 }
 
 impl Page {
-    fn go(&self, to: Go) {
+    fn go(&self, to: Visit) {
         unsafe {
             match to {
-                Go::To(address) => {
+                Visit::To(address) => {
                     if let Some(address) = NSURL::URLWithString(&NSString::from_str(&address)) {
                         self.web
                             .loadRequest(&NSURLRequest::requestWithURL(&address));
                     }
                 }
-                Go::Again => {
+                Visit::Again => {
                     self.web.reload();
                 }
-                Go::Back if self.watcher.out_of_failure(&self.web) => {
+                Visit::Back if self.watcher.out_of_failure(&self.web) => {
                     self.web.stopLoading();
                     self.watcher.ivars().failed.take();
                     self.watcher.say(Said::Loaded);
                     self.watcher.stands(&self.web);
                 }
-                Go::Back => {
+                Visit::Back => {
                     self.web.goBack();
                 }
-                Go::Forward => {
+                Visit::Forward => {
                     self.web.goForward();
                 }
             }

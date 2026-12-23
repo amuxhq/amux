@@ -81,12 +81,12 @@ impl App for Beside {
     type Action = Do;
     type Effect = ();
 
-    fn step(&mut self, action: Do, _: Time) -> Vec<()> {
+    fn step(&mut self, action: Do) -> Vec<()> {
         self.heard.borrow_mut().push(action);
         Vec::new()
     }
 
-    fn screen(&self, _: &Around, _: Time) -> El<Do> {
+    fn screen(&self, _: &Around) -> El<Do> {
         pane(&Look {
             chat: &chat(),
             page: &self.page,

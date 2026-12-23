@@ -110,13 +110,26 @@ fn escape_in_the_search_clears_it_and_leaves_the_list_the_keys() {
 }
 
 #[test]
-fn return_in_the_search_opens_the_first_found_with_its_message_ready() {
+fn return_in_the_search_opens_the_first_found_and_is_done_searching() {
     let (mut home, [one, ..]) = three();
     home.search("one");
-    let first = home.list().open_first.clone();
-    home.press(&first);
+    let first = home.frame().sidebar.open_found.clone();
+    home.press_desk(&first);
     assert_eq!(home.centre(), Some(one.clone()));
     assert_eq!(home.app.keys(), Some(home.message_of(&one)));
+    assert_eq!(home.names(), ["three", "two", "one"]);
+    assert!(!home.frame().sidebar.search);
+}
+
+#[test]
+fn a_settled_agent_a_search_finds_is_gone_to_like_the_others() {
+    let (mut home, [one, ..]) = three();
+    home.act(FleetAct::Settle(one.clone()));
+    home.search("one");
+    home.go(DeskIntent::Sidebar(SidebarAct::IntoList));
+    assert_eq!(home.centre(), Some(one));
+    home.search("nobody");
+    assert_eq!(home.frame().sidebar.open_found, Offer::Hidden);
 }
 
 #[test]

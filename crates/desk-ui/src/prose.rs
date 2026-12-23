@@ -232,7 +232,7 @@ fn one(block: &ProseBlock, look: Look, leads: &Leads) -> El<Do> {
             let look = Look {
                 set: look.set.sized(size).weight(SEMIBOLD),
                 ink: if *level >= 5 { SECONDARY } else { TEXT },
-                ..look
+                code: if *level >= 5 { SECONDARY } else { TEXT },
             };
             inline(text, look, leads).role(Role::Heading)
         }
@@ -545,6 +545,10 @@ fn push(
                 true => CODE.size,
                 false => beside,
             });
+            // A heading made of code is a heading.
+            if look.set.weight >= SEMIBOLD {
+                set = set.weight(look.set.weight);
+            }
             ink = look.code;
         } else {
             if run.strong {
@@ -638,6 +642,27 @@ mod tests {
         let long = shares(&[(500.0, 500.0), (30.0, 900.0)], 418.0, 18.0);
         assert_eq!(long[0], 200.0);
         assert_eq!(long[1], 200.0);
+    }
+
+    #[test]
+    fn a_heading_made_of_code_is_as_loud_as_one_of_words() {
+        let heading = Look {
+            set: LOUD.set.sized(16.0).weight(SEMIBOLD),
+            ink: TEXT,
+            code: TEXT,
+        };
+        let run = |code| InlineRun {
+            text: "save_tasks(tasks)".to_owned(),
+            code,
+            ..Default::default()
+        };
+        let of = |look, code| spans(&[run(code)], look, None).0.remove(0);
+        let (code, words) = (of(heading, true), of(heading, false));
+        assert_eq!(
+            (code.set.weight, code.color),
+            (words.set.weight, words.color)
+        );
+        assert_eq!(of(LOUD, true).set.weight, CODE.weight);
     }
 
     #[test]

@@ -85,9 +85,10 @@ taken, the review says so, and conflicted files show their markers.
 Select a line, or several lines of one file, and comment on them, or comment
 on a whole file. How you select is in each app's own page:
 [terminal](terminal.md#reviewing-changes), [iPhone](iphone.md#reviewing-changes);
-on the Mac, click a line to open a comment on it, or drag or Shift-click to
-take in more lines first. From the keyboard, the arrow keys pick a line,
-Shift with them takes in more, and Return opens the comment.
+on the Mac, click the **+** beside a line's number, or click a line, drag or
+Shift-click to take in more lines first and then comment; a file's header has
+a button that comments on the whole file. From the keyboard, the arrow keys
+pick a line, Shift with them takes in more, and Return opens the comment.
 
 Comments are saved on the agent's device as you write them. Until you send
 them they're drafts: you can change their words or delete them, and they
@@ -134,8 +135,8 @@ Switch to **All changes** to see everything again.
 Your earlier comments come with you:
 
 - On lines nobody touched, a comment sits where those lines are now.
-- On lines that changed since, a comment is **outdated**: folded away, with
-  the code it was written on.
+- On lines that changed since, a comment is folded away, with the code it
+  was written on, and says so.
 - When code near a comment changed since you sent it, in the same function
   or within a few lines, the comment says so, so you can check it was dealt
   with.

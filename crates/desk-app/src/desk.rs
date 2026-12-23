@@ -23,7 +23,6 @@ use gui::geom::{Size, size};
 use gui::turns::{App, Turns};
 use gui::window::{Around, Content, Input as Given, Life, Opening, Time};
 
-use crate::NAME;
 use crate::attach::attach;
 use crate::outside::{Leaving, Outside, Ready};
 use crate::pane::Pane;
@@ -297,7 +296,7 @@ impl Desk {
 
 impl Life for Desk {
     fn name(&self) -> &str {
-        NAME
+        system::name()
     }
 
     fn started(&self) {
@@ -672,7 +671,7 @@ impl App for Starting {
     }
 
     fn title(&self) -> String {
-        NAME.to_owned()
+        system::name().to_owned()
     }
 
     fn carry_out(&mut self, (): (), _: &dyn gui::window::Window) {}

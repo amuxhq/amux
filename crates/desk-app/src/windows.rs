@@ -45,11 +45,15 @@ use windows::Win32::UI::Shell::{
 use windows::Win32::UI::WindowsAndMessaging::{AllowSetForegroundWindow, SW_SHOWNORMAL};
 use windows::core::{HSTRING, PCWSTR, Result, w};
 
-use crate::NAME;
 use crate::reach::Pick;
 
 /// What the system keeps this app's own things under.
 const ID: &str = "sh.amux.desk.dev";
+
+/// As people know it.
+pub fn name() -> &'static str {
+    "amux desk"
+}
 
 /// Closing its window quits the app, as Windows' do.
 pub const STAYS: bool = false;
@@ -493,7 +497,7 @@ impl Notices {
             // SAFETY: the size is that of the words with the nought after them.
             unsafe { RegSetKeyValueW(HKEY_CURRENT_USER, &key, what, REG_SZ.0, words, bytes) }.ok()
         };
-        say(w!("DisplayName"), HSTRING::from(NAME))?;
+        say(w!("DisplayName"), HSTRING::from(name()))?;
         let icon = app_folder().join("icon.png");
         if crate::kept::keep(&icon, Some(ICON_FILE)).is_ok() {
             say(w!("IconUri"), HSTRING::from(icon.as_path()))?;

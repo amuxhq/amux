@@ -33,9 +33,6 @@ use std::rc::Rc;
 use desk::{Desk, Start};
 use reach::Real;
 
-/// As people know it, and what the system keeps its windows' places under.
-const NAME: &str = "amux desk";
-
 /// Runs the app until the person quits.
 pub fn main() -> ! {
     let config = given("AMUX_CONFIG").map(PathBuf::from);

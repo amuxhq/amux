@@ -128,19 +128,31 @@ pub fn opened_for_ask() -> bool {
     opened
 }
 
-/// The bundle's, or nothing that would look older or newer than another
-/// where there is no bundle.
-pub fn version() -> String {
-    let named = ns_string!("CFBundleShortVersionString");
-    let found = NSBundle::mainBundle().objectForInfoDictionaryKey(named);
-    let found = found.and_then(|it| it.downcast::<NSString>().ok());
-    found.map_or_else(|| "0.0.0".to_owned(), |it| it.to_string())
+/// What the app's bundle says of it, where it runs from one.
+fn said_by_bundle(key: &NSString) -> Option<String> {
+    let found = NSBundle::mainBundle().objectForInfoDictionaryKey(key)?;
+    Some(found.downcast::<NSString>().ok()?.to_string())
 }
 
-/// The app's own folder for what it keeps.
+/// As people know it. A program on its own is somebody's build of it.
+pub fn name() -> &'static str {
+    static NAME: OnceLock<String> = OnceLock::new();
+    let find = || said_by_bundle(ns_string!("CFBundleName"));
+    NAME.get_or_init(|| find().unwrap_or_else(|| "amux dev".to_owned()))
+}
+
+/// Nothing that would look older or newer than another where there is no
+/// bundle.
+pub fn version() -> String {
+    let found = said_by_bundle(ns_string!("CFBundleShortVersionString"));
+    found.unwrap_or_else(|| "0.0.0".to_owned())
+}
+
+/// The app's own folder for what it keeps: another for a development build
+/// than for the app somebody has installed.
 pub fn app_folder() -> PathBuf {
     let bundle = NSBundle::mainBundle().bundleIdentifier();
-    let name = bundle.map_or_else(|| "sh.amux.desk".to_owned(), |it| it.to_string());
+    let name = bundle.map_or_else(|| "sh.amux.desktop.dev".to_owned(), |it| it.to_string());
     let home = os::paths::home_dir().unwrap_or_default();
     home.join("Library/Application Support").join(name)
 }

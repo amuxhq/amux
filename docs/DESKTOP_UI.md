@@ -5,8 +5,9 @@ of, how to see and test a change, and why it is built this way.*
 
 One app in Rust, drawn by us, for the Mac and Windows from the same code. It
 is not released: the Mac app people have is the Swift one ([MAC.md](MAC.md)).
-On a Mac it has a name and an identifier of its own, so the two can be there
-side by side.
+On a Mac it has that app's names and identifiers, `sh.amux.desktop` released and
+`sh.amux.desktop.dev` in development, so that a release of it can take that app's
+place and a development build touches nothing the installed one keeps.
 
 ## How it is put together
 

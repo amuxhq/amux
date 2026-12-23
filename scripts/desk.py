@@ -119,7 +119,7 @@ def main() -> int:
     if given.how == "unseen":
         app = built("//crates/desk-app:desk-unseen", *(FAST if given.fast else []))
     elif sys.platform == "darwin":
-        app = built("//apps/apple:AmuxDesk") / "Contents/MacOS/AmuxDesk"
+        app = built("//apps/apple:AmuxDesk") / "Contents/MacOS/Amux"
     else:
         app = built("//crates/desk-app:desk-app-bin")
     made = given.net or (given.how == "unseen" and not given.here)

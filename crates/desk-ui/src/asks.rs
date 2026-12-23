@@ -34,11 +34,18 @@ use crate::theme::*;
 use crate::words::{asks as says, device, fleet, keys_said, offer, why_not};
 use crate::{Do, icons, middle};
 
-/// The tallest a plan is before it scrolls.
-const PLAN: f32 = 280.0;
-/// The tallest what an agent would do is before it scrolls: all of it can be
-/// read before it is allowed.
-const LINES: f32 = 236.0;
+/// The tallest what an agent would do, or a plan, is before it scrolls: all
+/// of it can be read before it is allowed.
+const TALLEST: f32 = 280.0;
+/// The tallest an option's preview is before it scrolls.
+const PREVIEW: f32 = 236.0;
+/// Between the card's edge and what is in it.
+const EDGES: f32 = 20.0;
+/// How much of that the scroll bar takes: what is left holds the ring of what
+/// the keyboard scrolls, clear of the card's border.
+const BAR_ROOM: f32 = 14.0;
+/// Between what the keyboard scrolls and its ring, on the other sides.
+const RING_ROOM: f32 = 6.0;
 
 struct Ask<'a> {
     id: &'a ChatId,
@@ -76,7 +83,22 @@ pub fn asks(
             offer(&switch.turn),
         )
     });
-    let content = scroll("content", column([ask.content(leads, patches)])).fades(CARD);
+    // Its bar stands in the card's edge, beside the words and not over them.
+    let content =
+        column([ask.content(leads, patches)]).pads([RING_ROOM, BAR_ROOM, RING_ROOM, RING_ROOM]);
+    let content = scroll("content", content)
+        .fades(CARD)
+        .round(CONTROL)
+        .read_by_key();
+    let content = match card.body {
+        AskBody::Command { .. } | AskBody::Tool { .. } | AskBody::Plan { .. } => {
+            content.most_height(TALLEST + 2.0 * RING_ROOM)
+        }
+        _ => content,
+    };
+    let content = column([content])
+        .pads([-RING_ROOM, -BAR_ROOM, -RING_ROOM, -RING_ROOM])
+        .grow_down();
     let tab = writes && !view.takes_keys;
     let whole = column([
         ask.head(tab),
@@ -86,7 +108,7 @@ pub fn asks(
         ask.buttons(stop, tab),
     ])
     .gap(16.0)
-    .pad(20.0)
+    .pad(EDGES)
     .fill(CARD)
     .border(1.0, EDGE)
     .focus_border(FOCUSED)
@@ -205,7 +227,7 @@ impl Ask<'_> {
                     "" => String::new(),
                     cwd => format!("{} ❯ ", fleet::folder(cwd)),
                 };
-                vec![why(said, PROSE), set("command", &folder, command)]
+                vec![why(said, PROSE), given(&folder, command)]
             }
             AskBody::Edit {
                 path,
@@ -228,7 +250,7 @@ impl Ask<'_> {
                 ]
             }
             AskBody::Tool { arguments, .. } if arguments.is_empty() => Vec::new(),
-            AskBody::Tool { arguments, .. } => vec![given(arguments)],
+            AskBody::Tool { arguments, .. } => vec![given("", arguments)],
             AskBody::Question(all) => {
                 let offers = self.view.questions.iter().flat_map(|it| &it.each);
                 let each = (0..).zip(all.iter().zip(offers));
@@ -240,8 +262,7 @@ impl Ask<'_> {
                     words(span(title, READING.weight(SEMIBOLD), TEXT))
                 });
                 let plan = column([title, prose(&body.blocks, leads)]).gap(8.0);
-                let plan = plan.pads([0.0, 8.0, 0.0, 0.0]);
-                vec![scroll("plan", plan).most_height(PLAN).fades(CARD)]
+                vec![plan]
             }
             AskBody::Form {
                 message, fields, ..
@@ -309,7 +330,7 @@ impl Ask<'_> {
             column([
                 chosen,
                 maybe(preview.then_some(&option.preview), |preview| {
-                    set(("preview", at, nth), "", preview)
+                    drawing(("preview", at, nth), preview)
                 }),
             ])
             .gap(6.0)
@@ -712,28 +733,32 @@ fn choice(many: bool, option: &OptionView, offers: &PickOffer) -> El<Do> {
     .press(does)
 }
 
-/// What a tool was given, by name. Nothing of it is cut off: a path's end
-/// says as much as its start.
-fn given(arguments: &str) -> El<Do> {
-    let shown = words(span(arguments.to_owned(), CODE, PROSE)).leading(3.0);
-    inset("arguments", column([shown]))
+/// What the agent would run, or give a tool, after the folder it is for.
+/// Nothing of it is out of sight to the side: a line too long goes on under
+/// itself, whatever it is made of.
+fn given(folder: &str, text: &str) -> El<Do> {
+    let before: Range<usize> = 0..folder.len();
+    let shown = code(format!("{folder}{text}"), CODE, PROSE)
+        .inked(Arc::new(vec![(before, TERTIARY)]))
+        .leading(3.0)
+        .wraps()
+        .el("given");
+    inset(shown.pad_xy(12.0, 10.0))
 }
 
-/// Lines as they are, after the folder they are for.
-fn set(key: impl std::hash::Hash, folder: &str, text: &str) -> El<Do> {
-    let shown = format!("{folder}{text}");
-    let before: Range<usize> = 0..folder.len();
-    let shown = code(shown, CODE, PROSE)
-        .inked(Arc::new(vec![(before, TERTIARY)]))
+/// What an option comes to, whose lines may be a drawing and are kept as they
+/// are.
+fn drawing(key: impl std::hash::Hash, text: &str) -> El<Do> {
+    let shown = code(text, CODE, PROSE)
         .leading(3.0)
         .fades(INSET)
         .el("lines");
-    inset(key, shown)
+    let shown = scroll(key, shown.pad_xy(12.0, 10.0));
+    inset(shown.most_height(PREVIEW).fades(INSET))
 }
 
-fn inset(key: impl std::hash::Hash, shown: El<Do>) -> El<Do> {
-    let shown = scroll(key, shown.pad_xy(12.0, 10.0));
-    layers([shown.most_height(LINES).fades(INSET)])
+fn inset(shown: El<Do>) -> El<Do> {
+    layers([shown])
         .fill(INSET)
         .border(1.0, LINE)
         .round(CONTROL)

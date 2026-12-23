@@ -184,6 +184,10 @@ fn a_file_step_says_what_became_of_each_file() {
     let writing = file("f.rs", FileChangeView::Writing { lines: 2 }, 2, 0);
     let writing = change(vec![writing], CallPhase::Running);
     assert_eq!(says(writing), "Writing | f.rs | +2 | running");
+    // Neither its name nor a line of it has come yet.
+    let begun = file("", FileChangeView::Writing { lines: 0 }, 0, 0);
+    let begun = change(vec![begun], CallPhase::Running);
+    assert_eq!(says(begun), "Writing | a file | running");
 }
 
 #[test]

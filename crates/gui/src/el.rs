@@ -323,6 +323,8 @@ pub(crate) struct Says<A> {
     pub for_pointer: bool,
     /// Tab does not stop at it.
     pub passed_by: bool,
+    /// Tab stops at it while it has more than shows.
+    pub read_by_key: bool,
     /// The row that stays where it is as this is pressed.
     pub holds: Option<RowId>,
     /// What copying puts between the words above it and its own.
@@ -358,6 +360,7 @@ impl<A> Says<A> {
             aside: false,
             for_pointer: false,
             passed_by: false,
+            read_by_key: false,
             holds: None,
             joined: None,
             links: Vec::new(),
@@ -950,6 +953,14 @@ impl<A> El<A> {
     /// the arrows go to it from there.
     pub fn passed_by(mut self, passed: bool) -> Self {
         self.says.passed_by = passed;
+        self
+    }
+
+    /// Of what scrolls: Tab stops at it while there is more of it than
+    /// shows, so that the keys that scroll reach the rest. For what has
+    /// nothing in it to press and has to be read all the same.
+    pub fn read_by_key(mut self) -> Self {
+        self.says.read_by_key = true;
         self
     }
 

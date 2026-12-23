@@ -50,7 +50,9 @@ pub(crate) const EXPLORATION: &[(&str, ToolClass)] = &[
 pub(crate) const TASK_TOOLS: &[&str] = &["TaskCreate", "TaskUpdate", "TaskGet", "TaskList"];
 
 pub(crate) const QUESTION_TOOL: &str = "AskUserQuestion";
-pub(crate) const SHELL_TOOL: &str = "Bash";
+/// Claude's tools that run a command: on Windows it has PowerShell beside, or
+/// in place of, Bash. Both are given the command and what it is for.
+pub(crate) const SHELL_TOOLS: &[&str] = &["Bash", "PowerShell"];
 pub(crate) const PLAN_TOOL: &str = "ExitPlanMode";
 
 /// Claude's built-in tools that write or edit files. In plan mode Claude
@@ -871,8 +873,8 @@ pub fn tool_input(name: &str, server: &str, input: &Value, old_source: &str) -> 
         })
     } else {
         match name {
-            SHELL_TOOL => claude_tool_input::Of::Shell(ShellInput {
-                description: read::<BashInput>(input).description,
+            name if SHELL_TOOLS.contains(&name) => claude_tool_input::Of::Shell(ShellInput {
+                description: read::<CommandInput>(input).description,
             }),
             "Edit" | "MultiEdit" => {
                 let edit = read::<EditCall>(input);
@@ -944,7 +946,7 @@ fn read<T: Default + for<'de> Deserialize<'de>>(input: &Value) -> T {
 
 #[derive(Default, Deserialize)]
 #[serde(default)]
-struct BashInput {
+struct CommandInput {
     description: String,
 }
 
@@ -1874,6 +1876,22 @@ pub(crate) fn describe_snapshot(envelope: &wire::Snapshot) -> SnapshotView {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_command_is_one_in_either_of_claudes_shells() {
+        let input = serde_json::json!({
+            "command": "Get-ChildItem",
+            "description": "List the folder",
+        });
+        for shell in ["Bash", "PowerShell"] {
+            let read = tool_input(shell, "", &input, "");
+            assert_eq!(read.subject, "Get-ChildItem");
+            let of = ShellInput {
+                description: "List the folder".to_owned(),
+            };
+            assert_eq!(read.of, Some(claude_tool_input::Of::Shell(of)), "{shell}");
+        }
+    }
 
     /// Claude's command line takes the last of a repeated flag, and amux
     /// appends the effective model after any the person passed: the model

@@ -27,7 +27,7 @@ use crate::icons;
 use crate::message::{Message, attached_to, bubble};
 use crate::pictures::{All, Of, drawn};
 use crate::prose::{Leads, aside, prose};
-use crate::step::{RUN_LINE, RunLine, run_line, step, working};
+use crate::step::{RING_X, RING_Y, RUN_LINE, RunLine, run_line, step, working};
 use crate::theme::*;
 use crate::words::{self as said, chat as says};
 
@@ -597,10 +597,15 @@ fn fold(
                 _ => "the turn’s work",
             };
             let does = if open { "Hide" } else { "Show" };
-            line.on(open)
+            let line = line
+                .on(open)
                 .role(Role::DisclosureTriangle)
                 .help(format!("{does} {what}"))
-                .press(Offer::Ready(shown.act(FeedAct::Turn(turn))))
+                .height(20.0 + 2.0 * RING_Y)
+                .pad_xy(RING_X, RING_Y)
+                .round(CONTROL)
+                .press(Offer::Ready(shown.act(FeedAct::Turn(turn))));
+            column([line]).pad_xy(-RING_X, -RING_Y)
         }
         None => line,
     };

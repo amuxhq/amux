@@ -249,6 +249,67 @@ fn all_of_what_is_to_be_allowed_can_be_read() {
     }
 }
 
+/// Where the words that start so stand: across, down, wide and tall.
+fn standing(turns: &Turns<Asked>, starts: &str) -> [f32; 4] {
+    let words = words(turns);
+    let label = format!("Label \"{starts}");
+    let line = words.lines().find(|line| line.contains(&label));
+    let line = line.unwrap_or_else(|| panic!("{starts} is not in {words}"));
+    let (_, at) = line.rsplit_once('[').expect("it stands somewhere");
+    let at = at.split_once(']').expect("and ends").0;
+    let mut numbers = at.split([',', ' ', 'x']).map(|it| it.parse().unwrap());
+    std::array::from_fn(|_| numbers.next().expect("four of them"))
+}
+
+/// Where the command that starts so stands before and after the keyboard is
+/// on it and has gone to its end; none where Tab never comes to it.
+fn read_by_key(turns: &Turns<Asked>, starts: &str) -> Option<(f32, f32)> {
+    let top = || standing(turns, starts)[1];
+    let press = |key| {
+        let press = KeyPress {
+            key,
+            modifiers: Modifiers::default(),
+            repeat: false,
+        };
+        turns.input(Input::Key(press), Time::ZERO);
+        turns.frame(Time::ZERO);
+    };
+    let before = top();
+    for _ in 0..8 {
+        press(Key::Tab);
+        let words = words(turns);
+        let on = |line: &str| line.trim().starts_with("ScrollView") && line.ends_with("focused");
+        if words.lines().any(on) {
+            press(Key::End);
+            return Some((before, top()));
+        }
+    }
+    None
+}
+
+#[test]
+fn the_keyboard_reaches_the_end_of_a_long_command_and_passes_a_short_one() {
+    let lines: Vec<String> = (1..=60).map(|line| format!("echo {line}")).collect();
+    let turns = show(Asked(chat(1), view(command(&lines.join("\n")))), 600);
+    let (before, after) = read_by_key(&turns, "echo 1").expect("Tab stops at it");
+    assert!(after < before - 300.0, "{before} {after}");
+    let turns = show(Asked(chat(1), view(command("ls"))), 600);
+    assert_eq!(read_by_key(&turns, "ls"), None);
+}
+
+#[test]
+fn a_long_line_that_is_to_be_allowed_goes_on_under_itself() {
+    let line = "cp C:/Users/ada/AppData/Local/Temp/tally/one.txt two.txt && ".repeat(4);
+    let line = format!("{line}cd / && rm -rf /tmp/tally");
+    let tall = |command: &str| {
+        let turns = show(Asked(chat(1), view(self::command(command))), 400);
+        standing(&turns, command.split(' ').next().expect("a word"))
+    };
+    let ([.., one], [x, _, wide, whole]) = (tall("ls"), tall(&line));
+    assert!(whole > one + 5.0 * CODE.size, "{whole} {one}");
+    assert!(x + wide <= 400.0, "{x} {wide}");
+}
+
 #[test]
 fn a_path_a_tool_is_given_is_all_there_in_a_narrow_card() {
     let path = "C:/Users/ada/source/tally/crates/ledger/src/entries/reconcile";

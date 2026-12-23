@@ -1042,3 +1042,93 @@ fn what_fits_the_first_window_is_there_at_once_and_what_a_later_one_lets_in_come
     assert_eq!(last(800, 1000), 50.0);
     assert_eq!(last(800, 1100), 100.0);
 }
+
+/// So many rows down the side, each with a card beside it.
+fn glancing(rows: &[&'static str]) -> El<Do> {
+    let row = |name: &&'static str| {
+        let card = column([button("In it", Do::Count), layers([]).height(100.0)])
+            .size(100.0, 200.0)
+            .fill(BLUE)
+            .name(format!("card of {name}"));
+        layers([])
+            .size(100.0, 40.0)
+            .name(*name)
+            .press(Offer::Ready(Do::Late))
+            .glances(Opens::After(Align::End), after(250), card)
+    };
+    column(rows.iter().map(row)).cross(Align::Start)
+}
+
+/// The cards there are at this moment.
+fn cards(turns: &Turns<Made>, at: u64) -> Vec<String> {
+    turns.frame(after(at));
+    let seen = turns.look(|_, ui| ui.all_seen());
+    let names = seen.into_iter().map(|it| it.name);
+    names.filter(|name| name.starts_with("card")).collect()
+}
+
+#[test]
+fn a_card_comes_after_a_rest_and_stays_while_the_pointer_is_over_it() {
+    fn view(_: &Made) -> El<Do> {
+        column([space().height(200.0), glancing(&["one"])])
+    }
+    let turns = shown(view);
+    let to = |x, y, at| turns.input(Input::Moved(point(x, y)), after(at));
+    to(50.0, 220.0, 0);
+    assert_eq!(cards(&turns, 249), [""; 0]);
+    assert_eq!(turns.wants().frame, Some(after(250)));
+    assert_eq!(cards(&turns, 250), ["card of one"]);
+    let (one, card) = (place(&turns, "one"), place(&turns, "card of one"));
+    assert_eq!((card.x, card.bottom()), (one.right() + 6.0, one.bottom()));
+    to(103.0, 220.0, 300);
+    assert_eq!(cards(&turns, 479).len(), 1, "between the two");
+    to(120.0, 220.0, 479);
+    assert_eq!(cards(&turns, 2000).len(), 1);
+    press_at(&turns, place(&turns, "In it").centre());
+    assert_eq!(count(&turns), 1);
+    press_at(&turns, point(150.0, 220.0));
+    assert_eq!(
+        count(&turns),
+        1,
+        "beside its button is not what it belongs to"
+    );
+    assert_eq!(focus(&turns), None);
+    to(350.0, 20.0, 2000);
+    assert_eq!(cards(&turns, 2179).len(), 1);
+    assert_eq!(cards(&turns, 2180), [""; 0]);
+    assert_eq!(turns.wants().frame, None);
+}
+
+#[test]
+fn a_press_on_what_has_a_card_puts_that_away_until_the_pointer_comes_again() {
+    let turns = shown(|_| glancing(&["one"]));
+    let to = |x, at| turns.input(Input::Moved(point(x, 20.0)), after(at));
+    to(50.0, 0);
+    assert_eq!(cards(&turns, 250).len(), 1);
+    press_at(&turns, point(50.0, 20.0));
+    assert_eq!(count(&turns), 10);
+    assert_eq!(cards(&turns, 2000), [""; 0]);
+    to(350.0, 2000);
+    to(50.0, 2000);
+    assert_eq!(cards(&turns, 2250).len(), 1);
+}
+
+#[test]
+fn a_card_stays_for_a_pointer_on_its_way_to_it_across_others() {
+    let turns = shown(|_| glancing(&["one", "two", "three", "four"]));
+    let to = |x, y, at| turns.input(Input::Moved(point(x, y)), after(at));
+    to(10.0, 10.0, 0);
+    assert_eq!(cards(&turns, 250), ["card of one"]);
+    for step in 1..=5_u8 {
+        let (far, at) = (f32::from(step), 250 + u64::from(step) * 100);
+        to(10.0 + 17.0 * far, 10.0 + 25.0 * far, at);
+        assert_eq!(cards(&turns, at + 99), ["card of one"], "step {step}");
+    }
+    to(110.0, 140.0, 850);
+    assert_eq!(cards(&turns, 2000), ["card of one"]);
+    // Straight down is on to the next.
+    to(50.0, 10.0, 2000);
+    to(50.0, 50.0, 2050);
+    assert_eq!(cards(&turns, 2229), ["card of one"]);
+    assert_eq!(cards(&turns, 2230), ["card of two"]);
+}

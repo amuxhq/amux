@@ -1,17 +1,18 @@
 //! The Usage part: the accounts beside the middle, and in the middle what is
 //! left of them and what the agents used.
 
+use std::time::Duration;
+
 use app_core::usage::{
     AccountLine, AccountPage, ActivityPage, ListLine, RedeemQuestion, RedeemStanding, ResetLine,
     Summed, UsageList, UsagePage,
 };
 use app_core::{ActivityRange, LimitStanding, LimitView, ProviderPart, UsageAccount, UsedView};
-use std::time::Duration;
-
 use app_desk::DeskScreen;
 use gui::color::Shade;
 use gui::el::{
-    Align, El, Offer, Opens, by_hand, column, layers, mark, maybe, nothing, row, scroll, space, words,
+    Align, El, Offer, Opens, by_hand, column, layers, mark, maybe, nothing, row, scroll, space,
+    words,
 };
 use gui::geom::rect;
 use gui::text::span;
@@ -705,7 +706,12 @@ fn bar_card(bar: &app_core::ActivityBar, range: ActivityRange, now: &Now) -> El<
             .stiff()
     };
     let head = row([
-        words(span(said::bar_title(bar, range, now), SMALL.weight(MEDIUM), TEXT)).lines(1),
+        words(span(
+            said::bar_title(bar, range, now),
+            SMALL.weight(MEDIUM),
+            TEXT,
+        ))
+        .lines(1),
         space().least(8.0, 0.0),
         counted(tokens, TEXT),
     ]);

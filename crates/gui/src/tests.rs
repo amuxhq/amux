@@ -397,6 +397,73 @@ fn help_comes_after_a_rest_within_the_window_and_leaves_with_the_pointer() {
     assert!(!words.contains("one more"), "{words}");
 }
 
+#[test]
+fn help_goes_at_a_key_a_press_or_a_scroll_and_waits_for_the_pointer_to_move() {
+    fn view(made: &Made) -> El<Do> {
+        let one = button("One", Do::Count).help("Counts one more");
+        let other = button("Other", Do::Late).help("Counts ten more");
+        row([if made.hidden { nothing() } else { one }, other])
+    }
+    let turns = shown(view);
+    let helps = |at: u64| {
+        turns.frame(after(at));
+        let seen = turns.look(|_, ui| ui.all_seen());
+        seen.iter().any(|it| it.name.ends_with("more"))
+    };
+    let on = place(&turns, "One").centre();
+    let to = |at: Point, now| turns.input(Input::Moved(at), after(now));
+    let pressed = |key| KeyPress {
+        key,
+        modifiers: Modifiers::default(),
+        repeat: false,
+    };
+    let press = Press {
+        at: on,
+        button: Button::Main,
+        clicks: 1,
+        modifiers: Modifiers::default(),
+    };
+    let scroll = Scroll {
+        at: on,
+        by: point(0.0, -10.0),
+        how: Scrolling::Wheel,
+    };
+    let mut now = 0;
+    for goes in [
+        Input::Key(pressed(Key::Char('a'))),
+        Input::Down(press),
+        Input::Scroll(scroll),
+    ] {
+        to(on + point(1.0, 0.0), now);
+        assert!(!helps(now + 1499));
+        assert!(helps(now + 1500));
+        turns.input(goes, after(now + 1600));
+        assert!(!helps(now + 1600));
+        // The window may tell again where it is.
+        to(turns.look(|_, ui| ui.pointer.unwrap()), now + 1700);
+        assert!(!helps(now + 5000));
+        assert_eq!(turns.wants().frame, None);
+        now += 5000;
+        to(on + point(2.0, 0.0), now);
+        assert!(helps(now + 1500), "it moved");
+        to(point(300.0, 200.0), now + 1500);
+        now += 5000;
+    }
+    // From one to the next it comes sooner.
+    to(on, now);
+    assert!(helps(now + 1500));
+    let next = place(&turns, "Other").centre();
+    to(next, now + 1500);
+    assert!(!helps(now + 1999));
+    assert!(helps(now + 2000));
+    // What it is of goes, and something else comes under the pointer.
+    to(on, now + 2000);
+    assert!(helps(now + 2500));
+    turns.raise(|made| made.step(Do::Hide, Time::ZERO), after(now + 2500));
+    assert!(place(&turns, "Other").holds(on));
+    assert!(!helps(now + 9000));
+}
+
 /// Keeps how often it was pressed, and asks for that to be counted.
 struct Pad;
 struct Presses(u32);

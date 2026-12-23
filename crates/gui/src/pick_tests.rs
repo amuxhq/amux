@@ -300,7 +300,7 @@ fn a_link_opens_when_pressed_and_not_when_words_are_dragged_from_it() {
     let elsewhere = point(5.0, 290.0);
     hands.turns.input(Input::Moved(elsewhere), Time::ZERO);
     hands.turns.input(Input::Moved(link), Time::ZERO);
-    hands.turns.frame(Duration::from_secs(1));
+    hands.turns.frame(Duration::from_secs(2));
     assert!(hands.place("https://amux.sh/docs").y > line.bottom());
     // A screen reader and a test find it by its words.
     let seen = hands.turns.look(|_, ui| ui.named("the docs"));

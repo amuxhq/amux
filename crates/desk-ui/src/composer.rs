@@ -7,6 +7,7 @@ use app_core::message::{self, MessageAct};
 use app_core::review::ReviewShown;
 use app_core::{Act, ChatPane, Lands, ReviewChip, SignInView, Why};
 use app_desk::PickerView;
+use gui::color::Shade;
 use gui::edit::{Edit, Given, Text};
 use gui::el::{Align, El, Offer, column, layers, mark, maybe, nothing, rich, row, space, words};
 use gui::field::{Chip, Look, Styled, field};
@@ -91,7 +92,18 @@ pub fn composer(
 /// Why something was not done, over what it was asked with, and a way to put
 /// that away.
 pub fn said(why: String, away: Offer<Do>) -> El<Do> {
-    let away = middle(mark(icons::X, 11.0, SECONDARY))
+    row([
+        words(span(why, SMALL, FAILURE)).selects().grow(),
+        dismiss(away).level(Align::Start),
+    ])
+    .gap(8.0)
+    // The cross itself ends where the composer does.
+    .pads([0.0, -4.5, 0.0, 0.0])
+}
+
+/// The cross that puts something said away.
+pub fn dismiss(away: Offer<Do>) -> El<Do> {
+    middle(mark(icons::X, 11.0, SECONDARY))
         .size(20.0, 20.0)
         .stiff()
         .hover(HOVER)
@@ -99,31 +111,29 @@ pub fn said(why: String, away: Offer<Do>) -> El<Do> {
         .round(4.0)
         .name("Dismiss")
         .help("Dismiss")
-        .press(away);
-    row([
-        words(span(why, SMALL, FAILURE)).selects().grow(),
-        away.level(Align::Start),
-    ])
-    .gap(8.0)
-    // The cross itself ends where the composer does.
-    .pads([0.0, -4.5, 0.0, 0.0])
+        .press(away)
 }
 
-fn sign_in(view: &SignInView, device: &str) -> El<Do> {
-    let (title, detail) = says::sign_in(view, device);
+/// Words with code between backticks.
+pub fn with_code(said: &str) -> El<Do> {
     let mut code = true;
-    let spans = detail.split('`').map(|part| {
+    let spans = said.split('`').map(|part| {
         code = !code;
         let set = if code { SMALL_CODE } else { SMALL };
         span(part.to_owned(), set, SECONDARY)
     });
+    rich(spans.collect::<Vec<_>>())
+}
+
+fn sign_in(view: &SignInView, device: &str) -> El<Do> {
+    let (title, detail) = says::sign_in(view, device);
     row([
         mark(icons::CIRCLE_ALERT, 15.0, CAUTION)
             .pads([1.0, 0.0, 0.0, 0.0])
             .level(Align::Start),
         column([
             words(span(title, BODY.weight(MEDIUM), TEXT)),
-            rich(spans.collect::<Vec<_>>()).selects(),
+            with_code(&detail).selects(),
         ])
         .gap(3.0)
         .grow(),
@@ -439,18 +449,26 @@ fn send(button: &SendOrStop, mac: bool) -> El<Do> {
         SendOrStop::Queue(does) => ("Queue", "↩", does),
         SendOrStop::Stop(does) => ("Stop", "⌘.", does),
     };
-    let does = offer(does);
-    let ready = does.ready().is_some();
-    let ink = if ready { ON_PRIMARY } else { SECONDARY };
-    let icon = match button {
+    let name_with_keys = format!("{name} ({})", keys_said(keys, mac));
+    let icon = |ink| match button {
         SendOrStop::Stop(_) => layers([]).size(9.0, 9.0).round(2.0).fill(ink),
         _ => mark(icons::SEND, 14.0, ink),
     };
-    middle(icon)
+    round(name, name_with_keys, icon, offer(does))
+}
+
+/// The round button a composer ends with.
+pub fn round(name: &str, help: String, icon: impl Fn(Shade) -> El<Do>, does: Offer<Do>) -> El<Do> {
+    let (fill, ink) = match does {
+        Offer::Ready(_) => (PRIMARY, ON_PRIMARY),
+        _ => (UNREADY, SECONDARY),
+    };
+    middle(icon(ink))
         .size(BUTTON, BUTTON)
-        .fill(if ready { PRIMARY } else { UNREADY })
+        .stiff()
+        .fill(fill)
         .round(BUTTON / 2.0)
         .name(name)
-        .help(format!("{name} ({})", keys_said(keys, mac)))
+        .help(help)
         .press(does)
 }

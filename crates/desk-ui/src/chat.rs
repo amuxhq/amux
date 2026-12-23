@@ -17,6 +17,7 @@ use crate::controls::icon_button;
 use crate::does::Do;
 use crate::drawn::Drawn;
 use crate::feed::{feed, leads, preview_of};
+use crate::new_agent::new_agent;
 use crate::ruler::{PITCH, ruler};
 use crate::theme::*;
 use crate::words::{Now, chat as says, offer};
@@ -29,7 +30,7 @@ const CARD_GAP: f32 = 24.0;
 /// A chat no wider than this has no room for its card.
 const COLUMN_LEAST: f32 = 560.0;
 /// The room under what stands under the rows.
-const FOOT: f32 = 18.0;
+pub const FOOT: f32 = 18.0;
 
 /// Where a chat's column stands in this much room: how far in, how wide, and
 /// whether its card is beside it.
@@ -54,7 +55,7 @@ pub fn chat(desk: &DeskScreen, now: &Now, drawn: &Drawn, around: &Around) -> El<
         ScrollBars::Overlay => 0.0,
     };
     let Some((id, chat)) = open_chat(desk) else {
-        return nothing();
+        return new_agent(desk, pictures, mac);
     };
     let beside = chat.card.as_ref().filter(|card| card.worth_showing);
     let card = beside.is_some();

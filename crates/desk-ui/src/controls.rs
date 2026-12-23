@@ -43,7 +43,7 @@ pub enum Tone {
 }
 
 /// Its name with its keys, and why it does nothing now.
-fn help(name: &str, keys: &str, does: &Offer<Do>) -> String {
+pub fn help(name: &str, keys: &str, does: &Offer<Do>) -> String {
     let named = match keys {
         "" => name.to_owned(),
         keys => format!("{name} ({keys})"),

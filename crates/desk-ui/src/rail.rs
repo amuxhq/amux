@@ -9,8 +9,9 @@ use gui::brush::Drawing;
 use gui::color::Shade;
 use gui::el::{Align, El, Item, Offer, Opens, column, layers, mark, nothing, space};
 use gui::window::accesskit::Role;
-use jiff::Zoned;
+use crate::words::Now;
 
+use crate::menus::report_item;
 use crate::theme::*;
 use crate::tile::face;
 use crate::words::usage as usage_words;
@@ -21,7 +22,7 @@ const SIDE: f32 = 36.0;
 const RESTS: Duration = Duration::from_millis(250);
 
 /// `mac` where shortcuts are made with Command.
-pub fn rail(desk: &DeskScreen, mac: bool, tall: f32, now: &Zoned) -> El<Do> {
+pub fn rail(desk: &DeskScreen, mac: bool, tall: f32, now: &Now) -> El<Do> {
     let (frame, pages) = (&desk.frame, &desk.pages);
     let menu = &frame.menu;
     let around = &pages.devices_around;
@@ -78,7 +79,7 @@ pub fn rail(desk: &DeskScreen, mac: bool, tall: f32, now: &Zoned) -> El<Do> {
 
 /// The way to Usage, and while the pointer rests on it, what every account
 /// has left, unless that is the page in front.
-fn usage(desk: &DeskScreen, mac: bool, tall: f32, now: &Zoned, used: [Drawing; 2]) -> El<Do> {
+fn usage(desk: &DeskScreen, mac: bool, tall: f32, now: &Now, used: [Drawing; 2]) -> El<Do> {
     let frame = &desk.frame;
     let front = frame.rail == Rail::Usage;
     let named = usage_words::glyph(frame.usage.as_deref());
@@ -186,6 +187,8 @@ fn profile(desk: &DeskScreen) -> El<Do> {
             shortcut: None,
         }));
     }
+    // Where there is no menu bar, this is the way to it.
+    items.extend([Item::Line, report_item()]);
     items.retain(|item| {
         !matches!(
             item,

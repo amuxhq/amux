@@ -206,6 +206,9 @@ pub enum Cut {
     End,
     /// The start, for a path whose end says which it is. One line only.
     Start,
+    /// The middle, for an address whose two ends say which it is. One line
+    /// only.
+    Middle,
 }
 
 /// A run of spans that wraps as one.
@@ -589,7 +592,7 @@ impl Fonts {
         let words = said.said();
         let last = match said.cut {
             Cut::Start => said.spans.last(),
-            Cut::End => said.spans.first(),
+            Cut::End | Cut::Middle => said.spans.first(),
         };
         let Some(sign) = last.map(|like| span("…", like.set, like.color)) else {
             return said.clone();
@@ -623,43 +626,60 @@ impl Fonts {
             used += advance;
             used <= room
         };
-        let kept = match said.cut {
+        // Up to where, and from where, it is kept.
+        let (end, start) = match said.cut {
             Cut::End => {
                 let end = advances.iter().take_while(|it| fits(it)).last();
-                0..end.map_or(from, |(range, _)| range.end)
+                let end = end.map_or(from, |(range, _)| range.end);
+                (words[..end].trim_end().len(), first_break)
             }
             Cut::Start => {
                 let start = advances.iter().rev().take_while(|it| fits(it)).last();
-                start.map_or(first_break, |(range, _)| range.start)..first_break
+                (0, start.map_or(first_break, |(range, _)| range.start))
+            }
+            Cut::Middle => {
+                let (mut end, mut start) = (0, first_break);
+                let mut left = advances.iter();
+                // How much wider the start is than the end so far: whichever
+                // has less gets the next letter.
+                let mut wider = 0.0;
+                while let Some(next) = match wider > 0.0 {
+                    true => left.next_back(),
+                    false => left.next(),
+                }
+                .filter(|next| fits(next))
+                {
+                    let (range, advance) = next;
+                    match wider > 0.0 {
+                        true => (start, wider) = (range.start, wider - advance),
+                        false => (end, wider) = (range.end, wider + advance),
+                    }
+                }
+                (end, start)
             }
         };
-        let kept = match said.cut {
-            Cut::End => 0..words[kept].trim_end().len(),
-            Cut::Start => kept,
-        };
-        let mut spans = Vec::new();
-        let mut at = 0;
-        for one in &said.spans {
-            let here = at..at + one.words.len();
-            at = here.end;
-            let (start, end) = (here.start.max(kept.start), here.end.min(kept.end));
-            if start < end {
-                spans.push(Span {
+        let within = |kept: Range<usize>| {
+            let mut at = 0;
+            let parts = said.spans.iter().filter_map(move |one| {
+                let here = at..at + one.words.len();
+                at = here.end;
+                let (start, end) = (here.start.max(kept.start), here.end.min(kept.end));
+                (start < end).then(|| Span {
                     words: one.words[start - here.start..end - here.start]
                         .to_owned()
                         .into(),
                     ..one.clone()
-                });
-            }
-        }
-        let (like, at) = match said.cut {
-            Cut::End => (spans.last().or(said.spans.first()), spans.len()),
-            Cut::Start => (spans.first().or(said.spans.last()), 0),
+                })
+            });
+            parts.collect::<Vec<_>>()
         };
+        let (mut spans, after) = (within(0..end), within(start..first_break));
+        let like = spans.last().or(after.first()).or(said.spans.first());
         if let Some(like) = like {
             let sign = span("…", like.set, like.color);
-            spans.insert(at, sign);
+            spans.push(sign);
         }
+        spans.extend(after);
         Paragraph {
             spans,
             ..said.clone()
@@ -867,6 +887,25 @@ mod tests {
         let last = |lines: &Lines| lines.runs.last().unwrap().glyphs.last().unwrap().id;
         assert_eq!(first(&start), last(&end), "both have the ellipsis there");
         assert_ne!(last(&start), first(&end));
+        // An address keeps as much of its start as of its end.
+        let mut address = paragraph("ada@example.com · Max", Some(1));
+        address.cut = Cut::Middle;
+        let mut shaped = fonts.shape(address);
+        assert!(!fonts.lines(&mut shaped, 400.0).cut);
+        for room in [30.0, 60.0, 90.0, 110.0] {
+            let short = fonts.shorten(&mut shaped, room);
+            let said = short.said();
+            let (before, after) = said.split_once('…').expect("an ellipsis");
+            assert!("ada@example.com · Max".starts_with(before));
+            assert!("ada@example.com · Max".ends_with(after));
+            let mut wide = |words: &str| {
+                let one = span(words.to_owned(), Type::words(15.0), INK);
+                fonts.build(&Paragraph::of(vec![one])).width()
+            };
+            let (before, after, whole) = (wide(before), wide(after), wide(&said));
+            assert!((before - after).abs() < 16.0, "{said}: {before} {after}");
+            assert!(whole <= room && whole > room - 16.0, "{said}: {whole}");
+        }
     }
 
     #[test]

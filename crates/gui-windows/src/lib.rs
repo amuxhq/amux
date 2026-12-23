@@ -20,6 +20,7 @@ mod menu;
 mod pad;
 pub mod page;
 mod painter;
+mod photograph;
 mod stage;
 mod typing;
 #[cfg(feature = "unseen")]

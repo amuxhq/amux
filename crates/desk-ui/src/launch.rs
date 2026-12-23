@@ -27,11 +27,17 @@ pub fn app_icon() -> Arc<Pixels> {
     ICON.clone()
 }
 
-pub fn launch<A: Clone + 'static>(state: &Launch, again: A) -> El<A> {
+/// `restart` starts a newer app that is here to take this one's place: where
+/// amux cannot be reached, that may be what helps.
+pub fn launch<A: Clone + 'static>(
+    state: &Launch,
+    again: A,
+    restart: Offer<A>,
+) -> El<A> {
     let says = match state {
         Launch::Installing => doing("Setting up amux…"),
         Launch::Attaching => doing("Connecting…"),
-        Launch::Failed(why) => failed(why, again),
+        Launch::Failed(why) => failed(why, again, restart),
     };
     let middle = column([picture(app_icon()).size(64.0, 64.0), says])
         .gap(14.0)
@@ -60,17 +66,21 @@ fn doing<A>(what: &str) -> El<A> {
         .cross(Align::Middle)
 }
 
-fn failed<A: Clone + 'static>(why: &str, again: A) -> El<A> {
-    let button = row([words(span("Try Again", BODY.weight(MEDIUM), ON_PRIMARY))])
-        .pad_xy(14.0, 7.0)
-        .round(CONTROL)
-        .fill(PRIMARY)
-        .press(Offer::Ready(again))
-        .name("Try Again");
+fn failed<A: Clone + 'static>(why: &str, again: A, restart: Offer<A>) -> El<A> {
+    let button = |name: &'static str, fill, ink, does| {
+        row([words(span(name, BODY.weight(MEDIUM), ink))])
+            .pad_xy(14.0, 7.0)
+            .round(CONTROL)
+            .fill(fill)
+            .press(does)
+            .name(name)
+    };
+    let again = button("Try Again", PRIMARY, ON_PRIMARY, Offer::Ready(again));
+    let restart = button("Restart to Finish Updating", QUIET, TEXT, restart);
     column([
         words(span("amux isn’t running", HEADING.weight(SEMIBOLD), TEXT)),
         words(span(why.to_owned(), BODY, SECONDARY)).lines(12),
-        button.side(Align::Middle),
+        row([again, restart]).gap(8.0).side(Align::Middle),
     ])
     .gap(12.0)
     .cross(Align::Middle)

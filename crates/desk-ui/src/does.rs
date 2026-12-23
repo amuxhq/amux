@@ -37,6 +37,8 @@ pub enum Do {
     PickFolders(Folders),
     /// Adds the folders among what was let go over somewhere to add them.
     DroppedFolders(Folders, Vec<std::path::PathBuf>),
+    /// Keeps the screen as it is now, for a report of a problem.
+    Report,
     /// Keeps the columns at these widths.
     Widths(Widths),
     /// Nothing to be done: it names what has the keyboard, and the asking

@@ -190,6 +190,21 @@ fn a_secret_answer_is_not_in_the_field_of_another_chats_plain_one() {
 }
 
 #[test]
+fn an_answer_that_may_not_have_arrived_takes_no_more_words() {
+    let mut unsure = question(false, "the harbour");
+    let card = AskCard {
+        state: CardState::NotConfirmed,
+        ..(*unsure.card).clone()
+    };
+    unsure.card = Shared::new(card);
+    let turns = show(Asked(chat(1), unsure), 600);
+    let told = turns.access();
+    let mut nodes = told.nodes.iter().map(|(_, node)| node);
+    let field = nodes.find(|node| node.label() == Some("Something else: the harbour"));
+    assert!(field.expect("it is still there").is_disabled());
+}
+
+#[test]
 fn undo_in_an_answer_brings_back_nothing_of_another_chats() {
     let turns = show(Asked(chat(1), question(false, "the harbour")), 600);
     let next = |asked: &mut Asked| {

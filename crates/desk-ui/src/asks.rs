@@ -10,7 +10,7 @@ use app_core::asks::{
 use app_core::kit::{ChatId, Given, KeysTarget, KeysWanted};
 use app_core::{
     Act, AskBody, AskMode, CardState, ChoiceOutcome, FieldId, FormField, FormFieldKind,
-    Offer as Offered, OptionView, QuestionView,
+    Offer as Offered, OptionView, QuestionView, Why,
 };
 use gui::code::code;
 use gui::el::{
@@ -31,7 +31,7 @@ use crate::forms::tick;
 use crate::patch::Patches;
 use crate::prose::{self, Leads, prose};
 use crate::theme::*;
-use crate::words::{asks as says, device, fleet, keys_said, offer};
+use crate::words::{asks as says, device, fleet, keys_said, offer, why_not};
 use crate::{Do, icons, middle};
 
 /// The tallest a plan is before it scrolls.
@@ -336,6 +336,16 @@ impl Ask<'_> {
         secret: bool,
         enter: Option<&Offered>,
     ) -> El<Do> {
+        // Words written now would be in no answer: one is on its way without
+        // them, or is sent again as it was.
+        let shut = match &self.view.card.state {
+            CardState::Sending => Some(Why::Working),
+            CardState::NotConfirmed => Some(Why::NotConfirmed),
+            _ => None,
+        };
+        if let Some(why) = shut {
+            return shut_field(given, hint, secret, why_not(&why));
+        }
         let (id, ask) = (self.id.clone(), self.view.card.key.clone());
         let at = FieldId::Ask(id.clone(), ask.clone(), which);
         let mut field = line_field(&at, given, READING, move |edit| {
@@ -626,6 +636,29 @@ fn small(name: &str, does: &Offered) -> El<Do> {
 }
 
 /// One of a question's options: all of it is pressed.
+/// A field that takes no words now, with those in it.
+fn shut_field(given: &Given, hint: &str, secret: bool, why: &str) -> El<Do> {
+    let written = &given.words.text;
+    let (said, ink) = match written.is_empty() {
+        true => (hint.to_owned(), SECONDARY),
+        false if secret => ("•".repeat(written.chars().count()), TEXT),
+        false => (written.clone(), TEXT),
+    };
+    let name = match written.is_empty() || secret {
+        true => hint.to_owned(),
+        false => format!("{hint}: {written}"),
+    };
+    let said = words(span(said, READING, ink)).lines(1);
+    let said = layers([said.level(Align::Middle)]);
+    field_frame(said.pad_xy(7.0, 0.0).height(28.0))
+        .fade(UNUSABLE)
+        .aside()
+        .role(Role::TextInput)
+        .name(name)
+        .help(why)
+        .press(Offer::Off(why.to_owned()))
+}
+
 fn choice(many: bool, option: &OptionView, offers: &PickOffer) -> El<Do> {
     let (icon, role) = match (many, offers.picked) {
         (true, true) => (icons::SQUARE_CHECK, Role::CheckBox),

@@ -896,13 +896,17 @@ impl<A: Clone + 'static> Ui<A> {
         self.menu_bar.0.clone()
     }
 
+    /// Something is on its way to a new place or size.
+    pub fn moving(&self) -> bool {
+        self.motions.values().any(|it| self.now < it.ends())
+    }
+
     /// When the screen will next look another way by itself.
     pub fn next(&self) -> Option<Time> {
         if self.dirty || self.stale {
             return Some(Time::ZERO);
         }
-        let moving = self.motions.values().any(|it| self.now < it.ends());
-        let moving = moving.then_some(Time::ZERO);
+        let moving = self.moving().then_some(Time::ZERO);
         let help = self.resting.filter(|_| self.help.is_none());
         let help = help.map(|(_, since)| since + RESTS);
         let help = help.filter(|at| *at < Time::MAX);

@@ -398,7 +398,15 @@ impl Fonts {
     }
 
     fn build(&mut self, said: &Paragraph) -> parley::Layout<u16> {
+        // No font has a sign for a tab or another control sign. Each is one
+        // byte, as a space is, so every place in the words stays.
         let mut words = said.said();
+        let mut tabs = Vec::new();
+        if words.contains(char::is_control) {
+            tabs.extend(words.match_indices('\t').map(|(at, _)| at));
+            let blank = |sign: char| sign.is_ascii_control() && sign != '\n';
+            words = words.replace(blank, " ");
+        }
         // A line nothing is written on is as tall as one that has words.
         if words.is_empty() {
             words.push(' ');
@@ -427,6 +435,16 @@ impl Fonts {
         }
         let mut from = 0;
         for (at, (span, (height, fill_ins))) in said.spans.iter().zip(&ways).enumerate() {
+            let is_tab = |at: &&usize| (from..from + span.words.len()).contains(*at);
+            for &tab in tabs.iter().filter(is_tab) {
+                // As wide as four spaces of the face.
+                let more = match span.set.face {
+                    Face::Words => 0.75,
+                    Face::Code => 1.8,
+                };
+                let more = StyleProperty::LetterSpacing(more * span.set.size);
+                builder.push(more, tab..tab + 1);
+            }
             let range = match only {
                 true => 0..words.len(),
                 false => from..from + span.words.len(),
@@ -498,6 +516,16 @@ impl Fonts {
             Some(room)
         });
         self.read(&short, &layout, true)
+    }
+
+    /// Breaks a paragraph after so many characters, and so many again.
+    pub fn rows(&mut self, shaped: &mut Shaped, long: &[usize]) -> Lines {
+        let mut breaker = shaped.layout.break_lines();
+        for &long in long {
+            breaker.break_next_with_length(long as u32);
+        }
+        breaker.finish();
+        self.read(&shaped.said, &shaped.layout, false)
     }
 
     /// The paragraph with an ellipsis where it no longer fits.
@@ -708,6 +736,7 @@ impl Shaped {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::spot::Spot;
 
     const INK: Shade = Shade::hex(0, 0);
 
@@ -733,6 +762,23 @@ mod tests {
         assert_eq!(two.lines[0].bottom, two.lines[1].top, "no gap between them");
         // Narrower than any word, it still breaks rather than runs over.
         assert!(fonts.lines(&mut shaped, 16.0).size.width <= 16.0);
+    }
+
+    #[test]
+    fn a_tab_is_room_and_not_a_box_and_moves_no_place_in_the_words() {
+        let mut fonts = Fonts::new();
+        let mut shaped = fonts.shape(paragraph("a\tb\u{7}", None));
+        let lines = fonts.lines(&mut shaped, 500.0);
+        let glyphs: Vec<_> = lines
+            .runs
+            .iter()
+            .flat_map(|run| run.glyphs.iter())
+            .collect();
+        // No glyph is the one a font has for what it does not know.
+        assert!(glyphs.iter().all(|glyph| glyph.id != 0));
+        let [before, after] = [1, 2].map(|at| shaped.caret(Spot::new(at)).x);
+        assert!(after - before > 10.0, "{before} {after}");
+        assert_eq!(shaped.said().said(), "a\tb\u{7}");
     }
 
     #[test]

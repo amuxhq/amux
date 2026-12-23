@@ -14,9 +14,7 @@ use std::rc::Rc;
 use block2::{DynBlock, RcBlock};
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, NSObjectProtocol, ProtocolObject};
-use objc2::{
-    AnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send,
-};
+use objc2::{AnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send};
 use objc2_app_kit::{
     NSAlert, NSAlertFirstButtonReturn, NSModalResponse, NSModalResponseOK, NSOpenPanel,
     NSTextField, NSView,
@@ -62,18 +60,29 @@ pub enum Said {
     Stands(Standing),
     Started,
     Loaded,
-    Failed { address: Option<String>, why: String },
+    Failed {
+        address: Option<String>,
+        why: String,
+    },
     /// Its load was replaced by another or stopped, which is no failure.
     GaveUp,
     /// The process that ran it ended.
     Died,
     /// It wanted to go where it may not; by sending a form, or a link.
-    Went { address: String, form: bool },
+    Went {
+        address: String,
+        form: bool,
+    },
     /// It called a literal loopback address, which is this Mac.
-    CalledThisDevice { host: String },
+    CalledThisDevice {
+        host: String,
+    },
     /// It wants something under the scheme the app answers for: [`answer`]
     /// with the number.
-    Asks { request: u64, path: String },
+    Asks {
+        request: u64,
+        path: String,
+    },
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -123,9 +132,7 @@ pub fn open(number: u64, how: NewPage) {
     let mtm = MainThreadMarker::new().expect("pages are opened on the first thread");
     let store = unsafe {
         match how.remembered {
-            Some(id) => {
-                WKWebsiteDataStore::dataStoreForIdentifier(&NSUUID::from_bytes(id), mtm)
-            }
+            Some(id) => WKWebsiteDataStore::dataStoreForIdentifier(&NSUUID::from_bytes(id), mtm),
             None => WKWebsiteDataStore::nonPersistentDataStore(mtm),
         }
     };
@@ -139,12 +146,14 @@ pub fn open(number: u64, how: NewPage) {
     let web = unsafe {
         configuration.setWebsiteDataStore(&store);
         let content = configuration.userContentController();
-        content.addUserScript(&WKUserScript::initWithSource_injectionTime_forMainFrameOnly(
-            WKUserScript::alloc(mtm),
-            &NSString::from_str(include_str!("loopback.js")),
-            WKUserScriptInjectionTime::AtDocumentStart,
-            false,
-        ));
+        content.addUserScript(
+            &WKUserScript::initWithSource_injectionTime_forMainFrameOnly(
+                WKUserScript::alloc(mtm),
+                &NSString::from_str(include_str!("loopback.js")),
+                WKUserScriptInjectionTime::AtDocumentStart,
+                false,
+            ),
+        );
         content.addScriptMessageHandler_name(
             ProtocolObject::from_ref(&*watcher),
             ns_string!("loopback"),
@@ -196,7 +205,8 @@ pub fn close(number: u64) {
     };
     unsafe {
         for key in WATCHED {
-            page.web.removeObserver_forKeyPath(&page.watcher, &NSString::from_str(key));
+            page.web
+                .removeObserver_forKeyPath(&page.watcher, &NSString::from_str(key));
         }
         page.web.stopLoading();
         // The configuration holds its handler, and through it the app's.
@@ -292,7 +302,8 @@ impl Page {
             match to {
                 Go::To(address) => {
                     if let Some(address) = NSURL::URLWithString(&NSString::from_str(&address)) {
-                        self.web.loadRequest(&NSURLRequest::requestWithURL(&address));
+                        self.web
+                            .loadRequest(&NSURLRequest::requestWithURL(&address));
                     }
                 }
                 Go::Again => {
@@ -322,23 +333,25 @@ const NOT_THIS_DEVICE: &str = r#"[
 /// page goes nowhere until the rules are in.
 fn block_this_device(page: &Rc<Page>, mtm: MainThreadMarker) {
     let page = page.clone();
-    let done = RcBlock::new(move |rules: *mut WKContentRuleList, error: *mut NSError| unsafe {
-        let Some(rules) = rules.as_ref() else {
-            let why = error
-                .as_ref()
-                .map(|it| it.localizedDescription().to_string())
-                .unwrap_or_default();
-            return page.watcher.say(Said::Failed { address: None, why });
-        };
-        page.web
-            .configuration()
-            .userContentController()
-            .addContentRuleList(rules);
-        let first = page.waiting.take().flatten();
-        if let Some(first) = first {
-            page.go(first);
-        }
-    });
+    let done = RcBlock::new(
+        move |rules: *mut WKContentRuleList, error: *mut NSError| unsafe {
+            let Some(rules) = rules.as_ref() else {
+                let why = error
+                    .as_ref()
+                    .map(|it| it.localizedDescription().to_string())
+                    .unwrap_or_default();
+                return page.watcher.say(Said::Failed { address: None, why });
+            };
+            page.web
+                .configuration()
+                .userContentController()
+                .addContentRuleList(rules);
+            let first = page.waiting.take().flatten();
+            if let Some(first) = first {
+                page.go(first);
+            }
+        },
+    );
     unsafe {
         let store = WKContentRuleListStore::defaultStore(mtm).expect("WebKit keeps rules");
         store.compileContentRuleListForIdentifier_encodedContentRuleList_completionHandler(
@@ -376,7 +389,13 @@ unsafe fn socks(through: &Proxy) -> Option<Retained<AnyObject>> {
     }
 }
 
-const WATCHED: [&str; 5] = ["URL", "estimatedProgress", "loading", "canGoBack", "canGoForward"];
+const WATCHED: [&str; 5] = [
+    "URL",
+    "estimatedProgress",
+    "loading",
+    "canGoBack",
+    "canGoForward",
+];
 
 struct Watching {
     may_go: Rc<dyn Fn(&str) -> bool>,
@@ -597,12 +616,15 @@ impl Watcher {
     fn failed(&self, error: &NSError) {
         let domain = error.domain().to_string();
         // 102 is WebKit's own for a load a policy ended.
-        let gave_up = &*error.domain() == unsafe { NSURLErrorDomain } && error.code() == NSURLErrorCancelled
+        let gave_up = &*error.domain() == unsafe { NSURLErrorDomain }
+            && error.code() == NSURLErrorCancelled
             || domain == "WebKitErrorDomain" && error.code() == 102;
         if gave_up {
             return self.say(Said::GaveUp);
         }
-        let failing = error.userInfo().objectForKey(unsafe { NSURLErrorFailingURLErrorKey });
+        let failing = error
+            .userInfo()
+            .objectForKey(unsafe { NSURLErrorFailingURLErrorKey });
         let failing = failing.and_then(|it| it.downcast::<NSURL>().ok());
         self.say(Said::Failed {
             address: address(failing.as_deref()),
@@ -644,7 +666,10 @@ fn dialog(
         field
     });
     let answered = RcBlock::new(move |pressed: NSModalResponse| {
-        let words = field.as_ref().map(|it| it.stringValue()).unwrap_or_default();
+        let words = field
+            .as_ref()
+            .map(|it| it.stringValue())
+            .unwrap_or_default();
         done((pressed == NSAlertFirstButtonReturn).then_some(words));
     });
     alert.beginSheetModalForWindow_completionHandler(&window, Some(&answered));

@@ -110,7 +110,9 @@ impl Sample {
     }
 
     pub fn around_now(&self) -> Around {
-        self.around.get().expect("a window tells how it stands first")
+        self.around
+            .get()
+            .expect("a window tells how it stands first")
     }
 
     fn scale(&self) -> f32 {
@@ -140,61 +142,101 @@ impl Sample {
                 soft: soft * scale,
             })
         };
-        let panel = rect(6.0, TITLE_ROW, width / scale - 12.0, height / scale - TITLE_ROW - 6.0);
+        let panel = rect(
+            6.0,
+            TITLE_ROW,
+            width / scale - 12.0,
+            height / scale - TITLE_ROW - 6.0,
+        );
         paint(&mut under, whole, shape(panel, 10.0, PANEL, 1.0, 0.0));
         paint(&mut under, whole, shape(BUTTON, 6.0, ACCENT, 0.0, 0.0));
         paint(&mut under, whole, shape(FIELD, 8.0, GROUND, 1.0, 0.0));
         if self.breathing.get() {
             let breath = (now.as_secs_f32() * 3.0).sin() * 0.5 + 0.5;
-            paint(&mut under, whole, shape(DOT, 6.0, ACCENT.faded(breath), 0.0, 0.0));
+            paint(
+                &mut under,
+                whole,
+                shape(DOT, 6.0, ACCENT.faded(breath), 0.0, 0.0),
+            );
         }
-        let words = |to: &mut Vec<Paint>, clip: Rect, at: Point, said: &str, set: Type, ink: Shade| {
-            let room = clip.right() - at.x;
-            let mut kept = self.set.borrow_mut();
-            let lines = kept.entry((said.to_owned(), room as u32)).or_insert_with(|| {
-                let mut fonts = self.fonts.borrow_mut();
-                let mut shaped = fonts.shape(Paragraph {
-                    spans: vec![span(said.to_owned(), set, ink)],
-                    lines: None,
-                    cut: Cut::End,
-                    leading: 0.0,
-                });
-                fonts.lines(&mut shaped, room)
-            });
-            for run in &lines.runs {
-                let start = (at + run.at) * scale;
-                let glyphs: Vec<_> = run
-                    .glyphs
-                    .iter()
-                    .map(|glyph| gui::paint::Glyph {
-                        id: glyph.id,
-                        x: glyph.x * scale,
-                        y: glyph.y * scale,
-                    })
-                    .collect();
-                to.push(Paint {
-                    clip: (clip * scale).into(),
-                    what: What::Text(Text {
-                        font: run.font.clone(),
-                        size: run.size * scale,
-                        color: run.color.now(dark),
-                        at: point(start.x, start.y.round()),
-                        glyphs: Arc::from(glyphs),
-                    }),
-                });
-            }
-        };
+        let words =
+            |to: &mut Vec<Paint>, clip: Rect, at: Point, said: &str, set: Type, ink: Shade| {
+                let room = clip.right() - at.x;
+                let mut kept = self.set.borrow_mut();
+                let lines = kept
+                    .entry((said.to_owned(), room as u32))
+                    .or_insert_with(|| {
+                        let mut fonts = self.fonts.borrow_mut();
+                        let mut shaped = fonts.shape(Paragraph {
+                            spans: vec![span(said.to_owned(), set, ink)],
+                            lines: None,
+                            cut: Cut::End,
+                            leading: 0.0,
+                        });
+                        fonts.lines(&mut shaped, room)
+                    });
+                for run in &lines.runs {
+                    let start = (at + run.at) * scale;
+                    let glyphs: Vec<_> = run
+                        .glyphs
+                        .iter()
+                        .map(|glyph| gui::paint::Glyph {
+                            id: glyph.id,
+                            x: glyph.x * scale,
+                            y: glyph.y * scale,
+                        })
+                        .collect();
+                    to.push(Paint {
+                        clip: (clip * scale).into(),
+                        what: What::Text(Text {
+                            font: run.font.clone(),
+                            size: run.size * scale,
+                            color: run.color.now(dark),
+                            at: point(start.x, start.y.round()),
+                            glyphs: Arc::from(glyphs),
+                        }),
+                    });
+                }
+            };
         let left = around.buttons[0] / scale;
         let title = rect(0.0, 0.0, width / scale, TITLE_ROW);
         let set = Type::words(13.0);
-        words(&mut under, title, point(left + 8.0, 16.0), "A window drawn by Rust", set.weight(500), INK);
+        words(
+            &mut under,
+            title,
+            point(left + 8.0, 16.0),
+            "A window drawn by Rust",
+            set.weight(500),
+            INK,
+        );
         let white = Shade::hex(0xFFFFFF, 0xFFFFFF);
         let pressed = format!("Pressed {}", self.presses.get());
-        words(&mut under, BUTTON, point(BUTTON.x + 12.0, BUTTON.y + 8.0), &pressed, set, white);
+        words(
+            &mut under,
+            BUTTON,
+            point(BUTTON.x + 12.0, BUTTON.y + 8.0),
+            &pressed,
+            set,
+            white,
+        );
         let typed = self.field.all();
-        words(&mut under, FIELD, point(FIELD.x + 10.0, FIELD.y + 10.0), &typed, set, INK);
-        let list = rect(400.0, TITLE_ROW + 1.0, (width / scale - 412.0).max(0.0), height / scale - TITLE_ROW - 8.0);
-        let lines: String = (0..60).map(|at| format!("Line {at} fi != -> (quoted)\n")).collect();
+        words(
+            &mut under,
+            FIELD,
+            point(FIELD.x + 10.0, FIELD.y + 10.0),
+            &typed,
+            set,
+            INK,
+        );
+        let list = rect(
+            400.0,
+            TITLE_ROW + 1.0,
+            (width / scale - 412.0).max(0.0),
+            height / scale - TITLE_ROW - 8.0,
+        );
+        let lines: String = (0..60)
+            .map(|at| format!("Line {at} fi != -> (quoted)\n"))
+            .collect();
         words(
             &mut under,
             list,
@@ -207,9 +249,20 @@ impl Sample {
         let mut layers = vec![Layer::Paint(under)];
         if let Some(page) = self.page.get() {
             let mut over = Vec::new();
-            paint(&mut over, whole, shape(CARD, 10.0, Shade::hex(0, 0).alpha(60, 160), 0.0, 8.0));
+            paint(
+                &mut over,
+                whole,
+                shape(CARD, 10.0, Shade::hex(0, 0).alpha(60, 160), 0.0, 8.0),
+            );
             paint(&mut over, whole, shape(CARD, 10.0, PANEL, 1.0, 0.0));
-            words(&mut over, CARD, point(CARD.x + 12.0, CARD.y + 12.0), "Over the page", set, INK);
+            words(
+                &mut over,
+                CARD,
+                point(CARD.x + 12.0, CARD.y + 12.0),
+                "Over the page",
+                set,
+                INK,
+            );
             layers.push(Layer::Page(PagePlace {
                 page,
                 at: PAGE * scale,
@@ -264,7 +317,8 @@ impl Content for Sample {
                 self.moved();
             }
             Input::Scroll(scroll) => {
-                self.scrolled.set((self.scrolled.get() + scroll.by.y).min(0.0));
+                self.scrolled
+                    .set((self.scrolled.get() + scroll.by.y).min(0.0));
                 self.moved();
             }
             Input::Key(press) if press.key == Key::Backspace => {
@@ -397,7 +451,12 @@ impl Typing for Field {
     fn place(&self, range: Range<usize>) -> Rect {
         // Letters of one width, at two pixels to a point.
         let width = 16.0 * range.len() as f32;
-        rect(2.0 * FIELD.x + 16.0 * range.start as f32, 2.0 * FIELD.y, width, 2.0 * FIELD.height)
+        rect(
+            2.0 * FIELD.x + 16.0 * range.start as f32,
+            2.0 * FIELD.y,
+            width,
+            2.0 * FIELD.height,
+        )
     }
     fn nearest(&self, at: Point) -> usize {
         (((at.x - 2.0 * FIELD.x) / 16.0).round().max(0.0) as usize).min(self.len())

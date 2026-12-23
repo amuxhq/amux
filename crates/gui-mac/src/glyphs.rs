@@ -17,11 +17,12 @@ use objc2_core_foundation::{
 use objc2_core_graphics::{
     CGBitmapContextCreate, CGColorSpace, CGContext, CGImageAlphaInfo, kCGColorSpaceSRGB,
 };
-use objc2_foundation::NSData;
 use objc2_core_text::{
     CTFont, CTFontDescriptor, CTFontManagerCreateFontDescriptorsFromData, CTFontOrientation,
-    CTFontSymbolicTraits, kCTFontVariationAttribute, kCTFontVariationAxisDefaultValueKey, kCTFontVariationAxisIdentifierKey,
+    CTFontSymbolicTraits, kCTFontVariationAttribute, kCTFontVariationAxisDefaultValueKey,
+    kCTFontVariationAxisIdentifierKey,
 };
+use objc2_foundation::NSData;
 
 /// Core Text places a letter to a quarter of a pixel, so four pictures of
 /// each are all there are.
@@ -78,7 +79,12 @@ impl Fonts {
         ink: Ink,
     ) -> Option<Letter> {
         let sized = self.sized(font, size)?;
-        letter(&sized, glyph as u16, f64::from(step) / f64::from(STEPS), ink)
+        letter(
+            &sized,
+            glyph as u16,
+            f64::from(step) / f64::from(STEPS),
+            ink,
+        )
     }
 
     fn sized(&mut self, font: &Arc<Font>, size: f32) -> Option<CFRetained<CTFont>> {
@@ -260,8 +266,16 @@ mod tests {
     #[test]
     fn a_face_in_a_collection_is_the_one_asked_for() {
         for (file, face, name) in [
-            ("/System/Library/Fonts/Hiragino Sans GB.ttc", 2, "HiraginoSansGB-W6"),
-            ("/System/Library/Fonts/SFIndia.ttc", 1, ".SFDevanagari-Regular"),
+            (
+                "/System/Library/Fonts/Hiragino Sans GB.ttc",
+                2,
+                "HiraginoSansGB-W6",
+            ),
+            (
+                "/System/Library/Fonts/SFIndia.ttc",
+                1,
+                ".SFDevanagari-Regular",
+            ),
         ] {
             let font = Arc::new(Font {
                 id: gui::paint::new_id(),
@@ -271,7 +285,8 @@ mod tests {
                 lean: 0.0,
             });
             let opened = Face::open(&font).expect("it opens");
-            let plain = unsafe { CTFont::with_font_descriptor(&opened.descriptor, 0.0, ptr::null()) };
+            let plain =
+                unsafe { CTFont::with_font_descriptor(&opened.descriptor, 0.0, ptr::null()) };
             assert_eq!(unsafe { plain.post_script_name() }.to_string(), name);
         }
     }

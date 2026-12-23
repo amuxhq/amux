@@ -46,10 +46,8 @@ pub fn read(board: &NSPasteboard) -> Clip {
 pub fn files(board: &NSPasteboard) -> Vec<PathBuf> {
     let yes = NSNumber::new_bool(true);
     let yes: &AnyObject = &yes;
-    let only_files = NSDictionary::from_slices(
-        &[unsafe { NSPasteboardURLReadingFileURLsOnlyKey }],
-        &[yes],
-    );
+    let only_files =
+        NSDictionary::from_slices(&[unsafe { NSPasteboardURLReadingFileURLsOnlyKey }], &[yes]);
     let found = unsafe {
         board.readObjectsForClasses_options(
             &NSArray::from_slice(&[NSURL::class()]),

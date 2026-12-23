@@ -5,9 +5,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use accesskit_macos::Adapter;
-use gui::window::accesskit::{
-    ActionHandler, ActionRequest, ActivationHandler, TreeUpdate,
-};
+use gui::window::accesskit::{ActionHandler, ActionRequest, ActivationHandler, TreeUpdate};
 use gui::window::{Content, Input};
 use objc2::rc::{Retained, Weak};
 use objc2::runtime::AnyObject;

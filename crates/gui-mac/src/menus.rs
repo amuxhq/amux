@@ -33,13 +33,20 @@ pub fn put_up(described: &[MenuItem], app: &str, target: &AnyObject, mtm: MainTh
     };
 
     let own = menu(app, mtm);
-    let system = |menu: &NSMenu, name: &str, action: Sel, key: &str, flags: NSEventModifierFlags| {
-        let item = item(name, Some(action), key, flags, mtm);
-        menu.addItem(&item);
-    };
+    let system =
+        |menu: &NSMenu, name: &str, action: Sel, key: &str, flags: NSEventModifierFlags| {
+            let item = item(name, Some(action), key, flags, mtm);
+            menu.addItem(&item);
+        };
     let command = NSEventModifierFlags::Command;
     let line = |menu: &NSMenu| menu.addItem(&NSMenuItem::separatorItem(mtm));
-    system(&own, &format!("About {app}"), sel!(orderFrontStandardAboutPanel:), "", command);
+    system(
+        &own,
+        &format!("About {app}"),
+        sel!(orderFrontStandardAboutPanel:),
+        "",
+        command,
+    );
     line(&own);
     if let Some(items) = under(app) {
         fill(&own, items, target, mtm);
@@ -51,7 +58,13 @@ pub fn put_up(described: &[MenuItem], app: &str, target: &AnyObject, mtm: MainTh
     line(&own);
     system(&own, &format!("Hide {app}"), sel!(hide:), "h", command);
     let others = command | NSEventModifierFlags::Option;
-    system(&own, "Hide Others", sel!(hideOtherApplications:), "h", others);
+    system(
+        &own,
+        "Hide Others",
+        sel!(hideOtherApplications:),
+        "h",
+        others,
+    );
     system(&own, "Show All", sel!(unhideAllApplications:), "", command);
     line(&own);
     system(&own, &format!("Quit {app}"), sel!(terminate:), "q", command);
@@ -71,13 +84,25 @@ pub fn put_up(described: &[MenuItem], app: &str, target: &AnyObject, mtm: MainTh
     system(&window, "Minimize", sel!(performMiniaturize:), "m", command);
     system(&window, "Zoom", sel!(performZoom:), "", command);
     let full = command | NSEventModifierFlags::Control;
-    system(&window, "Enter Full Screen", sel!(toggleFullScreen:), "f", full);
+    system(
+        &window,
+        "Enter Full Screen",
+        sel!(toggleFullScreen:),
+        "f",
+        full,
+    );
     line(&window);
     if let Some(items) = under(WINDOW) {
         fill(&window, items, target, mtm);
         line(&window);
     }
-    system(&window, "Bring All to Front", sel!(arrangeInFront:), "", command);
+    system(
+        &window,
+        "Bring All to Front",
+        sel!(arrangeInFront:),
+        "",
+        command,
+    );
     hang(&bar, &window, mtm);
 
     let help = menu(HELP, mtm);
@@ -188,7 +213,13 @@ fn item(
 }
 
 fn hang(on: &NSMenu, menu: &NSMenu, mtm: MainThreadMarker) {
-    let item = item(&menu.title().to_string(), None, "", NSEventModifierFlags::empty(), mtm);
+    let item = item(
+        &menu.title().to_string(),
+        None,
+        "",
+        NSEventModifierFlags::empty(),
+        mtm,
+    );
     item.setSubmenu(Some(menu));
     on.addItem(&item);
 }

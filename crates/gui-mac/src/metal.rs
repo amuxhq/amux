@@ -187,7 +187,12 @@ impl Gpu {
         into.setLoadAction(MTLLoadAction::Clear);
         into.setStoreAction(MTLStoreAction::Store);
         let [red, green, blue, alpha] = premultiplied(ground).map(f64::from);
-        into.setClearColor(MTLClearColor { red, green, blue, alpha });
+        into.setClearColor(MTLClearColor {
+            red,
+            green,
+            blue,
+            alpha,
+        });
         let encoder = commands
             .renderCommandEncoderWithDescriptor(&pass)
             .expect("a pass with a target encodes");
@@ -335,8 +340,15 @@ impl Gpu {
             self.masks.borrow_mut().kept.insert(key, None);
             return Ok(None);
         };
-        let atlas = if letter.colour { &self.colours } else { &self.masks };
-        atlas.borrow_mut().keep(&self.device, key, &letter).map(Some)
+        let atlas = if letter.colour {
+            &self.colours
+        } else {
+            &self.masks
+        };
+        atlas
+            .borrow_mut()
+            .keep(&self.device, key, &letter)
+            .map(Some)
     }
 
     fn picture(&self, picture: &Picture, paint: u32, out: &mut Drawing) -> Result<(), Full> {
@@ -477,7 +489,12 @@ impl Atlas {
         self.next.0 += what.width;
         self.tall = self.tall.max(what.height);
         let tile = Tile {
-            from: [at.0 as f32, at.1 as f32, what.width as f32, what.height as f32],
+            from: [
+                at.0 as f32,
+                at.1 as f32,
+                what.width as f32,
+                what.height as f32,
+            ],
             left: what.left,
             top: what.top,
             colour: what.colour,
@@ -506,14 +523,29 @@ fn texture(
         .expect("room for a texture")
 }
 
-fn fill(texture: &Texture, at: (usize, usize), width: usize, height: usize, each: usize, bytes: &[u8]) {
+fn fill(
+    texture: &Texture,
+    at: (usize, usize),
+    width: usize,
+    height: usize,
+    each: usize,
+    bytes: &[u8],
+) {
     assert!(bytes.len() >= width * height * each);
     if width == 0 || height == 0 {
         return;
     }
     let region = MTLRegion {
-        origin: MTLOrigin { x: at.0, y: at.1, z: 0 },
-        size: MTLSize { width, height, depth: 1 },
+        origin: MTLOrigin {
+            x: at.0,
+            y: at.1,
+            z: 0,
+        },
+        size: MTLSize {
+            width,
+            height,
+            depth: 1,
+        },
     };
     unsafe {
         texture.replaceRegion_mipmapLevel_withBytes_bytesPerRow(

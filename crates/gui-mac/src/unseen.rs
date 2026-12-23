@@ -10,15 +10,18 @@ use objc2::rc::Retained;
 use objc2::runtime::NSObjectProtocol;
 use objc2::{AnyThread, MainThreadMarker, MainThreadOnly, define_class};
 use objc2_app_kit::{
-    NSApplication, NSApplicationActivationPolicy, NSBitmapImageFileType, NSBitmapImageRep,
-    NSEvent, NSEventMask, NSScreen, NSView, NSWindow,
+    NSApplication, NSApplicationActivationPolicy, NSBitmapImageFileType, NSBitmapImageRep, NSEvent,
+    NSEventMask, NSScreen, NSView, NSWindow,
 };
 use objc2_core_foundation::{CFRetained, CGRect};
 use objc2_core_graphics::{
     CGBitmapContextCreate, CGColorSpace, CGContext, CGImage, CGImageAlphaInfo, CGWindowImageOption,
     CGWindowListOption, kCGColorSpaceSRGB,
 };
-use objc2_foundation::{NSActivityOptions, NSProcessInfo, ns_string, NSDate, NSDefaultRunLoopMode, NSDictionary, NSPoint, NSRect, NSSize};
+use objc2_foundation::{
+    NSActivityOptions, NSDate, NSDefaultRunLoopMode, NSDictionary, NSPoint, NSProcessInfo, NSRect,
+    NSSize, ns_string,
+};
 
 use crate::app::{self, App};
 use crate::window::{Opening, Panel, Window};
@@ -64,7 +67,9 @@ impl Window {
         // It adds nothing to the class it is one of.
         let made = unsafe { std::mem::transmute::<_, objc2::rc::Allocated<Panel>>(made) };
         let window = Self::with(made, how, content, true);
-        window.system().setFrameOrigin(NSPoint::new(-20000.0, -20000.0));
+        window
+            .system()
+            .setFrameOrigin(NSPoint::new(-20000.0, -20000.0));
         window.system().orderBack(None);
         app::in_front(window.system());
         app::look_round();
@@ -106,7 +111,10 @@ impl Window {
             CGWindowImageOption::BoundsIgnoreFraming | CGWindowImageOption::BestResolution,
         );
         let picture = picture?;
-        let (width, height) = (CGImage::width(Some(&picture)), CGImage::height(Some(&picture)));
+        let (width, height) = (
+            CGImage::width(Some(&picture)),
+            CGImage::height(Some(&picture)),
+        );
         let mut pixels = vec![0; width * height * 4];
         let space = unsafe { CGColorSpace::with_name(Some(kCGColorSpaceSRGB)) };
         let context = unsafe {

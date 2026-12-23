@@ -8,13 +8,13 @@ use gui::geom::{Rect, Round};
 use gui::paint::{Frame, Layer, PagePlace, Rgba};
 use objc2::rc::Retained;
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send};
-use objc2_app_kit::{NSAutoresizingMaskOptions, NSView, NSViewLayerContentsRedrawPolicy, NSWindowOrderingMode};
+use objc2_app_kit::{
+    NSAutoresizingMaskOptions, NSView, NSViewLayerContentsRedrawPolicy, NSWindowOrderingMode,
+};
 use objc2_core_graphics::{CGColorSpace, kCGColorSpaceSRGB};
 use objc2_foundation::{NSObjectProtocol, NSPoint, NSRect, NSSize};
 use objc2_metal::MTLPixelFormat;
-use objc2_quartz_core::{
-    CACornerMask, CALayer, CAMetalLayer, CATransaction, kCAGravityTopLeft,
-};
+use objc2_quartz_core::{CACornerMask, CALayer, CAMetalLayer, CATransaction, kCAGravityTopLeft};
 
 use crate::metal::Gpu;
 use crate::page;
@@ -100,7 +100,11 @@ impl Stack {
                 .all(|(old, new)| std::ptr::eq(old.view(), new.view()));
         if !same {
             for piece in &pieces {
-                on.addSubview_positioned_relativeTo(piece.view(), NSWindowOrderingMode::Above, None);
+                on.addSubview_positioned_relativeTo(
+                    piece.view(),
+                    NSWindowOrderingMode::Above,
+                    None,
+                );
             }
         }
         pieces
@@ -167,7 +171,8 @@ impl Surface {
         let made: Retained<Self> = unsafe { msg_send![super(made), initWithFrame: frame] };
         made.setWantsLayer(true);
         made.setAutoresizingMask(
-            NSAutoresizingMaskOptions::ViewWidthSizable | NSAutoresizingMaskOptions::ViewHeightSizable,
+            NSAutoresizingMaskOptions::ViewWidthSizable
+                | NSAutoresizingMaskOptions::ViewHeightSizable,
         );
         made.setLayerContentsRedrawPolicy(NSViewLayerContentsRedrawPolicy::Never);
         let layer = made.metal();
@@ -183,17 +188,24 @@ impl Surface {
     }
 
     fn metal(&self) -> Retained<CAMetalLayer> {
-        let layer = self.layer().and_then(|it| it.downcast::<CAMetalLayer>().ok());
+        let layer = self
+            .layer()
+            .and_then(|it| it.downcast::<CAMetalLayer>().ok());
         layer.expect("made with a Metal layer")
     }
 
     fn show(&self, frame: &Rc<Frame>, at: usize, gpu: &Gpu, scale: f64) -> bool {
         let ground = if at == 0 { frame.ground } else { Rgba::CLEAR };
-        let same = self.ivars().last.borrow().as_ref().is_some_and(|(last, was)| {
-            (last.width, last.height) == (frame.width, frame.height)
-                && (if *was == 0 { last.ground } else { Rgba::CLEAR }) == ground
-                && last.layers.get(*was) == frame.layers.get(at)
-        });
+        let same = self
+            .ivars()
+            .last
+            .borrow()
+            .as_ref()
+            .is_some_and(|(last, was)| {
+                (last.width, last.height) == (frame.width, frame.height)
+                    && (if *was == 0 { last.ground } else { Rgba::CLEAR }) == ground
+                    && last.layers.get(*was) == frame.layers.get(at)
+            });
         if !same {
             let Some(Layer::Paint(paints)) = frame.layers.get(at) else {
                 return true;
@@ -277,7 +289,10 @@ impl Clip {
         }
         let at = points(place.at, scale);
         let start = self.frame().origin;
-        let at = NSRect::new(NSPoint::new(at.origin.x - start.x, at.origin.y - start.y), at.size);
+        let at = NSRect::new(
+            NSPoint::new(at.origin.x - start.x, at.origin.y - start.y),
+            at.size,
+        );
         if web.frame() != at {
             web.setFrame(at);
         }

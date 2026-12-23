@@ -68,8 +68,8 @@ fn key(event: &NSEvent, modifiers: Modifiers) -> Option<Key> {
             let plain = typed(NSEventModifierFlags::empty());
             // A layout with no Latin letters, as Russian, has them under
             // Command, which is where its shortcuts are read from.
-            let latin = (modifiers.command || modifiers.control)
-                && !plain.is_some_and(|it| it.is_ascii());
+            let latin =
+                (modifiers.command || modifiers.control) && !plain.is_some_and(|it| it.is_ascii());
             let found = match latin {
                 true => typed(NSEventModifierFlags::Command).or(plain),
                 false => plain,

@@ -11,9 +11,7 @@ use objc2::DefinedClass;
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2_app_kit::NSEvent;
-use objc2_foundation::{
-    NSAttributedString, NSNotFound, NSPoint, NSRange, NSRect, NSString,
-};
+use objc2_foundation::{NSAttributedString, NSNotFound, NSPoint, NSRange, NSRect, NSString};
 
 use crate::app;
 use crate::surfaces::points;
@@ -68,7 +66,9 @@ impl View {
         how(&*field);
         let ivars = self.ivars();
         ivars.typed.set(true);
-        ivars.composing.set(field.composing().is_some_and(|it| !it.is_empty()));
+        ivars
+            .composing
+            .set(field.composing().is_some_and(|it| !it.is_empty()));
         self.keyboard_known();
         app::look_round();
     }

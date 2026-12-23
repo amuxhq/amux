@@ -214,7 +214,9 @@ define_class!(
             if self.ivars().content.under(self.place(event)) == Under::Title {
                 return self.title_pressed(event);
             }
-            let second = event.modifierFlags().contains(NSEventModifierFlags::Control);
+            let second = event
+                .modifierFlags()
+                .contains(NSEventModifierFlags::Control);
             self.ivars().second.set(second);
             self.tell(Input::Down(self.press(event)));
         }
@@ -336,7 +338,11 @@ define_class!(
         fn open_menu(&self, at: &NSValue) {
             let items = self.ivars().menu.borrow().clone();
             let menu = menus::standing_alone(&items, self, self.mtm());
-            menu.popUpMenuPositioningItem_atLocation_inView(None, unsafe { at.pointValue() }, Some(self));
+            menu.popUpMenuPositioningItem_atLocation_inView(
+                None,
+                unsafe { at.pointValue() },
+                Some(self),
+            );
             self.ivars().menu.take();
             self.tell(Input::MenuClosed);
         }
@@ -347,7 +353,11 @@ define_class!(
         #[unsafe(method_id(accessibilityChildren))]
         fn accessibility_children(&self) -> Option<Retained<NSArray>> {
             let ivars = self.ivars();
-            Some(ivars.access.children(self, &ivars.content, ivars.stack.pages()))
+            Some(
+                ivars
+                    .access
+                    .children(self, &ivars.content, ivars.stack.pages()),
+            )
         }
 
         #[unsafe(method_id(accessibilityFocusedUIElement))]
@@ -486,7 +496,11 @@ define_class!(
         }
 
         #[unsafe(method_id(attributedSubstringForProposedRange:actualRange:))]
-        fn substring(&self, range: NSRange, actual: *mut NSRange) -> Option<Retained<NSAttributedString>> {
+        fn substring(
+            &self,
+            range: NSRange,
+            actual: *mut NSRange,
+        ) -> Option<Retained<NSAttributedString>> {
             self.words(range, actual)
         }
 
@@ -668,7 +682,11 @@ impl View {
             return;
         }
         let frame = ivars.content.frame(now);
-        let same = ivars.shown.borrow().as_ref().is_some_and(|it| Rc::ptr_eq(it, &frame));
+        let same = ivars
+            .shown
+            .borrow()
+            .as_ref()
+            .is_some_and(|it| Rc::ptr_eq(it, &frame));
         if same && !ivars.stale.get() {
             return;
         }
@@ -692,10 +710,15 @@ impl View {
         let ivars = self.ivars();
         let Some(link) = ivars.link.get() else { return };
         let visible = ivars.unseen
-            || self
-                .window()
-                .is_some_and(|it| it.occlusionState().contains(NSWindowOcclusionState::Visible));
-        let at = if ivars.stale.get() { Some(Time::ZERO) } else { at };
+            || self.window().is_some_and(|it| {
+                it.occlusionState()
+                    .contains(NSWindowOcclusionState::Visible)
+            });
+        let at = if ivars.stale.get() {
+            Some(Time::ZERO)
+        } else {
+            at
+        };
         let wait = match at {
             Some(at) if visible => at.saturating_sub(app::now()),
             _ => {
@@ -822,7 +845,11 @@ impl View {
             Ask::Paste => self.tell(Input::Pasted(clipboard::read(board))),
             Ask::Menu { items, at } => {
                 self.ivars().menu.replace(items);
-                let at = Rect { x: at.x, y: at.y, ..Rect::default() };
+                let at = Rect {
+                    x: at.x,
+                    y: at.y,
+                    ..Rect::default()
+                };
                 let at = unsafe { NSValue::valueWithPoint(points(at, self.scale()).origin) };
                 // An open menu holds its caller until it goes away, and the
                 // caller is the content.

@@ -4614,6 +4614,7 @@ third_party_rust_library(
         "CARGO_PKG_VERSION_PATCH": "7",
         "CARGO_PKG_VERSION_PRE": "",
     },
+    rustc_flags = ["-Copt-level=3"],
     visibility = [],
     deps = [":simd-adler32-0.3"],
 )
@@ -6074,6 +6075,7 @@ third_party_rust_library(
         "CARGO_PKG_VERSION_PRE": "",
     },
     features = ["std"],
+    rustc_flags = ["-Copt-level=3"],
     visibility = [],
     deps = [
         ":bitflags-2",
@@ -11438,6 +11440,7 @@ third_party_rust_library(
         "CARGO_PKG_VERSION_PRE": "",
     },
     features = ["std"],
+    rustc_flags = ["-Copt-level=3"],
     visibility = [],
     deps = [
         ":fontique-0.14",
@@ -11914,6 +11917,7 @@ third_party_rust_library(
         "CARGO_PKG_VERSION_PATCH": "1",
         "CARGO_PKG_VERSION_PRE": "",
     },
+    rustc_flags = ["-Copt-level=3"],
     visibility = [],
     deps = [
         ":bitflags-2",
@@ -14369,6 +14373,7 @@ third_party_rust_library(
         "CARGO_PKG_VERSION_PRE": "",
     },
     features = ["std"],
+    rustc_flags = ["-Copt-level=3"],
     visibility = [],
     deps = [
         ":bytemuck-1",
@@ -16653,6 +16658,7 @@ third_party_rust_library(
         "default",
         "std",
     ],
+    rustc_flags = ["-Copt-level=3"],
     visibility = [],
 )
 
@@ -16728,6 +16734,7 @@ third_party_rust_library(
         "CARGO_PKG_VERSION_PRE": "",
     },
     features = ["std"],
+    rustc_flags = ["-Copt-level=3"],
     visibility = [],
     deps = [
         ":bytemuck-1",
@@ -17346,6 +17353,7 @@ third_party_rust_library(
         "scale",
         "std",
     ],
+    rustc_flags = ["-Copt-level=3"],
     visibility = [],
     deps = [
         ":skrifa-0.50",
@@ -22194,6 +22202,7 @@ third_party_rust_library(
         "eval",
         "std",
     ],
+    rustc_flags = ["-Copt-level=3"],
     visibility = [],
 )
 

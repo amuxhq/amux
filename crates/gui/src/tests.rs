@@ -84,7 +84,7 @@ impl App for Made {
         Vec::new()
     }
 
-    fn screen(&self) -> El<Do> {
+    fn screen(&self, _: Time) -> El<Do> {
         (self.view)(self)
     }
 

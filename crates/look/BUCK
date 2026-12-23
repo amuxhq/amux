@@ -1,4 +1,4 @@
-load("//build:rust.bzl", "amux_rust_binary", "cargo_deps")
+load("//build:rust.bzl", "OPTIMISED", "amux_rust_binary", "cargo_deps")
 
 amux_rust_binary(
     name = "look",
@@ -6,4 +6,6 @@ amux_rust_binary(
     link_library = False,
     deps = cargo_deps(),
     tool = True,
+    # The picture writer is generic, so it is compiled here.
+    rustc_flags = OPTIMISED,
 )

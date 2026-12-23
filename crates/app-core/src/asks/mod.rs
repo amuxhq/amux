@@ -90,7 +90,7 @@ pub enum AnswerKey {
 }
 
 /// Where words are written on an ask.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, uniffi::Enum)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, uniffi::Enum)]
 pub enum AskField {
     /// Why it was turned down.
     Note,

@@ -83,7 +83,13 @@ pub fn icon_button_in(
 
 #[track_caller]
 pub fn button(name: &str, tone: Tone, does: Offer<Do>) -> El<Do> {
-    pill(name, tone, does, BODY)
+    hinted(name, "", tone, does)
+}
+
+/// The same, with the key that presses it.
+#[track_caller]
+pub fn hinted(name: &str, key: &str, tone: Tone, does: Offer<Do>) -> El<Do> {
+    pill(name, key, tone, does, BODY)
         .height(BUTTON)
         .pad_xy(12.0, 0.0)
 }
@@ -91,11 +97,13 @@ pub fn button(name: &str, tone: Tone, does: Offer<Do>) -> El<Do> {
 /// The same beside words, or in a row of a list.
 #[track_caller]
 pub fn small_button(name: &str, tone: Tone, does: Offer<Do>) -> El<Do> {
-    pill(name, tone, does, SMALL).height(24.0).pad_xy(10.0, 0.0)
+    pill(name, "", tone, does, SMALL)
+        .height(24.0)
+        .pad_xy(10.0, 0.0)
 }
 
 #[track_caller]
-fn pill(name: &str, tone: Tone, does: Offer<Do>, set: Type) -> El<Do> {
+fn pill(name: &str, key: &str, tone: Tone, does: Offer<Do>, set: Type) -> El<Do> {
     let (fill, hover, ink) = match tone {
         Tone::Quiet => (QUIET, QUIET_HOVER, TEXT),
         Tone::Destructive => (QUIET, QUIET_HOVER, FAILURE),
@@ -108,12 +116,17 @@ fn pill(name: &str, tone: Tone, does: Offer<Do>, set: Type) -> El<Do> {
         Tone::Primary | Tone::Accent | Tone::Destroys => MEDIUM,
     };
     let fade = if does.ready().is_some() { 1.0 } else { 0.45 };
-    middle(words(span(name.to_owned(), set.weight(weight), ink)).lines(1))
+    let key = maybe(Some(key).filter(|key| !key.is_empty()), |key| {
+        words(span(key.to_owned(), CAPTION, ink.faded(0.6))).lines(1)
+    });
+    let said = words(span(name.to_owned(), set.weight(weight), ink)).lines(1);
+    middle(row([said, key]).gap(6.0))
         .stiff()
         .fill(fill)
         .hover(hover)
         .round(CONTROL)
         .fade(fade)
+        .name(name)
         .press(does)
 }
 

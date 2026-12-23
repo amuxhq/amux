@@ -752,8 +752,12 @@ impl<A: Clone + 'static> Ui<A> {
     pub fn drain(&mut self) -> Vec<A> {
         let mut said = std::mem::take(&mut self.parting);
         said.extend(self.lists_say());
+        let before = said.len();
         for (kept, _) in self.slots.values() {
             said.extend(kept.borrow_mut().drain());
+        }
+        if said.len() > before {
+            said.extend(self.at_every_key());
         }
         if self.field_now() != self.laid_for {
             // An input method types without a key being heard of.
@@ -762,6 +766,12 @@ impl<A: Clone + 'static> Ui<A> {
             (self.stale, self.dirty) = (true, true);
         }
         said
+    }
+
+    fn at_every_key(&self) -> Vec<A> {
+        let places = self.geometry.live_places();
+        let says = places.filter_map(|place| place.node.says.every_key.clone());
+        says.collect()
     }
 
     /// Whether [`Self::drain`] would find anything, or the screen has to be
@@ -1536,6 +1546,7 @@ impl<A: Clone + 'static> Ui<A> {
     }
 
     fn key(&mut self, press: KeyPress, came: &mut Came<A>) {
+        came.actions.extend(self.at_every_key());
         let geometry = self.geometry.clone();
         let place = self.focus.and_then(|id| geometry.find(id));
         let keeps = place.is_some_and(|place| match &place.node.is {
@@ -1562,8 +1573,16 @@ impl<A: Clone + 'static> Ui<A> {
             }
             return;
         }
+        let held = press.modifiers;
+        let plain = !(held.control || held.alt || held.command);
+        let aside = press.key == Key::Enter && self.is_aside(held);
+        let button = self.focus.filter(|focus| self.is_control(*focus));
+        let button =
+            button.filter(|_| aside || plain && matches!(press.key, Key::Enter | Key::Space));
+        let nearest = if button.is_some() { 1 } else { usize::MAX };
         let within = self.focus.and_then(|id| geometry.at(id));
-        let mut within = within.into_iter().flat_map(|at| geometry.within(at));
+        let within = within.into_iter().flat_map(|at| geometry.within(at));
+        let mut within = within.take(nearest);
         let own = within.find_map(|at| geometry.places[at].node.says.keys.as_ref()?(&press));
         if let Some(action) = own {
             came.actions.push(action);
@@ -1574,8 +1593,6 @@ impl<A: Clone + 'static> Ui<A> {
             self.edit(edit, came);
             return;
         }
-        let held = press.modifiers;
-        let plain = !(held.control || held.alt || held.command);
         if press.key == Key::Tab && plain {
             self.tab(held.shift);
             return;
@@ -1601,10 +1618,6 @@ impl<A: Clone + 'static> Ui<A> {
             key: press.key,
             modifiers: held,
         };
-        let aside = press.key == Key::Enter && self.is_aside(held);
-        let button = self.focus.filter(|focus| self.is_control(*focus));
-        let button =
-            button.filter(|_| aside || plain && matches!(press.key, Key::Enter | Key::Space));
         let mut keyed = geometry.live_places().filter(|it| it.node.is_ready());
         let keyed = keyed.find(|it| it.node.says.key == Some(keys));
         // Held down, a key presses a button once.

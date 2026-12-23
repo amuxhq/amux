@@ -7,13 +7,16 @@ use app_core::{Act, ChatPane};
 use app_desk::DeskScreen;
 use gui::el::{Align, El, Offer, by_hand, column, layers, mark, maybe, nothing, row, words};
 use gui::geom::rect;
+use gui::list::BAR;
 use gui::text::span;
+use gui::window::{Around, ScrollBars};
 
+use crate::asks::asks;
 use crate::composer::composer;
 use crate::controls::icon_button;
 use crate::does::Do;
-use crate::feed::feed;
-use crate::pictures::Pictures;
+use crate::drawn::Drawn;
+use crate::feed::{feed, leads, preview_of};
 use crate::ruler::{PITCH, ruler};
 use crate::theme::*;
 use crate::words::{Now, chat as says, offer};
@@ -41,24 +44,39 @@ pub fn column_in(room: f32, card: bool) -> (f32, f32, bool) {
     (((room - width) / 2.0).floor(), width, false)
 }
 
-pub fn chat(desk: &DeskScreen, now: &Now, pictures: &Pictures) -> El<Do> {
-    let now_ms = now.ms();
+pub fn chat(desk: &DeskScreen, now: &Now, drawn: &Drawn, around: &Around) -> El<Do> {
+    let pictures = &drawn.pictures;
+    let (now_ms, mac) = (now.ms(), around.command);
+    // The rows make way for a bar that always shows, and all else goes with
+    // them.
+    let bar = match around.scroll_bars {
+        ScrollBars::Always => BAR,
+        ScrollBars::Overlay => 0.0,
+    };
     let Some((id, chat)) = open_chat(desk) else {
         return nothing();
     };
     let beside = chat.card.as_ref().filter(|card| card.worth_showing);
     let card = beside.is_some();
-    let foot = column([
-        notices(chat),
-        composer(
-            id,
-            chat,
-            desk.pages.keys.as_ref(),
-            pictures,
-            desk.frame.picker.as_ref(),
-        ),
-    ])
-    .gap(8.0);
+    let keys = desk.pages.keys.as_ref();
+    // What the agent asks is answered before anything else is written.
+    let writes = match &chat.asks {
+        Some(view) => {
+            let leads = leads(id, &preview_of(chat));
+            asks(
+                id,
+                view,
+                &chat.composer.stop,
+                keys,
+                &leads,
+                &drawn.patches,
+                mac,
+            )
+            .grow_down()
+        }
+        None => composer(id, chat, keys, pictures, desk.frame.picker.as_ref(), mac),
+    };
+    let foot = column([notices(chat), writes]).gap(8.0);
     let fade = column([]).fade_down(CONTENT, CONTENT.alpha(0, 0)).unfelt();
     let kids = [
         feed(id, chat, card, now_ms, pictures).id("feed"),
@@ -75,11 +93,13 @@ pub fn chat(desk: &DeskScreen, now: &Now, pictures: &Pictures) -> El<Do> {
         let Some(height) = room.height else {
             return 0.0;
         };
-        let (x, width, card) = column_in(room.width, card);
-        let foot = room.height_at(3, width);
+        let across = room.width - bar;
+        let (x, width, card) = column_in(across, card);
+        // Something asked at length scrolls rather than going out of sight.
+        let foot = room.height_at(3, width).min(height - FOOT - CARD_INSET);
         let rows = (height - FOOT - foot).max(0.0);
         room.put(0, rect(0.0, 0.0, room.width, rows));
-        room.put(1, rect(0.0, 0.0, room.width, rows.min(16.0)));
+        room.put(1, rect(0.0, 0.0, across, rows.min(16.0)));
         let wide = room.natural(2);
         let tall = room.height_at(2, wide);
         let middle = (x + (width - wide) / 2.0).round();
@@ -93,7 +113,7 @@ pub fn chat(desk: &DeskScreen, now: &Now, pictures: &Pictures) -> El<Do> {
         if card {
             let tall = room.height_at(5, CARD_WIDTH);
             let tall = tall.min(height - 2.0 * CARD_INSET);
-            let x = room.width - CARD_INSET - CARD_WIDTH;
+            let x = across - CARD_INSET - CARD_WIDTH;
             room.put(5, rect(x, CARD_INSET, CARD_WIDTH, tall));
         }
         height

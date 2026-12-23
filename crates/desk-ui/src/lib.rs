@@ -5,6 +5,7 @@
 mod add_device;
 mod agent_row;
 mod ansi;
+mod asks;
 mod card;
 mod chat;
 pub mod code;
@@ -29,6 +30,7 @@ mod message;
 mod offers;
 mod over;
 mod pairing;
+mod patch;
 mod picker;
 mod pictures;
 pub mod prose;

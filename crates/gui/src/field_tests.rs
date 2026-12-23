@@ -60,6 +60,8 @@ struct Made {
     stops: bool,
     /// As wide as its words.
     hugs: bool,
+    /// What is around the field answers Return, and hears of every key.
+    asks: bool,
 }
 
 impl Made {
@@ -142,7 +144,13 @@ impl App for Made {
             true => column([say("above"), field]),
             false => field,
         };
-        column([field, press]).pad(20.0).cross(Align::Start)
+        let all = column([field, press]).pad(20.0).cross(Align::Start);
+        match self.asks {
+            true => all
+                .keys(|press| (press.key == Key::Enter).then_some(Do::Sent))
+                .every_key(Do::Listed),
+            false => all,
+        }
     }
 
     fn carry_out(&mut self, _: (), _: &dyn Window) {}
@@ -194,6 +202,7 @@ fn on(words: &str, mut made: Made, mac: bool) -> Hands {
     if !words.is_empty() {
         made.text.words = words.to_owned();
     }
+    let asks = made.asks;
     let turns = Rc::new(Turns::new(made, theme()));
     let around = Around {
         command: mac,
@@ -209,7 +218,8 @@ fn on(words: &str, mut made: Made, mac: bool) -> Hands {
         now: std::cell::Cell::new(Time::ZERO),
         mac,
     };
-    hands.key(Key::Tab, NONE);
+    // What takes keys itself is stopped at before the field in it.
+    hands.keys(Key::Tab, NONE, 1 + usize::from(asks));
     assert!(matches!(hands.turns.wants().keyboard, Keyboard::Field(_)));
     hands
 }
@@ -1144,4 +1154,21 @@ fn files_carried_away_again_leave_the_caret() {
     files(FilesDrag::Over(at));
     files(FilesDrag::Left);
     assert_eq!(hands.painted(LOOK.caret), caret, "out of the window");
+}
+
+#[test]
+fn every_key_is_heard_of_and_a_button_is_pressed_before_what_is_around_it_answers() {
+    let made = Made {
+        asks: true,
+        ..Made::default()
+    };
+    let hands = on("", made, true);
+    let heard = hands.did().len();
+    hands.types("a");
+    assert_eq!(hands.did()[heard..], [Do::Listed], "a letter typed");
+    hands.key(Key::Enter, NONE);
+    assert_eq!(hands.did()[heard + 1..], [Do::Listed, Do::Sent]);
+    hands.key(Key::Tab, NONE).key(Key::Enter, NONE);
+    let last = [Do::Listed, Do::Listed, Do::Pressed];
+    assert_eq!(hands.did()[heard + 3..], last);
 }

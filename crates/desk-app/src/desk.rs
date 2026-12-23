@@ -95,7 +95,6 @@ impl Desk {
         }
     }
 
-    /// The main window, then the settings'.
     /// The window the person is in, if it is one of these.
     fn front(&self) -> Option<Which> {
         if let Some(unseen) = &self.start.unseen {
@@ -108,6 +107,7 @@ impl Desk {
         }
     }
 
+    /// The main window, then the settings'.
     pub fn windows(&self) -> &[Window; 2] {
         self.windows.get().expect("they are made as the app starts")
     }
@@ -503,8 +503,9 @@ impl Running {
 
     /// Where the keyboard is in the window in front.
     fn tell_keys(&self, desk: &Desk) {
+        let open = self.core.borrow().screen.frame.windows.settings;
         let shown = match desk.front() {
-            Some(Which::Settings) => &self.settings,
+            Some(Which::Settings) if open => &self.settings,
             _ => &self.main,
         };
         let (at, asked) = match shown.0.look(|_, ui| ui.keyboard_at()) {

@@ -99,6 +99,7 @@ const CASES: &[(&str, fn())] = &[
         own_address,
     ),
     ("a page closed while it is made goes nowhere", closed_early),
+    ("back from a page that did not load is the one before", back),
     (
         "a page that may reach this Mac and one that may not share nothing",
         remembered,
@@ -895,6 +896,53 @@ fn closed_early() {
     assert_eq!(*asked.borrow(), ["open.localhost"]);
     assert!(said.borrow().is_empty(), "{:?}", said.borrow());
     page::close(5);
+}
+
+fn back() {
+    let said = Rc::default();
+    let (names, _heard) = mpsc::channel();
+    let proxy = Proxy {
+        port: socks(names),
+        names: vec![],
+    };
+    page::open(9, new_page(&said, false, Some(proxy)));
+    let goes = |to: &str, then: fn(&Said) -> bool| {
+        said.borrow_mut().clear();
+        page::go(9, Go::To(to.into()));
+        until(to, || said.borrow().iter().any(then));
+    };
+    let stands = |address: &str, back: bool| {
+        let said = said.borrow();
+        let last = said.iter().rev().find_map(|it| match it {
+            Said::Stands(it) => Some((it.address.clone(), it.back)),
+            _ => None,
+        });
+        last == Some((address.to_owned(), back))
+    };
+    let failed = |it: &Said| matches!(it, Said::Failed { .. });
+    // The first page has nothing before it.
+    goes("http://127.0.0.1:9/", failed);
+    assert!(!said.borrow().iter().any(|it| match it {
+        Said::Stands(it) => it.back,
+        _ => false,
+    }));
+    goes("http://one.localhost/", |it| *it == Said::Loaded);
+    goes("http://127.0.0.1:9/", failed);
+    until("there is a way back", || {
+        stands("http://one.localhost/", true)
+    });
+    said.borrow_mut().clear();
+    page::go(9, Go::Back);
+    assert!(said.borrow().contains(&Said::Loaded), "it is there still");
+    assert!(stands("http://one.localhost/", false));
+    // And with one before that, back from there goes on.
+    goes("http://two.localhost/", |it| *it == Said::Loaded);
+    goes("http://127.0.0.1:9/", failed);
+    page::go(9, Go::Back);
+    said.borrow_mut().clear();
+    page::go(9, Go::Back);
+    until("it is the first", || stands("http://one.localhost/", false));
+    page::close(9);
 }
 
 fn dialogs() {

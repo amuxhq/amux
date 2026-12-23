@@ -1,0 +1,759 @@
+//! How a screen is written: functions from a value to a description of what
+//! is on screen.
+//!
+//! ```ignore
+//! fn title_row(menu: &MenuView) -> El {
+//!     row([
+//!         icon_button(Icon::PanelLeft, "Hide sidebar", &menu.sidebar),
+//!         label(&menu.title),
+//!     ])
+//! }
+//! ```
+//!
+//! A description has no memory and no callbacks. Pressing something returns
+//! the action it was given. What must outlast a description (the pointer
+//! being over something, a scroll's place, a field) the toolkit keeps by the
+//! element's [`Id`].
+
+use std::any::Any;
+use std::cell::{Cell, RefCell};
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::panic::Location;
+use std::rc::Rc;
+use std::sync::Arc;
+
+use accesskit::Role;
+
+use crate::brush::{Brush, Drawing};
+use crate::color::Shade;
+use crate::geom::{Rect, Size};
+use crate::layout::{Laid, Placing, Shop};
+use crate::paint::Pixels;
+use crate::text::{Cut, Lines, Paragraph, Shaped, Span};
+use crate::window::{Input, Shortcut, Time, Typing};
+
+/// What tells one element from the others for as long as it is on screen: its
+/// own key if it was given one, or else its place among its siblings, within
+/// its parent's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct Id(pub u64);
+
+impl Id {
+    pub const ROOT: Self = Self(1);
+
+    pub fn within(self, key: impl Hash) -> Self {
+        let mut hash = DefaultHasher::new();
+        (self.0, key).hash(&mut hash);
+        Self(hash.finish())
+    }
+}
+
+/// Something a person can do, that they cannot now and why, or nothing.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Offer<A> {
+    /// Not on screen at all.
+    Hidden,
+    Off(String),
+    Ready(A),
+}
+
+impl<A> Offer<A> {
+    pub fn ready(&self) -> Option<&A> {
+        match self {
+            Self::Ready(action) => Some(action),
+            Self::Hidden | Self::Off(_) => None,
+        }
+    }
+}
+
+/// An item of a menu the system draws.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Item<A> {
+    Line,
+    Do {
+        name: String,
+        offer: Offer<A>,
+        ticked: bool,
+        shortcut: Option<Shortcut>,
+    },
+    Under(String, Vec<Item<A>>),
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Len {
+    /// As large as what is in it.
+    #[default]
+    Fit,
+    /// A share of the room left.
+    Grow,
+    Exactly(f32),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Align {
+    Start,
+    Middle,
+    End,
+    /// From one side to the other.
+    Stretch,
+}
+
+/// Room inside the edges: top, right, bottom, left.
+pub type Pad = [f32; 4];
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Shadow {
+    pub color: Shade,
+    /// The blur's standard deviation.
+    pub soft: f32,
+    pub down: f32,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Style {
+    pub width: Len,
+    pub height: Len,
+    pub least: Size,
+    pub most: Size,
+    pub pad: Pad,
+    pub gap: f32,
+    /// Where its kids stand across it, and where it stands across its parent.
+    pub cross: Option<Align>,
+    pub side: Option<Align>,
+    pub level: Option<Align>,
+    /// It keeps its natural width where there is too little room.
+    pub stiff: bool,
+    pub fill: Option<[Shade; 2]>,
+    pub hover: Option<Shade>,
+    pub held: Option<Shade>,
+    /// What its words or icon turn to while the control around them is
+    /// hovered.
+    pub hover_ink: Option<Shade>,
+    pub border: Option<(f32, Shade)>,
+    pub radii: [f32; 4],
+    pub shadow: Option<Shadow>,
+    pub fade: f32,
+    pub clips: bool,
+    pub on_hover: bool,
+    pub moves_window: bool,
+    /// How long its width, height and fade take to come to a new value.
+    pub eases: Option<Time>,
+    pub breathes: Option<Time>,
+}
+
+impl Default for Style {
+    fn default() -> Self {
+        Self {
+            width: Len::Fit,
+            height: Len::Fit,
+            least: Size::default(),
+            most: Size {
+                width: f32::INFINITY,
+                height: f32::INFINITY,
+            },
+            pad: [0.0; 4],
+            gap: 0.0,
+            cross: None,
+            side: None,
+            level: None,
+            stiff: false,
+            fill: None,
+            hover: None,
+            held: None,
+            hover_ink: None,
+            border: None,
+            radii: [0.0; 4],
+            shadow: None,
+            fade: 1.0,
+            clips: false,
+            on_hover: false,
+            moves_window: false,
+            eases: None,
+            breathes: None,
+        }
+    }
+}
+
+/// Where something that floats stands beside what it belongs to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Beside {
+    /// Below it where there is room, or else above; the other way round.
+    pub below: bool,
+    pub align: Align,
+}
+
+/// A part of a screen, described.
+#[must_use]
+pub struct El<A> {
+    pub(crate) kind: Kind<A>,
+    pub(crate) style: Style,
+    pub(crate) says: Says<A>,
+    pub(crate) key: Option<u64>,
+    pub(crate) float: Option<Box<(Beside, El<A>)>>,
+}
+
+/// What an element is to the person, apart from how it looks.
+pub(crate) struct Says<A> {
+    pub press: Option<Offer<A>>,
+    /// Opens when pressed.
+    pub menu: Vec<Item<A>>,
+    /// Opens with the pointer's second button.
+    pub second: Vec<Item<A>>,
+    pub name: Option<String>,
+    pub help: Option<String>,
+    pub role: Option<Role>,
+    /// The line of source that made it.
+    pub from: &'static Location<'static>,
+}
+
+pub(crate) type Hand = Rc<dyn Fn(&mut Placing<'_>) -> f32>;
+
+pub(crate) enum Kind<A> {
+    Nothing,
+    Row(Vec<El<A>>),
+    Column(Vec<El<A>>),
+    Layers(Vec<El<A>>),
+    Hand(Vec<El<A>>, Hand),
+    Words(Paragraph),
+    Mark(Drawing, Shade),
+    Picture(Arc<Pixels>),
+    Page(u64),
+    Scroll(Box<El<A>>),
+    Part(Box<dyn AnyPart<A>>),
+    Slot(Box<dyn AnyFilling<A>>),
+}
+
+impl<A> El<A> {
+    #[track_caller]
+    fn new(kind: Kind<A>) -> Self {
+        Self {
+            kind,
+            style: Style::default(),
+            says: Says {
+                press: None,
+                menu: Vec::new(),
+                second: Vec::new(),
+                name: None,
+                help: None,
+                role: None,
+                from: Location::caller(),
+            },
+            key: None,
+            float: None,
+        }
+    }
+
+    pub fn is_nothing(&self) -> bool {
+        matches!(self.kind, Kind::Nothing)
+    }
+
+    /// Its own name among its siblings, for one that comes, goes or moves
+    /// among them and has something kept for it.
+    pub fn id(mut self, key: impl Hash) -> Self {
+        self.key = Some(Id::ROOT.within(key).0);
+        self
+    }
+
+    pub fn width(mut self, width: f32) -> Self {
+        self.style.width = Len::Exactly(width);
+        self
+    }
+
+    pub fn height(mut self, height: f32) -> Self {
+        self.style.height = Len::Exactly(height);
+        self
+    }
+
+    pub fn size(self, width: f32, height: f32) -> Self {
+        self.width(width).height(height)
+    }
+
+    /// Takes a share of the width its parent has left.
+    pub fn grow(mut self) -> Self {
+        self.style.width = Len::Grow;
+        self
+    }
+
+    /// Takes a share of the height its parent has left.
+    pub fn grow_down(mut self) -> Self {
+        self.style.height = Len::Grow;
+        self
+    }
+
+    pub fn least(mut self, width: f32, height: f32) -> Self {
+        self.style.least = Size { width, height };
+        self
+    }
+
+    pub fn most_width(mut self, width: f32) -> Self {
+        self.style.most.width = width;
+        self
+    }
+
+    pub fn most_height(mut self, height: f32) -> Self {
+        self.style.most.height = height;
+        self
+    }
+
+    pub fn pad(self, by: f32) -> Self {
+        self.pads([by; 4])
+    }
+
+    pub fn pad_xy(self, x: f32, y: f32) -> Self {
+        self.pads([y, x, y, x])
+    }
+
+    pub fn pads(mut self, pad: Pad) -> Self {
+        self.style.pad = pad;
+        self
+    }
+
+    pub fn gap(mut self, gap: f32) -> Self {
+        self.style.gap = gap;
+        self
+    }
+
+    /// Where its kids stand across it. A row has them in the middle and
+    /// everything else from side to side, unless told.
+    pub fn cross(mut self, align: Align) -> Self {
+        self.style.cross = Some(align);
+        self
+    }
+
+    /// Where it stands from left to right in a column or among layers.
+    pub fn side(mut self, align: Align) -> Self {
+        self.style.side = Some(align);
+        self
+    }
+
+    /// Where it stands from top to bottom in a row or among layers.
+    pub fn level(mut self, align: Align) -> Self {
+        self.style.level = Some(align);
+        self
+    }
+
+    /// Keeps its width where its row is too narrow; what is not stiff gives
+    /// way first.
+    pub fn stiff(mut self) -> Self {
+        self.style.stiff = true;
+        self
+    }
+
+    pub fn fill(mut self, shade: Shade) -> Self {
+        self.style.fill = Some([shade; 2]);
+        self
+    }
+
+    /// From one shade at the top to another at the bottom.
+    pub fn fade_down(mut self, top: Shade, bottom: Shade) -> Self {
+        self.style.fill = Some([top, bottom]);
+        self
+    }
+
+    /// Its fill while the pointer is over it.
+    pub fn hover(mut self, shade: Shade) -> Self {
+        self.style.hover = Some(shade);
+        self
+    }
+
+    /// Its fill while it is held down.
+    pub fn held(mut self, shade: Shade) -> Self {
+        self.style.held = Some(shade);
+        self
+    }
+
+    pub fn hover_ink(mut self, shade: Shade) -> Self {
+        self.style.hover_ink = Some(shade);
+        self
+    }
+
+    pub fn border(mut self, width: f32, shade: Shade) -> Self {
+        self.style.border = Some((width, shade));
+        self
+    }
+
+    pub fn round(self, radius: f32) -> Self {
+        self.rounds([radius; 4])
+    }
+
+    /// Top left, top right, bottom right, bottom left.
+    pub fn rounds(mut self, radii: [f32; 4]) -> Self {
+        self.style.radii = radii;
+        self
+    }
+
+    pub fn shadow(mut self, shadow: Shadow) -> Self {
+        self.style.shadow = Some(shadow);
+        self
+    }
+
+    /// How strongly it and all in it are drawn. Each thing is faded for
+    /// itself, so where two overlap the lower shows through.
+    pub fn fade(mut self, by: f32) -> Self {
+        self.style.fade = by;
+        self
+    }
+
+    /// Nothing in it shows outside it.
+    pub fn clip(mut self) -> Self {
+        self.style.clips = true;
+        self
+    }
+
+    /// Shows only while the control around it is hovered, or has the keyboard
+    /// by Tab. Its room is kept.
+    pub fn on_hover(mut self) -> Self {
+        self.style.on_hover = true;
+        self
+    }
+
+    /// A press on it, where nothing else takes it, moves the window.
+    pub fn moves_window(mut self) -> Self {
+        self.style.moves_window = true;
+        self
+    }
+
+    /// Its width, height and fade come to a new value over this long, rather
+    /// than at once.
+    pub fn eases(mut self, over: Time) -> Self {
+        self.style.eases = Some(over);
+        self
+    }
+
+    /// Fades down and up again, each time taking this long.
+    pub fn breathes(mut self, over: Time) -> Self {
+        self.style.breathes = Some(over);
+        self
+    }
+
+    /// What pressing it does. With nothing to do it is not on screen at all;
+    /// while it cannot be done, its help says why.
+    pub fn press(mut self, offer: Offer<A>) -> Self {
+        match offer {
+            Offer::Hidden => self.kind = Kind::Nothing,
+            offer => self.says.press = Some(offer),
+        }
+        self
+    }
+
+    /// Opens a menu when pressed.
+    pub fn menu(mut self, items: Vec<Item<A>>) -> Self {
+        self.says.menu = items;
+        self
+    }
+
+    /// Opens a menu with the pointer's second button.
+    pub fn second_menu(mut self, items: Vec<Item<A>>) -> Self {
+        self.says.second = items;
+        self
+    }
+
+    /// What it is called, where that is not the words in it.
+    pub fn name(mut self, name: impl Into<String>) -> Self {
+        self.says.name = Some(name.into());
+        self
+    }
+
+    /// Shown after the pointer rests on it.
+    pub fn help(mut self, help: impl Into<String>) -> Self {
+        self.says.help = Some(help.into());
+        self
+    }
+
+    pub fn role(mut self, role: Role) -> Self {
+        self.says.role = Some(role);
+        self
+    }
+
+    /// Something that stands beside this, over everything else.
+    pub fn floats(mut self, beside: Beside, what: El<A>) -> Self {
+        self.float = Some(Box::new((beside, what)));
+        self
+    }
+
+    /// The most lines its words take.
+    pub fn lines(mut self, most: usize) -> Self {
+        if let Kind::Words(said) = &mut self.kind {
+            said.lines = Some(most);
+        }
+        self
+    }
+
+    /// Words on one line, cut at their start where they do not fit.
+    pub fn cut_start(mut self) -> Self {
+        if let Kind::Words(said) = &mut self.kind {
+            (said.lines, said.cut) = (Some(1), Cut::Start);
+        }
+        self
+    }
+
+    /// More room between lines of words.
+    pub fn leading(mut self, leading: f32) -> Self {
+        if let Kind::Words(said) = &mut self.kind {
+            said.leading = leading;
+        }
+        self
+    }
+}
+
+/// Nothing: no room, and no gap beside it.
+#[track_caller]
+pub fn nothing<A>() -> El<A> {
+    El::new(Kind::Nothing)
+}
+
+#[track_caller]
+pub fn maybe<A, T>(value: Option<T>, then: impl FnOnce(T) -> El<A>) -> El<A> {
+    match value {
+        Some(value) => then(value),
+        None => nothing(),
+    }
+}
+
+#[track_caller]
+pub fn row<A>(kids: impl IntoIterator<Item = El<A>>) -> El<A> {
+    El::new(Kind::Row(kids.into_iter().collect()))
+}
+
+#[track_caller]
+pub fn column<A>(kids: impl IntoIterator<Item = El<A>>) -> El<A> {
+    El::new(Kind::Column(kids.into_iter().collect()))
+}
+
+/// One over another, the last on top.
+#[track_caller]
+pub fn layers<A>(kids: impl IntoIterator<Item = El<A>>) -> El<A> {
+    El::new(Kind::Layers(kids.into_iter().collect()))
+}
+
+/// Placed by hand: `place` puts each kid somewhere in the room there is, and
+/// says how tall all of it is. It must depend on nothing that can change
+/// while the screen around it is the same.
+#[track_caller]
+pub fn by_hand<A>(
+    kids: impl IntoIterator<Item = El<A>>,
+    place: impl Fn(&mut Placing<'_>) -> f32 + 'static,
+) -> El<A> {
+    El::new(Kind::Hand(kids.into_iter().collect(), Rc::new(place)))
+}
+
+/// Room that takes what is left of its row or column.
+#[track_caller]
+pub fn space<A>() -> El<A> {
+    El::new(Kind::Layers(Vec::new())).grow()
+}
+
+#[track_caller]
+pub fn words<A>(span: Span) -> El<A> {
+    rich([span])
+}
+
+/// Words of several kinds that wrap as one.
+#[track_caller]
+pub fn rich<A>(spans: impl IntoIterator<Item = Span>) -> El<A> {
+    El::new(Kind::Words(Paragraph {
+        spans: spans.into_iter().collect(),
+        lines: None,
+        cut: Cut::End,
+        leading: 0.0,
+    }))
+}
+
+/// An icon in a square this wide.
+#[track_caller]
+pub fn mark<A>(drawing: Drawing, side: f32, ink: Shade) -> El<A> {
+    El::new(Kind::Mark(drawing, ink)).size(side, side)
+}
+
+/// A picture, at the size its element is given.
+#[track_caller]
+pub fn picture<A>(pixels: Arc<Pixels>) -> El<A> {
+    El::new(Kind::Picture(pixels))
+}
+
+/// The place of a web page, by its number.
+#[track_caller]
+pub fn page<A>(page: u64) -> El<A> {
+    El::new(Kind::Page(page)).grow().grow_down()
+}
+
+/// Scrolls up and down what is taller than it. Where it is scrolled to is
+/// kept by its id.
+#[track_caller]
+pub fn scroll<A>(what: El<A>) -> El<A> {
+    El::new(Kind::Scroll(Box::new(what))).grow_down().clip()
+}
+
+/// A part of the screen that depends on `value` alone. While the value is the
+/// same the function is not run again, nor anything in it laid out again.
+#[track_caller]
+pub fn part<A: 'static, T: PartialEq + 'static>(value: T, view: fn(&T) -> El<A>) -> El<A> {
+    El::new(Kind::Part(Box::new(Part { value, view })))
+}
+
+/// Something with a life of its own, made once and kept by its id: a text
+/// field, a long list, a terminal.
+#[track_caller]
+pub fn slot<A: 'static, F: Filling<A>>(filling: F) -> El<A> {
+    El::new(Kind::Slot(Box::new(filling)))
+}
+
+struct Part<A, T> {
+    value: T,
+    view: fn(&T) -> El<A>,
+}
+
+pub(crate) trait AnyPart<A> {
+    fn is(&self, value: &dyn Any) -> bool;
+    fn view(&self) -> El<A>;
+    fn value(self: Box<Self>) -> Box<dyn Any>;
+}
+
+impl<A, T: PartialEq + 'static> AnyPart<A> for Part<A, T> {
+    fn is(&self, value: &dyn Any) -> bool {
+        value.downcast_ref::<T>() == Some(&self.value)
+    }
+
+    fn view(&self) -> El<A> {
+        (self.view)(&self.value)
+    }
+
+    fn value(self: Box<Self>) -> Box<dyn Any> {
+        Box::new(self.value)
+    }
+}
+
+/// What a [`slot`] is described with each time.
+pub trait Filling<A>: 'static {
+    type Kept: Kept<A> + 'static;
+    fn make(&self) -> Self::Kept;
+    /// Brings what is kept level with this description.
+    fn update(&self, kept: &mut Self::Kept);
+}
+
+/// What a [`slot`] keeps. It is asked in points.
+pub trait Kept<A> {
+    /// The least width it works in, and the width it would like.
+    fn widths(&mut self, shop: &mut Shop) -> (f32, f32);
+    fn height(&mut self, shop: &mut Shop, width: f32) -> f32;
+    fn paint(&mut self, shop: &mut Shop, at: Rect, brush: &mut Brush);
+    /// Something happened over it, or while it has the keyboard. Says what
+    /// it wants done.
+    fn input(&mut self, input: &Input, at: Rect, now: Time) -> Vec<A>;
+    /// Whether a press or Tab gives it the keyboard.
+    fn takes_keys(&self) -> bool {
+        false
+    }
+    /// It as an input method sees it, for a text field.
+    fn typing(&self) -> Option<Rc<dyn Typing>> {
+        None
+    }
+    /// When it next wants to be painted though nothing happened.
+    fn wakes(&self, _now: Time) -> Option<Time> {
+        None
+    }
+    /// What it holds, in words.
+    fn said(&self) -> String;
+}
+
+pub(crate) type Filled<A> = Rc<RefCell<dyn Kept<A>>>;
+
+pub(crate) trait AnyFilling<A> {
+    fn make(&self) -> (Filled<A>, Rc<dyn Any>);
+    /// Whether what is kept is of this kind, and now level with it.
+    fn update(&self, kept: &Rc<dyn Any>) -> bool;
+}
+
+impl<A: 'static, F: Filling<A>> AnyFilling<A> for F {
+    fn make(&self) -> (Filled<A>, Rc<dyn Any>) {
+        let kept = Rc::new(RefCell::new(Filling::make(self)));
+        (kept.clone(), kept)
+    }
+
+    fn update(&self, kept: &Rc<dyn Any>) -> bool {
+        let kept = kept.downcast_ref::<RefCell<F::Kept>>();
+        kept.is_some_and(|kept| {
+            Filling::update(self, &mut kept.borrow_mut());
+            true
+        })
+    }
+}
+
+/// An element on screen: a description with its id and what was worked out
+/// for it. A part that is the same keeps its nodes from one screen to the
+/// next.
+pub(crate) struct Node<A> {
+    pub id: Id,
+    pub is: Is<A>,
+    pub kids: Vec<Rc<Node<A>>>,
+    pub style: Style,
+    pub says: Says<A>,
+    pub float: Option<(Beside, Rc<Node<A>>)>,
+    /// Its width, height and fade on their way to what the style says.
+    pub eased: Cell<[Option<f32>; 3]>,
+    pub laid: Laid,
+}
+
+pub(crate) enum Is<A> {
+    Row,
+    Column,
+    Layers,
+    Hand(Hand),
+    Words(Box<RefCell<Words>>),
+    Mark(Drawing, Shade),
+    Picture(Arc<Pixels>),
+    Page(u64),
+    Scroll,
+    Slot(Filled<A>),
+}
+
+#[allow(clippy::large_enum_variant, reason = "every one becomes the larger")]
+pub(crate) enum Words {
+    Said(Paragraph),
+    Shaped {
+        shaped: Shaped,
+        /// As it was last broken, and at what width.
+        lines: Option<(f32, Rc<Lines>)>,
+    },
+}
+
+impl<A> Node<A> {
+    /// Can be pressed, now or at another time.
+    pub fn is_control(&self) -> bool {
+        self.says.press.is_some() || !self.says.menu.is_empty()
+    }
+
+    pub fn is_ready(&self) -> bool {
+        match &self.says.press {
+            Some(offer) => offer.ready().is_some(),
+            None => !self.says.menu.is_empty(),
+        }
+    }
+
+    pub fn why_not(&self) -> Option<&str> {
+        match &self.says.press {
+            Some(Offer::Off(why)) => Some(why),
+            _ => None,
+        }
+    }
+
+    /// The words in it.
+    pub fn said(&self) -> String {
+        match &self.is {
+            Is::Words(words) => match &*words.borrow() {
+                Words::Said(said) => said.said(),
+                Words::Shaped { shaped, .. } => shaped.said().said(),
+            },
+            Is::Slot(kept) => kept.borrow().said(),
+            _ => {
+                let said = self.kids.iter().map(|kid| kid.name());
+                let said: Vec<_> = said.filter(|said| !said.is_empty()).collect();
+                said.join(" ")
+            }
+        }
+    }
+
+    pub fn name(&self) -> String {
+        self.says.name.clone().unwrap_or_else(|| self.said())
+    }
+}

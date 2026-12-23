@@ -81,6 +81,10 @@ impl Type {
         }
     }
 
+    pub const fn sized(self, size: f32) -> Self {
+        Self { size, ..self }
+    }
+
     pub const fn weight(self, weight: u16) -> Self {
         Self { weight, ..self }
     }

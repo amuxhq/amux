@@ -1,0 +1,547 @@
+//! The toolkit on made-up screens.
+
+use std::cell::RefCell;
+use std::rc::Rc;
+use std::time::Duration;
+
+use crate::color::Shade;
+use crate::cpu::Cpu;
+use crate::el::*;
+use crate::geom::{Point, Rect, point, rect};
+use crate::paint::{Frame, Layer, What};
+use crate::text::{Type, span};
+use crate::turns::{App, Turns};
+use crate::ui::Theme;
+use crate::window::{
+    Around, Ask, Button, Content, Input, Key, KeyPress, Modifiers, Press, Scroll, ScrollBars,
+    Scrolling, Time, Under, Window,
+};
+
+const INK: Shade = Shade::hex(0x111111, 0xEEEEEE);
+const RED: Shade = Shade::hex(0xFF0000, 0xFF0000);
+const BLUE: Shade = Shade::hex(0x0000FF, 0x0000FF);
+
+fn say<A>(text: &str) -> El<A> {
+    words(span(text.to_owned(), Type::words(13.0), INK))
+}
+
+fn button(name: &str, action: Do) -> El<Do> {
+    layers([say(name)]).pad(6.0).press(Offer::Ready(action))
+}
+
+fn theme<A>() -> Theme<A> {
+    Theme {
+        ground: Shade::hex(0xFFFFFF, 0),
+        ring: BLUE,
+        scroll_bar: INK,
+        help: |help| say(help),
+    }
+}
+
+const AROUND: Around = Around {
+    width: 400,
+    height: 300,
+    scale: 1.0,
+    buttons: [0.0; 2],
+    dark: false,
+    more_contrast: false,
+    reduced_motion: false,
+    scroll_bars: ScrollBars::Overlay,
+    active: true,
+    command: false,
+};
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Do {
+    Count,
+    Hide,
+    Late,
+    Wide,
+}
+
+/// Counts, hides its own button, and tells the window things.
+struct Made {
+    count: u32,
+    hidden: bool,
+    wide: bool,
+    view: fn(&Made) -> El<Do>,
+}
+
+impl App for Made {
+    type Action = Do;
+    type Effect = &'static str;
+
+    fn step(&mut self, action: Do, _: Time) -> Vec<&'static str> {
+        match action {
+            Do::Count => self.count += 1,
+            Do::Hide => {
+                self.hidden = true;
+                return vec!["hidden"];
+            }
+            Do::Late => self.count += 10,
+            Do::Wide => self.wide = true,
+        }
+        Vec::new()
+    }
+
+    fn screen(&self) -> El<Do> {
+        (self.view)(self)
+    }
+
+    fn carry_out(&mut self, effect: &'static str, window: &dyn Window) {
+        window.ask(Ask::Copy(crate::window::Clip {
+            text: Some(effect.to_owned()),
+            ..Default::default()
+        }));
+    }
+}
+
+fn shown(view: fn(&Made) -> El<Do>) -> Rc<Turns<Made>> {
+    let made = Made {
+        count: 0,
+        hidden: false,
+        wide: false,
+        view,
+    };
+    let turns = Rc::new(Turns::new(made, theme()));
+    turns.around(AROUND, Time::ZERO);
+    turns
+}
+
+fn place(turns: &Turns<Made>, name: &str) -> Rect {
+    turns.look(|_, ui| {
+        let seen = ui.all_seen();
+        let found = seen.iter().rfind(|it| it.name == name);
+        found.unwrap_or_else(|| panic!("no {name:?}")).at
+    })
+}
+
+fn press_at(turns: &Turns<Made>, at: Point) {
+    let press = Press {
+        at,
+        button: Button::Main,
+        clicks: 1,
+        modifiers: Modifiers::default(),
+    };
+    turns.input(Input::Moved(at), Time::ZERO);
+    turns.input(Input::Down(press), Time::ZERO);
+    turns.input(Input::Up(press), Time::ZERO);
+}
+
+fn key(turns: &Turns<Made>, key: Key) {
+    let press = KeyPress {
+        key,
+        modifiers: Modifiers::default(),
+        repeat: false,
+    };
+    turns.input(Input::Key(press), Time::ZERO);
+}
+
+#[test]
+fn a_row_gives_what_grows_the_rest_and_shortens_what_can_give_way() {
+    fn view(_: &Made) -> El<Do> {
+        column([
+            row([
+                say("a").width(50.0).name("left"),
+                space().name("between"),
+                nothing(),
+                say("b").width(70.0).name("right"),
+            ])
+            .gap(10.0)
+            .height(40.0),
+            row([
+                say("a long name that has no room at all in here whatever is done about it")
+                    .lines(1)
+                    .name("long"),
+                say("kept whole").lines(1).stiff().name("stiff"),
+            ])
+            .width(200.0),
+        ])
+    }
+    let turns = shown(view);
+    assert_eq!(place(&turns, "between").width, 400.0 - 50.0 - 70.0 - 20.0);
+    assert_eq!(place(&turns, "right").right(), 400.0);
+    let left = place(&turns, "left");
+    assert_eq!(left.centre().y, 20.0, "in the row's middle");
+    let (long, stiff) = (place(&turns, "long"), place(&turns, "stiff"));
+    assert_eq!(long.right(), stiff.x);
+    assert!((stiff.right() - 200.0).abs() < 0.01);
+}
+
+#[test]
+fn a_column_shares_height_and_wrapping_words_push_down_what_is_under_them() {
+    fn view(_: &Made) -> El<Do> {
+        let narrow = column([
+            say("many words that will need several lines at this width").name("words"),
+            space().grow_down().name("rest"),
+            layers([]).height(30.0).name("foot"),
+        ]);
+        row([narrow.width(100.0).pad(5.0)]).cross(Align::Stretch)
+    }
+    let turns = shown(view);
+    let (said, rest, foot) = (
+        place(&turns, "words"),
+        place(&turns, "rest"),
+        place(&turns, "foot"),
+    );
+    assert!(said.height > 40.0);
+    assert_eq!(rest.y, said.bottom());
+    assert_eq!((foot.y, foot.bottom()), (rest.bottom(), 295.0));
+}
+
+#[test]
+fn a_part_is_run_again_only_for_another_value() {
+    fn view(made: &Made) -> El<Do> {
+        column([
+            part(made.count, |count| say(&count.to_string())),
+            part(made.hidden, |hidden| {
+                column([part(7, |_| say("inner")), say(&hidden.to_string())])
+            }),
+            button("Count", Do::Count),
+        ])
+    }
+    let turns = shown(view);
+    let ran = || turns.look(|_, ui| ui.ran);
+    assert_eq!(ran(), 3);
+    let at = place(&turns, "Count").centre();
+    press_at(&turns, at);
+    assert_eq!(ran(), 4, "the count's alone");
+    assert_eq!(place(&turns, "1").height, place(&turns, "inner").height);
+    turns.raise(|app| app.step(Do::Hide, Time::ZERO), Time::ZERO);
+    assert_eq!(ran(), 5, "not the part in it that is the same");
+    turns.raise(|app| app.step(Do::Wide, Time::ZERO), Time::ZERO);
+    assert_eq!(ran(), 5, "nothing it shows moved");
+}
+
+#[test]
+fn a_press_removes_its_own_button_and_what_is_raised_meanwhile_waits() {
+    fn view(made: &Made) -> El<Do> {
+        column([
+            match made.hidden {
+                false => button("Hide", Do::Hide),
+                true => nothing(),
+            },
+            say(&format!("count {}", made.count)),
+        ])
+    }
+    /// A window whose system calls it back in the middle of being asked.
+    struct Calls {
+        turns: Rc<Turns<Made>>,
+        saw: RefCell<Vec<(Under, bool)>>,
+    }
+    impl Window for Calls {
+        fn ask(&self, _: Ask) {
+            self.turns.raise(|app| app.step(Do::Late, Time::ZERO), Time::ZERO);
+            self.turns.input(Input::Left, Time::ZERO);
+            let frame = self.turns.frame(Time::ZERO);
+            let shows = |text: &Frame| text.layers.len() == 1;
+            let under = self.turns.under(point(5.0, 5.0));
+            self.saw.borrow_mut().push((under, shows(&frame)));
+        }
+    }
+    let turns = shown(view);
+    turns.frame(Time::ZERO);
+    let calls = Rc::new(Calls {
+        turns: turns.clone(),
+        saw: RefCell::default(),
+    });
+    let window: Rc<dyn Window> = calls.clone();
+    turns.in_window(&window);
+    press_at(&turns, point(10.0, 10.0));
+    assert_eq!(*calls.saw.borrow(), [(Under::Content, true)], "answered");
+    assert_eq!(place(&turns, "count 10").y, 0.0, "and then done");
+}
+
+#[test]
+fn a_press_counts_only_where_it_began_and_off_says_why() {
+    fn view(_: &Made) -> El<Do> {
+        column([
+            button("Count", Do::Count),
+            say("Off").press(Offer::Off("not now".to_owned())),
+            say("Gone").press(Offer::Hidden),
+        ])
+        .cross(Align::Start)
+    }
+    let turns = shown(view);
+    let count = || turns.look(|made, _| made.count);
+    let on = place(&turns, "Count").centre();
+    let press = |at| Press {
+        at,
+        button: Button::Main,
+        clicks: 1,
+        modifiers: Modifiers::default(),
+    };
+    turns.input(Input::Down(press(on)), Time::ZERO);
+    turns.input(Input::Up(press(point(300.0, 200.0))), Time::ZERO);
+    assert_eq!(count(), 0, "let go elsewhere");
+    turns.input(Input::Down(press(point(300.0, 200.0))), Time::ZERO);
+    turns.input(Input::Up(press(on)), Time::ZERO);
+    assert_eq!(count(), 0, "began elsewhere");
+    press_at(&turns, on);
+    assert_eq!(count(), 1);
+    turns.look(|_, ui| {
+        assert_eq!(ui.named("Count").unwrap().name, "Count");
+        assert!(ui.named("Off").unwrap_err().contains("not now"));
+        assert!(ui.named("Gone").is_err());
+    });
+}
+
+#[test]
+fn tab_goes_round_what_can_be_done_and_scrolls_it_into_sight() {
+    fn view(_: &Made) -> El<Do> {
+        scroll(column([
+            button("Count", Do::Count),
+            say("Off").press(Offer::Off("no".to_owned())),
+            layers([]).height(600.0),
+            button("Wide", Do::Wide),
+        ]))
+    }
+    let turns = shown(view);
+    key(&turns, Key::Tab);
+    key(&turns, Key::Enter);
+    assert_eq!(turns.look(|made, _| made.count), 1);
+    assert!(place(&turns, "Wide").y > 300.0);
+    key(&turns, Key::Tab);
+    // The words stand six points inside their button.
+    assert_eq!(place(&turns, "Wide").bottom() + 6.0, 300.0);
+    key(&turns, Key::Space);
+    assert!(turns.look(|made, _| made.wide));
+    key(&turns, Key::Tab);
+    assert_eq!(place(&turns, "Count").y - 6.0, 0.0, "round to the first");
+}
+
+#[test]
+fn a_scroll_keeps_its_place_and_stops_at_its_ends() {
+    fn view(made: &Made) -> El<Do> {
+        scroll(column([
+            say(&made.count.to_string()),
+            layers([]).height(1000.0).name("tall"),
+        ]))
+    }
+    let turns = shown(view);
+    let by = |y: f32| {
+        let scroll = Scroll {
+            at: point(50.0, 50.0),
+            by: point(0.0, y),
+            how: Scrolling::Wheel,
+        };
+        turns.input(Input::Moved(scroll.at), Time::ZERO);
+        turns.input(Input::Scroll(scroll), Time::ZERO);
+        place(&turns, "tall").bottom()
+    };
+    let start = by(0.0);
+    assert_eq!(by(-100.0), start - 100.0);
+    turns.raise(|app| app.step(Do::Count, Time::ZERO), Time::ZERO);
+    assert_eq!(by(0.0), start - 100.0, "another screen, the same place");
+    assert_eq!(by(-5000.0), 300.0);
+    assert_eq!(by(5000.0), start);
+}
+
+#[test]
+fn a_width_eases_to_its_new_value_and_is_there_at_once_with_reduced_motion() {
+    fn view(made: &Made) -> El<Do> {
+        let width = if made.wide { 200.0 } else { 100.0 };
+        row([
+            layers([])
+                .width(width)
+                .eases(Duration::from_millis(200))
+                .name("eases"),
+            say("beside"),
+        ])
+    }
+    let at = Duration::from_millis;
+    let turns = shown(view);
+    turns.frame(at(0));
+    assert_eq!(turns.wants().frame, None, "nothing moves");
+    turns.raise(|app| app.step(Do::Wide, Time::ZERO), at(1000));
+    turns.frame(at(1100));
+    let halfway = place(&turns, "beside").x;
+    assert!(halfway > 100.0 && halfway < 200.0, "{halfway}");
+    assert!(turns.wants().frame.is_some());
+    turns.frame(at(1300));
+    assert_eq!(place(&turns, "beside").x, 200.0);
+    turns.frame(at(1300));
+    assert_eq!(turns.wants().frame, None);
+
+    let still = shown(view);
+    let around = Around {
+        reduced_motion: true,
+        ..AROUND
+    };
+    still.around(around, at(0));
+    still.raise(|app| app.step(Do::Wide, Time::ZERO), at(1000));
+    still.frame(at(1000));
+    assert_eq!(place(&still, "beside").x, 200.0);
+}
+
+#[test]
+fn help_comes_after_a_rest_within_the_window_and_leaves_with_the_pointer() {
+    fn view(_: &Made) -> El<Do> {
+        row([space(), button("Count", Do::Count).help("Counts one more")])
+    }
+    let at = Duration::from_millis;
+    let turns = shown(view);
+    let on = place(&turns, "Count").centre();
+    turns.input(Input::Moved(on), at(100));
+    turns.frame(at(100));
+    let due = turns.wants().frame.expect("it will come");
+    turns.frame(due);
+    let help = place(&turns, "Counts one more");
+    assert!(help.right() <= 400.0 && help.y > on.y);
+    turns.input(Input::Moved(point(5.0, 200.0)), due);
+    let words = turns.look(|_, ui| ui.in_words());
+    assert!(!words.contains("one more"), "{words}");
+}
+
+/// Keeps how often it was pressed, and asks for that to be counted.
+struct Pad;
+struct Presses(u32);
+
+impl Filling<Do> for Pad {
+    type Kept = Presses;
+    fn make(&self) -> Presses {
+        Presses(0)
+    }
+    fn update(&self, _: &mut Presses) {}
+}
+
+impl Kept<Do> for Presses {
+    fn widths(&mut self, _: &mut crate::layout::Shop) -> (f32, f32) {
+        (10.0, 80.0)
+    }
+    fn height(&mut self, _: &mut crate::layout::Shop, _: f32) -> f32 {
+        20.0 + 10.0 * self.0 as f32
+    }
+    fn paint(&mut self, _: &mut crate::layout::Shop, at: Rect, brush: &mut crate::brush::Brush) {
+        brush.fill(at, [0.0; 4], RED);
+    }
+    fn input(&mut self, input: &Input, at: Rect, _: Time) -> Vec<Do> {
+        match input {
+            Input::Down(press) if at.holds(press.at) => {
+                self.0 += 1;
+                vec![Do::Count]
+            }
+            _ => Vec::new(),
+        }
+    }
+    fn takes_keys(&self) -> bool {
+        true
+    }
+    fn said(&self) -> String {
+        format!("pressed {}", self.0)
+    }
+}
+
+#[test]
+fn a_slot_outlives_the_screens_around_it_and_moves_with_its_key() {
+    fn view(made: &Made) -> El<Do> {
+        let first = match made.count {
+            0 => nothing(),
+            _ => say("above"),
+        };
+        column([first, slot(Pad).id("pad")]).cross(Align::Start)
+    }
+    let turns = shown(view);
+    let around = Around {
+        scale: 2.0,
+        width: 800,
+        height: 600,
+        ..AROUND
+    };
+    turns.around(around, Time::ZERO);
+    // In pixels, two to a point.
+    press_at(&turns, point(30.0, 30.0));
+    let pad = place(&turns, "pressed 1");
+    assert!(pad.y > 0.0 && pad.height == 30.0, "{pad:?}");
+    assert_eq!(turns.look(|made, _| made.count), 1);
+}
+
+#[test]
+fn what_is_over_a_page_is_in_a_layer_of_its_own_and_takes_the_press() {
+    fn view(_: &Made) -> El<Do> {
+        layers([
+            page(9),
+            button("Count", Do::Count)
+                .fill(RED)
+                .side(Align::Start)
+                .level(Align::Start),
+        ])
+    }
+    let turns = shown(view);
+    let frame = turns.frame(Time::ZERO);
+    let [Layer::Paint(_), Layer::Page(page), Layer::Paint(over)] = &frame.layers[..] else {
+        panic!("{:?}", frame.layers)
+    };
+    assert_eq!((page.page, page.at), (9, rect(0.0, 0.0, 400.0, 300.0)));
+    assert!(matches!(over[0].what, What::Shape(_)));
+    assert_eq!(turns.under(point(5.0, 5.0)), Under::Content);
+    assert_eq!(turns.under(point(200.0, 200.0)), Under::Page(9));
+}
+
+#[test]
+fn a_screen_reader_hears_controls_by_name_and_presses_them() {
+    use crate::window::accesskit::{Action, ActionRequest, Role, TreeId};
+    fn view(made: &Made) -> El<Do> {
+        column([
+            button("Count", Do::Count),
+            say(&format!("counted {}", made.count)),
+        ])
+    }
+    let turns = shown(view);
+    let told = turns.access();
+    let named = |role| {
+        let mut found = told.nodes.iter().filter(|(_, node)| node.role() == role);
+        found.next().expect("it is told of")
+    };
+    let (id, count) = named(Role::Button);
+    assert_eq!(count.label(), Some("Count"));
+    assert_eq!(named(Role::Label).1.value(), Some("counted 0"));
+    turns.input(
+        Input::Access(ActionRequest {
+            action: Action::Click,
+            target_tree: TreeId::ROOT,
+            target_node: *id,
+            data: None,
+        }),
+        Time::ZERO,
+    );
+    assert_eq!(turns.look(|made, _| made.count), 1);
+}
+
+#[test]
+fn the_painter_draws_boxes_borders_clips_and_words_where_they_are() {
+    fn view(_: &Made) -> El<Do> {
+        layers([
+            layers([layers([]).size(100.0, 100.0).fill(BLUE)])
+                .size(40.0, 40.0)
+                .round(20.0)
+                .clip()
+                .side(Align::Start)
+                .level(Align::Start),
+            layers([])
+                .size(20.0, 20.0)
+                .fill(RED)
+                .border(2.0, INK)
+                .side(Align::End)
+                .level(Align::Start),
+            say("M").side(Align::Middle).level(Align::End),
+        ])
+    }
+    let turns = shown(view);
+    let canvas = Cpu::default().draw(&turns.frame(Time::ZERO));
+    let at = |x: u32, y: u32| {
+        let at = ((y * canvas.width + x) * 4) as usize;
+        [0, 1, 2].map(|part| canvas.pixels[at + part])
+    };
+    assert_eq!(at(20, 20), [0, 0, 255]);
+    assert_eq!(at(1, 1), [255; 3], "outside the round clip");
+    assert_eq!(at(60, 20), [255; 3], "outside the clip");
+    assert_eq!(at(390, 10), [255, 0, 0]);
+    assert_eq!(at(380, 10), [0x11; 3], "its border");
+    let m = place(&turns, "M");
+    let dark = (m.y as u32..m.bottom() as u32)
+        .flat_map(|y| (m.x as u32..m.right() as u32).map(move |x| (x, y)))
+        .filter(|(x, y)| at(*x, *y)[0] < 90)
+        .count();
+    assert!(dark > 15, "{dark} dark pixels");
+}

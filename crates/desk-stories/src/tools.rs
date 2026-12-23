@@ -17,16 +17,12 @@ use serde_json::json;
 use ui_format::FileLink;
 use wire::{ErrorCode, ErrorReason};
 
-use crate::desk::{Desk, Screens};
+use crate::desk::{Desk, Scene, Screens};
 
 /// The port the proxy on the person's Mac listens on.
 const PROXY_PORT: u16 = 49152;
 
-pub fn write(screens: &Screens) {
-    browser(screens);
-    tools(screens);
-    terminal_stories(screens);
-}
+pub const SCENES: &[Scene] = &[browser, tools, terminal_stories];
 
 // --- the world ---------------------------------------------------------------
 

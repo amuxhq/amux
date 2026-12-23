@@ -86,7 +86,9 @@ impl Outside {
         };
         offered(&listing.chats, home, &temporary_dirs())
             .into_iter()
-            .filter_map(|root| crate::repositories::folder(root, wire::FolderKind::History))
+            .filter_map(|root| {
+                crate::repositories::folder(root, wire::FolderKind::History, git_facts::checkout)
+            })
             .collect()
     }
 }

@@ -14,25 +14,25 @@ use app_test::TestApp;
 use app_world::{Machine, World};
 use wire::ByteKey;
 
-use crate::desk::Screens;
+use crate::desk::{Scene, Screens};
 
 const MAC: &str = "Ada’s MacBook Pro";
 const PHONE: &str = "Ada’s iPhone";
 const ADA: &str = "ada@example.com";
 
-pub fn write(screens: &Screens) {
-    hosts(screens);
-    unpaired(screens);
-    empty(screens);
-    asking(screens);
-    nobody(screens);
-    nobody_over_ssh(screens);
-    asked(screens);
-    asked_other_profile(screens);
-    adding_a_device(screens);
-    no_code(screens);
-    adding_over_ssh(screens);
-}
+pub const SCENES: &[Scene] = &[
+    hosts,
+    unpaired,
+    empty,
+    asking,
+    nobody,
+    nobody_over_ssh,
+    asked,
+    asked_other_profile,
+    adding_a_device,
+    no_code,
+    adding_over_ssh,
+];
 
 /// A person at their Mac with Devices in front.
 struct List {

@@ -19,17 +19,17 @@ use serde_json::{Value, json};
 use ui_format::{AttachmentView, ProsePart};
 use wire::ByteKey;
 
-use crate::desk::{Desk, PICTURE, Screens};
+use crate::desk::{Desk, PICTURE, Scene, Screens};
 
-pub fn write(screens: &Screens) {
-    release_notes(screens);
-    relay_flake(screens);
-    attachments(screens);
-    asks(screens);
-    subagents(screens);
-    tour(screens);
-    survey(screens);
-}
+pub const SCENES: &[Scene] = &[
+    release_notes,
+    relay_flake,
+    attachments,
+    asks,
+    subagents,
+    tour,
+    survey,
+];
 
 /// A chat while it opens, while its agent works and between its steps.
 fn release_notes(screens: &Screens) {

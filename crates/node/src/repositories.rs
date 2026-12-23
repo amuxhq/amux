@@ -108,7 +108,8 @@ impl Offered {
 /// (`history`, newest first), less those its person took off the list. Each
 /// path once, the first reason it is
 /// offered winning, and at most [`MOST_FOLDERS`]. Reads the file system and
-/// asks git about each folder: call it off the async workers.
+/// asks git about each folder, by way of `checkout`: call it off the async
+/// workers.
 ///
 /// A recent directory amux made as an agent's own workspace (`made_by_amux`)
 /// is left out: a person starting an agent there picked its repository,
@@ -119,6 +120,7 @@ pub fn folders(
     pinned: &[PathBuf],
     recent: &store::RecentDirectories,
     history: Vec<wire::Folder>,
+    checkout: impl Fn(&Path) -> Option<git_facts::Checkout>,
     made_by_amux: impl Fn(&Path) -> bool,
 ) -> Vec<wire::Folder> {
     let used: BTreeMap<&str, i64> = recent
@@ -130,7 +132,7 @@ pub fn folders(
         .iter()
         .filter_map(|path| canonical(path).ok())
         .filter(|path| path.is_dir())
-        .filter_map(|path| folder(&path, wire::FolderKind::Pinned));
+        .filter_map(|path| folder(&path, wire::FolderKind::Pinned, &checkout));
     let history = history
         .into_iter()
         .filter(|folder| !recent.removed.contains(&folder.path));
@@ -142,7 +144,7 @@ pub fn folders(
         // used, and gone is gone.
         .filter(|path| canonical(path).ok().as_ref() == Some(path) && path.is_dir())
         .filter(|path| !made_by_amux(path))
-        .filter_map(|path| folder(&path, wire::FolderKind::Recent));
+        .filter_map(|path| folder(&path, wire::FolderKind::Recent, &checkout));
     let mut seen = BTreeSet::new();
     pinned
         .chain(recent)
@@ -158,13 +160,17 @@ pub fn folders(
 
 /// A directory as a host's entry offers it; `None` for a path that is not
 /// UTF-8, which no client could send back.
-pub(crate) fn folder(path: &Path, kind: wire::FolderKind) -> Option<wire::Folder> {
+pub(crate) fn folder(
+    path: &Path,
+    kind: wire::FolderKind,
+    checkout: impl Fn(&Path) -> Option<git_facts::Checkout>,
+) -> Option<wire::Folder> {
     let text = path.to_str()?.to_owned();
     let name = path
         .file_name()
         .map_or_else(|| text.clone(), |name| name.to_string_lossy().into_owned());
     Some(wire::Folder {
-        checkout: git_facts::checkout(path).map(to_wire),
+        checkout: checkout(path).map(to_wire),
         path: text,
         name,
         kind: kind as i32,
@@ -215,11 +221,17 @@ mod tests {
         std::fs::create_dir(app.join(".git")).unwrap();
         let recent = recorded(&[(&scratch, 3_000), (&app, 2_000)]);
         let history = vec![
-            folder(&dotfiles, wire::FolderKind::History).unwrap(),
+            folder(&dotfiles, wire::FolderKind::History, git_facts::checkout).unwrap(),
             // Already pinned: offered once, as pinned.
-            folder(&notes, wire::FolderKind::History).unwrap(),
+            folder(&notes, wire::FolderKind::History, git_facts::checkout).unwrap(),
         ];
-        let folders = folders(&[notes.clone(), app.clone()], &recent, history, |_| false);
+        let folders = folders(
+            &[notes.clone(), app.clone()],
+            &recent,
+            history,
+            git_facts::checkout,
+            |_| false,
+        );
         let listed: Vec<(&str, wire::FolderKind)> = folders
             .iter()
             .map(|folder| (folder.name.as_str(), folder.kind()))
@@ -272,10 +284,16 @@ mod tests {
             recent.removed.insert(path.to_str().unwrap().to_owned());
         }
         let history = [&scratch, &dotfiles]
-            .map(|path| folder(path, wire::FolderKind::History).unwrap())
+            .map(|path| folder(path, wire::FolderKind::History, git_facts::checkout).unwrap())
             .to_vec();
         assert_eq!(
-            named(&folders(&[app], &recent, history, |_| false)),
+            named(&folders(
+                &[app],
+                &recent,
+                history,
+                git_facts::checkout,
+                |_| false
+            )),
             [
                 ("app", wire::FolderKind::Pinned),
                 ("notes", wire::FolderKind::Recent)
@@ -331,7 +349,7 @@ mod tests {
         std::fs::create_dir(&second).unwrap();
         // An older use of the same directory cannot move it back.
         let recent = recorded(&[(&first, 2_000), (&second, 1_000), (&first, 500)]);
-        let listed = folders(&[], &recent, Vec::new(), |_| false);
+        let listed = folders(&[], &recent, Vec::new(), git_facts::checkout, |_| false);
         assert_eq!(
             named(&listed),
             [
@@ -343,7 +361,7 @@ mod tests {
         std::fs::remove_dir(&first).unwrap();
         // A junction on Windows, which takes no privilege.
         provider_fakes::faults::link_dir(&second, &first).unwrap();
-        let listed = folders(&[], &recent, Vec::new(), |_| false);
+        let listed = folders(&[], &recent, Vec::new(), git_facts::checkout, |_| false);
         assert_eq!(named(&listed), [("second", wire::FolderKind::Recent)]);
     }
 
@@ -364,7 +382,7 @@ mod tests {
             (&temp.path().join("notes"), 2),
             (&temp.path().join("app"), 1),
         ]);
-        let listed = folders(&pinned, &recent, Vec::new(), |_| false);
+        let listed = folders(&pinned, &recent, Vec::new(), git_facts::checkout, |_| false);
         assert_eq!(
             named(&listed),
             [

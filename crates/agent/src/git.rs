@@ -1,5 +1,6 @@
 //! The repository facts of the agent's folder, read as a job off the
-//! agent's step whenever its core asks: at start and at each turn end.
+//! agent's step whenever its core asks: at start, once the agent
+//! changed files and at each turn end.
 
 use std::path::Path;
 

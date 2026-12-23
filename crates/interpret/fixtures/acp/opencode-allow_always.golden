@@ -146,8 +146,8 @@ snapshot WORKING queue=[] working_on=- at=9326 conversation=ses_e05978b1cffefWPI
 item message:3 message final at=9322 text="done" turn=1
 snapshot said "done"
 snapshot IDLE queue=[] working_on=- at=9327 conversation=ses_e05978b1cffefWPIhKFo1pmg03 model_name="OpenCode/DeepSeek V4.1 Flash Free" sign_in=SIGNED_IN - background=? asks=[] context=13441/200000 plan=?
-usage at=9327 account=? spent opencode/deepseek-v4.1-flash-free in=129 read=13312 write=0 out=3 thought=0 worked=7200ms
-turn 1 ended completed at=9327 started=2127 opened_by=[prompt:70312d32] steers=[] answer=[message:3]
+usage at=9327 account=? spent opencode/deepseek-v4.1-flash-free in=129 read=13312 write=0 out=3 thought=0 worked=7199ms
+turn 1 ended completed at=9327 started=2127 opened_by=[prompt:70312d32] steers=[] answer=[message:3] measured=7199
 report 1
 ## 111 recorded 110: input p1-5
 effect reply p1-5 accepted

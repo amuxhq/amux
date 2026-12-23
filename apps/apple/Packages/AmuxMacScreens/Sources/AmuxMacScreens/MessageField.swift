@@ -44,6 +44,7 @@ final class MessageFieldView: MessageTextView, SurfaceActiveAware {
             case .up: press(composer.keys.up)
             case .down: press(composer.keys.down)
             case .tab: press(composer.keys.tab)
+            case .escape: press(composer.keys.escape)
             }
         }
     }

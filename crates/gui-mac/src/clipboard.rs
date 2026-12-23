@@ -11,7 +11,12 @@ use objc2_app_kit::{
     NSPasteboardTypeString, NSPasteboardTypeTIFF, NSPasteboardURLReadingFileURLsOnlyKey,
     NSPasteboardWriting,
 };
-use objc2_foundation::{NSArray, NSData, NSDictionary, NSNumber, NSString, NSURL};
+use objc2_foundation::{NSArray, NSData, NSDictionary, NSNumber, NSString, NSURL, ns_string};
+
+/// What a field copied, for itself alone.
+fn own() -> &'static NSString {
+    ns_string!("sh.amux.words")
+}
 
 pub fn write(board: &NSPasteboard, clip: &Clip) {
     let mut all: Vec<Retained<ProtocolObject<dyn NSPasteboardWriting>>> = Vec::new();
@@ -27,6 +32,9 @@ pub fn write(board: &NSPasteboard, clip: &Clip) {
         if let Some(picture) = &clip.picture {
             item.setData_forType(&NSData::with_bytes(picture), unsafe { NSPasteboardTypePNG });
         }
+        if let Some(words) = &clip.own {
+            item.setData_forType(&NSData::with_bytes(words), own());
+        }
         all.push(ProtocolObject::from_retained(item));
     }
     board.clearContents();
@@ -40,6 +48,7 @@ pub fn read(board: &NSPasteboard) -> Clip {
             .map(|it| it.to_string()),
         files: files(board),
         picture: picture(board),
+        own: board.dataForType(own()).map(|it| it.to_vec()),
     }
 }
 

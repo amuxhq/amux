@@ -2582,6 +2582,7 @@ impl<A> Node<A> {
             Is::Slot(kept) => kept.borrow().takes_keys(),
             Is::Page(_) => true,
             Is::List(roll) => roll.borrow().takes_keys(),
+            _ if self.says.passed_by => false,
             _ => (self.is_ready() && !self.says.for_pointer) || self.says.keys.is_some(),
         }
     }

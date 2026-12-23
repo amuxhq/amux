@@ -2,11 +2,15 @@
 //! sign-ins.
 //!
 //! The first ask an agent has open stands where its message would be
-//! written. It is answered once, by the person, and never by accident:
+//! written, or over it. It is answered once, by the person, and never by
+//! accident:
 //!
 //! - Whatever is done names the ask it was done to, so nothing reaches the
 //!   one that took its place.
-//! - Return and Escape answer only an ask that has been there to read.
+//! - Return and Escape answer only an ask that has been there to read, and
+//!   not while the person writes a message: words in it, or typed a moment
+//!   ago, mean that the next key is for it too. Whoever turns to the ask,
+//!   with Tab, an arrow or a click, means the keys for the ask.
 //! - What was entered stays while the ask is open, also after an answer that
 //!   was refused or that may not have arrived, and goes with it.
 //!
@@ -52,6 +56,18 @@ pub enum AsksAct {
     Key {
         ask: String,
         key: AnswerKey,
+    },
+    /// The person turned from their message to the ask: its keys are for it.
+    TurnTo {
+        ask: String,
+    },
+    /// An arrow, which turns to it too. In a question of one answer it picks
+    /// the option after or before, as among radio buttons.
+    Arrow {
+        ask: String,
+        /// The question it is pressed in; none for the one last answered in.
+        question: Option<u32>,
+        back: bool,
     },
     Do {
         ask: String,
@@ -122,6 +138,19 @@ struct Entered {
     /// The refusal the note goes with.
     refusing: Option<u32>,
     keys: Keys,
+    /// The person turned to it from their message.
+    turned: bool,
+    /// The question an option was last picked in.
+    question: u32,
+}
+
+/// What the person is writing to the agent as it asks.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Writing {
+    /// There is something to send.
+    pub words: bool,
+    /// When something was last typed.
+    pub typed: Option<Ms>,
 }
 
 /// Whether the ask takes keys. Somebody typing as it opens has not read it

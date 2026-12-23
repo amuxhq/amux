@@ -278,6 +278,13 @@ pub struct OpenTurn {
     /// How long the provider measured it to work, when it says.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     measured_ms: Option<u64>,
+    /// How long it has waited for the person to answer something, but for
+    /// the wait it may be in now.
+    #[serde(default)]
+    waited_ms: i64,
+    /// Since when it waits for them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    waits_since_ms: Option<i64>,
     /// A turn of the chat this agent continues, drawn as its history
     /// ([`Shared::past_turn_begins`]): the agent did none of its work.
     #[serde(default)]
@@ -297,8 +304,25 @@ impl OpenTurn {
             first: None,
             keys: BTreeSet::new(),
             measured_ms: None,
+            waited_ms: 0,
+            waits_since_ms: None,
             past: false,
         }
+    }
+
+    /// How long it had worked at `now_ms`: neither longer than its provider
+    /// measured, nor any of the time it waited for the person, which some
+    /// providers count.
+    fn worked_ms(&self, now_ms: i64) -> u64 {
+        let ran = now_ms - self.started_at_ms - self.waited(now_ms);
+        let ran = u64::try_from(ran).unwrap_or(0);
+        self.measured_ms.map_or(ran, |measured| measured.min(ran))
+    }
+
+    /// How long it had waited for the person at `now_ms`.
+    fn waited(&self, now_ms: i64) -> i64 {
+        let waits = self.waits_since_ms.map_or(0, |since| now_ms - since);
+        self.waited_ms + waits.max(0)
     }
 
     /// The key of its first item: an input a kind just wrote opened the
@@ -318,6 +342,32 @@ pub(crate) fn breaks_reply(kind: i32, body: &[u8]) -> bool {
         Ok(wire::Kind::Codex) => codex_breaks_reply(body),
         Ok(wire::Kind::Acp) => acp_breaks_reply(body),
         _ => claude_breaks_reply(body),
+    }
+}
+
+/// Whether an item of the kind numbered `kind`, read from its body, is a
+/// change to files that is done.
+fn changed_files(kind: i32, body: &[u8]) -> bool {
+    let done = |state: i32| state == wire::ToolState::Succeeded as i32;
+    match wire::Kind::try_from(kind) {
+        Ok(wire::Kind::Codex) => {
+            use wire::codex_item::Kind;
+            let kind = wire::CodexItem::decode(body).ok().and_then(|it| it.kind);
+            matches!(kind, Some(Kind::Work(work)) if done(work.state)
+                && matches!(work.of, Some(wire::work::Of::FileChange(_))))
+        }
+        Ok(wire::Kind::Acp) => {
+            use wire::acp_item::Kind;
+            let kind = wire::AcpItem::decode(body).ok().and_then(|it| it.kind);
+            matches!(kind, Some(Kind::Tool(tool)) if done(tool.state) && !tool.diffs.is_empty())
+        }
+        _ => {
+            use wire::claude_item::Kind;
+            use wire::claude_tool_input::Of;
+            let kind = wire::ClaudeItem::decode(body).ok().and_then(|it| it.kind);
+            matches!(kind, Some(Kind::Tool(tool)) if done(tool.state)
+                && matches!(tool.input.as_ref().and_then(|input| input.of.as_ref()), Some(Of::Edit(_))))
+        }
     }
 }
 
@@ -399,6 +449,21 @@ impl TurnCounter {
     pub(crate) fn measured(&mut self, duration_ms: u64) {
         if let Some(turn) = &mut self.current {
             turn.measured_ms = Some(duration_ms);
+        }
+    }
+
+    /// Whether the running turn waits for the person from now on.
+    pub(crate) fn waits(&mut self, waits: bool, now_ms: i64) {
+        let Some(turn) = &mut self.current else {
+            return;
+        };
+        match (waits, turn.waits_since_ms) {
+            (true, None) => turn.waits_since_ms = Some(now_ms),
+            (false, Some(since)) => {
+                turn.waited_ms += (now_ms - since).max(0);
+                turn.waits_since_ms = None;
+            }
+            _ => {}
         }
     }
 
@@ -507,7 +572,10 @@ impl TurnCounter {
         };
         let body = wire::TurnBody {
             detail: detail.unwrap_or_default(),
-            duration_ms: turn.measured_ms,
+            duration_ms: match turn.waited(now_ms) {
+                0 => turn.measured_ms,
+                _ => Some(turn.worked_ms(now_ms)),
+            },
         };
         let record = wire::Turn {
             id: turn.id,
@@ -1282,10 +1350,13 @@ impl<A: OpenAsk> Shared<A> {
     /// it changed, and judges the step by every interpreter's checks.
     pub fn finish(&mut self, mut emit: Emit, body: Vec<u8>, notice: Option<Notice>) -> Stepped {
         self.settle_subagents(&mut emit);
+        self.turn.waits(!self.asks.is_empty(), self.now_ms);
         self.flush_turns(&mut emit);
         self.snapshot_into(&mut emit, body, notice, false);
         self.judge(&emit);
+        let mut items = emit.step.items.iter();
         Stepped {
+            changed_files: items.any(|item| changed_files(item.kind, &item.body)),
             step: emit.step,
             effects: emit.effects,
             broken: self.watch.finish(),
@@ -2367,11 +2438,16 @@ impl<A: OpenAsk> Shared<A> {
         detail: Option<String>,
         exit: Option<wire::IncarnationEnd>,
     ) -> Option<wire::Turn> {
-        let measured = self.turn.current().and_then(|turn| turn.measured_ms);
+        let running = self.turn.current();
+        let worked = running.map_or(0, |turn| {
+            match (turn.waited(self.now_ms), turn.measured_ms) {
+                (0, Some(measured)) => measured,
+                _ => turn.worked_ms(self.now_ms),
+            }
+        });
         let (turn, record) = self.turn.end(self.now_ms, outcome, detail, exit)?;
         if !turn.past {
-            let ran = self.now_ms.saturating_sub(record.started_at_ms).max(0) as u64;
-            self.usage.worked(measured.unwrap_or(ran));
+            self.usage.worked(worked);
             opener_first(&mut self.watch, &turn);
         }
         Some(record)
@@ -3976,6 +4052,36 @@ mod tests {
         assert_eq!(shared.phase(), Phase::NeedsYou);
         shared.close_ask("k");
         assert_eq!(shared.phase(), Phase::Working);
+    }
+
+    #[test]
+    fn the_time_a_turn_waited_for_the_person_is_not_time_it_worked() {
+        let ask = || ClaudeAsk {
+            key: "k".into(),
+            ..Default::default()
+        };
+        // The provider may count the wait, leave it out, or say nothing.
+        for (measured, worked) in [(Some(91), 31), (Some(25), 25), (None, 31)] {
+            let mut shared = shared();
+            shared.provider_started();
+            shared.tick(100);
+            shared.turn_started();
+            shared.tick(110);
+            shared.open_ask(ask());
+            shared.finish(Emit::default(), Vec::new(), None);
+            shared.tick(170);
+            shared.close_ask("k");
+            shared.finish(Emit::default(), Vec::new(), None);
+            shared.tick(191);
+            if let Some(measured) = measured {
+                shared.turn_measured(measured);
+            }
+            let ended = shared
+                .turn_ended(&mut Emit::default(), wire::TurnOutcome::Completed, None)
+                .expect("a turn ran");
+            let body = wire::TurnBody::decode(ended.body.as_slice()).expect("a body");
+            assert_eq!(body.duration_ms, Some(worked), "{measured:?}");
+        }
     }
 
     #[test]

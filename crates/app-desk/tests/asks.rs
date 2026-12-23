@@ -21,6 +21,8 @@ use crate::support::{Desk, far_away, while_it_works};
 
 /// Long enough for an ask to have been read.
 const READ_MS: i64 = 500;
+/// Long enough after the last letter for nobody to be writing.
+const THOUGHT_MS: i64 = 3_000;
 
 impl Desk {
     pub fn asked(&mut self, key: &str, ask: Ask) {
@@ -233,6 +235,101 @@ fn an_ask_that_takes_keys_goes_on_taking_them() {
     desk.w.advance(READ_MS);
     desk.on_ask(AsksAct::KeyPressed);
     assert!(desk.ask().takes_keys);
+}
+
+#[test]
+fn words_meant_for_the_message_go_into_it_and_answer_nothing_however_long_the_pause() {
+    let mut desk = while_it_works();
+    desk.type_words("and then");
+    desk.asked("one", to_run("rm -r build"));
+    // They look at the keyboard, and think.
+    desk.w.advance(60_000);
+    let message = KeysTarget::Field(desk.field());
+    assert_eq!(desk.app.keys(), Some(message), "the keys are still its own");
+    assert!(!desk.ask().takes_keys);
+    assert_eq!(desk.pane().composer.keys.escape, Offer::Hidden);
+    desk.type_words(" the tests");
+    assert_eq!(desk.written(), "and then the tests");
+    let enter = desk.pane().composer.keys.enter.clone();
+    desk.press(&enter);
+    assert_eq!(desk.answers(), []);
+    assert_eq!(desk.written(), "", "the Return that ended it sent it");
+    assert!(desk.pane().asks.is_some());
+}
+
+#[test]
+fn a_pause_with_nothing_written_yet_is_no_answer_either() {
+    let mut desk = while_it_works();
+    desk.type_words("x");
+    desk.app.write_over(&desk.field(), "");
+    desk.asked("one", to_run("rm -r build"));
+    desk.w.advance(THOUGHT_MS - 1);
+    assert!(!desk.ask().takes_keys);
+    desk.w.advance(READ_MS);
+    assert!(desk.ask().takes_keys);
+    // A letter later the keys are the message's again.
+    desk.type_words("x");
+    assert!(!desk.ask().takes_keys);
+}
+
+#[test]
+fn return_in_an_empty_message_answers_once_the_ask_was_there_to_read() {
+    let mut desk = while_it_works();
+    desk.w.advance(THOUGHT_MS);
+    desk.asked("one", to_run("ls"));
+    let keys = |desk: &Desk| desk.pane().composer.keys.clone();
+    assert_eq!(keys(&desk).enter, Offer::Disabled(Why::NothingWritten));
+    desk.w.advance(READ_MS);
+    assert_eq!(keys(&desk).enter, desk.ask().by_return);
+    assert_eq!(keys(&desk).escape, desk.ask().by_escape);
+    desk.press(&keys(&desk).enter);
+    assert_eq!(desk.answers(), [allowed(None)]);
+}
+
+#[test]
+fn whoever_turns_to_the_ask_by_tab_answers_it_and_keeps_the_words() {
+    let mut desk = while_it_works();
+    desk.type_words("and then");
+    desk.asked("one", to_run("ls"));
+    let tab = desk.pane().composer.keys.tab.clone();
+    desk.press(&tab);
+    assert_eq!(desk.app.keys(), Some(KeysTarget::Ask(desk.chat.clone())));
+    assert!(desk.ask().takes_keys);
+    // Back in the message its keys are its own.
+    let message = KeysTarget::Field(desk.field());
+    desk.app.click_into(Some(message.clone()));
+    assert!(!desk.ask().takes_keys);
+    desk.app
+        .click_into(Some(KeysTarget::Ask(desk.chat.clone())));
+    desk.answer(|ask| ask.by_return.clone());
+    assert_eq!(desk.answers(), [allowed(None)]);
+    assert_eq!(desk.app.keys(), Some(message));
+    assert_eq!(desk.written(), "and then");
+}
+
+#[test]
+fn the_arrows_go_through_a_questions_answers_and_return_sends_the_one_shown() {
+    let mut desk = while_it_works();
+    let colours = question("Which?", &["dark blue", "green", "red"]);
+    desk.asked("one", questions(vec![colours]));
+    let down = desk.pane().composer.keys.down.clone();
+    desk.press(&down);
+    assert_eq!(desk.picked(0), [true, false, false]);
+    assert_eq!(desk.app.keys(), Some(KeysTarget::Ask(desk.chat.clone())));
+    let ask = desk.ask().card.key.clone();
+    let arrow = |back| AsksAct::Arrow {
+        ask: ask.clone(),
+        question: None,
+        back,
+    };
+    desk.on_ask(arrow(false));
+    desk.on_ask(arrow(false));
+    assert_eq!(desk.picked(0), [false, false, true]);
+    desk.on_ask(arrow(false));
+    assert_eq!(desk.picked(0), [true, false, false], "round to the first");
+    desk.on_ask(arrow(true));
+    desk.answer(|ask| ask.by_return.clone());
+    assert_eq!(desk.answers(), [responses(vec![picked(2)])]);
 }
 
 #[test]
@@ -1052,7 +1149,6 @@ fn a_note_that_is_opened_takes_the_keys_and_gives_them_back_to_the_ask() {
     let mut desk = while_it_works();
     desk.asked("one", to_run("ls"));
     let ask = KeysTarget::Ask(desk.chat.clone());
-    assert_eq!(desk.app.keys(), Some(ask.clone()));
     desk.answer(|ask| ask.refusals[1].press.clone());
     let note = KeysTarget::Field(desk.ask_field(AskField::Note));
     assert_eq!(desk.app.keys(), Some(note));

@@ -63,6 +63,7 @@ pub fn composer(
                 (Key::Up, &does.up),
                 (Key::Down, &does.down),
                 (Key::Tab, &does.tab),
+                (Key::Escape, &does.escape),
             ];
             for (key, does) in own {
                 // One the core has nothing for is the field's own: Tab goes
@@ -84,7 +85,10 @@ pub fn composer(
             let provider = card.map_or("", |card| &card.provider);
             let runs = maybe(chat.card.as_ref(), |card| {
                 let runs = &card.runs_on;
-                runs_on(provider, &runs.controls, offer(&runs.settings), picker)
+                let mut permissions = runs.permissions.iter().map(|it| &it.choice);
+                let permission = permissions.find(|it| it.current);
+                let turn = offer(&runs.settings);
+                runs_on(provider, &runs.controls, permission, turn, picker)
             });
             let foot = [attach, space(), runs, send(&view.button, mac)];
             frame(&to, over, typed_in(written.name("Message"), at, keys), foot)
@@ -462,6 +466,7 @@ mod tests {
             files: files.iter().map(Into::into).collect(),
             picture: picture.then(|| vec![0]),
             text: text.map(str::to_owned),
+            own: None,
         };
         assert!(attaches(&clip(&[], true, None)), "a screenshot");
         assert!(attaches(&clip(&["a.txt"], false, Some("a.txt"))), "a file");

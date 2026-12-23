@@ -66,6 +66,51 @@ impl Text {
         self.words.is_empty()
     }
 
+    /// For the clipboard, from the field of this number.
+    pub(crate) fn to_clip(&self, field: u64) -> Vec<u8> {
+        let heads = [this_run(), field, self.chips.len() as u64];
+        let heads = heads.into_iter().chain(self.chips.iter().copied());
+        let heads = heads.chain([self.words.len() as u64]);
+        let mut clip: Vec<u8> = heads.flat_map(u64::to_le_bytes).collect();
+        clip.extend(self.words.as_bytes());
+        clip
+    }
+
+    /// What [`Self::to_clip`] made for this field. A chip is told by its
+    /// number only in the field it was in, and while the app runs.
+    pub(crate) fn of_clip(clip: &[u8], field: u64) -> Option<Self> {
+        let mut rest = clip;
+        let mut next = || {
+            let (head, after) = rest.split_first_chunk()?;
+            rest = after;
+            Some(u64::from_le_bytes(*head))
+        };
+        if (next()?, next()?) != (this_run(), field) {
+            return None;
+        }
+        let chips = (0..next()?).map(|_| next()).collect::<Option<_>>()?;
+        let long = usize::try_from(next()?).ok()?;
+        // The system may hand out more than it was given.
+        let words = String::from_utf8(rest.get(..long)?.to_vec()).ok()?;
+        Some(Self { words, chips })
+    }
+
+    /// Without these chips.
+    pub(crate) fn without(&self, gone: &[u64]) -> Self {
+        let mut chips = self.chips.iter().copied();
+        let mut left = Self::default();
+        for sign in self.words.chars() {
+            if sign == HOLE {
+                match chips.next() {
+                    Some(chip) if !gone.contains(&chip) => left.chips.push(chip),
+                    _ => continue,
+                }
+            }
+            left.words.push(sign);
+        }
+        left
+    }
+
     /// Which chip the mark at a place stands for.
     pub fn chip_at(&self, at: usize) -> Option<u64> {
         let here = self.words.get(at..)?.starts_with(HOLE);
@@ -102,6 +147,13 @@ impl Text {
         }
         said
     }
+}
+
+/// A number no other run of the app has.
+fn this_run() -> u64 {
+    use std::hash::BuildHasher as _;
+    static RUN: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+    *RUN.get_or_init(|| std::hash::RandomState::new().hash_one(0))
 }
 
 fn marks(words: &str) -> usize {

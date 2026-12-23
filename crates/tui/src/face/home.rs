@@ -753,7 +753,7 @@ fn close_cuts(warning: &SettleWarning) -> Option<String> {
 
 /// What the settle window asks.
 fn close_sentence(warning: &SettleWarning, name: &str) -> String {
-    let ends = "It can't be resumed, so settling ends its conversation for good.";
+    let ends = "It can’t be resumed, so settling ends its conversation for good.";
     match (close_cuts(warning), warning.ends_for_good()) {
         (Some(cuts), false) => format!("{name} {cuts}. Settling stops it now."),
         (Some(cuts), true) => format!("{name} {cuts}. Settling stops it now. {ends}"),

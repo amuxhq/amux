@@ -2451,6 +2451,18 @@
         }
       }
     },
+    "A name is lowercase letters, digits and hyphens, starting with a letter or digit": {
+      "comment": "English app copy. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/ChatWords.swift.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A name is lowercase letters, digits and hyphens, starting with a letter or digit"
+          }
+        }
+      }
+    },
     "A note on this answer": {
       "comment": "English app copy. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/AskCardView.swift.",
       "extractionState": "manual",
@@ -6608,18 +6620,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Looking on this network"
-          }
-        }
-      }
-    },
-    "Lowercase letters, digits and hyphens, starting with a letter or digit": {
-      "comment": "English app copy. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/ChatWords.swift.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Lowercase letters, digits and hyphens, starting with a letter or digit"
           }
         }
       }
@@ -13824,6 +13824,18 @@
         }
       }
     },
+    "Wants to write a file": {
+      "comment": "English app copy. The headline of a card for a write that may create its file.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wants to write a file"
+          }
+        }
+      }
+    },
     "Weekly": {
       "comment": "English app copy. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/UsageWords.swift.",
       "extractionState": "manual",
@@ -14194,14 +14206,14 @@
         }
       }
     },
-    "Your answer was not confirmed. The connection dropped before the agent replied.": {
+    "Your answer may not have arrived": {
       "comment": "English app copy. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/AskCardView.swift.",
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Your answer was not confirmed. The connection dropped before the agent replied."
+            "value": "Your answer may not have arrived"
           }
         }
       }

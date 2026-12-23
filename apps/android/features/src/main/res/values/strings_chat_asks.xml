@@ -3,7 +3,7 @@
     <!-- Ask card -->
     <string name="ask_sending">Sending your answer · %1$s</string>
     <string name="ask_rejected">Not sent · %1$s</string>
-    <string name="ask_not_confirmed">Your answer was not confirmed. The connection dropped before the agent replied.</string>
+    <string name="ask_not_confirmed">Your answer may not have arrived</string>
     <string name="ask_dismissed">The agent exited with this open. Resume it to carry on.</string>
     <string name="ask_interrupt">Interrupt</string>
     <string name="ask_resend">Resend</string>

@@ -3,7 +3,7 @@
   ! Rate limited
     Retrying in 20 seconds.
 
-  ! The turn reached the model's token limit
+  ! The turn reached the model’s token limit
 
   ✗ The model provider refused the request.
     Check the API key in settings.

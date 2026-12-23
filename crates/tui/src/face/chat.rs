@@ -1644,16 +1644,16 @@ fn composer_hint(
             use app_core::AwayReason;
             let until = match &pane.feed.problem {
                 Some(ChatProblem::HostAway { away, .. }) => match away {
-                    AwayReason::DeviceSignedOut => "can't send until this device signs in",
-                    AwayReason::DeviceRevoked => "can't send until you pair again",
+                    AwayReason::DeviceSignedOut => "can’t send until this device signs in",
+                    AwayReason::DeviceRevoked => "can’t send until you pair again",
                     AwayReason::Offline | AwayReason::RelayNeedsPro => {
-                        "can't send until its device is back"
+                        "can’t send until its device is back"
                     }
                 },
-                Some(ChatProblem::Detached { .. }) => "can't send until its device is back",
-                Some(ChatProblem::Reconnecting) => "can't send until amux is back",
-                Some(ChatProblem::CatchingUp) => "can't send until caught up",
-                _ => "can't send yet",
+                Some(ChatProblem::Detached { .. }) => "can’t send until its device is back",
+                Some(ChatProblem::Reconnecting) => "can’t send until amux is back",
+                Some(ChatProblem::CatchingUp) => "can’t send until caught up",
+                _ => "can’t send yet",
             };
             return vec![("enter".to_owned(), until.to_owned())];
         }

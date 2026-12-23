@@ -561,7 +561,7 @@ fn body(row: &Row, expanded: bool, width: usize, theme: Theme) -> Vec<Line<'stat
             let said = match reason {
                 NoticeReason::Agent => "",
                 NoticeReason::Refusal => "The model refused to go on",
-                NoticeReason::MaxTokens => "The turn reached the model's token limit",
+                NoticeReason::MaxTokens => "The turn reached the model’s token limit",
                 NoticeReason::MaxTurnRequests => "The turn reached its limit on model requests",
             };
             let (subject, rest) = if !title.is_empty() {

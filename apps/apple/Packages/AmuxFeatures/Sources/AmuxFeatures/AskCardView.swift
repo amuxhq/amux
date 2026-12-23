@@ -561,7 +561,7 @@ public final class AskCardUIView: AmuxView {
 
         case .notConfirmed:
             let detail = AmuxLabel(
-                String(localized: "Your answer was not confirmed. The connection dropped before the agent replied."),
+                String(localized: "Your answer may not have arrived"),
                 role: .detail, ink: design.inkMuted, lines: 0, design: design)
             let resendBtn = makeChoiceButton(
                 String(localized: "Resend"), kind: .primary, id: "ask.resend",

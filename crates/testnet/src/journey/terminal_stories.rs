@@ -1556,7 +1556,7 @@ fn send_while_away(journey: &mut TerminalJourney) -> Proved {
         &pane,
         &[
             BACKUP,
-            "cabin is away",
+            "cabin is out of reach",
             "can't send until its device is back",
         ],
     )?;
@@ -1596,7 +1596,7 @@ fn send_while_away(journey: &mut TerminalJourney) -> Proved {
     journey.frame(&pane, "sent")?;
     journey.quit_client(&pane)?;
     Ok(vec![
-        "with the cabin away, Enter sent nothing: the prompt stayed in the composer, whose top edge said the cabin is away, and the cabin never received it"
+        "with the cabin away, Enter sent nothing: the prompt stayed in the composer, whose top edge said the cabin is out of reach, and the cabin never received it"
             .to_owned(),
         "with the cabin back, the prompt was still in the composer and nothing had sent it".to_owned(),
         format!(

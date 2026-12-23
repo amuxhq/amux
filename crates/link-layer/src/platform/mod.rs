@@ -61,6 +61,22 @@ pub(crate) fn ignore_unreachable(socket: &std::net::UdpSocket) -> io::Result<()>
     }
 }
 
+/// Makes a connect to a loopback address fail at once where nothing
+/// listens.
+///
+/// Windows: no second SYN, without which it tries a port that refused it
+/// for two seconds. Elsewhere it does nothing, and that is all it needs to
+/// do: a refusal ends the connect.
+pub fn refuse_at_once(socket: &tokio::net::TcpSocket) -> io::Result<()> {
+    #[cfg(windows)]
+    return windows::refuse_at_once(socket);
+    #[cfg(not(windows))]
+    {
+        let _ = socket;
+        Ok(())
+    }
+}
+
 /// The addresses of the machine's interfaces, of both families, that a
 /// device on a network the machine is on could reach it at: what a LAN
 /// listener on every interface is listed and advertised at, before the

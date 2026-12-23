@@ -35,6 +35,7 @@ use windows::Win32::System::Threading::{
     CREATE_NO_WINDOW, OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::GetActiveWindow;
+use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
 use windows::Win32::UI::Shell::{
     AssocIsDangerous, FOS_ALLOWMULTISELECT, FOS_FORCEFILESYSTEM, FOS_PICKFOLDERS, FileOpenDialog,
     FileSaveDialog, IFileOpenDialog, IFileSaveDialog, IShellItem, SIGDN_FILESYSPATH, ShellExecuteW,
@@ -221,6 +222,12 @@ pub fn ask_where(name: &str, answer: Box<dyn FnOnce(Option<PathBuf>) + Send>) {
             CoCreateInstance(&FileSaveDialog, None, CLSCTX_INPROC_SERVER)?;
         dialog.SetOptions(dialog.GetOptions()? | FOS_FORCEFILESYSTEM)?;
         dialog.SetFileName(&name)?;
+        // With no kinds, the dialog shows an empty list of them.
+        let any = COMDLG_FILTERSPEC {
+            pszName: w!("All Files"),
+            pszSpec: w!("*.*"),
+        };
+        dialog.SetFileTypes(&[any])?;
         dialog.Show(Some(over))?;
         path_of(&dialog.GetResult()?)
     };

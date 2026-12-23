@@ -14,14 +14,22 @@ use gui::window::Key;
 use ui_state::DeleteWarning;
 
 use crate::add_device::{choices, unpairs};
-use crate::controls::{Tone, alert, button, sheet, spinner, typed_in};
+use crate::controls::{Tone, alert, button, sheet, spinner};
 use crate::fields::{boxed, line_field, refused};
+use crate::report::report;
+use crate::screen::FromApp;
 use crate::theme::*;
 use crate::words::{fleet, notices, offer};
 use crate::{Do, icons, middle};
 
 /// With what putting it away does.
-pub fn over(desk: &DeskScreen, mac: bool) -> Option<(Do, El<Do>)> {
+pub fn over(desk: &DeskScreen, app: &FromApp) -> Option<(Do, El<Do>)> {
+    let mac = app.around.command;
+    // It may be about whatever else is asked.
+    if let Some(it) = &desk.pages.report {
+        let (away, shown) = report(desk, it, app);
+        return Some((offer(away).ready()?.clone(), shown));
+    }
     let question = desk
         .pages
         .agents
@@ -113,7 +121,7 @@ fn renames(
         .placeholder("Name")
         .on(Key::Enter, offer(rename).ready().cloned());
     let at = KeysTarget::Field(FieldId::AgentName(chat));
-    let field = typed_in(boxed(field, "Name"), at, desk.pages.keys.as_ref());
+    let field = boxed(field, "Name", at, desk.pages.keys.as_ref());
     sheet(
         &title,
         column([

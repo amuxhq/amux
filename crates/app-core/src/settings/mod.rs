@@ -20,8 +20,10 @@ use wire::{
     UpdateSettingsResponse,
 };
 
-use crate::NotTaken;
-use crate::kit::{Asked, Cx, Edit, Effect, Failure, Field, Ms, NotSent, Outcome, ProfileId, Words};
+use crate::kit::{
+    Asked, Cx, Edit, Effect, Failure, Field, KeysTarget, Ms, NotSent, Outcome, ProfileId, Words,
+};
+use crate::{FieldId, NotTaken};
 
 /// How often an open page looks at what is in force, which another app or
 /// an editor may change.
@@ -108,6 +110,8 @@ pub struct Settings {
     /// Whether to turn on nightly builds is being asked.
     nightly: bool,
     name: Field,
+    /// The keyboard is in its field, as last settled.
+    on_name: bool,
     /// The person is writing another name.
     naming: bool,
     repository: Field,
@@ -272,6 +276,11 @@ impl Settings {
             // As leaving the field does.
             self.take_name();
             self.nightly = false;
+        }
+        let at = cx.keys().at();
+        let on_name = at == Some(&KeysTarget::Field(FieldId::DeviceName));
+        if std::mem::replace(&mut self.on_name, on_name) && !on_name {
+            self.take_name();
         }
         while self.send(front, cx) {}
         if (shown && cx.facts().foreground) || (hosted && self.read.is_none()) {

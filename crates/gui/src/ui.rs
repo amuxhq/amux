@@ -715,6 +715,7 @@ impl<A: Clone + 'static> Ui<A> {
         {
             self.asked = asked;
             self.focus(Some(id), false);
+            self.reveal(id);
         }
         let Some(focus) = self.focus.filter(|id| !geometry.is_live(*id)) else {
             return;

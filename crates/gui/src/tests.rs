@@ -299,6 +299,19 @@ fn tab_goes_round_what_can_be_done_and_scrolls_it_into_sight() {
 }
 
 #[test]
+fn what_is_given_the_keyboard_comes_into_sight_with_what_is_close_around_it() {
+    fn view(made: &Made) -> El<Do> {
+        let asked = made.wide.then_some(1);
+        let pad = slot("pad", Pad).takes_keys(asked);
+        let below = layers([]).height(600.0);
+        scroll("list", column([layers([]).height(600.0), pad, below]))
+    }
+    let turns = shown(view);
+    turns.raise(|app| app.step(Do::Wide, Time::ZERO), Time::ZERO);
+    assert_eq!(place(&turns, "pressed 0").bottom(), 290.0);
+}
+
+#[test]
 fn a_scroll_keeps_its_place_and_stops_at_its_ends() {
     fn view(made: &Made) -> El<Do> {
         scroll(
@@ -1006,8 +1019,11 @@ fn what_the_pointer_crosses_on_its_way_to_the_next_column_is_pointed_at_only_if_
     to(10.0, 10.0, 1000);
     assert_eq!(made(), 2);
     to(30.0, 25.0, 1020);
+    turns.frame(after(1199));
+    assert_eq!(made(), 2);
     assert_eq!(turns.wants().frame, Some(after(1200)));
     turns.frame(after(1200));
+    turns.wants();
     assert_eq!(made(), 3, "it stopped on the way");
     to(30.0, 45.0, 1300);
     assert_eq!(made(), 4, "down the same column is not across");

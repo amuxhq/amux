@@ -5,8 +5,8 @@ use app_core::{
     AccountOn, ActivityBar, ActivityRange, AgentUse, LimitStanding, LimitView, ResetRedeemed,
     ResetView, UsageAccount, UsedView,
 };
-use jiff::{Timestamp, Zoned};
 
+use crate::words::Now;
 use crate::words::fleet::device;
 
 /// "5-hour", "Weekly", "Opus weekly".
@@ -35,14 +35,14 @@ pub fn left(limit: &LimitView) -> String {
 }
 
 /// "Resets 17:00"; nothing for a window that has not started.
-pub fn resets(limit: &LimitView, now: &Zoned) -> Option<String> {
+pub fn resets(limit: &LimitView, now: &Now) -> Option<String> {
     let at = limit.resets_at_ms?;
     Some(format!("Resets {}", moment(at, now)))
 }
 
 /// "Empty around 16:10 at this pace, 50 min before it resets"; nothing when
 /// it lasts until then.
-pub fn pace(limit: &LimitView, now: &Zoned) -> Option<String> {
+pub fn pace(limit: &LimitView, now: &Now) -> Option<String> {
     let empties = limit.pace?.empties_at_ms?;
     let resets = limit.resets_at_ms?;
     Some(format!(
@@ -52,24 +52,18 @@ pub fn pace(limit: &LimitView, now: &Zoned) -> Option<String> {
     ))
 }
 
-fn zoned(at_ms: i64, now: &Zoned) -> Zoned {
-    let at = Timestamp::from_millisecond(at_ms).unwrap_or(now.timestamp());
-    at.to_zoned(now.time_zone().clone())
-}
-
 /// The clock within half a day, which leaves no doubt which day's; the
 /// weekday with it this week, the date later on.
-fn moment(at_ms: i64, now: &Zoned) -> String {
-    let at = zoned(at_ms, now);
-    let ahead = at_ms - now.timestamp().as_millisecond();
-    let format = if ahead < 12 * 3_600_000 || at.date() == now.date() {
-        "%-I:%M %p"
+fn moment(at_ms: i64, now: &Now) -> String {
+    let (at, clock) = (now.there(at_ms), |at| now.clock(at));
+    let ahead = at_ms - now.ms();
+    if ahead < 12 * 3_600_000 || at.date() == now.at.date() {
+        clock(&at)
     } else if ahead < 7 * 86_400_000 {
-        "%a %-I:%M %p"
+        format!("{} {}", at.strftime("%a"), clock(&at))
     } else {
-        "%-d %b"
-    };
-    at.strftime(format).to_string()
+        at.strftime("%-d %b").to_string()
+    }
 }
 
 /// "50 min", "3 hours", "2 days": to the nearest of the largest unit that
@@ -86,8 +80,8 @@ fn span(ms: i64) -> String {
 }
 
 /// "Updated 2 min ago".
-pub fn updated(account: &UsageAccount, now: &Zoned) -> Option<String> {
-    let ago = now.timestamp().as_millisecond() - account.read_at_ms?;
+pub fn updated(account: &UsageAccount, now: &Now) -> Option<String> {
+    let ago = now.ms() - account.read_at_ms?;
     Some(match ago < 60_000 {
         true => "Updated just now".to_owned(),
         false => format!("Updated {} ago", span(ago)),
@@ -140,7 +134,7 @@ pub fn reset(reset: &ResetView) -> &str {
     }
 }
 
-pub fn expires(reset: &ResetView, now: &Zoned) -> Option<String> {
+pub fn expires(reset: &ResetView, now: &Now) -> Option<String> {
     let at = reset.expires_at_ms?;
     Some(format!("Expires {}", moment(at, now)))
 }
@@ -324,11 +318,11 @@ pub fn bar_label(
     range: ActivityRange,
     at: usize,
     count: usize,
-    now: &Zoned,
+    now: &Now,
 ) -> Option<String> {
-    let starts = zoned(bar.starts_at_ms, now);
+    let starts = now.there(bar.starts_at_ms);
     let format = match range {
-        ActivityRange::Today => at.is_multiple_of(6).then_some("%-I:%M %p")?,
+        ActivityRange::Today => return at.is_multiple_of(6).then(|| now.clock(&starts)),
         ActivityRange::Week => "%a %-d",
         // Counted back from today, so the last bar always has its date.
         ActivityRange::Month => (count - 1 - at).is_multiple_of(7).then_some("%-d %b")?,
@@ -338,12 +332,12 @@ pub fn bar_label(
 
 /// When a bar's tokens were used, over its card and for somebody who cannot
 /// see it.
-pub fn bar_title(bar: &ActivityBar, range: ActivityRange, now: &Zoned) -> String {
-    let format = match range {
-        ActivityRange::Today => "%-I:%M %p",
-        _ => "%a %-d %b",
-    };
-    zoned(bar.starts_at_ms, now).strftime(format).to_string()
+pub fn bar_title(bar: &ActivityBar, range: ActivityRange, now: &Now) -> String {
+    let starts = now.there(bar.starts_at_ms);
+    match range {
+        ActivityRange::Today => now.clock(&starts),
+        _ => starts.strftime("%a %-d %b").to_string(),
+    }
 }
 
 #[cfg(test)]

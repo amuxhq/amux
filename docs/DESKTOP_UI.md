@@ -43,6 +43,17 @@ keeps its own state in `desk-kept` beside the config, and installs nothing.
 Without it, it installs amux where there is none and attaches to the person's
 own, as the Swift app does with the same code.
 
+**What the app adds.** `desk_ui::FromApp` is what the screens are given beside
+the core's value: how the window stands, the columns' widths, the moment, and
+the pictures read. A screen takes only the parts it draws. Every time of day is
+written by `words::Now::clock`, in 12 or 24 hours as the system is set; the app
+draws again when that setting changes.
+
+**A report of a problem** is begun from the Help menu, or from the profile's
+where there is no menu bar. The app photographs the window it was asked in and
+keeps the picture until the report is gone. What the person hides is painted
+over in the pixels before they are written to a file.
+
 ## Seeing it
 
 - `just look STORY` draws one screen, made by the real core, to a picture. No

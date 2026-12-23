@@ -8,7 +8,6 @@ use app_desk::DeskScreen;
 use gui::el::{Align, El, Offer, by_hand, column, layers, mark, maybe, nothing, row, words};
 use gui::geom::rect;
 use gui::text::span;
-use jiff::Zoned;
 
 use crate::composer::composer;
 use crate::controls::icon_button;
@@ -17,7 +16,7 @@ use crate::feed::feed;
 use crate::pictures::Pictures;
 use crate::ruler::{PITCH, ruler};
 use crate::theme::*;
-use crate::words::{chat as says, offer};
+use crate::words::{Now, chat as says, offer};
 use crate::{icons, middle, open_chat};
 
 /// The card beside a chat, where there is room for it.
@@ -42,8 +41,8 @@ pub fn column_in(room: f32, card: bool) -> (f32, f32, bool) {
     (((room - width) / 2.0).floor(), width, false)
 }
 
-pub fn chat(desk: &DeskScreen, now: &Zoned, pictures: &Pictures) -> El<Do> {
-    let now_ms = now.timestamp().as_millisecond();
+pub fn chat(desk: &DeskScreen, now: &Now, pictures: &Pictures) -> El<Do> {
+    let now_ms = now.ms();
     let Some((id, chat)) = open_chat(desk) else {
         return nothing();
     };

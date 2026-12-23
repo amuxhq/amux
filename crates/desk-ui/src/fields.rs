@@ -10,7 +10,7 @@ use gui::field::{Field, Look, field};
 use gui::text::{Type, span};
 
 use crate::composer::core_edit;
-use crate::controls::typed_in;
+use crate::controls::{field_frame, typed_in};
 use crate::theme::*;
 use crate::{Do, icons, middle};
 
@@ -84,9 +84,13 @@ pub fn search(
 
 /// A field in a frame of its own, as in a sheet.
 #[track_caller]
-pub fn boxed(field: Field<Do>, name: &str) -> El<Do> {
-    let field = field.el([]).name(name).level(Align::Middle);
-    crate::controls::field_frame(layers([field]).pad_xy(10.0, 0.0).height(32.0))
+pub fn boxed(field: Field<Do>, name: &str, at: KeysTarget, wanted: Option<&KeysWanted>) -> El<Do> {
+    let field = typed_in(field.el([]), at, wanted).name(name);
+    field_frame(
+        layers([field.level(Align::Middle)])
+            .pad_xy(10.0, 0.0)
+            .height(32.0),
+    )
 }
 
 /// Words in red under a field, saying what is wrong with them.

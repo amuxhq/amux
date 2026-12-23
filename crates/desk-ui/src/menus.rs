@@ -146,14 +146,23 @@ pub fn menus(desk: &DeskScreen, which: Window, app: &str, mac: bool) -> Vec<Item
         ),
         Item::Under(
             "Help".into(),
-            vec![item(
-                "amux Help",
-                mac.then(|| shifted(keys.with(Key::Char('/'), false, false, true))),
-                Offer::Ready(Do::Open(GUIDE.to_owned())),
-            )],
+            vec![
+                item(
+                    "amux Help",
+                    mac.then(|| shifted(keys.with(Key::Char('/'), false, false, true))),
+                    Offer::Ready(Do::Open(GUIDE.to_owned())),
+                ),
+                Item::Line,
+                report_item(),
+            ],
         ),
     ]);
     bar
+}
+
+/// Tells the people who make amux of a problem with what is on screen.
+pub(crate) fn report_item() -> Item<Do> {
+    item("Report a Problem…", None, Offer::Ready(Do::Report))
 }
 
 fn edit(keys: &Keys, find: &Offered<DeskIntent, Why>) -> Vec<Item<Do>> {

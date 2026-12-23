@@ -8,6 +8,7 @@ use gui::color::Shade;
 use gui::el::{Align, El, Item, Offer, column, layers, mark, nothing, space};
 use gui::window::accesskit::Role;
 
+use crate::menus::report_item;
 use crate::theme::*;
 use crate::tile::face;
 use crate::words::{keys_said, offer};
@@ -170,6 +171,8 @@ fn profile(desk: &DeskScreen) -> El<Do> {
             shortcut: None,
         }));
     }
+    // Where there is no menu bar, this is the way to it.
+    items.extend([Item::Line, report_item()]);
     items.retain(|item| {
         !matches!(
             item,

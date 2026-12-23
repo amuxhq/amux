@@ -34,6 +34,7 @@ use app_core::kit::{
 };
 use app_core::new_agent::{Manner, NewAgentNews, NotMade};
 use app_core::previews::{PreviewsAct, PreviewsNews};
+use app_core::reports::ReportsAct;
 use app_core::review::{ReviewAct, ReviewPlace};
 use app_core::settings::Switch;
 use app_core::terminals::{TerminalsAct, TerminalsNews};
@@ -246,7 +247,12 @@ impl Shape for Desk {
                 if let Some(tools) = left.and_then(|chat| place.tools.get_mut(chat)) {
                     tools.list_over = false;
                 }
+                let marks = matches!(act, Act::Reports(ReportsAct::Mark(_)));
                 body.act(act, cx);
+                // What is wrong with a part just marked is typed at once.
+                if let Some(mark) = body.reports.last_mark().filter(|_| marks) {
+                    cx.give_keys(KeysTarget::Field(FieldId::ReportMark(mark)));
+                }
                 if writes {
                     place.owe(Owed::Front, cx);
                 }

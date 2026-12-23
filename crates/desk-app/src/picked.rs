@@ -87,15 +87,21 @@ impl PickedFiles {
         paths.iter().map(picked).collect()
     }
 
+    /// A number for something that is no file.
+    pub fn number(&mut self) -> u64 {
+        self.last += 1;
+        self.last
+    }
+
     /// One the core asked for, which it does once.
     pub fn take(&mut self, source: u64) -> Option<Held> {
         self.held.remove(&source)
     }
 
     fn hold(&mut self, what: Held) -> u64 {
-        self.last += 1;
-        self.held.insert(self.last, what);
-        self.last
+        let source = self.number();
+        self.held.insert(source, what);
+        source
     }
 }
 

@@ -10735,6 +10735,7 @@ third_party_rust_library(
         "NSCoder",
         "NSData",
         "NSDate",
+        "NSDateFormatter",
         "NSDictionary",
         "NSDistributedNotificationCenter",
         "NSEnumerator",

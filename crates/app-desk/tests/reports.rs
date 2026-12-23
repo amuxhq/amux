@@ -1,7 +1,7 @@
 //! Telling the people who make amux that something is wrong.
 
 use app_core::accounts::AccountsAct;
-use app_core::kit::{Effect, FileBytes, Input, Kind, Output, Request};
+use app_core::kit::{Effect, FileBytes, Input, KeysTarget, Kind, Output, Request};
 use app_core::reports::{
     Area, FrameSize, Frozen, OpenReport, Picture, Records, ReportStanding, ReportView, ReportsAct,
 };
@@ -196,6 +196,16 @@ fn a_report_goes_with_what_was_written_and_marked() {
         panic!("it was sent");
     };
     assert_eq!(reference, "report-1");
+}
+
+#[test]
+fn what_is_wrong_with_a_part_just_marked_is_typed_at_once() {
+    let mut p = reporting();
+    for part in 0..2 {
+        p.act(ReportsAct::Mark(AREA));
+        let mark = FieldId::ReportMark(p.report().marks[part].id);
+        assert_eq!(p.app.keys(), Some(KeysTarget::Field(mark)));
+    }
 }
 
 #[test]

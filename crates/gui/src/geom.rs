@@ -111,7 +111,7 @@ impl Rect {
     /// going straight on.
     pub fn is_ahead(&self, from: Point, to: Point) -> bool {
         let gone = to - from;
-        let mut on = 0.0_f32..f32::INFINITY;
+        let mut on = 1.0_f32..f32::INFINITY;
         for (from, gone, start, end) in [
             (from.x, gone.x, self.x, self.right()),
             (from.y, gone.y, self.y, self.bottom()),

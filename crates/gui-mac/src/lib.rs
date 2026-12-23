@@ -20,6 +20,7 @@ mod keys;
 mod menus;
 mod metal;
 pub mod page;
+mod photograph;
 mod surfaces;
 mod typing;
 #[cfg(feature = "unseen")]

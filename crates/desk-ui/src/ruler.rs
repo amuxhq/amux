@@ -11,11 +11,10 @@ use app_core::kit::ChatId;
 use gui::el::{Align, El, Offer, Opens, column, layers, nothing, row, words};
 use gui::list::{Go, RowId, Spot, To, list_of};
 use gui::text::span;
-use jiff::Zoned;
 
 use crate::does::Do;
 use crate::theme::*;
-use crate::words::when;
+use crate::words::{Now, when};
 
 /// From one mark to the next.
 pub const PITCH: f32 = 8.0;
@@ -41,7 +40,7 @@ enum Lit {
     Pointed,
 }
 
-pub fn ruler(id: &ChatId, view: &RulerView, now: &Zoned) -> El<Do> {
+pub fn ruler(id: &ChatId, view: &RulerView, now: &Now) -> El<Do> {
     if !view.shown {
         return nothing();
     }
@@ -78,7 +77,7 @@ pub fn ruler(id: &ChatId, view: &RulerView, now: &Zoned) -> El<Do> {
         .name("Your messages")
 }
 
-fn mark_at(id: &ChatId, view: &RulerView, now: &Zoned) -> impl Fn(&[u64], usize) -> Mark + 'static {
+fn mark_at(id: &ChatId, view: &RulerView, now: &Now) -> impl Fn(&[u64], usize) -> Mark + 'static {
     let (chat, read, looked_at) = (id.clone(), view.at, view.looked_at);
     let card = view.cards.iter().find(|card| Some(card.order) == looked_at);
     let card = card.map(|card| (card.clone(), when(card.at_ms, now)));

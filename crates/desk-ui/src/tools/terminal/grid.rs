@@ -343,9 +343,7 @@ impl GridKept {
         self.back_at = (to < newest).then_some(to);
         self.other = true;
         let asks = self.back_at.map(|first| (first, self.shown()));
-        if let Some((first, count)) = asks
-            && asks != self.reading
-        {
+        if let Some((first, count)) = asks.filter(|_| asks != self.reading) {
             self.reading = asks;
             let view = self.view();
             self.news.push(TerminalsAct::Read { view, first, count });
@@ -353,7 +351,7 @@ impl GridKept {
     }
 
     /// What is typed goes to the screen, and the reader with it.
-    fn back_to_the_screen(&mut self) {
+    fn follows_again(&mut self) {
         (self.selection, self.back_at) = (None, None);
         self.still_since = self.stands.now;
         self.other = true;
@@ -487,14 +485,14 @@ impl GridKept {
             },
             _ => return,
         };
-        self.back_to_the_screen();
+        self.follows_again();
         let view = self.view();
         came.actions
             .push(self.does(TerminalsAct::Key { view, press }));
     }
 
     fn clear(&mut self, came: &mut Came<Do>) {
-        self.back_to_the_screen();
+        self.follows_again();
         came.actions.push(self.clears());
     }
 
@@ -1001,7 +999,7 @@ impl Kept<Do> for GridKept {
             Input::Key(press) => self.key(press, &mut came),
             Input::Pasted(clip) => {
                 if let Some(text) = clip.text.clone().filter(|text| !text.is_empty()) {
-                    self.back_to_the_screen();
+                    self.follows_again();
                     let view = self.view();
                     let paste = TerminalsAct::Paste { view, text };
                     came.actions.push(self.does(paste));
@@ -1050,7 +1048,7 @@ impl Kept<Do> for GridKept {
     fn drain(&mut self) -> Vec<Do> {
         let text = self.typed.take();
         if !text.is_empty() {
-            self.back_to_the_screen();
+            self.follows_again();
             let press = TerminalKeyPress::Text { text };
             let view = self.view();
             self.news.push(TerminalsAct::Key { view, press });

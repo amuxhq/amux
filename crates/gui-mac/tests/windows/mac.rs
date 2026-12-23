@@ -304,6 +304,24 @@ fn keys() {
         "{told:?}"
     );
 
+    // Command with a full stop, which the system offers round as a shortcut
+    // before the menus have it.
+    let stop = key(&window, ".", 47, NSEventModifierFlags::Command);
+    assert!(window.ns_window().performKeyEquivalent(&stop));
+    unseen::turn(ONCE);
+    let told = sample.told.take();
+    assert!(
+        told.contains(&Input::Key(KeyPress {
+            key: Key::Char('.'),
+            modifiers: Modifiers {
+                command: true,
+                ..Modifiers::default()
+            },
+            repeat: false,
+        })),
+        "{told:?}"
+    );
+
     // The menu bar's shortcuts, and its system items beside them.
     let mtm = MainThreadMarker::new().expect("the first thread");
     let bar = NSApplication::sharedApplication(mtm)

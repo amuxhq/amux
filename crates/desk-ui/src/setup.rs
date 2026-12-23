@@ -37,6 +37,8 @@ use crate::words::{notices, offer};
 use crate::{icons, middle};
 
 /// The drawing's side of the window.
+/// How long one step takes to give way to the next.
+const FADE: Duration = Duration::from_millis(200);
 const DRAWING: f32 = 420.0;
 /// The widest the words of a step go.
 const WORDS: f32 = 460.0;
@@ -84,13 +86,11 @@ fn whole(desk: &DeskScreen, setup: &SetupView, step: &SetupStepView, mac: bool) 
         .pads([64.0, 44.0, 24.0, 44.0])
         .grow()
         .most_width(WORDS + 88.0);
-    // Another step starts from its top.
-    let left = column([
-        scroll(("setup", step.part, step.step as u8), words),
-        buttons_bar(step, account),
-    ])
-    .grow()
-    .least(440.0, 0.0);
+    // Another step starts from its top, fading in as the last one fades.
+    let words = scroll(("setup", step.part, step.step as u8), words).comes_and_goes(FADE);
+    let left = column([layers([words]).grow_down(), buttons_bar(step, account)])
+        .grow()
+        .least(440.0, 0.0);
     let scene = Scene::of(step);
     row([
         left.moves_window(),

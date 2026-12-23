@@ -51,7 +51,6 @@ mod sample {
         Show,
         Again,
         Back,
-        Forward,
     }
 
     pub enum Out {
@@ -136,7 +135,6 @@ mod sample {
                 Do::Page(Turn::Show) => self.page = !self.page,
                 Do::Page(Turn::Again) => return vec![Out::Page(Go::Again)],
                 Do::Page(Turn::Back) => return vec![Out::Page(Go::Back)],
-                Do::Page(Turn::Forward) => return vec![Out::Page(Go::Forward)],
                 Do::Quit => return vec![Out::Quit],
             }
             Vec::new()

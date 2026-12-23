@@ -2,6 +2,26 @@
 //! file: what a stripped release can say of a panic, for its published
 //! symbols to turn into functions and lines.
 
+/// Where in the source a panic was, with no path of the machine that built it.
+pub fn place(location: &std::panic::Location<'_>) -> String {
+    let file = location.file();
+    let file = if std::path::Path::new(file).is_absolute() {
+        file.rsplit(['/', '\\']).next().unwrap_or(file)
+    } else {
+        file
+    };
+    format!("{file}:{}:{}", location.line(), location.column())
+}
+
+/// A panic's message when it is text in the source. One put together as it
+/// panicked can hold anything, an error naming a file or a piece of what
+/// somebody typed, so it is left out.
+pub fn fixed_message(info: &std::panic::PanicHookInfo<'_>) -> Option<String> {
+    info.payload()
+        .downcast_ref::<&'static str>()
+        .map(|text| (*text).to_owned())
+}
+
 /// The most calls walked: deeper than any stack of ours but one that
 /// recursed without end.
 const DEEPEST: usize = 256;

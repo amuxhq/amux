@@ -1,6 +1,7 @@
 //! A window's frame, as today's Mac apps have it: the content reaches up
 //! under a title bar that draws nothing but the system's three buttons.
 
+use std::cell::RefCell;
 use std::rc::Rc;
 
 use gui::geom::Size;
@@ -38,12 +39,18 @@ const BUTTONS_IN: f64 = 17.0;
 const BUTTONS_APART: f64 = 20.0;
 pub(crate) const BUTTONS_ROOM: f64 = 80.0;
 
+/// A window's frame, and the name its place is remembered under.
+type Was = (NSRect, Retained<NSString>);
+
 /// A window with its content. Copies are the same window.
 #[derive(Clone)]
 pub struct Window {
     window: Retained<NSWindow>,
     pub(crate) view: Retained<View>,
     name: &'static str,
+    /// Where it was before it was made compact, and the name its place was
+    /// remembered under.
+    was: Rc<RefCell<Option<Was>>>,
 }
 
 impl Window {
@@ -103,6 +110,7 @@ impl Window {
             window,
             view,
             name: how.name,
+            was: Rc::default(),
         };
         app::opened(&opened);
         opened.view.keep_buttons();
@@ -122,6 +130,42 @@ impl Window {
         }
         self.window.makeKeyAndOrderFront(None);
         application.activate();
+    }
+
+    /// Holds it at `size` points of content, about the same middle, where
+    /// nobody can size it; and with none, gives it back the place and size it
+    /// had. The held size is not remembered for the next launch.
+    pub fn compact(&self, size: Option<Size>) {
+        let held = self.was.borrow().is_some();
+        match size {
+            Some(size) if !held => {
+                let frame = self.window.frame();
+                let named = self.window.frameAutosaveName();
+                *self.was.borrow_mut() = Some((frame, named));
+                self.window.setFrameAutosaveName(&NSString::new());
+                let style = self.window.styleMask() & !NSWindowStyleMask::Resizable;
+                self.window.setStyleMask(style);
+                let size = NSSize::new(size.width.into(), size.height.into());
+                self.window.setContentSize(size);
+                let new = self.window.frame().size;
+                let x = frame.origin.x + (frame.size.width - new.width) / 2.0;
+                let y = frame.origin.y + (frame.size.height - new.height) / 2.0;
+                self.window.setFrameOrigin(NSPoint::new(x, y));
+            }
+            None if held => {
+                let Some((frame, named)) = self.was.borrow_mut().take() else {
+                    return;
+                };
+                let style = self.window.styleMask() | NSWindowStyleMask::Resizable;
+                self.window.setStyleMask(style);
+                self.window.setFrame_display(frame, true);
+                if !named.is_empty() {
+                    self.window.setFrameAutosaveName(&named);
+                }
+            }
+            _ => return,
+        }
+        self.view.place_buttons();
     }
 
     /// As its close button does, but for telling the app.

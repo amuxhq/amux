@@ -236,3 +236,145 @@ fn boxed(at: &Round, clip: &Round) -> Box {
         kind: SHAPE,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use gui::cpu::Cpu;
+    use gui::paint::{Frame, Layer};
+    use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_WARP;
+    use windows::Win32::Graphics::Direct3D11::*;
+
+    use super::*;
+
+    /// What is drawn, as rows of red, green, blue and alpha. On the
+    /// processor, so that it comes out the same on every machine.
+    fn drawn(frame: &Frame) -> Result<Vec<u8>> {
+        let mut painter = Painter::new(Gpu::on(D3D_DRIVER_TYPE_WARP)?)?;
+        let [Layer::Paint(paints)] = &frame.layers[..] else {
+            panic!("one layer");
+        };
+        let size = [frame.width, frame.height];
+        let (texture, _) = painter
+            .gpu
+            .texture(size, DXGI_FORMAT_R8G8B8A8_UNORM, None)?;
+        let whole = RECT {
+            right: size[0] as i32,
+            bottom: size[1] as i32,
+            ..RECT::default()
+        };
+        painter.draw(
+            &texture,
+            POINT::default(),
+            whole,
+            frame.ground,
+            paints.iter(),
+        )?;
+        // SAFETY: a texture of ours, copied to one the processor may read,
+        // whose rows are as long as it says.
+        unsafe {
+            let mut about = D3D11_TEXTURE2D_DESC::default();
+            texture.GetDesc(&mut about);
+            about.Usage = D3D11_USAGE_STAGING;
+            about.BindFlags = 0;
+            about.CPUAccessFlags = D3D11_CPU_ACCESS_READ.0 as u32;
+            let mut read = None;
+            painter
+                .gpu
+                .device
+                .CreateTexture2D(&about, None, Some(&mut read))?;
+            let read = read.expect("a texture was made");
+            let context = &painter.gpu.context;
+            context.CopyResource(&read, &texture);
+            let mut at = D3D11_MAPPED_SUBRESOURCE::default();
+            context.Map(&read, 0, D3D11_MAP_READ, 0, Some(&mut at))?;
+            let rows = (0..size[1] as usize).flat_map(|row| {
+                let start = at.pData.cast::<u8>().add(row * at.RowPitch as usize);
+                std::slice::from_raw_parts(start, size[0] as usize * 4).to_vec()
+            });
+            Ok(rows.collect())
+        }
+    }
+
+    /// Both painters draw a frame alike, so a picture made without a window
+    /// speaks for what the window shows. Letters are the system's own here
+    /// and so left out.
+    #[test]
+    fn it_draws_what_the_painter_without_a_window_draws() {
+        let round = |x, y, radius: f32| Round {
+            rect: rect(x, y, 56.0, 40.0),
+            radii: [radius, radius / 2.0, 0.0, radius],
+        };
+        let whole = Round::from(rect(0.0, 0.0, 256.0, 128.0));
+        let shape = |at, fill, border, soft| {
+            What::Shape(Shape {
+                at,
+                fill,
+                border,
+                border_color: Rgba([255, 255, 255, 90]),
+                soft,
+            })
+        };
+        let (red, blue) = (Rgba::hex(0xC83232), Rgba([40, 80, 220, 160]));
+        let mask = Pixels::new(16, 16, Data::Mask((0..=255).collect()));
+        let colour = |side: u32| {
+            let pixels = (0..side * side).flat_map(|at| [(at % 200) as u8, 60, 20, 200]);
+            Pixels::new(side, side, Data::Colour(pixels.collect()))
+        };
+        let picture = |x, y, side: f32, radius, pixels, tint| {
+            What::Picture(Picture {
+                at: Round {
+                    rect: rect(x, y, side, side),
+                    radii: [radius; 4],
+                },
+                pixels,
+                tint,
+            })
+        };
+        let faded = Rgba([255, 255, 255, 128]);
+        let whats = [
+            (whole, shape(round(8.0, 8.0, 12.0), [red; 2], 0.0, 0.0)),
+            (whole, shape(round(72.0, 8.0, 12.0), [red, blue], 2.0, 0.0)),
+            (
+                whole,
+                shape(round(136.0, 8.5, 30.0), [Rgba::CLEAR; 2], 1.0, 0.0),
+            ),
+            // Square: the other painter takes a round corner's edge to be
+            // straight, which is a few levels off.
+            (whole, shape(round(8.0, 72.0, 0.0), [blue; 2], 0.0, 5.0)),
+            // Cut by a round clip that ends inside it.
+            (
+                round(92.0, 60.0, 16.0),
+                shape(round(80.0, 56.0, 0.0), [red; 2], 0.0, 0.0),
+            ),
+            (whole, picture(160.0, 60.0, 16.0, 0.0, mask, red)),
+            (whole, picture(184.0, 60.0, 16.0, 0.0, colour(16), faded)),
+            (
+                whole,
+                picture(208.0, 60.0, 32.0, 10.0, colour(32), Rgba::WHITE),
+            ),
+        ];
+        let paints = whats.map(|(clip, what)| Paint { clip, what });
+        let frame = Frame {
+            width: 256,
+            height: 128,
+            ground: Rgba::hex(0x202024),
+            layers: vec![Layer::Paint(paints.into())],
+        };
+        let ours = drawn(&frame).expect("the system's own renderer draws");
+        let plain = Cpu::default().draw(&frame).pixels;
+        let mut far: Vec<_> = ours
+            .iter()
+            .zip(&plain)
+            .enumerate()
+            .filter(|(_, (one, other))| one.abs_diff(**other) > 4)
+            .map(|(at, (one, other))| (at / 4 % 256, at / 1024, *one, *other))
+            .collect();
+        far.dedup_by_key(|it| (it.0, it.1));
+        assert!(
+            far.is_empty(),
+            "{} pixels differ: {:?}",
+            far.len(),
+            &far[..far.len().min(20)]
+        );
+    }
+}

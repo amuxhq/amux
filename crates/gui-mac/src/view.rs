@@ -7,8 +7,8 @@ use std::rc::Rc;
 use gui::geom::{Point, Rect, Size, point};
 use gui::paint::Frame;
 use gui::window::{
-    Around, Ask, Button, Content, Cursor, FilesDrag, Input, Keyboard, MenuItem, Modifiers, Press,
-    Scroll, ScrollBars, Scrolling, Time, Under, Wants,
+    Around, Ask, Bounce, Button, Content, Cursor, FilesDrag, Input, Key, Keyboard, MenuItem,
+    Modifiers, Press, Scroll, ScrollBars, Scrolling, Time, Under, Wants,
 };
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, ProtocolObject, Sel};
@@ -292,6 +292,24 @@ define_class!(
             }
             if let Some(press) = keys::press(event) {
                 self.tell(Input::Key(press));
+            }
+        }
+
+        // Command with a full stop is Stop's, or a Mac's other Escape: the
+        // content knows which. The system takes it for a shortcut only and
+        // never tells it as a key pressed.
+        #[unsafe(method(performKeyEquivalent:))]
+        fn perform_key_equivalent(&self, event: &NSEvent) -> bool {
+            let held = Modifiers {
+                command: true,
+                ..Modifiers::default()
+            };
+            match keys::press(event) {
+                Some(press) if (press.key, press.modifiers) == (Key::Char('.'), held) => {
+                    self.tell(Input::Key(press));
+                    true
+                }
+                _ => unsafe { msg_send![super(self), performKeyEquivalent: event] },
             }
         }
 
@@ -671,6 +689,7 @@ impl View {
                 NSScrollerStyle::Legacy => ScrollBars::Always,
                 _ => ScrollBars::Overlay,
             },
+            bounce: Bounce::Long,
             active: ivars.unseen || window.isKeyWindow(),
             command: true,
         };

@@ -24,8 +24,9 @@ pub fn flags(modifiers: Modifiers) -> NSEventModifierFlags {
 /// `None` for a key with no name here, as the ones that change the volume.
 pub fn press(event: &NSEvent) -> Option<KeyPress> {
     let modifiers = modifiers(event.modifierFlags());
+    let key = key(event, modifiers)?;
     Some(KeyPress {
-        key: key(event, modifiers)?,
+        key,
         modifiers,
         repeat: event.isARepeat(),
     })

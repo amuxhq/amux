@@ -17,8 +17,8 @@ use crate::text::{Type, span};
 use crate::turns::{App, Turns};
 use crate::ui::Theme;
 use crate::window::{
-    Around, Ask, Button, Content, FilesDrag, Input, Key, KeyPress, Modifiers, Press, Scroll,
-    ScrollBars, Scrolling, Time, Under, Window,
+    Around, Ask, Bounce, Button, Content, FilesDrag, Input, Key, KeyPress, MenuItem, Modifiers,
+    Press, Scroll, ScrollBars, Scrolling, Shortcut, Time, Under, Window,
 };
 
 pub(crate) const INK: Shade = Shade::hex(0x111111, 0xEEEEEE);
@@ -55,6 +55,7 @@ pub(crate) const AROUND: Around = Around {
     more_contrast: false,
     reduced_motion: false,
     scroll_bars: ScrollBars::Overlay,
+    bounce: Bounce::Long,
     active: true,
     command: false,
 };
@@ -66,6 +67,16 @@ enum Do {
     Late,
     Wide,
 }
+
+const PERIOD: Shortcut = Shortcut {
+    key: Key::Char('.'),
+    modifiers: Modifiers {
+        shift: false,
+        control: false,
+        alt: false,
+        command: true,
+    },
+};
 
 /// Counts, hides its own button, and tells the window things.
 struct Made {
@@ -94,6 +105,19 @@ impl App for Made {
 
     fn screen(&self, _: &Around, _: Time) -> El<Do> {
         (self.view)(self)
+    }
+
+    fn menus(&self) -> Vec<Item<Do>> {
+        let offer = match self.count > 0 {
+            true => Offer::Ready(Do::Late),
+            false => Offer::Hidden,
+        };
+        vec![Item::Do {
+            name: "Stop".to_owned(),
+            offer,
+            ticked: false,
+            shortcut: Some(PERIOD),
+        }]
     }
 
     fn carry_out(&mut self, effect: &'static str, window: &dyn Window) {
@@ -395,6 +419,73 @@ fn help_comes_after_a_rest_within_the_window_and_leaves_with_the_pointer() {
     turns.input(Input::Moved(point(5.0, 200.0)), due);
     let words = turns.look(|_, ui| ui.in_words());
     assert!(!words.contains("one more"), "{words}");
+}
+
+#[test]
+fn help_goes_at_a_key_a_press_or_a_scroll_and_waits_for_the_pointer_to_move() {
+    fn view(made: &Made) -> El<Do> {
+        let one = button("One", Do::Count).help("Counts one more");
+        let other = button("Other", Do::Late).help("Counts ten more");
+        row([if made.hidden { nothing() } else { one }, other])
+    }
+    let turns = shown(view);
+    let helps = |at: u64| {
+        turns.frame(after(at));
+        let seen = turns.look(|_, ui| ui.all_seen());
+        seen.iter().any(|it| it.name.ends_with("more"))
+    };
+    let on = place(&turns, "One").centre();
+    let to = |at: Point, now| turns.input(Input::Moved(at), after(now));
+    let pressed = |key| KeyPress {
+        key,
+        modifiers: Modifiers::default(),
+        repeat: false,
+    };
+    let press = Press {
+        at: on,
+        button: Button::Main,
+        clicks: 1,
+        modifiers: Modifiers::default(),
+    };
+    let scroll = Scroll {
+        at: on,
+        by: point(0.0, -10.0),
+        how: Scrolling::Wheel,
+    };
+    let mut now = 0;
+    for goes in [
+        Input::Key(pressed(Key::Char('a'))),
+        Input::Down(press),
+        Input::Scroll(scroll),
+    ] {
+        to(on + point(1.0, 0.0), now);
+        assert!(!helps(now + 1499));
+        assert!(helps(now + 1500));
+        turns.input(goes, after(now + 1600));
+        assert!(!helps(now + 1600));
+        // The window may tell again where it is.
+        to(turns.look(|_, ui| ui.pointer.unwrap()), now + 1700);
+        assert!(!helps(now + 5000));
+        assert_eq!(turns.wants().frame, None);
+        now += 5000;
+        to(on + point(2.0, 0.0), now);
+        assert!(helps(now + 1500), "it moved");
+        to(point(300.0, 200.0), now + 1500);
+        now += 5000;
+    }
+    // From one to the next it comes sooner.
+    to(on, now);
+    assert!(helps(now + 1500));
+    let next = place(&turns, "Other").centre();
+    to(next, now + 1500);
+    assert!(!helps(now + 1999));
+    assert!(helps(now + 2000));
+    // What it is of goes, and something else comes under the pointer.
+    to(on, now + 2000);
+    assert!(helps(now + 2500));
+    turns.raise(|made| made.step(Do::Hide, Time::ZERO), after(now + 2500));
+    assert!(place(&turns, "Other").holds(on));
+    assert!(!helps(now + 9000));
 }
 
 /// Keeps how often it was pressed, and asks for that to be counted.
@@ -756,7 +847,10 @@ fn escape_dismisses_what_is_open_and_only_its_keys_do_anything() {
     assert!(turns.look(|made, _| made.hidden));
     key(&turns, Key::Enter);
     assert_eq!(count(&turns), 11);
-    // As a Mac has it too.
+}
+
+#[test]
+fn command_and_a_full_stop_is_escape_on_a_mac_unless_the_menu_bar_has_it() {
     let turns = shown(|made| opening(Opens::Beside(MIDDLE), made));
     let around = Around {
         command: true,
@@ -765,13 +859,17 @@ fn escape_dismisses_what_is_open_and_only_its_keys_do_anything() {
     turns.around(around, Time::ZERO);
     press_at(&turns, place(&turns, "Open").centre());
     let press = KeyPress {
-        key: Key::Char('.'),
-        modifiers: Modifiers {
-            command: true,
-            ..Modifiers::default()
-        },
+        key: PERIOD.key,
+        modifiers: PERIOD.modifiers,
         repeat: false,
     };
+    turns.raise(|made| made.step(Do::Count, Time::ZERO), Time::ZERO);
+    turns.input(Input::Key(press.clone()), Time::ZERO);
+    assert_eq!(count(&turns), 11);
+    assert!(!turns.look(|made, _| made.hidden));
+    let turns = shown(|made| opening(Opens::Beside(MIDDLE), made));
+    turns.around(around, Time::ZERO);
+    press_at(&turns, place(&turns, "Open").centre());
     turns.input(Input::Key(press), Time::ZERO);
     assert!(turns.look(|made, _| made.hidden));
 }
@@ -1201,6 +1299,42 @@ fn what_fits_the_first_window_is_there_at_once_and_what_a_later_one_lets_in_come
     assert_eq!(last(400, 0), 50.0);
     assert_eq!(last(800, 1000), 50.0);
     assert_eq!(last(800, 1100), 100.0);
+}
+
+#[test]
+fn the_menu_key_is_about_the_row_chosen_in_the_list_that_has_the_keyboard() {
+    fn view(_: &Made) -> El<Do> {
+        let about = |name: &str| {
+            vec![Item::Do {
+                name: name.to_owned(),
+                offer: Offer::Ready(Do::Count),
+                ticked: false,
+                shortcut: None,
+            }]
+        };
+        let row = |name: &str, on| button(name, Do::Late).on(on).second_menu(about(name));
+        column([row("one", false), row("two", true)]).keys(|_| None)
+    }
+    #[derive(Default)]
+    struct Asked(RefCell<Vec<Ask>>);
+    impl Window for Asked {
+        fn ask(&self, ask: Ask) {
+            self.0.borrow_mut().push(ask);
+        }
+    }
+    let turns = shown(view);
+    let asked = Rc::new(Asked::default());
+    let window: Rc<dyn Window> = asked.clone();
+    turns.in_window(&window);
+    turns.frame(Time::ZERO);
+    key(&turns, Key::Tab);
+    key(&turns, Key::Menu);
+    let Some(Ask::Menu { items, at }) = asked.0.borrow_mut().pop() else {
+        panic!("a menu")
+    };
+    assert!(matches!(&items[..], [MenuItem::Item { name, .. }] if name == "two"));
+    let [one, two] = ["one", "two"].map(|name| place(&turns, name));
+    assert!(at.y >= two.bottom() && two.y > one.y, "under it");
 }
 
 #[test]

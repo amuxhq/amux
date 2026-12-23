@@ -505,6 +505,9 @@ Where crashes come from:
   [`crates/node/src/crashes.rs`](../crates/node/src/crashes.rs) names of it and drops the rest. The runtime answers
   whether to ask; the app's question sends it with `SendCrash`. MetricKit needs a build signed by Apple's rules, so a
   simulator or an unsigned build reports none.
+- **The Windows app** is told nothing by its system, so it writes down where it was and why as it stops
+  (`crates/desk-app/src/windows.rs`), a panic as well as a fault in a library it uses, and hands that over the same
+  way when it is next opened.
 - **`amux`** writes its own panics from a panic hook ([`crates/amux/src/panics.rs`](../crates/amux/src/panics.rs)) into
   `<root>/crashes/`, at most ten: the daemon, an agent's process, a terminal's and the terminal client alike. The next
   daemon to start turns each into a report. A panic's message is kept only when it is text in the source;
@@ -582,7 +585,7 @@ Four things send:
   reason and no frame.
 - **A crash** ([reading a crash](#reading-a-crash)), under the same setting, or when a person answers the app's question
   with Send. Its `report.json` says `kind: crash` and names the program as its check (`mac.crash`, `ios.crash`,
-  `amux.crash`), and `crash.json` beside it is the crash. It has no bundle, frame or log. An app's crash is also counted
+  `windows.crash`, `amux.crash`), and `crash.json` beside it is the crash. It has no bundle, frame or log. An app's crash is also counted
   as an `app_crashed` usage event, its version alone.
 
 What the account service does with reports is on [Cloud](CLOUD.md); the report screen itself is on [the iPhone

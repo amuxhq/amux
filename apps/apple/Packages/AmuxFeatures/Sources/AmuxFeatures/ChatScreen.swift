@@ -254,9 +254,10 @@ public final class ChatScreenController: AmuxViewController, UIGestureRecognizer
         view.addPinnedSubview(groundView)
 
         // 2. The page, or the rows of one built here
-        drawn = phone.drawnChat(id)
+        drawn = phone.drawnChat(id, self)
         if let drawn {
             view.addPinnedSubview(drawn.view)
+            hostField(in: drawn)
         } else {
             view.addPinnedSubview(makeFeed())
             view.addSubview(footFade)
@@ -296,9 +297,7 @@ public final class ChatScreenController: AmuxViewController, UIGestureRecognizer
         // 5. Standing bottom container (keyboard-aware via keyboardLayoutGuide)
         standingContainer.translatesAutoresizingMaskIntoConstraints = false
         standingContainer.backgroundColor = .clear
-        if let drawn {
-            drawn.standAtFoot(standingContainer)
-        } else {
+        if drawn == nil {
             view.addSubview(standingContainer)
             NSLayoutConstraint.activate([
                 standingContainer.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 12),
@@ -325,7 +324,7 @@ public final class ChatScreenController: AmuxViewController, UIGestureRecognizer
 
         slashRowsView.onPick = { [weak self] offer in
             guard let self else { return }
-            self.composerBoxView.handle.finish()
+            self.composerBoxView.field.handle.finish()
             self.phone.press(offer.pick)
         }
 
@@ -429,14 +428,15 @@ public final class ChatScreenController: AmuxViewController, UIGestureRecognizer
 
     public override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
-        tellFootHeight()
-        let insets = computeFeedInsets()
-        if insets != lastFeedInsets {
-            lastFeedInsets = insets
-            updateFeed()
+        if drawn == nil {
+            let insets = computeFeedInsets()
+            if insets != lastFeedInsets {
+                lastFeedInsets = insets
+                updateFeed()
+            }
+            placeFootFade()
+            updateAskMaxHeight()
         }
-        placeFootFade()
-        updateAskMaxHeight()
         syncOverviewDrawer(animated: false)
     }
 
@@ -466,11 +466,14 @@ public final class ChatScreenController: AmuxViewController, UIGestureRecognizer
         }
 
         updateHeaderBar()
-        updateParentHeader()
-        updateScrollButtons()
-        updateStandingDock()
-        tellFootHeight()
-        updateFeed()
+        if drawn != nil {
+            composerBoxView.field.update(chat: chat, placeholder: placeholder)
+        } else {
+            updateParentHeader()
+            updateScrollButtons()
+            updateStandingDock()
+            updateFeed()
+        }
         updateOverviewState()
         syncSettingsSheet()
         syncDiscardDialog()
@@ -737,32 +740,30 @@ public final class ChatScreenController: AmuxViewController, UIGestureRecognizer
     private func computeFeedInsets() -> UIEdgeInsets {
         let topHeader = parentHeaderHolder.isHidden ? 0 : parentHeaderHolder.bounds.height
         let top = view.safeAreaInsets.top + topHeader
-        let standingTop = standingFrame.minY
+        let standingTop = standingContainer.frame.minY
         let bottom: CGFloat = standingTop > 0
             ? max(view.safeAreaInsets.bottom, view.bounds.height - standingTop)
             : view.safeAreaInsets.bottom
         return UIEdgeInsets(top: top, left: 0, bottom: bottom, right: 0)
     }
 
-    /// Where what stands at the foot is on the page.
-    private var standingFrame: CGRect {
-        standingContainer.superview == nil
-            ? .zero : standingContainer.convert(standingContainer.bounds, to: view)
-    }
-
-    /// The drawn page gives what stands at its foot the height it asks for.
-    private func tellFootHeight() {
-        guard let drawn, standingContainer.bounds.width > 0 else { return }
-        let fits = standingContainer.systemLayoutSizeFitting(
-            CGSize(width: standingContainer.bounds.width, height: 0),
-            withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel)
-        drawn.footTall(fits.height)
+    /// The field leaves its box here for its place on the page.
+    private func hostField(in drawn: DrawnChat) {
+        let field = composerBoxView.field
+        let tell: () -> Void = { [weak field] in
+            guard let field, field.bounds.width > 1 else { return }
+            drawn.fieldTall(field.height(forWidth: field.bounds.width))
+        }
+        field.heightChanged = tell
+        field.widthChanged = tell
+        field.focusChanged = drawn.fieldHasKeyboard
+        drawn.hasField(field)
     }
 
     /// Solid by the reply box's lower corners.
     private func placeFootFade() {
         let size = view.bounds.size
-        let top = max(standingFrame.minY, standingFrame.maxY - 56)
+        let top = max(standingContainer.frame.minY, standingContainer.frame.maxY - 56)
         footFade.frame = CGRect(x: 0, y: top, width: size.width, height: max(0, size.height - top))
     }
 
@@ -1075,8 +1076,8 @@ public final class ChatScreenController: AmuxViewController, UIGestureRecognizer
         guard view.bounds.height > 0 else { return nil }
         let topHeader = parentHeaderHolder.isHidden ? 0 : parentHeaderHolder.bounds.height
         let topEdge = view.safeAreaInsets.top + topHeader
-        let bottomEdge = standingFrame.maxY > 0
-            ? standingFrame.maxY
+        let bottomEdge = standingContainer.frame.maxY > 0
+            ? standingContainer.frame.maxY
             : (view.bounds.height - view.safeAreaInsets.bottom - 10)
         return max(0, bottomEdge - topEdge - Self.feedGlimpse)
     }
@@ -1580,4 +1581,15 @@ private final class FamilyLineView: AmuxView {
         button.accessibilityLabel = text
         button.accessibilityValue = parent.attention == .needsYou ? "needs-you" : nil
     }
+}
+
+extension ChatScreenController: DrawnChatHost {
+    public func pick(photos: Bool) {
+        dismissKeyboard()
+        if photos { onPickPhotos() } else { onPickFiles() }
+    }
+
+    public func finishWriting() { composerBoxView.field.handle.finish() }
+
+    public func leaveField() { dismissKeyboard() }
 }

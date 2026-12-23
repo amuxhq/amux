@@ -25,7 +25,7 @@ public struct PhoneDoing {
     public var beginReport: @MainActor () -> Void
     /// A chat's page drawn by the core's own toolkit; none where the pages
     /// are this package's.
-    public var drawnChat: @MainActor (ChatId) -> DrawnChat?
+    public var drawnChat: @MainActor (ChatId, any DrawnChatHost) -> DrawnChat?
 
     public init(
         send: @escaping @MainActor (PhoneIntent) -> Void = { _ in },
@@ -36,7 +36,7 @@ public struct PhoneDoing {
         picked: PickedFiles = PickedFiles(),
         copy: @escaping @MainActor (String) -> Void = { _ in },
         beginReport: @escaping @MainActor () -> Void = {},
-        drawnChat: @escaping @MainActor (ChatId) -> DrawnChat? = { _ in nil }
+        drawnChat: @escaping @MainActor (ChatId, any DrawnChatHost) -> DrawnChat? = { _, _ in nil }
     ) {
         self.send = send
         self.host = host

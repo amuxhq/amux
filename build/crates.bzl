@@ -220,8 +220,10 @@ CRATES = {
             "cfg(target_os = \"ios\")": [
                 "//crates/gui-ios:gui-ios",
                 "//crates/gui:gui",
+                "//crates/phone-ui:phone-ui",
                 "//third-party/rust:dispatch2",
                 "//third-party/rust:objc2",
+                "//third-party/rust:objc2-foundation",
                 "//third-party/rust:objc2-ui-kit"
             ],
             "cfg(unix)": [

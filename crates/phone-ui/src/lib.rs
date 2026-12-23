@@ -17,7 +17,7 @@ mod step;
 
 use std::rc::Rc;
 
-pub use chat::chat;
+pub use chat::{chat, stands_for};
 pub use composer::{FIELD, placeholder};
 pub use does::Do;
 pub use drawn::{Drawn, Made, Work};

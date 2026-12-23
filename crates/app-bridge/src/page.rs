@@ -10,11 +10,23 @@ use std::sync::Arc;
 use app_core::kit::ChatId;
 use app_phone::{PhoneIntent, PhoneScreen};
 
-/// What a page has the app around it do.
+use crate::PhoneApp;
+
+/// What a page has the app around it do. Called on the main thread.
 #[uniffi::export(with_foreign)]
 pub trait PageHost: Send + Sync {
-    /// The person did something. Called on the main thread.
+    /// The person did something.
     fn does(&self, intent: PhoneIntent);
+    /// Shows a page of the web in the person's browser.
+    fn opens(&self, url: String);
+    /// Asks the person which photos, or else which files, go with what they
+    /// write.
+    fn picks(&self, photos: bool);
+    /// What is half written in the field is taken as it is: something is
+    /// about to be done with its words.
+    fn finishes_writing(&self);
+    /// Puts the keyboard away.
+    fn leaves_field(&self);
 }
 
 /// A page, for as long as the app holds it.
@@ -36,13 +48,14 @@ impl DrawnPage {
     pub(crate) fn chat(
         chat: ChatId,
         screen: Arc<PhoneScreen>,
+        app: &Arc<PhoneApp>,
         host: Arc<dyn PageHost>,
     ) -> Option<Self> {
         #[cfg(target_os = "ios")]
-        return ios::chat(chat, screen, host).map(|held| Self { held });
+        return ios::chat(chat, screen, app, host).map(|held| Self { held });
         #[cfg(not(target_os = "ios"))]
         {
-            let _ = (chat, screen, host);
+            let _ = (chat, screen, app, host);
             None
         }
     }
@@ -60,203 +73,289 @@ impl DrawnPage {
         0
     }
 
-    /// Has a `UIView` of the app's stand at the foot of the page. The page
-    /// holds it.
-    pub fn stand_at_foot(&self, view: u64) {
+    /// Has the `UIView` the person writes in stand where the page has room for
+    /// it. The page holds it.
+    pub fn has_field(&self, view: u64) {
         #[cfg(target_os = "ios")]
-        self.held.get_on_main(|it| it.stand_at_foot(view));
+        self.held.get_on_main(|it| it.has_field(view));
         #[cfg(not(target_os = "ios"))]
         let _ = view;
     }
 
     /// How tall that view wants to be, in points, at the width it has.
-    pub fn foot_tall(&self, height: f64) {
+    pub fn field_tall(&self, height: f64) {
         #[cfg(target_os = "ios")]
-        self.held.get_on_main(|it| it.foot_tall(height));
+        self.held.get_on_main(|it| it.field_tall(height));
         #[cfg(not(target_os = "ios"))]
         let _ = height;
+    }
+
+    /// That view took the keyboard, or let it go.
+    pub fn field_has_keyboard(&self, has: bool) {
+        #[cfg(target_os = "ios")]
+        self.held.get_on_main(|it| it.field_has_keyboard(has));
+        #[cfg(not(target_os = "ios"))]
+        let _ = has;
     }
 }
 
 #[cfg(target_os = "ios")]
 mod ios {
-    use std::cell::RefCell;
+    use std::cell::{Cell, RefCell};
     use std::rc::{Rc, Weak};
     use std::sync::Arc;
 
-    use app_core::kit::{ChatId, Shared};
-    use app_core::{Row, RowKind};
-    use app_phone::PhoneScreen;
-    use dispatch2::MainThreadBound;
-    use gui::color::Shade;
-    use gui::el::{El, column, hosted, row, space, words};
-    use gui::list::{RowId, list};
-    use gui::text::{Type, span};
+    use app_core::Act;
+    use app_core::composer::ComposerAct;
+    use app_core::kit::ChatId;
+    use app_core::review::ReviewAct;
+    use app_phone::{PhoneIntent, PhoneScreen};
+    use dispatch2::{DispatchQoS, DispatchQueue, GlobalQueueIdentifier, MainThreadBound};
+    use gui::el::El;
     use gui::turns::{App, Turns};
-    use gui::ui::Theme;
-    use gui::window::{Around, Window};
+    use gui::window::{Around, Ask, Clip, Time, Window};
     use gui_ios::View;
+    use jiff::Zoned;
     use objc2::MainThreadMarker;
     use objc2::rc::Retained;
+    use objc2_foundation::{NSDateFormatter, NSLocale, ns_string};
     use objc2_ui_kit::UIView;
+    use phone_ui::{Do, Drawn, FIELD, FromApp, Look, Made, Now};
 
     use super::PageHost;
-
-    const FOOT: u64 = 1;
-    const GROUND: Shade = Shade::hex(0xFFFFFF, 0x000000);
-    const TEXT: Shade = Shade::hex(0x18181B, 0xF5F5F5);
-    const QUIET: Shade = Shade::hex(0x71717B, 0xA1A1A1);
-    const WELL: Shade = Shade::hex(0xEBEBED, 0x1E1E1E);
+    use crate::PhoneApp;
 
     pub struct Held {
-        turns: Rc<Turns<Chat>>,
-        view: Retained<View>,
+        page: Rc<Page>,
         /// The view's end of what the page asks of it.
         _window: Rc<dyn Window>,
     }
 
+    /// What a page is drawn from. It lives beside the page's turns, since a
+    /// newer screen can come in the middle of one: a press goes to the core
+    /// and the core answers at once.
+    struct From {
+        screen: RefCell<Arc<PhoneScreen>>,
+        drawn: RefCell<Drawn>,
+    }
+
+    /// A page and the view it shows in.
+    struct Page {
+        /// Tells it from others in what comes back to the main thread for it.
+        number: u64,
+        turns: Rc<Turns<Chat>>,
+        view: Retained<View>,
+        from: Rc<From>,
+        app: std::sync::Weak<PhoneApp>,
+    }
+
     thread_local! {
-        /// Every page there is, with the view it shows in.
-        static PAGES: RefCell<Vec<(Weak<Turns<Chat>>, objc2::rc::Weak<View>)>> =
-            RefCell::default();
+        /// Every page there is.
+        static PAGES: RefCell<Vec<Weak<Page>>> = RefCell::default();
+        static MADE: Cell<u64> = const { Cell::new(0) };
+    }
+
+    fn pages() -> Vec<Rc<Page>> {
+        PAGES.with_borrow_mut(|pages| {
+            pages.retain(|page| page.strong_count() > 0);
+            pages.iter().filter_map(Weak::upgrade).collect()
+        })
     }
 
     pub fn moved(screen: &Arc<PhoneScreen>) {
-        let pages = PAGES.with_borrow_mut(|pages| {
-            pages.retain(|(turns, _)| turns.strong_count() > 0);
-            let there = pages
-                .iter()
-                .filter_map(|(turns, view)| Some((turns.upgrade()?, view.load()?)));
-            there.collect::<Vec<_>>()
-        });
-        for (turns, view) in pages {
-            let screen = screen.clone();
-            turns.raise(move |chat| chat.moved(screen), gui_ios::now());
-            view.look();
+        for page in pages() {
+            page.from.screen.replace(screen.clone());
+            page.news();
         }
     }
 
     pub fn chat(
         chat: ChatId,
         screen: Arc<PhoneScreen>,
+        app: &Arc<PhoneApp>,
         host: Arc<dyn PageHost>,
     ) -> Option<MainThreadBound<Held>> {
         let mtm = MainThreadMarker::new()?;
-        let page = Chat { chat, screen, host };
-        let turns = Rc::new(Turns::new(page, theme()));
+        let from = Rc::new(From {
+            screen: RefCell::new(screen),
+            drawn: RefCell::default(),
+        });
+        let page = Chat {
+            chat,
+            host,
+            from: from.clone(),
+            look: Rc::new(Look::iphone(1.0)),
+            halves: halves(),
+        };
+        let turns = Rc::new(Turns::new(page, phone_ui::theme()));
         turns.look(|_, ui| ui.fonts().from_system(gui_ios::Installed));
         let view = View::new(turns.clone(), mtm);
-        let window = View::window(&view);
-        turns.in_window(&window);
-        PAGES.with_borrow_mut(|pages| {
-            pages.push((Rc::downgrade(&turns), objc2::rc::Weak::from_retained(&view)));
+        let _window = View::window(&view);
+        turns.in_window(&_window);
+        let number = MADE.replace(MADE.get() + 1);
+        let page = Rc::new(Page {
+            number,
+            turns,
+            view,
+            from,
+            app: Arc::downgrade(app),
         });
-        let _window = window;
-        Some(MainThreadBound::new(
-            Held {
-                turns,
-                view,
-                _window,
-            },
-            mtm,
-        ))
+        PAGES.with_borrow_mut(|pages| pages.push(Rc::downgrade(&page)));
+        page.make();
+        Some(MainThreadBound::new(Held { page, _window }, mtm))
+    }
+
+    impl Page {
+        fn news(&self) {
+            self.turns.raise(|_| Vec::new(), gui_ios::now());
+            self.make();
+            self.view.look();
+        }
+
+        /// Has what takes a while made elsewhere: pictures read, code
+        /// coloured.
+        fn make(&self) {
+            let Some(app) = self.app.upgrade() else {
+                return;
+            };
+            let screen = self.from.screen.borrow().clone();
+            let work = app.drawing(|core| self.from.drawn.borrow_mut().work(&screen, core));
+            for work in work {
+                let number = self.number;
+                let how = GlobalQueueIdentifier::QualityOfService(DispatchQoS::UserInitiated);
+                DispatchQueue::global_queue(how).exec_async(move || {
+                    let made = work.run();
+                    DispatchQueue::main().exec_async(move || take(number, made));
+                });
+            }
+        }
+    }
+
+    fn take(number: u64, made: Made) {
+        if let Some(page) = pages().into_iter().find(|it| it.number == number) {
+            let screen = page.from.screen.borrow().clone();
+            page.from.drawn.borrow_mut().take(made, &screen);
+            page.news();
+        }
     }
 
     impl Held {
         pub fn pointer(&self) -> u64 {
-            let _ = &self.turns;
-            Retained::as_ptr(&self.view) as u64
+            Retained::as_ptr(&self.page.view) as u64
         }
 
-        pub fn stand_at_foot(&self, view: u64) {
+        pub fn has_field(&self, view: u64) {
             // SAFETY: the app hands over a view it holds meanwhile.
             if let Some(view) = unsafe { Retained::retain(view as *mut UIView) } {
-                self.view.host(FOOT, view);
+                self.page.view.host(FIELD, view);
             }
         }
 
-        pub fn foot_tall(&self, height: f64) {
-            self.view.tall(FOOT, height);
+        pub fn field_tall(&self, height: f64) {
+            self.page.view.tall(FIELD, height);
+        }
+
+        pub fn field_has_keyboard(&self, has: bool) {
+            self.page.view.has_keys(FIELD, has);
         }
     }
 
     /// One chat, as the core last had it.
-    pub struct Chat {
+    struct Chat {
         chat: ChatId,
-        screen: Arc<PhoneScreen>,
         host: Arc<dyn PageHost>,
-    }
-
-    impl Chat {
-        fn moved(&mut self, screen: Arc<PhoneScreen>) -> Vec<app_phone::PhoneIntent> {
-            self.screen = screen;
-            Vec::new()
-        }
+        from: Rc<From>,
+        look: Rc<Look>,
+        halves: bool,
     }
 
     impl App for Chat {
-        type Action = app_phone::PhoneIntent;
-        type Effect = app_phone::PhoneIntent;
+        type Action = Do;
+        type Effect = Do;
 
-        fn step(&mut self, action: Self::Action) -> Vec<Self::Effect> {
+        fn step(&mut self, action: Do) -> Vec<Do> {
             vec![action]
         }
 
-        fn screen(&self, around: &Around) -> El<Self::Action> {
-            let [top, right, bottom, left] = around.clear();
-            let Some(chat) = self.screen.chats.get(&self.chat) else {
-                return column([]);
-            };
-            let rows = list("rows", chat.rows.clone(), |it| RowId::of(&it.id), line)
-                .follows()
-                .el()
-                .pads([top + 8.0, right + 16.0, 12.0, left + 16.0]);
-            let foot = hosted(FOOT).id("foot");
-            column([
-                rows,
-                column([foot]).pads([0.0, right + 12.0, bottom + 10.0, left + 12.0]),
-            ])
-            .fill(GROUND)
-        }
-
-        fn carry_out(&mut self, intent: Self::Effect, _: &dyn Window) {
-            self.host.does(intent);
-        }
-    }
-
-    fn line(it: &Shared<Row>) -> El<app_phone::PhoneIntent> {
-        let said = |parts: &[ui_format::ProsePart]| {
-            let parts = parts.iter().filter_map(|it| it.source());
-            parts.collect::<Vec<_>>().join("\n")
-        };
-        let reading = Type::words(16.0);
-        let what = match &it.kind {
-            RowKind::Prompt { text, .. } => row([
-                space(),
-                column([words(span(said(text), reading, TEXT))])
-                    .pad_xy(14.0, 10.0)
-                    .fill(WELL)
-                    .round(18.0)
-                    .most_width(300.0),
-            ]),
-            RowKind::Prose { text, .. } => words(span(said(text), reading, TEXT)),
-            RowKind::Command { command, .. } => {
-                words(span(command.clone(), Type::code(13.0), QUIET)).lines(1)
+        fn stands_in(&mut self, around: &Around) -> Vec<Do> {
+            if self.look.text != around.phone.text {
+                self.look = Rc::new(Look::iphone(around.phone.text));
             }
-            _ => words(span("A step", Type::words(14.0), QUIET)),
-        };
-        column([what]).pad_xy(0.0, 8.0)
+            self.halves = halves();
+            Vec::new()
+        }
+
+        fn screen(&self, around: &Around) -> El<Do> {
+            let app = FromApp {
+                around,
+                look: &self.look,
+                now: &self.now(),
+                drawn: &self.from.drawn.borrow(),
+            };
+            phone_ui::chat(&self.from.screen.borrow(), &self.chat, &app)
+        }
+
+        fn stands_until(&self, now: Time) -> Option<Time> {
+            let screen = self.from.screen.borrow();
+            let more = phone_ui::stands_for(&screen, &self.chat, self.now().ms())?;
+            Some(now + more)
+        }
+
+        fn carry_out(&mut self, does: Do, window: &dyn Window) {
+            match does {
+                Do::Core(intent) => {
+                    if uses_words(&intent) {
+                        self.host.finishes_writing();
+                    }
+                    let leaves = leaves_field(&intent);
+                    self.host.does(intent);
+                    if leaves {
+                        self.host.leaves_field();
+                    }
+                }
+                Do::Open(url) => self.host.opens(url),
+                Do::Copy(text) => window.ask(Ask::Copy(Clip {
+                    text: Some(text),
+                    ..Clip::default()
+                })),
+                Do::PickPhotos(_) => self.host.picks(true),
+                Do::PickFiles(_) => self.host.picks(false),
+            }
+        }
     }
 
-    fn theme<A: 'static>() -> Theme<A> {
-        Theme {
-            ground: GROUND,
-            ring: TEXT,
-            dim: TEXT.alpha(51, 115),
-            scroll_bar: TEXT.alpha(64, 72),
-            wash: TEXT.alpha(40, 60),
-            idle_wash: TEXT.alpha(28, 40),
-            help: |_| column([]),
+    impl Chat {
+        fn now(&self) -> Now {
+            Now {
+                at: Zoned::now(),
+                halves: self.halves,
+            }
         }
+    }
+
+    fn uses_words(intent: &PhoneIntent) -> bool {
+        matches!(intent, PhoneIntent::Act(Act::Composer(..)))
+    }
+
+    /// A message went, or something else than the chat is to be looked at.
+    fn leaves_field(intent: &PhoneIntent) -> bool {
+        matches!(
+            intent,
+            PhoneIntent::Act(
+                Act::Composer(_, ComposerAct::Send) | Act::Review(_, ReviewAct::Open(_))
+            )
+        )
+    }
+
+    /// Whether the person has the time written as "3:04 PM" rather than
+    /// "15:04".
+    fn halves() -> bool {
+        let locale = NSLocale::currentLocale();
+        let written = NSDateFormatter::dateFormatFromTemplate_options_locale(
+            ns_string!("j"),
+            0,
+            Some(&locale),
+        );
+        written.is_some_and(|written| written.to_string().contains('a'))
     }
 }

@@ -472,7 +472,9 @@ fn activity(page: &UsagePage, now: &Zoned) -> El<Do> {
         (name, line.picked, offer(&line.pick))
     });
     let head = row([
-        words(span("Activity", READING.weight(SEMIBOLD), TEXT)).lines(1),
+        words(span("Activity", READING.weight(SEMIBOLD), TEXT))
+            .lines(1)
+            .stiff(),
         maybe(missing, |missing| {
             let names = activity.map(|it| it.missing.join(", "));
             words(span(missing, SMALL, SECONDARY))
@@ -511,7 +513,7 @@ fn figures(used: &UsedView, agents: usize) -> El<Do> {
         let spoken: Vec<_> = spoken.into_iter().filter(|it| !it.is_empty()).collect();
         let spoken = spoken.join(", ");
         column([
-            words(span(name.to_owned(), SMALL, SECONDARY)).lines(1),
+            words(span(name.to_owned(), SMALL, SECONDARY)),
             words(span(figure, HEADING.weight(SEMIBOLD), TEXT)).lines(1),
             // Its room is kept where there is nothing to say, so the three
             // stand level.

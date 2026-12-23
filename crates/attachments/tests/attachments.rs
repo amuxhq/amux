@@ -15,12 +15,21 @@ fn blob(seed: u8, name: &str, mime: &str) -> BlobRef {
         name: name.into(),
         mime: mime.into(),
         size: 1204 + u64::from(seed),
+        ..Default::default()
+    }
+}
+
+fn picture(seed: u8, name: &str) -> BlobRef {
+    BlobRef {
+        width: 1280,
+        height: 800,
+        ..blob(seed, name, "image/png")
     }
 }
 
 fn image() -> Attachment {
     Attachment {
-        of: Some(Of::Image(blob(1, "shot.png", "image/png"))),
+        of: Some(Of::Image(picture(1, "shot.png"))),
         ..Default::default()
     }
 }
@@ -71,7 +80,7 @@ fn page() -> Attachment {
                         source: String::new(),
                     }),
                     quote: String::new(),
-                    image: Some(blob(4, "region-2.png", "image/png")),
+                    image: Some(picture(4, "region-2.png")),
                 },
                 PageComment {
                     text: String::new(),
@@ -141,7 +150,7 @@ fn the_canonical_elements() {
     assert_eq!(
         element(&image(), Some(Path::new("/b/x"))),
         format!(
-            "<amux-attachment kind=\"image\" hash=\"sha256:{}\" name=\"shot.png\" mime=\"image/png\" size=\"1205\" path=\"/b/x\"/>",
+            "<amux-attachment kind=\"image\" hash=\"sha256:{}\" name=\"shot.png\" mime=\"image/png\" size=\"1205\" width=\"1280\" height=\"800\" path=\"/b/x\"/>",
             hex(&blob(1, "", "").hash)
         )
     );
@@ -492,7 +501,7 @@ fn the_page_element() {
                         ..Default::default()
                     }),
                     quote: String::new(),
-                    image: Some(blob(4, "region-2.png", "image/png")),
+                    image: Some(picture(4, "region-2.png")),
                 },
             ],
         })),
@@ -510,7 +519,7 @@ fn the_page_element() {
              element: Pricing cards\n\
              quote: monthly\n\
              text: Say annual pricing.\n\
-             ## comment selector-bytes=4 image-hash=sha256:{hash} image-size=1208 image-bytes=12 image-mime-bytes=9 image-path-bytes=67 text-bytes=7\n\
+             ## comment selector-bytes=4 image-hash=sha256:{hash} image-size=1208 image-width=1280 image-height=800 image-bytes=12 image-mime-bytes=9 image-path-bytes=67 text-bytes=7\n\
              selector: main\n\
              image: region-2.png\n\
              image-mime: image/png\n\

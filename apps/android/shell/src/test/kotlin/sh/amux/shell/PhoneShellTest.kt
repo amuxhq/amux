@@ -146,7 +146,7 @@ class PhoneShellTest {
     fun aPictureOnScreenAsksForItsBytes() {
         val mirror = chatOnTop { it.rows.size > 20 }
         val chat = mirror.shared.chats.getValue((mirror.frame.stack.value.last().page as PhonePage.Chat).v1)
-        val picture = BlobRef(hash = ByteKey.of(1, 2, 3), name = "shot.png", mime = "image/png", size = 3uL)
+        val picture = BlobRef(hash = ByteKey.of(1, 2, 3), name = "shot.png", mime = "image/png", size = 3uL, width = 600u, height = 400u)
         val row = chat.rows.last().copy(
             id = "a-picture",
             kind = RowKind.Prompt(listOf(ProsePart.Attachment(AttachmentView.Image(picture))), steered = false),

@@ -581,7 +581,7 @@ private fun ChatRowKindView(
                 below = {
                     val blob = kind.image
                     if (blob != null) {
-                        if (blob.size <= RowGridMetrics.THUMBNAIL_SIZE_LIMIT.toULong()) {
+                        if (drawsPicture(blob)) {
                             ImageThumbnailCard(
                                 blob = blob,
                                 label = label.ifEmpty { blob.name },

@@ -16,12 +16,11 @@ impl<A> Place<A> {
         node.says.role.or(match &node.is {
             _ if node.is_control() => Some(Role::Button),
             Is::Words(_) => Some(Role::Label),
-            Is::Slot(kept) if kept.borrow().typing().is_some() => Some(Role::MultilineTextInput),
-            Is::Slot(_) => Some(Role::Group),
+            Is::Slot(kept) => Some(kept.borrow().role()),
             Is::Page(_) => Some(Role::WebView),
             Is::Picture(_) => Some(Role::Image),
-            Is::Scroll => Some(Role::ScrollView),
-            Is::List(_) => Some(Role::List),
+            Is::List(_) if node.kids.is_empty() => Some(Role::List),
+            Is::List(_) => Some(Role::ScrollView),
             _ => node.says.name.as_ref().map(|_| Role::Group),
         })
     }
@@ -64,7 +63,15 @@ impl<A> Geometry<A> {
         for (at, role, parent) in &told {
             let place = &self.places[*at];
             let mut one = Told::new(*role);
-            let name = place.node.name();
+            let field = match &place.node.is {
+                Is::Slot(kept) if kept.borrow().typing().is_some() => Some(kept),
+                _ => None,
+            };
+            let name = match field {
+                // What is in it is told line by line.
+                Some(_) => place.node.says.name.clone().unwrap_or_default(),
+                None => place.node.name(),
+            };
             match role {
                 Role::Label => one.set_value(name),
                 _ if !name.is_empty() => one.set_label(name),
@@ -85,6 +92,11 @@ impl<A> Geometry<A> {
             } else if place.node.is_control() {
                 one.set_disabled();
             }
+            let lines = field.map(|kept| {
+                let kept = kept.borrow();
+                kept.lines_told(place.node.id, &mut one)
+            });
+            let lines = lines.unwrap_or_default();
             number[*at] = nodes.len();
             kids[parent.map_or(0, |up| number[up])].push(id(*at));
             nodes.push((id(*at), one));
@@ -96,7 +108,8 @@ impl<A> Geometry<A> {
                 one.add_action(Action::Click);
                 Some((NodeId(place.node.id.within(("link", link)).0), one))
             });
-            let links: Vec<_> = links.collect();
+            // What a run of words or a field has in it of its own.
+            let links: Vec<_> = links.chain(lines).collect();
             kids.push(links.iter().map(|(id, _)| *id).collect());
             kids.extend(links.iter().map(|_| Vec::new()));
             nodes.extend(links);

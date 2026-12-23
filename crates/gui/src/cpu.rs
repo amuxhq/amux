@@ -117,8 +117,8 @@ impl Cpu {
                 stamp.height as f32,
             );
             canvas.each(at, clip, |across, down| {
-                let from = ((down as u32 - at.y as i32 as u32) * stamp.width
-                    + (across as u32 - at.x as i32 as u32)) as usize;
+                let from = (down - at.y as i32) as usize * stamp.width as usize
+                    + (across - at.x as i32) as usize;
                 match stamp.colour {
                     true => {
                         let from = &stamp.data[from * 4..from * 4 + 4];

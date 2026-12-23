@@ -105,7 +105,7 @@ pub fn asks(
         content,
         besides,
         ask.state(),
-        ask.buttons(stop, tab),
+        ask.buttons(stop),
     ])
     .gap(16.0)
     .pad(EDGES)
@@ -490,16 +490,13 @@ impl Ask<'_> {
         if more { format!("{said}…") } else { said }
     }
 
-    /// `tab` says that the keyboard is with a message that is being written.
-    fn buttons(&self, stop: &Offered, tab: bool) -> El<Do> {
+    fn buttons(&self, stop: &Offered) -> El<Do> {
         let view = self.view;
-        // A key's room is there before the key works, which is a moment after
-        // the ask came: no button moves away from under the pointer.
+        // A key's sign is there before the key works, which is a moment after
+        // the ask came, or once no message is being written: no button moves
+        // away from under the pointer.
         let shown = |by: &Offered, key: &str| AnswersBy {
-            key: match tab {
-                true => String::new(),
-                false => keys_said(key, self.mac),
-            },
+            key: keys_said(key, self.mac),
             works: *by != Offered::Hidden,
         };
         let enter = shown(&view.by_return, "⏎");

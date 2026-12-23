@@ -882,8 +882,9 @@ public final class AskCardView: MacView {
         return button
     }
 
-    /// A key's room is there before the key works, which is a moment after the
-    /// ask came: no button moves away from under the pointer.
+    /// A key's sign is there, faint, before the key works, which is a moment
+    /// after the ask came, or once no message is being written: no button
+    /// moves away from under the pointer.
     private func makeHintedPill(
         _ title: String,
         key: String?,
@@ -1005,6 +1006,7 @@ private final class AskHintedPillButton: MacView {
     private let titleLabel: MacLabel
     private let hintLabel: MacLabel?
     private let prominent: Bool
+    private let keyWorks: Bool
 
     var isEnabled: Bool {
         get { button.isEnabled }
@@ -1021,15 +1023,13 @@ private final class AskHintedPillButton: MacView {
         action: @escaping @MainActor () -> Void
     ) {
         self.prominent = prominent
+        self.keyWorks = keyWorks
         self.titleLabel = MacLabel(
             title, size: .body, weight: prominent ? .medium : .regular,
             color: prominent ? Palette.nsOnPrimary : Palette.nsText, lines: 1)
         let hint: MacLabel?
         if let keyHint {
-            let label = MacLabel(
-                keyHint, size: .caption,
-                color: (prominent ? Palette.nsOnPrimary : Palette.nsText).withAlphaComponent(keyWorks ? 0.6 : 0), lines: 1)
-            hint = label
+            hint = MacLabel(keyHint, size: .caption, lines: 1)
         } else {
             hint = nil
         }
@@ -1071,14 +1071,15 @@ private final class AskHintedPillButton: MacView {
     }
 
     private func applyStyle() {
+        let hint = keyWorks ? 0.6 : 0.25
         if prominent {
             titleLabel.textColor = Palette.nsOnPrimary
-            hintLabel?.textColor = Palette.nsOnPrimary.withAlphaComponent(0.6)
+            hintLabel?.textColor = Palette.nsOnPrimary.withAlphaComponent(hint)
             button.normalFill = Palette.nsPrimary
             button.hoverFill = Palette.nsPrimary.withAlphaComponent(0.85)
         } else {
             titleLabel.textColor = Palette.nsText
-            hintLabel?.textColor = Palette.nsText.withAlphaComponent(0.6)
+            hintLabel?.textColor = Palette.nsText.withAlphaComponent(hint)
             button.normalFill = Palette.nsText.withAlphaComponent(0.065)
             button.hoverFill = Palette.nsText.withAlphaComponent(0.10)
         }

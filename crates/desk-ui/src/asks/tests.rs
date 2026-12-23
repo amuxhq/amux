@@ -339,6 +339,23 @@ fn a_card_says_how_its_keys_are_had_while_a_message_is_being_written() {
 }
 
 #[test]
+fn no_button_moves_when_its_key_begins_to_answer() {
+    let buttons = |answers: bool| {
+        let asked = AsksView {
+            takes_keys: answers,
+            by_return: if answers { does() } else { Offered::Hidden },
+            ..question(false, "the harbour")
+        };
+        let said = words(&show(Asked(chat(1), asked), 600));
+        let buttons = said.lines().filter(|line| line.contains("Button \""));
+        buttons.map(str::to_owned).collect::<Vec<_>>()
+    };
+    let before = buttons(false);
+    assert!(before.iter().any(|line| line.contains("\"Answer\"")));
+    assert_eq!(before, buttons(true));
+}
+
+#[test]
 fn tab_comes_to_the_option_that_is_chosen_and_passes_the_others() {
     let mut asked = question(false, "");
     let AskBody::Question(mut each) = asked.card.body.clone() else {

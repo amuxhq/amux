@@ -6,12 +6,12 @@ use std::time::Duration;
 
 use crate::color::Shade;
 use crate::el::*;
-use crate::geom::{Rect, point};
+use crate::geom::{Point, Rect, point};
 use crate::paint::{Frame, Layer, What};
 use crate::tests::{AROUND, say, theme};
 use crate::turns::{App, Turns};
 use crate::window::{
-    Around, Ask, Content, Input, Keyboard, MenuItem, Phone, Time, Touch, Touching, Window,
+    Around, Ask, Content, Fingers, Input, Keyboard, MenuItem, Phone, Time, Touch, Touching, Window,
 };
 
 const LIT: Shade = Shade::hex(0x00FF00, 0x00FF00);
@@ -92,6 +92,26 @@ impl Hand {
     fn passes(&mut self, ms: u64) -> Rc<Frame> {
         self.now += Duration::from_millis(ms);
         self.turns.frame(self.now)
+    }
+
+    /// Goes from one place to another at one speed and lets go.
+    fn flick(&mut self, from: Point, to: Point, ms: u64) {
+        self.down(from.x, from.y);
+        let steps = ms / 8;
+        for step in 1..=steps {
+            self.passes(8);
+            let at = from + (to - from) * (step as f32 / steps as f32);
+            self.to(at.x, at.y);
+        }
+        self.up(to.x, to.y);
+    }
+
+    fn uses(&self, fingers: Fingers) {
+        let phone = Phone {
+            fingers,
+            ..Phone::NONE
+        };
+        self.turns.around(Around { phone, ..AROUND }, self.now);
     }
 
     fn is_lit(&mut self) -> bool {
@@ -316,4 +336,214 @@ fn a_menu_opened_by_a_tap_is_told_what_was_pressed() {
         panic!("it opens one");
     };
     assert_eq!(*of, Some(hand.at("more")));
+}
+
+/// Twenty screens of it.
+fn long(_: &Around) -> El<&'static str> {
+    let rows = column([
+        button("top", 100.0),
+        layers([]).height(5800.0),
+        button("end", 100.0),
+    ]);
+    scroll("long", rows)
+}
+
+#[test]
+fn what_is_let_go_coasts_alike_however_often_it_is_drawn() {
+    let went = |fingers, frame: u64| {
+        let mut hand = hand(long);
+        hand.uses(fingers);
+        hand.flick(point(50.0, 250.0), point(50.0, 170.0), 80);
+        let from = hand.at("top").y;
+        for _ in 0..4000 / frame {
+            hand.passes(frame);
+        }
+        assert_eq!(
+            hand.turns.wants().frame.filter(|at| at.is_zero()),
+            None,
+            "it rests"
+        );
+        hand.at("top").y - from
+    };
+    // At 1000 points a second.
+    for (fingers, far) in [(Fingers::Apple, -499.0), (Fingers::Android, -194.0)] {
+        for frame in [4, 16, 40] {
+            let went = went(fingers, frame);
+            assert!((went - far).abs() <= 1.0, "{fingers:?} {frame}: {went}");
+        }
+    }
+}
+
+#[test]
+fn a_finger_that_rests_before_it_lifts_leaves_it_there() {
+    let mut hand = hand(long);
+    hand.down(50.0, 250.0);
+    hand.passes(8);
+    hand.to(50.0, 200.0);
+    hand.passes(8);
+    hand.to(50.0, 150.0);
+    hand.passes(60);
+    hand.up(50.0, 150.0);
+    hand.passes(100);
+    assert_eq!(hand.at("top").y, -50.0);
+}
+
+#[test]
+fn a_touch_stops_a_coast_and_presses_nothing_and_a_flick_during_one_adds_to_it() {
+    let flicks = |fingers, times: usize| {
+        let mut hand = hand(long);
+        hand.uses(fingers);
+        for _ in 0..times {
+            hand.flick(point(50.0, 250.0), point(50.0, 170.0), 80);
+            hand.passes(50);
+        }
+        let from = hand.at("top").y;
+        hand.passes(50);
+        hand.at("top").y - from
+    };
+    assert!(flicks(Fingers::Apple, 2) < 1.4 * flicks(Fingers::Apple, 1));
+    let (one, two) = (flicks(Fingers::Android, 1), flicks(Fingers::Android, 2));
+    assert!((one - two).abs() <= 1.0);
+
+    let mut hand = hand(long);
+    hand.flick(point(50.0, 250.0), point(50.0, 170.0), 80);
+    hand.passes(50);
+    hand.down(50.0, 20.0);
+    let caught = hand.at("top").y;
+    hand.passes(300);
+    assert!(!hand.is_lit());
+    assert_eq!(hand.at("top").y, caught);
+    // It has it at once, with no way to stray first.
+    hand.to(50.0, 23.0);
+    assert_eq!(hand.at("top").y, caught + 3.0);
+    hand.passes(100);
+    hand.up(50.0, 23.0);
+    hand.passes(100);
+    assert_eq!(hand.at("top").y, caught + 3.0);
+    assert!(hand.did().is_empty());
+}
+
+#[test]
+fn an_end_gives_way_under_a_finger_and_comes_back() {
+    let mut hand = hand(long);
+    let pull = |hand: &mut Hand| {
+        hand.down(50.0, 50.0);
+        hand.to(50.0, 60.0);
+        hand.to(50.0, 160.0);
+        hand.passes(60);
+    };
+    pull(&mut hand);
+    // (1 - 1/(0.55 x 100/300 + 1)) x 300
+    assert_eq!(hand.at("top").y, 46.0);
+    hand.up(50.0, 160.0);
+    hand.passes(100);
+    let back = hand.at("top").y;
+    assert!((30.0..40.0).contains(&back), "{back}");
+    // Taken on its way it stays where it is.
+    hand.down(50.0, 100.0);
+    hand.passes(200);
+    assert_eq!(hand.at("top").y, back);
+    hand.up(50.0, 100.0);
+    hand.passes(1100);
+    assert_eq!(hand.at("top").y, 0.0);
+
+    // Flung back from there it goes on past its start.
+    pull(&mut hand);
+    hand.up(50.0, 160.0);
+    hand.passes(20);
+    hand.flick(point(50.0, 200.0), point(50.0, 180.0), 16);
+    hand.passes(600);
+    assert!(hand.at("top").y < -100.0, "{}", hand.at("top").y);
+
+    // Flung at its start it goes past it, and is back.
+    hand.passes(4000);
+    hand.flick(point(50.0, 50.0), point(50.0, 290.0), 64);
+    let mut most = 0.0_f32;
+    for _ in 0..200 {
+        hand.passes(16);
+        most = most.max(hand.at("top").y);
+    }
+    assert!((20.0..200.0).contains(&most), "{most}");
+    assert_eq!(hand.at("top").y, 0.0);
+}
+
+#[test]
+fn an_end_on_android_stretches_what_is_drawn_and_moves_nothing() {
+    let screen = |_: &Around| {
+        let rows = [layers([]).height(100.0), layers([]).height(100.0).fill(LIT)];
+        let rows = rows.into_iter().chain([layers([]).height(900.0)]);
+        scroll("rows", column(rows).name("rows"))
+    };
+    let mut hand = hand(screen);
+    hand.uses(Fingers::Android);
+    let lit = |hand: &mut Hand| {
+        let frame = hand.passes(0);
+        let Layer::Paint(paints) = &frame.layers[0] else {
+            panic!("there is no page");
+        };
+        let mut shapes = paints.iter().filter_map(|paint| match &paint.what {
+            What::Shape(it) if it.fill[0] == LIT.light => Some(it.at.rect),
+            _ => None,
+        });
+        shapes.next().expect("it is there")
+    };
+    let was = lit(&mut hand);
+    hand.down(50.0, 50.0);
+    hand.to(50.0, 60.0);
+    hand.to(50.0, 260.0);
+    assert_eq!(hand.at("rows").y, 0.0);
+    // Of a pull of two thirds, 2.7 parts in a hundred.
+    let now = lit(&mut hand);
+    assert_eq!((now.y, now.bottom()), (was.y + 3.0, was.bottom() + 5.0));
+    hand.up(50.0, 260.0);
+    hand.passes(1100);
+    assert_eq!(lit(&mut hand), was);
+}
+
+#[test]
+fn what_goes_sideways_coasts_and_gives_way_too() {
+    let screen = |_: &Around| {
+        let wide = row([
+            button("one", 50.0).width(500.0).stiff(),
+            button("two", 50.0).width(500.0).stiff(),
+        ]);
+        column([sideways("wide", wide)])
+    };
+    let mut hand = hand(screen);
+    hand.flick(point(250.0, 25.0), point(210.0, 25.0), 80);
+    let from = hand.at("one").x;
+    hand.passes(3000);
+    assert!((hand.at("one").x - from + 249.0).abs() <= 1.0);
+    hand.flick(point(350.0, 25.0), point(50.0, 25.0), 80);
+    for _ in 0..4 {
+        hand.passes(16);
+    }
+    assert!(hand.at("two").right() < 390.0, "past its end");
+    for _ in 0..80 {
+        hand.passes(16);
+    }
+    assert_eq!(hand.at("two").right(), 400.0);
+    assert!(hand.did().is_empty());
+}
+
+#[test]
+fn a_drag_keeps_to_the_way_it_began() {
+    let screen = |_: &Around| {
+        let wide = layers([]).name("wide").size(2000.0, 200.0);
+        scroll(
+            "all",
+            column([sideways("table", wide), layers([]).height(900.0)]),
+        )
+    };
+    let mut hand = hand(screen);
+    hand.down(200.0, 100.0);
+    hand.to(185.0, 95.0);
+    hand.to(180.0, 20.0);
+    assert_eq!((hand.at("wide").x, hand.at("wide").y), (-5.0, 0.0));
+    hand.passes(100);
+    hand.up(180.0, 20.0);
+    hand.down(200.0, 100.0);
+    hand.to(195.0, 85.0);
+    hand.to(100.0, 80.0);
+    assert_eq!((hand.at("wide").x, hand.at("wide").y), (-5.0, -5.0));
 }

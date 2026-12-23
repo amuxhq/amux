@@ -875,3 +875,30 @@ fn a_script_has_fingers() {
     play(&mut hand, "hold 10,60 60,60; choose Quote");
     assert_eq!(hand.did(), ["quote"]);
 }
+
+#[test]
+fn a_list_shows_where_it_is_between_what_lies_over_its_ends_and_goes_to_its_top() {
+    let mut hand = hand(chat);
+    hand.keyboard(150.0);
+    let bar = |hand: &mut Hand| {
+        let frame = hand.passes(16);
+        let Layer::Paint(paints) = &frame.layers[0] else {
+            panic!("there is no page");
+        };
+        paints.iter().find_map(|paint| match &paint.what {
+            What::Shape(it) if it.at.rect.width == 3.0 => Some(it.at.rect),
+            _ => None,
+        })
+    };
+    assert_eq!(bar(&mut hand), None);
+    hand.down(50.0, 80.0);
+    hand.to(50.0, 91.0);
+    hand.to(50.0, 92.0);
+    let at = bar(&mut hand).expect("it scrolls");
+    assert!(at.y > 40.0 && at.bottom() <= 150.0, "{at:?}");
+    hand.passes(100);
+    hand.up(50.0, 92.0);
+    hand.turns.input(Input::ToTop, hand.now);
+    hand.passes(500);
+    assert_eq!(hand.at("row 0").y, 40.0);
+}

@@ -1464,6 +1464,7 @@ impl<A: Clone + 'static> Ui<A> {
                     self.focus(None, false);
                 }
             }
+            Input::ToTop => self.go_to_top(),
             Input::Access(request) => {
                 let target = Id(request.target_node.0);
                 let link = self.link_called(target);
@@ -2584,11 +2585,19 @@ impl<A: Clone + 'static> Ui<A> {
                     let over = hovered || held;
                     let bar = roll.borrow().bar(self.now, always, over);
                     if let Some(([y, long], strong)) = bar {
-                        let wide = if over { 8.0 } else { 6.0 };
-                        let x = place.at.right() - wide - 3.0;
-                        let bar = rect(x, place.at.y + y + 2.0, wide, long - 4.0);
+                        let bar = match roll.borrow().finger_bar(y, long) {
+                            Some([y, long]) => {
+                                let wide = 3.0;
+                                rect(place.at.right() - 6.0, place.at.y + y, wide, long)
+                            }
+                            None => {
+                                let wide = if over { 8.0 } else { 6.0 };
+                                let x = place.at.right() - wide - 3.0;
+                                rect(x, place.at.y + y + 2.0, wide, long - 4.0)
+                            }
+                        };
                         brush.fade *= strong;
-                        brush.fill(bar, [wide / 2.0; 4], self.theme.scroll_bar);
+                        brush.fill(bar, [bar.width / 2.0; 4], self.theme.scroll_bar);
                     }
                 }
                 Is::Row | Is::Column | Is::Layers | Is::Hand(_) | Is::List(_) | Is::Sideways(_) => {

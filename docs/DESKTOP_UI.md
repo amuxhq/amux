@@ -127,6 +127,32 @@ or the pointer is taken to be over what lies behind it. And what is given to
 `by_hand` may depend on nothing that can change while the screen around it is
 the same, since it is called again only as the layout needs it.
 
+## On a phone
+
+The toolkit also draws a page inside a phone app's own frame. What is a
+finger's is in `gui/src/touch.rs` (what one means) and `coast.rs` (how what
+scrolls goes on by itself, by each system's numbers and where those are from).
+A window tells it of a touch with `Input::Touch`, and of the system's bars, the
+keyboard's height at this moment and the person's text size in
+`Around::phone`.
+
+- **A page keeps clear of the bars and the keyboard** by padding its list with
+  `around.clear()`: rows pass under a bar, and the first and last come out from
+  it. A list that `follows` its end rises and falls with the keyboard.
+- **The field one types in is the system's.** `el::hosted(number)` keeps its
+  place, as `el::page` does a web page's, and has the height the system's view
+  asks for.
+- **Nothing waits for a pointer to be over it.** A finger lights what it
+  presses with `.held(shade)`. A control is hit from beside it, up to the size
+  the system asks for, so it can be as small as it should look.
+- **Holding on** opens a `second_menu`, which the system draws, or takes a word
+  where words are `selects`.
+
+The system asks what a hold opens and times that itself, since it lifts what
+the menu is of from the page. The hold that takes a word is timed here.
+
+A script has fingers too: `tap`, `hold`, `swipe` and `choose`.
+
 ## Seeing it
 
 - `just look STORY` draws one screen, made by the real core, to a picture and

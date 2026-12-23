@@ -96,7 +96,7 @@ impl Fingers {
 
 /// How near an end of a list a finger that selects makes it run: a finger
 /// cannot go past the edge of a screen, as a pointer goes past a window's.
-const EDGE: f32 = 40.0;
+pub(crate) const EDGE: f32 = 40.0;
 
 /// How long something a quick tap pressed is lit: it would otherwise never
 /// have been. Android's PRESSED_STATE_DURATION is 64 ms, which is no more
@@ -382,15 +382,6 @@ impl<A: Clone + 'static> Ui<A> {
     pub(crate) fn finger_moves(&self) -> bool {
         let scrolls = |it: &Finger<A>| matches!(it.does, Does::Scrolls { .. });
         self.finger.as_ref().is_some_and(scrolls) || self.is_scrolling()
-    }
-
-    /// The part of a list in which a finger that selects does not make it run.
-    pub(crate) fn reached(&self, list: Rect) -> Rect {
-        let [top, _, bottom, _] = self.around.clear();
-        let window = self.around.height as f32 / self.around.scale;
-        let from = list.y.max(top) + EDGE;
-        let to = list.bottom().min(window - bottom) - EDGE;
-        rect(list.x, from, list.width, (to - from).max(0.0))
     }
 
     /// Stops what goes by itself under a finger. It is the finger's from then

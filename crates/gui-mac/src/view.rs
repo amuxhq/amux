@@ -134,6 +134,11 @@ define_class!(
             self.stand();
         }
 
+        #[unsafe(method(titleBarMoved:))]
+        fn title_bar_moved(&self, _: &NSNotification) {
+            self.place_buttons();
+        }
+
         #[unsafe(method(refresh:))]
         fn refresh(&self, link: &CADisplayLink) {
             self.refreshed(app::at(link.targetTimestamp()));
@@ -414,8 +419,7 @@ define_class!(
             self.place_buttons();
         }
 
-        // Once for each event. The system lays its buttons out at moments
-        // that have no word of their own, the first showing among them.
+        // Once for each event: a button may be moved by itself.
         #[unsafe(method(windowDidUpdate:))]
         fn window_updated(&self, _: &NSNotification) {
             self.place_buttons();
@@ -685,6 +689,26 @@ impl View {
     fn moved_screen(&self) {
         self.ivars().stack.moving.set(false);
         self.stand();
+    }
+
+    /// The system lays its buttons out at moments that have no word of their
+    /// own, going dark among them, with no event after for a long time.
+    pub(crate) fn keep_buttons(&self) {
+        self.place_buttons();
+        let (Some(_), Some(window)) = (self.ivars().title_row, self.window()) else {
+            return;
+        };
+        if let Some((_, holder)) = window::title_bar(&window) {
+            holder.setPostsFrameChangedNotifications(true);
+            unsafe {
+                NSNotificationCenter::defaultCenter().addObserver_selector_name_object(
+                    self,
+                    sel!(titleBarMoved:),
+                    Some(NSViewFrameDidChangeNotification),
+                    Some(&holder),
+                );
+            }
+        }
     }
 
     pub(crate) fn place_buttons(&self) {

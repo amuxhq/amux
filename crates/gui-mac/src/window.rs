@@ -9,7 +9,7 @@ use objc2::rc::{Allocated, Retained};
 use objc2::runtime::ProtocolObject;
 use objc2::{ClassType, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send};
 use objc2_app_kit::{
-    NSApplication, NSBackingStoreType, NSResponder, NSTitlebarSeparatorStyle, NSWindow,
+    NSApplication, NSBackingStoreType, NSResponder, NSTitlebarSeparatorStyle, NSView, NSWindow,
     NSWindowButton, NSWindowCollectionBehavior, NSWindowStyleMask, NSWindowTabbingMode,
     NSWindowTitleVisibility,
 };
@@ -105,7 +105,7 @@ impl Window {
             name: how.name,
         };
         app::opened(&opened);
-        opened.view.place_buttons();
+        opened.view.keep_buttons();
         opened.view.stand();
         opened
     }
@@ -170,16 +170,20 @@ define_class!(
     unsafe impl NSObjectProtocol for Panel {}
 );
 
+/// The view the system's buttons are in, and what holds that at the top.
+pub(crate) fn title_bar(window: &NSWindow) -> Option<(Retained<NSView>, Retained<NSView>)> {
+    let close = window.standardWindowButton(NSWindowButton::CloseButton)?;
+    let bar = unsafe { close.superview() }?;
+    let holder = unsafe { bar.superview() }?;
+    Some((bar, holder))
+}
+
 /// Puts the system's buttons in the middle of a title row this tall. The
 /// system lays them out anew, against the top edge, whenever the window
 /// changes size, front or title.
 pub(crate) fn place_buttons(window: &NSWindow, row: f64) {
     let button = |kind| window.standardWindowButton(kind);
-    let Some(bar) = button(NSWindowButton::CloseButton).and_then(|it| unsafe { it.superview() })
-    else {
-        return;
-    };
-    let Some(holder) = (unsafe { bar.superview() }) else {
+    let Some((bar, holder)) = title_bar(window) else {
         return;
     };
     let Some(frame) = (unsafe { holder.superview() }) else {

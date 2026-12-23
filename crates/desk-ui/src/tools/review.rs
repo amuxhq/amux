@@ -30,7 +30,7 @@ use gui::window::{Key, KeyPress, Modifiers};
 use ui_format::LineKind;
 
 use super::lines::{PICKED, Set, line as numbered, picked as picked_line};
-use super::review_files::{files, tall};
+use super::review_files::files;
 use super::{Of, bar, centre, counts, foot_bar, list_button, menu_button, note};
 use crate::composer::core_edit;
 use crate::controls::{
@@ -100,7 +100,7 @@ pub(super) fn review(of: &Of<'_>) -> El<Do> {
         row([
             column([main.grow_down()]).grow(),
             match beside {
-                true => row([column([]).width(1.0).fill(LINE), files(of, page).grow()])
+                true => row([column([]).width(1.0).fill(LINE), files(of, page).0.grow()])
                     .cross(Align::Stretch)
                     .width(LIST)
                     .stiff(),
@@ -186,9 +186,10 @@ fn top(
         "Show the files"
     };
     let over = match on && !roomy {
-        true => files(of, page)
-            .height(tall(of, page).min(560.0))
-            .name("Files"),
+        true => {
+            let (files, tall) = files(of, page);
+            files.height(tall.min(560.0)).name("Files")
+        }
         false => nothing(),
     };
     let away = of.tools_do(ToolsAct::Over(false));
@@ -369,9 +370,7 @@ fn code_rows(of: &Of<'_>, page: &ReviewPageView) -> El<Do> {
     let look = Rc::new(Look2::of(of, rows, since, false));
     let all = rows.all();
     // The rows picked are one stretch of one file.
-    let place = |key: &String| all.iter().position(|row| row.key == *key);
-    let picked = page.picked.as_ref();
-    let picked = picked.and_then(|it| Some(place(&it.first)?..=place(&it.last)?));
+    let picked = page.picked.as_ref().map(|it| it.at..it.at + it.rows);
     let fresh = page.fresh.as_ref().map(|fresh| {
         let rows: HashSet<String> = fresh.rows.iter().cloned().collect();
         (fresh.n, rows)
@@ -390,7 +389,7 @@ fn code_rows(of: &Of<'_>, page: &ReviewPageView) -> El<Do> {
         let here = here.as_ref().filter(|here| *here.path == *path_of(&row));
         let mut shown = Shown {
             look: shared.clone(),
-            picked: picked.as_ref().is_some_and(|picked| picked.contains(&at)),
+            picked: picked.as_ref().is_some_and(|it| it.contains(&(at as u32))),
             fresh: None,
             scope: Vec::new(),
             line: None,
@@ -1038,7 +1037,7 @@ fn foot(of: &Of<'_>, page: &ReviewPageView) -> El<Do> {
             .level(Align::End);
         }
         (None, Some(picked)) => foot_bar(
-            say::picked(picked, of.chat.review.iter()),
+            say::picked(picked),
             Some(act(of.id, ReviewAct::Unselect)),
             [small_button(
                 "Comment",

@@ -106,6 +106,12 @@ impl ReviewRows {
         files.find(|(at, _)| *at == path).map(|(_, rows)| rows)
     }
 
+    /// How many rows the files before this one have.
+    pub(super) fn before(&self, path: &str) -> usize {
+        let before = self.files().take_while(|(at, _)| *at != path);
+        before.map(|(_, rows)| rows.len()).sum()
+    }
+
     /// The file a row is in, and its place there.
     pub(super) fn find(&self, key: &str) -> Option<(&str, &[Arc<ReviewRow>], usize)> {
         self.files().find_map(|(path, rows)| {

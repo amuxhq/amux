@@ -2,6 +2,8 @@
 //! their cells are, what is drawn as shapes, and the lines under and
 //! through it. Kept for as long as the line is the same one.
 
+use std::ops::Range;
+
 use app_core::terminals::{TerminalLine, TerminalSpan, TerminalUnderlineStyle};
 use gui::brush::Brush;
 use gui::color::Shade;
@@ -62,12 +64,30 @@ impl Cells {
     fn across(&self, column: u32) -> f32 {
         column as f32 * self.wide
     }
+
+    /// These columns of a row that starts here, in pixels. Each edge is
+    /// worked out from its own column alone: neighbours then agree on it.
+    fn pixels(&self, from: Point, columns: Range<u32>, scale: f32) -> Rect {
+        let edge = |column| ((from.x + self.across(column)) * scale).round();
+        let (left, right) = (edge(columns.start), edge(columns.end));
+        let (top, bottom) = (from.y * scale, (from.y + self.tall) * scale);
+        rect(
+            left,
+            top.round(),
+            right - left,
+            bottom.round() - top.round(),
+        )
+    }
+
+    pub fn columns(&self, from: Point, columns: Range<u32>, scale: f32) -> Rect {
+        self.pixels(from, columns, scale) * (1.0 / scale)
+    }
 }
 
 /// A row as it is drawn, from the top left of its first cell.
 #[derive(Default)]
 pub struct Row {
-    grounds: Vec<(Rect, Shade)>,
+    grounds: Vec<(Range<u32>, Shade)>,
     words: Vec<(Point, Lines)>,
     /// From which column, and how many the same in a row.
     boxes: Vec<(u32, u32, char, Shade)>,
@@ -87,10 +107,8 @@ impl Row {
         for span in &line.spans {
             let (ground, ink) = ansi::inks(span, CONTENT);
             if let Some(ground) = ground {
-                let left = cells.across(span.column);
-                let wide = cells.across(span.cells);
-                row.grounds
-                    .push((rect(left, 0.0, wide, cells.tall), ground));
+                let columns = span.column..span.column + span.cells;
+                row.grounds.push((columns, ground));
             }
             if !span.invisible {
                 row.span(span, ink, cells, fonts);
@@ -218,9 +236,10 @@ impl Row {
         }
     }
 
-    pub fn paint_grounds(&self, from: Point, brush: &mut Brush) {
-        for (at, ground) in &self.grounds {
-            brush.fill(at.moved(from), [0.0; 4], *ground);
+    pub fn paint_grounds(&self, from: Point, (cells, scale): (&Cells, f32), brush: &mut Brush) {
+        for (columns, ground) in &self.grounds {
+            let at = cells.columns(from, columns.clone(), scale);
+            brush.fill(at, [0.0; 4], *ground);
         }
     }
 
@@ -235,8 +254,7 @@ impl Row {
             brush.words(from + *at, lines, None);
         }
         for (column, count, sign, ink) in &self.boxes {
-            let cell = rect(cells.across(*column), 0.0, cells.across(*count), cells.tall);
-            let cell = (cell.moved(from) * scale).snapped();
+            let cell = cells.pixels(from, *column..*column + *count, scale);
             let light = (cells.wide * scale / 8.0).round().max(1.0);
             boxes::draw(brush, cell, (scale, light), *sign, *ink, curves);
         }

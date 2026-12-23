@@ -6,13 +6,17 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use block2::RcBlock;
+use dispatch2::{
+    _dispatch_source_type_timer, DispatchObject as _, DispatchQueue, DispatchSource, DispatchTime,
+    dispatch_source_timer_flags_t,
+};
 use gui::window::{Content, Took, Used};
 use objc2::rc::Retained;
 use objc2::runtime::NSObjectProtocol;
-use objc2::{MainThreadMarker, MainThreadOnly, define_class};
+use objc2::{ClassType as _, MainThreadMarker, MainThreadOnly, define_class};
 use objc2_app_kit::{
-    NSApplication, NSApplicationActivationPolicy, NSEvent, NSEventMask, NSScreen, NSView, NSWindow,
-    NSWindowOcclusionState,
+    NSApplication, NSApplicationActivationPolicy, NSEvent, NSEventMask, NSEventModifierFlags,
+    NSEventType, NSScreen, NSView, NSWindow, NSWindowOcclusionState,
 };
 use objc2_core_foundation::{
     CFRunLoop, CFRunLoopActivity, CFRunLoopObserver, kCFRunLoopCommonModes,
@@ -24,6 +28,8 @@ use objc2_foundation::{
 
 use crate::app::{self, App};
 use crate::window::{Opening, Panel, Window};
+
+const BEAT: Duration = Duration::from_millis(4);
 
 /// Starts the process as an app with nothing in the Dock, without running it:
 /// [`turn`] does that a little at a time.
@@ -39,6 +45,7 @@ pub fn start(app: Rc<dyn App>) {
     );
     std::mem::forget(awake);
     watch();
+    beat();
 }
 
 thread_local! {
@@ -51,23 +58,24 @@ thread_local! {
 /// a wait begins, so what Core Animation does then is part of the stretch.
 fn watch() {
     let told = RcBlock::new(|_: *mut CFRunLoopObserver, doing: CFRunLoopActivity| {
-        let begins = CFRunLoopActivity::Entry | CFRunLoopActivity::AfterWaiting;
-        match begins.contains(doing) {
-            true if BEGAN.get().is_none() => BEGAN.set(Some((thread_time(), Instant::now()))),
-            true => {}
+        match doing == CFRunLoopActivity::AfterWaiting {
+            true => begins(),
             false => ends(),
         }
     });
-    let all = CFRunLoopActivity::Entry
-        | CFRunLoopActivity::AfterWaiting
-        | CFRunLoopActivity::BeforeWaiting
-        | CFRunLoopActivity::Exit;
+    let waits = CFRunLoopActivity::AfterWaiting | CFRunLoopActivity::BeforeWaiting;
     // SAFETY: the block takes what the observer gives, on this thread.
     unsafe {
         let watching =
-            CFRunLoopObserver::with_handler(None, all.0, true, isize::MAX, Some(&told));
+            CFRunLoopObserver::with_handler(None, waits.0, true, isize::MAX, Some(&told));
         let run_loop = CFRunLoop::current().expect("every thread has one");
         run_loop.add_observer(watching.as_deref(), kCFRunLoopCommonModes);
+    }
+}
+
+fn begins() {
+    if BEGAN.get().is_none() {
+        BEGAN.set(Some((thread_time(), Instant::now())));
     }
 }
 
@@ -83,7 +91,7 @@ fn ends() {
 
 /// Does what an event would have the app do, as a stretch of its work.
 pub fn event(work: impl FnOnce()) {
-    BEGAN.set(Some((thread_time(), Instant::now())));
+    begins();
     work();
     ends();
 }
@@ -121,11 +129,53 @@ pub fn used() -> Used {
     }
 }
 
+/// Refreshes the windows, as a display would, by events of our own that
+/// [`turn`] meets. macOS holds back every timer of a process started in the
+/// background, by a tenth of a second and more, but for those that are strict.
+fn beat() {
+    let timer = unsafe {
+        DispatchSource::new(
+            &raw const _dispatch_source_type_timer as *mut _,
+            0,
+            dispatch_source_timer_flags_t::DISPATCH_TIMER_STRICT.0 as _,
+            Some(DispatchQueue::main()),
+        )
+    };
+    timer.set_timer(DispatchTime::NOW, BEAT.as_nanos() as u64, 0);
+    let post = RcBlock::new(|| {
+        let event = NSEvent::otherEventWithType_location_modifierFlags_timestamp_windowNumber_context_subtype_data1_data2(
+            NSEventType::ApplicationDefined,
+            NSPoint::ZERO,
+            NSEventModifierFlags::empty(),
+            0.0,
+            0,
+            None,
+            0,
+            0,
+            0,
+        );
+        let mtm = MainThreadMarker::new().expect("on the main queue");
+        if let Some(event) = event {
+            NSApplication::sharedApplication(mtm).postEvent_atStart(&event, false);
+        }
+    });
+    unsafe { timer.set_event_handler_with_block(RcBlock::as_ptr(&post)) };
+    timer.activate();
+    // For as long as the process runs.
+    std::mem::forget(timer);
+}
+
+/// Whether it is a window nobody sees.
+pub(crate) fn is(window: &NSWindow) -> bool {
+    window.isKindOfClass(OffDisplay::class())
+}
+
 /// Runs the app for this long.
 pub fn turn(time: Duration) {
     let mtm = MainThreadMarker::new().expect("AppKit runs on the first thread");
     let application = NSApplication::sharedApplication(mtm);
     let until = NSDate::dateWithTimeIntervalSinceNow(time.as_secs_f64());
+    begins();
     while until.timeIntervalSinceNow() > 0.0 {
         let event = application.nextEventMatchingMask_untilDate_inMode_dequeue(
             NSEventMask::Any,
@@ -133,10 +183,15 @@ pub fn turn(time: Duration) {
             unsafe { NSDefaultRunLoopMode },
             true,
         );
-        if let Some(event) = event {
-            application.sendEvent(&event);
+        match event {
+            Some(event) if event.r#type() == NSEventType::ApplicationDefined => {
+                app::refresh_unseen();
+            }
+            Some(event) => application.sendEvent(&event),
+            None => {}
         }
     }
+    ends();
 }
 
 impl Window {
@@ -161,6 +216,34 @@ impl Window {
     /// Hands it an event as the system would.
     pub fn send(&self, event: &NSEvent) {
         self.system().sendEvent(event);
+    }
+
+    /// Presses a web page of its, at a place in points from the top left. A
+    /// page in an app that is not in front takes its first press only as a
+    /// call to come forward, so the window's own part is done here: it finds
+    /// the view, gives it the keyboard and hands it the press.
+    pub fn press_page(&self, x: f64, y: f64) {
+        let inside = self.content_view();
+        let at = NSPoint::new(x, inside.frame().size.height - y);
+        let view = inside.hitTest(at).filter(|view| **view != *inside);
+        let Some(view) = view else { return };
+        self.system().makeFirstResponder(Some(&view));
+        let event = |what| {
+            NSEvent::mouseEventWithType_location_modifierFlags_timestamp_windowNumber_context_eventNumber_clickCount_pressure(
+                what,
+                at,
+                NSEventModifierFlags::empty(),
+                NSProcessInfo::processInfo().systemUptime(),
+                self.system().windowNumber(),
+                None,
+                0,
+                1,
+                1.0,
+            )
+            .expect("the system makes events")
+        };
+        view.mouseDown(&event(NSEventType::LeftMouseDown));
+        view.mouseUp(&event(NSEventType::LeftMouseUp));
     }
 
     pub fn content_view(&self) -> Retained<NSView> {

@@ -10,6 +10,7 @@ pub mod files;
 pub mod fleet;
 pub mod new_agent;
 pub mod notices;
+pub mod page;
 pub mod picker;
 pub mod review;
 pub mod settings;
@@ -168,6 +169,11 @@ pub fn duration(ms: i64) -> String {
 }
 
 /// "1 file", "3 files".
+pub fn count_of(count: u32, one: &str) -> String {
+    plural(count as usize, one, &format!("{one}s"))
+}
+
+/// The same of what takes more than an s.
 pub fn plural(count: usize, one: &str, many: &str) -> String {
     match count {
         1 => format!("1 {one}"),
@@ -237,10 +243,6 @@ pub fn explored(verb: ExploreVerb) -> &'static str {
 /// What a file or anything else put among words is called, and how much of it
 /// there is.
 pub fn chip_words(view: &AttachmentView) -> (String, String) {
-    let count = |count: u32, one: &str| match count {
-        1 => format!("1 {one}"),
-        count => format!("{count} {one}s"),
-    };
     match view {
         AttachmentView::Image(blob) | AttachmentView::Video(blob) | AttachmentView::File(blob) => {
             (blob.name.clone(), bytes(blob.size))
@@ -249,14 +251,14 @@ pub fn chip_words(view: &AttachmentView) -> (String, String) {
             let number = name.strip_prefix("pasted-");
             let ours = number.is_some_and(|it| it.parse::<u32>().is_ok()) || name.is_empty();
             let name = if ours { "Pasted text" } else { name };
-            (name.to_owned(), count(*lines, "line"))
+            (name.to_owned(), count_of(*lines, "line"))
         }
         AttachmentView::SentReview { comments, .. } => {
-            ("Review".to_owned(), count(*comments, "comment"))
+            ("Review".to_owned(), count_of(*comments, "comment"))
         }
         AttachmentView::Page {
             title, comments, ..
-        } => (title.clone(), count(*comments, "comment")),
+        } => (title.clone(), count_of(*comments, "comment")),
         AttachmentView::Terminal(card) => {
             let name = match card.command.as_str() {
                 "" => card.name.clone(),
@@ -327,6 +329,39 @@ mod tests {
     use jiff::tz::TimeZone;
 
     use super::*;
+
+    #[test]
+    fn an_empty_message_says_what_sending_would_do_or_why_it_waits() {
+        let away = |away, host: Option<&str>| ComposerWait::HostAway {
+            host: host.map(str::to_owned),
+            away,
+        };
+        let hint = |wait: ComposerWait| message_hint(Some(&wait), "studio", true);
+        let kept = [
+            (ComposerWait::CatchingUp, "Catching up"),
+            (away(AwayReason::Offline, None), "studio is out of reach"),
+            (
+                away(AwayReason::DeviceRevoked, Some("attic")),
+                "attic unpaired this device",
+            ),
+            (
+                away(AwayReason::DeviceSignedOut, None),
+                "This device is signed out",
+            ),
+        ];
+        for (wait, why) in kept {
+            assert_eq!(hint(wait), format!("{why} · your draft is kept"));
+        }
+        assert_eq!(message_hint(None, "studio", false), "Reply");
+        assert_eq!(message_hint(None, "studio", true), "Queue a message");
+    }
+
+    #[test]
+    fn keys_are_said_as_each_system_has_them() {
+        let said = ["↩", "⌘.", "⌥⌘↩", "⇧⌘N"].map(|keys| keys_said(keys, false));
+        assert_eq!(said, ["Enter", "Ctrl+.", "Ctrl+Alt+Enter", "Ctrl+Shift+N"]);
+        assert_eq!(keys_said("⌘.", true), "⌘.");
+    }
 
     #[test]
     fn a_time_of_today_is_a_clock_s_and_an_older_one_a_day_s() {

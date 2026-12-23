@@ -606,4 +606,5 @@ to `just desk unseen` can measure too. `took` counts since the last `time`, in m
 
 A stretch runs from the thread waking to it waiting again, with everything Core Animation does before the wait. Look
 at processor time before the clock's: a busy machine moves the clock's a lot and the processor's little. What the
-window server and the GPU do is in none of them. A window no display shows is drawn 60 times a second at most.
+window server and the GPU do is in none of them. The windows are refreshed by a beat made up for them, 250 times a
+second; it is left out of `thread` and counted in `process`.

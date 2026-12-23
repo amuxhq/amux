@@ -59,7 +59,9 @@ fn asks(desk: &DeskScreen, mac: bool) -> Option<(&Offered, El<Do>)> {
                         None => {
                             let review = chat.parts.review.as_ref();
                             let review = review.and_then(crate::tools::asks);
-                            review.or_else(|| crate::tools::terminal_asks(desk, id, chat))?
+                            let keys = desk.pages.keys.as_ref();
+                            let terminal = chat.terminals.as_ref();
+                            review.or_else(|| crate::tools::terminal_asks(id, terminal?, keys))?
                         }
                     }
                 }
@@ -134,7 +136,7 @@ fn renames(
     };
     let to = profile.unwrap_or_default();
     let typed = move |edit| Act::Fleet(to.clone(), FleetAct::Name(edit));
-    let field = line_field(("rename", &card.agent), name, BODY, typed)
+    let field = line_field(("rename", &chat), name, BODY, typed)
         .placeholder("Name")
         .on(Key::Enter, offer(rename).ready().cloned());
     let at = KeysTarget::Field(FieldId::AgentName(chat));
@@ -195,7 +197,11 @@ fn deletes(
     let set = |said: &str, set| span(said.to_owned(), set, SECONDARY);
     let spans = match around {
         Some(((before, after), branch)) => {
-            vec![set(before, BODY), set(branch, SMALL_CODE), set(after, BODY)]
+            vec![
+                set(before, BODY),
+                set(branch, SMALL_CODE).whole(),
+                set(after, BODY),
+            ]
         }
         None => vec![set(&said, BODY)],
     };

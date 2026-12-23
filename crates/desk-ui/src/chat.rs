@@ -31,6 +31,8 @@ const CARD_GAP: f32 = 24.0;
 const COLUMN_LEAST: f32 = 560.0;
 /// The room under what stands under the rows.
 pub const FOOT: f32 = 18.0;
+/// What is left of it where the window is too short for what is asked.
+const FOOT_LEAST: f32 = 4.0;
 
 /// Where a chat's column stands in this much room: how far in, how wide, and
 /// whether its card is beside it.
@@ -96,9 +98,11 @@ pub fn chat(desk: &DeskScreen, now: &Now, drawn: &Drawn, around: &Around) -> El<
         };
         let across = room.width - bar;
         let (x, width, card) = column_in(across, card);
-        // Something asked at length scrolls rather than going out of sight.
-        let foot = room.height_at(3, width).min(height - FOOT - CARD_INSET);
-        let rows = (height - FOOT - foot).max(0.0);
+        // Something asked at length has nearly all the height, and scrolls in
+        // it, so that its answers are in sight.
+        let foot = room.height_at(3, width).min(height - FOOT_LEAST);
+        let under = (height - FOOT_LEAST - foot).min(FOOT);
+        let rows = height - under - foot;
         room.put(0, rect(0.0, 0.0, room.width, rows));
         room.put(1, rect(0.0, 0.0, across, rows.min(16.0)));
         let wide = room.natural(2);
@@ -122,7 +126,9 @@ pub fn chat(desk: &DeskScreen, now: &Now, drawn: &Drawn, around: &Around) -> El<
     .grow()
 }
 
-/// The way back to the newest row, for a reader in the chat's history.
+/// The way back to the newest row, for a reader in the chat's history. One who
+/// opened something in a chat that all shows is not carried on by what comes
+/// either, but has nowhere to go back to.
 fn to_newest(id: &ChatId, chat: &ChatPane) -> El<Do> {
     let view = &chat.feed;
     let shown = !view.following && !chat.rows.is_empty();
@@ -147,6 +153,7 @@ fn to_newest(id: &ChatId, chat: &ChatPane) -> El<Do> {
         .shadow(LYING)
         .help("Go to newest")
         .press(Offer::Ready(does.into()))])
+    .over_more()
 }
 
 /// Why the chat is not current, why the reader was not taken to a message,
@@ -154,7 +161,8 @@ fn to_newest(id: &ChatId, chat: &ChatPane) -> El<Do> {
 fn notices(chat: &ChatPane) -> El<Do> {
     let view = &chat.feed;
     let quiet = |said: String| words(span(said, SMALL, SECONDARY));
-    let problem = view.problem.as_ref().and_then(says::problem);
+    let gone = chat.gone.map(|gone| says::gone(gone).to_owned());
+    let problem = gone.or_else(|| view.problem.as_ref().and_then(says::problem));
     let not_read = view.not_read.as_ref().map(says::not_read);
     let opening = view.opening.as_ref();
     let failed = opening.and_then(|it| Some((it, it.failed.as_ref()?)));

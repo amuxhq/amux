@@ -173,13 +173,18 @@ pub struct Around {
     pub look: Look,
     pub active: bool,
     pub maximized: bool,
+    /// Where it is not, the maximize button is dimmed.
+    pub sizable: bool,
 }
 
 pub fn paints(symbols: &Symbols, stand: Buttons, around: &Around) -> Vec<Paint> {
     let mut paints = Vec::new();
     for button in ALL {
         let at = place(button, around.wide, around.tall, around.scale);
-        let (behind, ink) = colors(button, stand, around.look, around.active);
+        let (behind, mut ink) = colors(button, stand, around.look, around.active);
+        if button == Button::Maximize && !around.sizable {
+            ink = ink.faded(0.36);
+        }
         if behind != Rgba::CLEAR {
             paints.push(Paint {
                 clip: at.into(),

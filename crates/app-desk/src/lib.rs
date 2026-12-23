@@ -167,8 +167,6 @@ pub enum WindowAct {
     CloseSettings,
     /// The platform says which window the person put in front.
     Front(Window),
-    /// The app is about to quit.
-    Quitting,
 }
 
 impl From<Act> for DeskIntent {
@@ -295,7 +293,6 @@ impl Shape for Desk {
                 (place.main, place.window) = (true, Window::Main);
                 place.for_ask = false;
             }
-            DeskIntent::Window(WindowAct::Quitting) => place.quitting(),
             DeskIntent::OpenAsk { profile, host } => place.open_ask(body, profile, host, cx),
             DeskIntent::Window(WindowAct::Close) => place.main = false,
             DeskIntent::Window(WindowAct::CloseSettings) => {
@@ -389,6 +386,9 @@ impl Shape for Desk {
                 if place.chat_shown() == Some(&chat) {
                     place.owe(Owed::Front, cx);
                 }
+            }
+            News::Previews(chat, PreviewsNews::Visited(page)) => {
+                cx.give_keys(KeysTarget::Page(chat, page));
             }
             // Its tabs go once it is left, and Back passes over it.
             News::Deleted(chat) => {

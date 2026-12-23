@@ -6,7 +6,8 @@ use std::rc::Rc;
 use std::sync::LazyLock;
 use std::time::{Duration, Instant};
 
-use gui::window::{Content, Took, Used};
+use gui::geom::point;
+use gui::window::{Content, Took, Under, Used};
 use windows::Win32::Foundation::{FILETIME, LPARAM, RECT, WPARAM};
 use windows::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS_EX};
 use windows::Win32::System::Threading::{
@@ -17,6 +18,7 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 
 use crate::app::{self, App};
 use crate::look::WORN;
+use crate::page;
 use crate::window::{Opening, Window};
 
 /// Starts the app without running it: [`turn`] does that a little at a time.
@@ -135,6 +137,16 @@ impl Window {
         }
         app::settle();
         window
+    }
+
+    /// Presses a web page of its, at a place in points from the top left.
+    pub fn press_page(&self, x: f64, y: f64) {
+        let scale = f64::from(self.0.scale());
+        let at = point((x * scale) as f32, (y * scale) as f32);
+        if let Under::Page(number) = self.0.content.under(at) {
+            page::pointer(number, WM_LBUTTONDOWN, WPARAM(1), at);
+            page::pointer(number, WM_LBUTTONUP, WPARAM(0), at);
+        }
     }
 
     /// Gives it a size in points, as dragging its corner would.

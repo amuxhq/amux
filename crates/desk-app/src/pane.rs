@@ -19,6 +19,18 @@ pub struct Pane {
     /// How many frames were drawn.
     #[cfg(feature = "unseen")]
     pub drawn: Cell<u64>,
+    #[cfg(feature = "unseen")]
+    pub film: RefCell<Option<crate::film::Film>>,
+    /// How the window is to be told it stands, whatever the system says.
+    #[cfg(feature = "unseen")]
+    pub pretend: Cell<Pretend>,
+}
+
+#[cfg(feature = "unseen")]
+#[derive(Clone, Copy, Default)]
+pub struct Pretend {
+    pub scroll_bars: Option<gui::window::ScrollBars>,
+    pub reduced_motion: Option<bool>,
 }
 
 impl Pane {
@@ -29,6 +41,10 @@ impl Pane {
             touched: Cell::default(),
             #[cfg(feature = "unseen")]
             drawn: Cell::default(),
+            #[cfg(feature = "unseen")]
+            film: RefCell::default(),
+            #[cfg(feature = "unseen")]
+            pretend: Cell::default(),
         }
     }
 
@@ -50,6 +66,14 @@ impl Pane {
         self.around.get().map_or(1.0, |around| around.scale)
     }
 
+    #[cfg(feature = "unseen")]
+    pub fn pretend(&self, pretend: Pretend) {
+        self.pretend.set(pretend);
+        if let Some(around) = self.around.get() {
+            self.around(around, system::now());
+        }
+    }
+
     /// Never held across a call: a system calls a window while the window
     /// is calling it.
     fn inside(&self) -> Rc<dyn Content> {
@@ -59,6 +83,15 @@ impl Pane {
 
 impl Content for Pane {
     fn around(&self, around: Around, now: Time) {
+        #[cfg(feature = "unseen")]
+        let around = {
+            let pretend = self.pretend.get();
+            Around {
+                scroll_bars: pretend.scroll_bars.unwrap_or(around.scroll_bars),
+                reduced_motion: pretend.reduced_motion.unwrap_or(around.reduced_motion),
+                ..around
+            }
+        };
         self.around.set(Some(around));
         self.inside().around(around, now);
         system::wake();
@@ -74,9 +107,14 @@ impl Content for Pane {
     }
 
     fn frame(&self, now: Time) -> Rc<Frame> {
+        let frame = self.inside().frame(now);
         #[cfg(feature = "unseen")]
         self.drawn.set(self.drawn.get() + 1);
-        self.inside().frame(now)
+        #[cfg(feature = "unseen")]
+        if let Some(film) = &*self.film.borrow() {
+            film.take(now, &frame);
+        }
+        frame
     }
 
     fn wants(&self) -> Wants {

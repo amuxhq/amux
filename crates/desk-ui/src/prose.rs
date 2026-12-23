@@ -339,7 +339,7 @@ fn fenced(language: &str, text: &str) -> El<Do> {
                     .lines(1)
                     .aside()
                     .grow(),
-                copy(text, 66.0, "Copied"),
+                copy(text, 74.0, "Copied"),
             ])
             .gap(8.0)
             .height(26.0)
@@ -537,7 +537,10 @@ fn push(
         let mut set = look.set;
         let mut ink = look.ink;
         if run.code {
-            set = Type::code((set.size * 13.0 / 15.0 * 2.0).round() / 2.0);
+            // As tall as the words beside it, whose lowercase is lower; and
+            // no smaller than code is read at, beside a caption either.
+            let beside = (set.size * 13.0 / 15.0 * 2.0).round() / 2.0;
+            set = CODE.sized(beside.max(CODE.size));
             ink = look.code;
         } else {
             if run.strong {

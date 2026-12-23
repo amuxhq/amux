@@ -1472,6 +1472,7 @@ dependencies = [
  "serde_json",
  "tokio",
  "windows 0.62.2",
+ "wire",
 ]
 
 [[package]]
@@ -2870,6 +2871,7 @@ dependencies = [
  "desk-stories",
  "desk-ui",
  "gui",
+ "gui-mac",
  "jiff",
  "png",
 ]

@@ -31,6 +31,8 @@ pub(crate) struct ProcessHost {
     /// process dials the relay where the account service names it, and
     /// trusts its self-signed certificate only when told to.
     pub relay_ca: PathBuf,
+    /// Where a sign-in that names no service goes, if the net has one.
+    pub account_service: Option<String>,
 }
 
 /// How long a process host has to answer after a start: a fresh binary's
@@ -59,6 +61,10 @@ impl ProcessHost {
             // Listing the machine's own interfaces would hand peers a way
             // around the network the net imitates.
             .env("AMUX_TEST_INTERFACES", "")
+            .env(
+                "AMUX_TEST_ACCOUNT_SERVICE",
+                self.account_service.as_deref().unwrap_or_default(),
+            )
             .env_remove("AMUX_LOG")
             .env_remove("AMUX_CONFIG")
             // The net reads the link log out of the daemon's log, which a
@@ -386,6 +392,7 @@ mod tests {
             bin: root.join("bin"),
             bonjour: false,
             relay_ca: root.join("relay-ca.pem"),
+            account_service: None,
         }
     }
 

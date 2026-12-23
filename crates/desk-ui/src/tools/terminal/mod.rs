@@ -4,13 +4,15 @@
 mod boxes;
 mod grid;
 mod rows;
+#[cfg(test)]
+mod tests;
 
-use app_core::kit::{ChatId, KeysTarget};
+use app_core::kit::{ChatId, KeysTarget, KeysWanted};
 use app_core::terminals::{
-    NameAsk, TerminalScreenView, TerminalSized, TerminalState, TerminalsAct, TerminalsView,
+    NameAsk, TerminalLines, TerminalScreenView, TerminalSized, TerminalState, TerminalsAct,
+    TerminalsView,
 };
-use app_core::{Act, ChatPane, FieldId, Offer as Offered};
-use app_desk::DeskScreen;
+use app_core::{Act, FieldId, Offer as Offered};
 use grid::{GUTTER, Grid};
 use gui::el::{Align, El, Item, Offer, column, layers, mark, maybe, nothing, row, slot, words};
 use gui::text::span;
@@ -28,10 +30,35 @@ use crate::{Do, icons, middle};
 /// line of eighty to fit beside a chat.
 const OF_CODE: f32 = 12.0 / 14.0;
 
+/// What a terminal is drawn from.
+struct Look<'a> {
+    chat: &'a ChatId,
+    view: u64,
+    terminals: &'a TerminalsView,
+    lines: &'a TerminalLines,
+    keys: Option<&'a KeysWanted>,
+    code_size: f32,
+    dark: bool,
+    command: bool,
+}
+
 pub(super) fn terminal(of: &Of<'_>, view: u64) -> El<Do> {
-    let Some(terminals) = &of.chat.terminals else {
-        return nothing();
-    };
+    maybe(of.chat.terminals.as_ref(), |terminals| {
+        pane(&Look {
+            chat: of.id,
+            view,
+            terminals,
+            lines: &of.chat.terminal,
+            keys: of.desk.pages.keys.as_ref(),
+            code_size: of.desk.frame.code_size as f32,
+            dark: of.dark,
+            command: of.command,
+        })
+    })
+}
+
+fn pane(look: &Look<'_>) -> El<Do> {
+    let (view, terminals) = (look.view, look.terminals);
     let screen = terminals.screen.as_ref().filter(|it| it.view == view);
     let tab = terminals.tabs.iter().find(|tab| tab.view == view);
     let state = screen.map(|it| &it.state).or(tab.map(|tab| &tab.state));
@@ -51,7 +78,7 @@ pub(super) fn terminal(of: &Of<'_>, view: u64) -> El<Do> {
                 .name(say::SHARED)
                 .help(say::SHARED)
         }),
-        menu_button(icons::ELLIPSIS, "More", more(of, terminals, screen)),
+        menu_button(icons::ELLIPSIS, "More", more(look, screen)),
     ])
     .gap(8.0)
     .height(36.0)
@@ -81,32 +108,31 @@ pub(super) fn terminal(of: &Of<'_>, view: u64) -> El<Do> {
         }
         _ => nothing(),
     };
-    column([bar, problem, sized, cells(of, view, screen, state), end]).grow_down()
+    column([bar, problem, sized, cells(look, screen, state), end]).grow_down()
 }
 
 /// The cells, and over them that nothing is there yet, or why.
 fn cells(
-    of: &Of<'_>,
-    view: u64,
+    look: &Look<'_>,
     screen: Option<&TerminalScreenView>,
     state: Option<&TerminalState>,
 ) -> El<Do> {
     let grid = maybe(screen, |screen| {
         let grid = Grid {
-            chat: of.id.clone(),
+            chat: look.chat.clone(),
             screen: screen.clone(),
-            lines: of.chat.terminal.clone(),
-            size: of.desk.frame.code_size as f32 * OF_CODE,
-            dark: of.dark,
+            lines: look.lines.clone(),
+            size: look.code_size * OF_CODE,
+            dark: look.dark,
         };
-        let grid = slot(("terminal", of.id, view), grid)
+        let grid = slot(("terminal", look.chat, look.view), grid)
             .name("Terminal")
             .fade(match state {
                 Some(TerminalState::Lost) => 0.45,
                 _ => 1.0,
             });
-        let at = KeysTarget::Terminal(of.id.clone(), view);
-        typed_in(grid, at, of.desk.pages.keys.as_ref())
+        let at = KeysTarget::Terminal(look.chat.clone(), look.view);
+        typed_in(grid, at, look.keys)
     });
     let over = match state {
         Some(TerminalState::Failed { why }) => {
@@ -122,7 +148,7 @@ fn cells(
             )
         }
         Some(TerminalState::Making) | None => middle(spinner("Starting the terminal")),
-        Some(TerminalState::Coming) if of.chat.terminal.is_empty() => {
+        Some(TerminalState::Coming) if look.lines.is_empty() => {
             middle(spinner("Loading the terminal"))
         }
         _ => nothing(),
@@ -150,25 +176,21 @@ fn link(name: &str, does: Offer<Do>) -> El<Do> {
         .press(does)
 }
 
-fn more(
-    of: &Of<'_>,
-    terminals: &TerminalsView,
-    screen: Option<&TerminalScreenView>,
-) -> Vec<Item<Do>> {
+fn more(look: &Look<'_>, screen: Option<&TerminalScreenView>) -> Vec<Item<Do>> {
     let item = |name: &str, offer: Offer<Do>, shortcut: Option<Shortcut>| Item::Do {
         name: name.to_owned(),
         offer,
         ticked: false,
         shortcut,
     };
-    let keys = Some(new_terminal(of.command));
-    let mut menu = vec![item("New Terminal", offer(&terminals.new), keys)];
+    let keys = Some(new_terminal(look.command));
+    let mut menu = vec![item("New Terminal", offer(&look.terminals.new), keys)];
     if let Some(it) = screen {
         // The core asks for the name first.
         let rename = match offer(&it.rename) {
             Offer::Ready(_) => {
                 let ask = TerminalsAct::AskName { view: it.view };
-                Offer::Ready(Act::Terminals(of.id.clone(), ask).into())
+                Offer::Ready(Act::Terminals(look.chat.clone(), ask).into())
             }
             other => other,
         };
@@ -184,40 +206,40 @@ fn more(
 
 /// What the terminal beside the chat asks about before it is done.
 pub fn asks<'a>(
-    desk: &DeskScreen,
     chat: &ChatId,
-    pane: &'a ChatPane,
+    terminals: &'a TerminalsView,
+    keys: Option<&KeysWanted>,
 ) -> Option<(&'a Offered, El<Do>)> {
-    let terminals = pane.terminals.as_ref()?;
     if let Some(ask) = &terminals.naming {
-        return Some((&ask.cancel, renames(desk, chat, ask)));
+        return Some((&ask.cancel, renames(chat, ask, keys)));
     }
     let screen = terminals.screen.as_ref()?;
-    let answers = |name: &str, tone, no: &Offered, yes: &Offered| {
-        vec![
-            button("Cancel", Tone::Quiet, offer(no)),
-            button(name, tone, offer(yes)).key(Key::Enter),
-        ]
-    };
     if let Some(ask) = &screen.paste {
-        let answers = answers("Paste", Tone::Accent, &ask.keep, &ask.paste);
+        let answers = vec![
+            button("Cancel", Tone::Quiet, offer(&ask.keep)),
+            button("Paste", Tone::Accent, offer(&ask.paste)).key(Key::Enter),
+        ];
         let sheet = alert(say::paste(ask), say::PASTE_DETAIL.to_owned(), answers);
         return Some((&ask.keep, sheet));
     }
     let ask = screen.ending.as_ref()?;
-    let answers = answers("End", Tone::Destroys, &ask.keep, &ask.end);
+    // Return typed at the shell as the question came must not end it.
+    let answers = vec![
+        button("Cancel", Tone::Quiet, offer(&ask.keep)),
+        button("End", Tone::Destroys, offer(&ask.end)),
+    ];
     let sheet = alert("End Terminal?".to_owned(), say::ends(ask), answers);
     Some((&ask.keep, sheet))
 }
 
-fn renames(desk: &DeskScreen, chat: &ChatId, ask: &NameAsk) -> El<Do> {
+fn renames(chat: &ChatId, ask: &NameAsk, keys: Option<&KeysWanted>) -> El<Do> {
     let of = chat.clone();
     let typed = move |edit| Act::Terminals(of.clone(), TerminalsAct::Name(edit));
     let field = line_field(("rename terminal", chat, ask.view), &ask.name, BODY, typed)
         .placeholder("Name")
         .on(Key::Enter, offer(&ask.rename).ready().cloned());
     let at = KeysTarget::Field(FieldId::TerminalName(chat.clone()));
-    let field = boxed(field, "Name", at, desk.pages.keys.as_ref());
+    let field = boxed(field, "Name", at, keys);
     crate::over::asks_name(
         "Rename Terminal",
         field,

@@ -643,7 +643,8 @@ of what differs.
   it adds or links with over SSH runs macOS or Linux, and one Windows adds
   has to let `ssh` in without a question.
 - **Arm64 releases.** Arm64 is built and tested, and only x64 ships;
-  Windows on Arm runs it emulated.
+  Windows on Arm runs it emulated. `install.ps1` installs that one there, and
+  the app does while its channel has none for Arm.
 - **The terminal client.** It is not built for Windows: `amux` with no
   command and `amux attach` say so and exit non-zero, and every other
   command works as it does elsewhere
@@ -947,7 +948,7 @@ The allowed sets encode the layering above:
 | `gui-mac` | `gui` | the Mac's windows; what is shown in them is the caller's |
 | `gui-windows` | `gui` | Windows' windows; what is shown in them is the caller's |
 | `desk-ui` | `app-core`, `app-desk`, `gui`, `ui-format`, `ui-state`, `wire` | the desktop screens, described from the core's values |
-| `desk-app` | `app-core`, `app-desk`, `app-driver`, `attachments`, `client`, `desk-ui`, `exe-resource`, `gui`, `gui-mac` (Mac only), `gui-windows` (Windows only), `installer`, `os` | the app; it attaches to a daemon and never holds one, so nothing of `node` is in it |
+| `desk-app` | `app-core`, `app-desk`, `app-driver`, `attachments`, `client`, `desk-ui`, `exe-resource`, `gui`, `gui-mac` (Mac only), `gui-windows` (Windows only), `installer`, `os`, `wire` | the app; it attaches to a daemon and never holds one, so nothing of `node` is in it |
 | `app-values` | `app-core`, `app-desk`, `app-phone`, `ui-code`, `ui-format`, `ui-state`, `wire` | UniFFI value definitions shared across Swift and Kotlin, and the colouring of the code an app draws; it carries the desktop and phone cores' values too, so a storybook draws them without a runtime |
 | `app-embedded` | `analytics`, `app-values`, `client`, `log-file`, `node`, `os`, `settings`, `wire` | the daemon in the phone's process; `os` for the wake descriptor an app's run loop watches |
 | `app-bridge` | `app-core`, `app-desk`, `app-driver`, `app-embedded`, `app-phone`, `app-values`, `client`, `installer` (desktop only), `node`, `tls`, `ui-format`, `wire` | the UniFFI bridge over `DeskApp`, `PhoneApp` and `ReadFile` (`libamux_app.a` on Apple, `libamux_app.so` on Android/JVM), and the apps' account-service client, over the HTTP stack the profile runtime already links |

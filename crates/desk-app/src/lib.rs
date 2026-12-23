@@ -10,8 +10,11 @@
 mod attach;
 mod copies;
 mod desk;
+#[cfg(feature = "unseen")]
+mod film;
 mod kept;
 mod outside;
+mod pages;
 mod pane;
 mod picked;
 #[cfg(target_os = "macos")]

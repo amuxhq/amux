@@ -7,6 +7,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::ops::Range;
 use std::rc::Rc;
 use std::time::Duration;
@@ -16,7 +17,7 @@ use app_core::kit::{ChatId, Shared};
 use app_core::terminals::{
     TerminalCaptureOf, TerminalCopyOf, TerminalCursorShape, TerminalCursorView, TerminalKeyPress,
     TerminalLine, TerminalLines, TerminalLink, TerminalLinkKind, TerminalMarkView,
-    TerminalNamedKey, TerminalPoint, TerminalScreenView, TerminalSelection, TerminalsAct,
+    TerminalNamedKey, TerminalPoint, TerminalScreenView, TerminalSelection, TerminalsAct, stopped,
 };
 use gui::brush::Brush;
 use gui::color::Shade;
@@ -716,11 +717,16 @@ impl GridKept {
         came.menu = Some((self.menu(at), point(place.x, place.bottom())));
     }
 
-    /// What somebody who cannot point can do: with the commands on the
-    /// screen, the last first, and the links.
+    /// The lines in sight, from the top.
+    fn in_sight(&self) -> impl DoubleEndedIterator<Item = &Shared<TerminalLine>> {
+        (self.top()..self.top() + self.shown()).filter_map(|row| self.line(row))
+    }
+
+    /// What somebody who cannot point can do: with the commands in sight,
+    /// the last first, and the links.
     fn aside(&self) -> Vec<(String, TerminalsAct)> {
         let view = self.view();
-        let lines = || self.said.lines.iter().rev();
+        let lines = || self.in_sight().rev();
         let marked = lines().filter_map(|line| Some((line.row, line.mark.as_ref()?)));
         let commands = marked.flat_map(|(row, mark)| {
             let of = TerminalCaptureOf::Command { row };
@@ -805,7 +811,9 @@ impl GridKept {
         if mark.command.is_empty() {
             return;
         }
-        let failed = mark.exit_code.is_some_and(|code| code != 0);
+        let failed = mark
+            .exit_code
+            .is_some_and(|code| code != 0 && !stopped(code));
         let row = self.place(0, down);
         let tall = (row.height * 0.6).round();
         let at = rect(
@@ -838,10 +846,8 @@ impl GridKept {
         let row = self.scrollback() + u64::from(cursor.line);
         let on = self.line(row).and_then(|line| under(line, cursor.column));
         let (column, count) = on.as_ref().map_or((cursor.column, 1), |it| (it.0, it.1));
-        let at = Rect {
-            width: cells.wide * count as f32,
-            ..self.place(column, down)
-        };
+        let first = self.place(0, down).at();
+        let at = cells.columns(first, column..column + count, self.stands.scale);
         if !self.in_front() {
             // Quiet while the keys go elsewhere.
             let edge = Some((1.0, INK.towards(CONTENT, 0.5)));
@@ -862,9 +868,8 @@ impl GridKept {
                 if let Some((.., of)) = on {
                     let ink = lifted(CONTENT, INK);
                     self.under = Row::alone(&of, ink, &cells, &mut shop.fonts);
-                    let from = point(self.at.x + GUTTER, at.y);
                     let how = (&cells, self.stands.scale);
-                    self.under.paint_words(from, how, &mut self.curves, brush);
+                    self.under.paint_words(first, how, &mut self.curves, brush);
                 }
             }
         }
@@ -937,7 +942,7 @@ impl Kept<Do> for GridKept {
     }
 
     fn paint(&mut self, shop: &mut Shop, _: Rect, brush: &mut Brush) {
-        let cells = self.cells();
+        let (cells, scale) = (self.cells(), self.stands.scale);
         let shown: Vec<(u64, u64)> = (self.top()..self.top() + self.shown())
             .enumerate()
             .map(|(down, row)| (down as u64, row))
@@ -947,27 +952,19 @@ impl Kept<Do> for GridKept {
                 if let Some(mark) = &line.mark {
                     self.paint_mark(mark, down, brush);
                 }
-                made.paint_grounds(self.place(0, down).at(), brush);
+                made.paint_grounds(self.place(0, down).at(), (&cells, scale), brush);
             }
         }
         for &(down, row) in &shown {
             if let Some(columns) = self.washed(row) {
-                let from = self.place(columns.start, down);
-                let wide = cells.wide * columns.len() as f32;
-                brush.fill(
-                    Rect {
-                        width: wide,
-                        ..from
-                    },
-                    [0.0; 4],
-                    WASH,
-                );
+                let at = cells.columns(self.place(0, down).at(), columns, scale);
+                brush.fill(at, [0.0; 4], WASH);
             }
         }
         for &(down, row) in &shown {
             let from = self.place(0, down).at();
             if let Some((_, made)) = self.rows.get_mut(&row) {
-                let how = (&cells, self.stands.scale);
+                let how = (&cells, scale);
                 made.paint_words(from, how, &mut self.curves, brush);
             }
         }
@@ -1006,10 +1003,12 @@ impl Kept<Do> for GridKept {
                 }
             }
             Input::Access(request) => {
-                if let Some(ActionData::CustomAction(at)) = request.data
-                    && let Some((_, act)) = self.aside().into_iter().nth(at as usize)
-                {
-                    came.actions.push(self.does(act));
+                // Another command may have come since it was offered: one no
+                // longer there does nothing.
+                if let Some(ActionData::CustomAction(id)) = request.data {
+                    let mut offered = self.aside().into_iter();
+                    let asked = offered.find(|aside| action_id(aside) == id);
+                    came.actions.extend(asked.map(|(_, act)| self.does(act)));
                 }
             }
             _ => {}
@@ -1127,13 +1126,12 @@ impl Kept<Do> for GridKept {
 
     fn lines_told(&self, _: Id, field: &mut Node) -> Vec<Told> {
         field.set_value(self.said());
-        let actions = self.aside().into_iter().enumerate();
-        let actions: Vec<_> = actions
-            .map(|(at, (name, _))| CustomAction {
-                id: at as i32,
-                description: name,
-            })
-            .collect();
+        field.set_description("Control-Tab leaves the terminal");
+        let action = |aside: (String, TerminalsAct)| CustomAction {
+            id: action_id(&aside),
+            description: aside.0,
+        };
+        let actions: Vec<_> = self.aside().into_iter().map(action).collect();
         if !actions.is_empty() {
             field.set_custom_actions(actions);
             field.add_action(Action::CustomAction);
@@ -1142,17 +1140,36 @@ impl Kept<Do> for GridKept {
     }
 
     fn said(&self) -> String {
-        let lines = self.said.lines.iter();
-        let lines: Vec<String> = lines.map(|line| words(line)).collect();
+        let lines: Vec<String> = self.in_sight().map(|line| words(line)).collect();
         lines.join("\n").trim().to_owned()
     }
 }
 
-/// A line's words, with the room between them.
+/// What an action is asked for by: what it is about, not where it stands
+/// among the others.
+fn action_id((name, act): &(String, TerminalsAct)) -> i32 {
+    let row = match act {
+        TerminalsAct::Send {
+            of: TerminalCaptureOf::Command { row },
+            ..
+        }
+        | TerminalsAct::Copy {
+            of: TerminalCopyOf::Output { row },
+            ..
+        } => Some(*row),
+        _ => None,
+    };
+    let mut hasher = DefaultHasher::new();
+    (name, row).hash(&mut hasher);
+    hasher.finish() as i32
+}
+
+/// A line's words, with the room between them and in place of what a program
+/// hides.
 fn words(line: &TerminalLine) -> String {
     let mut said = String::new();
     let mut at = 0;
-    for span in &line.spans {
+    for span in line.spans.iter().filter(|span| !span.invisible) {
         said.extend(std::iter::repeat_n(
             ' ',
             span.column.saturating_sub(at) as usize,

@@ -134,22 +134,19 @@ fn runs(provider: Provider) -> Runs {
 }
 
 /// The scratch Codex home a real host's agents run on: only the operator's
-/// login, so their configuration, tool servers and history stay out.
+/// login, so their configuration, tool servers and history stay out. Where
+/// they have none, Codex says so to whoever asks it something, and Claude's
+/// agents run all the same.
 pub(crate) fn seed_codex_home(dir: &Path) -> Result<PathBuf, String> {
     let source = std::env::var_os("CODEX_HOME")
         .map(PathBuf::from)
-        .or_else(|| os::paths::home_dir().map(|home| home.join(".codex")))
-        .ok_or("no Codex login: neither CODEX_HOME nor a home folder is set")?;
-    let auth = source.join("auth.json");
-    if !auth.exists() {
-        return Err(format!(
-            "no Codex login: {} does not exist; run `codex login`",
-            auth.display()
-        ));
-    }
+        .or_else(|| os::paths::home_dir().map(|home| home.join(".codex")));
     let home = dir.join("codex-home");
     std::fs::create_dir_all(&home).map_err(|error| error.to_string())?;
-    std::fs::copy(&auth, home.join("auth.json")).map_err(|error| error.to_string())?;
+    let auth = source.map(|source| source.join("auth.json"));
+    if let Some(auth) = auth.filter(|auth| auth.exists()) {
+        std::fs::copy(&auth, home.join("auth.json")).map_err(|error| error.to_string())?;
+    }
     // Codex refuses a pristine home before it starts its app server; the
     // markers are its local setup, nothing of the operator's. The
     // operator's plugins and connected apps come with the account, not the

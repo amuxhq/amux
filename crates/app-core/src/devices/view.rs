@@ -28,6 +28,9 @@ pub struct DevicesView {
     pub show_code: Offer,
     /// The machines this person reaches over SSH that could be added.
     pub ssh: Vec<SshOffer>,
+    /// They are being read for the first time, so how many there are is not
+    /// known: what stands under them would move.
+    pub ssh_looking: bool,
     /// One typed by hand, `user@host` or a name ssh knows.
     pub ssh_typed: Given,
     /// Asks how to add the one typed.

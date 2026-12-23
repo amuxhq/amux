@@ -894,7 +894,7 @@ public final class ChatScreenController: AmuxViewController, UIGestureRecognizer
         }
         if let notDone = chat.parts.card?.notDone, !isNative {
             inlineNotices.append(InlineNoticeKey(
-                text: notDone.why.map(ChatWords.refusal) ?? ChatWords.notConfirmed,
+                text: ChatWords.notDone(notDone),
                 dismiss: notDone.putAway))
         }
         if inlineNotices != lastInlineNoticesKey {

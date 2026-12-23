@@ -181,7 +181,6 @@ impl Window {
         std::ptr::eq(&*self.window, window)
     }
 
-    #[cfg(feature = "unseen")]
     pub(crate) fn system(&self) -> &NSWindow {
         &self.window
     }

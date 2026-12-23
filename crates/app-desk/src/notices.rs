@@ -22,8 +22,6 @@ pub(crate) struct Notices {
     /// Those that came while no window of the app's was in front, and still
     /// wait.
     told: BTreeSet<Vec<u8>>,
-    /// The app is going: nothing more is told, and what was is taken back.
-    quitting: bool,
     /// Devices paired here, until the list says whether each is a phone.
     paired: Vec<(ProfileId, Vec<u8>)>,
 }
@@ -55,15 +53,20 @@ impl Place {
         let in_front = cx.facts().active && self.main;
         let waiting: BTreeSet<Vec<u8>> = waiting(told).into_iter().map(|ask| ask.0).collect();
         let notices = &mut self.notices;
+        let quitting = cx.facts().quitting;
         // While the asks are not read, nothing is new and nothing is over.
         if let Some(asks) = told.pairing_asks().newest() {
             for token in &waiting {
-                if !notices.seen.contains(token) && !in_front && !notices.quitting {
+                if !notices.seen.contains(token) && !in_front && !quitting {
                     notices.told.insert(token.clone());
                 }
             }
             notices.seen = asks.asks.iter().map(|ask| ask.token.clone()).collect();
             notices.told.retain(|token| waiting.contains(token));
+        }
+        // Nobody would be there to answer one, nor to take it back.
+        if quitting {
+            notices.told.clear();
         }
         let known = matches!(told.pairing_asks(), Have::Have(_));
         // The system asks only the first time; from then on a device can
@@ -88,11 +91,6 @@ impl Place {
 
     pub(crate) fn paired_here(&mut self, profile: ProfileId, host: Vec<u8>) {
         self.notices.paired.push((profile, host));
-    }
-
-    pub(crate) fn quitting(&mut self) {
-        self.notices.quitting = true;
-        self.notices.told.clear();
     }
 
     /// Opens what a notice was about: the device's page in the profile it

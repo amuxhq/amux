@@ -179,3 +179,35 @@ pub fn take(folder: &str) -> String {
     let folder = if folder == "~" { "Home" } else { folder };
     format!("Use “{folder}”")
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn why_nothing_can_start_begins_as_a_sentence_and_is_said_once() {
+        let said = |why| unstartable(&why, "this Mac");
+        let away = said(Why::OutOfReach);
+        assert_eq!(away.as_deref(), Some("This Mac can’t be reached just now."));
+        assert_eq!(
+            said(Why::NeedsUpdate).as_deref(),
+            Some("amux on this Mac needs updating before it can start agents.")
+        );
+        // The button says these.
+        assert_eq!(said(Why::NothingWritten), None);
+        assert_eq!(said(Why::NoFolder), None);
+    }
+
+    #[test]
+    fn a_folder_that_was_not_changed_names_the_device_that_was_asked() {
+        let away = |name: Option<&str>| WhyNot::OutOfReach(name.map(str::to_owned));
+        let said = |why, device| why_not(&why, device);
+        assert_eq!(said(away(Some("studio")), None), "Studio can’t be reached.");
+        assert_eq!(
+            said(away(None), Some("this PC")),
+            "This PC can’t be reached."
+        );
+        assert_eq!(said(away(None), None), "The device can’t be reached.");
+        assert_eq!(take("~"), "Use “Home”");
+    }
+}

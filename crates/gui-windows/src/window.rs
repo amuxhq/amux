@@ -6,7 +6,7 @@ use std::rc::Rc;
 
 use gui::geom::{Point, Size, point};
 use gui::window::{
-    Around, Ask, Bounce, Button, Content, Cursor, Input, Key, KeyPress, Keyboard, MenuItem,
+    Around, Ask, Bounce, Button, Clip, Content, Cursor, Input, Key, KeyPress, Keyboard, MenuItem,
     Modifiers, Press, Scroll, ScrollBars, Scrolling, Time, Under,
 };
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
@@ -64,7 +64,10 @@ pub struct Inner {
     name: &'static str,
     title_row: Option<f32>,
     /// Nobody sees it, and it is drawn as the window in front all the same.
-    unseen: bool,
+    pub unseen: bool,
+    /// What was copied in it while nobody sees it, which is no business of
+    /// the clipboard of whoever is at the device.
+    clip: RefCell<Clip>,
     pub content: Rc<dyn Content>,
     scene: RefCell<Scene>,
     symbols: Option<Symbols>,
@@ -83,6 +86,8 @@ pub struct Inner {
     locked: Cell<bool>,
     /// What is on screen is not what it should be, whatever the content says.
     stale: Cell<bool>,
+    /// When it last could not be drawn, if the last try failed.
+    failed: Cell<Option<Time>>,
     /// The frame that is on screen.
     shown: RefCell<Option<Rc<gui::paint::Frame>>>,
     buttons: Cell<Buttons>,
@@ -157,6 +162,7 @@ impl Window {
             name: opening.name,
             title_row: opening.title_row,
             unseen,
+            clip: RefCell::default(),
             scene: RefCell::new(scene),
             symbols: opening.title_row.and_then(|_| Symbols::new()),
             access: Access::new(hwnd),
@@ -169,6 +175,7 @@ impl Window {
             front: Cell::default(),
             locked: Cell::default(),
             stale: Cell::new(true),
+            failed: Cell::default(),
             shown: RefCell::default(),
             buttons: Cell::default(),
             drawn_buttons: Cell::default(),
@@ -338,15 +345,9 @@ impl Inner {
             };
             let _ = GetMonitorInfoW(monitor, &mut about);
             let room = about.rcWork;
-            let scale = self.scale();
-            let mut at = RECT {
-                right: (size.width * scale).round() as i32,
-                bottom: (size.height * scale).round() as i32,
-                ..Default::default()
-            };
-            let _ = AdjustWindowRectExForDpi(&mut at, STYLE, false, STYLE_EX, self.dpi());
-            let wide = (at.right - at.left).min(room.right - room.left);
-            let tall = (at.bottom - at.top).min(room.bottom - room.top);
+            let [wide, tall] = self.around_inside(size);
+            let wide = wide.min(room.right - room.left);
+            let tall = tall.min(room.bottom - room.top);
             let x = match self.unseen {
                 // Past every display.
                 true => -20000,
@@ -356,6 +357,20 @@ impl Inner {
             let how = SWP_NOZORDER | SWP_NOACTIVATE;
             let _ = SetWindowPos(self.hwnd, None, x, y, wide, tall, how);
         }
+    }
+
+    /// How large the window is around content of this size. It has the
+    /// system's edges at the sides and below, and nothing above.
+    fn around_inside(&self, size: Size) -> [i32; 2] {
+        let scale = self.scale();
+        let mut at = RECT {
+            right: (size.width * scale).round() as i32,
+            bottom: (size.height * scale).round() as i32,
+            ..Default::default()
+        };
+        // SAFETY: works on a rectangle of ours.
+        let _ = unsafe { AdjustWindowRectExForDpi(&mut at, STYLE, false, STYLE_EX, self.dpi()) };
+        [at.right - at.left, at.bottom]
     }
 
     fn compact(&self, size: Option<Size>) {
@@ -382,14 +397,7 @@ impl Inner {
                     SetWindowLongPtrW(self.hwnd, GWL_STYLE, (style & !SIZING) as isize);
                     let mut now = RECT::default();
                     let _ = GetWindowRect(self.hwnd, &mut now);
-                    let scale = self.scale();
-                    let mut at = RECT {
-                        right: (size.width * scale).round() as i32,
-                        bottom: (size.height * scale).round() as i32,
-                        ..Default::default()
-                    };
-                    let _ = AdjustWindowRectExForDpi(&mut at, STYLE, false, STYLE_EX, self.dpi());
-                    let (wide, tall) = (at.right - at.left, at.bottom - at.top);
+                    let [wide, tall] = self.around_inside(size);
                     let x = (now.left + now.right - wide) / 2;
                     let y = (now.top + now.bottom - tall) / 2;
                     let how = SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED;
@@ -474,9 +482,13 @@ impl Inner {
 
     pub fn carry_out(&self, ask: Ask) {
         match ask {
+            Ask::Copy(clip) if self.unseen => *self.clip.borrow_mut() = clip,
             Ask::Copy(clip) => clip::write(self.hwnd, &clip),
             Ask::Paste => {
-                let clip = clip::read(self.hwnd);
+                let clip = match self.unseen {
+                    true => self.clip.borrow().clone(),
+                    false => clip::read(self.hwnd),
+                };
                 self.content.input(Input::Pasted(clip), app::now());
             }
             Ask::Menu { items, at } => self.menu(&items, at),
@@ -552,10 +564,19 @@ impl Inner {
         }
     }
 
+    /// A page is here from now on. The keyboard may have been waiting to go
+    /// to it.
+    pub fn page_came(&self, page: u64) {
+        if self.front.get() && self.keyboard.get() == Keyboard::Page(page) {
+            page::take_keys(page, self.back.get());
+        }
+    }
+
     /// When it is to be drawn next, if it can be seen.
     pub fn due(&self, now: Time) -> Option<Time> {
         // Covered, it looks now and then whether it still is, if there is
         // anything to draw. Nothing tells a window that it came to light.
+        // Nor does anything say when drawing that failed will do again.
         const LOOKS: Time = Time::from_millis(250);
         let frame = self.content.wants().frame;
         let moving = self.pad.borrow().as_ref().is_some_and(Pad::moving);
@@ -570,15 +591,17 @@ impl Inner {
         if gone || self.locked.get() {
             return None;
         }
-        Some(match !self.unseen && self.covered() {
-            true => due.max(now + LOOKS),
-            false => due,
-        })
+        if !self.unseen && self.covered() {
+            return Some(due.max(now + LOOKS));
+        }
+        Some(self.failed.get().map_or(due, |at| due.max(at + LOOKS)))
     }
 
     fn is_stale(&self) -> bool {
         let front = self.around.get().is_some_and(|around| around.active);
-        self.stale.get() || self.drawn_buttons.get() != Some((self.buttons.get(), front))
+        !self.scene.borrow().stands()
+            || self.stale.get()
+            || self.drawn_buttons.get() != Some((self.buttons.get(), front))
     }
 
     /// On another desktop, or behind a window that hides all of it.
@@ -654,6 +677,7 @@ impl Inner {
                 look: self.look.get(),
                 active: around.active,
                 maximized: self.maximized(),
+                sizable: self.sizable(),
             };
             caption::paints(symbols, stand, &around)
         });
@@ -661,8 +685,12 @@ impl Inner {
             .scene
             .borrow_mut()
             .show(&frame, buttons.unwrap_or_default(), page::visual);
+        self.failed.set((!shown).then(app::now));
+        if !shown {
+            return;
+        }
         page::placed(self, &frame);
-        self.stale.set(!shown);
+        self.stale.set(false);
         self.drawn_buttons.set(Some((stand, around.active)));
         if !same {
             *self.shown.borrow_mut() = Some(frame);
@@ -769,14 +797,25 @@ impl Inner {
         }
     }
 
+    /// Whether the person can give it another size.
+    fn sizable(&self) -> bool {
+        self.was.get().is_none()
+    }
+
+    /// The button here that can be pressed.
+    fn button_at(&self, at: Point) -> Option<caption::Button> {
+        let [width, _] = self.size().map(|side| side as f32);
+        caption::at(at, width, self.title_tall(), self.scale())
+            .filter(|button| self.sizable() || *button != caption::Button::Maximize)
+    }
+
     /// What is at a place on the screen, for the system.
     fn hit(&self, screen: POINT) -> u32 {
         // SAFETY: the message as it came.
         let edge = unsafe { DefWindowProcW(self.hwnd, WM_NCHITTEST, WPARAM(0), packed(screen)) };
         let edge = edge.0 as u32;
         let at = self.client(screen);
-        let sizable = !self.maximized() && self.was.get().is_none();
-        let top = sizable && at.y < self.grip() as f32;
+        let top = self.sizable() && !self.maximized() && at.y < self.grip() as f32;
         match edge {
             HTLEFT if top => return HTTOPLEFT,
             HTRIGHT if top => return HTTOPRIGHT,
@@ -792,7 +831,7 @@ impl Inner {
                 () => HTTOP,
             };
         }
-        if let Some(button) = caption::at(at, width, self.title_tall(), self.scale()) {
+        if let Some(button) = self.button_at(at) {
             return button.hit();
         }
         match self.content.under(at) {
@@ -897,9 +936,8 @@ impl Inner {
     }
 
     fn over_buttons(&self, at: Point) {
-        let [width, _] = self.size().map(|side| side as f32);
         let mut stand = self.buttons.get();
-        stand.over = caption::at(at, width, self.title_tall(), self.scale());
+        stand.over = self.button_at(at);
         self.buttons.set(stand);
     }
 
@@ -1204,6 +1242,9 @@ impl Inner {
     /// None leaves it to the system.
     fn message(self: &Rc<Self>, message: u32, w: WPARAM, l: LPARAM) -> Option<LRESULT> {
         let framed = self.title_row.is_some();
+        // One we draw, told of a message about the frame. Those of a title
+        // bar of the system's are its own to press.
+        let button = || caption::Button::of_hit(w.0 as u32).filter(|_| framed);
         match message {
             WM_NCCALCSIZE if framed && w.0 != 0 => {
                 // SAFETY: what comes with this message.
@@ -1323,8 +1364,7 @@ impl Inner {
                 // button. It would name the others in a look from twenty
                 // years ago.
                 use caption::Button::{Close, Minimize};
-                let button = caption::Button::of_hit(w.0 as u32);
-                if !matches!(button, Some(Minimize | Close)) {
+                if !matches!(button(), Some(Minimize | Close)) {
                     app::settle();
                     return None;
                 }
@@ -1354,7 +1394,7 @@ impl Inner {
                 page::pointer_over(None);
             }
             WM_NCLBUTTONDOWN => {
-                if let Some(button) = caption::Button::of_hit(w.0 as u32) {
+                if let Some(button) = button() {
                     // SAFETY: our own window: the release comes here wherever
                     // the pointer is by then.
                     unsafe { SetCapture(self.hwnd) };
@@ -1371,7 +1411,7 @@ impl Inner {
                     return None;
                 }
             }
-            WM_NCLBUTTONDBLCLK if caption::Button::of_hit(w.0 as u32).is_some() => {
+            WM_NCLBUTTONDBLCLK if button().is_some() => {
                 return self.message(WM_NCLBUTTONDOWN, w, l);
             }
             WM_LBUTTONUP if self.buttons.get().held.is_some() => {

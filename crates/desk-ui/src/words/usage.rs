@@ -6,8 +6,7 @@ use app_core::{
     ResetView, UsageAccount, UsedView,
 };
 
-use crate::words::Now;
-use crate::words::fleet::device;
+use crate::words::{Now, count_of, device};
 
 /// "5-hour", "Weekly", "Opus weekly".
 pub fn window(limit: &LimitView) -> String {
@@ -198,7 +197,7 @@ pub fn short(count: f64) -> String {
 }
 
 /// With a comma every three digits.
-fn grouped(number: u64) -> String {
+pub fn grouped(number: u64) -> String {
     let digits = number.to_string();
     let mut said = String::new();
     for (at, digit) in digits.chars().enumerate() {
@@ -293,7 +292,7 @@ pub fn missing(activity: &ActivityPage) -> Option<String> {
         return None;
     };
     let answered = activity.devices as usize - activity.missing.len();
-    let devices = format!("{answered} of {} devices", activity.devices);
+    let devices = format!("{answered} of {}", count_of(activity.devices, "device"));
     Some(match rest.is_empty() {
         true => format!("{devices}, not {}", device(one)),
         false => devices,

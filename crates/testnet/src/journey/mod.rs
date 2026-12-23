@@ -110,10 +110,6 @@ enum Suite {
     BenchDesk {
         /// `desk-unseen`, built as it ships.
         app: PathBuf,
-        /// Another app, run in turn with it: given the name of a case, it
-        /// does the same and says what it took in the same lines.
-        #[arg(long)]
-        beside: Option<PathBuf>,
         #[arg(long, default_value_t = 3)]
         runs: usize,
         /// Only the case of this name; may be said again.
@@ -200,13 +196,11 @@ pub fn main(arguments: Vec<String>) -> ExitCode {
         Suite::BenchMac { runs, typing } => apple_bench::mac::run(runs, typing),
         Suite::BenchDesk {
             app,
-            beside,
             runs,
             cases,
             hold,
         } => desk_bench::run(desk_bench::Asked {
             app,
-            beside,
             runs,
             cases,
             hold,

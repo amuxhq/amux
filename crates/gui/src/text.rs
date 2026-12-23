@@ -35,6 +35,14 @@ impl Face {
             Self::Code => "JetBrains Mono",
         }
     }
+
+    /// The file its upright letters come from.
+    pub const fn file(self) -> &'static [u8] {
+        match self {
+            Self::Words => FILES[0],
+            Self::Code => FILES[2],
+        }
+    }
 }
 
 const FILES: [&[u8]; 4] = [
@@ -398,8 +406,7 @@ impl Fonts {
 
     fn find(&mut self, sign: char, set: Type) -> Option<Arc<str>> {
         let has = |face: Face| {
-            let file = FILES[if face == Face::Words { 0 } else { 2 }];
-            let font = swash::FontRef::from_index(file, 0);
+            let font = swash::FontRef::from_index(face.file(), 0);
             font.is_some_and(|font| font.charmap().map(sign) != 0)
         };
         if has(set.face) {

@@ -21,6 +21,8 @@ pub enum KeysTarget {
     Terminal(ChatId, u64),
     /// The address field of a page, by its number.
     Address(ChatId, u64),
+    /// The page itself, by its number.
+    Page(ChatId, u64),
     /// Something of the platform's own that is typed in: a web page, or a
     /// field the core does not hold.
     Other,

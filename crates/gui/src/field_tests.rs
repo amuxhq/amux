@@ -11,6 +11,7 @@ use crate::edit::{Edit, Given, Text};
 use crate::el::*;
 use crate::field::{Chip, Field, Look, field};
 use crate::geom::{Point, Rect, point};
+use crate::list::{RowId, list};
 use crate::paint::{Layer, What};
 use crate::tests::{AROUND, INK, say, theme};
 use crate::text::{HOLE, Type};
@@ -62,8 +63,14 @@ struct Made {
     hugs: bool,
     /// What is around the field answers Return.
     asks: bool,
+    /// The app's asking that the field has the keyboard.
+    asked: Option<u64>,
+    /// A sheet with a field of its own is open over the screen.
+    sheet: bool,
     /// It waits until nobody types.
     waits: bool,
+    /// A long list over the field, which pages.
+    history: bool,
 }
 
 impl Made {
@@ -135,18 +142,38 @@ impl App for Made {
             true => ("Stop", Do::Stopped),
             false => ("Send", Do::Pressed),
         };
-        let press = layers([say(name)]).press(Offer::Ready(does));
+        let mut press = layers([say(name)]).press(Offer::Ready(does));
+        if self.sheet {
+            let words = Given {
+                rev: 0,
+                text: Text {
+                    words: "Studio".into(),
+                    chips: Vec::new(),
+                },
+            };
+            let named = field("name", words, LOOK, Do::Typed).el([]).width(100.0);
+            press = press.opens(Opens::Middle, Do::Sent, named);
+        }
         let field = match self.hugs {
             true => made.hugs().el(chips),
             false => made.el(chips).width(200.0),
         };
-        let field = field.name("field");
+        let field = field.name("field").takes_keys(self.asked);
         // Not the same thing in the same place any more.
         let field = match self.above {
             true => column([say("above"), field]),
             false => field,
         };
         let all = column([field, press]).pad(20.0).cross(Align::Start);
+        let all = match self.history {
+            true => {
+                let rows = Rc::new((0..90).collect::<Vec<u32>>());
+                let row = |row: &u32| say(&format!("row {row}"));
+                let rows = list("history", rows, |row| RowId::of(row), row);
+                column([rows.follows().pages().el().height(100.0), all])
+            }
+            false => all,
+        };
         let all = match self.asks {
             true => all.keys(|press| (press.key == Key::Enter).then_some(Do::Sent)),
             false => all,
@@ -511,6 +538,33 @@ fn one_line_is_brought_the_keyboard_with_its_words_picked_and_a_message_is_not()
     one.clicks(one.letter(1), 1);
     assert_eq!(one.selected().0, one.selected().1);
     assert_eq!(writing("tide", many()).selected(), (4, 4));
+}
+
+#[test]
+fn what_a_line_has_picked_is_kept_until_the_keyboard_comes_to_it_anew() {
+    let line = writing("tide", Made::default());
+    // Pressed, it has a caret, though the app then asks for what it has.
+    line.clicks(line.letter(1), 1);
+    let caret = line.selected();
+    assert_eq!(caret.0, caret.1);
+    line.news(|made| made.asked = Some(1));
+    assert_eq!(line.selected(), caret);
+    let away = Around {
+        active: false,
+        command: true,
+        ..AROUND
+    };
+    line.turns.around(away, Time::ZERO);
+    line.turns.around(
+        Around {
+            active: true,
+            ..away
+        },
+        Time::ZERO,
+    );
+    assert_eq!(line.selected(), caret, "as the window was left");
+    line.news(|made| made.sheet = true);
+    assert_eq!(line.selected(), (0, 6), "a sheet opening over it");
 }
 
 #[test]
@@ -1194,4 +1248,29 @@ fn what_waits_until_nobody_types_hears_of_every_key_and_answers_none() {
     let heard = hands.did().len();
     hands.key(Key::Enter, NONE).key(Key::Space, NONE);
     assert_eq!(hands.did()[heard..], [Do::Listed, Do::Listed]);
+}
+
+#[test]
+fn the_end_keys_are_the_words_first_and_then_what_is_read_over_them() {
+    let shows = |hands: &Hands, row: &str| hands.turns.look(|_, ui| ui.in_words().contains(row));
+    for mac in [true, false] {
+        let made = Made {
+            history: true,
+            lines: (2, 4),
+            ..Made::default()
+        };
+        let hands = on("two words", made, mac);
+        let held = if mac { NONE } else { CONTROL };
+        hands.key(Key::End, held);
+        hands.key(Key::Home, held);
+        assert_eq!(hands.selected(), (0, 0));
+        assert!(shows(&hands, "\"row 89\""), "only the caret went");
+        hands.key(Key::Home, held);
+        assert!(shows(&hands, "\"row 0\""));
+        hands.key(Key::End, held);
+        assert_eq!(hands.selected(), (9, 9));
+        assert!(shows(&hands, "\"row 0\""));
+        hands.key(Key::End, held);
+        assert!(shows(&hands, "\"row 89\""));
+    }
 }

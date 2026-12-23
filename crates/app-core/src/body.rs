@@ -368,6 +368,10 @@ impl Body {
                 let ask = FleetAct::Rename(chat.agent.clone());
                 self.act(Act::Fleet(ByteKey(chat.profile.clone()), ask), cx);
             }
+            // It has been read by now, where what is written goes.
+            News::Composer(chat, ComposerNews::Sent) => {
+                self.in_chat(chat, |chat| chat.card.put_away_not_done());
+            }
             News::Paired { profile, host } => {
                 self.accounts.paired(profile.clone(), host.clone());
             }
@@ -579,6 +583,13 @@ impl Body {
             })
     }
 
+    /// Whether every chat's words are with the daemon. An agent that is gone
+    /// has no place for them.
+    fn saved(&self, told: &Told) -> bool {
+        let mut chats = self.chats.iter();
+        chats.all(|(id, chat)| chat.around.gone.is_some() || !chat.composer.unsaved(id, told))
+    }
+
     fn settle_profiles(&mut self, pages: &BTreeSet<Page>, cx: &mut Cx<'_>) {
         let current = self.accounts.current().cloned();
         if let Some(current) = &current {
@@ -678,6 +689,10 @@ impl Body {
             }
             cx.settling(id);
             'settle: {
+                // Its device was paired again while the chat stayed open.
+                if chat.around.gone == Some(Gone::Unlinked) && listed(id, cx.told()) {
+                    chat.around.gone = None;
+                }
                 if chat.around.gone.is_none() {
                     let gone = gone_from(id, cx.told());
                     if let Some(gone) = gone {
@@ -911,12 +926,18 @@ impl Body {
     /// A chat as it is on screen: absent until its agent is known.
     pub fn pane(&self, id: &ChatId, told: &Told) -> Option<ChatPane> {
         let chat = self.chats.get(id)?;
+        let mut feed = chat.feed.view(id, told)?;
+        if chat.around.gone.is_some() {
+            // Nothing more is heard of the agent, and no connection to it is
+            // on its way back.
+            (feed.problem, feed.activity, feed.live) = (None, None, None);
+        }
         Some(ChatPane {
             rows: chat.feed.rows(id, told)?,
             terminal: chat.terminals.lines(),
             review: chat.review.rows(),
             parts: Box::new(ChatParts {
-                feed: chat.feed.view(id, told)?,
+                feed,
                 ruler: chat.feed.ruler(id, told)?,
                 agent: self.profiles.get(&id.profile)?.fleet.agent(id, told)?,
                 gone: chat.around.gone,
@@ -947,6 +968,10 @@ fn forget_draft(chat: &ChatId, cx: &mut Cx<'_>) {
     let nothing = wire::UpdateDraftRequest::default();
     let outcome = cx.copy(chat).change(nothing);
     cx.let_go(outcome);
+}
+
+fn listed(chat: &ChatId, told: &Told) -> bool {
+    matches!(told.fleet(&chat.profile), Have::Have(fleet) if fleet.agent(&chat.agent).is_some())
 }
 
 /// Why a chat's agent is no longer among those its profile sees, if it is
@@ -1005,6 +1030,12 @@ impl<S: Shape> Core<S> {
                     .values()
                     .find_map(|chat| chat.composer.blob(hash))
             })
+    }
+
+    /// The pages open in every chat, on screen or not.
+    pub fn pages(&self) -> impl Iterator<Item = (&ChatId, u64)> {
+        let chats = self.body.chats.iter();
+        chats.flat_map(|(id, chat)| chat.previews.ids().map(move |page| (id, page)))
     }
 
     /// What was read of a file, as a screen names it.
@@ -1110,6 +1141,10 @@ impl<S: Shape> App for Core<S> {
             chats: panes.collect(),
             files: body.files_on_screen(&wanted, told),
         }
+    }
+
+    fn saved(&self) -> bool {
+        !self.kit.changing() && self.body.saved(self.kit.told())
     }
 
     fn check(&self) -> Result<(), Broken> {

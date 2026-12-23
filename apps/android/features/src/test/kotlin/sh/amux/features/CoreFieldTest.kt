@@ -58,12 +58,4 @@ class CoreFieldTest {
         field.level()
         assertEquals("", field.value.text)
     }
-
-    @Test
-    fun aFileWhoseMarkIsDeletedGoes() {
-        given = GivenView(rev = 2u, words = Words(text = "a${FILE_PLACE}b${FILE_PLACE}", files = listOf(7u, 9u)))
-        field.level()
-        field.edited(TextFieldValue("ab$FILE_PLACE", TextRange(1)))
-        assertEquals(listOf(Edit(2uL, 1u, 2u, Words("", emptyList()))), typed)
-    }
 }

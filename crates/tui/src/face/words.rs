@@ -11,6 +11,32 @@ pub(super) fn not_taken(why: &NotTaken) -> String {
     }
 }
 
+/// What was asked of the agent and not done, and why, or that it may not
+/// have been.
+pub(super) fn not_done_by_agent(view: &app_core::card::NotDoneView) -> String {
+    use app_core::SettingChange;
+    use app_core::card::AskedOfAgent;
+    let said = |not: String, may_not: String| match &view.why {
+        Some(why) => format!("{not}: {}", super::asks::refusal_words(why)),
+        None => may_not,
+    };
+    let set = |what: &str, to: &str| {
+        said(
+            format!("The {what} didn't change{to}"),
+            format!("The {what} may not have changed{to}"),
+        )
+    };
+    match &view.asked {
+        AskedOfAgent::Stop => said(
+            "The agent didn't stop".to_owned(),
+            "The agent may not have stopped".to_owned(),
+        ),
+        AskedOfAgent::Set(SettingChange::Model(model)) => set("model", &format!(" to {model}")),
+        AskedOfAgent::Set(SettingChange::Effort(effort)) => set("effort", &format!(" to {effort}")),
+        AskedOfAgent::Set(_) => set("setting", ""),
+    }
+}
+
 /// Why something asked of an agent's device was not done.
 pub(super) fn not_done(why: &app_core::fleet::NotDone) -> String {
     use app_core::fleet::NotDone;

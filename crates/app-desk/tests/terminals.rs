@@ -632,6 +632,21 @@ fn the_shells_exit_closes_its_tab_and_takes_it_off_the_list() {
 }
 
 #[test]
+fn a_command_stopped_with_control_c_did_not_fail() {
+    let mut desk = at_the_desk();
+    desk.open_terminal();
+    let shell = desk.shell();
+    // What Unix says of it, what Windows does, and a failure.
+    for (code, said) in [(130, None), (-1_073_741_510, None), (2, Some(2))] {
+        shell.runs("sleep 60");
+        shell.command_ends(code);
+        // What a shell does is told of a few times a second.
+        desk.w.advance(300);
+        assert_eq!(desk.terminals().shells[0].exit_code, said);
+    }
+}
+
+#[test]
 fn a_shell_that_dies_before_a_prompt_keeps_its_last_screen_and_offers_a_new_one() {
     let mut desk = at_the_desk();
     desk.studio.terminals_start_silent();

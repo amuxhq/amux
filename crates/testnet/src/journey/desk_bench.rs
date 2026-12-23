@@ -10,14 +10,12 @@
 //! `target/bench/desk.json`, with a table (docs/PERFORMANCE.md).
 
 use std::collections::BTreeMap;
-use std::fmt::Write as _;
-use std::io::{BufRead as _, BufReader};
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use net_harness::door::{Control, Readiness};
+use net_harness::door::Control;
 use net_harness::{AgentDecl, FakeKind, HostDecl, Topology};
 use provider_fakes::script::{Script, Step};
 use serde_json::Value;
@@ -49,16 +47,13 @@ const CHANGED: usize = 34;
 
 pub(super) struct Asked {
     pub app: PathBuf,
-    /// Another app that takes the name of a case and says the same.
-    pub beside: Option<PathBuf>,
     pub runs: usize,
     pub cases: Vec<String>,
     pub hold: bool,
 }
 
-/// What each case has the app do. `say send NAME` has the driver send that
-/// agent its next prompt.
-/// A chat is in the middle of the window and a tool on its right.
+/// What each case has the app do. A chat is in the middle of the window and a
+/// tool on its right; `SEND NAME` sends that agent its next prompt.
 const CASES: &[(&str, &str)] = &[
     (
         "start",
@@ -81,7 +76,7 @@ const CASES: &[(&str, &str)] = &[
          time; open rows; rest; took open the 10,000 rows;
          time; scroll 700,400 120 200; took scroll it by 120 pt;
          time; scroll 700,400 2000 4000 Question 1:; took scroll to its start; rest;
-         time; say send rows; wait 14000; took 250 pieces arrive with all rows held;
+         time; SEND rows; wait 14000; took 250 pieces arrive with all rows held;
          time; wait 10000; took 10 s idle with all rows held;
          time; scroll 700,400 -99999999; rest; took back to its end",
     ),
@@ -89,18 +84,18 @@ const CASES: &[(&str, &str)] = &[
         "idle",
         "rest; open long; rest;
          time; wait 10000; took 10 s idle;
-         say send busy; open busy; wait 2000;
+         SEND busy; open busy; wait 2000;
          time; wait 10000; took 10 s with an agent at work",
     ),
     (
         "stream",
         "rest; open stream; rest;
-         time; say send stream; wait 30000; took 30 s of streaming",
+         time; SEND stream; wait 30000; took 30 s of streaming",
     ),
     (
         "hour",
         "rest; open hour; rest; took before the hour;
-         time; say send hour; wait 150000; took the hour;
+         time; SEND hour; wait 150000; took the hour;
          wait 30000; took 30 s after the hour;
          open short; wait 20000; took another chat after the hour",
     ),
@@ -123,11 +118,18 @@ const THROUGH: &str = "time; scroll 950,500 -120 200; took scroll it by 120 pt;
      time; scroll 950,500 -2000 200; took scroll it by 2,000 pt;
      time; scroll 950,500 -99999999; rest; took to its end";
 
-/// The steps of a case, in a window the size a person might have.
-fn steps(of: &str) -> String {
+/// The steps of a case, in a window the size a person might have, and who is
+/// sent a prompt in them.
+fn steps(of: &str) -> (String, Option<&str>) {
+    let sent = of.split("SEND ").nth(1).and_then(|it| it.split(';').next());
     let chats = (0..CHATS).map(|at| format!("open {}; rest;", chat(at)));
-    let steps = of.replace("THROUGH", THROUGH);
-    format!("size 1280x860; {}", steps.replace("CHATS", &chats.collect::<String>()))
+    let mut steps = of.replace("THROUGH", THROUGH);
+    steps = steps.replace("CHATS", &chats.collect::<String>());
+    if let Some(agent) = sent {
+        let send = serde_json::json!({"Send": {"agent": agent, "text": "Go on with it."}});
+        steps = steps.replace(&format!("SEND {agent}"), &format!("net {send}"));
+    }
+    (format!("size 1280x860; {steps}"), sent)
 }
 
 pub(super) fn run(asked: Asked) -> ExitCode {
@@ -146,7 +148,7 @@ fn measure(asked: &Asked) -> Result<(), String> {
         .filter(|(name, _)| asked.cases.is_empty() || asked.cases.iter().any(|it| it == name))
         .collect();
     let output = Output::new("desk")?;
-    let topology = world(&output.work, asked.runs * 2)?;
+    let topology = world(&output.work, asked.runs)?;
     let mut served = Served::start(&topology, &output.client)?;
     let ready = served.ready.clone();
     let host = ready.hosts.first().ok_or("the served net has no host")?;
@@ -161,26 +163,31 @@ fn measure(asked: &Asked) -> Result<(), String> {
     println!("bench-desk: the host was made in {:.0?}", began.elapsed());
     if asked.hold {
         println!("AMUX_CONFIG={}", host.config.display());
-        println!("control {}; ends with Enter", ready.control);
+        println!("AMUX_NET_CONTROL={}", ready.control);
+        println!("It is up until Enter.");
         let _ = std::io::stdin().read_line(&mut String::new());
         served.shutdown();
         return Ok(());
     }
     let mut recorder = Recorder::new("desk");
     for run in 1..=asked.runs {
-        for (case, steps) in &cases {
-            for (app, named) in [(Some(&asked.app), true), (asked.beside.as_ref(), false)] {
-                let Some(app) = app else { continue };
-                let mut command = Command::new(app);
-                match named {
-                    true => command.arg("--out").arg(&output.client).arg(self::steps(steps)),
-                    false => command.arg(case),
+        for (case, script) in &cases {
+            let (steps, sent) = steps(script);
+            let log = output.client.join(format!("{case}-{run}.log"));
+            let mut command = Command::new(&asked.app);
+            command.arg("--out").arg(&output.client).arg(steps);
+            command.env("AMUX_CONFIG", &host.config);
+            command.env("AMUX_NET_CONTROL", ready.control.to_string());
+            let samples =
+                one(command, &log).map_err(|why| format!("{case}: {why}; {}", log.display()))?;
+            record(&mut recorder, &samples);
+            if let Some(agent) = sent {
+                let settle = Control::Settle {
+                    agent: agent.to_owned(),
+                    input: None,
+                    timeout_ms: Some(600_000),
                 };
-                let name = if named { "" } else { "beside: " };
-                let log = output.client.join(format!("{case}-{run}-{named}.log"));
-                let samples = one(command, &log, &host.config, &ready, name)
-                    .map_err(|error| format!("{name}{case}: {error}; {}", log.display()))?;
-                record(&mut recorder, &samples);
+                door(ready.control, &settle, Duration::from_secs(630))?;
             }
         }
         println!("bench-desk: run {run}, {:.0?}", began.elapsed());
@@ -191,74 +198,48 @@ fn measure(asked: &Asked) -> Result<(), String> {
 }
 
 /// One case in an app of its own; what it said it took.
-fn one(
-    mut command: Command,
-    log: &Path,
-    config: &Path,
-    ready: &Readiness,
-    beside: &str,
-) -> Result<Vec<Sample>, String> {
-    let failed = |error: std::io::Error| error.to_string();
-    let errors = std::fs::File::create(log.with_extension("err")).map_err(failed)?;
+fn one(mut command: Command, log: &Path) -> Result<Vec<Sample>, String> {
     let started = SystemTime::now().duration_since(UNIX_EPOCH);
     let started = started.unwrap_or_default().as_secs_f64() * 1000.0;
-    let mut app = command
-        .env("AMUX_CONFIG", config)
+    let ran = command
         .env_remove("AMUX_LOG")
         .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(errors)
-        .spawn()
-        .map_err(failed)?;
-    let (mut samples, mut said) = (Vec::new(), String::new());
-    let mut sent = None;
-    let out = app.stdout.take().expect("it was asked for");
-    for line in BufReader::new(out).lines().map_while(Result::ok) {
-        let _ = writeln!(said, "{line}");
-        if let Some(agent) = line.strip_prefix("send ") {
-            let sending = Control::Send {
-                agent: agent.to_owned(),
-                text: "Go on with it, and report as you go.".to_owned(),
-            };
-            let input = door(ready.control, &sending, Duration::from_secs(60))?;
-            let input = input["input_id"].as_str().map(str::to_owned);
-            sent = Some((agent.to_owned(), input));
-        }
-        let Ok(took) = serde_json::from_str::<BTreeMap<String, Value>>(&line) else {
+        .output()
+        .and_then(|ran| {
+            std::fs::write(log, [&ran.stdout[..], &ran.stderr].concat())?;
+            Ok(ran)
+        })
+        .map_err(|error| error.to_string())?;
+    if !ran.status.success() {
+        return Err(format!("it ended with {}", ran.status));
+    }
+    let mut samples = Vec::new();
+    for line in String::from_utf8_lossy(&ran.stdout).lines() {
+        let Ok(took) = serde_json::from_str::<BTreeMap<String, Value>>(line) else {
             continue;
         };
-        let name = took["took"].as_str().unwrap_or_default();
-        let since_start = took["at"].as_f64().unwrap_or_default() - started;
-        let numbers = took
-            .iter()
-            .filter_map(|(metric, value)| Some((metric.as_str(), value.as_f64()?)));
-        let numbers = numbers.map(|(metric, value)| match metric {
-            "at" => ("since it was started", since_start, "ms"),
-            "stretches" | "over" => (metric, value, "count"),
-            "memory" => (metric, value, "MiB"),
-            _ => (metric, value, "ms"),
-        });
-        samples.extend(numbers.map(|(metric, value, unit)| Sample {
-            case: format!("{beside}{name}"),
-            metric: metric.to_owned(),
-            unit: unit.to_owned(),
-            value,
-        }));
-    }
-    let status = app.wait().map_err(failed)?;
-    std::fs::write(log, said).map_err(failed)?;
-    if let Some((agent, input)) = sent {
-        let settle = Control::Settle {
-            agent,
-            input,
-            timeout_ms: Some(600_000),
+        let Some(case) = took.get("took").and_then(Value::as_str) else {
+            continue;
         };
-        door(ready.control, &settle, Duration::from_secs(630))?;
+        for (metric, value) in &took {
+            let Some(value) = value.as_f64() else {
+                continue;
+            };
+            let (metric, value, unit) = match metric.as_str() {
+                "at" => ("since it was started", value - started, "ms"),
+                "stretches" | "over" => (metric.as_str(), value, "count"),
+                "memory" => (metric.as_str(), value, "MiB"),
+                _ => (metric.as_str(), value, "ms"),
+            };
+            samples.push(Sample {
+                case: case.to_owned(),
+                metric: metric.to_owned(),
+                unit: unit.to_owned(),
+                value,
+            });
+        }
     }
-    match status.success() {
-        true => Ok(samples),
-        false => Err(format!("it ended with {status}")),
-    }
+    Ok(samples)
 }
 
 fn chat(at: usize) -> String {

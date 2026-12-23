@@ -333,7 +333,8 @@ extension MenuView {
         newAgent: .hidden, find: .hidden, goToFile: .hidden, nextChange: .hidden, previousChange: .hidden,
         nextFile: .hidden, previousFile: .hidden,
         sidebarShown: false, sidebar: .hidden, toolsShown: false, tools: .hidden, toolsWide: false, wide: .hidden,
-        terminalShown: false, terminal: .hidden, larger: .hidden, smaller: .hidden, usualSize: .hidden,
+        terminalShown: false, terminal: .hidden, newTerminal: .hidden,
+        larger: .hidden, smaller: .hidden, usualSize: .hidden,
         agents: .hidden, devices: .hidden, usage: .hidden, settings: .hidden, back: .hidden, forward: .hidden,
         nextAgent: .hidden, previousAgent: .hidden, agent: nil)
 }

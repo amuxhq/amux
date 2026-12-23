@@ -7,12 +7,12 @@ use std::path::PathBuf;
 use app_core::feed::FeedAct;
 use app_core::files::{FilesAct, FilesOf};
 use app_core::fleet::FleetAct;
-use app_core::kit::{self, Effect, HostNews, Input, KeysTarget, PageFile, ProxySaid};
+use app_core::kit::{self, Edit, Effect, HostNews, Input, KeysTarget, PageFile, ProxySaid, Words};
 use app_core::previews::{
     NotLoaded, PageKind, PageProblem, PageTo, PageView, PreviewsAct, PreviewsView, page_may_go,
 };
 use app_core::terminals::{TerminalLink, TerminalLinkKind, TerminalsAct};
-use app_core::{Act, FilesProblem};
+use app_core::{Act, FieldId, FilesProblem};
 use app_desk::{DeskIntent, Shows, ToolsAct};
 use app_world::{Experiment, Machine, World};
 use ui_format::FileLink;
@@ -92,6 +92,18 @@ impl Desk {
         let link = FeedAct::Link(url.to_owned());
         self.app.press_stale(Act::Feed(self.chat.clone(), link));
         self.w.settle();
+    }
+
+    /// Writes this over all that is in the page's address field.
+    fn write_address(&mut self, words: &str) {
+        let (page, given) = (self.page().id, &self.page().typed);
+        let edit = Edit {
+            rev: given.rev,
+            start: 0,
+            end: given.words.text.encode_utf16().count() as u32,
+            words: Words::plain(words.to_owned()),
+        };
+        self.web(PreviewsAct::Type { page, edit });
     }
 
     /// What the person did to the page in front, or its web view did.
@@ -417,6 +429,65 @@ fn a_typed_port_or_device_name_opens_here_and_anywhere_else_in_the_browser() {
         "{opened:?}"
     );
     assert_eq!(desk.page_tabs(), 1);
+}
+
+#[test]
+fn what_is_typed_stays_while_it_is_and_the_address_comes_back_after() {
+    let mut desk = far_away();
+    let url = desk.on_a_page("/");
+    let page = desk.page().id;
+    let field = KeysTarget::Address(desk.chat.clone(), page);
+    let shows = |desk: &Desk| desk.page().typed.words.text.clone();
+    assert_eq!(shows(&desk), "localhost:5173");
+
+    // The page goes on by itself meanwhile.
+    desk.app.click_into(Some(field.clone()));
+    desk.write_address("80");
+    desk.loads(&format!("{url}orders"));
+    assert_eq!(desk.page().address, "localhost:5173/orders");
+    assert_eq!(shows(&desk), "80");
+
+    // Left without Return, it says where the page is.
+    let message = KeysTarget::Field(FieldId::Message(desk.chat.clone()));
+    desk.app.click_into(Some(message));
+    assert_eq!(shows(&desk), "localhost:5173/orders");
+
+    // With it the page goes there, and has what is typed next.
+    desk.app.click_into(Some(field));
+    desk.write_address("8080");
+    let visit = desk.page().visit.clone();
+    desk.app.press(&visit);
+    let name = desk.name();
+    assert_eq!(desk.going_to(), format!("http://{name}:8080/"));
+    assert_eq!(shows(&desk), desk.page().address);
+    let keys = KeysTarget::Page(desk.chat.clone(), page);
+    assert_eq!(desk.app.keys(), Some(keys));
+}
+
+#[test]
+fn what_is_no_address_opens_nowhere_and_is_said_until_something_else_is_typed() {
+    let mut desk = far_away();
+    desk.on_a_page("/");
+    let page = desk.page().id;
+    let went = desk.page().go.clone();
+    let field = KeysTarget::Address(desk.chat.clone(), page);
+    desk.app.click_into(Some(field.clone()));
+    desk.app.effects();
+    desk.write_address("99999/pop");
+    let visit = desk.page().visit.clone();
+    desk.app.press(&visit);
+    assert_eq!(desk.page().mistyped.as_deref(), Some("99999/pop"));
+    assert_eq!(desk.page().typed.words.text, "99999/pop", "to be put right");
+    assert_eq!(desk.app.keys(), Some(field));
+    assert_eq!(desk.page().go, went);
+    assert_eq!(desk.opened(), Vec::<String>::new());
+
+    desk.write_address("9201/pop");
+    assert_eq!(desk.page().mistyped, None);
+    let visit = desk.page().visit.clone();
+    desk.app.press(&visit);
+    let name = desk.name();
+    assert_eq!(desk.going_to(), format!("http://{name}:9201/pop"));
 }
 
 #[test]

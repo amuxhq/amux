@@ -99,10 +99,10 @@ fun NewAgentPage(
     val message = rememberCoreChipField(
         given = { page.field },
         chips = { page.chips },
-        typed = { words, rev -> write(MessageAct.Typed(words, rev)) },
+        typed = { write(MessageAct.Typed(it)) },
         pasted = { text, at -> write(MessageAct.AttachText(text, at)) },
     )
-    val name = rememberCoreField(given = { page.name }) { words, rev -> newAgent(NewAgentAct.Name(words, rev)) }
+    val name = rememberCoreField(given = { page.name }) { newAgent(NewAgentAct.Name(it)) }
 
     AmuxGround(modifier = modifier.testTag(NewAgentTags.SCREEN)) {
         Scaffold(
@@ -528,7 +528,7 @@ private fun NewAgentFolders(
     val listState = rememberLazyListState()
     val scrolled by remember { derivedStateOf { listState.canScrollBackward } }
     val back = { if (inside != null && folders.up.act != null) press(folders.up) else choose(FoldersAct.Close) }
-    val words = rememberCoreField(given = { folders.words }) { typed, rev -> choose(FoldersAct.Typed(typed, rev)) }
+    val words = rememberCoreField(given = { folders.words }) { choose(FoldersAct.Typed(it)) }
     BackHandler(onBack = back)
     AmuxGround(modifier = modifier.fillMaxSize().testTag(NewAgentTags.FOLDERS)) {
         Scaffold(

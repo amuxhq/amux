@@ -347,20 +347,17 @@ fn folder_removed_before_start() {
                 in_repository: Some(false),
             },
         ));
-        let rev = window
+        let edit = window
             .screen()
             .pages
             .new_agent
             .as_ref()
             .expect("new agent page")
             .field
-            .rev;
+            .edit(&Words::plain("fix the login"));
         window.send(Act::NewAgent(
             profile,
-            NewAgentAct::Write(MessageAct::Typed {
-                words: Words::plain("fix the login"),
-                rev,
-            }),
+            NewAgentAct::Write(MessageAct::Typed(edit)),
         ));
         window.until_screen("start offer ready", |screen| {
             screen.pages.new_agent.as_ref().is_some_and(|page| {
@@ -610,21 +607,15 @@ fn line_added_above_reviewed_line() {
                 .and_then(|p| p.writing.as_ref())
                 .is_some()
         });
-        let rev = window
+        let edit = window
             .pane()
             .and_then(|p| p.parts.review.as_ref())
             .and_then(|r| r.page.as_ref())
             .and_then(|p| p.writing.as_ref())
             .expect("writing comment")
             .field
-            .rev;
-        window.send(Act::Review(
-            chat.clone(),
-            ReviewAct::Typed {
-                words: Words::plain("why capitals?"),
-                rev,
-            },
-        ));
+            .edit(&Words::plain("why capitals?"));
+        window.send(Act::Review(chat.clone(), ReviewAct::Typed(edit)));
         let save = window
             .pane()
             .and_then(|p| p.parts.review.as_ref())

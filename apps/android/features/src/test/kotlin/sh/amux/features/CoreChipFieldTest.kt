@@ -15,6 +15,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import sh.amux.appcore.Chip
+import sh.amux.appcore.Edit
 import sh.amux.appcore.GivenView
 import sh.amux.appcore.Words
 import sh.amux.uiformat.AttachmentView
@@ -29,14 +30,14 @@ class CoreChipFieldTest {
 
     @Test
     fun theCoresFilesAreChipsAndGoBackInTheirPlaces() {
-        val typed = mutableListOf<Pair<Words, ULong>>()
+        val typed = mutableListOf<Edit>()
         var given by mutableStateOf(GivenView(rev = 1uL, words = Words(text = "see $FILE_PLACE now", files = listOf(7u))))
         lateinit var field: CoreChipField
         compose.setContent {
             field = rememberCoreChipField(
                 given = { given },
                 chips = { listOf(Chip(file = 7u, view = note, attaching = false)) },
-                typed = { words, rev -> typed += words to rev },
+                typed = { typed += it },
                 pasted = { _, _ -> },
             )
         }
@@ -45,17 +46,17 @@ class CoreChipFieldTest {
         val mark = text[4]
         assertTrue(field.isMark(mark))
         assertEquals(note, field.viewAt(mark))
-        assertEquals(emptyList<Pair<Words, ULong>>(), typed)
+        assertEquals(emptyList<Edit>(), typed)
 
         // Typed after the file, the file keeps its place among the words.
         compose.runOnIdle { field.state.edit { append("!") } }
         compose.waitForIdle()
-        assertEquals(Words(text = "see $FILE_PLACE now!", files = listOf(7u)) to 1uL, typed.last())
+        assertEquals(Edit(1uL, 9u, 9u, Words(text = "!", files = emptyList())), typed.last())
 
         // Taken out, it goes from the words and the files both.
         compose.runOnIdle { field.remove(4) }
         compose.waitForIdle()
-        assertEquals(Words(text = "see  now!", files = emptyList()) to 1uL, typed.last())
+        assertEquals(Edit(1uL, 4u, 5u, Words(text = "", files = emptyList())), typed.last())
 
         // Words the core rewrites come in whole, their file a chip again.
         given = GivenView(rev = 2uL, words = Words(text = "$FILE_PLACE", files = listOf(7u)))
@@ -66,7 +67,7 @@ class CoreChipFieldTest {
 
     @Test
     fun composingSendsToCoreWhileDeferringCoreUpdatesUntilCommit() {
-        val typed = mutableListOf<Pair<Words, ULong>>()
+        val typed = mutableListOf<Edit>()
         var given by mutableStateOf(GivenView(rev = 1uL, words = Words(text = "", files = emptyList())))
         var composition by mutableStateOf<TextRange?>(null)
         lateinit var field: CoreChipField
@@ -75,7 +76,7 @@ class CoreChipFieldTest {
                 CoreChipField(
                     given = { given },
                     chips = { emptyList() },
-                    typed = { words, rev -> typed += words to rev },
+                    typed = { typed += it },
                     pasted = { _, _ -> },
                     composing = { composition },
                 ).also { it.level() }
@@ -91,7 +92,7 @@ class CoreChipFieldTest {
             field.state.edit { append("hel") }
         }
         compose.waitForIdle()
-        assertEquals(listOf(Words(text = "hel", files = emptyList()) to 1uL), typed)
+        assertEquals(listOf(Edit(1uL, 0u, 0u, Words(text = "hel", files = emptyList()))), typed)
 
         // Core updates do not clobber the active composition.
         given = GivenView(rev = 2uL, words = Words(text = "other", files = emptyList()))
@@ -102,6 +103,6 @@ class CoreChipFieldTest {
         composition = null
         compose.waitForIdle()
         assertEquals("other", field.state.text.toString())
-        assertEquals(listOf(Words(text = "hel", files = emptyList()) to 1uL), typed)
+        assertEquals(listOf(Edit(1uL, 0u, 0u, Words(text = "hel", files = emptyList()))), typed)
     }
 }

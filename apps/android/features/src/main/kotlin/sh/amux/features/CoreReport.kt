@@ -9,6 +9,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -24,7 +25,6 @@ import sh.amux.appcore.Records
 import sh.amux.appcore.ReportStanding
 import sh.amux.appcore.ReportView
 import sh.amux.appcore.ReportsAct
-import sh.amux.appcore.Words
 import sh.amux.design.AmuxTheme
 import sh.amux.design.Space
 
@@ -101,12 +101,14 @@ private fun OpenCoreReport(
         },
     )
     val reports = { it: ReportsAct -> act(Act.Reports(it)) }
+    val note = rememberHeldWords(report.note)
+    val markNotes = report.marks.map { key(it.id) { rememberHeldWords(it.note) } }
     ReportOverlay(
         state = state,
         onAction = { action ->
             when (action) {
                 ReportAction.Dismiss -> press(report.close)
-                is ReportAction.SetNote -> reports(ReportsAct.NoteTyped(Words(action.note, emptyList()), report.note.rev))
+                is ReportAction.SetNote -> note.typed(action.note)?.let { reports(ReportsAct.NoteTyped(it)) }
                 is ReportAction.AddMark -> reports(
                     ReportsAct.Mark(
                         Area(
@@ -118,7 +120,7 @@ private fun OpenCoreReport(
                     ),
                 )
                 is ReportAction.UpdateMarkNote -> report.marks.getOrNull(action.index)?.let { mark ->
-                    reports(ReportsAct.MarkTyped(mark.id, Words(action.note, emptyList()), mark.note.rev))
+                    markNotes[action.index].typed(action.note)?.let { reports(ReportsAct.MarkTyped(mark.id, it)) }
                 }
                 is ReportAction.ToggleMarkRedact -> report.marks.getOrNull(action.index)?.let { press(it.hide) }
                 is ReportAction.RemoveMark -> report.marks.getOrNull(action.index)?.let { press(it.remove) }

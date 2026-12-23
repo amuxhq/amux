@@ -308,9 +308,9 @@ impl Files {
                 file.source = true;
                 file.search.get_or_insert_default();
             }
-            FileAct::Find(FileFind::Typed { words, rev }) => {
+            FileAct::Find(FileFind::Typed(edit)) => {
                 if let Some(search) = &mut file.search {
-                    search.typed(words, rev);
+                    search.edit(edit);
                 }
             }
             FileAct::Find(FileFind::Close) => file.search = None,

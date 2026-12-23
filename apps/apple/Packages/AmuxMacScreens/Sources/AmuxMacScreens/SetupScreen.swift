@@ -826,8 +826,7 @@ private final class MachineNameRowView: MacView, FieldFocusDelegate {
     private let desk: DeskDoing
     private var keepOffer: Offer
     private var profile: ByteKey
-    private var rev: UInt64?
-    private var lastGivenText = ""
+    private var held: Given?
     private var isFocused = false
     private weak var registeredKeys: FocusFollower<KeysTarget>?
 
@@ -911,9 +910,8 @@ private final class MachineNameRowView: MacView, FieldFocusDelegate {
             self.profile = profile
             if window != nil { mountKeys() }
         }
-        lastGivenText = name.words.text
-        guard name.rev != rev else { return }
-        rev = name.rev
+        guard name.rev != held?.rev else { return }
+        held = name
         if textField.stringValue != name.words.text {
             textField.stringValue = name.words.text
         }
@@ -958,11 +956,7 @@ private final class MachineNameRowView: MacView, FieldFocusDelegate {
     }
 
     func controlTextDidChange(_ obj: Notification) {
-        guard let rev else { return }
-        let now = textField.stringValue
-        guard now != lastGivenText else { return }
-        lastGivenText = now
-        desk.act(fieldTyped(field: .setupName(profile), words: AmuxAppCore.Words(text: now, files: []), rev: rev))
+        if let act = held?.typed(textField.stringValue, in: .setupName(profile)) { desk.act(act) }
     }
 
     func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {

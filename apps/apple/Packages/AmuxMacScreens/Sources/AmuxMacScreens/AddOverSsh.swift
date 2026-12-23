@@ -794,8 +794,7 @@ private final class SshQuestionFieldView: MacView, FieldFocusDelegate {
     private let desk: DeskDoing
     private var profile: ByteKey
     private var question: SshQuestionView
-    private var rev: UInt64?
-    private var lastGivenText = ""
+    private var held: Given?
     private weak var registeredKeys: FocusFollower<KeysTarget>?
 
     private let promptLabel = MacLabel("", size: .callout, mono: true, color: Palette.nsText, lines: 0, selectable: true)
@@ -843,9 +842,8 @@ private final class SshQuestionFieldView: MacView, FieldFocusDelegate {
         self.profile = profile
         promptLabel.stringValue = question.text
 
-        lastGivenText = question.reply.words.text
-        if question.reply.rev != rev {
-            rev = question.reply.rev
+        if question.reply.rev != held?.rev {
+            held = question.reply
             if textField.stringValue != question.reply.words.text {
                 textField.stringValue = question.reply.words.text
             }
@@ -881,11 +879,7 @@ private final class SshQuestionFieldView: MacView, FieldFocusDelegate {
     }
 
     func controlTextDidChange(_ obj: Notification) {
-        guard let rev else { return }
-        let now = textField.stringValue
-        guard now != lastGivenText else { return }
-        lastGivenText = now
-        desk.act(fieldTyped(field: .sshReply(profile), words: AmuxAppCore.Words(text: now, files: []), rev: rev))
+        if let act = held?.typed(textField.stringValue, in: .sshReply(profile)) { desk.act(act) }
     }
 
     func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
@@ -902,8 +896,7 @@ private final class SshQuestionFieldView: MacView, FieldFocusDelegate {
 private final class SshFieldView: MacTextField, FieldFocusDelegate {
     private var fieldId: FieldId
     private let desk: DeskDoing
-    private var rev: UInt64?
-    private var lastGivenText = ""
+    private var held: Given?
     private weak var registeredKeys: FocusFollower<KeysTarget>?
     var onSubmit: (@MainActor () -> Void)?
 
@@ -943,9 +936,8 @@ private final class SshFieldView: MacTextField, FieldFocusDelegate {
                 mountKeys()
             }
         }
-        lastGivenText = given.words.text
-        guard given.rev != rev else { return }
-        rev = given.rev
+        guard given.rev != held?.rev else { return }
+        held = given
         if stringValue != given.words.text {
             stringValue = given.words.text
         }
@@ -981,11 +973,7 @@ private final class SshFieldView: MacTextField, FieldFocusDelegate {
 
     func controlTextDidChange(_ obj: Notification) {
         joinLines()
-        guard let rev else { return }
-        let now = stringValue
-        guard now != lastGivenText else { return }
-        lastGivenText = now
-        desk.act(fieldTyped(field: fieldId, words: AmuxAppCore.Words(text: now, files: []), rev: rev))
+        if let act = held?.typed(stringValue, in: fieldId) { desk.act(act) }
     }
 
     func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {

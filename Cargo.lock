@@ -1925,6 +1925,7 @@ dependencies = [
  "accesskit",
  "parley",
  "swash",
+ "unicode-segmentation",
 ]
 
 [[package]]

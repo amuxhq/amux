@@ -258,10 +258,10 @@ impl Page {
 impl Review {
     pub fn act(&mut self, chat: &ChatId, act: ReviewAct, cx: &mut Cx<'_>) -> Vec<News> {
         let mut news = Vec::new();
-        if let ReviewAct::Typed { words, rev } = act {
+        if let ReviewAct::Typed(edit) = act {
             // Whatever becomes of the agent, what was written can be copied.
             if self.writing.is_some() {
-                self.words.typed(words, rev);
+                self.words.edit(edit);
             }
             return news;
         }
@@ -332,7 +332,7 @@ impl Review {
             ReviewAct::NextFile => self.file(true),
             ReviewAct::PreviousFile => self.file(false),
             ReviewAct::PreviousChange => self.change(false),
-            ReviewAct::Search { words, rev } => self.search.typed(words, rev),
+            ReviewAct::Search(edit) => self.search.edit(edit),
             ReviewAct::Select(row) => self.select(&row),
             ReviewAct::Extend(row) => self.extend(&row),
             ReviewAct::Tap(row) => self.tap(&row),

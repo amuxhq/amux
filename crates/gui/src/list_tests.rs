@@ -740,7 +740,7 @@ fn a_follower_who_is_selecting_words_keeps_them_under_the_pointer() {
         blocks: vec![(0, Block::Words(format!("said {id}")))],
         ..line(id, 0.0)
     };
-    let mut screen = shown((0..50).map(said).collect(), chat);
+    let screen = shown((0..50).map(said).collect(), chat);
     screen.change(|made| made.selects = true);
     let (from, stood) = (screen.top("46/0") as f32 + 8.0, screen.row(46));
     screen.pointer(from, 0.5, Input::Down);

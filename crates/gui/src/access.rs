@@ -21,7 +21,7 @@ impl<A> Place<A> {
             Is::Page(_) => Some(Role::WebView),
             Is::Picture(_) => Some(Role::Image),
             Is::List(_) if node.kids.is_empty() => Some(Role::List),
-            Is::List(_) => Some(Role::ScrollView),
+            Is::List(_) | Is::Sideways(_) => Some(Role::ScrollView),
             _ => node.says.name.as_ref().map(|_| Role::Group),
         })
     }

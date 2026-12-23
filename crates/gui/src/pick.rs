@@ -11,7 +11,7 @@ use std::rc::Rc;
 
 use crate::edit::{paragraph_around, word_around};
 use crate::el::{Came, Id, Is, Item, Link, Node, Offer, Words};
-use crate::geom::{Point, Rect, point, rect};
+use crate::geom::{Point, Rect, point};
 use crate::text::{Fonts, HOLE};
 use crate::ui::{Geometry, Place, Ui};
 use crate::window::{Ask, Clip, Press, Time};
@@ -403,18 +403,23 @@ impl<A: Clone + 'static> Ui<A> {
         (past != 0.0).then_some((id, past))
     }
 
-    /// The element under the drag that scrolls sideways itself, and how far
-    /// past its side the pointer is.
+    /// What the drag has reached that scrolls sideways, and how far past its
+    /// side the pointer is.
     fn pulled_aside(&self) -> Option<(usize, f32)> {
         let picked = self.picked.as_ref().filter(|it| it.held.is_some())?;
         let pointer = self.pointer?;
         let places = &self.geometry.places;
         let to = places.iter().position(|it| it.node.id == picked.to.leaf)?;
-        let at = places[to].at;
-        let past = (pointer.x - at.right()).max(0.0) - (at.x - pointer.x).max(0.0);
-        let room = places[to].read(|reads| reads.room_aside())?;
-        let can = (past < 0.0 && room[0] > 0.0) || (past > 0.0 && room[1] > 0.0);
-        can.then_some((to, past))
+        self.geometry.up(to).find_map(|up| {
+            let at = places[up].at;
+            let past = (pointer.x - at.right()).max(0.0) - (at.x - pointer.x).max(0.0);
+            let room = match &places[up].node.is {
+                Is::Sideways(aside) => aside.borrow().room(),
+                _ => places[up].read(|reads| reads.room_aside())?,
+            };
+            let can = (past < 0.0 && room[0] > 0.0) || (past > 0.0 && room[1] > 0.0);
+            can.then_some((up, past))
+        })
     }
 
     /// Whether a drag held past an edge keeps scrolling by itself.
@@ -438,7 +443,11 @@ impl<A: Clone + 'static> Ui<A> {
             self.scroll_by(id, -past * gone);
         }
         if let Some((place, past)) = aside {
-            self.geometry.places[place].read(|reads| reads.aside(past * gone));
+            let place = &self.geometry.places[place];
+            match &place.node.is {
+                Is::Sideways(aside) => Some(aside.borrow_mut().go(past * gone)),
+                _ => place.read(|reads| reads.aside(past * gone)),
+            };
             (self.stale, self.dirty) = (true, true);
         }
     }

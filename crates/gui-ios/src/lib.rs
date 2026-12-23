@@ -13,6 +13,7 @@
 
 mod access;
 mod keyboard;
+mod menu;
 mod stack;
 mod view;
 

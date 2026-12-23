@@ -3,11 +3,11 @@
 use std::cell::{Cell, OnceCell, RefCell};
 use std::rc::Rc;
 
-use gui::geom::{Point, point};
+use gui::geom::{Point, point, rect};
 use gui::paint::Frame;
 use gui::window::{
-    Around, Ask, Bounce, Content, Fingers, Input, Phone, ScrollBars, Time, Touch, Touching, Under,
-    Wants, Window,
+    Around, Ask, Bounce, Content, Fingers, Input, Keyboard as HasKeys, Phone, ScrollBars, Time,
+    Touch, Touching, Under, Wants, Window,
 };
 use gui_apple::Gpu;
 use objc2::rc::{Retained, Weak};
@@ -25,7 +25,8 @@ use objc2_ui_kit::*;
 
 use crate::access::Access;
 use crate::keyboard::{Covers, Keyboard};
-use crate::stack::Stack;
+use crate::menu::{self, Menus};
+use crate::stack::{Stack, points};
 
 /// The time now, on the clock every content is told the time by. A touch is
 /// told by the same one.
@@ -51,6 +52,7 @@ pub struct Inner {
     /// Where the finger that is the page's came down.
     finger: Cell<Option<CGPoint>>,
     access: Access,
+    menus: Menus,
 }
 
 define_class!(
@@ -208,6 +210,56 @@ define_class!(
     }
 
     unsafe impl NSObjectProtocol for View {}
+
+    /// What a finger is held on.
+    unsafe impl UIContextMenuInteractionDelegate for View {
+        #[unsafe(method_id(contextMenuInteraction:configurationForMenuAtLocation:))]
+        fn menu_at(
+            &self,
+            _: &UIContextMenuInteraction,
+            at: CGPoint,
+        ) -> Option<Retained<UIContextMenuConfiguration>> {
+            self.ivars().menus.held(self, at)
+        }
+
+        #[unsafe(method_id(contextMenuInteraction:configuration:highlightPreviewForItemWithIdentifier:))]
+        fn lifts(
+            &self,
+            _: &UIContextMenuInteraction,
+            _: &UIContextMenuConfiguration,
+            _: &AnyObject,
+        ) -> Option<Retained<UITargetedPreview>> {
+            self.ivars().menus.lifted(self)
+        }
+
+        #[unsafe(method_id(contextMenuInteraction:configuration:dismissalPreviewForItemWithIdentifier:))]
+        fn puts_back(
+            &self,
+            _: &UIContextMenuInteraction,
+            _: &UIContextMenuConfiguration,
+            _: &AnyObject,
+        ) -> Option<Retained<UITargetedPreview>> {
+            self.ivars().menus.lifted(self)
+        }
+    }
+
+    /// Beside selected words.
+    unsafe impl UIEditMenuInteractionDelegate for View {
+        #[unsafe(method_id(editMenuInteraction:menuForConfiguration:suggestedActions:))]
+        fn words_menu(
+            &self,
+            _: &UIEditMenuInteraction,
+            _: &UIEditMenuConfiguration,
+            _: &NSArray<UIMenuElement>,
+        ) -> Option<Retained<UIMenu>> {
+            self.ivars().menus.words_menu(self)
+        }
+
+        #[unsafe(method(editMenuInteraction:targetRectForConfiguration:))]
+        fn words_place(&self, _: &UIEditMenuInteraction, _: &UIEditMenuConfiguration) -> CGRect {
+            self.ivars().menus.words_place(self)
+        }
+    }
 );
 
 /// What the content asks of the view it is in.
@@ -215,11 +267,21 @@ struct Asks(Weak<View>);
 
 impl Window for Asks {
     fn ask(&self, ask: Ask) {
-        if let (Ask::Copy(clip), Some(_)) = (&ask, self.0.load())
-            && let Some(text) = &clip.text
-        {
-            let text = NSString::from_str(text);
-            unsafe { UIPasteboard::generalPasteboard().setString(Some(&text)) };
+        let Some(view) = self.0.load() else { return };
+        match ask {
+            Ask::Copy(clip) => {
+                if let Some(text) = &clip.text {
+                    let text = NSString::from_str(text);
+                    unsafe { UIPasteboard::generalPasteboard().setString(Some(&text)) };
+                }
+            }
+            Ask::Menu { items, at, of } => {
+                let of = of.unwrap_or(rect(at.x, at.y, 1.0, 1.0));
+                menu::open(&view, &items, points(of, view.scale()));
+            }
+            // Only a field drawn by the toolkit pastes, and only a window is
+            // dragged.
+            Ask::Paste | Ask::DragWindow => {}
         }
     }
 }
@@ -240,10 +302,12 @@ impl View {
             timer: RefCell::default(),
             finger: Cell::new(None),
             access: Access::default(),
+            menus: Menus::default(),
         });
         let view: Retained<Self> = unsafe { msg_send![super(made), initWithFrame: CGRect::ZERO] };
         view.setMultipleTouchEnabled(false);
         let _ = view.ivars().keyboard.set(Keyboard::of(&view, mtm));
+        view.ivars().menus.begin(&view);
         let center = NSNotificationCenter::defaultCenter();
         for (name, does) in unsafe {
             [
@@ -339,7 +403,7 @@ impl View {
         self.stop_waiting();
     }
 
-    fn scale(&self) -> f64 {
+    pub(crate) fn scale(&self) -> f64 {
         match unsafe { self.traitCollection().displayScale() } {
             0.0 => 3.0,
             scale => scale,
@@ -426,9 +490,34 @@ impl View {
         let ivars = self.ivars();
         let wants = ivars.content.wants();
         let frame = wants.frame;
-        ivars.done.replace(wants);
+        let was = ivars.done.replace(wants.clone());
+        self.give_keys(was.keyboard, wants.keyboard);
+        ivars.menus.over_words(self, wants.over_words.as_ref());
+        if wants.ticks != was.ticks {
+            UISelectionFeedbackGenerator::feedbackGeneratorForView(self).selectionChanged();
+        }
         let moving = ivars.covers.get().moving;
         self.schedule(if moving { Some(Time::ZERO) } else { frame });
+    }
+
+    /// A hosted view takes the keyboard, or lets it go, as the page says. The
+    /// page says so too where the view itself did it, and that changes
+    /// nothing.
+    fn give_keys(&self, was: HasKeys, now: HasKeys) {
+        if was == now {
+            return;
+        }
+        let hosted = |keys| match keys {
+            HasKeys::Page(number) => self.ivars().stack.hosted(number),
+            _ => None,
+        };
+        if let Some(view) = hosted(now) {
+            view.becomeFirstResponder();
+        } else if let Some(view) = hosted(was)
+            && view.isFirstResponder()
+        {
+            view.resignFirstResponder();
+        }
     }
 
     /// Has a frame drawn at the refresh this moment falls in, and the display

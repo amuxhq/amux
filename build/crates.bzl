@@ -759,6 +759,7 @@ CRATES = {
             "cfg(target_os = \"ios\")": [
                 "//crates/gui-apple:gui-apple",
                 "//third-party/rust:accesskit_ios",
+                "//third-party/rust:block2",
                 "//third-party/rust:objc2",
                 "//third-party/rust:objc2-core-foundation",
                 "//third-party/rust:objc2-foundation",

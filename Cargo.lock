@@ -2021,6 +2021,7 @@ name = "gui-ios"
 version = "0.1.0"
 dependencies = [
  "accesskit_ios",
+ "block2 0.6.2",
  "gui",
  "gui-apple",
  "objc2 0.6.4",

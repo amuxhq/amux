@@ -11,6 +11,7 @@ gui = { workspace = true }
 
 [target.'cfg(target_os = "ios")'.dependencies]
 accesskit_ios = { workspace = true }
+block2 = { workspace = true }
 gui-apple = { workspace = true }
 objc2 = { workspace = true }
 objc2-core-foundation = { workspace = true }

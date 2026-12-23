@@ -73,6 +73,10 @@ impl Stack {
         self.hosted.borrow_mut().insert(number, view);
     }
 
+    pub fn hosted(&self, number: u64) -> Option<Retained<UIView>> {
+        self.hosted.borrow().get(&number).cloned()
+    }
+
     /// One piece for each layer, keeping those there are.
     fn fit(&self, frame: &Frame, gpu: &Gpu, on: &UIView) -> Vec<Piece> {
         let mtm = on.mtm();

@@ -4,9 +4,10 @@
 //! decided here once.
 //!
 //! The feed walks the transcript's outline. A finished turn folds, as
-//! Codex's desktop app folds one, to what opened it, any steers it took (as
-//! plain bubbles), its line ("Worked for 1m 31s ›") and its final message;
-//! nothing else of it draws, however the turn went: its line says how it
+//! Codex's desktop app folds one, to what opened it, what a person sent
+//! into it as it ran (as plain bubbles), its line ("Worked for 1m 31s ›")
+//! and its final message; nothing else of it draws, however the turn went,
+//! and what other agents sent into it is part of its work. Its line says how it
 //! ended, and the row of its final message carries the words it closed
 //! with, a failure's or a provider's exit, to draw under it (the line
 //! carries them when the turn left no message). The reader
@@ -15,7 +16,8 @@
 //! their place with their mark. The running turn's items draw as they
 //! arrive, under the live run fold. A chat that opened on a turn already
 //! running holds what opened and steered it and its newest items: between
-//! them its earlier work draws as one row ("Earlier work ›"), which the
+//! them its earlier work, other agents' messages among it, draws as one row
+//! ("Earlier work ›"), which the
 //! reader opens as a turn's line, its rows arriving under it. A loose item
 //! draws as itself.
 //!
@@ -29,7 +31,7 @@ use std::ops::RangeInclusive;
 use std::sync::Arc;
 
 use serde::Serialize;
-use ui_state::{Entry, Held, HeldTurn, Key, SessionState, Unread, Work};
+use ui_state::{Entry, Held, HeldTurn, Key, SessionState, Transcript, Unread, Work};
 use wire::TurnOutcome;
 
 use crate::feed::rows::{Placement, Row, RowKind, TurnClosing, TurnEnding, TurnLine, row};
@@ -318,13 +320,29 @@ struct Out<'a> {
     built_items: &'a mut ByOrder<(Option<ItemFrom>, Arc<Row>)>,
 }
 
+/// The steers a folded turn draws above its work: the ones a person sent.
+/// The record names every input that joined the turn, and an agent working
+/// with others takes dozens of messages in one: those are its work, and
+/// draw at their place when the reader opens it.
+fn persons_steers<'a>(
+    transcript: &'a Transcript,
+    turn: &'a HeldTurn,
+) -> impl Iterator<Item = &'a Held> {
+    let steers = turn.record.steers.iter();
+    steers
+        .filter_map(|key| transcript.get(key))
+        .filter(|held| held.item.from_person)
+}
+
 /// Whether a finished turn has items other than the ones it draws folded,
 /// counted from its record, so a reader who holds only those says the same
 /// as one who watched it. One of the few items no client draws counts too:
 /// its line then offers to open nothing, which is rare and harmless.
-fn has_work(turn: &HeldTurn) -> bool {
-    turn.span()
-        .is_some_and(|span| span.count() > turn.shown().count())
+fn has_work(transcript: &Transcript, turn: &HeldTurn) -> bool {
+    let drawn = turn.record.opened_by.len()
+        + persons_steers(transcript, turn).count()
+        + turn.record.answer.len();
+    turn.span().is_some_and(|span| span.count() > drawn)
 }
 
 /// The orders of the items `rows` draw: a turn's line draws none.
@@ -389,9 +407,9 @@ impl Out<'_> {
         self.rows.push(row);
     }
 
-    fn key(&mut self, key: &Key, steered: Option<bool>) {
+    fn key(&mut self, key: &Key) {
         if let Some(held) = self.state.transcript().get(key) {
-            self.item(held, steered);
+            self.item(held, None);
         }
     }
 
@@ -457,14 +475,14 @@ impl Out<'_> {
         let transcript = self.state.transcript();
         let record = &turn.record;
         let whole = transcript.work(turn.id()) == Some(Work::Whole);
-        let work = has_work(turn);
+        let work = has_work(transcript, turn);
         let open = open && work;
         for key in &record.opened_by {
-            self.key(key, None);
+            self.key(key);
         }
         if !open {
-            for key in &record.steers {
-                self.key(key, Some(false));
+            for held in persons_steers(transcript, turn) {
+                self.item(held, Some(false));
             }
         }
         let line = self.rows.len();
@@ -481,7 +499,7 @@ impl Out<'_> {
         }
         let answered = self.rows.len();
         for key in &record.answer {
-            self.key(key, None);
+            self.key(key);
         }
         // The turn's closing words go under its final message, or under
         // its line when it left none: never under whatever else follows
@@ -498,8 +516,8 @@ impl Out<'_> {
     }
 
     /// The running turn: as its items arrived when the window holds all of
-    /// it; otherwise what opened it, the steers below its newest items (as
-    /// plain bubbles), the earlier-work row and its newest items, or opened
+    /// it; otherwise what opened it, a person's steers from before its newest
+    /// items (as plain bubbles), the earlier-work row and its newest items, or opened
     /// by the reader, everything held in place under the row.
     fn running(&mut self, turn: &HeldTurn, span: RangeInclusive<u64>, opened: bool) {
         let transcript = self.state.transcript();
@@ -511,16 +529,13 @@ impl Out<'_> {
         let record = &turn.record;
         let open = opened && turn.unread.is_none();
         for key in &record.opened_by {
-            self.key(key, None);
+            self.key(key);
         }
         let newest = gap.as_ref().map_or(*span.start(), |gap| gap.end() + 1);
         if !open {
-            for key in &record.steers {
-                if transcript
-                    .get(key)
-                    .is_some_and(|held| held.item.order < newest)
-                {
-                    self.key(key, Some(false));
+            for held in persons_steers(transcript, turn) {
+                if held.item.order < newest {
+                    self.item(held, Some(false));
                 }
             }
         }

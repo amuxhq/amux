@@ -537,7 +537,7 @@ the run again when it pages back in.
 sent into it as it ran (`from_person`, as plain bubbles), its line (`TurnLine`: how long it took and how it ended, `Completed`, `Stopped`, `Failed`
 or ended with its provider) and its final message. Nothing else of it draws, however the turn went: what other agents
 sent into it is part of its work, since an agent working with others takes dozens of messages in one turn. A turn that
-failed or whose provider exited closes with words, which the feed hands over ready to draw as `closing` (the
+failed, whose provider exited or whose answer was cut off by a stop closes with words, which the feed hands over ready to draw as `closing` (the
 words, and whether the turn failed) on the row they draw under: the final message, or the line when the turn left
 none, opened or not. Which words, and where, is the feed's; a client draws `closing` under the row that carries it
 and words the line itself from its outcome and duration. The reader opens a turn by its id

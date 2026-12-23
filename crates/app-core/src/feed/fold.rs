@@ -9,7 +9,7 @@
 //! and its final message; nothing else of it draws, however the turn went,
 //! and what other agents sent into it is part of its work. Its line says how it
 //! ended, and the row of its final message carries the words it closed
-//! with, a failure's or a provider's exit, to draw under it (the line
+//! with, a failure's, a provider's exit or that it was stopped, to draw under it (the line
 //! carries them when the turn left no message). The reader
 //! opens a turn by its id, and then its work draws between the line and the
 //! answer, each run folded to its line as a live turn's are, steers at
@@ -584,12 +584,9 @@ impl Out<'_> {
         // its line when it left none: never under whatever else follows
         // the line, which for an opened turn that left no message is its
         // last step.
-        if let Some(closing) = closing(self.state, turn) {
-            let under = if self.rows.len() > answered {
-                self.rows.len() - 1
-            } else {
-                line
-            };
+        let answers = self.rows.len() > answered;
+        if let Some(closing) = closing(self.state, turn, answers) {
+            let under = if answers { self.rows.len() - 1 } else { line };
             Arc::make_mut(&mut self.rows[under]).closing = Some(closing);
         }
     }
@@ -707,14 +704,18 @@ impl Out<'_> {
 
 /// The words a finished turn closes with: a failure's, or for a provider
 /// that exited under the turn its name and the exit's own words when it
-/// gave any ("Claude exited: exit code 1"). None when it has none to say.
-fn closing(state: &SessionState, turn: &HeldTurn) -> Option<TurnClosing> {
+/// gave any ("Claude exited: exit code 1"). One the person stopped closes its
+/// answer with "Stopped", since words cut off mid-thought can read as
+/// finished; with no answer its line has said so already. None when it has
+/// none to say.
+fn closing(state: &SessionState, turn: &HeldTurn, answers: bool) -> Option<TurnClosing> {
     let outcome = TurnOutcome::try_from(turn.record.outcome).unwrap_or_default();
     let words = match outcome {
         TurnOutcome::Exited => match turn.exit_words() {
             Some(words) => format!("{} exited: {words}", state.provider_name()),
             None => format!("{} exited", state.provider_name()),
         },
+        TurnOutcome::Interrupted | TurnOutcome::Stopped if answers => "Stopped".to_owned(),
         _ => turn.detail(),
     };
     (!words.trim().is_empty()).then(|| TurnClosing {

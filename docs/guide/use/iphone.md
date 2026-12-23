@@ -107,9 +107,9 @@ Tap an agent to open its chat.
   YAML, TOML and Markdown. Code in any other language shows in one colour.
 - **Finished turns:** each finished turn folds to your message, any messages
   you sent while it worked, one line saying how it went and the agent's last
-  reply. The line reads **Worked for 1m 31s**, **Stopped after 40s**,
-  **Failed after 3s** in red with why under the reply, or **Ended after 3m**
-  when the agent's program exited. Tap the line to open the turn: what the
+  reply. The line reads **Worked for 1m 31s**, **Stopped after 40s** with
+  **Stopped** under a reply you cut off, **Failed after 3s** in red with why
+  under the reply, or **Ended after 3m** when the agent's program exited. Tap the line to open the turn: what the
   agent said along the way, messages other agents sent it and the steps it took
   appear under the line, which stays where you tapped it. Tap it again to fold it. A line without an arrow
   has nothing more to show. A turn that finishes

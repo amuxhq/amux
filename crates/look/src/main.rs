@@ -16,7 +16,7 @@ use app_desk::DeskCore;
 use app_test::TestApp;
 use app_world::World;
 use clap::Parser;
-use desk_ui::Do;
+use desk_ui::{Do, Widths};
 use gui::cpu::Cpu;
 use gui::el::{El, Offer};
 use gui::geom::{Point, Size, point};
@@ -71,6 +71,7 @@ fn size(text: &str) -> Result<Size, String> {
 struct Desk<'a> {
     w: &'a mut World,
     app: &'a mut TestApp<DeskCore>,
+    widths: Widths,
 }
 
 impl App for Desk<'_> {
@@ -79,8 +80,13 @@ impl App for Desk<'_> {
 
     fn step(&mut self, action: Do, _: Time) -> Vec<String> {
         println!("does {action:?}");
-        let Do::Core(action) = action else {
-            return Vec::new();
+        let action = match action {
+            Do::Core(action) => action,
+            Do::Widths(widths) => {
+                self.widths = widths;
+                return Vec::new();
+            }
+            _ => return Vec::new(),
         };
         self.app.press_stale(action);
         self.w.settle();
@@ -89,12 +95,19 @@ impl App for Desk<'_> {
     }
 
     fn screen(&self, around: &Around, _: Time) -> El<Do> {
-        desk_ui::screen(self.app.screen(), around, self.app.now())
+        desk_ui::screen(self.app.screen(), around, self.widths, self.app.now())
     }
 
     fn stands_until(&self, now: Time) -> Option<Time> {
         let more = desk_ui::stands_for(self.app.screen(), self.app.now())?;
         Some(now + more)
+    }
+
+    fn stands_in(&mut self, around: &Around, now: Time) -> Vec<String> {
+        match desk_ui::news(self.app.screen(), around, self.widths) {
+            Some(news) => self.step(news, now),
+            None => Vec::new(),
+        }
     }
 
     fn carry_out(&mut self, effect: String, _: &dyn Window) {
@@ -209,8 +222,10 @@ fn look(args: &Args, w: &mut World, app: &mut TestApp<DeskCore>) -> Result<(), S
         active: true,
         command: true,
     };
+    let widths = Widths::default();
+    let desk = Desk { w, app, widths };
     let mut shown = Shown {
-        turns: Turns::new(Desk { w, app }, desk_ui::theme::theme()),
+        turns: Turns::new(desk, desk_ui::theme::theme()),
         around,
         now: Time::ZERO,
         cpu: Cpu::default(),

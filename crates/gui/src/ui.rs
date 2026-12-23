@@ -101,6 +101,8 @@ pub struct Ui<A> {
     pub(crate) lists: HashMap<Id, Rolled<A>>,
     pub(crate) sideways: HashMap<Id, Rc<RefCell<Sideways>>>,
     motions: HashMap<(Id, usize), Motion>,
+    /// What last made a thing that slides move.
+    causes: HashMap<Id, u64>,
     /// Heights that ease and are as large as what is in them, each with the
     /// width it had.
     fits: HashMap<Id, (f32, Motion)>,
@@ -115,6 +117,8 @@ pub struct Ui<A> {
     over_link: Option<Id>,
     /// What the main button went down on.
     pub(crate) held: Option<Id>,
+    /// How far from the pointer the corner of what is dragged is.
+    grip: Point,
     /// What moved last over something with help, and since when it rests.
     resting: Option<(Id, Time)>,
     /// Its help, beside this place.
@@ -182,6 +186,15 @@ impl Motion {
         }
     }
 
+    /// Where it goes moved: there at once, or there on time if it is on its
+    /// way.
+    fn led(&self, to: f32, now: Time) -> Self {
+        match now < self.ends() {
+            true => Self { to, ..*self },
+            false => Self::still(to, now),
+        }
+    }
+
     fn at(&self, now: Time) -> f32 {
         if now >= self.ends() {
             return self.to;
@@ -236,6 +249,7 @@ impl<A: Clone + 'static> Ui<A> {
             lists: HashMap::new(),
             sideways: HashMap::new(),
             motions: HashMap::new(),
+            causes: HashMap::new(),
             fits: HashMap::new(),
             pointer: None,
             picked: None,
@@ -243,6 +257,7 @@ impl<A: Clone + 'static> Ui<A> {
             over: Vec::new(),
             over_link: None,
             held: None,
+            grip: Point::default(),
             resting: None,
             help: None,
             focus: None,
@@ -265,6 +280,13 @@ impl<A: Clone + 'static> Ui<A> {
 
     pub fn around(&mut self, around: Around) {
         if self.around != around {
+            // A window that had no size yet showed nobody anything: what is
+            // on its first real screen is simply there, and slides nowhere.
+            if self.around.width == 0 {
+                self.geometry = Rc::new(Geometry::new(Vec::new(), Vec::new()));
+                self.motions.clear();
+                self.causes.clear();
+            }
             self.around = around;
             self.shop.bar = match around.scroll_bars {
                 ScrollBars::Overlay => 0.0,
@@ -815,6 +837,7 @@ impl<A: Clone + 'static> Ui<A> {
         self.lists.retain(|id, _| here.contains(id));
         self.sideways.retain(|id, _| here.contains(id));
         self.motions.retain(|(id, _), _| here.contains(id));
+        self.causes.retain(|id, _| here.contains(id));
         self.fits.retain(|id, _| here.contains(id));
         self.held = self.held.filter(|id| here.contains(id));
         let ends = self.picked_ends();
@@ -868,6 +891,9 @@ impl<A: Clone + 'static> Ui<A> {
                 whole(eases, Some(node.style.fade)),
                 comes.map(|over| (over, here, first)),
             ];
+            let cause = node.style.cause;
+            let was = cause.and_then(|cause| self.causes.insert(node.id, cause));
+            let same = cause.is_some() && was == cause;
             let mut eased = [None; 4];
             for (which, to) in to.into_iter().enumerate() {
                 let Some((over, to, first)) = to else {
@@ -882,6 +908,8 @@ impl<A: Clone + 'static> Ui<A> {
                 let kept = kept.unwrap_or(Motion::still(first, self.now));
                 let motion = match kept.to == to {
                     true => kept,
+                    // Whether it comes or goes is a cause of its own.
+                    false if same && which < 3 => kept.led(to, self.now),
                     false => kept.turned(to, self.now, over),
                 };
                 self.motions.insert(key, motion);
@@ -921,6 +949,10 @@ impl<A: Clone + 'static> Ui<A> {
                 self.point();
                 if let Some(held) = self.held {
                     self.drag_list(held, self.in_points(at), Dragged::Moved);
+                    let to = self.in_points(at) - self.grip;
+                    let held = self.geometry.find(held);
+                    let drags = held.and_then(|it| it.node.says.drags.as_ref());
+                    came.actions.extend(drags.map(|does| does(to)));
                 }
                 self.pick_on();
                 if let Some(slot) = self.held.or(self.slot_over()) {
@@ -954,9 +986,16 @@ impl<A: Clone + 'static> Ui<A> {
                     self.held = takes;
                     // A button leaves the keyboard with the field it is
                     // pressed beside.
-                    let focuses = takes.filter(|id| !self.is_control(*id) && self.takes_keys(*id));
+                    let mut around = over.iter().copied();
+                    let focuses = match takes {
+                        Some(id) => Some(id).filter(|id| !self.is_control(*id)),
+                        None => around.find(|id| self.takes_keys(*id)),
+                    };
+                    let focuses = focuses.filter(|id| self.takes_keys(*id));
                     self.focus(focuses.or(self.focus), false);
                     if let Some(held) = self.held {
+                        let place = self.geometry.find(held);
+                        self.grip = place.map_or(at, |it| at - it.at.at());
                         let down = Dragged::Down(press.modifiers);
                         self.drag_list(held, self.in_points(press.at), down);
                     }
@@ -1220,7 +1259,7 @@ impl<A: Clone + 'static> Ui<A> {
         found.is_some_and(|place| match &place.node.is {
             Is::Slot(_) | Is::Page(_) | Is::Bar(_) => true,
             Is::List(roll) => roll.borrow().takes_presses(),
-            _ => place.node.is_control(),
+            _ => place.node.is_control() || place.node.says.drags.is_some(),
         })
     }
 
@@ -1290,6 +1329,13 @@ impl<A: Clone + 'static> Ui<A> {
             if chose.is_some_and(|it| it.from != it.to) {
                 self.unpick();
             }
+            return;
+        }
+        let within = self.focus.and_then(|id| geometry.at(id));
+        let mut within = within.into_iter().flat_map(|at| geometry.within(at));
+        let own = within.find_map(|at| geometry.places[at].node.says.keys.as_ref()?(&press));
+        if let Some(action) = own {
+            came.actions.push(action);
             return;
         }
         // With no field to have them, the commands are for what is selected.
@@ -1516,6 +1562,11 @@ impl<A: Clone + 'static> Ui<A> {
         if self.over_link.is_some() {
             return Cursor::Hand;
         }
+        let held = self.held.or(self.over.first().copied());
+        let held = held.and_then(|id| self.geometry.find(id));
+        if held.is_some_and(|it| it.node.says.drags.is_some()) {
+            return Cursor::Columns;
+        }
         let over = self.over.iter().filter_map(|id| self.geometry.find(*id));
         for place in over {
             if place.node.says.selects.is_some() || self.is_read(place.node.id) {
@@ -1676,8 +1727,8 @@ impl<A: Clone + 'static> Ui<A> {
                 })
             };
             debug_assert!(
-                group.is_some() || !style.on_hover,
-                "nothing around it is a hover group, so it never shows: {}",
+                group.is_some() || !(style.on_hover || style.off_hover),
+                "nothing around it is a hover group: {}",
                 node.says.from
             );
             let fade = fade
@@ -1685,6 +1736,7 @@ impl<A: Clone + 'static> Ui<A> {
                 * node.here()
                 * self.breath(style.breathes);
             let hidden = (style.on_hover && !lit(group))
+                || (style.off_hover && lit(group))
                 || (style.on_drag && !self.would_drop_on(geometry, me));
             let fade = if hidden { 0.0 } else { fade };
             lives.push((fade, control, group));
@@ -1915,7 +1967,7 @@ impl<A> Node<A> {
             Is::Slot(kept) => kept.borrow().takes_keys(),
             Is::Page(_) => true,
             Is::List(roll) => roll.borrow().takes_keys(),
-            _ => self.is_ready(),
+            _ => self.is_ready() || self.says.keys.is_some(),
         }
     }
 }
@@ -1999,6 +2051,8 @@ impl<A> Geometry<A> {
                 || !node.says.second.is_empty()
                 || node.says.selects.is_some()
                 || node.says.drops.is_some()
+                || node.says.drags.is_some()
+                || node.says.keys.is_some()
                 || !matches!(node.is, Is::Row | Is::Column | Is::Layers | Is::Hand(_))
         };
         let mut top = (0..self.places.len()).rev().find(|&at_place| {
@@ -2020,7 +2074,12 @@ impl<A> Geometry<A> {
             let node = &self.places[place].node;
             match node.is {
                 Is::Page(page) => return Under::Page(page),
-                _ if node.is_control() || matches!(node.is, Is::Slot(_)) => return Under::Content,
+                _ if node.is_control()
+                    || node.says.drags.is_some()
+                    || matches!(node.is, Is::Slot(_)) =>
+                {
+                    return Under::Content;
+                }
                 _ if node.style.moves_window => return Under::Title,
                 _ => {}
             }

@@ -17,7 +17,7 @@ use app_core::reports::Area;
 use app_core::ByteKey;
 use app_desk::DeskIntent;
 use app_driver::Poster;
-use desk_ui::Do;
+use desk_ui::{Do, Widths};
 use gui::window::{Ask, Clip, MenuItem, Window};
 use tokio::runtime::Handle;
 
@@ -41,6 +41,9 @@ pub enum Leaving {
     Restart { quietly: bool },
 }
 
+/// What the columns' widths are kept in.
+const WIDTHS: &str = "desk/columns";
+
 pub struct Outside {
     core: Poster<DeskIntent>,
     runtime: Handle,
@@ -48,6 +51,8 @@ pub struct Outside {
     pub files: InOrder,
     picked: Arc<Mutex<PickedFiles>>,
     copies: RefCell<Copies>,
+    /// The columns' widths, while they are still to be written.
+    widths: Arc<Mutex<Option<Widths>>>,
     pub leaving: Cell<Option<Leaving>>,
     unseen: Option<Rc<Unseen>>,
 }
@@ -95,6 +100,7 @@ impl Outside {
             files: InOrder::new(),
             picked: Arc::default(),
             copies: RefCell::default(),
+            widths: Arc::default(),
             leaving: Cell::default(),
             unseen,
         }
@@ -128,6 +134,7 @@ impl Outside {
                 });
             }
             Do::KeysAt(..) => {}
+            Do::Widths(widths) => self.keep_widths(widths),
             Do::PickFolders(to) => {
                 let core = self.core.clone();
                 self.pick(Pick::Folders, move |paths| {
@@ -138,6 +145,31 @@ impl Outside {
                 });
             }
         }
+    }
+
+    /// As wide as the person last made the columns.
+    pub fn widths(&self) -> Widths {
+        let kept = std::fs::read_to_string(kept::file(&self.kept, WIDTHS)).unwrap_or_default();
+        let mut kept = kept.split_whitespace().map(str::parse);
+        match (kept.next(), kept.next()) {
+            (Some(Ok(sidebar)), Some(Ok(tools))) => Widths { sidebar, tools },
+            _ => Widths::default(),
+        }
+    }
+
+    /// An edge being dragged tells of every step: what the file is behind by
+    /// is written at once.
+    fn keep_widths(&self, widths: Widths) {
+        *lock(&self.widths) = Some(widths);
+        let (file, latest) = (kept::file(&self.kept, WIDTHS), self.widths.clone());
+        self.files.then(move || {
+            let Some(Widths { sidebar, tools }) = lock(&latest).take() else {
+                return;
+            };
+            if let Err(error) = kept::keep(&file, Some(format!("{sidebar} {tools}").as_bytes())) {
+                eprintln!("could not keep the columns: {error}");
+            }
+        });
     }
 
     /// Asks the person, and goes on once they picked something.
@@ -305,8 +337,8 @@ impl Outside {
     }
 }
 
-fn lock(picked: &Mutex<PickedFiles>) -> MutexGuard<'_, PickedFiles> {
-    picked.lock().unwrap_or_else(PoisonError::into_inner)
+fn lock<T>(what: &Mutex<T>) -> MutexGuard<'_, T> {
+    what.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 fn copy(text: String, window: &dyn Window) {

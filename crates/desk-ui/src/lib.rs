@@ -2,19 +2,30 @@
 //! description of a window. They hold nothing and decide nothing; a press
 //! returns the very action the core offered ([`Do`]).
 
+mod agent_row;
+mod columns;
 pub mod composer;
 pub mod controls;
 mod does;
+pub mod fields;
 #[rustfmt::skip]
 pub mod icons;
 mod launch;
+pub mod marks;
 mod menus;
+mod offers;
+mod over;
+mod rail;
 mod screen;
+mod sidebar;
 pub mod step;
 pub mod theme;
+pub mod tile;
 pub mod title;
 mod tools;
 pub mod words;
+
+pub use columns::{Columns, Widths};
 
 use app_core::ChatPane;
 use app_core::kit::ChatId;
@@ -23,7 +34,7 @@ pub use does::{Do, Folders, Message};
 use gui::el::{Align, El, layers};
 pub use launch::{Launch, launch};
 pub use menus::menus;
-pub use screen::{least, screen, settings, stands_for};
+pub use screen::{least, news, screen, settings, stands_for};
 
 /// The chat in the middle of the window.
 fn open_chat(desk: &DeskScreen) -> Option<(&ChatId, &ChatPane)> {

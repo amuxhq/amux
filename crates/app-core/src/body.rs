@@ -58,9 +58,11 @@ pub trait Shape {
 
     const OVERVIEW: Overview;
 
-    /// Whether an update may restart the app in front of the person, once
-    /// they have left it alone: a terminal comes back in place.
-    const RESTARTS_IN_FRONT: bool;
+    /// Whether it runs in a terminal. An update may restart that in front of
+    /// the person, once they have left it alone, since it comes back in
+    /// place; and it is the same program as the amux that runs, so another
+    /// one running is an update as well.
+    const TERMINAL: bool;
 
     /// Whether the app draws web pages. One that cannot opens every link in
     /// the system's browser.
@@ -1028,8 +1030,7 @@ impl<S: Shape> Core<S> {
             let mut cx = kit.cx(now);
             body.settle(&pages, &devices, &mut cx);
             let half_written = body.half_written(&pages);
-            body.updates
-                .settle(half_written, S::RESTARTS_IN_FRONT, &mut cx);
+            body.updates.settle(half_written, &mut cx);
             let moved = S::settle(nav, body, &mut cx);
             let news = std::mem::take(&mut body.news);
             if news.is_empty() && !moved {
@@ -1068,7 +1069,7 @@ impl<S: Shape> App for Core<S> {
                 questions: S::QUESTIONS,
                 pages: S::PAGES,
                 cards: Cards::new(S::OVERVIEW),
-                updates: Updates::new(S::idle_before_restart(&config)),
+                updates: Updates::new(S::idle_before_restart(&config), S::TERMINAL),
                 ..Body::default()
             };
             (body, S::new(config))

@@ -29,6 +29,11 @@ pub trait App {
     fn step(&mut self, action: Self::Action, now: Time) -> Vec<Self::Effect>;
     /// Its screen in a window that stands like this.
     fn screen(&self, around: &Around, now: Time) -> El<Self::Action>;
+    /// Takes in how its window stands, before a screen is made for it: what
+    /// fits there, say.
+    fn stands_in(&mut self, _around: &Around, _now: Time) -> Vec<Self::Effect> {
+        Vec::new()
+    }
     /// When the screen it made at `now` stops being so though nothing
     /// happens, as one with a clock on it does.
     fn stands_until(&self, _now: Time) -> Option<Time> {
@@ -158,10 +163,14 @@ impl<M: App> Turns<M> {
         self.hear(now);
         let came = match turn {
             Turn::Around(around) => {
-                let inside = &mut *self.inside.borrow_mut();
-                if inside.ui.how_it_stands() != around {
-                    inside.ui.around(around);
-                    inside.show(now);
+                let other = {
+                    let ui = &mut self.inside.borrow_mut().ui;
+                    let other = ui.how_it_stands() != around;
+                    ui.around(around);
+                    other
+                };
+                if other {
+                    self.step(|_| Vec::new(), now);
                 }
                 Came::default()
             }
@@ -217,7 +226,9 @@ impl<M: App> Turns<M> {
     fn step(&self, step: impl FnOnce(&mut M) -> Vec<M::Effect>, now: Time) {
         let effects = {
             let inside = &mut *self.inside.borrow_mut();
-            let effects = step(&mut inside.app);
+            let mut effects = step(&mut inside.app);
+            let around = inside.ui.how_it_stands();
+            effects.extend(inside.app.stands_in(&around, now));
             inside.show(now);
             effects
         };

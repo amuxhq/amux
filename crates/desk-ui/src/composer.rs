@@ -99,7 +99,8 @@ fn long_paste(clip: &Clip) -> Option<String> {
     ui_format::pastes_as_attachment(text).then(|| text.clone())
 }
 
-fn core_edit(edit: Edit) -> kit::Edit {
+/// What a field says was typed, as the core takes it.
+pub fn core_edit(edit: Edit) -> kit::Edit {
     kit::Edit {
         rev: edit.rev,
         start: edit.range.start as u32,

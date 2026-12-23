@@ -210,11 +210,23 @@ def kotlin() -> str:
     return "\n".join(lines)
 
 
+def each_arc(d: str) -> str:
+    """Repeats the letter before every arc: the toolkit's reader of paths
+    gives up at a second arc that follows without one."""
+    number, flag = r"[+-]?(?:\d*\.\d+|\d+)[\s,]*", r"[01][\s,]*"
+    one = re.compile(number * 3 + flag * 2 + number * 2)
+    return re.sub(
+        r"([aA])([^a-zA-Z]+)",
+        lambda arcs: "".join(arcs[1] + arc.strip(" ,") for arc in one.findall(arcs[2].strip())),
+        d,
+    )
+
+
 def rust() -> str:
     def ops(ops):
         out = []
         for op in ops:
-            kind, d = op[0], _q(op[1])
+            kind, d = op[0], _q(each_arc(op[1]))
             out.append(
                 {"s": f"Stroke({d})", "f": f"Fill({d})", "sf": f"Solid({d})", "kf": f"EraseFill({d})"}.get(kind)
                 or f"Erase({d}, {float(op[2])})"

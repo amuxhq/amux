@@ -1,0 +1,298 @@
+//! What stands over the window wherever the person is, one thing at a time,
+//! the most pressing first: what an agent is asked about before it goes, and
+//! what did not happen.
+
+use app_core::crashes::CrashesView;
+use app_core::accounts::{SignInEnd, SignInOfferView};
+use app_core::fleet::{AgentQuestion, NotDone};
+use app_core::kit::{ChatId, Given, KeysTarget};
+use app_core::{Act, FieldId, FleetCard, Offer as Offered};
+use app_core::fleet::FleetAct;
+use app_desk::DeskScreen;
+use gui::el::{Align, El, Offer, column, mark, maybe, nothing, row, space, words};
+use gui::text::span;
+use gui::window::Key;
+use ui_state::DeleteWarning;
+
+use crate::controls::{Tone, alert, button, sheet, spinner, typed_in};
+use crate::fields::{boxed, line_field, refused};
+use crate::theme::*;
+use crate::words::{fleet, notices, offer};
+use crate::{Do, icons, middle};
+
+/// With what putting it away does.
+pub fn over(desk: &DeskScreen) -> Option<(Do, El<Do>)> {
+    let question = desk.pages.agents.as_ref().and_then(|it| it.question.as_ref());
+    let (away, shown) = match question {
+        Some(question) => asked(desk, question),
+        None => told(desk)?,
+    };
+    Some((offer(away).ready()?.clone(), shown))
+}
+
+fn asked<'a>(desk: &DeskScreen, question: &'a AgentQuestion) -> (&'a Offered, El<Do>) {
+    match question {
+        AgentQuestion::Settle {
+            card,
+            warning,
+            settle,
+            cancel,
+        } => {
+            let answers = vec![
+                button("Cancel", Tone::Quiet, offer(cancel)),
+                button("Settle", Tone::Destroys, offer(settle)).key(Key::Enter),
+            ];
+            let title = format!("Settle {}?", fleet::name(card));
+            (cancel, alert(title, fleet::settling(card, warning), answers))
+        }
+        AgentQuestion::Rename {
+            card,
+            name,
+            refused,
+            rename,
+            cancel,
+        } => (cancel, renames(desk, card, name, refused, [cancel, rename])),
+        AgentQuestion::Delete {
+            card,
+            warning,
+            delete,
+            cancel,
+        } => (cancel, deletes(card, warning.as_ref(), [cancel, delete])),
+    }
+}
+
+fn renames(
+    desk: &DeskScreen,
+    card: &FleetCard,
+    name: &Given,
+    why: &Option<NotDone>,
+    [cancel, rename]: [&Offered; 2],
+) -> El<Do> {
+    let title = format!("Rename “{}”", fleet::name(card));
+    let profile = desk.pages.agents.as_ref().map(|it| it.profile.clone());
+    let chat = ChatId {
+        profile: profile.clone().unwrap_or_default().0,
+        agent: card.agent.clone(),
+    };
+    let to = profile.unwrap_or_default();
+    let typed = move |edit| Act::Fleet(to.clone(), FleetAct::Name(edit));
+    let field = line_field(("rename", &card.agent), name, BODY, typed)
+        .placeholder("Name")
+        .on(Key::Enter, offer(rename).ready().cloned());
+    let at = KeysTarget::Field(FieldId::AgentName(chat));
+    let field = typed_in(boxed(field, "Name"), at, desk.pages.keys.as_ref());
+    sheet(
+        column([
+            words(span(title.clone(), READING.weight(SEMIBOLD), TEXT)),
+            field,
+            refused(why.as_ref().map(fleet::not_renamed)),
+            row([
+                space(),
+                button("Cancel", Tone::Quiet, offer(cancel)),
+                button("Rename", Tone::Accent, offer(rename)),
+            ])
+            .gap(8.0),
+        ])
+        .gap(14.0)
+        .width(400.0)
+        .pad(20.0),
+    )
+    .name(title)
+}
+
+fn deletes(
+    card: &FleetCard,
+    warning: Option<&DeleteWarning>,
+    [cancel, delete]: [&Offered; 2],
+) -> El<Do> {
+    let title = format!("Delete “{}”?", fleet::name(card));
+    let checking = warning == Some(&DeleteWarning::Checking);
+    let delete = match checking {
+        true => Offer::Off("Checking what gets deleted…".to_owned()),
+        false => offer(delete),
+    };
+    let tile = middle(mark(icons::TRASH_2, 18.0, SECONDARY))
+        .size(36.0, 36.0)
+        .round(CONTROL)
+        .fill(QUIET)
+        .stiff();
+    let said = column([
+        words(span(title.clone(), READING.weight(SEMIBOLD), TEXT)),
+        words(span(fleet::deleting(card, warning), BODY, SECONDARY)),
+    ]);
+    sheet(
+        column([
+            row([tile, said.gap(6.0).grow()])
+                .gap(14.0)
+                .cross(Align::Start),
+            row([
+                maybe(checking.then_some("Checking for uncommitted changes"), spinner),
+                space(),
+                button("Cancel", Tone::Quiet, offer(cancel)),
+                button("Delete", Tone::Destroys, delete),
+            ])
+            .gap(8.0),
+        ])
+        .gap(18.0)
+        .width(440.0)
+        .pad(20.0),
+    )
+    .name(title)
+}
+
+/// What there is to say wherever the person is.
+fn told(desk: &DeskScreen) -> Option<(&Offered, El<Do>)> {
+    let pages = &desk.pages;
+    let does = |name: &str, tone, does: &Offered| button(name, tone, offer(does));
+    let main = |name: &str, act: &Offered| does(name, Tone::Accent, act).key(Key::Enter);
+    match &pages.crashes {
+        Some(CrashesView::MaySend {
+            send,
+            always_send,
+            dont_send,
+            ..
+        }) => {
+            let answers = vec![
+                does("Don’t Send", Tone::Quiet, dont_send),
+                does("Always Send", Tone::Quiet, always_send),
+                main("Send", send),
+            ];
+            let detail = "Send a report so it can be fixed? It says where amux stopped, never \
+                          your chats, code, or file names.";
+            let title = "amux quit unexpectedly".to_owned();
+            return Some((dont_send, alert(title, detail.to_owned(), answers)));
+        }
+        Some(CrashesView::NotSent {
+            why,
+            try_again,
+            dont_send,
+        }) => {
+            let answers = vec![
+                does("Cancel", Tone::Quiet, dont_send),
+                main("Try Again", try_again),
+            ];
+            let title = "The report wasn’t sent".to_owned();
+            return Some((dont_send, alert(title, notices::not_taken(why), answers)));
+        }
+        None => {}
+    }
+    let ok = |title: String, detail: String, away| {
+        Some((away, alert(title, detail, vec![main("OK", away)])))
+    };
+    if let Some(account) = &pages.account {
+        match &account.end {
+            Some(SignInEnd::Failed {
+                why,
+                try_again,
+                put_away,
+            }) => {
+                let answers = vec![
+                    does("OK", Tone::Quiet, put_away),
+                    main("Try Again", try_again),
+                ];
+                let title = "Sign-in didn’t finish".to_owned();
+                return Some((put_away, alert(title, notices::not_taken(why), answers)));
+            }
+            Some(SignInEnd::SomebodyElse {
+                wanted,
+                came,
+                keep,
+                let_go,
+            }) => {
+                let answers = vec![
+                    does("Let It Go", Tone::Quiet, let_go),
+                    main(&format!("Keep {came}"), keep),
+                ];
+                let detail = format!(
+                    "This device was signing back in to {wanted}, and {came} came back. Keep \
+                     {came}, or let it go and stay signed out."
+                );
+                let title = format!("Signed in as {came}");
+                return Some((let_go, alert(title, detail, answers)));
+            }
+            None => {}
+        }
+        if let Some(it) = &account.problem {
+            let title = notices::account_change(it.what, &it.email);
+            return ok(title, notices::not_taken(&it.why), &it.put_away);
+        }
+        if let Some(it) = &account.offer_not_made {
+            let title = format!("{} wasn’t offered the account", it.device_name);
+            return ok(title, notices::not_taken(&it.why), &it.put_away);
+        }
+        // Setting up asks it on a step of its own.
+        let setting_up = pages.setup.as_ref().is_some_and(|it| it.step.is_some());
+        if let Some(SignInOfferView::MayMake {
+            device_name,
+            email,
+            make,
+            not_now,
+            ..
+        }) = account.offer.as_ref().filter(|_| !setting_up)
+        {
+            let into = match &**email {
+                "" => format!("{device_name} can use this device’s account"),
+                email => format!("{device_name} can sign in as {email}"),
+            };
+            let detail = format!(
+                "{into}, so with Pro it reaches this device from any network. It asks you to \
+                 confirm."
+            );
+            let answers = vec![
+                does("Not Now", Tone::Quiet, not_now),
+                main(&format!("Sign In {device_name}"), make),
+            ];
+            let title = format!("Sign {device_name} in too?");
+            return Some((not_now, alert(title, detail, answers)));
+        }
+    }
+    let trouble = pages.agents.as_ref()?.trouble.as_ref()?;
+    let why = notices::not_done(&trouble.why);
+    let why = match &*trouble.device {
+        "" => why,
+        device => format!("{why} ({device})"),
+    };
+    let title = format!("{}: {}", notices::change(trouble.what), trouble.name);
+    ok(title, why, &trouble.put_away)
+}
+
+/// An agent that was not started while the person was elsewhere, and the way
+/// back to where what was written waits.
+pub fn not_made(desk: &DeskScreen) -> El<Do> {
+    let Some(notice) = &desk.frame.not_made else {
+        return nothing();
+    };
+    let it = &notice.not_made;
+    let open = match it.on_page {
+        true => button("Open New Agent", Tone::Quiet, offer(&desk.frame.menu.new_agent)),
+        false => nothing(),
+    };
+    let away = middle(mark(icons::X, 12.0, TERTIARY))
+        .size(20.0, 20.0)
+        .round(TAG)
+        .hover(HOVER)
+        .name("Dismiss")
+        .help("Dismiss")
+        .press(offer(&notice.put_away));
+    let title = format!("“{}…” wasn’t started", it.begins);
+    row([
+        mark(icons::TRIANGLE_ALERT, 14.0, FAILURE),
+        column([
+            words(span(title, BODY.weight(MEDIUM), TEXT)).lines(1),
+            words(span(notices::not_started(&it.why), SMALL, SECONDARY)),
+        ])
+        .gap(2.0)
+        .grow(),
+        open,
+        away.stiff(),
+    ])
+    .gap(10.0)
+    .pads([11.0, 10.0, 11.0, 14.0])
+    .most_width(520.0)
+    .fill(RAISED)
+    .border(1.0, LINE)
+    .round(CARD_CORNER)
+    .shadow(FLOATING)
+    .side(Align::Middle)
+    .level(Align::End)
+}

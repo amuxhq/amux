@@ -117,12 +117,8 @@ fn until(what: &str, so: impl Fn() -> bool) {
 
 /// Waits for the window server to show a colour at a place in points.
 fn shows(window: &Window, at: Point, color: Rgba) {
-    let scale = window.ns_window().backingScaleFactor() as f32;
-    let (x, y) = ((at.x * scale) as usize, (at.y * scale) as usize);
     until(&format!("{color:?} at {at:?}"), || {
-        window
-            .photograph()
-            .is_some_and(|it| near(it.at(x, y), color))
+        window.photograph().is_some_and(|it| near(it.at(at), color))
     });
 }
 
@@ -211,9 +207,10 @@ fn draws() {
         keep(&window, if dark { "dark" } else { "light" });
         // The words on the button are there too, in white.
         let picture = window.photograph().expect("a picture");
-        let white = (60..240).flat_map(|x| (150..200).map(move |y| (x, y)));
-        let white = white
-            .filter(|&(x, y)| near(picture.at(x, y), Rgba::WHITE))
+        let half = |it: std::ops::Range<u16>| it.map(|it| f32::from(it) / 2.0);
+        let places = half(60..240).flat_map(|x| half(150..200).map(move |y| point(x, y)));
+        let white = places
+            .filter(|at| near(picture.at(*at), Rgba::WHITE))
             .count();
         assert!((60..1500).contains(&white), "{white} white pixels");
     }

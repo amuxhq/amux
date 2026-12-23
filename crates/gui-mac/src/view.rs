@@ -7,7 +7,7 @@ use std::rc::Rc;
 use gui::geom::{Point, Rect, Size, point};
 use gui::paint::Frame;
 use gui::window::{
-    Around, Ask, Button, Content, Cursor, FilesDrag, Input, Keyboard, MenuItem, Modifiers, Press,
+    Around, Ask, Button, Content, Cursor, FilesDrag, Input, Key, Keyboard, MenuItem, Modifiers, Press,
     Scroll, ScrollBars, Scrolling, Time, Under, Wants,
 };
 use objc2::rc::Retained;
@@ -287,6 +287,20 @@ define_class!(
             }
             if let Some(press) = keys::press(event) {
                 self.tell(Input::Key(press));
+            }
+        }
+
+        // Command with a full stop, a Mac's other Escape, is offered round
+        // as a shortcut and never arrives as a key pressed.
+        #[unsafe(method(performKeyEquivalent:))]
+        fn perform_key_equivalent(&self, event: &NSEvent) -> bool {
+            let command = event.modifierFlags().contains(NSEventModifierFlags::Command);
+            match keys::press(event) {
+                Some(press) if command && press.key == Key::Escape => {
+                    self.tell(Input::Key(press));
+                    true
+                }
+                _ => unsafe { msg_send![super(self), performKeyEquivalent: event] },
             }
         }
 

@@ -107,8 +107,8 @@ fn head(at: &WorksIn, open: Offer<Do>) -> El<Do> {
         folder_button(at, open)
     });
     if !at.repository {
-        let parts = at.folder.split(['/', '\\']);
-        let last = parts.filter(|part| !part.is_empty()).next_back();
+        let mut parts = at.folder.split(['/', '\\']);
+        let last = parts.rfind(|part| !part.is_empty());
         let here = said_in(last.unwrap_or(&at.folder), TEXT)
             .cut_middle()
             .help(&*at.folder);

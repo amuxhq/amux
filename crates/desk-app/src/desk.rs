@@ -19,7 +19,7 @@ use app_driver::{Driver, Owned, Wake};
 use client::{Installation, SystemClock};
 use desk_ui::{Do, Launch};
 use gui::el::{El, Offer};
-use gui::geom::size;
+use gui::geom::{Size, size};
 use gui::turns::{App, Turns};
 use gui::window::{Around, Content, Input as Given, Time};
 
@@ -259,6 +259,13 @@ impl Desk {
 
     /// Shows and hides the windows as the core says they are.
     fn follow_windows(&self, running: &Running) {
+        // Setting up has a small window of its own size.
+        let setting_up = {
+            let screen = &running.core.borrow().screen;
+            let setup = screen.pages.setup.as_ref();
+            setup.is_some_and(|setup| setup.step.is_some())
+        };
+        self.windows()[0].compact(setting_up.then_some(SETTING_UP));
         if self.start.unseen.is_some() {
             return;
         }
@@ -555,6 +562,9 @@ fn turns<M: App>(app: M) -> Rc<Turns<M>> {
 fn hex(key: &ByteKey) -> String {
     key.0.iter().map(|byte| format!("{byte:02x}")).collect()
 }
+
+/// The size of the main window while setting up.
+const SETTING_UP: Size = size(960.0, 580.0);
 
 fn seed() -> Seed {
     let mut seed = Seed::default();

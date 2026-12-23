@@ -214,6 +214,7 @@ pub fn asks<'a>(
         return Some((&ask.cancel, renames(chat, ask, keys)));
     }
     let screen = terminals.screen.as_ref()?;
+    // Return typed at the shell as the question came must do neither.
     let answers = |name: &str, tone, no: &Offered, yes: &Offered| {
         vec![
             harmless("Cancel", offer(no)),

@@ -52,6 +52,7 @@ const REFRESH: u32 = WM_APP + 1;
 const REOPEN: u32 = WM_APP + 2;
 const PAGES: u32 = WM_APP + 3;
 const LOST: u32 = WM_APP + 4;
+const SETTLE: u32 = WM_APP + 5;
 const NEXT_FRAME: usize = 1;
 
 /// The window that is never seen, which messages for the app go to.
@@ -78,22 +79,31 @@ pub struct Here {
     refreshing: Cell<bool>,
 }
 
+/// Tells the app's own thread something, from any thread.
+fn post(message: u32) {
+    let hub = HUB.load(Ordering::Acquire);
+    if hub != 0 {
+        // SAFETY: a message to our own window; one that is gone is an error.
+        let _ = unsafe { PostMessageW(Some(HWND(hub as _)), message, WPARAM(0), LPARAM(0)) };
+    }
+}
+
 /// Has [`App::woken`] called on the app's own thread. From any thread.
 pub fn wake() {
-    let hub = HUB.load(Ordering::Acquire);
-    if hub != 0 && !WAKING.swap(true, Ordering::AcqRel) {
-        // SAFETY: a message to our own window; one that is gone is an error.
-        let _ = unsafe { PostMessageW(Some(HWND(hub as _)), WAKE, WPARAM(0), LPARAM(0)) };
+    if HUB.load(Ordering::Acquire) != 0 && !WAKING.swap(true, Ordering::AcqRel) {
+        post(WAKE);
     }
 }
 
 /// Has [`page::news`] looked at, from any thread.
 pub(crate) fn wake_pages() {
-    let hub = HUB.load(Ordering::Acquire);
-    if hub != 0 {
-        // SAFETY: a message to our own window; one that is gone is an error.
-        let _ = unsafe { PostMessageW(Some(HWND(hub as _)), PAGES, WPARAM(0), LPARAM(0)) };
-    }
+    post(PAGES);
+}
+
+/// Has [`settle`] called once the call under way is over, for what changed
+/// in one that may not.
+pub(crate) fn settle_soon() {
+    post(SETTLE);
 }
 
 /// Ends the app, once what is under way is done.
@@ -221,37 +231,41 @@ fn refreshes() -> Sender<()> {
         .name("refresh".into())
         .spawn(move || {
             while asked.recv().is_ok() {
-                // SAFETY: waits; then posts to our own window.
-                unsafe {
-                    DCompositionWaitForCompositorClock(None, INFINITE);
-                    let hub = HWND(HUB.load(Ordering::Acquire) as _);
-                    let _ = PostMessageW(Some(hub), REFRESH, WPARAM(0), LPARAM(0));
-                }
+                // SAFETY: only waits.
+                unsafe { DCompositionWaitForCompositorClock(None, INFINITE) };
+                post(REFRESH);
             }
         })
         .expect("a thread can be started");
     ask
 }
 
-/// Waits, on a thread of its own, for the graphics device to go. Its
-/// pictures go with it, and a window nothing happens in would not find out
-/// by drawing.
+/// Has it noticed when a graphics device goes. Its pictures go with it, and
+/// a window nothing happens in would not find out by drawing.
+///
+/// One event and one thread see to every device there ever is: a device that
+/// is let go of never signals.
 pub(crate) fn watch(gpu: &Gpu) -> Result<()> {
-    let device: ID3D11Device4 = gpu.device.cast()?;
-    // SAFETY: the event is the thread's from here on.
-    let gone = unsafe {
-        let gone = CreateEventW(None, false, false, None)?;
-        device.RegisterDeviceRemovedEvent(gone)?;
-        gone.0 as isize
-    };
-    std::thread::spawn(move || {
-        // SAFETY: waits; then posts to our own window.
-        unsafe {
-            WaitForSingleObject(HANDLE(gone as _), INFINITE);
-            let hub = HWND(HUB.load(Ordering::Acquire) as _);
-            let _ = PostMessageW(Some(hub), LOST, WPARAM(0), LPARAM(0));
-        }
+    static GONE: OnceLock<isize> = OnceLock::new();
+    let gone = GONE.get_or_init(|| {
+        // SAFETY: the event is never closed.
+        let gone = unsafe { CreateEventW(None, false, false, None) };
+        let gone = gone.expect("an event can be made").0 as isize;
+        std::thread::Builder::new()
+            .name("graphics lost".into())
+            .spawn(move || {
+                loop {
+                    // SAFETY: only waits.
+                    unsafe { WaitForSingleObject(HANDLE(gone as _), INFINITE) };
+                    post(LOST);
+                }
+            })
+            .expect("a thread can be started");
+        gone
     });
+    let device: ID3D11Device4 = gpu.device.cast()?;
+    // SAFETY: the event outlives every device.
+    unsafe { device.RegisterDeviceRemovedEvent(HANDLE(*gone as _)) }?;
     Ok(())
 }
 
@@ -369,13 +383,10 @@ extern "system" fn hub(window: HWND, message: u32, w: WPARAM, l: LPARAM) -> LRES
             settle();
         }
         LOST => {
-            if here_do(|here| here.stage.let_go_if_lost()) {
-                for window in all_windows() {
-                    window.redraw();
-                }
-                settle();
-            }
+            here_do(|here| here.stage.let_go_if_lost());
+            settle();
         }
+        SETTLE => settle(),
         REFRESH => {
             here_do(|here| here.refreshing.set(false));
             let now = now();

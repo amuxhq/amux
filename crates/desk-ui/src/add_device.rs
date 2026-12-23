@@ -22,8 +22,7 @@ use crate::pairing::{asked_others, ticks_others, under_way};
 use crate::qr::qr;
 use crate::theme::*;
 use crate::tile::device_tile;
-use crate::words::fleet::device;
-use crate::words::{devices as said, offer};
+use crate::words::{device, devices as said, offer};
 use crate::{Do, icons, middle};
 
 pub fn add_page(desk: &DeskScreen, list: &DevicesView) -> El<Do> {
@@ -62,11 +61,11 @@ pub fn add_page(desk: &DeskScreen, list: &DevicesView) -> El<Do> {
         )
         .id("typed")
     };
-    page(
-        "add a device",
-        [
-            heading("Add a device"),
-            group("Your phone", [phone], ""),
+    // Come whole: were the field there before the machines above it, they
+    // would push it from under the pointer.
+    let [over_ssh, reached] = match list.ssh_looking {
+        true => [nothing(), nothing()],
+        false => [
             group(
                 "Add over SSH",
                 machines.chain([typed]),
@@ -77,6 +76,15 @@ pub fn add_page(desk: &DeskScreen, list: &DevicesView) -> El<Do> {
                 "A computer running amux on this network, or on your account, is listed under \
                  Ready to pair.",
             ),
+        ],
+    };
+    page(
+        "add a device",
+        [
+            heading("Add a device"),
+            group("Your phone", [phone], ""),
+            over_ssh,
+            reached,
         ],
     )
 }

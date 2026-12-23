@@ -55,6 +55,8 @@ const BREATH: Duration = Duration::from_millis(66);
 const FLASH: Duration = Duration::from_millis(960);
 /// How often a drag held past an edge scrolls on.
 const PULLS: Duration = Duration::from_millis(8);
+/// How wide the ring around what has the keyboard is.
+const RING: f32 = 2.0;
 
 /// Everything on screen in the order it is painted, each thing after what it
 /// is in. Drawing, presses, the order of Tab and screen readers all read
@@ -81,6 +83,9 @@ struct Glance {
     /// Where the pointer was before, and when it last went towards the card.
     from: Option<Point>,
     headed: Option<Time>,
+    /// A press put it away, and the pointer has not moved since: what the press
+    /// did may have brought something else that has a card under it.
+    put_away: bool,
 }
 
 /// What the pointer came onto while it was on its way elsewhere.
@@ -99,6 +104,15 @@ struct Layer<A> {
     dismissed: Option<A>,
     /// The window is dimmed behind it.
     dims: bool,
+}
+
+/// Around what has the keyboard.
+struct Ring {
+    /// The number of its place.
+    of: usize,
+    at: Rect,
+    radii: [f32; 4],
+    clip: Rect,
 }
 
 pub(crate) struct Place<A> {
@@ -883,6 +897,13 @@ impl<A: Clone + 'static> Ui<A> {
             if kid.is_gone() || left_out {
                 continue;
             }
+            let more_below = |it: &Place<A>| match &it.node.is {
+                Is::List(roll) if it.parent == Some(me) => Some(roll.borrow().has_more_below()),
+                _ => None,
+            };
+            if kid.style.over_more && places[me..].iter().rev().find_map(more_below) != Some(true) {
+                continue;
+            }
             if let Some([top, bottom]) = self.sight
                 && (from.y + place.bottom() < top || from.y + place.y > bottom)
             {
@@ -1105,6 +1126,7 @@ impl<A: Clone + 'static> Ui<A> {
         match input {
             Input::Moved(at) => {
                 let was = self.pointer.replace(self.in_points(at));
+                self.glance.put_away &= was == self.pointer;
                 self.point();
                 if was != self.pointer {
                     self.moved();
@@ -1129,11 +1151,7 @@ impl<A: Clone + 'static> Ui<A> {
                 self.pointer = Some(self.in_points(press.at));
                 self.point();
                 self.rested();
-                // Not a press in the card itself.
-                if self.over.iter().any(|id| Some(*id) == self.glance.open) {
-                    (self.glance.open, self.glance.due) = (None, None);
-                    (self.stale, self.dirty) = (true, true);
-                }
+                self.press_glance();
                 self.finish_composing();
                 // Beside what is open over the screen.
                 if let Some(layer) = self.geometry.top()
@@ -1562,6 +1580,12 @@ impl<A: Clone + 'static> Ui<A> {
             self.does(does, came);
             return;
         }
+        // The way out of what keeps Tab for itself.
+        let held = press.modifiers;
+        if press.key == Key::Tab && held.control && !(held.alt || held.command) {
+            self.tab(held.shift);
+            return;
+        }
         let mac = self.around.command;
         let does = crate::keys::does(&press, mac);
         let copies = does == Some(crate::keys::Does::Edit(Edit::Copy));
@@ -1578,7 +1602,6 @@ impl<A: Clone + 'static> Ui<A> {
             }
             return;
         }
-        let held = press.modifiers;
         let plain = !(held.control || held.alt || held.command);
         let focus = self.focus.and_then(|id| geometry.at(id));
         let mut around = focus.into_iter().flat_map(|at| geometry.within(at));
@@ -1704,8 +1727,18 @@ impl<A: Clone + 'static> Ui<A> {
         let geometry = self.geometry.clone();
         let stops = geometry.stops();
         let at = stops.iter().position(|id| Some(*id) == self.focus);
+        // Something that takes keys as a whole may have the keyboard and be
+        // no stop itself, as a card does: on to what is first in it.
+        let whole = self.focus.filter(|_| at.is_none());
+        let whole = whole.and_then(|id| geometry.by_id.get(&id));
+        let past = whole.map_or(0, |from| {
+            let before = stops.iter().filter(|id| geometry.by_id[*id] < *from);
+            before.count()
+        });
         let next = match (at, back) {
             _ if stops.is_empty() => None,
+            (None, false) if whole.is_some() => (past < stops.len()).then_some(past),
+            (None, true) if whole.is_some() => past.checked_sub(1),
             // From nowhere, to the first or last there is to see.
             (None, false) => stops.iter().position(|id| geometry.shows(*id)),
             (None, true) => stops.iter().rposition(|id| geometry.shows(*id)),
@@ -1876,6 +1909,10 @@ impl<A: Clone + 'static> Ui<A> {
         if std::mem::replace(&mut is.to, to) == to && !on_its_way {
             return;
         }
+        if is.put_away {
+            is.due = None;
+            return;
+        }
         let headed = is.headed.is_some_and(|since| self.now < since + LEAVES);
         let rests = |id| match node(id)?.float.as_ref()?.until {
             Until::Left(rests) => Some(rests),
@@ -1888,6 +1925,23 @@ impl<A: Clone + 'static> Ui<A> {
             Some(_) => rests.min(LEAVES),
         };
         is.due = (to != is.open).then_some(self.now + waits);
+    }
+
+    /// A press on what has a card does what that does, which the card would
+    /// be in the way of; where it does nothing else, it shows the card. One in
+    /// the card itself is neither.
+    fn press_glance(&mut self) {
+        let geometry = self.geometry.clone();
+        let mut over = self.over.iter().filter_map(|id| geometry.find(*id));
+        let Some(place) = over.find(|place| place.node.card().is_some()) else {
+            return;
+        };
+        let open = (!place.node.is_control()).then_some(place.node.id);
+        if self.glance.open != open {
+            (self.stale, self.dirty) = (true, true);
+        }
+        (self.glance.open, self.glance.due) = (open, None);
+        self.glance.put_away = open.is_none();
     }
 
     fn show_glance(&mut self) {
@@ -2097,7 +2151,7 @@ impl<A: Clone + 'static> Ui<A> {
         let border_of = |at: usize| {
             let style = &geometry.places[at].node.style;
             let focus = style.focus_border.filter(|_| focused.contains(&at));
-            let (wide, usual) = style.border?;
+            let (wide, usual) = style.border.or(focus.map(|shade| (1.0, shade)))?;
             Some((wide, focus.unwrap_or(usual)))
         };
         // What clips, whose border is drawn once everything in it is, since
@@ -2115,6 +2169,13 @@ impl<A: Clone + 'static> Ui<A> {
                 brush.shape(place.at, style.radii, [Shade::CLEAR; 2], Some(border));
             }
         };
+        // Over all else on its layer, once that is drawn.
+        let mut ring = self.ring_of(geometry);
+        let draw_ring = |ring: Ring, fade, brush: &mut Brush| {
+            (brush.clip, brush.fade) = (brush.box_at(ring.clip, [0.0; 4]), fade);
+            let border = Some((RING, self.theme.ring));
+            brush.shape(ring.at, ring.radii, [Shade::CLEAR; 2], border);
+        };
         let mut picks = self.picks().into_iter().peekable();
         let wash = match self.around.active {
             true => self.theme.wash,
@@ -2125,6 +2186,12 @@ impl<A: Clone + 'static> Ui<A> {
             while let Some(last) = borders.pop_if(|(at, ..)| place.parent.is_none_or(|it| it < *at))
             {
                 edge(last, &mut brush);
+            }
+            if geometry.layers.iter().any(|it| it.from == me)
+                && let Some(ring) = ring.take_if(|it| it.of < me)
+            {
+                let fade = lives[ring.of].0;
+                draw_ring(ring, fade, &mut brush);
             }
             let node = &place.node;
             let style = &node.style;
@@ -2248,14 +2315,13 @@ impl<A: Clone + 'static> Ui<A> {
                 Is::Row | Is::Column | Is::Layers | Is::Hand(_) | Is::List(_) | Is::Sideways(_) => {
                 }
             }
-            if self.ringed && self.focus == Some(node.id) {
-                let ring = Some((2.0, self.theme.ring));
-                let radii = style.radii.map(|radius| radius + 2.0);
-                brush.shape(place.at.inset(-2.0), radii, [Shade::CLEAR; 2], ring);
-            }
         }
         while let Some(last) = borders.pop() {
             edge(last, &mut brush);
+        }
+        if let Some(ring) = ring {
+            let fade = lives[ring.of].0;
+            draw_ring(ring, fade, &mut brush);
         }
         Frame {
             width,
@@ -2263,6 +2329,47 @@ impl<A: Clone + 'static> Ui<A> {
             ground: self.theme.ground.now(dark),
             layers: brush.layers,
         }
+    }
+
+    /// The ring around what Tab went to. A field in a frame that shows who
+    /// has the keyboard has it around that frame, and one without a frame has
+    /// its caret and no ring.
+    fn ring_of(&self, geometry: &Geometry<A>) -> Option<Ring> {
+        let focus = self.focus.filter(|_| self.ringed)?;
+        let &on = geometry.by_id.get(&focus)?;
+        let writes = match &geometry.places[on].node.is {
+            Is::Slot(kept) => kept.borrow().typing().is_some(),
+            _ => false,
+        };
+        let framed = |at: &usize| geometry.places[*at].node.style.focus_border.is_some();
+        let at = match writes {
+            true => geometry.within(on).find(framed)?,
+            false => on,
+        };
+        let place = &geometry.places[at];
+        // What is all in sight has its ring whole, though the ring reaches
+        // over the edge of what clips it. Where part is scrolled out of
+        // sight so is that part of the ring.
+        let (it, clip) = (place.at, place.clip.rect);
+        let past = |inside: f32| if inside > -0.5 { RING } else { 0.0 };
+        let (left, top) = (past(it.x - clip.x), past(it.y - clip.y));
+        let right = past(clip.right() - it.right());
+        let bottom = past(clip.bottom() - it.bottom());
+        let clip = rect(
+            clip.x - left,
+            clip.y - top,
+            clip.width + left + right,
+            clip.height + top + bottom,
+        );
+        // At the window's own edge there is no room outside it.
+        let window = size(self.around.width as f32, self.around.height as f32);
+        let window = Rect::of(Point::default(), window) * (1.0 / self.around.scale);
+        Some(Ring {
+            of: at,
+            at: it.inset(-RING).both(window),
+            radii: place.node.style.radii.map(|radius| radius + RING),
+            clip,
+        })
     }
 
     /// Files held over the window would come to the nearest thing around this
@@ -2494,6 +2601,7 @@ impl<A> Geometry<A> {
                 || node.says.selects.is_some()
                 || node.says.aside
                 || node.says.pointed.is_some()
+                || node.card().is_some()
                 || node.style.leads_to_field
                 || node.says.drops.is_some()
                 || node.says.drags.is_some()

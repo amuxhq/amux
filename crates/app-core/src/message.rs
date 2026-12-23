@@ -40,6 +40,9 @@ pub enum MessageAct {
         #[uniffi(default = 0)]
         over: u32,
     },
+    /// A file taken out by its chip, not by an edit of the field's own.
+    /// Undo puts it back.
+    TakeOut(FileId),
     /// Words being replied to.
     Quote { words: String, at: Option<u32> },
     /// A place in a file, as [`crate::file_reference`] writes it.
@@ -56,6 +59,7 @@ pub struct Picked {
     pub source: u64,
     pub name: String,
     pub mime: String,
+    /// Zero where the platform has not looked yet.
     pub size: u64,
 }
 
@@ -74,6 +78,13 @@ pub enum NotAttachedWhy {
     NoImages,
     /// It could not be read here, or stored with the agent.
     Failed(String),
+}
+
+impl NotAttachedWhy {
+    fn too_large() -> Self {
+        let limit_mb = (wire::ATTACHMENT_SIZE_LIMIT / (1024 * 1024)) as u32;
+        Self::TooLarge { limit_mb }
+    }
 }
 
 #[derive(Debug)]
@@ -133,7 +144,17 @@ pub struct Message {
     /// Every file put in since the words were last cleared, the ones taken
     /// out again too: undo puts them back.
     files: BTreeMap<FileId, Attached>,
+    /// Files put in over words, in the order they were.
+    over: Vec<PutOver>,
     last: u32,
+}
+
+/// Files put in over words, which are lost only if one of the files is there
+/// in the end.
+#[derive(Debug)]
+struct PutOver {
+    files: Vec<FileId>,
+    words: Words,
 }
 
 impl Message {
@@ -172,10 +193,8 @@ impl Message {
                 let mut placed = Vec::new();
                 for picked in files {
                     let image = attachments::native_image_type(&picked.mime);
-                    let limit = wire::ATTACHMENT_SIZE_LIMIT as u64;
-                    let why = if picked.size > limit {
-                        let limit_mb = (limit / (1024 * 1024)) as u32;
-                        NotAttachedWhy::TooLarge { limit_mb }
+                    let why = if picked.size > wire::ATTACHMENT_SIZE_LIMIT as u64 {
+                        NotAttachedWhy::too_large()
                     } else if image && !takes_images {
                         NotAttachedWhy::NoImages
                     } else {
@@ -209,6 +228,10 @@ impl Message {
                 };
                 let file = self.hold(attachment, State::Stored);
                 self.insert_files(vec![file], at, over);
+            }
+            MessageAct::TakeOut(id) => {
+                let left = self.words().without(|file| file == id);
+                self.field.give(left);
             }
             MessageAct::Quote { words, at } => {
                 let block = ui_format::quote_block(&self.words().before(at), &words);
@@ -254,9 +277,32 @@ impl Message {
     }
 
     fn insert_files(&mut self, files: Vec<FileId>, at: Option<u32>, over: u32) {
-        if !files.is_empty() {
-            self.field.replace(&Words::placed("", files), at, over);
+        if files.is_empty() {
+            return;
         }
+        let words = Words::placed("", files.iter().copied());
+        let words = self.field.replace(&words, at, over);
+        if !words.is_empty() {
+            self.over.push(PutOver { files, words });
+        }
+    }
+
+    /// The words without the files `gone` picks, given none for one that is
+    /// not of this message. Where all that was put in over some words is
+    /// gone, those stand there again.
+    fn words_without(&self, gone: impl Fn(Option<&Attached>) -> bool) -> Words {
+        let gone = |file: FileId| gone(self.files.get(&file));
+        let mut words = self.words().clone();
+        // The last first: what it was put over may be one before it.
+        for put in self.over.iter().rev() {
+            let mut stands = put.files.iter().filter(|file| words.files.contains(file));
+            if let Some(file) = stands.next().copied()
+                && put.files.iter().all(|file| gone(*file))
+            {
+                words = words.with(file, &put.words);
+            }
+        }
+        words.without(gone)
     }
 
     /// Takes a file out for good, saying which and why.
@@ -266,7 +312,7 @@ impl Message {
         if !self.words().files.contains(&id) {
             return None;
         }
-        let left = self.words().without(|file| file == id);
+        let left = self.words_without(|attached| attached.is_none());
         self.field.give(left);
         Some(NotAttached {
             name: name_of(&attached.attachment),
@@ -316,6 +362,10 @@ impl Message {
             } = attached.state
             {
                 match cx.file_read(source) {
+                    // The platform may not have known, or it grew since.
+                    Some(Ok(file)) if file.bytes.len() > wire::ATTACHMENT_SIZE_LIMIT => {
+                        failed.push((*id, NotAttachedWhy::too_large()));
+                    }
                     Some(Ok(file))
                         if !takes_images && attachments::native_image(&file.bytes).is_some() =>
                     {
@@ -409,9 +459,8 @@ impl Message {
     /// What this device keeps of it: without the files no agent has yet,
     /// whose bytes are nowhere else.
     pub fn kept(&self) -> wire::Draft {
-        let words = self.words().without(|file| {
-            let of = self.files.get(&file);
-            of.is_none_or(|attached| !matches!(attached.state, State::Stored))
+        let words = self.words_without(|attached| {
+            attached.is_none_or(|attached| !matches!(attached.state, State::Stored))
         });
         wire::Draft {
             attachments: self.attachments(&words),
@@ -423,9 +472,8 @@ impl Message {
     /// message, and the bytes of each file it names. A file still being read
     /// is left out until it is here.
     pub fn whole(&self) -> (wire::Draft, Vec<FileBytes>) {
-        let words = self.words().without(|file| {
-            let of = self.files.get(&file);
-            of.is_none_or(|attached| matches!(attached.state, State::Reading { .. }))
+        let words = self.words_without(|attached| {
+            attached.is_none_or(|attached| matches!(attached.state, State::Reading { .. }))
         });
         let files = words.files.iter().filter_map(|file| self.files.get(file));
         let bytes = files.filter_map(|attached| match &attached.state {
@@ -516,21 +564,32 @@ impl Message {
         for (id, attached) in std::mem::take(&mut other.files) {
             renamed.insert(id, self.hold(attached.attachment, attached.state));
         }
-        let words = other.words();
-        let files = words.files.iter().filter_map(|file| renamed.get(file));
-        let words = Words::placed(&words.text, files.copied());
-        self.field.put_back(&words);
+        let rename = |words: &Words| {
+            let words = words.without(|file| !renamed.contains_key(&file));
+            let files = words.files.iter().map(|file| renamed[file]);
+            Words::placed(&words.text, files)
+        };
+        for put in &other.over {
+            let files = put.files.iter().filter_map(|file| renamed.get(file));
+            self.over.push(PutOver {
+                files: files.copied().collect(),
+                words: rename(&put.words),
+            });
+        }
+        self.field.put_back(&rename(other.words()));
     }
 
     /// Takes the message away to be sent, and starts an empty one.
     pub fn take(&mut self, cx: &mut Cx<'_>) -> Message {
         let placed = self.words().files.clone();
         let files = std::mem::take(&mut self.files);
+        let over = std::mem::take(&mut self.over);
         let mut field = Field::default();
         field.give(self.words().clone());
         let mut taken = Message {
             field,
             files: BTreeMap::new(),
+            over,
             last: self.last,
         };
         for (id, mut attached) in files {

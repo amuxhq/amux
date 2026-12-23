@@ -137,7 +137,7 @@ fn renames(
     };
     let to = profile.unwrap_or_default();
     let typed = move |edit| Act::Fleet(to.clone(), FleetAct::Name(edit));
-    let field = line_field(("rename", &card.agent), name, BODY, typed)
+    let field = line_field(("rename", &chat), name, BODY, typed)
         .placeholder("Name")
         .on(Key::Enter, offer(rename).ready().cloned());
     let at = KeysTarget::Field(FieldId::AgentName(chat));

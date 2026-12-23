@@ -5,6 +5,7 @@ use app_core::fleet::{AgentQuestion, FleetAct};
 use app_core::kit::{Effect, FileBytes, FileId, Hearing, HostNews, Input, Kind, Offer, Words};
 use app_core::message::{MessageAct, NotAttached, NotAttachedWhy, Picked};
 use app_core::{Act, Gone, RowKind, Why};
+use app_desk::DeskIntent;
 use app_world::{Step, World};
 use serde_json::json;
 use ui_state::{Composer as Mode, Waiting};
@@ -104,6 +105,35 @@ fn what_was_written_is_there_after_quitting() {
     assert_eq!(desk.written(), "check the timeout");
     desk.type_words(" first");
     assert_eq!(desk.written(), "check the timeout first");
+}
+
+#[test]
+fn quitting_keeps_the_last_words_first() {
+    let mut desk = at_the_desk();
+    desk.type_words("check the timeout");
+    let save = desk.hold_request(Kind::UpdateDraft);
+    desk.app.host(HostNews::Quitting);
+    assert!(!desk.app.saved(), "it waits for them");
+    desk.w.until_held(&save);
+    desk.w.release(save);
+    desk.w.settle();
+    assert!(desk.app.saved());
+    let desk = desk.quit_and_open();
+    assert_eq!(desk.written(), "check the timeout");
+}
+
+#[test]
+fn an_app_with_nothing_unsaved_quits_at_once() {
+    let mut desk = at_the_desk();
+    desk.app.host(HostNews::Quitting);
+    assert!(desk.app.saved());
+    // Words for an agent that is gone have nowhere to go, and hold nothing up.
+    let mut desk = at_the_desk();
+    desk.type_words("hello");
+    desk.studio.delete(&desk.agent);
+    desk.w.settle();
+    desk.app.host(HostNews::Quitting);
+    assert!(desk.app.saved());
 }
 
 #[test]
@@ -942,6 +972,19 @@ fn a_file_too_large_is_refused_before_it_is_read() {
 }
 
 #[test]
+fn a_file_found_too_large_as_it_is_read_is_refused_as_one() {
+    let mut desk = at_the_desk();
+    desk.type_words("see");
+    desk.pick("film.mov", 0, None);
+    desk.file_is(Ok(&vec![0; 64 * 1024 * 1024 + 1]));
+    assert_eq!(desk.written(), "see");
+    let Some(Notice::NotAttached(not)) = &desk.composer().notice else {
+        panic!("{:?}", desk.composer().notice);
+    };
+    assert_eq!(not.why, NotAttachedWhy::TooLarge { limit_mb: 64 });
+}
+
+#[test]
 fn a_file_that_could_not_be_read_leaves_the_words() {
     let mut desk = at_the_desk();
     desk.type_words("see");
@@ -967,6 +1010,24 @@ fn a_file_taken_out_comes_back_with_undo() {
     desk.press_send();
     desk.w.settle();
     assert_eq!(desk.heard(), ["\u{fffc}"]);
+}
+
+#[test]
+fn a_chips_cross_takes_it_out_of_the_field_too_and_undo_puts_it_back() {
+    let mut desk = at_the_desk();
+    desk.type_words("see ");
+    desk.pick("notes.txt", 5, None);
+    desk.file_is(Ok(b"hello"));
+    let field = desk.field();
+    let with = desk.app.given(&field);
+    let chip = desk.composer().chips[0].file;
+    desk.write(MessageAct::TakeOut(chip));
+    assert!(desk.composer().chips.is_empty());
+    let without = desk.app.given(&field);
+    assert_eq!(without.words.text, "see ");
+    assert_ne!(without.rev, with.rev, "the field is told");
+    desk.app.edit_field(&field, (*with.words).clone());
+    assert_eq!(desk.composer().chips.len(), 1);
 }
 
 #[test]
@@ -1101,6 +1162,79 @@ fn a_paste_over_words_takes_their_place_only_if_it_is_taken() {
     assert_eq!(desk.written(), "see this now");
     desk.write(paste("notes.txt", 5));
     assert_eq!(desk.written(), "see \u{fffc} now");
+}
+
+/// Files pasted over so many units from a place on.
+fn paste_over(sources: &[u64], at: u32, over: u32) -> MessageAct {
+    let picked = |source: &u64| Picked {
+        source: *source,
+        name: format!("{source}.txt"),
+        mime: "text/plain".to_owned(),
+        size: 5,
+    };
+    MessageAct::Attach {
+        files: sources.iter().map(picked).collect(),
+        at: Some(at),
+        over,
+    }
+}
+
+fn unread(source: u64) -> Input<DeskIntent> {
+    Input::FileRead {
+        source,
+        read: Err("it is gone".to_owned()),
+    }
+}
+
+#[test]
+fn words_a_paste_took_the_place_of_come_back_if_it_cannot_be_read() {
+    let mut desk = at_the_desk();
+    desk.type_words("see this now");
+    desk.write(paste_over(&[1], 4, 4));
+    desk.type_words(", please");
+    desk.app.step(unread(1));
+    assert_eq!(desk.written(), "see this now, please");
+    assert_eq!(desk.files(), [""; 0]);
+}
+
+#[test]
+fn words_come_back_only_if_none_of_the_files_pasted_over_them_is_there() {
+    let mut desk = at_the_desk();
+    desk.type_words("see this now");
+    desk.write(paste_over(&[1, 2], 4, 4));
+    desk.app.step(unread(1));
+    assert_eq!(desk.written(), "see \u{fffc} now");
+    desk.app.step(unread(2));
+    assert_eq!(desk.written(), "see this now");
+
+    desk.write(paste_over(&[3, 4], 4, 4));
+    let read = Ok(FileBytes::of(b"three".to_vec()));
+    desk.app.step(Input::FileRead { source: 3, read });
+    desk.w.settle();
+    desk.app.step(unread(4));
+    assert_eq!(desk.written(), "see \u{fffc} now");
+    assert_eq!(desk.files(), ["3.txt"]);
+}
+
+#[test]
+fn a_paste_over_a_paste_gives_back_what_the_first_took_the_place_of() {
+    let mut desk = at_the_desk();
+    desk.type_words("see this now");
+    desk.write(paste_over(&[1], 4, 4));
+    desk.write(paste_over(&[2], 0, 6));
+    desk.app.step(unread(1));
+    desk.app.step(unread(2));
+    assert_eq!(desk.written(), "see this now");
+}
+
+#[test]
+fn a_draft_left_before_what_was_pasted_is_read_has_the_words_it_was_pasted_over() {
+    let mut desk = at_the_desk();
+    desk.type_words("see this now");
+    desk.write(paste_over(&[1], 4, 4));
+    desk.leave();
+    let desk = desk.quit_and_open();
+    assert_eq!(desk.written(), "see this now");
 }
 
 #[test]

@@ -80,7 +80,7 @@ fn written(desk: &DeskScreen, open: &OpenReport, app: &FromApp) -> El<Do> {
     let [width, height] = [around.width, around.height].map(|it| it as f32 / around.scale);
     let window = size(width, height);
     let wanted = desk.pages.keys.as_ref();
-    let note = line_field("report", &open.note, BODY, |edit| {
+    let note = line_field(("report", open.note.field()), &open.note, BODY, |edit| {
         Act::Reports(ReportsAct::NoteTyped(edit))
     })
     .placeholder("What went wrong?")
@@ -257,7 +257,7 @@ fn badge(number: usize) -> El<Do> {
 fn mark_row(number: usize, it: &MarkLine, desk: &DeskScreen) -> El<Do> {
     let id = it.id;
     let name = format!("What’s wrong at {number}?");
-    let field = line_field(("mark", id), &it.note, BODY, move |edit| {
+    let field = line_field(("mark", id, it.note.field()), &it.note, BODY, move |edit| {
         Act::Reports(ReportsAct::MarkTyped { mark: id, edit })
     })
     .placeholder("What’s wrong here?");

@@ -149,7 +149,8 @@ public final class ChatCardView: MacView, WrappedTextHost {
         if let parent = card.parent {
             rows.add("parent", parent) { makeStartedByRow(parent) }
         }
-        if let notDone = card.notDone {
+        // One about a setting is said where the settings are, by the composer.
+        if let notDone = card.notDone, notDone.asked == .stop {
             rows.add("not done", notDone) { NotDoneRowView(notDone: notDone, desk: desk) }
         }
         if card.stopAgent.shown {
@@ -510,7 +511,7 @@ private final class NotDoneRowView: MacView {
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
         let icon = CardIconView(.triangleAlert, size: 13, tint: Palette.nsCaution)
-        let text = MacLabel(Self.words(for: notDone), size: .meta, color: Palette.nsText, lines: 0, lineBreakMode: .byWordWrapping)
+        let text = MacLabel(ChatWords.notDone(notDone), size: .meta, color: Palette.nsText, lines: 0, lineBreakMode: .byWordWrapping)
         text.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         text.setContentHuggingPriority(.defaultLow, for: .horizontal)
 
@@ -530,17 +531,6 @@ private final class NotDoneRowView: MacView {
             MacNoticeRow(
                 mark: icon, words: text, line: text, actions: actions,
                 insets: NSEdgeInsets(top: 6, left: 8, bottom: 6, right: 8)))
-    }
-
-    private static func words(for notDone: NotDoneView) -> String {
-        let asked = switch notDone.asked {
-        case .stop: String(localized: "The agent didn’t stop")
-        case .set(.model(let model)): String(localized: "The model didn’t change to \(model)")
-        case .set(.effort(let effort)): String(localized: "The effort didn’t change to \(effort)")
-        case .set: String(localized: "The setting didn’t change")
-        }
-        guard let detail = notDone.why?.detail, !detail.isEmpty else { return asked }
-        return "\(asked): \(detail)"
     }
 }
 

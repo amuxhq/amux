@@ -2,8 +2,8 @@
 //! what it has under way, each part under a heading that folds it.
 
 use app_core::card::{
-    CardView, JobLine, NotDoneView, RelatedAgent, Section, SectionLine, StopQuestion, Urgent,
-    WorksIn,
+    AskedOfAgent, CardView, JobLine, NotDoneView, RelatedAgent, Section, SectionLine, StopQuestion,
+    Urgent, WorksIn,
 };
 use app_core::kit::ChatId;
 use app_core::{ChatPane, ChildStanding, Offer as Offered, ServerView, TaskLine, TaskMark};
@@ -36,7 +36,9 @@ pub fn card(id: &ChatId, view: &CardView, chat: &ChatPane, now_ms: i64) -> El<Do
         rows.push(changes(&view.works_in));
     }
     rows.extend(view.parent.as_ref().map(parent));
-    rows.extend(view.not_done.as_ref().map(not_done));
+    // One about a setting is said where the settings are, by the composer.
+    let not_done = (view.not_done.as_ref()).filter(|it| it.asked == AskedOfAgent::Stop);
+    rows.extend(not_done.map(not_stopped));
     let stop = line(icons::SQUARE, SECONDARY, [said_in("Stop This Agent", TEXT)]);
     rows.push(opens(stop, "Stop This Agent", offer(&view.stop_agent)));
     let mut folded = false;
@@ -195,8 +197,8 @@ fn parent(parent: &RelatedAgent) -> El<Do> {
     .help(said::OPENS_PARENT)
 }
 
-/// What was asked of the agent and not done, until put away.
-fn not_done(view: &NotDoneView) -> El<Do> {
+/// The agent, or what it runs, was to stop and did not, until put away.
+fn not_stopped(view: &NotDoneView) -> El<Do> {
     row([
         mark(icons::TRIANGLE_ALERT, 13.0, CAUTION)
             .stiff()

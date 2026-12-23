@@ -12,7 +12,7 @@ use gui::text::span;
 use gui::window::Key;
 
 use crate::controls::{
-    Tone, alert, button, harmless, small_button, spinner, switch, typed_in, waiting,
+    Tone, alert, button, dismiss, harmless, small_button, spinner, switch, typed_in, waiting,
 };
 use crate::fields::line_field;
 use crate::forms::{group, noted};
@@ -68,7 +68,7 @@ fn read(desk: &DeskScreen, page: &SettingsPage, lines: &SettingLines, mac: bool)
         let why = format!("{what}: {}", notices::not_taken(&it.why));
         row([
             words(span(why, BODY, FAILURE)).grow().selects(),
-            dismiss(&it.put_away),
+            dismiss(offer(&it.put_away)),
         ])
         .gap(8.0)
         .cross(Align::Start)
@@ -89,17 +89,6 @@ fn read(desk: &DeskScreen, page: &SettingsPage, lines: &SettingLines, mac: bool)
     .most_width(WIDEST)
     .side(Align::Middle);
     scroll("settings", column([parts]))
-}
-
-fn dismiss(does: &Offered) -> El<Do> {
-    middle(mark(icons::X, 11.0, SECONDARY))
-        .size(20.0, 20.0)
-        .round(TAG)
-        .stiff()
-        .hover(HOVER)
-        .name("Dismiss")
-        .help("Dismiss")
-        .press(offer(does))
 }
 
 fn switched(name: &str, note: &str, it: &SwitchLine) -> El<Do> {

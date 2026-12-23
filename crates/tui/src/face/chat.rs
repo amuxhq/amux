@@ -604,7 +604,9 @@ pub(super) fn draw(
         };
         let glyphs = crate::chat::draw::box_glyphs(&summary);
         let (mut lines, _, _) = framed(rows, edge, glyphs, &summary, width, theme);
-        if let Some((words, ink)) = edge_title(composer, &mode, &host, card, now_ms, theme)
+        let not_done = pane.card.as_ref().and_then(|card| card.not_done.as_ref());
+        let title = edge_title(composer, &mode, &host, card, not_done, now_ms, theme);
+        if let Some((words, ink)) = title
             && let Some(first) = lines.first_mut()
         {
             *first = marked_edge_in(&words, ink, edge, glyphs, width);
@@ -1411,11 +1413,15 @@ fn edge_title(
     mode: &Composer,
     host: &str,
     card: Option<&app_core::FleetCard>,
+    not_done: Option<&app_core::card::NotDoneView>,
     now_ms: i64,
     theme: Theme,
 ) -> Option<(String, Style)> {
     if let Some(notice) = &composer.notice {
         return Some((notice_words(notice), theme.error()));
+    }
+    if let Some(it) = not_done {
+        return Some((super::words::not_done_by_agent(it), theme.error()));
     }
     // Enter was pressed while a file was still on its way: the message goes
     // once it is in, and says so.

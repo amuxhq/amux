@@ -7,7 +7,8 @@ such a net unless `--here` says this checkout's amux.
 
 For a made net, `--world FILE` takes another topology than
 crates/desk-app/world.json. Its first host is as one set up long ago; with
-`--new` the app opens on setting up.
+`--new` the app opens on setting up. `--fast` is the app compiled as a release
+is: for films, where a slow build draws too few frames to see what moves.
 """
 
 from __future__ import annotations
@@ -16,6 +17,7 @@ import argparse
 import contextlib
 import json
 import os
+import platform
 import signal
 import socket
 import subprocess
@@ -27,11 +29,16 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 # The sh scripts, which Windows can't start itself.
 SH = ["sh"] if os.name == "nt" else []
+HOST = "macos" if sys.platform == "darwin" else "windows"
+if HOST == "windows" and platform.machine().lower() in ("arm64", "aarch64"):
+    HOST = "windows-arm64"
+# As a release is compiled, with what drives it.
+FAST = [f"--target-platforms=root//build/platforms:{HOST}-testing-release"]
 WORLD = ROOT / "crates/desk-app/world.json"
 
 
-def built(target: str) -> Path:
-    command = [*SH, str(ROOT / "scripts/built"), target]
+def built(target: str, *options: str) -> Path:
+    command = [*SH, str(ROOT / "scripts/built"), target, *options]
     done = subprocess.run(command, cwd=ROOT, check=False, capture_output=True, text=True)
     if done.returncode != 0:
         sys.exit(f"{done.stderr}\ndesk: {target} was not built")
@@ -48,8 +55,9 @@ def ask(control: str, request: dict[str, object]) -> None:
 
 
 @contextlib.contextmanager
-def net(world: Path, new: bool) -> Iterator[str]:
-    """The config of the first host of a net that lasts as long as this."""
+def net(world: Path, new: bool) -> Iterator[tuple[str, str]]:
+    """A net that lasts as long as this: the config of its first host, and
+    where it is told what to do."""
     env = dict(os.environ, TESTNET_BINARIES=str(built("//crates/provider-fakes:binaries")))
     testnet = built("//crates/testnet:testnet-bin")
     with tempfile.TemporaryFile() as log:
@@ -69,7 +77,7 @@ def net(world: Path, new: bool) -> Iterator[str]:
             host = next(it for it in ready["hosts"] if it["name"] == first)
             if not new:
                 ask(ready["control"], {"SetUp": {"host": host["name"]}})
-            yield host["config"]
+            yield host["config"], ready["control"]
         finally:
             serving.terminate()
             try:
@@ -79,8 +87,9 @@ def net(world: Path, new: bool) -> Iterator[str]:
 
 
 @contextlib.contextmanager
-def own() -> Iterator[str]:
-    """The config of this checkout's amux and no other, running."""
+def own() -> Iterator[tuple[str, str]]:
+    """The config of this checkout's amux and no other, running; nothing
+    tells it what to do."""
     config = os.environ.get("AMUX_CONFIG")
     if not config:
         sys.exit("desk: AMUX_CONFIG names no amux: run this in a tree made by wt")
@@ -92,7 +101,7 @@ def own() -> Iterator[str]:
     subprocess.run(["just", "build"], cwd=ROOT, check=True)
     if subprocess.run([amux, "status"], check=False, **quiet).returncode != 0:
         subprocess.run([amux, "server", "start"], check=True)
-    yield config
+    yield config, ""
 
 
 def main() -> int:
@@ -105,16 +114,19 @@ def main() -> int:
     on.add_argument("--here", action="store_true")
     parser.add_argument("--world", type=Path, default=WORLD)
     parser.add_argument("--new", action="store_true")
+    parser.add_argument("--fast", action="store_true")
     given, rest = parser.parse_known_args()
     if given.how == "unseen":
-        app = built("//crates/desk-app:desk-unseen")
+        app = built("//crates/desk-app:desk-unseen", *(FAST if given.fast else []))
     elif sys.platform == "darwin":
         app = built("//apps/apple:AmuxDesk") / "Contents/MacOS/AmuxDesk"
     else:
         app = built("//crates/desk-app:desk-app-bin")
     made = given.net or (given.how == "unseen" and not given.here)
-    with net(given.world, given.new) if made else own() as config:
+    with net(given.world, given.new) if made else own() as (config, control):
         env = dict(os.environ, AMUX_CONFIG=config)
+        if control:
+            env["AMUX_NET_CONTROL"] = control
         return subprocess.run([str(app), *rest], env=env, check=False).returncode
 
 

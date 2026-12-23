@@ -152,6 +152,7 @@ pub const BAR: f32 = 12.0;
 #[derive(Clone, Debug)]
 pub(crate) struct How {
     follows: bool,
+    from_start: bool,
     pages: bool,
     steps: bool,
     about: f32,
@@ -163,6 +164,7 @@ pub(crate) struct How {
 
 const PLAIN: How = How {
     follows: false,
+    from_start: false,
     pages: false,
     steps: false,
     about: 60.0,
@@ -273,6 +275,13 @@ impl<A: 'static, T: PartialEq + 'static> List<A, T> {
     /// arrive.
     pub fn follows(mut self) -> Self {
         self.how.follows = true;
+        self
+    }
+
+    /// A reader at its very start sees what comes before the first row, which
+    /// moves the others down. One who went down keeps their line.
+    pub fn from_start(mut self) -> Self {
+        self.how.from_start = true;
         self
     }
 
@@ -1009,6 +1018,10 @@ impl<A: 'static> Roll<A> {
         show: u64,
         is: impl Fn(Id, &dyn AnyPart<A>) -> bool,
     ) {
+        let mut at_start = list.how().from_start
+            && !self.rows.is_empty()
+            && self.beyond()[0] <= 0
+            && self.glide.is_none();
         if let Some(go) = list.how().go
             && let To::Stay(row) = go.to
             && go.number != self.went
@@ -1016,6 +1029,7 @@ impl<A: 'static> Roll<A> {
             self.went = go.number;
             let stays = self.placed().find(|(at, ..)| self.list.id(*at) == row);
             if let Some((at, y, _)) = stays {
+                at_start = false;
                 self.held = Some(Held::row(row, at, y));
             }
         }
@@ -1070,6 +1084,9 @@ impl<A: 'static> Roll<A> {
             _ => came.get(&at).copied(),
         };
         self.hold_on(&*old, goes);
+        if at_start && was > 0 && goes(0) != Some(0) {
+            self.aim = self.aim.or(Some(Aim::Start));
+        }
         self.near.retain(|_, near| {
             let at = goes(near.at);
             near.at = at.unwrap_or(near.at);
@@ -1237,6 +1254,11 @@ impl<A: 'static> Roll<A> {
         let below = self.tall.above(self.tall.len()) - self.tall.above(self.rows.end);
         let below = below + i64::from(self.bottom + self.view.pad[1] - self.view.height);
         [above, below]
+    }
+
+    /// The room under the last row is not something to go down to.
+    pub fn has_more_below(&self) -> bool {
+        self.beyond()[1] > i64::from(self.view.pad[1])
     }
 
     /// Where a row starts, by what is known of those on the way.
@@ -2702,7 +2724,14 @@ impl<A: Clone + 'static> Ui<A> {
                 lists.next()?
             }
         };
-        let pages = matches!(press.key, Key::PageUp | Key::PageDown);
+        // A field leaves these where they do nothing in it. The letters and
+        // arrows it leaves are not for scrolling.
+        let command = press.modifiers.command;
+        let pages = match press.key {
+            Key::PageUp | Key::PageDown | Key::Home | Key::End => true,
+            Key::Up | Key::Down => command,
+            _ => false,
+        };
         if typing && !pages {
             return None;
         }

@@ -3,6 +3,7 @@
 use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
 
 use app_core::accounts::{AccountNews, DeletionWent};
 use app_core::kit::{
@@ -71,6 +72,10 @@ impl Flying {
         }
     }
 }
+
+/// How long an app that is ending waits for what was written to be kept, where
+/// the daemon does not answer.
+pub const SAVES_WITHIN: Duration = Duration::from_secs(2);
 
 /// Posts an input from any thread: what was read, or found out, away from
 /// the thread that steps the core.

@@ -4,11 +4,14 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;
 
+use crate::brush::Brush;
 use crate::color::Shade;
 use crate::cpu::Cpu;
 use crate::el::*;
 use crate::geom::{Point, Rect, point, rect};
+use crate::layout::Shop;
 use crate::paint::{Frame, Layer, What};
+use crate::sketch::{Drawn, Line, Sketch, dot, rounded};
 use crate::strip::strip;
 use crate::text::{Type, span};
 use crate::turns::{App, Turns};
@@ -1125,4 +1128,201 @@ fn what_is_left_out_by_hand_is_neither_seen_nor_stopped_at() {
     assert!(turns.look(|_, ui| ui.named("Count").is_err() && ui.named("/").is_err()));
     key(&turns, Key::Tab);
     assert_eq!(focus(&turns).as_deref(), Some("Wide"));
+}
+
+/// So many rows down the side, each with a card beside it.
+fn glancing(rows: &[&'static str]) -> El<Do> {
+    let row = |name: &&'static str| {
+        let card = column([button("In it", Do::Count), layers([]).height(100.0)])
+            .size(100.0, 200.0)
+            .fill(BLUE)
+            .name(format!("card of {name}"));
+        layers([])
+            .size(100.0, 40.0)
+            .name(*name)
+            .press(Offer::Ready(Do::Late))
+            .glances(Opens::After(Align::End), after(250), card)
+    };
+    column(rows.iter().map(row)).cross(Align::Start)
+}
+
+/// The cards there are at this moment.
+fn cards(turns: &Turns<Made>, at: u64) -> Vec<String> {
+    turns.frame(after(at));
+    let seen = turns.look(|_, ui| ui.all_seen());
+    let names = seen.into_iter().map(|it| it.name);
+    names.filter(|name| name.starts_with("card")).collect()
+}
+
+#[test]
+fn a_card_comes_after_a_rest_and_stays_while_the_pointer_is_over_it() {
+    fn view(_: &Made) -> El<Do> {
+        column([space().height(200.0), glancing(&["one"])])
+    }
+    let turns = shown(view);
+    let to = |x, y, at| turns.input(Input::Moved(point(x, y)), after(at));
+    to(50.0, 220.0, 0);
+    assert_eq!(cards(&turns, 249), [""; 0]);
+    assert_eq!(turns.wants().frame, Some(after(250)));
+    assert_eq!(cards(&turns, 250), ["card of one"]);
+    let (one, card) = (place(&turns, "one"), place(&turns, "card of one"));
+    assert_eq!((card.x, card.bottom()), (one.right() + 6.0, one.bottom()));
+    to(103.0, 220.0, 300);
+    assert_eq!(cards(&turns, 479).len(), 1, "between the two");
+    to(120.0, 220.0, 479);
+    assert_eq!(cards(&turns, 2000).len(), 1);
+    press_at(&turns, place(&turns, "In it").centre());
+    assert_eq!(count(&turns), 1);
+    press_at(&turns, point(150.0, 220.0));
+    assert_eq!(
+        count(&turns),
+        1,
+        "beside its button is not what it belongs to"
+    );
+    assert_eq!(focus(&turns), None);
+    to(350.0, 20.0, 2000);
+    assert_eq!(cards(&turns, 2179).len(), 1);
+    assert_eq!(cards(&turns, 2180), [""; 0]);
+    assert_eq!(turns.wants().frame, None);
+}
+
+#[test]
+fn a_press_on_what_has_a_card_puts_that_away_until_the_pointer_comes_again() {
+    let turns = shown(|_| glancing(&["one"]));
+    let to = |x, at| turns.input(Input::Moved(point(x, 20.0)), after(at));
+    to(50.0, 0);
+    assert_eq!(cards(&turns, 250).len(), 1);
+    press_at(&turns, point(50.0, 20.0));
+    assert_eq!(count(&turns), 10);
+    assert_eq!(cards(&turns, 2000), [""; 0]);
+    to(350.0, 2000);
+    to(50.0, 2000);
+    assert_eq!(cards(&turns, 2250).len(), 1);
+}
+
+#[test]
+fn a_card_stays_for_a_pointer_on_its_way_to_it_across_others() {
+    let turns = shown(|_| glancing(&["one", "two", "three", "four"]));
+    let to = |x, y, at| turns.input(Input::Moved(point(x, y)), after(at));
+    to(10.0, 10.0, 0);
+    assert_eq!(cards(&turns, 250), ["card of one"]);
+    for step in 1..=5_u8 {
+        let (far, at) = (f32::from(step), 250 + u64::from(step) * 100);
+        to(10.0 + 17.0 * far, 10.0 + 25.0 * far, at);
+        assert_eq!(cards(&turns, at + 99), ["card of one"], "step {step}");
+    }
+    to(110.0, 140.0, 850);
+    assert_eq!(cards(&turns, 2000), ["card of one"]);
+    // Straight down is on to the next.
+    to(50.0, 10.0, 2000);
+    to(50.0, 50.0, 2050);
+    assert_eq!(cards(&turns, 2229), ["card of one"]);
+    assert_eq!(cards(&turns, 2230), ["card of two"]);
+}
+
+/// A line with dashes that run along it, over a box and in a round one.
+struct Runs;
+#[derive(Default)]
+struct Running {
+    stands: Stands,
+    drawn: Drawn,
+}
+
+impl Filling<Do> for Runs {
+    type Kept = Running;
+    fn make(&self) -> Running {
+        Running::default()
+    }
+    fn update(&self, _: &mut Running) {}
+}
+
+impl Kept<Do> for Running {
+    fn widths(&mut self, _: &mut Shop) -> (f32, f32) {
+        (100.0, 100.0)
+    }
+    fn height(&mut self, _: &mut Shop, _: f32) -> f32 {
+        60.0
+    }
+    fn settle(&mut self, _: &mut Shop, _: Rect, stands: &Stands) -> bool {
+        self.stands = *stands;
+        false
+    }
+    fn wakes(&self, now: Time) -> Option<Time> {
+        (!self.stands.still).then_some(now)
+    }
+    fn paint(&mut self, _: &mut Shop, at: Rect, brush: &mut Brush) {
+        let gone = match self.stands.still {
+            true => 0.0,
+            false => self.stands.now.as_millis() as f32 / 10.0,
+        };
+        let mut sketch = Sketch::default();
+        sketch.fill("M0 0H100V20H0Z", BLUE);
+        let line = Line {
+            wide: 4.0,
+            dash: Some([10.0, 20.0]),
+            phase: -gone,
+        };
+        sketch.stroke("M15 10H100", RED, line);
+        sketch.within(rounded(rect(0.0, 30.0, 40.0, 30.0), 10.0), |sketch| {
+            sketch.fill(dot(point(0.0, 30.0), 100.0), RED.alpha(51, 51));
+        });
+        brush.sketch(at, sketch, &mut self.drawn);
+    }
+    fn input(&mut self, _: &Input, _: Rect, _: Time) -> Came<Do> {
+        Came::default()
+    }
+    fn said(&self) -> String {
+        "runs".into()
+    }
+}
+
+#[test]
+fn a_slot_draws_paths_anew_each_frame_unless_the_person_wants_less_motion() {
+    fn view(made: &Made) -> El<Do> {
+        let above = space().height(if made.wide { 2000.0 } else { 0.0 });
+        scroll(
+            "all",
+            column([above, slot("runs", Runs)]).cross(Align::Start),
+        )
+    }
+    let turns = shown(view);
+    let draw = |at: u64| {
+        let canvas = Cpu::default().draw(&turns.frame(after(at)));
+        move |x: u32, y: u32| {
+            let at = ((y * canvas.width + x) * 4) as usize;
+            [0, 1, 2].map(|part| canvas.pixels[at + part])
+        }
+    };
+    let (red, blue) = ([255, 0, 0], [0, 0, 255]);
+    let start = draw(0);
+    assert_eq!(
+        (start(20, 10), start(35, 10), start(50, 10)),
+        (red, blue, red)
+    );
+    assert_eq!(
+        (start(20, 4), start(14, 10)),
+        (blue, red),
+        "its ends are round"
+    );
+    assert_eq!(start(20, 45), [255, 204, 204], "a fifth of it");
+    assert_eq!(start(1, 31), [255; 3], "the round corner");
+    assert_eq!(start(45, 45), [255; 3], "outside");
+    assert_eq!(turns.wants().frame, Some(after(0)));
+    let later = draw(150);
+    assert_eq!((later(20, 10), later(35, 10)), (blue, red), "15 points on");
+    let still = Around {
+        reduced_motion: true,
+        ..AROUND
+    };
+    turns.around(still, after(150));
+    let rests = turns.frame(after(200));
+    assert_eq!(turns.wants().frame, None);
+    turns.input(Input::Moved(point(5.0, 5.0)), after(300));
+    turns.around(still, after(300));
+    assert!(*turns.frame(after(300)) == *rests, "nor is it drawn again");
+    turns.around(AROUND, after(300));
+    turns.frame(after(300));
+    turns.raise(|made| made.step(Do::Wide, Time::ZERO), after(300));
+    turns.frame(after(310));
+    assert_eq!(turns.wants().frame, None, "it is out of sight");
 }

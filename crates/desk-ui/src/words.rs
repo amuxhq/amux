@@ -8,6 +8,7 @@ pub mod fleet;
 pub mod notices;
 pub mod review;
 pub mod tools;
+pub mod usage;
 
 use app_core::devices::AskView;
 use app_core::kit::Offer as Offered;

@@ -257,6 +257,7 @@ public final class ChatScreenController: AmuxViewController, UIGestureRecognizer
         drawn = phone.drawnChat(id, self)
         if let drawn {
             view.addPinnedSubview(drawn.view)
+            drawn.view.topEdgeEffect.style = .soft
             setContentScrollView(drawn.view, for: .top)
             hostField(in: drawn)
         } else {

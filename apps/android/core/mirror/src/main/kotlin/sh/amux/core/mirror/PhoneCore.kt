@@ -70,6 +70,7 @@ class PhoneCore(
         mirror.apply(changes)
         onShow(mirror)
         changes.effects.forEach(run)
+        app.levelPages()
     }
 
     private fun follow() {

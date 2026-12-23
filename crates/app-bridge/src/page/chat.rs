@@ -57,8 +57,10 @@ fn pages() -> Vec<Rc<Page>> {
 
 pub fn moved(screen: &Arc<PhoneScreen>) {
     for page in pages() {
-        page.from.screen.replace(screen.clone());
-        page.news();
+        let was = page.from.screen.replace(screen.clone());
+        if !Arc::ptr_eq(&was, screen) {
+            page.news();
+        }
     }
 }
 

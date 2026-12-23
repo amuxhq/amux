@@ -271,6 +271,7 @@ pub fn share(path: &Path) {
 /// Asks where a file called this is to be saved. One already there the
 /// person agrees to replace.
 pub fn ask_where(name: &str, answer: Box<dyn FnOnce(Option<PathBuf>) + Send>) {
+    let ending = Path::new(name).extension().map(HSTRING::from);
     let name = HSTRING::from(name);
     // SAFETY: the dialog lives on the one thread that made it.
     let ask = move |over| unsafe {
@@ -278,6 +279,10 @@ pub fn ask_where(name: &str, answer: Box<dyn FnOnce(Option<PathBuf>) + Send>) {
             CoCreateInstance(&FileSaveDialog, None, CLSCTX_INPROC_SERVER)?;
         dialog.SetOptions(dialog.GetOptions()? | FOS_FORCEFILESYSTEM)?;
         dialog.SetFileName(&name)?;
+        // Windows hides it from most people, who write another name without.
+        if let Some(ending) = &ending {
+            dialog.SetDefaultExtension(ending)?;
+        }
         // With no kinds, the dialog shows an empty list of them.
         let any = COMDLG_FILTERSPEC {
             pszName: w!("All Files"),

@@ -189,7 +189,8 @@ pub struct Ui<A> {
     /// before the pointer moves there: neither where the screen changed under
     /// it, nor after a key, a press or a scroll.
     resting: Option<(Id, Option<Time>)>,
-    /// Where the last press was, until something scrolls.
+    /// Where the last press was, until the pointer leaves there or something
+    /// scrolls.
     clicked: Option<Point>,
     /// When a list last moved something to be pressed under the pointer still
     /// there.
@@ -1898,6 +1899,9 @@ impl<A: Clone + 'static> Ui<A> {
 
     /// Works out what the pointer is over.
     fn point(&mut self) {
+        if !self.is_still() {
+            self.clicked = None;
+        }
         let geometry = self.geometry.clone();
         let over = match self.pointer {
             Some(at) => geometry.over(at),

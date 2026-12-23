@@ -1598,7 +1598,13 @@ fn what_breathes_wakes_nobody_and_holds_still_under_what_covers_it() {
         let over = if made.count > 0 { over } else { nothing() };
         let dot = layers([dot.breathes(Duration::from_millis(850))]).pad(20.0);
         let around = layers([]).size(50.0, 50.0).round(8.0).border(1.0, INK);
-        layers([dot, around, over])
+        // Its end reaches the dot, too faint to see.
+        let below = layers([]).size(50.0, 20.0).shadow(Shadow {
+            color: INK,
+            soft: 9.0,
+            down: 0.0,
+        });
+        column([layers([dot, around, over]), below])
     }
     let turns = shown(view);
     let frame = turns.frame(Time::ZERO);
@@ -1608,13 +1614,13 @@ fn what_breathes_wakes_nobody_and_holds_still_under_what_covers_it() {
     assert_eq!((breath.at.width, breath.at.height), (10.0, 10.0));
     assert_eq!(
         drawn(&turns, Time::ZERO).len(),
-        1,
+        2,
         "it is not drawn as well"
     );
     assert_eq!(turns.wants().frame, None);
     turns.raise(|made| made.step(Do::Count), Time::ZERO);
     assert!(turns.frame(Time::ZERO).breaths.is_empty());
-    assert_eq!(drawn(&turns, Time::ZERO).len(), 3);
+    assert_eq!(drawn(&turns, Time::ZERO).len(), 4);
 }
 
 #[test]

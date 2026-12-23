@@ -2,12 +2,11 @@
 //! the most pressing first: what an agent is asked about before it goes, and
 //! what did not happen.
 
-use app_core::crashes::CrashesView;
 use app_core::accounts::{SignInEnd, SignInOfferView};
-use app_core::fleet::{AgentQuestion, NotDone};
+use app_core::crashes::CrashesView;
+use app_core::fleet::{AgentQuestion, FleetAct, NotDone};
 use app_core::kit::{ChatId, Given, KeysTarget};
 use app_core::{Act, FieldId, FleetCard, Offer as Offered};
-use app_core::fleet::FleetAct;
 use app_desk::DeskScreen;
 use gui::el::{Align, El, Offer, column, mark, maybe, nothing, rich, row, space, words};
 use gui::text::span;
@@ -22,7 +21,11 @@ use crate::{Do, icons, middle};
 
 /// With what putting it away does.
 pub fn over(desk: &DeskScreen) -> Option<(Do, El<Do>)> {
-    let question = desk.pages.agents.as_ref().and_then(|it| it.question.as_ref());
+    let question = desk
+        .pages
+        .agents
+        .as_ref()
+        .and_then(|it| it.question.as_ref());
     let (away, shown) = match question {
         Some(question) => asked(desk, question),
         None => told(desk)?,
@@ -43,7 +46,10 @@ fn asked<'a>(desk: &DeskScreen, question: &'a AgentQuestion) -> (&'a Offered, El
                 button("Settle", Tone::Destroys, offer(settle)).key(Key::Enter),
             ];
             let title = format!("Settle {}?", fleet::name(card));
-            (cancel, alert(title, fleet::settling(card, warning), answers))
+            (
+                cancel,
+                alert(title, fleet::settling(card, warning), answers),
+            )
         }
         AgentQuestion::Rename {
             card,
@@ -82,6 +88,7 @@ fn renames(
     let at = KeysTarget::Field(FieldId::AgentName(chat));
     let field = typed_in(boxed(field, "Name"), at, desk.pages.keys.as_ref());
     sheet(
+        &title,
         column([
             words(span(title.clone(), READING.weight(SEMIBOLD), TEXT)),
             field,
@@ -97,7 +104,6 @@ fn renames(
         .width(400.0)
         .pad(20.0),
     )
-    .name(title)
 }
 
 fn deletes(
@@ -125,11 +131,9 @@ fn deletes(
     let around = branch.and_then(|branch| Some((said.split_once(branch)?, branch)));
     let set = |said: &str, set| span(said.to_owned(), set, SECONDARY);
     let spans = match around {
-        Some(((before, after), branch)) => vec![
-            set(before, BODY),
-            set(branch, SMALL_CODE),
-            set(after, BODY),
-        ],
+        Some(((before, after), branch)) => {
+            vec![set(before, BODY), set(branch, SMALL_CODE), set(after, BODY)]
+        }
         None => vec![set(&said, BODY)],
     };
     let said = column([
@@ -137,12 +141,16 @@ fn deletes(
         rich(spans),
     ]);
     sheet(
+        &title,
         column([
             row([tile, said.gap(6.0).grow()])
                 .gap(14.0)
                 .cross(Align::Start),
             row([
-                maybe(checking.then_some("Checking for uncommitted changes"), spinner),
+                maybe(
+                    checking.then_some("Checking for uncommitted changes"),
+                    spinner,
+                ),
                 space(),
                 button("Cancel", Tone::Quiet, offer(cancel)),
                 button("Delete", Tone::Destroys, delete),
@@ -153,7 +161,6 @@ fn deletes(
         .width(440.0)
         .pad(20.0),
     )
-    .name(title)
 }
 
 /// What there is to say wherever the person is.
@@ -280,7 +287,11 @@ pub fn not_made(desk: &DeskScreen) -> El<Do> {
     };
     let it = &notice.not_made;
     let open = match it.on_page {
-        true => button("Open New Agent", Tone::Quiet, offer(&desk.frame.menu.new_agent)),
+        true => button(
+            "Open New Agent",
+            Tone::Quiet,
+            offer(&desk.frame.menu.new_agent),
+        ),
         false => nothing(),
     };
     let away = middle(mark(icons::X, 12.0, TERTIARY))

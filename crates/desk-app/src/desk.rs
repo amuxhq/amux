@@ -12,7 +12,7 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::Duration;
 
 use app_core::ByteKey;
-use app_core::kit::{HostNews, KeysTarget, Seed, Zone};
+use app_core::kit::{HostNews, Input, KeysTarget, Seed, Zone};
 use app_desk::{DeskConfig, DeskCore, DeskIntent, DeskNotice, Window as Which, WindowAct};
 use app_driver::{Driver, Owned, Wake};
 use client::{Installation, SystemClock};
@@ -23,12 +23,12 @@ use gui::paint::{Data, Pixels};
 use gui::turns::{App, Turns};
 use gui::window::{Around, Content, Time};
 
+use crate::NAME;
 use crate::attach::attach;
 use crate::outside::{Leaving, Outside, Unseen, read_png};
 use crate::pane::Pane;
 use crate::system::{self, Opening, Window};
 use crate::view::{Core, View};
-use crate::NAME;
 
 /// The most of a frame that goes on what came back, at 120 a second. The
 /// person's own presses and the drawing have the rest.
@@ -133,6 +133,10 @@ impl Desk {
             ..DeskConfig::default()
         };
         let owned = Owned::<DeskCore>::start(seed(), config, driver);
+        if self.start.unseen.is_none() {
+            let core = owned.poster();
+            system::follow_crashes(move |crash| core.post(Input::Host(HostNews::Crashed(crash))));
+        }
         let outside = Rc::new(Outside::new(
             owned.poster(),
             self.runtime.handle().clone(),
@@ -440,7 +444,7 @@ impl Running {
 /// An app in the look every window here has.
 fn turns<M: App>(app: M) -> Rc<Turns<M>> {
     let turns = Turns::new(app, desk_ui::theme::theme());
-    turns.look(|_, ui| ui.fonts().from_system(system::Installed));
+    turns.look(|_, ui| system::fill_in(ui.fonts()));
     Rc::new(turns)
 }
 

@@ -50,7 +50,11 @@ pub fn change(what: Change) -> &'static str {
 }
 
 pub fn account_change(what: AccountChange, email: &str) -> String {
-    let account = if email.is_empty() { "the account" } else { email };
+    let account = if email.is_empty() {
+        "the account"
+    } else {
+        email
+    };
     match what {
         AccountChange::SignOut => format!("Couldn’t sign out of {account}"),
         AccountChange::Remove => format!("Couldn’t remove {account}"),

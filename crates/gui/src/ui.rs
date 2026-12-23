@@ -22,6 +22,7 @@ use crate::layout::{Laid, Shop};
 use crate::list::{BAR, Dragged, One, Rolled};
 use crate::paint::Frame;
 use crate::pick::{Picked, Pressed};
+use crate::sideways::Sideways;
 use crate::text::Paragraph;
 use crate::window::{
     Around, Ask, Button, Cursor, Edit, FieldNow, FilesDrag, Input, Key, KeyPress, Keyboard,
@@ -98,6 +99,7 @@ pub struct Ui<A> {
     words: HashMap<Id, Rc<RefCell<Words>>>,
     pub(crate) slots: HashMap<Id, (Filled<A>, Rc<dyn Any>)>,
     pub(crate) lists: HashMap<Id, Rolled<A>>,
+    pub(crate) sideways: HashMap<Id, Rc<RefCell<Sideways>>>,
     motions: HashMap<(Id, usize), Motion>,
     /// What last made a thing that slides move.
     causes: HashMap<Id, u64>,
@@ -147,7 +149,7 @@ pub struct Ui<A> {
     pub(crate) sight: Option<[f32; 2]>,
     /// How many screens it has been shown.
     pub(crate) shows: u64,
-    /// How many times a part's function has run.
+    /// How many times a row was described.
     pub(crate) ran: usize,
 }
 
@@ -245,6 +247,7 @@ impl<A: Clone + 'static> Ui<A> {
             words: HashMap::new(),
             slots: HashMap::new(),
             lists: HashMap::new(),
+            sideways: HashMap::new(),
             motions: HashMap::new(),
             causes: HashMap::new(),
             fits: HashMap::new(),
@@ -334,7 +337,6 @@ impl<A: Clone + 'static> Ui<A> {
         } = el;
         let (is, kids) = match kind {
             Kind::Nothing => return None,
-            Kind::Part(part) => return self.part(part, id),
             Kind::Row(kids) => (Is::Row, kids),
             Kind::Column(kids) => (Is::Column, kids),
             Kind::Layers(kids) => (Is::Layers, kids),
@@ -344,6 +346,10 @@ impl<A: Clone + 'static> Ui<A> {
             Kind::Picture(pixels) => (Is::Picture(pixels), Vec::new()),
             Kind::Page(page) => (Is::Page(page), Vec::new()),
             Kind::Scroll(what) => (Is::List(self.rolled(Rc::new(One), id)), vec![*what]),
+            Kind::Sideways(what) => {
+                let aside = self.sideways.entry(id).or_default().clone();
+                (Is::Sideways(aside), vec![*what])
+            }
             Kind::List(list) => (Is::List(self.rolled(list, id)), Vec::new()),
             Kind::Slot(filling, kids) => (Is::Slot(self.slot(&*filling, id)), kids),
         };
@@ -402,14 +408,11 @@ impl<A: Clone + 'static> Ui<A> {
         Some(Rc::new(node))
     }
 
+    /// A row, described again only for another value than it had.
     pub(crate) fn part(&mut self, part: Box<dyn AnyPart<A>>, id: Id) -> Option<Rc<Node<A>>> {
         if let Some(kept) = self.parts.get(&id)
             && part.is(&*kept.value)
         {
-            // It may have been on its way out.
-            if let Some(node) = &kept.node {
-                node.leaving.set(false);
-            }
             return kept.node.clone();
         }
         self.ran += 1;
@@ -422,8 +425,8 @@ impl<A: Clone + 'static> Ui<A> {
         node
     }
 
-    /// The same words as before are not shaped again: it is most of what a
-    /// changed part would cost.
+    /// The same words as before are not shaped again: it is most of what
+    /// describing a screen again would cost.
     fn words(&mut self, said: Paragraph, id: Id) -> Rc<RefCell<Words>> {
         if let Some(kept) = self.words.get(&id)
             && *kept.borrow().paragraph() == said
@@ -569,8 +572,13 @@ impl<A: Clone + 'static> Ui<A> {
     fn settle(&mut self) {
         let geometry = self.geometry.clone();
         for place in &geometry.places {
-            let Is::Slot(kept) = &place.node.is else {
-                continue;
+            let kept = match &place.node.is {
+                Is::Slot(kept) => kept,
+                Is::Sideways(aside) => {
+                    self.dirty |= aside.borrow_mut().pass(self.now);
+                    continue;
+                }
+                _ => continue,
             };
             let stands = Stands {
                 now: self.now,
@@ -719,9 +727,17 @@ impl<A: Clone + 'static> Ui<A> {
             false => clip,
         };
         let kids = node.places(&mut self.shop, at.size());
-        let from = at.at();
-        if let Is::List(roll) = &node.is {
-            self.rows(roll, (at, clip), me, places);
+        let mut from = at.at();
+        match &node.is {
+            Is::List(roll) => self.rows(roll, (at, clip), me, places),
+            Is::Sideways(aside) => {
+                let [_, right, ..] = node.style.pad;
+                let ends = kids.iter().map(Rect::right).fold(0.0, f32::max);
+                let mut aside = aside.borrow_mut();
+                aside.fit(ends + right - at.width);
+                from.x -= aside.gone();
+            }
+            _ => {}
         }
         for (which, (kid, place)) in node.kids.iter().zip(kids.iter()).enumerate() {
             if kid.is_gone() {
@@ -819,6 +835,7 @@ impl<A: Clone + 'static> Ui<A> {
         self.words.retain(|id, _| here.contains(id));
         self.slots.retain(|id, _| here.contains(id));
         self.lists.retain(|id, _| here.contains(id));
+        self.sideways.retain(|id, _| here.contains(id));
         self.motions.retain(|(id, _), _| here.contains(id));
         self.causes.retain(|id, _| here.contains(id));
         self.fits.retain(|id, _| here.contains(id));
@@ -1036,6 +1053,11 @@ impl<A: Clone + 'static> Ui<A> {
                     match &place.node.is {
                         Is::Slot(kept) if kept.borrow().takes_scroll(scroll.by) => {
                             self.tell(id, Input::Scroll(scroll), &mut came);
+                            break;
+                        }
+                        Is::Sideways(aside) if aside.borrow().takes(scroll.by) => {
+                            aside.borrow_mut().go(-scroll.by.x / self.around.scale);
+                            (self.stale, self.dirty) = (true, true);
                             break;
                         }
                         Is::List(_) => {
@@ -1439,8 +1461,16 @@ impl<A: Clone + 'static> Ui<A> {
         let mut inside = place;
         while let Some(at) = up {
             let around = &geometry.places[at];
-            if let Is::List(roll) = &around.node.is {
-                self.reveal_in(roll, inside.at, inside.node.id, place.at);
+            match &around.node.is {
+                Is::List(roll) => self.reveal_in(roll, inside.at, inside.node.id, place.at),
+                Is::Sideways(aside) => {
+                    let (it, room) = (place.at, around.at);
+                    let past = (it.right() - room.right()).max(0.0);
+                    // Its start, where not all of it fits.
+                    aside.borrow_mut().go(past.min(it.x - room.x));
+                    (self.stale, self.dirty) = (true, true);
+                }
+                _ => {}
             }
             inside = around;
             up = around.parent;
@@ -1595,6 +1625,7 @@ impl<A: Clone + 'static> Ui<A> {
                 Some(self.now + BREATH)
             }
             Is::Slot(kept) => kept.borrow().wakes(self.now),
+            Is::Sideways(aside) => aside.borrow().wakes(),
             Is::List(roll) => {
                 let always = self.around.scroll_bars == ScrollBars::Always;
                 roll.borrow().wakes(always)
@@ -1650,14 +1681,20 @@ impl<A: Clone + 'static> Ui<A> {
             let (wide, usual) = style.border?;
             Some((wide, focus.unwrap_or(usual)))
         };
-        // The borders of what clips, drawn once everything in it is: it
-        // reaches to the very edge.
+        // What clips, whose border is drawn once everything in it is, since
+        // that reaches to the very edge. So is the bar of what goes sideways.
         let mut borders: Vec<(usize, Round, f32)> = Vec::new();
         let edge = |(at, clip, fade): (usize, Round, f32), brush: &mut Brush| {
             let place = &geometry.places[at];
             (brush.clip, brush.fade) = (clip, fade);
+            if let Is::Sideways(aside) = &place.node.is {
+                let aside = aside.borrow();
+                aside.paint(brush, place.at, self.theme.scroll_bar);
+            }
             let style = &place.node.style;
-            brush.shape(place.at, style.radii, [Shade::CLEAR; 2], border_of(at));
+            if let Some(border) = border_of(at) {
+                brush.shape(place.at, style.radii, [Shade::CLEAR; 2], Some(border));
+            }
         };
         let mut picks = self.picks().into_iter().peekable();
         let wash = match self.around.active {
@@ -1721,7 +1758,7 @@ impl<A: Clone + 'static> Ui<A> {
             if fill.is_some() || border.is_some() {
                 brush.shape(place.at, style.radii, fill.unwrap_or_default(), border);
             }
-            if style.clips && style.border.is_some() {
+            if style.clips && (style.border.is_some() || matches!(node.is, Is::Sideways(_))) {
                 borders.push((me, clip, fade));
             }
             let ink = style.hover_ink.filter(|_| lit(control));
@@ -1770,7 +1807,8 @@ impl<A: Clone + 'static> Ui<A> {
                         brush.fill(bar, [wide / 2.0; 4], self.theme.scroll_bar);
                     }
                 }
-                Is::Row | Is::Column | Is::Layers | Is::Hand(_) | Is::List(_) => {}
+                Is::Row | Is::Column | Is::Layers | Is::Hand(_) | Is::List(_) | Is::Sideways(_) => {
+                }
             }
             if self.ringed && self.focus == Some(node.id) {
                 let ring = Some((2.0, self.theme.ring));

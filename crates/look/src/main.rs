@@ -7,11 +7,13 @@
 
 mod play;
 
+use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::rc::Rc;
 use std::sync::mpsc;
 
+use app_core::kit::{HostNews, KeysTarget};
 use app_desk::DeskCore;
 use app_test::TestApp;
 use app_world::World;
@@ -36,8 +38,9 @@ struct Args {
     #[arg(long, value_name = "X,Y", value_parser = place)]
     at: Option<Point>,
     /// Does these one after another, drawing every frame: "move X,Y", "press
-    /// NAME", "drag X,Y X,Y", "scroll X,Y BY", "key NAME", "size WxH", "wait MS", with ";"
-    /// between them. Says what moved that nobody moved.
+    /// NAME", "drag X,Y X,Y", "scroll X,Y BY", "type WORDS", "key NAME", "size
+    /// WxH", "wait MS", with ";" between them. Says what moved that nobody
+    /// moved.
     #[arg(long, value_name = "SCRIPT")]
     play: Option<String>,
     /// In points.
@@ -119,6 +122,9 @@ struct Shown<'a> {
     turns: Turns<Desk<'a>>,
     around: Around,
     now: Time,
+    /// What had the keyboard when the core was last told, and the asking
+    /// that gave it.
+    keys: RefCell<Option<(Option<KeysTarget>, Option<u64>)>>,
     cpu: Cpu,
     /// The frame drawn last, and where.
     drawn: Option<(Rc<Frame>, PathBuf)>,
@@ -127,6 +133,25 @@ struct Shown<'a> {
 impl Shown<'_> {
     fn input(&self, input: Input) {
         self.turns.input(input, self.now);
+        self.tell_keys();
+    }
+
+    /// Tells the core where the keyboard went, as the app does.
+    fn tell_keys(&self) {
+        let keys = match self.turns.look(|_, ui| ui.keyboard_at()) {
+            Some(Some(Do::KeysAt(at, asked))) => (Some(at), asked),
+            Some(_) => (Some(KeysTarget::Other), None),
+            None => (None, None),
+        };
+        if self.keys.replace(Some(keys.clone())) != Some(keys.clone()) {
+            let (at, asked) = keys;
+            let tell = move |desk: &mut Desk<'_>| {
+                desk.app.host(HostNews::Keys { at, asked });
+                desk.w.settle();
+                Vec::new()
+            };
+            self.turns.raise(tell, self.now);
+        }
     }
 
     fn resize(&mut self, size: Size) {
@@ -225,12 +250,14 @@ fn look(args: &Args, w: &mut World, app: &mut TestApp<DeskCore>) -> Result<(), S
         active: true,
         command: true,
     };
+    app.fields_elsewhere();
     let widths = Widths::default();
     let desk = Desk { w, app, widths };
     let mut shown = Shown {
         turns: Turns::new(desk, desk_ui::theme::theme()),
         around,
         now: Time::ZERO,
+        keys: RefCell::default(),
         cpu: Cpu::default(),
         drawn: None,
     };

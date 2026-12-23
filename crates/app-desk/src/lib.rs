@@ -37,7 +37,9 @@ use app_core::review::{ReviewAct, ReviewPlace};
 use app_core::settings::Switch;
 use app_core::terminals::{TerminalsAct, TerminalsNews};
 use app_core::usage::UsageAct;
-use app_core::{Act, AgentKey, Body, ByteKey, Core, FieldId, News, Page, Screen, Shape, Tool, Wanted};
+use app_core::{
+    Act, AgentKey, Body, ByteKey, Core, FieldId, News, Page, Screen, Shape, Tool, Wanted,
+};
 pub use history::Way;
 use keys::Owed;
 pub use place::{Place, Rail, Window};

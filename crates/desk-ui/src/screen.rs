@@ -1,10 +1,11 @@
 use std::time::Duration;
 
-use app_core::kit::ChatId;
+use app_core::kit::{ChatId, Shared};
 use app_core::{ActivityNotice, ChatPane, Row};
 use app_desk::{DeskScreen, Rail};
-use gui::el::{Align, El, Opens, column, layers, nothing, part, row, scroll};
+use gui::el::{Align, El, Opens, column, layers, nothing, row};
 use gui::geom::{Size, size};
+use gui::list::{Go, RowId, To, list_of};
 use gui::window::Around;
 
 use crate::agent_row::AGES;
@@ -172,49 +173,62 @@ fn chat(desk: &DeskScreen, now_ms: i64) -> El<Do> {
     let Some((id, chat)) = open_chat(desk) else {
         return nothing();
     };
-    let steps = steps(id, chat, now_ms).map(|step| {
-        let row = step.row.clone();
-        part(step, step_row).id(&row.id)
-    });
+    let newest = Go {
+        number: chat.feed.to_newest,
+        to: To::End,
+    };
+    let feed = list_of(
+        ("chat", id),
+        chat.rows.clone(),
+        |row| RowId::of(&row.id),
+        step(id, chat, now_ms),
+        |step| reading_width(step_row(step)),
+    );
     column([
-        scroll(
-            ("chat", id),
-            column(steps)
-                .pads([16.0, GUTTER, 0.0, GUTTER])
-                .grow()
-                .most_width(READING_WIDTH + 2.0 * GUTTER)
-                .side(Align::Middle),
-        ),
-        column([composer(id, chat, desk.pages.keys.as_ref())])
-            .pads([0.0, GUTTER, 18.0, GUTTER])
-            .grow()
-            .most_width(READING_WIDTH + 2.0 * GUTTER)
-            .side(Align::Middle),
+        feed.follows()
+            .pages()
+            .go(Some(newest))
+            .el()
+            .pads([16.0, 0.0, 16.0, 0.0]),
+        reading_width(composer(id, chat, desk.pages.keys.as_ref()))
+            .pads([0.0, GUTTER, 18.0, GUTTER]),
     ])
     .grow()
 }
 
-fn steps(id: &ChatId, chat: &ChatPane, now_ms: i64) -> impl Iterator<Item = Step> {
-    chat.rows.iter().enumerate().map(move |(at, row)| {
+/// As wide as a chat is read at, in the middle of what is wider.
+fn reading_width(what: El<Do>) -> El<Do> {
+    column([what])
+        .pad_xy(GUTTER, 0.0)
+        .grow()
+        .most_width(READING_WIDTH + 2.0 * GUTTER)
+        .side(Align::Middle)
+}
+
+/// What the row at a place shows, which is more than the row's own value.
+fn step(
+    id: &ChatId,
+    chat: &ChatPane,
+    now_ms: i64,
+) -> impl Fn(&[Shared<Row>], usize) -> Step + 'static {
+    let (id, expanded) = (id.clone(), chat.feed.expanded.clone());
+    // Whole seconds that have passed, so it starts from nothing.
+    let since = |activity| duration((now_ms - began(activity)) / 1000 * 1000);
+    let live = chat.feed.live.as_ref().map(|live| {
+        let activity = chat.feed.activity.as_ref().filter(|_| live.timed);
+        (live.row.clone(), activity.map(since))
+    });
+    move |rows, at| {
+        let row = &rows[at];
         let run = |row: &Row| row.run.as_ref().map(|run| run.last.clone());
-        let next = chat.rows.get(at + 1);
-        let live = chat.feed.live.as_ref().filter(|live| live.row == row.id);
-        let live = live.map(|live| {
-            let began = chat
-                .feed
-                .activity
-                .as_ref()
-                .filter(|_| live.timed)
-                .map(began);
-            // Whole seconds that have passed, so it starts from nothing.
-            began.map(|began| duration((now_ms - began) / 1000 * 1000))
-        });
+        let next = rows.get(at + 1);
+        let live = live.as_ref().filter(|(live, _)| *live == row.id);
         Step {
             chat: id.clone(),
             row: row.clone(),
-            open: chat.feed.expanded.contains(&row.id),
-            live,
+            open: expanded.contains(&row.id),
+            live: live.map(|(_, since)| since.clone()),
             goes_on: row.run.is_some() && next.is_some_and(|next| run(next) == run(row)),
         }
-    })
+    }
 }

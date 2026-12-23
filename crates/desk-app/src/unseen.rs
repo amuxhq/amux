@@ -158,7 +158,9 @@ impl Player {
             "key" => self.input(Input::Key(key(rest)?)),
             "type" => {
                 let field = self.pane().typing();
-                field.ok_or("no field has the keyboard")?.replace(None, rest);
+                field
+                    .ok_or("no field has the keyboard")?
+                    .replace(None, rest);
                 system::wake();
             }
             "wait" => turn(rest.parse().map_err(|_| "wait MS")?),
@@ -229,10 +231,18 @@ impl Player {
 
     fn at(&self, at: Point) {
         for seen in self.shown().0.look(|_, ui| ui.seen_at(at)) {
-            let Rect { x, y, width, height } = seen.at;
+            let Rect {
+                x,
+                y,
+                width,
+                height,
+            } = seen.at;
             let (kind, name) = (seen.kind, seen.name);
             let from = seen.from;
-            println!("{kind} {name:?} [{x},{y} {width}x{height}] {from} {:?}", seen.offer);
+            println!(
+                "{kind} {name:?} [{x},{y} {width}x{height}] {from} {:?}",
+                seen.offer
+            );
         }
     }
 
@@ -262,7 +272,10 @@ impl Player {
         self.pictures += 1;
         let name = if name.is_empty() { "picture" } else { name };
         let file = self.out.join(format!("{:02}-{name}.png", self.pictures));
-        let taken = self.window().photograph().ok_or("the system took no picture")?;
+        let taken = self
+            .window()
+            .photograph()
+            .ok_or("the system took no picture")?;
         std::fs::write(&file, taken.png()).map_err(|error| error.to_string())?;
         println!("{}", file.display());
         Ok(())

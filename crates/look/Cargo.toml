@@ -7,6 +7,7 @@ description = "Draws a screen of the desktop app to a file and says in words wha
 publish = false
 
 [dependencies]
+app-core = { workspace = true }
 app-desk = { workspace = true }
 app-test = { workspace = true }
 app-world = { workspace = true }

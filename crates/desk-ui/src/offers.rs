@@ -203,14 +203,10 @@ fn phone_starting() -> El<Do> {
         .level(Align::End);
     phone(
         layers([
-            column([
-                agent(),
-                agent(),
-                row([agent().grow(), row([]).width(48.0)]),
-            ])
-            .gap(6.0)
-            .pads([0.0, 10.0, 20.0, 10.0])
-            .level(Align::End),
+            column([agent(), agent(), row([agent().grow(), row([]).width(48.0)])])
+                .gap(6.0)
+                .pads([0.0, 10.0, 20.0, 10.0])
+                .level(Align::End),
             layers([plus]).pads([0.0, 12.0, 12.0, 0.0]),
         ]),
         true,

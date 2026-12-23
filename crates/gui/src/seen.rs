@@ -31,6 +31,7 @@ fn kind<A>(is: &Is<A>) -> &'static str {
         Is::Picture(_) => "picture",
         Is::Page(_) => "page",
         Is::List(_) => "list",
+        Is::Sideways(_) => "sideways",
         Is::Bar(_) => "scroll bar",
         Is::Slot(_) => "slot",
     }
@@ -127,7 +128,7 @@ impl<A: Clone + 'static> Ui<A> {
             if r.both(place.clip.rect).is_empty() {
                 continue;
             }
-            let name = place.node.name();
+            let name = place.called();
             let _ = write!(
                 out,
                 "{:indent$}{role:?} {name:?} [{:.0},{:.0} {:.0}x{:.0}]",
@@ -197,7 +198,7 @@ impl<A> Geometry<A> {
         let over = self.over(place.at.centre());
         over.iter()
             .map(|&at| &self.places[at].node)
-            .find(|node| node.is_control())
+            .find(|node| node.is_control() || node.takes_keys())
             .is_some_and(|node| node.id == place.node.id)
     }
 }

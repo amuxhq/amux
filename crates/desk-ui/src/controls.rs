@@ -194,6 +194,7 @@ pub fn alert(title: String, detail: String, answers: Vec<El<Do>>) -> El<Do> {
     let mut end = vec![space()];
     end.extend(answers);
     sheet(
+        &title,
         column([
             words(span(title.clone(), READING.weight(SEMIBOLD), TEXT)),
             words(span(detail, BODY, SECONDARY)).pads([6.0, 0.0, 18.0, 0.0]),
@@ -202,8 +203,6 @@ pub fn alert(title: String, detail: String, answers: Vec<El<Do>>) -> El<Do> {
         .width(400.0)
         .pad(20.0),
     )
-    .name(title)
-    .side(Align::Middle)
 }
 
 /// Around a field to write in.
@@ -216,24 +215,26 @@ pub fn field_frame(field: El<Do>) -> El<Do> {
         .round(CONTROL)
 }
 
-/// What [opens](El::opens) beside what was pressed.
+/// What [opens](El::opens) beside what was pressed. `name` says what for, to
+/// somebody who cannot see where it stands.
 #[track_caller]
-pub fn popover(what: El<Do>) -> El<Do> {
-    over(what).round(CARD_CORNER)
+pub fn popover(name: &str, what: El<Do>) -> El<Do> {
+    over(name, what).round(CARD_CORNER)
 }
 
 /// What [opens](El::opens) in the middle of the window.
 #[track_caller]
-pub fn sheet(what: El<Do>) -> El<Do> {
-    over(what).round(PANEL)
+pub fn sheet(name: &str, what: El<Do>) -> El<Do> {
+    over(name, what).round(PANEL)
 }
 
-fn over(what: El<Do>) -> El<Do> {
+fn over(name: &str, what: El<Do>) -> El<Do> {
     layers([what])
         .fill(CARD)
         .border(1.0, LINE)
         .clip()
         .shadow(FLOATING)
         .role(Role::Dialog)
+        .name(name)
         .comes_and_goes(COMES)
 }

@@ -160,7 +160,11 @@ fn name(chat: &ChatId, agent: &AgentView, covered: bool) -> El<Do> {
         .menu(agent.menu.as_ref().map(agent_menu).unwrap_or_default())
         .name(agent.name.clone()),
         maybe(elsewhere, |card| {
-            let tag = words(span(fleet::device(&card.host).to_owned(), CAPTION.weight(MEDIUM), SECONDARY));
+            let tag = words(span(
+                fleet::device(&card.host).to_owned(),
+                CAPTION.weight(MEDIUM),
+                SECONDARY,
+            ));
             let tag = row([tag.lines(1)]).height(18.0).pad_xy(6.0, 0.0);
             row([tag.fill(WELL).round(TAG)])
                 .pads([0.0, 0.0, 0.0, 10.0])

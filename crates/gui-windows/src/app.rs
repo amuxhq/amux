@@ -59,7 +59,10 @@ static HUB: AtomicIsize = AtomicIsize::new(0);
 static WAKING: AtomicBool = AtomicBool::new(false);
 
 thread_local! {
-    static HERE: OnceCell<Here> = const { OnceCell::new() };
+    /// Never let go of. What a thread keeps is dropped as the process ends,
+    /// after its other threads are gone, and an app that waits for one of
+    /// its own there waits for good.
+    static HERE: OnceCell<&'static Here> = const { OnceCell::new() };
 }
 
 /// What the app's thread keeps.
@@ -201,7 +204,11 @@ pub(crate) fn prepare(app: Rc<dyn App>) {
         refreshing: Cell::new(false),
         app: app.clone(),
     };
-    HERE.with(|it| it.set(here).ok().expect("an app is run once"));
+    HERE.with(|it| {
+        it.set(Box::leak(Box::new(here)))
+            .ok()
+            .expect("an app is run once")
+    });
     app.started();
     settle();
 }

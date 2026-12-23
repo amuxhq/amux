@@ -6,7 +6,7 @@
 use gui::window::Input;
 use objc2::rc::Retained;
 use objc2::runtime::ProtocolObject;
-use objc2::{DefinedClass, MainThreadOnly, Message as _, define_class, msg_send};
+use objc2::{DefinedClass, MainThreadOnly, define_class, msg_send};
 use objc2_core_foundation::{CGPoint, CGRect, CGSize};
 use objc2_foundation::NSObjectProtocol;
 use objc2_ui_kit::*;
@@ -80,7 +80,6 @@ impl Scroll {
         let pan = made.panGestureRecognizer();
         pan.setCancelsTouchesInView(false);
         page.addGestureRecognizer(&pan);
-        page.dragged_by(pan.retain());
         made
     }
 }

@@ -310,13 +310,7 @@ mod phone {
     }
 
     impl PhoneApp {
-        /// What the app takes in natively, once the pages drawn here have.
-        fn handed(&self, changes: Changes<ScreenMoved<PhoneFrame, PhonePart>>) -> PhoneChanges {
-            if !changes.screen.is_empty()
-                && let Some(screen) = self.runner.shown()
-            {
-                page::moved(&screen);
-            }
+        fn handed(changes: Changes<ScreenMoved<PhoneFrame, PhonePart>>) -> PhoneChanges {
             PhoneChanges::new(changes.screen, changes.effects)
         }
 
@@ -335,17 +329,27 @@ mod phone {
         /// The person did something. Everything that changed and was not handed
         /// over yet comes back, to be shown in the same turn.
         pub fn send(&self, intent: PhoneIntent) -> PhoneChanges {
-            self.handed(self.runner.send(intent))
+            Self::handed(self.runner.send(intent))
         }
 
         /// The platform said something only it knows.
         pub fn host(&self, news: HostNews) -> PhoneChanges {
-            self.handed(self.runner.host(news))
+            Self::handed(self.runner.host(news))
         }
 
         /// What [`PhoneApp::pump`] made ready. The first has the whole screen.
         pub fn take(&self) -> PhoneChanges {
-            self.handed(self.runner.take())
+            Self::handed(self.runner.take())
+        }
+
+        /// Has the pages drawn here show the screen as it is now. Called once
+        /// what changed was taken in natively, and not before: a page answers
+        /// a new screen at once, as when it says which rows it shows, and what
+        /// that changes in turn has to be taken in after.
+        pub fn level_pages(&self) {
+            if let Some(screen) = self.runner.shown() {
+                page::moved(&screen);
+            }
         }
 
         /// A chat's page drawn by us, for the app to put where its own would

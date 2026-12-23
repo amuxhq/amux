@@ -118,6 +118,8 @@ const SLACK: f32 = 24.0;
 /// How far beyond the view rows are measured, so that they are ready before
 /// they are scrolled to.
 const AHEAD: f32 = 600.0;
+/// How much around something is brought into sight with it.
+const ROUND: f32 = 10.0;
 /// The first rows are near when one of so many comes into sight, or the view
 /// is within two of itself of the start.
 const NEAR_START: usize = 20;
@@ -2698,8 +2700,12 @@ impl<A: Clone + 'static> Ui<A> {
     /// Scrolls the rows a place is in until it shows.
     pub(crate) fn reveal_in(&mut self, roll: &Rolled<A>, row: Rect, row_id: Id, what: Rect) {
         let px = |y: f32| whole((y - row.y) * self.around.scale);
-        let within = px(what.y)..px(what.bottom());
-        roll.borrow_mut().reveal(row_id, within, self.now);
+        // With what stands close around it: a field's frame, the ring round a
+        // button.
+        let top = (what.y - ROUND).max(row.y);
+        let bottom = (what.bottom() + ROUND).min(row.bottom());
+        roll.borrow_mut()
+            .reveal(row_id, px(top)..px(bottom), self.now);
         (self.stale, self.dirty) = (true, true);
     }
 

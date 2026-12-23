@@ -293,6 +293,12 @@ impl Reports {
         }
     }
 
+    /// The part of the screen marked last, while the report can be written in.
+    pub fn last_mark(&self) -> Option<u32> {
+        let report = self.report.as_ref().filter(|report| report.is_theirs())?;
+        Some(report.marks.last()?.id)
+    }
+
     /// Something written here that a restart would lose.
     pub fn half_written(&self) -> bool {
         let report = self.report.as_ref();

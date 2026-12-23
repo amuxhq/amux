@@ -13,8 +13,8 @@ use gui::text::{Type, span};
 use gui::window::Key;
 use gui::window::accesskit::Role;
 
-use crate::controls::{Tone, button, field_frame, line_across, sheet, small_button, spinner};
-use crate::fields::line_field;
+use crate::controls::{Tone, button, line_across, sheet, small_button, spinner};
+use crate::fields::{boxed, line_field};
 use crate::forms::{
     aside, card, command, group, heading, page, pictured, sheet_head, tick, two_lines,
 };
@@ -334,10 +334,12 @@ fn question(desk: &DeskScreen, it: &SshQuestionView, profile: &ByteKey) -> El<Do
     if it.secret {
         field = field.secret();
     }
-    let field = field.el([]).name(it.text.clone()).level(Align::Middle);
-    let field = field_frame(layers([field]).pad_xy(10.0, 0.0).height(BUTTON));
-    let wanted = desk.pages.keys.as_ref();
-    let field = crate::controls::typed_in(field, KeysTarget::Field(at), wanted);
+    let field = boxed(
+        field,
+        &it.text,
+        KeysTarget::Field(at),
+        desk.pages.keys.as_ref(),
+    );
     column([
         words(span(it.text.clone(), SMALL_CODE, TEXT)).selects(),
         row([

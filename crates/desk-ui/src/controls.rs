@@ -16,7 +16,7 @@ use crate::theme::*;
 use crate::{Do, icons, middle};
 
 /// Something typed in that the core gives the keyboard to and wants to know
-/// has it.
+/// has it: the field itself, not what is around it.
 pub fn typed_in(what: El<Do>, at: KeysTarget, wanted: Option<&KeysWanted>) -> El<Do> {
     let wanted = wanted.filter(|wanted| wanted.target == at);
     let asked = wanted.map(|wanted| wanted.asked);

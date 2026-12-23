@@ -9,7 +9,8 @@ use app_core::message::MessageAct;
 use app_desk::{DeskCore, DeskScreen, Rail, Window as Which};
 use app_driver::Owned;
 use desk_ui::drawn::{Drawn, Made};
-use desk_ui::{Do, Widths};
+use desk_ui::words::Now;
+use desk_ui::{Do, FromApp, Widths};
 use gui::el::{El, Item};
 use gui::geom::{Size, size};
 use gui::turns::App;
@@ -126,6 +127,11 @@ impl App for View {
                 let effects = self.outside.picked.borrow_mut().attach(clip, give);
                 self.jobs(effects)
             }
+            // Once the turn is over, and the menu it was chosen from is gone.
+            Do::Report => {
+                self.outside.report.set(Some(self.which));
+                Vec::new()
+            }
             Do::Widths(widths) => {
                 self.widths = widths;
                 vec![Job::Do(action)]
@@ -137,16 +143,20 @@ impl App for View {
     fn screen(&self, around: &Around, _: Time) -> El<Do> {
         match self.which {
             Which::Main => {
-                let core = self.core.borrow();
-                desk_ui::screen(
-                    &core.screen,
+                let (core, frozen) = (self.core.borrow(), self.outside.frozen());
+                let app = FromApp {
                     around,
-                    self.widths,
-                    &Zoned::now(),
-                    &core.drawn,
-                )
+                    widths: self.widths,
+                    now: &Now {
+                        at: Zoned::now(),
+                        halves: system::halves(),
+                    },
+                    drawn: &core.drawn,
+                    frozen: frozen.as_ref(),
+                };
+                desk_ui::screen(&core.screen, &app)
             }
-            Which::Settings => desk_ui::settings(&self.desk()),
+            Which::Settings => desk_ui::settings(&self.desk(), around.command),
         }
     }
 

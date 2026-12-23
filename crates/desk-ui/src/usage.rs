@@ -14,14 +14,13 @@ use gui::el::{
 use gui::geom::rect;
 use gui::text::span;
 use gui::window::accesskit::Role;
-use jiff::Zoned;
 
 use crate::controls::{Tone, button, listed, segmented, small_button, spinner, waiting};
 use crate::forms::{card, group, line, two_lines, wide_page};
 use crate::marks::provider_mark;
 use crate::theme::*;
 use crate::tile::{provider_tile, tile};
-use crate::words::{offer, usage as said};
+use crate::words::{Now, offer, usage as said};
 use crate::{Do, icons, middle};
 
 /// The widest the page is: its chart and figures take more than a page of
@@ -123,7 +122,7 @@ fn account_row(line: &AccountLine, lit: bool) -> El<Do> {
 }
 
 /// What is in the middle beside the accounts.
-pub fn usage_middle(desk: &DeskScreen, now: &Zoned) -> El<Do> {
+pub fn usage_middle(desk: &DeskScreen, now: &Now) -> El<Do> {
     let Some(page) = &desk.pages.usage else {
         return nothing();
     };
@@ -142,7 +141,7 @@ pub fn usage_middle(desk: &DeskScreen, now: &Zoned) -> El<Do> {
 }
 
 /// Every account signed in to, by the window it is nearest running out of.
-fn overview(page: &UsagePage, now: &Zoned) -> El<Do> {
+fn overview(page: &UsagePage, now: &Now) -> El<Do> {
     let rows = page.accounts.iter().filter(|line| line.account.signed_in);
     let rows: Vec<_> = rows.map(|line| overview_row(line, now)).collect();
     match rows.is_empty() {
@@ -151,7 +150,7 @@ fn overview(page: &UsagePage, now: &Zoned) -> El<Do> {
     }
 }
 
-fn overview_row(line: &AccountLine, now: &Zoned) -> El<Do> {
+fn overview_row(line: &AccountLine, now: &Now) -> El<Do> {
     let account = &line.account;
     let detail = said::detail(account);
     let named = two_lines(account.provider_name.clone(), detail.clone());
@@ -194,7 +193,7 @@ fn overview_row(line: &AccountLine, now: &Zoned) -> El<Do> {
 }
 
 /// The open account: who it is, every window, and the resets it can redeem.
-fn account(open: &AccountPage, now: &Zoned) -> Vec<El<Do>> {
+fn account(open: &AccountPage, now: &Now) -> Vec<El<Do>> {
     let account = &open.account;
     let updated = said::updated(account, now).filter(|_| account.signed_in);
     let head = row([
@@ -231,7 +230,7 @@ fn account(open: &AccountPage, now: &Zoned) -> Vec<El<Do>> {
     parts
 }
 
-fn limits(account: &UsageAccount, now: &Zoned) -> El<Do> {
+fn limits(account: &UsageAccount, now: &Now) -> El<Do> {
     let rows: Vec<_> = match account.limits.is_empty() {
         true => vec![
             column([words(span(said::no_limits(account), BODY, SECONDARY))]).pad_xy(14.0, 12.0),
@@ -245,7 +244,7 @@ fn limits(account: &UsageAccount, now: &Zoned) -> El<Do> {
     group("Limits", rows, "")
 }
 
-fn reset_row(line_of: &ResetLine, now: &Zoned) -> El<Do> {
+fn reset_row(line_of: &ResetLine, now: &Now) -> El<Do> {
     let expires = said::expires(&line_of.reset, now);
     let name = said::reset(&line_of.reset).to_owned();
     let said_of = column([
@@ -301,7 +300,7 @@ pub fn ink(standing: LimitStanding, plain: Shade) -> Shade {
 
 /// One window: its name, what is left of it, and when it starts again or
 /// runs out first.
-pub fn limit_line(limit: &LimitView, now: &Zoned) -> El<Do> {
+pub fn limit_line(limit: &LimitView, now: &Now) -> El<Do> {
     let window = said::window(limit);
     let resets = said::resets(limit, now);
     let left = said::left(limit);
@@ -372,7 +371,7 @@ fn meter(limit: &LimitView) -> El<Do> {
 }
 
 /// What the agents used over the range picked.
-fn activity(page: &UsagePage, now: &Zoned) -> El<Do> {
+fn activity(page: &UsagePage, now: &Now) -> El<Do> {
     let activity = page.activity.as_deref();
     let missing = activity.and_then(said::missing);
     let ranges = page.ranges.iter().map(|line| {
@@ -483,7 +482,7 @@ fn swatch(part: &ProviderPart) -> El<Do> {
 }
 
 /// Tokens by day, or by hour for today, stacked by provider.
-fn chart(activity: &ActivityPage, now: &Zoned) -> El<Do> {
+fn chart(activity: &ActivityPage, now: &Now) -> El<Do> {
     let total = |parts: &[ProviderPart]| parts.iter().map(|it| it.used.tokens).sum::<u64>();
     let tallest = activity.bars.iter().map(|bar| total(&bar.parts)).max();
     let tallest = tallest.unwrap_or(0) as f64;
@@ -577,7 +576,7 @@ fn chart(activity: &ActivityPage, now: &Zoned) -> El<Do> {
         .round(CARD_CORNER)
 }
 
-fn bar_spoken(bar: &app_core::ActivityBar, range: ActivityRange, now: &Zoned) -> String {
+fn bar_spoken(bar: &app_core::ActivityBar, range: ActivityRange, now: &Now) -> String {
     let tokens: u64 = bar.parts.iter().map(|it| it.used.tokens).sum();
     let title = said::bar_title(bar, range, now);
     let mut spoken = format!("{title}: {} tokens", said::tokens(tokens));

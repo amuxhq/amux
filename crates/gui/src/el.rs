@@ -933,6 +933,14 @@ impl<A> El<A> {
         self
     }
 
+    /// The same, cut in their middle: an address, whose ends both tell.
+    pub fn cut_middle(mut self) -> Self {
+        if let Kind::Words(said, _) = &mut self.kind {
+            (said.lines, said.cut) = (Some(1), Cut::Middle);
+        }
+        self
+    }
+
     /// Where lines of words shorter than the room for them stand.
     pub fn lines_stand(mut self, align: Align) -> Self {
         if let Kind::Words(said, _) = &mut self.kind {

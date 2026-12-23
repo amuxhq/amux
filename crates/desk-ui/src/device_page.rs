@@ -6,16 +6,15 @@ use app_core::devices::{DeviceRow, DeviceTool, DeviceToolState};
 use gui::color::Shade;
 use gui::el::{El, Offer, column, mark, maybe, nothing, row, words};
 use gui::text::span;
-use jiff::Zoned;
 
 use crate::Do;
 use crate::controls::{Tone, button, buttons};
 use crate::forms::{command, copies, group, heading, line, link, page};
 use crate::theme::*;
 use crate::words::fleet::device;
-use crate::words::{devices as said, offer};
+use crate::words::{Now, devices as said, offer};
 
-pub fn device_page(row_of: &DeviceRow, mac: bool, now: &Zoned) -> El<Do> {
+pub fn device_page(row_of: &DeviceRow, mac: bool, now: &Now) -> El<Do> {
     let name = device(&row_of.name);
     let unpaired = matches!(row_of.place, DevicePlace::Ready | DevicePlace::Ignored);
     let quiet = |words_of: String| words(span(words_of, BODY, SECONDARY));
@@ -91,7 +90,7 @@ fn plain(said: &str, ink: Shade) -> El<Do> {
     words(span(said.to_owned(), BODY, ink)).lines(1)
 }
 
-fn facts(row: &DeviceRow, now: &Zoned) -> El<Do> {
+fn facts(row: &DeviceRow, now: &Now) -> El<Do> {
     let account = row.signed_in.map(|signed_in| match signed_in {
         true => ("Signed in".to_owned(), SECONDARY),
         false => ("Not signed in".to_owned(), TERTIARY),

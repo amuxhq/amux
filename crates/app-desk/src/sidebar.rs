@@ -87,8 +87,14 @@ impl Place {
             }
         };
         match act {
-            SidebarAct::Toggle => self.toggle_sidebar(),
-            SidebarAct::Fits(fits) => self.fits = fits,
+            SidebarAct::Toggle => {
+                self.toggle_sidebar();
+                // What was typed in is behind it.
+                if self.list_alone() {
+                    self.owe(Owed::Agents, cx);
+                }
+            }
+            SidebarAct::Fits(fits) => self.fit(fits),
             SidebarAct::Settled(settled) => {
                 if let Some(walk) = self.walk_mut() {
                     walk.settled = settled;

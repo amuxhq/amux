@@ -197,7 +197,10 @@ fn the_sidebar_button_does_what_is_visible() {
     let (mut home, [one, ..]) = three();
     home.open(&one);
     let chat = home.here.chat(&one);
-    home.go(DeskIntent::Tools(chat, ToolsAct::Open(Shows::Review)));
+    home.go(DeskIntent::Tools(
+        chat.clone(),
+        ToolsAct::Open(Shows::Review),
+    ));
     // The window is too narrow for the list beside the chat and its tools.
     home.go(DeskIntent::Sidebar(SidebarAct::Fits(false)));
     assert!(!home.frame().menu.sidebar_shown);
@@ -212,10 +215,58 @@ fn the_sidebar_button_does_what_is_visible() {
     home.press_desk(&button);
     assert!(!home.frame().menu.sidebar_shown);
 
+    // Somebody who asks for it again where only the tools are in its way.
+    home.go(DeskIntent::Tools(
+        chat.clone(),
+        ToolsAct::Open(Shows::Review),
+    ));
+    home.go(DeskIntent::Sidebar(SidebarAct::Fits(false)));
+    home.press_desk(&button);
+    assert!(home.frame().menu.sidebar_shown);
+    assert!(!home.frame().tools.as_ref().unwrap().open);
+    home.go(DeskIntent::Sidebar(SidebarAct::Fits(true)));
+    assert!(home.frame().menu.sidebar_shown && !home.frame().sidebar.alone);
+    home.press_desk(&button);
+
     // Nor does it do anything else beside the devices.
     home.go(DeskIntent::OpenPage(Page::Devices));
     home.press_desk(&button);
     assert!(home.frame().sidebar.on && home.frame().menu.sidebar_shown);
     home.press_desk(&button);
     assert!(!home.frame().sidebar.on && !home.frame().menu.sidebar_shown);
+}
+
+#[test]
+fn a_window_too_narrow_for_both_has_the_list_in_the_chats_place_until_one_is_gone_on_to() {
+    let (mut home, [one, two, _]) = three();
+    home.open(&one);
+    home.go(DeskIntent::Sidebar(SidebarAct::Fits(false)));
+    assert!(!home.frame().menu.sidebar_shown);
+    let button = home.frame().menu.sidebar.clone();
+    home.press_desk(&button);
+    assert!(home.frame().sidebar.alone && home.frame().menu.sidebar_shown);
+    assert_eq!(home.app.keys(), Some(KeysTarget::Agents));
+    // The arrows look through it, and Return goes on.
+    home.arrow(Walk::Up);
+    assert_eq!(home.centre(), Some(two.clone()));
+    assert!(home.frame().sidebar.alone);
+    home.go(DeskIntent::Sidebar(SidebarAct::Enter));
+    assert!(!home.frame().sidebar.alone && !home.frame().menu.sidebar_shown);
+    assert_eq!(home.app.keys(), Some(home.message_of(&two)));
+
+    // Find brings it with the search ready, and what is found is gone on to.
+    let find = home.frame().menu.find.clone();
+    home.press_desk(&find);
+    assert!(home.frame().sidebar.alone && home.frame().sidebar.search);
+    home.search("one");
+    home.go(DeskIntent::Sidebar(SidebarAct::OpenFound));
+    assert_eq!(home.centre(), Some(one));
+    assert!(!home.frame().sidebar.alone);
+
+    // Its button puts it away again, and a wider window has both.
+    home.press_desk(&button);
+    home.press_desk(&button);
+    assert!(!home.frame().menu.sidebar_shown);
+    home.go(DeskIntent::Sidebar(SidebarAct::Fits(true)));
+    assert!(home.frame().menu.sidebar_shown && !home.frame().sidebar.alone);
 }

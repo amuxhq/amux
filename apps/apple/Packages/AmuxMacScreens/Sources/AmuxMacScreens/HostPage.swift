@@ -189,7 +189,7 @@ public final class HostPageView: MacView {
                 toolsGroup.isHidden = false
                 if row.tools != lastTools {
                     lastTools = row.tools
-                    let toolRows = row.tools.map { makeToolRow($0) }
+                    let toolRows = row.tools.map { makeToolRow($0, here: row.place == .thisDevice) }
                     toolsGroup.update(title: "Coding tools", rows: toolRows)
                 }
             }
@@ -300,7 +300,7 @@ public final class HostPageView: MacView {
         return row
     }
 
-    private func makeToolRow(_ tool: DeviceTool) -> NSView {
+    private func makeToolRow(_ tool: DeviceTool, here: Bool) -> NSView {
         let name = MacLabel(tool.name, size: .body, color: Palette.nsText, lines: 1)
         let spacer = NSView()
         spacer.translatesAutoresizingMaskIntoConstraints = false
@@ -314,7 +314,8 @@ public final class HostPageView: MacView {
         case .signedOut(let command) where command.isEmpty:
             views.append(MacLabel("Not signed in", size: .body, color: Palette.nsTextTertiary, lines: 1))
         case .signedOut(let command):
-            views.append(MacLabel("Not signed in. Run there:", size: .body, color: Palette.nsTextSecondary, lines: 1))
+            let run = here ? "Not signed in. Run here:" : "Not signed in. Run there:"
+            views.append(MacLabel(run, size: .body, color: Palette.nsTextSecondary, lines: 1))
             views.append(MacCommandView(command))
         case .notInstalled(let urlString):
             views.append(MacLabel("Not installed", size: .body, color: Palette.nsTextTertiary, lines: 1))

@@ -86,7 +86,10 @@ fn workspace(desk: &DeskScreen, app: &FromApp) -> El<Do> {
         (true, _) => {
             let beside = row([
                 column([list.grow_down()]).grow().fill(SIDEBAR),
-                column([]).width(1.0).fill(LINE),
+                match columns.alone {
+                    true => nothing(),
+                    false => column([]).width(1.0).fill(LINE),
+                },
             ])
             .cross(Align::Stretch)
             .width(columns.sidebar)
@@ -100,14 +103,13 @@ fn workspace(desk: &DeskScreen, app: &FromApp) -> El<Do> {
                 column([]).height(1.0).fill(LINE),
             ])
             .height(tall * ABOVE)
-            .clip()
-            .stiff();
+            .clip();
             (nothing(), above)
         }
         (false, false) => (nothing(), nothing()),
     };
-    let middle = match (desk.frame.rail, columns.wide) {
-        // It is behind the tools, which have all the room.
+    let middle = match (desk.frame.rail, columns.wide || columns.alone) {
+        // It is behind the tools or the list, which has all the room.
         (_, true) => nothing(),
         (Rail::Usage, _) => usage_middle(desk, now),
         (Rail::Devices, _) => {
@@ -151,7 +153,7 @@ fn workspace(desk: &DeskScreen, app: &FromApp) -> El<Do> {
             .drags(move |corner| Do::Widths(to(corner.x)));
         row([column([]).width(x - GRAB), grip]).cross(Align::Stretch)
     };
-    let sidebar_edge = match columns.sidebar > 0.0 {
+    let sidebar_edge = match columns.sidebar > 0.0 && !columns.alone {
         true => edge(
             columns.sidebar - 1.0,
             "Edge of the sidebar",

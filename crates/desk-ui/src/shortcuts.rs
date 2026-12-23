@@ -6,11 +6,10 @@ use gui::el::{Align, El, Item, Offer, column, row, scroll, space, words};
 use gui::text::span;
 use gui::window::Shortcut;
 
-use crate::Do;
 use crate::controls::{dismiss, sheet};
-use crate::menus::menus;
 use crate::screen::FromApp;
 use crate::theme::*;
+use crate::{Do, menus};
 
 const TITLE: &str = "Keyboard Shortcuts";
 const LINE_TALL: f32 = 26.0;
@@ -26,8 +25,11 @@ pub fn shortcuts(desk: &DeskScreen, app: &FromApp) -> Option<(Option<Do>, El<Do>
     if !app.shortcuts {
         return None;
     }
-    let groups = groups(menus(desk, Window::Main, "amux", opens));
+    let groups = groups(menus::all(desk, Window::Main, "amux", opens));
     let [width, height] = [around.width, around.height].map(|it| it as f32 / around.scale);
+    // Clear of the title row, whose end has the window's own cross. A window
+    // that small has none.
+    let clear = if height < 360.0 { 16.0 } else { TITLE_ROW };
     let both = 2.0 * (COLUMN + APART) + APART;
     let shown = match width >= both {
         true => {
@@ -51,10 +53,10 @@ pub fn shortcuts(desk: &DeskScreen, app: &FromApp) -> Option<(Option<Do>, El<Do>
         .pad_xy(APART, 0.0);
     let shown = sheet(
         TITLE,
-        column([top, scroll("shortcuts", column([all]))])
+        column([top, scroll("shortcuts", column([all])).fades(CARD)])
             .gap(16.0)
             .pad_xy(0.0, 20.0)
-            .most_height(height - 40.0),
+            .most_height(height - 2.0 * clear),
     );
     Some((Some(Do::Shortcuts), shown))
 }
@@ -128,7 +130,12 @@ mod tests {
                 picked: None,
                 mac,
             };
-            let all = groups(menus(&DeskScreen::default(), Window::Main, "amux", &opens));
+            let all = groups(menus::all(
+                &DeskScreen::default(),
+                Window::Main,
+                "amux",
+                &opens,
+            ));
             let mut all = all.into_iter().flat_map(|(_, items)| items);
             let next = all.find(|(name, _)| name == "Next Agent");
             assert_eq!(next.map(|(_, its)| its.said(mac)).as_deref(), Some(keys));

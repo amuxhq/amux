@@ -61,7 +61,7 @@ pub fn device_page(row_of: &DeviceRow, mac: bool, now: &Now) -> El<Do> {
         }
         false => vec![
             head,
-            tools(&row_of.tools),
+            tools(&row_of.tools, row_of.place == DevicePlace::ThisDevice),
             facts(row_of, now),
             addresses,
             buttons([
@@ -121,7 +121,7 @@ fn address(address: &str) -> El<Do> {
     line(shown.lines(1).selects(), [copies(address, "Copy address")])
 }
 
-fn tools(tools: &[DeviceTool]) -> El<Do> {
+fn tools(tools: &[DeviceTool], here: bool) -> El<Do> {
     if tools.is_empty() {
         return nothing();
     }
@@ -132,7 +132,11 @@ fn tools(tools: &[DeviceTool]) -> El<Do> {
                 vec![plain("Not signed in", TERTIARY)]
             }
             DeviceToolState::SignedOut { command: run } => {
-                vec![plain("Not signed in. Run there:", SECONDARY), command(run)]
+                let said = match here {
+                    true => "Not signed in. Run here:",
+                    false => "Not signed in. Run there:",
+                };
+                vec![plain(said, SECONDARY), command(run)]
             }
             DeviceToolState::NotInstalled { url } => {
                 let open = Offer::Ready(Do::Open(url.clone()));

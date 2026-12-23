@@ -7,7 +7,7 @@ use app_core::crashes::CrashesView;
 use app_core::fleet::{AgentQuestion, FleetAct, NotDone};
 use app_core::kit::{ChatId, Given, KeysTarget};
 use app_core::{Act, FieldId, FleetCard, Offer as Offered, Why};
-use app_desk::DeskScreen;
+use app_desk::{DeskScreen, Window};
 use gui::el::{Align, El, Offer, column, mark, maybe, nothing, rich, row, space, words};
 use gui::text::span;
 use gui::window::Key;
@@ -21,7 +21,7 @@ use crate::report::report;
 use crate::screen::FromApp;
 use crate::theme::*;
 use crate::words::{fleet, notices, offer, why_not};
-use crate::{Do, icons, middle};
+use crate::{Do, icons, middle, settings};
 
 /// With what putting it away does, if it can be: not while what was asked for
 /// is under way.
@@ -35,9 +35,12 @@ pub fn over(desk: &DeskScreen, app: &FromApp) -> Option<(Option<Do>, El<Do>)> {
     Some((offer(away).ready().cloned(), shown))
 }
 
-/// Whether anything does.
-pub fn is_covered(desk: &DeskScreen, mac: bool) -> bool {
-    desk.pages.report.is_some() || asks(desk, mac).is_some()
+/// Whether anything does over this window.
+pub fn is_covered(desk: &DeskScreen, which: Window, mac: bool) -> bool {
+    match which {
+        Window::Main => desk.pages.report.is_some() || asks(desk, mac).is_some(),
+        Window::Settings => settings::asked(desk, mac).is_some(),
+    }
 }
 
 fn asks(desk: &DeskScreen, mac: bool) -> Option<(&Offered, El<Do>)> {
@@ -174,7 +177,7 @@ pub fn asks_name(
             .gap(8.0),
         ])
         .gap(14.0)
-        .width(400.0)
+        .width(SHEET)
         .pad(20.0),
     )
 }
@@ -235,7 +238,7 @@ fn deletes(
             .gap(8.0),
         ])
         .gap(18.0)
-        .width(440.0)
+        .width(SHEET)
         .pad(20.0),
     )
 }

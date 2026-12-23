@@ -2844,7 +2844,8 @@ impl<A: Clone + 'static> Ui<A> {
     }
 
     /// A key nothing nearer the keyboard took: for the list it is in, or the
-    /// one that takes paging wherever the keyboard is.
+    /// one that takes paging wherever the keyboard is, or the only one there
+    /// is, as in a sheet.
     pub(crate) fn key_to_list(&mut self, press: &KeyPress) -> Option<Option<A>> {
         let around = self.focus.and_then(|focus| self.list_around(focus));
         let typing = self.typing().is_some();
@@ -2858,14 +2859,15 @@ impl<A: Clone + 'static> Ui<A> {
                 roll
             }
             None => {
-                let mut lists = self
-                    .geometry
-                    .live_places()
-                    .filter_map(|it| match &it.node.is {
-                        Is::List(roll) if roll.borrow().pages() => Some(roll.clone()),
-                        _ => None,
-                    });
-                lists.next()?
+                let lists = self.geometry.live_places();
+                let lists = lists.filter_map(|it| match &it.node.is {
+                    Is::List(roll) => Some(roll.clone()),
+                    _ => None,
+                });
+                let mut lists: Vec<Rolled<A>> = lists.collect();
+                let pages = lists.iter().position(|roll| roll.borrow().pages());
+                let alone = (lists.len() == 1).then_some(0);
+                lists.swap_remove(pages.or(alone)?)
             }
         };
         // A field leaves these where they do nothing in it. The letters and

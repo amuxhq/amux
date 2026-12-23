@@ -270,7 +270,8 @@ impl App for View {
     }
 
     fn menus(&self) -> Vec<Item<Do>> {
-        desk_ui::menus(&self.desk(), self.which, NAME, &self.outside.opens.borrow())
+        let opens = self.outside.opens.borrow();
+        desk_ui::menus(&self.desk(), self.which, NAME, &opens, self.shortcuts)
     }
 
     fn keys_go(&self, somewhere: bool) -> Option<Do> {

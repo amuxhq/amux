@@ -422,7 +422,9 @@ panel, repository tiles, rows, tabs, chips, cards).
   their lines; a message whose comments were edited before the agent took
   it closed no round, and its chip shows the text it sent. In a window too narrow for all three columns
   the tool window gives way to its narrowest, then the sidebar steps aside
-  while it is open. The window's least width fits the rail and a readable
+  while it is open. Asked for in a window with no room for both, the sidebar
+  has the chat's place until the person goes on to an agent, or presses
+  Escape. The window's least width fits the rail and a readable
   chat, and the narrowest tool window while it is open, so without the
   tools the window takes half of a 13-inch screen. It first opens at
   1280×820, and keeps the columns' widths across launches. It is the app's
@@ -439,7 +441,8 @@ panel, repository tiles, rows, tabs, chips, cards).
 - **The menu bar** carries what the window does: New Agent (⌘N); Show or
   Hide Sidebar (⌃⌘S) and Tools (⌥⌘I), Expand Tools or Show Chat (⇧⌥⌘I),
   Agents (⌘1) and Devices (⌘2) in View;
-  Larger Text, Smaller Text and Actual Size (⌘+, ⌘−, ⌘0), Go to File… (⌘P)
+  Larger Code, Smaller Code and Actual Size (⌘+, ⌘−, ⌘0; of the page, with one
+  in front), Go to File… (⌘P)
   and the moves through a review there too;
   Find (⌘F) in Edit, which searches the review or the files showing, else the
   agents; Back and Forward (⌘[, ⌘]), Next and Previous Agent (⌥⌘↓, ⌥⌘↑) and

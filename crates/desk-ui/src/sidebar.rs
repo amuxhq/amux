@@ -79,13 +79,16 @@ pub fn agents(desk: &DeskScreen, tall: f32, opens: &OpensIn, now_ms: i64) -> El<
         foot(desk, list),
     ]);
     // Nobody types here, so what the chat beside it asks is answered by the
-    // keys its card shows. Behind tools that have all the room it is not
-    // there to be read.
+    // keys its card shows. Behind tools or a list that has all the room it
+    // is not there to be read.
     let covered = desk.frame.tools.as_ref();
-    let covered = covered.is_some_and(|tools| tools.open && tools.wide);
+    let covered = side.alone || covered.is_some_and(|tools| tools.open && tools.wide);
     let asked = open_chat(desk).filter(|_| !covered);
     let answer = asked.and_then(|(_, chat)| chat.asks.as_ref());
     let answer = answer.map(answers_by_key);
+    // In the chat's place, Escape goes back to that.
+    let enter = Do::from(DeskIntent::Sidebar(SidebarAct::Enter));
+    let leaves = side.alone.then_some(enter);
     let whole = whole
         .name("Agents")
         .grow_down()
@@ -96,7 +99,7 @@ pub fn agents(desk: &DeskScreen, tall: f32, opens: &OpensIn, now_ms: i64) -> El<
             Key::Up => Some(DeskIntent::Sidebar(SidebarAct::Walk(Walk::Up)).into()),
             Key::Down => Some(DeskIntent::Sidebar(SidebarAct::Walk(Walk::Down)).into()),
             Key::Enter => Some(DeskIntent::Sidebar(SidebarAct::Enter).into()),
-            Key::Escape => back.ready().cloned(),
+            Key::Escape => back.ready().cloned().or_else(|| leaves.clone()),
             _ => None,
         });
     typed_in(whole, KeysTarget::Agents, desk.pages.keys.as_ref())
@@ -234,7 +237,8 @@ fn nobody(list: &AgentListView, settled: bool) -> El<Do> {
         Some(NoAgents::Unknown) => return waiting("Loading agents"),
         _ if settled => "Nothing settled yet.".to_owned(),
         Some(NoAgents::NoneFound) => {
-            format!("No agents match “{}”.", list.search.words.text)
+            let words = &list.search.words.text;
+            format!("No name, folder or device matches “{words}”. Chats aren’t searched.")
         }
         _ => "Your agents will show up here.".to_owned(),
     };

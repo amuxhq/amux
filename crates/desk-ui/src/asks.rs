@@ -2,6 +2,7 @@
 //! full, and every answer there is to it.
 
 use std::ops::Range;
+use std::rc::Rc;
 use std::sync::Arc;
 
 use app_core::asks::{
@@ -246,7 +247,7 @@ impl Ask<'_> {
                         count(format!("−{removed}"), REMOVED),
                     ])
                     .gap(6.0),
-                    patches.shown(),
+                    patches.shown(&Rc::new(LOOK.clone())),
                 ]
             }
             AskBody::Tool { arguments, .. } if arguments.is_empty() => Vec::new(),
@@ -261,7 +262,7 @@ impl Ask<'_> {
                 let title = maybe(title.clone(), |title| {
                     words(span(title, READING.weight(SEMIBOLD), TEXT))
                 });
-                let plan = column([title, prose(&body.blocks, leads)]).gap(8.0);
+                let plan = column([title, prose(&LOOK, &body.blocks, leads)]).gap(8.0);
                 vec![plan]
             }
             AskBody::Form {
@@ -350,7 +351,7 @@ impl Ask<'_> {
             None => small("Add a Note", &offers.add_note),
         };
         column([
-            prose::asked(&question.question_runs, leads),
+            prose::asked(&LOOK, &question.question_runs, leads),
             column(options).gap(10.0),
             other,
             note,
@@ -704,14 +705,14 @@ fn choice(many: bool, option: &OptionView, offers: &PickOffer) -> El<Do> {
         _ => String::new(),
     };
     let more = maybe((!option.description.is_empty()).then_some(option), |it| {
-        prose::line(&it.description_runs, BODY, SECONDARY).leading(2.0)
+        prose::line(&LOOK, &it.description_runs, BODY, SECONDARY).leading(2.0)
     });
     row([
         column([mark(icon, 14.0, ink)])
             .pads([3.0, 0.0, 0.0, 0.0])
             .stiff(),
         column([
-            prose::line(&option.label_runs, ROW, TEXT).leading(2.0),
+            prose::line(&LOOK, &option.label_runs, ROW, TEXT).leading(2.0),
             more,
         ])
         .gap(3.0)

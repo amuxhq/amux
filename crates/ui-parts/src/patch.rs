@@ -1,17 +1,17 @@
 //! What an edit the agent asks to make would change, line by line.
 
+use std::rc::Rc;
 use std::sync::Arc;
 
 use app_core::kit::{ChatId, Shared};
 use app_core::{AskBody, AskCard, FilePatch};
-use app_desk::DeskScreen;
 use gui::el::{Align, El, column, rich, row, scroll, words};
-use gui::list::{RowId, list};
+use gui::list::{RowId, list_of};
 use gui::text::span;
 use ui_format::{HighlightedCode, LineKind, TokenKind};
 
-use crate::theme::*;
-use crate::{Do, open_chat};
+use crate::does::Does;
+use crate::look::{Look, SEMIBOLD};
 
 /// The tallest it is before it scrolls.
 const TALLEST: f32 = 220.0;
@@ -80,12 +80,7 @@ impl Work {
 
 impl Patches {
     /// A patch is shown plain until its colours come.
-    pub(crate) fn work(&mut self, desk: &DeskScreen) -> Option<Work> {
-        let asks = open_chat(desk).and_then(|(id, chat)| Some((id, &chat.asks.as_ref()?.card)));
-        self.wants(asks)
-    }
-
-    pub(crate) fn wants(&mut self, asks: Option<(&ChatId, &Shared<AskCard>)>) -> Option<Work> {
+    pub fn work(&mut self, asks: Option<(&ChatId, &Shared<AskCard>)>) -> Option<Work> {
         let edit = asks.and_then(|(chat, card)| match &card.body {
             AskBody::Edit { path, patch, .. } => Some((chat, card, path, patch)),
             _ => None,
@@ -114,34 +109,34 @@ impl Patches {
         })
     }
 
-    pub(crate) fn take(&mut self, made: Made) {
+    pub fn take(&mut self, made: Made) {
         let now = self.now.as_mut();
         if let Some(held) = now.filter(|held| held.number == made.number) {
             held.rows = Arc::new(made.rows);
         }
     }
 
-    #[cfg(test)]
-    pub(crate) fn lines(&self) -> &[impl std::fmt::Debug + use<>] {
-        self.now.as_ref().map_or(&[], |now| &now.rows)
-    }
-
-    pub fn shown(&self) -> El<Do> {
+    pub fn shown<A: Does>(&self, look: &Rc<Look>) -> El<A> {
         let Some(Patch { number, rows, .. }) = &self.now else {
             return column([]);
         };
         let shown = match rows.len() < SCROLLS {
-            true => scroll(("patch", number), column(rows.iter().map(drawn))).most_height(TALLEST),
-            false => list(
-                ("patch", number),
-                rows.clone(),
-                |row| RowId::of(row.at),
-                drawn,
-            )
-            .el()
-            .height(TALLEST),
+            true => {
+                let rows = rows.iter().map(|row| drawn(look, row));
+                scroll(("patch", number), column(rows)).most_height(TALLEST)
+            }
+            false => {
+                let look = look.clone();
+                let value = move |rows: &[Row], at: usize| (look.clone(), rows[at].clone());
+                let id = |row: &Row| RowId::of(row.at);
+                list_of(("patch", number), rows.clone(), id, value, |(look, row)| {
+                    drawn(look, row)
+                })
+                .el()
+                .height(TALLEST)
+            }
         };
-        let shown = shown.read_by_key().fill(INSET).round(CONTROL);
+        let shown = shown.read_by_key().fill(look.inset).round(look.round);
         shown.clip().selects()
     }
 }
@@ -180,30 +175,34 @@ fn rows(patch: &[FilePatch], colours: impl Fn(&FilePatch) -> HighlightedCode) ->
     all.map(|(at, what)| Row { at, what }).collect()
 }
 
-fn drawn(row_: &Row) -> El<Do> {
+fn drawn<A: Does>(look: &Look, row_: &Row) -> El<A> {
     match &row_.what {
         What::File(path) => {
-            let path = span(path.clone(), CAPTION.weight(SEMIBOLD), TEXT);
+            let path = span(path.clone(), look.caption.weight(SEMIBOLD), look.text);
             words(path).cut_start().pad_xy(6.0, 4.0)
         }
-        What::Apart => column([column([]).height(1.0).fill(LINE)]).pad_xy(0.0, 4.0),
+        What::Apart => column([column([]).height(1.0).fill(look.line)]).pad_xy(0.0, 4.0),
         What::Line { kind, indent, runs } => {
             let (sign, ink, wash) = match kind {
-                LineKind::Added => ("+", ADDED, Some(ADDED.alpha(26, 26))),
-                LineKind::Removed => ("−", REMOVED, Some(REMOVED.alpha(26, 26))),
-                LineKind::Context => (" ", SECONDARY, None),
+                LineKind::Added => ("+", look.added, Some(look.added.alpha(26, 26))),
+                LineKind::Removed => ("−", look.removed, Some(look.removed.alpha(26, 26))),
+                LineKind::Context => (" ", look.secondary, None),
             };
-            let sign = words(span(sign, SMALL_CODE, ink))
+            let sign = words(span(sign, look.small_code, ink))
                 .lines(1)
                 .side(Align::Middle);
-            let runs = runs
-                .iter()
-                .map(|(text, kind)| span(text.clone(), SMALL_CODE, crate::code::shade(*kind)));
+            let runs = runs.iter().map(|(text, kind)| {
+                span(
+                    text.clone(),
+                    look.small_code,
+                    crate::code::shade(look, *kind),
+                )
+            });
             // What goes on under the line keeps to where its code starts.
             let indent = "\u{a0}".repeat(*indent);
             let line = row([
                 column([sign]).width(16.0).stiff(),
-                words(span(indent, SMALL_CODE, PROSE))
+                words(span(indent, look.small_code, look.prose))
                     .lines(1)
                     .stiff()
                     .joined(""),
@@ -221,7 +220,9 @@ fn drawn(row_: &Row) -> El<Do> {
 
 #[cfg(test)]
 mod tests {
+    use app_core::CardState;
     use ui_format::{PatchHunk, PatchLine};
+    use ui_state::AgentKey;
 
     use super::*;
 
@@ -263,5 +264,61 @@ mod tests {
         assert_eq!(line(first), (6, comment));
         let keyword = ("let ".to_owned(), TokenKind::Keyword);
         assert_eq!(line(second), (4, keyword), "the comment ends with its part");
+    }
+
+    #[test]
+    fn a_patch_is_the_one_asked_about_though_two_asks_have_one_name() {
+        let chat = |agent: u8| ChatId {
+            profile: vec![1],
+            agent: AgentKey {
+                host: vec![2],
+                agent: vec![agent],
+            },
+        };
+        let edit = |path: &str| {
+            Shared::new(AskCard {
+                kind: wire::Kind::Acp,
+                key: "ask-1".to_owned(),
+                item_key: "call-1".to_owned(),
+                position: 1,
+                count: 1,
+                body: AskBody::Edit {
+                    path: path.to_owned(),
+                    files: 1,
+                    added: 1,
+                    removed: 0,
+                    patch: vec![FilePatch {
+                        file: None,
+                        hunks: vec![hunk(&[(LineKind::Added, &format!("// {path}"))])],
+                    }],
+                    line: None,
+                    reason: String::new(),
+                    created: None,
+                },
+                choices: Vec::new(),
+                reply_instead: true,
+                stops_turn: true,
+                default_to_no: false,
+                state: CardState::Open,
+            })
+        };
+        let mut patches = Patches::default();
+        let shows = |patches: &Patches, path: &str| {
+            let now = patches.now.as_ref().expect("one is shown");
+            format!("{:?}", now.rows).contains(path)
+        };
+        let first = patches.work(Some((&chat(1), &edit("a.rs"))));
+        assert!(shows(&patches, "a.rs"));
+        let second = patches.work(Some((&chat(2), &edit("b.rs"))));
+        assert!(shows(&patches, "b.rs"));
+        // Its colours come late, when it is no longer the one on screen.
+        patches.take(first.expect("to be coloured").run());
+        assert!(shows(&patches, "b.rs") && !shows(&patches, "a.rs"));
+        patches.take(second.expect("this too").run());
+        assert!(shows(&patches, "b.rs"));
+        // An agent that starts again counts from one again, in the same chat.
+        assert!(patches.work(Some((&chat(2), &edit("c.rs")))).is_some());
+        assert!(shows(&patches, "c.rs"));
+        assert!(patches.work(Some((&chat(2), &edit("c.rs")))).is_none());
     }
 }

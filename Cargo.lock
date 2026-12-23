@@ -1523,6 +1523,7 @@ dependencies = [
  "qrcode",
  "ui-code",
  "ui-format",
+ "ui-parts",
  "ui-state",
  "wire",
 ]
@@ -3853,6 +3854,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "phone-ui"
+version = "0.1.0"
+dependencies = [
+ "app-core",
+ "app-phone",
+ "gui",
+ "ui-format",
+ "ui-parts",
+ "ui-state",
+ "wire",
+]
+
+[[package]]
 name = "pin-project"
 version = "1.1.13"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5984,6 +5998,20 @@ dependencies = [
  "serde",
  "serde_json",
  "uniffi",
+ "wire",
+]
+
+[[package]]
+name = "ui-parts"
+version = "0.1.0"
+dependencies = [
+ "app-core",
+ "gui",
+ "image",
+ "jiff",
+ "ui-code",
+ "ui-format",
+ "ui-state",
  "wire",
 ]
 

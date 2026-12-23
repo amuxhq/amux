@@ -14,6 +14,7 @@ use app_core::setup::SetupAct;
 use app_core::{Act, ByteKey, FieldId};
 use app_desk::{DeskIntent, DeskScreen};
 use gui::window::Clip;
+use ui_parts::Does;
 
 use crate::Widths;
 
@@ -116,6 +117,16 @@ impl Folders {
 impl From<DeskIntent> for Do {
     fn from(intent: DeskIntent) -> Self {
         Do::Core(intent)
+    }
+}
+
+impl Does for Do {
+    fn open(url: String) -> Self {
+        Do::Open(url)
+    }
+
+    fn copy(words: String) -> Self {
+        Do::Copy(words)
     }
 }
 

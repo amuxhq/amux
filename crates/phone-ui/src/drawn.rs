@@ -1,0 +1,78 @@
+//! What takes a while to make for the pages: pictures read, code coloured. It
+//! is made away from the thread the person waits for, and kept here for as
+//! long as it is on screen.
+
+use std::sync::Arc;
+
+use app_core::ByteKey;
+use app_phone::{PhoneCore, PhoneScreen};
+use ui_parts::feed::Entries;
+use ui_parts::patch::{self, Patches};
+use ui_parts::pictures::{self, Pictures};
+
+#[derive(Default)]
+pub struct Drawn {
+    pub(crate) pictures: Pictures,
+    pub(crate) entries: Entries,
+    pub(crate) patches: Patches,
+}
+
+/// Something to be made, by whoever has the time.
+pub enum Work {
+    Picture(ByteKey, Arc<[u8]>),
+    Patch(patch::Work),
+}
+
+pub enum Made {
+    Picture(ByteKey, pictures::Read),
+    Patch(patch::Made),
+}
+
+impl Work {
+    /// It takes a while.
+    pub fn run(self) -> Made {
+        match self {
+            // As sharp as the sharpest phone shows it.
+            Work::Picture(key, bytes) => Made::Picture(key, pictures::read(&bytes, 1020)),
+            Work::Patch(work) => Made::Patch(work.run()),
+        }
+    }
+}
+
+impl Drawn {
+    /// What this screen needs that nobody is making yet.
+    pub fn work(&mut self, screen: &PhoneScreen, core: &PhoneCore) -> Vec<Work> {
+        let pictures = self.pictures.unread(screen, |hash| core.blob(hash));
+        let pictures = pictures
+            .into_iter()
+            .map(|(key, bytes)| Work::Picture(key, bytes));
+        let pages = screen.frame.stack.iter().rev();
+        let asks = pages.filter_map(|page| page.page.chat()).find_map(|id| {
+            let asks = screen.chats.get(id)?.asks.as_ref()?;
+            Some((id, &asks.card))
+        });
+        let patch = self.patches.work(asks).map(Work::Patch);
+        pictures.chain(patch).collect()
+    }
+
+    /// Makes all this screen needs before it returns, where nobody waits for
+    /// a page.
+    pub fn make_all(&mut self, screen: &PhoneScreen, core: &PhoneCore) {
+        loop {
+            let work = self.work(screen, core);
+            if work.is_empty() {
+                break;
+            }
+            for work in work {
+                self.take(work.run(), screen);
+            }
+        }
+    }
+
+    pub fn take(&mut self, made: Made, screen: &PhoneScreen) {
+        match made {
+            Made::Picture(key, read) => self.pictures.put(key, read, screen),
+            Made::Patch(made) => self.patches.take(made),
+        }
+    }
+}

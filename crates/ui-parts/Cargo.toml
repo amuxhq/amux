@@ -1,0 +1,20 @@
+[package]
+name = "ui-parts"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+description = "What the desktop app and the phones draw alike: prose, code, pictures, icons, and what a chat's rows are"
+publish = false
+
+[dependencies]
+app-core = { workspace = true }
+gui = { workspace = true }
+image = { workspace = true }
+jiff = { workspace = true }
+ui-code = { workspace = true }
+ui-format = { workspace = true }
+ui-state = { workspace = true }
+wire = { workspace = true }
+
+[lints]
+workspace = true

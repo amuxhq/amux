@@ -15,6 +15,7 @@ jiff = { workspace = true }
 qrcode = { workspace = true }
 ui-code = { workspace = true }
 ui-format = { workspace = true }
+ui-parts = { workspace = true }
 ui-state = { workspace = true }
 wire = { workspace = true }
 

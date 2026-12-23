@@ -13,6 +13,7 @@ use ui_format::{CodeScope, FoundPlace, HighlightedCode, ProseBlock, TokenKind};
 
 use crate::code::shade;
 use crate::pictures::{self, Read};
+use crate::theme::LOOK;
 
 /// A text shorter than this is coloured before it is first shown, which
 /// nobody notices; a longer one is shown plain until its colours come.
@@ -268,7 +269,7 @@ impl Code {
         let spans = self.colours.lines.get(line.number as usize - 1);
         let spans = spans.map_or(&[][..], |spans| spans.as_chunks::<3>().0);
         let ink = |&[from, to, tag]: &[u32; 3]| {
-            let ink = shade(TokenKind::from_tag(tag));
+            let ink = shade(&LOOK, TokenKind::from_tag(tag));
             (from as usize..to as usize, ink)
         };
         Arc::new(spans.iter().map(ink).collect())

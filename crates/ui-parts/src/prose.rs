@@ -12,7 +12,7 @@ use gui::brush::Drawing;
 use gui::code::code;
 use gui::color::Shade;
 use gui::el::{
-    Align, El, Item, Link, Offer, by_hand, by_hand_wide, column, layers, mark, nothing, rich, row,
+    Align, El, Item, Link, Offer, by_hand, by_hand_wide, column, layers, mark, maybe, rich, row,
     sideways, words,
 };
 use gui::geom::rect;
@@ -22,24 +22,50 @@ use gui::window::accesskit::Role;
 use ui_format::{FileLink, InlineRun, ProseBlock, ProseItem, TableAlign};
 
 use crate::code::inks;
-use crate::does::Do;
-use crate::theme::*;
+use crate::does::Does;
+use crate::look::{Look, SEMIBOLD};
 use crate::{icons, middle};
 
-/// Between blocks.
-const APART: f32 = 11.0;
-const ABOVE_HEADING: f32 = 18.0;
-const BELOW_HEADING: f32 = 6.0;
-const AROUND_RULE: f32 = 17.0;
-/// Between the items of a list written without blank lines.
-const CLOSE: f32 = 3.0;
-const LEADING: f32 = 5.0;
-/// A list's markers have at least this, and its words start so far after.
-const MARKERS: f32 = 12.0;
-const AFTER_MARKER: f32 = 7.0;
-const TABLE: Type = READING.sized(14.0);
-const CELLS_APART: f32 = 18.0;
-const CELL_ABOVE: f32 = 6.0;
+/// The proportions of `docs/PROSE.md`, of the size it is read at.
+#[derive(Clone, Copy)]
+struct Measures {
+    /// Between blocks.
+    apart: f32,
+    above_heading: f32,
+    below_heading: f32,
+    around_rule: f32,
+    /// Between the items of a list written without blank lines.
+    close: f32,
+    leading: f32,
+    /// A list's markers have at least this, and its words start so far after.
+    markers: f32,
+    after_marker: f32,
+    /// A quote's words after its bar.
+    quote: f32,
+    cells_apart: f32,
+    cell_above: f32,
+}
+
+impl Measures {
+    fn of(look: &Look) -> Self {
+        let size = look.reading.size;
+        let apart = (0.75 * size).round();
+        Self {
+            apart,
+            above_heading: (1.6 * apart).round(),
+            below_heading: (0.5 * apart).round(),
+            around_rule: (1.5 * apart).round(),
+            close: (0.25 * apart).round(),
+            leading: (0.3 * size).round(),
+            markers: (0.8 * size).round(),
+            after_marker: (0.45 * size).round(),
+            quote: (0.85 * size).round(),
+            cells_apart: (1.2 * size).round(),
+            cell_above: (0.5 * apart).round(),
+        }
+    }
+}
+
 /// Code no longer than this keeps to one line, spaces and all.
 const SHORT_CODE: usize = 24;
 pub const COPIED: Duration = Duration::from_millis(1500);
@@ -56,7 +82,7 @@ pub struct Leads {
 }
 
 impl Leads {
-    pub fn file(&self, link: &FileLink) -> Do {
+    pub fn file<A: Does>(&self, link: &FileLink) -> A {
         let open = FilesAct::Open {
             link: link.clone(),
             aside: false,
@@ -65,19 +91,19 @@ impl Leads {
     }
 
     /// The file a step changed, at the change.
-    pub fn changed(&self, link: &FileLink) -> Do {
+    pub fn changed<A: Does>(&self, link: &FileLink) -> A {
         Act::Files(self.files.clone(), FilesAct::OpenStep(link.clone())).into()
     }
 
-    fn web(&self, url: &str) -> Do {
+    fn web<A: Does>(&self, url: &str) -> A {
         match &self.chat {
             Some(chat) => Act::Feed(chat.clone(), FeedAct::Link(url.to_owned())).into(),
-            None => Do::Open(url.to_owned()),
+            None => A::open(url.to_owned()),
         }
     }
 
-    fn to_web(&self, url: &str) -> Link<Do> {
-        let item = |name: String, does: Do| Item::Do {
+    fn to_web<A: Does>(&self, url: &str) -> Link<A> {
+        let item = |name: String, does: A| Item::Do {
             name,
             offer: Offer::Ready(does),
             ticked: false,
@@ -90,7 +116,7 @@ impl Leads {
             let open = Act::Previews(chat.clone(), PreviewsAct::AsPreview { url });
             menu.push(item(format!("Open as Preview on {device}"), open.into()));
         }
-        menu.push(item("Copy Link".to_owned(), Do::Copy(url.to_owned())));
+        menu.push(item("Copy Link".to_owned(), A::copy(url.to_owned())));
         Link {
             press: Offer::Ready(self.web(url)),
             help: url.to_owned(),
@@ -115,7 +141,7 @@ fn opens(url: &str) -> bool {
 
 /// How words are set, apart from what is said of some of them.
 #[derive(Clone, Copy)]
-struct Look {
+struct Voice {
     set: Type,
     ink: Shade,
     /// A step back from the words around it, or as loud where those are
@@ -123,96 +149,128 @@ struct Look {
     code: Shade,
 }
 
-const LOUD: Look = Look {
-    set: READING,
-    ink: PROSE,
-    code: SECONDARY,
-};
+fn loud(look: &Look) -> Voice {
+    Voice {
+        set: look.reading,
+        ink: look.prose,
+        code: look.secondary,
+    }
+}
+
 /// The person's own words.
-const SAID: Look = Look { ink: TEXT, ..LOUD };
-const QUIET_LOOK: Look = Look {
-    set: READING,
-    ink: SECONDARY,
-    code: PROSE,
-};
+fn own(look: &Look) -> Voice {
+    Voice {
+        ink: look.text,
+        ..loud(look)
+    }
+}
+
+fn quiet(look: &Look) -> Voice {
+    Voice {
+        set: look.reading,
+        ink: look.secondary,
+        code: look.prose,
+    }
+}
 
 /// What an agent wrote.
 #[track_caller]
-pub fn prose(blocks: &[ProseBlock], leads: &Leads) -> El<Do> {
-    stack(blocks, LOUD, APART, leads)
+pub fn prose<A: Does>(look: &Look, blocks: &[ProseBlock], leads: &Leads) -> El<A> {
+    stack(look, blocks, loud(look), leads)
 }
 
 /// What an agent wrote on its way, quieter than its answer.
 #[track_caller]
-pub fn aside(blocks: &[ProseBlock], leads: &Leads) -> El<Do> {
-    stack(blocks, QUIET_LOOK, APART, leads)
+pub fn aside<A: Does>(look: &Look, blocks: &[ProseBlock], leads: &Leads) -> El<A> {
+    stack(look, blocks, quiet(look), leads)
 }
 
 /// One block that stands by itself in a message of the person's.
 #[track_caller]
-pub fn block(one: &ProseBlock, leads: &Leads) -> El<Do> {
-    column([self::one(one, SAID, leads)])
+pub fn block<A: Does>(look: &Look, one: &ProseBlock, leads: &Leads) -> El<A> {
+    column([self::one(look, one, own(look), leads)])
 }
 
 /// Words of a line that has other things among them, and where they lead.
-pub fn in_line(
+pub fn in_line<A: Does>(
+    look: &Look,
     runs: &[InlineRun],
     leads: &Leads,
     spans: &mut Vec<Span>,
-    links: &mut Vec<Link<Do>>,
+    links: &mut Vec<Link<A>>,
 ) {
-    push(runs, SAID, Some(leads), spans, links);
+    push(look, runs, own(look), Some(leads), spans, links);
 }
 
 /// What an agent asks.
 #[track_caller]
-pub fn asked(runs: &[InlineRun], leads: &Leads) -> El<Do> {
-    inline(runs, LOUD, leads).leading(6.0)
+pub fn asked<A: Does>(look: &Look, runs: &[InlineRun], leads: &Leads) -> El<A> {
+    inline(look, runs, loud(look), leads).leading(6.0)
 }
 
 /// One line of it, for a choice or a caption: its links lead nowhere, since
 /// a press there means something else.
 #[track_caller]
-pub fn line(runs: &[InlineRun], set: Type, ink: Shade) -> El<Do> {
-    let look = Look {
+pub fn line<A: Does>(look: &Look, runs: &[InlineRun], set: Type, ink: Shade) -> El<A> {
+    let voice = Voice {
         set,
         ink,
-        code: SECONDARY,
+        code: look.secondary,
     };
-    rich(spans(runs, look, None).0)
+    rich(spans::<A>(look, runs, voice, None).0)
 }
 
 #[track_caller]
-fn stack(blocks: &[ProseBlock], look: Look, apart: f32, leads: &Leads) -> El<Do> {
-    column((0..blocks.len()).map(|at| in_stack(blocks, at, look, apart, leads)))
+fn stack<A: Does>(look: &Look, blocks: &[ProseBlock], voice: Voice, leads: &Leads) -> El<A> {
+    stack_apart(look, blocks, voice, Measures::of(look).apart, leads)
+}
+
+/// The same with this much between its blocks.
+fn stack_apart<A: Does>(
+    look: &Look,
+    blocks: &[ProseBlock],
+    voice: Voice,
+    apart: f32,
+    leads: &Leads,
+) -> El<A> {
+    column((0..blocks.len()).map(|at| in_stack(look, blocks, at, voice, apart, leads)))
 }
 
 /// One block of a file of prose, with the room above it, for a file too long
 /// to be set all at once.
-pub fn part(blocks: &[ProseBlock], at: usize, leads: &Leads) -> El<Do> {
-    in_stack(blocks, at, LOUD, APART, leads)
+pub fn part<A: Does>(look: &Look, blocks: &[ProseBlock], at: usize, leads: &Leads) -> El<A> {
+    let apart = Measures::of(look).apart;
+    in_stack(look, blocks, at, loud(look), apart, leads)
 }
 
-fn in_stack(blocks: &[ProseBlock], at: usize, look: Look, apart: f32, leads: &Leads) -> El<Do> {
+fn in_stack<A: Does>(
+    look: &Look,
+    blocks: &[ProseBlock],
+    at: usize,
+    voice: Voice,
+    apart: f32,
+    leads: &Leads,
+) -> El<A> {
+    let measures = Measures::of(look);
     let heads = |block: Option<&ProseBlock>| matches!(block, Some(ProseBlock::Heading { .. }));
     let rules = |block: Option<&ProseBlock>| matches!(block, Some(ProseBlock::Rule));
     let block = &blocks[at];
     let above = at.checked_sub(1).map(|at| &blocks[at]);
     let room = match above {
         None => 0.0,
-        _ if rules(above) || rules(Some(block)) => AROUND_RULE,
-        _ if heads(Some(block)) && heads(above) => ABOVE_HEADING - BELOW_HEADING,
-        _ if heads(Some(block)) => ABOVE_HEADING,
-        _ if heads(above) => BELOW_HEADING,
+        _ if rules(above) || rules(Some(block)) => measures.around_rule,
+        _ if heads(Some(block)) && heads(above) => measures.above_heading - measures.below_heading,
+        _ if heads(Some(block)) => measures.above_heading,
+        _ if heads(above) => measures.below_heading,
         _ => apart,
     };
     // Lines of words stand apart by more than the letters are high, and
     // so do blocks of them.
     let room = match above {
-        Some(above) if flows(above) && flows(block) => room + LEADING,
+        Some(above) if flows(above) && flows(block) => room + measures.leading,
         _ => room,
     };
-    column([one(block, look, leads)]).pads([room, 0.0, 0.0, 0.0])
+    column([one(look, block, voice, leads)]).pads([room, 0.0, 0.0, 0.0])
 }
 
 /// Whether it is lines of words and nothing else.
@@ -224,22 +282,32 @@ fn flows(block: &ProseBlock) -> bool {
     }
 }
 
-fn one(block: &ProseBlock, look: Look, leads: &Leads) -> El<Do> {
+fn one<A: Does>(look: &Look, block: &ProseBlock, voice: Voice, leads: &Leads) -> El<A> {
+    let measures = Measures::of(look);
     match block {
-        ProseBlock::Paragraph { text } => inline(text, look, leads),
+        ProseBlock::Paragraph { text } => inline(look, text, voice, leads),
         ProseBlock::Heading { level, text } => {
-            let size = match level {
-                0 | 1 => 20.0,
-                2 => 17.0,
-                3 => 16.0,
-                _ => 15.0,
+            let larger = match level {
+                0 | 1 => 1.33,
+                2 => 1.15,
+                3 => 1.05,
+                _ => 1.0,
             };
-            let look = Look {
-                set: look.set.sized(size).weight(SEMIBOLD),
-                ink: if *level >= 5 { SECONDARY } else { TEXT },
-                code: if *level >= 5 { SECONDARY } else { TEXT },
+            let size = match larger {
+                1.0 => look.reading.size,
+                larger => (larger * look.reading.size).round(),
             };
-            inline(text, look, leads).role(Role::Heading)
+            let ink = if *level >= 5 {
+                look.secondary
+            } else {
+                look.text
+            };
+            let voice = Voice {
+                set: voice.set.sized(size).weight(SEMIBOLD),
+                ink,
+                code: ink,
+            };
+            inline(look, text, voice, leads).role(Role::Heading)
         }
         ProseBlock::List {
             ordered,
@@ -248,62 +316,75 @@ fn one(block: &ProseBlock, look: Look, leads: &Leads) -> El<Do> {
             items,
             ..
         } => {
-            let apart = if *tight { CLOSE } else { APART };
+            let apart = if *tight {
+                measures.close
+            } else {
+                measures.apart
+            };
             let first = ordered.then_some(*start);
-            let between = if flows(block) { apart + LEADING } else { apart };
-            list(first, items, look, (apart, between), leads)
+            let between = if flows(block) {
+                apart + measures.leading
+            } else {
+                apart
+            };
+            list(look, first, items, voice, (apart, between), leads)
         }
         ProseBlock::Quote { blocks } => row([
-            column([]).width(3.0).round(1.5).fill(LINE),
-            stack(blocks, QUIET_LOOK, APART, leads).grow(),
+            column([]).width(3.0).round(1.5).fill(look.line),
+            stack(look, blocks, quiet(look), leads).grow(),
         ])
-        .gap(13.0)
+        .gap(measures.quote)
         .cross(Align::Stretch),
         ProseBlock::Table {
             alignments,
             header,
             rows,
-        } => table(alignments, header, rows, look, leads),
-        ProseBlock::Rule => column([]).height(1.0).fill(LINE),
-        ProseBlock::Code { language, code, .. } => fenced(language, code),
+        } => table(look, alignments, header, rows, voice, leads),
+        ProseBlock::Rule => column([]).height(look.hair).fill(look.line),
+        ProseBlock::Code { language, code, .. } => fenced(look, language, code),
     }
 }
 
 /// Each item's words start at one edge, after the widest of its markers,
 /// which end at one.
-fn list(
+fn list<A: Does>(
+    look: &Look,
     first: Option<u64>,
     items: &[ProseItem],
-    look: Look,
+    voice: Voice,
     (apart, between): (f32, f32),
     leads: &Leads,
-) -> El<Do> {
+) -> El<A> {
+    let measures = Measures::of(look);
+    // A line of words stands as tall as a tick.
+    let tick = (look.reading.size * 13.0 / 15.0).round();
+    let tall = (look.reading.size * 19.0 / 15.0).round();
     let kids = items.iter().enumerate().flat_map(|(at, item)| {
-        let said = |marker: String| words(span(marker, look.set.even_digits(), SECONDARY));
+        let said = |marker: String| words(span(marker, voice.set.even_digits(), look.secondary));
         let marker = match (item.task, first) {
             // Its sign is in few of the faces a system has.
-            (Some(true), _) => middle(mark(icons::CHECK, 13.0, SECONDARY))
-                .size(13.0, 19.0)
+            (Some(true), _) => middle(mark(icons::CHECK, tick, look.secondary))
+                .size(tick, tall)
                 .name("Done"),
             (Some(false), _) => said("\u{25CB}".to_owned()).name("Not done"),
             (None, Some(first)) => said(format!("{}.", first + at as u64)),
             (None, None) => said("\u{2022}".to_owned()),
         };
-        let look = match item.task {
-            Some(true) => Look {
-                ink: TERTIARY,
-                ..look
+        let voice = match item.task {
+            Some(true) => Voice {
+                ink: look.tertiary,
+                ..voice
             },
-            _ => look,
+            _ => voice,
         };
-        let said = stack(&item.blocks, look, apart, leads);
+        let said = stack_apart(look, &item.blocks, voice, apart, leads);
         [marker, said.joined(" ")]
     });
     by_hand(kids, move |room| {
         let markers = (0..room.count()).step_by(2);
         let widest = markers.clone().map(|kid| room.natural(kid));
-        let widest = widest.fold(MARKERS, f32::max).ceil();
-        let x = widest + AFTER_MARKER;
+        let widest = widest.fold(measures.markers, f32::max).ceil();
+        let x = widest + measures.after_marker;
         let mut y = 0.0;
         for marker in markers {
             let width = room.natural(marker);
@@ -320,70 +401,82 @@ fn list(
 
 /// Code by itself. A block that says what language it is in has that above
 /// it, and Copy; any other has Copy beside its first line.
-fn fenced(language: &str, text: &str) -> El<Do> {
+fn fenced<A: Does>(look: &Look, language: &str, text: &str) -> El<A> {
+    let fence = look.fence;
     let colours = ui_code::highlight_block(text, language);
-    let lines = code(text, CODE, PROSE)
-        .inked(inks(text, &colours))
-        .leading(LEADING)
+    let lines = code(text, look.code, look.prose)
+        .inked(inks(look, text, &colours))
+        .leading(fence.leading)
         .el("code");
     let what = match language {
         "" => row([
             lines
                 .grow()
-                .pads([10.0, 0.0, 10.0, 12.0])
+                .pads([fence.around, 0.0, fence.around, 12.0])
                 .level(Align::Start),
-            copy(text, 28.0, "")
+            copy(look, text, false)
                 .level(Align::Start)
                 .pads([4.0, 0.0, 0.0, 0.0]),
         ])
         .gap(2.0)
-        .pads([0.0, 12.0, 0.0, 0.0]),
+        .pads([0.0, fence.edge, 0.0, 0.0]),
         language => column([
             row([
-                words(span(language.to_owned(), SMALL, TERTIARY))
+                words(span(language.to_owned(), fence.names, look.tertiary))
                     .lines(1)
                     .aside()
                     .grow(),
-                copy(text, 74.0, "Copied"),
+                copy(look, text, fence.says),
             ])
             .gap(8.0)
-            .height(26.0)
-            .pads([0.0, 12.0, 0.0, 14.0]),
-            lines.pads([2.0, 12.0, 10.0, 12.0]),
+            .height(fence.head)
+            .pads([0.0, fence.edge, 0.0, fence.starts]),
+            lines.pads([fence.under_head, 12.0, fence.around, 12.0]),
         ]),
     };
-    what.fill(INSET).border(1.0, LINE).round(CONTROL).clip()
+    what.fill(look.inset)
+        .border(look.hair, look.line)
+        .round(look.round)
+        .clip()
 }
 
 /// Copies it, and says for a moment that it did.
-fn copy(text: &str, wide: f32, said: &'static str) -> El<Do> {
-    let icon = |icon: Drawing| mark(icon, 12.0, TERTIARY).hover_ink(SECONDARY);
+fn copy<A: Does>(look: &Look, text: &str, says: bool) -> El<A> {
+    let fence = look.fence;
+    let icon = |icon: Drawing| mark(icon, fence.copy, look.tertiary).hover_ink(look.secondary);
     let done = row([
         icon(icons::CHECK),
-        match said {
-            "" => nothing(),
-            said => words(span(said, CAPTION, TERTIARY)).lines(1).aside(),
-        },
+        maybe(says.then_some("Copied"), |said| {
+            words(span(said, look.caption, look.tertiary))
+                .lines(1)
+                .aside()
+        }),
     ]);
-    let end = |what: El<Do>| what.side(Align::End).level(Align::Middle);
+    let [wide, tall] = fence.copies;
+    let end = |what: El<A>| what.side(Align::End).level(Align::Middle);
     layers([
-        end(middle(icon(icons::COPY)).size(28.0, 22.0)).until_press(COPIED),
-        end(done.gap(4.0).pad_xy(8.0, 0.0)).after_press(COPIED),
+        end(middle(icon(icons::COPY)).size(wide, tall)).until_press(COPIED),
+        end(done.gap(4.0).pad_xy((wide - fence.copy) / 2.0, 0.0)).after_press(COPIED),
     ])
-    .size(wide, 22.0)
+    .size(if says { wide + 46.0 } else { wide }, tall)
     .stiff()
     .name("Copy")
     .help("Copy")
-    .press(Offer::Ready(Do::Copy(text.to_owned())))
+    .press(Offer::Ready(A::copy(text.to_owned())))
 }
 
-fn table(
+fn table<A: Does>(
+    look: &Look,
     aligned: &[TableAlign],
     header: &[Vec<InlineRun>],
     rows: &[Vec<Vec<InlineRun>>],
-    look: Look,
+    voice: Voice,
     leads: &Leads,
-) -> El<Do> {
+) -> El<A> {
+    let measures = Measures::of(look);
+    let of_cells = look
+        .reading
+        .sized((0.93 * look.reading.size * 2.0).round() / 2.0);
     let columns = rows.iter().map(Vec::len).chain([header.len()]).max();
     let columns = columns.unwrap_or(0);
     let all = [header].into_iter().chain(rows.iter().map(|row| &row[..]));
@@ -395,21 +488,26 @@ fn table(
                 _ => Align::Start,
             };
             let (set, ink) = match at {
-                0 => (TABLE.weight(SEMIBOLD), TEXT),
-                _ => (TABLE, look.ink),
+                0 => (of_cells.weight(SEMIBOLD), look.text),
+                _ => (of_cells, voice.ink),
             };
             let runs = cells.get(column).map_or(&[][..], |cell| cell);
-            let look = Look { set, ink, ..look };
-            let cell = inline(runs, look, leads).leading(3.0).lines_stand(stands);
+            let voice = Voice { set, ink, ..voice };
+            let cell = inline(look, runs, voice, leads)
+                .leading(3.0)
+                .lines_stand(stands);
             let between = if column == 0 { "\n" } else { "\t" };
             cell.joined(between)
         })
     });
-    let rules = (0..rows.len()).map(|at| column([]).fill(if at == 0 { RULE } else { LINE }));
+    let rules =
+        (0..rows.len()).map(|at| column([]).fill(if at == 0 { look.rule } else { look.line }));
     let kids: Vec<_> = cells.chain(rules).collect();
     let grid = Grid {
         columns,
         rows: rows.len() + 1,
+        measures,
+        hair: look.hair,
     };
     let grid = by_hand_wide(
         kids,
@@ -425,6 +523,8 @@ struct Grid {
     columns: usize,
     /// With its header.
     rows: usize,
+    measures: Measures,
+    hair: f32,
 }
 
 impl Grid {
@@ -440,7 +540,7 @@ impl Grid {
     }
 
     fn gaps(&self) -> f32 {
-        CELLS_APART * self.columns.saturating_sub(1) as f32
+        self.measures.cells_apart * self.columns.saturating_sub(1) as f32
     }
 
     /// It needs no more than a word of each column, since a word too long
@@ -460,11 +560,12 @@ impl Grid {
         let widths = shares(&extents, room.width, self.gaps());
         let whole = widths.iter().sum::<f32>() + self.gaps();
         let mut y = 0.0;
+        let above = self.measures.cell_above;
         for row in 0..self.rows {
             if row > 0 {
                 let rule = self.rows * self.columns + row - 1;
-                room.put(rule, rect(0.0, y + CELL_ABOVE, whole, 1.0));
-                y += 2.0 * CELL_ABOVE + 1.0;
+                room.put(rule, rect(0.0, y + above, whole, self.hair));
+                y += 2.0 * above + self.hair;
             }
             let cells = (row * self.columns..).zip(&widths);
             let tall = cells
@@ -474,7 +575,7 @@ impl Grid {
             let mut x = 0.0;
             for (cell, width) in cells {
                 room.put(cell, rect(x, y, *width, tall));
-                x += width + CELLS_APART;
+                x += width + self.measures.cells_apart;
             }
             y += tall;
         }
@@ -520,41 +621,48 @@ fn shares(extents: &[(f32, f32)], room: f32, gaps: f32) -> Vec<f32> {
 }
 
 #[track_caller]
-fn inline(runs: &[InlineRun], look: Look, leads: &Leads) -> El<Do> {
-    let (spans, links) = spans(runs, look, Some(leads));
-    rich(spans).links(links).leading(LEADING)
+fn inline<A: Does>(look: &Look, runs: &[InlineRun], voice: Voice, leads: &Leads) -> El<A> {
+    let (spans, links) = spans(look, runs, voice, Some(leads));
+    let leading = Measures::of(look).leading;
+    rich(spans).links(links).leading(leading)
 }
 
-fn spans(runs: &[InlineRun], look: Look, leads: Option<&Leads>) -> (Vec<Span>, Vec<Link<Do>>) {
+fn spans<A: Does>(
+    look: &Look,
+    runs: &[InlineRun],
+    voice: Voice,
+    leads: Option<&Leads>,
+) -> (Vec<Span>, Vec<Link<A>>) {
     let (mut spans, mut links) = (Vec::new(), Vec::new());
-    push(runs, look, leads, &mut spans, &mut links);
+    push(look, runs, voice, leads, &mut spans, &mut links);
     (spans, links)
 }
 
-fn push(
+fn push<A: Does>(
+    look: &Look,
     runs: &[InlineRun],
-    look: Look,
+    voice: Voice,
     leads: Option<&Leads>,
     spans: &mut Vec<Span>,
-    links: &mut Vec<Link<Do>>,
+    links: &mut Vec<Link<A>>,
 ) {
     for run in runs {
-        let mut set = look.set;
-        let mut ink = look.ink;
+        let mut set = voice.set;
+        let mut ink = voice.ink;
         if run.code {
             // As tall as the words beside it, whose lowercase is lower; and
             // no smaller than code is read at beside a caption, which has
             // only a word or two of it.
             let beside = (set.size * 13.0 / 15.0 * 2.0).round() / 2.0;
-            set = CODE.sized(match set.size <= BODY.size {
-                true => CODE.size,
+            set = look.code.sized(match set.size <= look.code.size {
+                true => look.code.size,
                 false => beside,
             });
             // A heading made of code is a heading.
-            if look.set.weight >= SEMIBOLD {
-                set = set.weight(look.set.weight);
+            if voice.set.weight >= SEMIBOLD {
+                set = set.weight(voice.set.weight);
             }
-            ink = look.code;
+            ink = voice.code;
         } else {
             if run.strong {
                 set = set.weight(set.weight.max(SEMIBOLD));
@@ -564,12 +672,16 @@ fn push(
             }
         }
         let web = run.link.as_deref().filter(|url| opens(url));
+        if let (Some(_), Some(_), Some(own)) = (leads, web, look.link) {
+            ink = own;
+        }
         let dress = |mut it: Span, link: usize| {
             if run.strikethrough {
                 it = it.through(ink);
             }
             match leads {
-                Some(_) if run.file.is_some() => it.dotted(TERTIARY).link(link),
+                Some(_) if run.file.is_some() => it.dotted(look.tertiary).link(link),
+                Some(_) if web.is_some() && look.link.is_some() => it.link(link),
                 Some(_) if web.is_some() => it.under(ink).link(link),
                 _ => it,
             }
@@ -651,23 +763,28 @@ mod tests {
 
     #[test]
     fn a_heading_made_of_code_is_as_loud_as_one_of_words() {
-        let heading = Look {
-            set: LOUD.set.sized(16.0).weight(SEMIBOLD),
-            ink: TEXT,
-            code: TEXT,
+        let look = crate::look::tests::look();
+        let heading = Voice {
+            set: look.reading.sized(16.0).weight(SEMIBOLD),
+            ink: look.text,
+            code: look.text,
         };
         let run = |code| InlineRun {
             text: "save_tasks(tasks)".to_owned(),
             code,
             ..Default::default()
         };
-        let of = |look, code| spans(&[run(code)], look, None).0.remove(0);
+        let of = |voice, code| {
+            spans::<crate::does::tests::Nothing>(&look, &[run(code)], voice, None)
+                .0
+                .remove(0)
+        };
         let (code, words) = (of(heading, true), of(heading, false));
         assert_eq!(
             (code.set.weight, code.color),
             (words.set.weight, words.color)
         );
-        assert_eq!(of(LOUD, true).set.weight, CODE.weight);
+        assert_eq!(of(loud(&look), true).set.weight, look.code.weight);
     }
 
     #[test]

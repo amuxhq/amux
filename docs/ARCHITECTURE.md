@@ -856,6 +856,7 @@ typed inputs and outputs, with no runtime, socket or lock in its graph.
 | [`gui-windows`](../crates/gui-windows/src/lib.rs) | The same boundary on Windows: windows drawn with Direct3D and DirectWrite, and the keys, input methods, menus, clipboard, Narrator and web pages that come with them. Built for Windows alone. |
 | [`page-proxy`](../crates/page-proxy/src/lib.rs) | What the desktop app's web pages send every request through, on the Mac and on Windows: names under `localhost` go to the device the page is of, and nothing reaches a server on this one from a page that may not. |
 | [`desk-ui`](../crates/desk-ui/src/lib.rs) | The desktop app's screens over `gui`: functions from what `app-desk` shows to a description. `theme.rs` has its colours, type, spacing and corners, and `controls.rs` everything that is pressed, switched or opened. |
+| [`ui-parts`](../crates/ui-parts/src/lib.rs) | What the desktop app and the phones draw alike over `gui`: prose, code, patches, pictures, icons and tiles, and a chat's rows with their words. The sizes and colours are given to it as a `Look`. |
 | [`desk-app`](../crates/desk-app/src/lib.rs) | The desktop app: `app-desk`'s core, `desk-ui`'s screens and the system's windows on one thread, and what the core asks of the system carried out. `src/mac.rs` and `src/windows.rs` have what differs. See [the desktop app in Rust](DESKTOP_UI.md). |
 | [`app-values`](../crates/app-values/src/lib.rs) | UniFFI value definitions shared across Swift and Kotlin (config, lifecycle, account requests, highlighting and terminal helpers), plus re-exported scaffolding for `app-desk` and `app-phone` so storybooks draw without linking the runtime. |
 | [`app-embedded`](../crates/app-embedded/src/lib.rs) | The daemon's profile runtime hosted in the phone's process. |
@@ -957,7 +958,8 @@ The allowed sets encode the layering above:
 | `gui-apple` | `gui` | the painter the Mac and the iPhone share, which knows a Metal layer and no window |
 | `gui-mac` | `gui`, `gui-apple`, `page-proxy` | the Mac's windows; what is shown in them is the caller's |
 | `gui-windows` | `gui`, `page-proxy` | Windows' windows; what is shown in them is the caller's |
-| `desk-ui` | `app-core`, `app-desk`, `gui`, `ui-format`, `ui-state`, `wire` | the desktop screens, described from the core's values |
+| `ui-parts` | `app-core`, `gui`, `ui-code`, `ui-format`, `ui-state`, `wire` | what the desktop and the phones draw alike |
+| `desk-ui` | `app-core`, `app-desk`, `gui`, `ui-format`, `ui-parts`, `ui-state`, `wire` | the desktop screens, described from the core's values |
 | `desk-app` | `app-core`, `app-desk`, `app-driver`, `attachments`, `client`, `desk-ui`, `exe-resource`, `gui`, `gui-mac` (Mac only), `gui-windows` (Windows only), `installer`, `os`, `wire` | the app; it attaches to a daemon and never holds one, so nothing of `node` is in it |
 | `app-values` | `app-core`, `app-desk`, `app-phone`, `ui-code`, `ui-format`, `ui-state`, `wire` | UniFFI value definitions shared across Swift and Kotlin, and the colouring of the code an app draws; it carries the desktop and phone cores' values too, so a storybook draws them without a runtime |
 | `app-embedded` | `analytics`, `app-values`, `client`, `log-file`, `node`, `os`, `settings`, `wire` | the daemon in the phone's process; `os` for the wake descriptor an app's run loop watches |

@@ -1,0 +1,184 @@
+//! How the phone app looks. Sizes are in points, which Android calls dp. A
+//! colour is what it is in light, then in dark. The iPhone and Android have
+//! the same colours, type and spacing, and each its own controls.
+
+use gui::color::Shade;
+use gui::el::{El, Shadow, nothing};
+use gui::text::Type;
+use gui::ui::Theme;
+use ui_parts::look::{Chip, Fence, Pictures, SEMIBOLD};
+
+pub const GROUND: Shade = Shade::hex(0xFFFFFF, 0x000000);
+/// A card over the page.
+pub const RAISED: Shade = Shade::hex(0xFDFDFD, 0x1C1C1E);
+/// Behind a message, code and a round button.
+pub const SUNKEN: Shade = Shade::hex(0xF2F2F4, 0x161618);
+/// The same on a card.
+pub const WELL: Shade = Shade::hex(0xF2F2F4, 0x2A2A2D);
+/// What a control under a finger turns to.
+pub const HELD: Shade = Shade::hex(0xE4E4E8, 0x38383B);
+/// What a message turns to for a moment, as the reader is taken to it.
+pub const LIT: Shade = Shade::hex(0xD2D2D6, 0x3A3A3D);
+pub const LINE: Shade = Shade::hex(0xDCDCE0, 0x38383A);
+
+pub const INK: Shade = Shade::hex(0x1D1C1F, 0xF5F5F7);
+pub const MUTED: Shade = Shade::hex(0x5E5E66, 0x98989F);
+pub const FAINT: Shade = Shade::hex(0x8A8A93, 0x6E6E73);
+pub const ACCENT: Shade = Shade::hex(0x0071C2, 0x3B90DF);
+pub const ON_ACCENT: Shade = Shade::hex(0xFFFFFF, 0xFFFFFF);
+pub const ADDED: Shade = Shade::hex(0x087F51, 0x3DBE7E);
+pub const REMOVED: Shade = Shade::hex(0xCB3544, 0xE05561);
+
+/// Between a page's edge and what is on it.
+pub const MARGIN: f32 = 16.0;
+/// Between a page's edge and what floats over it.
+pub const FLOATS_IN: f32 = 12.0;
+pub const CONTROL: f32 = 12.0;
+pub const BUBBLE: f32 = 15.0;
+/// What floats over the page.
+pub const PANEL: f32 = 26.0;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum System {
+    Iphone,
+    Android,
+}
+
+/// The type and sizes of one phone, as large as its person reads.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Look {
+    pub system: System,
+    /// How large the person reads: 1 is the system's usual size.
+    pub text: f32,
+    /// How wide a hairline is.
+    pub hair: f32,
+    /// What a chat says and what is written to it.
+    pub body: Type,
+    /// A step, a row, a sentence under a title.
+    pub detail: Type,
+    pub caption: Type,
+    pub mono: Type,
+    pub small_mono: Type,
+    /// For what the desktop app draws alike.
+    pub parts: ui_parts::Look,
+}
+
+impl Look {
+    pub fn iphone(text: f32) -> Self {
+        Self::of(System::Iphone, text)
+    }
+
+    pub fn android(text: f32) -> Self {
+        Self::of(System::Android, text)
+    }
+
+    fn of(system: System, text: f32) -> Self {
+        let words = |size: f32| Type::words(size * text);
+        let code = |size: f32| Type::code(size * text);
+        let hair = match system {
+            System::Iphone => 0.5,
+            System::Android => 1.0,
+        };
+        let (body, detail, caption) = (words(16.0), words(15.0), words(13.0));
+        let (mono, small_mono) = (code(14.0), code(12.5));
+        let parts = ui_parts::Look {
+            text: INK,
+            prose: INK,
+            secondary: MUTED,
+            tertiary: FAINT,
+            link: Some(ACCENT),
+            added: ADDED,
+            removed: REMOVED,
+            well: SUNKEN,
+            waiting: SUNKEN,
+            inset: SUNKEN,
+            line: LINE,
+            rule: FAINT.alpha(140, 140),
+            hair,
+            reading: body,
+            code: mono,
+            small_code: small_mono,
+            small: caption,
+            caption,
+            round: CONTROL,
+            small_round: 6.0,
+            fence: Fence {
+                names: caption.weight(SEMIBOLD),
+                head: 32.0 * text,
+                leading: 3.0,
+                around: 11.0,
+                under_head: 0.0,
+                starts: 12.0,
+                edge: 6.0,
+                copy: 16.0 * text,
+                copies: [28.0 * text, 28.0 * text],
+                says: false,
+            },
+            chip: Chip {
+                fill: RAISED,
+                edge: Some(LINE),
+                set: words(13.0),
+                detail: words(12.0),
+                height: 21.0 * text,
+                icon: 12.0 * text,
+                widest: 240.0,
+            },
+            pasted: RAISED,
+            pictures: Pictures {
+                sent: [260.0, 200.0],
+                beside: [120.0, 90.0],
+                in_line: [44.0, 150.0, 76.0],
+                made: [340.0, 300.0],
+            },
+        };
+        Self {
+            system,
+            text,
+            hair,
+            body,
+            detail,
+            caption,
+            mono,
+            small_mono,
+            parts,
+        }
+    }
+
+    /// As long as something has to be that holds words, or stands beside
+    /// them.
+    pub fn grown(&self, by: f32) -> f32 {
+        (by * self.text).round()
+    }
+
+    /// The person reads so large that what stands side by side stands one
+    /// thing under another.
+    pub fn stacks(&self) -> bool {
+        self.text >= 1.6
+    }
+
+    /// Under what floats over the page. The iPhone's has its line alone.
+    pub fn floating(&self) -> Option<Shadow> {
+        (self.system == System::Android).then_some(Shadow {
+            color: Shade::hex(0x000000, 0x000000).alpha(46, 0),
+            soft: 6.0,
+            down: 3.0,
+        })
+    }
+}
+
+pub fn theme<A>() -> Theme<A> {
+    Theme {
+        ground: GROUND,
+        ring: ACCENT,
+        dim: Shade::hex(0x000000, 0x000000).alpha(51, 115),
+        scroll_bar: INK.alpha(64, 72),
+        wash: ACCENT.alpha(64, 96),
+        idle_wash: ACCENT.alpha(64, 96),
+        // Nothing rests over a control on a phone.
+        help: |_| no_help(),
+    }
+}
+
+fn no_help<A>() -> El<A> {
+    nothing()
+}

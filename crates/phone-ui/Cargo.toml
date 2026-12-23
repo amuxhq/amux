@@ -1,0 +1,19 @@
+[package]
+name = "phone-ui"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+description = "The phone app's pages, described from what its core hands over"
+publish = false
+
+[dependencies]
+app-core = { workspace = true }
+app-phone = { workspace = true }
+gui = { workspace = true }
+ui-format = { workspace = true }
+ui-parts = { workspace = true }
+ui-state = { workspace = true }
+wire = { workspace = true }
+
+[lints]
+workspace = true

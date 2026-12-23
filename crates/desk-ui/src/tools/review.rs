@@ -613,7 +613,7 @@ fn code_line(line: &ReviewCodeLine, look: &Look2, picked: bool, begins: Option<E
             _ if changed => marks.push((here.clone(), marked)),
             _ => {}
         }
-        inks.push((here, crate::code::shade(kind)));
+        inks.push((here, crate::code::shade(&LOOK, kind)));
     }
     let number_ink = match line.kind {
         _ if line.commented || picked => ACCENT,

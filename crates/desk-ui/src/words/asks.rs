@@ -1,8 +1,8 @@
 //! What the agent asks, and the answers there are to it.
 
 use app_core::{AskBody, AskCard, ChoiceOutcome, FieldProblem};
+use ui_parts::said::scope;
 
-use super::chat::scope;
 use super::{count_of, plural};
 
 pub const UNKNOWN: &str = "The agent is asking something this version of amux can’t read. \

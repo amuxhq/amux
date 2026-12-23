@@ -322,7 +322,7 @@ mod phone {
 
         /// Reads what a page drawn here needs beside the screen. The core
         /// waits meanwhile.
-        #[cfg(target_os = "ios")]
+        #[cfg(any(target_os = "ios", target_os = "android"))]
         pub(crate) fn drawing<T>(&self, read: impl FnOnce(&PhoneCore) -> T) -> T {
             self.runner.with(read)
         }

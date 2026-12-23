@@ -214,13 +214,18 @@ CRATES = {
             "//third-party/rust:uniffi"
         ],
         "when": {
+            "cfg(any(target_os = \"ios\", target_os = \"android\"))": [
+                "//crates/gui:gui",
+                "//crates/phone-ui:phone-ui"
+            ],
             "cfg(not(any(target_os = \"ios\", target_os = \"android\")))": [
                 "//crates/installer:installer"
             ],
+            "cfg(target_os = \"android\")": [
+                "//crates/gui-android:gui-android"
+            ],
             "cfg(target_os = \"ios\")": [
                 "//crates/gui-ios:gui-ios",
-                "//crates/gui:gui",
-                "//crates/phone-ui:phone-ui",
                 "//third-party/rust:dispatch2",
                 "//third-party/rust:objc2",
                 "//third-party/rust:objc2-foundation",
@@ -728,6 +733,22 @@ CRATES = {
             "//third-party/rust:swash"
         ],
         "when": {},
+        "optional": {},
+        "dev": []
+    },
+    "gui-android": {
+        "version": "0.1.0",
+        "deps": [
+            "//crates/gui:gui"
+        ],
+        "when": {
+            "cfg(target_os = \"android\")": [
+                "//third-party/rust:accesskit_android",
+                "//third-party/rust:jni",
+                "//third-party/rust:libc",
+                "//third-party/rust:memmap2"
+            ]
+        },
         "optional": {},
         "dev": []
     },

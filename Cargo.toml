@@ -36,6 +36,7 @@ members = [
     "crates/ghostty-vt",
     "crates/git-facts",
     "crates/gui",
+    "crates/gui-android",
     "crates/gui-apple",
     "crates/gui-ios",
     "crates/gui-mac",
@@ -144,6 +145,7 @@ git-facts = { path = "crates/git-facts" }
 desk-stories = { path = "crates/desk-stories" }
 desk-ui = { path = "crates/desk-ui" }
 gui = { path = "crates/gui" }
+gui-android = { path = "crates/gui-android" }
 gui-apple = { path = "crates/gui-apple" }
 gui-ios = { path = "crates/gui-ios" }
 gui-mac = { path = "crates/gui-mac" }
@@ -318,8 +320,12 @@ fontdue = "0.9"
 png = "0.18.1"
 # What a screen reader is told, as plain data; each system's adapter reads it.
 accesskit = "0.25"
+accesskit_android = "0.9"
 accesskit_ios = "0.3"
 accesskit_macos = "0.27"
+# How the page behind a view on Android is called by it. The version is the
+# one accesskit_android has in its own calls.
+jni = "0.21"
 # The Mac's own libraries, for the windows drawn by Rust. Features name the
 # parts used, so none pulls in a framework nothing here calls.
 block2 = "0.6"

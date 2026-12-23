@@ -43,14 +43,19 @@ wire = { workspace = true }
 libc = { workspace = true }
 
 # The pages drawn by our own toolkit rather than by the system's.
+[target.'cfg(any(target_os = "ios", target_os = "android"))'.dependencies]
+gui = { workspace = true }
+phone-ui = { workspace = true }
+
+[target.'cfg(target_os = "android")'.dependencies]
+gui-android = { workspace = true }
+
 [target.'cfg(target_os = "ios")'.dependencies]
 dispatch2 = { workspace = true }
-gui = { workspace = true }
 gui-ios = { workspace = true }
 objc2 = { workspace = true }
 objc2-foundation = { workspace = true }
 objc2-ui-kit = { workspace = true }
-phone-ui = { workspace = true }
 
 # Installing amux is a desktop app's first call; the phone hosts its own
 # runtime and has nothing to install.

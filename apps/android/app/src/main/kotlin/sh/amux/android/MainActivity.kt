@@ -102,6 +102,7 @@ class MainActivity : ComponentActivity(), PhoneScreen {
         enableEdgeToEdge()
         DebugHooks.onActivityCreated(this)
         host.platform.screen = this
+        drawnPages = intent.getBooleanExtra(DRAWN_PAGES, drawnPages)
         if (savedInstanceState == null) opened(intent)
         val composer = ComposerPlatform(
             pick = { choice, then ->
@@ -160,6 +161,7 @@ class MainActivity : ComponentActivity(), PhoneScreen {
                                     webs = host.platform.webs,
                                     composer = composer,
                                     picture = host.platform.picked::picture,
+                                    drawnChat = if (drawnPages) state.core::chatPage else null,
                                 )
                             }
                         }
@@ -327,6 +329,12 @@ class MainActivity : ComponentActivity(), PhoneScreen {
     }
 
     private companion object {
+        /**
+         * Pages are drawn by the core's own toolkit, where there are such.
+         * The launch says so, for as long as the process lives.
+         */
+        var drawnPages = false
+        const val DRAWN_PAGES = "drawn_pages"
         const val SUPPORT = "https://amux.sh/support"
     }
 }

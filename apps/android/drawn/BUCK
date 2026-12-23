@@ -1,0 +1,11 @@
+load("//build:android.bzl", "amux_android_library")
+
+# A page the core's own toolkit draws, as an Android view: it replays what
+# crates/gui-android hands it on the system's canvas, and hands back fingers,
+# the keyboard and TalkBack.
+amux_android_library(
+    name = "drawn",
+    package = "sh.amux.drawn",
+    srcs = glob(["src/main/kotlin/**/*.kt"]),
+    tests = False,
+)

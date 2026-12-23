@@ -59,6 +59,53 @@ third_party_rust_library(
     deps = [":uuid-1"],
 )
 
+alias(
+    name = "accesskit_android",
+    actual = ":accesskit_android-0.9",
+    visibility = ["PUBLIC"],
+)
+
+third_party_http_archive(
+    name = "accesskit_android-0.9.1.crate",
+    sha256 = "039f2421a22320d0c3ceee3f388a3bd01fe7aeb528b996c3ae34da8ad40a45d5",
+    size_bytes = 26781,
+    strip_prefix = "accesskit_android-0.9.1",
+    urls = ["https://static.crates.io/crates/accesskit_android/0.9.1/download"],
+    visibility = [],
+)
+
+third_party_rust_library(
+    name = "accesskit_android-0.9",
+    srcs = [":accesskit_android-0.9.1.crate"],
+    crate = "accesskit_android",
+    crate_root = "accesskit_android-0.9.1.crate/src/lib.rs",
+    edition = "2024",
+    env = {
+        "CARGO_BIN_NAME": "accesskit_android",
+        "CARGO_CRATE_NAME": "accesskit_android",
+        "CARGO_MANIFEST_DIR": "accesskit_android-0.9.1.crate",
+        "CARGO_PKG_AUTHORS": "The AccessKit contributors",
+        "CARGO_PKG_DESCRIPTION": "AccessKit UI accessibility infrastructure: Android adapter",
+        "CARGO_PKG_HOMEPAGE": "",
+        "CARGO_PKG_NAME": "accesskit_android",
+        "CARGO_PKG_README": "README.md",
+        "CARGO_PKG_REPOSITORY": "https://github.com/AccessKit/accesskit",
+        "CARGO_PKG_RUST_VERSION": "1.87",
+        "CARGO_PKG_VERSION": "0.9.1",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "9",
+        "CARGO_PKG_VERSION_PATCH": "1",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    visibility = [],
+    deps = [
+        ":accesskit-0.25",
+        ":accesskit_consumer-0.39",
+        ":jni-0.21",
+        ":log-0.4",
+    ],
+)
+
 third_party_http_archive(
     name = "accesskit_consumer-0.39.3.crate",
     sha256 = "d3c24cf7f7bebc256ccf27aa3a1e41a3bac8c3ceb8f6a6a61ec987f9f0fca43d",
@@ -2366,6 +2413,41 @@ third_party_rust_library(
 )
 
 third_party_http_archive(
+    name = "cesu8-1.1.0.crate",
+    sha256 = "6d43a04d8753f35258c91f8ec639f792891f748a1edbd759cf1dcea3382ad83c",
+    size_bytes = 10555,
+    strip_prefix = "cesu8-1.1.0",
+    urls = ["https://static.crates.io/crates/cesu8/1.1.0/download"],
+    visibility = [],
+)
+
+third_party_rust_library(
+    name = "cesu8-1",
+    srcs = [":cesu8-1.1.0.crate"],
+    crate = "cesu8",
+    crate_root = "cesu8-1.1.0.crate/src/lib.rs",
+    edition = "2015",
+    env = {
+        "CARGO_BIN_NAME": "cesu8",
+        "CARGO_CRATE_NAME": "cesu8",
+        "CARGO_MANIFEST_DIR": "cesu8-1.1.0.crate",
+        "CARGO_PKG_AUTHORS": "Eric Kidd <git@randomhacks.net>",
+        "CARGO_PKG_DESCRIPTION": "Convert to and from CESU-8 encoding (similar to UTF-8)",
+        "CARGO_PKG_HOMEPAGE": "",
+        "CARGO_PKG_NAME": "cesu8",
+        "CARGO_PKG_README": "README.md",
+        "CARGO_PKG_REPOSITORY": "https://github.com/emk/cesu8-rs",
+        "CARGO_PKG_RUST_VERSION": "",
+        "CARGO_PKG_VERSION": "1.1.0",
+        "CARGO_PKG_VERSION_MAJOR": "1",
+        "CARGO_PKG_VERSION_MINOR": "1",
+        "CARGO_PKG_VERSION_PATCH": "0",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    visibility = [],
+)
+
+third_party_http_archive(
     name = "cfg-if-1.0.4.crate",
     sha256 = "9330f8b2ff13f34540b44e946ef35111825727b38d33286ef986142615121801",
     size_bytes = 9360,
@@ -3127,6 +3209,51 @@ third_party_rust_library(
         "CARGO_PKG_VERSION_PRE": "",
     },
     visibility = [],
+)
+
+third_party_http_archive(
+    name = "combine-4.6.10.crate",
+    sha256 = "4975c25ba6a0c525b83d1595ce81a38c8fdfe494c9d54a16d4b5509c57f8dc22",
+    size_bytes = 109660,
+    strip_prefix = "combine-4.6.10",
+    urls = ["https://static.crates.io/crates/combine/4.6.10/download"],
+    visibility = [],
+)
+
+third_party_rust_library(
+    name = "combine-4",
+    srcs = [":combine-4.6.10.crate"],
+    crate = "combine",
+    crate_root = "combine-4.6.10.crate/src/lib.rs",
+    edition = "2018",
+    env = {
+        "CARGO_BIN_NAME": "combine",
+        "CARGO_CRATE_NAME": "combine",
+        "CARGO_MANIFEST_DIR": "combine-4.6.10.crate",
+        "CARGO_PKG_AUTHORS": "Markus Westerlind <marwes91@gmail.com>",
+        "CARGO_PKG_DESCRIPTION": "Fast parser combinators on arbitrary streams with zero-copy support.",
+        "CARGO_PKG_HOMEPAGE": "",
+        "CARGO_PKG_NAME": "combine",
+        "CARGO_PKG_README": "README.md",
+        "CARGO_PKG_REPOSITORY": "https://github.com/Marwes/combine",
+        "CARGO_PKG_RUST_VERSION": "",
+        "CARGO_PKG_VERSION": "4.6.10",
+        "CARGO_PKG_VERSION_MAJOR": "4",
+        "CARGO_PKG_VERSION_MINOR": "6",
+        "CARGO_PKG_VERSION_PATCH": "10",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = [
+        "alloc",
+        "bytes",
+        "default",
+        "std",
+    ],
+    visibility = [],
+    deps = [
+        ":bytes-1",
+        ":memchr-2",
+    ],
 )
 
 third_party_http_archive(
@@ -8387,6 +8514,222 @@ third_party_rust_library(
     },
     visibility = [],
     deps = [":jiff-tzdb-0.1"],
+)
+
+alias(
+    name = "jni",
+    actual = ":jni-0.21",
+    visibility = ["PUBLIC"],
+)
+
+third_party_http_archive(
+    name = "jni-0.21.1.crate",
+    sha256 = "1a87aa2bb7d2af34197c04845522473242e1aa17c12f4935d5856491a7fb8c97",
+    size_bytes = 105028,
+    strip_prefix = "jni-0.21.1",
+    urls = ["https://static.crates.io/crates/jni/0.21.1/download"],
+    visibility = [],
+)
+
+third_party_rust_library(
+    name = "jni-0.21",
+    srcs = [":jni-0.21.1.crate"],
+    crate = "jni",
+    crate_root = "jni-0.21.1.crate/src/lib.rs",
+    edition = "2018",
+    env = {
+        "CARGO_BIN_NAME": "jni",
+        "CARGO_CRATE_NAME": "jni",
+        "CARGO_MANIFEST_DIR": "jni-0.21.1.crate",
+        "CARGO_PKG_AUTHORS": "Josh Chase <josh@prevoty.com>",
+        "CARGO_PKG_DESCRIPTION": "Rust bindings to the JNI",
+        "CARGO_PKG_HOMEPAGE": "",
+        "CARGO_PKG_NAME": "jni",
+        "CARGO_PKG_README": "README.md",
+        "CARGO_PKG_REPOSITORY": "https://github.com/jni-rs/jni-rs",
+        "CARGO_PKG_RUST_VERSION": "",
+        "CARGO_PKG_VERSION": "0.21.1",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "21",
+        "CARGO_PKG_VERSION_PATCH": "1",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = ["default"],
+    visibility = [],
+    deps = [
+        ":cesu8-1",
+        ":cfg-if-1",
+        ":combine-4",
+        ":jni-sys-0.3",
+        ":log-0.4",
+        ":thiserror-1",
+    ],
+)
+
+third_party_http_archive(
+    name = "jni-sys-0.3.1.crate",
+    sha256 = "41a652e1f9b6e0275df1f15b32661cf0d4b78d4d87ddec5e0c3c20f097433258",
+    size_bytes = 11570,
+    strip_prefix = "jni-sys-0.3.1",
+    urls = ["https://static.crates.io/crates/jni-sys/0.3.1/download"],
+    visibility = [],
+)
+
+third_party_rust_library(
+    name = "jni-sys-0.3",
+    srcs = [":jni-sys-0.3.1.crate"],
+    crate = "jni_sys",
+    crate_root = "jni-sys-0.3.1.crate/src/lib.rs",
+    edition = "2021",
+    env = {
+        "CARGO_BIN_NAME": "jni_sys",
+        "CARGO_CRATE_NAME": "jni_sys",
+        "CARGO_MANIFEST_DIR": "jni-sys-0.3.1.crate",
+        "CARGO_PKG_AUTHORS": "Steven Fackler <sfackler@gmail.com>",
+        "CARGO_PKG_DESCRIPTION": "Rust definitions corresponding to jni.h",
+        "CARGO_PKG_HOMEPAGE": "",
+        "CARGO_PKG_NAME": "jni-sys",
+        "CARGO_PKG_README": "README.md",
+        "CARGO_PKG_REPOSITORY": "https://github.com/jni-rs/jni-sys",
+        "CARGO_PKG_RUST_VERSION": "1.77.0",
+        "CARGO_PKG_VERSION": "0.3.1",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "3",
+        "CARGO_PKG_VERSION_PATCH": "1",
+        "CARGO_PKG_VERSION_PRE": "",
+        "OUT_DIR": "$(location :jni-sys-0.3-build-script-run[out_dir])",
+    },
+    features = ["default"],
+    named_deps = {
+        "jni_sys_04": ":jni-sys-0.4",
+    },
+    rustc_flags = ["@$(location :jni-sys-0.3-build-script-run[rustc_flags])"],
+    visibility = [],
+)
+
+cargo.rust_binary(
+    name = "jni-sys-0.3-build-script-build",
+    srcs = [":jni-sys-0.3.1.crate"],
+    crate = "build_script_build",
+    crate_root = "jni-sys-0.3.1.crate/build.rs",
+    edition = "2021",
+    env = {
+        "CARGO_BIN_NAME": "build-script-build",
+        "CARGO_CRATE_NAME": "build_script_build",
+        "CARGO_MANIFEST_DIR": "jni-sys-0.3.1.crate",
+        "CARGO_PKG_AUTHORS": "Steven Fackler <sfackler@gmail.com>",
+        "CARGO_PKG_DESCRIPTION": "Rust definitions corresponding to jni.h",
+        "CARGO_PKG_HOMEPAGE": "",
+        "CARGO_PKG_NAME": "jni-sys",
+        "CARGO_PKG_README": "README.md",
+        "CARGO_PKG_REPOSITORY": "https://github.com/jni-rs/jni-sys",
+        "CARGO_PKG_RUST_VERSION": "1.77.0",
+        "CARGO_PKG_VERSION": "0.3.1",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "3",
+        "CARGO_PKG_VERSION_PATCH": "1",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = ["default"],
+    visibility = [],
+)
+
+third_party_buildscript_run(
+    name = "jni-sys-0.3-build-script-run",
+    package_name = "jni-sys",
+    buildscript_rule = ":jni-sys-0.3-build-script-build",
+    env = {
+        "CARGO_PKG_AUTHORS": "Steven Fackler <sfackler@gmail.com>",
+        "CARGO_PKG_DESCRIPTION": "Rust definitions corresponding to jni.h",
+        "CARGO_PKG_HOMEPAGE": "",
+        "CARGO_PKG_README": "README.md",
+        "CARGO_PKG_REPOSITORY": "https://github.com/jni-rs/jni-sys",
+        "CARGO_PKG_RUST_VERSION": "1.77.0",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "3",
+        "CARGO_PKG_VERSION_PATCH": "1",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = ["default"],
+    rustc_link_lib = True,
+    rustc_link_search = True,
+    version = "0.3.1",
+)
+
+third_party_http_archive(
+    name = "jni-sys-0.4.1.crate",
+    sha256 = "c6377a88cb3910bee9b0fa88d4f42e1d2da8e79915598f65fb0c7ee14c878af2",
+    size_bytes = 13249,
+    strip_prefix = "jni-sys-0.4.1",
+    urls = ["https://static.crates.io/crates/jni-sys/0.4.1/download"],
+    visibility = [],
+)
+
+third_party_rust_library(
+    name = "jni-sys-0.4",
+    srcs = [":jni-sys-0.4.1.crate"],
+    crate = "jni_sys",
+    crate_root = "jni-sys-0.4.1.crate/src/lib.rs",
+    edition = "2021",
+    env = {
+        "CARGO_BIN_NAME": "jni_sys",
+        "CARGO_CRATE_NAME": "jni_sys",
+        "CARGO_MANIFEST_DIR": "jni-sys-0.4.1.crate",
+        "CARGO_PKG_AUTHORS": "Steven Fackler <sfackler@gmail.com>:Robert Bragg <robert@sixbynine.org>",
+        "CARGO_PKG_DESCRIPTION": "Rust definitions corresponding to jni.h",
+        "CARGO_PKG_HOMEPAGE": "",
+        "CARGO_PKG_NAME": "jni-sys",
+        "CARGO_PKG_README": "README.md",
+        "CARGO_PKG_REPOSITORY": "https://github.com/jni-rs/jni-sys",
+        "CARGO_PKG_RUST_VERSION": "1.76.0",
+        "CARGO_PKG_VERSION": "0.4.1",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "4",
+        "CARGO_PKG_VERSION_PATCH": "1",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    visibility = [],
+    deps = [":jni-sys-macros-0.4"],
+)
+
+third_party_http_archive(
+    name = "jni-sys-macros-0.4.1.crate",
+    sha256 = "38c0b942f458fe50cdac086d2f946512305e5631e720728f2a61aabcd47a6264",
+    size_bytes = 3301,
+    strip_prefix = "jni-sys-macros-0.4.1",
+    urls = ["https://static.crates.io/crates/jni-sys-macros/0.4.1/download"],
+    visibility = [],
+)
+
+third_party_rust_library(
+    name = "jni-sys-macros-0.4",
+    srcs = [":jni-sys-macros-0.4.1.crate"],
+    crate = "jni_sys_macros",
+    crate_root = "jni-sys-macros-0.4.1.crate/src/lib.rs",
+    edition = "2021",
+    env = {
+        "CARGO_BIN_NAME": "jni_sys_macros",
+        "CARGO_CRATE_NAME": "jni_sys_macros",
+        "CARGO_MANIFEST_DIR": "jni-sys-macros-0.4.1.crate",
+        "CARGO_PKG_AUTHORS": "Robert Bragg <robert@sixbynine.org>",
+        "CARGO_PKG_DESCRIPTION": "Macros for jni-sys crate",
+        "CARGO_PKG_HOMEPAGE": "",
+        "CARGO_PKG_NAME": "jni-sys-macros",
+        "CARGO_PKG_README": "README.md",
+        "CARGO_PKG_REPOSITORY": "https://github.com/jni-rs/jni-sys",
+        "CARGO_PKG_RUST_VERSION": "",
+        "CARGO_PKG_VERSION": "0.4.1",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "4",
+        "CARGO_PKG_VERSION_PATCH": "1",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    proc_macro = True,
+    visibility = [],
+    deps = [
+        ":quote-1",
+        ":syn-2",
+    ],
 )
 
 third_party_http_archive(

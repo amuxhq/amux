@@ -78,7 +78,7 @@ package_library(
 # drawn on.
 configured_alias(
     name = "phone-stories",
-    actual = "//crates/phone-stories:phone-stories",
+    actual = "//crates/phone-stories:phone-stories-bin",
     platform = "//build/platforms:macos-testing-dev",
 )
 

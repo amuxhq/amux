@@ -11,6 +11,7 @@ amux_android_library(
         "//apps/android/core/values:values",
         "//apps/android/core/words:words",
         "//apps/android/design:design",
+        "//apps/android/drawn:drawn",
         "//third-party/android:androidx-activity-compose",
         "//third-party/android:androidx-compose-ui",
         "//third-party/android:androidx-compose-ui-graphics",

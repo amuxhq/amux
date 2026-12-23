@@ -390,7 +390,7 @@ fn finish_setup(screens: &Screens) {
     window.go(DeskIntent::OpenPage(Page::Fleet));
     let setup = window.app.screen().pages.setup.as_ref();
     let finish = setup.and_then(|setup| setup.home.finish.as_ref());
-    assert_eq!(finish.expect("it offers to finish").left, 3);
+    assert_eq!(finish.expect("it offers to finish").steps.len(), 3);
     window.write(screens, "fleet.finish-setup");
 }
 

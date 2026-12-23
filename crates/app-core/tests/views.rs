@@ -2251,10 +2251,7 @@ fn a_thought_is_timed_from_when_the_call_before_it_was_done() {
         tool.ended_at_ms = Some(24_000);
     }
     called.body = body.encode_to_vec();
-    let thinking = Of::Thinking(wire::Thinking {
-        complete: true,
-        ..Default::default()
-    });
+    let thinking = Of::Thinking(wire::Thinking { complete: true });
     let thought = Item {
         at_ms: 26_000,
         ..claude_item(2, 2, thinking, "why")

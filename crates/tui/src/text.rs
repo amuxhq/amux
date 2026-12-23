@@ -592,6 +592,11 @@ pub(crate) fn tokens(count: u64) -> String {
     }
 }
 
+/// The same for a total of use, which every app writes with a capital: "148K".
+pub(crate) fn total(count: u64) -> String {
+    tokens(count).replace('k', "K")
+}
+
 /// "12 KB", "3.4 MB", "900 B".
 pub(crate) fn bytes(size: u64) -> String {
     match size {

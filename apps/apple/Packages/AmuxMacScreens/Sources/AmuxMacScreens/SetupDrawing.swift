@@ -19,6 +19,10 @@ public enum SetupScene: Equatable, Sendable {
     case pairAccount
     /// Folders fanning in to the Mac, the phone still linked.
     case repositories
+    /// The relay, with no phone paired yet.
+    case signInAlone
+    /// Folders fanning in, with no phone paired.
+    case repositoriesAlone
 }
 
 /// Setup's one line drawing: the Mac with an agent at work on its screen;
@@ -173,6 +177,8 @@ public final class SetupDrawingView: MacView {
         case .pairAccount: SetupPicture.State(view: .away, phone: away, relay: 1, relayFlowing: 1)
         case .repositories:
             SetupPicture.State(view: .folders, phone: beside, link: 1, paired: 1, folders: 1, asking: 1)
+        case .signInAlone: SetupPicture.State(view: .away, phone: away, ghost: 1, relay: 1)
+        case .repositoriesAlone: SetupPicture.State(view: .folders, phone: beside, ghost: 1, folders: 1)
         }
     }
 }

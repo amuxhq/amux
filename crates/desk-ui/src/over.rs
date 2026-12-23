@@ -14,7 +14,7 @@ use gui::window::Key;
 use ui_state::DeleteWarning;
 
 use crate::add_device::{choices, unpairs};
-use crate::controls::{Tone, alert, button, harmless, sheet, spinner};
+use crate::controls::{Controls, Tone, alert, button, harmless, sheet, spinner};
 use crate::fields::{boxed, line_field, refused};
 use crate::report::report;
 use crate::screen::FromApp;
@@ -367,10 +367,9 @@ pub fn not_made(desk: &DeskScreen) -> El<Do> {
     let away = middle(mark(icons::X, 12.0, TERTIARY))
         .size(20.0, 20.0)
         .round(TAG)
-        .hover(HOVER)
         .name("Dismiss")
         .help("Dismiss")
-        .press(offer(&notice.put_away));
+        .pressable(offer(&notice.put_away));
     let title = format!("“{}…” wasn’t started", it.begins);
     row([
         mark(icons::TRIANGLE_ALERT, 14.0, FAILURE),

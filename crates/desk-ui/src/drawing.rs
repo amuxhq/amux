@@ -33,6 +33,10 @@ pub enum Scene {
     PairAccount,
     /// Folders fanning in, the phone still linked.
     Repositories,
+    /// The relay, with no phone paired yet.
+    SignInAlone,
+    /// Folders fanning in, with no phone paired.
+    RepositoriesAlone,
 }
 
 impl Scene {
@@ -48,9 +52,12 @@ impl Scene {
             }
             SetupScreen::PairPhone(it) if it.way_round => Self::PairHelp,
             SetupScreen::PairPhone(_) => Self::Pair,
-            SetupScreen::KeepReachable(_) => Self::Paired,
-            SetupScreen::SignIn(_) => Self::SignIn,
-            SetupScreen::Repositories(_) => Self::Repositories,
+            SetupScreen::KeepReachable(_) if step.phone => Self::Paired,
+            SetupScreen::KeepReachable(_) => Self::Welcome,
+            SetupScreen::SignIn(_) if step.phone => Self::SignIn,
+            SetupScreen::SignIn(_) => Self::SignInAlone,
+            SetupScreen::Repositories(_) if step.phone => Self::Repositories,
+            SetupScreen::Repositories(_) => Self::RepositoriesAlone,
         }
     }
 }
@@ -212,6 +219,18 @@ impl State {
                 width: 510.0,
                 folders: 1.0,
                 ..linked
+            },
+            Scene::SignInAlone => Self {
+                relay: 1.0,
+                ghost: 1.0,
+                ..away
+            },
+            Scene::RepositoriesAlone => Self {
+                middle: 130.0,
+                width: 510.0,
+                folders: 1.0,
+                ghost: 1.0,
+                ..beside
             },
         }
     }

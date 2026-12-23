@@ -18,7 +18,7 @@ use gui::window::{Clip, Key};
 use ui_format::draft_inks;
 use ui_state::Composer as Mode;
 
-use crate::controls::{dismiss, icon_button, typed_in};
+use crate::controls::{Controls, dismiss, icon_button, typed_in};
 use crate::picker::runs_on;
 use crate::pictures::{Here, Pictures, pictured};
 use crate::theme::*;
@@ -52,7 +52,7 @@ pub fn composer(
             let working = !matches!(view.button, SendOrStop::Send(_));
             let hint = match chat.gone {
                 Some(_) => String::new(),
-                None => message_hint(view.wait.as_ref(), device, working),
+                None => message_hint(view.wait.as_ref(), device, working, mac),
             };
             let here = pictures
                 .all()
@@ -190,7 +190,6 @@ fn waits(
     };
     let choices = choices.map(|(name, does)| {
         let does = offer(does);
-        let fade = if does.ready().is_some() { 1.0 } else { 0.4 };
         middle(
             words(span(name.to_owned(), SMALL, SECONDARY))
                 .lines(1)
@@ -198,11 +197,8 @@ fn waits(
         )
         .height(22.0)
         .pad_xy(8.0, 0.0)
-        .hover(HOVER)
-        .held(PRESSED)
         .round(TAG)
-        .fade(fade)
-        .press(does)
+        .pressable(does)
     });
     row([
         mark(icon, 13.0, ink),
@@ -233,7 +229,7 @@ fn commands(offered: &[CommandOffer]) -> El<Do> {
         .height(26.0)
         .pad_xy(10.0, 0.0)
         .round(CONTROL)
-        .hover(HOVER)
+        .lights()
         .role(Role::ListBoxOption)
         .on(one.lit);
         let row = if one.lit { row.fill(PRESSED) } else { row };

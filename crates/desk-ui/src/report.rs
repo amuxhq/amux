@@ -22,7 +22,9 @@ use gui::text::span;
 use gui::window::accesskit::Role;
 use gui::window::{Button, Input, Key, Time};
 
-use crate::controls::{Tone, alert, button, field_frame, harmless, sheet, spinner, typed_in};
+use crate::controls::{
+    Controls, Tone, alert, button, field_frame, harmless, sheet, spinner, typed_in,
+};
 use crate::fields::{boxed, line_field};
 use crate::forms::tick;
 use crate::rail::called;
@@ -265,10 +267,9 @@ fn mark_row(number: usize, it: &MarkLine, desk: &DeskScreen) -> El<Do> {
     let away = middle(mark(icons::X, 12.0, TERTIARY))
         .size(20.0, 20.0)
         .round(TAG)
-        .hover(HOVER)
         .name(format!("Remove mark {number}"))
         .help("Remove")
-        .press(offer(&it.remove));
+        .pressable(offer(&it.remove));
     row([
         badge(number),
         boxed(field, &name, at, desk.pages.keys.as_ref()).grow(),

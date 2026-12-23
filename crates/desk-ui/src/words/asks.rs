@@ -105,7 +105,7 @@ pub fn besides(outcome: &ChoiceOutcome) -> String {
             };
             format!("Switch to {name}")
         }
-        ChoiceOutcome::GrantForSession => "For the whole session".to_owned(),
+        ChoiceOutcome::GrantForSession => "For this session".to_owned(),
         other => answer(other),
     }
 }

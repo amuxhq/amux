@@ -65,6 +65,12 @@ leaves it running.
 - A person ends it, its worktree is deleted, or the last non-native agent
   in its folder is deleted (`ShellWork::FolderEmptied`).
 
+When the terminal's process dies, killed or not, what runs in it ends: its end
+of the PTY closes, and on Windows its job does. Windows starts the PowerShell
+of Microsoft's store outside any job of its starter's, so there the console
+is made before the process joins its job: the console's host then outlives it
+by the moment it takes to end every program on the console.
+
 Whether a shell is at its prompt and who views it are looked at in the step
 that ends it, so a close that crosses with another device opening the
 terminal, or with a command the shell has said it started, leaves it running.

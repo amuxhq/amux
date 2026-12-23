@@ -923,6 +923,54 @@ async fn a_terminal_outlives_a_daemon_restart() {
     drop(install);
 }
 
+/// What runs in a terminal ends with the terminal's process, even one that
+/// was killed and could end nothing itself.
+#[tokio::test]
+async fn what_a_terminal_runs_ends_with_its_process() {
+    let install = Install::new();
+    let code = install.path("code");
+    std::fs::create_dir_all(&code).unwrap();
+    let code = folder_str(&code);
+    let host = Host::start(install, launch()).await;
+    let mut client = person(&host.runtime, analytics::Client::Mac);
+    let created = client
+        .create_terminal(CreateTerminalRequest {
+            folder: code.clone(),
+            agent_id: None,
+            size: None,
+        })
+        .await
+        .unwrap()
+        .into_inner();
+    let id = created.terminal.unwrap().id;
+    let mut view = View::open(&mut client, &code, None, &id, (80, 24), "").await;
+    view.type_text(match cfg!(windows) {
+        true => "powershell -NoProfile -Command 'echo \"pid-$PID\"; sleep 100'\r",
+        false => "sh -c 'echo pid-$$; exec sleep 100'\r",
+    })
+    .await;
+    let pid = |view: &View| -> Option<u32> {
+        let mut lines = view.screen.iter();
+        lines.find_map(|line| line.trim().strip_prefix("pid-")?.parse().ok())
+    };
+    view.until("its process", |v| pid(v).is_some()).await;
+    let run = os::process::ProcessRef::open(pid(&view).unwrap()).unwrap();
+
+    let terminals = host.install.profile_dir().join("terminals");
+    let dir = std::fs::read_dir(terminals).unwrap().next().unwrap();
+    let lock = std::fs::read_to_string(dir.unwrap().path().join("lock")).unwrap();
+    let terminal = os::process::ProcessRef::open(lock.trim().parse().unwrap()).unwrap();
+    terminal.kill().unwrap();
+    until("what it ran to end", || async {
+        match run.alive() {
+            true => Err("it still runs".to_owned()),
+            false => Ok(()),
+        }
+    })
+    .await
+    .unwrap();
+}
+
 /// A person on a paired laptop opens a terminal on the desk's workspace:
 /// the laptop's node carries every call, the attach stream among them, to
 /// the desk unread.

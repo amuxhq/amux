@@ -25,11 +25,12 @@ pub mod pty;
 pub mod shell;
 
 pub use host::{Options, run};
+use portable_pty::PtyPair;
 pub use terminal_core::{Timing, grid};
 
 /// Runs the terminal in `dir` until its shell exits. Its wire id comes from
 /// `spec.id` (falling back to the directory name when absent).
-pub async fn serve(dir: PathBuf, options: Options) -> io::Result<pty::ExitCode> {
+pub async fn serve(dir: PathBuf, pty: PtyPair, options: Options) -> io::Result<pty::ExitCode> {
     let dir = std::path::absolute(&dir)?;
     let Some(_lock) = agent_dir::lock(&dir)? else {
         return Err(io::Error::new(
@@ -48,7 +49,7 @@ pub async fn serve(dir: PathBuf, options: Options) -> io::Result<pty::ExitCode> 
     let listener =
         agent_dir::local_socket::LocalListener::bind(&dir.join(agent_dir::terminal::SOCK))?;
     tracing::info!(dir = %dir.display(), root = %spec.root, "the terminal starts");
-    run(&dir, id, spec, listener, options).await
+    run(&dir, id, spec, listener, pty, options).await
 }
 
 /// `amux internal terminal <dir>`: contains itself (so on Windows the shell
@@ -57,6 +58,16 @@ pub async fn serve(dir: PathBuf, options: Options) -> io::Result<pty::ExitCode> 
 /// closes), points its standard error at its log, and serves. Answers the
 /// process exit code.
 pub fn main(dir: PathBuf) -> i32 {
+    // Before the job, which would end Windows' console host with this process.
+    // Left alone, that ends what is on the console, and so the PowerShell of
+    // Microsoft's store with all it runs: that one is never in our job.
+    let pty = match pty::open() {
+        Ok(pty) => pty,
+        Err(error) => {
+            eprintln!("amux terminal: {error}");
+            return 1;
+        }
+    };
     let _family = match os::process::Family::contain_self() {
         Ok(family) => Some(family),
         Err(error) => {
@@ -88,7 +99,7 @@ pub fn main(dir: PathBuf) -> i32 {
             return 1;
         }
     };
-    let code = match runtime.block_on(serve(dir, Options::default())) {
+    let code = match runtime.block_on(serve(dir, pty, Options::default())) {
         Ok(_) => 0,
         Err(error) => {
             eprintln!("amux terminal: {error}");

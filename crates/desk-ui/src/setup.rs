@@ -88,12 +88,9 @@ fn whole(desk: &DeskScreen, setup: &SetupView, step: &SetupStepView, mac: bool) 
         .most_width(WORDS + 88.0);
     // Another step starts from its top, fading in as the last one fades.
     let words = scroll(("setup", step.part, step.step as u8), words).comes_and_goes(FADE);
-    let left = column([
-        layers([words]).grow_down(),
-        buttons_bar(step, account),
-    ])
-    .grow()
-    .least(440.0, 0.0);
+    let left = column([layers([words]).grow_down(), buttons_bar(step, account)])
+        .grow()
+        .least(440.0, 0.0);
     let scene = Scene::of(step);
     row([
         left.moves_window(),

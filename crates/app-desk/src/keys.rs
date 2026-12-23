@@ -102,9 +102,11 @@ impl Place {
             KeysTarget::Terminal(..) | KeysTarget::Field(FieldId::ReviewComment(_)) => {
                 self.target(Owed::Front, body, told).as_ref() == Some(target)
             }
-            KeysTarget::Address(chat, page) => self.tools_shown().is_some_and(|(at, tools)| {
-                at == chat && tools.front().map(|tab| &tab.shows) == Some(&Shows::Page(*page))
-            }),
+            KeysTarget::Address(chat, page) | KeysTarget::Page(chat, page) => {
+                self.tools_shown().is_some_and(|(at, tools)| {
+                    at == chat && tools.front().map(|tab| &tab.shows) == Some(&Shows::Page(*page))
+                })
+            }
             KeysTarget::Field(FieldId::SshConnectsAs(profile) | FieldId::SshName(profile)) => {
                 self.ssh_choices_shown(profile, body)
             }
@@ -131,7 +133,9 @@ impl Place {
         if let Some(gone) = &gone {
             // A terminal that goes leaves the keys to the tab after it.
             let heir = match gone {
-                KeysTarget::Terminal(..) | KeysTarget::Address(..) => Owed::Front,
+                KeysTarget::Terminal(..) | KeysTarget::Address(..) | KeysTarget::Page(..) => {
+                    Owed::Front
+                }
                 _ => Owed::Words,
             };
             owed = owed.or(Some((heir, moved)));
@@ -141,7 +145,11 @@ impl Place {
         // given the keys: they stay wherever the person puts them after.
         let front = self.front.as_ref().filter(|_| self.setting_up(body));
         let naming = front
-            .filter(|front| body.profiles.get(*front).is_some_and(|at| at.setup.naming()))
+            .filter(|front| {
+                body.profiles
+                    .get(*front)
+                    .is_some_and(|at| at.setup.naming())
+            })
             .map(|front| ByteKey(front.clone()));
         if naming != self.keys.naming {
             if let Some(profile) = naming.clone() {

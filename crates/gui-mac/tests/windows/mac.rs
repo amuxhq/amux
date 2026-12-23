@@ -622,13 +622,13 @@ fn page() {
     gui_mac::wake();
     let asked = || {
         said.borrow().iter().find_map(|it| match it {
-            Said::Asks { request, path } => Some((*request, path.clone())),
+            Said::Asks { request, address } => Some((*request, address.clone())),
             _ => None,
         })
     };
     until("the page asks for its file", || asked().is_some());
-    let (request, path) = asked().expect("asked");
-    assert_eq!(path, "/a.html");
+    let (request, address) = asked().expect("asked");
+    assert_eq!(address, "sample-page://file/a.html");
     let words = "<body style='background:#00c000;margin:0'><input>\
         <script>document.addEventListener('mousedown', () => location.hash = 'pressed')</script>";
     page::answer(

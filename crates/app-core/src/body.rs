@@ -1001,6 +1001,12 @@ impl<S: Shape> Core<S> {
             })
     }
 
+    /// The pages open in every chat, on screen or not.
+    pub fn pages(&self) -> impl Iterator<Item = (&ChatId, u64)> {
+        let chats = self.body.chats.iter();
+        chats.flat_map(|(id, chat)| chat.previews.ids().map(move |page| (id, page)))
+    }
+
     /// What was read of a file, as a screen names it.
     pub fn file(&self, content: &ByteKey) -> Option<Arc<FileContent>> {
         let chats = self.body.chats.values().map(|chat| &chat.files);

@@ -375,7 +375,8 @@ fn welcome_gives_the_name_the_keyboard_once() {
     };
     // The person puts them elsewhere, and typing there brings nothing back.
     s.desk.click_into(Some(KeysTarget::Other));
-    s.desk.press_stale(Act::Setup(profile, SetupAct::Reports(true)));
+    s.desk
+        .press_stale(Act::Setup(profile, SetupAct::Reports(true)));
     s.w.settle();
     assert_eq!(s.desk.keys(), Some(KeysTarget::Other));
 }

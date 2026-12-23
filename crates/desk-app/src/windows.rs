@@ -11,7 +11,7 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 
 #[cfg(feature = "unseen")]
 pub use gui_windows::unseen::{self, wear};
-pub use gui_windows::{App, Opening, Window, now, quit, wake};
+pub use gui_windows::{App, Opening, Window, now, page, quit, wake};
 use windows::Data::Xml::Dom::XmlDocument;
 use windows::Foundation::TypedEventHandler;
 use windows::UI::Notifications::{ToastNotification, ToastNotificationManager, ToastNotifier};

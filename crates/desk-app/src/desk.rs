@@ -236,6 +236,7 @@ impl Desk {
         }
         running.report(self);
         running.show_drawn();
+        running.show_pages();
         running.level_settings();
         running.tell_keys(self);
         self.follow_windows(running);
@@ -438,6 +439,21 @@ impl Running {
         while let Ok(made) = self.outside.drawn.1.try_recv() {
             let put = move |view: &mut View| view.drawn(made);
             self.main.0.raise(put, system::now());
+        }
+    }
+
+    /// Has the web pages be as the core has them, and shows what they told of
+    /// themselves.
+    fn show_pages(&self) {
+        let screen = self.core.borrow().screen.clone();
+        let open = {
+            let core = self.core.borrow();
+            let pages = core.app().pages();
+            pages.map(|(chat, page)| (chat.clone(), page)).collect()
+        };
+        self.outside.pages.follow(&open, &screen);
+        if self.outside.pages.moved.take() {
+            self.main.0.raise(|_| Vec::new(), system::now());
         }
     }
 

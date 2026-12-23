@@ -81,7 +81,7 @@ pub enum Said {
     /// with the number.
     Asks {
         request: u64,
-        path: String,
+        address: String,
     },
 }
 
@@ -559,15 +559,14 @@ define_class!(
     unsafe impl WKURLSchemeHandler for Watcher {
         #[unsafe(method(webView:startURLSchemeTask:))]
         fn asked(&self, _: &WKWebView, task: &ProtocolObject<dyn WKURLSchemeTask>) {
-            let path = unsafe { task.request() }.URL().and_then(|it| it.path());
             let request = PAGES.with(|pages| {
                 let request = pages.numbered.get() + 1;
                 pages.numbered.set(request);
                 pages.asked.borrow_mut().insert(request, objc2::Message::retain(task));
                 request
             });
-            let path = path.map(|it| it.to_string()).unwrap_or_default();
-            self.say(Said::Asks { request, path });
+            let address = address(unsafe { task.request() }.URL().as_deref()).unwrap_or_default();
+            self.say(Said::Asks { request, address });
         }
 
         // Given up on, and not to be answered.

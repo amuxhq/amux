@@ -11,7 +11,7 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use block2::RcBlock;
 #[cfg(feature = "unseen")]
 pub use gui_mac::unseen;
-pub use gui_mac::{App, Opening, Window, now, quit, wake};
+pub use gui_mac::{App, Opening, Window, now, page, quit, wake};
 use objc2::rc::Retained;
 use objc2::runtime::{NSObject, NSObjectProtocol, ProtocolObject};
 use objc2::{AllocAnyThread as _, DefinedClass as _, MainThreadMarker, define_class, msg_send};

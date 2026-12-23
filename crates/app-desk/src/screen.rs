@@ -131,6 +131,11 @@ impl Default for Windows {
 pub struct SidebarView {
     /// The person wants it; the window shows it where it fits.
     pub on: bool,
+    /// It has room beside the chat, as the window last said.
+    pub fits: bool,
+    /// It has the chat's place: there is no room for both, and the person
+    /// asked for it.
+    pub alone: bool,
     /// It lists the settled agents in place of the others, with no search.
     pub settled: bool,
     /// The search field is drawn in place of its button: while it holds
@@ -153,6 +158,8 @@ impl Default for SidebarView {
     fn default() -> Self {
         Self {
             on: false,
+            fits: true,
+            alone: false,
             settled: false,
             search: false,
             lit: None,
@@ -230,6 +237,8 @@ pub struct MenuView {
     pub larger: DeskOffer,
     pub smaller: DeskOffer,
     pub usual_size: DeskOffer,
+    /// Those are of the page in front rather than of code.
+    pub sizes_page: bool,
     pub agents: DeskOffer,
     pub devices: DeskOffer,
     pub usage: DeskOffer,
@@ -266,6 +275,7 @@ impl Default for MenuView {
             larger: off(),
             smaller: off(),
             usual_size: off(),
+            sizes_page: false,
             agents: off(),
             devices: off(),
             usage: off(),

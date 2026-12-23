@@ -82,7 +82,9 @@ section still shows a mark when something in it failed or needs you.
 
 In a narrow window the conversation moves over to make room. When there isn't
 enough for both, the card hides until you widen the window or hide the list of
-agents (⌃⌘S).
+agents (⌃⌘S). A window too narrow for the list hides that as well: ⌃⌘S or ⌘F
+then shows it in place of the conversation, until you pick an agent or press
+Escape.
 
 ## Open in your editor
 

@@ -43,6 +43,8 @@ pub(crate) struct Keys {
 impl Place {
     /// The person did something that says where the keys go.
     pub(crate) fn owe(&mut self, owed: Owed, cx: &Cx<'_>) {
+        // Whoever goes on to a chat is done with a list in its place.
+        self.alone &= matches!(owed, Owed::Agents | Owed::Search);
         self.keys.owed = Some((owed, cx.keys().moved()));
     }
 
@@ -50,6 +52,7 @@ impl Place {
     fn target(&self, owed: Owed, body: &Body, told: &Told) -> Option<KeysTarget> {
         let profile = || self.front.clone().map(ByteKey);
         match owed {
+            Owed::Words if self.list_alone() => None,
             Owed::Words if self.new_agent_shown() => {
                 Some(KeysTarget::Field(FieldId::NewAgent(profile()?)))
             }
@@ -105,7 +108,8 @@ impl Place {
                     && (!opened || body.opened_on(chat, ask).contains(field))
             }
             KeysTarget::Field(FieldId::NewAgent(profile)) => {
-                self.new_agent_shown() && self.front.as_ref() == Some(&profile.0)
+                let shown = self.new_agent_shown() && !self.list_alone();
+                shown && self.front.as_ref() == Some(&profile.0)
             }
             KeysTarget::Field(FieldId::AgentSearch(_)) => {
                 self.target(Owed::Search, body, told).as_ref() == Some(target)
@@ -130,7 +134,8 @@ impl Place {
 
     /// What this chat's agent asks is on screen.
     fn shows_ask(&self, chat: &ChatId, body: &Body, told: &Told) -> bool {
-        let shown = self.chat_shown() == Some(chat) && !self.new_agent_shown() && !self.covered();
+        let shown =
+            self.chat_shown() == Some(chat) && !self.new_agent_shown() && !self.middle_hidden();
         shown && (body.chats.get(chat)).is_some_and(|at| at.shows_ask(chat, told))
     }
 

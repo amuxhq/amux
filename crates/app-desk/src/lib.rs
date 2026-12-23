@@ -451,8 +451,10 @@ impl Shape for Desk {
                 depth: Depth::Wide,
                 open: true,
             };
-            interest.in_front =
-                facts.active && !facts.locked && place.window == Window::Main && !place.covered();
+            interest.in_front = facts.active
+                && !facts.locked
+                && place.window == Window::Main
+                && !place.middle_hidden();
         }
         let device = place.device_shown().and_then(|device| match &device.of {
             FilesOf::Device { profile, host } => {
@@ -574,6 +576,7 @@ impl Place {
 
     fn tools_act(&mut self, body: &mut Body, chat: ChatId, act: ToolsAct, cx: &mut Cx<'_>) {
         let shown = self.chat_shown() == Some(&chat);
+        self.alone = false;
         let tools = self.tools_of(&chat);
         let terminal = |tools: &tools::Tools| {
             let front = tools.front().map(|tab| &tab.shows);

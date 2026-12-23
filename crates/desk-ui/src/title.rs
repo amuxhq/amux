@@ -49,11 +49,13 @@ pub fn title_row(
         button(icons::ARROW_RIGHT, "Forward", "⌘]", &menu.forward),
     ];
     let taken = left + 3.0 * BUTTON + 2.0 * GAP + 8.0;
+    // One with all the room has the title over it.
+    let beside = if columns.alone { 0.0 } else { columns.sidebar };
     let about = row(about)
         .gap(GAP)
         .pads([0.0, 0.0, 0.0, left])
-        .width(taken.max(RAIL_WIDTH + columns.sidebar) + 9.0)
-        .slides(SLIDE, columns.sidebar > 0.0)
+        .width(taken.max(RAIL_WIDTH + beside) + 9.0)
+        .slides(SLIDE, beside > 0.0)
         .stiff();
     let page = |name: &str| words(span(name.to_owned(), ROW.weight(MEDIUM), TEXT)).lines(1);
     let front = match (desk.frame.rail, open_chat(desk)) {

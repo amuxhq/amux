@@ -187,6 +187,9 @@ public final class DeskSidebarView: MacView {
         case 53: // Escape
             if currentBackOffer.ready != nil {
                 desk.press(currentBackOffer)
+            } else if mirror.frame.sidebar.alone {
+                // In the chat's place, Escape goes back to that.
+                desk.send(.sidebar(.enter))
             } else {
                 super.keyDown(with: event)
             }
@@ -604,7 +607,7 @@ public final class DeskSidebarView: MacView {
 
     private func emptyWords(_ list: AgentListView, _ side: SidebarView) -> String {
         if side.settled { return "Nothing settled yet." }
-        if case .noneFound? = list.nothing { return "No agents match “\(list.search.words.text)”." }
+        if case .noneFound? = list.nothing { return "No name, folder or device matches “\(list.search.words.text)”. Chats aren’t searched." }
         return "Your agents will show up here."
     }
 }

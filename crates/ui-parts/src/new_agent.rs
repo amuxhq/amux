@@ -4,7 +4,8 @@
 use app_core::Why;
 use app_core::new_agent::{FolderGroupOf, FoldersView, NewAgentView, Offered, WhyNot};
 
-use super::{capital, composer, devices, files};
+use crate::said::{self, capital};
+use crate::{files, writing};
 
 pub const HEADING: &str = "What should we build";
 pub const PROMPT: &str = "Ask anything";
@@ -29,17 +30,17 @@ pub fn workspace(on: bool) -> &'static str {
 }
 
 /// The device it is to run on, as a sentence has it.
-pub fn device(page: &NewAgentView, mac: bool) -> Option<String> {
+pub fn device(page: &NewAgentView, here: &str) -> Option<String> {
     let chosen = page.devices.iter().find(|device| device.chosen)?;
     Some(match chosen.here {
-        true => super::here(mac).to_owned(),
-        false => super::device(&chosen.name).to_owned(),
+        true => here.to_owned(),
+        false => said::device(&chosen.name).to_owned(),
     })
 }
 
 /// What came of the last thing asked for here, which can be put away.
 pub fn said_once(page: &NewAgentView, device: Option<&str>) -> Vec<String> {
-    let unattached = page.unattached.as_ref().map(composer::not_attached);
+    let unattached = page.unattached.as_ref().map(writing::not_attached);
     let gave_way = page
         .gave_way
         .as_ref()
@@ -87,7 +88,7 @@ pub fn stands(page: &NewAgentView, device: Option<&str>) -> Vec<String> {
         }
     });
     let name = page.name_problem;
-    let name = name.map(|problem| format!("{}.", super::why_not(&Why::NotAName(problem))));
+    let name = name.map(|problem| format!("{}.", said::why_not(&Why::NotAName(problem))));
     [waiting, start, gone, agent, name]
         .into_iter()
         .flatten()
@@ -135,7 +136,7 @@ pub fn group(of: &FolderGroupOf, view: &FoldersView) -> Option<String> {
         FolderGroupOf::Found(device) => {
             let mut places = view.places.iter();
             let place = places.find(|place| place.device.as_ref() == Some(device))?;
-            return Some(super::device(&place.name).to_owned());
+            return Some(said::device(&place.name).to_owned());
         }
         FolderGroupOf::Inside => return None,
     };

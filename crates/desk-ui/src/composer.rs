@@ -22,10 +22,9 @@ use crate::controls::{Controls, cross_button, dismiss, icon_button, typed_in};
 use crate::picker::runs_on;
 use crate::pictures::{Here, Pictures, pictured};
 use crate::theme::*;
-use crate::words::card::not_done;
-use crate::words::here;
+use crate::words::composer::not_done;
 use crate::words::fleet::called;
-use crate::words::{chip_words, composer as says, count_of, keys_said, offer};
+use crate::words::{chip_words, composer as says, count_of, here, keys_said, offer};
 use crate::{Do, Message, icons, middle};
 
 pub fn composer(

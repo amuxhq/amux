@@ -1,11 +1,6 @@
 //! What the desktop app says about the core's values: here what more than
 //! one screen says, and below it what each has to itself.
 
-pub mod card;
-pub mod files;
-pub mod fleet;
-pub mod new_agent;
-pub mod notices;
 pub mod page;
 pub mod picker;
 pub mod review;
@@ -22,7 +17,10 @@ pub use ui_parts::said::{
     Now, bytes, capital, chip_icon, chip_words, count_of, device, duration, explored, facts,
     first_line, plural, state, verb, when, why_not,
 };
-pub use ui_parts::{around as chat, asking as asks, devices, usage, writing as composer};
+pub use ui_parts::{
+    around as chat, asking as asks, card, devices, files, fleet, new_agent, notices, usage,
+    writing as composer,
+};
 
 use crate::does::Do;
 

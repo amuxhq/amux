@@ -781,7 +781,7 @@ fn pane_of(terminals: &TerminalsView, lines: Vec<TerminalLine>) -> El<Do> {
         keys: None,
         code_size: 14.0,
         dark: false,
-        command: true,
+        mac: true,
     })
 }
 

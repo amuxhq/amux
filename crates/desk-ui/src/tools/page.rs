@@ -74,7 +74,7 @@ pub(super) fn page(of: &Of<'_>, id: u64) -> El<Do> {
                 device: previews.device.as_deref(),
                 keys: of.desk.pages.keys.as_ref(),
                 width: of.width,
-                mac: of.command,
+                mac: of.mac,
             })
         })
     })

@@ -4,11 +4,11 @@
 
 use std::time::Duration;
 
-use app_core::HomeCard;
-use app_core::setup::{SetupFinish, SetupStep};
+use app_core::setup::SetupFinish;
+use app_core::{HomeCard, SetupStep};
 use app_desk::DeskScreen;
 use gui::color::Shade;
-use gui::el::{Align, El, Offer, column, layers, mark, maybe, nothing, picture, row, space, words};
+use gui::el::{Align, El, Offer, column, layers, mark, maybe, nothing, picture, row, words};
 use gui::text::span;
 
 use crate::controls::{Controls, Tone, button};

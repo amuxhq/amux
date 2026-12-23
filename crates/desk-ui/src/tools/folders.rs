@@ -251,11 +251,13 @@ fn listed(
         },
         Row::el,
     );
+    let list = list.under(|row| row.depth as usize);
     placed(list.go(chosen.map(near))).name("Folders")
 }
 
 fn placed<T: PartialEq + 'static>(list: List<Do, T>) -> El<Do> {
-    list.about(26.0).pages().steps().el().pad_xy(0.0, 6.0)
+    let list = list.about(26.0).pages().steps().from_start();
+    list.el().pad_xy(0.0, 6.0)
 }
 
 fn folder_row(of: &FilesOf, device: &str, row: &FolderRow, around: Around) -> Row {

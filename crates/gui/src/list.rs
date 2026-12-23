@@ -189,6 +189,7 @@ pub struct List<A, T> {
     part: Box<Describes<A, T>>,
     head: Option<fn(&T) -> bool>,
     notice: Option<fn(&T) -> bool>,
+    under: Option<fn(&T) -> usize>,
     keys: Option<Box<Keys<A>>>,
     tells: Option<Box<Tells<A, T>>>,
     picks: Option<Box<Picks<A, T>>>,
@@ -262,6 +263,7 @@ where
         }),
         head: None,
         notice: None,
+        under: None,
         keys: None,
         tells: None,
         picks: None,
@@ -296,6 +298,12 @@ impl<A: 'static, T: PartialEq + 'static> List<A, T> {
     /// has the keyboard: one pressed has it. Escape lets it go.
     pub fn steps(mut self) -> Self {
         self.how.steps = true;
+        self
+    }
+
+    /// How deep under others a row is: Left goes to the one it is under.
+    pub fn under(mut self, under: fn(&T) -> usize) -> Self {
+        self.under = Some(under);
         self
     }
 
@@ -394,6 +402,8 @@ pub(crate) trait Listed<A> {
     fn has_heads(&self) -> bool;
     fn is_head(&self, at: usize) -> bool;
     fn is_notice(&self, at: usize) -> bool;
+    /// How deep under others a row is, where rows are.
+    fn under(&self, at: usize) -> Option<usize>;
     fn how(&self) -> &How;
     fn takes_keys(&self) -> bool;
     fn key(&self, press: &KeyPress) -> Option<A>;
@@ -444,6 +454,10 @@ impl<A: 'static, T: PartialEq + 'static> Listed<A> for List<A, T> {
     fn is_notice(&self, at: usize) -> bool {
         self.notice
             .is_some_and(|notice| notice(&self.rows.rows()[at]))
+    }
+
+    fn under(&self, at: usize) -> Option<usize> {
+        self.under.map(|under| under(&self.rows.rows()[at]))
     }
 
     fn how(&self) -> &How {
@@ -526,6 +540,9 @@ impl<A> Listed<A> for One {
     }
     fn is_notice(&self, _: usize) -> bool {
         false
+    }
+    fn under(&self, _: usize) -> Option<usize> {
+        None
     }
     fn how(&self) -> &How {
         &PLAIN
@@ -1751,6 +1768,23 @@ impl<A: 'static> Roll<A> {
         None
     }
 
+    /// What there is to press in the row this one is under.
+    pub fn out(&mut self, ui: &mut Ui<A>, row: Id) -> Option<Id>
+    where
+        A: Clone,
+    {
+        let from = self.near.iter().find(|(id, _)| self.row_id(**id) == row)?;
+        let from = from.1.at;
+        let deep = self.list.under(from)?;
+        let at = (0..from)
+            .rev()
+            .find(|at| self.list.under(*at) < Some(deep))?;
+        self.measure(ui, at);
+        let stop = stop_in(&*self.node(at)?, false)?;
+        self.asked_for = Some(at..at + 1);
+        Some(stop)
+    }
+
     pub fn head_ends(&self) -> Option<i32> {
         self.stuck.map(|(_, y, tall)| y + tall)
     }
@@ -2604,11 +2638,15 @@ impl<A: Clone + 'static> Ui<A> {
         (found.0 != focus && found.1.borrow().steps()).then_some(found)
     }
 
-    /// An arrow in such a list: what there is to press in the next row.
-    pub(crate) fn step_to(&mut self, back: bool) -> Option<Id> {
+    /// An arrow in such a list: what there is to press in the next row, or in
+    /// the one that has this one under it.
+    pub(crate) fn step_to(&mut self, key: Key) -> Option<Id> {
         let (list, roll) = self.stepped()?;
         let row = self.row_of(self.focus?, list)?;
-        let found = roll.borrow_mut().seek(self, row, back, false)?;
+        let found = match key {
+            Key::Left => roll.borrow_mut().out(self, row),
+            key => roll.borrow_mut().seek(self, row, key == Key::Up, false),
+        }?;
         self.stale = true;
         self.level(self.now);
         Some(found)

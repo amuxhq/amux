@@ -135,7 +135,8 @@ fn listed(of: &Of<'_>, page: &ReviewPageView, rows: Vec<At>) -> El<Do> {
         move |rows, at| shown.row(&rows[at].1),
         Row::el,
     );
-    let list = list.about(26.0).pages().steps().go(go);
+    let under = |At(_, is): &At| usize::from(matches!(is, Is::Entry(..)));
+    let list = list.about(26.0).pages().steps().under(under).go(go);
     list.el().pad_xy(0.0, 6.0).name("Changed files")
 }
 
@@ -262,8 +263,11 @@ fn found(of: &Of<'_>, page: &ReviewPageView) -> El<Do> {
         },
         Row::el,
     );
-    let list = list.about(26.0).pages().steps().go(chosen.map(near));
-    list.el().pad_xy(0.0, 6.0).name("Found in the changes")
+    let list = list.about(26.0).pages().steps().from_start();
+    list.go(chosen.map(near))
+        .el()
+        .pad_xy(0.0, 6.0)
+        .name("Found in the changes")
 }
 
 fn found_row(is: &Is, found: &SharedFound, chat: &ChatId) -> Row {

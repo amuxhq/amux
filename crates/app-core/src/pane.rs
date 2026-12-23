@@ -168,6 +168,130 @@ pub struct Screen<F> {
     pub files: BTreeMap<FilesOf, FilesPane>,
 }
 
+impl<F> Screen<F> {
+    /// Every text field on screen.
+    pub fn fields(&self) -> Vec<(FieldId, Given)> {
+        let messages = self.chats.iter().filter_map(|(id, chat)| {
+            let given = chat.composer.field.clone()?;
+            Some((FieldId::Message(id.clone()), given))
+        });
+        let review = self.chats.iter().filter_map(|(id, chat)| {
+            let page = chat.parts.review.as_ref()?.page.as_ref()?;
+            let comment = page.writing.as_ref();
+            let comment = comment.map(|writing| {
+                let id = FieldId::ReviewComment(id.clone());
+                (id, writing.field.clone())
+            });
+            let search = (FieldId::ReviewSearch(id.clone()), page.search.clone());
+            Some(std::iter::once(search).chain(comment))
+        });
+        let review = review.flatten();
+        let settings = self.pages.settings.as_ref();
+        let settings = settings.and_then(|page| page.settings.as_ref());
+        let settings = settings.into_iter().flat_map(|lines| {
+            [
+                (FieldId::DeviceName, lines.name.clone()),
+                (FieldId::NewRepository, lines.repository.clone()),
+            ]
+        });
+        let account = self.pages.accounts.as_ref();
+        let account = account.and_then(|page| match &page.question {
+            Some(LeavingQuestion::Delete { typed, .. }) => Some(typed.clone()),
+            _ => None,
+        });
+        let account = account.map(|typed| (FieldId::AccountEmail, typed));
+        let devices = self.pages.devices.as_ref();
+        let adding = devices.and_then(|page| Some((page, page.adding.as_ref()?)));
+        let reply = adding.and_then(|(page, adding)| {
+            let question = adding.question.as_ref()?;
+            Some((
+                FieldId::SshReply(page.profile.clone()),
+                question.reply.clone(),
+            ))
+        });
+        let ssh = devices.into_iter().flat_map(|page| {
+            let profile = &page.profile;
+            let typed = (FieldId::SshTarget(profile.clone()), page.ssh_typed.clone());
+            let choosing = page.choosing.iter().flat_map(|choosing| {
+                [
+                    (
+                        FieldId::SshConnectsAs(profile.clone()),
+                        choosing.connects_as.clone(),
+                    ),
+                    (FieldId::SshName(profile.clone()), choosing.name.clone()),
+                ]
+            });
+            std::iter::once(typed).chain(choosing)
+        });
+        let setup = self.pages.setup.as_ref();
+        let setup = setup.and_then(|page| match &page.step.as_ref()?.screen {
+            SetupScreen::Welcome(welcome) => Some((
+                FieldId::SetupName(page.profile.clone()),
+                welcome.name.clone(),
+            )),
+            _ => None,
+        });
+        let report = match &self.pages.report {
+            Some(ReportView::Open(report)) => Some(report),
+            Some(ReportView::Offered { .. }) | None => None,
+        };
+        let report = report.into_iter().flat_map(|report| {
+            let marks = report.marks.iter();
+            let marks = marks.map(|mark| (FieldId::ReportMark(mark.id), mark.note.clone()));
+            std::iter::once((FieldId::ReportNote, report.note.clone())).chain(marks)
+        });
+        let page = self.pages.new_agent.iter().flat_map(NewAgentView::fields);
+        let search = self.pages.fleet.as_ref();
+        let search = search.map(|list| {
+            let id = FieldId::AgentSearch(list.profile.clone());
+            (id, list.search.clone())
+        });
+        let name = self.pages.agents.as_ref().and_then(|agents| {
+            let Some(AgentQuestion::Rename { card, name, .. }) = &agents.question else {
+                return None;
+            };
+            let chat = ChatId {
+                profile: agents.profile.0.clone(),
+                agent: card.agent.clone(),
+            };
+            Some((FieldId::AgentName(chat), name.clone()))
+        });
+        let finds = self.files.iter().flat_map(|(of, files)| {
+            let finds = files.finds.iter();
+            finds.map(|find| {
+                let id = FieldId::FindFiles(of.clone(), find.at.clone());
+                (id, find.words.clone())
+            })
+        });
+        let file_finds = self.files.iter().flat_map(|(of, files)| {
+            let searched = files.open.iter();
+            searched.filter_map(|file| {
+                let id = FieldId::FileSearch(of.clone(), file.id);
+                Some((id, file.search.as_ref()?.words.clone()))
+            })
+        });
+        let asks = self
+            .chats
+            .iter()
+            .filter_map(|(id, chat)| Some((id, chat.asks.as_ref()?)));
+        let asks = asks.flat_map(|(id, asks)| {
+            let ask = &asks.card.key;
+            let named = move |(field, given)| (FieldId::Ask(id.clone(), ask.clone(), field), given);
+            asks.fields().into_iter().map(named)
+        });
+        let fields = messages
+            .chain(review)
+            .chain(finds)
+            .chain(file_finds)
+            .chain(search)
+            .chain(name)
+            .chain(page);
+        let fields = fields.chain(asks).chain(settings).chain(account);
+        let fields = fields.chain(reply).chain(ssh);
+        fields.chain(setup).chain(report).collect()
+    }
+}
+
 /// What crosses to a native app: only what differs from what it was last
 /// handed, applied in order.
 #[expect(clippy::large_enum_variant, reason = "made, carried and drawn once")]
@@ -366,126 +490,8 @@ impl<F: Parts + Clone + Default + PartialEq> Handed for Screen<F> {
         tally
     }
 
-    /// Every text field on screen.
     fn fields(&self) -> Vec<(FieldId, Given)> {
-        let messages = self.chats.iter().filter_map(|(id, chat)| {
-            let given = chat.composer.field.clone()?;
-            Some((FieldId::Message(id.clone()), given))
-        });
-        let review = self.chats.iter().filter_map(|(id, chat)| {
-            let page = chat.parts.review.as_ref()?.page.as_ref()?;
-            let comment = page.writing.as_ref();
-            let comment = comment.map(|writing| {
-                let id = FieldId::ReviewComment(id.clone());
-                (id, writing.field.clone())
-            });
-            let search = (FieldId::ReviewSearch(id.clone()), page.search.clone());
-            Some(std::iter::once(search).chain(comment))
-        });
-        let review = review.flatten();
-        let settings = self.pages.settings.as_ref();
-        let settings = settings.and_then(|page| page.settings.as_ref());
-        let settings = settings.into_iter().flat_map(|lines| {
-            [
-                (FieldId::DeviceName, lines.name.clone()),
-                (FieldId::NewRepository, lines.repository.clone()),
-            ]
-        });
-        let account = self.pages.accounts.as_ref();
-        let account = account.and_then(|page| match &page.question {
-            Some(LeavingQuestion::Delete { typed, .. }) => Some(typed.clone()),
-            _ => None,
-        });
-        let account = account.map(|typed| (FieldId::AccountEmail, typed));
-        let devices = self.pages.devices.as_ref();
-        let adding = devices.and_then(|page| Some((page, page.adding.as_ref()?)));
-        let reply = adding.and_then(|(page, adding)| {
-            let question = adding.question.as_ref()?;
-            Some((
-                FieldId::SshReply(page.profile.clone()),
-                question.reply.clone(),
-            ))
-        });
-        let ssh = devices.into_iter().flat_map(|page| {
-            let profile = &page.profile;
-            let typed = (FieldId::SshTarget(profile.clone()), page.ssh_typed.clone());
-            let choosing = page.choosing.iter().flat_map(|choosing| {
-                [
-                    (
-                        FieldId::SshConnectsAs(profile.clone()),
-                        choosing.connects_as.clone(),
-                    ),
-                    (FieldId::SshName(profile.clone()), choosing.name.clone()),
-                ]
-            });
-            std::iter::once(typed).chain(choosing)
-        });
-        let setup = self.pages.setup.as_ref();
-        let setup = setup.and_then(|page| match &page.step.as_ref()?.screen {
-            SetupScreen::Welcome(welcome) => Some((
-                FieldId::SetupName(page.profile.clone()),
-                welcome.name.clone(),
-            )),
-            _ => None,
-        });
-        let report = match &self.pages.report {
-            Some(ReportView::Open(report)) => Some(report),
-            Some(ReportView::Offered { .. }) | None => None,
-        };
-        let report = report.into_iter().flat_map(|report| {
-            let marks = report.marks.iter();
-            let marks = marks.map(|mark| (FieldId::ReportMark(mark.id), mark.note.clone()));
-            std::iter::once((FieldId::ReportNote, report.note.clone())).chain(marks)
-        });
-        let page = self.pages.new_agent.iter().flat_map(NewAgentView::fields);
-        let search = self.pages.fleet.as_ref();
-        let search = search.map(|list| {
-            let id = FieldId::AgentSearch(list.profile.clone());
-            (id, list.search.clone())
-        });
-        let name = self.pages.agents.as_ref().and_then(|agents| {
-            let Some(AgentQuestion::Rename { card, name, .. }) = &agents.question else {
-                return None;
-            };
-            let chat = ChatId {
-                profile: agents.profile.0.clone(),
-                agent: card.agent.clone(),
-            };
-            Some((FieldId::AgentName(chat), name.clone()))
-        });
-        let finds = self.files.iter().flat_map(|(of, files)| {
-            let finds = files.finds.iter();
-            finds.map(|find| {
-                let id = FieldId::FindFiles(of.clone(), find.at.clone());
-                (id, find.words.clone())
-            })
-        });
-        let file_finds = self.files.iter().flat_map(|(of, files)| {
-            let searched = files.open.iter();
-            searched.filter_map(|file| {
-                let id = FieldId::FileSearch(of.clone(), file.id);
-                Some((id, file.search.as_ref()?.words.clone()))
-            })
-        });
-        let asks = self
-            .chats
-            .iter()
-            .filter_map(|(id, chat)| Some((id, chat.asks.as_ref()?)));
-        let asks = asks.flat_map(|(id, asks)| {
-            let ask = &asks.card.key;
-            let named = move |(field, given)| (FieldId::Ask(id.clone(), ask.clone(), field), given);
-            asks.fields().into_iter().map(named)
-        });
-        let fields = messages
-            .chain(review)
-            .chain(finds)
-            .chain(file_finds)
-            .chain(search)
-            .chain(name)
-            .chain(page);
-        let fields = fields.chain(asks).chain(settings).chain(account);
-        let fields = fields.chain(reply).chain(ssh);
-        fields.chain(setup).chain(report).collect()
+        self.fields()
     }
 }
 

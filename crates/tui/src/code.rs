@@ -2,6 +2,7 @@
 //! token kind mapped to a style by the theme, for chat code blocks, file
 //! views, and edit cards.
 
+use app_core::files::FileContent;
 use ratatui::style::Style;
 use ui_format::{CodeRun, PatchHunk};
 use unicode_segmentation::UnicodeSegmentation as _;
@@ -33,11 +34,11 @@ fn styled(lines: Vec<Vec<CodeRun>>, theme: Theme) -> Vec<Runs> {
         .collect()
 }
 
-/// A whole file's lines as styled runs; see [`ui_code::highlight_file`].
-pub(crate) fn file(path: &str, text: &str, theme: Theme) -> Vec<Runs> {
-    let highlighted = ui_code::highlight_file(path, text);
-    let source: Vec<&str> = text.lines().collect();
-    styled(highlighted.runs(&source), theme)
+/// A whole file's lines as styled runs. A file may be 64 MB: not for the
+/// draw loop.
+pub(crate) fn file(content: &FileContent, theme: Theme) -> Vec<Runs> {
+    let source: Vec<&str> = content.text().lines().collect();
+    styled(content.code().runs(&source), theme)
 }
 
 /// A file's change's code, for an edit card or a landed edit's head: one

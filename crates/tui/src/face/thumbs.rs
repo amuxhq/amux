@@ -11,6 +11,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
+use std::sync::Arc;
 
 use app_core::kit::ChatId;
 use image::DynamicImage;
@@ -23,6 +24,7 @@ use ratatui_image::picker::Picker;
 use ratatui_image::sliced::{SignedPosition, SlicedImage, SlicedProtocol};
 use wire::BlobRef;
 
+use super::{Job, Made, Missing};
 use crate::chat::feed::{FeedHit, LineHits};
 use crate::text;
 use crate::theme::Theme;
@@ -36,8 +38,9 @@ pub const COLUMNS: u16 = 40;
 /// its area, so a narrower feed keeps the chip.
 pub const LEAST_FEED_WIDTH: usize = COLUMNS as usize + 8;
 
-enum Thumb {
-    Decoding,
+/// A thumbnail, or what there is to say of it.
+pub enum Thumb {
+    Making,
     Ready {
         image: SlicedProtocol,
         /// A protocol sends the image with the first drawing that names it,
@@ -67,6 +70,42 @@ impl std::fmt::Debug for Thumbs {
     }
 }
 
+/// A picture to make a thumbnail of. Reading a large one, and encoding it
+/// for the terminal, take many frames' time.
+pub struct Picture {
+    hash: Vec<u8>,
+    bytes: Arc<[u8]>,
+    picker: Picker,
+}
+
+impl Picture {
+    pub fn make(self) -> Made {
+        let made = decode(&self.bytes, pixels(&self.picker)).and_then(|image| {
+            SlicedProtocol::new_with_resize(
+                &self.picker,
+                image,
+                Size::new(COLUMNS, ROWS),
+                Resize::Fit(None),
+            )
+            .ok()
+        });
+        let thumb = match made {
+            Some(image) => Thumb::Ready { image, sent: false },
+            None => Thumb::Unreadable,
+        };
+        Made::Picture(self.hash, thumb)
+    }
+}
+
+/// The largest an image needs to be to fill the box sharply.
+fn pixels(picker: &Picker) -> (u32, u32) {
+    let font = picker.font_size();
+    (
+        u32::from(COLUMNS) * u32::from(font.width),
+        u32::from(ROWS) * u32::from(font.height),
+    )
+}
+
 /// Where a thumbnail's lines are in the feed.
 struct Placed {
     blob: BlobRef,
@@ -88,43 +127,34 @@ impl Thumbs {
         self.picker.is_some()
     }
 
-    /// The images to make thumbnails for, each asked once.
-    pub fn take_wanted(&mut self) -> Vec<(ChatId, Vec<u8>)> {
-        self.wanted.drain().collect()
-    }
-
-    /// Its bytes are being decoded.
-    pub fn decoding(&mut self, hash: Vec<u8>) {
-        self.thumbs.insert(hash, Thumb::Decoding);
-    }
-
-    /// The largest an image needs to be to fill the box sharply.
-    pub fn pixels(&self) -> Option<(u32, u32)> {
-        let font = self.picker.as_ref()?.font_size();
-        Some((
-            u32::from(COLUMNS) * u32::from(font.width),
-            u32::from(ROWS) * u32::from(font.height),
-        ))
-    }
-
-    /// A decoded image arrived, or None when its bytes could not be read.
-    pub fn decoded(&mut self, hash: Vec<u8>, image: Option<DynamicImage>) {
+    /// The thumbnails to make, each asked for once, of the bytes `read`
+    /// has; and those it has not.
+    pub fn jobs(
+        &mut self,
+        read: impl Fn(&[u8]) -> Option<Arc<[u8]>>,
+        jobs: &mut Vec<Job>,
+    ) -> Missing {
         let Some(picker) = &self.picker else {
-            return;
+            return Missing::new();
         };
-        let made = image.and_then(|image| {
-            SlicedProtocol::new_with_resize(
-                picker,
-                image,
-                Size::new(COLUMNS, ROWS),
-                Resize::Fit(None),
-            )
-            .ok()
-        });
-        let thumb = match made {
-            Some(image) => Thumb::Ready { image, sent: false },
-            None => Thumb::Unreadable,
-        };
+        let mut missing = Missing::new();
+        for (chat, hash) in self.wanted.drain() {
+            let Some(bytes) = read(&hash) else {
+                missing.push((chat, hash));
+                continue;
+            };
+            self.thumbs.insert(hash.clone(), Thumb::Making);
+            jobs.push(Job::Picture(Picture {
+                hash,
+                bytes,
+                picker: picker.clone(),
+            }));
+        }
+        missing
+    }
+
+    /// A thumbnail was made.
+    pub fn made(&mut self, hash: Vec<u8>, thumb: Thumb) {
         self.thumbs.insert(hash, thumb);
     }
 
@@ -167,7 +197,7 @@ impl Thumbs {
                 Some(Thumb::Unreadable) => {
                     placeholder(paint, area, &placed, top, "No preview", theme);
                 }
-                Some(Thumb::Decoding) => {
+                Some(Thumb::Making) => {
                     placeholder(paint, area, &placed, top, "Loading…", theme);
                 }
                 None => {

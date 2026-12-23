@@ -11,7 +11,7 @@ use test_chats::Chat;
 use test_chats::bench::Recorder;
 
 use crate::proxy::Counted;
-use crate::screen::{HEIGHT, Screen, ms};
+use crate::screen::{HEIGHT, Pass, Screen, ms};
 use crate::served::{Agent, Served};
 
 /// How long a chat may take to open before the run is called stuck.
@@ -90,12 +90,7 @@ pub async fn run(recorder: &mut Recorder) -> Result<()> {
             .await?;
         screen.keep(&case.replace(' ', "-"));
         recorder.add(&case, "time to drawn frame", ms(drawn - began), "ms");
-        recorder.add(
-            &case,
-            "longest main-thread stretch",
-            ms(screen.stretch_since(began)),
-            "ms",
-        );
+        stretch(recorder, &case, &screen, began);
         recorder.add(
             &case,
             "bytes received by the drawn frame",
@@ -157,12 +152,7 @@ pub async fn run(recorder: &mut Recorder) -> Result<()> {
             .until("the chat's newest turn", OPEN_PATIENCE, |s| s.shows(mark))
             .await?;
         recorder.add(&case, "time to drawn frame", ms(drawn - began), "ms");
-        recorder.add(
-            &case,
-            "longest main-thread stretch",
-            ms(screen.stretch_since(began)),
-            "ms",
-        );
+        stretch(recorder, &case, &screen, began);
         screen
             .settle(
                 || proxy.received(),
@@ -196,12 +186,7 @@ pub async fn run(recorder: &mut Recorder) -> Result<()> {
             .until("the other chat", OPEN_PATIENCE, |s| s.shows(mark))
             .await?;
         recorder.add(case, "time to drawn frame", ms(drawn - began), "ms");
-        recorder.add(
-            case,
-            "longest main-thread stretch",
-            ms(screen.stretch_since(began)),
-            "ms",
-        );
+        stretch(recorder, case, &screen, began);
     }
 
     screen.open(long_id);
@@ -245,6 +230,20 @@ pub async fn run(recorder: &mut Recorder) -> Result<()> {
     served.shutdown()
 }
 
+/// The longest the loop's thread was busy at a stretch since `began`: the
+/// time that passed, and how much of it a pass ran for. On a busy machine
+/// the first is mostly the scheduler's.
+fn stretch(recorder: &mut Recorder, case: &str, screen: &Screen, began: Instant) {
+    let longest = |of: fn(&Pass) -> Duration| {
+        let passes = screen.passes_since(began);
+        ms(passes.map(of).max().unwrap_or_default())
+    };
+    let busy = longest(|pass| pass.busy);
+    recorder.add(case, "longest main-thread stretch", busy, "ms");
+    let ran = longest(|pass| pass.ran);
+    recorder.add(case, "longest main-thread stretch, CPU", ran, "ms");
+}
+
 /// Case 4: page older from the newest turn, `PAGES` times, each page timed
 /// from the key to the first frame that moved.
 async fn scroll_back(recorder: &mut Recorder, screen: &mut Screen, proxy: &Counted) -> Result<()> {
@@ -281,12 +280,7 @@ async fn scroll_back(recorder: &mut Recorder, screen: &mut Screen, proxy: &Count
         times.iter().copied().fold(0.0, f64::max),
         "ms",
     );
-    recorder.add(
-        case,
-        "longest main-thread stretch",
-        ms(screen.stretch_since(began)),
-        "ms",
-    );
+    stretch(recorder, case, screen, began);
     recorder.add(
         case,
         "bytes received",
@@ -313,12 +307,7 @@ async fn open_fold(recorder: &mut Recorder, screen: &mut Screen) -> Result<()> {
                 .await?;
             screen.keep("fold-after");
             recorder.add(case, "time to rows drawn", ms(drawn - began), "ms");
-            recorder.add(
-                case,
-                "longest main-thread stretch",
-                ms(screen.stretch_since(began)),
-                "ms",
-            );
+            stretch(recorder, case, screen, began);
             return Ok(());
         }
         let shown = screen.rows().to_vec();
@@ -399,12 +388,7 @@ async fn stream_into(
         "count",
     );
     recorder.add(case, "frames drawn", passes.len() as f64, "count");
-    recorder.add(
-        case,
-        "longest main-thread stretch",
-        ms(screen.stretch_since(began)),
-        "ms",
-    );
+    stretch(recorder, case, screen, began);
     recorder.add(
         case,
         "memory growth",
@@ -478,12 +462,7 @@ async fn type_into(
         waits.last().copied().unwrap_or_default(),
         "ms",
     );
-    recorder.add(
-        case,
-        "longest main-thread stretch",
-        ms(screen.stretch_since(began)),
-        "ms",
-    );
+    stretch(recorder, case, screen, began);
     recorder.add(case, "process CPU", ms(ran) / elapsed, "ms/s");
     // What was typed goes, for the case after this.
     screen.press(KeyCode::Char('c'), KeyModifiers::CONTROL);
@@ -524,12 +503,7 @@ async fn reset(
         )
         .await;
     screen.keep("reset");
-    recorder.add(
-        case,
-        "longest main-thread stretch",
-        ms(screen.stretch_since(began)),
-        "ms",
-    );
+    stretch(recorder, case, screen, began);
     recorder.add(
         case,
         "bytes received",

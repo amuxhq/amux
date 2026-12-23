@@ -7,8 +7,8 @@
 
 use app_core::Act;
 use app_core::fleet::FleetAct;
-use app_core::kit::{ChatId, Effect, Handed as _, Input, Ms};
-use app_term::{At, TermConfig, TermCore, TermFrame, TermIntent, TermScreen};
+use app_core::kit::{ChatId, Effect, Input, Ms};
+use app_term::{At, TermConfig, TermCore, TermFrame, TermIntent};
 use app_test::TestApp;
 use app_world::{Machine, World};
 use crossterm::event::{
@@ -34,8 +34,6 @@ pub struct Seen {
     pub here: Machine,
     pub app: TestApp<TermCore>,
     pub face: Face,
-    /// The screen the face was last brought level with.
-    was: Option<TermScreen>,
     terminal: Terminal<TestBackend>,
     /// Holds what a report freezes, and reads it back when it is sent.
     host: Host,
@@ -77,7 +75,6 @@ impl Seen {
             here,
             app,
             face: Face::new(theme, leader, None),
-            was: None,
             terminal: Terminal::new(TestBackend::new(SIZE.0, SIZE.1)).expect("a test terminal"),
             host: Host::new(kept.path().to_owned(), false),
             _kept: kept,
@@ -99,7 +96,6 @@ impl Seen {
         let leader = self.face.leader();
         self.app = self.w.relaunch(self.app);
         self.face = Face::new(theme, leader, None);
-        self.was = None;
         self.w.settle();
         let area = self.terminal.backend().buffer().area;
         let outs = self.face.resize(area.width, area.height);
@@ -259,8 +255,14 @@ impl Seen {
                     said = face.draw(frame, now);
                 })
                 .expect("drawing into memory");
-            if said.is_empty() {
+            // What a terminal makes off its thread is made here at once.
+            let app = &self.app;
+            let (jobs, _) = self.face.jobs(|hash| app.beside(|core| core.blob(hash)));
+            if said.is_empty() && jobs.is_empty() {
                 break;
+            }
+            for job in jobs {
+                self.face.made(job.run());
             }
             self.out(said);
         }
@@ -310,9 +312,7 @@ impl Seen {
     // --- in between --------------------------------------------------------------
 
     fn level(&mut self) {
-        let moved = self.app.screen().since(self.was.as_ref());
-        self.face.level(moved);
-        self.was = Some(self.app.screen().clone());
+        self.face.show(self.app.screen().clone());
     }
 
     fn out(&mut self, outs: Vec<Out>) {
@@ -351,7 +351,8 @@ impl Seen {
             for effect in effects {
                 match effect {
                     Effect::ReadPicture { .. } | Effect::ReadFile { .. } => {
-                        if let Done::FileRead(source, read) = self.host.effect(effect) {
+                        if let Done::Read(source, read) = self.host.effect(effect) {
+                            let read = read();
                             self.app.step(Input::FileRead { source, read });
                             self.w.settle();
                         }

@@ -834,7 +834,7 @@ typed inputs and outputs, with no runtime, socket or lock in its graph.
 | [`app-desk`](../crates/app-desk/src/lib.rs) | The Mac app's core: window, sidebar, tabs, navigation history, menus and keyboard shortcuts over `app-core`. |
 | [`app-phone`](../crates/app-phone/src/lib.rs) | The iPhone and Android apps' core: tabs, navigation stacks, sheets and back handling over `app-core`. |
 | [`app-term`](../crates/app-term/src/lib.rs) | The terminal client's core over `app-core`. |
-| [`app-driver`](../crates/app-driver/src/lib.rs) | Runs an app's core against a daemon: carries the calls it asks for through `client`, posts what comes back, and shares the core between an app's main thread and the thread that steps it. |
+| [`app-driver`](../crates/app-driver/src/lib.rs) | Runs an app's core against a daemon: carries the calls it asks for through `client`, posts what comes back, and holds the core: on the one thread that draws it, for a client in Rust, or shared between a native app's main thread and the thread that steps it. |
 
 **Clients and binaries.**
 

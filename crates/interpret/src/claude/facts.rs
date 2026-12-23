@@ -22,7 +22,7 @@ use wire::{
 use super::answers::{AnswerShape, Decided, ToolDecisionState};
 use super::conversation::{Thread as _, ran_subagents, results};
 use super::items::{
-    ClaudeMode, JobInput, PLAN_TOOL, QUESTION_TOOL, SHELL_TOOL, auto_models, blocks_text,
+    ClaudeMode, JobInput, PLAN_TOOL, QUESTION_TOOL, SHELL_TOOLS, auto_models, blocks_text,
     item_body, job_kind, message_text, offered_commands, offered_models, old_source,
     permission_scopes, plan_ask, question_ask, split_tool_name, tool_input,
 };
@@ -864,7 +864,7 @@ impl State {
                     }
                     // A shell call waits for what it is for; anything
                     // else is drawn from its name until its input arrives.
-                    ContentBlock::ToolUse { id, name, .. } if name == SHELL_TOOL => {
+                    ContentBlock::ToolUse { id, name, .. } if SHELL_TOOLS.contains(&&**name) => {
                         self.streaming_calls.insert(
                             *index,
                             StreamingCall {

@@ -41,7 +41,8 @@ pub struct NewAgentView {
     /// Whether it gets a workspace of its own; absent where it can have
     /// none.
     pub new_workspace: Option<bool>,
-    /// Steps through the permissions that still ask, and planning.
+    /// Steps through the permissions that still ask, and planning: the
+    /// terminal's Shift+Tab. Tab is never it: it goes on to what is next.
     pub step: Offer,
     pub start: Offer,
     /// What Return does: starts it, or asks for a folder where that is all

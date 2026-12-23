@@ -25,6 +25,9 @@ use crate::{icons, pictures, words as said};
 
 /// Where a line's words start, after its icon.
 const WORDS: f32 = 28.0;
+/// How far the ring of the keyboard stands off a line's words.
+pub const RING_X: f32 = 6.0;
+pub const RING_Y: f32 = 2.0;
 /// Between a line and what is under it, which says more of it.
 const UNDER: f32 = 4.0;
 
@@ -218,10 +221,15 @@ fn drawn(line: Line) -> El<Do> {
             false => subject.lines(1),
         };
         match line.file {
-            Some((path, opens)) => subject
-                .role(Role::Link)
-                .help(path)
-                .press(Offer::Ready(opens)),
+            Some((path, opens)) => {
+                let subject = subject.role(Role::Link).help(path);
+                // The ring of the keyboard stands off its letters.
+                let subject = subject
+                    .pad_xy(4.0, 0.0)
+                    .round(4.0)
+                    .press(Offer::Ready(opens));
+                column([column([subject]).pad_xy(-4.0, 0.0)])
+            }
             None => subject,
         }
     });
@@ -277,14 +285,23 @@ fn drawn(line: Line) -> El<Do> {
     // The words of a line stand a little in from what is under it.
     .gap(WORDS + 2.0 - 18.0)
     .height(20.0);
+    let pressed = line.does != Offer::Hidden;
     let head = match line.does {
         Offer::Hidden => head,
-        does => head.press(does),
+        does => head
+            .height(20.0 + 2.0 * RING_Y)
+            .pad_xy(RING_X, RING_Y)
+            .round(CONTROL)
+            .press(does),
     };
     let head = match line.opens {
         Opens::Chat => head.help("Open chat"),
         Opens::More(open) => head.on(open).role(Role::DisclosureTriangle),
         Opens::Nothing => head,
+    };
+    let head = match pressed {
+        true => column([head]).pad_xy(-RING_X, -RING_Y),
+        false => head,
     };
     let under = |what: El<Do>| what.pads([UNDER, 0.0, 0.0, WORDS]);
     let said_under = |what: El<Do>| column([what]).pads([UNDER - 1.0, 0.0, 1.0, WORDS + 2.0]);
@@ -510,7 +527,12 @@ fn own_lines(shown: &Shown, lines: &mut Vec<Line>) -> Option<El<Do>> {
                     let (icon, did, change) = changed(file, *state);
                     let mut line = called(*state, icon, did).subject(file.path.clone());
                     line.path = true;
-                    line.change = change;
+                    // No line of it has come yet, or its name.
+                    line.change = change.filter(|change| *change != (0, 0));
+                    if file.path.is_empty() {
+                        line = line.subject("a file");
+                        (line.plain, line.path) = (true, false);
+                    }
                     let landed = *state == CallPhase::Succeeded;
                     line.file = file
                         .link()

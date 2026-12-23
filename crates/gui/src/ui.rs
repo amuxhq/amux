@@ -2589,7 +2589,10 @@ impl<A> Node<A> {
         match &self.is {
             Is::Slot(kept) => kept.borrow().takes_keys(),
             Is::Page(_) => true,
-            Is::List(roll) => roll.borrow().takes_keys(),
+            Is::List(roll) => {
+                let roll = roll.borrow();
+                roll.takes_keys() || (self.says.read_by_key && roll.has_more())
+            }
             _ if self.says.passed_by => false,
             _ => (self.is_ready() && !self.says.for_pointer) || self.says.keys.is_some(),
         }

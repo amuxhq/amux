@@ -13,8 +13,8 @@ use crate::text::{Type, span};
 use crate::turns::{App, Turns};
 use crate::ui::Theme;
 use crate::window::{
-    Around, Ask, Button, Content, FilesDrag, Input, Key, KeyPress, Modifiers, Press, Scroll,
-    ScrollBars, Scrolling, Time, Under, Window,
+    Around, Ask, Bounce, Button, Content, FilesDrag, Input, Key, KeyPress, Modifiers, Press,
+    Scroll, ScrollBars, Scrolling, Time, Under, Window,
 };
 
 pub(crate) const INK: Shade = Shade::hex(0x111111, 0xEEEEEE);
@@ -51,6 +51,7 @@ pub(crate) const AROUND: Around = Around {
     more_contrast: false,
     reduced_motion: false,
     scroll_bars: ScrollBars::Overlay,
+    bounce: Bounce::Long,
     active: true,
     command: false,
 };

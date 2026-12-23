@@ -30,7 +30,7 @@ use crate::layout::Shop;
 use crate::pick::Reads;
 use crate::text::Fonts;
 use crate::ui::{Place, Ui};
-use crate::window::{Key, KeyPress, Modifiers, ScrollBars, Scrolling, Time};
+use crate::window::{Bounce, Key, KeyPress, Modifiers, ScrollBars, Scrolling, Time};
 
 /// What tells one row from the others for as long as it is in the list.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -545,9 +545,20 @@ pub(crate) struct View {
     /// The width of a row, in points.
     pub width: f32,
     pub scale: f32,
+    pub bounce: Bounce,
 }
 
 impl View {
+    /// How much of a small pull shows, the most that ever does in pixels, and
+    /// how quickly it comes back, for each second.
+    fn bounce(&self) -> [f32; 3] {
+        let height = (self.height as f32).max(1.0);
+        match self.bounce {
+            Bounce::Long => [0.55, height, 13.0],
+            Bounce::Short => [0.3, height * 0.1, 22.0],
+        }
+    }
+
     fn px(&self, points: f32) -> i32 {
         whole(points * self.scale)
     }
@@ -715,33 +726,46 @@ struct Glide {
 struct Pull {
     /// How far the fingers have pulled.
     fingers: f32,
-    /// When it was let go, from where and how fast, in pixels a second.
+    /// When it was let go, from where and how fast, in pixels a second. It
+    /// stands until the reader scrolls anew: a coast can go on for longer
+    /// than the bounce it began, and is not to begin another.
     back: Option<(Time, f32, f32)>,
 }
 
 impl Pull {
-    /// How quickly it comes back, for each second.
-    const STIFF: f32 = 13.0;
-
-    fn px(&self, now: Time, height: i32) -> i32 {
+    fn px(&self, now: Time, view: &View) -> i32 {
         let Some((since, from, fast)) = self.back else {
-            let height = (height as f32).max(1.0);
-            let pulled = self.fingers.abs();
-            let shows = (1.0 - 1.0 / (pulled * 0.55 / height + 1.0)) * height;
+            let [gives, most, _] = view.bounce();
+            let shows = most - most / (self.fingers.abs() * gives / most + 1.0);
             return whole(shows.copysign(self.fingers));
         };
+        if self.done(now) {
+            return 0;
+        }
+        let [_, most, stiff] = view.bounce();
+        // Pushed this fast it gets as far as `most`, and no further.
+        let fastest = most * stiff * std::f32::consts::E;
         let gone = now.saturating_sub(since).as_secs_f32();
-        let far = from + (fast + Self::STIFF * from) * gone;
-        whole(far * (-Self::STIFF * gone).exp())
+        let far = from + (fast.clamp(-fastest, fastest) + stiff * from) * gone;
+        whole(far * (-stiff * gone).exp())
+    }
+
+    /// Taken again by the fingers, where it is.
+    fn caught(&mut self, now: Time, view: &View) {
+        if self.back.is_some() {
+            let [gives, most, _] = view.bounce();
+            let shows = self.px(now, view) as f32;
+            let left = (1.0 - shows.abs() / most).max(0.01);
+            *self = Pull {
+                fingers: ((1.0 / left - 1.0) * most / gives).copysign(shows),
+                back: None,
+            };
+        }
     }
 
     fn done(&self, now: Time) -> bool {
         self.back
             .is_none_or(|(since, ..)| now > since + Duration::from_millis(700))
-    }
-
-    fn is_out(&self) -> bool {
-        self.fingers != 0.0 || self.back.is_some()
     }
 }
 
@@ -1858,7 +1882,7 @@ impl<A: 'static> Roll<A> {
             Scrolling::Wheel => self.pull = Pull::default(),
             Scrolling::Lifted => {
                 if self.pull.fingers != 0.0 {
-                    let from = self.pull.px(now, self.view.height) as f32;
+                    let from = self.pull.px(now, &self.view) as f32;
                     self.pull = Pull {
                         fingers: 0.0,
                         back: Some((now, from, 0.0)),
@@ -1870,12 +1894,7 @@ impl<A: 'static> Roll<A> {
             Scrolling::Momentum if self.pull.back.is_some() => return,
             Scrolling::Momentum => {}
             Scrolling::Fingers => {
-                if self.pull.back.is_some() {
-                    self.pull = Pull {
-                        fingers: self.pull.px(now, self.view.height) as f32,
-                        back: None,
-                    };
-                }
+                self.pull.caught(now, &self.view);
                 if self.pull.fingers != 0.0 {
                     // First back to the edge, then on from it.
                     let left = self.pull.fingers + by;
@@ -2241,7 +2260,7 @@ impl<A: 'static> Roll<A> {
         let [above, below] = self.beyond();
         let fast = self.runs();
         let runs = self.glide.is_some()
-            || self.pull.back.is_some()
+            || !self.pull.done(self.settled)
             || (fast > 0.0 && above > 0)
             || (fast < 0.0 && below > 0);
         if runs {
@@ -2262,11 +2281,8 @@ impl<A: 'static> Roll<A> {
     }
 
     /// How far everything is drawn from its place, past an end.
-    pub fn pulled(&mut self, now: Time) -> i32 {
-        if self.pull.is_out() && self.pull.fingers == 0.0 && self.pull.done(now) {
-            self.pull = Pull::default();
-        }
-        self.pull.px(now, self.view.height)
+    pub fn pulled(&self, now: Time) -> i32 {
+        self.pull.px(now, &self.view)
     }
 
     pub fn key(&self, press: &KeyPress) -> Option<A> {
@@ -2337,6 +2353,7 @@ impl<A: Clone + 'static> Ui<A> {
             pad: [whole(top * scale), whole(bottom * scale)],
             width: at.width - left - right - self.shop.bar,
             scale,
+            bounce: self.around.bounce,
         };
         if view.height <= 0 || view.width <= 0.0 {
             return;
@@ -2346,7 +2363,7 @@ impl<A: Clone + 'static> Ui<A> {
         let pins: Vec<Id> = pins.filter_map(|pin| self.row_of(pin, node.id)).collect();
         roll.borrow_mut().settle(self, view, &pins);
         let (puts, pulled, head) = {
-            let mut roll = roll.borrow_mut();
+            let roll = roll.borrow_mut();
             (roll.put(), roll.pulled(self.now), roll.head_ends())
         };
         let inner = rect(at.x + left, at.y, view.width, at.height);

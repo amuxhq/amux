@@ -7,8 +7,8 @@ use std::rc::Rc;
 use gui::geom::{Point, Rect, Size, point};
 use gui::paint::Frame;
 use gui::window::{
-    Around, Ask, Button, Content, Cursor, FilesDrag, Input, Keyboard, MenuItem, Modifiers, Press,
-    Scroll, ScrollBars, Scrolling, Time, Under, Wants,
+    Around, Ask, Bounce, Button, Content, Cursor, FilesDrag, Input, Keyboard, MenuItem, Modifiers,
+    Press, Scroll, ScrollBars, Scrolling, Time, Under, Wants,
 };
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, ProtocolObject, Sel};
@@ -667,6 +667,7 @@ impl View {
                 NSScrollerStyle::Legacy => ScrollBars::Always,
                 _ => ScrollBars::Overlay,
             },
+            bounce: Bounce::Long,
             active: ivars.unseen || window.isKeyWindow(),
             command: true,
         };

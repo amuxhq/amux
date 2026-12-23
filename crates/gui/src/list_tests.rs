@@ -26,6 +26,7 @@ const AROUND: Around = Around {
     more_contrast: false,
     reduced_motion: false,
     scroll_bars: ScrollBars::Overlay,
+    bounce: Bounce::Long,
     active: true,
     command: false,
 };
@@ -940,9 +941,20 @@ fn past_an_end_the_list_follows_fingers_with_resistance_and_springs_back() {
     assert_eq!(screen.row(0), 0);
     assert_eq!(screen.turns.wants().frame, None);
 
-    // A coast into the end bounces once, and what is left of it does nothing.
-    screen.now += 1000 * MS;
-    screen.scroll(-30.0, Scrolling::Momentum);
+    // Fingers that come back while it springs take it where it is.
+    screen.scroll(100.0, Scrolling::Fingers);
+    screen.scroll(0.0, Scrolling::Lifted);
+    screen.pass(80);
+    let caught = screen.row(0);
+    screen.scroll(1.0, Scrolling::Fingers);
+    assert!((caught..caught + 3).contains(&screen.row(0)));
+    screen.scroll(0.0, Scrolling::Lifted);
+    screen.pass(1500);
+
+    // A coast into the end bounces once, and what is left of it does nothing,
+    // for as long as it goes on.
+    screen.scroll(-30.0, Scrolling::Fingers);
+    screen.scroll(0.0, Scrolling::Lifted);
     screen.now += 8 * MS;
     screen.scroll(60.0, Scrolling::Momentum);
     screen.pass(40);
@@ -952,9 +964,28 @@ fn past_an_end_the_list_follows_fingers_with_resistance_and_springs_back() {
     assert_eq!(screen.row(0), out);
     screen.pass(1500);
     assert_eq!(screen.row(0), 0);
+    screen.scroll(60.0, Scrolling::Momentum);
+    screen.pass(40);
+    assert_eq!(screen.row(0), 0);
 
     screen.wheel(500.0);
     assert_eq!(screen.row(0), 0, "a wheel stops at the edge");
+
+    // Where a bounce is short neither the longest pull nor the fastest coast
+    // shows more than a tenth of the view.
+    let around = Around {
+        bounce: Bounce::Short,
+        ..AROUND
+    };
+    let mut screen = shown_in(around, many(0..50, 20.0), plain);
+    screen.scroll(5000.0, Scrolling::Fingers);
+    assert!((20..=30).contains(&screen.row(0)));
+    screen.scroll(-5100.0, Scrolling::Fingers);
+    screen.scroll(0.0, Scrolling::Lifted);
+    screen.now += 8 * MS;
+    screen.scroll(5000.0, Scrolling::Momentum);
+    screen.pass(45);
+    assert!((20..=30).contains(&screen.row(0)));
 }
 
 #[test]

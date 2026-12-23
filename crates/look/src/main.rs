@@ -24,7 +24,9 @@ use gui::el::{El, Offer};
 use gui::geom::{Point, Size, point};
 use gui::paint::Frame;
 use gui::turns::{App, Turns};
-use gui::window::{Around, Button, Content, Input, Modifiers, Press, ScrollBars, Time, Window};
+use gui::window::{
+    Around, Bounce, Button, Content, Input, Modifiers, Press, ScrollBars, Time, Window,
+};
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 
@@ -252,6 +254,7 @@ fn look(args: &Args, w: &mut World, app: &mut TestApp<DeskCore>) -> Result<(), S
         more_contrast: false,
         reduced_motion: false,
         scroll_bars: ScrollBars::Overlay,
+        bounce: Bounce::Long,
         active: true,
         command: true,
     };

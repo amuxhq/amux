@@ -6,8 +6,8 @@ use std::rc::Rc;
 
 use gui::geom::{Point, Size, point};
 use gui::window::{
-    Around, Ask, Button, Content, Cursor, Input, Key, KeyPress, Keyboard, MenuItem, Modifiers,
-    Press, Scroll, ScrollBars, Scrolling, Time, Under,
+    Around, Ask, Bounce, Button, Content, Cursor, Input, Key, KeyPress, Keyboard, MenuItem,
+    Modifiers, Press, Scroll, ScrollBars, Scrolling, Time, Under,
 };
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Dwm::*;
@@ -394,6 +394,7 @@ impl Inner {
                 true => ScrollBars::Always,
                 false => ScrollBars::Overlay,
             },
+            bounce: Bounce::Short,
             active: self.unseen || (self.front.get() && !self.locked.get()),
             command: false,
         };

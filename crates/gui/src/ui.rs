@@ -25,7 +25,7 @@ use crate::pick::{Picked, Pressed};
 use crate::sideways::Sideways;
 use crate::text::Paragraph;
 use crate::window::{
-    Around, Ask, Button, Cursor, Edit, FieldNow, FilesDrag, Input, Key, KeyPress, Keyboard,
+    Around, Ask, Bounce, Button, Cursor, Edit, FieldNow, FilesDrag, Input, Key, KeyPress, Keyboard,
     MenuItem, Modifiers, ScrollBars, Shortcut, Time, Under,
 };
 
@@ -234,6 +234,7 @@ impl<A: Clone + 'static> Ui<A> {
                 more_contrast: false,
                 reduced_motion: false,
                 scroll_bars: ScrollBars::Overlay,
+                bounce: Bounce::Long,
                 active: true,
                 command: false,
             },

@@ -47,6 +47,7 @@ pub struct Around {
     pub more_contrast: bool,
     pub reduced_motion: bool,
     pub scroll_bars: ScrollBars,
+    pub bounce: Bounce,
     /// It has the keyboard, and is drawn as the window in front.
     pub active: bool,
     /// Shortcuts are made with Command rather than Control.
@@ -60,6 +61,17 @@ pub enum ScrollBars {
     Overlay,
     /// Always there, with room of their own.
     Always,
+}
+
+/// How what scrolls gives way past its ends, under fingers and to a coast.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Bounce {
+    /// Far and softly, as on a Mac.
+    #[default]
+    Long,
+    /// A tenth of its height at most, and quickly back: what Edge and
+    /// Settings do in Windows.
+    Short,
 }
 
 /// Something that happened to the window.

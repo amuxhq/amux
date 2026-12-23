@@ -492,6 +492,9 @@ impl Running {
         if told.active.replace(front.is_some()) != Some(front.is_some()) {
             let active = front.is_some();
             self.tell(move |core| core.host(HostNews::Active(active)));
+            if active {
+                self.outside.look_for_editors();
+            }
             // The clock may have been moved while the app was away.
             let zone = Zone(jiff::tz::TimeZone::system());
             if told.zone.replace(zone.clone()).as_ref() != Some(&zone) {

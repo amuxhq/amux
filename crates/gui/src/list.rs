@@ -152,6 +152,7 @@ pub const BAR: f32 = 12.0;
 #[derive(Clone, Debug)]
 pub(crate) struct How {
     follows: bool,
+    from_start: bool,
     pages: bool,
     steps: bool,
     about: f32,
@@ -163,6 +164,7 @@ pub(crate) struct How {
 
 const PLAIN: How = How {
     follows: false,
+    from_start: false,
     pages: false,
     steps: false,
     about: 60.0,
@@ -273,6 +275,13 @@ impl<A: 'static, T: PartialEq + 'static> List<A, T> {
     /// arrive.
     pub fn follows(mut self) -> Self {
         self.how.follows = true;
+        self
+    }
+
+    /// A reader at its very start sees what comes before the first row, which
+    /// moves the others down. One who went down keeps their line.
+    pub fn from_start(mut self) -> Self {
+        self.how.from_start = true;
         self
     }
 
@@ -1009,6 +1018,10 @@ impl<A: 'static> Roll<A> {
         show: u64,
         is: impl Fn(Id, &dyn AnyPart<A>) -> bool,
     ) {
+        let mut at_start = list.how().from_start
+            && !self.rows.is_empty()
+            && self.beyond()[0] <= 0
+            && self.glide.is_none();
         if let Some(go) = list.how().go
             && let To::Stay(row) = go.to
             && go.number != self.went
@@ -1016,6 +1029,7 @@ impl<A: 'static> Roll<A> {
             self.went = go.number;
             let stays = self.placed().find(|(at, ..)| self.list.id(*at) == row);
             if let Some((at, y, _)) = stays {
+                at_start = false;
                 self.held = Some(Held::row(row, at, y));
             }
         }
@@ -1070,6 +1084,9 @@ impl<A: 'static> Roll<A> {
             _ => came.get(&at).copied(),
         };
         self.hold_on(&*old, goes);
+        if at_start && was > 0 && goes(0) != Some(0) {
+            self.aim = self.aim.or(Some(Aim::Start));
+        }
         self.near.retain(|_, near| {
             let at = goes(near.at);
             near.at = at.unwrap_or(near.at);
@@ -1391,7 +1408,11 @@ impl<A: 'static> Roll<A> {
         let mut moved = 0;
         if self.rows.end == self.tall.len() {
             let room = self.view.height - self.view.pad[1] - self.bottom;
+            let all = self.view.height - self.view.pad[0] - self.view.pad[1];
+            let fits = self.only.is_some() && self.tall.above(self.tall.len()) <= i64::from(all);
             let left = match self.latched {
+                // Room left here would put its start out of sight.
+                _ if fits => 0,
                 Latched::No => room.min(self.blank).max(0),
                 Latched::Now | Latched::Long => room.max(0),
             };

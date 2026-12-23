@@ -10,7 +10,6 @@ mod app;
 mod caption;
 mod clip;
 mod drop;
-mod front;
 mod glyphs;
 mod gpu;
 mod installed;

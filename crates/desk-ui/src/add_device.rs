@@ -13,7 +13,7 @@ use gui::text::{Type, span};
 use gui::window::Key;
 use gui::window::accesskit::Role;
 
-use crate::controls::{Tone, button, line_across, sheet, small_button, spinner};
+use crate::controls::{Tone, button, harmless, line_across, sheet, small_button, spinner};
 use crate::fields::{boxed, line_field};
 use crate::forms::{
     aside, card, command, group, heading, page, pictured, sheet_head, tick, two_lines,
@@ -385,7 +385,7 @@ pub fn unpairs(it: &UnpairQuestion, mac: bool) -> El<Do> {
             row([
                 maybe(working.then_some("Unpairing"), spinner),
                 space(),
-                button("Cancel", Tone::Quiet, offer(&it.cancel)),
+                harmless("Cancel", offer(&it.cancel)),
                 button(go, Tone::Destroys, offer(&it.unpair)),
             ])
             .gap(8.0),

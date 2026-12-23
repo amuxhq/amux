@@ -14,6 +14,7 @@ unseen = []
 [target.'cfg(windows)'.dependencies]
 accesskit_windows = { workspace = true }
 gui = { workspace = true }
+page-proxy = { workspace = true }
 webview2-com = { workspace = true }
 windows = { workspace = true }
 windows-core = { workspace = true }

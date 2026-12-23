@@ -40,6 +40,9 @@ pub enum Do {
     PickFolders(Folders),
     /// Adds the folders among what was let go over somewhere to add them.
     DroppedFolders(Folders, Vec<std::path::PathBuf>),
+    /// Has folders open in this app from now on, known by its id, and does
+    /// this.
+    OpenIn(String, Box<Do>),
     /// Keeps the screen as it is now, for a report of a problem.
     Report,
     /// Keeps the columns at these widths.

@@ -170,14 +170,27 @@ pub(crate) fn is(window: &NSWindow) -> bool {
     window.isKindOfClass(OffDisplay::class())
 }
 
+thread_local!(static ASKED: RefCell<Vec<String>> = RefCell::default());
+
+/// A page asks something here, which nobody answers.
+pub(crate) fn asks(what: &str) {
+    println!("a page asks, and nobody answers: {what:?}");
+    ASKED.with(|asked| asked.borrow_mut().push(what.to_owned()));
+}
+
+/// What pages asked since this was last asked.
+pub fn asked() -> Vec<String> {
+    ASKED.take()
+}
+
 /// Runs the app for this long.
 pub fn turn(time: Duration) {
     let mtm = MainThreadMarker::new().expect("AppKit runs on the first thread");
     let application = NSApplication::sharedApplication(mtm);
     let until = NSDate::dateWithTimeIntervalSinceNow(time.as_secs_f64());
     begins();
+    // What the system leaves for later goes after each, as when it runs the app.
     while until.timeIntervalSinceNow() > 0.0 {
-        // As the loop of an app that runs by itself has.
         autoreleasepool(|_| {
             let event = application.nextEventMatchingMask_untilDate_inMode_dequeue(
                 NSEventMask::Any,

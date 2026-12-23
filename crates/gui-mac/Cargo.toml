@@ -36,6 +36,7 @@ objc2-foundation = { workspace = true }
 objc2-metal = { workspace = true }
 objc2-quartz-core = { workspace = true }
 objc2-web-kit = { workspace = true }
+page-proxy = { workspace = true }
 
 [lints]
 workspace = true

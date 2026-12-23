@@ -123,8 +123,15 @@ impl Place {
         self.agents_shown() && self.front.is_some() && self.centre().is_none()
     }
 
+    /// The list of agents is.
     pub(crate) fn sidebar_shown(&self) -> bool {
         self.agents_shown() && self.sidebar && self.fits
+    }
+
+    /// The list of the part in front is: only the agents' gives way in a
+    /// window too narrow for it.
+    pub(crate) fn a_list_shown(&self) -> bool {
+        self.main && self.sidebar && (self.fits || self.rail != Rail::Agents)
     }
 
     /// The tools beside the chat on screen.
@@ -188,7 +195,7 @@ impl Place {
     /// The button does what is visible: hides a list on screen, and brings
     /// back one that is not.
     pub(crate) fn toggle_sidebar(&mut self) {
-        if self.sidebar_shown() {
+        if self.a_list_shown() {
             self.sidebar = false;
         } else {
             self.bring_sidebar();

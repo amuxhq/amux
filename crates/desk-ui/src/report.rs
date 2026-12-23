@@ -22,7 +22,7 @@ use gui::text::span;
 use gui::window::accesskit::Role;
 use gui::window::{Button, Input, Key, Time};
 
-use crate::controls::{Tone, alert, button, field_frame, sheet, spinner, typed_in};
+use crate::controls::{Tone, alert, button, field_frame, harmless, sheet, spinner, typed_in};
 use crate::fields::{boxed, line_field};
 use crate::forms::tick;
 use crate::rail::called;
@@ -178,7 +178,7 @@ fn written(desk: &DeskScreen, open: &OpenReport, app: &FromApp) -> El<Do> {
         return shown;
     };
     let answers = vec![
-        button("Keep Writing", Tone::Quiet, offer(&question.no)),
+        harmless("Keep Writing", offer(&question.no)),
         button("Throw Away", Tone::Destroys, offer(&question.yes)),
     ];
     let asks = alert(
@@ -186,10 +186,7 @@ fn written(desk: &DeskScreen, open: &OpenReport, app: &FromApp) -> El<Do> {
         "What you wrote isn’t sent.".to_owned(),
         answers,
     );
-    match offer(&question.no).ready() {
-        Some(no) => shown.opens(Opens::Middle, no.clone(), asks),
-        None => shown,
-    }
+    shown.opens(Opens::Middle, offer(&question.no).ready().cloned(), asks)
 }
 
 fn extent(of: &FrameSize) -> Size {
@@ -382,6 +379,10 @@ impl Kept<Do> for Dragged {
             _ => {}
         }
         came
+    }
+
+    fn takes_presses(&self) -> bool {
+        true
     }
 
     fn takes_scroll(&self, _: Point) -> bool {

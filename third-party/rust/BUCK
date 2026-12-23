@@ -7701,18 +7701,33 @@ third_party_rust_library(
         "CARGO_PKG_VERSION_PATCH": "0",
         "CARGO_PKG_VERSION_PRE": "",
     },
-    features = ["link-local"],
     platform = {
+        "android-arm64": dict(
+            deps = [":libc-0.2"],
+        ),
+        "android-x86_64": dict(
+            deps = [":libc-0.2"],
+        ),
+        "ios-arm64": dict(
+            deps = [":libc-0.2"],
+        ),
+        "ios-sim-arm64": dict(
+            deps = [":libc-0.2"],
+        ),
         "linux-x86_64": dict(
+            features = ["link-local"],
             deps = [":libc-0.2"],
         ),
         "macos-arm64": dict(
+            features = ["link-local"],
             deps = [":libc-0.2"],
         ),
         "windows-arm64-msvc": dict(
+            features = ["link-local"],
             deps = [":windows-sys-0.61"],
         ),
         "windows-msvc": dict(
+            features = ["link-local"],
             deps = [":windows-sys-0.61"],
         ),
     },
@@ -11091,6 +11106,7 @@ third_party_rust_library(
         "WKOpenPanelParameters",
         "WKScriptMessage",
         "WKScriptMessageHandler",
+        "WKSecurityOrigin",
         "WKUIDelegate",
         "WKURLSchemeHandler",
         "WKURLSchemeTask",

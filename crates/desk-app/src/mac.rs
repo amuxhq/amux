@@ -9,6 +9,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 
 use block2::RcBlock;
+use desk_ui::Editor;
 #[cfg(feature = "unseen")]
 pub use gui_mac::unseen;
 pub use gui_mac::{App, Opening, Window, now, page, quit, wake};
@@ -158,6 +159,8 @@ pub fn reveal(path: &Path) {
     NSWorkspace::sharedWorkspace().activateFileViewerSelectingURLs(&files);
 }
 
+const FINDER: &str = "com.apple.finder";
+
 /// The editors people use, the likeliest first.
 const EDITORS: [&str; 26] = [
     "com.todesktop.230313mzl4w4u92", // Cursor
@@ -192,23 +195,27 @@ fn app_called(id: &str) -> Option<Retained<NSURL>> {
     NSWorkspace::sharedWorkspace().URLForApplicationWithBundleIdentifier(&NSString::from_str(id))
 }
 
-/// What [`edit`] opens a folder in, by name.
-pub fn editor() -> Rc<str> {
-    let app = EDITORS.iter().find_map(|id| app_called(id));
-    let path = app.and_then(|app| app.to_file_path());
-    let name = path.as_deref().and_then(Path::file_stem);
-    name.map_or("Finder".into(), |name| name.to_string_lossy().into())
+/// What [`edit`] can open a folder in: the editors here, then the Finder.
+pub fn editors() -> Rc<[Editor]> {
+    let all = EDITORS.iter().chain([&FINDER]);
+    let here = all.filter_map(|id| {
+        let path = app_called(id)?.to_file_path()?;
+        Some(Editor {
+            id: (*id).into(),
+            name: path.file_stem()?.to_string_lossy().into(),
+        })
+    });
+    here.collect()
 }
 
-/// Opens a file or folder in the person's editor. With none, a folder is
-/// shown in the Finder, and a file opened in the app that edits plain text:
-/// never in one that would run it.
-pub fn edit(path: &Path) {
+/// Opens a file or folder in the app with this id. A file is never opened in
+/// one that would run it: where files are looked through, it goes to the app
+/// that edits plain text.
+pub fn edit(path: &Path, id: &str) {
     let workspace = NSWorkspace::sharedWorkspace();
-    let editor = EDITORS.iter().find_map(|id| app_called(id));
-    let editor = editor.or_else(|| match path.is_dir() {
-        true => None,
-        false => app_called("com.apple.TextEdit"),
+    let editor = app_called(match id {
+        FINDER if !path.is_dir() => "com.apple.TextEdit",
+        id => id,
     });
     match editor {
         Some(editor) => {
@@ -219,7 +226,6 @@ pub fn edit(path: &Path) {
                 None,
             );
         }
-        None if path.is_dir() => open_file(path),
         None => reveal(path),
     }
 }

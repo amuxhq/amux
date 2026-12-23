@@ -90,6 +90,7 @@ final class PageWeb {
     @ObservationIgnored private var done: UInt64?
     @ObservationIgnored private var store: WKWebsiteDataStore?
     @ObservationIgnored private var making = false
+    @ObservationIgnored private var closed = false
     /// The proxy its web data is sent through, as last set.
     @ObservationIgnored private var proxied: (port: UInt16, names: [String])?
 
@@ -120,6 +121,7 @@ final class PageWeb {
     func goForward() { webView?.goForward() }
 
     func close() {
+        closed = true
         watching = []
         webView?.stopLoading()
     }
@@ -161,6 +163,8 @@ final class PageWeb {
             // A page of another device's workspace calling this Mac's own
             // loopback would reach a server here: those calls are blocked.
             if !view.here, let rules = await PageScripts.blockingRules() { content.add(rules) }
+            // Its tab may have closed while the rules were read.
+            guard !closed else { return }
             let made = WKWebView(frame: .zero, configuration: configuration)
             made.navigationDelegate = delegate
             made.uiDelegate = delegate
@@ -301,29 +305,30 @@ final class PageWeb {
             _ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String,
             initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping @MainActor () -> Void
         ) {
-            PageAlert.show(message, cancels: false, over: webView) { _ in completionHandler() }
+            PageAlert.show(message, by: frame, cancels: false, over: webView) { _ in completionHandler() }
         }
 
         func webView(
             _ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String,
             initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping @MainActor (Bool) -> Void
         ) {
-            PageAlert.show(message, cancels: true, over: webView) { completionHandler($0 != nil) }
+            PageAlert.show(message, by: frame, cancels: true, over: webView) { completionHandler($0 != nil) }
         }
 
         func webView(
             _ webView: WKWebView, runJavaScriptTextInputPanelWithPrompt prompt: String, defaultText: String?,
             initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping @MainActor (String?) -> Void
         ) {
-            PageAlert.show(prompt, cancels: true, text: defaultText ?? "", over: webView, done: completionHandler)
+            PageAlert.show(prompt, by: frame, cancels: true, text: defaultText ?? "", over: webView, done: completionHandler)
         }
 
         func webView(
             _ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters,
             initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping @MainActor ([URL]?) -> Void
         ) {
-            guard let window = webView.window else { return completionHandler(nil) }
+            guard let window = PageAlert.window(of: webView) else { return completionHandler(nil) }
             let panel = NSOpenPanel()
+            panel.message = "\(PageAlert.site(frame)) asks for files"
             panel.allowsMultipleSelection = parameters.allowsMultipleSelection
             panel.canChooseDirectories = parameters.allowsDirectories
             panel.beginSheetModal(for: window) { answer in completionHandler(answer == .OK ? panel.urls : nil) }
@@ -444,18 +449,35 @@ private enum PageScripts {
 /// sheet over its window.
 @MainActor
 private enum PageAlert {
+    /// Whose words a frame's are, for a person to judge them by: they come
+    /// up in a dialog that looks like the app's own.
+    static func site(_ frame: WKFrameInfo) -> String {
+        let origin = frame.securityOrigin
+        // A file's page, or a frame cut off from its own site.
+        guard ["http", "https"].contains(origin.protocol) else { return "This page" }
+        return origin.port == 0 ? origin.host : "\(origin.host):\(origin.port)"
+    }
+
+    /// The window to ask over, if the page is in sight there: a person would
+    /// take what another asks for this one's.
+    static func window(of view: WKWebView) -> NSWindow? {
+        guard let window = view.window, window.isVisible, !view.isHiddenOrHasHiddenAncestor else { return nil }
+        return window
+    }
+
     /// Shows `message` with OK, a Cancel beside it when it `cancels`, and a
     /// field holding `text` when there is one. Answers with the field's
     /// words, empty without one, or nil for Cancel. A page waits on it, and
-    /// WebKit ends the app when a dialog goes unanswered, so one with no
-    /// window to show on is answered as cancelled.
+    /// WebKit ends the app when a dialog goes unanswered, so one of a page
+    /// out of sight is answered as cancelled.
     static func show(
-        _ message: String, cancels: Bool, text: String? = nil, over view: WKWebView,
+        _ message: String, by frame: WKFrameInfo, cancels: Bool, text: String? = nil, over view: WKWebView,
         done: @escaping @MainActor (String?) -> Void
     ) {
-        guard let window = view.window else { return done(nil) }
+        guard let window = Self.window(of: view) else { return done(nil) }
         let alert = NSAlert()
-        alert.messageText = message
+        alert.messageText = "\(site(frame)) says"
+        alert.informativeText = message
         alert.addButton(withTitle: "OK")
         if cancels { alert.addButton(withTitle: "Cancel") }
         let field = text.map { NSTextField(string: $0) }

@@ -336,6 +336,21 @@ fn what_is_given_the_keyboard_comes_into_sight_with_what_is_close_around_it() {
 }
 
 #[test]
+fn what_fits_whole_shows_from_its_start_whatever_a_press_in_it_did() {
+    fn view(made: &Made) -> El<Do> {
+        let part = match made.hidden {
+            true => column([layers([]).height(100.0), say("note")]),
+            false => column([layers([]).height(10.0), button("Gone", Do::Hide)]),
+        };
+        scroll("list", column([say("top"), part]))
+    }
+    let turns = shown(view);
+    press_at(&turns, place(&turns, "Gone").centre());
+    turns.frame(after(100));
+    assert_eq!(place(&turns, "top").y, 0.0);
+}
+
+#[test]
 fn a_scroll_keeps_its_place_and_stops_at_its_ends() {
     fn view(made: &Made) -> El<Do> {
         scroll(
@@ -528,6 +543,65 @@ impl Kept<Do> for Presses {
     }
 }
 
+/// Drawn on with the pointer, with nothing to type.
+struct Paper;
+struct Stroke(Option<Point>);
+
+impl Filling<Do> for Paper {
+    type Kept = Stroke;
+    fn make(&self) -> Stroke {
+        Stroke(None)
+    }
+    fn update(&self, _: &mut Stroke) {}
+}
+
+impl Kept<Do> for Stroke {
+    fn widths(&mut self, _: &mut Shop) -> (f32, f32) {
+        (80.0, 80.0)
+    }
+    fn height(&mut self, _: &mut Shop, _: f32) -> f32 {
+        80.0
+    }
+    fn paint(&mut self, _: &mut Shop, _: Rect, _: &mut Brush) {}
+    fn input(&mut self, input: &Input, _: Rect, _: Time) -> Came<Do> {
+        let mut came = Came::default();
+        match input {
+            Input::Down(press) => self.0 = Some(press.at),
+            Input::Up(press) if self.0.take().is_some_and(|from| from != press.at) => {
+                came.actions.push(Do::Count);
+            }
+            _ => {}
+        }
+        came
+    }
+    fn takes_presses(&self) -> bool {
+        true
+    }
+    fn said(&self) -> String {
+        "paper".to_owned()
+    }
+}
+
+#[test]
+fn what_is_drawn_on_has_the_drag_to_its_end_and_leaves_the_keyboard_alone() {
+    let turns = shown(|_| column([button("Wide", Do::Wide), slot("paper", Paper)]));
+    key(&turns, Key::Tab);
+    let from = place(&turns, "paper").centre();
+    let press = |at| Press {
+        at,
+        button: Button::Main,
+        clicks: 1,
+        modifiers: Modifiers::default(),
+    };
+    turns.input(Input::Down(press(from)), Time::ZERO);
+    // Past its edge.
+    let to = point(390.0, 290.0);
+    turns.input(Input::Moved(to), Time::ZERO);
+    turns.input(Input::Up(press(to)), Time::ZERO);
+    assert_eq!(count(&turns), 1);
+    assert_eq!(focus(&turns).as_deref(), Some("Wide"));
+}
+
 #[test]
 fn a_slot_outlives_the_screens_around_it_and_moves_with_its_key() {
     fn view(made: &Made) -> El<Do> {
@@ -590,6 +664,20 @@ fn what_is_over_a_page_is_in_a_layer_of_its_own_and_takes_the_press() {
     assert!(matches!(over[0].what, What::Shape(_)));
     assert_eq!(turns.under(point(5.0, 5.0)), Under::Content);
     assert_eq!(turns.under(point(200.0, 200.0)), Under::Page(9));
+}
+
+#[test]
+fn the_keyboards_ring_around_a_page_is_over_it() {
+    let turns = shown(|_| layers([page(9)]));
+    key(&turns, Key::Tab);
+    let frame = turns.frame(Time::ZERO);
+    let [.., Layer::Page(page), Layer::Paint(over)] = &frame.layers[..] else {
+        panic!("{:?}", frame.layers)
+    };
+    let What::Shape(ring) = &over[0].what else {
+        panic!("{over:?}")
+    };
+    assert_eq!(ring.at.rect, page.at);
 }
 
 #[test]
@@ -929,6 +1017,45 @@ fn escape_dismisses_what_is_open_and_only_its_keys_do_anything() {
     assert!(turns.look(|made, _| made.hidden));
     key(&turns, Key::Enter);
     assert_eq!(count(&turns), 11);
+}
+
+#[test]
+fn return_does_what_has_the_keyboard_at_first_until_somebody_goes_elsewhere() {
+    fn view(made: &Made) -> El<Do> {
+        let answers = match made.wide && !made.hidden {
+            true => row([button("Yes", Do::Late), button("No", Do::Hide).first()]),
+            false => nothing(),
+        };
+        button("Open", Do::Wide).opens(Opens::Middle, Do::Hide, answers)
+    }
+    let turns = shown(view);
+    press_at(&turns, place(&turns, "Open").centre());
+    key(&turns, Key::Enter);
+    assert!(turns.look(|made, _| made.hidden));
+    assert_eq!(count(&turns), 0);
+    let turns = shown(view);
+    press_at(&turns, place(&turns, "Open").centre());
+    key(&turns, Key::Tab);
+    key(&turns, Key::Enter);
+    assert_eq!(count(&turns), 10);
+}
+
+#[test]
+fn what_cannot_be_dismissed_stays_and_holds_what_is_below_it() {
+    fn view(made: &Made) -> El<Do> {
+        let working = match made.wide {
+            true => say("Working"),
+            false => nothing(),
+        };
+        let open = button("Open", Do::Wide).opens(Opens::Middle, None, working);
+        column([open, button("Below", Do::Count)]).cross(Align::Start)
+    }
+    let turns = shown(view);
+    press_at(&turns, place(&turns, "Open").centre());
+    key(&turns, Key::Escape);
+    press_at(&turns, place(&turns, "Below").centre());
+    assert_eq!(count(&turns), 0);
+    assert!(place(&turns, "Working").width > 0.0);
 }
 
 #[test]

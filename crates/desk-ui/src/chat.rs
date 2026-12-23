@@ -9,19 +9,18 @@ use gui::el::{Align, El, Offer, by_hand, column, layers, mark, maybe, nothing, r
 use gui::geom::rect;
 use gui::list::BAR;
 use gui::text::span;
-use gui::window::{Around, ScrollBars};
+use gui::window::ScrollBars;
 
 use crate::asks::asks;
 use crate::composer::composer;
 use crate::controls::icon_button;
 use crate::does::Do;
-use crate::drawn::Drawn;
 use crate::feed::{feed, leads, preview_of};
 use crate::new_agent::new_agent;
 use crate::ruler::{PITCH, ruler};
 use crate::theme::*;
-use crate::words::{Now, chat as says, offer};
-use crate::{icons, middle, open_chat};
+use crate::words::{chat as says, offer};
+use crate::{FromApp, icons, middle, open_chat};
 
 /// The card beside a chat, where there is room for it.
 const CARD_WIDTH: f32 = 296.0;
@@ -47,7 +46,8 @@ pub fn column_in(room: f32, card: bool) -> (f32, f32, bool) {
     (((room - width) / 2.0).floor(), width, false)
 }
 
-pub fn chat(desk: &DeskScreen, now: &Now, drawn: &Drawn, around: &Around) -> El<Do> {
+pub fn chat(desk: &DeskScreen, app: &FromApp) -> El<Do> {
+    let (now, drawn, around) = (app.now, app.drawn, app.around);
     let pictures = &drawn.pictures;
     let (now_ms, mac) = (now.ms(), around.command);
     // The rows make way for a bar that always shows, and all else goes with
@@ -88,7 +88,7 @@ pub fn chat(desk: &DeskScreen, now: &Now, drawn: &Drawn, around: &Around) -> El<
         foot,
         column([ruler(id, &chat.ruler, now)]).id("ruler"),
         column([maybe(beside, |view| {
-            crate::card::card(id, view, chat, now_ms)
+            crate::card::card(id, view, chat, app.opens, now_ms)
         })])
         .id("card"),
     ];

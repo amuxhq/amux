@@ -247,7 +247,7 @@ impl Place {
                 _ => unless(off.clone(), DeskIntent::Sidebar(SidebarAct::Find)),
             },
             go_to_file: tool(unless_not(own_files, Why::NoFolder), ToolsAct::GoToFile),
-            sidebar_shown: self.sidebar_shown(),
+            sidebar_shown: self.a_list_shown(),
             sidebar: unless(off.clone(), DeskIntent::Sidebar(SidebarAct::Toggle)),
             tools_shown: shown.is_some(),
             tools: tool(unless_not(offers_tools, Why::NoFolder), ToolsAct::Toggle),

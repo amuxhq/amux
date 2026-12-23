@@ -15,8 +15,8 @@ pub mod words;
 use app_core::ChatPane;
 use app_core::kit::ChatId;
 use app_desk::DeskScreen;
-use gui::el::{Align, El, layers};
 pub use does::{Do, Folders, Message};
+use gui::el::{Align, El, layers};
 pub use screen::{screen, stands_for};
 
 /// The chat in the middle of the window.

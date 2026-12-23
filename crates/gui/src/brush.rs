@@ -140,6 +140,11 @@ impl Brush {
         std::mem::replace(&mut self.clip, clip)
     }
 
+    /// What shows of what is painted now, in points.
+    pub fn shows(&self) -> Rect {
+        self.clip.rect * (1.0 / self.scale)
+    }
+
     pub fn fill(&mut self, at: Rect, radii: [f32; 4], fill: Shade) {
         self.shape(at, radii, [fill; 2], None);
     }

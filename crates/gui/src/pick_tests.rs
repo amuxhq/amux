@@ -39,7 +39,7 @@ impl App for Made {
         Vec::new()
     }
 
-    fn screen(&self, _: crate::window::Time) -> El<Do> {
+    fn screen(&self, _: Time) -> El<Do> {
         (self.view)(self)
     }
 

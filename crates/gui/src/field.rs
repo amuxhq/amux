@@ -146,8 +146,7 @@ impl<A: Clone + 'static> Field<A> {
         self
     }
 
-    /// The field on screen, what is undone and where the caret is kept by
-    /// its key. Each chip among the words given needs one here.
+    /// The field on screen. Each chip among the words given needs one here.
     #[track_caller]
     pub fn el(mut self, chips: impl IntoIterator<Item = Chip<A>>) -> El<A> {
         let mut drawn = Vec::new();
@@ -156,7 +155,7 @@ impl<A: Clone + 'static> Field<A> {
             drawn.push(chip.el.id(("chip", chip.id)));
         }
         let key = self.key;
-        slot_with(key, self, drawn).clip().id_anywhere(key)
+        slot_with((), self, drawn).clip().id_anywhere(key)
     }
 }
 
@@ -1138,8 +1137,8 @@ impl<A: Clone + 'static> Kept<A> for FieldKept<A> {
         }
     }
 
-    fn takes_scroll(&self) -> bool {
-        self.overflows()
+    fn takes_scroll(&self, by: Point) -> bool {
+        self.overflows() && (by.x.abs() > by.y.abs()) == self.shared.one_line
     }
 
     fn typing(&self) -> Option<Rc<dyn Typing>> {

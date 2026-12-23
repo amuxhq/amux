@@ -54,7 +54,7 @@ pub fn report<'a>(
             let detail = "Send the screenshot you just took, with a note of what went wrong.";
             let answers = vec![
                 button("Not Now", Tone::Quiet, offer(no)),
-                button("Report…", Tone::Accent, offer(take)).key(Key::Enter),
+                button("Report…", Tone::Primary, offer(take)).key(Key::Enter),
             ];
             (
                 no,
@@ -73,7 +73,7 @@ pub fn report<'a>(
 
 fn sent(reference: &str, close: &Offered) -> El<Do> {
     let detail = format!("Thank you. Mention {reference} if you write to us about it.");
-    let done = button("Done", Tone::Accent, offer(close)).key(Key::Enter);
+    let done = button("Done", Tone::Primary, offer(close)).key(Key::Enter);
     alert("Report sent".to_owned(), detail, vec![done])
 }
 
@@ -157,7 +157,7 @@ fn written(desk: &DeskScreen, open: &OpenReport, app: &FromApp) -> El<Do> {
         }),
         space(),
         button("Cancel", Tone::Quiet, offer(&open.close)),
-        button("Send", Tone::Accent, offer(&open.send)),
+        button("Send", Tone::Primary, offer(&open.send)),
     ])
     .gap(8.0);
     let shown = sheet(

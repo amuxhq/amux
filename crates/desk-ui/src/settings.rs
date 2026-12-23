@@ -9,7 +9,7 @@ use app_core::{Act, FieldId, Offer as Offered};
 use app_desk::DeskScreen;
 use gui::el::{Align, El, Offer, Opens, column, layers, mark, maybe, nothing, row, scroll, words};
 use gui::text::span;
-use gui::window::Key;
+use gui::window::{Key, KeyPress};
 
 use crate::controls::{
     Controls, Tone, alert, button, dismiss, harmless, small_button, spinner, switch, typed_in,
@@ -17,6 +17,9 @@ use crate::controls::{
 };
 use crate::fields::line_field;
 use crate::forms::{group, noted};
+use crate::menus::for_shortcuts;
+use crate::screen::FromApp;
+use crate::shortcuts::shortcuts;
 use crate::theme::*;
 use crate::tile::face;
 use crate::words::devices::here;
@@ -28,7 +31,8 @@ use crate::{Do, Folders, icons, middle};
 const WIDEST: f32 = 540.0;
 
 /// Where shortcuts are made with Command the device is a Mac.
-pub fn settings(desk: &DeskScreen, mac: bool) -> El<Do> {
+pub fn settings(desk: &DeskScreen, app: &FromApp) -> El<Do> {
+    let mac = app.around.command;
     // The window is there before its screen is.
     let page = desk.pages.settings.as_ref();
     let shown = match page {
@@ -39,8 +43,19 @@ pub fn settings(desk: &DeskScreen, mac: bool) -> El<Do> {
         },
         None => waiting("Connecting"),
     };
+    let shown = column([shown]).grow_down();
+    // A window beside the main one goes at Escape, but on the Mac.
+    let shown = match mac {
+        true => shown,
+        false => {
+            let close = offer(&desk.frame.windows.close_settings);
+            let close = close.ready().cloned();
+            let keys = move |press: &KeyPress| close.clone().filter(|_| press.key == Key::Escape);
+            shown.keys(keys).takes_keys(Some("settings"))
+        }
+    };
     let whole = column([shown]).fill(CONTENT);
-    match asked(desk, mac) {
+    match asked(desk, mac).or_else(|| shortcuts(desk, app)) {
         Some((away, sheet)) => whole.opens(Opens::Middle, away, sheet),
         None => whole,
     }
@@ -79,6 +94,7 @@ fn read(desk: &DeskScreen, page: &SettingsPage, lines: &SettingLines, mac: bool)
         stale,
         device(desk, lines, mac),
         repositories(lines),
+        keyboard(mac),
         improve(lines),
         accounts(desk, mac),
         experiments(&lines.experiments),
@@ -130,15 +146,22 @@ fn device(desk: &DeskScreen, lines: &SettingLines, mac: bool) -> El<Do> {
     )
 }
 
+fn keyboard(mac: bool) -> El<Do> {
+    let keys = for_shortcuts(mac).said(mac);
+    let show = small_button("Show", Tone::Quiet, Offer::Ready(Do::Shortcuts));
+    let note = format!("{keys} lists them from anywhere.");
+    group("Keyboard", [noted("Shortcuts", &note, [show])], "")
+}
+
 fn repositories(lines: &SettingLines) -> El<Do> {
     let kept = lines.repositories.iter();
     let kept = kept.map(|it| repository(&it.path, Some(&it.remove)));
     let adding = lines.adding.iter().map(|path| repository(path, None));
     let mut rows: Vec<_> = kept.chain(adding).collect();
     if rows.is_empty() {
-        rows.push(noted("No repositories yet", "", []));
+        rows.push(noted("None added yet", "", []));
     }
-    let note = "Agents work in these, whether you start them here or from your phone.";
+    let note = "Offered first when you start an agent, here or from your phone.";
     let pick = Offer::Ready(Do::PickFolders(Folders::Settings));
     let under = row([
         words(span(note, SMALL, SECONDARY)).grow(),
@@ -216,7 +239,10 @@ fn accounts(desk: &DeskScreen, mac: bool) -> El<Do> {
     let all = all.unwrap_or_default();
     let mut rows: Vec<_> = all
         .iter()
-        .map(|it| account(it, signing.filter(|_| it.signing_in || it.in_front), mac))
+        .map(|it| {
+            let signing = signing.filter(|_| it.signing_in || it.in_front);
+            account(it, signing, all.len() > 1, mac)
+        })
         .collect();
     if rows.is_empty() {
         rows.push(noted("Waiting for amux…", "", []));
@@ -224,11 +250,12 @@ fn accounts(desk: &DeskScreen, mac: bool) -> El<Do> {
     group("Accounts", rows, "")
 }
 
-fn account(it: &ProfileLine, signing: Option<&SigningInView>, mac: bool) -> El<Do> {
+/// `others` where it is one of several, and which is in use has to be said.
+fn account(it: &ProfileLine, signing: Option<&SigningInView>, others: bool, mac: bool) -> El<Do> {
     let name = [&it.name, &it.email, &it.label];
     let name = name.into_iter().find(|name| !name.is_empty());
     let name = name.map_or("", String::as_str);
-    let front = it.in_front && signing.is_none();
+    let front = others && it.in_front && signing.is_none();
     let (under, does) = match signing {
         Some(signing) => (
             row([
@@ -253,7 +280,7 @@ fn account(it: &ProfileLine, signing: Option<&SigningInView>, mac: bool) -> El<D
     };
     let title = row([
         words(span(name.to_owned(), BODY, TEXT)).lines(1),
-        maybe(front.then_some("In front"), |said| {
+        maybe(front.then_some("In use"), |said| {
             words(span(said, CAPTION, TERTIARY)).lines(1).stiff()
         }),
     ]);

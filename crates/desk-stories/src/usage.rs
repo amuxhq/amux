@@ -100,6 +100,9 @@ impl Using {
         let agents: Vec<AgentKey> = (work.iter())
             .map(|one| titled(at(one.on), one.provider, one.folder, one.title))
             .collect();
+        // Nobody looks meanwhile: in front of somebody it reads the limits
+        // again twice a minute, all week.
+        self.window.app.host(HostNews::Foreground(false));
         for day in 0..7 {
             if day > 0 {
                 self.window.w.advance(DAY);
@@ -113,6 +116,8 @@ impl Using {
             }
             self.window.w.settle();
         }
+        self.window.app.host(HostNews::Foreground(true));
+        self.window.w.settle();
         agents
     }
 

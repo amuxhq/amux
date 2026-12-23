@@ -33,7 +33,8 @@ pub fn agents(desk: &DeskScreen, tall: f32, opens: &OpensIn, now_ms: i64) -> El<
     let rows = |shape: Shape| {
         let rows = desk.agents.iter().filter(|row| match row.section {
             SectionKind::Working => shape == Shape::Working,
-            SectionKind::Closed => shape == Shape::Settled,
+            // Among the others they are only while a search finds them.
+            SectionKind::Closed => shape != Shape::Working,
             _ => shape == Shape::Card,
         });
         rows.cloned().collect::<Vec<_>>()
@@ -162,7 +163,7 @@ fn top(desk: &DeskScreen, list: &AgentListView, mac: bool) -> El<Do> {
         let typed = move |edit| Act::Fleet(profile.clone(), FleetAct::Search(edit));
         let sidebar = |act| Some(DeskIntent::Sidebar(act).into());
         let field = line_field(("find agents", &list.profile), &list.search, BODY, typed)
-            .on(Key::Enter, offer(&list.open_first).ready().cloned())
+            .on(Key::Enter, offer(&side.open_found).ready().cloned())
             .on(Key::Down, sidebar(SidebarAct::IntoList))
             .on(Key::Escape, sidebar(SidebarAct::LeaveSearch));
         let empty = list.search.words.text.is_empty();

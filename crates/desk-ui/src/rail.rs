@@ -11,7 +11,7 @@ use gui::el::{Align, El, Item, Offer, Opens, column, layers, mark, nothing, spac
 use gui::window::accesskit::Role;
 
 use crate::controls::Controls;
-use crate::menus::report_item;
+use crate::menus::{report_item, shortcuts_item};
 use crate::theme::*;
 use crate::tile::face;
 use crate::words::{Now, keys_said, offer, usage as usage_words};
@@ -66,7 +66,7 @@ pub fn rail(desk: &DeskScreen, mac: bool, tall: f32, now: &Now) -> El<Do> {
             SECONDARY,
         )
         .press(offer(&menu.settings)),
-        profile(desk),
+        profile(desk, mac),
     ])
     .gap(8.0)
     .cross(Align::Middle)
@@ -144,7 +144,7 @@ pub fn called(line: &ProfileLine) -> &str {
 }
 
 /// Whose the window is: switches profiles, and signs in or out.
-fn profile(desk: &DeskScreen) -> El<Do> {
+fn profile(desk: &DeskScreen, mac: bool) -> El<Do> {
     let pages = &desk.pages;
     let around = pages.account.as_ref();
     let lines: Vec<&ProfileLine> = match &pages.accounts {
@@ -185,8 +185,8 @@ fn profile(desk: &DeskScreen) -> El<Do> {
             shortcut: None,
         }));
     }
-    // Where there is no menu bar, this is the way to it.
-    items.extend([Item::Line, report_item()]);
+    // Where there is no menu bar, this is the way to them.
+    items.extend([Item::Line, shortcuts_item(mac), report_item()]);
     items.retain(|item| {
         !matches!(
             item,

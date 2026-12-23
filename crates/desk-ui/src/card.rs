@@ -40,7 +40,7 @@ pub fn card(
     let open = open.map_or(Offer::Hidden, offer);
     let mut rows = vec![head(&view.works_in, open, opens_in)];
     if view.works_in.reviews {
-        rows.push(changes(&view.works_in));
+        rows.push(changes(&view.works_in, chat.feed.live.is_some()));
     }
     rows.extend(view.parent.as_ref().map(parent));
     // One about a setting is said where the settings are, by the composer.
@@ -181,10 +181,15 @@ fn folder_menu(at: &WorksIn, open: &Offer<Do>, opens: &OpensIn) -> Vec<Item<Do>>
     editors.chain([Item::Line]).chain(copies).collect()
 }
 
-fn changes(at: &WorksIn) -> El<Do> {
+/// What differs in the whole folder, whoever changed it, as it was when a turn
+/// last ended there.
+fn changes(at: &WorksIn, works: bool) -> El<Do> {
     let Some(changes) = &at.changes else {
-        let none = said_in("No changes yet", TERTIARY);
-        return line(icons::REVIEW, SECONDARY, [none]);
+        let none = match works {
+            true => "Changes show after this turn",
+            false => "No changes yet",
+        };
+        return line(icons::REVIEW, SECONDARY, [said_in(none, TERTIARY)]);
     };
     let files = plural(changes.files as usize, "file changed", "files changed");
     let count = |sign: &str, count: u32, ink| {
@@ -207,7 +212,7 @@ fn changes(at: &WorksIn) -> El<Do> {
         &files,
         offer(&at.review),
     )
-    .help("Review changes")
+    .help("Review every change in this folder, whoever made it")
 }
 
 fn parent(parent: &RelatedAgent) -> El<Do> {
@@ -456,6 +461,7 @@ mod tests {
         let editor = |name: &str| Editor {
             id: name.to_lowercase(),
             name: name.into(),
+            files: name == "Finder",
         };
         let mut opens = OpensIn {
             editors: Rc::new([editor("Cursor"), editor("Zed"), editor("Finder")]),

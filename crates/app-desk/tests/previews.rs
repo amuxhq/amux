@@ -1055,3 +1055,76 @@ fn a_localhost_link_in_an_html_page_goes_where_the_same_link_in_the_chat_goes() 
     });
     assert_eq!(desk.page_tabs(), 2);
 }
+
+#[test]
+fn an_html_page_loads_again_once_the_agent_has_written_one_of_its_files() {
+    let mut desk = far_away();
+    let agent = desk.agent.clone();
+    let path = desk.open_page_file("report.html", "<link href=style.css>");
+    let css = desk.folder().join("style.css");
+    std::fs::write(&css, "p {}").unwrap();
+    let page = desk.page().id;
+    for (request, path) in [path.clone(), path.replace("report.html", "style.css")]
+        .into_iter()
+        .enumerate()
+    {
+        let request = request as u64;
+        desk.web(PreviewsAct::Read {
+            page,
+            request,
+            path,
+        });
+    }
+    let url = format!("amux-page://file{path}");
+    desk.loads(&url);
+
+    desk.studio.say(&agent, "Look it over");
+    desk.w.settle();
+    desk.studio.agent_says(&agent, "Nothing to change.");
+    desk.w.settle();
+    assert_eq!(desk.goes(), Some(PageTo::Address(url)), "it is as it was");
+
+    desk.studio.say(&agent, "Make it teal");
+    desk.w.settle();
+    std::fs::write(&css, "p { color: teal }").unwrap();
+    assert_ne!(desk.goes(), Some(PageTo::Again), "it is still at it");
+    desk.studio.agent_says(&agent, "It is teal.");
+    desk.w.settle();
+    assert_eq!(desk.goes(), Some(PageTo::Again));
+}
+
+#[test]
+fn a_blank_page_offers_what_a_terminal_of_the_chat_serves_while_it_does() {
+    let mut desk = far_away();
+    let chat = desk.chat.clone();
+    let new = Act::Terminals(chat.clone(), TerminalsAct::New);
+    desk.app.press_stale(new);
+    desk.w.settle();
+    let view = desk.pane().terminals.as_ref().unwrap().tabs[0].view;
+    let sized = TerminalsAct::Sized {
+        view,
+        cols: 80,
+        rows: 24,
+    };
+    desk.app.press_stale(Act::Terminals(chat, sized));
+    desk.w.settle();
+    let shell = desk.studio.terminals()[0];
+    shell.runs("python3 -m http.server 8123");
+    shell.prints("Serving on http://127.0.0.1:8123/ (see https://example.com)\r\n");
+    desk.w.advance(300);
+
+    desk.web(PreviewsAct::Browse);
+    desk.listening();
+    let served = desk.page().served.clone();
+    let addresses: Vec<_> = served.iter().map(|it| &*it.address).collect();
+    assert_eq!(addresses, ["localhost:8123"]);
+    desk.app.press(&served[0].open);
+    desk.w.settle();
+    assert!(desk.going_to().ends_with(".localhost:8123"));
+    assert!(desk.page().served.is_empty(), "it is there now");
+
+    shell.command_ends(0);
+    desk.w.advance(300);
+    desk.web(PreviewsAct::Browse);
+    assert!(desk.page().served.is_empty(), "nothing serves it");
+}

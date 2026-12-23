@@ -4,7 +4,8 @@ use super::keys::KeyRow;
 use super::rules::offered;
 use super::{
     Link, TerminalControlKey, TerminalCursorView, TerminalHeld, TerminalLine, TerminalLines,
-    TerminalProblem, TerminalRowKey, Terminals, TerminalsAct, TerminalsProblem, View,
+    TerminalLinkKind, TerminalProblem, TerminalRowKey, Terminals, TerminalsAct, TerminalsProblem,
+    View,
 };
 use crate::act::{Act, Offer, Why};
 use crate::kit::{ChatId, Given, Have, Told};
@@ -175,6 +176,21 @@ pub struct NameAsk {
 }
 
 impl Terminals {
+    /// The web addresses on the screens of those where a command runs, the
+    /// newest first: one it serves is among them, and one that has ended
+    /// serves nothing.
+    pub fn printed(&self, chat: &ChatId, told: &Told) -> Vec<String> {
+        let shells = told.terminals(chat).newest();
+        let shells = shells.map(|list| list.terminals.as_slice());
+        let views = self.views.values().rev().filter(|view| {
+            let summary = view.summary(shells);
+            summary.is_some_and(|it| it.state() == Running::Running)
+        });
+        let links = views.flat_map(|view| view.screen.links.iter().rev().flatten());
+        let links = links.filter(|link| link.kind == TerminalLinkKind::Url);
+        links.map(|link| link.target.clone()).collect()
+    }
+
     pub fn view(&self, chat: &ChatId, told: &Told) -> Option<TerminalsView> {
         let act = |act| Offer::Ready(Act::Terminals(chat.clone(), act));
         let list = told.terminals(chat);

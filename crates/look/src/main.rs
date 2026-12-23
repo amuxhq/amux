@@ -8,10 +8,11 @@
 mod play;
 mod signs;
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::rc::Rc;
-use std::sync::{Arc, mpsc};
+use std::sync::{Arc, Mutex};
 
 use app_core::kit::KeysTarget;
 use app_desk::{DeskCore, Window as Which};
@@ -21,36 +22,40 @@ use clap::Parser;
 use desk_ui::drawn::Drawn;
 use desk_ui::words::Now;
 use desk_ui::{Do, Editor, FromApp, Launch, OpensIn, Pages, Widths};
-use gui::cpu::Cpu;
+use gui::cpu::Canvas;
 use gui::el::{El, Item, Offer};
-use gui::geom::{Point, Size, point};
-use gui::paint::{Data, Frame, Pixels};
+use gui::geom::{Point, Size};
+use gui::paint::{Data, Pixels};
+use gui::steps::{self, Player as _, Step};
 use gui::turns::{App, Turns};
-use gui::window::{
-    Around, Bounce, Button, Content, Input, Modifiers, Press, ScrollBars, Time, Window,
-};
+use gui::window::{Around, Bounce, ScrollBars, Time, Window};
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
+use play::Shown;
 
 #[derive(Parser)]
+#[command(after_help = format!("Steps, with places and sizes in points:\n{}", steps::USAGE))]
 struct Args {
-    /// As tests/stories.json names it: chat.conversation.
-    story: String,
+    /// As `--list` names it: chat.conversation.
+    #[arg(required_unless_present = "list")]
+    story: Option<String>,
+    /// Says what every story is called, and draws none.
+    #[arg(long)]
+    list: bool,
     /// Presses the control of this name first; again for another after it.
     #[arg(long, value_name = "NAME")]
     press: Vec<String>,
     /// Says what is at this place, in points, from the innermost out, and
     /// the line of source that made each.
-    #[arg(long, value_name = "X,Y", value_parser = place)]
+    #[arg(long, value_name = "X,Y", value_parser = steps::place)]
     at: Option<Point>,
-    /// Does these one after another, drawing every frame: "move X,Y", "press
-    /// NAME", "drag X,Y X,Y", "scroll X,Y BY", "type WORDS", "key NAME", "size
-    /// WxH", "wait MS", with ";" between them. Says what moved that nobody
-    /// moved.
+    /// Does these steps one after another, with ";" between them, and draws
+    /// every frame; frames.txt has what each changed. Says what moved that
+    /// nobody moved.
     #[arg(long, value_name = "SCRIPT")]
     play: Option<String>,
     /// In points.
-    #[arg(long, value_name = "WxH", default_value = "900x640", value_parser = size)]
+    #[arg(long, value_name = "WxH", default_value = "900x640", value_parser = steps::extent)]
     size: Size,
     #[arg(long, default_value_t = 2.0)]
     scale: f32,
@@ -65,21 +70,6 @@ struct Args {
     /// Where the picture goes.
     #[arg(long, value_name = "DIR", default_value = "target/look")]
     out: PathBuf,
-}
-
-fn pair(text: &str, between: char) -> Option<(f32, f32)> {
-    let (a, b) = text.split_once(between)?;
-    Some((a.trim().parse().ok()?, b.trim().parse().ok()?))
-}
-
-fn place(text: &str) -> Result<Point, String> {
-    let (x, y) = pair(text, ',').ok_or("a place is X,Y")?;
-    Ok(point(x, y))
-}
-
-fn size(text: &str) -> Result<Size, String> {
-    let (width, height) = pair(text, 'x').ok_or("a size is WxH")?;
-    Ok(Size { width, height })
 }
 
 /// The desktop app as its window sees it.
@@ -97,6 +87,8 @@ struct Desk<'a> {
     /// There with a newer app in place of this one.
     newer: bool,
     opens: OpensIn,
+    /// The shortcuts are listed over it.
+    shortcuts: bool,
 }
 
 impl Desk<'_> {
@@ -110,16 +102,8 @@ impl Desk<'_> {
 
     /// Makes all there is to make for the screen, at once.
     fn draw_all(&mut self) {
-        loop {
-            let screen = self.app.screen().clone();
-            let work = self.app.beside(|core| self.drawn.work(&screen, core));
-            if work.is_empty() {
-                break;
-            }
-            for work in work {
-                self.drawn.take(work.run(), &screen);
-            }
-        }
+        let screen = self.app.screen();
+        self.app.beside(|core| self.drawn.make_all(screen, core));
     }
 }
 
@@ -142,7 +126,16 @@ impl App for Desk<'_> {
                 self.widths = widths;
                 return Vec::new();
             }
-            _ => return Vec::new(),
+            Do::Shortcuts => {
+                self.shortcuts = !self.shortcuts;
+                return Vec::new();
+            }
+            Do::OpenIn(editor, then) => {
+                self.opens.picked = Some(editor);
+                return self.step(*then);
+            }
+            // The rest is the app's to do with its system, and there is none.
+            other => return vec![format!("{other:?}")],
         };
         self.app.press_stale(action);
         self.w.settle();
@@ -177,6 +170,7 @@ impl App for Desk<'_> {
             pages: &Pages::new(),
             opens: &self.opens,
             frozen: screen.pages.report.as_ref().map(|_| &self.frozen),
+            shortcuts: self.shortcuts,
         };
         desk_ui::screen(screen, self.which(), &app)
     }
@@ -205,127 +199,66 @@ impl App for Desk<'_> {
     }
 
     fn carry_out(&mut self, effect: String, _: &dyn Window) {
-        println!("asks its system for {effect}");
-    }
-}
-
-struct Shown<'a> {
-    turns: Turns<Desk<'a>>,
-    around: Around,
-    now: Time,
-    cpu: Cpu,
-    /// The frame drawn last, and where.
-    drawn: Option<(Rc<Frame>, PathBuf)>,
-}
-
-impl Shown<'_> {
-    /// Lets time pass, on screen and in the world behind it. That one counts
-    /// whole milliseconds, so what a frame's comes to is told from the time
-    /// so far, or each would lose its part of one.
-    fn pass(&mut self, time: Time) {
-        let ms = |time: Time| (time.as_secs_f64() * 1000.0).round() as i64;
-        let was = ms(self.now);
-        self.now += time;
-        let by = ms(self.now) - was;
-        let advance = move |desk: &mut Desk<'_>| {
-            desk.w.advance(by);
-            Vec::new()
-        };
-        self.turns.raise(advance, self.now);
-    }
-
-    fn input(&self, input: Input) {
-        self.turns.input(input, self.now);
-    }
-
-    fn resize(&mut self, size: Size) {
-        self.around.width = (size.width * self.around.scale).round() as u32;
-        self.around.height = (size.height * self.around.scale).round() as u32;
-        self.turns.around(self.around, self.now);
-    }
-
-    fn move_to(&self, at: Point) {
-        self.input(Input::Moved(at * self.around.scale));
-    }
-
-    fn press(&self, name: &str) -> Result<(), String> {
-        let found = self.turns.look(|_, ui| ui.named(name))?;
-        let at = found.at.centre();
-        self.move_to(at);
-        self.button(at, Input::Down);
-        self.button(at, Input::Up);
-        Ok(())
-    }
-
-    fn button(&self, at: Point, does: fn(Press) -> Input) {
-        self.input(does(Press {
-            at: at * self.around.scale,
-            button: Button::Main,
-            clicks: 1,
-            modifiers: Modifiers::default(),
-        }));
-    }
-
-    fn draw(&mut self, to: &Path) -> Result<(), String> {
-        let frame = self.turns.frame(self.now);
-        if let Some((last, at)) = &self.drawn
-            && Rc::ptr_eq(last, &frame)
-            && std::fs::copy(at, to).is_ok()
-        {
-            return Ok(());
-        }
-        let canvas = self.cpu.draw(&frame);
-        self.drawn = Some((frame, to.to_owned()));
-        let file = std::fs::File::create(to).map_err(|error| error.to_string())?;
-        let mut encoder =
-            png::Encoder::new(std::io::BufWriter::new(file), canvas.width, canvas.height);
-        encoder.set_color(png::ColorType::Rgba);
-        encoder.set_depth(png::BitDepth::Eight);
-        encoder.set_compression(png::Compression::Fast);
-        // Choosing a filter for each row takes far longer than the drawing.
-        // It is told last: the compression brings a filter of its own.
-        encoder.set_filter(png::Filter::NoFilter);
-        let mut writer = encoder.write_header().map_err(|error| error.to_string())?;
-        let written = writer.write_image_data(&canvas.pixels);
-        written.map_err(|error| error.to_string())
+        println!("asks its system: {effect}");
     }
 }
 
 fn main() -> ExitCode {
     let args = Args::parse();
-    let (done, drawn) = mpsc::channel();
-    // A story goes on to make the screens after this one, which nobody asked
-    // for, so its thread stops where it is once the screen is drawn and ends
-    // with the process.
-    std::thread::spawn(move || {
-        // The window before amux answers has no screen of the core's, so any
-        // story's app stands in behind it.
-        let story = match launching(&args.story) {
-            Some(_) => "onboarding.welcome".to_owned(),
-            None => args.story.clone(),
-        };
-        let failed = done.clone();
-        let found = desk_stories::catch(&story, move |w, app| {
-            let _ = done.send(look(&args, w, app));
+    if args.list {
+        for name in names() {
+            println!("{name}");
+        }
+        return ExitCode::SUCCESS;
+    }
+    let story = args.story.clone().unwrap_or_default();
+    // The window before amux answers has no screen of the core's, so any
+    // story's app stands in behind it.
+    let made = match launching(&story) {
+        Some(_) => "onboarding.welcome".to_owned(),
+        None => story.clone(),
+    };
+    desk_stories::each(move |name, w, app| {
+        if name == made {
+            let code = match look(&args, w, app) {
+                Ok(()) => 0,
+                Err(why) => {
+                    eprintln!("{why}");
+                    1
+                }
+            };
+            // Nobody asked for the stories still to be made. Another thread
+            // ends them: one that leaves takes its own world down first, and
+            // this one's is in use.
+            std::thread::spawn(move || std::process::exit(code));
             loop {
                 std::thread::park();
             }
-        });
-        assert!(!found, "it stopped there");
-        let _ = failed.send(Err(format!(
-            "no story is called {story:?}; tests/stories.json lists them"
-        )));
-    });
-    match drawn.recv() {
-        Ok(Ok(())) => ExitCode::SUCCESS,
-        Ok(Err(why)) => {
-            eprintln!("{why}");
-            ExitCode::FAILURE
         }
-        // It panicked, and said so.
-        Err(_) => ExitCode::FAILURE,
-    }
+    });
+    eprintln!("no story is called {story:?}; `just look --list` says what there is");
+    ExitCode::FAILURE
 }
+
+fn names() -> BTreeSet<String> {
+    let names = Arc::new(Mutex::new(BTreeSet::from(LAUNCHES.map(str::to_owned))));
+    let to = names.clone();
+    desk_stories::each(move |name, _, _| {
+        to.lock()
+            .expect("no story panicked")
+            .insert(name.to_owned());
+    });
+    let names = names.lock().expect("no story panicked");
+    names.clone()
+}
+
+/// The windows before amux answers, which no core makes.
+const LAUNCHES: [&str; 4] = [
+    "app.installing",
+    "app.connecting",
+    "app.not-running",
+    "app.newer",
+];
 
 fn launching(story: &str) -> Option<Launch> {
     match story {
@@ -339,6 +272,7 @@ fn launching(story: &str) -> Option<Launch> {
 }
 
 fn look(args: &Args, w: &mut World, app: &mut TestApp<DeskCore>) -> Result<(), String> {
+    let story = args.story.as_deref().unwrap_or_default();
     let around = Around {
         width: 0,
         height: 0,
@@ -371,63 +305,53 @@ fn look(args: &Args, w: &mut World, app: &mut TestApp<DeskCore>) -> Result<(), S
         halves: args.halves,
         frozen: Pixels::new(1280, 820, Data::Colour(bands.collect())),
         drawn: Drawn::default(),
-        launch: launching(&args.story),
-        newer: args.story == "app.newer",
+        launch: launching(story),
+        newer: story == "app.newer",
         opens: OpensIn {
             editors: Rc::new([Editor {
                 id: "zed".into(),
                 name: "Zed".into(),
+                files: false,
             }]),
             picked: None,
             mac: !args.windows,
         },
+        shortcuts: false,
     };
     desk.draw_all();
-    let mut shown = Shown {
-        turns: Turns::new(desk, desk_ui::theme::theme()),
-        around,
-        now: Time::ZERO,
-        cpu: Cpu::default(),
-        drawn: None,
-    };
-    shown.turns.look(|_, ui| signs::from_system(ui));
+    let mut shown = Shown::new(Turns::new(desk, desk_ui::theme::theme()), around);
     shown.resize(args.size);
     std::fs::create_dir_all(&args.out).map_err(|error| error.to_string())?;
     for name in &args.press {
-        shown.press(name)?;
-        shown.pass(Time::from_secs(1));
+        shown.does(Step::Press(name.clone()))?;
+        shown.passes(1000);
     }
     if let Some(script) = &args.play {
-        let to = args.out.join(format!("{}.play", args.story));
-        return play::play(&mut shown, script, &to);
+        return shown.play(script, &args.out.join(format!("{story}.play")));
     }
-    let to = args.out.join(format!("{}.png", args.story));
-    shown.draw(&to)?;
+    let to = args.out.join(format!("{story}.png"));
+    write_png(&to, &shown.picture())?;
     if let Some(at) = args.at {
-        for seen in shown.turns.look(|_, ui| ui.seen_at(at)) {
-            let r = seen.at;
-            let (kind, name) = (seen.kind, seen.name);
-            // Buck2 names a file from the folder it builds the crate in.
-            let file = seen.from.file();
-            let file = file.rfind("crates/").map_or(file, |from| &file[from..]);
-            let line = seen.from.line();
-            print!(
-                "{kind} {name:?} [{},{} {}x{}] {file}:{line}",
-                r.x, r.y, r.width, r.height
-            );
-            match seen.offer {
-                Some(Offer::Ready(action)) => println!(" does {action:?}"),
-                Some(Offer::Off(why)) => println!(" off: {why}"),
-                Some(Offer::Hidden) | None => println!(),
-            }
-        }
-        return Ok(());
+        return shown.does(Step::At(at));
     }
-    let (said, doubts) = shown.turns.look(|_, ui| (ui.in_words(), ui.doubts()));
-    print!("{said}");
-    for doubt in doubts {
+    shown.does(Step::See)?;
+    for doubt in shown.look(|ui| ui.doubts()) {
         println!("? {doubt}");
     }
     println!("{}", to.display());
     Ok(())
+}
+
+fn write_png(to: &Path, canvas: &Canvas) -> Result<(), String> {
+    let file = std::fs::File::create(to).map_err(|error| error.to_string())?;
+    let mut encoder = png::Encoder::new(std::io::BufWriter::new(file), canvas.width, canvas.height);
+    encoder.set_color(png::ColorType::Rgba);
+    encoder.set_depth(png::BitDepth::Eight);
+    encoder.set_compression(png::Compression::Fast);
+    // Choosing a filter for each row takes far longer than the drawing. It is
+    // told last: the compression brings a filter of its own.
+    encoder.set_filter(png::Filter::NoFilter);
+    let mut writer = encoder.write_header().map_err(|error| error.to_string())?;
+    let written = writer.write_image_data(&canvas.pixels);
+    written.map_err(|error| error.to_string())
 }

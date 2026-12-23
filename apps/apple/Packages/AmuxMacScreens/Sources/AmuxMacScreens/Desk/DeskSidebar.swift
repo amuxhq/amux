@@ -469,8 +469,8 @@ public final class DeskSidebarView: MacView {
                     if delta > 0 { desk.send(.sidebar(.intoList)) }
                 },
                 enter: { [weak self] _ in
-                    guard let self, let current = self.mirror.shared.pages.fleet else { return }
-                    self.desk.press(current.openFirst)
+                    guard let self else { return }
+                    self.desk.press(self.mirror.frame.sidebar.openFound)
                 },
                 escape: { [desk] in
                     desk.send(.sidebar(.leaveSearch))
@@ -592,7 +592,11 @@ public final class DeskSidebarView: MacView {
             (menu.settle, .settled, "Settle"),
         ]
         return offered.compactMap { offer, symbol, help in
-            offer.ready == nil ? nil : QuickAction(symbol: symbol, help: help) { desk.press(offer) }
+            offer.ready == nil ? nil : QuickAction(symbol: symbol, help: help) {
+                // A double click's second was meant for the row that has gone.
+                if let event = NSApp.currentEvent, event.type == .leftMouseUp, event.clickCount > 1 { return }
+                desk.press(offer)
+            }
         }
     }
 

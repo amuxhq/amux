@@ -14,6 +14,7 @@ use crate::agent_row::badge;
 use crate::columns::Columns;
 use crate::controls::{Controls, SLIDE, Tone, icon_button, small_button};
 use crate::does::Do;
+use crate::screen::FromApp;
 use crate::theme::*;
 use crate::tile::tile;
 use crate::words::fleet::status;
@@ -22,7 +23,13 @@ use crate::{icons, open_chat};
 
 /// Its parts stand over the columns below them, and move with them. It keeps
 /// clear of the system's own window buttons, wherever they are.
-pub fn title_row(desk: &DeskScreen, around: &Around, columns: &Columns, opens: &OpensIn) -> El<Do> {
+pub fn title_row(
+    desk: &DeskScreen,
+    app: &FromApp,
+    around: &Around,
+    columns: &Columns,
+    opens: &OpensIn,
+) -> El<Do> {
     let menu = &desk.frame.menu;
     let mac = around.command;
     let button = |icon, name: &str, keys: &str, does: &Offered<DeskIntent, Why>| {
@@ -66,7 +73,7 @@ pub fn title_row(desk: &DeskScreen, around: &Around, columns: &Columns, opens: &
             };
             let line = column([]).size(1.0, 16.0).fill(LINE).stiff();
             let wide = button(icon, name, "⇧⌥⌘I", &menu.wide);
-            (crate::tools::strip(desk).grow(), wide, line)
+            (crate::tools::strip(desk, app.pages).grow(), wide, line)
         }
         false => (nothing(), nothing(), nothing()),
     };
@@ -183,6 +190,8 @@ pub struct Editor {
     /// What the system knows it by.
     pub id: String,
     pub name: String,
+    /// It is where files are looked through, and edits none.
+    pub files: bool,
 }
 
 /// What a folder of this device's is opened in.
@@ -204,6 +213,11 @@ impl OpensIn {
         picked.or(self.editors.first())
     }
 
+    /// Whether a folder is opened where showing it would.
+    fn in_files(&self) -> bool {
+        self.chosen().is_some_and(|it| it.files)
+    }
+
     /// What opening a folder is called.
     pub fn said(&self) -> String {
         match self.chosen() {
@@ -221,11 +235,16 @@ pub fn agent_menu(menu: &AgentMenu, opens: &OpensIn, keys: [Option<Shortcut>; 2]
         true => "Show in Finder",
         false => "Show in Explorer",
     };
+    // Opening it there shows it already.
+    let reveal = match opens.in_files() {
+        true => &Offered::Hidden,
+        false => &menu.reveal_folder,
+    };
     let [open_keys, show_keys] = keys;
     let groups = [
         vec![
             (&*editor, &menu.open_folder, open_keys),
-            (show, &menu.reveal_folder, show_keys),
+            (show, reveal, show_keys),
         ],
         vec![
             ("Unpin", &menu.unpin, None),

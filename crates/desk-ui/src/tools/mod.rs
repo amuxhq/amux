@@ -33,17 +33,24 @@ use crate::{Do, FromApp, icons, middle};
 
 /// How wide a list of files is over what is read.
 const LIST_OVER: f32 = 284.0;
-const TAB_LEAST: f32 = 132.0;
+const TAB_LEAST: f32 = 104.0;
 const TAB_MOST: f32 = 200.0;
 
 /// The tabs, in the window's own row over the tools.
-pub fn strip(desk: &DeskScreen) -> El<Do> {
+pub fn strip(desk: &DeskScreen, pages: &Pages) -> El<Do> {
     let Some(tools) = open(desk) else {
         return nothing();
     };
     let chat = desk.chats.get(&tools.chat);
     let front = tools.tabs.iter().position(|tab| tab.front);
-    let tabs = tools.tabs.iter().map(|it| tab(it, chat)).collect();
+    let tabs = tools.tabs.iter().map(|it| {
+        let title = match it.shows {
+            Shows::Page(id) => pages.get(&(tools.chat.clone(), id)),
+            _ => None,
+        };
+        tab(it, chat, title.map_or("", |page| &page.title))
+    });
+    let tabs = tabs.collect();
     let new = middle(mark(icons::PLUS, 14.0, SECONDARY))
         .size(BUTTON, 26.0)
         .stiff()
@@ -63,12 +70,12 @@ fn open(desk: &DeskScreen) -> Option<&ToolsView> {
     desk.frame.tools.as_ref().filter(|tools| tools.open)
 }
 
-fn tab(tab: &TabView, chat: Option<&ChatPane>) -> El<Do> {
+/// `title` is what a page in it calls itself.
+fn tab(tab: &TabView, chat: Option<&ChatPane>, title: &str) -> El<Do> {
     let (icon, called) = named(&tab.shows);
-    let name = match &*tab.name {
-        "" => called,
-        name => name,
-    };
+    let names = [title, &*tab.name, called];
+    let name = names.into_iter().find(|name| !name.is_empty());
+    let name = name.unwrap_or(called);
     let terminals = chat.and_then(|chat| chat.terminals.as_ref());
     let shell = terminals
         .into_iter()
@@ -342,7 +349,7 @@ fn choosing(tools: &ToolsView, chat: Option<&ChatPane>) -> El<Do> {
         tool(
             icons::REVIEW,
             say::REVIEW,
-            "The agent’s changes",
+            "Changes in the agent’s folder",
             offer(&tools.review),
             &[],
         ),
@@ -357,8 +364,8 @@ fn choosing(tools: &ToolsView, chat: Option<&ChatPane>) -> El<Do> {
             tool(
                 icons::TERMINAL,
                 say::TERMINAL,
-                say::terminal_detail(&terminals.open),
-                offer(&terminals.open),
+                say::terminal_detail(&terminals.new),
+                offer(&terminals.new),
                 &shells,
             )
         }),

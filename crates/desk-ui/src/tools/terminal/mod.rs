@@ -221,7 +221,7 @@ pub fn asks<'a>(
         ]
     };
     if let Some(ask) = &screen.paste {
-        let answers = answers("Paste", Tone::Accent, &ask.keep, &ask.paste);
+        let answers = answers("Paste", Tone::Primary, &ask.keep, &ask.paste);
         let sheet = alert(say::paste(ask), say::PASTE_DETAIL.to_owned(), answers);
         return Some((&ask.keep, sheet));
     }

@@ -1,8 +1,8 @@
 //! The desktop app's screens, each made by its core in front of devices that
 //! run in memory, and named as the storybook names them
 //! (`tests/stories.json`): written to files for a native side to draw and
-//! test with, or caught as one is made, with everything behind it there to
-//! go on with.
+//! test with, or handed over as each is made, with everything behind it there
+//! to go on with.
 
 mod cards;
 mod chat;
@@ -18,33 +18,31 @@ mod steps;
 mod tools;
 mod usage;
 
+use std::panic::resume_unwind;
 use std::path::PathBuf;
+use std::sync::Arc;
+use std::thread::Builder;
 
 use app_desk::DeskCore;
 use app_test::TestApp;
 use app_world::World;
-use desk::Screens;
+use desk::{Screens, See};
 
-/// A module's screens: its name, what makes them, and its source, which has
-/// their names in it.
-type Part = (&'static str, fn(&Screens), &'static str);
+/// A module's screens: its name, and what makes them.
+type Part = (&'static str, fn(&Screens));
 
 const PARTS: [Part; 11] = [
-    (
-        "onboarding",
-        onboarding::write,
-        include_str!("onboarding.rs"),
-    ),
-    ("fleet", fleet::write, include_str!("fleet.rs")),
-    ("devices", devices::write, include_str!("devices.rs")),
-    ("usage", usage::write, include_str!("usage.rs")),
-    ("settings", settings::write, include_str!("settings.rs")),
-    ("chat", chat::write, include_str!("chat.rs")),
-    ("cards", cards::write, include_str!("cards.rs")),
-    ("composer", composer::write, include_str!("composer.rs")),
-    ("review", review::write, include_str!("review.rs")),
-    ("files", files::write, include_str!("files.rs")),
-    ("tools", tools::write, include_str!("tools.rs")),
+    ("onboarding", onboarding::write),
+    ("fleet", fleet::write),
+    ("devices", devices::write),
+    ("usage", usage::write),
+    ("settings", settings::write),
+    ("chat", chat::write),
+    ("cards", cards::write),
+    ("composer", composer::write),
+    ("review", review::write),
+    ("files", files::write),
+    ("tools", tools::write),
 ];
 
 /// Writes the screens to files in `to`; only the part called `only`, if one
@@ -64,23 +62,26 @@ pub fn write(to: PathBuf, only: Option<&str>) {
         steps::write(&to);
     }
     let screens = Screens::to(to);
-    for (name, write, _) in PARTS {
+    for (name, write) in PARTS {
         if wanted(name) {
             write(&screens);
         }
     }
 }
 
-/// Makes the screen called `name` and hands `then` the app that shows it and
-/// the world around the app. Whether there is such a screen.
-pub fn catch(name: &str, then: impl FnOnce(&mut World, &mut TestApp<DeskCore>) + 'static) -> bool {
-    let screens = Screens::catch(name, Box::new(then));
-    let quoted = format!("\"{name}\"");
-    let parts = PARTS
-        .iter()
-        .filter(|(_, _, source)| source.contains(&quoted));
-    for (_, write, _) in parts {
-        write(&screens);
+/// Makes every screen and hands each to `see`, with its name, the app that
+/// shows it and the world around the app. The parts are made at once, each on
+/// a thread of its own, and a part goes on from what `see` leaves behind.
+pub fn each(see: impl Fn(&str, &mut World, &mut TestApp<DeskCore>) + Send + Sync + 'static) {
+    let see: See = Arc::new(see);
+    let parts = PARTS.map(|(name, write)| {
+        let screens = Screens::Each(see.clone());
+        let part = Builder::new().name(name.to_owned());
+        part.spawn(move || write(&screens)).expect("a thread")
+    });
+    for part in parts {
+        if let Err(panicked) = part.join() {
+            resume_unwind(panicked);
+        }
     }
-    screens.caught()
 }

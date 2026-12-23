@@ -216,7 +216,7 @@ final class ReviewCommentCardView: AmuxView {
         snippetHeight.constant = ceil(snippetView.height(forWidth: snippetWidth))
     }
 
-    /// "Draft", "Sent in round 2 · Outdated", "Draft · On the file · Lines
+    /// "Draft", "Sent in round 2 · The lines changed since", "Draft · On the file · Lines
     /// 41–42": its state, and where it sits when not under its lines.
     private static func heading(for comment: ReviewCommentRow) -> String {
         var parts = [ChatWords.reviewCommentState(comment.state)]

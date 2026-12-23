@@ -204,7 +204,7 @@ fn one(row: &Row) -> El<Do> {
     let marks: Inks = Arc::new(marks.collect());
     let ink = if row.picked { ACCENT } else { TERTIARY };
     let number = Some((row.line.number, ink));
-    let shown = line(row.set, number, text, inks.unwrap_or_default(), marks);
+    let shown = line(row.set, number, None, text, inks.unwrap_or_default(), marks);
     let shown = match row.picked {
         true => picked(shown),
         false => shown,

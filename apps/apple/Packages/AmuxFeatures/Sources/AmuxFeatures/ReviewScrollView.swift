@@ -850,6 +850,8 @@ final class ReviewFeedView: UIScrollView, UIScrollViewDelegate, UIGestureRecogni
         switch part {
         case .onlyChanges:
             send(.onlyChanges(file.path))
+        case .comment:
+            comment(on: file)
         case .wholeFile:
             guard let id else { return }
             let line = index.lineLeft(atY: top + painter.headHeight, in: file.path)

@@ -137,10 +137,7 @@ impl Ask<'_> {
                     "" => String::new(),
                     cwd => format!("{} ❯ ", fleet::folder(cwd)),
                 };
-                vec![
-                    why(said, PROSE),
-                    set("command", &folder, command),
-                ]
+                vec![why(said, PROSE), set("command", &folder, command)]
             }
             AskBody::Edit {
                 path,

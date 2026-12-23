@@ -132,9 +132,7 @@ impl App for Asked {
             preview: None,
         };
         let (stop, patches) = (Offered::Hidden, Patches::default());
-        column([asks(
-            &self.0, &self.1, &stop, None, &leads, &patches, true,
-        )])
+        column([asks(&self.0, &self.1, &stop, None, &leads, &patches, true)])
     }
 
     fn carry_out(&mut self, (): (), _: &dyn Window) {}

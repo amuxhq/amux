@@ -153,6 +153,12 @@ impl Rect {
         )
     }
 
+    /// The whole pixels it touches.
+    pub fn outwards(self) -> Self {
+        let (x, y) = (self.x.floor(), self.y.floor());
+        rect(x, y, self.right().ceil() - x, self.bottom().ceil() - y)
+    }
+
     /// Its edges on whole pixels. Two that touch still touch: each edge goes
     /// to its own nearest pixel, whatever the size becomes.
     pub fn snapped(self) -> Self {

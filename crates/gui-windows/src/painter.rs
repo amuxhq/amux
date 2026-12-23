@@ -359,6 +359,7 @@ mod tests {
             height: 128,
             ground: Rgba::hex(0x202024),
             layers: vec![Layer::Paint(paints.into())],
+            breaths: Vec::new(),
         };
         let ours = drawn(&frame).expect("the system's own renderer draws");
         let plain = Cpu::default().draw(&frame).pixels;

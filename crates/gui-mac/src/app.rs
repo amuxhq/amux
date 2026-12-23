@@ -6,7 +6,7 @@ use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use dispatch2::DispatchQueue;
+use dispatch2::{DispatchQueue, DispatchTime};
 use gui::window::{Input, Life, MenuItem, Time};
 use objc2::rc::Retained;
 use objc2::runtime::{NSObjectProtocol, ProtocolObject};
@@ -50,6 +50,20 @@ pub fn wake() {
             look_round();
         });
     }
+}
+
+/// The same once this long has gone, unless one asked for before is still to
+/// come.
+pub fn wake_in(time: Duration) {
+    static WAITS: AtomicBool = AtomicBool::new(false);
+    if WAITS.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    let at = DispatchTime::try_from(time).unwrap_or(DispatchTime::NOW);
+    let _ = DispatchQueue::main().after(at, || {
+        WAITS.store(false, Ordering::Release);
+        wake();
+    });
 }
 
 #[derive(Default)]
@@ -116,6 +130,13 @@ pub(crate) fn refresh_unseen() {
     for window in &windows {
         window.view.refresh_unseen();
     }
+}
+
+/// When a window nobody sees is next to be drawn.
+#[cfg(feature = "unseen")]
+pub(crate) fn unseen_due() -> Option<Time> {
+    let windows = RUNNING.with(|running| running.windows.borrow().clone());
+    windows.iter().filter_map(|it| it.view.unseen_due()).min()
 }
 
 pub(crate) fn opened(window: &Window) {

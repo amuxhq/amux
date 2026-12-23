@@ -78,8 +78,6 @@ fn main() -> ExitCode {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
     match arguments.first().map(String::as_str) {
         Some("ctl") => return testnet::ctl::main(arguments[1..].to_vec()),
-        // out of scope on Windows: the journeys, which drive the TUI in tmux.
-        #[cfg(unix)]
         Some("journey") => return testnet::journey::main(arguments[1..].to_vec()),
         _ => {}
     }

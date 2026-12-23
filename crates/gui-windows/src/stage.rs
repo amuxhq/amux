@@ -9,7 +9,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use gui::geom::{Rect, rect};
-use gui::paint::{Frame, Layer, PagePlace, Paint, Rgba, What};
+use gui::paint::{Breath, FAINTEST, Frame, Layer, PagePlace, Paint, Rgba, What};
 use windows::Win32::Foundation::{HWND, POINT, RECT};
 use windows::Win32::Graphics::Direct3D11::ID3D11Texture2D;
 use windows::Win32::Graphics::DirectComposition::*;
@@ -17,7 +17,7 @@ use windows::Win32::Graphics::Dxgi::Common::{
     DXGI_ALPHA_MODE, DXGI_ALPHA_MODE_IGNORE, DXGI_ALPHA_MODE_PREMULTIPLIED,
     DXGI_FORMAT_B8G8R8A8_UNORM,
 };
-use windows::core::Result;
+use windows::core::{Interface as _, Result};
 use windows_numerics::Matrix3x2;
 
 use crate::app;
@@ -66,6 +66,8 @@ struct Drawn {
 struct Sheet {
     visual: IDCompositionVisual2,
     surface: Option<IDCompositionVirtualSurface>,
+    /// What breathes on it, each with what is on its sheet.
+    breaths: Vec<(Sheet, Option<Breath>)>,
 }
 
 /// A web page's visual, and what clips it.
@@ -216,6 +218,9 @@ impl Scene {
             self.ground_color = None;
             for sheet in self.sheets.iter_mut().chain([&mut self.ground]) {
                 sheet.surface = None;
+                for (sheet, drawn) in &mut sheet.breaths {
+                    (sheet.surface, *drawn) = (None, None);
+                }
             }
         }
         if self.ground_color != Some(frame.ground) {
@@ -235,7 +240,7 @@ impl Scene {
                 == (frame.width, frame.height, frame.ground)
         });
         let (mut visuals, mut order, mut at) = (Vec::new(), Vec::new(), 0);
-        for layer in &frame.layers {
+        for (number, layer) in frame.layers.iter().enumerate() {
             match layer {
                 Layer::Paint(paints) => {
                     if self.sheets.len() == at {
@@ -261,6 +266,8 @@ impl Scene {
                         };
                         self.sheets[at].paint(drawing, size, part, ground, all)?;
                     }
+                    let breaths = frame.breaths.iter().filter(|it| it.layer == number);
+                    self.sheets[at].breathe(&stage.device, drawing, breaths)?;
                     visuals.push(self.sheets[at].visual.clone());
                     order.push(None);
                     at += 1;
@@ -295,9 +302,10 @@ impl Scene {
             Layer::Paint(paints) => Some(paints),
             Layer::Page(_) => None,
         });
+        let breaths = frame.breaths.iter().map(|breath| &breath.paint);
         drawing
             .painter
-            .names(self.window, named.flatten().chain(buttons));
+            .names(self.window, named.flatten().chain(buttons).chain(breaths));
         self.drawn = Some(Drawn {
             frame: frame.clone(),
             buttons: buttons.to_vec(),
@@ -356,6 +364,25 @@ fn reach<'a>(paints: impl Iterator<Item = &'a Paint>, size: [u32; 2]) -> Rect {
     all.unwrap_or_default()
 }
 
+/// Has a visual breathe in so many seconds.
+fn fade(
+    device: &IDCompositionDesktopDevice,
+    visual: &IDCompositionVisual2,
+    over: f64,
+) -> Result<()> {
+    // SAFETY: an animation and a visual of our own device.
+    unsafe {
+        let clock = device.GetFrameStatistics()?;
+        let (now, second) = (clock.currentTime, clock.timeFrequency);
+        let breath = device.CreateAnimation()?;
+        // As if all had begun when the clock did, so they are level.
+        breath.SetAbsoluteBeginTime(now - now % (over * second as f64) as i64)?;
+        breath.AddSinusoidal(0.0, FAINTEST, 1.0 - FAINTEST, (0.5 / over) as f32, 0.0)?;
+        breath.AddRepeat(over, over)?;
+        visual.cast::<IDCompositionVisual3>()?.SetOpacity(&breath)
+    }
+}
+
 impl Drawing {
     fn new(device: &IDCompositionDesktopDevice) -> Result<Self> {
         let gpu = Gpu::new()?;
@@ -377,7 +404,51 @@ impl Sheet {
         Ok(Self {
             visual,
             surface: None,
+            breaths: Vec::new(),
         })
+    }
+
+    /// Puts what breathes on it in place, each on a sheet of its own that the
+    /// system fades. One that only moved is not drawn again.
+    fn breathe<'a>(
+        &mut self,
+        device: &IDCompositionDesktopDevice,
+        drawing: &mut Drawing,
+        breaths: impl Iterator<Item = &'a Breath>,
+    ) -> Result<()> {
+        let mut many = 0;
+        for breath in breaths {
+            if self.breaths.len() == many {
+                let sheet = Self::new(device)?;
+                // SAFETY: visuals of our own device.
+                unsafe { self.visual.AddVisual(&sheet.visual, true, None) }?;
+                self.breaths.push((sheet, None));
+            }
+            let (sheet, drawn) = &mut self.breaths[many];
+            many += 1;
+            let at = breath.at;
+            // SAFETY: as above.
+            unsafe {
+                sheet.visual.SetOffsetX2(at.x)?;
+                sheet.visual.SetOffsetY2(at.y)?;
+            }
+            if drawn.as_ref().is_none_or(|was| was.over != breath.over) {
+                fade(device, &sheet.visual, breath.over.as_secs_f64())?;
+            }
+            if drawn.as_ref().is_none_or(|was| was.paint != breath.paint) {
+                *drawn = None;
+                let whole = rect(0.0, 0.0, at.width, at.height);
+                let size = [at.width as u32, at.height as u32];
+                let paint = std::iter::once(&breath.paint);
+                sheet.paint(drawing, size, Some(whole), Rgba::CLEAR, paint)?;
+            }
+            *drawn = Some(breath.clone());
+        }
+        for (gone, _) in self.breaths.drain(many..) {
+            // SAFETY: as above.
+            unsafe { self.visual.RemoveVisual(&gone.visual) }?;
+        }
+        Ok(())
     }
 
     /// Draws all of it again; with a part named, there is nothing outside

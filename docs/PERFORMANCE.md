@@ -578,9 +578,9 @@ one sample a run.
 ## The desktop app
 
 `just bench-desk` measures what the desktop app costs, on the Mac and on Windows: starting, memory, idling, a chat of
-ten thousand rows, streaming, a file of 100,000 lines and a review of 300 files with 20,000 changed lines. Like the
-chat benchmarks it has no budgets, runs by hand only, and says something about a change when it is run before and
-after it on the same machine.
+ten thousand rows, streaming, scrolling while it streams, a file of 100,000 lines and a review of 300 files with
+20,000 changed lines. Like the chat benchmarks it has no budgets, runs by hand only, and says something about a change
+when it is run before and after it on the same machine.
 
 ```sh
 just bench-desk                      # three runs of every case
@@ -606,5 +606,5 @@ to `just desk unseen` can measure too. `took` counts since the last `time`, in m
 
 A stretch runs from the thread waking to it waiting again, with everything Core Animation does before the wait. Look
 at processor time before the clock's: a busy machine moves the clock's a lot and the processor's little. What the
-window server and the GPU do is in none of them. The windows are refreshed by a beat made up for them, 250 times a
-second; it is left out of `thread` and counted in `process`.
+window server and the GPU do is in none of them. No display refreshes these windows: a timer does, once for each
+frame they want, so an app that wants none costs nothing.

@@ -377,10 +377,8 @@ impl<T: Serialize> Serialize for Ordered<'_, T> {
 
 /// This Mac's model and its enrolled name, or why a run must not happen.
 fn machine() -> Result<(String, &'static str), String> {
-    if !cfg!(target_os = "macos") {
-        return Err("the phone is measured on a Mac's simulator".to_owned());
-    }
-    let model = sysctl("hw.model")?;
+    let model = sysctl("hw.model")
+        .map_err(|why| format!("the phone is measured on a Mac's simulator: {why}"))?;
     match MACHINES.iter().find(|(enrolled, _)| *enrolled == model) {
         Some((_, name)) => Ok((model, name)),
         None => Err(format!(

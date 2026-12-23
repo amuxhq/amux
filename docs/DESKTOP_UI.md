@@ -248,6 +248,12 @@ stand in ours.
 the same code everywhere. Text looks native, and lines break alike on every
 machine. *Revisit if* the two disagree about widths.
 
+**The system fades what breathes**, instead of a new frame for each step. An
+agent may be at work for hours, and putting up even the smallest frame fifteen
+times a second takes 3 % of a core. The dot is drawn once, and Core Animation
+or DirectComposition changes how strong it is. *Revisit if* something has to
+breathe under something else: there it holds still.
+
 **One thread, no lock**, instead of a core shared between threads. There is
 nobody to share with, and no second copy of the screen to keep level.
 *Revisit if* one step of the core takes longer than a frame.

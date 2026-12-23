@@ -74,8 +74,6 @@ const FRAME: Duration = Duration::from_micros(8_333);
 /// It rests once it has done no more than this at a time for so long: less is
 /// the run loop's own housekeeping.
 const LITTLE: Duration = Duration::from_millis(1);
-/// Less than this is only the beat of the display made up for the windows.
-const BEAT: Duration = Duration::from_micros(200);
 const RESTS: Duration = Duration::from_millis(400);
 
 pub fn main() -> ! {
@@ -150,7 +148,7 @@ impl Timed {
                 "settled",
                 ms(self.busy.saturating_duration_since(self.since)),
             ),
-            ("thread", ms(cpu.iter().filter(|it| **it > BEAT).sum())),
+            ("thread", ms(cpu.iter().sum())),
             ("process", ms(used.cpu.saturating_sub(self.cpu))),
             ("stretches", working.len() as f64),
             ("half", part(0.5)),

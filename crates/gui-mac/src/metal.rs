@@ -687,6 +687,7 @@ mod tests {
             height: 128,
             ground: Rgba::hex(0x202024),
             layers: vec![Layer::Paint(paints.into())],
+            breaths: Vec::new(),
         };
         let (metal, plain) = (
             drawn(&Gpu::new(), &frame),

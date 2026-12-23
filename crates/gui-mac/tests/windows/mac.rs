@@ -7,8 +7,8 @@ use std::rc::Rc;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-use gui::geom::{Point, point, size};
-use gui::paint::Rgba;
+use gui::geom::{Point, Round, point, rect, size};
+use gui::paint::{Breath, Paint, Rgba, Shape, What};
 use gui::turns::Turns;
 use gui::web::{Answer, NewPage, Proxy, Said, Visit};
 use gui::window::{
@@ -69,6 +69,7 @@ pub fn main() {
 const CASES: &[(&str, fn())] = &[
     ("it draws what it is given, in light and in dark", draws),
     ("it draws only when something changed", rests),
+    ("what breathes does so with nothing drawn", breathes),
     (
         "its contents change size in the same step as the window",
         resizes,
@@ -247,6 +248,56 @@ fn rests() {
     shows(&window, point(50.0, 250.0), PANEL.now(true));
     look(&window, false);
     shows(&window, point(50.0, 250.0), PANEL.now(false));
+}
+
+fn breathes() {
+    let (window, sample) = open();
+    let at = rect(100.0, 500.0, 40.0, 40.0);
+    let clip = Round::from(rect(0.0, 0.0, at.width, at.height));
+    let shape = Shape {
+        at: clip,
+        fill: [ACCENT.now(false); 2],
+        border: 0.0,
+        border_color: Rgba::CLEAR,
+        soft: 0.0,
+    };
+    sample.breath.replace(Some(Breath {
+        layer: 0,
+        over: Duration::from_millis(850),
+        at,
+        paint: Paint {
+            clip,
+            what: What::Shape(shape),
+        },
+    }));
+    sample.moved();
+    gui_mac::wake();
+    unseen::turn(ONCE);
+    let middle = at.centre() * (1.0 / sample.around_now().scale);
+    let breathes = || {
+        let seen: Vec<_> = (0..8)
+            .map(|_| {
+                unseen::turn(Duration::from_millis(110));
+                window.photograph().and_then(|it| it.at(middle))
+            })
+            .collect();
+        let seen = seen.iter().flatten().map(|[red, ..]| *red);
+        let (least, most) = (seen.clone().min(), seen.max());
+        most.zip(least)
+            .is_some_and(|(most, least)| most - least > 5)
+    };
+    let drawn = sample.drawn.get();
+    assert!(breathes());
+    assert_eq!(sample.drawn.get(), drawn, "nothing is drawn for it");
+    window.ns_window().orderOut(None);
+    unseen::turn(ONCE);
+    window.ns_window().orderBack(None);
+    assert!(breathes(), "it goes on where the window was put away");
+    sample.breath.replace(None);
+    sample.moved();
+    gui_mac::wake();
+    unseen::turn(ONCE);
+    shows(&window, middle, PANEL.now(sample.around_now().dark));
 }
 
 fn resizes() {

@@ -37,6 +37,7 @@ pub struct Code {
     leading: f32,
     wraps: bool,
     numbers: Option<(usize, Shade)>,
+    fades: Option<Shade>,
 }
 
 /// Lines that keep to one line each, and scroll sideways where they are too
@@ -51,6 +52,7 @@ pub fn code(text: impl Into<Arc<str>>, set: Type, ink: Shade) -> Code {
         leading: 0.0,
         wraps: false,
         numbers: None,
+        fades: None,
     }
 }
 
@@ -84,12 +86,21 @@ impl Code {
         self
     }
 
+    /// Lines that go on past its end fade into this, which is behind them.
+    pub fn fades(mut self, into: Shade) -> Self {
+        self.fades = Some(into);
+        self
+    }
+
     /// How far it is scrolled sideways is kept by its key.
     #[track_caller]
     pub fn el<A: 'static>(self, key: impl Hash) -> El<A> {
         slot(key, self)
     }
 }
+
+/// Over how many points a line that goes on fades.
+const FADES: usize = 32;
 
 /// How many letters a tab reaches to the next of.
 const TAB: usize = 4;
@@ -619,6 +630,16 @@ impl<A> Kept<A> for CodeKept {
             let from = at.at() + self.from(line);
             let lines = self.set_line(&mut shop.fonts, line).lines.clone();
             brush.words(from, &lines, None);
+        }
+        if let Some(into) = self.said.fades
+            && self.aside.room()[1] > 0.0
+        {
+            for step in 0..FADES {
+                let by = (step + 1) as f32 / FADES as f32;
+                let x = words.right() - (FADES - step) as f32;
+                let strip = rect(x, words.y, 1.0, words.height);
+                brush.fill(strip, [0.0; 4], into.faded(by));
+            }
         }
         brush.clip = whole;
         self.aside.paint(brush, words, self.said.ink.faded(0.35));

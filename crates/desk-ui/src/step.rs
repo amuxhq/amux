@@ -276,16 +276,17 @@ fn drawn(line: Line) -> El<Do> {
         Opens::Nothing => head,
     };
     let under = |what: El<Do>| what.pads([UNDER, 0.0, 0.0, WORDS]);
+    let said_under = |what: El<Do>| column([what]).pads([UNDER - 1.0, 0.0, 1.0, WORDS + 2.0]);
     let command = maybe(line.command, |command| {
         let command = words(span(command, SMALL_CODE, TERTIARY)).lines(1);
-        under(row([command])).pads([UNDER, 0.0, 0.0, WORDS + 2.0])
+        said_under(command)
     });
     let note = maybe(line.note, |note| {
-        under(column([words(span(note, SMALL, SECONDARY)).lines(3)]))
+        said_under(words(span(note, SMALL, SECONDARY)).lines(3))
     });
     let refused = maybe(line.refused, |refused| {
         let refused = span(format!("“{refused}”"), SMALL.italic(), SECONDARY);
-        under(column([words(refused).lines(2)]))
+        said_under(words(refused).lines(2))
     });
     let more = line.more.into_iter().map(|more| under(column([more])));
     column([head, command, note, refused].into_iter().chain(more))
@@ -313,10 +314,11 @@ pub fn working() -> El<Do> {
 /// Words of prose under a line, all of them or the first few.
 fn aloud(text: &str, most: Option<usize>) -> El<Do> {
     let words = words(span(text.to_owned(), ROW, SECONDARY));
-    match most {
+    let words = match most {
         Some(most) => words.lines(most),
         None => words,
-    }
+    };
+    column([words]).pads([0.0, 0.0, 0.0, 2.0])
 }
 
 /// What it printed or answered, as it came.

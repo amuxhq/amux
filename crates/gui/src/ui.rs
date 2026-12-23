@@ -714,7 +714,7 @@ impl<A: Clone + 'static> Ui<A> {
                 _ => false,
             });
             let stop = geometry.stops().first().copied().filter(|_| self.ringed);
-            self.focus(field.map(|place| place.node.id).or(stop), self.ringed);
+            self.bring(field.map(|place| place.node.id).or(stop), self.ringed);
         }
         let asks = geometry.live_places().filter_map(|place| {
             let asked = place.node.says.takes_keys?;
@@ -725,7 +725,7 @@ impl<A: Clone + 'static> Ui<A> {
             .filter(|(asked, _)| *asked > self.asked)
         {
             self.asked = asked;
-            self.focus(Some(id), false);
+            self.bring(Some(id), false);
             self.reveal(id);
         }
         let Some(focus) = self.focus.filter(|id| !geometry.is_live(*id)) else {
@@ -752,8 +752,12 @@ impl<A: Clone + 'static> Ui<A> {
     pub fn drain(&mut self) -> Vec<A> {
         let mut said = std::mem::take(&mut self.parting);
         said.extend(self.lists_say());
+        let before = said.len();
         for (kept, _) in self.slots.values() {
             said.extend(kept.borrow_mut().drain());
+        }
+        if said.len() > before {
+            said.extend(self.at_every_key());
         }
         if self.field_now() != self.laid_for {
             // An input method types without a key being heard of.
@@ -762,6 +766,12 @@ impl<A: Clone + 'static> Ui<A> {
             (self.stale, self.dirty) = (true, true);
         }
         said
+    }
+
+    fn at_every_key(&self) -> Vec<A> {
+        let places = self.geometry.live_places();
+        let says = places.filter_map(|place| place.node.says.every_key.clone());
+        says.collect()
     }
 
     /// Whether [`Self::drain`] would find anything, or the screen has to be
@@ -791,6 +801,14 @@ impl<A: Clone + 'static> Ui<A> {
         }
         (self.focus, self.ringed) = (on, ringed);
         self.dirty = true;
+    }
+
+    /// The same, not by a press on it.
+    fn bring(&mut self, on: Option<Id>, ringed: bool) {
+        self.focus(on, ringed);
+        if let Some((kept, _)) = on.and_then(|id| self.slots.get(&id)) {
+            kept.borrow_mut().brought();
+        }
     }
 
     /// What has the keyboard: the innermost [`El::keys_are`] around it, or
@@ -826,10 +844,19 @@ impl<A: Clone + 'static> Ui<A> {
             parent,
         });
         let clip = match node.style.clips {
-            true => clip.both(Round {
-                rect: at,
-                radii: node.style.radii,
-            }),
+            true => {
+                // Up to the inside of its border: a line across that went on
+                // under it would show through as a darker spot.
+                let scale = self.around.scale;
+                let border = node
+                    .style
+                    .border
+                    .map_or(0.0, |(wide, _)| (wide * scale).round().max(1.0) / scale);
+                clip.both(Round {
+                    rect: at.inset(border),
+                    radii: node.style.radii.map(|radius| (radius - border).max(0.0)),
+                })
+            }
             false => clip,
         };
         let kids = node.places(&mut self.shop, at.size());
@@ -1204,8 +1231,18 @@ impl<A: Clone + 'static> Ui<A> {
                     }
                 }
             }
-            Input::Key(press) => {
+            Input::Key(mut press) => {
                 self.rested();
+                // The Mac's other Escape, where no menu has it.
+                let held = Modifiers {
+                    command: true,
+                    ..Modifiers::default()
+                };
+                let period = (press.key, press.modifiers) == (Key::Char('.'), held);
+                let free = matches!(self.shortcut(&press), None | Some(Does::Nothing));
+                if self.around.command && period && free {
+                    (press.key, press.modifiers) = (Key::Escape, Modifiers::default());
+                }
                 self.key(press, &mut came);
             }
             Input::Modifiers(modifiers) => {
@@ -1509,6 +1546,7 @@ impl<A: Clone + 'static> Ui<A> {
     }
 
     fn key(&mut self, press: KeyPress, came: &mut Came<A>) {
+        came.actions.extend(self.at_every_key());
         let geometry = self.geometry.clone();
         let place = self.focus.and_then(|id| geometry.find(id));
         let keeps = place.is_some_and(|place| match &place.node.is {
@@ -1535,8 +1573,16 @@ impl<A: Clone + 'static> Ui<A> {
             }
             return;
         }
+        let held = press.modifiers;
+        let plain = !(held.control || held.alt || held.command);
+        let aside = press.key == Key::Enter && self.is_aside(held);
+        let button = self.focus.filter(|focus| self.is_control(*focus));
+        let button =
+            button.filter(|_| aside || plain && matches!(press.key, Key::Enter | Key::Space));
+        let nearest = if button.is_some() { 1 } else { usize::MAX };
         let within = self.focus.and_then(|id| geometry.at(id));
-        let mut within = within.into_iter().flat_map(|at| geometry.within(at));
+        let within = within.into_iter().flat_map(|at| geometry.within(at));
+        let mut within = within.take(nearest);
         let own = within.find_map(|at| geometry.places[at].node.says.keys.as_ref()?(&press));
         if let Some(action) = own {
             came.actions.push(action);
@@ -1547,8 +1593,6 @@ impl<A: Clone + 'static> Ui<A> {
             self.edit(edit, came);
             return;
         }
-        let held = press.modifiers;
-        let plain = !(held.control || held.alt || held.command);
         if press.key == Key::Tab && plain {
             self.tab(held.shift);
             return;
@@ -1574,10 +1618,6 @@ impl<A: Clone + 'static> Ui<A> {
             key: press.key,
             modifiers: held,
         };
-        let aside = press.key == Key::Enter && self.is_aside(held);
-        let button = self.focus.filter(|focus| self.is_control(*focus));
-        let button =
-            button.filter(|_| aside || plain && matches!(press.key, Key::Enter | Key::Space));
         let mut keyed = geometry.live_places().filter(|it| it.node.is_ready());
         let keyed = keyed.find(|it| it.node.says.key == Some(keys));
         // Held down, a key presses a button once.
@@ -1668,7 +1708,7 @@ impl<A: Clone + 'static> Ui<A> {
             true => stops.last(),
         };
         let next = self.tab_on(next, back).or(next).or(round.copied());
-        self.focus(next, true);
+        self.bring(next, true);
         if let Some(focus) = self.focus {
             self.reveal(focus);
         }

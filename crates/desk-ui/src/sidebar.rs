@@ -6,21 +6,23 @@ use app_core::fleet::{AgentListView, AgentRow, AgentSection, FleetAct, NoAgents,
 use app_core::kit::{KeysTarget, Shared};
 use app_core::{Act, FieldId, SectionKind};
 use app_desk::{DeskIntent, DeskScreen, SidebarAct};
-use gui::el::{Align, El, Id, Offer, column, mark, maybe, nothing, row, space, words};
+use gui::el::{Align, El, Id, Offer, column, layers, mark, maybe, nothing, row, space, words};
 use gui::list::{Go, RowId, Spot, To, list_of};
 use gui::text::span;
 use gui::window::Key;
 
 use crate::agent_row::{APART, LINE_TALL, Listed, Shape, about, agent_row};
 use crate::controls::{SLIDE, foot_row, line_across, listed as in_list, typed_in, waiting};
+use crate::drawing::dashes;
 use crate::fields::{line_field, search};
 use crate::offers::home_offers;
 use crate::theme::*;
+use crate::title::OpensIn;
 use crate::words::{keys_said, offer};
 use crate::{Do, icons};
 
-/// In room this tall. `mac` where shortcuts are made with Command.
-pub fn agents(desk: &DeskScreen, tall: f32, mac: bool, now_ms: i64) -> El<Do> {
+/// In room this tall.
+pub fn agents(desk: &DeskScreen, tall: f32, opens: &OpensIn, now_ms: i64) -> El<Do> {
     let side = &desk.frame.sidebar;
     let Some(list) = &desk.pages.fleet else {
         return waiting("Loading agents");
@@ -40,16 +42,18 @@ pub fn agents(desk: &DeskScreen, tall: f32, mac: bool, now_ms: i64) -> El<Do> {
     };
     let (listed, at_work) = (rows(shape), rows(Shape::Working));
     let middle = match (listed.is_empty(), at_work.is_empty()) {
-        (false, _) => several(desk, "agents", listed, shape, now_ms).pads([4.0, 8.0, 8.0, 8.0]),
-        (true, true) => nobody(list, side.settled),
-        (true, false) => space().grow_down(),
+        (false, _) => {
+            several(desk, "agents", listed, shape, opens, now_ms).pads([4.0, 8.0, 8.0, 8.0])
+        }
+        (true, false) if !side.settled => space().grow_down(),
+        (true, _) => nobody(list, side.settled),
     };
     let working = list.sections.iter();
     let working = working.clone().find(|it| it.kind == SectionKind::Working);
     let back = offer(&side.show_others);
     let whole = column([
-        top(desk, list, mac),
-        new_agent(desk, mac),
+        top(desk, list, opens.mac),
+        new_agent(desk, opens.mac),
         middle,
         home_offers(desk, tall),
         maybe(working, |it| {
@@ -60,7 +64,7 @@ pub fn agents(desk: &DeskScreen, tall: f32, mac: bool, now_ms: i64) -> El<Do> {
                     true => nothing(),
                     false => {
                         let tall = at_work_tall(at_work.len(), tall);
-                        several(desk, "at work", at_work, Shape::Working, now_ms)
+                        several(desk, "at work", at_work, Shape::Working, opens, now_ms)
                             .pads([0.0, 8.0, 4.0, 8.0])
                             .height(tall)
                     }
@@ -94,8 +98,10 @@ fn several(
     key: &str,
     rows: Vec<Shared<AgentRow>>,
     shape: Shape,
+    opens: &OpensIn,
     now_ms: i64,
 ) -> El<Do> {
+    let opens = opens.clone();
     let id = |row: &Shared<AgentRow>| RowId::of(&row.row.card.agent);
     let lit = desk.frame.sidebar.lit.clone();
     let open = rows
@@ -117,6 +123,7 @@ fn several(
             lit: Some(&row.row.card.agent) == lit.as_ref(),
             shape,
             about: about(row, now_ms),
+            opens: opens.clone(),
         }
     };
     let tall = if shape == Shape::Card { 74.0 } else { 30.0 };
@@ -223,16 +230,14 @@ fn nobody(list: &AgentListView, settled: bool) -> El<Do> {
                 .fill(WELL)
                 .side(Align::Start)
         };
-        row([
+        let row = row([
             column([]).size(18.0, 18.0).round(5.0).fill(WELL),
             column([bar(112.0, 5.0), bar(72.0, 4.0).fade(0.6)]).gap(7.0),
         ])
         .gap(10.0)
         .height(52.0)
-        .pad_xy(12.0, 0.0)
-        .border(1.0, EDGE)
-        .round(CONTROL)
-        .fade(fade)
+        .pad_xy(12.0, 0.0);
+        layers([row, dashes(EDGE, CONTROL, 1.0, [4.0, 4.0])]).fade(fade)
     };
     let places = match nothing_yet && !settled {
         true => column([1.0, 0.65, 0.3].map(place))

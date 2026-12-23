@@ -410,7 +410,12 @@ impl Devices {
             self.told_seen.clear();
         }
         if let Some(Pairing::Asking(asking)) = &mut self.pairing {
-            news.extend(asking.settle(profile, cx));
+            let paired = asking.settle(profile, cx);
+            if let Some(News::Paired { host, .. }) = &paired {
+                // It is new to nobody who paired it themselves.
+                self.marked.remove(host);
+            }
+            news.extend(paired);
         }
         if let Some(code) = &mut self.code {
             news.extend(code.settle(profile, cx));

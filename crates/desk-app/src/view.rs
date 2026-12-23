@@ -4,9 +4,11 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use app_core::ByteKey;
 use app_desk::{DeskCore, DeskScreen, Rail, Window as Which};
 use app_driver::Owned;
 use desk_ui::Do;
+use desk_ui::pictures::{Pictures, Read};
 use gui::el::{El, Item};
 use gui::geom::{Size, size};
 use gui::turns::App;
@@ -19,7 +21,8 @@ use crate::{NAME, system};
 pub struct Core {
     owned: Owned<DeskCore>,
     pub screen: Rc<DeskScreen>,
-    /// Moves with the screen.
+    pictures: Pictures,
+    /// Moves with the screen and the pictures.
     pub made: u64,
 }
 
@@ -29,6 +32,7 @@ impl Core {
         Self {
             owned,
             screen: Rc::new(screen),
+            pictures: Pictures::default(),
             made: 1,
         }
     }
@@ -40,7 +44,18 @@ impl Core {
             self.screen = Rc::new(screen);
             self.made += 1;
         }
-        self.owned.effects().into_iter().map(Job::Core).collect()
+        let mut jobs: Vec<Job> = self.owned.effects().into_iter().map(Job::Core).collect();
+        for key in self.pictures.unread(&self.screen) {
+            if let Some(bytes) = self.app().blob(&key.0) {
+                jobs.push(Job::ReadPicture(key, bytes));
+            }
+        }
+        jobs
+    }
+
+    pub fn picture(&mut self, key: ByteKey, read: Read) {
+        self.pictures.put(key, read, &self.screen);
+        self.made += 1;
     }
 
     /// The core, to read what is too large to be on its screen.
@@ -72,6 +87,10 @@ impl View {
     pub fn step(&mut self, step: impl FnOnce(&mut Owned<DeskCore>)) -> Vec<Job> {
         self.core.borrow_mut().step(step)
     }
+
+    pub fn picture(&mut self, key: ByteKey, read: Read) {
+        self.core.borrow_mut().picture(key, read);
+    }
 }
 
 fn now_ms() -> i64 {
@@ -94,7 +113,10 @@ impl App for View {
 
     fn screen(&self, around: &Around, _: Time) -> El<Do> {
         match self.which {
-            Which::Main => desk_ui::screen(&self.desk(), around, now_ms()),
+            Which::Main => {
+                let core = self.core.borrow();
+                desk_ui::screen(&core.screen, around, now_ms(), &core.pictures)
+            }
             Which::Settings => desk_ui::settings(&self.desk()),
         }
     }

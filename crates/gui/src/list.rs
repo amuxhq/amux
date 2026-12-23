@@ -156,6 +156,9 @@ const PLAIN: How = How {
 /// Describes the row that far into the list.
 type Describes<A, T> = dyn Fn(&[T], usize) -> Box<dyn AnyPart<A>>;
 
+/// What a list says of where the reader is.
+type Tells<A, T> = dyn Fn(Reading<'_, T>) -> Vec<A>;
+
 /// A list being described. [`List::el`] makes it an element.
 pub struct List<A, T> {
     key: Id,
@@ -165,7 +168,7 @@ pub struct List<A, T> {
     head: Option<fn(&T) -> bool>,
     notice: Option<fn(&T) -> bool>,
     keys: Option<fn(&KeyPress) -> Option<A>>,
-    tells: Option<fn(Reading<'_, T>) -> A>,
+    tells: Option<Box<Tells<A, T>>>,
     picks: Option<fn(Pick<'_, T>) -> Option<A>>,
     how: How,
     from: &'static Location<'static>,
@@ -309,8 +312,8 @@ impl<A: 'static, T: PartialEq + 'static> List<A, T> {
 
     /// Says where the reader is whenever that is somewhere else: which row at
     /// once, how far down it once the list rests.
-    pub fn tells(mut self, tells: fn(Reading<'_, T>) -> A) -> Self {
-        self.tells = Some(tells);
+    pub fn tells(mut self, tells: impl Fn(Reading<'_, T>) -> Vec<A> + 'static) -> Self {
+        self.tells = Some(Box::new(tells));
         self
     }
 
@@ -350,7 +353,7 @@ pub(crate) trait Listed<A> {
     fn takes_keys(&self) -> bool;
     fn key(&self, press: &KeyPress) -> Option<A>;
     fn tells(&self) -> bool;
-    fn tell(&self, told: &Told) -> Option<A>;
+    fn tell(&self, told: &Told) -> Vec<A>;
     fn picks(&self) -> bool;
     fn pick(&self, from: usize, to: usize, dragged: bool, modifiers: Modifiers) -> Option<A>;
     fn any(&self) -> &dyn Any;
@@ -414,9 +417,9 @@ impl<A: 'static, T: PartialEq + 'static> Listed<A> for List<A, T> {
         self.tells.is_some()
     }
 
-    fn tell(&self, told: &Told) -> Option<A> {
+    fn tell(&self, told: &Told) -> Vec<A> {
         let rows = self.rows.rows();
-        self.tells.map(|tells| {
+        self.tells.as_ref().map_or(Vec::new(), |tells| {
             tells(Reading {
                 at_end: told.at_end,
                 row: told.row.map(|(at, _)| &rows[at]),
@@ -490,8 +493,8 @@ impl<A> Listed<A> for One {
     fn tells(&self) -> bool {
         false
     }
-    fn tell(&self, _: &Told) -> Option<A> {
-        None
+    fn tell(&self, _: &Told) -> Vec<A> {
+        Vec::new()
     }
     fn picks(&self) -> bool {
         false

@@ -377,15 +377,15 @@ fn plain(list: List<Do, Rc<Line>>) -> List<Do, Rc<Line>> {
     list.pages().tells(told)
 }
 
-fn told(reading: Reading<'_, Rc<Line>>) -> Do {
-    Do::Told(Seen {
+fn told(reading: Reading<'_, Rc<Line>>) -> Vec<Do> {
+    vec![Do::Told(Seen {
         at_end: reading.at_end,
         row: reading.row.map(|line| line.id),
         below: reading.below,
         seen: reading.seen.iter().map(|line| line.id).collect(),
         wants_before: reading.wants_before,
         went: reading.went,
-    })
+    })]
 }
 
 // Whether the reader follows the end.

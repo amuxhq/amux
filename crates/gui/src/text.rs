@@ -11,9 +11,9 @@ use std::sync::Arc;
 
 use parley::fontique::{Blob, Collection, CollectionOptions, FamilyId, FontInfo};
 use parley::{
-    Alignment, AlignmentOptions, FontContext, FontFamily, FontFamilyName, FontFeature, FontStyle, FontWeight, GenericFamily,
-    IndentOptions, InlineBox, LayoutContext, LineHeight, OverflowWrap, PositionedLayoutItem,
-    StyleProperty, TextWrapMode, VerticalAlign,
+    Alignment, AlignmentOptions, FontContext, FontFamily, FontFamilyName, FontFeature, FontStyle,
+    FontWeight, GenericFamily, IndentOptions, InlineBox, LayoutContext, LineHeight, OverflowWrap,
+    PositionedLayoutItem, StyleProperty, TextWrapMode, VerticalAlign,
 };
 
 use crate::color::Shade;
@@ -590,9 +590,7 @@ impl Fonts {
         let Some(sign) = last.map(|like| span("…", like.set, like.color)) else {
             return said.clone();
         };
-        let sign = self
-            .build(&Paragraph::of(vec![sign]))
-            .width();
+        let sign = self.build(&Paragraph::of(vec![sign])).width();
         // The last line it may take starts where the wrapped one does, and
         // takes in as much of the rest as fits beside the ellipsis.
         let (from, first_break) = match most {
@@ -858,7 +856,13 @@ mod tests {
             span("some words and ", set, INK),
             span("git push", set, INK).whole(),
         ]);
-        let starts = |lines: &Lines| lines.lines.iter().map(|it| it.words.start).collect::<Vec<_>>();
+        let starts = |lines: &Lines| {
+            lines
+                .lines
+                .iter()
+                .map(|it| it.words.start)
+                .collect::<Vec<_>>()
+        };
         let mut shaped = fonts.shape(said);
         assert_eq!(starts(&fonts.lines(&mut shaped, 150.0)), [0, 15]);
         assert!(fonts.lines(&mut shaped, 30.0).size.width <= 31.0);

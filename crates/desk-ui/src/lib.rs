@@ -2,13 +2,20 @@
 //! description of a window. They hold nothing and decide nothing; a press
 //! returns the very action the core offered ([`Do`]).
 
+mod ansi;
+mod chat;
+pub mod code;
 pub mod composer;
 pub mod controls;
 mod does;
+mod feed;
 #[rustfmt::skip]
 pub mod icons;
 mod launch;
 mod menus;
+mod message;
+pub mod pictures;
+pub mod prose;
 mod screen;
 pub mod step;
 pub mod theme;

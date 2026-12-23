@@ -218,7 +218,10 @@ impl Brush {
                     false => self.fill(whole, [0.0; 4], under),
                     true => {
                         let apart = 2.0 * line;
-                        let mut dot = Rect { width: line, ..whole };
+                        let mut dot = Rect {
+                            width: line,
+                            ..whole
+                        };
                         while dot.right() <= whole.right() + 0.5 {
                             self.fill(dot, [line / 2.0; 4], under);
                             dot.x += apart;

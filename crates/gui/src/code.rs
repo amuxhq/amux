@@ -611,7 +611,9 @@ impl<A> Kept<A> for CodeKept {
             for line in first..=last {
                 let number = (from + line).to_string();
                 let wide = number.len() as f32 * self.letter;
-                let mut shaped = shop.fonts.shape(Paragraph::of(vec![span(number, self.said.set, ink)]));
+                let mut shaped =
+                    shop.fonts
+                        .shape(Paragraph::of(vec![span(number, self.said.set, ink)]));
                 let lines = shop.fonts.lines(&mut shaped, wide + 1.0);
                 let x = at.x + gutter - 2.0 * self.letter - wide;
                 brush.words(point(x, at.y + self.top(line)), &lines, None);

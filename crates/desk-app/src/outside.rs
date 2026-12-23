@@ -8,6 +8,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
@@ -32,6 +33,8 @@ pub enum Job {
     Core(Effect),
     /// A press does it, and it is not the core's.
     Do(Do),
+    /// A picture came, and is to be read for the screens.
+    ReadPicture(ByteKey, Arc<[u8]>),
 }
 
 /// How the app is to end, once what is under way is over.
@@ -41,6 +44,8 @@ pub enum Leaving {
     Restart { quietly: bool },
 }
 
+type Picture = (ByteKey, desk_ui::pictures::Read);
+
 pub struct Outside {
     core: Poster<DeskIntent>,
     runtime: Handle,
@@ -49,6 +54,8 @@ pub struct Outside {
     picked: Arc<Mutex<PickedFiles>>,
     copies: RefCell<Copies>,
     pub leaving: Cell<Option<Leaving>>,
+    /// The pictures read, until the screens have them.
+    pub pictures: (Sender<Picture>, Receiver<Picture>),
     unseen: Option<Rc<Unseen>>,
 }
 
@@ -96,6 +103,7 @@ impl Outside {
             picked: Arc::default(),
             copies: RefCell::default(),
             leaving: Cell::default(),
+            pictures: channel(),
             unseen,
         }
     }
@@ -104,6 +112,13 @@ impl Outside {
         match job {
             Job::Core(effect) => self.effect(effect, window, core),
             Job::Do(what) => self.does(what, window),
+            Job::ReadPicture(key, bytes) => {
+                let done = self.pictures.0.clone();
+                self.runtime.spawn_blocking(move || {
+                    let _ = done.send((key, desk_ui::pictures::read(&bytes)));
+                    system::wake();
+                });
+            }
         }
     }
 

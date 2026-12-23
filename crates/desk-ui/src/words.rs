@@ -1,4 +1,7 @@
-//! What the desktop app says about the core's values.
+//! What the desktop app says about the core's values: here what more than
+//! one screen says, and below it what each has to itself.
+
+pub mod chat;
 
 use app_core::devices::AskView;
 use app_core::kit::Offer as Offered;
@@ -88,6 +91,24 @@ pub fn duration(ms: i64) -> String {
     }
 }
 
+/// "1 file", "3 files".
+pub fn plural(count: usize, one: &str, many: &str) -> String {
+    match count {
+        1 => format!("1 {one}"),
+        count => format!("{count} {many}"),
+    }
+}
+
+/// A device by its name, without the `.local` a Mac adds to its own on its
+/// network, which is on every one of them.
+pub fn device(name: &str) -> &str {
+    let bare = name.len().checked_sub(".local".len()).filter(|at| *at > 0);
+    match bare.and_then(|at| name.split_at_checked(at)) {
+        Some((bare, end)) if end.eq_ignore_ascii_case(".local") => bare,
+        _ => name,
+    }
+}
+
 pub fn first_line(words: &str) -> &str {
     words.lines().next().unwrap_or_default()
 }
@@ -160,10 +181,13 @@ pub fn chip_words(view: &AttachmentView) -> (String, String) {
         AttachmentView::Page {
             title, comments, ..
         } => (title.clone(), count(*comments, "comment")),
-        AttachmentView::Terminal(card) if card.command.is_empty() => {
-            (card.name.clone(), String::new())
+        AttachmentView::Terminal(card) => {
+            let name = match card.command.as_str() {
+                "" => card.name.clone(),
+                command => format!("$ {command}"),
+            };
+            (name, chat::outcome(card))
         }
-        AttachmentView::Terminal(card) => (format!("$ {}", card.command), String::new()),
         AttachmentView::Empty => ("Attachment".to_owned(), String::new()),
     }
 }
@@ -182,7 +206,7 @@ pub fn chip_icon(view: &AttachmentView) -> Drawing {
 }
 
 /// "812 bytes", "24 KB", "1.4 MB".
-fn bytes(size: u64) -> String {
+pub fn bytes(size: u64) -> String {
     let of = |unit: f64| size as f64 / unit;
     match size {
         0..1000 => format!("{size} bytes"),

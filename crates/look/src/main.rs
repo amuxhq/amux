@@ -17,6 +17,7 @@ use app_test::TestApp;
 use app_world::World;
 use clap::Parser;
 use desk_ui::Do;
+use desk_ui::pictures::{Pictures, read};
 use gui::cpu::Cpu;
 use gui::el::{El, Offer};
 use gui::geom::{Point, Size, point};
@@ -71,6 +72,17 @@ fn size(text: &str) -> Result<Size, String> {
 struct Desk<'a> {
     w: &'a mut World,
     app: &'a mut TestApp<DeskCore>,
+    pictures: Pictures,
+}
+
+impl Desk<'_> {
+    fn read_pictures(&mut self) {
+        for key in self.pictures.unread(self.app.screen()) {
+            if let Some(bytes) = self.app.beside(|core| core.blob(&key.0)) {
+                self.pictures.put(key, read(&bytes), self.app.screen());
+            }
+        }
+    }
 }
 
 impl App for Desk<'_> {
@@ -84,12 +96,13 @@ impl App for Desk<'_> {
         };
         self.app.press_stale(action);
         self.w.settle();
+        self.read_pictures();
         let effects = self.app.effects();
         effects.iter().map(|effect| format!("{effect:?}")).collect()
     }
 
     fn screen(&self, around: &Around, _: Time) -> El<Do> {
-        desk_ui::screen(self.app.screen(), around, self.app.now())
+        desk_ui::screen(self.app.screen(), around, self.app.now(), &self.pictures)
     }
 
     fn stands_until(&self, now: Time) -> Option<Time> {
@@ -209,8 +222,14 @@ fn look(args: &Args, w: &mut World, app: &mut TestApp<DeskCore>) -> Result<(), S
         active: true,
         command: true,
     };
+    let mut desk = Desk {
+        w,
+        app,
+        pictures: Pictures::default(),
+    };
+    desk.read_pictures();
     let mut shown = Shown {
-        turns: Turns::new(Desk { w, app }, desk_ui::theme::theme()),
+        turns: Turns::new(desk, desk_ui::theme::theme()),
         around,
         now: Time::ZERO,
         cpu: Cpu::default(),

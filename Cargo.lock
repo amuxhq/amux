@@ -1480,6 +1480,8 @@ dependencies = [
  "app-core",
  "app-desk",
  "gui",
+ "image",
+ "ui-code",
  "ui-format",
  "ui-state",
  "wire",

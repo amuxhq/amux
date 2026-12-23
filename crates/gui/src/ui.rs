@@ -1595,7 +1595,10 @@ impl<A: Clone + 'static> Ui<A> {
             }
             _ => None,
         });
-        let lit = self.lit.0.filter(|(_, since)| self.painted < *since + FLASH);
+        let lit = self
+            .lit
+            .0
+            .filter(|(_, since)| self.painted < *since + FLASH);
         let lit = lit.map(|_| self.painted + BREATH / 4);
         let pulls = self.is_pulling().then(|| self.now + PULLS);
         own.chain(moving).chain(help).chain(pulls).chain(lit).min()
@@ -1689,11 +1692,15 @@ impl<A: Clone + 'static> Ui<A> {
                 * self.breath(style.breathes);
             let pressed = |long: Time| {
                 let (id, since) = self.pressed_at?;
-                let within = geometry.within(control?).any(|at| geometry.places[at].node.id == id);
+                let within = geometry
+                    .within(control?)
+                    .any(|at| geometry.places[at].node.id == id);
                 (within && self.now < since + long).then_some(())
             };
             let hidden = (style.on_hover && !lit(group))
-                || style.pressed.is_some_and(|(long, after)| pressed(long).is_some() != after)
+                || style
+                    .pressed
+                    .is_some_and(|(long, after)| pressed(long).is_some() != after)
                 || (style.on_drag && !self.would_drop_on(geometry, me));
             let fade = if hidden { 0.0 } else { fade };
             lives.push((fade, control, group));

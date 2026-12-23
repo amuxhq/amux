@@ -309,7 +309,11 @@ mod tests {
     fn what_our_fonts_lack_is_drawn_in_the_systems_and_the_line_stays_as_tall() {
         let mut fonts = Fonts::new();
         fonts.from_system(Mono);
-        let mut both = fonts.shape(Paragraph::of(vec![span("a \u{2593} b", SET, Shade::default())]));
+        let mut both = fonts.shape(Paragraph::of(vec![span(
+            "a \u{2593} b",
+            SET,
+            Shade::default(),
+        )]));
         let lines = fonts.lines(&mut both, 500.0);
         assert_eq!(lines.runs.len(), 3, "the middle one in another font");
         assert_ne!(lines.runs[1].glyphs[0].id, 0, "and it has a sign for it");

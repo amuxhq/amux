@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use gui::el::{Align, El, Offer, column, layers, picture, rich, row, words};
 use gui::paint::Pixels;
-use gui::text::{Span, span};
+use gui::text::{Span, Type, span};
 use gui::window::Key;
 
 use crate::pictures::{Read, read};
@@ -28,6 +28,8 @@ pub fn app_icon() -> Arc<Pixels> {
     ICON.clone()
 }
 
+const TITLE: Type = Type::words(20.0).weight(SEMIBOLD);
+
 /// `restart` starts a newer app that is here to take this one's place: where
 /// amux cannot be reached, that may be what helps.
 pub fn launch<A: Clone + 'static>(state: &Launch, again: A, restart: Offer<A>) -> El<A> {
@@ -47,7 +49,7 @@ pub fn launch<A: Clone + 'static>(state: &Launch, again: A, restart: Offer<A>) -
         // A little above the middle, where the eye expects it.
         layers([middle])
             .grow_down()
-            .pads([0.0, GUTTER, 48.0, GUTTER]),
+            .pads([0.0, GUTTER, 64.0, GUTTER]),
     ])
     .fill(CONTENT)
 }
@@ -66,7 +68,8 @@ fn doing<A>(what: &str) -> El<A> {
 fn failed<A: Clone + 'static>(why: &str, again: A, restart: Offer<A>) -> El<A> {
     let button = |name: &'static str, fill, ink, does| {
         row([words(span(name, BODY.weight(MEDIUM), ink))])
-            .pad_xy(14.0, 7.0)
+            .height(BUTTON)
+            .pad_xy(12.0, 0.0)
             .round(CONTROL)
             .fill(fill)
             .press(does)
@@ -75,14 +78,17 @@ fn failed<A: Clone + 'static>(why: &str, again: A, restart: Offer<A>) -> El<A> {
     let again = button("Try Again", PRIMARY, ON_PRIMARY, Offer::Ready(again)).key(Key::Enter);
     let restart = button("Restart to Finish Updating", QUIET, TEXT, restart);
     column([
-        words(span("amux isn’t running", HEADING.weight(SEMIBOLD), TEXT)),
+        words(span("amux isn’t running", TITLE, TEXT)),
         rich(marked(why))
             .lines(12)
             .lines_stand(Align::Middle)
             .selects(),
-        row([again, restart]).gap(8.0).side(Align::Middle),
+        row([again, restart])
+            .gap(8.0)
+            .side(Align::Middle)
+            .pads([12.0, 0.0, 0.0, 0.0]),
     ])
-    .gap(12.0)
+    .gap(8.0)
     .cross(Align::Middle)
 }
 

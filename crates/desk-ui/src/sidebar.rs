@@ -6,13 +6,14 @@ use app_core::fleet::{AgentListView, AgentRow, AgentSection, FleetAct, NoAgents,
 use app_core::kit::{KeysTarget, Shared};
 use app_core::{Act, FieldId, SectionKind};
 use app_desk::{DeskIntent, DeskScreen, SidebarAct};
-use gui::el::{Align, El, Id, Offer, column, mark, maybe, nothing, row, space, words};
+use gui::el::{Align, El, Id, Offer, column, layers, mark, maybe, nothing, row, space, words};
 use gui::list::{Go, RowId, Spot, To, list_of};
 use gui::text::span;
 use gui::window::Key;
 
 use crate::agent_row::{APART, LINE_TALL, Listed, Shape, about, agent_row};
 use crate::controls::{SLIDE, foot_row, line_across, listed as in_list, typed_in, waiting};
+use crate::drawing::dashes;
 use crate::fields::{line_field, search};
 use crate::offers::home_offers;
 use crate::theme::*;
@@ -229,16 +230,14 @@ fn nobody(list: &AgentListView, settled: bool) -> El<Do> {
                 .fill(WELL)
                 .side(Align::Start)
         };
-        row([
+        let row = row([
             column([]).size(18.0, 18.0).round(5.0).fill(WELL),
             column([bar(112.0, 5.0), bar(72.0, 4.0).fade(0.6)]).gap(7.0),
         ])
         .gap(10.0)
         .height(52.0)
-        .pad_xy(12.0, 0.0)
-        .border(1.0, EDGE)
-        .round(CONTROL)
-        .fade(fade)
+        .pad_xy(12.0, 0.0);
+        layers([row, dashes(EDGE, CONTROL, 1.0, [4.0, 4.0])]).fade(fade)
     };
     let places = match nothing_yet && !settled {
         true => column([1.0, 0.65, 0.3].map(place))

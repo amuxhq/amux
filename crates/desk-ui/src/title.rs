@@ -114,7 +114,9 @@ fn name(chat: &ChatId, agent: &AgentView, covered: bool, opens: &OpensIn) -> El<
     let slash = || quiet("/", QUATERNARY).stiff();
     let card = agent.card.as_ref();
     let elsewhere = card
-        .filter(|card| !card.host.is_empty() && card.host_reach != Reach::Online(RouteKind::Local));
+        // This device alone is reached by no route.
+        .filter(|card| card.host_reach != Reach::Online(RouteKind::Unspecified))
+        .filter(|card| !card.host.is_empty());
     let waits = card.filter(|_| covered).and_then(status);
     let waits = waits.filter(|status| status.needs_you);
     let place = |card: &FleetCard| {

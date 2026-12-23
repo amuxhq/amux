@@ -82,7 +82,11 @@ pub fn stops(question: &StopQuestion, agent: &str) -> El<Do> {
         harmless("Cancel", offer(&question.keep)),
         button("Stop", Tone::Destroys, offer(&question.stop)),
     ];
-    alert(title, "This can’t be undone.".to_owned(), answers)
+    let leaves = match question.job {
+        Some(_) => "The agent keeps running.",
+        None => "The agent that started it carries on without it.",
+    };
+    alert(title, leaves.to_owned(), answers)
 }
 
 /// A row: an icon in the column every row's stands in, and words.

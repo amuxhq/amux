@@ -413,7 +413,7 @@ private final class ChatFooterView: MacView, WrappedTextHost {
         stoppingAlert.show(
             String(describing: question), on: window,
             title: String(localized: "Stop \(question.job ?? chat.parts.agent.name)?"),
-            message: String(localized: "This can’t be undone."),
+            message: question.job == nil ? ChatWords.stopSubagentLeaves : ChatWords.stopJobLeaves,
             style: .warning,
             buttons: [
                 .init(title: String(localized: "Stop"), role: .destructive) { desk.press(question.stop) },

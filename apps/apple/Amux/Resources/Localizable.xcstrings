@@ -11852,6 +11852,18 @@
         }
       }
     },
+    "The agent that started it carries on without it.": {
+      "comment": "English app copy. Under the question that stops a subagent.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The agent that started it carries on without it."
+          }
+        }
+      }
+    },
     "The agent was deleted": {
       "comment": "English app copy. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/WhyWords.swift.",
       "localizations": {
@@ -14142,6 +14154,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "Yesterday %@"
+          }
+        }
+      }
+    },
+    "You have another device called %@. Renaming one, in its settings, tells them apart.": {
+      "comment": "English app copy. Substituted values appear as %@. Shown once a device is paired whose name another one has.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You have another device called %@. Renaming one, in its settings, tells them apart."
           }
         }
       }

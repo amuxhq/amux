@@ -12,10 +12,11 @@ use std::process::ExitCode;
 use std::rc::Rc;
 use std::sync::mpsc;
 
-use app_desk::{DeskCore, DeskIntent};
+use app_desk::DeskCore;
 use app_test::TestApp;
 use app_world::World;
 use clap::Parser;
+use desk_ui::Do;
 use gui::cpu::Cpu;
 use gui::el::{El, Offer};
 use gui::geom::{Point, Size, point};
@@ -73,18 +74,21 @@ struct Desk<'a> {
 }
 
 impl App for Desk<'_> {
-    type Action = DeskIntent;
+    type Action = Do;
     type Effect = String;
 
-    fn step(&mut self, action: DeskIntent, _: Time) -> Vec<String> {
+    fn step(&mut self, action: Do, _: Time) -> Vec<String> {
         println!("does {action:?}");
+        let Do::Core(action) = action else {
+            return Vec::new();
+        };
         self.app.press_stale(action);
         self.w.settle();
         let effects = self.app.effects();
         effects.iter().map(|effect| format!("{effect:?}")).collect()
     }
 
-    fn screen(&self, _: Time) -> El<DeskIntent> {
+    fn screen(&self, _: Time) -> El<Do> {
         desk_ui::screen(self.app.screen(), self.app.now())
     }
 

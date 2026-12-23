@@ -2,10 +2,11 @@ use std::time::Duration;
 
 use app_core::kit::ChatId;
 use app_core::{ActivityNotice, ChatPane, Row};
-use app_desk::{DeskIntent, DeskScreen, Rail};
+use app_desk::{DeskScreen, Rail};
 use gui::el::{Align, El, column, nothing, part, row, scroll};
 
 use crate::composer::{Composing, composer};
+use crate::does::Do;
 use crate::open_chat;
 use crate::step::{Step, step_row};
 use crate::theme::*;
@@ -13,7 +14,7 @@ use crate::title::{Title, title_row};
 use crate::words::duration;
 
 /// The main window at a moment, in milliseconds since 1970.
-pub fn screen(desk: &DeskScreen, now_ms: i64) -> El<DeskIntent> {
+pub fn screen(desk: &DeskScreen, now_ms: i64) -> El<Do> {
     let agents = desk.frame.rail == Rail::Agents;
     column([
         part(Title::of(desk), title_row),
@@ -72,7 +73,7 @@ fn began(activity: &ActivityNotice) -> i64 {
     }
 }
 
-fn chat(desk: &DeskScreen, now_ms: i64) -> El<DeskIntent> {
+fn chat(desk: &DeskScreen, now_ms: i64) -> El<Do> {
     let Some((id, chat)) = open_chat(desk) else {
         return nothing();
     };

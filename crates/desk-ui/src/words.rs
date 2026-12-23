@@ -9,12 +9,14 @@ use gui::el::Offer;
 use ui_state::Waiting;
 use wire::AgentNameProblem;
 
+use crate::does::Do;
+
 /// What a control does, or why it cannot be used now.
-pub fn offer<A: Clone + Into<DeskIntent>>(offered: &Offered<A, Why>) -> Offer<DeskIntent> {
+pub fn offer<A: Clone + Into<DeskIntent>>(offered: &Offered<A, Why>) -> Offer<Do> {
     match offered {
         Offered::Hidden => Offer::Hidden,
         Offered::Disabled(why) => Offer::Off(why_not(why).to_owned()),
-        Offered::Ready(act) => Offer::Ready(act.clone().into()),
+        Offered::Ready(act) => Offer::Ready(Do::Core(act.clone().into())),
     }
 }
 

@@ -10,6 +10,7 @@ use gui::el::{El, Item, Offer, mark, maybe, row, space, words};
 use gui::text::span;
 use wire::RouteKind;
 
+use crate::does::Do;
 use crate::theme::*;
 use crate::words::offer;
 use crate::{icons, middle, open_chat};
@@ -44,7 +45,7 @@ impl Title {
 }
 
 /// `buttons` is the room the system's own window buttons take at its left.
-pub fn title_row(title: &Title) -> El<DeskIntent> {
+pub fn title_row(title: &Title) -> El<Do> {
     let menu = &title.menu;
     let (sidebar, sidebar_name) = match menu.sidebar_shown {
         true => (icons::PANEL_LEFT_CLOSE, "Hide sidebar"),
@@ -91,7 +92,7 @@ fn button(
     name: &'static str,
     keys: &str,
     does: &Offered<DeskIntent, Why>,
-) -> El<DeskIntent> {
+) -> El<Do> {
     let does = offer(does);
     let help = match &does {
         Offer::Off(why) => format!("{name} ({keys}) · {why}"),
@@ -109,7 +110,7 @@ fn button(
         .press(does)
 }
 
-fn name(chat: &ChatId, agent: &AgentView) -> El<DeskIntent> {
+fn name(chat: &ChatId, agent: &AgentView) -> El<Do> {
     let quiet = |said: &str, ink| words(span(said.to_owned(), ROW, ink)).lines(1);
     let slash = || quiet("/", QUATERNARY).stiff();
     let card = agent.card.as_ref();
@@ -136,7 +137,7 @@ fn name(chat: &ChatId, agent: &AgentView) -> El<DeskIntent> {
         row([
             quiet(name, SECONDARY)
                 .help("Open the agent that started it")
-                .press(Offer::Ready(DeskIntent::OpenChat(to))),
+                .press(Offer::Ready(DeskIntent::OpenChat(to).into())),
             slash(),
         ])
         .gap(6.0)
@@ -170,7 +171,7 @@ fn name(chat: &ChatId, agent: &AgentView) -> El<DeskIntent> {
 
 /// A repository by the ends of its name on its own colour; outside one, a
 /// folder, or the agent another agent's program runs.
-pub fn tile(repository: Option<&Repository>, native: bool, side: f32) -> El<DeskIntent> {
+pub fn tile(repository: Option<&Repository>, native: bool, side: f32) -> El<Do> {
     let shown = match repository {
         Some(repository) => middle(words(span(
             repository.mark.to_uppercase(),
@@ -190,7 +191,7 @@ pub fn tile(repository: Option<&Repository>, native: bool, side: f32) -> El<Desk
 
 /// What can be done with an agent, the same from its row, the title and the
 /// menu bar.
-pub fn agent_menu(menu: &AgentMenu) -> Vec<Item<DeskIntent>> {
+pub fn agent_menu(menu: &AgentMenu) -> Vec<Item<Do>> {
     let group = |items: &[(&str, &Offered<app_core::Act, Why>)]| -> Vec<_> {
         let shown = items.iter().filter(|(_, does)| **does != Offered::Hidden);
         shown

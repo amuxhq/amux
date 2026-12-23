@@ -1,6 +1,6 @@
 //! The desktop app's screens: functions from what the core shows to a
-//! description of a window. They hold nothing and decide nothing; a press
-//! returns the very action the core offered ([`Do`]).
+//! description of a window. They keep nothing from one moment to the next and
+//! decide nothing; a press returns the very action the core offered ([`Do`]).
 
 mod add_device;
 mod agent_row;
@@ -63,7 +63,6 @@ use gui::el::{Align, El, layers};
 pub use launch::{ICON_FILE, Launch, launch};
 pub use menus::menus;
 pub use screen::{FromApp, least, news, screen, stands_for};
-pub use settings::settings;
 pub use title::{Editor, OpensIn};
 pub use tools::{PageNow, Pages};
 

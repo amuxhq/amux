@@ -3,7 +3,7 @@
 use std::cell::RefCell;
 use std::ops::Range;
 use std::rc::Rc;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use app_core::kit::Effect;
 use app_core::message::MessageAct;
@@ -15,7 +15,7 @@ use desk_ui::drawn::{Drawn, Made};
 use desk_ui::words::Now;
 use desk_ui::{Do, FromApp, Message, Widths};
 use gui::el::{El, Item};
-use gui::geom::{Size, size};
+use gui::geom::Size;
 use gui::turns::App;
 use gui::window::{Around, Clip, Time, Window};
 use jiff::Zoned;
@@ -193,41 +193,30 @@ impl App for View {
     }
 
     fn screen(&self, around: &Around, _: Time) -> El<Do> {
-        match self.which {
-            Which::Main => {
-                let (core, frozen) = (self.core.borrow(), self.outside.frozen());
-                let pages = self.outside.pages.now();
-                let app = FromApp {
-                    around,
-                    widths: self.widths,
-                    now: &Now {
-                        at: Zoned::now(),
-                        halves: system::halves(),
-                    },
-                    drawn: &core.drawn,
-                    pages: &pages,
-                    opens: &self.outside.opens.borrow(),
-                    frozen: frozen.as_ref(),
-                };
-                desk_ui::screen(&core.screen, &app)
-            }
-            Which::Settings => desk_ui::settings(&self.desk(), around.command),
-        }
+        let (core, frozen) = (self.core.borrow(), self.outside.frozen());
+        let pages = self.outside.pages.now();
+        let app = FromApp {
+            around,
+            widths: self.widths,
+            now: &Now {
+                at: Zoned::now(),
+                halves: system::halves(),
+            },
+            drawn: &core.drawn,
+            pages: &pages,
+            opens: &self.outside.opens.borrow(),
+            frozen: frozen.as_ref(),
+        };
+        desk_ui::screen(&core.screen, self.which, &app)
     }
 
     fn stands_until(&self, now: Time) -> Option<Time> {
-        let more: Option<Duration> = match self.which {
-            Which::Main => desk_ui::stands_for(&self.desk(), now_ms()),
-            Which::Settings => None,
-        };
-        Some(now + more?)
+        let more = desk_ui::stands_for(&self.desk(), self.which, now_ms())?;
+        Some(now + more)
     }
 
     fn stands_in(&mut self, around: &Around, now: Time) -> Vec<Job> {
-        let news = match self.which {
-            Which::Main => desk_ui::news(&self.desk(), around, self.widths),
-            Which::Settings => None,
-        };
+        let news = desk_ui::news(&self.desk(), self.which, around, self.widths);
         news.map_or_else(Vec::new, |news| App::step(self, news, now))
     }
 
@@ -248,10 +237,7 @@ impl App for View {
     }
 
     fn least(&self) -> Size {
-        match self.which {
-            Which::Main => desk_ui::least(&self.desk()),
-            Which::Settings => size(480.0, 240.0),
-        }
+        desk_ui::least(&self.desk(), self.which)
     }
 
     fn carry_out(&mut self, job: Job, window: &dyn Window) {

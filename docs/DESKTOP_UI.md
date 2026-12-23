@@ -52,7 +52,8 @@ draws again when that setting changes.
 **The menu bar** (`desk-ui/src/menus.rs`) holds every shortcut, on Windows too,
 where the bar itself is never drawn. Keyboard Shortcuts lists what is in it, so
 a new item with a key is in that list by itself. It is in the Help menu, the
-profile's menu and Settings.
+profile's menu and Settings. While a sheet or a question is over a window its
+items are off, all but Edit's, so that no key changes what is behind it.
 
 **A report of a problem** is begun from the Help menu, or from the profile's
 where there is no menu bar. The app photographs the window it was asked in and

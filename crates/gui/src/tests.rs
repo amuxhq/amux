@@ -1190,6 +1190,26 @@ fn return_does_what_has_the_keyboard_at_first_until_somebody_goes_elsewhere() {
 }
 
 #[test]
+fn the_only_list_in_a_sheet_scrolls_by_the_keys_wherever_the_keyboard_is() {
+    const LINES: [&str; 3] = ["first", "second", "third"];
+    let turns = shown(|_| {
+        let lines = LINES.map(|name| column([say(name)]).height(80.0));
+        let sheet = column([scroll("lines", column(lines))]).height(100.0);
+        button("Open", Do::Wide).opens(Opens::Middle, None, sheet)
+    });
+    let after = |ms| turns.frame(Time::ZERO + Duration::from_millis(ms));
+    let top = |name| place(&turns, name).y;
+    let start = top("first");
+    key(&turns, Key::Down);
+    after(1000);
+    assert!(top("first") < start);
+    key(&turns, Key::End);
+    after(2000);
+    after(3000);
+    assert_eq!(top("third"), start + 100.0 - 80.0);
+}
+
+#[test]
 fn what_cannot_be_dismissed_stays_and_holds_what_is_below_it() {
     fn view(made: &Made) -> El<Do> {
         let working = match made.wide {

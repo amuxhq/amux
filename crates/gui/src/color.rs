@@ -2,7 +2,7 @@ use crate::paint::Rgba;
 
 /// A colour as a screen names it: what it is in light, and in dark. Which one
 /// is drawn is settled when painting, so a screen reads the same in both.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Shade {
     pub light: Rgba,
     pub dark: Rgba,

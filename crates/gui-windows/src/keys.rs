@@ -28,6 +28,7 @@ pub fn key(code: u16) -> Option<Key> {
         VK_ESCAPE => Key::Escape,
         VK_BACK => Key::Backspace,
         VK_DELETE => Key::Delete,
+        VK_INSERT => Key::Insert,
         VK_LEFT => Key::Left,
         VK_RIGHT => Key::Right,
         VK_UP => Key::Up,

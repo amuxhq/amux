@@ -23,7 +23,10 @@ pub fn menus(desk: &DeskScreen, which: Window, app: &str, opens: &OpensIn) -> Ve
     let keys = Keys { mac };
     let either = |on: bool, yes: &'static str, no: &'static str| if on { yes } else { no };
     let settings = keys.does("Settings…", keys.main(','), &menu.settings);
-    let mut file = vec![keys.does("New Agent", keys.main('n'), &menu.new_agent)];
+    let mut file = vec![
+        keys.does("New Agent", keys.main('n'), &menu.new_agent),
+        keys.does("New Terminal", Some(new_terminal(mac)), &menu.new_terminal),
+    ];
     file.push(Item::Line);
     let closes = match which {
         Window::Main => &desk.frame.windows.close,
@@ -166,6 +169,13 @@ pub fn menus(desk: &DeskScreen, which: Window, app: &str, opens: &OpensIn) -> Ve
         ),
     ]);
     bar
+}
+
+/// Control with a letter is for what runs in a terminal, so where shortcuts
+/// are made with Control this one takes Shift too.
+pub fn new_terminal(mac: bool) -> Shortcut {
+    let keys = Keys { mac }.with(Key::Char('t'), false, false, true);
+    if mac { keys } else { shifted(keys) }
 }
 
 /// Tells the people who make amux of a problem with what is on screen.

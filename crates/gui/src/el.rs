@@ -267,7 +267,8 @@ pub(crate) struct Floating<A, What> {
 #[derive(Clone)]
 pub(crate) enum Until<A> {
     /// Until the app takes it away, which a press outside it asks for.
-    Dismissed(A),
+    /// With nothing to ask, only the app takes it away.
+    Dismissed(Option<A>),
     /// While the pointer is over what it belongs to, once it has rested there
     /// for so long, or over it.
     Left(Time),
@@ -299,6 +300,7 @@ pub(crate) struct Says<A> {
     /// It can be on or off, and is this.
     pub on: Option<bool>,
     pub takes_keys: Option<u64>,
+    pub first: bool,
     pub keys_are: Option<A>,
     pub appears: Option<A>,
     pub pointed: Option<A>,
@@ -340,6 +342,7 @@ impl<A> Says<A> {
             keys: None,
             every_key: None,
             takes_keys: None,
+            first: false,
             keys_are: None,
             appears: None,
             pointed: None,
@@ -854,6 +857,13 @@ impl<A> El<A> {
         self
     }
 
+    /// Has the keyboard as what it is in [opens](El::opens), where that has no
+    /// text field: Return does this until the person goes elsewhere.
+    pub fn first(mut self) -> Self {
+        self.says.first = true;
+        self
+    }
+
     /// What says that this, or something in it, has the keyboard, for
     /// [`crate::ui::Ui::keyboard_at`].
     pub fn keys_are(mut self, at: A) -> Self {
@@ -935,13 +945,14 @@ impl<A> El<A> {
 
     /// Something over the screen that has to be done with first: a popover,
     /// a sheet. Until it is gone nothing below it is pressed, tabbed to or
-    /// read out. Escape, or a press outside it, does `dismissed`. It takes
-    /// the keyboard, for its first text field where it has one, and gives it
-    /// back when it goes. With [`nothing`] in it nothing is open.
-    pub fn opens(mut self, stands: Opens, dismissed: A, what: El<A>) -> Self {
+    /// read out. Escape, or a press outside it, does `dismissed`, and nothing
+    /// where that is `None`. It takes the keyboard, for its first text field
+    /// where it has one, else for what [has it at first](El::first), and gives
+    /// it back when it goes. With [`nothing`] in it nothing is open.
+    pub fn opens(mut self, stands: Opens, dismissed: impl Into<Option<A>>, what: El<A>) -> Self {
         self.float = Some(Box::new(Floating {
             stands,
-            until: Until::Dismissed(dismissed),
+            until: Until::Dismissed(dismissed.into()),
             what,
         }));
         self
@@ -1223,6 +1234,11 @@ pub trait Kept<A> {
     /// Whether a press or Tab gives it the keyboard.
     fn takes_keys(&self) -> bool {
         false
+    }
+    /// Whether a press in it, and what the pointer does until it is let go,
+    /// is for it rather than for what it is in.
+    fn takes_presses(&self) -> bool {
+        self.takes_keys()
     }
     /// Whether a key is its own while it has the keyboard, rather than for
     /// what is around it.

@@ -19,7 +19,7 @@ use crate::el::{
 };
 use crate::geom::{Point, Rect, Round, Size, point, rect, size};
 use crate::layout::{Laid, Shop};
-use crate::list::{BAR, Dragged, Rolled};
+use crate::list::{BAR, Dragged, One, Rolled};
 use crate::paint::Frame;
 use crate::pick::{Picked, Pressed};
 use crate::text::Paragraph;
@@ -97,7 +97,6 @@ pub struct Ui<A> {
     pub(crate) parts: HashMap<Id, KeptPart<A>>,
     words: HashMap<Id, Rc<RefCell<Words>>>,
     pub(crate) slots: HashMap<Id, (Filled<A>, Rc<dyn Any>)>,
-    pub(crate) scrolls: HashMap<Id, f32>,
     pub(crate) lists: HashMap<Id, Rolled<A>>,
     motions: HashMap<(Id, usize), Motion>,
     /// Heights that ease and are as large as what is in them, each with the
@@ -232,7 +231,6 @@ impl<A: Clone + 'static> Ui<A> {
             parts: HashMap::new(),
             words: HashMap::new(),
             slots: HashMap::new(),
-            scrolls: HashMap::new(),
             lists: HashMap::new(),
             motions: HashMap::new(),
             fits: HashMap::new(),
@@ -323,7 +321,7 @@ impl<A: Clone + 'static> Ui<A> {
             Kind::Mark(drawing, ink) => (Is::Mark(drawing, ink), Vec::new()),
             Kind::Picture(pixels) => (Is::Picture(pixels), Vec::new()),
             Kind::Page(page) => (Is::Page(page), Vec::new()),
-            Kind::Scroll(what) => (Is::Scroll, vec![*what]),
+            Kind::Scroll(what) => (Is::List(self.rolled(Rc::new(One), id)), vec![*what]),
             Kind::List(list) => (Is::List(self.rolled(list, id)), Vec::new()),
             Kind::Slot(filling, kids) => (Is::Slot(self.slot(&*filling, id)), kids),
         };
@@ -341,7 +339,10 @@ impl<A: Clone + 'static> Ui<A> {
         }
         let kids = kids.into_iter().enumerate();
         let kids = kids.filter_map(|(at, kid)| self.resolve(kid, id, at));
-        let mut kids = kids.collect();
+        let mut kids: Vec<Rc<Node<A>>> = kids.collect();
+        if let Is::List(roll) = &is {
+            roll.borrow_mut().only(kids.first());
+        }
         let float = float.and_then(|float| {
             let what = self.resolve_as(float.what, id.within("float"))?;
             Some(Floating {
@@ -696,13 +697,7 @@ impl<A: Clone + 'static> Ui<A> {
             false => clip,
         };
         let kids = node.places(&mut self.shop, at.size());
-        let mut from = at.at();
-        if let (Is::Scroll, Some(kid)) = (&node.is, kids.first()) {
-            let most = (kid.height - at.height).max(0.0);
-            let gone = self.scrolls.entry(node.id).or_default();
-            *gone = gone.clamp(0.0, most);
-            from.y -= *gone;
-        }
+        let from = at.at();
         if let Is::List(roll) = &node.is {
             self.rows(roll, (at, clip), me, places);
         }
@@ -801,7 +796,6 @@ impl<A: Clone + 'static> Ui<A> {
         }
         self.words.retain(|id, _| here.contains(id));
         self.slots.retain(|id, _| here.contains(id));
-        self.scrolls.retain(|id, _| here.contains(id));
         self.lists.retain(|id, _| here.contains(id));
         self.motions.retain(|(id, _), _| here.contains(id));
         self.fits.retain(|id, _| here.contains(id));
@@ -890,9 +884,12 @@ impl<A: Clone + 'static> Ui<A> {
         for kid in node.kids.iter().chain(float) {
             self.ease_in(kid, Some(node.id), moved);
         }
-        if let Is::List(roll) = &node.is {
+        if let Is::List(roll) = &node.is
+            && node.kids.is_empty()
+        {
             let rows = roll.borrow().nodes();
-            rows.for_each(|row| self.ease_in(&row, Some(node.id), moved));
+            // One scrolled into sight has not just come.
+            rows.for_each(|row| self.ease_in(&row, None, moved));
         }
     }
 
@@ -1004,12 +1001,6 @@ impl<A: Clone + 'static> Ui<A> {
                         }
                         Is::List(_) => {
                             self.scroll_list(id, scroll.by.y, scroll.how);
-                            break;
-                        }
-                        Is::Scroll => {
-                            let by = scroll.by.y / self.around.scale;
-                            *self.scrolls.entry(id).or_default() -= by;
-                            (self.stale, self.dirty) = (true, true);
                             break;
                         }
                         _ => {}
@@ -1406,12 +1397,6 @@ impl<A: Clone + 'static> Ui<A> {
                 self.reveal_in(roll, inside.at, inside.node.id, place.at);
             }
             inside = around;
-            if let Is::Scroll = around.node.is {
-                let over = (place.at.bottom() - around.at.bottom()).max(0.0);
-                let under = (around.at.y - place.at.y).max(0.0);
-                *self.scrolls.entry(around.node.id).or_default() += over - under;
-                self.stale = true;
-            }
             up = around.parent;
         }
     }
@@ -1733,7 +1718,7 @@ impl<A: Clone + 'static> Ui<A> {
                         brush.fill(bar, [wide / 2.0; 4], self.theme.scroll_bar);
                     }
                 }
-                Is::Row | Is::Column | Is::Layers | Is::Hand(_) | Is::Scroll | Is::List(_) => {}
+                Is::Row | Is::Column | Is::Layers | Is::Hand(_) | Is::List(_) => {}
             }
             if self.ringed && self.focus == Some(node.id) {
                 let ring = Some((2.0, self.theme.ring));
@@ -1744,36 +1729,11 @@ impl<A: Clone + 'static> Ui<A> {
         while let Some(last) = borders.pop() {
             edge(last, &mut brush);
         }
-        self.scroll_bars(geometry, &mut brush);
         Frame {
             width,
             height,
             ground: self.theme.ground.now(dark),
             layers: brush.layers,
-        }
-    }
-
-    fn scroll_bars(&self, geometry: &Geometry<A>, brush: &mut Brush) {
-        for (at, place) in geometry.places.iter().enumerate() {
-            let Is::Scroll = place.node.is else { continue };
-            let always = self.around.scroll_bars == ScrollBars::Always;
-            if !always && !self.over.contains(&place.node.id) {
-                continue;
-            }
-            let kid = geometry.places.get(at + 1);
-            let Some(kid) = kid.filter(|kid| kid.parent == Some(at)) else {
-                continue;
-            };
-            let (seen, all) = (place.at.height, kid.at.height);
-            if all <= seen + 0.5 {
-                continue;
-            }
-            let long = (seen * seen / all).max(24.0);
-            let gone = (place.at.y - kid.at.y) / (all - seen);
-            let y = place.at.y + (seen - long) * gone;
-            (brush.clip, brush.fade) = (brush.box_at(place.clip.rect, place.clip.radii), 1.0);
-            let bar = rect(place.at.right() - 9.0, y + 2.0, 6.0, long - 4.0);
-            brush.fill(bar, [3.0; 4], self.theme.scroll_bar);
         }
     }
 

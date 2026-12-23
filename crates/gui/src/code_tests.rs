@@ -160,6 +160,21 @@ fn tabs_and_signs_that_do_not_show_are_drawn_apart_and_copied_as_they_are() {
 }
 
 #[test]
+fn room_around_code_is_kept_clear() {
+    fn view(made: &Made) -> El<()> {
+        let lines = code(made.text.clone(), SET, INK).el("code");
+        column([lines.pads([20.0, 0.0, 0.0, 30.0])]).selects()
+    }
+    let turns = shown("one\ntwo", view);
+    let starts = runs(&turns, INK);
+    let row = turns.look(|_, ui| ui.fonts().line_height(SET));
+    assert_eq!(starts[0].x, 30.0);
+    assert!(starts[0].y > 20.0 && starts[0].y < 20.0 + row);
+    let two = point(200.0, 20.0 + 1.5 * row);
+    assert_eq!(drag(&turns, point(31.0, two.y), two), "two");
+}
+
+#[test]
 fn more_text_leaves_what_is_selected_and_colour_arrives_without_moving_anything() {
     let text = "fn main() {\n    call();\n";
     let turns = shown(text, block);

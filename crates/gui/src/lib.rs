@@ -36,6 +36,7 @@ pub mod spot;
 #[cfg(test)]
 mod tests;
 pub mod text;
+mod told;
 pub mod turns;
 pub mod ui;
 pub mod window;

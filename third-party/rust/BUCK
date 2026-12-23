@@ -21553,6 +21553,12 @@ third_party_rust_library(
         "CARGO_PKG_VERSION_PRE": "",
     },
     features = [
+        "Data",
+        "Data_Xml",
+        "Data_Xml_Dom",
+        "Foundation",
+        "UI",
+        "UI_Notifications",
         "Win32",
         "Win32_Foundation",
         "Win32_Globalization",

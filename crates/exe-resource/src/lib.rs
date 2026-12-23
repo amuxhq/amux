@@ -11,7 +11,10 @@
 //!   product's, with the program's name and what it is, which Explorer's
 //!   Details tab, SmartScreen and Defender read.
 //!
-//! [`resource_file`] writes both as a `.res` file, the form a resource
+//! - **The icon**, for a program with a window, in every size Windows shows
+//!   one at.
+//!
+//! [`resource_file`] writes them as a `.res` file, the form a resource
 //! compiler writes and the MSVC linker and `lld-link` both take as an
 //! input: no resource compiler is needed, so Cargo (through each
 //! program's build script, [`build_script`]) and Buck2 (through the
@@ -27,7 +30,10 @@ use std::path::PathBuf;
 /// restamped in place without relinking.
 pub const MAX_VERSION_LEN: usize = 31;
 
-/// `RT_VERSION` and `RT_MANIFEST`, the resource types, each under id 1.
+/// The resource types. Each is there once, under id 1, but for the icon's
+/// sizes, which are `RT_ICON`s numbered from 1.
+const RT_ICON: u16 = 3;
+const RT_GROUP_ICON: u16 = 14;
 const RT_VERSION: u16 = 16;
 const RT_MANIFEST: u16 = 24;
 /// US English, Unicode: the language the strings are in.
@@ -41,6 +47,8 @@ pub struct Program {
     pub name: &'static str,
     /// What it is, for Explorer's "File description".
     pub description: &'static str,
+    /// Its icon as PNG files, a square each, the smallest first.
+    pub icon: &'static [&'static [u8]],
 }
 
 /// Every program amux ships for Windows.
@@ -48,10 +56,24 @@ pub const PROGRAMS: &[Program] = &[
     Program {
         name: "amux",
         description: "amux",
+        icon: &[],
     },
     Program {
         name: "amux-launch",
         description: "amux login launcher",
+        icon: &[],
+    },
+    Program {
+        name: "desk-app",
+        description: "amux desk",
+        icon: &[
+            include_bytes!("../icon/desk/16.png"),
+            include_bytes!("../icon/desk/32.png"),
+            include_bytes!("../icon/desk/48.png"),
+            include_bytes!("../icon/desk/64.png"),
+            include_bytes!("../icon/desk/128.png"),
+            include_bytes!("../icon/desk/256.png"),
+        ],
     },
 ];
 
@@ -100,8 +122,7 @@ pub fn version_numbers(version: &str) -> [u16; 4] {
     numbers
 }
 
-/// The `.res` file for `program` at `version`: the manifest and the
-/// version information, each resource id 1.
+/// The `.res` file for `program` at `version`.
 pub fn resource_file(program: Program, version: &str) -> Vec<u8> {
     let mut out = Vec::new();
     // A resource file opens with an empty entry, which says it is one.
@@ -114,6 +135,32 @@ pub fn resource_file(program: Program, version: &str) -> Vec<u8> {
         0x0030,
         &version_info(program, version),
     );
+    if !program.icon.is_empty() {
+        for (number, png) in (1..).zip(program.icon) {
+            entry(&mut out, RT_ICON, number, 0x1010, png);
+        }
+        entry(&mut out, RT_GROUP_ICON, 1, 0x1030, &sizes(program.icon));
+    }
+    out
+}
+
+/// What an icon's `RT_GROUP_ICON` holds: how large each picture is, and the
+/// number it is under.
+fn sizes(icon: &[&[u8]]) -> Vec<u8> {
+    let mut out = Vec::new();
+    for word in [0, 1, icon.len() as u16] {
+        out.extend(word.to_le_bytes());
+    }
+    for (number, png) in (1u16..).zip(icon) {
+        // A PNG file says its width here, in its first chunk. 256 is written
+        // as 0, since it has one byte.
+        let side = u32::from_be_bytes([png[16], png[17], png[18], png[19]]) as u8;
+        out.extend([side, side, 0, 0]);
+        out.extend(1u16.to_le_bytes()); // colour planes
+        out.extend(32u16.to_le_bytes()); // bits to a pixel
+        out.extend((png.len() as u32).to_le_bytes());
+        out.extend(number.to_le_bytes());
+    }
     out
 }
 

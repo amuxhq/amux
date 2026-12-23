@@ -585,6 +585,10 @@ CRATES = {
                 "//third-party/rust:objc2-foundation",
                 "//third-party/rust:objc2-metric-kit",
                 "//third-party/rust:objc2-user-notifications"
+            ],
+            "cfg(windows)": [
+                "//crates/gui-windows:gui-windows",
+                "//third-party/rust:windows"
             ]
         },
         "optional": {},

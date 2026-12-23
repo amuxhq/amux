@@ -90,6 +90,9 @@ impl Tab {
 pub(crate) struct Tools {
     pub open: bool,
     wide: bool,
+    /// The list of files stands over what is read. Where there is room it
+    /// stands beside it instead, for as long.
+    pub list_over: bool,
     /// In the order they were opened.
     pub tabs: Vec<Tab>,
     made: u64,
@@ -131,6 +134,7 @@ impl Tools {
     }
 
     fn look(&mut self, at: usize) {
+        self.list_over = false;
         self.looks += 1;
         self.tabs[at].looked = self.looks;
     }

@@ -2,6 +2,8 @@
 //! Each item is about where the person is as it is drawn, and carries what
 //! it is about: chosen a moment later it still acts on that.
 
+use std::collections::BTreeMap;
+
 use app_core::files::{FilesAct, FilesOf, FindAct, Finder, Listing};
 use app_core::fleet::Walk as Arrow;
 use app_core::kit::{ChatId, Have, Keyboard, KeysTarget, Offer, ProfileId, Told};
@@ -66,12 +68,14 @@ impl Place {
             rail: self.rail,
             chat: self.centre().cloned(),
             sidebar: self.sidebar_view(body, told, keys),
-            tools: self.tools_view(told),
+            tools: self.tools_view(body, told),
             menu: self.menu(body, told),
             code_size: self.start.code_size,
             device: self.device_shown().map(|device| DeviceFilesView {
                 of: device.of.clone(),
                 device: device_name(device.of.profile(), device.of.host(), told),
+                list_beside: self.start.list_beside,
+                list_over: device.over,
                 find: ready(device_find(&device.of)),
                 close: ready(DeskIntent::CloseFiles),
             }),
@@ -125,14 +129,33 @@ impl Place {
         }
     }
 
-    fn tools_view(&self, told: &Told) -> Option<ToolsView> {
+    fn tools_view(&self, body: &Body, told: &Told) -> Option<ToolsView> {
         let chat = self.chat_shown()?;
         let tools = self.tools.get(chat);
         let of = |act| DeskIntent::Tools(chat.clone(), act);
         let front = tools.and_then(|tools| tools.front()).map(|tab| tab.id);
         let tabs = tools.into_iter().flat_map(|tools| &tools.tabs);
+        let mut called: BTreeMap<String, u32> = BTreeMap::new();
+        let mut name = |shows: &Shows| {
+            let of = body.chats.get(chat)?;
+            match *shows {
+                Shows::File(file) => of.files.name(file),
+                Shows::Page(page) => of.previews.name(page),
+                Shows::Terminal(view) => {
+                    let name = of.terminals.name(chat, view, told)?;
+                    let nth = called.entry(name.clone()).or_default();
+                    *nth += 1;
+                    Some(match *nth {
+                        1 => name,
+                        nth => format!("{name} {nth}"),
+                    })
+                }
+                Shows::Choosing | Shows::Review | Shows::Files => None,
+            }
+        };
         let tabs = tabs.map(|tab| TabView {
             id: tab.id,
+            name: name(&tab.shows).unwrap_or_default(),
             shows: tab.shows.clone(),
             front: Some(tab.id) == front,
             zoom: tab.zoom,
@@ -150,6 +173,8 @@ impl Place {
             wide: tools.is_some_and(|tools| tools.wide()),
             tabs: tabs.collect(),
             new_tab: ready(of(ToolsAct::NewTab)),
+            list_beside: self.start.list_beside,
+            list_over: tools.is_some_and(|tools| tools.list_over),
             review: own(of(ToolsAct::Open(Shows::Review))),
             files: own(of(ToolsAct::Open(Shows::Files))),
             previews: match app_core::previews::target(chat, told).is_some() {

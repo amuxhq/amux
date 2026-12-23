@@ -253,6 +253,9 @@ fn a_localhost_link_opens_on_the_agents_device_in_a_tab_in_front() {
         }
     ));
     assert_eq!(desk.page().address, "localhost:5173/app");
+    let tools = desk.app.screen().frame.tools.as_ref();
+    let front = tools.and_then(|tools| tools.tabs.iter().find(|tab| tab.front));
+    assert_eq!(front.expect("its tab").name, "5173/app");
 }
 
 #[test]

@@ -273,7 +273,7 @@ fn worktree(goes: &WorkspaceGoes) -> String {
         true => String::new(),
         false => format!(" ({})", lines.join(" ")),
     };
-    let files = count_of(left.files as u32, "uncommitted file");
+    let files = count_of(left.files, "uncommitted file");
     format!("Its worktree is removed too, with {files}{lines}.")
 }
 

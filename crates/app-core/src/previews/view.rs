@@ -72,6 +72,16 @@ impl Previews {
     }
 }
 
+impl Previews {
+    /// What a page is called: its file, or where it is, from the port on.
+    /// Every page is on `localhost`, so that tells none from another.
+    pub fn name(&self, page: u64) -> Option<String> {
+        let address = self.pages.iter().find(|it| it.id == page)?.address();
+        let name = address.strip_prefix("localhost:").unwrap_or(&address);
+        (!name.is_empty()).then(|| name.to_owned())
+    }
+}
+
 impl Page {
     fn view(&self, chat: &ChatId, proxies: &Proxies, here: bool) -> PageView {
         let act = |act| Offer::Ready(Act::Previews(chat.clone(), act));

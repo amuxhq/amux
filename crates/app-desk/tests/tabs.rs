@@ -4,6 +4,7 @@
 use app_core::files::{FileAct, FilesAct, FilesOf};
 use app_core::fleet::FleetAct;
 use app_core::kit::{KeysTarget, Kind, Offer};
+use app_core::review::ReviewAct;
 use app_core::terminals::TerminalsAct;
 use app_core::{Act, FieldId, Page, Why};
 use app_desk::{DeskIntent, Shows, ToolsAct, ToolsView};
@@ -451,4 +452,27 @@ fn a_shell_that_comes_after_the_person_left_opens_beside_its_own_chat() {
     assert_eq!(home.app.keys(), Some(message));
     home.open(&first);
     assert_eq!(home.tabs().1, Some(Shows::Terminal(view)));
+}
+
+#[test]
+fn whether_the_files_stand_beside_a_review_is_remembered_and_going_to_one_puts_away_the_list_over_it()
+ {
+    let mut home = at_home();
+    let agent = home.agent("one");
+    home.open(&agent);
+    home.tool(ToolsAct::Open(Shows::Review));
+    let list = |home: &Home| (home.tools().list_beside, home.tools().list_over);
+    assert_eq!(list(&home), (true, false));
+    home.tool(ToolsAct::Find);
+    assert_eq!(list(&home), (true, true), "a search is done in it");
+    let chat = home.frame().chat.clone().expect("a chat is open");
+    let path = "a.txt".to_owned();
+    home.go(Act::Review(chat, ReviewAct::GoTo { path, row: None }).into());
+    assert_eq!(list(&home), (true, false));
+    home.tool(ToolsAct::Beside(false));
+    home.app = home.w.relaunch(home.app);
+    home.w.settle();
+    home.open(&agent);
+    home.tool(ToolsAct::Open(Shows::Review));
+    assert_eq!(list(&home), (false, false));
 }

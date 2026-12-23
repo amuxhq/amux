@@ -139,9 +139,10 @@ fn a_long_line_goes_on_under_itself_and_pushes_the_next_down() {
     let row = turns.look(|_, ui| ui.fonts().line_height(SET));
     let (next, on) = starts.split_last().expect("lines");
     assert!(on.len() >= 4);
-    // As far in as its first word, which its four spaces are drawn before.
+    // Two letters further in than its first word, which its four spaces are
+    // drawn before.
     let letter = 13.0 * 0.6;
-    assert!((on[1].x - on[0].x - 4.0 * letter).abs() < 1.5, "{on:?}");
+    assert!((on[1].x - on[0].x - 6.0 * letter).abs() < 1.5, "{on:?}");
     assert!((next.y - on[0].y - on.len() as f32 * row).abs() < 1.5);
     assert_eq!(next.x, on[0].x);
     // Its numbers stand by its first row.

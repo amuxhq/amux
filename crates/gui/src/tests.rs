@@ -18,7 +18,7 @@ use crate::turns::{App, Turns};
 use crate::ui::Theme;
 use crate::window::{
     Around, Ask, Bounce, Button, Content, FilesDrag, Input, Key, KeyPress, MenuItem, Modifiers,
-    Press, Scroll, ScrollBars, Scrolling, Time, Under, Window,
+    Press, Scroll, ScrollBars, Scrolling, Shortcut, Time, Under, Window,
 };
 
 pub(crate) const INK: Shade = Shade::hex(0x111111, 0xEEEEEE);
@@ -68,6 +68,16 @@ enum Do {
     Wide,
 }
 
+const PERIOD: Shortcut = Shortcut {
+    key: Key::Char('.'),
+    modifiers: Modifiers {
+        shift: false,
+        control: false,
+        alt: false,
+        command: true,
+    },
+};
+
 /// Counts, hides its own button, and tells the window things.
 struct Made {
     count: u32,
@@ -95,6 +105,19 @@ impl App for Made {
 
     fn screen(&self, _: &Around, _: Time) -> El<Do> {
         (self.view)(self)
+    }
+
+    fn menus(&self) -> Vec<Item<Do>> {
+        let offer = match self.count > 0 {
+            true => Offer::Ready(Do::Late),
+            false => Offer::Hidden,
+        };
+        vec![Item::Do {
+            name: "Stop".to_owned(),
+            offer,
+            ticked: false,
+            shortcut: Some(PERIOD),
+        }]
     }
 
     fn carry_out(&mut self, effect: &'static str, window: &dyn Window) {
@@ -824,7 +847,10 @@ fn escape_dismisses_what_is_open_and_only_its_keys_do_anything() {
     assert!(turns.look(|made, _| made.hidden));
     key(&turns, Key::Enter);
     assert_eq!(count(&turns), 11);
-    // As a Mac has it too.
+}
+
+#[test]
+fn command_and_a_full_stop_is_escape_on_a_mac_unless_the_menu_bar_has_it() {
     let turns = shown(|made| opening(Opens::Beside(MIDDLE), made));
     let around = Around {
         command: true,
@@ -833,13 +859,17 @@ fn escape_dismisses_what_is_open_and_only_its_keys_do_anything() {
     turns.around(around, Time::ZERO);
     press_at(&turns, place(&turns, "Open").centre());
     let press = KeyPress {
-        key: Key::Char('.'),
-        modifiers: Modifiers {
-            command: true,
-            ..Modifiers::default()
-        },
+        key: PERIOD.key,
+        modifiers: PERIOD.modifiers,
         repeat: false,
     };
+    turns.raise(|made| made.step(Do::Count, Time::ZERO), Time::ZERO);
+    turns.input(Input::Key(press.clone()), Time::ZERO);
+    assert_eq!(count(&turns), 11);
+    assert!(!turns.look(|made, _| made.hidden));
+    let turns = shown(|made| opening(Opens::Beside(MIDDLE), made));
+    turns.around(around, Time::ZERO);
+    press_at(&turns, place(&turns, "Open").centre());
     turns.input(Input::Key(press), Time::ZERO);
     assert!(turns.look(|made, _| made.hidden));
 }

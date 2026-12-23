@@ -42,8 +42,14 @@ the core and does what it asks. `crates/node/src/terminals.rs` starts and finds 
 The person's login shell starts with amux's integration scripts
 (`crates/terminal/shell/`) for zsh, bash 4.4 and later, fish and PowerShell.
 They mark where prompts, commands and output begin (OSC 133) and the folder
-(OSC 7), without writing to the person's own configuration. fish 4 marks its
-own as well, and a person's startup files may bring another integration, so a
+(OSC 7), without writing to the person's own configuration. PowerShell is
+handed its script as the text of the command it starts with, since the one that
+comes with Windows runs no script files until somebody allows them. The text
+stays plain: an encoded command looks like malware to antivirus programs.
+PowerShell runs without marks under `AllSigned`, which is always somebody's
+choice, and under `Restricted` where a company set it (`MachinePolicy` or
+`UserPolicy`); so it does without PSReadLine, which alone says when a command
+starts. fish 4 marks its own as well, and a person's startup files may bring another integration, so a
 step marked twice counts once. Windows may draw a prompt again on another row
 after a change of size, so as a command is run its mark is put beside its
 prompt's words. Any other shell,

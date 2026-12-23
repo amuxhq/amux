@@ -1,9 +1,19 @@
 //! What is said of something that did not happen.
 
 use app_core::NotTaken;
-use app_core::accounts::AccountChange;
+use app_core::accounts::{AccountChange, OfferFailure};
 use app_core::fleet::{Change, NotDone};
 use app_core::new_agent::WhyNot;
+
+/// Why taking an account `device` offered signed nobody in.
+pub fn offer_failure(why: &OfferFailure, device: &str) -> String {
+    match why {
+        OfferFailure::OutOfReach => {
+            format!("{device} is offline. Open amux there, then try again.")
+        }
+        OfferFailure::Other(why) => not_taken(why),
+    }
+}
 
 /// Why something asked of amux was not done.
 pub fn not_taken(why: &NotTaken) -> String {

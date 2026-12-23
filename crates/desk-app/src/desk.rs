@@ -20,13 +20,12 @@ use client::{Installation, SystemClock};
 use desk_ui::{Do, Launch};
 use gui::el::{El, Offer};
 use gui::geom::size;
-use gui::paint::{Data, Pixels};
 use gui::turns::{App, Turns};
 use gui::window::{Around, Content, Time};
 
 use crate::NAME;
 use crate::attach::attach;
-use crate::outside::{Leaving, Outside, Unseen, read_png};
+use crate::outside::{Leaving, Outside, Unseen};
 use crate::pane::Pane;
 use crate::system::{self, Opening, Window};
 use crate::view::{Core, View};
@@ -72,11 +71,9 @@ impl Desk {
             .build()
             .expect("threads can be started");
         let asked = Rc::new(Cell::new(None));
-        let icon = icon();
         let starting = || {
             let starting = Starting {
                 state: Launch::Attaching,
-                icon: icon.clone(),
                 asked: asked.clone(),
                 newer: false,
             };
@@ -539,22 +536,9 @@ fn seed() -> Seed {
     seed
 }
 
-fn icon() -> Arc<Pixels> {
-    let png = include_bytes!("../icon/128@2x.png");
-    let (mut pixels, width, height) = read_png(png).expect("the app's own icon is a picture");
-    for pixel in pixels.as_chunks_mut::<4>().0 {
-        let alpha = u16::from(pixel[3]);
-        for part in &mut pixel[..3] {
-            *part = (u16::from(*part) * alpha / 255) as u8;
-        }
-    }
-    Pixels::new(width, height, Data::Colour(pixels))
-}
-
 /// The window before amux answers.
 struct Starting {
     state: Launch,
-    icon: Arc<Pixels>,
     asked: Rc<Cell<Option<Starts>>>,
     /// A newer app is in place of this one.
     newer: bool,
@@ -582,7 +566,7 @@ impl App for Starting {
             true => Offer::Ready(Starts::Newer),
             false => Offer::Hidden,
         };
-        desk_ui::launch(&self.state, self.icon.clone(), Starts::Again, newer)
+        desk_ui::launch(&self.state, Starts::Again, newer)
     }
 
     fn title(&self) -> String {

@@ -18,6 +18,7 @@ use crate::feed::began;
 use crate::open_chat;
 use crate::over::{not_made, over};
 use crate::rail::rail;
+use crate::setup::setup;
 use crate::sidebar::agents;
 use crate::theme::*;
 use crate::title::title_row;
@@ -47,6 +48,9 @@ pub fn screen(desk: &DeskScreen, app: &FromApp) -> El<Do> {
         drawn,
         ..
     } = *app;
+    if let Some(setting_up) = setup(desk, around.command) {
+        return setting_up;
+    }
     let columns = Columns::of(desk, around, widths);
     let window = around.width as f32 / around.scale;
     let tall = around.height as f32 / around.scale - TITLE_ROW - GAP;
@@ -140,7 +144,7 @@ pub fn screen(desk: &DeskScreen, app: &FromApp) -> El<Do> {
     let whole = layers([
         column([
             title_row(desk, around, &columns),
-            row([rail(desk, around.command), workspace])
+            row([rail(desk, around.command, tall, now), workspace])
                 .cross(Align::Stretch)
                 .grow_down()
                 .pads([0.0, GAP, GAP, 0.0]),

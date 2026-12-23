@@ -1,13 +1,14 @@
 //! The window before amux answers: the app's icon over a line saying what is
 //! under way, or why amux cannot be reached and a way to try again.
 
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 
 use gui::el::{Align, El, Offer, column, layers, picture, row, words};
 use gui::paint::Pixels;
 use gui::text::span;
 
+use crate::pictures::{Read, read};
 use crate::theme::*;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -17,20 +18,24 @@ pub enum Launch {
     Failed(String),
 }
 
+pub fn app_icon() -> Arc<Pixels> {
+    static ICON: LazyLock<Arc<Pixels>> =
+        LazyLock::new(|| match read(include_bytes!("../icon/128@2x.png"), 256) {
+            Read::Picture(pixels) => pixels,
+            _ => panic!("the app's own icon is a picture"),
+        });
+    ICON.clone()
+}
+
 /// `restart` starts a newer app that is here to take this one's place: where
 /// amux cannot be reached, that may be what helps.
-pub fn launch<A: Clone + 'static>(
-    state: &Launch,
-    icon: Arc<Pixels>,
-    again: A,
-    restart: Offer<A>,
-) -> El<A> {
+pub fn launch<A: Clone + 'static>(state: &Launch, again: A, restart: Offer<A>) -> El<A> {
     let says = match state {
         Launch::Installing => doing("Setting up amux…"),
         Launch::Attaching => doing("Connecting…"),
         Launch::Failed(why) => failed(why, again, restart),
     };
-    let middle = column([picture(icon).size(64.0, 64.0), says])
+    let middle = column([picture(app_icon()).size(64.0, 64.0), says])
         .gap(14.0)
         .cross(Align::Middle)
         .most_width(440.0)

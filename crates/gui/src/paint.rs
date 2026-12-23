@@ -118,6 +118,19 @@ impl Paint {
         };
         at.both(self.clip.rect).outwards()
     }
+
+    /// Whether some of it is over this place. A line around the place, as a
+    /// card's edge drawn after what is in the card, is not.
+    pub(crate) fn covers(&self, at: Rect) -> bool {
+        let around = match &self.what {
+            What::Shape(it) if it.soft == 0.0 && it.fill.iter().all(|fill| fill.0[3] == 0) => {
+                let edge = it.at.radii.into_iter().fold(it.border, f32::max);
+                it.at.rect.inset(edge).both(at) == at
+            }
+            _ => false,
+        };
+        !around && !self.reach().both(at).is_empty()
+    }
 }
 
 impl Breath {

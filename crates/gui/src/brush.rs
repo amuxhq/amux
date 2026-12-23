@@ -148,8 +148,7 @@ impl Brush {
             let Layer::Paint(paints) = &mut self.layers[breath.layer] else {
                 continue;
             };
-            let covers = |over: &Paint| !over.reach().both(breath.at).is_empty();
-            if paints[below..].iter().any(covers) {
+            if paints[below..].iter().any(|over| over.covers(breath.at)) {
                 paints.insert(below, breath.in_place());
             } else if !breath.at.is_empty() {
                 breaths.push(breath);

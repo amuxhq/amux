@@ -13,8 +13,8 @@ use crate::text::{Type, span};
 use crate::turns::{App, Turns};
 use crate::ui::Theme;
 use crate::window::{
-    Around, Ask, Button, Content, FilesDrag, Input, Key, KeyPress, Modifiers, Press, Scroll, ScrollBars,
-    Scrolling, Time, Under, Window,
+    Around, Ask, Button, Content, FilesDrag, Input, Key, KeyPress, Modifiers, Press, Scroll,
+    ScrollBars, Scrolling, Time, Under, Window,
 };
 
 pub(crate) const INK: Shade = Shade::hex(0x111111, 0xEEEEEE);
@@ -191,30 +191,6 @@ fn a_column_shares_height_and_wrapping_words_push_down_what_is_under_them() {
     assert!(said.height > 40.0);
     assert_eq!(rest.y, said.bottom());
     assert_eq!((foot.y, foot.bottom()), (rest.bottom(), 295.0));
-}
-
-#[test]
-fn a_part_is_run_again_only_for_another_value() {
-    fn view(made: &Made) -> El<Do> {
-        column([
-            part(made.count, |count| say(&count.to_string())),
-            part(made.hidden, |hidden| {
-                column([part(7, |_| say("inner")), say(&hidden.to_string())])
-            }),
-            button("Count", Do::Count),
-        ])
-    }
-    let turns = shown(view);
-    let ran = || turns.look(|_, ui| ui.ran);
-    assert_eq!(ran(), 3);
-    let at = place(&turns, "Count").centre();
-    press_at(&turns, at);
-    assert_eq!(ran(), 4, "the count's alone");
-    assert_eq!(place(&turns, "1").height, place(&turns, "inner").height);
-    turns.raise(|app| app.step(Do::Hide, Time::ZERO), Time::ZERO);
-    assert_eq!(ran(), 5, "not the part in it that is the same");
-    turns.raise(|app| app.step(Do::Wide, Time::ZERO), Time::ZERO);
-    assert_eq!(ran(), 5, "nothing it shows moved");
 }
 
 #[test]
@@ -788,7 +764,10 @@ fn a_height_that_follows_what_is_in_it_eases_there_but_not_for_a_new_width() {
     let halfway = last(1050);
     assert!(halfway > small && halfway < small + 40.0, "{halfway}");
     assert_eq!(last(1100), small + 40.0);
-    let narrow = Around { width: 12, ..AROUND };
+    let narrow = Around {
+        width: 12,
+        ..AROUND
+    };
     turns.around(narrow, after(1200));
     assert!(last(1200) > small + 41.0, "its words wrap, at once");
 }

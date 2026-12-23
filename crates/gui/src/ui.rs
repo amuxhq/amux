@@ -144,7 +144,7 @@ pub struct Ui<A> {
     pub(crate) sight: Option<[f32; 2]>,
     /// How many screens it has been shown.
     pub(crate) shows: u64,
-    /// How many times a part's function has run.
+    /// How many times a row was described.
     pub(crate) ran: usize,
 }
 
@@ -314,7 +314,6 @@ impl<A: Clone + 'static> Ui<A> {
         } = el;
         let (is, kids) = match kind {
             Kind::Nothing => return None,
-            Kind::Part(part) => return self.part(part, id),
             Kind::Row(kids) => (Is::Row, kids),
             Kind::Column(kids) => (Is::Column, kids),
             Kind::Layers(kids) => (Is::Layers, kids),
@@ -379,14 +378,11 @@ impl<A: Clone + 'static> Ui<A> {
         Some(Rc::new(node))
     }
 
+    /// A row, described again only for another value than it had.
     pub(crate) fn part(&mut self, part: Box<dyn AnyPart<A>>, id: Id) -> Option<Rc<Node<A>>> {
         if let Some(kept) = self.parts.get(&id)
             && part.is(&*kept.value)
         {
-            // It may have been on its way out.
-            if let Some(node) = &kept.node {
-                node.leaving.set(false);
-            }
             return kept.node.clone();
         }
         self.ran += 1;
@@ -399,8 +395,8 @@ impl<A: Clone + 'static> Ui<A> {
         node
     }
 
-    /// The same words as before are not shaped again: it is most of what a
-    /// changed part would cost.
+    /// The same words as before are not shaped again: it is most of what
+    /// describing a screen again would cost.
     fn words(&mut self, said: Paragraph, id: Id) -> Rc<RefCell<Words>> {
         if let Some(kept) = self.words.get(&id)
             && *kept.borrow().paragraph() == said
@@ -1598,8 +1594,7 @@ impl<A: Clone + 'static> Ui<A> {
             Vec::with_capacity(geometry.places.len());
         // What has the keyboard, and all it is in.
         let focused = self.focus.and_then(|id| geometry.by_id.get(&id));
-        let focused: Vec<usize> =
-            focused.map_or(Vec::new(), |&at| geometry.within(at).collect());
+        let focused: Vec<usize> = focused.map_or(Vec::new(), |&at| geometry.within(at).collect());
         let border_of = |at: usize| {
             let style = &geometry.places[at].node.style;
             let focus = style.focus_border.filter(|_| focused.contains(&at));
@@ -1709,9 +1704,10 @@ impl<A: Clone + 'static> Ui<A> {
                 }
                 Is::Picture(pixels) => brush.picture(place.at, style.radii, pixels, None),
                 Is::Page(page) => brush.page(*page, place.at),
-                Is::Slot(kept) => kept
-                    .borrow_mut()
-                    .paint(&mut self.shop, place.inside(), &mut brush),
+                Is::Slot(kept) => {
+                    kept.borrow_mut()
+                        .paint(&mut self.shop, place.inside(), &mut brush)
+                }
                 Is::Bar(roll) => {
                     let always = self.around.scroll_bars == ScrollBars::Always;
                     let over = hovered || held;

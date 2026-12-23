@@ -326,7 +326,6 @@ pub(crate) enum Kind<A> {
     Page(u64),
     Scroll(Box<El<A>>),
     List(Rc<dyn Listed<A>>),
-    Part(Box<dyn AnyPart<A>>),
     Slot(Box<dyn AnyFilling<A>>, Vec<El<A>>),
 }
 
@@ -823,13 +822,6 @@ pub fn scroll<A>(key: impl Hash, what: El<A>) -> El<A> {
     el.id(key).grow_down().clip()
 }
 
-/// A part of the screen that depends on `value` alone. While the value is the
-/// same the function is not run again, nor anything in it laid out again.
-#[track_caller]
-pub fn part<A: 'static, T: PartialEq + 'static>(value: T, view: fn(&T) -> El<A>) -> El<A> {
-    El::new(Kind::Part(Box::new(Part { value, view })))
-}
-
 /// Something with a life of its own, made once and kept by its key: a text
 /// field, a terminal. What it holds goes with the key, so the draft of
 /// another chat needs another one.
@@ -982,7 +974,7 @@ impl<A: 'static, F: Filling<A>> AnyFilling<A> for F {
 }
 
 /// An element on screen: a description with its id and what was worked out
-/// for it. A part that is the same keeps its nodes from one screen to the
+/// for it. A row of a list that is the same keeps its nodes from one screen to the
 /// next.
 pub(crate) struct Node<A> {
     pub id: Id,

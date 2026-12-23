@@ -12,7 +12,9 @@ use crate::paint::{Layer, Paint, What};
 use crate::tests::{AROUND, INK, say, theme};
 use crate::text::Type;
 use crate::turns::{App, Turns};
-use crate::window::{Around, Button, Content, Input, Modifiers, Press, Scroll, Scrolling, Time, Window};
+use crate::window::{
+    Around, Button, Content, Input, Modifiers, Press, Scroll, Scrolling, Time, Window,
+};
 
 const SET: Type = Type::code(13.0);
 const BLUE: Shade = Shade::hex(0x0000FF, 0x0000FF);

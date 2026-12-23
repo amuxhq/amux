@@ -10,8 +10,8 @@ use gui::text::span;
 use gui::window::Around;
 use wire::RouteKind;
 
-use crate::does::Do;
 use crate::controls::icon_button;
+use crate::does::Do;
 use crate::theme::*;
 use crate::words::offer;
 use crate::{icons, middle, open_chat};

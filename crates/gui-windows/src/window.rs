@@ -1216,6 +1216,9 @@ impl Inner {
     /// None leaves it to the system.
     fn message(self: &Rc<Self>, message: u32, w: WPARAM, l: LPARAM) -> Option<LRESULT> {
         let framed = self.title_row.is_some();
+        // One we draw, told of a message about the frame. Those of a title
+        // bar of the system's are its own to press.
+        let button = || caption::Button::of_hit(w.0 as u32).filter(|_| framed);
         match message {
             WM_NCCALCSIZE if framed && w.0 != 0 => {
                 // SAFETY: what comes with this message.
@@ -1335,8 +1338,7 @@ impl Inner {
                 // button. It would name the others in a look from twenty
                 // years ago.
                 use caption::Button::{Close, Minimize};
-                let button = caption::Button::of_hit(w.0 as u32);
-                if !matches!(button, Some(Minimize | Close)) {
+                if !matches!(button(), Some(Minimize | Close)) {
                     app::settle();
                     return None;
                 }
@@ -1366,7 +1368,7 @@ impl Inner {
                 page::pointer_over(None);
             }
             WM_NCLBUTTONDOWN => {
-                if let Some(button) = caption::Button::of_hit(w.0 as u32) {
+                if let Some(button) = button() {
                     // SAFETY: our own window: the release comes here wherever
                     // the pointer is by then.
                     unsafe { SetCapture(self.hwnd) };
@@ -1383,7 +1385,7 @@ impl Inner {
                     return None;
                 }
             }
-            WM_NCLBUTTONDBLCLK if caption::Button::of_hit(w.0 as u32).is_some() => {
+            WM_NCLBUTTONDBLCLK if button().is_some() => {
                 return self.message(WM_NCLBUTTONDOWN, w, l);
             }
             WM_LBUTTONUP if self.buttons.get().held.is_some() => {

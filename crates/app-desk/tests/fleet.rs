@@ -478,7 +478,10 @@ fn the_list_narrows_to_those_at_work_and_to_one_device() {
         card.place_and_device != card.place
     };
     home.search("here");
-    assert!(names_device(&home), "one row found does not say where it is");
+    assert!(
+        names_device(&home),
+        "one row found does not say where it is"
+    );
     home.search("");
     home.act(FleetAct::Narrow(Some(FleetOnly::Working)));
     assert_eq!(home.names(), ["here"]);

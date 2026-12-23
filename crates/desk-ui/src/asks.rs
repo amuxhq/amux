@@ -20,7 +20,7 @@ use gui::el::{
 use gui::geom::rect;
 use gui::text::span;
 use gui::window::accesskit::Role;
-use gui::window::{Key, Modifiers};
+use gui::window::{Key, KeyPress, Modifiers};
 
 use crate::controls::{Tone, answer, button, chip, field_frame, small_button, spinner, typed_in};
 use crate::fields::line_field;
@@ -80,15 +80,11 @@ pub fn asks(
         .shadow(FLOATING)
         .role(Role::Group)
         .name(says::headline(&card.body));
-    let enter = offer(&view.by_return).ready().cloned();
-    let escape = offer(&view.by_escape).ready().cloned();
-    let whole = whole.keys(move |press| match press.key {
-        _ if press.repeat || press.modifiers != Modifiers::default() => None,
-        Key::Enter => enter.clone(),
-        Key::Escape => escape.clone(),
-        _ => None,
-    });
-    let whole = typed_in(whole, KeysTarget::Ask(id.clone()), keys);
+    let whole = typed_in(
+        whole.keys(answers_by_key(view)),
+        KeysTarget::Ask(id.clone()),
+        keys,
+    );
     let whole = match view.takes_keys {
         true => whole,
         false => whole.every_key(Act::Asks(id.clone(), AsksAct::KeyPressed).into()),
@@ -96,6 +92,18 @@ pub fn asks(
     // Another ask is another card: nothing written or scrolled in this one
     // is left in it.
     column([whole.id(&card.key).grow_down()])
+}
+
+/// What answers an ask while no words are being typed.
+pub fn answers_by_key(view: &AsksView) -> impl Fn(&KeyPress) -> Option<Do> + 'static {
+    let enter = offer(&view.by_return).ready().cloned();
+    let escape = offer(&view.by_escape).ready().cloned();
+    move |press| match press.key {
+        _ if press.repeat || press.modifiers != Modifiers::default() => None,
+        Key::Enter => enter.clone(),
+        Key::Escape => escape.clone(),
+        _ => None,
+    }
 }
 
 impl Ask<'_> {

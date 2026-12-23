@@ -338,15 +338,9 @@ impl Inner {
             };
             let _ = GetMonitorInfoW(monitor, &mut about);
             let room = about.rcWork;
-            let scale = self.scale();
-            let mut at = RECT {
-                right: (size.width * scale).round() as i32,
-                bottom: (size.height * scale).round() as i32,
-                ..Default::default()
-            };
-            let _ = AdjustWindowRectExForDpi(&mut at, STYLE, false, STYLE_EX, self.dpi());
-            let wide = (at.right - at.left).min(room.right - room.left);
-            let tall = (at.bottom - at.top).min(room.bottom - room.top);
+            let [wide, tall] = self.around_inside(size);
+            let wide = wide.min(room.right - room.left);
+            let tall = tall.min(room.bottom - room.top);
             let x = match self.unseen {
                 // Past every display.
                 true => -20000,
@@ -356,6 +350,20 @@ impl Inner {
             let how = SWP_NOZORDER | SWP_NOACTIVATE;
             let _ = SetWindowPos(self.hwnd, None, x, y, wide, tall, how);
         }
+    }
+
+    /// How large the window is around content of this size. It has the
+    /// system's edges at the sides and below, and nothing above.
+    fn around_inside(&self, size: Size) -> [i32; 2] {
+        let scale = self.scale();
+        let mut at = RECT {
+            right: (size.width * scale).round() as i32,
+            bottom: (size.height * scale).round() as i32,
+            ..Default::default()
+        };
+        // SAFETY: works on a rectangle of ours.
+        let _ = unsafe { AdjustWindowRectExForDpi(&mut at, STYLE, false, STYLE_EX, self.dpi()) };
+        [at.right - at.left, at.bottom]
     }
 
     fn compact(&self, size: Option<Size>) {
@@ -382,14 +390,7 @@ impl Inner {
                     SetWindowLongPtrW(self.hwnd, GWL_STYLE, (style & !SIZING) as isize);
                     let mut now = RECT::default();
                     let _ = GetWindowRect(self.hwnd, &mut now);
-                    let scale = self.scale();
-                    let mut at = RECT {
-                        right: (size.width * scale).round() as i32,
-                        bottom: (size.height * scale).round() as i32,
-                        ..Default::default()
-                    };
-                    let _ = AdjustWindowRectExForDpi(&mut at, STYLE, false, STYLE_EX, self.dpi());
-                    let (wide, tall) = (at.right - at.left, at.bottom - at.top);
+                    let [wide, tall] = self.around_inside(size);
                     let x = (now.left + now.right - wide) / 2;
                     let y = (now.top + now.bottom - tall) / 2;
                     let how = SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED;
@@ -654,6 +655,7 @@ impl Inner {
                 look: self.look.get(),
                 active: around.active,
                 maximized: self.maximized(),
+                sizable: self.sizable(),
             };
             caption::paints(symbols, stand, &around)
         });
@@ -769,14 +771,25 @@ impl Inner {
         }
     }
 
+    /// Whether the person can give it another size.
+    fn sizable(&self) -> bool {
+        self.was.get().is_none()
+    }
+
+    /// The button here that can be pressed.
+    fn button_at(&self, at: Point) -> Option<caption::Button> {
+        let [width, _] = self.size().map(|side| side as f32);
+        caption::at(at, width, self.title_tall(), self.scale())
+            .filter(|button| self.sizable() || *button != caption::Button::Maximize)
+    }
+
     /// What is at a place on the screen, for the system.
     fn hit(&self, screen: POINT) -> u32 {
         // SAFETY: the message as it came.
         let edge = unsafe { DefWindowProcW(self.hwnd, WM_NCHITTEST, WPARAM(0), packed(screen)) };
         let edge = edge.0 as u32;
         let at = self.client(screen);
-        let sizable = !self.maximized() && self.was.get().is_none();
-        let top = sizable && at.y < self.grip() as f32;
+        let top = self.sizable() && !self.maximized() && at.y < self.grip() as f32;
         match edge {
             HTLEFT if top => return HTTOPLEFT,
             HTRIGHT if top => return HTTOPRIGHT,
@@ -792,7 +805,7 @@ impl Inner {
                 () => HTTOP,
             };
         }
-        if let Some(button) = caption::at(at, width, self.title_tall(), self.scale()) {
+        if let Some(button) = self.button_at(at) {
             return button.hit();
         }
         match self.content.under(at) {
@@ -897,9 +910,8 @@ impl Inner {
     }
 
     fn over_buttons(&self, at: Point) {
-        let [width, _] = self.size().map(|side| side as f32);
         let mut stand = self.buttons.get();
-        stand.over = caption::at(at, width, self.title_tall(), self.scale());
+        stand.over = self.button_at(at);
         self.buttons.set(stand);
     }
 
@@ -1204,6 +1216,9 @@ impl Inner {
     /// None leaves it to the system.
     fn message(self: &Rc<Self>, message: u32, w: WPARAM, l: LPARAM) -> Option<LRESULT> {
         let framed = self.title_row.is_some();
+        // One we draw, told of a message about the frame. Those of a title
+        // bar of the system's are its own to press.
+        let button = || caption::Button::of_hit(w.0 as u32).filter(|_| framed);
         match message {
             WM_NCCALCSIZE if framed && w.0 != 0 => {
                 // SAFETY: what comes with this message.
@@ -1323,8 +1338,7 @@ impl Inner {
                 // button. It would name the others in a look from twenty
                 // years ago.
                 use caption::Button::{Close, Minimize};
-                let button = caption::Button::of_hit(w.0 as u32);
-                if !matches!(button, Some(Minimize | Close)) {
+                if !matches!(button(), Some(Minimize | Close)) {
                     app::settle();
                     return None;
                 }
@@ -1354,7 +1368,7 @@ impl Inner {
                 page::pointer_over(None);
             }
             WM_NCLBUTTONDOWN => {
-                if let Some(button) = caption::Button::of_hit(w.0 as u32) {
+                if let Some(button) = button() {
                     // SAFETY: our own window: the release comes here wherever
                     // the pointer is by then.
                     unsafe { SetCapture(self.hwnd) };
@@ -1371,7 +1385,7 @@ impl Inner {
                     return None;
                 }
             }
-            WM_NCLBUTTONDBLCLK if caption::Button::of_hit(w.0 as u32).is_some() => {
+            WM_NCLBUTTONDBLCLK if button().is_some() => {
                 return self.message(WM_NCLBUTTONDOWN, w, l);
             }
             WM_LBUTTONUP if self.buttons.get().held.is_some() => {

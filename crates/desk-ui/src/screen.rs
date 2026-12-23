@@ -22,6 +22,7 @@ use crate::setup::setup;
 use crate::sidebar::agents;
 use crate::theme::*;
 use crate::title::{OpensIn, title_row};
+use crate::tools::Pages;
 use crate::usage::{accounts, usage_middle};
 use crate::words::Now;
 
@@ -33,6 +34,8 @@ pub struct FromApp<'a> {
     pub now: &'a Now,
     /// What was made of files and pictures.
     pub drawn: &'a Drawn,
+    /// The web pages open in it, as they stand.
+    pub pages: &'a Pages,
     pub opens: &'a OpensIn,
     /// What was on screen as they asked to report a problem, while they write
     /// of it.
@@ -94,7 +97,7 @@ pub fn screen(desk: &DeskScreen, app: &FromApp) -> El<Do> {
                 true => column([]).width(1.0),
                 false => column([]).width(1.0).fill(LINE),
             },
-            crate::tools::panel(desk, drawn, columns.tools - 1.0, around).stiff(),
+            crate::tools::panel(desk, app, columns.tools - 1.0).stiff(),
         ])
         .cross(Align::Stretch)
         .width(columns.tools)

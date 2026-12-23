@@ -25,7 +25,7 @@ pub fn line_field<I: Into<DeskIntent>>(
         set,
         leading: 0.0,
         ink: TEXT,
-        placeholder: TERTIARY,
+        placeholder: SECONDARY,
         caret: TEXT,
         wash: WASH,
         idle_wash: IDLE_WASH,

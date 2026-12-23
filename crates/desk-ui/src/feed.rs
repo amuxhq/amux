@@ -2,9 +2,8 @@
 //! ones are coming, messages on their way, what the agent is at.
 
 use app_core::composer::ComposerAct;
-use app_core::feed::{self, FeedAct};
+use app_core::feed::{self, FeedAct, FeedRows};
 use app_core::files::FilesOf;
-use app_core::feed::FeedRows;
 use app_core::kit::{ChatId, Memo, Shared};
 use app_core::message::MessageAct;
 use app_core::{

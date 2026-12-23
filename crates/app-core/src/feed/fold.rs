@@ -295,7 +295,11 @@ pub fn feed_rows(state: &SessionState, fold: &FoldState, cache: &mut FeedCache) 
     let above = &mut cache.above;
     let mut kept = std::mem::take(&mut cache.folded);
     let from = (state.settled(), &fold.turns);
-    let stands = above.from.as_ref().map(|(settled, turns)| (*settled, turns)) == Some(from);
+    let stands = above
+        .from
+        .as_ref()
+        .map(|(settled, turns)| (*settled, turns))
+        == Some(from);
     if !stands {
         let after = std::mem::replace(&mut kept, std::mem::take(&mut above.folded));
         kept.extend(after);
@@ -389,9 +393,7 @@ impl Out<'_> {
     /// a folded turn draws its steers as plain bubbles.
     fn item(&mut self, held: &Held, steered: Option<bool>) {
         let order = held.item.order;
-        if self.has_drawn(order)
-            || crate::feed::run::folded_unbuilt(self.state, held, self.open)
-        {
+        if self.has_drawn(order) || crate::feed::run::folded_unbuilt(self.state, held, self.open) {
             return;
         }
         let transcript = self.state.transcript();

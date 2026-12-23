@@ -54,7 +54,9 @@ pub fn composer(
                 Some(_) => String::new(),
                 None => message_hint(view.wait.as_ref(), device, working),
             };
-            let here = pictures.all().among(view.chips.iter().filter_map(|it| pictured(&it.view)));
+            let here = pictures
+                .all()
+                .among(view.chips.iter().filter_map(|it| pictured(&it.view)));
             let mut written = message_field(("draft", id), &to, draft).placeholder(hint);
             let does = &view.keys;
             let own = [

@@ -23,6 +23,8 @@ use crate::{ansi, icons, middle};
 /// How much of a paste shows until all of it is asked for.
 const PASTE_LINES: usize = 8;
 const PASTE_LETTERS: usize = 900;
+/// How much of a paste shows while the pointer rests on its chip.
+const TIP_LINES: usize = 12;
 /// Between what stands under one another.
 const APART: f32 = 10.0;
 
@@ -331,7 +333,7 @@ pub fn chip(view: &AttachmentView, waiting: bool, here: &Here, away: Option<Offe
     });
     let chip = row([
         row([sign]).pads([0.0, 0.0, 0.0, start]).width(22.0).stiff(),
-        words(span(name.replace(['\n', '\r'], " "), BODY, ink)).lines(1),
+        words(span(name.replace(['\n', '\r'], " "), BODY, ink)).cut_middle(),
         match detail.as_str() {
             "" => gui::el::nothing(),
             _ => words(span(detail.clone(), SMALL, SECONDARY))
@@ -347,10 +349,23 @@ pub fn chip(view: &AttachmentView, waiting: bool, here: &Here, away: Option<Offe
         .most_width(280.0)
         .fill(CHIP)
         .round(TAG)
+        .help(tip(view, &name))
         .name(facts([name, detail]));
     // Its line stays as tall as one of words alone, and it stands in the
     // middle of their capitals.
     layers([chip]).pads([-3.5, 0.0, -0.5, 0.0])
+}
+
+/// A paste's first lines, of which its name says nothing; else the whole name,
+/// which the chip may have cut.
+fn tip(view: &AttachmentView, name: &str) -> String {
+    let AttachmentView::Text { text, .. } = view else {
+        return name.to_owned();
+    };
+    match text.match_indices('\n').nth(TIP_LINES - 1) {
+        Some((end, _)) => format!("{}\n…", &text[..end]),
+        None => text.clone(),
+    }
 }
 
 /// The first of a long paste, and whether that is all of it.

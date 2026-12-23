@@ -110,7 +110,7 @@ pub fn answer(name: &str, key: &str, tone: Tone, does: Offer<Do>) -> El<Do> {
 /// The same beside words, or in a row of a list.
 #[track_caller]
 pub fn small_button(name: &str, tone: Tone, does: Offer<Do>) -> El<Do> {
-    pill(said(name, tone, SMALL).lines(1), name, tone, does)
+    pill(said(name, tone, SMALL).cut_middle(), name, tone, does)
         .height(24.0)
         .pad_xy(10.0, 0.0)
         .stiff()
@@ -332,6 +332,15 @@ pub fn spinner(name: &str) -> El<Do> {
 #[track_caller]
 pub fn waiting(name: &str) -> El<Do> {
     middle(spinner(name)).grow_down()
+}
+
+/// The answer that changes nothing, to what is asked before something is
+/// ended, sent or given away. It has the keyboard at first, so that a Return
+/// meant for what was there before does no harm; the other answer takes one
+/// only once somebody goes to it.
+#[track_caller]
+pub fn harmless(name: &str, does: Offer<Do>) -> El<Do> {
+    button(name, Tone::Quiet, does).first()
 }
 
 /// Something asked or told over the window, with what can be answered. The

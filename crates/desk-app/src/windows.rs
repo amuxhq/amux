@@ -10,7 +10,7 @@ use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 
-use desk_ui::ICON_FILE;
+use desk_ui::{Editor, ICON_FILE};
 #[cfg(feature = "unseen")]
 pub use gui_windows::unseen::{self, wear};
 pub use gui_windows::{App, Opening, Window, now, page, quit, wake};
@@ -203,29 +203,36 @@ const EDITORS: [(&str, &str); 7] = [
     ("subl.exe", "Sublime Text"),
 ];
 
-fn found_editor() -> Option<(PathBuf, &'static str)> {
+const EXPLORER: &str = "explorer.exe";
+
+/// Where a program that can be started by name is.
+fn found(file: &str) -> Option<PathBuf> {
     let folders = std::env::var_os("PATH").unwrap_or_default();
-    let folders: Vec<PathBuf> = std::env::split_paths(&folders).collect();
-    EDITORS.iter().find_map(|(file, name)| {
-        let mut there = folders.iter().map(|it| it.join(file));
-        Some((there.find(|it| it.is_file())?, *name))
-    })
+    let mut there = std::env::split_paths(&folders).map(|it| it.join(file));
+    there.find(|it| it.is_file())
 }
 
-/// What [`edit`] opens a folder in, by name.
-pub fn editor() -> Rc<str> {
-    found_editor().map_or("Explorer", |(_, name)| name).into()
-}
-
-/// Opens a file or folder in the person's editor. With none, a folder is
-/// opened in Explorer and a file in Notepad: never in an app that would run
-/// it.
-pub fn edit(path: &Path) {
-    let editor = found_editor().map(|(file, _)| file);
-    let editor = editor.unwrap_or_else(|| match path.is_dir() {
-        true => "explorer.exe".into(),
-        false => "notepad.exe".into(),
+/// What [`edit`] can open a folder in: the editors here, then Explorer.
+pub fn editors() -> Rc<[Editor]> {
+    let here = EDITORS
+        .into_iter()
+        .filter(|(file, _)| found(file).is_some());
+    let all = here.chain([(EXPLORER, "Explorer")]);
+    let all = all.map(|(id, name)| Editor {
+        id: id.into(),
+        name: name.into(),
     });
+    all.collect()
+}
+
+/// Opens a file or folder in the app with this id. Explorer would run a file
+/// or open it in any app: one goes to Notepad.
+pub fn edit(path: &Path, id: &str) {
+    let editor = match id {
+        EXPLORER if !path.is_dir() => "notepad.exe".into(),
+        // A script is started by its whole path only.
+        id => found(id).unwrap_or_else(|| id.into()),
+    };
     start(Command::new(editor).arg(path));
 }
 

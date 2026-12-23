@@ -239,6 +239,34 @@ fn what_was_used_before_the_account_was_known_is_on_it_once_it_is() {
 }
 
 #[test]
+fn an_account_is_held_once_when_it_is_learned_after_its_first_use() {
+    let (mut store, keys) = store_with(&[b"one"]);
+    let paid = ProviderAccount {
+        plan: "API key".into(),
+        ..Default::default()
+    };
+    let mut step = used(T, None, "m", 1);
+    step.usage.as_mut().unwrap().limits = Some(window(20.0, T));
+    store.commit(&keys[0], &[(1, step)], CLOCK).unwrap();
+    store.signed_in_to("claude", Some(&paid), None).unwrap();
+    let held = store.accounts().unwrap();
+    assert_eq!(held.len(), 1);
+    assert!(held[0].current);
+    assert_eq!(held[0].account, paid);
+    let windows = &held[0].limits.as_ref().unwrap().windows;
+    assert_eq!(windows[0].used_percent, 20.0);
+    // Signed out for a while and in again, all within a quarter of an hour.
+    store.signed_in_to("claude", None, None).unwrap();
+    let step = used(T, None, "m", 2);
+    store.commit(&keys[0], &[(2, step)], CLOCK).unwrap();
+    store.signed_in_to("claude", Some(&paid), None).unwrap();
+    assert_eq!(store.accounts().unwrap().len(), 1);
+    let (rows, _) = store.activity(&[T, T + STRETCH_MS]).unwrap();
+    assert!(rows.iter().all(|row| row.account == held[0].key));
+    assert_eq!(rows.iter().map(|row| row.input_tokens).sum::<u64>(), 3);
+}
+
+#[test]
 fn time_worked_says_nothing_of_a_price() {
     let (mut store, keys) = store_with(&[b"one"]);
     let steps = [(1, used(T, None, "m", 1)), (2, used(T, None, "m", 1))];

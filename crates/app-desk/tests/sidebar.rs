@@ -189,4 +189,11 @@ fn the_sidebar_button_does_what_is_visible() {
     assert!(home.frame().menu.sidebar_shown);
     home.press_desk(&button);
     assert!(!home.frame().menu.sidebar_shown);
+
+    // Nor does it do anything else beside the devices.
+    home.go(DeskIntent::OpenPage(Page::Devices));
+    home.press_desk(&button);
+    assert!(home.frame().sidebar.on && home.frame().menu.sidebar_shown);
+    home.press_desk(&button);
+    assert!(!home.frame().sidebar.on && !home.frame().menu.sidebar_shown);
 }

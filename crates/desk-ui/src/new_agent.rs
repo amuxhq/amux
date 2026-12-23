@@ -32,6 +32,8 @@ use crate::{Do, Message, icons, middle};
 const SHELF_IN: f32 = 14.0;
 const SHELF: f32 = 36.0;
 const TUCKED: f32 = 16.0;
+/// A folder's name is cut past this: the switch beside it keeps its place.
+const NAME_MOST: f32 = 240.0;
 
 pub fn new_agent(desk: &DeskScreen, pictures: &Pictures, mac: bool) -> El<Do> {
     let Some(page) = &desk.pages.new_agent else {
@@ -145,10 +147,13 @@ fn shelf(desk: &DeskScreen, page: &NewAgentView) -> El<Do> {
     };
     let on = page.devices.iter().find(|device| device.chosen);
     let on = on.filter(|_| page.devices.len() > 1);
-    let on = maybe(on, |device| {
-        let name = crate::words::device(&device.name);
-        words(span(format!("on {name}"), BODY, SECONDARY)).lines(1)
-    });
+    let on = on.map(|device| format!("on {}", crate::words::device(&device.name)));
+    let called = match (&page.folder, &on) {
+        (None, _) => said::CHOOSE.to_owned(),
+        (Some(_), None) => format!("Folder: {name}"),
+        (Some(_), Some(on)) => format!("Folder: {name} {on}"),
+    };
+    let on = maybe(on, |on| words(span(on, BODY, SECONDARY)).lines(1));
     let choose = match &page.choose_folder_anywhere {
         Offered::Hidden => &page.choose_folder,
         anywhere => anywhere,
@@ -158,9 +163,11 @@ fn shelf(desk: &DeskScreen, page: &NewAgentView) -> El<Do> {
         (Offer::Ready(_), Some(folder)) => fleet::folder(&folder.path),
         _ => help(said::CHOOSE, "", &choose),
     };
-    let named = words(span(name.to_owned(), BODY, ink)).lines(1);
+    let named = words(span(name.to_owned(), BODY, ink))
+        .cut_middle()
+        .most_width(NAME_MOST);
     let place = face(row([picture.stiff(), named.stiff(), on]).gap(6.0))
-        .name(said::CHOOSE)
+        .name(called)
         .help(whole)
         .press(choose);
     let place = match page.folders.as_ref() {
@@ -285,22 +292,29 @@ fn runs_on(
     let rest = rest
         .into_iter()
         .chain(mode.map(|mode| mode.display_name.clone()));
-    let rest = maybe(Some(facts(rest)).filter(|it| !it.is_empty()), |rest| {
-        words(span(rest, BODY, SECONDARY)).lines(1)
-    });
+    let rest = facts(rest);
     let icon = agent.and_then(|agent| provider_mark(&agent.agent, 13.0, TEXT));
     let name = agent.map_or("Agent", |agent| &agent.name).to_owned();
+    let now = facts([
+        name.clone(),
+        model.clone().unwrap_or_default(),
+        rest.clone(),
+    ]);
     let named = match (model, icon.is_some()) {
         (Some(model), true) => model,
         (Some(model), false) => format!("{name} · {model}"),
         (None, _) => name,
     };
+    let rest = maybe(Some(rest).filter(|it| !it.is_empty()), |rest| {
+        words(span(rest, BODY, SECONDARY)).lines(1)
+    });
     let named = row([words(span(named, BODY, TEXT)).lines(1), rest]).gap(5.0);
     let panel = picker.and_then(|view| Some((close(view)?, panel(view, device))));
     chip(
         icon.unwrap_or_else(nothing),
         named,
         said::RUNS_ON,
+        &now,
         turn,
         panel,
     )
@@ -338,7 +352,7 @@ fn permission(page: &NewAgentView, agent: &AgentChoice, settings: &SettingsView)
             words(span(name.to_owned(), BODY, ink)).lines(1),
         ]);
         face(shown.gap(5.0))
-            .name("Permission")
+            .name(format!("Permission: {name}"))
             .help(format!("Permission: {name}"))
             .menu(items.collect())
     })

@@ -7,7 +7,7 @@
 //! pointer does over it is handed on.
 //!
 //! A page of another device's is sent through that device's proxy and never
-//! falls back to this one ([`crate::front`]). There is no page before the
+//! falls back to this one ([`page_proxy`]). There is no page before the
 //! browser was seen to keep to that: its arguments can be undone from
 //! outside the app, with no error.
 
@@ -20,6 +20,8 @@ use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use gui::geom::Point;
 use gui::paint::{Frame, Layer, PagePlace};
 use gui::window::{Input, KeyPress, Keyboard, MenuItem};
+pub use page_proxy::Proxy;
+use page_proxy::{CHECK, Front, Rules};
 use webview2_com::Microsoft::Web::WebView2::Win32::*;
 use webview2_com::*;
 use windows::Win32::Foundation::{E_FAIL, HWND, POINT, RECT, WPARAM};
@@ -30,7 +32,6 @@ use windows::Win32::UI::Shell::SHCreateMemStream;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{BOOL, HSTRING, Interface, PCWSTR, PWSTR, Result};
 
-use crate::front::{CHECK, Front, Rules};
 use crate::stage::PageVisual;
 use crate::window::Inner;
 use crate::{app, keys};
@@ -50,13 +51,6 @@ pub struct NewPage {
     /// told ([`Said::Went`]) and goes nowhere.
     pub may_go: Rc<dyn Fn(&str) -> bool>,
     pub said: Rc<dyn Fn(Said)>,
-}
-
-/// A SOCKS proxy on this device for every name under `localhost` and `names`.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Proxy {
-    pub port: u16,
-    pub names: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -114,10 +108,12 @@ pub enum Answer {
 }
 
 /// A browser: a process with its folder and its proxy, for the pages that
-/// share what their sites remember. It is here until the process has ended,
-/// which is some time after its last page closed.
+/// share what their sites remember. A page that may reach this device and
+/// one that may not never share one, nor anything remembered. It is here until
+/// the process has ended, which is some time after its last page closed.
 struct Browser {
     remembered: Option<[u8; 16]>,
+    this_device: bool,
     answered: Option<&'static str>,
     folder: PathBuf,
     front: Front,
@@ -217,9 +213,12 @@ fn folders() -> PathBuf {
 
 const UNKEPT: &str = "unkept-";
 
-fn folder(remembered: Option<[u8; 16]>) -> PathBuf {
+fn folder(remembered: Option<[u8; 16]>, this_device: bool) -> PathBuf {
     folders().join(match remembered {
-        Some(id) => id.iter().map(|byte| format!("{byte:02x}")).collect(),
+        Some(id) => {
+            let id: String = id.iter().map(|byte| format!("{byte:02x}")).collect();
+            id + if this_device { "-here" } else { "" }
+        }
         None => format!("{UNKEPT}{}-{}", std::process::id(), next_number()),
     })
 }
@@ -239,7 +238,9 @@ fn tidy() {
 
 pub fn open(number: u64, how: NewPage) {
     let visual = app::here_do(|here| here.stage.page()).expect("the desktop is composed");
-    let known = how.remembered.and_then(browser_of);
+    let known = how
+        .remembered
+        .and_then(|it| browser_of(it, how.this_device));
     let browser = match known {
         Some(browser) => {
             if let Some(through) = &how.proxy {
@@ -257,9 +258,11 @@ pub fn open(number: u64, how: NewPage) {
             };
             let made = Rc::new(Browser {
                 remembered: how.remembered,
+                this_device: how.this_device,
                 answered: how.answered,
-                folder: folder(how.remembered),
-                front: Front::new(rules).expect("this machine has a port to spare"),
+                folder: folder(how.remembered, how.this_device),
+                front: Front::new(rules, app::wake_pages)
+                    .expect("this machine has a port to spare"),
                 made: RefCell::default(),
                 checked: Cell::new(Check::Failed),
                 runs: Cell::default(),
@@ -288,11 +291,12 @@ pub fn open(number: u64, how: NewPage) {
     }
 }
 
-fn browser_of(remembered: [u8; 16]) -> Option<Rc<Browser>> {
+fn browser_of(remembered: [u8; 16], this_device: bool) -> Option<Rc<Browser>> {
     PAGES.with(|pages| {
         let browsers = pages.browsers.borrow();
         let mut all = browsers.iter();
-        all.find(|it| it.remembered == Some(remembered)).cloned()
+        all.find(|it| it.remembered == Some(remembered) && it.this_device == this_device)
+            .cloned()
     })
 }
 
@@ -371,10 +375,26 @@ pub fn answer(request: u64, with: Answer) {
 /// Removes what sites were remembered under one name. `done` hears whether
 /// it went: what an open page still uses does not.
 pub fn forget(remembered: [u8; 16], done: impl Fn(bool) + 'static) {
-    match browser_of(remembered) {
-        Some(used) if !used.pages().is_empty() => done(false),
-        Some(leaving) => leaving.forgotten.borrow_mut().push(Box::new(done)),
-        None => remove(folder(Some(remembered)), vec![Box::new(done)]),
+    let both = [true, false].map(|it| (browser_of(remembered, it), folder(Some(remembered), it)));
+    let is_used = |it: &Rc<Browser>| !it.pages().is_empty();
+    if both.iter().any(|(it, _)| it.as_ref().is_some_and(is_used)) {
+        return done(false);
+    }
+    let (left, went) = (Cell::new(both.len()), Cell::new(true));
+    let told = Rc::new(move |this_went: bool| {
+        left.set(left.get() - 1);
+        went.set(went.get() && this_went);
+        if left.get() == 0 {
+            done(went.get());
+        }
+    });
+    for (leaving, folder) in both {
+        let told = told.clone();
+        let told: Told = Box::new(move |went| told(went));
+        match leaving {
+            Some(leaving) => leaving.forgotten.borrow_mut().push(told),
+            None => remove(folder, vec![told]),
+        }
     }
 }
 

@@ -1,7 +1,8 @@
 use std::cell::RefCell;
 use std::io::{Read, Write};
-use std::net::{TcpListener, TcpStream};
+use std::net::{IpAddr, TcpListener, TcpStream, UdpSocket};
 use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::process::Command;
 use std::rc::Rc;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
@@ -14,7 +15,7 @@ use gui::window::{
 };
 use gui_mac::page::{self, Answer, Go, NewPage, Proxy, Said};
 use gui_mac::{App, Opening, Window, unseen};
-use objc2::rc::Retained;
+use objc2::rc::{Retained, autoreleasepool};
 use objc2::runtime::AnyObject;
 use objc2::{MainThreadMarker, msg_send};
 use objc2_app_kit::{
@@ -93,6 +94,16 @@ const CASES: &[(&str, fn())] = &[
         "a page goes through its device's proxy and never to this Mac",
         proxied,
     ),
+    (
+        "a page of another device never reaches this Mac's own address",
+        own_address,
+    ),
+    ("a page closed while it is made goes nowhere", closed_early),
+    (
+        "a page that may reach this Mac and one that may not share nothing",
+        remembered,
+    ),
+    ("a dialog says which site asks, and only in sight", dialogs),
     ("two windows are drawn and told apart", two_windows),
 ];
 
@@ -227,7 +238,13 @@ fn rests() {
     let before = sample.drawn.get();
     unseen::turn(Duration::from_millis(200));
     assert_eq!(sample.drawn.get(), before, "at rest again");
-    drop(window);
+    // It has let go of all it drew in but what is on screen, which stays.
+    look(&window, true);
+    shows(&window, point(50.0, 250.0), PANEL.now(true));
+    unseen::turn(Duration::from_millis(1300));
+    shows(&window, point(50.0, 250.0), PANEL.now(true));
+    look(&window, false);
+    shows(&window, point(50.0, 250.0), PANEL.now(false));
 }
 
 fn resizes() {
@@ -731,11 +748,18 @@ fn serve(mut stream: TcpStream, names: &mpsc::Sender<String>) -> Option<()> {
         _ => format!("{:?}", read(16)?),
     };
     read(2)?;
+    let asks = name.starts_with("asks");
     let _ = names.send(name);
     answer.write_all(&[5, 0, 0, 1, 127, 0, 0, 1, 0, 80]).ok()?;
     let mut request = [0; 4096];
     let _ = stream.read(&mut request).ok()?;
-    let body = "<body>through</body>";
+    let body = match asks {
+        true => {
+            "<iframe srcdoc=\"<script>alert('inside')</script>\"></iframe>\
+            <script>alert('Your password?'); alert(window.RTCPeerConnection)</script>"
+        }
+        false => "<body>through</body>",
+    };
     let head = "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nConnection: close";
     write!(
         answer,
@@ -748,13 +772,13 @@ fn serve(mut stream: TcpStream, names: &mpsc::Sender<String>) -> Option<()> {
 /// Whether anything was asked of a server. WebKit opens a connection before
 /// its rules are looked at, and says nothing over it.
 fn asked(server: &TcpListener) -> bool {
-    let Ok((mut stream, _)) = server.accept() else {
-        return false;
-    };
-    let wait = Some(Duration::from_millis(300));
-    stream.set_nonblocking(false).expect("a socket");
-    stream.set_read_timeout(wait).expect("a socket");
-    stream.read(&mut [0; 64]).is_ok_and(|read| read > 0)
+    let mut came = std::iter::from_fn(|| server.accept().ok());
+    came.any(|(mut stream, _)| {
+        let wait = Some(Duration::from_millis(300));
+        stream.set_nonblocking(false).expect("a socket");
+        stream.set_read_timeout(wait).expect("a socket");
+        stream.read(&mut [0; 64]).is_ok_and(|read| read > 0)
+    })
 }
 
 fn proxied() {
@@ -782,7 +806,13 @@ fn proxied() {
         let name = heard.try_iter().next().expect("the proxy was asked");
         assert!(address.contains(&name), "{name}");
     }
-    for name in ["localhost", "127.0.0.1"] {
+    for name in [
+        "localhost",
+        "localhost.",
+        "127.0.0.1",
+        "some:body@127.0.0.1",
+        "[::ffff:127.0.0.1]",
+    ] {
         page::go(2, Go::To(format!("http://{name}:{here_port}/")));
         until("it fails", || {
             said.borrow()
@@ -809,6 +839,155 @@ fn proxied() {
     assert!(!asked(&here));
     page::close(2);
     drop(window);
+}
+
+/// This Mac's address on its network, without one there is nothing to reach.
+fn own() -> Option<IpAddr> {
+    // Sends nothing; the system only picks the address it would use.
+    let socket = UdpSocket::bind("0.0.0.0:0").ok()?;
+    socket.connect("192.0.2.1:9").ok()?;
+    Some(socket.local_addr().ok()?.ip())
+}
+
+fn own_address() {
+    let Some(own) = own() else { return };
+    let here = TcpListener::bind((own, 0)).expect("a port");
+    here.set_nonblocking(true)
+        .expect("it may be asked and not wait");
+    let port = here.local_addr().expect("bound").port();
+    let said = Rc::default();
+    page::open(3, new_page(&said, false, None));
+    let fails = |host: &str| {
+        said.borrow_mut().clear();
+        page::go(3, Go::To(format!("http://{host}:{port}/")));
+        until("it fails", || {
+            let said = said.borrow();
+            said.iter().any(|it| matches!(it, Said::Failed { .. }))
+        });
+        assert!(!asked(&here), "{host} asked a server on this Mac");
+    };
+    fails(&own.to_string());
+    fails(&format!("some:body@{own}"));
+    // A name that is not known for this Mac's until it is looked up.
+    let name = Command::new("scutil")
+        .args(["--get", "LocalHostName"])
+        .output();
+    let name = name.expect("macOS has it").stdout;
+    let name = String::from_utf8_lossy(&name).trim().to_lowercase() + ".local";
+    fails(&name);
+    let called = Said::CalledThisDevice { host: name };
+    assert!(said.borrow().contains(&called), "{:?}", said.borrow());
+    page::close(3);
+}
+
+fn closed_early() {
+    let (names, heard) = mpsc::channel();
+    let proxy = Proxy {
+        port: socks(names),
+        names: vec![],
+    };
+    let said = Rc::default();
+    page::open(4, new_page(&said, false, Some(proxy.clone())));
+    page::go(4, Go::To("http://closed.localhost/".into()));
+    page::close(4);
+    // One made after it has what it was waiting for, too.
+    page::open(5, new_page(&Rc::default(), false, Some(proxy)));
+    page::go(5, Go::To("http://open.localhost/".into()));
+    let asked = RefCell::new(Vec::new());
+    until("the open one asks", || {
+        asked.borrow_mut().extend(heard.try_iter());
+        asked.borrow().iter().any(|it| it == "open.localhost")
+    });
+    assert_eq!(*asked.borrow(), ["open.localhost"]);
+    assert!(said.borrow().is_empty(), "{:?}", said.borrow());
+    page::close(5);
+}
+
+fn dialogs() {
+    let (window, sample) = open();
+    let (names, _heard) = mpsc::channel();
+    let proxy = Proxy {
+        port: socks(names),
+        names: vec![],
+    };
+    let said = Rc::default();
+    page::open(6, new_page(&said, false, Some(proxy)));
+    let load = || {
+        said.borrow_mut().clear();
+        page::go(6, Go::To("http://asks.localhost:3000/".into()));
+        until("it loads", || said.borrow().contains(&Said::Loaded));
+    };
+    load();
+    assert!(unseen::asked().is_empty(), "nobody sees whose dialog it is");
+    sample.page.set(Some(6));
+    sample.moved();
+    gui_mac::wake();
+    until("it is in the window", || {
+        window.content_view().subviews().len() > 1
+    });
+    load();
+    let mut asked = unseen::asked();
+    asked.sort();
+    assert_eq!(
+        asked,
+        [
+            "asks.localhost:3000 says: Your password?",
+            "asks.localhost:3000 says: inside",
+            // What goes past the proxy is not there for it.
+            "asks.localhost:3000 says: undefined",
+        ]
+    );
+    page::close(6);
+}
+
+fn remembered() {
+    // Its own, so what a run leaves is never another's.
+    let id = u128::from(std::process::id()).to_be_bytes();
+    let (names, heard) = mpsc::channel();
+    let proxy = Proxy {
+        port: socks(names),
+        names: vec![],
+    };
+    let said = [Rc::default(), Rc::default()];
+    for (number, this_device) in [(7, true), (8, false)] {
+        let how = NewPage {
+            remembered: Some(id),
+            ..new_page(&said[number as usize - 7], this_device, Some(proxy.clone()))
+        };
+        // As in the app, where each event has a pool of its own: what stays
+        // in one is a page still in use.
+        autoreleasepool(|_| page::open(number, how));
+    }
+    // The one that may reach this Mac goes by itself, whoever came after it.
+    let here = TcpListener::bind("127.0.0.1:0").expect("a port");
+    here.set_nonblocking(true)
+        .expect("it may be asked and not wait");
+    let port = here.local_addr().expect("bound").port();
+    for number in [8, 7] {
+        autoreleasepool(|_| page::go(number, Go::To(format!("http://127.0.0.1:{port}/"))));
+        until("it is asked or refused", || match number {
+            7 => asked(&here),
+            _ => said[1]
+                .borrow()
+                .iter()
+                .any(|it| matches!(it, Said::Failed { .. })),
+        });
+    }
+    autoreleasepool(|_| page::go(8, Go::To("http://app.localhost/".into())));
+    until("it is asked", || heard.try_recv().is_ok());
+    let forgotten = || {
+        let gone = Rc::new(RefCell::new(None));
+        let done = gone.clone();
+        page::forget(id, move |it| {
+            done.replace(Some(it));
+        });
+        until("it is known", || gone.borrow().is_some());
+        gone.take()
+    };
+    autoreleasepool(|_| page::close(7));
+    assert_eq!(forgotten(), Some(false), "the other is still open");
+    autoreleasepool(|_| page::close(8));
+    until("nothing is left of it", || forgotten() == Some(true));
 }
 
 fn two_windows() {

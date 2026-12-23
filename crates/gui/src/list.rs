@@ -1442,7 +1442,11 @@ impl<A: 'static> Roll<A> {
         let mut moved = 0;
         if self.rows.end == self.tall.len() {
             let room = self.view.height - self.view.pad[1] - self.bottom;
+            let all = self.view.height - self.view.pad[0] - self.view.pad[1];
+            let fits = self.only.is_some() && self.tall.above(self.tall.len()) <= i64::from(all);
             let left = match self.latched {
+                // Room left here would put its start out of sight.
+                _ if fits => 0,
                 Latched::No => room.min(self.blank).max(0),
                 Latched::Now | Latched::Long => room.max(0),
             };

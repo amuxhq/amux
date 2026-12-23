@@ -247,9 +247,12 @@ impl Shape for Desk {
                 }
                 let marks = matches!(act, Act::Reports(ReportsAct::Mark(_)));
                 let answers = match &act {
-                    Act::Asks(chat, AsksAct::Refuse { ask, .. } | AsksAct::Do { ask, .. }) => {
-                        Some((chat.clone(), ask.clone(), body.opened_on(chat, ask)))
-                    }
+                    Act::Asks(
+                        chat,
+                        AsksAct::Refuse { ask, .. }
+                        | AsksAct::Do { ask, .. }
+                        | AsksAct::Key { ask, .. },
+                    ) => Some((chat.clone(), ask.clone(), body.opened_on(chat, ask))),
                     _ => None,
                 };
                 body.act(act, cx);

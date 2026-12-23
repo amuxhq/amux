@@ -383,7 +383,7 @@ pub struct Running {
     pub settings: Shown,
     /// The screen the settings last showed.
     settings_show: Cell<u64>,
-    core: Rc<RefCell<Core>>,
+    pub core: Rc<RefCell<Core>>,
     outside: Rc<Outside>,
     told: RefCell<Told>,
     /// None where nobody is to be notified.
@@ -492,6 +492,9 @@ impl Running {
         if told.active.replace(front.is_some()) != Some(front.is_some()) {
             let active = front.is_some();
             self.tell(move |core| core.host(HostNews::Active(active)));
+            if active {
+                self.outside.look_for_editors();
+            }
             // The clock may have been moved while the app was away.
             let zone = Zone(jiff::tz::TimeZone::system());
             if told.zone.replace(zone.clone()).as_ref() != Some(&zone) {

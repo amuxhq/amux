@@ -1,12 +1,17 @@
 //! A real window past the edge of every display, drawn as the window in
 //! front, for tools that take pictures. It never takes the keyboard from whoever is at the device.
 
+use std::cell::RefCell;
 use std::rc::Rc;
+use std::sync::LazyLock;
 use std::time::{Duration, Instant};
 
 use gui::geom::point;
-use gui::window::{Content, Under};
-use windows::Win32::Foundation::{LPARAM, RECT, WPARAM};
+use gui::window::{Content, Took, Under, Used};
+use windows::Win32::Foundation::{FILETIME, LPARAM, RECT, WPARAM};
+use windows::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS_EX};
+use windows::Win32::System::Threading::{GetCurrentProcess, GetCurrentThread, GetProcessTimes};
+use windows::Win32::System::WindowsProgramming::QueryThreadCycleTime;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 use crate::app::{self, App};
@@ -36,11 +41,15 @@ pub fn turn(time: Duration) {
     // SAFETY: the loop every window's messages come through.
     unsafe {
         loop {
-            while PeekMessageW(&mut message, None, 0, 0, PM_REMOVE).as_bool() {
-                if message.message == WM_QUIT {
-                    app::end();
-                }
-                app::pass_on(&message);
+            if PeekMessageW(&mut message, None, 0, 0, PM_NOREMOVE).as_bool() {
+                event(|| {
+                    while PeekMessageW(&mut message, None, 0, 0, PM_REMOVE).as_bool() {
+                        if message.message == WM_QUIT {
+                            app::end();
+                        }
+                        app::pass_on(&message);
+                    }
+                });
             }
             let left = until.saturating_duration_since(Instant::now());
             if left.is_zero() {
@@ -50,6 +59,67 @@ pub fn turn(time: Duration) {
             let left = left.as_millis() as u32 + 1;
             MsgWaitForMultipleObjects(None, false, left, QS_ALLINPUT);
         }
+    }
+}
+
+thread_local! {
+    static TOOK: RefCell<Vec<Took>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Does what an event would have the app do, as a stretch of its work.
+pub fn event(work: impl FnOnce()) {
+    let (cycles, wall) = (thread_cycles(), Instant::now());
+    work();
+    let cycles = thread_cycles() - cycles;
+    let took = Took {
+        cpu: Duration::from_secs_f64(cycles as f64 / *CYCLES),
+        wall: wall.elapsed(),
+    };
+    TOOK.with_borrow_mut(|all| all.push(took));
+}
+
+/// The stretches of work since this was last asked.
+pub fn took() -> Vec<Took> {
+    TOOK.take()
+}
+
+/// The thread's times are told in steps of 16 ms, its cycles exactly.
+fn thread_cycles() -> u64 {
+    let mut cycles = 0;
+    // SAFETY: it writes the one number it is given.
+    let _ = unsafe { QueryThreadCycleTime(GetCurrentThread(), &mut cycles) };
+    cycles
+}
+
+/// Cycles a second, as the thread's are counted: the most seen in a few short
+/// spins, since the thread may lose the processor in any of them.
+static CYCLES: LazyLock<f64> = LazyLock::new(|| {
+    let spin = |_| {
+        let (cycles, wall) = (thread_cycles(), Instant::now());
+        while wall.elapsed() < Duration::from_millis(5) {}
+        (thread_cycles() - cycles) as f64 / wall.elapsed().as_secs_f64()
+    };
+    (0..8).map(spin).fold(1.0, f64::max)
+});
+
+/// What this process has used so far.
+pub fn used() -> Used {
+    let [mut made, mut ended, mut system, mut own] = [FILETIME::default(); 4];
+    let mut held = PROCESS_MEMORY_COUNTERS_EX::default();
+    let size = size_of_val(&held) as u32;
+    // SAFETY: each writes the structs it is given, of the size it is told.
+    unsafe {
+        let this = GetCurrentProcess();
+        let _ = GetProcessTimes(this, &mut made, &mut ended, &mut system, &mut own);
+        let _ = GetProcessMemoryInfo(this, (&raw mut held).cast(), size);
+    }
+    let time = |it: FILETIME| {
+        let steps = u64::from(it.dwHighDateTime) << 32 | u64::from(it.dwLowDateTime);
+        Duration::from_nanos(steps * 100)
+    };
+    Used {
+        cpu: time(system) + time(own),
+        memory: held.PrivateUsage as u64,
     }
 }
 

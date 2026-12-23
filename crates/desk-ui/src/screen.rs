@@ -25,6 +25,9 @@ use crate::tools::Pages;
 use crate::usage::{accounts, usage_middle};
 use crate::words::{Now, chat as says};
 
+/// How much of the workspace a list standing over its page takes.
+const ABOVE: f32 = 0.42;
+
 /// What the app gives the screens beside what the core shows.
 #[derive(Clone, Copy)]
 pub struct FromApp<'a> {
@@ -44,6 +47,18 @@ pub struct FromApp<'a> {
 /// The main window at a moment where the person is, with its columns as wide
 /// as they made them.
 pub fn screen(desk: &DeskScreen, app: &FromApp) -> El<Do> {
+    let whole = match setup(desk, app.around.command) {
+        Some(setting_up) => setting_up,
+        None => workspace(desk, app),
+    };
+    match over(desk, app) {
+        Some((away, sheet)) => whole.opens(Opens::Middle, away, sheet),
+        None => whole,
+    }
+}
+
+/// The columns under the title row, and what floats in them.
+fn workspace(desk: &DeskScreen, app: &FromApp) -> El<Do> {
     let FromApp {
         around,
         widths,
@@ -51,9 +66,6 @@ pub fn screen(desk: &DeskScreen, app: &FromApp) -> El<Do> {
         drawn,
         ..
     } = *app;
-    if let Some(setting_up) = setup(desk, around.command) {
-        return setting_up;
-    }
     let columns = Columns::of(desk, around, widths);
     let window = around.width as f32 / around.scale;
     let tall = around.height as f32 / around.scale - TITLE_ROW - GAP;
@@ -62,16 +74,29 @@ pub fn screen(desk: &DeskScreen, app: &FromApp) -> El<Do> {
         Rail::Devices => devices(desk, around.command, now),
         Rail::Usage => accounts(desk),
     };
-    let sidebar = match columns.sidebar > 0.0 {
-        true => row([
-            column([list.grow_down()]).grow().fill(SIDEBAR),
-            column([]).width(1.0).fill(LINE),
-        ])
-        .cross(Align::Stretch)
-        .width(columns.sidebar)
-        .clip()
-        .comes_and_goes(SLIDE),
-        false => nothing(),
+    let (sidebar, above) = match (columns.sidebar > 0.0, columns.stacked) {
+        (true, _) => {
+            let beside = row([
+                column([list.grow_down()]).grow().fill(SIDEBAR),
+                column([]).width(1.0).fill(LINE),
+            ])
+            .cross(Align::Stretch)
+            .width(columns.sidebar)
+            .clip()
+            .comes_and_goes(SLIDE);
+            (beside, nothing())
+        }
+        (false, true) => {
+            let above = column([
+                column([list.grow_down()]).grow_down().fill(SIDEBAR),
+                column([]).height(1.0).fill(LINE),
+            ])
+            .height(tall * ABOVE)
+            .clip()
+            .stiff();
+            (nothing(), above)
+        }
+        (false, false) => (nothing(), nothing()),
     };
     let middle = match (desk.frame.rail, columns.wide) {
         // It is behind the tools, which have all the room.
@@ -84,7 +109,7 @@ pub fn screen(desk: &DeskScreen, app: &FromApp) -> El<Do> {
                 None => device_middle(desk, around.command, now),
             }
         }
-        (Rail::Agents, false) => layers([chat(desk, now, drawn, around).least(CHAT_LEAST, 0.0)])
+        (Rail::Agents, false) => layers([chat(desk, app).least(CHAT_LEAST, 0.0)])
             .grow()
             .clip()
             .comes_and_goes(SLIDE),
@@ -135,7 +160,10 @@ pub fn screen(desk: &DeskScreen, app: &FromApp) -> El<Do> {
         false => nothing(),
     };
     let workspace = layers([
-        row([sidebar, beside]).cross(Align::Stretch),
+        column([
+            above,
+            row([sidebar, beside]).cross(Align::Stretch).grow_down(),
+        ]),
         sidebar_edge,
         tools_edge,
     ])
@@ -144,7 +172,7 @@ pub fn screen(desk: &DeskScreen, app: &FromApp) -> El<Do> {
     .border(1.0, EDGE)
     .round(CARD_CORNER)
     .clip();
-    let whole = layers([
+    layers([
         column([
             title_row(desk, around, &columns, app.opens),
             row([rail(desk, around.command, tall, now), workspace])
@@ -154,11 +182,7 @@ pub fn screen(desk: &DeskScreen, app: &FromApp) -> El<Do> {
         ]),
         crate::tools::over(desk, around.command),
         layers([not_made(desk)]).pad(16.0),
-    ]);
-    match over(desk, app) {
-        Some((away, sheet)) => whole.opens(Opens::Middle, away, sheet),
-        None => whole,
-    }
+    ])
 }
 
 /// What the app tells the core of a window like this one.
@@ -178,7 +202,8 @@ pub fn least(desk: &DeskScreen) -> Size {
 /// clock on it moves on, or among the devices the day may have.
 pub fn stands_for(desk: &DeskScreen, now_ms: i64) -> Option<Duration> {
     let until = |every: i64| Duration::from_millis((every - now_ms.rem_euclid(every)) as u64);
-    let ages = desk.frame.menu.sidebar_shown.then(|| until(AGES));
+    let listed = desk.frame.rail == Rail::Agents && desk.frame.menu.sidebar_shown;
+    let ages = listed.then(|| until(AGES));
     // Days among the devices, and times of day among the limits.
     let days = (desk.frame.rail != Rail::Agents).then(|| until(60_000));
     let ages = ages.into_iter().chain(days);

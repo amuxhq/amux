@@ -356,12 +356,18 @@ impl Card {
                 (AgentSetting::Mode, modes.is_empty()),
             ];
             let first = lists.into_iter().find(|(_, empty)| !empty);
+            let mut controls = crate::controls(state);
+            if controls.model.is_none() {
+                let asked = &self.asked_to_run;
+                controls.model.clone_from(&asked.model);
+                controls.effort = controls.effort.or_else(|| asked.effort.clone());
+            }
             RunsOn {
                 models,
                 efforts,
                 permissions,
                 modes,
-                controls: crate::controls(state),
+                controls,
                 next: match next {
                     Some(_) => Offer::Ready(Act::Card(chat.clone(), CardAct::NextSetting)),
                     None => Offer::Hidden,

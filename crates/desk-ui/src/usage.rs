@@ -19,7 +19,7 @@ use jiff::Zoned;
 use crate::controls::{
     Tone, button, line_across, listed, segmented, small_button, spinner, waiting,
 };
-use crate::forms::{card, group, line, two_lines, wide_page};
+use crate::forms::{card, group, line, wide_page};
 use crate::marks::provider_mark;
 use crate::theme::*;
 use crate::tile::{provider_tile, tile};
@@ -65,7 +65,7 @@ pub fn accounts(desk: &DeskScreen) -> El<Do> {
             .collect();
         maybe((!rows.is_empty()).then_some(rows), |rows| {
             let title = words(span(title, CAPTION.weight(SEMIBOLD), TERTIARY)).lines(1);
-            let title = column([title]).pads([18.0, 6.0, 6.0, 6.0]);
+            let title = column([title]).pads([16.0, 6.0, 6.0, 6.0]);
             column([title, column(rows).gap(2.0)])
         })
     };
@@ -106,7 +106,7 @@ fn account_row(line: &AccountLine, lit: bool) -> El<Do> {
             row([name, space().least(4.0, 0.0), end]).gap(6.0),
             words(span(detail.clone(), SMALL, SECONDARY)).lines(1),
         ])
-        .gap(2.0)
+        .gap(3.0)
         .grow(),
     ])
     .gap(10.0)
@@ -241,7 +241,11 @@ fn overview(page: &UsagePage, now: &Zoned) -> El<Do> {
 fn overview_row(line: &AccountLine, now: &Zoned) -> El<Do> {
     let account = &line.account;
     let detail = said::detail(account);
-    let named = two_lines(account.provider_name.clone(), detail.clone());
+    let named = column([
+        words(span(account.provider_name.clone(), BODY.weight(MEDIUM), TEXT)).lines(1),
+        words(span(detail.clone(), SMALL, SECONDARY)).lines(1),
+    ])
+    .gap(2.0);
     let meter = match account.tightest() {
         Some(limit) => limit_line(limit, now),
         None => row([
@@ -259,7 +263,8 @@ fn overview_row(line: &AccountLine, now: &Zoned) -> El<Do> {
     // the meters line up.
     by_hand(kids, |room| {
         const APART: f32 = 12.0;
-        let meter = (room.width * 0.5).clamp(250.0, 340.0);
+        // Half of the row with its padding.
+        let meter = ((room.width + 24.0) * 0.5).clamp(250.0, 340.0);
         let named = (room.width - 28.0 - 14.0 - meter - 3.0 * APART).max(0.0);
         let widths = [28.0, named, meter, 14.0];
         let heights: [f32; 4] = std::array::from_fn(|kid| room.height_at(kid, widths[kid]));
@@ -650,7 +655,9 @@ fn chart(activity: &ActivityPage, now: &Zoned) -> El<Do> {
         }
         for bar in &labelled {
             let (wide, tall) = (room.natural(kid), room.height_at(kid, room.width));
+            // Under its bar, but not past either end of the plot.
             let x = slot * (*bar as f32 + 0.5) - wide / 2.0;
+            let x = x.min(width - wide).max(0.0);
             room.put(kid, rect(x, PLOT + 6.0, wide, tall));
             kid += 1;
         }

@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use app_core::kit::{KeysTarget, KeysWanted};
 use gui::brush::Drawing;
-use gui::el::{El, Offer, by_hand, column, layers, mark, maybe, row, space, words};
+use gui::el::{Align, El, Offer, by_hand, column, layers, mark, maybe, row, space, words};
 use gui::geom::rect;
 use gui::text::{Type, span};
 use gui::window::accesskit::Role;
@@ -160,9 +160,18 @@ pub fn segmented<'a>(
     choices: impl IntoIterator<Item = (&'a str, bool, Offer<Do>)>,
     each: f32,
 ) -> El<Do> {
+    // A line parts two choices that are both not taken.
+    let mut after_plain = false;
     let choices = choices.into_iter().map(|(said, picked, does)| {
+        let parted = after_plain && !picked;
+        after_plain = !picked;
+        let part = maybe(parted.then_some(()), |()| {
+            row([column([]).size(1.0, 14.0).fill(TEXT.alpha(36, 36))])
+                .cross(Align::Middle)
+                .height(24.0)
+        });
         let ink = if picked { ON_COLOR } else { TEXT };
-        let shown = middle(words(span(said.to_owned(), BODY, ink)).lines(1))
+        let shown = layers([part, middle(words(span(said.to_owned(), BODY, ink)).lines(1))])
             .size(each, 24.0)
             .round(6.0)
             .name(said)

@@ -11,10 +11,10 @@ use std::rc::Rc;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+use app_core::ByteKey;
 use app_core::kit::{CopySaid, CopyStep, Effect, FileBytes, Hearing, HostNews, Input};
 use app_core::message::MessageAct;
 use app_core::reports::Area;
-use app_core::ByteKey;
 use app_desk::DeskIntent;
 use app_driver::Poster;
 use desk_ui::Do;
@@ -326,12 +326,12 @@ pub fn own_folder(of: &str) -> PathBuf {
 }
 
 /// The last part of a name another device gave, so a file called by it stays
-/// in its folder.
+/// in its folder, without the signs no file on Windows can be called by.
 pub fn plain_name(name: &str) -> String {
     let last = name.rsplit(['/', '\\']).next().unwrap_or_default();
     match last {
         "" | "." | ".." => "file".to_owned(),
-        last => last.to_owned(),
+        last => last.replace([':', '*', '?', '"', '<', '>', '|'], "_"),
     }
 }
 
@@ -365,16 +365,23 @@ fn black_out(png: &[u8], hidden: &[Area]) -> Result<Vec<u8>, String> {
 /// Red, green, blue and alpha, with the picture's width and height.
 pub fn read_png(png: &[u8]) -> Result<(Vec<u8>, u32, u32), String> {
     let mut decoder = png::Decoder::new(std::io::Cursor::new(png));
-    decoder.set_transformations(png::Transformations::normalize_to_color8() | png::Transformations::ALPHA);
+    decoder.set_transformations(
+        png::Transformations::normalize_to_color8() | png::Transformations::ALPHA,
+    );
     let mut reader = decoder.read_info().map_err(|error| error.to_string())?;
-    let room = reader.output_buffer_size().ok_or("the picture is too large")?;
+    let room = reader
+        .output_buffer_size()
+        .ok_or("the picture is too large")?;
     let mut read = vec![0; room];
-    let frame = reader.next_frame(&mut read).map_err(|error| error.to_string())?;
+    let frame = reader
+        .next_frame(&mut read)
+        .map_err(|error| error.to_string())?;
     read.truncate(frame.buffer_size());
     let pixels = match frame.color_type {
         png::ColorType::GrayscaleAlpha => {
             let grey = read.as_chunks::<2>().0.iter();
-            grey.flat_map(|[grey, alpha]| [*grey, *grey, *grey, *alpha]).collect()
+            grey.flat_map(|[grey, alpha]| [*grey, *grey, *grey, *alpha])
+                .collect()
         }
         _ => read,
     };
@@ -390,4 +397,37 @@ fn write_png(pixels: &[u8], width: u32, height: u32) -> Result<Vec<u8>, String> 
     let wrote = writer.and_then(|mut writer| writer.write_image_data(pixels));
     wrote.map_err(|error| error.to_string())?;
     Ok(png)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_file_another_device_named_stays_in_its_folder() {
+        for (name, stays) in [
+            ("notes.md", "notes.md"),
+            ("../../.zshrc", ".zshrc"),
+            (r"..\..\run.cmd", "run.cmd"),
+            ("C:run.cmd", "C_run.cmd"),
+            ("a/..", "file"),
+        ] {
+            assert_eq!(plain_name(name), stays);
+        }
+    }
+
+    #[test]
+    fn what_was_hidden_in_a_picture_is_gone_from_the_file() {
+        let white = write_png(&[255; 4 * 4 * 4], 4, 4).unwrap();
+        // It covers a part of a pixel at each side, and runs off the picture.
+        let hidden = Area {
+            x: 1.5,
+            y: 2.2,
+            width: 1.0,
+            height: 9.0,
+        };
+        let (pixels, ..) = read_png(&black_out(&white, &[hidden]).unwrap()).unwrap();
+        let black: Vec<usize> = (0..16).filter(|at| pixels[at * 4] == 0).collect();
+        assert_eq!(black, [9, 10, 13, 14]);
+    }
 }

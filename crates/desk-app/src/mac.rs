@@ -13,9 +13,7 @@ pub use gui_mac::unseen;
 pub use gui_mac::{App, Opening, Window, now, quit, wake};
 use objc2::rc::Retained;
 use objc2::runtime::{NSObject, NSObjectProtocol, ProtocolObject};
-use objc2::{
-    AllocAnyThread as _, DefinedClass as _, MainThreadMarker, define_class, msg_send,
-};
+use objc2::{AllocAnyThread as _, DefinedClass as _, MainThreadMarker, define_class, msg_send};
 use objc2_app_kit::{
     NSApplication, NSModalResponse, NSModalResponseOK, NSOpenPanel, NSSavePanel,
     NSSharingServicePicker, NSWorkspace, NSWorkspaceOpenConfiguration,
@@ -166,9 +164,7 @@ const EDITORS: [&str; 26] = [
 /// never in one that would run it.
 pub fn edit(path: &Path) {
     let workspace = NSWorkspace::sharedWorkspace();
-    let app = |id: &&str| {
-        workspace.URLForApplicationWithBundleIdentifier(&NSString::from_str(id))
-    };
+    let app = |id: &&str| workspace.URLForApplicationWithBundleIdentifier(&NSString::from_str(id));
     let editor = EDITORS.iter().find_map(app);
     let editor = editor.or_else(|| match path.is_dir() {
         true => None,
@@ -197,12 +193,10 @@ pub fn share(path: &Path) {
     let Some(view) = window.and_then(|window| window.contentView()) else {
         return;
     };
-    let files = NSArray::from_retained_slice(&[Retained::into_super(Retained::into_super(
-        url(path),
-    ))]);
-    let picker = unsafe {
-        NSSharingServicePicker::initWithItems(NSSharingServicePicker::alloc(), &files)
-    };
+    let files =
+        NSArray::from_retained_slice(&[Retained::into_super(Retained::into_super(url(path)))]);
+    let picker =
+        unsafe { NSSharingServicePicker::initWithItems(NSSharingServicePicker::alloc(), &files) };
     let whole = view.bounds().size;
     let middle = NSPoint::new(whole.width / 2.0, whole.height / 2.0);
     let at = NSRect::new(middle, NSSize::new(1.0, 1.0));
@@ -234,7 +228,11 @@ pub fn ask_which(what: Pick, answer: Box<dyn FnOnce(Vec<PathBuf>) + Send>) {
     }
     let asked = panel.clone();
     over_window(&panel, mtm, move |said| {
-        let picked = if said { asked.URLs().to_vec() } else { Vec::new() };
+        let picked = if said {
+            asked.URLs().to_vec()
+        } else {
+            Vec::new()
+        };
         answer(picked.iter().filter_map(|url| path_of(url)).collect());
     });
 }
@@ -262,7 +260,13 @@ pub fn restart(quietly: bool) {
     const AGAIN: &str = r#"pid=$1; app=$2; shift 2; while kill -0 "$pid" 2>/dev/null; do sleep 0.2; done; exec /usr/bin/open "$@" "$app""#;
     let mut again = Command::new("/bin/sh");
     let bundle = NSBundle::mainBundle().bundlePath().to_string();
-    again.args(["-c", AGAIN, "again", &std::process::id().to_string(), &bundle]);
+    again.args([
+        "-c",
+        AGAIN,
+        "again",
+        &std::process::id().to_string(),
+        &bundle,
+    ]);
     if let Some(config) = crate::given("AMUX_CONFIG") {
         again.args(["--env", &format!("AMUX_CONFIG={config}")]);
     }

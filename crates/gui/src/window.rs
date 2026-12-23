@@ -244,6 +244,9 @@ pub struct Clip {
     pub files: Vec<PathBuf>,
     /// A picture, as a PNG file.
     pub picture: Option<Vec<u8>>,
+    /// What a field copied, for itself alone: its words with the chips among
+    /// them. Kept beside the words that others paste.
+    pub own: Option<Vec<u8>>,
 }
 
 /// Something the window is to do once.

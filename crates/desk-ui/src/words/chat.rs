@@ -356,7 +356,8 @@ pub fn gone(gone: Gone) -> &'static str {
 }
 
 /// Why a chat is not current; nothing where the person knows it already.
-pub fn problem(problem: &ChatProblem) -> Option<String> {
+/// `resumes` is whether a message starts its agent again.
+pub fn problem(problem: &ChatProblem, resumes: bool) -> Option<String> {
     match problem {
         ChatProblem::ExitedAway { exit, host, away } => {
             let away = out_of_reach(host.as_deref(), *away);
@@ -365,7 +366,17 @@ pub fn problem(problem: &ChatProblem) -> Option<String> {
                 None => away,
             })
         }
-        ChatProblem::Exited(exit) => exited(exit),
+        ChatProblem::Exited(exit) => exited(exit).map(|said| match resumes {
+            true => {
+                let stop = if said.ends_with(['.', '!', '?']) {
+                    ""
+                } else {
+                    "."
+                };
+                format!("{said}{stop} A message resumes it.")
+            }
+            false => said,
+        }),
         ChatProblem::HostAway { host, away } => Some(out_of_reach(host.as_deref(), *away)),
         ChatProblem::Detached { host } => Some(out_of_reach(host.as_deref(), AwayReason::Offline)),
         ChatProblem::Reconnecting => Some("Reconnecting…".to_owned()),
@@ -417,6 +428,26 @@ pub fn outcome(card: &TerminalCard) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_agent_that_ended_says_that_a_message_resumes_it() {
+        let ended = |exit, resumes| problem(&ChatProblem::Exited(exit), resumes);
+        assert_eq!(
+            ended(AgentExit::Stopped, true).as_deref(),
+            Some("The agent stopped. A message resumes it.")
+        );
+        let failed = || AgentExit::Failed {
+            detail: "exit code 1".to_owned(),
+        };
+        assert_eq!(
+            ended(failed(), true).as_deref(),
+            Some("The agent ended: exit code 1. A message resumes it.")
+        );
+        assert_eq!(
+            ended(failed(), false).as_deref(),
+            Some("The agent ended: exit code 1")
+        );
+    }
 
     #[test]
     fn a_clock_and_a_countdown_are_drawn_again_as_they_move_on() {

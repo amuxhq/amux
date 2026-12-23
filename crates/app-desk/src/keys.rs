@@ -8,7 +8,7 @@
 //! when nothing has them and the chat's field or question comes.
 
 use app_core::asks::AskField;
-use app_core::kit::{Cx, KeysTarget, Told};
+use app_core::kit::{ChatId, Cx, KeysTarget, Told};
 use app_core::{Body, ByteKey, FieldId, Page};
 
 use crate::place::Place;
@@ -17,8 +17,8 @@ use crate::tools::Shows;
 /// Where the keys are to go once it is on screen.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Owed {
-    /// What is typed in the middle of the window: the question the chat's
-    /// agent asks, its message, or the New Agent page's.
+    /// What is typed in the middle of the window: the chat's message, the
+    /// question its agent asks where there is none, or the New Agent page's.
     Words,
     /// The tab in front if it is typed in (a terminal, a blank page's
     /// address, a comment being written on the review), else the words.
@@ -91,16 +91,16 @@ impl Place {
     /// Whether what can have the keyboard is on screen.
     pub(crate) fn shows(&self, target: &KeysTarget, body: &Body, told: &Told) -> bool {
         match target {
-            KeysTarget::Field(FieldId::Message(_)) | KeysTarget::Ask(_) => {
+            KeysTarget::Field(FieldId::Message(_)) => {
                 self.target(Owed::Words, body, told).as_ref() == Some(target)
             }
+            KeysTarget::Ask(chat) => self.shows_ask(chat, body, told),
             KeysTarget::Field(FieldId::Ask(chat, ask, field)) => {
-                let words = self.target(Owed::Words, body, told);
                 let opened = matches!(
                     field,
                     AskField::Note | AskField::Reply | AskField::QuestionNote(_)
                 );
-                words == Some(KeysTarget::Ask(chat.clone()))
+                self.shows_ask(chat, body, told)
                     && body.chats.get(chat).is_some_and(|at| at.asks.stands(ask))
                     && (!opened || body.opened_on(chat, ask).contains(field))
             }
@@ -128,6 +128,12 @@ impl Place {
         }
     }
 
+    /// What this chat's agent asks is on screen.
+    fn shows_ask(&self, chat: &ChatId, body: &Body, told: &Told) -> bool {
+        let shown = self.chat_shown() == Some(chat) && !self.new_agent_shown() && !self.covered();
+        shown && (body.chats.get(chat)).is_some_and(|at| at.shows_ask(chat, told))
+    }
+
     /// The choices for a machine to add over SSH, over Devices in front.
     fn ssh_choices_shown(&self, profile: &ByteKey, body: &Body) -> bool {
         let devices = self.pages(body).contains(&Page::Devices) && self.device_shown().is_none();
@@ -149,8 +155,17 @@ impl Place {
                 }
                 _ => Owed::Words,
             };
-            owed = owed.or(Some((heir, moved)));
             cx.keys_lost();
+            match gone {
+                // Back from a note to the question it was about.
+                KeysTarget::Field(FieldId::Ask(chat, ask, _))
+                    if self.shows_ask(chat, body, cx.told())
+                        && (body.chats.get(chat)).is_some_and(|at| at.asks.stands(ask)) =>
+                {
+                    cx.give_keys(KeysTarget::Ask(chat.clone()));
+                }
+                _ => owed = owed.or(Some((heir, moved))),
+            }
         }
         // The name is what there is to type on arriving, and only then is it
         // given the keys: they stay wherever the person puts them after.

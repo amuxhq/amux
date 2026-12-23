@@ -867,11 +867,16 @@ impl Place {
         if let Some(asks) = &pane.asks {
             let ask = asks.card.key.clone();
             if !asks.takes_keys {
-                // The question stands where the message would be sent from:
-                // a key meant for the message does nothing but keep the
-                // question waiting.
-                body.act(Act::Asks(chat.clone(), AsksAct::KeyPressed), cx);
-                return;
+                let picks = !pane.composer.commands.is_empty();
+                if key.is(Code::Tab) && !picks {
+                    body.act(Act::Asks(chat, AsksAct::TurnTo { ask }), cx);
+                    return;
+                }
+                // With words in the message its keys go on being its own.
+                if !pane.composer.has_message() {
+                    body.act(Act::Asks(chat, AsksAct::KeyPressed), cx);
+                    return;
+                }
             } else {
                 let answer = match key.code {
                     Code::Enter => Some(AnswerKey::Return),

@@ -172,6 +172,14 @@ fn ctrl_c_in_an_asks_field_clears_that_field_and_never_the_draft() {
     };
     seen.here.agent_asks(&agent, "one", Ask::Question(ask));
     seen.w.advance(600);
+    let text = seen.text();
+    assert!(
+        text.contains("half a thought"),
+        "it stays in sight:\n{text}"
+    );
+    assert!(text.contains("SQLite"), "{text}");
+    assert!(text.contains("tab answer"), "{text}");
+    seen.code(KeyCode::Tab);
     seen.press('2');
     seen.paste("MariaDB");
     assert!(

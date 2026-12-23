@@ -279,7 +279,7 @@ panel, repository tiles, rows, tabs, chips, cards).
   the toolbar as it scrolls. Scrolled back, a round arrow over the foot of
   the feed returns to the newest row, and it reads **New activity** once
   rows have arrived meanwhile, as on the phone. Under the feed stands one
-  thing at a time, as on the phone: an open ask in the composer's place until it is answered,
+  thing at a time, but for an open ask, which stands over the composer until it is answered:
   the chat's ending once it ended, or the composer with the queue above it.
 - **The card** (`ChatCard`, `ChatCardView`) floats at the top right of the
   chat with what would otherwise be found by asking: the branch and its
@@ -340,10 +340,15 @@ panel, repository tiles, rows, tabs, chips, cards).
   the card has the keys and the review's lines (which take both
   themselves) do not, so a search, a comment or a draft being typed never
   allows or refuses anything; each view tells the core when it takes or
-  loses the keys (`FocusFollower`), so the core knows which has them. Nor do they answer an ask that has only
-  just appeared, in the composer's place or after another: each takes them
-  once it has stood for half a second with no key pressed, as in the
-  terminal client. A question's options
+  loses the keys (`FocusFollower`), so the core knows which has them. An ask
+  never takes the keys from a message being written: the message box stays
+  in sight under it, and what is typed goes on into the draft. Return and
+  Escape answer once the person has turned to the ask, by Tab, an arrow or a
+  click. They also answer with an empty draft, once three seconds have passed
+  since the last letter and the ask has stood for half a second with no key
+  pressed. The core decides this (`app-core/src/asks/rules.rs`), the same for
+  every client with a keyboard. The arrows move the choice through a
+  question's options, and Return sends the one chosen. A question's options
   are picked from the card, with Reply Instead where the agent takes a
   reply, and a note for an answer that takes one. An agent that takes the
   person's own words in place of any answer (`AskCard.reply_instead`, an

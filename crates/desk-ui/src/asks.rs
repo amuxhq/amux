@@ -1,5 +1,5 @@
-//! What the agent waits on, where the message would be written: what it wants,
-//! in full, and every answer there is to it.
+//! What the agent waits on, over the message being written: what it wants, in
+//! full, and every answer there is to it.
 
 use std::ops::Range;
 use std::sync::Arc;
@@ -34,8 +34,7 @@ use crate::{Do, icons, middle};
 /// The tallest a plan is before it scrolls.
 const PLAN: f32 = 280.0;
 /// The tallest what an agent would do is before it scrolls: all of it can be
-/// read before it is allowed. It ends in the middle of a line, as a sign
-/// that there are more.
+/// read before it is allowed.
 const LINES: f32 = 236.0;
 
 struct Ask<'a> {
@@ -45,11 +44,15 @@ struct Ask<'a> {
     mac: bool,
 }
 
-/// `stop` ends the turn, for an ask that has no answer here.
+/// `stop` ends the turn, for an ask that has no answer here. `writes` is
+/// whether the person has words in a message, whose keys the ask's are then
+/// not.
+#[expect(clippy::too_many_arguments)]
 pub fn asks(
     id: &ChatId,
     view: &AsksView,
     stop: &Offered,
+    writes: bool,
     keys: Option<&KeysWanted>,
     leads: &Leads,
     patches: &Patches,
@@ -70,18 +73,30 @@ pub fn asks(
             offer(&switch.turn),
         )
     });
-    let content = scroll("content", column([ask.content(leads, patches)]));
-    let whole = column([ask.head(), content, besides, ask.state(), ask.buttons(stop)])
-        .gap(16.0)
-        .pad(20.0)
-        .fill(CARD)
-        .border(1.0, EDGE)
-        .round(PANEL)
-        .shadow(FLOATING)
-        .role(Role::Group)
-        .name(says::headline(&card.body));
+    let content = scroll("content", column([ask.content(leads, patches)])).fades(CARD);
+    let tab = writes && !view.takes_keys;
+    let whole = column([
+        ask.head(tab),
+        content,
+        besides,
+        ask.state(),
+        ask.buttons(stop),
+    ])
+    .gap(16.0)
+    .pad(20.0)
+    .fill(CARD)
+    .border(1.0, EDGE)
+    .focus_border(FOCUSED)
+    .round(PANEL)
+    .shadow(FLOATING)
+    .role(Role::Group)
+    .name(says::headline(&card.body));
     let whole = typed_in(
-        whole.keys(answers_by_key(view)),
+        whole.keys({
+            let answers = answers_by_key(view);
+            let arrows = arrows(id, view, None);
+            move |press| answers(press).or_else(|| arrows(press))
+        }),
         KeysTarget::Ask(id.clone()),
         keys,
     );
@@ -106,8 +121,36 @@ pub fn answers_by_key(view: &AsksView) -> impl Fn(&KeyPress) -> Option<Do> + 'st
     }
 }
 
+/// The arrows in a question of one answer, as among radio buttons: in this
+/// one, else in the one last answered in.
+fn arrows(
+    id: &ChatId,
+    view: &AsksView,
+    question: Option<u32>,
+) -> impl Fn(&KeyPress) -> Option<Do> + 'static {
+    let of = id.clone();
+    let ask = view.card.key.clone();
+    let asks = matches!(view.card.body, AskBody::Question(_)) && view.mode == AskMode::Normal;
+    move |press| {
+        let back = match press.key {
+            _ if !asks || press.modifiers != Modifiers::default() => return None,
+            Key::Up => true,
+            Key::Down => false,
+            _ => return None,
+        };
+        let ask = ask.clone();
+        let arrow = AsksAct::Arrow {
+            ask,
+            question,
+            back,
+        };
+        Some(Act::Asks(of.clone(), arrow).into())
+    }
+}
+
 impl Ask<'_> {
-    fn head(&self) -> El<Do> {
+    /// `tab` says how the keyboard comes here from the message.
+    fn head(&self, tab: bool) -> El<Do> {
         let card = &self.view.card;
         let (icon, ink) = match &card.body {
             AskBody::Question(_) | AskBody::Form { .. } => (icons::MESSAGE_CIRCLE_QUESTION, YOU),
@@ -118,6 +161,9 @@ impl Ask<'_> {
             mark(icon, 14.0, ink).stiff(),
             said(says::headline(&card.body), SECONDARY),
             space(),
+            maybe(tab.then_some(says::BY_TAB), |by| {
+                said(by.to_owned(), TERTIARY).stiff()
+            }),
             maybe(says::position(card), |at| said(at, TERTIARY).stiff()),
         ])
         .gap(8.0)
@@ -168,7 +214,7 @@ impl Ask<'_> {
                 ]
             }
             AskBody::Tool { arguments, .. } if arguments.is_empty() => Vec::new(),
-            AskBody::Tool { arguments, .. } => vec![set("arguments", "", arguments)],
+            AskBody::Tool { arguments, .. } => vec![given(arguments)],
             AskBody::Question(all) => {
                 let offers = self.view.questions.iter().flat_map(|it| &it.each);
                 let each = (0..).zip(all.iter().zip(offers));
@@ -181,7 +227,7 @@ impl Ask<'_> {
                 });
                 let plan = column([title, prose(&body.blocks, leads)]).gap(8.0);
                 let plan = plan.pads([0.0, 8.0, 0.0, 0.0]);
-                vec![scroll("plan", plan).most_height(PLAN)]
+                vec![scroll("plan", plan).most_height(PLAN).fades(CARD)]
             }
             AskBody::Form {
                 message, fields, ..
@@ -229,11 +275,25 @@ impl Ask<'_> {
         offers: &QuestionOffers,
         leads: &Leads,
     ) -> El<Do> {
+        let picked = offers.options.iter().position(|it| it.picked);
+        let stop = picked.unwrap_or(0) as u32;
         let options = (0..).zip(question.options.iter().zip(&offers.options));
-        let options = options.map(|(nth, (option, offer))| {
+        let options = options.map(|(nth, (option, pick))| {
             let preview = offers.preview == Some(nth) && !option.preview.is_empty();
+            let chosen = choice(question.multi_select, option, pick);
+            let sends = self.view.questions.as_ref().map(|all| offer(&all.send));
+            let sends = sends.filter(|_| pick.picked && !question.multi_select);
+            let arrows = arrows(self.id, self.view, Some(at));
+            let chosen = chosen.passed_by(!question.multi_select && nth != stop);
+            let chosen = chosen.keys(move |press| match press.key {
+                // Picked already, it is the answer to send.
+                Key::Enter if !press.repeat && press.modifiers == Modifiers::default() => {
+                    sends.as_ref()?.ready().cloned()
+                }
+                _ => arrows(press),
+            });
             column([
-                choice(question.multi_select, option, offer),
+                chosen,
                 maybe(preview.then_some(&option.preview), |preview| {
                     set(("preview", at, nth), "", preview)
                 }),
@@ -603,6 +663,13 @@ fn choice(many: bool, option: &OptionView, offers: &PickOffer) -> El<Do> {
     .press(does)
 }
 
+/// What a tool was given, by name. Nothing of it is cut off: a path's end
+/// says as much as its start.
+fn given(arguments: &str) -> El<Do> {
+    let shown = words(span(arguments.to_owned(), CODE, PROSE)).leading(3.0);
+    inset("arguments", column([shown]))
+}
+
 /// Lines as they are, after the folder they are for.
 fn set(key: impl std::hash::Hash, folder: &str, text: &str) -> El<Do> {
     let shown = format!("{folder}{text}");
@@ -612,7 +679,12 @@ fn set(key: impl std::hash::Hash, folder: &str, text: &str) -> El<Do> {
         .leading(3.0)
         .fades(INSET)
         .el("lines");
-    layers([scroll(key, shown.pad_xy(12.0, 10.0)).most_height(LINES)])
+    inset(key, shown)
+}
+
+fn inset(key: impl std::hash::Hash, shown: El<Do>) -> El<Do> {
+    let shown = scroll(key, shown.pad_xy(12.0, 10.0));
+    layers([shown.most_height(LINES).fades(INSET)])
         .fill(INSET)
         .border(1.0, LINE)
         .round(CONTROL)

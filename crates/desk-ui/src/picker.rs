@@ -3,7 +3,7 @@
 
 use std::rc::Rc;
 
-use app_core::ControlsSummary;
+use app_core::{ControlsSummary, PermissionChoice};
 use app_desk::{
     Beside, DeskIntent, DeskOffer, PickerAct, PickerAgent, PickerBeside, PickerModel, PickerOlder,
     PickerRow, PickerView, PickerWay,
@@ -75,14 +75,16 @@ pub fn face(said: El<Do>) -> El<Do> {
         .held(PRESSED)
 }
 
-/// The model, its effort, and what of the rest is not as usual.
+/// The model, its effort, its permission, and its mode where that is not the
+/// usual one.
 pub fn runs_on(
     provider: &str,
     controls: &ControlsSummary,
+    permission: Option<&PermissionChoice>,
     turn: Offer<Do>,
     picker: Option<&PickerView>,
 ) -> El<Do> {
-    let (model, rest) = says::runs_on(controls);
+    let (model, rest) = says::runs_on(controls, permission);
     if model.is_empty() && rest.is_empty() && turn == Offer::Hidden {
         return nothing();
     }
@@ -305,7 +307,8 @@ fn drawn(row: &Row) -> El<Do> {
                     let shield = choice.never_asks.then_some(icons::SHIELD_ALERT);
                     let shield = maybe(shield, |icon: Drawing| mark(icon, 12.0, CAUTION));
                     let name = body(says::permission(choice), ink);
-                    let detail = Some(says::permission_detail(choice)).filter(|it| !it.is_empty());
+                    let detail = Some(says::permission_detail(choice).to_owned());
+                    let detail = detail.filter(|it| !it.is_empty());
                     column([
                         el::row([shield, name]).gap(5.0),
                         maybe(detail, |said| words(span(said, CAPTION, under)).lines(2)),
@@ -370,7 +373,8 @@ mod tests {
             mode: None,
         };
         let open = Do::Open("the picker".to_owned());
-        let said = told(move || runs_on("claude", &controls, Offer::Ready(open.clone()), None));
+        let said =
+            told(move || runs_on("claude", &controls, None, Offer::Ready(open.clone()), None));
         let name = format!("\"{}: Opus 4.5 · High\"", said::WHAT);
         assert!(said.contains(&name), "{said}");
     }

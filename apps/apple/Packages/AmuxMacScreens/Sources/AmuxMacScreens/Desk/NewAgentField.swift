@@ -108,7 +108,7 @@ final class NewAgentTextView: MessageTextView, SurfaceActiveAware {
             switch key {
             // Tab steps through the permissions that still ask, as in a chat.
             case .tab: page.map { press($0.step) } ?? false
-            case .up, .down: false
+            case .up, .down, .escape: false
             }
         }
     }

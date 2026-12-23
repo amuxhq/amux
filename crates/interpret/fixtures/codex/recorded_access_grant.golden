@@ -106,6 +106,6 @@ item msg_0457a67687b0968f016ae5d79b24748191881e5726a550d1ec message final at=179
 ## 89 recorded 88: fact Rpc method=turn/completed
 snapshot said "HTTP/2 200"
 snapshot IDLE queue=[] working_on=- at=1793447835250 conversation=01a191d2-0f79-7ef1-ac96-0d28e3b52fcd model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=[] asks=[] approval=? context=15273/475000 plan=? servers=[amux:TOOL_SERVER_STATUS_READY,codex_apps:TOOL_SERVER_STATUS_READY]
-usage at=1793447835250 account=? worked=9911ms
-turn 1 ended completed at=1793447835250 started=1793447825332 opened_by=[prompt:9c1a6f29f82a4faf87bbbab79fd50c4e] steers=[] answer=[msg_0457a67687b0968f016ae5d79b24748191881e5726a550d1ec] measured=9911
+usage at=1793447835250 account=? worked=9888ms
+turn 1 ended completed at=1793447835250 started=1793447825332 opened_by=[prompt:9c1a6f29f82a4faf87bbbab79fd50c4e] steers=[] answer=[msg_0457a67687b0968f016ae5d79b24748191881e5726a550d1ec] measured=9888
 report 1

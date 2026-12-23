@@ -253,7 +253,17 @@ impl Shape for Desk {
                     ) => Some((chat.clone(), ask.clone(), body.opened_on(chat, ask))),
                     _ => None,
                 };
+                // Whoever turns to a question has its keys on it.
+                let turned = match &act {
+                    Act::Asks(chat, AsksAct::TurnTo { .. } | AsksAct::Arrow { .. }) => {
+                        Some(chat.clone())
+                    }
+                    _ => None,
+                };
                 body.act(act, cx);
+                if let Some(chat) = turned {
+                    cx.give_keys(KeysTarget::Ask(chat));
+                }
                 // A field somebody opens to say more in is typed in at once.
                 if let Some((chat, ask, before)) = answers {
                     let mut now = body.opened_on(&chat, &ask).into_iter();

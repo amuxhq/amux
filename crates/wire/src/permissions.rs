@@ -20,8 +20,10 @@ pub struct Known {
     pub value: &'static str,
     /// The explicit name a person reads.
     pub display_name: &'static str,
-    /// How it behaves, in a few words.
+    /// How it behaves, in a few words, for an agent that picks one.
     pub does: &'static str,
+    /// The same for the person who picks it, short enough for a menu.
+    pub to_you: &'static str,
     /// Offered whatever the model or the person's settings: what amux can
     /// count on with no catalogue to read.
     pub always: bool,
@@ -33,12 +35,14 @@ const fn known(
     value: &'static str,
     display_name: &'static str,
     does: &'static str,
+    to_you: &'static str,
     always: bool,
 ) -> Known {
     Known {
         value,
         display_name,
         does,
+        to_you,
         always,
         never_asks: false,
     }
@@ -49,6 +53,7 @@ const fn yolo_known(value: &'static str, does: &'static str, always: bool) -> Kn
         value,
         display_name: YOLO_NAME,
         does,
+        to_you: "Acts without asking",
         always,
         never_asks: true,
     }
@@ -59,12 +64,14 @@ const CLAUDE: &[Known] = &[
         "default",
         ASK_NAME,
         "asks a person before each edit and most commands",
+        "Asks before edits and most commands",
         true,
     ),
     known(
         "acceptEdits",
         "Accept edits",
         "edits files in its workspace without asking; asks a person before most commands",
+        "Edits freely, asks before most commands",
         true,
     ),
     // Only some models take auto.
@@ -72,6 +79,7 @@ const CLAUDE: &[Known] = &[
         "auto",
         "Auto",
         "works unattended: a safety check, not a person, lets each action through or blocks it",
+        "A safety check decides, not you",
         false,
     ),
     yolo_known("bypassPermissions", "does anything without asking", true),
@@ -82,6 +90,7 @@ const CODEX: &[Known] = &[
         "read-only",
         "Read only",
         "reads in a read-only sandbox; asks a person to do more",
+        "Only reads, asks to do more",
         true,
     ),
     known(
@@ -89,6 +98,7 @@ const CODEX: &[Known] = &[
         ASK_NAME,
         "edits and runs commands inside its workspace sandbox without asking; asks a person to go \
          beyond it",
+        "Works in its folder, asks to go beyond",
         true,
     ),
     known(
@@ -96,6 +106,7 @@ const CODEX: &[Known] = &[
         "Auto",
         "works unattended in its workspace sandbox; Codex's reviewer, not a person, decides on \
          going beyond it",
+        "Works in its folder; a reviewer decides on more, not you",
         true,
     ),
     yolo_known(
@@ -116,12 +127,14 @@ const ACP_MODES: &[(&str, &[Known])] = &[(
             "default",
             ASK_NAME,
             "asks a person before each edit and command",
+            "Asks before edits and commands",
             true,
         ),
         known(
             "accept-edits",
             "Accept edits",
             "edits files in its workspace without asking; asks a person before commands",
+            "Edits freely, asks before commands",
             true,
         ),
         known(
@@ -129,6 +142,7 @@ const ACP_MODES: &[(&str, &[Known])] = &[(
             "Auto",
             "edits and runs safe commands without asking; asks a person before irreversible or \
              high-risk ones",
+            "Asks only before risky actions",
             true,
         ),
     ],
@@ -139,12 +153,14 @@ const ANTIGRAVITY: &[Known] = &[
         "default",
         ASK_NAME,
         "asks a person before each edit and command",
+        "Asks before edits and commands",
         true,
     ),
     known(
         "accept-edits",
         "Accept edits",
         "edits files in its workspace without asking; asks a person before commands",
+        "Edits freely, asks before commands",
         true,
     ),
     known(
@@ -152,6 +168,7 @@ const ANTIGRAVITY: &[Known] = &[
         "Auto",
         "edits and runs safe commands without asking; asks a person before irreversible or \
          high-risk ones",
+        "Asks only before risky actions",
         true,
     ),
     yolo_known(YOLO, "does anything without asking", true),
@@ -162,6 +179,7 @@ const ACP_DEFAULT_AND_YOLO: &[Known] = &[
         "default",
         ASK_NAME,
         "asks a person for tool approvals",
+        "Asks before it acts",
         true,
     ),
     yolo_known(YOLO, "does anything without asking", true),
@@ -239,6 +257,14 @@ pub fn does(provider: &str, value: &str) -> Option<&'static str> {
         .iter()
         .find(|known| known.value == value)
         .map(|known| known.does)
+}
+
+/// The same in the words for the person who picks it.
+pub fn to_you(provider: &str, value: &str) -> Option<&'static str> {
+    known_of(provider)
+        .iter()
+        .find(|known| known.value == value)
+        .map(|known| known.to_you)
 }
 
 /// One permission a provider offers to be started on.
@@ -348,6 +374,7 @@ mod tests {
             for known in known_of(provider) {
                 assert!(!known.does.is_empty(), "{provider} {}", known.value);
                 assert_eq!(does(provider, known.value), Some(known.does));
+                assert!(!known.to_you.is_empty(), "{provider} {}", known.value);
             }
         }
         let codex: Vec<&str> = crate::codex::PERMISSIONS

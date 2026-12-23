@@ -448,8 +448,8 @@ impl Turn {
     }
 }
 
-/// The folder's git facts are read at start, at each turn end and when the
-/// daemon asks; an ask during a read asks for one more after it.
+/// The folder's git facts are read at start, once the agent changed files,
+/// at each turn end and when the daemon asks; an ask during a read asks for one more after it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 struct GitReads {
     reading: Option<JobId>,
@@ -1386,7 +1386,10 @@ impl<I: Interpreter> Agent<I> {
     /// disk, and a step never names bytes that are not.
     fn apply(&mut self, stepped: Stepped, out: &mut Vec<Output>) {
         let Stepped {
-            mut step, effects, ..
+            mut step,
+            effects,
+            changed_files,
+            ..
         } = stepped;
         // Before the turn end is judged: a subagent that ends in the same
         // step as the turn no longer holds the agent, and one that starts
@@ -1444,10 +1447,11 @@ impl<I: Interpreter> Agent<I> {
         }
         if turn_ended {
             self.life.turn.ended = true;
-            // A turn changes the working tree; the row's totals follow.
-            if !matches!(self.life.mode, Mode::Exiting { .. }) {
-                self.read_git(out);
-            }
+        }
+        // A turn changes the working tree, and an edit in it does at once;
+        // the row's totals follow.
+        if (turn_ended || changed_files) && !matches!(self.life.mode, Mode::Exiting { .. }) {
+            self.read_git(out);
         }
         for effect in effects {
             match effect {

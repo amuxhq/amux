@@ -8,6 +8,7 @@ use super::{
     Around, Carried, Commanding, Comments, Composer, ComposerAct, ComposerNews, Dictated,
     Dictation, First, Notice, Parcel, Restarting, Withdrawing,
 };
+use crate::asks::Writing;
 use crate::feed::inputs::Act as KindAct;
 use crate::kit::{ChatId, Cx, Effect, FILE, Failure, Hearing, Ms, Offer, Told, Words};
 use crate::message::{Message, MessageAct};
@@ -126,6 +127,7 @@ impl Composer {
         if !self.takes_words(chat, cx.told()) {
             return;
         }
+        self.typed = Some(cx.now);
         if matches!(act, MessageAct::Quote { .. } | MessageAct::Refer { .. }) {
             news.push(ComposerNews::TakeKeys);
         }
@@ -135,6 +137,14 @@ impl Composer {
             .is_some_and(|session| session.state().capabilities().images);
         if let Some(unattached) = self.message.act(act, images, cx) {
             self.notice = Some(Notice::NotAttached(unattached));
+        }
+    }
+
+    /// What the person is writing, for the ask that comes while they do.
+    pub(crate) fn writing(&self, around: &Around) -> Writing {
+        Writing {
+            words: self.has_message(around),
+            typed: self.typed,
         }
     }
 
@@ -197,6 +207,7 @@ impl Composer {
         self.stop_dictating(cx);
         self.once_attached = false;
         self.notice = None;
+        self.typed = None;
         let running = self.mode(chat, cx.told()) == Some(Mode::Send);
         if self.message.words().text.trim_start().starts_with('/')
             && self.command(chat, running, cx, news)

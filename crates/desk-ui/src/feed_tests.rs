@@ -521,3 +521,22 @@ fn files_stand_among_the_words_they_came_with() {
     };
     assert_eq!(says(shown(steered)), "Go on | steered");
 }
+
+#[test]
+fn what_was_done_before_an_ask_is_said_over_it() {
+    let step = with(command(CallPhase::Pending, "", None), |row| {
+        row.placement = Placement::Under {
+            counts: Default::default(),
+            clauses: Vec::new(),
+            open: false,
+        };
+    });
+    let there = |asked| {
+        let row = &step.row;
+        let all = entries(row, asked);
+        let kinds = all.iter().map(|item| matches!(item, Item::Run(_)));
+        kinds.collect::<Vec<_>>()
+    };
+    assert_eq!(there(None), [true, false]);
+    assert_eq!(there(Some(&"row".to_owned())), [true]);
+}

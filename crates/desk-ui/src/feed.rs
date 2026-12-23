@@ -3,17 +3,22 @@
 
 use std::rc::Rc;
 
+use app_core::composer::ComposerAct;
 use app_core::feed::{self, FeedAct};
 use app_core::files::FilesOf;
 use app_core::kit::{ChatId, Shared};
+use app_core::message::MessageAct;
 use app_core::{
     Act, ActivityNotice, ChatPane, GroupState, Lands, OpenedAgent, Placement, Row, RowKind,
     SentPrompt, compaction_kind,
 };
-use gui::el::{Align, El, Offer, by_hand, column, mark, maybe, nothing, rich, row, words};
+use gui::el::{
+    Align, El, Item as MenuItem, Offer, by_hand, column, mark, maybe, nothing, rich, row, words,
+};
 use gui::geom::rect;
 use gui::list::{Go, Reading, RowId, Spot, To, list_of};
 use gui::text::span;
+use gui::window::accesskit::Role;
 use ui_format::{AttachmentView, ProsePart};
 use wire::BlobRef;
 
@@ -189,7 +194,30 @@ pub fn feed(id: &ChatId, chat: &ChatPane, card: bool, now_ms: i64, pictures: &Pi
         }),
         None => list,
     };
-    list.el().pads([24.0, 0.0, 12.0, 0.0]).selects()
+    let list = list.el().pads([24.0, 0.0, 12.0, 0.0]);
+    match chat.composer.field.is_some() && chat.gone.is_none() {
+        true => {
+            let id = id.clone();
+            list.selects_with(move |words| replies(&id, words))
+        }
+        false => list.selects(),
+    }
+}
+
+/// What a menu over words selected in the chat offers before Copy.
+fn replies(id: &ChatId, words: &str) -> Vec<MenuItem<Do>> {
+    let quote = MessageAct::Quote {
+        words: words.to_owned(),
+        at: None,
+    };
+    let reply = Act::Composer(id.clone(), ComposerAct::Write(quote));
+    let reply = MenuItem::Do {
+        name: "Reply".to_owned(),
+        offer: Offer::Ready(reply.into()),
+        ticked: false,
+        shortcut: None,
+    };
+    vec![reply, MenuItem::Line]
 }
 
 /// What the core hears of where the reader is.
@@ -234,20 +262,8 @@ fn items(chat: &ChatPane, host: &str, now_ms: i64) -> Vec<Item> {
     if view.nothing_yet {
         items.push(Item::NothingYet);
     }
-    // What the agent asks stands under the rows, with its answers.
     let asked = chat.asks.as_ref().map(|asks| &asks.card.item_key);
-    let rows = chat.rows.iter().filter(|row| Some(&row.id) != asked);
-    for row in rows {
-        if matches!(
-            row.placement,
-            Placement::Under { .. } | Placement::Folded { .. }
-        ) {
-            items.push(Item::Run(row.clone()));
-        }
-        if !folded(row) {
-            items.push(Item::Row(row.clone()));
-        }
-    }
+    items.extend(chat.rows.iter().flat_map(|row| entries(row, asked)));
     let landing = chat.composer.underway.iter();
     let landing = landing.filter(|it| it.prompt.lands == Lands::Feed);
     items.extend(landing.map(|it| Item::Landing(it.prompt.clone())));
@@ -259,6 +275,21 @@ fn items(chat: &ChatPane, host: &str, now_ms: i64) -> Vec<Item> {
         items.push(Item::Activity { words, clock, more });
     }
     items
+}
+
+/// A row as entries of the list: the line of the run it is in, where it has
+/// one, and itself. What the agent asks about stands under the rows, with its
+/// answers; what the run did before that is still said.
+fn entries(row: &Shared<Row>, asked: Option<&String>) -> Vec<Item> {
+    let run = matches!(
+        row.placement,
+        Placement::Under { .. } | Placement::Folded { .. }
+    );
+    let own = !folded(row) && Some(&row.id) != asked;
+    let run = run.then(|| Item::Run(row.clone()));
+    run.into_iter()
+        .chain(own.then(|| Item::Row(row.clone())))
+        .collect()
 }
 
 /// Gathers what an entry shows, which is more than its own value.
@@ -536,7 +567,9 @@ fn fold(
                 _ => "the turn’s work",
             };
             let does = if open { "Hide" } else { "Show" };
-            line.help(format!("{does} {what}"))
+            line.on(open)
+                .role(Role::DisclosureTriangle)
+                .help(format!("{does} {what}"))
                 .press(Offer::Ready(shown.act(FeedAct::Turn(turn))))
         }
         None => line,

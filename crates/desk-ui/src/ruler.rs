@@ -10,10 +10,11 @@ use app_core::kit::ChatId;
 use gui::el::{Align, El, Offer, Opens, column, layers, nothing, row, words};
 use gui::list::{Go, RowId, Spot, To, list_of};
 use gui::text::span;
+use jiff::Zoned;
 
 use crate::does::Do;
 use crate::theme::*;
-use crate::words::{local, when};
+use crate::words::when;
 
 /// From one mark to the next.
 pub const PITCH: f32 = 8.0;
@@ -39,7 +40,7 @@ enum Lit {
     Pointed,
 }
 
-pub fn ruler(id: &ChatId, view: &RulerView, now_ms: i64) -> El<Do> {
+pub fn ruler(id: &ChatId, view: &RulerView, now: &Zoned) -> El<Do> {
     if !view.shown {
         return nothing();
     }
@@ -61,7 +62,7 @@ pub fn ruler(id: &ChatId, view: &RulerView, now_ms: i64) -> El<Do> {
         ("ruler", id),
         Rc::new(orders),
         |order| RowId::of(order),
-        mark_at(id, view, now_ms),
+        mark_at(id, view, now),
         mark,
     );
     let marks = marks.about(PITCH).fades(28.0, CONTENT).go(go);
@@ -76,10 +77,10 @@ pub fn ruler(id: &ChatId, view: &RulerView, now_ms: i64) -> El<Do> {
         .name("Your messages")
 }
 
-fn mark_at(id: &ChatId, view: &RulerView, now_ms: i64) -> impl Fn(&[u64], usize) -> Mark + 'static {
+fn mark_at(id: &ChatId, view: &RulerView, now: &Zoned) -> impl Fn(&[u64], usize) -> Mark + 'static {
     let (chat, read, looked_at) = (id.clone(), view.at, view.looked_at);
     let card = view.cards.iter().find(|card| Some(card.order) == looked_at);
-    let card = card.map(|card| (card.clone(), when(&local(card.at_ms), &local(now_ms))));
+    let card = card.map(|card| (card.clone(), when(card.at_ms, now)));
     move |orders, at| {
         let order = orders[at];
         let lit = match looked_at {

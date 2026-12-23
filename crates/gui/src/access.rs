@@ -92,8 +92,10 @@ impl<A> Geometry<A> {
             if let Some(help) = place.node.why_not().or(place.node.says.help.as_deref()) {
                 one.set_description(help);
             }
-            if let Some(on) = place.node.says.on {
-                one.set_toggled(on.into());
+            match (place.node.says.on, role) {
+                (Some(on), Role::Tab | Role::ListBoxOption) => one.set_selected(on),
+                (Some(on), _) => one.set_toggled(on.into()),
+                (None, _) => {}
             }
             if place.node.style.clips || matches!(place.node.is, Is::List(_)) {
                 one.set_clips_children();

@@ -183,7 +183,7 @@ impl Shape for Phone {
 
     const QUESTIONS: Questions = Questions::OneByOne;
     const OVERVIEW: Overview = Overview::PulledIn;
-    const RESTARTS_IN_FRONT: bool = false;
+    const TERMINAL: bool = false;
 
     fn new(config: PhoneConfig) -> Place {
         Place::new(config)

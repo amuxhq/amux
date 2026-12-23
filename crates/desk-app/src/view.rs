@@ -9,12 +9,13 @@ use app_core::kit::Effect;
 use app_core::message::MessageAct;
 use app_desk::{DeskCore, DeskScreen, Rail, Window as Which};
 use app_driver::Owned;
-use desk_ui::Do;
 use desk_ui::pictures::{Pictures, Read};
+use desk_ui::{Do, Widths};
 use gui::el::{El, Item};
 use gui::geom::{Size, size};
 use gui::turns::App;
 use gui::window::{Around, Time, Window};
+use jiff::Zoned;
 
 use crate::outside::{Job, Outside};
 use crate::{NAME, system};
@@ -72,11 +73,13 @@ pub struct View {
     core: Rc<RefCell<Core>>,
     outside: Rc<Outside>,
     which: Which,
+    widths: Widths,
 }
 
 impl View {
     pub fn new(core: Rc<RefCell<Core>>, outside: Rc<Outside>, which: Which) -> Self {
         Self {
+            widths: outside.widths(),
             core,
             outside,
             which,
@@ -124,6 +127,10 @@ impl App for View {
                 let effects = self.outside.picked.borrow_mut().attach(clip, give);
                 self.jobs(effects)
             }
+            Do::Widths(widths) => {
+                self.widths = widths;
+                vec![Job::Do(action)]
+            }
             other => vec![Job::Do(other)],
         }
     }
@@ -132,7 +139,13 @@ impl App for View {
         match self.which {
             Which::Main => {
                 let core = self.core.borrow();
-                desk_ui::screen(&core.screen, around, now_ms(), &core.pictures)
+                desk_ui::screen(
+                    &core.screen,
+                    around,
+                    self.widths,
+                    &Zoned::now(),
+                    &core.pictures,
+                )
             }
             Which::Settings => desk_ui::settings(&self.desk()),
         }
@@ -144,6 +157,14 @@ impl App for View {
             Which::Settings => None,
         };
         Some(now + more?)
+    }
+
+    fn stands_in(&mut self, around: &Around, now: Time) -> Vec<Job> {
+        let news = match self.which {
+            Which::Main => desk_ui::news(&self.desk(), around, self.widths),
+            Which::Settings => None,
+        };
+        news.map_or_else(Vec::new, |news| App::step(self, news, now))
     }
 
     fn menus(&self) -> Vec<Item<Do>> {

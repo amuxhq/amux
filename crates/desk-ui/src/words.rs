@@ -2,6 +2,9 @@
 //! one screen says, and below it what each has to itself.
 
 pub mod chat;
+pub mod devices;
+pub mod fleet;
+pub mod notices;
 
 use app_core::devices::AskView;
 use app_core::kit::Offer as Offered;
@@ -11,6 +14,7 @@ use app_core::{
 use app_desk::DeskIntent;
 use gui::brush::Drawing;
 use gui::el::Offer;
+use jiff::{Timestamp, Zoned};
 use ui_format::AttachmentView;
 use ui_state::Waiting;
 use wire::AgentNameProblem;
@@ -18,15 +22,11 @@ use wire::AgentNameProblem;
 use crate::does::Do;
 use crate::icons;
 
-/// A moment on this device's clock.
-pub fn local(at_ms: i64) -> jiff::Zoned {
-    let at = jiff::Timestamp::from_millisecond(at_ms).unwrap_or_default();
-    at.to_zoned(jiff::tz::TimeZone::system())
-}
-
 /// When something was, as short as says it: "3:04 PM", "Yesterday 3:04 PM",
 /// "Thu, 3 Dec", "3 Dec 2025".
-pub fn when(at: &jiff::Zoned, now: &jiff::Zoned) -> String {
+pub fn when(at_ms: i64, now: &Zoned) -> String {
+    let at = Timestamp::from_millisecond(at_ms).unwrap_or_default();
+    let at = at.to_zoned(now.time_zone().clone());
     let clock = at.strftime("%-I:%M %p");
     if at.date() >= now.date() {
         clock.to_string()
@@ -86,6 +86,23 @@ pub fn why_not(why: &Why) -> &'static str {
         Why::NowhereToGo => "There is nowhere to go",
         Why::NoPreview => "No device shows its pages",
     }
+}
+
+/// Keys written as they are held on the Mac, as this system has them: there
+/// Control stands for Command, and Alt for a Control held beside it.
+pub fn keys_said(keys: &str, mac: bool) -> String {
+    if mac {
+        return keys.to_owned();
+    }
+    let has = |sign| keys.contains(sign);
+    let held = [
+        (has('⌘'), "Ctrl"),
+        (has('⌥') || has('⌃'), "Alt"),
+        (has('⇧'), "Shift"),
+    ];
+    let held = held.into_iter().filter_map(|(on, name)| on.then_some(name));
+    let key = keys.trim_start_matches(['⌘', '⌥', '⌃', '⇧']);
+    held.chain([key]).collect::<Vec<_>>().join("+")
 }
 
 /// What the system says of a device asking to pair while nobody looks at the
@@ -272,9 +289,10 @@ mod tests {
             at.expect("a moment")
         };
         let now = at(date(2026, 12, 23), 9);
-        assert_eq!(when(&at(date(2026, 12, 23), 0), &now), "12:04 AM");
-        assert_eq!(when(&at(date(2026, 12, 22), 15), &now), "Yesterday 3:04 PM");
-        assert_eq!(when(&at(date(2026, 12, 3), 15), &now), "Thu, 3 Dec");
-        assert_eq!(when(&at(date(2025, 12, 3), 15), &now), "3 Dec 2025");
+        let says = |then: Zoned| when(then.timestamp().as_millisecond(), &now);
+        assert_eq!(says(at(date(2026, 12, 23), 0)), "12:04 AM");
+        assert_eq!(says(at(date(2026, 12, 22), 15)), "Yesterday 3:04 PM");
+        assert_eq!(says(at(date(2026, 12, 3), 15)), "Thu, 3 Dec");
+        assert_eq!(says(at(date(2025, 12, 3), 15)), "3 Dec 2025");
     }
 }

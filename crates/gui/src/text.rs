@@ -811,6 +811,23 @@ mod tests {
     }
 
     #[test]
+    fn centred_words_have_each_line_in_the_middle_and_are_pointed_at_there() {
+        let mut fonts = Fonts::new();
+        let mut shaped = fonts.shape(Paragraph {
+            align: Align::Middle,
+            ..paragraph("a longer line\nshort", None)
+        });
+        let wide = shaped.natural + 100.0;
+        let lines = fonts.lines(&mut shaped, wide);
+        for run in &lines.runs {
+            let after = wide - run.at.x - run.width;
+            assert!((run.at.x - after).abs() < 0.5, "{} and {after}", run.at.x);
+        }
+        let second = shaped.caret(Spot::new(14));
+        assert!((second.x - lines.runs[1].at.x).abs() < 0.5);
+    }
+
+    #[test]
     fn a_tab_is_room_and_not_a_box_and_moves_no_place_in_the_words() {
         let mut fonts = Fonts::new();
         let mut shaped = fonts.shape(paragraph("a\tb\u{7}", None));
@@ -881,7 +898,7 @@ mod tests {
     }
 
     #[test]
-    fn lines_stand_where_they_are_told_in_the_room() {
+    fn words_start_where_the_room_does_or_end_where_it_ends() {
         let mut fonts = Fonts::new();
         let mut first = |align| {
             let mut said = paragraph("a word", None);
@@ -892,7 +909,6 @@ mod tests {
         };
         let (start, wide) = first(Align::Start);
         assert_eq!(start, 0.0);
-        assert!((first(Align::Middle).0 - (200.0 - wide) / 2.0).abs() < 0.1);
         assert!((first(Align::End).0 - (200.0 - wide)).abs() < 0.1);
     }
 

@@ -8,6 +8,7 @@ use app_desk::DeskScreen;
 use gui::el::{Align, El, Offer, by_hand, column, layers, mark, maybe, nothing, row, words};
 use gui::geom::rect;
 use gui::text::span;
+use jiff::Zoned;
 
 use crate::composer::composer;
 use crate::controls::icon_button;
@@ -41,7 +42,8 @@ pub fn column_in(room: f32, card: bool) -> (f32, f32, bool) {
     (((room - width) / 2.0).floor(), width, false)
 }
 
-pub fn chat(desk: &DeskScreen, now_ms: i64, pictures: &Pictures) -> El<Do> {
+pub fn chat(desk: &DeskScreen, now: &Zoned, pictures: &Pictures) -> El<Do> {
+    let now_ms = now.timestamp().as_millisecond();
     let Some((id, chat)) = open_chat(desk) else {
         return nothing();
     };
@@ -53,7 +55,7 @@ pub fn chat(desk: &DeskScreen, now_ms: i64, pictures: &Pictures) -> El<Do> {
         fade,
         to_newest(id, chat).id("to newest"),
         foot,
-        column([ruler(id, &chat.ruler, now_ms)]).id("ruler"),
+        column([ruler(id, &chat.ruler, now)]).id("ruler"),
     ];
     by_hand(kids, move |room| {
         let Some(height) = room.height else {

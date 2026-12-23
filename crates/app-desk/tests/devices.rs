@@ -530,6 +530,21 @@ fn an_ignored_device_leaves_the_offered_ones_on_every_window_and_can_be_restored
 }
 
 #[test]
+fn ignored_devices_are_listed_when_asked_for_until_the_list_is_left() {
+    let mut two = two();
+    assert_eq!(page(&two.here).show_ignored, Offer::Hidden);
+    let ignore = row(&two.here, "studio").ignore.clone();
+    two.press_here(&ignore);
+    assert!(!page(&two.here).ignored_shown);
+    let show = page(&two.here).show_ignored.clone();
+    two.press_here(&show);
+    assert!(page(&two.here).ignored_shown);
+    two.go_here(DeskIntent::OpenPage(Page::Usage));
+    two.go_here(DeskIntent::OpenPage(Page::Devices));
+    assert!(!page(&two.here).ignored_shown);
+}
+
+#[test]
 fn an_ignored_device_that_asks_bothers_nobody_and_hears_only_no() {
     let mut two = two();
     let ignore = row(&two.here, "studio").ignore.clone();

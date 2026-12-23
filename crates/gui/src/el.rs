@@ -167,11 +167,14 @@ pub(crate) struct Style {
     pub clips: bool,
     pub hover_group: bool,
     pub on_hover: bool,
+    pub off_hover: bool,
     pub on_drag: bool,
     pub moves_window: bool,
     pub unfelt: bool,
     /// How long its width, height and fade take to come to a new value.
     pub eases: Option<Time>,
+    /// They take that long only as this becomes another.
+    pub cause: Option<u64>,
     /// How long it takes to come on screen, and to leave it.
     pub comes: Option<Time>,
     pub breathes: Option<Time>,
@@ -209,10 +212,12 @@ impl Default for Style {
             clips: false,
             hover_group: false,
             on_hover: false,
+            off_hover: false,
             on_drag: false,
             moves_window: false,
             unfelt: false,
             eases: None,
+            cause: None,
             comes: None,
             breathes: None,
             flashes: None,
@@ -287,6 +292,8 @@ pub(crate) struct Says<A> {
     /// Presses it from anywhere in the topmost layer.
     pub key: Option<Shortcut>,
     pub drops: Option<Drops<A>>,
+    pub drags: Option<Rc<dyn Fn(Point) -> A>>,
+    pub keys: Option<Keys<A>>,
     /// What is in it is selected as one text, with what a menu over the
     /// selection offers.
     pub selects: Option<Option<Picks<A>>>,
@@ -313,6 +320,8 @@ impl<A> Says<A> {
             on: None,
             key: None,
             drops: None,
+            drags: None,
+            keys: None,
             takes_keys: None,
             keys_are: None,
             appears: None,
@@ -341,6 +350,7 @@ pub struct Link<A> {
 }
 
 type Drops<A> = Rc<dyn Fn(Vec<PathBuf>) -> A>;
+type Keys<A> = Rc<dyn Fn(&KeyPress) -> Option<A>>;
 
 /// How something placed by hand places it, and says how wide it is.
 #[derive(Clone)]
@@ -567,6 +577,12 @@ impl<A> El<A> {
         self
     }
 
+    /// Shows only while [`Self::on_hover`] in the same place does not.
+    pub fn off_hover(mut self) -> Self {
+        self.style.off_hover = true;
+        self
+    }
+
     /// A press on it, where nothing else takes it, moves the window.
     pub fn moves_window(mut self) -> Self {
         self.style.moves_window = true;
@@ -591,6 +607,16 @@ impl<A> El<A> {
     /// but for a new width, which is followed at once.
     pub fn eases(mut self, over: Time) -> Self {
         self.style.eases = Some(over);
+        self
+    }
+
+    /// The same, but only as `cause` becomes another: a new value it has while
+    /// the cause is the same is taken at once. So an edge keeps up with the
+    /// pointer that drags it and with the window's, and moves there slowly
+    /// when a press sends it.
+    pub fn slides(mut self, over: Time, cause: impl Hash) -> Self {
+        self.style.eases = Some(over);
+        self.style.cause = Some(Id::ROOT.within(cause).0);
         self
     }
 
@@ -677,6 +703,21 @@ impl<A> El<A> {
         self
     }
 
+    /// Dragging it from side to side does this at every step, with where its
+    /// top left corner would come to if it followed the pointer.
+    pub fn drags(mut self, does: impl Fn(Point) -> A + 'static) -> Self {
+        self.says.drags = Some(Rc::new(does));
+        self
+    }
+
+    /// It takes the keyboard, by Tab or by a press where nothing in it takes
+    /// that, and says what a key does while this or something in it has it.
+    /// What a field in it makes of a key comes first.
+    pub fn keys(mut self, keys: impl Fn(&KeyPress) -> Option<A> + 'static) -> Self {
+        self.says.keys = Some(Rc::new(keys));
+        self
+    }
+
     /// Opens a menu when pressed.
     pub fn menu(mut self, items: Vec<Item<A>>) -> Self {
         self.says.menu = items;
@@ -716,7 +757,8 @@ impl<A> El<A> {
         self
     }
 
-    /// Whether it is on, for something pressed to turn it on or off.
+    /// Whether it is on, for something pressed to turn it on or off, or the
+    /// one chosen, for a tab or an option of a list.
     pub fn on(mut self, on: bool) -> Self {
         self.says.on = Some(on);
         self

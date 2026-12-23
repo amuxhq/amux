@@ -83,9 +83,12 @@ def own() -> Iterator[str]:
     config = os.environ.get("AMUX_CONFIG")
     if not config:
         sys.exit("desk: AMUX_CONFIG names no amux: run this in a tree made by wt")
-    subprocess.run(["just", "build"], cwd=ROOT, check=True)
     amux = str(ROOT / ".wt/build/amux")
     quiet = {"stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
+    if os.name == "nt" and os.path.exists(amux):
+        # Windows lets nobody write over a program that runs.
+        subprocess.run([amux, "server", "stop"], check=False, **quiet)
+    subprocess.run(["just", "build"], cwd=ROOT, check=True)
     if subprocess.run([amux, "status"], check=False, **quiet).returncode != 0:
         subprocess.run([amux, "server", "start"], check=True)
     yield config

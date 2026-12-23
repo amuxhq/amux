@@ -6,8 +6,10 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use gui::window::Content;
-use windows::Win32::Foundation::RECT;
-use windows::Win32::Graphics::Dwm::{DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute};
+use windows::Win32::Foundation::{LPARAM, RECT, WPARAM};
+use windows::Win32::Graphics::Dwm::{
+    DWMWA_EXTENDED_FRAME_BOUNDS, DWMWA_VISIBLE_FRAME_BORDER_THICKNESS, DwmGetWindowAttribute,
+};
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::Storage::Xps::{PRINT_WINDOW_FLAGS, PrintWindow};
 use windows::Win32::UI::WindowsAndMessaging::*;
@@ -61,7 +63,11 @@ impl Window {
     pub fn unseen(how: Opening, content: Rc<dyn Content>) -> Self {
         let window = Self::with(how, content, true);
         // SAFETY: our own window.
-        let _ = unsafe { ShowWindow(window.0.hwnd, SW_SHOWNOACTIVATE) };
+        unsafe {
+            let _ = ShowWindow(window.0.hwnd, SW_SHOWNOACTIVATE);
+            // The system's own title bar, drawn as the front window's.
+            DefWindowProcW(window.0.hwnd, WM_NCACTIVATE, WPARAM(1), LPARAM(0));
+        }
         app::settle();
         window
     }
@@ -97,6 +103,11 @@ impl Window {
             let size = size_of::<RECT>() as u32;
             let at = (&raw mut seen).cast();
             DwmGetWindowAttribute(hwnd, DWMWA_EXTENDED_FRAME_BOUNDS, at, size).ok()?;
+            // Its border is see-through, which a picture made this way is not.
+            let mut border = 0;
+            let at = (&raw mut border).cast();
+            DwmGetWindowAttribute(hwnd, DWMWA_VISIBLE_FRAME_BORDER_THICKNESS, at, 4).ok()?;
+            let _ = InflateRect(&mut seen, -border, -border);
             let (wide, tall) = (whole.right - whole.left, whole.bottom - whole.top);
             let screen = GetDC(None);
             let picture = CreateCompatibleDC(Some(screen));

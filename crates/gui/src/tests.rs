@@ -944,3 +944,101 @@ fn coming_onto_something_and_leaving_it_are_done_once_each_and_it_is_left_as_it_
     to(10.0);
     assert_eq!(made(), 23, "it went from under the pointer");
 }
+
+#[test]
+fn an_edge_follows_the_pointer_at_once_and_slides_when_a_press_sends_it() {
+    fn view(made: &Made) -> El<Do> {
+        let edge = column([]).width(5.0).name("edge");
+        let edge = edge.drags(|to| if to.x > 60.0 { Do::Late } else { Do::Hide });
+        let width = if made.wide { 200.0 } else { 50.0 } + made.count as f32;
+        let side = column([]).width(width).slides(after(100), made.wide);
+        row([side, edge]).cross(Align::Stretch).height(100.0)
+    }
+    let turns = shown(view);
+    let edge = |at: u64| {
+        turns.frame(after(at));
+        place(&turns, "edge").x
+    };
+    assert_eq!(edge(0), 50.0);
+    let press = Press {
+        at: point(53.0, 50.0),
+        button: Button::Main,
+        clicks: 1,
+        modifiers: Modifiers::default(),
+    };
+    let moved = |x: f32| turns.input(Input::Moved(point(x, 50.0)), after(10));
+    moved(53.0);
+    assert_eq!(turns.wants().cursor, crate::window::Cursor::Columns);
+    turns.input(Input::Down(press), after(10));
+    // Held three points into it, its corner is that far behind the pointer.
+    moved(63.0);
+    assert_eq!(count(&turns), 0);
+    moved(64.0);
+    assert_eq!(count(&turns), 10);
+    assert_eq!(edge(10), 60.0, "with the pointer");
+    turns.input(Input::Up(press), after(10));
+    moved(80.0);
+    assert_eq!(count(&turns), 10, "let go");
+    turns.raise(|made| made.step(Do::Wide, Time::ZERO), after(1000));
+    let halfway = edge(1050);
+    assert!(halfway > 60.0 && halfway < 210.0, "{halfway}");
+    // Led elsewhere on its way, it is there no later.
+    turns.raise(|made| made.step(Do::Count, Time::ZERO), after(1050));
+    assert_eq!(edge(1100), 211.0);
+}
+
+#[test]
+fn what_takes_keys_as_a_whole_has_them_from_a_press_beside_its_buttons() {
+    fn view(_: &Made) -> El<Do> {
+        let list = column([button("Row", Do::Wide), space().height(50.0)]);
+        let list = list.name("list").keys(|press| match press.key {
+            Key::Down => Some(Do::Count),
+            _ => None,
+        });
+        column([button("Above", Do::Hide), list])
+    }
+    let turns = shown(view);
+    key(&turns, Key::Down);
+    assert_eq!(count(&turns), 0, "it has no keys yet");
+    press_at(&turns, place(&turns, "Row").centre());
+    assert_eq!(focus(&turns), None, "a button leaves them where they are");
+    let list = place(&turns, "list");
+    press_at(&turns, point(list.x + 5.0, list.bottom() - 5.0));
+    assert_eq!(focus(&turns).as_deref(), Some("list"));
+    key(&turns, Key::Down);
+    assert_eq!(count(&turns), 1);
+    key(&turns, Key::Tab);
+    assert_eq!(focus(&turns).as_deref(), Some("Row"));
+    key(&turns, Key::Down);
+    assert_eq!(count(&turns), 2, "and what is in it");
+}
+
+#[test]
+fn what_fits_the_first_window_is_there_at_once_and_what_a_later_one_lets_in_comes() {
+    struct Fits;
+    impl App for Fits {
+        type Action = Do;
+        type Effect = ();
+        fn step(&mut self, _: Do, _: Time) -> Vec<()> {
+            Vec::new()
+        }
+        fn screen(&self, around: &Around, _: Time) -> El<Do> {
+            let side = |least: u32| match around.width >= least {
+                true => column([]).width(50.0).comes_and_goes(after(100)),
+                false => nothing(),
+            };
+            row([side(400), side(800), column([]).size(9.0, 9.0).name("last")])
+        }
+        fn carry_out(&mut self, _: (), _: &dyn Window) {}
+    }
+    let turns = Turns::new(Fits, theme());
+    let last = |width: u32, at: u64| {
+        turns.around(Around { width, ..AROUND }, after(at));
+        turns.frame(after(at));
+        let seen = turns.look(|_, ui| ui.all_seen());
+        seen.iter().rfind(|it| it.name == "last").unwrap().at.x
+    };
+    assert_eq!(last(400, 0), 50.0);
+    assert_eq!(last(800, 1000), 50.0);
+    assert_eq!(last(800, 1100), 100.0);
+}

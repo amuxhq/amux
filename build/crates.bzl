@@ -624,7 +624,8 @@ CRATES = {
             "//crates/ui-state:ui-state",
             "//crates/wire:wire",
             "//third-party/rust:image",
-            "//third-party/rust:jiff"
+            "//third-party/rust:jiff",
+            "//third-party/rust:qrcode"
         ],
         "when": {},
         "optional": {},
@@ -933,6 +934,7 @@ CRATES = {
     "look": {
         "version": "0.1.0",
         "deps": [
+            "//crates/app-core:app-core",
             "//crates/app-desk:app-desk",
             "//crates/app-test:app-test",
             "//crates/app-world:app-world",
@@ -940,6 +942,7 @@ CRATES = {
             "//crates/desk-ui:desk-ui",
             "//crates/gui:gui",
             "//third-party/rust:clap",
+            "//third-party/rust:jiff",
             "//third-party/rust:png"
         ],
         "when": {},

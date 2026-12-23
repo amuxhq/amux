@@ -5,7 +5,7 @@ use app_core::asks::AskField;
 use app_core::fleet::FleetAct;
 use app_core::kit::{Effect, HostNews, Ms};
 use app_core::reports::{Area, ReportsAct};
-use app_core::{Act, FieldId, Offer, Page};
+use app_core::{Act, FieldId, Page};
 use app_desk::DeskIntent;
 use wire::ByteKey;
 
@@ -110,14 +110,14 @@ fn a_person_can_restart_into_an_update_at_once() {
 }
 
 #[test]
-fn an_app_whose_amux_was_updated_under_it_says_so() {
+fn another_amux_running_offers_no_restart_that_would_change_nothing() {
     let mut desk = at_the_desk();
-    assert_eq!(desk.app.screen().pages.update, None);
     desk.app.host(HostNews::Version("0.0.1".to_owned()));
+    assert_eq!(desk.app.screen().pages.update, None);
+    desk.app.host(HostNews::Update(Some("0.12.0".to_owned())));
     let update = desk.app.screen().pages.update.clone();
-    let update = update.expect("the two differ");
-    assert_eq!(update.version, env!("CARGO_PKG_VERSION"));
-    assert_eq!(update.restart, Offer::Hidden);
+    desk.app.press(&update.expect("one is in place").restart);
+    assert_eq!(desk.restarts(), [false]);
 }
 
 #[test]

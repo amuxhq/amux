@@ -12,6 +12,7 @@ app-desk = { workspace = true }
 gui = { workspace = true }
 image = { workspace = true }
 jiff = { workspace = true }
+qrcode = { workspace = true }
 ui-code = { workspace = true }
 ui-format = { workspace = true }
 ui-state = { workspace = true }

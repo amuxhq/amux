@@ -102,8 +102,10 @@ pub const BODY: Type = Type::words(13.0);
 pub const ROW: Type = Type::words(14.0);
 /// What the agent says, and what is written to it.
 pub const READING: Type = Type::words(15.0);
-pub const HEADING: Type = Type::words(20.0);
+pub const HEADING: Type = Type::words(22.0);
 pub const DISPLAY: Type = Type::words(26.0);
+/// The number two devices show as they pair.
+pub const NUMBER: Type = Type::code(38.0);
 pub const CODE: Type = Type::code(13.0);
 pub const SMALL_CODE: Type = Type::code(12.0);
 
@@ -118,7 +120,8 @@ pub const PANEL: f32 = 16.0;
 // The parts of the window.
 pub const TITLE_ROW: f32 = 48.0;
 pub const RAIL_WIDTH: f32 = 52.0;
-pub const SIDEBAR_WIDTH: f32 = 256.0;
+/// The row at the head of a column, with its search or its tools.
+pub const BAR: f32 = 44.0;
 /// The narrowest a chat and the tools beside it go.
 pub const CHAT_LEAST: f32 = 380.0;
 pub const TOOLS_LEAST: f32 = 340.0;

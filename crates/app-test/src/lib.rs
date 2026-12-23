@@ -338,7 +338,7 @@ where
     }
 
     /// The fields on screen are real ones, which send the core what is typed
-    /// themselves.
+    /// and where the keyboard is themselves.
     pub fn fields_elsewhere(&mut self) -> &mut Self {
         self.inside().fields_elsewhere = true;
         self
@@ -465,6 +465,9 @@ where
     /// As a native window does: each request for the keyboard is carried out
     /// once, and a field that goes takes the keys with it.
     fn keys_follow(&mut self) {
+        if self.fields_elsewhere {
+            return;
+        }
         let screen = self.copy.as_ref().expect("a started app has a screen");
         if let Some(KeysTarget::Field(id)) = &self.keys
             && !screen.fields().iter().any(|(field, _)| field == id)

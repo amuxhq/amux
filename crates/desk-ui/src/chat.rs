@@ -17,6 +17,7 @@ use crate::controls::icon_button;
 use crate::does::Do;
 use crate::drawn::Drawn;
 use crate::feed::{feed, leads, preview_of};
+use crate::new_agent::new_agent;
 use crate::ruler::{PITCH, ruler};
 use crate::theme::*;
 use crate::words::{Now, chat as says, offer};
@@ -29,7 +30,9 @@ const CARD_GAP: f32 = 24.0;
 /// A chat no wider than this has no room for its card.
 const COLUMN_LEAST: f32 = 560.0;
 /// The room under what stands under the rows.
-const FOOT: f32 = 18.0;
+pub const FOOT: f32 = 18.0;
+/// What is left of it where the window is too short for what is asked.
+const FOOT_LEAST: f32 = 4.0;
 
 /// Where a chat's column stands in this much room: how far in, how wide, and
 /// whether its card is beside it.
@@ -54,7 +57,7 @@ pub fn chat(desk: &DeskScreen, now: &Now, drawn: &Drawn, around: &Around) -> El<
         ScrollBars::Overlay => 0.0,
     };
     let Some((id, chat)) = open_chat(desk) else {
-        return nothing();
+        return new_agent(desk, pictures, mac);
     };
     let beside = chat.card.as_ref().filter(|card| card.worth_showing);
     let card = beside.is_some();
@@ -95,9 +98,11 @@ pub fn chat(desk: &DeskScreen, now: &Now, drawn: &Drawn, around: &Around) -> El<
         };
         let across = room.width - bar;
         let (x, width, card) = column_in(across, card);
-        // Something asked at length scrolls rather than going out of sight.
-        let foot = room.height_at(3, width).min(height - FOOT - CARD_INSET);
-        let rows = (height - FOOT - foot).max(0.0);
+        // Something asked at length has nearly all the height, and scrolls in
+        // it, so that its answers are in sight.
+        let foot = room.height_at(3, width).min(height - FOOT_LEAST);
+        let under = (height - FOOT_LEAST - foot).min(FOOT);
+        let rows = height - under - foot;
         room.put(0, rect(0.0, 0.0, room.width, rows));
         room.put(1, rect(0.0, 0.0, across, rows.min(16.0)));
         let wide = room.natural(2);

@@ -59,7 +59,9 @@ fn asks(desk: &DeskScreen, mac: bool) -> Option<(&Offered, El<Do>)> {
                         None => {
                             let review = chat.parts.review.as_ref();
                             let review = review.and_then(crate::tools::asks);
-                            review.or_else(|| crate::tools::terminal_asks(desk, id, chat))?
+                            let keys = desk.pages.keys.as_ref();
+                            let terminal = chat.terminals.as_ref();
+                            review.or_else(|| crate::tools::terminal_asks(id, terminal?, keys))?
                         }
                     }
                 }

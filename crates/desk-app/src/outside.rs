@@ -25,8 +25,10 @@ use tokio::runtime::Handle;
 
 use crate::copies::{Copies, Then};
 use crate::kept::{self, InOrder};
+use crate::pages::WebPages;
 use crate::picked::PickedFiles;
 use crate::system;
+use crate::system::page::{self, Go};
 use crate::view::Core;
 
 pub enum Job {
@@ -56,6 +58,8 @@ pub enum Leaving {
 
 /// What the columns' widths are kept in.
 const WIDTHS: &str = "desk/columns";
+/// Whose sites the web pages have remembered something of.
+const SITES: &str = "desk/sites";
 
 pub struct Outside {
     core: Poster<DeskIntent>,
@@ -63,6 +67,7 @@ pub struct Outside {
     kept: PathBuf,
     pub files: InOrder,
     pub picked: RefCell<PickedFiles>,
+    pub pages: WebPages,
     /// What the person answered in a dialog, to be done as if they had
     /// pressed it.
     answers: (Sender<Do>, Receiver<Do>),
@@ -127,11 +132,14 @@ impl Outside {
         kept: PathBuf,
         unseen: Option<Rc<Unseen>>,
     ) -> Self {
+        let files = InOrder::new();
+        let sites = unseen.is_none().then(|| kept::file(&kept, SITES));
         Self {
+            pages: WebPages::new(core.clone(), files.clone(), sites),
             core,
             runtime,
             kept,
-            files: InOrder::new(),
+            files,
             picked: RefCell::default(),
             answers: channel(),
             copies: RefCell::default(),
@@ -167,6 +175,8 @@ impl Outside {
             Do::Core(intent) => self.core.post(Input::Intent(intent)),
             Do::Open(url) => self.open(&url),
             Do::Copy(text) => copy(text, window),
+            Do::Back(page) => page::go(page, Go::Back),
+            Do::Forward(page) => page::go(page, Go::Forward),
             Do::PickFiles(to) => {
                 let answer = self.answers.0.clone();
                 self.pick(Pick::Files, move |files| {
@@ -295,8 +305,11 @@ impl Outside {
                 .core
                 .post(Input::Host(HostNews::Hearing(Hearing::Unavailable))),
             Effect::StopListening => {}
-            // The browser's to answer, once there is one.
-            Effect::PageFile { .. } | Effect::KeepPreviewData { .. } => {}
+            Effect::PageFile { request, answer } => self.pages.answer(request, answer),
+            Effect::KeepPreviewData {
+                profile,
+                workspaces,
+            } => self.pages.keep_sites(&profile, &workspaces),
             // The daemon holds this device's accounts, and signs them in by
             // a page in the browser. The rest is a phone's, or the driver's.
             Effect::SignIn { .. }
@@ -465,7 +478,7 @@ pub fn plain_name(name: &str) -> String {
 }
 
 /// A folder by its true path, as agents see it.
-fn true_path(path: &Path) -> String {
+pub fn true_path(path: &Path) -> String {
     let found = os::fs::canonical(path).unwrap_or_else(|_| path.to_owned());
     found.to_string_lossy().into_owned()
 }

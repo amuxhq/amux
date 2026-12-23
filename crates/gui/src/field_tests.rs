@@ -60,8 +60,14 @@ struct Made {
     stops: bool,
     /// As wide as its words.
     hugs: bool,
-    /// What is around the field answers Return, and hears of every key.
+    /// What is around the field answers Return.
     asks: bool,
+    /// The app's asking that the field has the keyboard.
+    asked: Option<u64>,
+    /// A sheet with a field of its own is open over the screen.
+    sheet: bool,
+    /// It waits until nobody types.
+    waits: bool,
 }
 
 impl Made {
@@ -133,22 +139,35 @@ impl App for Made {
             true => ("Stop", Do::Stopped),
             false => ("Send", Do::Pressed),
         };
-        let press = layers([say(name)]).press(Offer::Ready(does));
+        let mut press = layers([say(name)]).press(Offer::Ready(does));
+        if self.sheet {
+            let words = Given {
+                rev: 0,
+                text: Text {
+                    words: "Studio".into(),
+                    chips: Vec::new(),
+                },
+            };
+            let named = field("name", words, LOOK, Do::Typed).el([]).width(100.0);
+            press = press.opens(Opens::Middle, Do::Sent, named);
+        }
         let field = match self.hugs {
             true => made.hugs().el(chips),
             false => made.el(chips).width(200.0),
         };
-        let field = field.name("field");
+        let field = field.name("field").takes_keys(self.asked);
         // Not the same thing in the same place any more.
         let field = match self.above {
             true => column([say("above"), field]),
             false => field,
         };
         let all = column([field, press]).pad(20.0).cross(Align::Start);
-        match self.asks {
-            true => all
-                .keys(|press| (press.key == Key::Enter).then_some(Do::Sent))
-                .every_key(Do::Listed),
+        let all = match self.asks {
+            true => all.keys(|press| (press.key == Key::Enter).then_some(Do::Sent)),
+            false => all,
+        };
+        match self.waits {
+            true => all.every_key(Do::Listed),
             false => all,
         }
     }
@@ -507,6 +526,33 @@ fn one_line_is_brought_the_keyboard_with_its_words_picked_and_a_message_is_not()
     one.clicks(one.letter(1), 1);
     assert_eq!(one.selected().0, one.selected().1);
     assert_eq!(writing("tide", many()).selected(), (4, 4));
+}
+
+#[test]
+fn what_a_line_has_picked_is_kept_until_the_keyboard_comes_to_it_anew() {
+    let line = writing("tide", Made::default());
+    // Pressed, it has a caret, though the app then asks for what it has.
+    line.clicks(line.letter(1), 1);
+    let caret = line.selected();
+    assert_eq!(caret.0, caret.1);
+    line.news(|made| made.asked = Some(1));
+    assert_eq!(line.selected(), caret);
+    let away = Around {
+        active: false,
+        command: true,
+        ..AROUND
+    };
+    line.turns.around(away, Time::ZERO);
+    line.turns.around(
+        Around {
+            active: true,
+            ..away
+        },
+        Time::ZERO,
+    );
+    assert_eq!(line.selected(), caret, "as the window was left");
+    line.news(|made| made.sheet = true);
+    assert_eq!(line.selected(), (0, 6), "a sheet opening over it");
 }
 
 #[test]
@@ -1157,18 +1203,37 @@ fn files_carried_away_again_leave_the_caret() {
 }
 
 #[test]
-fn every_key_is_heard_of_and_a_button_is_pressed_before_what_is_around_it_answers() {
+fn a_button_with_the_keyboard_is_pressed_before_what_is_around_it_answers() {
     let made = Made {
         asks: true,
         ..Made::default()
     };
     let hands = on("", made, true);
+    hands.key(Key::Enter, NONE);
+    hands.key(Key::Tab, NONE).key(Key::Enter, NONE);
+    let did = hands.did();
+    assert_eq!(did[did.len() - 2..], [Do::Sent, Do::Pressed]);
+}
+
+#[test]
+fn what_waits_until_nobody_types_hears_of_every_key_and_answers_none() {
+    let made = Made {
+        asks: true,
+        ..Made::default()
+    };
+    let hands = on("", made, true);
+    hands.news(|made| made.waits = true);
     let heard = hands.did().len();
     hands.types("a");
-    assert_eq!(hands.did()[heard..], [Do::Listed], "a letter typed");
-    hands.key(Key::Enter, NONE);
-    assert_eq!(hands.did()[heard + 1..], [Do::Listed, Do::Sent]);
-    hands.key(Key::Tab, NONE).key(Key::Enter, NONE);
-    let last = [Do::Listed, Do::Listed, Do::Pressed];
-    assert_eq!(hands.did()[heard + 3..], last);
+    assert_eq!(hands.did()[heard..], [Do::Listed]);
+    assert_eq!(hands.turns.look(|made, _| made.text.words.clone()), "a");
+    hands.key(Key::Enter, NONE).key(Key::Tab, NONE);
+    assert_eq!(hands.did()[heard + 1..], [Do::Listed, Do::Listed]);
+    // The keyboard comes to a button first, and only then does it wait.
+    hands.news(|made| made.waits = false);
+    hands.key(Key::Tab, NONE);
+    hands.news(|made| made.waits = true);
+    let heard = hands.did().len();
+    hands.key(Key::Enter, NONE).key(Key::Space, NONE);
+    assert_eq!(hands.did()[heard..], [Do::Listed, Do::Listed]);
 }

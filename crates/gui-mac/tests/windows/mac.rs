@@ -154,16 +154,7 @@ fn place(window: &Window, at: Point) -> NSPoint {
 }
 
 fn mouse(window: &Window, what: NSEventType, at: Point, flags: NSEventModifierFlags) {
-    window.send(&mouse_event(window, what, at, flags));
-}
-
-fn mouse_event(
-    window: &Window,
-    what: NSEventType,
-    at: Point,
-    flags: NSEventModifierFlags,
-) -> Retained<NSEvent> {
-    NSEvent::mouseEventWithType_location_modifierFlags_timestamp_windowNumber_context_eventNumber_clickCount_pressure(
+    let event = NSEvent::mouseEventWithType_location_modifierFlags_timestamp_windowNumber_context_eventNumber_clickCount_pressure(
         what,
         place(window, at),
         flags,
@@ -174,7 +165,8 @@ fn mouse_event(
         1,
         1.0,
     )
-    .expect("an event")
+    .expect("an event");
+    window.send(&event);
 }
 
 fn click(window: &Window, at: Point) {
@@ -596,22 +588,6 @@ fn written_aloud() {
     turns.look(|app, _| assert_eq!(app.text.words, "other things"));
 }
 
-/// A page in an app that is not in front takes its first press only as a
-/// call to come forward, so the window's own part is done here: it finds the
-/// view, gives it the keyboard and hands it the press.
-fn press_in_page(window: &Window, at: Point) {
-    let view = window.content_view().hitTest(place(window, at));
-    let view = view.expect("something is there");
-    assert!(
-        !std::ptr::eq(&*view, &*window.content_view()),
-        "the page is"
-    );
-    window.ns_window().makeFirstResponder(Some(&view));
-    let none = NSEventModifierFlags::empty();
-    view.mouseDown(&mouse_event(window, NSEventType::LeftMouseDown, at, none));
-    view.mouseUp(&mouse_event(window, NSEventType::LeftMouseUp, at, none));
-}
-
 fn new_page(said: &Rc<RefCell<Vec<Said>>>, this_device: bool, proxy: Option<Proxy>) -> NewPage {
     let said = said.clone();
     NewPage {
@@ -634,13 +610,13 @@ fn page() {
     gui_mac::wake();
     let asked = || {
         said.borrow().iter().find_map(|it| match it {
-            Said::Asks { request, path } => Some((*request, path.clone())),
+            Said::Asks { request, address } => Some((*request, address.clone())),
             _ => None,
         })
     };
     until("the page asks for its file", || asked().is_some());
-    let (request, path) = asked().expect("asked");
-    assert_eq!(path, "/a.html");
+    let (request, address) = asked().expect("asked");
+    assert_eq!(address, "sample-page://file/a.html");
     let words = "<body style='background:#00c000;margin:0'><input>\
         <script>document.addEventListener('mousedown', () => location.hash = 'pressed');
         const seen = () => document.visibilityState == 'visible' && (location.hash = 'seen');
@@ -677,7 +653,7 @@ fn page() {
     let pressed = || tells("#pressed");
     assert!(!pressed(), "the page heard a press on what covers it");
     sample.told.take();
-    press_in_page(&window, point(60.0, 380.0));
+    window.press_page(60.0, 380.0);
     until("the page hears of it", pressed);
     let told = sample.told.take();
     assert!(told.contains(&Input::PageHasKeys(1)), "{told:?}");

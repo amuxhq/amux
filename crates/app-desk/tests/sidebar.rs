@@ -60,6 +60,16 @@ fn the_arrows_go_from_the_new_agent_page_through_the_chats_with_the_keys_staying
 }
 
 #[test]
+fn a_row_pressed_opens_its_chat_and_the_arrows_go_on_from_it() {
+    let (mut home, [one, two, _]) = three();
+    home.go(DeskIntent::Sidebar(SidebarAct::Open(two.clone())));
+    assert_eq!(home.centre(), Some(two));
+    assert_eq!(home.app.keys(), Some(KeysTarget::Agents));
+    home.arrow(Walk::Down);
+    assert_eq!(home.centre(), Some(one));
+}
+
+#[test]
 fn the_next_agent_from_anywhere_gives_its_message_the_keys() {
     let (mut home, [_, two, three]) = three();
     home.open(&three);

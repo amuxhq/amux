@@ -145,7 +145,7 @@ impl Shape for Term {
 
     const QUESTIONS: Questions = Questions::OneByOne;
     const OVERVIEW: Overview = Overview::Pane;
-    const RESTARTS_IN_FRONT: bool = true;
+    const TERMINAL: bool = true;
     const PAGES: bool = false;
 
     fn new(config: TermConfig) -> Place {

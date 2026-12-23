@@ -56,6 +56,7 @@ class RowStateTest {
             unseen = false,
             done = false,
             closeHeld = false,
+            draft = false,
             filing = filing,
             topLevel = topLevel,
             native = native,
@@ -168,5 +169,18 @@ class RowStateTest {
         val failed = face(Attention.EXITED, RowState.Exited(ExitCause.Failed("no rustup")))
         assertEquals(FleetCardFace.Mark.Failed, failed.status?.mark)
         assertTrue(failed.dimmed)
+    }
+
+    /** What waits in its message box is said only where nothing else is to say. */
+    @Test
+    fun anUnsentMessageIsMarkedWhereNoStatusStands() {
+        val now = Instant.ofEpochMilli(1_000L)
+        fun mark(attention: Attention, state: RowState, done: Boolean = false): FleetCardFace.Mark? {
+            val row = row(attention, state)
+            return FleetCardFace.of(row.copy(card = row.card.copy(draft = true, done = done)), now).status?.mark
+        }
+        assertEquals(FleetCardFace.Mark.Draft, mark(Attention.IDLE, RowState.Idle))
+        assertEquals(FleetCardFace.Mark.Done, mark(Attention.IDLE, RowState.Idle, done = true))
+        assertEquals(FleetCardFace.Mark.Working, mark(Attention.WORKING, RowState.Working))
     }
 }

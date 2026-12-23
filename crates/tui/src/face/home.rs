@@ -968,6 +968,8 @@ fn mark(row: &FleetRow, theme: Theme) -> (&'static str, Style) {
         RowState::Working | RowState::Starting => ("⋯", theme.muted()),
         _ if row.card.done => ("✓", theme.bright()),
         RowState::HostAway | RowState::HostOffline => ("○", theme.faint()),
+        // Words wait in its message box that were never sent.
+        _ if row.card.draft => ("~", theme.muted()),
         _ => (" ", theme.faint()),
     }
 }

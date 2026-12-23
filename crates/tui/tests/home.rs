@@ -61,6 +61,33 @@ fn the_filter_lives_in_the_top_line_and_narrows_the_list() {
 }
 
 #[test]
+fn an_agent_with_an_unsent_message_is_marked_and_each_keeps_its_own() {
+    let mut seen = Seen::at_home();
+    let begun = [
+        (seen.agent("fix-login"), "check the timeout"),
+        (seen.agent("tidy-docs"), "start with the guide"),
+    ];
+    seen.agent("old-work");
+    for (agent, words) in &begun {
+        seen.open(agent);
+        seen.typed(words);
+        seen.chord('s');
+    }
+    let text = seen.text();
+    let marked = |name: &str| text.contains(&format!("~ {name}"));
+    assert!(marked("fix-login") && marked("tidy-docs"), "{text}");
+    assert!(text.contains("old-work") && !marked("old-work"), "{text}");
+    for (agent, words) in &begun {
+        seen.open(agent);
+        let text = seen.text();
+        let shown = begun.iter().filter(|(_, words)| text.contains(words));
+        assert_eq!(shown.count(), 1, "{text}");
+        assert!(text.contains(words), "{text}");
+        seen.chord('s');
+    }
+}
+
+#[test]
 fn the_pointer_highlights_a_row_and_a_click_opens_it() {
     let mut seen = Seen::at_home();
     seen.agent("fix-login");

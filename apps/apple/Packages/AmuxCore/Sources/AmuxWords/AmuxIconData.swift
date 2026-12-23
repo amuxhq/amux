@@ -50,6 +50,7 @@ public enum AmuxIcon: String, CaseIterable, Sendable {
     case diff
     case done
     case download
+    case draft
     case ellipsis
     case ellipsisVertical = "ellipsis-vertical"
     case externalLink = "external-link"
@@ -140,7 +141,7 @@ public enum AmuxIcon: String, CaseIterable, Sendable {
     /// Drawn by amux rather than borrowed.
     public var drawn: Bool {
         switch self {
-        case .agent, .desktop, .devices, .done, .failed, .home, .laptop, .needsYou, .newAgent, .offline, .phone, .review, .send, .server, .settings, .settled, .stop, .usage, .working: true
+        case .agent, .desktop, .devices, .done, .draft, .failed, .home, .laptop, .needsYou, .newAgent, .offline, .phone, .review, .send, .server, .settings, .settled, .stop, .usage, .working: true
         default: false
         }
     }
@@ -194,6 +195,7 @@ public enum AmuxIcon: String, CaseIterable, Sendable {
         case .diff: [.stroke("M12 3v14"), .stroke("M5 10h14"), .stroke("M5 21h14")]
         case .done: [.stroke("M5 12.75L10 17.5L19.25 7")]
         case .download: [.stroke("M12 15V3"), .stroke("M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"), .stroke("m7 10 5 5 5-5")]
+        case .draft: [.stroke("M3 13.75C4 10.25 6.25 9.75 7.25 12C8.25 14.25 10.5 14 11.75 10.75"), .stroke("M15 4.5A3 3 0 0 1 18 7.5V16.5A3 3 0 0 1 15 19.5"), .stroke("M21 4.5A3 3 0 0 0 18 7.5M18 16.5A3 3 0 0 0 21 19.5")]
         case .ellipsis: [.stroke("M11.0 12.0A1.0 1.0 0 1 0 13.0 12.0A1.0 1.0 0 1 0 11.0 12.0Z"), .stroke("M18.0 12.0A1.0 1.0 0 1 0 20.0 12.0A1.0 1.0 0 1 0 18.0 12.0Z"), .stroke("M4.0 12.0A1.0 1.0 0 1 0 6.0 12.0A1.0 1.0 0 1 0 4.0 12.0Z")]
         case .ellipsisVertical: [.stroke("M11.0 12.0A1.0 1.0 0 1 0 13.0 12.0A1.0 1.0 0 1 0 11.0 12.0Z"), .stroke("M11.0 5.0A1.0 1.0 0 1 0 13.0 5.0A1.0 1.0 0 1 0 11.0 5.0Z"), .stroke("M11.0 19.0A1.0 1.0 0 1 0 13.0 19.0A1.0 1.0 0 1 0 11.0 19.0Z")]
         case .externalLink: [.stroke("M15 3h6v6"), .stroke("M10 14 21 3"), .stroke("M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6")]

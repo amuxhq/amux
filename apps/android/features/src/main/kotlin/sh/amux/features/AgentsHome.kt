@@ -876,17 +876,18 @@ internal fun WorkingRow(
  * who, whether it stopped with something new, what and where.
  */
 @Composable
-private fun spokenRow(row: FleetRow, words: String?): String {
+private fun spokenRow(row: FleetRow, words: String?, status: FleetCardFace.Status? = null): String {
     val pinned = stringResource(R.string.home_row_spoken_pinned)
     val member = stringResource(R.string.home_row_spoken_member_needs_you)
     val new = stringResource(R.string.home_row_spoken_new)
-    return remember(row, words) {
+    return remember(row, words, status) {
         buildList {
             add(row.name)
             if (row.pinned) add(pinned)
             if (row.card.unseen) add(new)
             row.card.state.spoken(PlaceNames.host(row.hostName))?.let(::add)
             if (row.memberAsks) add(member)
+            if (status?.mark == FleetCardFace.Mark.Draft) add(status.word)
             words?.takeIf { it.isNotEmpty() }?.let(::add)
             add(row.card.placeAndDevice)
         }.joinToString(", ")
@@ -960,7 +961,7 @@ internal fun AgentListRow(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .opensAgent(row, spokenRow(row, words?.text), onOpen, onOpenMenu, onMenuAction, actions)
+                .opensAgent(row, spokenRow(row, words?.text, face.status), onOpen, onOpenMenu, onMenuAction, actions)
                 .heightIn(min = AgentRowMinHeight)
                 .padding(horizontal = Space.margin, vertical = Space.m),
             verticalArrangement = Arrangement.spacedBy(3.dp),
@@ -1079,6 +1080,7 @@ private fun statusIcon(mark: FleetCardFace.Mark): AmuxIcon = when (mark) {
     FleetCardFace.Mark.Done -> AmuxIcon.Done
     FleetCardFace.Mark.Failed -> AmuxIcon.Failed
     FleetCardFace.Mark.Offline -> AmuxIcon.Offline
+    FleetCardFace.Mark.Draft -> AmuxIcon.Draft
 }
 
 /**

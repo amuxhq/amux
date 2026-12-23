@@ -2342,6 +2342,9 @@ private func spokenAgentRow(_ row: FleetRow, _ state: RowState, now: Date) -> St
     if row.card.unseen { parts.append(String(localized: "new")) }
     if let said = state.spoken(machine: PlaceNames.host(row.hostName)) { parts.append(said) }
     if row.memberAsks { parts.append(String(localized: "a subagent needs you")) }
+    if let status = FleetCardFace(row: row, now: now).status, status.mark == .draft {
+        parts.append(status.word)
+    }
     if let second = FleetWords.secondLine(
         row.secondLine, provider: row.card.providerName, now: now
     ) {
@@ -2650,6 +2653,7 @@ private final class AgentRowCell: GroundListCell {
         case .done: .done
         case .failed: .failed
         case .offline: .offline
+        case .draft: .draft
         }
     }
 

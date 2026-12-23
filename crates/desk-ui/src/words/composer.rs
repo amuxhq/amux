@@ -184,20 +184,24 @@ pub fn permission(choice: &PermissionChoice) -> &str {
 }
 
 /// What a list says of a permission beyond its name.
-pub fn permission_detail(choice: &PermissionChoice) -> &'static str {
+pub fn permission_detail(choice: &PermissionChoice) -> &str {
     match choice {
         it if it.unlisted => "Reported by the agent",
-        it if it.never_asks => "Acts without asking",
-        it if !it.settable => "Can’t be picked from here",
-        _ => "",
+        it if !it.settable && !it.never_asks => "Can’t be picked from here",
+        it if it.does.is_empty() && it.never_asks => "Acts without asking",
+        it => &it.does,
     }
 }
 
 /// What an agent runs on, beside its composer: the model, and after it the
-/// effort and what is not as the agent usually has it.
-pub fn runs_on(controls: &ControlsSummary) -> (String, String) {
+/// effort, the permission in force, which decides what it does unasked, and a
+/// mode that is not the usual one.
+pub fn runs_on(
+    controls: &ControlsSummary,
+    permission: Option<&PermissionChoice>,
+) -> (String, String) {
     let effort = controls.effort.as_deref().map(effort);
-    let permission = controls.permission.as_ref();
+    let permission = permission.or(controls.permission.as_ref());
     let permission = permission.map(|it| self::permission(it).to_owned());
     let mode = controls.mode.as_ref().map(|it| it.display_name.clone());
     let rest: Vec<_> = [effort, permission, mode].into_iter().flatten().collect();

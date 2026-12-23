@@ -89,7 +89,7 @@ public final class CardPartView: MacView {
     }
 }
 
-/// The ask the agent waits on, in place of the composer.
+/// The ask the agent waits on, over the composer.
 @MainActor
 public final class AsksPartView: MacView {
     private var chat: ChatMirror

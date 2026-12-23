@@ -5,7 +5,7 @@ import AmuxWords
 import AppKit
 import QuartzCore
 
-/// What the agent waits on, in the composer's place: what it wants, in full,
+/// What the agent waits on, over the composer: what it wants, in full,
 /// and every answer the core offers to it. The card holds the keys when the
 /// core puts them there, and Return and Escape then answer as the core says
 /// they do.
@@ -170,6 +170,10 @@ public final class AskCardView: MacView {
             if pressOfferIfReady(asks.byReturn) { return }
         } else if event.keyCode == 53 && mods.isEmpty {
             if pressOfferIfReady(asks.byEscape) { return }
+        } else if event.keyCode == 125 || event.keyCode == 126, mods.isEmpty, asks.questions != nil {
+            let back = event.keyCode == 126
+            desk.act(.asks(chat, .arrow(ask: asks.card.key, question: nil, back: back)))
+            return
         }
         super.keyDown(with: event)
     }

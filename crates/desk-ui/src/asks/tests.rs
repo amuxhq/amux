@@ -132,7 +132,9 @@ impl App for Asked {
             preview: None,
         };
         let (stop, patches) = (Offered::Hidden, Patches::default());
-        column([asks(&self.0, &self.1, &stop, None, &leads, &patches, true)])
+        column([asks(
+            &self.0, &self.1, &stop, true, None, &leads, &patches, true,
+        )])
     }
 
     fn carry_out(&mut self, (): (), _: &dyn Window) {}
@@ -230,6 +232,34 @@ fn all_of_what_is_to_be_allowed_can_be_read() {
         let reply = named(&turns, "Reply Instead");
         assert!(reply.bottom() < 400.0, "it scrolls: {reply:?}");
     }
+}
+
+#[test]
+fn a_path_a_tool_is_given_is_all_there_in_a_narrow_card() {
+    let path = "C:/Users/ada/source/tally/crates/ledger/src/entries/reconcile";
+    let tool = AskBody::Tool {
+        server: String::new(),
+        tool: "Glob".to_owned(),
+        arguments: format!("path: {path}"),
+    };
+    let tall = |wide| {
+        let turns = show(Asked(chat(1), view(tool.clone())), wide);
+        assert!(words(&turns).contains(path), "{}", words(&turns));
+        named(&turns, "Reply Instead").y
+    };
+    assert!(tall(316) > tall(700), "it goes on in the next line");
+}
+
+#[test]
+fn a_card_says_how_its_keys_are_had_while_a_message_is_being_written() {
+    let shown = |takes_keys| {
+        let view = AsksView {
+            takes_keys,
+            ..view(command("ls"))
+        };
+        words(&show(Asked(chat(1), view), 600)).contains(says::BY_TAB)
+    };
+    assert!(shown(false) && !shown(true));
 }
 
 fn named(turns: &Turns<Asked>, name: &str) -> Rect {

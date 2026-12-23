@@ -15,6 +15,7 @@ use app_core::setup::{
 };
 use app_core::{Act, FieldId, Offer as Offered, SetupOrder};
 use app_desk::DeskScreen;
+use gui::color::Shade;
 use gui::el::{Align, El, Offer, column, layers, mark, maybe, nothing, row, scroll, space, words};
 use gui::text::span;
 use gui::window::Key;
@@ -86,7 +87,7 @@ fn whole(desk: &DeskScreen, setup: &SetupView, step: &SetupStepView, mac: bool) 
     // Another step starts from its top.
     let left = column([
         scroll(("setup", step.part, step.step as u8), words),
-        buttons_bar(step, account, mac),
+        buttons_bar(step, account),
     ])
     .grow()
     .least(440.0, 0.0);
@@ -106,7 +107,7 @@ fn whole(desk: &DeskScreen, setup: &SetupView, step: &SetupStepView, mac: bool) 
 }
 
 /// Not Now, four dots for where the run is, and the step's press.
-fn buttons_bar(step: &SetupStepView, account: Option<&AccountView>, mac: bool) -> El<Do> {
+fn buttons_bar(step: &SetupStepView, account: Option<&AccountView>) -> El<Do> {
     let asked = matches!(
         &step.screen,
         SetupScreen::PairPhone(SetupPairing { ask: Some(ask), .. }) if !ask.waiting
@@ -135,10 +136,11 @@ fn buttons_bar(step: &SetupStepView, account: Option<&AccountView>, mac: bool) -
     .gap(6.0)
     .name(format!("Part {} of 4", step.part))
     .role(Role::ProgressIndicator);
-    let presses = presses(step, account, mac);
+    let presses = presses(step, account);
+    let apart = if not_now.is_nothing() { 0.0 } else { 10.0 };
     let bar = row([
         not_now,
-        column([dots]).pad_xy(10.0, 0.0).side(Align::Middle),
+        column([dots]).pads([0.0, 0.0, 0.0, apart]),
         space(),
         maybe(working.then_some("Working"), spinner),
         row(presses).gap(8.0),
@@ -151,7 +153,7 @@ fn buttons_bar(step: &SetupStepView, account: Option<&AccountView>, mac: bool) -
 }
 
 /// What Enter does on the step, and what stands beside it.
-fn presses(step: &SetupStepView, account: Option<&AccountView>, mac: bool) -> Vec<El<Do>> {
+fn presses(step: &SetupStepView, account: Option<&AccountView>) -> Vec<El<Do>> {
     let main = |name: &str, does: &Offered| {
         let shown = button(name, Tone::Primary, offer(does));
         shown.key(Key::Enter)
@@ -176,10 +178,7 @@ fn presses(step: &SetupStepView, account: Option<&AccountView>, mac: bool) -> Ve
                 Some(SignInOfferView::MayMake {
                     device_name, make, ..
                 }) => vec![main(&format!("Sign In {device_name}"), make)],
-                None => {
-                    let _ = mac;
-                    vec![main("Sign In…", &it.sign_in)]
-                }
+                None => vec![main("Sign In…", &it.sign_in)],
             }
         }
     }
@@ -190,7 +189,7 @@ fn heading(title: impl Into<String>, sub: impl Into<String>) -> El<Do> {
     column([
         words(span(title.into(), HEADING.weight(SEMIBOLD), TEXT)),
         maybe(Some(sub).filter(|sub| !sub.is_empty()), |sub| {
-            words(span(sub, ROW, SECONDARY)).leading(3.0)
+            words(span(sub, BODY, SECONDARY)).leading(4.0)
         }),
     ])
     .gap(8.0)
@@ -256,7 +255,7 @@ fn welcome(desk: &DeskScreen, it: &SetupWelcome, profile: &ByteKey, mac: bool) -
         .gap(1.0)
         .grow(),
     ])
-    .gap(12.0)
+    .gap(6.0)
     .cross(Align::Middle)
     .pads([8.0, 2.0, 8.0, 2.0]);
     let agents = it.agents.iter().map(|agent| column([readiness(agent), line_under()]));
@@ -372,8 +371,13 @@ fn pair_phone(
     column([shown, other]).gap(14.0)
 }
 
-/// The code a phone scans, and what to do with it beside it.
+/// The room around a code, inside its card.
+const CODE_EDGE: f32 = 12.0;
+
+/// The code a phone scans, `side` wide with its card, and what to do with it
+/// beside it.
 fn code_row(it: &SetupPairing, side: f32, detail: &str) -> El<Do> {
+    let side = side - 2.0 * CODE_EDGE;
     let code = match &it.code {
         Some(code) => qr(code, side),
         None => middle(spinner("Making a code")).size(side, side),
@@ -383,8 +387,8 @@ fn code_row(it: &SetupPairing, side: f32, detail: &str) -> El<Do> {
         None => code,
     };
     let code = layers([code.name("Code for a phone to scan")])
-        .pad(12.0)
-        .fill(app_core_white())
+        .pad(CODE_EDGE)
+        .fill(PAPER)
         .border(1.0, LINE)
         .round(CARD_CORNER)
         .stiff();
@@ -406,9 +410,7 @@ fn code_row(it: &SetupPairing, side: f32, detail: &str) -> El<Do> {
 }
 
 /// A camera reads black on white, whatever the window's colours.
-fn app_core_white() -> gui::color::Shade {
-    gui::color::Shade::hex(0xFFFFFF, 0xFFFFFF)
-}
+const PAPER: Shade = Shade::hex(0xFFFFFF, 0xFFFFFF);
 
 fn code_section(it: &SetupPairing, put_off: bool, mac: bool) -> El<Do> {
     let sub = match put_off {

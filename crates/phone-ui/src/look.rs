@@ -76,7 +76,8 @@ impl Look {
         let words = |size: f32| Type::words(size * text);
         let code = |size: f32| Type::code(size * text);
         let hair = match system {
-            System::Iphone => 0.5,
+            // A pixel of any iPhone sold with three to a point.
+            System::Iphone => 0.34,
             System::Android => 1.0,
         };
         let (body, detail, caption) = (words(16.0), words(15.0), words(13.0));
@@ -104,9 +105,9 @@ impl Look {
             small_round: 6.0,
             fence: Fence {
                 names: caption.weight(SEMIBOLD),
-                head: 32.0 * text,
-                leading: 3.0,
-                around: 11.0,
+                head: 35.0 * text,
+                leading: 4.0,
+                around: 10.0,
                 under_head: 0.0,
                 starts: 12.0,
                 edge: 6.0,

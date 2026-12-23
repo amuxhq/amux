@@ -7,15 +7,9 @@ use app_phone::{PhoneIntent, PhonePage};
 use app_world::{Machine, Step, World};
 use ui_format::{AttachmentView, LineKind, ProsePart};
 
-use crate::pocket::{ChatPocket, PHONE, PICTURE, Screens, said};
+use crate::pocket::{ChatPocket, PHONE, PICTURE, Scene, Screens, said};
 
-pub fn write(screens: &Screens) {
-    page(screens);
-    since_last(screens);
-    drafts_stale(screens);
-    empty(screens);
-    round(screens);
-}
+pub const SCENES: &[Scene] = &[page, since_last, drafts_stale, empty, round];
 
 const TEST: &str = "crates/relay/tests/reconnect.rs";
 const LINK: &str = "crates/relay/src/link.rs";

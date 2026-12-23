@@ -943,11 +943,15 @@ CRATES = {
         "deps": [
             "//crates/app-core:app-core",
             "//crates/app-desk:app-desk",
+            "//crates/app-phone:app-phone",
             "//crates/app-test:app-test",
             "//crates/app-world:app-world",
             "//crates/desk-stories:desk-stories",
             "//crates/desk-ui:desk-ui",
             "//crates/gui:gui",
+            "//crates/phone-stories:phone-stories",
+            "//crates/phone-ui:phone-ui",
+            "//crates/ui-parts:ui-parts",
             "//third-party/rust:clap",
             "//third-party/rust:jiff",
             "//third-party/rust:png"

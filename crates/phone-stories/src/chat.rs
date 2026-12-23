@@ -20,23 +20,24 @@ use wire::{
 };
 
 use crate::pocket::{
-    ADA, ChatPocket, MINUTE, PHONE, Pocket, Screens, encode_claude_tasks, ran_tool, running, said,
+    ADA, ChatPocket, MINUTE, PHONE, Pocket, Scene, Screens, encode_claude_tasks, ran_tool, running,
+    said,
 };
 
 const STARTED_MS: i64 = 1_700_000_000_000 + 30_000;
 
-pub fn write(screens: &Screens) {
-    loading_and_not_opened(screens);
-    working(screens);
-    conversation_and_overviews(screens);
-    asks_and_plan(screens);
-    subagents(screens);
-    queued(screens);
-    away_and_exited(screens);
-    signed_out(screens);
-    settings_delete_rename(screens);
-    tools_extras(screens);
-}
+pub const SCENES: &[Scene] = &[
+    loading_and_not_opened,
+    working,
+    conversation_and_overviews,
+    asks_and_plan,
+    subagents,
+    queued,
+    away_and_exited,
+    signed_out,
+    settings_delete_rename,
+    tools_extras,
+];
 
 fn pane(cp: &ChatPocket) -> &ChatPane {
     &cp.p.app.screen().chats[&cp.chat]

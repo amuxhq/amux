@@ -1,0 +1,386 @@
+//! The phone app's pages, with plain stand-ins for what each system draws
+//! around and over them: its bars, its keyboard, and the field one writes in.
+
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+
+use app_core::FieldId;
+use app_core::kit::ChatId;
+use app_phone::{PhoneCore, PhonePage};
+use app_test::TestApp;
+use app_world::World;
+use gui::color::Shade;
+use gui::el::{Align, El, by_hand, column, layers, mark, maybe, nothing, row, words};
+use gui::geom::{Rect, rect, size};
+use gui::paint::{Frame, Layer};
+use gui::text::span;
+use gui::turns::{App, Turns};
+use gui::ui::Theme;
+use gui::window::{Around, Bounce, Content as _, Fingers, Input, Phone, ScrollBars, Time, Window};
+use jiff::Timestamp;
+use jiff::tz::TimeZone;
+use phone_ui::{Do, Drawn, FIELD, FromApp, Look, Now, System};
+use ui_parts::{icons, middle};
+
+use crate::play::{Shown, Shows};
+use crate::{Args, Screen, signs};
+
+const BAR: Shade = Shade::hex(0xF2F2F4, 0x161618);
+const KEYS: Shade = Shade::hex(0xD1D3D9, 0x2B2B2E);
+const INK: Shade = Shade::hex(0x1D1C1F, 0xF5F5F7);
+const QUIET: Shade = Shade::hex(0x8A8A93, 0x6E6E73);
+
+/// The phone app as the system sees it.
+pub struct Handset<'a> {
+    w: &'a mut World,
+    app: &'a mut TestApp<PhoneCore>,
+    chat: ChatId,
+    look: Rc<Look>,
+    halves: bool,
+    drawn: Drawn,
+    /// The field's words, and what they were last measured to be.
+    field: RefCell<Turns<Field>>,
+    tall: Cell<f32>,
+}
+
+/// How a phone is around a page, in points: its size, its status bar, the
+/// app's own bar under that, and what it keeps for itself at the foot.
+struct Case {
+    size: [f32; 2],
+    status: f32,
+    bar: f32,
+    foot: f32,
+    keyboard: f32,
+}
+
+fn case(system: System, screen: Screen) -> Case {
+    let (size, status, bar, foot, keyboard) = match (system, screen) {
+        (System::Iphone, Screen::Small) => ([375.0, 667.0], 20.0, 44.0, 0.0, 260.0),
+        (System::Iphone, Screen::Usual) => ([402.0, 874.0], 62.0, 54.0, 34.0, 336.0),
+        (System::Iphone, Screen::Large) => ([440.0, 956.0], 62.0, 54.0, 34.0, 346.0),
+        (System::Android, Screen::Small) => ([360.0, 640.0], 24.0, 64.0, 24.0, 260.0),
+        (System::Android, Screen::Usual) => ([412.0, 915.0], 24.0, 64.0, 24.0, 300.0),
+        (System::Android, Screen::Large) => ([480.0, 1040.0], 24.0, 64.0, 24.0, 310.0),
+    };
+    Case {
+        size,
+        status,
+        bar,
+        foot,
+        keyboard,
+    }
+}
+
+pub fn show<'a>(
+    args: &Args,
+    w: &'a mut World,
+    app: &'a mut TestApp<PhoneCore>,
+) -> Result<Shown<Handset<'a>>, String> {
+    let chat = match app.screen().frame.stack.last().map(|page| &page.page) {
+        Some(PhonePage::Chat(chat) | PhonePage::Message(chat)) => chat.clone(),
+        page => return Err(format!("this page is not drawn here yet: {page:?}")),
+    };
+    let (system, fingers) = match args.android {
+        true => (System::Android, Fingers::Android),
+        false => (System::Iphone, Fingers::Apple),
+    };
+    let case = case(system, args.screen);
+    let scale = args.scale.unwrap_or(3.0);
+    let keyboard = if args.keyboard { case.keyboard } else { 0.0 };
+    let around = Around {
+        width: 0,
+        height: 0,
+        scale,
+        buttons: [0.0; 2],
+        dark: args.dark,
+        more_contrast: false,
+        reduced_motion: false,
+        scroll_bars: ScrollBars::Overlay,
+        bounce: Bounce::Long,
+        active: true,
+        command: false,
+        phone: Phone {
+            edges: [case.status + case.bar, 0.0, case.foot, 0.0].map(|it| it * scale),
+            keyboard: keyboard * scale,
+            text: args.text,
+            fingers,
+        },
+    };
+    let look = Rc::new(match system {
+        System::Iphone => Look::iphone(args.text),
+        System::Android => Look::android(args.text),
+    });
+    let field = Turns::new(Field::default(), clear());
+    field.look(|_, ui| signs::from_system(ui));
+    let mut handset = Handset {
+        w,
+        app,
+        chat,
+        look,
+        halves: args.halves,
+        drawn: Drawn::default(),
+        field: RefCell::new(field),
+        tall: Cell::new(0.0),
+    };
+    handset.draw_all();
+    let mut shown = Shown::new(Turns::new(handset, phone_ui::theme()), around);
+    let [width, height] = case.size;
+    gui::steps::Player::resize(&mut shown, args.size.unwrap_or(size(width, height)));
+    Ok(shown)
+}
+
+impl Handset<'_> {
+    fn draw_all(&mut self) {
+        let screen = self.app.screen();
+        self.app.beside(|core| self.drawn.make_all(screen, core));
+    }
+
+    fn now(&self) -> Now {
+        let now = Timestamp::from_millisecond(self.app.now()).expect("a story has a time");
+        Now {
+            at: now.to_zoned(TimeZone::UTC),
+            halves: self.halves,
+        }
+    }
+
+    /// What the field shows: the words there, or what it says without any.
+    fn written(&self) -> (String, bool) {
+        let screen = self.app.screen();
+        let chat = &screen.chats[&self.chat];
+        let given = chat.composer.field.as_ref();
+        let written = given.map(|given| given.words.text.replace('\u{FFFC}', "▢"));
+        match written.filter(|words| !words.is_empty()) {
+            Some(words) => (words, true),
+            None => (
+                phone_ui::placeholder(screen, &self.chat, &self.now()),
+                false,
+            ),
+        }
+    }
+}
+
+impl App for Handset<'_> {
+    type Action = Do;
+    type Effect = String;
+
+    fn step(&mut self, action: Do) -> Vec<String> {
+        println!("does {action:?}");
+        let Do::Core(action) = action else {
+            return vec![format!("{action:?}")];
+        };
+        self.app.press_stale(action);
+        self.w.settle();
+        self.draw_all();
+        let effects = self.app.effects();
+        effects.iter().map(|effect| format!("{effect:?}")).collect()
+    }
+
+    fn screen(&self, around: &Around) -> El<Do> {
+        let app = FromApp {
+            around,
+            look: &self.look,
+            now: &self.now(),
+            drawn: &self.drawn,
+        };
+        let page = phone_ui::chat(self.app.screen(), &self.chat, &app);
+        layers([page, self.bar(around), keyboard(around)])
+    }
+
+    fn carry_out(&mut self, effect: String, _: &dyn Window) {
+        println!("asks its system: {effect}");
+    }
+}
+
+impl Handset<'_> {
+    /// The system's bar over the page, roughly.
+    fn bar(&self, around: &Around) -> El<Do> {
+        let [top, ..] = around.clear();
+        let chat = &self.app.screen().chats[&self.chat];
+        let name = span(
+            chat.agent.name.clone(),
+            self.look.body.sized(17.0).weight(600),
+            INK,
+        );
+        let name = words(name).lines(1);
+        match self.look.system {
+            System::Iphone => {
+                let round = |icon| {
+                    middle(mark(icon, 20.0, INK))
+                        .size(44.0, 44.0)
+                        .round(22.0)
+                        .fill(Shade::hex(0xFFFFFF, 0x1C1C1E))
+                        .border(0.5, QUIET.alpha(120, 120))
+                };
+                let bar = row([
+                    round(icons::CHEVRON_LEFT),
+                    middle(name).grow(),
+                    round(icons::ELLIPSIS),
+                ]);
+                let bar = bar.height(44.0).pad_xy(16.0, 0.0);
+                let ground = Shade::hex(0xFFFFFF, 0x000000);
+                column([bar])
+                    .pads([top - 54.0, 0.0, 10.0, 0.0])
+                    .fade_down(ground, ground.alpha(0, 0))
+                    .level(Align::Start)
+            }
+            System::Android => {
+                let bar = row([
+                    mark(icons::ARROW_LEFT, 22.0, INK),
+                    name.grow(),
+                    mark(icons::ELLIPSIS_VERTICAL, 22.0, INK),
+                ]);
+                let bar = bar.gap(20.0).height(64.0).pad_xy(18.0, 0.0);
+                column([bar])
+                    .pads([top - 64.0, 0.0, 0.0, 0.0])
+                    .fill(BAR)
+                    .level(Align::Start)
+            }
+        }
+    }
+}
+
+fn keyboard(around: &Around) -> El<Do> {
+    match around.phone.keyboard {
+        0.0 => nothing(),
+        tall => column([])
+            .height(tall / around.scale)
+            .fill(KEYS)
+            .level(Align::End),
+    }
+}
+
+impl Shows for Handset<'_> {
+    fn passes(&mut self, ms: i64) {
+        self.w.advance(ms);
+    }
+
+    /// The system draws the field, where the page left it room, and says how
+    /// tall it is there.
+    fn frame(turns: &Turns<Self>, now: Time) -> Rc<Frame> {
+        let mut frame = turns.frame(now);
+        let mut over = None;
+        // Once to tell how tall it is, and once to draw it there.
+        for _ in 0..2 {
+            let place = frame.layers.iter().find_map(|layer| match layer {
+                Layer::Page(place) if place.page == FIELD => Some(place.at),
+                _ => None,
+            });
+            let Some(at) = place else {
+                return frame;
+            };
+            let (tall, drawn) = turns.look(|app, ui| app.field_at(at, ui.how_it_stands(), now));
+            over = Some(drawn);
+            if turns.look(|app, _| app.tall.replace(tall)) == tall {
+                break;
+            }
+            let told = Input::PageTall {
+                page: FIELD,
+                height: tall,
+            };
+            turns.input(told, now);
+            frame = turns.frame(now);
+        }
+        let Some(over) = over else {
+            return frame;
+        };
+        let mut frame = (*frame).clone();
+        for layer in &mut frame.layers {
+            if matches!(layer, Layer::Page(place) if place.page == FIELD) {
+                let paint = over.layers.iter().filter_map(|layer| match layer {
+                    Layer::Paint(paint) => Some(paint.clone()),
+                    Layer::Page(_) => None,
+                });
+                *layer = Layer::Paint(paint.flatten().collect());
+            }
+        }
+        Rc::new(frame)
+    }
+
+    fn writes(&mut self, words: &str) -> bool {
+        let field = FieldId::Message(self.chat.clone());
+        self.app.type_into(&field, words);
+        self.w.settle();
+        self.draw_all();
+        true
+    }
+}
+
+impl Handset<'_> {
+    /// The field drawn at this place, and how tall it is there, in pixels.
+    fn field_at(&self, at: Rect, around: Around, now: Time) -> (f32, Rc<Frame>) {
+        let (said, written) = self.written();
+        let turns = self.field.borrow();
+        turns.around(around, now);
+        let look = self.look.clone();
+        let keys = around.phone.keyboard > 0.0;
+        turns.raise(
+            move |field| {
+                field.said = said;
+                field.written = written;
+                field.keys = keys;
+                field.at = at;
+                field.look = Some(look);
+                Vec::new()
+            },
+            now,
+        );
+        let frame = turns.frame(now);
+        (turns.look(|field, _| field.tall.get()), frame)
+    }
+}
+
+/// A plain field, alone in a window of its own as large as the page's.
+#[derive(Default)]
+struct Field {
+    said: String,
+    written: bool,
+    /// It has the keyboard, and a caret.
+    keys: bool,
+    at: Rect,
+    look: Option<Rc<Look>>,
+    tall: Rc<Cell<f32>>,
+}
+
+impl App for Field {
+    type Action = Do;
+    type Effect = ();
+
+    fn step(&mut self, _: Do) -> Vec<()> {
+        Vec::new()
+    }
+
+    fn screen(&self, around: &Around) -> El<Do> {
+        maybe(self.look.as_ref(), |look| {
+            let ink = if self.written { INK } else { QUIET };
+            let said = words(span(self.said.clone(), look.body, ink));
+            let caret = column([]).fill(Shade::hex(0x0071C2, 0x3B90DF)).round(1.0);
+            let (scale, tall, at) = (around.scale, self.tall.clone(), self.at);
+            let (keys, written, line) = (self.keys, self.written, look.grown(20.0));
+            by_hand([said, caret], move |room| {
+                let width = at.width / scale;
+                let height = room.height_at(0, width);
+                tall.set(height * scale);
+                room.put(0, rect(at.x / scale, at.y / scale, width, height));
+                if keys {
+                    let along = if written {
+                        room.natural(0).min(width)
+                    } else {
+                        0.0
+                    };
+                    let y = (at.y / scale) + height - line;
+                    room.put(1, rect(at.x / scale + along, y, 2.0, line));
+                }
+                at.bottom() / scale
+            })
+        })
+    }
+
+    fn carry_out(&mut self, (): (), _: &dyn Window) {}
+}
+
+fn clear() -> Theme<Do> {
+    Theme {
+        ground: Shade::hex(0, 0).alpha(0, 0),
+        ..phone_ui::theme()
+    }
+}

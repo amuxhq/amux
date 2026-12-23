@@ -2868,6 +2868,7 @@ version = "0.1.0"
 dependencies = [
  "app-core",
  "app-desk",
+ "app-phone",
  "app-test",
  "app-world",
  "clap",
@@ -2876,7 +2877,10 @@ dependencies = [
  "gui",
  "gui-mac",
  "jiff",
+ "phone-stories",
+ "phone-ui",
  "png",
+ "ui-parts",
 ]
 
 [[package]]

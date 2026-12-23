@@ -251,5 +251,5 @@ fn working_line(look: &Look, at_work: &AtWork) -> El<Do> {
     row([cell(look, working()), rich(spans).aside().grow()])
         .gap(WORDS - 20.0)
         .cross(Align::Start)
-        .pads([6.0, 0.0, 14.0, 0.0])
+        .pads([0.0, 0.0, 14.0, 0.0])
 }

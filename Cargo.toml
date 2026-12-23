@@ -148,6 +148,7 @@ highlight = { path = "crates/highlight" }
 ui-code = { path = "crates/ui-code" }
 ui-state = { path = "crates/ui-state" }
 ui-format = { path = "crates/ui-format" }
+phone-stories = { path = "crates/phone-stories" }
 phone-ui = { path = "crates/phone-ui" }
 ui-parts = { path = "crates/ui-parts" }
 tui = { path = "crates/tui" }

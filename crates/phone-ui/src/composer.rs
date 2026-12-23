@@ -242,7 +242,7 @@ fn written(look: &Look, id: &ChatId, chat: &ChatPane) -> El<Do> {
     let view = &chat.composer;
     let line = look.grown(22.0);
     let field = hosted(FIELD)
-        .least(0.0, line)
+        .least(0.0, look.grown(30.0))
         .most_height(line * LINES)
         .name("Message");
     let attaching = view.chips.iter().any(|chip| chip.attaching);
@@ -424,7 +424,7 @@ fn send(look: &Look, button: &SendOrStop) -> El<Do> {
     let does: Offer<Do> = offer(does);
     let (fill, ink) = match does {
         Offer::Ready(_) => (INK, GROUND),
-        _ => (WELL, FAINT),
+        _ => (WELL.alpha(140, 140), FAINT.alpha(140, 140)),
     };
     let icon = match button {
         SendOrStop::Stop(_) => layers([]).size(10.0, 10.0).round(3.0).fill(ink),

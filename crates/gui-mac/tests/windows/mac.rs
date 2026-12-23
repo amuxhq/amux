@@ -401,7 +401,10 @@ fn composes() {
     mark("にほ", 2);
     assert_eq!(written(&turns), "abにほ");
     assert_eq!(marked(), NSRange::new(2, 2));
-    unseen::turn(ONCE);
+    let empty = window.photograph().expect("a picture").png();
+    until("what is composed shows", || {
+        window.photograph().is_some_and(|it| it.png() != empty)
+    });
     keep(&window, "composing");
     // Where its candidates go: under what is being composed, on screen.
     let mut actual = nowhere;

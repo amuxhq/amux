@@ -13,10 +13,10 @@ use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::rc::{Rc, Weak};
 
-use crate::el::{El, Id, Item};
+use crate::el::{Came, El, Id, Item};
 use crate::geom::{Point, Size};
 use crate::paint::Frame;
-use crate::ui::{Came, Geometry, Theme, Ui};
+use crate::ui::{Geometry, Theme, Ui};
 use crate::window::accesskit::TreeUpdate;
 use crate::window::{Around, Ask, Content, Input, Time, Typing, Under, Wants, Window};
 
@@ -46,6 +46,8 @@ type News<M> = Box<dyn FnOnce(&mut M) -> Vec<<M as App>::Effect>>;
 enum Turn<M: App> {
     Around(Around),
     Input(Input),
+    /// Nothing but what was typed.
+    Typed,
     News(News<M>),
 }
 
@@ -54,6 +56,8 @@ pub struct Turns<M: App> {
     waiting: RefCell<VecDeque<(Turn<M>, Time)>>,
     /// A turn is under way.
     busy: Cell<bool>,
+    /// When the last turn was.
+    last: Cell<Time>,
     inside: RefCell<Inside<M>>,
     window: RefCell<Weak<dyn Window>>,
     finished: RefCell<Finished<M::Action>>,
@@ -97,6 +101,7 @@ impl<M: App> Turns<M> {
         Self {
             waiting: RefCell::default(),
             busy: Cell::new(false),
+            last: Cell::new(Time::ZERO),
             inside: RefCell::new(Inside { app, ui }),
             window: RefCell::new(Weak::<NoWindow>::new()),
             finished: RefCell::new(finished),
@@ -129,13 +134,20 @@ impl<M: App> Turns<M> {
     }
 
     fn turn(&self, turn: Turn<M>, now: Time) {
+        self.last.set(now);
+        // Typed before this happened.
+        self.hear(now);
         let came = match turn {
             Turn::Around(around) => {
                 self.inside.borrow_mut().ui.around(around);
                 Came::default()
             }
             Turn::Input(input) => self.inside.borrow_mut().ui.input(input, now),
-            Turn::News(step) => return self.step(step, now),
+            Turn::News(step) => {
+                self.step(step, now);
+                Came::default()
+            }
+            Turn::Typed => Came::default(),
         };
         self.finish(now);
         for action in came.actions {
@@ -143,6 +155,39 @@ impl<M: App> Turns<M> {
         }
         for ask in came.asks {
             self.with_window(|window| window.ask(ask));
+        }
+        // A field left the screen with half a word in it, or the window
+        // typed while it was asked for something.
+        self.hear(now);
+    }
+
+    /// Takes to the app what was typed into its fields by somebody else than
+    /// its turns.
+    fn hear(&self, now: Time) {
+        loop {
+            let (said, typed_into) = {
+                let ui = &mut self.inside.borrow_mut().ui;
+                let typed_into = ui.typed_into();
+                (ui.drain(), typed_into)
+            };
+            for action in said.iter().cloned() {
+                self.step(|app| app.step(action, now), now);
+            }
+            if said.is_empty() {
+                if typed_into {
+                    self.finish(now);
+                }
+                return;
+            }
+        }
+    }
+
+    /// An input method types into a field whenever it likes. What it did is
+    /// taken in as soon as the window looks at how things stand.
+    fn catch_up(&self) {
+        let typed = !self.busy.get() && self.inside.borrow().ui.typed_into();
+        if typed {
+            self.take(Turn::Typed, self.last.get());
         }
     }
 
@@ -206,6 +251,7 @@ impl<M: App> Content for Turns<M> {
     }
 
     fn frame(&self, now: Time) -> Rc<Frame> {
+        self.catch_up();
         // Asked for in the middle of a turn, as a system does while a window
         // is being resized, it is the last one.
         if !self.busy.get() {
@@ -217,6 +263,7 @@ impl<M: App> Content for Turns<M> {
     }
 
     fn wants(&self) -> Wants {
+        self.catch_up();
         self.finished.borrow().wants.clone()
     }
 

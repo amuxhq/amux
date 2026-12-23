@@ -735,9 +735,12 @@ impl View {
         let soon = wait < 0.02 && !ivars.unseen;
         link.setPaused(!soon);
         if ivars.unseen {
-            if ivars.timer.borrow().is_some() && wait < 0.02 {
+            let set = ivars.timer.borrow();
+            let due = set.as_ref().map(|it| it.fireDate().timeIntervalSinceNow());
+            if wait < 0.02 && due.is_some_and(|due| due < 0.02) {
                 return;
             }
+            drop(set);
             wait = wait.max(0.026);
         }
         self.stop_waiting();

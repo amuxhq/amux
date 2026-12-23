@@ -74,11 +74,7 @@ impl View {
     pub(crate) fn compose(&self, words: &AnyObject, selected: NSRange, over: NSRange) {
         let words = string(words);
         let selected = range(selected).unwrap_or(0..0);
-        self.change(|field| match words.is_empty() {
-            // Taken back to nothing, which ends it.
-            true => field.replace(range(over), ""),
-            false => field.compose(range(over), &words, selected),
-        });
+        self.change(|field| field.compose(range(over), &words, selected));
     }
 
     pub(crate) fn finish(&self) {

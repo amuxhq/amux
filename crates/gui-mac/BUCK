@@ -24,7 +24,7 @@ amux_rust_test(
 
 amux_rust_binary(
     name = "sample",
-    srcs = glob(["examples/**", "tests/windows/sample.rs"]),
+    srcs = glob(["examples/**", "tests/windows/sample.rs", "tests/windows/writing.rs"]),
     crate_root = "examples/sample.rs",
     deps = DEPS,
     target_compatible_with = MAC,

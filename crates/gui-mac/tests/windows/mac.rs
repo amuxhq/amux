@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 
 use gui::geom::{Point, point, size};
 use gui::paint::Rgba;
+use gui::turns::Turns;
 use gui::window::{
     Ask, Button, Clip, Content, Input, Key, KeyPress, Modifiers, Scrolling, Under, Window as _,
 };
@@ -25,7 +26,8 @@ use objc2_foundation::{
     NSArray, NSNotFound, NSPoint, NSRange, NSRect, NSSize, NSString, ns_string,
 };
 
-use crate::sample::{ACCENT, BUTTON, CARD, FIELD, GROUND, PANEL, Sample, TITLE_ROW, near};
+use crate::sample::{ACCENT, BUTTON, CARD, GROUND, PANEL, Sample, TITLE_ROW, near};
+use crate::writing::{self, Writing, written};
 
 struct Quiet;
 
@@ -73,8 +75,9 @@ const CASES: &[(&str, fn())] = &[
         "the title row holds the system's buttons and moves the window",
         title_row,
     ),
-    ("a key goes to the menus, the field or the content", keys),
-    ("an input method composes in the field", composes),
+    ("a key goes to the menus or the content", keys),
+    ("a person writes in a field", writes),
+    ("an input method composes in a field", composes),
     (
         "the pointer, a second button and scrolling are told as they are",
         pointer,
@@ -280,7 +283,6 @@ fn title_row() {
 fn keys() {
     let (window, sample) = open();
     let none = NSEventModifierFlags::empty();
-    // With no field a key is only a key.
     window.send(&key(&window, "a", 0, none));
     let told = sample.told.take();
     assert!(
@@ -291,33 +293,6 @@ fn keys() {
         })),
         "{told:?}"
     );
-
-    click(&window, FIELD.centre());
-    sample.told.take();
-    window.send(&key(&window, "h", 4, none));
-    window.send(&key(&window, "i", 34, none));
-    assert_eq!(sample.field.all(), "hi");
-    assert!(
-        !sample
-            .told
-            .borrow()
-            .iter()
-            .any(|it| matches!(it, Input::Key(_)))
-    );
-    // What types nothing is still a key.
-    for (typed, code, told) in [
-        ("\r", 36, Key::Enter),
-        ("\u{f702}", 123, Key::Left),
-        ("\u{7f}", 51, Key::Backspace),
-    ] {
-        window.send(&key(&window, typed, code, none));
-        let last = sample.told.borrow().last().cloned();
-        assert!(
-            matches!(&last, Some(Input::Key(it)) if it.key == told),
-            "{last:?}"
-        );
-    }
-    assert_eq!(sample.field.all(), "h");
 
     // The menu bar's shortcuts, and its system items beside them.
     let mtm = MainThreadMarker::new().expect("the first thread");
@@ -341,9 +316,71 @@ fn keys() {
     assert_eq!(sample.presses.get(), before + 1);
 }
 
+/// A window with a field in it that has the keyboard.
+fn open_field() -> (Window, Rc<Turns<Writing>>) {
+    let turns = Writing::new();
+    let how = Opening {
+        name: "writing",
+        size: size(480.0, 200.0),
+        title_row: None,
+    };
+    let window = Window::unseen(how, turns.clone());
+    unseen::turn(ONCE);
+    click(&window, point(writing::IN + 4.0, writing::IN + 8.0));
+    (window, turns)
+}
+
+fn writes() {
+    let (window, turns) = open_field();
+    let held: Rc<dyn gui::window::Window> = Rc::new(window.clone());
+    turns.in_window(&held);
+    let none = NSEventModifierFlags::empty();
+    let says = |words: &str| {
+        assert_eq!(written(&turns), words);
+        turns.look(|app, _| assert_eq!(app.text.words, words));
+    };
+    for (typed, code) in [("h", 4), ("i", 34), ("t", 17)] {
+        window.send(&key(&window, typed, code, none));
+    }
+    says("hit");
+    // What types nothing is the field's to do, by its own list of keys.
+    window.send(&key(&window, "\u{7f}", 51, none));
+    says("hi");
+    window.send(&key(&window, "\u{f702}", 123, none));
+    window.send(&key(&window, "o", 31, none));
+    says("hoi");
+    window.send(&key(&window, "\r", 36, none));
+    says("ho\ni");
+    window.send(&key(&window, "\u{1}", 0, NSEventModifierFlags::Control));
+    window.send(&key(&window, "a", 0, none));
+    says("ho\nai");
+
+    // To the window itself: the system would look for the one in front.
+    let mtm = MainThreadMarker::new().expect("the first thread");
+    let choose = |name: &str| {
+        let app = NSApplication::sharedApplication(mtm);
+        let edit = app
+            .mainMenu()
+            .and_then(|bar| bar.itemWithTitle(ns_string!("Edit")));
+        let edit = edit.and_then(|it| it.submenu()).expect("an Edit menu");
+        let item = edit
+            .itemWithTitle(&NSString::from_str(name))
+            .expect("the item");
+        let action = item.action().expect("something it does");
+        unsafe { app.sendAction_to_from(action, Some(&window.content_view()), Some(&item)) }
+    };
+    choose("Select All");
+    choose("Cut");
+    says("");
+    choose("Paste");
+    choose("Paste");
+    says("ho\naiho\nai");
+    choose("Undo");
+    says("ho\nai");
+}
+
 fn composes() {
-    let (window, sample) = open();
-    click(&window, FIELD.centre());
+    let (window, turns) = open_field();
     let view = window.content_view();
     let words = |words: &str| NSString::from_str(words);
     let nowhere = NSRange::new(NSNotFound as usize, 0);
@@ -362,30 +399,42 @@ fn composes() {
     put("ab", nowhere);
     mark("に", 1);
     mark("にほ", 2);
-    assert_eq!(sample.field.all(), "abにほ");
+    assert_eq!(written(&turns), "abにほ");
     assert_eq!(marked(), NSRange::new(2, 2));
+    let empty = window.photograph().expect("a picture").png();
+    until("what is composed shows", || {
+        window.photograph().is_some_and(|it| it.png() != empty)
+    });
+    keep(&window, "composing");
     // Where its candidates go: under what is being composed, on screen.
     let mut actual = nowhere;
     let at: NSRect = unsafe {
         msg_send![&*view, firstRectForCharacterRange: marked(), actualRange: &mut actual]
     };
-    let field = window
-        .ns_window()
-        .convertRectToScreen(NSRect::new(place(&window, FIELD.at()), NSSize::ZERO));
+    let there =
+        writing::place(&turns, 2..4) * (1.0 / window.ns_window().backingScaleFactor() as f32);
+    let corner = NSRect::new(place(&window, there.at()), NSSize::ZERO);
+    let corner = window.ns_window().convertRectToScreen(corner);
     assert_eq!(actual, NSRange::new(2, 2));
-    assert_eq!(at.origin.x - field.origin.x, 16.0);
-    assert_eq!(at.origin.y + at.size.height, field.origin.y);
+    assert!(there.x > writing::IN && at.size.width > 0.0);
+    assert!((at.origin.x - corner.origin.x).abs() < 0.1);
+    assert!((at.origin.y + at.size.height - corner.origin.y).abs() < 0.1);
     put("日本", nowhere);
-    assert_eq!(sample.field.all(), "ab日本");
+    assert_eq!(written(&turns), "ab日本");
     assert_eq!(marked().length, 0);
     // Taken back to nothing.
     mark("x", 1);
     mark("", 0);
-    assert_eq!(sample.field.all(), "ab日本");
+    assert_eq!(written(&turns), "ab日本");
     // An accent picked from under a held key takes the letter's place.
     put("e", nowhere);
     put("é", NSRange::new(4, 1));
-    assert_eq!(sample.field.all(), "ab日本é");
+    assert_eq!(written(&turns), "ab日本é");
+    // A press ends it, and what was composed stays.
+    mark("ん", 1);
+    click(&window, point(writing::IN + 1.0, writing::IN + 8.0));
+    assert_eq!(marked().length, 0);
+    turns.look(|app, _| assert_eq!(app.text.words, "ab日本éん"));
 }
 
 fn pointer() {
@@ -583,7 +632,7 @@ fn page() {
     };
     until("it is left", || sample.told.borrow().contains(&left));
     // A press on the content takes the keyboard back.
-    click(&window, FIELD.centre());
+    click(&window, point(100.0, 140.0));
     unseen::turn(ONCE);
     let holder = window
         .ns_window()

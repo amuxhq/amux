@@ -133,6 +133,13 @@ impl Brush {
         }
     }
 
+    /// Paints only within this too, until what this returns is put back as
+    /// the clip.
+    pub(crate) fn within(&mut self, at: Rect) -> Round {
+        let clip = self.clip.both(self.box_at(at, [0.0; 4]));
+        std::mem::replace(&mut self.clip, clip)
+    }
+
     pub fn fill(&mut self, at: Rect, radii: [f32; 4], fill: Shade) {
         self.shape(at, radii, [fill; 2], None);
     }
@@ -186,10 +193,19 @@ impl Brush {
                 x: glyph.x * scale,
                 y: glyph.y * scale,
             });
+            let line = (run.size / 16.0).max(1.0);
+            let across = |down: f32, tall: f32| {
+                rect(at.x + run.at.x, at.y + run.at.y + down, run.width, tall)
+            };
+            if let Some(behind) = run.behind {
+                let at = across(-run.size, run.size * 1.3);
+                self.fill(at, [run.size * 0.25; 4], behind);
+            }
             if let Some(under) = run.under {
-                let line = (run.size / 16.0).max(1.0);
-                let at = rect(at.x + run.at.x, at.y + run.at.y + 2.0, run.width, line);
-                self.fill(at, [0.0; 4], under);
+                self.fill(across(2.0, line), [0.0; 4], under);
+            }
+            if let Some(through) = run.through {
+                self.fill(across(-run.size * 0.3, line), [0.0; 4], through);
             }
             self.put(What::Text(Text {
                 font: run.font.clone(),

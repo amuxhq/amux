@@ -667,6 +667,7 @@ CRATES = {
         "version": "0.1.0",
         "deps": [
             "//third-party/rust:accesskit",
+            "//third-party/rust:icu_segmenter",
             "//third-party/rust:parley",
             "//third-party/rust:swash"
         ],
@@ -684,6 +685,7 @@ CRATES = {
                 "//third-party/rust:accesskit_macos",
                 "//third-party/rust:block2",
                 "//third-party/rust:dispatch2",
+                "//third-party/rust:memmap2",
                 "//third-party/rust:objc2",
                 "//third-party/rust:objc2-app-kit",
                 "//third-party/rust:objc2-core-foundation",

@@ -34,11 +34,14 @@ use crate::reach::{Crashed, Pick, Picked, Place, Reach};
 use crate::system::{self, Notices, Window};
 
 const USAGE: &str = "\
-desk-unseen [--out DIR] [--dark] [--size WxH] STEPS
+desk-unseen [--out DIR] [--dark] [--size WxH] [--home DIR] STEPS
 
 STEPS are done one after another, with \";\" or a new line between them; with
 \"-\" they are read a line at a time as they come. Places and sizes are in
-points.";
+points.
+
+With --home it is as a person's own app, on a machine where that folder is
+their home: it installs amux there where there is none, and starts it.";
 
 /// The steps that only the whole app can take.
 const OWN: &str = "\
@@ -82,6 +85,26 @@ pub fn main() -> ! {
         Err(why) => {
             println!("stopped: {why}");
             std::process::exit(1)
+        }
+    }
+}
+
+/// Has this process, and the amux it starts, take a folder for the person's
+/// home.
+fn live_in(home: &Path) {
+    let folders = [
+        ("HOME", ""),
+        ("USERPROFILE", ""),
+        ("APPDATA", "AppData/Roaming"),
+        ("LOCALAPPDATA", "AppData/Local"),
+        ("XDG_CONFIG_HOME", ".config"),
+        ("XDG_DATA_HOME", ".local/share"),
+    ];
+    // SAFETY: the process has one thread yet.
+    unsafe {
+        std::env::remove_var("AMUX_CONFIG");
+        for (name, folder) in folders {
+            std::env::set_var(name, home.join(folder));
         }
     }
 }
@@ -169,12 +192,14 @@ fn usage() -> String {
 
 fn play() -> Result<(), String> {
     let (mut out, mut dark, mut big, mut steps) = (None, false, None, Vec::new());
+    let mut home = None;
     let mut given = std::env::args().skip(1);
     while let Some(arg) = given.next() {
         match arg.as_str() {
             "--out" => out = given.next(),
             "--dark" => dark = true,
             "--size" => big = given.next(),
+            "--home" => home = given.next(),
             _ => steps.push(arg),
         }
     }
@@ -182,7 +207,12 @@ fn play() -> Result<(), String> {
         return Err(format!("no steps\n{}", usage()));
     }
     let config = crate::given("AMUX_CONFIG").map(PathBuf::from);
-    let config = config.ok_or("AMUX_CONFIG names no amux to run on")?;
+    match (&home, &config) {
+        (Some(home), _) => live_in(Path::new(home)),
+        (None, None) => return Err("AMUX_CONFIG names no amux to run on".to_owned()),
+        _ => {}
+    }
+    let config = config.filter(|_| home.is_none());
     let out = PathBuf::from(out.unwrap_or_else(|| "target/desk".to_owned()));
     std::fs::create_dir_all(&out).map_err(|error| error.to_string())?;
     let unseen = Rc::new(Unseen {
@@ -192,8 +222,8 @@ fn play() -> Result<(), String> {
         moment: RefCell::default(),
     });
     let desk = Rc::new(Desk::new(Start {
-        kept: crate::kept_in(Some(&config)),
-        config: Some(config),
+        kept: crate::kept_in(config.as_deref()),
+        config,
         for_ask: false,
         reach: unseen.clone(),
     }));
@@ -208,9 +238,10 @@ fn play() -> Result<(), String> {
         timed: Timed::new(),
         filming: String::new(),
     };
-    player
-        .comes(|it| it.desk.running.get().is_some())
-        .map_err(|()| "amux was not reached")?;
+    if player.comes(|it| it.desk.running.get().is_some()).is_err() {
+        player.picture("not-reached")?;
+        return Err("amux was not reached".to_owned());
+    }
     if let Some(big) = big {
         player.step(&format!("size {big}"))?;
     }

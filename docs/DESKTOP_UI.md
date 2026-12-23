@@ -143,6 +143,16 @@ the same, since it is called again only as the layout needs it.
 just desk unseen "key alt+cmd+down; wait 500; type Hello; key enter; wait 500; see; picture sent"
 ```
 
+`--first HOME` is the app as somebody first opens it: with that folder for
+their home, and a feed made for the run that offers this checkout's amux. With
+none in the folder yet the app installs it and opens on setting up; a second
+run on the same folder finds it installed and starts it. It is stopped at the
+end of each.
+
+```sh
+just desk unseen --first "$(mktemp -d)" "see; picture first"
+```
+
 `see` says what is on screen in words, `press NAME` presses a control by its
 name, and `at X,Y` names the line of source that made what is there. With `-`
 in place of the steps they are read a line at a time, so whoever drives it can

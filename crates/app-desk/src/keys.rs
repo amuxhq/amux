@@ -115,7 +115,7 @@ impl Place {
                     AskField::Note | AskField::Reply | AskField::QuestionNote(_)
                 );
                 self.shows_ask(chat, body, told)
-                    && body.chats.get(chat).is_some_and(|at| at.asks.stands(ask))
+                    && (body.chats.get(chat)).is_some_and(|at| at.asks.written_in(chat, ask, told))
                     && (!opened || body.opened_on(chat, ask).contains(field))
             }
             KeysTarget::Field(FieldId::NewAgent(profile)) => {

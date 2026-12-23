@@ -222,11 +222,11 @@ pub fn stands_for(desk: &DeskScreen, which: Window, now_ms: i64) -> Option<Durat
     }
     let until = |every: i64| Duration::from_millis((every - now_ms.rem_euclid(every)) as u64);
     let listed = desk.frame.rail == Rail::Agents && desk.frame.menu.sidebar_shown;
-    let ages = listed.then(|| until(AGES));
-    // Days among the devices, and times of day among the limits.
-    let days = (desk.frame.rail != Rail::Agents).then(|| until(60_000));
-    let ages = ages.into_iter().chain(days);
-    ages.chain(chat_stands_for(desk, now_ms)).min()
+    // Beside the list's ages there are days among the devices, and times of day
+    // among the limits, which show wherever the pointer rests on Usage.
+    let ages = until(if listed { AGES } else { 60_000 });
+    let chat = chat_stands_for(desk, now_ms);
+    chat.into_iter().chain([ages]).min()
 }
 
 fn chat_stands_for(desk: &DeskScreen, now_ms: i64) -> Option<Duration> {

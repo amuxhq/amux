@@ -630,7 +630,9 @@ CRATES = {
         ],
         "when": {},
         "optional": {},
-        "dev": []
+        "dev": [
+            "//crates/desk-stories:desk-stories"
+        ]
     },
     "exe-resource": {
         "version": "0.1.0",

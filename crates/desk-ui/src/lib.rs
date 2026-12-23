@@ -45,6 +45,8 @@ mod settings;
 mod setup;
 mod sidebar;
 pub mod step;
+#[cfg(test)]
+mod stories;
 pub mod theme;
 pub mod tile;
 pub mod title;

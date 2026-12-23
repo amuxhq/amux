@@ -156,7 +156,7 @@ fn top(
                 name: format!(
                     "{}  ({})",
                     say::view(tab.view),
-                    crate::words::fleet::count_of(tab.files, "file")
+                    crate::words::count_of(tab.files, "file")
                 ),
                 offer: does(of.id, ReviewAct::View(tab.view)),
                 ticked: tab.view == header.view,
@@ -655,7 +655,7 @@ fn gap(hidden: &ReviewBreak, look: &Look2) -> El<Do> {
     ])
     .width(look.set.gutter - 5.0)
     .stiff();
-    let count = crate::words::fleet::count_of(hidden.hidden, "line");
+    let count = crate::words::count_of(hidden.hidden, "line");
     whole(row([
         arrows,
         column([]).width(5.0).stiff(),
@@ -665,7 +665,7 @@ fn gap(hidden: &ReviewBreak, look: &Look2) -> El<Do> {
         },
         space(),
         maybe(hidden.whole.as_ref(), |it| {
-            let count = crate::words::fleet::count_of(it.count, "line");
+            let count = crate::words::count_of(it.count, "line");
             row([
                 end(say::whole(it).to_owned()),
                 words(span(count, SMALL, TERTIARY)).lines(1).stiff(),
@@ -1053,7 +1053,7 @@ fn foot(of: &Of<'_>, page: &ReviewPageView) -> El<Do> {
             if !of.tools.wide || drafts == 0 || matches!(to, Offer::Hidden) {
                 return nothing();
             }
-            let said = crate::words::fleet::count_of(drafts, "comment");
+            let said = crate::words::count_of(drafts, "comment");
             foot_bar(
                 said,
                 None,

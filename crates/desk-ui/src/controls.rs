@@ -8,7 +8,7 @@ use app_core::kit::{KeysTarget, KeysWanted};
 use gui::brush::Drawing;
 use gui::color::Shade;
 use gui::el::{Align, El, Offer, by_hand, column, layers, mark, maybe, row, space, words};
-use gui::geom::rect;
+use gui::geom::{Size, rect, size};
 use gui::text::{Type, span};
 use gui::window::accesskit::Role;
 
@@ -175,25 +175,50 @@ pub fn switch(name: &str, on: bool, does: Offer<Do>) -> El<Do> {
         (false, true) => (TEXT.alpha(41, 41), ON_COLOR),
         (false, false) => (TEXT.alpha(18, 18), ON_COLOR),
     };
-    let knob = layers([])
-        .size(16.0, 16.0)
-        .round(8.0)
-        .fill(knob)
-        .shadow(KNOB);
-    let past = layers([])
-        .width(if on { 16.0 } else { 2.0 })
-        .eases(SWITCHES);
     let help = help(name, "", &does);
-    row([past, knob])
-        .size(34.0, 20.0)
-        .stiff()
-        .round(10.0)
+    let knob = layers([]).fill(knob).shadow(KNOB);
+    slides(on, size(34.0, 20.0), 16.0, knob)
         .fill(track)
         .name(name)
         .help(help)
         .role(Role::Switch)
         .on(on)
         .press(does)
+}
+
+/// A switch small enough to stand among chips. What is around it switches.
+pub fn small_switch(on: bool) -> El<Do> {
+    let (track, knob, edge) = match on {
+        true => (PRIMARY, ON_PRIMARY, PRIMARY),
+        false => (WELL, SECONDARY, EDGE),
+    };
+    slides(on, size(22.0, 13.0), 9.0, layers([]).fill(knob))
+        .fill(track)
+        .border(1.0, edge)
+}
+
+/// The knob of a switch at its end of the track, as wide as `side`.
+fn slides(on: bool, track: Size, side: f32, knob: El<Do>) -> El<Do> {
+    let edge = (track.height - side) / 2.0;
+    let past = if on { track.width - side - edge } else { edge };
+    let knob = knob.size(side, side).round(side / 2.0);
+    row([layers([]).width(past).eases(SWITCHES), knob])
+        .size(track.width, track.height)
+        .stiff()
+        .round(track.height / 2.0)
+}
+
+/// The cross that puts something said away.
+pub fn dismiss(away: Offer<Do>) -> El<Do> {
+    middle(mark(icons::X, 11.0, SECONDARY))
+        .size(20.0, 20.0)
+        .stiff()
+        .hover(HOVER)
+        .held(PRESSED)
+        .round(4.0)
+        .name("Dismiss")
+        .help("Dismiss")
+        .press(away)
 }
 
 /// One of a few choices side by side, each as wide as `each`; `name` says

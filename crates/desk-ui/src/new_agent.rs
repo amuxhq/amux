@@ -16,8 +16,8 @@ use gui::window::accesskit::Role;
 use gui::window::{Clip, Key};
 
 use crate::chat::{FOOT, column_in};
-use crate::composer::{attach, chips, dismiss, frame, message_field, round, with_code};
-use crate::controls::{help, typed_in};
+use crate::composer::{attach, chips, frame, message_field, round, with_code};
+use crate::controls::{dismiss, help, small_switch, typed_in};
 use crate::marks::provider_mark;
 use crate::picker::{chip, close, face, panel};
 use crate::pictures::{Pictures, pictured};
@@ -209,26 +209,6 @@ fn shelf(desk: &DeskScreen, page: &NewAgentView) -> El<Do> {
         .fill(INSET)
         .border(1.0, LINE)
         .rounds([corner, corner, 0.0, 0.0])
-}
-
-/// A switch small enough to stand among chips. What is around it switches.
-fn small_switch(on: bool) -> El<Do> {
-    let (track, knob, past) = match on {
-        true => (PRIMARY, ON_PRIMARY, 11.0),
-        false => (WELL, SECONDARY, 2.0),
-    };
-    let edge = if on { PRIMARY } else { EDGE };
-    row([
-        layers([])
-            .width(past)
-            .eases(std::time::Duration::from_millis(150)),
-        layers([]).size(9.0, 9.0).round(4.5).fill(knob),
-    ])
-    .size(22.0, 13.0)
-    .stiff()
-    .round(6.5)
-    .fill(track)
-    .border(1.0, edge)
 }
 
 fn composer(

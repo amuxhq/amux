@@ -19,10 +19,11 @@
     <string name="chat_row_failed">failed</string>
     <string name="chat_row_running">running</string>
     <string name="chat_row_finished">finished</string>
+    <string name="chat_row_started">started</string>
     <string name="chat_row_sending">sending</string>
     <string name="chat_row_in_background">In background</string>
     <string name="chat_row_in_background_running">in background · running</string>
-    <string name="chat_row_in_background_finished">in background · finished</string>
+    <string name="chat_row_in_background_started">in background · started</string>
     <string name="chat_row_attachment_remove_named">Remove %1$s</string>
     <string name="chat_row_paste_show_all">Show all %1$d lines</string>
     <string name="chat_row_paste_show_all_short">Show all</string>

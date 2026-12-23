@@ -25,7 +25,7 @@ use gui::window::{Around, Content, Input as Given, Time};
 
 use crate::NAME;
 use crate::attach::attach;
-use crate::outside::{Leaving, Outside, Unseen};
+use crate::outside::{Leaving, Outside, Ready, Unseen};
 use crate::pane::Pane;
 use crate::system::{self, Opening, Window};
 use crate::view::{Core, View};
@@ -48,6 +48,8 @@ pub struct Start {
 
 pub struct Desk {
     start: Start,
+    /// It was opened only for an ask, and the person has not opened it since.
+    for_ask: Cell<bool>,
     runtime: tokio::runtime::Runtime,
     pub main: Rc<Pane>,
     pub settings: Rc<Pane>,
@@ -82,6 +84,7 @@ impl Desk {
         let launch = starting();
         let (main, settings) = (Pane::new(launch.clone()), Pane::new(starting()));
         Self {
+            for_ask: Cell::new(start.for_ask),
             start,
             runtime,
             main: Rc::new(main),
@@ -156,7 +159,7 @@ impl Desk {
             Wake::calling(system::wake),
         );
         let config = DeskConfig {
-            opened_for_ask: self.start.for_ask,
+            opened_for_ask: self.for_ask.get(),
             ..DeskConfig::default()
         };
         let owned = Owned::<DeskCore>::start(seed(), config, driver);
@@ -217,7 +220,7 @@ impl Desk {
             match came {
                 Ok(installation) => self.run(installation),
                 // Opened with no window, it has nothing to say so in.
-                Err(_) if self.start.for_ask => system::quit(),
+                Err(_) if self.for_ask.get() => system::quit(),
                 Err(why) => self.launch_says(Launch::Failed(why)),
             }
         }
@@ -227,6 +230,9 @@ impl Desk {
         running.tell_facts(self);
         while let Some(does) = running.outside.answered() {
             running.answer(does);
+        }
+        while let Some(ready) = running.outside.ready() {
+            running.take(ready);
         }
         if running.work() {
             system::wake();
@@ -264,20 +270,32 @@ impl Desk {
             setup.is_some_and(|setup| setup.step.is_some())
         };
         self.windows()[0].compact(setting_up.then_some(SETTING_UP));
-        if self.start.unseen.is_some() {
-            return;
-        }
         let wanted = {
             let screen = &running.core.borrow().screen;
             let windows = &screen.frame.windows;
             [windows.main, windows.settings]
         };
-        for (window, wanted) in self.windows().iter().zip(wanted) {
-            match (wanted, window.shown()) {
-                (true, false) => window.show(),
-                (false, true) => window.hide(),
+        // Shown again only for the person asking: it comes in front of
+        // whatever they are at.
+        let asked = [false, running.outside.settings.take()];
+        let unseen = self.start.unseen.as_ref();
+        for (at, window) in self.windows().iter().enumerate() {
+            let shown = unseen.map_or_else(|| window.shown(), |it| it.shown.get()[at]);
+            match wanted[at] {
+                true if asked[at] || !shown => self.show(at, true),
+                false if shown => self.show(at, false),
                 _ => {}
             }
+        }
+    }
+
+    /// Brings one of the windows up in front of the person, or hides it.
+    fn show(&self, at: usize, show: bool) {
+        let window = &self.windows()[at];
+        match (&self.start.unseen, show) {
+            (Some(unseen), _) => unseen.show(at, window.name(), show),
+            (None, true) => window.show(),
+            (None, false) => window.hide(),
         }
     }
 }
@@ -307,11 +325,11 @@ impl system::App for Desk {
             title_row: None,
         };
         let windows = [open(main, &self.main), open(settings, &self.settings)];
-        if !self.start.for_ask && self.start.unseen.is_none() {
-            windows[0].show();
-        }
         if self.windows.set(windows).is_err() {
             unreachable!("an app starts once");
+        }
+        if !self.start.for_ask {
+            self.show(0, true);
         }
         self.attach();
     }
@@ -322,9 +340,13 @@ impl system::App for Desk {
                 running.tell(|core| core.send(DeskIntent::Window(WindowAct::Show)));
                 // The core may have thought it open, though it was covered or
                 // in the Dock.
-                self.windows()[0].show();
+                self.show(0, true);
             }
-            None => self.windows()[0].show(),
+            // Whatever it was opened for, the person is in it now.
+            None => {
+                self.for_ask.set(false);
+                self.show(0, true);
+            }
         }
     }
 
@@ -426,8 +448,8 @@ impl Running {
             }
         });
         // It is written over the main window.
-        if which == Which::Settings && desk.start.unseen.is_none() {
-            main.show();
+        if which == Which::Settings {
+            desk.show(0, true);
         }
         system::wake();
     }
@@ -517,6 +539,22 @@ impl Running {
         main.raise(move |view| App::step(view, does, now), now);
     }
 
+    fn take(&self, ready: Ready) {
+        match ready {
+            Ready::Share(file) => self.outside.share(&file),
+            Ready::Open(file) => self.outside.open_file(&file),
+            Ready::Attach {
+                to,
+                over,
+                clip,
+                folder,
+            } => {
+                let attach = move |view: &mut View| view.attach(&to, over, clip, folder);
+                self.main.0.raise(attach, system::now());
+            }
+        }
+    }
+
     /// Where the keyboard is in the window in front.
     fn tell_keys(&self, desk: &Desk) {
         let open = self.core.borrow().screen.frame.windows.settings;
@@ -560,7 +598,7 @@ impl Running {
             let notice = told.notices.iter().find(|one| id(one) == clicked);
             if let Some(open) = notice.and_then(|it| it.open.ready().cloned()) {
                 self.tell(|core| core.send(open));
-                desk.windows()[0].show();
+                desk.show(0, true);
                 system::wake();
             }
         }

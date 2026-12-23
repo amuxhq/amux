@@ -15267,18 +15267,6 @@
         }
       }
     },
-    "in background · finished": {
-      "comment": "English app copy. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/ChatRows.swift.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "in background · finished"
-          }
-        }
-      }
-    },
     "in background · running": {
       "comment": "English app copy. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/ChatRows.swift.",
       "extractionState": "manual",
@@ -15287,6 +15275,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "in background · running"
+          }
+        }
+      }
+    },
+    "in background · started": {
+      "comment": "English app copy. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/ChatRows.swift.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "in background · started"
           }
         }
       }

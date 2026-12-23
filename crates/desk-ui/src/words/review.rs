@@ -8,7 +8,7 @@ use app_core::{
 };
 use ui_format::LineKind;
 
-use super::fleet::count_of;
+use super::count_of;
 
 pub const OPENING: &str = "Opening the review…";
 pub const SEARCH: &str = "Search the changes";

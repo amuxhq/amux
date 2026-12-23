@@ -942,6 +942,19 @@ fn a_file_too_large_is_refused_before_it_is_read() {
 }
 
 #[test]
+fn a_file_found_too_large_as_it_is_read_is_refused_as_one() {
+    let mut desk = at_the_desk();
+    desk.type_words("see");
+    desk.pick("film.mov", 0, None);
+    desk.file_is(Ok(&vec![0; 64 * 1024 * 1024 + 1]));
+    assert_eq!(desk.written(), "see");
+    let Some(Notice::NotAttached(not)) = &desk.composer().notice else {
+        panic!("{:?}", desk.composer().notice);
+    };
+    assert_eq!(not.why, NotAttachedWhy::TooLarge { limit_mb: 64 });
+}
+
+#[test]
 fn a_file_that_could_not_be_read_leaves_the_words() {
     let mut desk = at_the_desk();
     desk.type_words("see");

@@ -175,6 +175,7 @@ impl App for Made {
             layers([]).height(self.above),
             if self.selects { rows.selects() } else { rows },
             layers([]).height(self.under),
+            layers([]).over_more(),
         ])
     }
 
@@ -801,6 +802,12 @@ fn folds(at: u32, open: bool, count: u32) -> Vec<Line> {
 
 #[test]
 fn what_is_pressed_stays_under_the_pointer_as_it_opens_and_closes() {
+    let way_back = |screen: &Screen| {
+        screen.ui(|ui| {
+            let places = &ui.level(Time::ZERO).places;
+            places.iter().any(|it| it.node.style.over_more)
+        })
+    };
     let mut screen = shown(folds(27, false, 30), chat);
     let stood = screen.top("fold 27");
     screen.press("fold 27");
@@ -820,6 +827,7 @@ fn what_is_pressed_stays_under_the_pointer_as_it_opens_and_closes() {
     screen.press("fold 27");
     assert_eq!(screen.top("fold 27"), stood);
     assert!(screen.row(29) < 200);
+    assert!(!way_back(&screen), "nothing is below");
     screen.push(many(30..31, 40.0));
     assert_eq!(screen.top("fold 27"), stood, "which what comes next fills");
     screen.wheel(-50.0);
@@ -832,6 +840,8 @@ fn what_is_pressed_stays_under_the_pointer_as_it_opens_and_closes() {
     assert_eq!(screen.top("fold 27"), stood + 50);
     screen.push(many(31..60, 40.0));
     assert!(screen.told().at_end || screen.top("fold 27") == stood + 50);
+    screen.wheel(100.0);
+    assert!(way_back(&screen));
 }
 
 #[test]

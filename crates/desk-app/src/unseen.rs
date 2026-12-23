@@ -30,7 +30,7 @@ desk-unseen [--out DIR] [--dark] [--size WxH] STEPS
 STEPS are done one after another, with \";\" or a new line between them; with
 \"-\" they are read a line at a time as they come. Places and sizes are in
 points.
-  press NAME        presses the control of this name; second NAME, for its menu
+  press NAME        presses the control of this name; second NAME or X,Y, for its menu
   choose NAME       chooses from the menu that opened, else the menu bar
   click X,Y         move X,Y          scroll X,Y BY
   drag X,Y X,Y      presses at the first and lets go at the second
@@ -148,7 +148,10 @@ impl Player {
         let rest = rest.trim();
         match does {
             "press" => self.press(self.named(rest)?.centre(), Button::Main),
-            "second" => self.press(self.named(rest)?.centre(), Button::Second),
+            "second" => {
+                let at = place(rest).or_else(|_| Ok::<_, String>(self.named(rest)?.centre()));
+                self.press(at?, Button::Second);
+            }
             "click" => self.press(place(rest)?, Button::Main),
             "move" => self.input(Input::Moved(self.pixels(place(rest)?))),
             "choose" => self.choose(rest)?,

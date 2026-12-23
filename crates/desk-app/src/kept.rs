@@ -1,9 +1,32 @@
-//! What the core keeps between runs, a file for each name.
+//! What the core keeps between runs, a file for each name, and the threads
+//! that write files.
 
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Sender, channel};
 
 type Job = Box<dyn FnOnce() + Send>;
+
+/// Where the app's files are written: what it keeps apart from the copies it
+/// makes, which a slow drive may hold up.
+pub struct Files {
+    pub kept: InOrder,
+    pub copies: InOrder,
+}
+
+impl Files {
+    pub fn new() -> Self {
+        Self {
+            kept: InOrder::new("amux-kept"),
+            copies: InOrder::new("amux-copies"),
+        }
+    }
+
+    /// Waits until all that was asked is done.
+    pub fn finish(&self) {
+        self.kept.finish();
+        self.copies.finish();
+    }
+}
 
 /// Does its jobs one after another, in the order asked, on a thread of its
 /// own.
@@ -11,10 +34,10 @@ type Job = Box<dyn FnOnce() + Send>;
 pub struct InOrder(Sender<Job>);
 
 impl InOrder {
-    pub fn new() -> Self {
+    fn new(name: &str) -> Self {
         let (ask, asked) = channel::<Job>();
         std::thread::Builder::new()
-            .name("amux-files".into())
+            .name(name.into())
             .spawn(move || asked.iter().for_each(|job| job()))
             .expect("a thread can be started");
         Self(ask)
@@ -25,8 +48,7 @@ impl InOrder {
         let _ = self.0.send(Box::new(job));
     }
 
-    /// Waits until all that was asked is done.
-    pub fn finish(&self) {
+    fn finish(&self) {
         let (done, waits) = channel::<()>();
         self.then(move || drop(done));
         let _ = waits.recv();

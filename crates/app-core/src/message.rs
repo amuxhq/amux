@@ -59,6 +59,7 @@ pub struct Picked {
     pub source: u64,
     pub name: String,
     pub mime: String,
+    /// Zero where the platform has not looked yet.
     pub size: u64,
 }
 
@@ -77,6 +78,13 @@ pub enum NotAttachedWhy {
     NoImages,
     /// It could not be read here, or stored with the agent.
     Failed(String),
+}
+
+impl NotAttachedWhy {
+    fn too_large() -> Self {
+        let limit_mb = (wire::ATTACHMENT_SIZE_LIMIT / (1024 * 1024)) as u32;
+        Self::TooLarge { limit_mb }
+    }
 }
 
 #[derive(Debug)]
@@ -175,10 +183,8 @@ impl Message {
                 let mut placed = Vec::new();
                 for picked in files {
                     let image = attachments::native_image_type(&picked.mime);
-                    let limit = wire::ATTACHMENT_SIZE_LIMIT as u64;
-                    let why = if picked.size > limit {
-                        let limit_mb = (limit / (1024 * 1024)) as u32;
-                        NotAttachedWhy::TooLarge { limit_mb }
+                    let why = if picked.size > wire::ATTACHMENT_SIZE_LIMIT as u64 {
+                        NotAttachedWhy::too_large()
                     } else if image && !takes_images {
                         NotAttachedWhy::NoImages
                     } else {
@@ -323,6 +329,10 @@ impl Message {
             } = attached.state
             {
                 match cx.file_read(source) {
+                    // The platform may not have known, or it grew since.
+                    Some(Ok(file)) if file.bytes.len() > wire::ATTACHMENT_SIZE_LIMIT => {
+                        failed.push((*id, NotAttachedWhy::too_large()));
+                    }
                     Some(Ok(file))
                         if !takes_images && attachments::native_image(&file.bytes).is_some() =>
                     {

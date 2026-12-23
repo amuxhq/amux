@@ -1050,20 +1050,19 @@ fn files_let_go_over_an_area_come_to_it_and_it_says_so_while_they_are_held() {
 }
 
 /// Tabs this wide, with the last in front.
-fn tabs(widths: &'static [f32], room: f32) -> El<Do> {
+fn tabs(widths: &'static [f32]) -> El<Do> {
     let tab = |(at, width): (usize, &f32)| {
         let tab = layers([]).size(*width, 20.0);
         let tab = layers([tab]).name(format!("tab {at}"));
         tab.press(Offer::Ready(Do::Count))
     };
     let kids: Vec<_> = widths.iter().enumerate().map(tab).collect();
-    let tabs = strip("tabs", 50.0, 4.0, Some(widths.len() - 1), kids);
-    row([row([tabs]).width(room)])
+    strip("tabs", 50.0, 4.0, Some(widths.len() - 1), kids)
 }
 
 #[test]
 fn the_widest_of_a_strip_give_way_first() {
-    let turns = shown(|_| tabs(&[60.0, 200.0, 180.0], 268.0));
+    let turns = shown(|_| row([row([tabs(&[60.0, 200.0, 180.0])]).width(268.0)]));
     let width = |name| place(&turns, name).width;
     assert_eq!(
         [width("tab 0"), width("tab 1"), width("tab 2")],
@@ -1072,8 +1071,20 @@ fn the_widest_of_a_strip_give_way_first() {
 }
 
 #[test]
+fn what_stands_beside_a_strip_gives_way_before_the_one_in_front() {
+    let turns = shown(|_| {
+        let name = say("a rather long name").lines(1);
+        let tabs = row([tabs(&[80.0, 45.0])]).grow();
+        row([row([row([name]).name("name"), tabs.name("strip")]).width(70.0)])
+    });
+    let width = |name| place(&turns, name).width;
+    assert_eq!((width("tab 1"), width("strip")), (45.0, 45.0));
+    assert_eq!(width("name"), 25.0);
+}
+
+#[test]
 fn a_strip_too_long_scrolls_and_shows_the_one_in_front_or_with_the_keyboard() {
-    let turns = shown(|_| tabs(&[100.0; 5], 150.0));
+    let turns = shown(|_| row([row([tabs(&[100.0; 5])]).width(150.0)]));
     let x = |name| place(&turns, name).x;
     assert_eq!((x("tab 4"), x("tab 3")), (100.0, 46.0));
     let wheel = |by: f32| {
@@ -1529,6 +1540,42 @@ fn a_press_on_what_has_a_card_puts_that_away_until_the_pointer_comes_again() {
     to(350.0, 2000);
     to(50.0, 2000);
     assert_eq!(cards(&turns, 2250).len(), 1);
+}
+
+#[test]
+fn what_a_press_brings_under_the_pointer_shows_no_card_until_that_moves() {
+    fn view(made: &Made) -> El<Do> {
+        let names = [["one", "two"], ["three", "four"]][usize::from(made.count > 0)];
+        column([glancing(&names).id(names[0])])
+    }
+    let turns = shown(view);
+    let to = |y, at| turns.input(Input::Moved(point(50.0, y)), after(at));
+    to(20.0, 0);
+    assert_eq!(cards(&turns, 250), ["card of one"]);
+    press_at(&turns, point(50.0, 20.0));
+    assert_eq!(cards(&turns, 2000), [""; 0]);
+    to(60.0, 2000);
+    assert_eq!(cards(&turns, 2000), [""; 0]);
+    assert_eq!(cards(&turns, 2250), ["card of four"]);
+}
+
+#[test]
+fn a_press_on_what_only_has_a_card_shows_it() {
+    fn view(_: &Made) -> El<Do> {
+        let card = layers([]).size(100.0, 200.0).fill(BLUE).name("card");
+        let what = layers([]).size(100.0, 40.0).name("what");
+        column([what.glances(Opens::After(Align::End), after(250), card)]).cross(Align::Start)
+    }
+    let turns = shown(view);
+    turns.input(Input::Moved(point(50.0, 20.0)), after(0));
+    assert_eq!(cards(&turns, 0), [""; 0]);
+    press_at(&turns, point(50.0, 20.0));
+    assert_eq!(cards(&turns, 0), ["card"]);
+    press_at(&turns, point(50.0, 20.0));
+    assert_eq!(cards(&turns, 2000), ["card"]);
+    turns.input(Input::Moved(point(50.0, 300.0)), after(2000));
+    turns.frame(after(2000));
+    assert_eq!(cards(&turns, 3000), [""; 0]);
 }
 
 #[test]

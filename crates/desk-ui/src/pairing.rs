@@ -13,8 +13,7 @@ use crate::controls::{Tone, button};
 use crate::forms::tick;
 use crate::theme::*;
 use crate::tile::device_tile;
-use crate::words::fleet::device;
-use crate::words::{devices as said, offer};
+use crate::words::{device, devices as said, offer};
 
 pub fn pairing_page(pairing: &PairingView) -> El<Do> {
     let name = device(&pairing.name);

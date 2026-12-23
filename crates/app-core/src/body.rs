@@ -678,6 +678,10 @@ impl Body {
             }
             cx.settling(id);
             'settle: {
+                // Its device was paired again while the chat stayed open.
+                if chat.around.gone == Some(Gone::Unlinked) && listed(id, cx.told()) {
+                    chat.around.gone = None;
+                }
                 if chat.around.gone.is_none() {
                     let gone = gone_from(id, cx.told());
                     if let Some(gone) = gone {
@@ -911,12 +915,18 @@ impl Body {
     /// A chat as it is on screen: absent until its agent is known.
     pub fn pane(&self, id: &ChatId, told: &Told) -> Option<ChatPane> {
         let chat = self.chats.get(id)?;
+        let mut feed = chat.feed.view(id, told)?;
+        if chat.around.gone.is_some() {
+            // Nothing more is heard of the agent, and no connection to it is
+            // on its way back.
+            (feed.problem, feed.activity, feed.live) = (None, None, None);
+        }
         Some(ChatPane {
             rows: chat.feed.rows(id, told)?,
             terminal: chat.terminals.lines(),
             review: chat.review.rows(),
             parts: Box::new(ChatParts {
-                feed: chat.feed.view(id, told)?,
+                feed,
                 ruler: chat.feed.ruler(id, told)?,
                 agent: self.profiles.get(&id.profile)?.fleet.agent(id, told)?,
                 gone: chat.around.gone,
@@ -947,6 +957,10 @@ fn forget_draft(chat: &ChatId, cx: &mut Cx<'_>) {
     let nothing = wire::UpdateDraftRequest::default();
     let outcome = cx.copy(chat).change(nothing);
     cx.let_go(outcome);
+}
+
+fn listed(chat: &ChatId, told: &Told) -> bool {
+    matches!(told.fleet(&chat.profile), Have::Have(fleet) if fleet.agent(&chat.agent).is_some())
 }
 
 /// Why a chat's agent is no longer among those its profile sees, if it is

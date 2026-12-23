@@ -3723,8 +3723,8 @@ final class IOSGridCell: IOSFeedCell {
                 verb: said ?? String(localized: "In background"),
                 subject: said == nil ? ChatWords.firstLine(command) : "",
                 meta: RowMeta(said == nil
-                    ? (running ? String(localized: "running") : String(localized: "finished"))
-                    : (running ? String(localized: "in background · running") : String(localized: "in background · finished"))),
+                    ? (running ? String(localized: "running") : String(localized: "started"))
+                    : (running ? String(localized: "in background · running") : String(localized: "in background · started"))),
                 note: said == nil ? nil : ChatWords.commandLine(command),
                 spokenNote: said == nil ? nil : ChatWords.firstLine(command)), nil))
 

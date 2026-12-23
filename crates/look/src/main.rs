@@ -18,9 +18,9 @@ use app_desk::DeskCore;
 use app_test::TestApp;
 use app_world::World;
 use clap::Parser;
-use desk_ui::pictures::{Pictures, read};
+use desk_ui::drawn::Drawn;
 use desk_ui::words::Now;
-use desk_ui::{Do, FromApp, Widths};
+use desk_ui::{Do, FromApp, Launch, Widths};
 use gui::cpu::Cpu;
 use gui::el::{El, Offer};
 use gui::geom::{Point, Size, point};
@@ -86,7 +86,9 @@ struct Desk<'a> {
     halves: bool,
     /// Stands for the picture of a screen that a report is about.
     frozen: Arc<Pixels>,
-    pictures: Pictures,
+    drawn: Drawn,
+    /// The window before amux answers, shown in place of any story's screen.
+    launch: Option<Launch>,
 }
 
 impl Desk<'_> {
@@ -95,13 +97,17 @@ impl Desk<'_> {
         self.app.screen().frame.windows.settings
     }
 
-    fn read_pictures(&mut self) {
-        let screen = self.app.screen().clone();
-        let unread = self
-            .app
-            .beside(|core| self.pictures.unread(&screen, |hash| core.blob(hash)));
-        for (key, bytes) in unread {
-            self.pictures.put(key, read(&bytes), &screen);
+    /// Makes all there is to make for the screen, at once.
+    fn draw_all(&mut self) {
+        loop {
+            let screen = self.app.screen().clone();
+            let work = self.app.beside(|core| self.drawn.work(&screen, core));
+            if work.is_empty() {
+                break;
+            }
+            for work in work {
+                self.drawn.take(work.run(), &screen);
+            }
         }
     }
 }
@@ -122,12 +128,16 @@ impl App for Desk<'_> {
         };
         self.app.press_stale(action);
         self.w.settle();
-        self.read_pictures();
+        self.draw_all();
         let effects = self.app.effects();
         effects.iter().map(|effect| format!("{effect:?}")).collect()
     }
 
     fn screen(&self, around: &Around, _: Time) -> El<Do> {
+        if let Some(state) = &self.launch {
+            // Trying again has nobody to reach here.
+            return desk_ui::launch(state, Do::Widths(self.widths), Offer::Hidden);
+        }
         if self.settings() {
             return desk_ui::settings(self.app.screen(), around.command);
         }
@@ -142,7 +152,7 @@ impl App for Desk<'_> {
                 at: now,
                 halves: self.halves,
             },
-            pictures: &self.pictures,
+            drawn: &self.drawn,
             frozen: screen.pages.report.as_ref().map(|_| &self.frozen),
         };
         desk_ui::screen(screen, &app)
@@ -261,7 +271,13 @@ fn main() -> ExitCode {
     // for, so its thread stops where it is once the screen is drawn and ends
     // with the process.
     std::thread::spawn(move || {
-        let (story, failed) = (args.story.clone(), done.clone());
+        // The window before amux answers has no screen of the core's, so any
+        // story's app stands in behind it.
+        let story = match launching(&args.story) {
+            Some(_) => "onboarding.welcome".to_owned(),
+            None => args.story.clone(),
+        };
+        let failed = done.clone();
         let found = desk_stories::catch(&story, move |w, app| {
             let _ = done.send(look(&args, w, app));
             loop {
@@ -281,6 +297,17 @@ fn main() -> ExitCode {
         }
         // It panicked, and said so.
         Err(_) => ExitCode::FAILURE,
+    }
+}
+
+fn launching(story: &str) -> Option<Launch> {
+    match story {
+        "app.installing" => Some(Launch::Installing),
+        "app.connecting" => Some(Launch::Attaching),
+        "app.not-running" => Some(Launch::Failed(
+            "Could not reach the amux daemon at ~/.amux/amux.sock.".to_owned(),
+        )),
+        _ => None,
     }
 }
 
@@ -309,9 +336,10 @@ fn look(args: &Args, w: &mut World, app: &mut TestApp<DeskCore>) -> Result<(), S
         widths: Widths::default(),
         halves: args.halves,
         frozen: Pixels::new(1280, 820, Data::Colour(bands.collect())),
-        pictures: Pictures::default(),
+        drawn: Drawn::default(),
+        launch: launching(&args.story),
     };
-    desk.read_pictures();
+    desk.draw_all();
     let mut shown = Shown {
         turns: Turns::new(desk, desk_ui::theme::theme()),
         around,

@@ -9,18 +9,20 @@ use app_core::{ActivityRange, LimitStanding, LimitView, ProviderPart, UsageAccou
 use app_desk::DeskScreen;
 use gui::color::Shade;
 use gui::el::{
-    El, Offer, by_hand, column, layers, mark, maybe, nothing, row, scroll, space, words,
+    Align, El, Offer, by_hand, column, layers, mark, maybe, nothing, row, scroll, space, words,
 };
 use gui::geom::rect;
 use gui::text::span;
 use gui::window::accesskit::Role;
 
-use crate::controls::{Tone, button, listed, segmented, small_button, spinner, waiting};
-use crate::forms::{card, group, line, two_lines, wide_page};
+use crate::controls::{
+    Tone, button, line_across, listed, segmented, small_button, spinner, waiting,
+};
+use crate::forms::{card, group, line, wide_page};
 use crate::marks::provider_mark;
 use crate::theme::*;
 use crate::tile::{provider_tile, tile};
-use crate::words::{Now, offer, usage as said};
+use crate::words::{Now, keys_said, offer, usage as said};
 use crate::{Do, icons, middle};
 
 /// The widest the page is: its chart and figures take more than a page of
@@ -62,7 +64,7 @@ pub fn accounts(desk: &DeskScreen) -> El<Do> {
             .collect();
         maybe((!rows.is_empty()).then_some(rows), |rows| {
             let title = words(span(title, CAPTION.weight(SEMIBOLD), TERTIARY)).lines(1);
-            let title = column([title]).pads([18.0, 6.0, 6.0, 6.0]);
+            let title = column([title]).pads([16.0, 6.0, 6.0, 6.0]);
             column([title, column(rows).gap(2.0)])
         })
     };
@@ -103,7 +105,7 @@ fn account_row(line: &AccountLine, lit: bool) -> El<Do> {
             row([name, space().least(4.0, 0.0), end]).gap(6.0),
             words(span(detail.clone(), SMALL, SECONDARY)).lines(1),
         ])
-        .gap(2.0)
+        .gap(3.0)
         .grow(),
     ])
     .gap(10.0)
@@ -119,6 +121,99 @@ fn account_row(line: &AccountLine, lit: bool) -> El<Do> {
         .id(&account.key.0)
         .name(spoken.join(", "))
         .press(offer(&line.open))
+}
+
+/// Every account signed in to and every window of it, to look at beside the
+/// rail. None while there is none.
+pub fn glance(desk: &DeskScreen, mac: bool, tall: f32, now: &Now) -> Option<El<Do>> {
+    let usage = desk.frame.usage.as_deref()?;
+    let accounts: Vec<_> = usage.accounts.iter().filter(|it| it.signed_in).collect();
+    if accounts.is_empty() {
+        return None;
+    }
+    let mut rows = Vec::new();
+    for account in accounts {
+        if !rows.is_empty() {
+            rows.push(line_across());
+        }
+        let at = desk
+            .frame
+            .usage_at
+            .iter()
+            .find(|at| at.account == account.key);
+        let open = at.map_or(Offer::Hidden, |at| offer(&at.open));
+        rows.push(glanced(account, now).press(open));
+    }
+    let keys = keys_said("⌘3", mac);
+    let all = row([
+        words(span("Open Usage", BODY, TEXT)),
+        space(),
+        words(span(keys, BODY, TERTIARY)),
+    ])
+    .height(30.0)
+    .pad_xy(10.0, 0.0)
+    .hover(HOVER)
+    .held(PRESSED)
+    .round(CONTROL)
+    .name("Open Usage")
+    .press(offer(&desk.frame.menu.usage));
+    let most = (tall - 80.0).max(220.0);
+    Some(
+        column([
+            scroll("usage glance", column(rows)).most_height(most),
+            line_across(),
+            column([all]).pad(4.0),
+        ])
+        .width(340.0)
+        .fill(CARD)
+        .border(1.0, LINE)
+        .round(CARD_CORNER)
+        .shadow(FLOATING)
+        .clip(),
+    )
+}
+
+fn glanced(account: &UsageAccount, now: &Now) -> El<Do> {
+    let badge = provider_mark(&account.provider, 14.0, TEXT);
+    let head = row([
+        maybe(badge, |it| it),
+        words(span(
+            account.provider_name.clone(),
+            BODY.weight(MEDIUM),
+            TEXT,
+        ))
+        .lines(1)
+        .stiff(),
+        words(span(said::detail(account), SMALL, SECONDARY)).lines(1),
+    ])
+    .gap(8.0)
+    .cross(Align::Middle);
+    let limits = match account.limits.is_empty() {
+        true => vec![words(span(said::no_limits(account), SMALL, SECONDARY))],
+        false => account
+            .limits
+            .iter()
+            .map(|limit| limit_line(limit, now))
+            .collect(),
+    };
+    let resets = maybe(said::to_redeem(account), |resets| {
+        row([
+            mark(icons::REFRESH_CW, 12.0, SECONDARY),
+            words(span(resets, SMALL, SECONDARY)),
+        ])
+        .gap(6.0)
+        .cross(Align::Middle)
+    });
+    column([head].into_iter().chain(limits).chain([resets]))
+        .gap(10.0)
+        .pad(14.0)
+        .hover(HOVER)
+        .id(&account.key.0)
+        .name(format!(
+            "{}, {}",
+            account.provider_name,
+            said::detail(account)
+        ))
 }
 
 /// What is in the middle beside the accounts.
@@ -153,7 +248,16 @@ fn overview(page: &UsagePage, now: &Now) -> El<Do> {
 fn overview_row(line: &AccountLine, now: &Now) -> El<Do> {
     let account = &line.account;
     let detail = said::detail(account);
-    let named = two_lines(account.provider_name.clone(), detail.clone());
+    let named = column([
+        words(span(
+            account.provider_name.clone(),
+            BODY.weight(MEDIUM),
+            TEXT,
+        ))
+        .lines(1),
+        words(span(detail.clone(), SMALL, SECONDARY)).lines(1),
+    ])
+    .gap(2.0);
     let meter = match account.tightest() {
         Some(limit) => limit_line(limit, now),
         None => row([
@@ -171,7 +275,8 @@ fn overview_row(line: &AccountLine, now: &Now) -> El<Do> {
     // the meters line up.
     by_hand(kids, |room| {
         const APART: f32 = 12.0;
-        let meter = (room.width * 0.5).clamp(250.0, 340.0);
+        // Half of the row with its padding.
+        let meter = ((room.width + 24.0) * 0.5).clamp(250.0, 340.0);
         let named = (room.width - 28.0 - 14.0 - meter - 3.0 * APART).max(0.0);
         let widths = [28.0, named, meter, 14.0];
         let heights: [f32; 4] = std::array::from_fn(|kid| room.height_at(kid, widths[kid]));
@@ -379,7 +484,9 @@ fn activity(page: &UsagePage, now: &Now) -> El<Do> {
         (name, line.picked, offer(&line.pick))
     });
     let head = row([
-        words(span("Activity", READING.weight(SEMIBOLD), TEXT)).lines(1),
+        words(span("Activity", READING.weight(SEMIBOLD), TEXT))
+            .lines(1)
+            .stiff(),
         maybe(missing, |missing| {
             let names = activity.map(|it| it.missing.join(", "));
             words(span(missing, SMALL, SECONDARY))
@@ -418,7 +525,7 @@ fn figures(used: &UsedView, agents: usize) -> El<Do> {
         let spoken: Vec<_> = spoken.into_iter().filter(|it| !it.is_empty()).collect();
         let spoken = spoken.join(", ");
         column([
-            words(span(name.to_owned(), SMALL, SECONDARY)).lines(1),
+            words(span(name.to_owned(), SMALL, SECONDARY)),
             words(span(figure, HEADING.weight(SEMIBOLD), TEXT)).lines(1),
             // Its room is kept where there is nothing to say, so the three
             // stand level.
@@ -562,7 +669,9 @@ fn chart(activity: &ActivityPage, now: &Now) -> El<Do> {
         }
         for bar in &labelled {
             let (wide, tall) = (room.natural(kid), room.height_at(kid, room.width));
+            // Under its bar, but not past either end of the plot.
             let x = slot * (*bar as f32 + 0.5) - wide / 2.0;
+            let x = x.min(width - wide).max(0.0);
             room.put(kid, rect(x, PLOT + 6.0, wide, tall));
             kid += 1;
         }

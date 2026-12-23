@@ -17,22 +17,21 @@ use app_core::{
 };
 use app_desk::ToolsAct;
 use gui::brush::Drawing;
-use gui::code::code;
 use gui::color::Shade;
 use gui::edit::{Given, Text};
 use gui::el::{
-    Align, Beside, El, Item, Offer, Opens, by_hand, column, layers, mark, maybe, nothing, row,
-    space, words,
+    Align, El, Item, Offer, by_hand, column, layers, mark, maybe, nothing, row, space, words,
 };
 use gui::field::{Look, field};
 use gui::geom::rect;
 use gui::list::{Go, Pick, Reading, RowId, Spot, To, list_of};
-use gui::text::{Type, span};
+use gui::text::span;
 use gui::window::{Key, KeyPress, Modifiers};
 use ui_format::LineKind;
 
+use super::lines::{PICKED, Set, line as numbered, picked as picked_line};
 use super::review_files::{files, tall};
-use super::{Of, bar, counts, foot_bar, menu_button, note};
+use super::{Of, bar, centre, counts, foot_bar, list_button, menu_button, note};
 use crate::composer::core_edit;
 use crate::controls::{
     Tone, alert, button, icon_button, line_across, small_button, spinner, typed_in, waiting,
@@ -45,13 +44,11 @@ use crate::{Do, icons};
 /// As wide as this, the list of files stands beside the page.
 const ROOMY: f32 = 800.0;
 const LIST: f32 = 296.0;
-const LIST_OVER: f32 = 284.0;
 
 const ADDED_WASH: Shade = ADDED.alpha(20, 28);
 const REMOVED_WASH: Shade = REMOVED.alpha(18, 31);
 const ADDED_MARK: Shade = ADDED.alpha(51, 71);
 const REMOVED_MARK: Shade = REMOVED.alpha(46, 77);
-const PICKED: Shade = ACCENT.alpha(31, 51);
 const FRESH: Shade = TEXT.alpha(20, 36);
 
 fn act(chat: &ChatId, act: ReviewAct) -> Do {
@@ -127,15 +124,6 @@ fn opening() -> El<Do> {
     .gap(10.0)])
 }
 
-fn centre(what: impl IntoIterator<Item = El<Do>>) -> El<Do> {
-    column([
-        space().grow_down(),
-        column(what).gap(20.0).pad(24.0).side(Align::Middle),
-        space().grow_down(),
-    ])
-    .grow_down()
-}
-
 // --- the bar -------------------------------------------------------------
 
 fn top(
@@ -197,28 +185,14 @@ fn top(
     } else {
         "Show the files"
     };
-    let list = icon_button(icons::LIST, name, "", Offer::Ready(of.tools_do(toggle)));
-    let list = match on {
-        true => list.fill(CHIP),
-        false => list,
-    };
     let over = match on && !roomy {
         true => files(of, page)
-            .width(LIST_OVER)
             .height(tall(of, page).min(560.0))
-            .fill(CARD)
-            .border(1.0, LINE)
-            .round(CARD_CORNER)
-            .shadow(FLOATING)
-            .clip()
             .name("Files"),
         false => nothing(),
     };
-    let beside = Opens::Beside(Beside {
-        below: true,
-        align: Align::End,
-    });
-    let list = list.opens(beside, of.tools_do(ToolsAct::Over(false)), over);
+    let away = of.tools_do(ToolsAct::Over(false));
+    let list = list_button(name, on, of.tools_do(toggle), away, over);
     let menu = &of.desk.frame.menu;
     let step = |name: &str, it| item(name, offer(it));
     let mut more = vec![
@@ -301,14 +275,22 @@ fn banner(it: &ReviewBanner, refresh: Option<&app_core::Offer>) -> El<Do> {
         _ => SECONDARY,
     };
     let does = say::banner_action(it).zip(refresh);
+    // The icon and the button are level with the first line, however many
+    // there are.
+    let above = if does.is_some() { 3.5 } else { 0.0 };
     column([
         row([
-            mark(banner_icon(it), 13.0, ink).stiff(),
-            words(span(say::banner(it), SMALL, SECONDARY)).grow(),
+            crate::middle(mark(banner_icon(it), 13.0, ink))
+                .height(17.0 + 2.0 * above)
+                .stiff(),
+            words(span(say::banner(it), SMALL, SECONDARY))
+                .pads([above, 0.0, 0.0, 0.0])
+                .grow(),
             maybe(does, |(name, does)| {
                 small_button(name, Tone::Quiet, offer(does))
             }),
         ])
+        .cross(Align::Start)
         .gap(8.0)
         .pad_xy(12.0, 8.0),
         line_across(),
@@ -322,8 +304,7 @@ fn banner(it: &ReviewBanner, refresh: Option<&app_core::Offer>) -> El<Do> {
 #[derive(Clone, PartialEq)]
 struct Look2 {
     chat: ChatId,
-    size: f32,
-    gutter: f32,
+    set: Set,
     /// The page can say what changed since the last round.
     since: bool,
     /// Read, and not changed: a round that was sent.
@@ -332,14 +313,9 @@ struct Look2 {
 
 impl Look2 {
     fn of(of: &Of<'_>, rows: &ReviewRows, since: bool, fixed: bool) -> Self {
-        let size = of.desk.frame.code_size as f32;
-        let digits = rows.last_line().max(1000).ilog10() + 1;
-        // Letters of the code face are three fifths as wide as it is large.
-        let numbers = digits as f32 * 0.6 * NUMBER * size + 14.0 + 8.0;
         Self {
             chat: of.id.clone(),
-            size,
-            gutter: numbers.max(size * 2.6 + 16.0).ceil(),
+            set: Set::of(of.desk.frame.code_size as f32, rows.last_line()),
             since,
             fixed,
         }
@@ -349,11 +325,6 @@ impl Look2 {
         does(&self.chat, it)
     }
 }
-
-/// How large a line's number is beside its code.
-const NUMBER: f32 = 0.86;
-/// Between the lines of code, of their size.
-const LEADING: f32 = 0.26;
 
 /// A row with all it shows.
 #[derive(PartialEq)]
@@ -470,7 +441,7 @@ fn code_rows(of: &Of<'_>, page: &ReviewPageView) -> El<Do> {
         shown_row,
     )
     .heads(is_head)
-    .about(look.size * 1.58)
+    .about(look.set.tall())
     .pages()
     .go(jump)
     .tells(move |reading| vec![act(&told, reads(&reading))])
@@ -562,7 +533,7 @@ fn shown_row(shown: &Shown) -> El<Do> {
 fn said(look: &Look2, what: &'static str) -> El<Do> {
     row([words(span(what, SMALL, TERTIARY)).lines(1)])
         .height(30.0)
-        .pads([0.0, 16.0, 0.0, look.gutter])
+        .pads([0.0, 16.0, 0.0, look.set.gutter])
 }
 
 fn code_line(line: &ReviewCodeLine, look: &Look2, picked: bool) -> El<Do> {
@@ -580,8 +551,6 @@ fn code_line(line: &ReviewCodeLine, look: &Look2, picked: bool) -> El<Do> {
         }
         inks.push((here, crate::code::shade(kind)));
     }
-    let set = Type::code(look.size);
-    let leading = look.size * LEADING;
     let number_ink = match line.kind {
         _ if line.commented || picked => ACCENT,
         LineKind::Added => ADDED,
@@ -589,44 +558,25 @@ fn code_line(line: &ReviewCodeLine, look: &Look2, picked: bool) -> El<Do> {
         LineKind::Context => TERTIARY,
     };
     let number = line.new_line.or(line.old_line);
-    let number = maybe(number, |number| {
-        let set = set.sized(look.size * NUMBER);
-        words(span(number.to_string(), set, number_ink)).lines(1)
-    });
-    // On the line its code stands on: both have the same face, and stand on
-    // it as far below their tops as they are large.
-    let lower = leading / 2.0 + (1.0 - NUMBER) * look.size * 1.02;
-    let code = code(line.text.clone(), set, TEXT)
-        .inked(Arc::new(inks))
-        .marked(Arc::new(marks))
-        .leading(leading)
-        .wraps()
-        .el("code")
-        .grow()
-        .pads([leading / 2.0, 16.0, leading / 2.0, 0.0]);
     let wash = match line.kind {
         LineKind::Added => Some(ADDED_WASH),
         LineKind::Removed => Some(REMOVED_WASH),
         LineKind::Context => None,
     };
-    let row = row([
-        layers([number.side(Align::End)])
-            .width(look.gutter)
-            .stiff()
-            .pads([lower, 14.0, 0.0, 0.0]),
-        code,
-    ])
-    .cross(Align::Start)
+    let row = numbered(
+        look.set,
+        number.map(|number| (number, number_ink)),
+        &line.text,
+        Arc::new(inks),
+        Arc::new(marks),
+    )
     .name(format!(
         "{} {}",
         say::side(line.kind),
         line.new_line.or(line.old_line).unwrap_or_default()
     ));
     match (picked, wash) {
-        (true, _) => layers([
-            row.fill(PICKED),
-            column([]).width(2.0).fill(ACCENT).side(Align::Start),
-        ]),
+        (true, _) => picked_line(row),
         (false, Some(wash)) => row.fill(wash),
         (false, None) => row,
     }
@@ -656,7 +606,7 @@ fn gap(hidden: &ReviewBreak, look: &Look2) -> El<Do> {
         [] => nothing(),
         scope => words(span(
             scope.join(" › "),
-            SMALL_CODE.sized(look.size * NUMBER),
+            SMALL_CODE.sized(look.set.number()),
             SECONDARY,
         ))
         .cut_start(),
@@ -665,10 +615,12 @@ fn gap(hidden: &ReviewBreak, look: &Look2) -> El<Do> {
         let icon = mark(icons::UNFOLD_VERTICAL, 13.0, TERTIARY);
         return whole(
             row([
-                row([icon])
-                    .width(look.gutter)
-                    .stiff()
-                    .pads([0.0, 0.0, 0.0, look.gutter - 27.0]),
+                row([icon]).width(look.set.gutter).stiff().pads([
+                    0.0,
+                    0.0,
+                    0.0,
+                    look.set.gutter - 27.0,
+                ]),
                 place(),
                 space(),
                 end(say::show(hidden)),
@@ -701,7 +653,7 @@ fn gap(hidden: &ReviewBreak, look: &Look2) -> El<Do> {
         arrow(icons::ARROW_DOWN, say::MORE_BELOW, &hidden.down),
         arrow(icons::ARROW_UP, say::MORE_ABOVE, &hidden.up),
     ])
-    .width(look.gutter - 5.0)
+    .width(look.set.gutter - 5.0)
     .stiff();
     let count = crate::words::fleet::count_of(hidden.hidden, "line");
     whole(row([
@@ -845,7 +797,7 @@ fn head_row(kids: impl IntoIterator<Item = El<Do>>, fill: Shade) -> El<Do> {
 
 /// Marks a file read, or no longer.
 fn tick(read: bool, does: Offer<Do>) -> El<Do> {
-    let ring = layers([]).size(18.0, 18.0).round(9.0).border(1.5, RULE);
+    let ring = layers([]).size(18.0, 18.0).round(9.0).border(1.4, TERTIARY);
     let icon = match read {
         true => mark(icons::CIRCLE_CHECK, 18.0, DONE),
         false => ring,

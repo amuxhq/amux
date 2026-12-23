@@ -17,6 +17,7 @@ use app_core::kit::{CopySaid, CopyStep, Effect, FileBytes, Hearing, HostNews, In
 use app_core::reports::{self, Area, FrameSize, Frozen};
 use app_desk::{DeskIntent, Window as Which};
 use app_driver::Poster;
+use desk_ui::drawn::{Made, Work};
 use desk_ui::{Do, Widths};
 use gui::paint::{Data, Pixels};
 use gui::window::{Ask, Clip, MenuItem, Window};
@@ -33,8 +34,8 @@ pub enum Job {
     Core(Effect),
     /// A press does it, and it is not the core's.
     Do(Do),
-    /// A picture came, and is to be read for the screens.
-    ReadPicture(ByteKey, Arc<[u8]>),
+    /// Something is to be made for the screens to draw.
+    Draw(Work),
 }
 
 /// The screen as it was when a report of a problem was begun. It stays until
@@ -53,7 +54,6 @@ pub enum Leaving {
     Restart { quietly: bool },
 }
 
-type Picture = (ByteKey, desk_ui::pictures::Read);
 /// What the columns' widths are kept in.
 const WIDTHS: &str = "desk/columns";
 
@@ -73,8 +73,8 @@ pub struct Outside {
     /// The person asks to report a problem with what is in this window.
     pub report: Cell<Option<Which>>,
     frozen: RefCell<Option<Kept>>,
-    /// The pictures read, until the screens have them.
-    pub pictures: (Sender<Picture>, Receiver<Picture>),
+    /// What was made for the screens, until they have it.
+    pub drawn: (Sender<Made>, Receiver<Made>),
     unseen: Option<Rc<Unseen>>,
 }
 
@@ -126,7 +126,7 @@ impl Outside {
             leaving: Cell::default(),
             report: Cell::default(),
             frozen: RefCell::default(),
-            pictures: channel(),
+            drawn: channel(),
             unseen,
         }
     }
@@ -139,10 +139,10 @@ impl Outside {
         match job {
             Job::Core(effect) => self.effect(effect, window, core),
             Job::Do(what) => self.does(what, window),
-            Job::ReadPicture(key, bytes) => {
-                let done = self.pictures.0.clone();
+            Job::Draw(work) => {
+                let done = self.drawn.0.clone();
                 self.runtime.spawn_blocking(move || {
-                    let _ = done.send((key, desk_ui::pictures::read(&bytes)));
+                    let _ = done.send(work.run());
                     system::wake();
                 });
             }
@@ -172,6 +172,13 @@ impl Outside {
             // The window's own view does these, or they only tell of something.
             Do::Attach { .. } | Do::Report | Do::KeysAt(..) => {}
             Do::Widths(widths) => self.keep_widths(widths),
+            Do::DroppedFolders(to, paths) => {
+                let paths = paths.iter().filter(|path| path.is_dir());
+                let paths = paths.map(|path| true_path(path)).collect();
+                for add in to.add(paths) {
+                    self.core.post(Input::Intent(add));
+                }
+            }
             Do::PickFolders(to) => {
                 let core = self.core.clone();
                 self.pick(Pick::Folders, move |paths| {
@@ -472,32 +479,6 @@ fn black_out(picture: &Pixels, scale: f64, hidden: &[Area]) -> Result<Vec<u8>, S
     write_png(&pixels, width, height)
 }
 
-/// Red, green, blue and alpha, with the picture's width and height.
-pub fn read_png(png: &[u8]) -> Result<(Vec<u8>, u32, u32), String> {
-    let mut decoder = png::Decoder::new(std::io::Cursor::new(png));
-    decoder.set_transformations(
-        png::Transformations::normalize_to_color8() | png::Transformations::ALPHA,
-    );
-    let mut reader = decoder.read_info().map_err(|error| error.to_string())?;
-    let room = reader
-        .output_buffer_size()
-        .ok_or("the picture is too large")?;
-    let mut read = vec![0; room];
-    let frame = reader
-        .next_frame(&mut read)
-        .map_err(|error| error.to_string())?;
-    read.truncate(frame.buffer_size());
-    let pixels = match frame.color_type {
-        png::ColorType::GrayscaleAlpha => {
-            let grey = read.as_chunks::<2>().0.iter();
-            grey.flat_map(|[grey, alpha]| [*grey, *grey, *grey, *alpha])
-                .collect()
-        }
-        _ => read,
-    };
-    Ok((pixels, frame.width, frame.height))
-}
-
 fn write_png(pixels: &[u8], width: u32, height: u32) -> Result<Vec<u8>, String> {
     let mut png = Vec::new();
     let mut encoder = png::Encoder::new(&mut png, width, height);
@@ -512,6 +493,32 @@ fn write_png(pixels: &[u8], width: u32, height: u32) -> Result<Vec<u8>, String> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Red, green, blue and alpha, with the picture's width and height.
+    fn read_png(png: &[u8]) -> Result<(Vec<u8>, u32, u32), String> {
+        let mut decoder = png::Decoder::new(std::io::Cursor::new(png));
+        decoder.set_transformations(
+            png::Transformations::normalize_to_color8() | png::Transformations::ALPHA,
+        );
+        let mut reader = decoder.read_info().map_err(|error| error.to_string())?;
+        let room = reader
+            .output_buffer_size()
+            .ok_or("the picture is too large")?;
+        let mut read = vec![0; room];
+        let frame = reader
+            .next_frame(&mut read)
+            .map_err(|error| error.to_string())?;
+        read.truncate(frame.buffer_size());
+        let pixels = match frame.color_type {
+            png::ColorType::GrayscaleAlpha => {
+                let grey = read.as_chunks::<2>().0.iter();
+                grey.flat_map(|[grey, alpha]| [*grey, *grey, *grey, *alpha])
+                    .collect()
+            }
+            _ => read,
+        };
+        Ok((pixels, frame.width, frame.height))
+    }
 
     #[test]
     fn a_file_another_device_named_stays_in_its_folder() {

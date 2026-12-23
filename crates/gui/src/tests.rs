@@ -1157,6 +1157,25 @@ fn what_fits_the_first_window_is_there_at_once_and_what_a_later_one_lets_in_come
     assert_eq!(last(800, 1100), 100.0);
 }
 
+#[test]
+fn what_is_left_out_by_hand_is_neither_seen_nor_stopped_at() {
+    fn view(_: &Made) -> El<Do> {
+        let kids = [
+            row([button("Count", Do::Count), say("/").stiff()]),
+            button("Wide", Do::Wide),
+        ];
+        by_hand(kids, |room| {
+            room.put(1, rect(0.0, 0.0, 100.0, 30.0));
+            30.0
+        })
+        .pad(4.0)
+    }
+    let turns = shown(view);
+    assert!(turns.look(|_, ui| ui.named("Count").is_err() && ui.named("/").is_err()));
+    key(&turns, Key::Tab);
+    assert_eq!(focus(&turns).as_deref(), Some("Wide"));
+}
+
 /// So many rows down the side, each with a card beside it.
 fn glancing(rows: &[&'static str]) -> El<Do> {
     let row = |name: &&'static str| {
@@ -1378,4 +1397,28 @@ fn a_slot_draws_paths_anew_each_frame_unless_the_person_wants_less_motion() {
     turns.raise(|made| made.step(Do::Wide, Time::ZERO), after(300));
     turns.frame(after(310));
     assert_eq!(turns.wants().frame, None, "it is out of sight");
+}
+
+#[test]
+fn what_is_scaled_is_laid_out_as_before_only_larger() {
+    fn screen(by: f32) -> El<Do> {
+        let kids = [
+            say("one").name("one"),
+            column([say("some words that take more than a line")]).name("two"),
+        ];
+        let placed = by_hand(kids, |room| {
+            let tall = room.height_at(1, 90.0);
+            room.put(0, rect(0.0, 0.0, 40.0, 20.0));
+            room.put(1, rect(40.0, 20.0, 90.0, tall));
+            20.0 + tall
+        });
+        let end = layers([]).size(10.0, 10.0).name("end");
+        column([placed, end]).pad(5.0).gap(7.0).scaled(by)
+    }
+    let once = shown(|_| screen(1.0));
+    let twice = shown(|_| screen(2.0));
+    for name in ["one", "two", "end"] {
+        let (was, is) = (place(&once, name), place(&twice, name));
+        assert_eq!((is.x, is.y), (was.x * 2.0, was.y * 2.0), "{name}");
+    }
 }

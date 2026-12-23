@@ -4,6 +4,7 @@
 pub mod chat;
 pub mod composer;
 pub mod devices;
+pub mod files;
 pub mod fleet;
 pub mod notices;
 pub mod review;

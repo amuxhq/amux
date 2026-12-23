@@ -976,7 +976,8 @@ fn a_failed_step_says_why_the_rest_wait_and_trying_again_picks_up() {
         panic!("it failed: {:?}", adding.end);
     };
     assert_eq!(step, AddStep::Connect);
-    assert!(matches!(why, AddFailed::Said(_)));
+    // Each app ends the sentence it says it in.
+    assert!(matches!(why, AddFailed::Said(words) if !words.is_empty() && !words.ends_with('.')));
     assert_eq!(adding.steps[1].state, AddStepState::Next);
     two.press_here(&adding.again);
     two.replies("hunter2");

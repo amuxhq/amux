@@ -926,6 +926,18 @@ fn a_search_finds_files_functions_and_changed_lines() {
 }
 
 #[test]
+fn a_search_cleared_leaves_nothing_in_its_field() {
+    let mut on = in_rust();
+    on.opens();
+    on.searches("check");
+    on.does(ReviewAct::ClearSearch);
+    let field = FieldId::ReviewSearch(on.chat.clone());
+    assert_eq!(on.app.written(&field).text, "");
+    on.searches("login");
+    assert_eq!(on.page().search.words.text, "login");
+}
+
+#[test]
 fn the_arrows_choose_among_all_that_was_found_and_the_first_is_gone_to_with_none_chosen() {
     let mut on = at_the_desk();
     on.agent_writes("two.txt", "two\n");

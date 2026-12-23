@@ -1,6 +1,7 @@
 //! What an agent changed, read and commented on.
 
 use std::collections::HashSet;
+use std::ops::Range;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -538,7 +539,8 @@ fn said(look: &Look2, what: &'static str) -> El<Do> {
 }
 
 fn code_line(line: &ReviewCodeLine, look: &Look2, picked: bool) -> El<Do> {
-    let (mut inks, mut marks) = (Vec::new(), Vec::new());
+    let mut inks = Vec::new();
+    let mut marks: Vec<(Range<usize>, Shade)> = Vec::new();
     let mut at = 0;
     let marked = match line.kind {
         LineKind::Removed => REMOVED_MARK,
@@ -547,8 +549,11 @@ fn code_line(line: &ReviewCodeLine, look: &Look2, picked: bool) -> El<Do> {
     for (words, kind, changed) in line.run_slices() {
         let here = at..at + words.len();
         at = here.end;
-        if changed {
-            marks.push((here.clone(), marked));
+        // One mark over all that changed together, whatever colours it has.
+        match marks.last_mut() {
+            Some((last, _)) if changed && last.end == here.start => last.end = here.end,
+            _ if changed => marks.push((here.clone(), marked)),
+            _ => {}
         }
         inks.push((here, crate::code::shade(kind)));
     }

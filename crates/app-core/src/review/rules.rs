@@ -310,7 +310,10 @@ impl Review {
         }
         let reading = matches!(
             act,
-            ReviewAct::Reading { .. } | ReviewAct::Passing(_) | ReviewAct::Search { .. }
+            ReviewAct::Reading { .. }
+                | ReviewAct::Passing(_)
+                | ReviewAct::Search(_)
+                | ReviewAct::ClearSearch
         );
         if !reading {
             self.trouble = None;
@@ -380,6 +383,10 @@ impl Review {
             ReviewAct::PreviousChange => self.change(false),
             ReviewAct::Search(edit) => {
                 self.search.edit(edit);
+                self.chosen = None;
+            }
+            ReviewAct::ClearSearch => {
+                self.search.clear();
                 self.chosen = None;
             }
             ReviewAct::Choose(on) => {

@@ -656,6 +656,17 @@ fn words_typed_on_keep_the_lines_that_still_hold_them_and_take_no_answer_to_the_
 }
 
 #[test]
+fn a_search_cleared_leaves_nothing_in_its_field_and_shows_the_folders() {
+    let mut desk = with_files();
+    desk.search("main");
+    let at = Finder::In(Listing::Tree);
+    desk.find(&at, FindAct::Clear);
+    let field = FieldId::FindFiles(desk.of(), at);
+    assert_eq!(desk.app.written(&field).text, "");
+    assert_eq!(desk.found().words.words.text, "");
+}
+
+#[test]
 fn a_search_typed_before_the_repository_is_known_runs_once_it_is() {
     let mut desk = looking();
     let first = desk.w.hold_reply(&desk.app, Kind::ListFolder, desk.studio);

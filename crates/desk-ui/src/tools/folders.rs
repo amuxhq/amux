@@ -20,7 +20,7 @@ use super::files::{Look, problem_note};
 use super::listing::{Row, Shape, Twist, plain};
 use super::near;
 use crate::controls::{line_across, popover, typed_in};
-use crate::fields::{emptied, line_field, search};
+use crate::fields::{line_field, search};
 use crate::theme::*;
 use crate::words::{files as say, keys_said, offer};
 use crate::{Do, icons};
@@ -121,13 +121,15 @@ pub(super) fn folders(look: &Look<'_>) -> El<Do> {
     let field = match find {
         Some(find) => {
             let field = field(look.of, find, look.command, BODY);
-            let clear = FindAct::Typed(emptied(&find.words));
             search(
                 field,
                 prompt,
                 find.words.words.text.is_empty(),
                 &hint,
-                Offer::Ready(act(look.of, FilesAct::Find(find.at.clone(), clear))),
+                Offer::Ready(act(
+                    look.of,
+                    FilesAct::Find(find.at.clone(), FindAct::Clear),
+                )),
                 target(look.of, &find.at),
                 look.desk.pages.keys.as_ref(),
             )

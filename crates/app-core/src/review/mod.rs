@@ -114,6 +114,8 @@ pub enum ReviewAct {
         open: bool,
     },
     Search(Edit),
+    /// Takes away the words searched for, from the field too.
+    ClearSearch,
     /// Chooses the next of what the search found, or the one before.
     Choose(bool),
     /// Goes to the one chosen, or the first.

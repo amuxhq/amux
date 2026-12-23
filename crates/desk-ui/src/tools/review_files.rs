@@ -16,7 +16,7 @@ use gui::window::Key;
 use super::listing::{Row, Shape, Twist, plain};
 use super::{Of, near};
 use crate::Do;
-use crate::fields::{emptied, line_field, search};
+use crate::fields::{line_field, search};
 use crate::theme::*;
 use crate::words::review as say;
 
@@ -58,7 +58,7 @@ pub(super) fn files(of: &Of<'_>, page: &ReviewPageView) -> (El<Do>, f32) {
         let chat = chat.clone();
         move |edit| Act::Review(chat.clone(), ReviewAct::Search(edit))
     };
-    let clear = act(ReviewAct::Search(emptied(given)));
+    let clear = act(ReviewAct::ClearSearch);
     let away = match searching {
         true => clear.clone(),
         false => of.tools_do(ToolsAct::Over(false)),

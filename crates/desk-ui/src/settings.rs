@@ -11,8 +11,8 @@ use gui::el::{Align, El, Offer, Opens, column, layers, mark, maybe, nothing, row
 use gui::text::span;
 use gui::window::Key;
 
-use crate::controls::{Tone, alert, button, small_button, spinner, switch, waiting};
-use crate::fields::{boxed, line_field};
+use crate::controls::{Tone, alert, button, small_button, spinner, switch, typed_in, waiting};
+use crate::fields::line_field;
 use crate::forms::{group, noted};
 use crate::theme::*;
 use crate::tile::face;
@@ -109,10 +109,11 @@ fn device(desk: &DeskScreen, lines: &SettingLines, mac: bool) -> El<Do> {
     let typed = |edit| Act::Settings(SettingsAct::NameTyped(edit));
     let name = line_field("device name", &lines.name, BODY, typed)
         .placeholder("Name")
+        .hugs()
         .on(Key::Enter, act(SettingsAct::TakeName))
         .on(Key::Escape, act(SettingsAct::LeaveName));
     let at = KeysTarget::Field(FieldId::DeviceName);
-    let name = boxed(name, "Name", at, desk.pages.keys.as_ref());
+    let name = typed_in(name.el([]), at, desk.pages.keys.as_ref()).name("Name");
     let here = here(mac);
     group(
         &said::sentence(here),
@@ -120,7 +121,7 @@ fn device(desk: &DeskScreen, lines: &SettingLines, mac: bool) -> El<Do> {
             noted(
                 "Name",
                 &format!("How {here} appears on your other devices."),
-                [name.width(200.0).stiff()],
+                [name.most_width(200.0).stiff()],
             ),
             maybe(lines.start_at_login.as_ref(), |it| {
                 switched("Start amux when you log in", "", it)
@@ -177,7 +178,7 @@ fn repository(path: &str, remove: Option<&Offered>) -> El<Do> {
     };
     let said = column([
         words(span(name.to_owned(), BODY, TEXT)).lines(1),
-        words(span(parent.to_owned(), SMALL, SECONDARY)).cut_start(),
+        words(span(parent.to_owned(), SMALL, SECONDARY)).cut_middle(),
     ]);
     row([
         mark(icons::FOLDER, 14.0, SECONDARY),
@@ -267,7 +268,7 @@ fn account(it: &ProfileLine, signing: Option<&SigningInView>, mac: bool) -> El<D
     row([
         face(name, 28.0),
         column([title.gap(6.0), under]).gap(2.0).grow(),
-        row(does).gap(8.0).stiff(),
+        row(does).gap(12.0).stiff(),
     ])
     .gap(12.0)
     .pad_xy(14.0, 10.0)

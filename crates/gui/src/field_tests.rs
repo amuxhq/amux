@@ -58,6 +58,8 @@ struct Made {
     shape: Option<fn(Field<Do>) -> Field<Do>>,
     /// Its button stops while nothing is written.
     stops: bool,
+    /// As wide as its words.
+    hugs: bool,
 }
 
 impl Made {
@@ -130,7 +132,11 @@ impl App for Made {
             false => ("Send", Do::Pressed),
         };
         let press = layers([say(name)]).press(Offer::Ready(does));
-        let field = made.el(chips).width(200.0).name("field");
+        let field = match self.hugs {
+            true => made.hugs().el(chips),
+            false => made.el(chips).width(200.0),
+        };
+        let field = field.name("field");
         // Not the same thing in the same place any more.
         let field = match self.above {
             true => column([say("above"), field]),
@@ -805,6 +811,21 @@ fn a_placeholder_stands_where_the_words_will_and_goes_with_the_first() {
     let hands = writing("", many());
     hands.typing().compose(None, "に", 1..1);
     assert!(hands.painted(LOOK.placeholder).is_empty());
+}
+
+#[test]
+fn one_that_hugs_its_words_is_as_wide_as_they_are_with_room_for_the_caret() {
+    let made = Made {
+        hugs: true,
+        ..Made::default()
+    };
+    let hands = writing("Studio", made);
+    let was = hands.box_of("field");
+    hands.types(" two");
+    let field = hands.box_of("field");
+    assert!(field.width > was.width + 10.0 && field.width < 200.0);
+    let caret = hands.painted(LOOK.caret)[0];
+    assert!(caret.right() <= field.right() && caret.right() > field.right() - 4.0);
 }
 
 #[test]

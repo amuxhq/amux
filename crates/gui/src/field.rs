@@ -66,6 +66,7 @@ pub struct Field<A> {
     styled: Option<fn(&str) -> Vec<Styled>>,
     chips: Vec<(u64, String)>,
     secret: bool,
+    hugs: bool,
 }
 
 type Takes<A> = Rc<dyn Fn(&Clip, Range<usize>) -> Option<A>>;
@@ -102,6 +103,7 @@ pub fn field<A>(
         styled: None,
         chips: Vec::new(),
         secret: false,
+        hugs: false,
     }
 }
 
@@ -148,6 +150,13 @@ impl<A: Clone + 'static> Field<A> {
     /// Shows a dot for each letter, and copies none.
     pub fn secret(mut self) -> Self {
         self.secret = true;
+        self
+    }
+
+    /// Is only as wide as what is in it, so that words can stand at the end of
+    /// a row, rather than taking what room there is.
+    pub fn hugs(mut self) -> Self {
+        self.hugs = true;
         self
     }
 
@@ -351,6 +360,7 @@ struct Said<A> {
     takes: Option<Takes<A>>,
     styled: Option<fn(&str) -> Vec<Styled>>,
     chips: Vec<(u64, String)>,
+    hugs: bool,
 }
 
 impl<A: Clone + 'static> Field<A> {
@@ -364,6 +374,7 @@ impl<A: Clone + 'static> Field<A> {
             takes: self.takes.clone(),
             styled: self.styled,
             chips: self.chips.clone(),
+            hugs: self.hugs,
         }
     }
 }
@@ -943,7 +954,17 @@ impl<A: Clone + 'static> FieldKept<A> {
 }
 
 impl<A: Clone + 'static> Kept<A> for FieldKept<A> {
-    fn widths(&mut self, _: &mut Shop) -> (f32, f32) {
+    fn widths(&mut self, shop: &mut Shop) -> (f32, f32) {
+        if self.said.hugs {
+            self.level(shop, 0.0);
+            let words = self.shared.page.borrow().natural();
+            let words = match self.shared.writing.borrow().words().is_empty() {
+                true => words.max(self.placeholder.natural()),
+                false => words,
+            };
+            // And the caret after the last letter.
+            return (40.0, words + 2.0);
+        }
         // As wide as it is given room for.
         (40.0, 240.0)
     }

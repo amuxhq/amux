@@ -71,7 +71,10 @@ fn failed<A: Clone + 'static>(why: &str, again: A, restart: Offer<A>) -> El<A> {
     let restart = button("Restart to Finish Updating", QUIET, TEXT, restart);
     column([
         words(span("amux isn’t running", HEADING.weight(SEMIBOLD), TEXT)),
-        rich(marked(why)).lines(12).lines_stand(Align::Middle).selects(),
+        rich(marked(why))
+            .lines(12)
+            .lines_stand(Align::Middle)
+            .selects(),
         row([again, restart]).gap(8.0).side(Align::Middle),
     ])
     .gap(12.0)

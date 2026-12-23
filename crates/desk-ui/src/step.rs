@@ -304,7 +304,7 @@ fn drawn(line: Line) -> El<Do> {
 }
 
 fn opens(shown: &Shown, link: FileLink) -> (String, Do) {
-    let does = shown.leads().file(&link);
+    let does = shown.leads().changed(&link);
     (link.path, does)
 }
 

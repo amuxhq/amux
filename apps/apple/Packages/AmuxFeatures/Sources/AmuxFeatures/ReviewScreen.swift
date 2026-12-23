@@ -412,6 +412,7 @@ public final class ReviewScreenController: AmuxViewController {
         let message: String = switch question {
         case .discard: ChatWords.discardDraftsDetail
         case .startOver: ChatWords.startOverDetail
+        case .delete: ChatWords.deleteCommentDetail
         }
         let alert = UIAlertController(title: title, message: message, preferredStyle: .actionSheet)
         switch question {
@@ -430,6 +431,14 @@ public final class ReviewScreenController: AmuxViewController {
                 self?.phone.press(confirm)
             }
             action.accessibilityIdentifier = "review.startOver.confirm"
+            alert.addAction(action)
+        case .delete(let confirm, _):
+            let action = UIAlertAction(title: String(localized: "Delete"), style: .destructive) { [weak self] _ in
+                self?.presentedQuestion = nil
+                self?.questionAlert = nil
+                self?.phone.press(confirm)
+            }
+            action.accessibilityIdentifier = "review.delete.confirm"
             alert.addAction(action)
         }
         let cancelOffer = Self.questionCancel(question)
@@ -451,13 +460,14 @@ public final class ReviewScreenController: AmuxViewController {
         switch question {
         case .discard(let count, _, _)?: ChatWords.discardDrafts(count)
         case .startOver?: ChatWords.startOverQuestion
+        case .delete?: ChatWords.deleteCommentQuestion
         case nil: ""
         }
     }
 
     private static func questionCancel(_ question: ReviewQuestion) -> AmuxAppCore.Offer {
         switch question {
-        case .discard(_, _, let cancel), .startOver(_, _, let cancel): cancel
+        case .discard(_, _, let cancel), .startOver(_, _, let cancel), .delete(_, let cancel): cancel
         }
     }
 

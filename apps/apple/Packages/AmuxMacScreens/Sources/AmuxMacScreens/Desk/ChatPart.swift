@@ -226,6 +226,7 @@ public final class ChatPartView: MacView {
             if let go = chat.parts.feed.goTo.first(where: { $0.agent == agent })?.go { desk.press(go) }
         }
         actions.openFile = { link in desk.act(.files(.agent(id), .open(link: link, aside: false))) }
+        actions.openStep = { link in desk.act(.files(.agent(id), .openStep(link))) }
         actions.openSentReview = { round in desk.act(.review(id, .openRound(sent: round.sent, text: round.text))) }
         actions.openWeb = { url in desk.act(.feed(id, .link(url.absoluteString))) }
         actions.previewDevice = { chat.parts.previews?.device }

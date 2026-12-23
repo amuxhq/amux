@@ -920,6 +920,10 @@ object ChatWords {
     const val START_OVER_DETAIL: String =
         "Every comment on it is deleted, sent or not, and the next look is a first look. The chat keeps what was sent."
 
+    const val DELETE_COMMENT_QUESTION: String = "Delete this comment?"
+
+    const val DELETE_COMMENT_DETAIL: String = "This can’t be undone."
+
     /** A view's name on the switch between them. */
     fun reviewView(view: ReviewView): String = when (view) {
         ReviewView.ALL -> "All changes"

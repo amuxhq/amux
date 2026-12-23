@@ -105,9 +105,9 @@ fn rows(page: &ReviewPageView, map: &ReviewMap) -> Vec<At> {
         let folder = folder(&file.path);
         if folder != here {
             here = folder;
-            if !folder.is_empty() {
-                rows.push(At(RowId::of(("folder", folder, at)), Is::Folder(at)));
-            }
+            // After a folder's files those in none have a heading too, or
+            // they would stand under that folder's.
+            rows.push(At(RowId::of(("folder", folder, at)), Is::Folder(at)));
         }
         rows.push(At(file_row(&file.path), Is::File(at)));
         if page.outlines.contains(&file.path) {
@@ -158,7 +158,10 @@ fn goes(chat: &ChatId, path: &str, row: Option<&str>) -> Option<Do> {
 impl Listed {
     fn row(&self, is: &Is) -> Row {
         match *is {
-            Is::Folder(at) => Row::heading(folder(&self.map[at].path)),
+            Is::Folder(at) => Row::heading(match folder(&self.map[at].path) {
+                "" => say::NO_FOLDER,
+                folder => folder,
+            }),
             Is::File(at) => self.file(&self.map[at]),
             Is::Entry(at, entry) => {
                 let file = &self.map[at];

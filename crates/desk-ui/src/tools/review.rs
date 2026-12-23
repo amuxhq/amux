@@ -450,8 +450,9 @@ fn code_rows(of: &Of<'_>, page: &ReviewPageView) -> El<Do> {
         };
         Go::once(jump.n, to)
     });
-    let (told, chosen, keyed) = (of.id.clone(), of.id.clone(), of.id.clone());
+    let (told, chosen, keyed, typed) = (of.id.clone(), of.id.clone(), of.id.clone(), of.id.clone());
     let comment = page.picked.as_ref().map(|it| offer(&it.comment));
+    let writes = comment.as_ref().is_some_and(|it| it.ready().is_some());
     let mut list = list_of(
         ("review", of.id),
         all,
@@ -470,7 +471,15 @@ fn code_rows(of: &Of<'_>, page: &ReviewPageView) -> El<Do> {
     if let Some(jump) = jump {
         list = list.starts(move |_| jump.to);
     }
-    list.el().name("The changes")
+    let el = typed_in(
+        list.el().name("The changes"),
+        KeysTarget::Review(of.id.clone()),
+        of.desk.pages.keys.as_ref(),
+    );
+    match writes {
+        true => el.types(move |words| Some(act(&typed, ReviewAct::Write(words)))),
+        false => el,
+    }
 }
 
 /// Where the reader is, for the core: all of it once they rest, and only
@@ -1196,6 +1205,13 @@ pub fn asks(shown: &ReviewShown) -> Option<(&app_core::Offer, El<Do>)> {
             say::START_OVER.to_owned(),
             say::START_OVER_DETAIL,
             "Start Over",
+            confirm,
+            cancel,
+        ),
+        ReviewQuestion::Delete { confirm, cancel } => (
+            say::DELETE.to_owned(),
+            say::DELETE_DETAIL,
+            "Delete",
             confirm,
             cancel,
         ),

@@ -443,6 +443,7 @@ impl Body {
                 // Its row may still be listed for a moment.
                 self.in_chat(id, |chat| chat.lose(Gone::Deleted, cx));
                 forget_draft(id, cx);
+                crate::review::forget(id, cx);
             }
             _ => {}
         }

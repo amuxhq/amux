@@ -54,7 +54,7 @@ pub fn screen(desk: &DeskScreen, around: &Around, widths: Widths, now_ms: i64) -
     let tools = match columns.tools > 0.0 {
         true => row([
             column([]).width(1.0).fill(LINE),
-            crate::tools::panel(desk, columns.tools - 1.0, now_ms).stiff(),
+            crate::tools::panel(desk, columns.tools - 1.0, around.command).stiff(),
         ])
         .cross(Align::Stretch)
         .width(columns.tools)

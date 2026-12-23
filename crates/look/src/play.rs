@@ -55,6 +55,18 @@ impl Playing<'_, '_> {
         match does {
             "move" => self.shown.move_to(place(rest)?),
             "press" => self.shown.press(rest)?,
+            // Down at the first place, over the others, and up at the last.
+            "drag" => {
+                let places = rest.split(' ').map(place).collect::<Result<Vec<_>, _>>()?;
+                let (first, on) = places.split_first().ok_or("drag X,Y X,Y")?;
+                self.shown.move_to(*first);
+                self.shown.input(Input::Down(self.shown.main_press(*first)));
+                for at in on {
+                    self.shown.move_to(*at);
+                }
+                let last = on.last().unwrap_or(first);
+                self.shown.input(Input::Up(self.shown.main_press(*last)));
+            }
             "size" => self.shown.resize(size(rest)?),
             "scroll" => {
                 let (at, by) = rest.rsplit_once(' ').ok_or("scroll X,Y BY")?;

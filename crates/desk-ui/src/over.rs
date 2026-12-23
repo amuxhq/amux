@@ -28,7 +28,16 @@ pub fn over(desk: &DeskScreen) -> Option<(Do, El<Do>)> {
         .and_then(|it| it.question.as_ref());
     let (away, shown) = match question {
         Some(question) => asked(desk, question),
-        None => told(desk)?,
+        None => match told(desk) {
+            Some(told) => told,
+            None => crate::tools::asks(
+                desk.chats
+                    .get(desk.frame.chat.as_ref()?)?
+                    .parts
+                    .review
+                    .as_ref()?,
+            )?,
+        },
     };
     Some((offer(away).ready()?.clone(), shown))
 }

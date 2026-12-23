@@ -17,6 +17,7 @@ use crate::icons;
 
 pub mod fleet;
 pub mod notices;
+pub mod review;
 pub mod tools;
 
 /// What a control does, or why it cannot be used now.

@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
 
 use crate::kit::{Keyed, RowsMoved, Shared, move_rows, rows_moved};
-use crate::{ReviewFileRows, ReviewPageComposer, ReviewRow};
+use crate::{ReviewFileRows, ReviewPageComposer, ReviewRow, ReviewRowOf};
 
 /// The rows of a review in reading order.
 #[derive(Clone, Debug, Default)]
@@ -16,6 +16,7 @@ struct Files {
     files: Vec<FileRows>,
     /// One after another, once a list has asked for them.
     all: OnceLock<Arc<Vec<Arc<ReviewRow>>>>,
+    last_line: OnceLock<u32>,
 }
 
 /// How they moved.
@@ -62,6 +63,7 @@ impl ReviewRows {
             self.0 = Arc::new(Files {
                 files: files.collect(),
                 all: OnceLock::new(),
+                last_line: OnceLock::new(),
             });
         }
         !same
@@ -81,6 +83,17 @@ impl ReviewRows {
     pub fn all(&self) -> Arc<Vec<Arc<ReviewRow>>> {
         let all = || Arc::new(self.shared().cloned().collect());
         self.0.all.get_or_init(all).clone()
+    }
+
+    /// The largest number any of its lines has, which says how much room the
+    /// numbers take.
+    pub fn last_line(&self) -> u32 {
+        let number = |row: &ReviewRow| match &row.of {
+            ReviewRowOf::Line(line) => line.new_line.max(line.old_line),
+            _ => None,
+        };
+        let largest = || self.iter().filter_map(number).max().unwrap_or(0);
+        *self.0.last_line.get_or_init(largest)
     }
 
     /// The files in page order, each with its path.
@@ -178,6 +191,7 @@ impl ReviewRows {
                 rows: rows.collect(),
             }],
             all: OnceLock::new(),
+            last_line: OnceLock::new(),
         }))
     }
 }

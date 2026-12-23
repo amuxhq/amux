@@ -1117,6 +1117,17 @@ fn lines_opened_leave_the_code_they_were_opened_from() {
 }
 
 #[test]
+fn code_in_a_row_leaves_the_press_to_the_list() {
+    let mut lines = files(&[3]);
+    lines[1].blocks = vec![(0, Block::Code("let x = 1;".to_owned()))];
+    let screen = shown(lines, review);
+    screen.pointer(50.0, 45.0, Input::Down);
+    screen.pointer(50.0, 45.0, Input::Up);
+    screen.turns.frame(screen.now);
+    assert_eq!(screen.made(|made| made.picked.clone()), [(101, 101, false)]);
+}
+
+#[test]
 fn a_drag_picks_every_row_on_its_way_and_runs_the_list_at_an_edge() {
     let mut screen = shown(files(&[30, 30]), review);
     screen.pointer(60.0, 50.0, Input::Down);
@@ -1131,7 +1142,7 @@ fn a_drag_picks_every_row_on_its_way_and_runs_the_list_at_an_edge() {
     assert_eq!(
         picked,
         [
-            (102, 102, false),
+            (102, 102, true),
             (102, 103, true),
             (102, 104, true),
             (102, 105, true)

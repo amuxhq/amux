@@ -1263,7 +1263,9 @@ impl<A: Clone + 'static> Ui<A> {
     fn takes_presses(&self, id: Id) -> bool {
         let found = self.geometry.find(id);
         found.is_some_and(|place| match &place.node.is {
-            Is::Slot(_) | Is::Page(_) | Is::Bar(_) => true,
+            // One the keyboard has no use for has none for a press either.
+            Is::Slot(kept) => kept.borrow().takes_keys(),
+            Is::Page(_) | Is::Bar(_) => true,
             Is::List(roll) => roll.borrow().takes_presses(),
             _ => place.node.is_control() || place.node.says.drags.is_some(),
         })

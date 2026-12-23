@@ -12,6 +12,7 @@ use std::process::ExitCode;
 use std::rc::Rc;
 use std::sync::mpsc;
 
+use app_core::kit::KeysTarget;
 use app_desk::DeskCore;
 use app_test::TestApp;
 use app_world::World;
@@ -120,6 +121,7 @@ struct Shown<'a> {
     around: Around,
     now: Time,
     cpu: Cpu,
+    keys: Option<KeysTarget>,
     /// The frame drawn last, and where.
     drawn: Option<(Rc<Frame>, PathBuf)>,
 }
@@ -142,19 +144,42 @@ impl Shown<'_> {
     fn press(&self, name: &str) -> Result<(), String> {
         let found = self.turns.look(|_, ui| ui.named(name))?;
         let at = found.at.centre();
-        let press = Press {
-            at: at * self.around.scale,
-            button: Button::Main,
-            clicks: 1,
-            modifiers: Modifiers::default(),
-        };
+        let press = self.main_press(at);
         self.move_to(at);
         self.input(Input::Down(press));
         self.input(Input::Up(press));
         Ok(())
     }
 
+    fn main_press(&self, at: Point) -> Press {
+        Press {
+            at: at * self.around.scale,
+            button: Button::Main,
+            clicks: 1,
+            modifiers: Modifiers::default(),
+        }
+    }
+
+    /// Tells the core what has the keyboard, once for each time it is
+    /// something else.
+    fn tell_keys(&mut self) {
+        let (at, asked) = match self.turns.look(|_, ui| ui.keyboard_at()) {
+            Some(Some(Do::KeysAt(at, asked))) => (Some(at), asked),
+            Some(_) => (Some(KeysTarget::Other), None),
+            None => (None, None),
+        };
+        if std::mem::replace(&mut self.keys, at.clone()) != at || asked.is_some() {
+            let tell = move |desk: &mut Desk<'_>| {
+                desk.app.keys_are(at, asked);
+                Vec::new()
+            };
+            self.turns.raise(tell, self.now);
+        }
+    }
+
     fn draw(&mut self, to: &Path) -> Result<(), String> {
+        self.turns.frame(self.now);
+        self.tell_keys();
         let frame = self.turns.frame(self.now);
         if let Some((last, at)) = &self.drawn
             && Rc::ptr_eq(last, &frame)
@@ -230,6 +255,7 @@ fn look(args: &Args, w: &mut World, app: &mut TestApp<DeskCore>) -> Result<(), S
         around,
         now: Time::ZERO,
         cpu: Cpu::default(),
+        keys: None,
         drawn: None,
     };
     shown.resize(args.size);

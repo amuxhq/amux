@@ -57,7 +57,8 @@ struct Inside<A: App> {
     /// The native text fields on screen, each holding what was last given
     /// to it or typed.
     fields: BTreeMap<FieldId, Given>,
-    /// Whoever drives the app has real fields, and none are kept here.
+    /// Whoever drives the app has real fields, and says itself which has the
+    /// keyboard: none are kept here.
     fields_elsewhere: bool,
     /// What the core asked for and nobody has carried yet.
     asked: Rc<Vec<Output>>,
@@ -299,9 +300,14 @@ where
 
     /// The person clicks into something, or somewhere that takes no keys.
     pub fn click_into(&mut self, at: Option<KeysTarget>) -> &mut Self {
+        self.keys_are(at, None)
+    }
+
+    /// Something has the keyboard, by the request of this number if by one.
+    pub fn keys_are(&mut self, at: Option<KeysTarget>, asked: Option<u64>) -> &mut Self {
         let mut inside = self.inside();
         inside.keys.clone_from(&at);
-        inside.step(Input::Host(HostNews::Keys { at, asked: None }));
+        inside.step(Input::Host(HostNews::Keys { at, asked }));
         drop(inside);
         self
     }
@@ -465,6 +471,9 @@ where
     /// As a native window does: each request for the keyboard is carried out
     /// once, and a field that goes takes the keys with it.
     fn keys_follow(&mut self) {
+        if self.fields_elsewhere {
+            return;
+        }
         let screen = self.copy.as_ref().expect("a started app has a screen");
         if let Some(KeysTarget::Field(id)) = &self.keys
             && !screen.fields().iter().any(|(field, _)| field == id)

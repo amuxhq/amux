@@ -1,15 +1,23 @@
 //! The tools beside a chat: a tab for each, and what the one in front shows.
 
+mod listing;
+mod review;
+mod review_files;
+
 use app_core::ChatPane;
+use app_core::kit::ChatId;
 use app_core::terminals::{TerminalItem, TerminalRunState};
-use app_desk::{DeskScreen, Shows, TabView, ToolsView};
+use app_desk::{DeskIntent, DeskScreen, Shows, TabView, ToolsAct, ToolsView};
 use gui::brush::Drawing;
-use gui::el::{Align, El, Offer, column, mark, maybe, nothing, row, scroll, words};
+use gui::el::{
+    Align, El, Item, Offer, column, layers, mark, maybe, nothing, row, scroll, space, words,
+};
 use gui::strip;
-use gui::text::span;
+use gui::text::{Type, span};
+use gui::window::Key;
 use gui::window::accesskit::Role;
 
-use crate::controls::{line_across, spinner};
+use crate::controls::{Tone, line_across, small_button, spinner};
 use crate::theme::*;
 use crate::words::{offer, tools as say};
 use crate::{Do, icons, middle};
@@ -134,19 +142,126 @@ fn failed(standing: Standing) -> El<Do> {
     }
 }
 
+/// What a tool is drawn from.
+struct Of<'a> {
+    desk: &'a DeskScreen,
+    tools: &'a ToolsView,
+    id: &'a ChatId,
+    chat: &'a ChatPane,
+    width: f32,
+    /// Shortcuts are held with ⌘ here, not Ctrl.
+    command: bool,
+}
+
+impl Of<'_> {
+    fn tools_do(&self, act: ToolsAct) -> Do {
+        Do::Core(DeskIntent::Tools(self.id.clone(), act))
+    }
+
+    fn keys(&self, keys: &str) -> String {
+        crate::words::keys_said(keys, self.command)
+    }
+}
+
 /// What the tab in front shows, as wide as the room it has.
-pub fn panel(desk: &DeskScreen, width: f32, now_ms: i64) -> El<Do> {
-    let _ = now_ms;
+pub fn panel(desk: &DeskScreen, width: f32, command: bool) -> El<Do> {
     let front = open(desk).and_then(|tools| Some((tools, tools.tabs.iter().find(|it| it.front)?)));
     let Some((tools, tab)) = front else {
         return nothing();
     };
-    let chat = desk.chats.get(&tools.chat);
-    let shown = match tab.shows {
-        Shows::Choosing => choosing(tools, chat),
+    let of = desk.chats.get(&tools.chat).map(|chat| Of {
+        desk,
+        tools,
+        id: &tools.chat,
+        chat,
+        width,
+        command,
+    });
+    let shown = match (&tab.shows, of) {
+        (Shows::Choosing, _) => choosing(tools, desk.chats.get(&tools.chat)),
+        (Shows::Review, Some(of)) => review::review(&of),
         _ => nothing(),
     };
-    column([shown]).width(width).fill(CONTENT)
+    layers([shown]).width(width).fill(CONTENT)
+}
+
+pub use review::asks;
+
+/// The row at the head of a tool.
+fn bar(kids: impl IntoIterator<Item = El<Do>>) -> El<Do> {
+    column([
+        row(kids)
+            .gap(6.0)
+            .height(BAR - 1.0)
+            .pads([0.0, 8.0, 0.0, 8.0]),
+        line_across(),
+    ])
+}
+
+/// How many lines came and went, and nothing for a side that has none.
+fn counts(added: u32, removed: u32, set: Type) -> El<Do> {
+    let side = |sign, count: u32, ink| {
+        maybe((count > 0).then_some(count), |count| {
+            words(span(format!("{sign}{count}"), set.even_digits(), ink)).lines(1)
+        })
+    };
+    row([side("+", added, ADDED), side("−", removed, REMOVED)])
+        .gap(5.0)
+        .stiff()
+}
+
+/// Why there is nothing to see, and what to do about it.
+fn note(icon: Drawing, said: String, does: Option<(&str, Offer<Do>)>) -> El<Do> {
+    column([
+        mark(icon, 22.0, TERTIARY).side(Align::Middle),
+        words(span(said, BODY, SECONDARY))
+            .most_width(320.0)
+            .side(Align::Middle),
+        maybe(does, |(name, does)| {
+            small_button(name, Tone::Quiet, does).side(Align::Middle)
+        }),
+    ])
+    .gap(10.0)
+}
+
+/// A card over the foot of what is read: what is picked there, a way to let
+/// it go, and what can be done with it.
+fn foot_bar(said: String, away: Option<Do>, does: impl IntoIterator<Item = El<Do>>) -> El<Do> {
+    let away = maybe(away, |away| {
+        middle(mark(icons::X, 13.0, SECONDARY))
+            .size(24.0, 24.0)
+            .stiff()
+            .round(CONTROL)
+            .hover(HOVER)
+            .name("Cancel")
+            .help("Cancel (Esc)")
+            .key(Key::Escape)
+            .press(Offer::Ready(away))
+    });
+    let words = words(span(said, SMALL, SECONDARY))
+        .lines(1)
+        .pad_xy(4.0, 0.0);
+    let card = row([away, words].into_iter().chain(does))
+        .gap(6.0)
+        .pad(6.0)
+        .fill(CARD)
+        .border(1.0, LINE)
+        .round(CARD_CORNER)
+        .shadow(FLOATING)
+        .side(Align::Middle);
+    column([card]).pads([0.0, 8.0, 16.0, 8.0])
+}
+
+fn menu_button(icon: Drawing, name: &str, items: Vec<Item<Do>>) -> El<Do> {
+    middle(mark(icon, 16.0, SECONDARY))
+        .size(BUTTON, BUTTON)
+        .stiff()
+        .hover(HOVER)
+        .held(PRESSED)
+        .round(CONTROL)
+        .name(name)
+        .help(name)
+        .menu(items)
 }
 
 /// What stands over the whole window: the search for a file.
@@ -197,11 +312,7 @@ fn choosing(tools: &ToolsView, chat: Option<&ChatPane>) -> El<Do> {
     let rows = column([rows.grow().most_width(360.0 + 48.0).side(Align::Middle)]);
     scroll(
         ("tools", &tools.chat),
-        column([
-            gui::el::space().grow_down(),
-            rows,
-            gui::el::space().grow_down(),
-        ]),
+        column([space().grow_down(), rows, space().grow_down()]),
     )
 }
 

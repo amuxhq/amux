@@ -3,6 +3,7 @@
 //! returns the very action the core offered ([`Do`]).
 
 mod agent_row;
+mod code;
 mod columns;
 pub mod composer;
 pub mod controls;

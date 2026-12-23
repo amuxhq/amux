@@ -321,8 +321,8 @@ impl<A: 'static, T: PartialEq + 'static> List<A, T> {
     }
 
     /// Rows are picked by pressing one, or by dragging over several; held
-    /// near an edge, the list runs under the pointer. The row pressed is always
-    /// said first and by itself, as not dragged.
+    /// near an edge, the list runs under the pointer. A drag says the
+    /// row it was pressed on first, by itself.
     pub fn picks(mut self, picks: impl Fn(Pick<'_, T>) -> Option<A> + 'static) -> Self {
         self.picks = Some(Box::new(picks));
         self
@@ -2181,7 +2181,7 @@ impl<A: 'static> Roll<A> {
         while to != at {
             if !picking.dragged {
                 picking.dragged = true;
-                let first = self.list.pick(from, from, false, picking.modifiers);
+                let first = self.list.pick(from, from, true, picking.modifiers);
                 self.said.extend(first);
             }
             to = if at > to { to + 1 } else { to - 1 };

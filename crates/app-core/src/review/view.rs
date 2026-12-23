@@ -103,9 +103,8 @@ pub struct ReviewPicked {
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
 pub struct ReviewHere {
     pub path: String,
-    /// The code around it: an index into its file's
-    /// [`ReviewFileHead::scopes`].
-    pub scope: Option<u32>,
+    /// The definitions around it, outermost first.
+    pub scope: Vec<String>,
     /// The nearest line from there on that the file still has.
     pub line: Option<u32>,
 }
@@ -381,9 +380,15 @@ impl Review {
                     _ => None,
                 })
             };
+            let scope = lines().next().and_then(|line| line.scope);
+            let head = rows.iter().find_map(|row| match &row.of {
+                ReviewRowOf::File(head) => Some(head),
+                _ => None,
+            });
+            let scope = scope.zip(head).map(|(at, head)| &head.scopes[at as usize]);
             Some(ReviewHere {
                 path: path.to_owned(),
-                scope: lines().next().and_then(|line| line.scope),
+                scope: scope.map_or(Vec::new(), |scope| scope.labels.clone()),
                 line: lines().find_map(|line| line.new_line),
             })
         });
@@ -391,7 +396,7 @@ impl Review {
             Some(led) if Some(&led.path) != here.as_ref().as_ref().map(|here| &here.path) => {
                 Some(ReviewHere {
                     path: led.path.clone(),
-                    scope: None,
+                    scope: Vec::new(),
                     line: None,
                 })
             }

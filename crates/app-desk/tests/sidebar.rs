@@ -64,9 +64,10 @@ fn a_row_pressed_opens_its_chat_to_write_in_and_the_arrows_go_on_from_it() {
     let (mut home, [one, two, _]) = three();
     // Pressing a row puts the keys in the list, and then opens the chat.
     home.app.click_into(Some(KeysTarget::Agents));
-    let rows = home.app.screen().agents.iter();
-    let row = rows.cloned().find(|row| row.row.card.agent == two);
-    home.app.press(&row.expect("listed").menu.open);
+    let mut rows = home.app.screen().agents.iter();
+    let row = rows.find(|row| row.row.card.agent == two).expect("listed");
+    let open = row.menu.open.clone();
+    home.app.press(&open);
     assert_eq!(home.centre(), Some(two.clone()));
     assert_eq!(home.app.keys(), Some(home.message_of(&two)));
     home.arrow(Walk::Down);

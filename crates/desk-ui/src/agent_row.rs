@@ -4,7 +4,7 @@
 use app_core::fleet::AgentRow;
 use app_core::kit::Shared;
 use gui::brush::Drawing;
-use gui::el::{Align, El, Offer, column, layers, mark, maybe, nothing, row, space, words};
+use gui::el::{Align, El, column, layers, mark, maybe, nothing, row, space, words};
 use gui::text::span;
 
 use crate::controls::listed;

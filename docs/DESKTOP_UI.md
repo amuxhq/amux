@@ -45,6 +45,15 @@ keeps its own state in `desk-kept` beside the config, and installs nothing.
 Without it, it installs amux where there is none and attaches to the person's
 own, as the Swift app does with the same code.
 
+**A newer app** is looked for as this one starts, before amux is reached, and
+every hour after (`desk-app/src/updates.rs`). The installer fetches, checks and
+unpacks it, and the core is told its version. The core says when to start again:
+when the person presses the button, or once the app was left alone behind
+others for ten minutes with nothing half written, and it opens again on the
+chat it had. The newer app takes this one's place as this one quits, whoever
+made it quit. What differs by system is two functions, `replaceable` and
+`put_in_place`. On Windows nothing is replaced yet.
+
 **What the app adds.** `desk_ui::FromApp` is what the screens are given beside
 the core's value: how the window stands, the columns' widths, the moment, and
 the pictures read. A screen takes only the parts it draws. Every time of day is
@@ -269,6 +278,3 @@ owners of the same words is how a draft comes back twice.
 
 **Pictures are not compared and overlaps fail nothing.** Many are meant, and a
 check that cries wolf gets switched off.
-
-**The app does not update itself**, since the only feed names the Swift app and
-would put that in its place. *Revisit when* it is released.

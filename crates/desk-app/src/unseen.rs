@@ -60,7 +60,7 @@ const OWN: &str = "\
                     2026-03-04T15:04[Europe/Paris]; without WHEN, the time it is
   answer PATH...    what the next dialog is told
   quit              quits it as its menu does; the end of the steps kills it
-  newer VERSION     a newer app is put in place of this one
+  newer VERSION     a newer app was found, to start again as
   drop X,Y PATH...  lets go of files there
   clip PATH...      puts files in its clipboard, or \"picture PATH\", or words,
                     where \"\\n\" starts a line
@@ -689,6 +689,10 @@ impl Reach for Unseen {
 
     fn moment(&self) -> Zoned {
         self.moment.borrow().clone().unwrap_or_else(Zoned::now)
+    }
+
+    fn replaceable(&self) -> bool {
+        false
     }
 
     fn quit(&self) {

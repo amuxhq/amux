@@ -344,6 +344,17 @@ fn path_of(item: &IShellItem) -> Result<PathBuf> {
     }
 }
 
+/// Whether this copy of the app is one a newer can take the place of. Nothing
+/// installs one on Windows yet, so none is.
+pub fn replaceable() -> bool {
+    false
+}
+
+/// Puts a newer app where this one is.
+pub fn put_in_place(newer: &Path) -> std::result::Result<(), String> {
+    Err(format!("nothing installs {}", newer.display()))
+}
+
 /// Quits, and starts this app again once it has gone, on the same amux. If
 /// this one is in front, so is that one, but for `quietly`.
 pub fn restart(quietly: bool) {

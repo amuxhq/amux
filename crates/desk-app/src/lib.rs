@@ -24,6 +24,7 @@ mod system;
 mod system;
 #[cfg(feature = "unseen")]
 pub mod unseen;
+mod updates;
 mod view;
 
 use std::path::PathBuf;

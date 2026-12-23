@@ -8,8 +8,7 @@ use std::sync::Arc;
 
 use app_core::feed::FeedAct;
 use app_core::kit::ChatId;
-use app_core::{Act, ByteKey};
-use app_desk::DeskScreen;
+use app_core::{Act, ByteKey, Screen};
 use gui::el::{Align, El, Offer, layers, mark, maybe, picture};
 use gui::paint::{Data, Pixels};
 use image::{DynamicImage, ImageDecoder, ImageReader};
@@ -17,10 +16,10 @@ use ui_format::{AttachmentView, THUMBNAIL_SIZE_LIMIT};
 use ui_state::BlobStatus;
 use wire::BlobRef;
 
-use crate::does::Do;
+use crate::does::Does;
 use crate::icons;
-use crate::theme::*;
-use crate::words::chip_words;
+use crate::look::Look;
+use crate::said::{chip_words, facts};
 
 /// The longest side a picture is kept at: the largest one is drawn, where
 /// two pixels make a point.
@@ -57,12 +56,12 @@ pub struct All(Rc<HashMap<ByteKey, Read>>);
 impl Pictures {
     /// What is here and has still to be read, each said once, with its bytes
     /// as the core has them by their hash.
-    pub fn unread(
+    pub fn unread<F>(
         &mut self,
-        desk: &DeskScreen,
+        screen: &Screen<F>,
         bytes: impl Fn(&[u8]) -> Option<Arc<[u8]>>,
     ) -> Vec<(ByteKey, Arc<[u8]>)> {
-        self.fresh(shown(desk), bytes)
+        self.fresh(shown(screen), bytes)
     }
 
     fn fresh(
@@ -83,13 +82,13 @@ impl Pictures {
         new
     }
 
-    pub fn put(&mut self, key: ByteKey, read: Read, desk: &DeskScreen) {
+    pub fn put<F>(&mut self, key: ByteKey, read: Read, screen: &Screen<F>) {
         self.reading.remove(&key);
         self.held += size(&read);
         let kept = Rc::make_mut(&mut self.read.0);
         kept.insert(key.clone(), read);
         self.order.push_back(key);
-        let shown: HashSet<_> = shown(desk).collect();
+        let shown: HashSet<_> = shown(screen).collect();
         while self.held > KEPT
             && let Some(at) = self.order.iter().position(|key| !shown.contains(key))
             && let Some(old) = self.order.remove(at)
@@ -116,11 +115,11 @@ impl All {
 }
 
 /// The pictures chats have here, and those in messages being written.
-fn shown(desk: &DeskScreen) -> impl Iterator<Item = ByteKey> {
-    let sent = desk.chats.values().flat_map(|chat| &chat.bytes);
+fn shown<F>(screen: &Screen<F>) -> impl Iterator<Item = ByteKey> {
+    let sent = screen.chats.values().flat_map(|chat| &chat.bytes);
     let sent = sent.filter(|it| it.status == BlobStatus::Ready);
-    let written = desk.chats.values().flat_map(|chat| &chat.composer.chips);
-    let new = desk.pages.new_agent.iter().flat_map(|page| &page.chips);
+    let written = screen.chats.values().flat_map(|chat| &chat.composer.chips);
+    let new = screen.pages.new_agent.iter().flat_map(|page| &page.chips);
     let written = written.chain(new).filter_map(|chip| pictured(&chip.view));
     // One still being read off the disk has no hash yet.
     let written = written.filter(|file| !file.hash.is_empty());
@@ -207,22 +206,34 @@ pub struct Of {
 
 /// All of a picture in a box no larger than this. One smaller stands at its
 /// own size, two of its pixels to a point as a screenshot has them.
-pub fn whole(of: &Of, file: &BlobRef, width: f32, height: f32) -> El<Do> {
+pub fn whole<A: Does>(look: &Look, of: &Of, file: &BlobRef, [width, height]: [f32; 2]) -> El<A> {
     let (wide, tall) = (file.width as f32 / 2.0, file.height as f32 / 2.0);
     if wide == 0.0 || tall == 0.0 {
-        return framed(of, file, width, height, CONTROL);
+        return framed(look, of, file, [width, height], look.round);
     }
     let scale = (width / wide).min(height / tall).min(1.0);
     // A sliver keeps enough of a side to be pressed.
     let side = |length: f32, most: f32| (length * scale).round().max(40.0).min(most);
-    framed(of, file, side(wide, width), side(tall, height), CONTROL)
+    framed(
+        look,
+        of,
+        file,
+        [side(wide, width), side(tall, height)],
+        look.round,
+    )
 }
 
 /// A picture that fills this room, its middle in the middle.
-pub fn framed(of: &Of, file: &BlobRef, width: f32, height: f32, round: f32) -> El<Do> {
+pub fn framed<A: Does>(
+    look: &Look,
+    of: &Of,
+    file: &BlobRef,
+    [width, height]: [f32; 2],
+    round: f32,
+) -> El<A> {
     let pixels = of.here.pixels(file);
     let video = file.mime.starts_with("video/");
-    let middle = |what: El<Do>| what.side(Align::Middle).level(Align::Middle);
+    let middle = |what: El<A>| what.side(Align::Middle).level(Align::Middle);
     let image = maybe(pixels, |pixels| {
         let (wide, tall) = (pixels.width as f32, pixels.height as f32);
         let scale = (width / wide).max(height / tall);
@@ -233,18 +244,18 @@ pub fn framed(of: &Of, file: &BlobRef, width: f32, height: f32, round: f32) -> E
         (false, None) => Some(icons::IMAGE),
         (false, Some(_)) => None,
     };
-    let sign = maybe(sign, |icon| middle(mark(icon, 18.0, TERTIARY)));
-    let act = |act| Do::from(Act::Feed(of.chat.clone(), act));
+    let sign = maybe(sign, |icon| middle(mark(icon, 18.0, look.tertiary)));
+    let act = |act| A::from(Act::Feed(of.chat.clone(), act));
     let (name, detail) = chip_words(&AttachmentView::Image(file.clone()));
     let frame = layers([image, sign])
         .size(width, height)
         .stiff()
-        .fill(CHIP)
-        .border(1.0, LINE)
+        .fill(look.waiting)
+        .border(1.0, look.line)
         .round(round)
         .clip()
         .name(name.clone())
-        .help(crate::words::facts([name, detail]))
+        .help(facts([name, detail]))
         .press(Offer::Ready(act(FeedAct::Open(file.clone()))));
     match of.here.get(file) {
         None if !video => frame.appears(act(FeedAct::Fetch(ByteKey(file.hash.clone())))),

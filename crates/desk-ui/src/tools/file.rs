@@ -409,7 +409,7 @@ fn reads(look: &Look<'_>, file: &FileView, prose: &Prose) -> El<Do> {
         at: rows[at] as usize - 1,
     };
     let view = |block: &Block| {
-        let part = part(&block.blocks, block.at, &block.leads);
+        let part = part(&LOOK, &block.blocks, block.at, &block.leads);
         column([column([part])
             .pad_xy(BESIDE, 0.0)
             .grow()

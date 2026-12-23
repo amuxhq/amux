@@ -14,6 +14,7 @@ side by side.
 |---|---|---|
 | `app-desk` | What the app does: one input in, the whole screen out as a value | sizes, the clock, the system |
 | `desk-ui` | The screens: functions from a part of that value to a description | the system, the daemon |
+| `ui-parts` | What a phone draws as this app does: prose, code, patches, pictures, icons, and what a chat's rows are and say | which app it is in, or a size or colour of its own |
 | `gui` | The toolkit: layout, text, fields, lists, focus, what a screen reader is told, and the list of what to paint | amux, any system, the clock |
 | `gui-mac`, `gui-windows` | A window: its painter, input methods, menus, clipboard and web pages | amux |
 | `desk-app` | The app: joins the others, and does what the core asks of the system | |
@@ -62,13 +63,21 @@ where there is no menu bar. The app photographs the window it was asked in and
 keeps the picture until the report is gone. What the person hides is painted
 over in the pixels before they are written to a file.
 
+**What the phones share.** `ui-parts` has what looks the same in a window and
+on a phone but for its sizes and colours. Those come as a value, `Look`; this
+app's is `theme::LOOK`. A press in it that only an app can carry out, opening a
+link or copying, comes back through `Does`, which `Do` is one of. What a row of
+a chat says, `step::run` and `step::lines` give as values, a `Line` each, and
+each app lays them out itself.
+
 **The words are this client's own.** The core says what is so, as a typed
 value: a limit is `Blocked`, a device is `Away`. Each client words that itself:
 this one in `desk-ui/src/words`, the terminal in `tui/src/face/words.rs`, the
 Apple and Android apps in their own languages. They have different room, one
 says "press" where another says "tap", and an icon here is a word there. So a
 new state is worded once in each, and nothing shares a sentence with another
-client by reaching for it. What must read alike everywhere, such as a provider's
+client by reaching for it. The one exception is what a chat's rows say of the
+agent's work, `ui_parts::said`, which reads the same on every screen we draw. What must read alike everywhere, such as a provider's
 own refusal, comes from the core as text.
 
 ## Adding a screen

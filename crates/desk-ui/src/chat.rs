@@ -10,12 +10,13 @@ use gui::geom::rect;
 use gui::list::BAR;
 use gui::text::span;
 use gui::window::ScrollBars;
+use ui_parts::feed::{leads, preview_of};
 
 use crate::asks::asks;
 use crate::composer::composer;
 use crate::controls::cross_button;
 use crate::does::Do;
-use crate::feed::{feed, leads, preview_of};
+use crate::feed::feed;
 use crate::new_agent::new_agent;
 use crate::ruler::{PITCH, ruler};
 use crate::theme::*;

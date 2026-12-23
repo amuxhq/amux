@@ -4,11 +4,9 @@
 
 mod add_device;
 mod agent_row;
-mod ansi;
 mod asks;
 mod card;
 mod chat;
-pub mod code;
 mod columns;
 pub mod composer;
 mod contents;
@@ -21,21 +19,15 @@ pub mod drawn;
 mod feed;
 pub mod fields;
 pub mod forms;
-#[rustfmt::skip]
-pub mod icons;
 mod launch;
-pub mod marks;
 mod menus;
 mod message;
 mod new_agent;
 mod offers;
 mod over;
 mod pairing;
-mod patch;
 mod picker;
-mod pictures;
 mod places;
-pub mod prose;
 mod qr;
 mod rail;
 mod report;
@@ -63,21 +55,16 @@ use app_desk::DeskScreen;
 pub use columns::{Columns, Widths};
 pub use devices::Nearby;
 pub use does::{Do, Folders, Message, keys_news};
-use gui::el::{Align, El, layers};
 pub use launch::{ICON_FILE, Launch, launch};
 pub use menus::menus;
 pub use screen::{FromApp, least, news, screen, stands_for};
 pub use title::{Editor, OpensIn};
 pub use tools::{PageNow, Pages};
+pub use ui_parts::icons;
+use ui_parts::{ansi, code, marks, middle, patch, pictures, prose};
 
 /// The chat in the middle of the window.
 fn open_chat(desk: &DeskScreen) -> Option<(&ChatId, &ChatPane)> {
     let id = desk.frame.chat.as_ref()?;
     Some((id, desk.chats.get(id)?))
-}
-
-/// In the middle of the room it is given.
-#[track_caller]
-fn middle(what: El<Do>) -> El<Do> {
-    layers([what.side(Align::Middle).level(Align::Middle)])
 }

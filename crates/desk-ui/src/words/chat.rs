@@ -2,277 +2,14 @@
 
 use app_core::feed::NotRead;
 use app_core::kit::Older;
-use app_core::{
-    ActivityNotice, AgentExit, AgentStanding, AnswerView, AwayReason, CallPhase, ChatProblem,
-    CompactionKind, Decision, DecisionView, Gone, NoticeReason, PermissionGrant, Resolution,
-    RunClause, RunClauseKind, RunCount, Scope, StandingCount, TurnEnding, TurnLine, Underway,
+use app_core::{ActivityNotice, AgentExit, AwayReason, ChatProblem, Gone, Underway};
+pub use ui_parts::said::{
+    answer, auto_review, background_task, boundary, clock, compaction, meta, notice, outcome,
+    resolution, run, scope, standing, standing_count, thinking, tokens, turn_line, unfolding,
 };
-use ui_format::terminal::TerminalCard;
-use wire::{BoundaryKind, ReviewStatus};
 
 use super::devices::here;
-use super::{capital, count_of, duration, facts, first_line};
-
-/// "Read 3 files, edited 2 files, ran 4 commands".
-pub fn run(clauses: &[RunClause]) -> String {
-    let said: Vec<_> = clauses.iter().map(clause).collect();
-    capital(&said.join(", "))
-}
-
-fn clause(clause: &RunClause) -> String {
-    use RunClauseKind::*;
-    // What was done, what it was done to, and that of just one.
-    let (did, many, one) = match clause.kind {
-        Reads => ("read", "files", "file"),
-        Edits => ("edited", "files", "file"),
-        Commands => ("ran", "commands", "command"),
-        Searches => ("searched", "times", ""),
-        Lists => ("listed", "folders", "folder"),
-        Fetches => ("fetched", "pages", "page"),
-        OtherTools => ("used", "tools", "tool"),
-        Subagents => ("started", "subagents", "subagent"),
-        Denied => ("denied", "steps", "step"),
-        Steps => ("took", "steps", "step"),
-    };
-    match (clause.kind, clause.count) {
-        (Searches, RunCount::Uncounted) => did.to_owned(),
-        (Searches, RunCount::Exact(1)) => format!("{did} once"),
-        (_, RunCount::Uncounted) => format!("{did} {many}"),
-        (_, RunCount::AtLeast(count)) => format!("{did} {count}+ {many}"),
-        (_, RunCount::Exact(1)) => format!("{did} 1 {one}"),
-        (_, RunCount::Exact(count)) => format!("{did} {count} {many}"),
-    }
-}
-
-/// The facts after a step's words, and the decision on it. `said` is the
-/// phase its verb was chosen by, where that already says what was decided.
-pub fn meta(
-    known: impl IntoIterator<Item = String>,
-    decision: Option<&Decision>,
-    said: Option<CallPhase>,
-) -> String {
-    let decided = decision.map(|decision| {
-        let outcome = match decision.outcome {
-            DecisionView::Allowed => "allowed",
-            DecisionView::Denied => "denied",
-            DecisionView::AutoApproved => "auto-approved",
-            DecisionView::Dismissed => "dismissed",
-        };
-        let says = match decision.outcome {
-            DecisionView::Denied => said == Some(CallPhase::Denied),
-            DecisionView::Allowed | DecisionView::AutoApproved => {
-                said == Some(CallPhase::Succeeded)
-            }
-            DecisionView::Dismissed => false,
-        };
-        let outcome = if says { "" } else { outcome };
-        let granted = decision.granted.as_ref().map(grant).unwrap_or_default();
-        facts([outcome.to_owned(), granted])
-    });
-    facts(known.into_iter().chain(decided))
-}
-
-/// What was allowed beyond the one call.
-fn grant(grant: &PermissionGrant) -> String {
-    match grant {
-        PermissionGrant::Claude {
-            subjects,
-            directories,
-            mode_name,
-            destination,
-            ..
-        } => {
-            let place = scope(destination);
-            if !subjects.is_empty() {
-                format!("always {} {place}", subjects.join(", "))
-            } else if !directories.is_empty() {
-                format!("access to {} {place}", directories.join(", "))
-            } else if !mode_name.is_empty() {
-                format!("switched to {mode_name}")
-            } else {
-                format!("always {place}")
-            }
-        }
-        PermissionGrant::Session => "this session".to_owned(),
-        PermissionGrant::Always => "always, in every project".to_owned(),
-        PermissionGrant::CommandPrefix { words } => {
-            format!("commands starting with {}", words.join(" "))
-        }
-        PermissionGrant::NetworkHosts { hosts } if hosts.is_empty() => "network access".to_owned(),
-        PermissionGrant::NetworkHosts { hosts } => {
-            format!("network access to {}", hosts.join(", "))
-        }
-    }
-}
-
-/// How far something allowed reaches, within a sentence.
-pub fn scope(scope: &Scope) -> &str {
-    match scope {
-        Scope::Session => "this session",
-        Scope::Project => "in this project",
-        Scope::ProjectShared => "in this project, for everyone",
-        Scope::User => "in every project",
-        Scope::Other(other) => other,
-    }
-}
-
-pub fn thinking(open: bool, took: Option<i64>) -> String {
-    match took {
-        _ if open => "Thinking".to_owned(),
-        Some(ms) => format!("Thought for {}", duration(ms)),
-        None => "Thought".to_owned(),
-    }
-}
-
-/// How something the agent left running came out.
-pub fn background_task(state: CallPhase, description: &str) -> String {
-    let ended = match state {
-        CallPhase::Failed => "Background task failed",
-        CallPhase::Cancelled | CallPhase::Denied => "Background task stopped",
-        CallPhase::Asking | CallPhase::Pending | CallPhase::Running => "Background task running",
-        CallPhase::Succeeded => "Background task finished",
-    };
-    match first_line(description) {
-        "" => ended.to_owned(),
-        what => format!("{ended}: {what}"),
-    }
-}
-
-/// A finished turn, as it ended: "Worked for 1m 31s".
-pub fn turn_line(line: &TurnLine) -> String {
-    let (ended, after) = match line.outcome {
-        TurnEnding::Completed => ("Worked", "for"),
-        TurnEnding::Stopped => ("Stopped", "after"),
-        TurnEnding::Failed => ("Failed", "after"),
-        TurnEnding::Exited | TurnEnding::Ended => ("Ended", "after"),
-    };
-    match line.duration_ms {
-        Some(ms) => format!("{ended} {after} {}", duration(ms)),
-        None => ended.to_owned(),
-    }
-}
-
-/// What a fold says while opening it is under way, or why it cannot be.
-pub fn unfolding(unreachable: bool, failed: bool, loading: bool, device: &str) -> Option<String> {
-    if unreachable {
-        Some(format!("Can’t reach {device}"))
-    } else if failed {
-        Some("Couldn’t load this turn".to_owned())
-    } else {
-        loading.then(|| "Loading…".to_owned())
-    }
-}
-
-pub fn boundary(kind: BoundaryKind, cause: &str) -> String {
-    let word = match kind {
-        BoundaryKind::Started => "Started",
-        BoundaryKind::Cleared => "Cleared",
-        BoundaryKind::Compacted => "Compacted",
-        BoundaryKind::Resumed => "Resumed",
-        BoundaryKind::Forked => "Forked",
-        BoundaryKind::Restarted => "Restarted",
-        BoundaryKind::Exited => "Ended",
-        BoundaryKind::DaemonLost => "amux stopped",
-        BoundaryKind::Unspecified => "Session",
-    };
-    facts([word.to_owned(), cause.to_owned()])
-}
-
-/// "Compacted · 148k → 22k".
-pub fn compaction(before: Option<u64>, after: Option<u64>, kind: CompactionKind) -> String {
-    let word = match kind {
-        CompactionKind::Idle => "Compacted while idle",
-        CompactionKind::Automatic | CompactionKind::Manual => "Compacted",
-    };
-    let sizes = before.zip(after);
-    let sizes = sizes.map(|(before, after)| format!("{} → {}", tokens(before), tokens(after)));
-    let by = match kind {
-        CompactionKind::Automatic => "automatic",
-        CompactionKind::Idle | CompactionKind::Manual => "",
-    };
-    facts([word.to_owned(), sizes.unwrap_or_default(), by.to_owned()])
-}
-
-/// "812", "148k", "1.2M".
-pub fn tokens(count: u64) -> String {
-    match count {
-        0..1000 => count.to_string(),
-        1000..1_000_000 => format!("{}k", count / 1000),
-        _ => format!("{:.1}M", count as f64 / 1e6),
-    }
-}
-
-pub fn answer(answer: &AnswerView) -> String {
-    if answer.hidden {
-        return "answered (hidden)".to_owned();
-    }
-    if answer.skipped {
-        return "Skipped".to_owned();
-    }
-    let other = answer.other.iter().map(|other| format!("“{other}”"));
-    let picked: Vec<_> = answer.picked.iter().cloned().chain(other).collect();
-    picked.join(", ")
-}
-
-/// How something the agent asked for came out.
-pub fn resolution(resolution: Resolution, answered: String) -> String {
-    let word = match resolution {
-        Resolution::Open => "Asking",
-        Resolution::Answered => return answered,
-        Resolution::Declined => "Declined",
-        Resolution::Cancelled => "Cancelled",
-        Resolution::Replied => "Replied instead",
-        Resolution::Dismissed => "Dismissed",
-    };
-    word.to_owned()
-}
-
-pub fn auto_review(status: ReviewStatus, word: &str) -> String {
-    match status {
-        ReviewStatus::Approved => "Auto-approved".to_owned(),
-        ReviewStatus::Denied => "Auto-denied".to_owned(),
-        ReviewStatus::InProgress => "Auto-reviewing".to_owned(),
-        ReviewStatus::Timeout => "Auto-review timed out".to_owned(),
-        ReviewStatus::Abort => "Auto-review stopped".to_owned(),
-        ReviewStatus::Unspecified => format!("Auto-reviewed {word}"),
-    }
-}
-
-/// A notice's own title, else its words' first line, else what cut the turn
-/// short; and what is left of its words.
-pub fn notice(reason: NoticeReason, title: &str, text: &str) -> (String, String) {
-    if !title.is_empty() {
-        return (title.to_owned(), text.trim().to_owned());
-    }
-    if text.trim().is_empty() {
-        let said = match reason {
-            NoticeReason::Agent => "",
-            NoticeReason::Refusal => "The model refused to go on",
-            NoticeReason::MaxTokens => "The turn reached the model’s token limit",
-            NoticeReason::MaxTurnRequests => "The turn reached its limit on model requests",
-        };
-        return (said.to_owned(), String::new());
-    }
-    let (first, rest) = text.split_once('\n').unwrap_or((text, ""));
-    (first.to_owned(), rest.trim().to_owned())
-}
-
-/// How one agent this one started stands.
-pub fn standing(standing: AgentStanding) -> &'static str {
-    match standing {
-        AgentStanding::Running => "running",
-        AgentStanding::NeedsYou => "waiting on you",
-        AgentStanding::Idle => "idle",
-        AgentStanding::Done => "done",
-        AgentStanding::Stopped => "stopped",
-        AgentStanding::Failed => "failed",
-    }
-}
-
-/// "2 running".
-pub fn standing_count(part: &StandingCount) -> String {
-    format!("{} {}", part.count, standing(part.standing))
-}
+use super::{count_of, duration, facts};
 
 /// What the agent is doing: its words, and the clock beside them.
 pub fn activity(notice: &ActivityNotice, now_ms: i64) -> (String, Option<String>) {
@@ -318,15 +55,9 @@ pub fn activity_stands_for(notice: &ActivityNotice, now_ms: i64) -> Option<i64> 
             retry_at_ms: Some(at),
             ..
         } => *at,
-        _ => crate::feed::began(notice),
+        _ => ui_parts::feed::began(notice),
     };
     Some(1000 - (now_ms - from).rem_euclid(1000))
-}
-
-/// How long something has gone on, in whole seconds that have passed, so
-/// that it starts from nothing.
-pub fn clock(since_ms: i64, now_ms: i64) -> String {
-    duration((now_ms - since_ms).max(0) / 1000 * 1000)
 }
 
 pub fn older(older: Older, device: &str) -> Option<String> {
@@ -420,14 +151,6 @@ pub fn not_read(why: &NotRead) -> String {
         ),
         NotRead::Failed => "That message couldn’t be read.".to_owned(),
     }
-}
-
-/// How a command whose output was sent went: "exit 101 · 42s".
-pub fn outcome(card: &TerminalCard) -> String {
-    let exit = card.exit_code.filter(|code| *code != 0);
-    let exit = exit.map(|code| format!("exit {code}"));
-    let took = card.duration_ms.map(|ms| duration(ms as i64));
-    facts([exit, took].into_iter().flatten())
 }
 
 #[cfg(test)]

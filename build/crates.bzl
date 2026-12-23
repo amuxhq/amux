@@ -622,6 +622,7 @@ CRATES = {
             "//crates/gui:gui",
             "//crates/ui-code:ui-code",
             "//crates/ui-format:ui-format",
+            "//crates/ui-parts:ui-parts",
             "//crates/ui-state:ui-state",
             "//crates/wire:wire",
             "//third-party/rust:image",
@@ -1638,6 +1639,22 @@ CRATES = {
         "dev": [
             "//third-party/rust:serde_json"
         ]
+    },
+    "ui-parts": {
+        "version": "0.1.0",
+        "deps": [
+            "//crates/app-core:app-core",
+            "//crates/gui:gui",
+            "//crates/ui-code:ui-code",
+            "//crates/ui-format:ui-format",
+            "//crates/ui-state:ui-state",
+            "//crates/wire:wire",
+            "//third-party/rust:image",
+            "//third-party/rust:jiff"
+        ],
+        "when": {},
+        "optional": {},
+        "dev": []
     },
     "ui-state": {
         "version": "0.5.0",

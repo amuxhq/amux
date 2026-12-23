@@ -335,7 +335,7 @@ amux_check(
     command = ["python3", "apps/icons/icons.py", "check"],
     deps = _CLIENT_KIND_SOURCES + [
         "//apps/icons:files",
-        "//crates/desk-ui:icons",
+        "//crates/ui-parts:icons",
         "//apps/android/app:kotlin",
         "//apps/android/design:kotlin",
         "//apps/android/features:kotlin",

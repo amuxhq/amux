@@ -6,6 +6,8 @@ use gui::color::Shade;
 use gui::el::{El, Shadow, column, words};
 use gui::text::{Type, span};
 use gui::ui::Theme;
+pub use ui_parts::look::{BOLD, MEDIUM, REGULAR, SEMIBOLD};
+use ui_parts::look::{Chip, Fence, Look, Pictures};
 
 const INK: Shade = Shade::hex(0x000000, 0xFFFFFF);
 
@@ -73,27 +75,7 @@ pub const IDLE_WASH: Shade = INK.alpha(28, 40);
 pub const ADDED: Shade = Shade::hex(0x087F51, 0x3DBE7E);
 pub const REMOVED: Shade = Shade::hex(0xCB3544, 0xE05561);
 
-/// Code's colours.
-pub mod code {
-    use gui::color::Shade;
-
-    pub const KEYWORD: Shade = Shade::hex(0xA626A4, 0xC678DD);
-    pub const STRING: Shade = Shade::hex(0x1F7220, 0x98C379);
-    pub const NUMBER: Shade = Shade::hex(0xAE3F00, 0xD8905A);
-    pub const TYPE: Shade = Shade::hex(0x885A01, 0xE5C07B);
-    pub const FUNCTION: Shade = Shade::hex(0x2859D7, 0x61AFEF);
-    pub const COMMENT: Shade = Shade::hex(0x62626A, 0x898E98);
-    pub const PROPERTY: Shade = Shade::hex(0xBB233E, 0xE06C75);
-    pub const OPERATOR: Shade = Shade::hex(0x006A87, 0x56B6C2);
-    pub const PUNCTUATION: Shade = Shade::hex(0x5E5E66, 0xABB2BF);
-}
-
 // Type.
-pub const REGULAR: u16 = 400;
-pub const MEDIUM: u16 = 500;
-pub const SEMIBOLD: u16 = 600;
-pub const BOLD: u16 = 700;
-
 pub const CAPTION: Type = Type::words(11.0);
 pub const SMALL: Type = Type::words(12.0);
 pub const BODY: Type = Type::words(13.0);
@@ -153,6 +135,58 @@ pub const FLOATING: Shadow = Shadow {
     color: Shade::hex(0x000000, 0x000000).alpha(26, 102),
     soft: 14.0,
     down: 6.0,
+};
+
+/// The same for what this app has in common with the phones.
+pub static LOOK: Look = Look {
+    text: TEXT,
+    prose: PROSE,
+    secondary: SECONDARY,
+    tertiary: TERTIARY,
+    link: None,
+    added: ADDED,
+    removed: REMOVED,
+    well: WELL,
+    waiting: CHIP,
+    inset: INSET,
+    line: LINE,
+    rule: RULE,
+    hair: 1.0,
+    reading: READING,
+    code: CODE,
+    small_code: SMALL_CODE,
+    small: SMALL,
+    caption: CAPTION,
+    round: CONTROL,
+    small_round: TAG,
+    fence: Fence {
+        names: SMALL,
+        head: 26.0,
+        leading: 5.0,
+        around: 10.0,
+        under_head: 2.0,
+        starts: 14.0,
+        edge: 12.0,
+        copy: 12.0,
+        copies: [28.0, 22.0],
+        says: true,
+    },
+    chip: Chip {
+        fill: CHIP,
+        edge: None,
+        set: BODY,
+        detail: SMALL,
+        height: 19.0,
+        icon: 12.0,
+        widest: 280.0,
+    },
+    pasted: INSET,
+    pictures: Pictures {
+        sent: [280.0, 200.0],
+        beside: [132.0, 96.0],
+        in_line: [44.0, 150.0, 76.0],
+        made: [420.0, 320.0],
+    },
 };
 
 pub fn theme<A>() -> Theme<A> {

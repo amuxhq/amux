@@ -6,11 +6,12 @@ use std::sync::Arc;
 
 use app_core::ByteKey;
 use app_desk::{DeskCore, DeskScreen};
+use ui_parts::feed::Entries;
+use ui_parts::patch::{self, Patches};
+use ui_parts::pictures::{self, Pictures};
 
 use crate::contents::{self, Contents};
-use crate::feed::Entries;
-use crate::patch::{self, Patches};
-use crate::pictures::{self, Pictures};
+use crate::open_chat;
 
 #[derive(Default)]
 pub struct Drawn {
@@ -54,7 +55,8 @@ impl Drawn {
             .into_iter()
             .map(|(key, bytes)| Work::Picture(key, bytes));
         let files = self.files.work(desk, |key| core.file(key)).into_iter();
-        let patch = self.patches.work(desk).map(Work::Patch);
+        let asks = open_chat(desk).and_then(|(id, chat)| Some((id, &chat.asks.as_ref()?.card)));
+        let patch = self.patches.work(asks).map(Work::Patch);
         pictures.chain(files.map(Work::File)).chain(patch).collect()
     }
 

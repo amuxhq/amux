@@ -25,7 +25,7 @@ use crate::theme::*;
 use crate::words::card::not_done;
 use crate::words::fleet::called;
 use crate::words::{chip_words, composer as says, count_of, keys_said, message_hint, offer};
-use crate::{Do, Message, icons, message as sent, middle};
+use crate::{Do, Message, icons, middle};
 
 pub fn composer(
     id: &ChatId,
@@ -416,7 +416,7 @@ pub fn chips(to: &Message, chips: &[message::Chip], here: &Here) -> Vec<Chip<Do>
         Chip {
             id: chip.file.0.into(),
             name: chip_words(&chip.view).0,
-            el: sent::chip(&chip.view, chip.attaching, here, Some(away)),
+            el: ui_parts::message::chip(&LOOK, &chip.view, chip.attaching, here, Some(away)),
         }
     };
     chips.iter().map(one).collect()

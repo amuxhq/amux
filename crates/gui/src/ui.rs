@@ -43,10 +43,16 @@ pub struct Theme<A> {
     pub help: fn(&str) -> El<A>,
 }
 
-/// How long the pointer rests on something before its help shows.
-const RESTS: Duration = Duration::from_millis(1500);
+/// How long the pointer rests on something before its help shows: on the Mac,
+/// and elsewhere, where people look for it as soon as Windows shows it.
+const RESTS: [Duration; 2] = [Duration::from_millis(1500), Duration::from_millis(500)];
 /// The same where another has only just gone: the person is looking round.
 const LOOKS_ON: Duration = Duration::from_millis(500);
+/// How long a press does nothing on what a list has moved under a pointer that
+/// stayed where it last pressed: it was meant for what was there before.
+const SETTLES: Duration = Duration::from_millis(500);
+/// How far a hand moves a pointer it means to keep still.
+const STILL: f32 = 4.0;
 /// How long a card for a glance stays once the pointer is neither over it nor
 /// over what it belongs to: there is a gap between the two.
 const LEAVES: Duration = Duration::from_millis(180);
@@ -173,6 +179,11 @@ pub struct Ui<A> {
     /// before the pointer moves there: neither where the screen changed under
     /// it, nor after a key, a press or a scroll.
     resting: Option<(Id, Option<Time>)>,
+    /// Where the last press was, until something scrolls.
+    clicked: Option<Point>,
+    /// When a list last moved something to be pressed under the pointer still
+    /// there.
+    slid: Option<Time>,
     /// When help last went.
     helped: Option<Time>,
     /// Its help, beside this place.
@@ -329,6 +340,8 @@ impl<A: Clone + 'static> Ui<A> {
             grip: Point::default(),
             said: None,
             resting: None,
+            clicked: None,
+            slid: None,
             helped: None,
             help: None,
             glance: Glance::default(),
@@ -1151,6 +1164,12 @@ impl<A: Clone + 'static> Ui<A> {
                 self.pointer = Some(self.in_points(press.at));
                 self.point();
                 self.rested();
+                let slid = self.slid.is_some_and(|at| self.now < at + SETTLES);
+                if press.button == Button::Main && slid && self.is_still() {
+                    return came;
+                }
+                self.clicked = self.pointer;
+                self.slid = None;
                 self.press_glance();
                 self.finish_composing();
                 // Beside what is open over the screen.
@@ -1239,6 +1258,7 @@ impl<A: Clone + 'static> Ui<A> {
                 self.dirty = true;
             }
             Input::Scroll(scroll) => {
+                self.clicked = None;
                 self.pointer = Some(self.in_points(scroll.at));
                 self.point();
                 self.rested();
@@ -1792,6 +1812,12 @@ impl<A: Clone + 'static> Ui<A> {
         }
     }
 
+    /// Whether the pointer is where it last pressed.
+    fn is_still(&self) -> bool {
+        let both = self.clicked.zip(self.pointer);
+        both.is_some_and(|(at, now)| (at.x - now.x).hypot(at.y - now.y) < STILL)
+    }
+
     /// Works out what the pointer is over.
     fn point(&mut self) {
         let geometry = self.geometry.clone();
@@ -1802,6 +1828,11 @@ impl<A: Clone + 'static> Ui<A> {
         let over: Vec<Id> = over.iter().map(|&at| geometry.places[at].node.id).collect();
         if self.over != over {
             let was = std::mem::replace(&mut self.over, over);
+            let on = self.over.iter().copied().find(|id| self.is_control(*id));
+            let on = on.filter(|id| !was.contains(id) && self.list_around(*id).is_some());
+            if on.is_some() && self.is_still() {
+                self.slid = Some(self.now);
+            }
             let says = |id: &Id| geometry.find(*id).map(|place| &place.node.says);
             // What it was over may be gone, and is left all the same.
             let over = self.over.iter();
@@ -1969,7 +2000,12 @@ impl<A: Clone + 'static> Ui<A> {
     /// The pointer moved: help is due once it has rested on what it is over.
     fn moved(&mut self) {
         let looks_on = self.helped.is_some_and(|gone| self.now < gone + LOOKS_ON);
-        let rests = if looks_on { LOOKS_ON } else { RESTS };
+        let [mac, elsewhere] = RESTS;
+        let rests = match looks_on {
+            true => LOOKS_ON,
+            false if self.around.command => mac,
+            false => elsewhere,
+        };
         if let Some((_, due @ None)) = &mut self.resting
             && self.help.is_none()
         {

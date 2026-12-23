@@ -444,6 +444,11 @@ fn help_goes_at_a_key_a_press_or_a_scroll_and_waits_for_the_pointer_to_move() {
         row([if made.hidden { nothing() } else { one }, other])
     }
     let turns = shown(view);
+    let mac = Around {
+        command: true,
+        ..turns.look(|_, ui| ui.around)
+    };
+    turns.around(mac, Time::ZERO);
     let helps = |at: u64| {
         turns.frame(after(at));
         let seen = turns.look(|_, ui| ui.all_seen());

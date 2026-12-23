@@ -265,7 +265,10 @@ fn world(work: &Path, sends: usize) -> Result<PathBuf, String> {
     let mut plays = vec![
         ("long", vec![test_chats::long()]),
         ("short", vec![test_chats::short()]),
-        ("stream", vec![test_chats::long(), streams(test_chats::stream())]),
+        (
+            "stream",
+            vec![test_chats::long(), streams(test_chats::stream())],
+        ),
         ("rows", vec![rows(), streams(reply())]),
         ("hour", vec![test_chats::short(), streams(hour())]),
     ]
@@ -374,13 +377,20 @@ fn rows() -> Chat {
         };
         let more = match at % 4 {
             0 => "\n\n- One thing it does.\n- And **another**, in `code`.\n\n",
-            1 => " It reads the table once, keeps what it needs of it and lets the rest go, so that a second look costs nothing.\n\n",
+            1 => {
+                " It reads the table once, keeps what it needs of it and lets the rest go, so that a second look costs nothing.\n\n"
+            }
             _ => " ",
         };
         let answer = format!("Part {number} is right as it stands.{more}{mark}");
         Turn {
             prompt: format!("Question {number}: is this part right?"),
-            items: vec![read, Item::Text { chunks: vec![answer] }],
+            items: vec![
+                read,
+                Item::Text {
+                    chunks: vec![answer],
+                },
+            ],
             end: End::Done,
             mark,
         }

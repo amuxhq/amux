@@ -10,9 +10,7 @@ use gui::geom::point;
 use gui::window::{Content, Took, Under, Used};
 use windows::Win32::Foundation::{FILETIME, LPARAM, RECT, WPARAM};
 use windows::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS_EX};
-use windows::Win32::System::Threading::{
-    GetCurrentProcess, GetCurrentThread, GetProcessTimes,
-};
+use windows::Win32::System::Threading::{GetCurrentProcess, GetCurrentThread, GetProcessTimes};
 use windows::Win32::System::WindowsProgramming::QueryThreadCycleTime;
 use windows::Win32::UI::WindowsAndMessaging::*;
 

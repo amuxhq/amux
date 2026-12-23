@@ -143,7 +143,10 @@ impl Timed {
             ("at", ms(since_epoch.unwrap_or_default())),
             ("wall", ms(self.since.elapsed())),
             ("seen", self.seen.map_or(-1.0, |it| ms(it - self.since))),
-            ("settled", ms(self.busy.saturating_duration_since(self.since))),
+            (
+                "settled",
+                ms(self.busy.saturating_duration_since(self.since)),
+            ),
             ("thread", ms(cpu.iter().filter(|it| **it > BEAT).sum())),
             ("process", ms(used.cpu.saturating_sub(self.cpu))),
             ("stretches", working.len() as f64),

@@ -10406,6 +10406,65 @@ third_party_rust_library(
 )
 
 alias(
+    name = "objc2-av-foundation",
+    actual = ":objc2-av-foundation-0.3",
+    visibility = ["PUBLIC"],
+)
+
+third_party_http_archive(
+    name = "objc2-av-foundation-0.3.2.crate",
+    sha256 = "478ae33fcac9df0a18db8302387c666b8ef08a3e2d62b510ca4fc278a384b6c0",
+    size_bytes = 502179,
+    strip_prefix = "objc2-av-foundation-0.3.2",
+    urls = ["https://static.crates.io/crates/objc2-av-foundation/0.3.2/download"],
+    visibility = [],
+)
+
+third_party_rust_library(
+    name = "objc2-av-foundation-0.3",
+    srcs = [":objc2-av-foundation-0.3.2.crate"],
+    crate = "objc2_av_foundation",
+    crate_root = "objc2-av-foundation-0.3.2.crate/src/lib.rs",
+    edition = "2021",
+    env = {
+        "CARGO_BIN_NAME": "objc2_av_foundation",
+        "CARGO_CRATE_NAME": "objc2_av_foundation",
+        "CARGO_MANIFEST_DIR": "objc2-av-foundation-0.3.2.crate",
+        "CARGO_PKG_AUTHORS": "",
+        "CARGO_PKG_DESCRIPTION": "Bindings to the AVFoundation framework",
+        "CARGO_PKG_HOMEPAGE": "",
+        "CARGO_PKG_NAME": "objc2-av-foundation",
+        "CARGO_PKG_README": "README.md",
+        "CARGO_PKG_REPOSITORY": "https://github.com/madsmtm/objc2",
+        "CARGO_PKG_RUST_VERSION": "1.71",
+        "CARGO_PKG_VERSION": "0.3.2",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "3",
+        "CARGO_PKG_VERSION_PATCH": "2",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = [
+        "AVAsset",
+        "AVAssetImageGenerator",
+        "alloc",
+        "bitflags",
+        "objc2-core-foundation",
+        "objc2-core-graphics",
+        "objc2-core-media",
+        "std",
+    ],
+    visibility = [],
+    deps = [
+        ":bitflags-2",
+        ":objc2-0.6",
+        ":objc2-core-foundation-0.3",
+        ":objc2-core-graphics-0.3",
+        ":objc2-core-media-0.3",
+        ":objc2-foundation-0.3",
+    ],
+)
+
+alias(
     name = "objc2-core-foundation",
     actual = ":objc2-core-foundation-0.3",
     visibility = ["PUBLIC"],
@@ -10531,6 +10590,67 @@ third_party_rust_library(
         "CGImage",
         "CGPath",
         "CGWindow",
+        "alloc",
+        "bitflags",
+        "objc2",
+        "std",
+    ],
+    visibility = [],
+    deps = [
+        ":bitflags-2",
+        ":objc2-0.6",
+        ":objc2-core-foundation-0.3",
+    ],
+)
+
+alias(
+    name = "objc2-core-media",
+    actual = ":objc2-core-media-0.3",
+    visibility = ["PUBLIC"],
+)
+
+third_party_http_archive(
+    name = "objc2-core-media-0.3.2.crate",
+    sha256 = "05ec576860167a15dd9fce7fbee7512beb4e31f532159d3482d1f9c6caedf31d",
+    size_bytes = 118638,
+    strip_prefix = "objc2-core-media-0.3.2",
+    urls = ["https://static.crates.io/crates/objc2-core-media/0.3.2/download"],
+    visibility = [],
+)
+
+third_party_rust_library(
+    name = "objc2-core-media-0.3",
+    srcs = [":objc2-core-media-0.3.2.crate"],
+    crate = "objc2_core_media",
+    crate_root = "objc2-core-media-0.3.2.crate/src/lib.rs",
+    edition = "2021",
+    env = {
+        "CARGO_BIN_NAME": "objc2_core_media",
+        "CARGO_CRATE_NAME": "objc2_core_media",
+        "CARGO_MANIFEST_DIR": "objc2-core-media-0.3.2.crate",
+        "CARGO_PKG_AUTHORS": "",
+        "CARGO_PKG_DESCRIPTION": "Bindings to the CoreMedia framework",
+        "CARGO_PKG_HOMEPAGE": "",
+        "CARGO_PKG_NAME": "objc2-core-media",
+        "CARGO_PKG_README": "README.md",
+        "CARGO_PKG_REPOSITORY": "https://github.com/madsmtm/objc2",
+        "CARGO_PKG_RUST_VERSION": "1.71",
+        "CARGO_PKG_VERSION": "0.3.2",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "3",
+        "CARGO_PKG_VERSION_PATCH": "2",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = [
+        "CMBase",
+        "CMFormatDescription",
+        "CMSampleBuffer",
+        "CMSync",
+        "CMTag",
+        "CMTagCollection",
+        "CMTaggedBufferGroup",
+        "CMTime",
+        "CMTimeRange",
         "alloc",
         "bitflags",
         "objc2",
@@ -21601,6 +21721,7 @@ third_party_rust_library(
         "Win32_Graphics_Imaging",
         "Win32_Security",
         "Win32_Storage",
+        "Win32_Storage_EnhancedStorage",
         "Win32_Storage_FileSystem",
         "Win32_Storage_Xps",
         "Win32_System",
@@ -21631,6 +21752,7 @@ third_party_rust_library(
         "Win32_UI_Input_Pointer",
         "Win32_UI_Shell",
         "Win32_UI_Shell_Common",
+        "Win32_UI_Shell_PropertiesSystem",
         "Win32_UI_TextServices",
         "Win32_UI_WindowsAndMessaging",
         "default",

@@ -422,6 +422,33 @@ fn attachments(screens: &Screens) {
     ]);
     fetch_pictures(&mut desk);
     desk.write(screens, "chat.picture-answer");
+
+    // A video by itself, and two in one line of words.
+    let mut desk = Desk::open("relay-flake");
+    video(&mut desk, 1);
+    desk.act(ComposerAct::Send);
+    desk.w.advance(11_000);
+    desk.agent_does(&[
+        text("The list jumps as the second row lands."),
+        Step::TurnEnd,
+    ]);
+    desk.type_words("It went from ");
+    video(&mut desk, 2);
+    desk.type_words(" to ");
+    video(&mut desk, 3);
+    desk.type_words(" since then.");
+    desk.act(ComposerAct::Send);
+    desk.type_words("And here ");
+    video(&mut desk, 4);
+    fetch_pictures(&mut desk);
+    desk.write(screens, "chat.videos");
+}
+
+/// The start of a video's file, by which it is known for one.
+fn video(desk: &mut Desk, source: u64) {
+    const START: &[u8] = b"\0\0\0\x14ftypisom\0\0\0\0isom";
+    desk.pick_of(source, "jump.mp4", "video/mp4", START.len() as u64);
+    desk.file_is(source, START);
 }
 
 fn picture(desk: &mut Desk, source: u64, name: &str) {
@@ -445,7 +472,10 @@ fn fetch_pictures(desk: &mut Desk) {
             continue;
         };
         for part in text {
-            if let ProsePart::Attachment(AttachmentView::Image(blob)) = part {
+            if let ProsePart::Attachment(
+                AttachmentView::Image(blob) | AttachmentView::Video(blob),
+            ) = part
+            {
                 wanted.push(ByteKey(blob.hash.clone()));
             }
         }

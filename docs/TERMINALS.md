@@ -78,6 +78,10 @@ or typed; losing the focus moves nothing. The terminal takes the top view's size
 reflows it to the phone, and leaving gives the size back. A lower view draws
 the grid at the size it has, says whose it is, and offers to take it back.
 
+On Windows the history stays above the screen as that grows, where elsewhere
+its last lines come down into it. The console between the shell and us keeps no
+history: it draws its own screen again from the top, over whatever came down.
+
 ### Typing while it opens
 
 What is typed, pasted or pressed on a phone's key row while a terminal opens

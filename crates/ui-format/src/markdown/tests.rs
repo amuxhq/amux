@@ -380,6 +380,44 @@ fn a_streaming_table_header_waits_for_its_delimiter_row() {
     assert_eq!(Markdown::parse(header, true).source, header);
 }
 
+/// Cut off after any letter, a reply reads as the start of what it will be:
+/// no mark shows that is gone a moment later, and nothing above the line
+/// being written changes.
+#[test]
+fn a_streaming_reply_never_shows_a_mark_that_then_goes() {
+    let whole = "Two ways:\n\n1. Read the **outer buoy** now\n2. Run `just test` or \
+                 [the docs](docs/README.md)\n3. Ask 2 * 3 times\n\nThen stop.\n- one\n- two";
+    let finished = Markdown::parse(whole, false).plain_text();
+    let finished: Vec<&str> = finished.lines().collect();
+    for end in 1..=whole.len() {
+        let so_far = Markdown::parse(&whole[..end], true).plain_text();
+        let so_far: Vec<&str> = so_far.lines().collect();
+        for (at, line) in so_far.iter().enumerate() {
+            let last = at + 1 == so_far.len();
+            let right = match last {
+                true => finished[at].starts_with(line.trim_end()),
+                false => finished[at] == *line,
+            };
+            assert!(right, "{:?} reads {so_far:?}", &whole[..end]);
+        }
+    }
+    assert!(paragraph(&streamed("It is **bo")[0])[1].strong);
+    assert!(paragraph(&streamed("Run `ju")[0])[1].code);
+    assert!(paragraph(&streamed("See [**bo")[0])[1].strong);
+    assert_eq!(
+        text(paragraph(&streamed("Take places[0")[0])),
+        "Take places[0"
+    );
+    // Code is as it stands.
+    let code = "```\n**a\n3";
+    assert!(matches!(&streamed(code)[0], ProseBlock::Code { code, .. } if code == "**a\n3"));
+    // A dash under a paragraph does not make it a heading for a moment.
+    assert!(matches!(
+        &streamed("Then:\n-")[..],
+        [ProseBlock::Paragraph { .. }]
+    ));
+}
+
 #[test]
 fn quotes_keep_their_lines_and_drop_their_marker() {
     let parsed = blocks("> first\n> second");

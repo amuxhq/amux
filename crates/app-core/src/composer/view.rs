@@ -229,9 +229,10 @@ impl Composer {
         };
         let reach = crate::feed::reach(chat, told);
         let reach = reach.unwrap_or(crate::Reach::Offline(crate::Offline::Plain));
-        let host = state.host().map(wire::HostEntry::name);
+        let fleet = told.fleet_so_far(&chat.profile)?;
+        let host = state.host().map(|host| fleet.device_name(host));
         Some(ComposerView {
-            wait: crate::composer_wait(&mode, reach, host).filter(|_| here),
+            wait: crate::composer_wait(&mode, reach, host.as_deref()).filter(|_| here),
             activity: shown.activity,
             sign_in: crate::sign_in(state),
             limit: crate::limit_reached(state),

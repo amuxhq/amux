@@ -4,6 +4,7 @@
 use std::time::Duration;
 
 use app_core::devices::{AskView, Others, PairingStage, PairingView};
+use app_core::name_taken_words;
 use gui::el::{Align, El, column, layers, maybe, nothing, row, words};
 use gui::text::{Type, span};
 use gui::window::Key;
@@ -56,6 +57,11 @@ pub fn pairing_page(pairing: &PairingView) -> El<Do> {
         PairingStage::Asked(ask) => asked(ask),
         PairingStage::Paired => vec![
             title(said::paired(name, &[])),
+            maybe(pairing.name_taken.then_some(name), |name| {
+                centred(name_taken_words(name), BODY)
+                    .selects()
+                    .most_width(380.0)
+            }),
             button("Done", Tone::Primary, offer(&pairing.put_away)).key(Key::Enter),
         ],
         PairingStage::Ended {

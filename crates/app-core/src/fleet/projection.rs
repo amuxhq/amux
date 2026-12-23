@@ -478,10 +478,10 @@ fn card(fleet: &FleetState, local_host: &[u8], agent: &Agent, names_devices: boo
     );
     let host = fleet
         .host(&agent.host_id)
-        .map(|host| host.name().to_owned())
+        .map(|host| fleet.device_name(host))
         .unwrap_or_default();
     let place = place(repository.as_ref(), &agent.folder, &host);
-    let device = device_name(&host);
+    let device = wire::bare_device_name(&host);
     let place_and_device = if names_devices && !device.is_empty() && place != device {
         format!("{place} · {device}")
     } else {
@@ -541,24 +541,9 @@ fn place(repository: Option<&Repository>, folder: &str, host: &str) -> String {
         .next()
         .unwrap_or_default();
     if folder.is_empty() {
-        device_name(host).to_owned()
+        wire::bare_device_name(host).to_owned()
     } else {
         folder.to_owned()
-    }
-}
-
-/// A device's name without the ".local" a Mac adds to it on its own
-/// network: every Mac has it, so it tells devices apart not at all and
-/// costs a quarter of the line.
-fn device_name(host: &str) -> &str {
-    const SUFFIX: &str = ".local";
-    match host.len().checked_sub(SUFFIX.len()) {
-        Some(at)
-            if at > 0 && host.is_char_boundary(at) && host[at..].eq_ignore_ascii_case(SUFFIX) =>
-        {
-            &host[..at]
-        }
-        _ => host,
     }
 }
 
@@ -604,7 +589,9 @@ impl FleetFilter {
 /// Whether a lowercase `needle` is in what the agent's row says: its name,
 /// branch, folder, host, how it ended and which agent it is.
 pub fn matches(fleet: &FleetState, agent: &Agent, needle: &str) -> bool {
-    let host = fleet.host(&agent.host_id).map(|host| host.name());
+    let host = fleet
+        .host(&agent.host_id)
+        .map(|host| fleet.device_name(host));
     let branch = agent.git().and_then(|git| git.branch.as_deref());
     // The cause as the row words it, so the filter finds what it shows.
     // Only an exited row shows one: a live row can briefly hold the cause
@@ -620,7 +607,7 @@ pub fn matches(fleet: &FleetState, agent: &Agent, needle: &str) -> bool {
         agent.title(),
         branch,
         Some(agent.folder.as_str()),
-        host,
+        host.as_deref(),
         cause.as_deref(),
         Some(ui_state::provider_name(fleet.host(&agent.host_id), agent).as_str()),
     ]

@@ -15,8 +15,8 @@ mod rules;
 mod view;
 
 pub use kept::Cards;
-pub(crate) use view::stop_agent;
 use ui_state::{AgentKey, InputId, Refusal};
+pub(crate) use view::stop_agent;
 pub use view::{
     CardView, EffortLine, JobLine, LiveWork, ModeLine, ModelLine, NotDoneView, PermissionLine,
     RelatedAgent, RunsOn, SectionLine, StopQuestion, Urgent, WorksIn,

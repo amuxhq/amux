@@ -118,6 +118,9 @@ pub struct PairingView {
     /// What kind of device it is; unspecified until it is known.
     pub platform: Platform,
     pub stage: PairingStage,
+    /// It is paired now, and this device or another paired one has its
+    /// name: renaming one would tell them apart. Nothing has to be done.
+    pub name_taken: bool,
     pub put_away: Offer,
 }
 
@@ -212,6 +215,8 @@ pub struct CodeView {
     pub joining: Option<String>,
     /// Who paired by it.
     pub paired: Option<String>,
+    /// As a [`PairingView`]'s.
+    pub name_taken: bool,
     pub others: Others,
     pub close: Offer,
 }
@@ -272,6 +277,9 @@ pub struct AddingView {
     pub own_account: Option<String>,
     pub question: Option<SshQuestionView>,
     pub end: Option<AddEnd>,
+    /// The name it has, which may not be the one it was added by, where this
+    /// device or another paired one has it too: see [`PairingView`]'s.
+    pub name_taken: Option<String>,
     pub stop: Offer,
     pub again: Offer,
     pub put_away: Offer,

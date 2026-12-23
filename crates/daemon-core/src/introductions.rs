@@ -101,8 +101,7 @@ impl Daemon {
     pub(crate) fn offered(&self, peer: Option<&PairingIdentity>, others: &[HostId]) -> PairOthers {
         let names = others
             .iter()
-            .filter_map(|other| self.trust().entry(Uuid::from_bytes(other.0)))
-            .map(|entry| entry.name.clone())
+            .filter_map(|other| self.paired_name(*other))
             .collect();
         let stranger = peer.is_some_and(|peer| {
             !peer.platform().is_phone()

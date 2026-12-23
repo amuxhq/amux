@@ -523,6 +523,9 @@ impl NewAgent {
         let choosing = self.choosing.as_ref()?;
         let of = |act: FoldersAct| super::view::act(profile, NewAgentAct::Folders(act));
         let hosts = super::rules::devices(profile, told);
+        let fleet = told.fleet(profile).newest();
+        let called =
+            |host: &HostEntry| fleet.map_or_else(String::new, |fleet| fleet.device_name(host));
         let nothing = Walk::default();
         let choices = |host: &HostEntry| {
             let walk = choosing.walks.get(host.host_id()).unwrap_or(&nothing);
@@ -592,7 +595,7 @@ impl NewAgent {
         });
         let mut view = FoldersView {
             words: choosing.words.given(),
-            places: places(choosing, &hosts, &found, &of),
+            places: places(choosing, &hosts, called, &found, &of),
             groups,
             up: match one.inside.is_some() && !typed {
                 true => Offer::Ready(of(FoldersAct::Up)),
@@ -755,6 +758,7 @@ impl FoldersView {
 fn places(
     choosing: &Choosing,
     hosts: &[&HostEntry],
+    called: impl Fn(&HostEntry) -> String,
     found: &BTreeMap<Vec<u8>, u32>,
     of: &impl Fn(FoldersAct) -> Act,
 ) -> Vec<FolderPlace> {
@@ -773,7 +777,7 @@ fn places(
     let each = hosts.iter().map(|host| {
         let id = host.host_id().to_vec();
         FolderPlace {
-            name: host.name().to_owned(),
+            name: called(host),
             platform: Some(super::rules::platform(host)),
             shown: choosing.on.as_ref() == Some(&id),
             reachable: host.reachable(),

@@ -233,8 +233,10 @@ impl Feed {
             Older::Idle if coming => return,
             Older::Idle => None,
             Older::Unreachable => {
-                let host = session.state().host().map(wire::HostEntry::name);
-                Some(NotRead::Unreachable(host.unwrap_or_default().to_owned()))
+                let fleet = cx.told().fleet_so_far(&chat.profile);
+                let host = fleet.zip(session.state().host());
+                let host = host.map(|(fleet, host)| fleet.device_name(host));
+                Some(NotRead::Unreachable(host.unwrap_or_default()))
             }
             Older::Failed => Some(NotRead::Failed),
         };

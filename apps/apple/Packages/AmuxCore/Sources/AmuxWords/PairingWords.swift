@@ -89,6 +89,12 @@ public enum PairingWords {
         return others.isEmpty ? paired : "\(paired). \(OthersWords.pair.will(others))"
     }
 
+    /// What is suggested of a device just paired whose name another has.
+    public static func nameTaken(_ device: String) -> String {
+        String(
+            localized: "You have another device called \(device). Renaming one, in its settings, tells them apart.")
+    }
+
     /// Asking the same device again can come out differently.
     public static func worthAnother(_ end: PairEnd) -> Bool {
         switch end {

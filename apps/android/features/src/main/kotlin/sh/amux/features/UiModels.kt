@@ -181,8 +181,14 @@ sealed interface PairingPhaseUi {
     /** They said yes, and the other device's person has not yet. */
     data class Waiting(val digits: String?) : PairingPhaseUi
 
-    /** [introducing] are the person's other devices that will pair with it too. */
-    data class Paired(val introducing: List<String> = emptyList()) : PairingPhaseUi
+    /**
+     * [introducing] are the person's other devices that will pair with it
+     * too; with [nameTaken] another of their devices has its name.
+     */
+    data class Paired(
+        val introducing: List<String> = emptyList(),
+        val nameTaken: Boolean = false,
+    ) : PairingPhaseUi
     data class Ended(val end: PairEnd) : PairingPhaseUi
 
     /** A code for a device only a relayed connection reaches, on a phone with no account. */

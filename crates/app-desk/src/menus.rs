@@ -28,8 +28,8 @@ pub(crate) fn ready(intent: DeskIntent) -> DeskOffer {
 /// What a device is called, once its profile's fleet has said.
 fn device_name(profile: &ProfileId, host: &[u8], told: &Told) -> String {
     let fleet = told.fleet_so_far(profile);
-    let host = fleet.and_then(|fleet| fleet.host(host));
-    host.map(|host| host.name().to_owned()).unwrap_or_default()
+    let name = fleet.and_then(|fleet| Some(fleet.device_name(fleet.host(host)?)));
+    name.unwrap_or_default()
 }
 
 /// Opens the search of a device's files, by the names listed.

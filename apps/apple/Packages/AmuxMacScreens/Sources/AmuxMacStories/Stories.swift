@@ -124,6 +124,7 @@ public enum Stories {
         desk("pair.connecting"),
         desk("pair.compare"),
         desk("pair.waiting"),
+        desk("pair.name-taken"),
         desk("pair.nobody"),
         desk("pair.nobody-over-ssh"),
         desk("pair.asked"),

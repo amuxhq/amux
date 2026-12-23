@@ -667,6 +667,7 @@ public final class PairScreenController: AmuxViewController {
         case .waiting(nil): nil
         case .paired:
             String(localized: "Its agents are on your phone now.")
+                + (pairing.nameTaken ? " " + PairingWords.nameTaken(name) : "")
         case .ended(.unreachable, _, _, _):
             PairingWords.ended(.unreachable, with: name) + " "
                 + String(localized: "Scan the code on \(name) instead.")

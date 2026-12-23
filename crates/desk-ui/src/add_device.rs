@@ -6,7 +6,7 @@ use app_core::devices::{
     SshQuestionView, UnpairQuestion,
 };
 use app_core::kit::{self, KeysTarget};
-use app_core::{Act, AddStepState, ByteKey, FieldId, Offer as Offered};
+use app_core::{Act, AddStepState, ByteKey, FieldId, Offer as Offered, name_taken_words};
 use app_desk::DeskScreen;
 use gui::el::{Align, El, column, layers, mark, maybe, nothing, row, space, words};
 use gui::text::{Type, span};
@@ -93,7 +93,13 @@ pub fn add_page(desk: &DeskScreen, list: &DevicesView) -> El<Do> {
 pub fn code_on_show(code: &CodeView, side: f32) -> El<Do> {
     let title = |said: String| words(span(said, ROW.weight(MEDIUM), TEXT));
     let (close, told) = match (&code.paired, &code.joining) {
-        (Some(name), _) => ("Done", title(said::paired(name, &[]))),
+        (Some(name), _) => {
+            let taken = maybe(code.name_taken.then_some(name), |name| {
+                words(span(name_taken_words(name), BODY, SECONDARY))
+            });
+            let told = column([title(said::paired(name, &[])), taken]);
+            ("Done", told.gap(4.0))
+        }
         (None, Some(name)) => (
             "Hide Code",
             under_way(format!("{} is pairing", device(name))),
@@ -276,8 +282,11 @@ pub fn adding_page(desk: &DeskScreen, adding: &AddingView, profile: &ByteKey) ->
                 .gap(8.0)
             });
             let paired = said::paired(&adding.name, others);
+            let taken = maybe(adding.name_taken.as_ref(), |name| {
+                words(span(name_taken_words(name), BODY, SECONDARY))
+            });
             column([
-                column([words(span(paired, BODY, TEXT)), by_hand]).gap(8.0),
+                column([words(span(paired, BODY, TEXT)), taken, by_hand]).gap(8.0),
                 button("Done", Tone::Primary, offer(&adding.put_away))
                     .key(Key::Enter)
                     .side(Align::Start),

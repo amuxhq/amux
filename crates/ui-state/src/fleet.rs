@@ -286,6 +286,23 @@ impl FleetState {
         self.hosts.get(host)
     }
 
+    /// What `host` is called, told apart from any other of its name: see
+    /// [`wire::told_apart`]. A paired device is told apart from the other
+    /// paired ones only, so a stranger's on the same network does not
+    /// change what the person's own is called.
+    pub fn device_name(&self, host: &HostEntry) -> String {
+        let others = self.hosts().filter(|other| {
+            other.host_id() != host.host_id()
+                && (host.trusted().is_none() || other.trusted().is_some())
+        });
+        wire::told_apart(
+            host.name(),
+            host.platform(),
+            host.host_id(),
+            others.map(|other| (other.name(), other.platform())),
+        )
+    }
+
     pub fn agents(&self) -> impl Iterator<Item = &Agent> {
         self.agents.values()
     }

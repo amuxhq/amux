@@ -145,12 +145,7 @@ final class CodeOnShowView: MacView {
 
     private let qrCode: PairingCodeView
     private let statusLabel = MacLabel("", size: .row, weight: .medium, color: Palette.nsText, lines: 0)
-    private let detailLabel = MacLabel(
-        "It gets amux if the phone doesn’t have it. If it does, they pair.",
-        size: .body,
-        color: Palette.nsTextSecondary,
-        lines: 0
-    )
+    private let detailLabel = MacLabel("", size: .body, color: Palette.nsTextSecondary, lines: 0)
     private let waitingView = WaitingWordsView()
     private let othersTick = OthersTickView(what: .pair)
     private let closeButton = MacPillButton("Hide Code", style: .quiet, small: true)
@@ -192,7 +187,8 @@ final class CodeOnShowView: MacView {
         if let paired = code.paired {
             statusLabel.stringValue = PairingWords.paired(PlaceNames.host(paired), will: [])
             statusLabel.isHidden = false
-            detailLabel.isHidden = true
+            detailLabel.stringValue = PairingWords.nameTaken(PlaceNames.host(paired))
+            detailLabel.isHidden = !code.nameTaken
             waitingView.isHidden = true
             othersTick.isHidden = true
         } else if let joining = code.joining {
@@ -204,6 +200,7 @@ final class CodeOnShowView: MacView {
         } else {
             statusLabel.stringValue = "Scan with the phone’s camera"
             statusLabel.isHidden = false
+            detailLabel.stringValue = "It gets amux if the phone doesn’t have it. If it does, they pair."
             detailLabel.isHidden = false
             waitingView.isHidden = true
             let offer = code.others.on ? code.others.turnOff : code.others.turnOn
@@ -216,7 +213,7 @@ final class CodeOnShowView: MacView {
             )
         }
 
-        right.setCustomSpacing(code.paired == nil ? 4 : 14, after: statusLabel)
+        right.setCustomSpacing(detailLabel.isHidden ? 14 : 4, after: statusLabel)
         closeButton.title = code.paired == nil ? "Hide Code" : "Done"
         closeButton.isHidden = !code.close.shown
         closeButton.isEnabled = code.close.ready != nil
@@ -310,6 +307,17 @@ final class PairingStagePageView: MacView {
 
             case .paired:
                 body.append(Self.titleLabel(PairingWords.paired(name, will: [])))
+                if pairing.nameTaken {
+                    let taken = MacLabel(
+                        PairingWords.nameTaken(name),
+                        size: .body,
+                        color: Palette.nsTextSecondary,
+                        lines: 0,
+                        alignment: .center
+                    )
+                    taken.widthAnchor.constraint(lessThanOrEqualToConstant: 380).isActive = true
+                    body.append(taken)
+                }
                 if let done = makePill("Done", style: .prominent, offer: pairing.putAway) { body.append(done) }
 
             case .ended(let why, let tryAgain, let getPro, let addOverSsh):

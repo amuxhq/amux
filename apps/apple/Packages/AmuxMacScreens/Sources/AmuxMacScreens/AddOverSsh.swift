@@ -579,7 +579,8 @@ final class AddingPageView: MacView {
     }
 
     private func rebuildEnd(_ adding: AddingView) {
-        if let shownEnd, shownEnd.end == adding.end, shownEnd.name == adding.name, shownEnd.stop == adding.stop,
+        if let shownEnd, shownEnd.end == adding.end, shownEnd.nameTaken == adding.nameTaken,
+            shownEnd.name == adding.name, shownEnd.stop == adding.stop,
             shownEnd.again == adding.again, shownEnd.putAway == adding.putAway
         {
             return
@@ -601,6 +602,17 @@ final class AddingPageView: MacView {
             endStack.addArrangedSubview(lines)
             lines.pinHorizontal(to: endStack)
             pairedLabel.pinHorizontal(to: lines)
+
+            if let name = adding.nameTaken {
+                let taken = MacLabel(
+                    PairingWords.nameTaken(PlaceNames.host(name)),
+                    size: .body,
+                    color: Palette.nsTextSecondary,
+                    lines: 0
+                )
+                lines.addArrangedSubview(taken)
+                taken.pinHorizontal(to: lines)
+            }
 
             if !runThere.isEmpty {
                 let note = MacLabel(

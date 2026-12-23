@@ -1,6 +1,7 @@
 //! Starting an agent, from its first words until it has them.
 
 use app_core::accounts::AccountsAct;
+use app_core::card::AgentSetting;
 use app_core::composer::{ComposerAct, Notice};
 use app_core::kit::{ChatId, Effect, FileBytes, HostNews, Input, Kind};
 use app_core::message::{MessageAct, NotAttachedWhy, Picked};
@@ -664,6 +665,26 @@ fn an_agent_that_is_lit_shows_its_models_and_is_chosen_with_what_is_picked_of_it
         (&*last.value, &*effort.value)
     );
     assert!(desk.app.screen().frame.picker.is_none());
+}
+
+#[test]
+fn the_panel_opens_at_the_permission_in_force_and_return_leaves_it() {
+    let mut desk = two_devices();
+    let lit = |desk: &Desk| {
+        let picker = desk.app.screen().frame.picker.clone().expect("it is open");
+        let lit = picker.beside.into_iter().find(|it| it.lit);
+        let lit = lit.expect("one of them is lit");
+        assert!(matches!(lit.what, Beside::Permission(_)));
+        lit
+    };
+    let open = || DeskIntent::Picker(PickerAct::PickFrom(AgentSetting::Permission));
+    desk.go(open());
+    let in_force = lit(&desk);
+    assert!(in_force.chosen);
+    desk.go(DeskIntent::Picker(PickerAct::Enter));
+    assert!(desk.app.screen().frame.picker.is_none());
+    desk.go(open());
+    assert_eq!(lit(&desk).what, in_force.what);
 }
 
 #[test]

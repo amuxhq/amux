@@ -2,13 +2,14 @@
 //! stands where every chat has it, and on a shelf tucked behind it where the
 //! agent is to run. Sending starts it, and the page becomes its chat.
 
+use app_core::card::AgentSetting;
 use app_core::kit::{KeysTarget, Offer as Offered};
-use app_core::new_agent::{AgentChoice, NewAgentAct, NewAgentPick, NewAgentView, Offered as Told};
+use app_core::new_agent::{AgentChoice, NewAgentAct, NewAgentView, Offered as Told};
 use app_core::{Act, SettingsView, Why};
-use app_desk::{DeskScreen, PickerView};
+use app_desk::{DeskIntent, DeskScreen, PickerAct, PickerView};
 use gui::el::{
-    self, Align, El, Item, Offer, Opens, by_hand, column, layers, mark, maybe, nothing, rich, row,
-    space, words,
+    self, Align, El, Offer, Opens, by_hand, column, layers, mark, maybe, nothing, rich, row, space,
+    words,
 };
 use gui::geom::rect;
 use gui::text::span;
@@ -235,11 +236,6 @@ fn composer(
     let written = message_field(("new agent", &page.profile), to, &page.field)
         .placeholder(said::PROMPT)
         .on(Key::Enter, offer(&page.enter).ready().cloned());
-    let written = match &page.step {
-        // With nothing to step through, Tab goes on to the next control.
-        Offered::Hidden => written,
-        step => written.on(Key::Tab, offer(step).ready().cloned()),
-    };
     let written = written.el(chips(to, &page.chips, &here));
     let at = KeysTarget::Field(to.field());
     let written = typed_in(written.name("Message"), at, desk.pages.keys.as_ref());
@@ -259,9 +255,7 @@ fn composer(
         space(),
         row([
             runs_on(page, agent, settings.map(|it| it.1), picker, device),
-            maybe(settings, |(agent, settings)| {
-                permission(page, agent, settings)
-            }),
+            maybe(settings, |(_, settings)| permission(page, settings)),
         ])
         .gap(2.0),
         round(
@@ -291,7 +285,6 @@ fn runs_on(
     let effort = settings
         .filter(|it| it.changeable.effort && model.is_some())
         .and_then(|it| it.efforts.iter().find(|effort| effort.current));
-    // Tab steps through planning too, and it has to show.
     let mode = settings.and_then(|it| it.modes.iter().find(|mode| mode.current && !mode.normal));
     let rest = effort.map(|effort| says::effort(&effort.value));
     let rest = rest
@@ -328,28 +321,13 @@ fn runs_on(
     )
 }
 
-/// What the agent may do without asking, and a menu of the rest.
-fn permission(page: &NewAgentView, agent: &AgentChoice, settings: &SettingsView) -> El<Do> {
+/// What the agent may do without asking. A press opens the panel with all of
+/// its settings, at this one.
+fn permission(page: &NewAgentView, settings: &SettingsView) -> El<Do> {
     let all = &settings.permissions;
     let current = all.iter().find(|it| it.current).or(all.first());
     let current = current.filter(|_| settings.changeable.permission);
     maybe(current, |current| {
-        let items = all.iter().filter(|choice| choice.settable).map(|choice| {
-            let name = says::permission(choice);
-            let pick = NewAgentAct::Pick {
-                agent: agent.agent.clone(),
-                pick: NewAgentPick::Permission(Some(choice.value.clone())),
-            };
-            Item::Do {
-                name: match says::permission_detail(choice) {
-                    "" => name.to_owned(),
-                    detail => format!("{name} — {detail}"),
-                },
-                offer: Offer::Ready(Act::NewAgent(page.profile.clone(), pick).into()),
-                ticked: choice.current,
-                shortcut: None,
-            }
-        });
         let (icon, ink) = match current.never_asks {
             true => (icons::SHIELD_ALERT, CAUTION),
             false => (icons::LOCK, SECONDARY),
@@ -359,9 +337,15 @@ fn permission(page: &NewAgentView, agent: &AgentChoice, settings: &SettingsView)
             mark(icon, 13.0, ink).stiff(),
             words(span(name.to_owned(), BODY, ink)).lines(1),
         ]);
+        let turn = match page.picking {
+            true => offer(&page.turn_picker),
+            false => Offer::Ready(Do::Core(DeskIntent::Picker(PickerAct::PickFrom(
+                AgentSetting::Permission,
+            )))),
+        };
         face(shown.gap(5.0))
             .name(format!("Permission: {name}"))
             .help(format!("Permission: {name}"))
-            .menu(items.collect())
+            .press(turn)
     })
 }

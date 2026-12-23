@@ -28,6 +28,8 @@ pub enum PickerAct {
     /// Picks the row that is lit, or opens the older models.
     Enter,
     Pick(PickerRow),
+    /// Opens it on the New Agent page, at this setting.
+    PickFrom(AgentSetting),
     Close,
 }
 
@@ -417,6 +419,17 @@ impl Picker {
         }
     }
 
+    /// Lights what is in force of a setting, and brings it into sight.
+    fn light_setting(&mut self, listed: &Listed, setting: AgentSetting) {
+        let rows = self.beside(listed).into_iter();
+        let rows: Vec<_> = rows.filter(|it| it.setting() == setting).collect();
+        let at = rows.iter().find(|it| it.current()).or(rows.first());
+        if let Some(row) = at.map(Beside::row) {
+            self.light(row);
+            self.moved += 1;
+        }
+    }
+
     fn step(&mut self, listed: &Listed, way: PickerWay) {
         self.moved += 1;
         let by = match way {
@@ -579,6 +592,17 @@ impl Place {
     }
 
     pub(crate) fn picker_act(&mut self, body: &mut Body, act: PickerAct, cx: &mut Cx<'_>) {
+        if let PickerAct::PickFrom(setting) = act {
+            if let Some(profile) = self.front.clone().filter(|_| self.new_agent_shown()) {
+                let open = NewAgentAct::Picking(true);
+                body.act(Act::NewAgent(ByteKey(profile), open), cx);
+                self.settle_picker(body, cx.told());
+            }
+            if let Some(listed) = Listed::of(self, body, cx.told(), None) {
+                self.picker.light_setting(&listed, setting);
+            }
+            return;
+        }
         let lit = self.picker.agent.clone();
         let Some(listed) = Listed::of(self, body, cx.told(), lit.as_deref()) else {
             return;
@@ -600,6 +624,7 @@ impl Place {
             PickerAct::Enter => picker.enter(&listed),
             PickerAct::Pick(row) => picker.pick(&listed, &row),
             PickerAct::Close => vec![listed.close()],
+            PickerAct::PickFrom(_) => Vec::new(),
         };
         for act in acts {
             body.act(act, cx);
@@ -620,12 +645,7 @@ impl Place {
         let cards = (self.chat_shown()).and_then(|chat| body.chats.get(chat));
         let setting = cards.and_then(|at| at.card.picking());
         if let (Some(setting), Some(listed)) = (setting, &listed) {
-            let rows = self.picker.beside(listed).into_iter();
-            let rows: Vec<_> = rows.filter(|it| it.setting() == setting).collect();
-            let at = rows.iter().find(|it| it.current()).or(rows.first());
-            if let Some(row) = at.map(Beside::row) {
-                self.picker.light(row);
-            }
+            self.picker.light_setting(listed, setting);
         }
     }
 }

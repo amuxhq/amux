@@ -72,6 +72,8 @@ pub struct Inner {
 
     look: Cell<Look>,
     around: Cell<Option<Around>>,
+    /// It is the window in front.
+    front: Cell<bool>,
     /// The screen is locked, or the session is another person's.
     locked: Cell<bool>,
     /// What is on screen is not what it should be, whatever the content says.
@@ -145,6 +147,7 @@ impl Window {
             asks: RefCell::default(),
             look: Cell::new(Look::now()),
             around: Cell::default(),
+            front: Cell::default(),
             locked: Cell::default(),
             stale: Cell::new(true),
             shown: RefCell::default(),
@@ -357,8 +360,6 @@ impl Inner {
         }
         let (look, scale) = (self.look.get(), self.scale());
         let buttons = self.title_row.map_or(0.0, |_| caption::width(scale));
-        // SAFETY: asks which window is in front.
-        let front = unsafe { GetForegroundWindow() } == self.hwnd;
         let around = Around {
             width,
             height,
@@ -371,7 +372,7 @@ impl Inner {
                 true => ScrollBars::Always,
                 false => ScrollBars::Overlay,
             },
-            active: front && !self.locked.get(),
+            active: self.front.get() && !self.locked.get(),
             command: false,
         };
         if self.around.replace(Some(around)) != Some(around) {
@@ -453,11 +454,9 @@ impl Inner {
             Keyboard::Field(field) => Some(field),
             _ => None,
         });
-        // SAFETY: asks which window is in front.
-        let front = unsafe { GetForegroundWindow() } == self.hwnd;
         match (was, now) {
             // It goes there when the window next comes to the front.
-            _ if !front => {}
+            _ if !self.front.get() => {}
             (_, Keyboard::Page(page)) => page::take_keys(page, self.back.get()),
             (Keyboard::Page(_), _) => {
                 // SAFETY: our own window.
@@ -1134,8 +1133,12 @@ impl Inner {
                 }
                 self.stands();
             }
-            WM_ACTIVATE => {
+            // Its frame is to look like the front window's or not. Asking the
+            // system at such a moment may still get the window before.
+            WM_NCACTIVATE => {
+                self.front.set(w.0 != 0);
                 self.stands();
+                app::settle();
                 return None;
             }
             WM_SETFOCUS => {

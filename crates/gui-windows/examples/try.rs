@@ -74,7 +74,7 @@ mod sample {
         words(span(said, Type::words(13.0), ink)).lines(1)
     }
 
-    fn button(name: &'static str, does: Do) -> El<Do> {
+    fn button_look(name: &'static str) -> El<Do> {
         row([say(name, INK)])
             .pad_xy(10.0, 6.0)
             .round(6.0)
@@ -82,8 +82,11 @@ mod sample {
             .hover(OVER)
             .border(1.0, LINE)
             .stiff()
-            .press(Offer::Ready(does))
             .help(name)
+    }
+
+    fn button(name: &'static str, does: Do) -> El<Do> {
+        button_look(name).press(Offer::Ready(does))
     }
 
     fn key(name: &str, key: char, does: Do) -> Item<Do> {
@@ -165,7 +168,8 @@ mod sample {
             let tries = row([
                 dot,
                 button("Breathe", Do::Breathe),
-                button("Card", Do::Card).menu(vec![
+                button("Card", Do::Card),
+                button_look("Menu").menu(vec![
                     key("Card", 'k', Do::Card),
                     Item::Line,
                     Item::Under("More".into(), vec![key("Breathe", 'b', Do::Breathe)]),

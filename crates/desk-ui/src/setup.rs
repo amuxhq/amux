@@ -443,10 +443,10 @@ fn help_card(it: &SetupPairing, mac: bool) -> El<Do> {
     let bullet = |said: &str| words(span(format!("•  {said}"), BODY, SECONDARY));
     let through = offer(&it.through_account);
     let through_shown = !matches!(through, Offer::Hidden);
-    let pro = through_shown.then(|| {
+    let pro = through_shown.then_some(
         "Or pair through your amux account, from any network: sign in here and on your phone. \
-         That needs Pro."
-    });
+         That needs Pro.",
+    );
     column([
         words(span(
             format!(

@@ -119,7 +119,7 @@ pub fn screen(
     let whole = layers([
         column([
             title_row(desk, around, &columns),
-            row([rail(desk, around.command), workspace])
+            row([rail(desk, around.command, tall, now), workspace])
                 .cross(Align::Stretch)
                 .grow_down()
                 .pads([0.0, GAP, GAP, 0.0]),

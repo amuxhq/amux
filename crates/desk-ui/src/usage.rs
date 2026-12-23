@@ -18,12 +18,14 @@ use gui::text::span;
 use gui::window::accesskit::Role;
 use jiff::Zoned;
 
-use crate::controls::{Tone, button, listed, segmented, small_button, spinner, waiting};
+use crate::controls::{
+    Tone, button, line_across, listed, segmented, small_button, spinner, waiting,
+};
 use crate::forms::{card, group, line, two_lines, wide_page};
 use crate::marks::provider_mark;
 use crate::theme::*;
 use crate::tile::{provider_tile, tile};
-use crate::words::offer;
+use crate::words::{keys_said, offer};
 use crate::words::usage as said;
 use crate::{Do, icons, middle};
 
@@ -123,6 +125,91 @@ fn account_row(line: &AccountLine, lit: bool) -> El<Do> {
         .id(&account.key.0)
         .name(spoken.join(", "))
         .press(offer(&line.open))
+}
+
+/// Every account signed in to and every window of it, to look at beside the
+/// rail. None while there is none.
+pub fn glance(desk: &DeskScreen, mac: bool, tall: f32, now: &Zoned) -> Option<El<Do>> {
+    let usage = desk.frame.usage.as_deref()?;
+    let accounts: Vec<_> = usage.accounts.iter().filter(|it| it.signed_in).collect();
+    if accounts.is_empty() {
+        return None;
+    }
+    let mut rows = Vec::new();
+    for account in accounts {
+        if !rows.is_empty() {
+            rows.push(line_across());
+        }
+        let at = desk.frame.usage_at.iter().find(|at| at.account == account.key);
+        let open = at.map_or(Offer::Hidden, |at| offer(&at.open));
+        rows.push(glanced(account, now).press(open));
+    }
+    let keys = keys_said("⌘3", mac);
+    let all = row([
+        words(span("Open Usage", BODY, TEXT)),
+        space(),
+        words(span(keys, BODY, TERTIARY)),
+    ])
+    .height(30.0)
+    .pad_xy(10.0, 0.0)
+    .hover(HOVER)
+    .held(PRESSED)
+    .round(CONTROL)
+    .name("Open Usage")
+    .press(offer(&desk.frame.menu.usage));
+    let most = (tall - 80.0).max(220.0);
+    Some(
+        column([
+            scroll("usage glance", column(rows)).most_height(most),
+            line_across(),
+            column([all]).pad(4.0),
+        ])
+        .width(340.0)
+        .fill(CARD)
+        .border(1.0, LINE)
+        .round(CARD_CORNER)
+        .shadow(FLOATING)
+        .clip(),
+    )
+}
+
+fn glanced(account: &UsageAccount, now: &Zoned) -> El<Do> {
+    let mark = provider_mark(&account.provider, 14.0, TEXT);
+    let head = row([
+        maybe(mark, |mark| mark),
+        words(span(account.provider_name.clone(), BODY.weight(MEDIUM), TEXT))
+            .lines(1)
+            .stiff(),
+        words(span(said::detail(account), SMALL, SECONDARY)).lines(1),
+    ])
+    .gap(8.0)
+    .cross(Align::Middle);
+    let limits = match account.limits.is_empty() {
+        true => vec![words(span(said::no_limits(account), SMALL, SECONDARY))],
+        false => account
+            .limits
+            .iter()
+            .map(|limit| limit_line(limit, now))
+            .collect(),
+    };
+    let resets = maybe(said::to_redeem(account), |resets| {
+        row([
+            mark(icons::REFRESH_CW, 12.0, SECONDARY),
+            words(span(resets, SMALL, SECONDARY)),
+        ])
+        .gap(6.0)
+        .cross(Align::Middle)
+    });
+    column([head].into_iter().chain(limits).chain([resets]))
+        .gap(10.0)
+        .pad(14.0)
+        .hover(HOVER)
+        .id(&account.key.0)
+        .name(format!(
+            "{}, {}",
+            account.provider_name,
+            said::detail(account)
+        ))
 }
 
 /// What is in the middle beside the accounts.

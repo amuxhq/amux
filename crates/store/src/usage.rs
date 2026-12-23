@@ -23,6 +23,13 @@ pub const STRETCH_MS: i64 = 15 * 60_000;
 /// How long activity is kept.
 pub const KEPT_MS: i64 = 90 * 24 * 3_600_000;
 
+/// Activity written where some is held is added to it.
+const ADDED: &str = "ON CONFLICT (stretch, agent_id, account, model) DO UPDATE SET \
+     input = input + excluded.input, cache_read = cache_read + excluded.cache_read, \
+     cache_write = cache_write + excluded.cache_write, output = output + excluded.output, \
+     reasoning = reasoning + excluded.reasoning, work_ms = work_ms + excluded.work_ms, \
+     cost_micros = cost_micros + excluded.cost_micros";
+
 /// One account as the host holds it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Account {
@@ -81,23 +88,12 @@ impl Sqlite {
     ) -> Result<(), StoreError> {
         self.write(|rows| {
             let key = account.map(|account| account.key(provider, rows.own_host));
-            let said = rows
-                .conn
-                .prepare_cached("SELECT 1 FROM accounts WHERE provider = ?1 AND current")?
-                .exists([provider])?;
-            if let (Some(key), false) = (&key, said) {
-                let unnamed = ProviderAccount::default().key(provider, rows.own_host);
-                rows.conn
-                    .prepare_cached(
-                        "UPDATE OR IGNORE activity SET account = ?1 WHERE account = ?2",
-                    )?
-                    .execute(params![key, unnamed])?;
-            }
             rows.conn
                 .prepare_cached("UPDATE accounts SET current = (key IS ?2) WHERE provider = ?1")?
                 .execute(params![provider, key])?;
             if let (Some(key), Some(account)) = (key, account) {
                 heard(rows, &key, provider, account, limits, true)?;
+                named(rows, &key, provider, account)?;
             }
             Ok(())
         })
@@ -318,16 +314,11 @@ pub(crate) fn file(
             agent.title.as_ref().unwrap_or(&agent.name),
             repository
         ])?;
-    let mut add = rows.conn.prepare_cached(
+    let mut add = rows.conn.prepare_cached(&format!(
         "INSERT INTO activity (stretch, agent_id, account, model, input, cache_read, \
          cache_write, output, reasoning, work_ms, cost_micros) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11) \
-         ON CONFLICT (stretch, agent_id, account, model) DO UPDATE SET \
-         input = input + excluded.input, cache_read = cache_read + excluded.cache_read, \
-         cache_write = cache_write + excluded.cache_write, output = output + excluded.output, \
-         reasoning = reasoning + excluded.reasoning, work_ms = work_ms + excluded.work_ms, \
-         cost_micros = cost_micros + excluded.cost_micros",
-    )?;
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11) {ADDED}"
+    ))?;
     let at = stretch(said.at_ms);
     let agent = &agent.agent.agent;
     for spent in &said.spent {
@@ -352,6 +343,43 @@ pub(crate) fn file(
             at, agent, account, "", 0, 0, 0, 0, 0, worked, nothing
         ])?;
     }
+    Ok(())
+}
+
+/// What was filed before the provider said whose it was is `account`'s, and
+/// the account nobody could name is no more.
+fn named(
+    rows: &Rows<'_>,
+    key: &[u8],
+    provider: &str,
+    account: &ProviderAccount,
+) -> Result<(), StoreError> {
+    let unnamed = ProviderAccount::default().key(provider, rows.own_host);
+    if key == unnamed {
+        return Ok(());
+    }
+    let limits = rows
+        .conn
+        .prepare_cached("DELETE FROM accounts WHERE key = ?1 RETURNING limits")?
+        .query_row([&unnamed], |row| row.get::<_, Option<Vec<u8>>>(0))
+        .optional()?;
+    let Some(limits) = limits else {
+        return Ok(());
+    };
+    let limits: Option<Limits> = limits.as_deref().map(decoded).transpose()?;
+    heard(rows, key, provider, account, limits.as_ref(), true)?;
+    rows.conn
+        .prepare_cached(&format!(
+            "INSERT INTO activity (stretch, agent_id, account, model, input, cache_read, \
+             cache_write, output, reasoning, work_ms, cost_micros) \
+             SELECT stretch, agent_id, ?1, model, input, cache_read, \
+             cache_write, output, reasoning, work_ms, cost_micros \
+             FROM activity WHERE account = ?2 {ADDED}"
+        ))?
+        .execute(params![key, unnamed])?;
+    rows.conn
+        .prepare_cached("DELETE FROM activity WHERE account = ?1")?
+        .execute([&unnamed])?;
     Ok(())
 }
 

@@ -3790,11 +3790,10 @@ fn header_counts_leave_out_agents_whose_host_is_out_of_reach() {
 
 /// Every client's first line of a card, and its chat's header, read one
 /// place: the repository's name, else the folder's, else the device's,
-/// with the device after it once the list spans two devices, and unsaid
-/// while it holds one device's agents. A Mac's
+/// with the device after it once the fleet spans two devices. A Mac's
 /// ".local" is left off, and a folder at the root names no folder.
 #[test]
-fn a_card_names_its_place_and_its_device_only_when_the_list_spans_two() {
+fn a_card_names_its_place_and_its_device_only_when_the_fleet_spans_two() {
     let mut fleet = FleetState::new();
     fleet.update(host_entry("desk.local", None));
     fleet.update(host_entry("laptop", None));
@@ -3823,11 +3822,10 @@ fn a_card_names_its_place_and_its_device_only_when_the_list_spans_two() {
             ("amux".to_owned(), "amux · desk".to_owned()),
         ]
     );
-    // Filtered to one device, the list leaves the device unsaid; a card
-    // read on its own goes by the whole fleet.
+    // Whichever rows a filter leaves, and in a card read on its own.
     assert_eq!(
         places(&fleet, &|agent| agent.name == "here"),
-        [("amux".to_owned(), "amux".to_owned())]
+        [("amux".to_owned(), "amux · desk".to_owned())]
     );
     let card = fleet_card(&fleet, b"desk.local", b"here").unwrap();
     assert_eq!(card.place_and_device, "amux · desk");

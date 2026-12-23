@@ -227,7 +227,7 @@ struct QuickAction {
 }
 
 /// A thread of work as a card of three lines: where it works (its
-/// repository's monogram and name, its device too when the list spans
+/// repository's monogram and name, its device too when the fleet is on
 /// more than one, a pin when pinned) with its status's mark at the right;
 /// its name; then the agent's own words for where it stands, with the
 /// provider's glyph at the right. Every row is the same height, so the list

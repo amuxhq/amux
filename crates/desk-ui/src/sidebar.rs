@@ -82,7 +82,7 @@ pub fn agents(desk: &DeskScreen, tall: f32, opens: &OpensIn, now_ms: i64) -> El<
     let covered = covered.is_some_and(|tools| tools.open && tools.wide);
     let asked = open_chat(desk).filter(|_| !covered);
     let answer = asked.and_then(|(_, chat)| chat.asks.as_ref());
-    let answer = answer.map(|view| answers_by_key(view));
+    let answer = answer.map(answers_by_key);
     let whole = whole
         .name("Agents")
         .grow_down()

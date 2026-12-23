@@ -800,6 +800,10 @@ impl Net {
         }
         launch.agent.grace_secs = own.decl.agent_grace_secs.unwrap_or(AGENT_GRACE_SECS);
         launch.agent.drain_secs = 5;
+        // A net held up to be driven by hand is left alone for longer than a
+        // host lets an idle agent run, and a fake does not take its script up
+        // again. A test of suspending sets its own.
+        launch.agent.suspend_after = settings::SuspendAfter::OFF;
         if let Some(mib) = self.facts_ring_mib {
             launch.agent.facts_ring_mib = mib;
         }

@@ -190,7 +190,7 @@ impl Net {
             let grace = decl.agent_grace_secs.unwrap_or(AGENT_GRACE_SECS);
             text.push_str(&format!(
                 "[discovery]\nscope = {scope:?}\n\
-                 [agent]\ngrace_secs = {grace}\ndrain_secs = 5\n"
+                 [agent]\ngrace_secs = {grace}\ndrain_secs = 5\nsuspend_after = \"off\"\n"
             ));
             if let Some(mib) = self.facts_ring_mib {
                 text.push_str(&format!("facts_ring_mib = {mib}\n"));

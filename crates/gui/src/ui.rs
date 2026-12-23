@@ -1575,6 +1575,11 @@ impl<A: Clone + 'static> Ui<A> {
         }
         let held = press.modifiers;
         let plain = !(held.control || held.alt || held.command);
+        let focus = self.focus.and_then(|id| geometry.at(id));
+        let mut around = focus.into_iter().flat_map(|at| geometry.within(at));
+        if plain && around.any(|at| geometry.places[at].node.says.every_key.is_some()) {
+            return;
+        }
         let aside = press.key == Key::Enter && self.is_aside(held);
         let button = self.focus.filter(|focus| self.is_control(*focus));
         let button =

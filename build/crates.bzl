@@ -667,9 +667,9 @@ CRATES = {
         "version": "0.1.0",
         "deps": [
             "//third-party/rust:accesskit",
+            "//third-party/rust:icu_segmenter",
             "//third-party/rust:parley",
-            "//third-party/rust:swash",
-            "//third-party/rust:unicode-segmentation"
+            "//third-party/rust:swash"
         ],
         "when": {},
         "optional": {},

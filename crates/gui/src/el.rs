@@ -29,6 +29,7 @@ use crate::color::Shade;
 use crate::geom::{Point, Rect, Size};
 use crate::layout::{Laid, Placing, Shop};
 use crate::paint::Pixels;
+use crate::pick::Reads;
 use crate::text::{Cut, Lines, Paragraph, Shaped, Span};
 use crate::window::{Ask, Edit, Input, KeyPress, Shortcut, Time, Typing};
 
@@ -217,6 +218,8 @@ pub struct El<A> {
     pub(crate) style: Style,
     pub(crate) says: Says<A>,
     pub(crate) key: Option<u64>,
+    /// The key is its id, whatever it is in.
+    pub(crate) anywhere: bool,
     pub(crate) float: Option<Box<(Beside, El<A>)>>,
 }
 
@@ -231,8 +234,26 @@ pub(crate) struct Says<A> {
     pub help: Option<String>,
     pub role: Option<Role>,
     pub takes_keys: Option<u64>,
+    /// What is in it is selected as one text, with what a menu over the
+    /// selection offers.
+    pub selects: Option<Option<Picks<A>>>,
+    /// Not part of what is selected around it.
+    pub aside: bool,
+    /// What copying puts between the words above it and its own.
+    pub joined: Option<&'static str>,
+    pub links: Vec<Rc<Link<A>>>,
     /// The line of source that made it.
     pub from: &'static Location<'static>,
+}
+
+/// The menu for selected words.
+pub(crate) type Picks<A> = Rc<dyn Fn(&str) -> Vec<Item<A>>>;
+
+/// Words that do something when pressed.
+pub struct Link<A> {
+    pub press: Offer<A>,
+    /// Where it leads.
+    pub help: String,
 }
 
 pub(crate) type Hand = Rc<dyn Fn(&mut Placing<'_>) -> f32>;
@@ -243,7 +264,7 @@ pub(crate) enum Kind<A> {
     Column(Vec<El<A>>),
     Layers(Vec<El<A>>),
     Hand(Vec<El<A>>, Hand),
-    Words(Paragraph),
+    Words(Paragraph, Vec<El<A>>),
     Mark(Drawing, Shade),
     Picture(Arc<Pixels>),
     Page(u64),
@@ -266,9 +287,14 @@ impl<A> El<A> {
                 help: None,
                 role: None,
                 takes_keys: None,
+                selects: None,
+                aside: false,
+                joined: None,
+                links: Vec::new(),
                 from: Location::caller(),
             },
             key: None,
+            anywhere: false,
             float: None,
         }
     }
@@ -281,6 +307,12 @@ impl<A> El<A> {
     /// among them and has something kept for it.
     pub fn id(mut self, key: impl Hash) -> Self {
         self.key = Some(Id::ROOT.within(key).0);
+        self
+    }
+
+    /// The same thing wherever on the screen it is moved to.
+    pub(crate) fn id_anywhere(mut self, id: Id) -> Self {
+        (self.key, self.anywhere) = (Some(id.0), true);
         self
     }
 
@@ -510,6 +542,40 @@ impl<A> El<A> {
         self
     }
 
+    /// All the words in it can be selected, across the elements they are in,
+    /// and copied as one text.
+    pub fn selects(mut self) -> Self {
+        self.says.selects = Some(None);
+        self
+    }
+
+    /// The same, and a menu over the selected words offers these before
+    /// Copy.
+    pub fn selects_with(mut self, menu: impl Fn(&str) -> Vec<Item<A>> + 'static) -> Self {
+        self.says.selects = Some(Some(Rc::new(menu)));
+        self
+    }
+
+    /// Its words are not selected with those around it: they are only drawn
+    /// there.
+    pub fn aside(mut self) -> Self {
+        self.says.aside = true;
+        self
+    }
+
+    /// What copying puts between the words before it and its own. Without
+    /// this it is a tab in a row, and a new line anywhere else.
+    pub fn joined(mut self, by: &'static str) -> Self {
+        self.says.joined = Some(by);
+        self
+    }
+
+    /// What its words lead to, by the number a [`Span::link`] has.
+    pub fn links(mut self, links: impl IntoIterator<Item = Link<A>>) -> Self {
+        self.says.links = links.into_iter().map(Rc::new).collect();
+        self
+    }
+
     /// Something that stands beside this, over everything else.
     pub fn floats(mut self, beside: Beside, what: El<A>) -> Self {
         self.float = Some(Box::new((beside, what)));
@@ -518,7 +584,7 @@ impl<A> El<A> {
 
     /// The most lines its words take.
     pub fn lines(mut self, most: usize) -> Self {
-        if let Kind::Words(said) = &mut self.kind {
+        if let Kind::Words(said, _) = &mut self.kind {
             said.lines = Some(most);
         }
         self
@@ -526,7 +592,7 @@ impl<A> El<A> {
 
     /// Words on one line, cut at their start where they do not fit.
     pub fn cut_start(mut self) -> Self {
-        if let Kind::Words(said) = &mut self.kind {
+        if let Kind::Words(said, _) = &mut self.kind {
             (said.lines, said.cut) = (Some(1), Cut::Start);
         }
         self
@@ -534,7 +600,7 @@ impl<A> El<A> {
 
     /// More room between lines of words.
     pub fn leading(mut self, leading: f32) -> Self {
-        if let Kind::Words(said) = &mut self.kind {
+        if let Kind::Words(said, _) = &mut self.kind {
             said.leading = leading;
         }
         self
@@ -596,12 +662,23 @@ pub fn words<A>(span: Span) -> El<A> {
 /// Words of several kinds that wrap as one.
 #[track_caller]
 pub fn rich<A>(spans: impl IntoIterator<Item = Span>) -> El<A> {
-    El::new(Kind::Words(Paragraph {
+    rich_with(spans, [])
+}
+
+/// The same, with elements among the words: each stands in the next
+/// [`Span::hole`], which takes its size.
+#[track_caller]
+pub fn rich_with<A>(
+    spans: impl IntoIterator<Item = Span>,
+    kids: impl IntoIterator<Item = El<A>>,
+) -> El<A> {
+    let said = Paragraph {
         spans: spans.into_iter().collect(),
         lines: None,
         cut: Cut::End,
         leading: 0.0,
-    }))
+    };
+    El::new(Kind::Words(said, kids.into_iter().collect()))
 }
 
 /// An icon in a square this wide.
@@ -744,6 +821,10 @@ pub trait Kept<A> {
     /// Whether it scrolls, rather than what it is in.
     fn takes_scroll(&self) -> bool {
         true
+    }
+    /// Its words, where they can be selected with those around it.
+    fn reads(&mut self) -> Option<&mut dyn Reads> {
+        None
     }
     /// It as an input method sees it, for a text field.
     fn typing(&self) -> Option<Rc<dyn Typing>> {

@@ -18,6 +18,7 @@ use crate::window::{
 };
 
 pub(crate) const INK: Shade = Shade::hex(0x111111, 0xEEEEEE);
+pub(crate) const WASH: Shade = Shade::hex(0xAACCFF, 0xAACCFF);
 const RED: Shade = Shade::hex(0xFF0000, 0xFF0000);
 const BLUE: Shade = Shade::hex(0x0000FF, 0x0000FF);
 
@@ -34,6 +35,8 @@ pub(crate) fn theme<A>() -> Theme<A> {
         ground: Shade::hex(0xFFFFFF, 0),
         ring: BLUE,
         scroll_bar: INK,
+        wash: WASH,
+        idle_wash: INK,
         help: |help| say(help),
     }
 }

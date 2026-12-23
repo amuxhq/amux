@@ -440,7 +440,7 @@ impl Running {
 /// An app in the look every window here has.
 fn turns<M: App>(app: M) -> Rc<Turns<M>> {
     let turns = Turns::new(app, desk_ui::theme::theme());
-    turns.look(|_, ui| ui.fonts().from_system(system::Installed));
+    turns.look(|_, ui| system::fill_in(ui.fonts()));
     Rc::new(turns)
 }
 

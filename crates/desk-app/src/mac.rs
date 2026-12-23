@@ -10,7 +10,7 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use block2::RcBlock;
 #[cfg(feature = "unseen")]
 pub use gui_mac::unseen;
-pub use gui_mac::{Installed, App, Opening, Window, now, quit, wake};
+pub use gui_mac::{App, Opening, Window, now, quit, wake};
 use objc2::rc::Retained;
 use objc2::runtime::{NSObject, NSObjectProtocol, ProtocolObject};
 use objc2::{
@@ -104,6 +104,11 @@ pub fn app_folder() -> PathBuf {
     let name = bundle.map_or_else(|| "sh.amux.desk".to_owned(), |it| it.to_string());
     let home = os::paths::home_dir().unwrap_or_default();
     home.join("Library/Application Support").join(name)
+}
+
+/// Fills in what the app's fonts have no sign for from the system's.
+pub fn fill_in(fonts: &mut gui::text::Fonts) {
+    fonts.from_system(gui_mac::Installed);
 }
 
 fn url(path: &Path) -> Retained<NSURL> {

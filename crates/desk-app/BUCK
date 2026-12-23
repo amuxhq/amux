@@ -1,6 +1,9 @@
 load("//build:rust.bzl", "TESTING", "amux_rust_binary", "amux_rust_library", "cargo_deps")
 
-FEATURES = select({"DEFAULT": [], TESTING: ["unseen"]})
+FEATURES = select({
+    "DEFAULT": [],
+    "prelude//os:macos": select({"DEFAULT": [], TESTING: ["unseen"]}),
+})
 
 DEPS = cargo_deps()
 
@@ -22,6 +25,7 @@ amux_rust_binary(
     crate_root = "src/main.rs",
     deps = [],
     target_compatible_with = DESKTOP,
+    windows_resource = True,
 )
 
 # The same app with its windows where nobody sees them, driven by a script
@@ -30,6 +34,9 @@ amux_rust_binary(
     name = "desk-unseen",
     crate_root = "src/bin/unseen.rs",
     deps = [],
-    target_compatible_with = DESKTOP,
+    target_compatible_with = select({
+        "DEFAULT": ["prelude//:none"],
+        "prelude//os:macos": [],
+    }),
     tool = True,
 )

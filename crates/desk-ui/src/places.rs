@@ -68,7 +68,7 @@ fn search(profile: &ByteKey, view: &FoldersView, keys: Option<&KeysWanted>) -> E
     let act = move |act| Act::NewAgent(to.clone(), NewAgentAct::Folders(act));
     let does = |it| Some(Do::from(act(it)));
     let typed = act.clone();
-    let field = line_field("folders", &view.words, BODY, move |edit| {
+    let field = line_field(("folders", profile), &view.words, BODY, move |edit| {
         typed(FoldersAct::Typed(edit))
     });
     let mut field = field

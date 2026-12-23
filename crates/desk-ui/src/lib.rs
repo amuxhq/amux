@@ -5,6 +5,7 @@
 mod add_device;
 mod agent_row;
 mod ansi;
+mod card;
 mod chat;
 pub mod code;
 mod columns;

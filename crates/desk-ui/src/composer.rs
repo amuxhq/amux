@@ -263,7 +263,7 @@ pub fn frame(
     let over = over.into_iter();
     // Two lines each with the room under them that a line after would have.
     let words = column([words])
-        .least(0.0, 50.0)
+        .least(0.0, 66.0)
         .pads([14.0, 16.0, 4.0, 16.0]);
     let foot = row(foot).gap(6.0).pads([0.0, 8.0, 8.0, 8.0]);
     layers([column(over.chain([words, foot])), dropped])

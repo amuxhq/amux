@@ -1497,6 +1497,8 @@ dependencies = [
  "app-core",
  "app-desk",
  "gui",
+ "jiff",
+ "qrcode",
  "ui-format",
  "ui-state",
  "wire",
@@ -2864,6 +2866,7 @@ dependencies = [
  "desk-stories",
  "desk-ui",
  "gui",
+ "jiff",
  "png",
 ]
 

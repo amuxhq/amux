@@ -187,6 +187,7 @@ mod tests {
             lines: None,
             cut: Cut::End,
             leading,
+            centred: false,
         });
         let lines = fonts.lines(&mut shaped, width);
         (shaped, lines)
@@ -316,6 +317,7 @@ mod tests {
             lines: None,
             cut: Cut::End,
             leading: 0.0,
+            centred: false,
         });
         let lines = fonts.lines(&mut both, 500.0);
         assert_eq!(lines.runs.len(), 3, "the middle one in another font");

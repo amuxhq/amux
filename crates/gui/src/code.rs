@@ -304,6 +304,7 @@ impl CodeKept {
                 lines: None,
                 cut: Cut::End,
                 leading: 0.0,
+                centred: false,
             };
             self.letter = fonts.shape(letter).natural / 20.0;
         }
@@ -454,6 +455,7 @@ impl CodeKept {
             lines: None,
             cut: Cut::End,
             leading: self.said.leading,
+            centred: false,
         });
         let lines = if self.said.wraps {
             shaped.hang(self.hang(words));
@@ -608,6 +610,7 @@ impl<A> Kept<A> for CodeKept {
                     lines: None,
                     cut: Cut::End,
                     leading: 0.0,
+                    centred: false,
                 });
                 let lines = shop.fonts.lines(&mut shaped, wide + 1.0);
                 let x = at.x + gutter - 2.0 * self.letter - wide;

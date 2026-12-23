@@ -20,6 +20,7 @@ use windows::Win32::Graphics::Dxgi::Common::{
 use windows::core::Result;
 use windows_numerics::Matrix3x2;
 
+use crate::app;
 use crate::glyphs::is_loss;
 use crate::gpu::Gpu;
 use crate::painter::Painter;
@@ -103,6 +104,16 @@ impl Stage {
             page.holder.AddVisual(&page.inner, false, None)?;
             Ok(page)
         }
+    }
+
+    /// Whether the graphics device was lost, and all drawn on it with it.
+    pub fn let_go_if_lost(&self) -> bool {
+        let mut drawing = self.drawing.borrow_mut();
+        let lost = drawing.as_ref().is_some_and(|it| it.painter.gpu.lost());
+        if lost {
+            *drawing = None;
+        }
+        lost
     }
 
     pub fn commit(&self) {
@@ -341,6 +352,7 @@ fn reach<'a>(paints: impl Iterator<Item = &'a Paint>, size: [u32; 2]) -> Rect {
 impl Drawing {
     fn new(device: &IDCompositionDesktopDevice) -> Result<Self> {
         let gpu = Gpu::new()?;
+        app::watch(&gpu)?;
         // SAFETY: the surfaces are drawn into with this same device.
         let surfaces = unsafe { device.CreateSurfaceFactory(&gpu.device) }?;
         Ok(Self {

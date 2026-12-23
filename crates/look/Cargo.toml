@@ -15,6 +15,7 @@ clap = { workspace = true }
 desk-stories = { workspace = true }
 desk-ui = { workspace = true }
 gui = { workspace = true }
+jiff = { workspace = true }
 png = { workspace = true }
 
 [lints]

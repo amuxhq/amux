@@ -12,7 +12,7 @@ use gui::text::span;
 use gui::window::Key;
 
 use crate::agent_row::{APART, LINE_TALL, Listed, Shape, about, agent_row};
-use crate::controls::{SLIDE, line_across, listed as in_list, typed_in, waiting};
+use crate::controls::{SLIDE, foot_row, line_across, listed as in_list, typed_in, waiting};
 use crate::fields::{line_field, search};
 use crate::offers::home_offers;
 use crate::theme::*;
@@ -26,11 +26,12 @@ pub fn agents(desk: &DeskScreen, tall: f32, mac: bool, now_ms: i64) -> El<Do> {
         return waiting("Loading agents");
     };
     let rows = |shape: Shape| {
-        let working = shape == Shape::Working;
-        let rows = desk.agents.iter();
-        rows.filter(|row| (row.section == SectionKind::Working) == working)
-            .cloned()
-            .collect::<Vec<_>>()
+        let rows = desk.agents.iter().filter(|row| match row.section {
+            SectionKind::Working => shape == Shape::Working,
+            SectionKind::Closed => shape == Shape::Settled,
+            _ => shape == Shape::Card,
+        });
+        rows.cloned().collect::<Vec<_>>()
     };
     let shape = if side.settled {
         Shape::Settled
@@ -276,16 +277,6 @@ fn count(count: u32) -> El<Do> {
     words(span(count.to_string(), set, TERTIARY))
         .lines(1)
         .stiff()
-}
-
-fn foot_row<const N: usize>(kids: [El<Do>; N]) -> El<Do> {
-    row(kids)
-        .gap(6.0)
-        .height(30.0)
-        .pad_xy(10.0, 0.0)
-        .hover(HOVER)
-        .held(PRESSED)
-        .round(CONTROL)
 }
 
 /// Swaps the list for the other one: "Settled 4 ›", and from there

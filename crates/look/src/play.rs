@@ -10,6 +10,7 @@ use gui::window::{Content, Input, Key, KeyPress, Modifiers, Scroll, Scrolling, T
 use crate::{Shown, place, size};
 
 const FRAME: Time = Time::from_micros(16_667);
+const DRAG_FRAMES: usize = 8;
 
 pub fn play(shown: &mut Shown<'_>, script: &str, to: &Path) -> Result<(), String> {
     // An earlier play may have had more frames.
@@ -55,18 +56,6 @@ impl Playing<'_, '_> {
         match does {
             "move" => self.shown.move_to(place(rest)?),
             "press" => self.shown.press(rest)?,
-            // Down at the first place, over the others, and up at the last.
-            "drag" => {
-                let places = rest.split(' ').map(place).collect::<Result<Vec<_>, _>>()?;
-                let (first, on) = places.split_first().ok_or("drag X,Y X,Y")?;
-                self.shown.move_to(*first);
-                self.shown.input(Input::Down(self.shown.main_press(*first)));
-                for at in on {
-                    self.shown.move_to(*at);
-                }
-                let last = on.last().unwrap_or(first);
-                self.shown.input(Input::Up(self.shown.main_press(*last)));
-            }
             "size" => self.shown.resize(size(rest)?),
             "scroll" => {
                 let (at, by) = rest.rsplit_once(' ').ok_or("scroll X,Y BY")?;
@@ -79,6 +68,18 @@ impl Playing<'_, '_> {
                 }));
             }
             "key" => self.shown.input(Input::Key(key(rest)?)),
+            "drag" => {
+                let (from, to) = rest.split_once(' ').ok_or("drag X,Y X,Y")?;
+                let (from, to) = (place(from)?, place(to)?);
+                self.shown.move_to(from);
+                self.shown.button(from, Input::Down);
+                for step in 1..=DRAG_FRAMES {
+                    let along = step as f32 / DRAG_FRAMES as f32;
+                    self.shown.move_to(from + (to - from) * along);
+                    self.frame(true)?;
+                }
+                self.shown.button(to, Input::Up);
+            }
             "type" => {
                 let field = self.shown.turns.typing();
                 let field = field.ok_or("no field has the keyboard")?;

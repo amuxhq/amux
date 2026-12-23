@@ -961,3 +961,33 @@ fn a_glow_goes_once_for_each_cause_and_not_again_for_what_comes_into_sight_later
     turns.raise(|app| app.step(Do::Wide, Time::ZERO), after(300));
     assert_eq!(red(300), [0, 0]);
 }
+
+#[test]
+fn what_fits_the_first_window_is_there_at_once_and_what_a_later_one_lets_in_comes() {
+    struct Fits;
+    impl App for Fits {
+        type Action = Do;
+        type Effect = ();
+        fn step(&mut self, _: Do, _: Time) -> Vec<()> {
+            Vec::new()
+        }
+        fn screen(&self, around: &Around, _: Time) -> El<Do> {
+            let side = |least: u32| match around.width >= least {
+                true => column([]).width(50.0).comes_and_goes(after(100)),
+                false => nothing(),
+            };
+            row([side(400), side(800), column([]).size(9.0, 9.0).name("last")])
+        }
+        fn carry_out(&mut self, _: (), _: &dyn Window) {}
+    }
+    let turns = Turns::new(Fits, theme());
+    let last = |width: u32, at: u64| {
+        turns.around(Around { width, ..AROUND }, after(at));
+        turns.frame(after(at));
+        let seen = turns.look(|_, ui| ui.all_seen());
+        seen.iter().rfind(|it| it.name == "last").unwrap().at.x
+    };
+    assert_eq!(last(400, 0), 50.0);
+    assert_eq!(last(800, 1000), 50.0);
+    assert_eq!(last(800, 1100), 100.0);
+}

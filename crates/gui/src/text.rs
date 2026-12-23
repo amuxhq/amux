@@ -11,9 +11,9 @@ use std::sync::Arc;
 
 use parley::fontique::{Blob, Collection, CollectionOptions, FamilyId, FontInfo};
 use parley::{
-    FontContext, FontFamily, FontFamilyName, FontFeature, FontStyle, FontWeight, GenericFamily,
-    IndentOptions, InlineBox, LayoutContext, LineHeight, OverflowWrap, PositionedLayoutItem,
-    StyleProperty, VerticalAlign,
+    Alignment, AlignmentOptions, FontContext, FontFamily, FontFamilyName, FontFeature, FontStyle,
+    FontWeight, GenericFamily, IndentOptions, InlineBox, LayoutContext, LineHeight, OverflowWrap,
+    PositionedLayoutItem, StyleProperty, VerticalAlign,
 };
 
 use crate::color::Shade;
@@ -195,6 +195,8 @@ pub struct Paragraph {
     pub cut: Cut,
     /// Room added between its lines.
     pub leading: f32,
+    /// Each line in the middle of the width.
+    pub centred: bool,
 }
 
 impl Paragraph {
@@ -492,6 +494,9 @@ impl Fonts {
             }
         }
         let mut layout = builder.build(&words);
+        if said.centred {
+            layout.set_alignment(Alignment::Center, AlignmentOptions::default());
+        }
         layout.break_all_lines(None);
         layout
     }
@@ -546,6 +551,7 @@ impl Fonts {
                 lines: None,
                 cut: Cut::End,
                 leading: 0.0,
+                centred: false,
             })
             .width();
         // The last line it may take starts where the wrapped one does, and
@@ -746,6 +752,7 @@ mod tests {
             lines,
             cut: Cut::End,
             leading: 0.0,
+            centred: false,
         }
     }
 
@@ -762,6 +769,23 @@ mod tests {
         assert_eq!(two.lines[0].bottom, two.lines[1].top, "no gap between them");
         // Narrower than any word, it still breaks rather than runs over.
         assert!(fonts.lines(&mut shaped, 16.0).size.width <= 16.0);
+    }
+
+    #[test]
+    fn centred_words_have_each_line_in_the_middle_and_are_pointed_at_there() {
+        let mut fonts = Fonts::new();
+        let mut shaped = fonts.shape(Paragraph {
+            centred: true,
+            ..paragraph("a longer line\nshort", None)
+        });
+        let wide = shaped.natural + 100.0;
+        let lines = fonts.lines(&mut shaped, wide);
+        for run in &lines.runs {
+            let after = wide - run.at.x - run.width;
+            assert!((run.at.x - after).abs() < 0.5, "{} and {after}", run.at.x);
+        }
+        let second = shaped.caret(Spot::new(14));
+        assert!((second.x - lines.runs[1].at.x).abs() < 0.5);
     }
 
     #[test]
@@ -825,6 +849,7 @@ mod tests {
             lines: None,
             cut: Cut::End,
             leading: 0.0,
+            centred: false,
         });
         let alone = fonts.lines(&mut apart, 500.0);
         assert_eq!(code.glyphs[0].id, alone.runs[0].glyphs[0].id);

@@ -57,8 +57,7 @@ struct Inside<A: App> {
     /// The native text fields on screen, each holding what was last given
     /// to it or typed.
     fields: BTreeMap<FieldId, Given>,
-    /// Whoever drives the app has real fields, and says itself which has the
-    /// keyboard: none are kept here.
+    /// Whoever drives the app has real fields, and none are kept here.
     fields_elsewhere: bool,
     /// What the core asked for and nobody has carried yet.
     asked: Rc<Vec<Output>>,
@@ -300,14 +299,9 @@ where
 
     /// The person clicks into something, or somewhere that takes no keys.
     pub fn click_into(&mut self, at: Option<KeysTarget>) -> &mut Self {
-        self.keys_are(at, None)
-    }
-
-    /// Something has the keyboard, by the request of this number if by one.
-    pub fn keys_are(&mut self, at: Option<KeysTarget>, asked: Option<u64>) -> &mut Self {
         let mut inside = self.inside();
         inside.keys.clone_from(&at);
-        inside.step(Input::Host(HostNews::Keys { at, asked }));
+        inside.step(Input::Host(HostNews::Keys { at, asked: None }));
         drop(inside);
         self
     }
@@ -344,7 +338,7 @@ where
     }
 
     /// The fields on screen are real ones, which send the core what is typed
-    /// themselves.
+    /// and where the keyboard is themselves.
     pub fn fields_elsewhere(&mut self) -> &mut Self {
         self.inside().fields_elsewhere = true;
         self

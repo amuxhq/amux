@@ -6,7 +6,8 @@ use std::time::Duration;
 
 use app_core::kit::{KeysTarget, KeysWanted};
 use gui::brush::Drawing;
-use gui::el::{Align, El, Offer, column, layers, mark, maybe, row, space, words};
+use gui::el::{El, Offer, by_hand, column, layers, mark, maybe, row, space, words};
+use gui::geom::rect;
 use gui::text::{Type, span};
 use gui::window::accesskit::Role;
 
@@ -164,6 +165,37 @@ pub fn listed(row: El<Do>, lit: bool) -> El<Do> {
     }
 }
 
+/// A press at the foot of a list, leading to what is kept out of it.
+#[track_caller]
+pub fn foot_row<const N: usize>(kids: [El<Do>; N]) -> El<Do> {
+    row(kids)
+        .gap(6.0)
+        .height(30.0)
+        .pad_xy(10.0, 0.0)
+        .hover(HOVER)
+        .held(PRESSED)
+        .round(CONTROL)
+}
+
+/// Buttons in a row, going on below where they do not all fit.
+#[track_caller]
+pub fn buttons(all: impl IntoIterator<Item = El<Do>>) -> El<Do> {
+    let gap = 8.0;
+    let all = all.into_iter().filter(|one| !one.is_nothing());
+    by_hand(all.collect::<Vec<_>>(), move |room| {
+        let (mut x, mut y) = (0.0, 0.0);
+        for one in 0..room.count() {
+            let wide = room.natural(one).min(room.width);
+            if x > 0.0 && x + wide > room.width {
+                (x, y) = (0.0, y + BUTTON + gap);
+            }
+            room.put(one, rect(x, y, wide, BUTTON));
+            x += wide + gap;
+        }
+        y + BUTTON
+    })
+}
+
 /// A thin line between what is above and below it.
 #[track_caller]
 pub fn line_across() -> El<Do> {
@@ -203,7 +235,6 @@ pub fn alert(title: String, detail: String, answers: Vec<El<Do>>) -> El<Do> {
         .width(400.0)
         .pad(20.0),
     )
-    .side(Align::Middle)
 }
 
 /// Around a field to write in.

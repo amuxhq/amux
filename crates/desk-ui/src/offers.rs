@@ -147,14 +147,14 @@ fn phone(screen: El<Do>, foot: bool) -> El<Do> {
         .fade_down(top, bottom)
         .level(if foot { Align::Start } else { Align::End });
     layers([
-        layers([screen])
+        layers([layers([screen])
             .width(PHONE)
             .side(Align::Middle)
             .fill(CONTENT)
             .border(1.5, QUATERNARY)
             .rounds(round)
-            .clip()
-            .pads([above, 0.0, below, 0.0]),
+            .clip()])
+        .pads([above, 0.0, below, 0.0]),
         fades,
     ])
     .height(SHOWN)

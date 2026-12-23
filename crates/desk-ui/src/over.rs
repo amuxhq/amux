@@ -8,11 +8,12 @@ use app_core::fleet::{AgentQuestion, FleetAct, NotDone};
 use app_core::kit::{ChatId, Given, KeysTarget};
 use app_core::{Act, FieldId, FleetCard, Offer as Offered};
 use app_desk::DeskScreen;
-use gui::el::{Align, El, Offer, column, mark, maybe, nothing, row, space, words};
+use gui::el::{Align, El, Offer, column, mark, maybe, nothing, rich, row, space, words};
 use gui::text::span;
 use gui::window::Key;
 use ui_state::DeleteWarning;
 
+use crate::add_device::{choices, unpairs};
 use crate::controls::{Tone, alert, button, sheet, spinner, typed_in};
 use crate::fields::{boxed, line_field, refused};
 use crate::theme::*;
@@ -20,7 +21,7 @@ use crate::words::{fleet, notices, offer};
 use crate::{Do, icons, middle};
 
 /// With what putting it away does.
-pub fn over(desk: &DeskScreen) -> Option<(Do, El<Do>)> {
+pub fn over(desk: &DeskScreen, mac: bool) -> Option<(Do, El<Do>)> {
     let question = desk
         .pages
         .agents
@@ -28,15 +29,15 @@ pub fn over(desk: &DeskScreen) -> Option<(Do, El<Do>)> {
         .and_then(|it| it.question.as_ref());
     let (away, shown) = match question {
         Some(question) => asked(desk, question),
-        None => match told(desk) {
-            Some(told) => told,
-            None => crate::tools::asks(
-                desk.chats
-                    .get(desk.frame.chat.as_ref()?)?
-                    .parts
-                    .review
-                    .as_ref()?,
-            )?,
+        None => match of_devices(desk, mac) {
+            Some(asked) => asked,
+            None => match told(desk) {
+                Some(told) => told,
+                None => {
+                    let chat = desk.chats.get(desk.frame.chat.as_ref()?)?;
+                    crate::tools::asks(chat.parts.review.as_ref()?)?
+                }
+            },
         },
     };
     Some((offer(away).ready()?.clone(), shown))
@@ -74,6 +75,16 @@ fn asked<'a>(desk: &DeskScreen, question: &'a AgentQuestion) -> (&'a Offered, El
             cancel,
         } => (cancel, deletes(card, warning.as_ref(), [cancel, delete])),
     }
+}
+
+/// What a device is asked about, while Devices is in front.
+fn of_devices(desk: &DeskScreen, mac: bool) -> Option<(&Offered, El<Do>)> {
+    let list = desk.pages.devices.as_ref()?;
+    let choosing = list.choosing.as_ref();
+    if let Some(it) = &list.unpair {
+        return Some((&it.cancel, unpairs(it, mac)));
+    }
+    choosing.map(|it| (&it.cancel, choices(desk, it, &list.profile, mac)))
 }
 
 fn renames(
@@ -131,9 +142,23 @@ fn deletes(
         .round(CONTROL)
         .fill(QUIET)
         .stiff();
+    let said = fleet::deleting(card, warning);
+    let branch = match warning {
+        Some(DeleteWarning::Goes(goes)) => goes.branch.as_deref(),
+        _ => None,
+    };
+    // The branch's name is told from the words around it by its letters.
+    let around = branch.and_then(|branch| Some((said.split_once(branch)?, branch)));
+    let set = |said: &str, set| span(said.to_owned(), set, SECONDARY);
+    let spans = match around {
+        Some(((before, after), branch)) => {
+            vec![set(before, BODY), set(branch, SMALL_CODE), set(after, BODY)]
+        }
+        None => vec![set(&said, BODY)],
+    };
     let said = column([
         words(span(title.clone(), READING.weight(SEMIBOLD), TEXT)),
-        words(span(fleet::deleting(card, warning), BODY, SECONDARY)),
+        rich(spans),
     ]);
     sheet(
         &title,

@@ -1,6 +1,8 @@
 //! How the person has set their system: dark or light, less motion, more
 //! contrast, scroll bars.
 
+use std::cell::Cell;
+
 use windows::Win32::Graphics::Gdi::{COLOR_WINDOW, GetSysColor, SYS_COLOR_INDEX};
 use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
 use windows::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW};
@@ -14,6 +16,11 @@ pub struct Look {
     pub contrast: bool,
     pub still: bool,
     pub bars_stay: bool,
+}
+
+thread_local! {
+    /// Dark or light, whatever the system is in.
+    pub static WORN: Cell<Option<bool>> = const { Cell::new(None) };
 }
 
 fn number(key: PCWSTR, name: PCWSTR) -> Option<u32> {
@@ -68,7 +75,7 @@ impl Look {
         };
         let bars = number(w!(r"Control Panel\Accessibility"), w!("DynamicScrollbars"));
         Self {
-            dark,
+            dark: WORN.get().unwrap_or(dark),
             contrast,
             still: !moves.as_bool(),
             bars_stay: bars == Some(0),

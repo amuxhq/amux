@@ -56,6 +56,7 @@ impl Page {
                 lines: None,
                 cut: Cut::End,
                 leading,
+                centred: false,
             });
             Set {
                 start: 0,

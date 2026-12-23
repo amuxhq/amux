@@ -2,13 +2,17 @@
 //! description of a window. They hold nothing and decide nothing; a press
 //! returns the very action the core offered ([`Do`]).
 
+mod add_device;
 mod agent_row;
 mod code;
 mod columns;
 pub mod composer;
 pub mod controls;
+mod device_page;
+mod devices;
 mod does;
 pub mod fields;
+pub mod forms;
 #[rustfmt::skip]
 pub mod icons;
 mod launch;
@@ -16,6 +20,8 @@ pub mod marks;
 mod menus;
 mod offers;
 mod over;
+mod pairing;
+mod qr;
 mod rail;
 mod screen;
 mod sidebar;

@@ -7,12 +7,13 @@
 
 mod play;
 
+use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::rc::Rc;
 use std::sync::mpsc;
 
-use app_core::kit::KeysTarget;
+use app_core::kit::{HostNews, KeysTarget};
 use app_desk::DeskCore;
 use app_test::TestApp;
 use app_world::World;
@@ -24,6 +25,8 @@ use gui::geom::{Point, Size, point};
 use gui::paint::Frame;
 use gui::turns::{App, Turns};
 use gui::window::{Around, Button, Content, Input, Modifiers, Press, ScrollBars, Time, Window};
+use jiff::Timestamp;
+use jiff::tz::TimeZone;
 
 #[derive(Parser)]
 struct Args {
@@ -37,8 +40,9 @@ struct Args {
     #[arg(long, value_name = "X,Y", value_parser = place)]
     at: Option<Point>,
     /// Does these one after another, drawing every frame: "move X,Y", "press
-    /// NAME", "scroll X,Y BY", "type WORDS", "key NAME", "size WxH", "wait
-    /// MS", with ";" between them. Says what moved that nobody moved.
+    /// NAME", "drag X,Y X,Y", "scroll X,Y BY", "type WORDS", "key NAME", "size
+    /// WxH", "wait MS", with ";" between them. Says what moved that nobody
+    /// moved.
     #[arg(long, value_name = "SCRIPT")]
     play: Option<String>,
     /// In points.
@@ -96,7 +100,10 @@ impl App for Desk<'_> {
     }
 
     fn screen(&self, around: &Around, _: Time) -> El<Do> {
-        desk_ui::screen(self.app.screen(), around, self.widths, self.app.now())
+        // The day is told as somebody in one place reads it, wherever this runs.
+        let now = Timestamp::from_millisecond(self.app.now()).expect("a story has a time");
+        let now = now.to_zoned(TimeZone::UTC);
+        desk_ui::screen(self.app.screen(), around, self.widths, &now)
     }
 
     fn stands_until(&self, now: Time) -> Option<Time> {
@@ -120,8 +127,10 @@ struct Shown<'a> {
     turns: Turns<Desk<'a>>,
     around: Around,
     now: Time,
+    /// What had the keyboard when the core was last told, and the asking
+    /// that gave it.
+    keys: RefCell<Option<(Option<KeysTarget>, Option<u64>)>>,
     cpu: Cpu,
-    keys: Option<KeysTarget>,
     /// The frame drawn last, and where.
     drawn: Option<(Rc<Frame>, PathBuf)>,
 }
@@ -129,6 +138,25 @@ struct Shown<'a> {
 impl Shown<'_> {
     fn input(&self, input: Input) {
         self.turns.input(input, self.now);
+        self.tell_keys();
+    }
+
+    /// Tells the core where the keyboard went, as the app does.
+    fn tell_keys(&self) {
+        let keys = match self.turns.look(|_, ui| ui.keyboard_at()) {
+            Some(Some(Do::KeysAt(at, asked))) => (Some(at), asked),
+            Some(_) => (Some(KeysTarget::Other), None),
+            None => (None, None),
+        };
+        if self.keys.replace(Some(keys.clone())) != Some(keys.clone()) {
+            let (at, asked) = keys;
+            let tell = move |desk: &mut Desk<'_>| {
+                desk.app.host(HostNews::Keys { at, asked });
+                desk.w.settle();
+                Vec::new()
+            };
+            self.turns.raise(tell, self.now);
+        }
     }
 
     fn resize(&mut self, size: Size) {
@@ -144,42 +172,22 @@ impl Shown<'_> {
     fn press(&self, name: &str) -> Result<(), String> {
         let found = self.turns.look(|_, ui| ui.named(name))?;
         let at = found.at.centre();
-        let press = self.main_press(at);
         self.move_to(at);
-        self.input(Input::Down(press));
-        self.input(Input::Up(press));
+        self.button(at, Input::Down);
+        self.button(at, Input::Up);
         Ok(())
     }
 
-    fn main_press(&self, at: Point) -> Press {
-        Press {
+    fn button(&self, at: Point, does: fn(Press) -> Input) {
+        self.input(does(Press {
             at: at * self.around.scale,
             button: Button::Main,
             clicks: 1,
             modifiers: Modifiers::default(),
-        }
-    }
-
-    /// Tells the core what has the keyboard, once for each time it is
-    /// something else.
-    fn tell_keys(&mut self) {
-        let (at, asked) = match self.turns.look(|_, ui| ui.keyboard_at()) {
-            Some(Some(Do::KeysAt(at, asked))) => (Some(at), asked),
-            Some(_) => (Some(KeysTarget::Other), None),
-            None => (None, None),
-        };
-        if std::mem::replace(&mut self.keys, at.clone()) != at || asked.is_some() {
-            let tell = move |desk: &mut Desk<'_>| {
-                desk.app.keys_are(at, asked);
-                Vec::new()
-            };
-            self.turns.raise(tell, self.now);
-        }
+        }));
     }
 
     fn draw(&mut self, to: &Path) -> Result<(), String> {
-        self.turns.frame(self.now);
-        self.tell_keys();
         let frame = self.turns.frame(self.now);
         if let Some((last, at)) = &self.drawn
             && Rc::ptr_eq(last, &frame)
@@ -254,8 +262,8 @@ fn look(args: &Args, w: &mut World, app: &mut TestApp<DeskCore>) -> Result<(), S
         turns: Turns::new(desk, desk_ui::theme::theme()),
         around,
         now: Time::ZERO,
+        keys: RefCell::default(),
         cpu: Cpu::default(),
-        keys: None,
         drawn: None,
     };
     shown.resize(args.size);

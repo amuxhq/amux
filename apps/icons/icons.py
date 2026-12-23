@@ -222,11 +222,17 @@ def each_arc(d: str) -> str:
     )
 
 
+def dots(d: str) -> str:
+    """Lengthens the dots, which are strokes of next to no length: the
+    toolkit's reader of paths leaves those out."""
+    return re.sub(r"([hv])\.01(?!\d)", r"\1.1", d)
+
+
 def rust() -> str:
     def ops(ops):
         out = []
         for op in ops:
-            kind, d = op[0], _q(each_arc(op[1]))
+            kind, d = op[0], _q(dots(each_arc(op[1])))
             out.append(
                 {"s": f"Stroke({d})", "f": f"Fill({d})", "sf": f"Solid({d})", "kf": f"EraseFill({d})"}.get(kind)
                 or f"Erase({d}, {float(op[2])})"

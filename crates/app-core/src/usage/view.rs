@@ -176,13 +176,17 @@ impl Usage {
                 })
                 .to_vec(),
             activity: self.activity_page(profile, told),
-            lists: [UsageList::Models, UsageList::Repositories, UsageList::Agents]
-                .map(|list| ListLine {
-                    list,
-                    whole: self.whole.contains(&list),
-                    show_all: of(UsageAct::ShowAll(list)),
-                })
-                .to_vec(),
+            lists: [
+                UsageList::Models,
+                UsageList::Repositories,
+                UsageList::Agents,
+            ]
+            .map(|list| ListLine {
+                list,
+                whole: self.whole.contains(&list),
+                show_all: of(UsageAct::ShowAll(list)),
+            })
+            .to_vec(),
             question: self.question.as_ref().and_then(|asked| {
                 let account = find(&asked.account.0)?;
                 let mut resets = account.resets.iter();

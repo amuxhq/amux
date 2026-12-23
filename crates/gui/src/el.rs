@@ -178,7 +178,7 @@ pub(crate) struct Style {
     /// How long it takes to come on screen, and to leave it.
     pub comes: Option<Time>,
     pub breathes: Option<Time>,
-    /// Lit up in a shade, for the first time at this number.
+    /// The shade it is lit up in, and what for.
     pub flashes: Option<(Shade, u64)>,
     /// For how long after a press it is there, or is not.
     pub pressed: Option<(Time, bool)>,
@@ -284,6 +284,7 @@ pub struct El<A> {
 /// What an element is to the person, apart from how it looks.
 pub(crate) struct Says<A> {
     pub press: Option<Offer<A>>,
+    pub press_aside: Option<A>,
     /// Opens when pressed.
     pub menu: Vec<Item<A>>,
     /// Opens with the pointer's second button.
@@ -321,6 +322,7 @@ impl<A> Says<A> {
     fn nothing(from: &'static Location<'static>) -> Self {
         Self {
             press: None,
+            press_aside: None,
             menu: Vec::new(),
             second: Vec::new(),
             name: None,
@@ -649,10 +651,11 @@ impl<A> El<A> {
         self
     }
 
-    /// Its fill lights up in this shade and goes back, once for each
-    /// number above none.
-    pub fn flashes(mut self, shade: Shade, number: u64) -> Self {
-        self.style.flashes = Some((shade, number));
+    /// It is lit up in this shade for a moment, once for each cause: from
+    /// when the first thing with that cause comes into sight, so what comes
+    /// later is not lit again.
+    pub fn flashes(mut self, shade: Shade, cause: impl Hash) -> Self {
+        self.style.flashes = Some((shade, Id::ROOT.within(cause).0));
         self
     }
 
@@ -695,6 +698,13 @@ impl<A> El<A> {
             Offer::Hidden => self.kind = Kind::Nothing,
             offer => self.says.press = Some(offer),
         }
+        self
+    }
+
+    /// What pressing it does with the key for shortcuts held, Command or
+    /// Control: a link opened beside what is read, say.
+    pub fn press_aside(mut self, action: A) -> Self {
+        self.says.press_aside = Some(action);
         self
     }
 
@@ -1088,6 +1098,8 @@ pub trait Kept<A> {
     fn places(&mut self, _shop: &mut Shop, _whole: Size) -> Vec<Rect> {
         Vec::new()
     }
+    /// One of them has the keyboard now, and all of it should be in sight.
+    fn show(&mut self, _kid: usize) {}
     /// The layout is finished and it is here, or time has passed. Says
     /// whether it now looks another way.
     fn settle(&mut self, _shop: &mut Shop, _at: Rect, _stands: &Stands) -> bool {

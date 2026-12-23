@@ -16,8 +16,8 @@ use activity::Activity;
 use redeem::{Came, Redeeming};
 use ui_state::{AgentKey, FleetState, HostId};
 pub use view::{
-    AccountLine, AccountPage, ActivityPage, AgentLine, ListLine, RangeLine, RedeemQuestion, RedeemStanding,
-    ResetLine, Summed, UsagePage,
+    AccountLine, AccountPage, ActivityPage, AgentLine, ListLine, RangeLine, RedeemQuestion,
+    RedeemStanding, ResetLine, Summed, UsagePage,
 };
 use wire::ByteKey;
 

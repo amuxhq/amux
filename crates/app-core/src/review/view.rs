@@ -7,7 +7,7 @@ use crate::fleet::NotDone;
 use crate::kit::{ChatId, Given, Shared, memos_off};
 use crate::{
     FileStatus, ReviewBanner, ReviewCodeLine, ReviewEmpty, ReviewFileHead, ReviewFound,
-    ReviewHeader, ReviewOutline, ReviewPageComposer, ReviewPageState,
+    ReviewHeader, ReviewOutline, ReviewPageComposer, ReviewPageState, ReviewRowOf,
 };
 
 pub type ReviewMap = Shared<Vec<ReviewMapFile>>;
@@ -64,9 +64,19 @@ pub struct ReviewPageView {
     pub to_message: Offer,
     pub search: Given,
     pub found: SharedFound,
+    /// Which of what was found is chosen by the keyboard, counted through
+    /// the files, then the definitions, then the lines.
+    pub chosen: Option<u32>,
     pub picked: Option<ReviewPicked>,
     pub writing: Option<ReviewWritingView>,
     pub jump: Option<ReviewJump>,
+    /// What is being read.
+    pub here: Option<ReviewHere>,
+    /// The files whose changed functions and types the map lists: the one
+    /// the page rests on, and those the person opened.
+    pub outlines: Vec<String>,
+    /// Rows to show the eye once.
+    pub fresh: Option<ReviewFresh>,
     /// What each comment on the page offers, by its id, as its row names it.
     pub comments: Vec<ReviewCommentOffers>,
 }
@@ -89,6 +99,23 @@ pub struct ReviewPicked {
     pub comment: Offer,
 }
 
+/// The file being read, and where in it.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct ReviewHere {
+    pub path: String,
+    /// The definitions around it, outermost first.
+    pub scope: Vec<String>,
+    /// The nearest line from there on that the file still has.
+    pub line: Option<u32>,
+}
+
+/// Lines just opened, or a change just gone to, once for each `n`.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct ReviewFresh {
+    pub n: u64,
+    pub rows: Vec<String>,
+}
+
 /// The list goes to this row and stands it so far below the top, once for
 /// each `n`.
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
@@ -96,6 +123,9 @@ pub struct ReviewJump {
     pub n: u64,
     pub row: String,
     pub below: i32,
+    /// No further than brings it into sight, wherever that is.
+    #[uniffi(default = false)]
+    pub near: bool,
 }
 
 /// What the words being written are.
@@ -327,11 +357,63 @@ impl Review {
             empty: meta.empty,
             search: self.search.given(),
             found: self.find(),
+            chosen: self.chosen.map(|at| at as u32),
             picked: self.picked(ready),
             writing: self.writing_view(ready),
             jump: page.jump.clone(),
+            here: self.here(),
+            outlines: self.outlines(),
+            fresh: page.fresh.clone(),
             comments: self.comment_offers(ready),
         }
+    }
+
+    fn here(&self) -> Option<ReviewHere> {
+        let page = &self.page;
+        let (.., drawn) = page.drawn()?;
+        let at = (page.passing.as_ref()).or(page.at.as_ref().map(|at| &at.row))?;
+        let here = self.here.get((self.drawn, at.clone()), || {
+            let (path, rows, index) = drawn.rows.find(at)?;
+            let lines = || {
+                rows[index..].iter().filter_map(|row| match &row.of {
+                    ReviewRowOf::Line(line) => Some(line),
+                    _ => None,
+                })
+            };
+            let scope = lines().next().and_then(|line| line.scope);
+            let head = rows.iter().find_map(|row| match &row.of {
+                ReviewRowOf::File(head) => Some(head),
+                _ => None,
+            });
+            let scope = scope.zip(head).map(|(at, head)| &head.scopes[at as usize]);
+            Some(ReviewHere {
+                path: path.to_owned(),
+                scope: scope.map_or(Vec::new(), |scope| scope.labels.clone()),
+                line: lines().find_map(|line| line.new_line),
+            })
+        });
+        match &page.led {
+            Some(led) if Some(&led.path) != here.as_ref().as_ref().map(|here| &here.path) => {
+                Some(ReviewHere {
+                    path: led.path.clone(),
+                    scope: Vec::new(),
+                    line: None,
+                })
+            }
+            _ => (*here).clone(),
+        }
+    }
+
+    fn outlines(&self) -> Vec<String> {
+        let page = &self.page;
+        let rests = page.led.as_ref().map(|led| led.path.as_str()).or_else(|| {
+            let (.., drawn) = page.drawn()?;
+            Some(drawn.rows.find(&page.at.as_ref()?.row)?.0)
+        });
+        let rests = rests.filter(|path| !page.outlines.contains_key(*path));
+        let opened = page.outlines.iter().filter(|(_, open)| **open);
+        let opened = opened.map(|(path, _)| path.as_str());
+        opened.chain(rests).map(str::to_owned).collect()
     }
 
     /// Each comment of the review can be changed, unless its words are in
@@ -362,7 +444,7 @@ impl Review {
     }
 
     /// What the search finds, in the files read so far.
-    fn find(&self) -> SharedFound {
+    pub(super) fn find(&self) -> SharedFound {
         let words = self.search.words().text.trim().to_owned();
         let Some((sheet, view, drawn)) = self.page.drawn().filter(|_| !words.is_empty()) else {
             return SharedFound::default();

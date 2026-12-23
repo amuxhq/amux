@@ -10,10 +10,10 @@ use wire::{
 use super::place::{self, Stretch};
 use super::round::Round;
 use super::sheet::{Choices, Drawn, Lost, Sheet};
-use super::view::{ReviewJump, WrittenOf};
+use super::view::{ReviewFresh, ReviewJump, WrittenOf};
 use super::writing::{Spot, Writing};
 use super::{
-    Doing, Going, Link, Look, Mark, Marking, Next, Page, Picked, Question, Review, ReviewAct,
+    Doing, Going, Led, Link, Look, Mark, Marking, Next, Page, Picked, Question, Review, ReviewAct,
     ReviewSpot, To, Unseen, summaries,
 };
 use crate::body::News;
@@ -145,8 +145,30 @@ impl Page {
             row: row.clone(),
             below,
         });
-        self.jump = Some(ReviewJump { n, row, below });
+        self.passing = None;
+        self.jump = Some(ReviewJump {
+            n,
+            row,
+            below,
+            near: false,
+        });
         n
+    }
+
+    /// Brings a row into sight, which leaves the reader where they are.
+    fn show(&mut self, row: String) {
+        self.jumps += 1;
+        self.jump = Some(ReviewJump {
+            n: self.jumps,
+            row,
+            below: 0,
+            near: true,
+        });
+    }
+
+    fn freshen(&mut self, rows: Vec<String>) {
+        let n = self.fresh.as_ref().map_or(0, |fresh| fresh.n) + 1;
+        self.fresh = Some(ReviewFresh { n, rows });
     }
 
     /// Where the reader is, to be found again among other rows.
@@ -226,6 +248,22 @@ impl Page {
             To::Code(code) => code.row(rows).map(|row| &row.key),
         };
         if let Some(row) = found.cloned() {
+            if going.opens {
+                // A change is shown with all of it that follows.
+                let changed = |row: &&Arc<ReviewRow>| match &row.of {
+                    ReviewRowOf::Line(line) => line.kind != LineKind::Context,
+                    _ => false,
+                };
+                let from = rows.iter().skip_while(|it| it.key != row);
+                let fresh: Vec<_> = from.take_while(changed).map(|it| it.key.clone()).collect();
+                if !fresh.is_empty() {
+                    self.freshen(fresh);
+                }
+                self.led = Some(Led {
+                    path: going.path.clone(),
+                    row: None,
+                });
+            }
             self.jump(row, going.below);
             return false;
         }
@@ -270,7 +308,10 @@ impl Review {
         if row.native {
             return news;
         }
-        let reading = matches!(act, ReviewAct::Reading { .. } | ReviewAct::Search { .. });
+        let reading = matches!(
+            act,
+            ReviewAct::Reading { .. } | ReviewAct::Passing(_) | ReviewAct::Search { .. }
+        );
         if !reading {
             self.trouble = None;
         }
@@ -295,6 +336,10 @@ impl Review {
                 }
             }
             ReviewAct::Reading { at, files, jump } => self.reading(at, files, jump),
+            ReviewAct::Passing(row) => self.passing(row),
+            ReviewAct::Outline { path, open } => {
+                self.page.outlines.insert(path, open);
+            }
             ReviewAct::View(view) => {
                 if self.page.going.is_none() {
                     self.page.going = self.page.place();
@@ -310,6 +355,7 @@ impl Review {
                 let view = self.page.drawn().map(|(_, view, _)| view);
                 if let Some((view, sheet)) = view.zip(self.page.sheet.as_mut()) {
                     sheet.open_lines(chat, view, &path, (start, end), cx);
+                    self.page.opening = Some((path, start, end));
                     self.page.stale = true;
                 }
             }
@@ -332,10 +378,37 @@ impl Review {
             ReviewAct::NextFile => self.file(true),
             ReviewAct::PreviousFile => self.file(false),
             ReviewAct::PreviousChange => self.change(false),
-            ReviewAct::Search(edit) => self.search.edit(edit),
+            ReviewAct::Search(edit) => {
+                self.search.edit(edit);
+                self.chosen = None;
+            }
+            ReviewAct::Choose(on) => {
+                let found = self.find();
+                let count = found.files.len() + found.definitions.len() + found.lines.len();
+                self.chosen = match (self.chosen, on) {
+                    _ if count == 0 => None,
+                    (None, true) => Some(0),
+                    (None, false) => Some(count - 1),
+                    (Some(at), true) => Some((at + 1).min(count - 1)),
+                    (Some(at), false) => Some(at.saturating_sub(1)),
+                };
+            }
+            ReviewAct::GoToFound => {
+                let found = self.find();
+                let files = found.files.iter().map(|file| (&file.path, None));
+                let definitions = found.definitions.iter();
+                let definitions = definitions.map(|it| (&it.path, Some(&it.target)));
+                let lines = found.lines.iter().map(|it| (&it.path, Some(&it.target)));
+                let mut all = files.chain(definitions).chain(lines);
+                if let Some((path, row)) = all.nth(self.chosen.unwrap_or(0)) {
+                    let to = row.map_or(To::Head, |row| To::Row(row.clone()));
+                    self.page.go(path.clone(), to);
+                }
+            }
             ReviewAct::Select(row) => self.select(&row),
             ReviewAct::Extend(row) => self.extend(&row),
             ReviewAct::Tap(row) => self.tap(&row),
+            ReviewAct::Step { on, stretch } => self.step(on, stretch),
             ReviewAct::Unselect => self.page.picked_rows = None,
             ReviewAct::Comment => self.begin(cx),
             ReviewAct::CommentOn(row) => {
@@ -404,7 +477,24 @@ impl Review {
         if page.going.as_ref().is_some_and(left) {
             page.going = None;
         }
-        (page.at, page.files) = (at, files);
+        let row = at.as_ref().map(|at| &at.row);
+        if let Some(led) = &mut page.led
+            && led.row.is_none()
+        {
+            led.row = row.cloned();
+        }
+        page.led.take_if(|led| led.row.as_ref() != row);
+        (page.at, page.files, page.passing) = (at, files, None);
+    }
+
+    fn passing(&mut self, row: String) {
+        let page = &mut self.page;
+        // Before it has gone where it was sent, or on its way there.
+        let settled = |led: &Led| led.row.is_some();
+        if page.led.as_ref().is_none_or(settled) {
+            page.led.take_if(|led| led.row.as_ref() != Some(&row));
+            page.passing = Some(row);
+        }
     }
 
     // --- getting about ----------------------------------------------------
@@ -533,6 +623,37 @@ impl Review {
             self.extend(key);
         } else {
             self.select(key);
+        }
+    }
+
+    fn step(&mut self, on: bool, stretch: bool) {
+        let Some((.., drawn)) = self.page.drawn() else {
+            return;
+        };
+        let rows: Vec<&Arc<ReviewRow>> = drawn.rows.shared().collect();
+        let stands = |key: &str| rows.iter().position(|row| row.key == key);
+        let takes =
+            |at: &usize| matches!(rows[*at].of, ReviewRowOf::Line(_) | ReviewRowOf::File(_));
+        let picked = (self.page.picked_rows.as_ref()).and_then(|picked| stands(&picked.to));
+        let found = match picked {
+            Some(at) if on => (at + 1..rows.len()).find(takes),
+            Some(at) => (0..at).rev().find(takes),
+            // With nothing picked, the first there is to see.
+            None => {
+                let at = self.page.at.as_ref().and_then(|at| stands(&at.row));
+                (at.unwrap_or(0)..rows.len()).find(takes)
+            }
+        };
+        let Some(key) = found.map(|at| rows[at].key.clone()) else {
+            return;
+        };
+        match stretch && picked.is_some() {
+            true => self.extend(&key),
+            false => self.select(&key),
+        }
+        // A stretch goes no further than its file.
+        if (self.page.picked_rows.as_ref()).is_some_and(|picked| picked.to == key) {
+            self.page.show(key);
         }
     }
 
@@ -1156,12 +1277,27 @@ impl Review {
         {
             writing.find_again(drawn);
         }
+        let fresh = self.page.opening.as_ref().map(|(path, start, end)| {
+            let rows = drawn.rows.file(path).unwrap_or_default().iter();
+            let rows = rows.filter(|row| match &row.of {
+                ReviewRowOf::Line(line) => {
+                    let within = |at| (*start..=*end).contains(&at);
+                    line.extra && line.new_line.is_some_and(within)
+                }
+                _ => false,
+            });
+            rows.map(|row| row.key.clone()).collect::<Vec<_>>()
+        });
         if let Some(picked) = &self.page.picked_rows {
             let rows = drawn.rows.file(&picked.path).unwrap_or_default();
             let there = |key: &str| rows.iter().any(|row| row.key == key);
             if !there(&picked.from) || !there(&picked.to) {
                 self.page.picked_rows = None;
             }
+        }
+        if let Some(fresh) = fresh.filter(|fresh| !fresh.is_empty()) {
+            self.page.opening = None;
+            self.page.freshen(fresh);
         }
     }
 

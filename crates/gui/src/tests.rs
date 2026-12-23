@@ -12,6 +12,7 @@ use crate::geom::{Point, Rect, point, rect};
 use crate::layout::Shop;
 use crate::paint::{Frame, Layer, What};
 use crate::sketch::{Drawn, Line, Sketch, dot, rounded};
+use crate::strip::strip;
 use crate::text::{Type, span};
 use crate::turns::{App, Turns};
 use crate::ui::Theme;
@@ -809,6 +810,63 @@ fn files_let_go_over_an_area_come_to_it_and_it_says_so_while_they_are_held() {
     assert_eq!(count(&turns), 11);
 }
 
+/// Tabs this wide, with the last in front.
+fn tabs(widths: &'static [f32], room: f32) -> El<Do> {
+    let tab = |(at, width): (usize, &f32)| {
+        let tab = layers([]).size(*width, 20.0);
+        let tab = layers([tab]).name(format!("tab {at}"));
+        tab.press(Offer::Ready(Do::Count))
+    };
+    let kids: Vec<_> = widths.iter().enumerate().map(tab).collect();
+    let tabs = strip("tabs", 50.0, 4.0, Some(widths.len() - 1), kids);
+    row([row([tabs]).width(room)])
+}
+
+#[test]
+fn the_widest_of_a_strip_give_way_first() {
+    let turns = shown(|_| tabs(&[60.0, 200.0, 180.0], 268.0));
+    let width = |name| place(&turns, name).width;
+    assert_eq!(
+        [width("tab 0"), width("tab 1"), width("tab 2")],
+        [60.0, 100.0, 100.0]
+    );
+}
+
+#[test]
+fn a_strip_too_long_scrolls_and_shows_the_one_in_front_or_with_the_keyboard() {
+    let turns = shown(|_| tabs(&[100.0; 5], 150.0));
+    let x = |name| place(&turns, name).x;
+    assert_eq!((x("tab 4"), x("tab 3")), (100.0, 46.0));
+    let wheel = |by: f32| {
+        let scroll = Scroll {
+            at: point(20.0, place(&turns, "tab 4").y + 5.0),
+            by: point(0.0, by),
+            how: Scrolling::Wheel,
+        };
+        turns.input(Input::Scroll(scroll), Time::ZERO);
+    };
+    wheel(30.0);
+    assert_eq!(x("tab 4"), 130.0, "a wheel moves it too");
+    wheel(1000.0);
+    assert_eq!(x("tab 0"), 0.0);
+    wheel(-1000.0);
+    let tab = |shift| {
+        let press = KeyPress {
+            key: Key::Tab,
+            modifiers: Modifiers {
+                shift,
+                ..Modifiers::default()
+            },
+            repeat: false,
+        };
+        turns.input(Input::Key(press), Time::ZERO);
+    };
+    tab(false);
+    assert_eq!(x("tab 2"), 0.0, "cut off at the edge, and the first to see");
+    tab(true);
+    assert_eq!(x("tab 1"), 0.0);
+}
+
 /// The colours of the boxes drawn, and how many things there are.
 fn drawn(turns: &Turns<Made>, now: Time) -> Vec<What> {
     let frame = turns.frame(now);
@@ -841,28 +899,6 @@ fn what_a_press_did_shows_for_a_while_in_place_of_what_it_would_do() {
     let next = turns.look(|_, ui| ui.next());
     assert_eq!(next, Some(LONG), "and looks again then");
     assert_eq!(shows(LONG), red);
-}
-
-#[test]
-fn a_flash_comes_once_for_each_number_and_goes() {
-    fn view(made: &Made) -> El<Do> {
-        let box_ = layers([]).size(10.0, 10.0).fill(RED);
-        box_.flashes(BLUE, made.count.into())
-    }
-    let turns = shown(view);
-    let fill = |now| match &drawn(&turns, now)[..] {
-        [What::Shape(shape)] => shape.fill,
-        other => panic!("one box, not {other:?}"),
-    };
-    let ms = Duration::from_millis;
-    let usual = fill(ms(0));
-    turns.raise(move |app| app.step(Do::Count, ms(100)), ms(100));
-    let lit = fill(ms(100));
-    assert_ne!(lit, usual);
-    assert_ne!(fill(ms(700)), usual, "on its way back");
-    assert_eq!(fill(ms(1100)), usual);
-    turns.raise(move |app| app.step(Do::Wide, ms(1200)), ms(1200));
-    assert_eq!(fill(ms(1200)), usual, "another screen, the same number");
 }
 
 #[test]
@@ -1014,6 +1050,36 @@ fn what_takes_keys_as_a_whole_has_them_from_a_press_beside_its_buttons() {
     assert_eq!(focus(&turns).as_deref(), Some("Row"));
     key(&turns, Key::Down);
     assert_eq!(count(&turns), 2, "and what is in it");
+}
+
+#[test]
+fn a_flash_comes_once_for_each_cause_and_not_again_for_what_comes_into_sight_later() {
+    fn view(made: &Made) -> El<Do> {
+        let lit = |name: &str| {
+            let it = column([]).size(20.0, 20.0).name(name);
+            it.flashes(BLUE, made.wide)
+        };
+        let late = match made.count {
+            0 => nothing(),
+            _ => lit("late"),
+        };
+        column([lit("first"), late])
+    }
+    let turns = shown(view);
+    // How much of its white is left, for each of the two.
+    let red = |at: u64| {
+        let canvas = Cpu::default().draw(&turns.frame(after(at)));
+        [10, 30].map(|y| canvas.pixels[((y * canvas.width + 10) * 4) as usize])
+    };
+    assert_eq!(red(0), [0, 255]);
+    let [halfway, _] = red(600);
+    assert!((1..255).contains(&halfway), "{halfway}");
+    assert_eq!(red(1000), [255, 255]);
+    assert_eq!(turns.wants().frame, None);
+    turns.raise(|app| app.step(Do::Count, Time::ZERO), after(1100));
+    assert_eq!(red(1100), [255, 255], "the same cause, seen late");
+    turns.raise(|app| app.step(Do::Wide, Time::ZERO), after(1200));
+    assert_eq!(red(1200), [0, 0]);
 }
 
 #[test]

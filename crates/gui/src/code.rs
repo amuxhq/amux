@@ -31,6 +31,7 @@ pub type Inks = Arc<Vec<(Range<usize>, Shade)>>;
 pub struct Code {
     text: Arc<str>,
     inks: Inks,
+    marks: Inks,
     set: Type,
     ink: Shade,
     leading: f32,
@@ -44,6 +45,7 @@ pub fn code(text: impl Into<Arc<str>>, set: Type, ink: Shade) -> Code {
     Code {
         text: text.into(),
         inks: Arc::default(),
+        marks: Arc::default(),
         set,
         ink,
         leading: 0.0,
@@ -55,6 +57,12 @@ pub fn code(text: impl Into<Arc<str>>, set: Type, ink: Shade) -> Code {
 impl Code {
     pub fn inked(mut self, inks: Inks) -> Self {
         self.inks = inks;
+        self
+    }
+
+    /// Stretches with a shade behind them.
+    pub fn marked(mut self, marks: Inks) -> Self {
+        self.marks = marks;
         self
     }
 
@@ -171,7 +179,8 @@ fn spaced(words: &str) -> Cow<'_, str> {
 
 /// How long each row of a line is, of letters as wide as each other, with
 /// room for so many in the first and in each after it. A row ends after a
-/// space where there is one, and spaces go past its end.
+/// space or a sign that joins what is around it, where there is one, and
+/// spaces go past its end.
 fn rows(words: &str, first: usize, next: usize) -> Vec<usize> {
     let words = words.as_bytes();
     let blank = |sign: &u8| *sign == b' ';
@@ -179,8 +188,15 @@ fn rows(words: &str, first: usize, next: usize) -> Vec<usize> {
     let (mut rest, mut room) = (words, first);
     while rest.len() > room {
         let start = rest.iter().take_while(|it| blank(it)).count();
-        let space = rest[start.min(room)..=room].iter().rposition(blank);
-        let end = space.map_or(room, |at| start.min(room) + at + 1);
+        let start = start.min(room);
+        let ends = |at: &usize| match rest[*at] {
+            b' ' => true,
+            b'/' | b'(' | b'[' | b'{' | b',' | b';' | b':' | b'.' | b'-' | b'=' | b'|' => {
+                *at < room && (rest[at + 1].is_ascii_alphanumeric() || rest[at + 1] == b'"')
+            }
+            _ => false,
+        };
+        let end = (start..=room).rev().find(ends).map_or(room, |at| at + 1);
         let end = end + rest[end..].iter().take_while(|it| blank(it)).count();
         rows.push(end);
         (rest, room) = (&rest[end..], next);
@@ -309,11 +325,11 @@ impl CodeKept {
         (wide <= fits(room)).then(|| vec![words.chars().count()])
     }
 
-    /// How far in the rows that go on from a line's first start: as far as
-    /// its own words do.
+    /// How far in the rows that go on from a line's first start: further than
+    /// its own words, so that they are not taken for lines of their own.
     fn hang(&self, words: &str) -> f32 {
         let blank = words.len() - words.trim_start_matches([' ', '\t']).len();
-        let blank = spaced(&words[..blank]).len();
+        let blank = spaced(&words[..blank]).len() + 2;
         let room = self.width - self.gutter();
         (blank as f32 * self.letter).min(room / 2.0)
     }
@@ -590,6 +606,15 @@ impl<A> Kept<A> for CodeKept {
             }
         }
         let whole = brush.within(words);
+        let marks = self.said.marks.clone();
+        let (from, to) = (self.starts[first], self.line(last).end);
+        let after = marks.partition_point(|mark| mark.0.end <= from);
+        for (mark, shade) in marks[after..].iter().take_while(|mark| mark.0.start < to) {
+            let shows = shows.y - at.y..shows.bottom() - at.y;
+            for wash in self.washes(&mut shop.fonts, mark.clone(), shows) {
+                brush.fill(wash.moved(at.at()), [3.0; 4], *shade);
+            }
+        }
         for line in first..=last {
             let from = at.at() + self.from(line);
             let lines = self.set_line(&mut shop.fonts, line).lines.clone();
@@ -643,13 +668,17 @@ mod tests {
     }
 
     #[test]
-    fn rows_end_after_a_space_and_where_there_is_none_at_the_last_letter() {
+    fn rows_end_after_a_space_or_a_joining_sign_and_else_at_the_last_letter() {
         assert_eq!(cut("", 4, 4), [""]);
         assert_eq!(cut("four", 4, 4), ["four"]);
         assert_eq!(cut("one two", 4, 4), ["one ", "two"]);
         assert_eq!(cut("four   more", 4, 4), ["four   ", "more"]);
         assert_eq!(cut("four  ", 4, 4), ["four  "]);
         assert_eq!(cut("abcdefghij", 4, 3), ["abcd", "efg", "hij"]);
+        // Or after a sign that joins two words, never the one it ends with.
+        assert_eq!(cut("a::from(50)", 9, 9), ["a::from(", "50)"]);
+        assert_eq!(cut("crates/relay.rs", 8, 8), ["crates/", "relay.rs"]);
+        assert_eq!(cut("abc();", 5, 5), ["abc()", ";"]);
         // Never a row of nothing but the line's own start.
         assert_eq!(cut("  abcdef", 4, 4), ["  ab", "cdef"]);
         assert_eq!(cut("      ab", 4, 4), ["      ", "ab"]);

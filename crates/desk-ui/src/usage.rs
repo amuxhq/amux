@@ -5,13 +5,11 @@ use app_core::usage::{
     AccountLine, AccountPage, ActivityPage, ListLine, RedeemQuestion, RedeemStanding, ResetLine,
     Summed, UsageList, UsagePage,
 };
-use app_core::{
-    ActivityRange, LimitStanding, LimitView, ProviderPart, UsageAccount, UsedView,
-};
+use app_core::{ActivityRange, LimitStanding, LimitView, ProviderPart, UsageAccount, UsedView};
 use app_desk::DeskScreen;
 use gui::color::Shade;
 use gui::el::{
-    El, Offer, by_hand, column, layers, mark, maybe, nothing, row, scroll, space, words,
+    Align, El, Offer, by_hand, column, layers, mark, maybe, nothing, row, scroll, space, words,
 };
 use gui::geom::rect;
 use gui::text::span;
@@ -25,8 +23,7 @@ use crate::forms::{card, group, line, two_lines, wide_page};
 use crate::marks::provider_mark;
 use crate::theme::*;
 use crate::tile::{provider_tile, tile};
-use crate::words::{keys_said, offer};
-use crate::words::usage as said;
+use crate::words::{keys_said, offer, usage as said};
 use crate::{Do, icons, middle};
 
 /// The widest the page is: its chart and figures take more than a page of
@@ -247,7 +244,10 @@ fn overview_row(line: &AccountLine, now: &Zoned) -> El<Do> {
     let named = two_lines(account.provider_name.clone(), detail.clone());
     let meter = match account.tightest() {
         Some(limit) => limit_line(limit, now),
-        None => row([space(), words(span(said::no_limits(account), BODY, TERTIARY))]),
+        None => row([
+            space(),
+            words(span(said::no_limits(account), BODY, TERTIARY)),
+        ]),
     };
     let kids = [
         provider_tile(&account.provider, &account.provider_name, 28.0),
@@ -285,10 +285,9 @@ fn account(open: &AccountPage, now: &Zoned) -> Vec<El<Do>> {
     let account = &open.account;
     let updated = said::updated(account, now).filter(|_| account.signed_in);
     let head = row([
-        maybe(
-            provider_mark(&account.provider, 14.0, SECONDARY),
-            |shown| shown,
-        ),
+        maybe(provider_mark(&account.provider, 14.0, SECONDARY), |shown| {
+            shown
+        }),
         words(span(said::detail(account), BODY, SECONDARY))
             .lines(1)
             .selects(),
@@ -322,8 +321,7 @@ fn account(open: &AccountPage, now: &Zoned) -> Vec<El<Do>> {
 fn limits(account: &UsageAccount, now: &Zoned) -> El<Do> {
     let rows: Vec<_> = match account.limits.is_empty() {
         true => vec![
-            column([words(span(said::no_limits(account), BODY, SECONDARY))])
-                .pad_xy(14.0, 12.0),
+            column([words(span(said::no_limits(account), BODY, SECONDARY))]).pad_xy(14.0, 12.0),
         ],
         false => account
             .limits
@@ -351,17 +349,11 @@ fn reset_row(line_of: &ResetLine, now: &Zoned) -> El<Do> {
 }
 
 fn standing(standing: &RedeemStanding) -> El<Do> {
-    let plain = |said: &str, ink| {
-        words(span(said.to_owned(), BODY, ink))
-            .selects()
-            .grow()
-    };
+    let plain = |said: &str, ink| words(span(said.to_owned(), BODY, ink)).selects().grow();
     let shown = match standing {
-        RedeemStanding::UnderWay => row([
-            spinner("Redeeming"),
-            plain("Redeeming…", SECONDARY),
-        ])
-        .gap(8.0),
+        RedeemStanding::UnderWay => {
+            row([spinner("Redeeming"), plain("Redeeming…", SECONDARY)]).gap(8.0)
+        }
         RedeemStanding::Came(outcome) => plain(said::redeemed(*outcome), SECONDARY),
         RedeemStanding::MayHave => plain(
             "Its device didn’t answer, so it may have been redeemed. You can redeem again once \
@@ -487,14 +479,14 @@ fn activity(page: &UsagePage, now: &Zoned) -> El<Do> {
     ])
     .gap(10.0);
     let shown = match activity {
-        None => vec![
-            middle(words(span("Asking your devices…", BODY, SECONDARY))).height(240.0),
-        ],
-        Some(activity) if activity.summed != Summed::Some => vec![
-            card([middle(words(span(said::nothing_used(activity), BODY, SECONDARY)))
-                .height(120.0)
-                .pad_xy(16.0, 0.0)]),
-        ],
+        None => vec![middle(words(span("Asking your devices…", BODY, SECONDARY))).height(240.0)],
+        Some(activity) if activity.summed != Summed::Some => vec![card([middle(words(span(
+            said::nothing_used(activity),
+            BODY,
+            SECONDARY,
+        )))
+        .height(120.0)
+        .pad_xy(16.0, 0.0)])],
         Some(activity) => vec![
             figures(&activity.used, activity.agents.len()),
             chart(activity, now),
@@ -518,8 +510,16 @@ fn figures(used: &UsedView, agents: usize) -> El<Do> {
             words(span(figure, HEADING.weight(SEMIBOLD), TEXT)).lines(1),
             // Its room is kept where there is nothing to say, so the three
             // stand level.
-            words(span(if note.is_empty() { " ".to_owned() } else { note }, SMALL, TERTIARY))
-                .lines(1),
+            words(span(
+                if note.is_empty() {
+                    " ".to_owned()
+                } else {
+                    note
+                },
+                SMALL,
+                TERTIARY,
+            ))
+            .lines(1),
         ])
         .gap(4.0)
         .pad(14.0)
@@ -530,11 +530,7 @@ fn figures(used: &UsedView, agents: usize) -> El<Do> {
         .role(Role::Group)
     };
     let kids = [
-        figure(
-            "Tokens",
-            said::tokens(used.tokens),
-            said::cached(used),
-        ),
+        figure("Tokens", said::tokens(used.tokens), said::cached(used)),
         figure(
             "Time working",
             said::working(used.work_ms),
@@ -674,7 +670,8 @@ fn bar_spoken(bar: &app_core::ActivityBar, range: ActivityRange, now: &Zoned) ->
     let mut spoken = format!("{title}: {} tokens", said::tokens(tokens));
     if bar.parts.len() > 1 {
         let parts = bar.parts.iter();
-        let parts = parts.map(|it| format!("{} {}", it.provider_name, said::tokens(it.used.tokens)));
+        let parts =
+            parts.map(|it| format!("{} {}", it.provider_name, said::tokens(it.used.tokens)));
         spoken = format!("{spoken}. {}", parts.collect::<Vec<_>>().join(", "));
     }
     spoken
@@ -720,7 +717,14 @@ fn lists(page: &UsagePage, activity: &ActivityPage) -> Vec<El<Do>> {
     let repositories = activity.repositories.iter().map(|of| {
         let mark = tile(Some(&of.repository), false, 16.0);
         let note = said::agents(of.agents);
-        used_row(mark, &of.repository.name, &note, &of.used, false, Offer::Hidden)
+        used_row(
+            mark,
+            &of.repository.name,
+            &note,
+            &of.used,
+            false,
+            Offer::Hidden,
+        )
     });
     let agents = activity.agents.iter().map(|line| {
         let agent = &line.used;
@@ -736,7 +740,11 @@ fn lists(page: &UsagePage, activity: &ActivityPage) -> Vec<El<Do>> {
     };
     [
         (UsageList::Models, "By model", models.collect()),
-        (UsageList::Repositories, "By repository", repositories.collect()),
+        (
+            UsageList::Repositories,
+            "By repository",
+            repositories.collect(),
+        ),
         (UsageList::Agents, "Agents", agents),
     ]
     .into_iter()
@@ -792,7 +800,9 @@ fn used_row(
             words(span(note.to_owned(), SMALL, TERTIARY)).lines(1)
         }),
         space().least(12.0, 0.0),
-        words(span(tokens, BODY.even_digits(), TEXT)).lines(1).stiff(),
+        words(span(tokens, BODY.even_digits(), TEXT))
+            .lines(1)
+            .stiff(),
         row([
             space(),
             words(span(cost, BODY.even_digits(), cost_ink)).lines(1),

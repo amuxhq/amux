@@ -17,6 +17,8 @@ pub(crate) struct DeviceFiles {
     pub of: FilesOf,
     /// The file open beside the folders.
     file: Option<u64>,
+    /// The folders were brought up over it.
+    pub over: bool,
 }
 
 impl DeviceFiles {
@@ -30,7 +32,17 @@ impl Place {
     /// Looks through a device's files, over the rest of the Devices part.
     pub(crate) fn device_files(&mut self, of: FilesOf) {
         self.show(Rail::Devices);
-        self.device = Some(DeviceFiles { of, file: None });
+        self.device = Some(DeviceFiles {
+            of,
+            file: None,
+            over: false,
+        });
+    }
+
+    pub(crate) fn device_over(&mut self, over: bool) {
+        if let Some(device) = &mut self.device {
+            device.over = over;
+        }
     }
 
     /// The device files on screen: those of the profile in front, while the
@@ -68,6 +80,7 @@ impl Place {
                 match news {
                     FilesNews::Folder(_) => {
                         tools.show(Shows::Files);
+                        tools.list_over = true;
                         None
                     }
                     FilesNews::File { id, aside } => tools.file(id, aside),
@@ -88,7 +101,14 @@ impl Place {
                 let Some(device) = device else { return };
                 match news {
                     // There is one file beside a device's folders.
-                    FilesNews::File { id, .. } => device.file.replace(id),
+                    FilesNews::File { id, .. } => {
+                        device.over = false;
+                        device.file.replace(id)
+                    }
+                    FilesNews::Folder(_) => {
+                        device.over = true;
+                        None
+                    }
                     FilesNews::Closed(id) => {
                         device.file.take_if(|file| *file == id);
                         None

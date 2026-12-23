@@ -31,7 +31,13 @@ pub fn over(desk: &DeskScreen, mac: bool) -> Option<(Do, El<Do>)> {
         Some(question) => asked(desk, question),
         None => match of_devices(desk, mac).or_else(|| of_usage(desk)) {
             Some(asked) => asked,
-            None => told(desk)?,
+            None => match told(desk) {
+                Some(told) => told,
+                None => {
+                    let chat = desk.chats.get(desk.frame.chat.as_ref()?)?;
+                    crate::tools::asks(chat.parts.review.as_ref()?)?
+                }
+            },
         },
     };
     Some((offer(away).ready()?.clone(), shown))

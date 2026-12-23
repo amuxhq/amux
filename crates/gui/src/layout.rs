@@ -270,8 +270,8 @@ impl<A> Node<A> {
             .kids
             .iter()
             .zip(&measured)
-            .map(|(kid, (_, natural))| match grows(kid) {
-                true => kid.style.least.width,
+            .map(|(kid, (least, natural))| match grows(kid) {
+                true => *least,
                 false => *natural,
             })
             .collect();
@@ -626,7 +626,7 @@ impl Words {
                 .said()
                 .spans
                 .first()
-                .map_or(0.0, |span| span.set.size),
+                .map_or(0.0, |span| (span.set.size * 0.7).ceil()),
             _ => shaped.least.ceil(),
         };
         (least.min(natural), natural)

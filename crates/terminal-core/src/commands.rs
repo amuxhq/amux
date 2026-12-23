@@ -107,6 +107,17 @@ impl Commands {
                         term.unmark(old);
                     }
                 }
+                // Prompts go down the history: a command at or below this one
+                // was cleared off the screen, and its mark is on what took
+                // its place.
+                let at = term.mark_row(mark);
+                while let Some(prompt) = self.list.back().and_then(|c| c.prompt)
+                    && term.mark_row(prompt).is_some_and(|row| Some(row) >= at)
+                {
+                    for old in self.list.pop_back().iter().flat_map(Command::marks) {
+                        term.unmark(old);
+                    }
+                }
                 self.push(term, Command::at(Some(mark)));
             }
             Prompt::InputStart => match self.list.back_mut() {
@@ -296,5 +307,29 @@ mod tests {
         assert_eq!(commands.list.len(), 1);
         assert_eq!(commands.marks_by_row(&term)[0].0, 3);
         assert_eq!(commands.waiting_at(&term), None);
+    }
+
+    /// Prompts go down the history, so one that starts above a command took
+    /// its place: a screen cleared row by row, as Windows clears it, leaves
+    /// its marks on the empty rows.
+    #[test]
+    fn commands_cleared_off_the_screen_keep_no_marks() {
+        let rows = "\x1b[K\r\n".repeat(9);
+        for clear in [
+            "\x1b[H\x1b[J".to_owned(),
+            format!("\x1b[H{rows}\x1b[K\x1b[H"),
+        ] {
+            let mut term = Terminal::new(40, 10, 1_000).unwrap();
+            let mut commands = Commands::default();
+            for said in ["one\r\n", "two\r\n", &clear] {
+                heard(&mut term, &mut commands, PROMPT);
+                let ran = format!("run\r\n\x1b]133;C;cmdline_url=run\x07{said}\x1b]133;D;0\x07");
+                heard(&mut term, &mut commands, &ran);
+            }
+            assert_eq!(commands.marks_by_row(&term).len(), 3);
+            heard(&mut term, &mut commands, PROMPT);
+            assert_eq!(commands.marks_by_row(&term), []);
+            assert_eq!(commands.waiting_at(&term), Some(0));
+        }
     }
 }

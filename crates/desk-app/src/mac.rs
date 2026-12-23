@@ -359,16 +359,14 @@ pub fn put_in_place(newer: &Path) -> Result<(), String> {
 
 fn replace(app: &NSURL, newer: &NSURL) -> Result<(), String> {
     let files = NSFileManager::defaultManager();
-    // SAFETY: nothing is to be told of where it went.
-    let replaced = unsafe {
-        files.replaceItemAtURL_withItemAtURL_backupItemName_options_resultingItemURL_error(
+    let replaced = files
+        .replaceItemAtURL_withItemAtURL_backupItemName_options_resultingItemURL_error(
             app,
             newer,
             None,
             NSFileManagerItemReplacementOptions::empty(),
             None,
-        )
-    };
+        );
     replaced.map_err(|error| error.localizedDescription().to_string())
 }
 

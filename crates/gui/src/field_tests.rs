@@ -61,6 +61,8 @@ impl Made {
             chips: chips.to_vec(),
         };
         self.chips.extend(chips);
+        self.chips.sort_unstable();
+        self.chips.dedup();
         self.rev += 1;
     }
 
@@ -118,7 +120,7 @@ impl App for Made {
             el: layers([]).size(60.0, 15.0).name(format!("chip {id}")),
         });
         let press = layers([say("Send")]).press(Offer::Ready(Do::Pressed));
-        column([made.el(chips).width(200.0).id("field").name("field"), press])
+        column([made.el("field", chips).width(200.0).name("field"), press])
             .pad(20.0)
             .cross(Align::Start)
     }

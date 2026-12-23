@@ -82,6 +82,7 @@ fn chat(desk: &DeskScreen, now_ms: i64) -> El<DeskIntent> {
     });
     column([
         scroll(
+            ("chat", id),
             column(steps)
                 .pads([16.0, GUTTER, 0.0, GUTTER])
                 .grow()

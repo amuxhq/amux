@@ -11,6 +11,7 @@
 //! and what it asks about places from the last finished layout.
 
 use std::cell::{Cell, RefCell};
+use std::hash::Hash;
 use std::ops::Range;
 use std::rc::Rc;
 use std::time::Duration;
@@ -133,15 +134,16 @@ impl<A: Clone + 'static> Field<A> {
         self
     }
 
-    /// The field on screen. Each chip among the words given needs one here.
+    /// The field on screen, what is undone and where the caret is kept by
+    /// its key. Each chip among the words given needs one here.
     #[track_caller]
-    pub fn el(mut self, chips: impl IntoIterator<Item = Chip<A>>) -> El<A> {
+    pub fn el(mut self, key: impl Hash, chips: impl IntoIterator<Item = Chip<A>>) -> El<A> {
         let mut drawn = Vec::new();
         for chip in chips {
             self.chips.push((chip.id, chip.name));
             drawn.push(chip.el.id(("chip", chip.id)));
         }
-        slot_with(self, drawn).clip()
+        slot_with(key, self, drawn).clip()
     }
 }
 

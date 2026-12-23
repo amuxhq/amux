@@ -949,8 +949,10 @@ impl<A: Clone + 'static> Ui<A> {
             true => under + height <= window.bottom() || over < 0.0,
             false => over < 0.0,
         };
+        // Off the window's own edge, where it has the room.
+        let free = window.width - width;
         let at = rect(
-            x.min(window.right() - width).max(0.0),
+            x.min(free - APART).max(APART.min(free)),
             if below { under } else { over }
                 .min(window.bottom() - height)
                 .max(0.0),
@@ -1575,6 +1577,11 @@ impl<A: Clone + 'static> Ui<A> {
         }
         let held = press.modifiers;
         let plain = !(held.control || held.alt || held.command);
+        let focus = self.focus.and_then(|id| geometry.at(id));
+        let mut around = focus.into_iter().flat_map(|at| geometry.within(at));
+        if plain && around.any(|at| geometry.places[at].node.says.every_key.is_some()) {
+            return;
+        }
         let aside = press.key == Key::Enter && self.is_aside(held);
         let button = self.focus.filter(|focus| self.is_control(*focus));
         let button =

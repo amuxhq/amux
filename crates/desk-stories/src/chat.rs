@@ -13,7 +13,7 @@ use app_core::kit::Kind;
 use app_core::message::MessageAct;
 use app_core::{Act, ActivityNotice, ChatPane, Offer, RowKind, SecondLine, TurnEnding};
 use app_desk::{DeskIntent, Shows, ToolsAct};
-use app_world::{Step, World};
+use app_world::{Machine, Step, World};
 use prost::Message;
 use serde_json::{Value, json};
 use ui_format::{AttachmentView, ProsePart};
@@ -135,6 +135,18 @@ async fn reconnect_after_cut() {
 fn relay_desk() -> Desk {
     let mut w = World::new(1);
     let studio = w.machine("Studio");
+    relay_on(w, studio, studio)
+}
+
+/// The same with the person at another device.
+fn relay_from_afar() -> Desk {
+    let mut w = World::new(1);
+    let (studio, laptop) = (w.machine("Studio"), w.machine("Laptop"));
+    w.pair(studio, laptop);
+    relay_on(w, studio, laptop)
+}
+
+fn relay_on(w: World, studio: Machine, here: Machine) -> Desk {
     studio.write("src/relay/tests/reconnect.rs", RECONNECT_BEFORE);
     studio.write(
         "src/relay/src/link.rs",
@@ -142,7 +154,7 @@ fn relay_desk() -> Desk {
     );
     studio.repo("src/relay");
     let agent = studio.agent_in("relay-flake", "~/src/relay");
-    let mut desk = Desk::with(w, studio, studio, agent);
+    let mut desk = Desk::with(w, studio, here, agent);
     desk.go(DeskIntent::OpenChat(desk.chat.clone()));
     desk
 }
@@ -475,8 +487,32 @@ fn asks(screens: &Screens) {
     desk.w.settle();
     assert!(pane(&desk).asks.is_some(), "it asks");
     desk.write(screens, "chat.asking");
+    let more = wire::ClaudePermissionAsk {
+        tool_name: "WebFetch".to_owned(),
+        input: Some(wire::ClaudeToolInput {
+            subject: "https://docs.rs/tokio".to_owned(),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let more = wire::claude_ask::Body::Permission(more);
+    desk.studio.agent_asks(&desk.agent, "read-docs", more);
+    desk.w.settle();
+    desk.write(screens, "chat.asking-more");
 
     let mut desk = relay_desk();
+    relay_looked(&mut desk);
+    let link = wire::LinkAsk {
+        server: "linear".to_owned(),
+        message: "Sign in to Linear to read the issue this test is about.".to_owned(),
+        url: "https://linear.app/oauth/authorize?client_id=12345678901234567890&redirect_uri=http%3A%2F%2Flocalhost%3A1234%2Fcallback&scope=read,write&state=abcdefghijklmnop".to_owned(),
+    };
+    let link = wire::claude_ask::Body::Link(link);
+    desk.studio.agent_asks(&desk.agent, "sign-in", link);
+    desk.w.settle();
+    desk.write(screens, "chat.link");
+
+    let mut desk = relay_from_afar();
     relay_looked(&mut desk);
     let option = |label: &str, description: &str, recommended: bool| wire::QuestionOption {
         label: label.to_owned(),
@@ -513,6 +549,29 @@ fn asks(screens: &Screens) {
     let asks = pane(&desk).asks.as_ref().expect("it asks");
     assert!(asks.questions.is_some(), "it is a question");
     desk.write(screens, "chat.question");
+
+    let questions = |desk: &Desk| {
+        let asks = pane(desk).asks.clone().expect("it asks");
+        asks.questions.expect("it is a question")
+    };
+    let pick = questions(&desk).each[0].options[0].pick.clone();
+    desk.app.press(&pick);
+    desk.w.settle();
+    // What carries the answer breaks, and nobody knows whether it got there.
+    let agent = desk.agent.clone();
+    let held = desk.w.hold_request(&desk.app, Kind::SendInput, &agent);
+    desk.app.press(&questions(&desk).send);
+    desk.w.until_held(&held);
+    desk.w.lose(held);
+    desk.w.settle();
+    desk.write(screens, "chat.answer-unsure");
+    let asks = pane(&desk).asks.clone().expect("it asks");
+    desk.app.press(&asks.discard);
+    desk.w.cut(desk.studio, desk.here);
+    desk.w.advance(60_000);
+    desk.app.press(&questions(&desk).send);
+    desk.w.settle();
+    desk.write(screens, "chat.answer-refused");
 }
 
 /// An agent that handed its audit to four subagents at once, and the

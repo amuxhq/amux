@@ -465,7 +465,7 @@ pub fn plain_name(name: &str) -> String {
 }
 
 /// A folder by its true path, as agents see it.
-fn true_path(path: &Path) -> String {
+pub fn true_path(path: &Path) -> String {
     let found = os::fs::canonical(path).unwrap_or_else(|_| path.to_owned());
     found.to_string_lossy().into_owned()
 }

@@ -3,6 +3,10 @@
 *For people building the Mac app: what it is today, how it is built and run,
 and what it shares with the iPhone app.*
 
+This is the Mac app written in Swift. The one that is released is written in
+Rust ([DESKTOP_UI](DESKTOP_UI.md)); how the two are updated, packed and signed
+is the same.
+
 The Mac app is a client of the amux daemon on the Mac and nothing more. It
 hosts no installation of its own: it installs amux when the Mac has none,
 attaches to the daemon behind `<root>/amux.sock`, and from then on every

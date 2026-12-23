@@ -17,6 +17,7 @@ use crate::open_chat;
 use crate::over::{not_made, over};
 use crate::pictures::Pictures;
 use crate::rail::rail;
+use crate::setup::setup;
 use crate::sidebar::agents;
 use crate::theme::*;
 use crate::title::title_row;
@@ -31,6 +32,9 @@ pub fn screen(
     now: &Zoned,
     pictures: &Pictures,
 ) -> El<Do> {
+    if let Some(setting_up) = setup(desk, around.command) {
+        return setting_up;
+    }
     let now_ms = now.timestamp().as_millisecond();
     let columns = Columns::of(desk, around, widths);
     let window = around.width as f32 / around.scale;

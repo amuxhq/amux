@@ -157,6 +157,13 @@ impl Outside {
             // The core is given these as they are done, and told of these.
             Do::Attach { .. } | Do::KeysAt(..) => {}
             Do::Widths(widths) => self.keep_widths(widths),
+            Do::DroppedFolders(to, paths) => {
+                let paths = paths.iter().filter(|path| path.is_dir());
+                let paths = paths.map(|path| true_path(path)).collect();
+                for add in to.add(paths) {
+                    self.core.post(Input::Intent(add));
+                }
+            }
             Do::PickFolders(to) => {
                 let core = self.core.clone();
                 self.pick(Pick::Folders, move |paths| {

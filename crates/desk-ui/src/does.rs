@@ -35,6 +35,8 @@ pub enum Do {
     PickFiles(Message),
     /// Asks the person for folders to add.
     PickFolders(Folders),
+    /// Adds the folders among what was let go over somewhere to add them.
+    DroppedFolders(Folders, Vec<std::path::PathBuf>),
     /// Keeps the columns at these widths.
     Widths(Widths),
     /// Nothing to be done: it names what has the keyboard, and the asking

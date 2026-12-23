@@ -17,6 +17,7 @@ pub mod geom;
 pub mod layout;
 pub mod paint;
 pub mod seen;
+pub mod spot;
 #[cfg(test)]
 mod tests;
 pub mod text;

@@ -11,7 +11,7 @@ use std::rc::Rc;
 
 use crate::edit::{paragraph_around, word_around};
 use crate::el::{Came, Id, Is, Item, Link, Node, Offer, Words};
-use crate::geom::{Point, Rect, point};
+use crate::geom::{Point, Rect, point, rect};
 use crate::text::{Fonts, HOLE};
 use crate::ui::{Geometry, Place, Ui};
 use crate::window::{Ask, Clip, Press, Time};
@@ -173,7 +173,7 @@ impl<A> Place<A> {
 
     /// What a selection of its words covers of what shows, in the window.
     pub(crate) fn washes(&self, fonts: &mut Fonts, words: Range<usize>) -> Vec<Rect> {
-        let from = self.inside();
+        let from = self.inside().at();
         let shown = self.clip.rect;
         let shows = shown.y - from.y..shown.bottom() - from.y;
         let boxes = self.read(|reads| reads.washes(fonts, words, shows));
@@ -203,7 +203,7 @@ impl<A> Place<A> {
                 (None, _) => {}
             }
         }
-        let from = self.inside();
+        let from = self.inside().at();
         let Some(shaped) = words.set() else {
             return Vec::new();
         };
@@ -214,10 +214,21 @@ impl<A> Place<A> {
             .collect()
     }
 
-    /// Where its words start.
-    fn inside(&self) -> Point {
-        let [top, _, _, left] = self.node.style.pad;
-        self.at.at() + point(left, top)
+    /// Where what is in it goes.
+    pub(crate) fn inside(&self) -> Rect {
+        let [top, right, bottom, left] = self.node.style.pad;
+        let Rect {
+            x,
+            y,
+            width,
+            height,
+        } = self.at;
+        rect(
+            x + left,
+            y + top,
+            width - left - right,
+            height - top - bottom,
+        )
     }
 }
 
@@ -268,7 +279,7 @@ impl<A: Clone + 'static> Ui<A> {
         })?;
         let place = &geometry.places[near];
         let fonts = &mut self.shop.fonts;
-        let at = place.read(|reads| reads.nearest(fonts, at - place.inside()))?;
+        let at = place.read(|reads| reads.nearest(fonts, at - place.inside().at()))?;
         Some(Mark {
             leaf: place.node.id,
             at,

@@ -5,6 +5,7 @@
 //! without setting it: only those near what shows are. A file of twenty
 //! thousand lines costs what is on screen.
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::hash::Hash;
 use std::ops::Range;
@@ -149,6 +150,52 @@ fn starts_of(text: &str, from: usize) -> impl Iterator<Item = usize> + '_ {
     breaks.map(move |(at, _)| from + at + 1)
 }
 
+/// A line's words as they are drawn: a tab reaches to the next stop, and
+/// another control sign is a space.
+fn spaced(words: &str) -> Cow<'_, str> {
+    if !words.contains(char::is_control) {
+        return Cow::Borrowed(words);
+    }
+    let mut shown = String::with_capacity(words.len() + 4 * TAB);
+    let mut column = 0;
+    for sign in words.chars() {
+        let spaces = match sign {
+            '\t' => TAB - column % TAB,
+            sign if sign.is_control() => 1,
+            sign => {
+                shown.push(sign);
+                column += 1;
+                continue;
+            }
+        };
+        shown.extend(std::iter::repeat_n(' ', spaces));
+        column += spaces;
+    }
+    Cow::Owned(shown)
+}
+
+/// How long each row of a line is, of letters as wide as each other, with
+/// room for so many in the first and in each after it. A row ends after a
+/// space where there is one, and spaces go past its end.
+fn rows(words: &str, first: usize, next: usize) -> Vec<usize> {
+    let words = words.as_bytes();
+    let blank = |sign: &u8| *sign == b' ';
+    let mut rows = Vec::new();
+    let (mut rest, mut room) = (words, first);
+    while rest.len() > room {
+        let start = rest.iter().take_while(|it| blank(it)).count();
+        let space = rest[start.min(room)..=room].iter().rposition(blank);
+        let end = space.map_or(room, |at| start.min(room) + at + 1);
+        let end = end + rest[end..].iter().take_while(|it| blank(it)).count();
+        rows.push(end);
+        (rest, room) = (&rest[end..], next);
+    }
+    if !rest.is_empty() || rows.is_empty() {
+        rows.push(rest.len());
+    }
+    rows
+}
+
 impl<A: 'static> Filling<A> for Code {
     type Kept = CodeKept;
 
@@ -256,12 +303,34 @@ impl CodeKept {
         }
     }
 
-    /// How wide a line is where that needs no setting: every letter of the
-    /// face is as wide as the others.
-    fn plain_width(&self, line: usize) -> Option<f32> {
+    /// How long the rows of a line are, where that needs no setting. A file
+    /// has too many lines to set each only to know how tall it is.
+    fn plain_rows(&self, line: usize) -> Option<Vec<usize>> {
         let words = &self.said.text[self.line(line)];
-        let plain = words.is_ascii() && !words.contains('\t');
-        plain.then_some(words.len() as f32 * self.letter)
+        let room = self.width - self.gutter();
+        let fits = |room: f32| ((room + 0.01) / self.letter).max(1.0) as usize;
+        if words.is_ascii() {
+            let hang = self.hang(words);
+            return Some(rows(&spaced(words), fits(room), fits(room - hang)));
+        }
+        let wide = words.chars().map(|sign| match sign {
+            ' '..='~' => Some(1),
+            // Chinese, Japanese and Korean: as wide as they are tall, which
+            // is less than two letters.
+            '\u{3000}'..='\u{9fff}' | '\u{ac00}'..='\u{d7a3}' | '\u{ff01}'..='\u{ff60}' => Some(2),
+            _ => None,
+        });
+        let wide = wide.sum::<Option<usize>>()?;
+        (wide <= fits(room)).then(|| vec![words.chars().count()])
+    }
+
+    /// How far in the rows that go on from a line's first start: as far as
+    /// its own words do.
+    fn hang(&self, words: &str) -> f32 {
+        let blank = words.len() - words.trim_start_matches([' ', '\t']).len();
+        let blank = spaced(&words[..blank]).len();
+        let room = self.width - self.gutter();
+        (blank as f32 * self.letter).min(room / 2.0)
     }
 
     /// Counts the rows above each line at a width.
@@ -280,9 +349,9 @@ impl CodeKept {
             self.above.push(0);
         }
         for line in from..self.starts.len() {
-            let rows = match self.plain_width(line) {
-                Some(wide) if wide <= width - self.gutter() => 1,
-                _ => {
+            let rows = match self.plain_rows(line) {
+                Some(rows) => rows.len(),
+                None => {
                     let rows = self.set_line(fonts, line).lines.lines.len();
                     // Kept only near what shows.
                     self.set.remove(&line);
@@ -300,9 +369,10 @@ impl CodeKept {
         }
         let mut longest = 0.0_f32;
         for line in 0..self.starts.len() {
-            let wide = match self.plain_width(line) {
-                Some(wide) => wide,
-                None => {
+            let words = &self.said.text[self.line(line)];
+            let wide = match words.is_ascii() {
+                true => spaced(words).len() as f32 * self.letter,
+                false => {
                     let wide = self.set_line(fonts, line).shaped.natural;
                     self.set.remove(&line);
                     wide
@@ -379,19 +449,18 @@ impl CodeKept {
             cut: Cut::End,
             leading: self.said.leading,
         });
-        let width = match self.said.wraps {
-            true => {
-                let blank = words.len() - words.trim_start().len();
-                let blank: usize = words[..blank].chars().fold(0, |at, sign| {
-                    at + if sign == '\t' { TAB - at % TAB } else { 1 }
-                });
-                let room = self.width - self.gutter();
-                shaped.hang((blank as f32 * self.letter).min(room / 2.0));
-                room
+        let lines = if self.said.wraps {
+            shaped.hang(self.hang(words));
+            let room = self.width - self.gutter();
+            match self.plain_rows(line) {
+                Some(rows) => fonts.rows(&mut shaped, &rows),
+                None => fonts.lines(&mut shaped, room.max(self.letter)),
             }
-            false => shaped.natural,
+        } else {
+            let natural = shaped.natural;
+            fonts.lines(&mut shaped, natural)
         };
-        let lines = Rc::new(fonts.lines(&mut shaped, width.max(self.letter)));
+        let lines = Rc::new(lines);
         Set {
             shaped,
             lines,
@@ -577,5 +646,33 @@ impl<A> Kept<A> for CodeKept {
 
     fn said(&self) -> String {
         self.said.text.to_string()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn cut(words: &str, first: usize, next: usize) -> Vec<&str> {
+        let mut rest = words;
+        let long = rows(words, first, next).into_iter().map(|long| {
+            let (row, after) = rest.split_at(long);
+            rest = after;
+            row
+        });
+        long.collect()
+    }
+
+    #[test]
+    fn rows_end_after_a_space_and_where_there_is_none_at_the_last_letter() {
+        assert_eq!(cut("", 4, 4), [""]);
+        assert_eq!(cut("four", 4, 4), ["four"]);
+        assert_eq!(cut("one two", 4, 4), ["one ", "two"]);
+        assert_eq!(cut("four   more", 4, 4), ["four   ", "more"]);
+        assert_eq!(cut("four  ", 4, 4), ["four  "]);
+        assert_eq!(cut("abcdefghij", 4, 3), ["abcd", "efg", "hij"]);
+        // Never a row of nothing but the line's own start.
+        assert_eq!(cut("  abcdef", 4, 4), ["  ab", "cdef"]);
+        assert_eq!(cut("      ab", 4, 4), ["      ", "ab"]);
     }
 }

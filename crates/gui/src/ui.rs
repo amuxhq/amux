@@ -410,14 +410,8 @@ impl<A: Clone + 'static> Ui<A> {
                 active: self.around.active,
                 command: self.around.command,
             };
-            let [top, right, bottom, left] = place.node.style.pad;
-            let at = rect(
-                place.at.x + left,
-                place.at.y + top,
-                place.at.width - left - right,
-                place.at.height - top - bottom,
-            );
-            self.dirty |= kept.borrow_mut().settle(&mut self.shop, at, &stands);
+            let mut kept = kept.borrow_mut();
+            self.dirty |= kept.settle(&mut self.shop, place.inside(), &stands);
         }
         self.laid_for = self.field_now();
     }
@@ -1377,9 +1371,10 @@ impl<A: Clone + 'static> Ui<A> {
                 }
                 Is::Picture(pixels) => brush.picture(place.at, style.radii, pixels, None),
                 Is::Page(page) => brush.page(*page, place.at),
-                Is::Slot(kept) => kept
-                    .borrow_mut()
-                    .paint(&mut self.shop, place.at, &mut brush),
+                Is::Slot(kept) => {
+                    kept.borrow_mut()
+                        .paint(&mut self.shop, place.inside(), &mut brush)
+                }
                 Is::Row | Is::Column | Is::Layers | Is::Hand(_) | Is::Scroll => {}
             }
             if self.ringed && self.focus == Some(node.id) {

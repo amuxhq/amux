@@ -157,22 +157,16 @@ pub fn feed(id: &ChatId, chat: &ChatPane, card: bool, now_ms: i64, drawn: &Drawn
     let host = host.unwrap_or("its device").to_owned();
     let items = drawn.entries.of(chat, &host);
     let jump = view.jump.as_ref();
-    // Both count from the chat's start, so the later of the two is the one
-    // to follow.
-    let go = match jump {
-        Some(jump) if view.to_newest == 0 || !view.following => Go {
-            number: jump.number << 32 | view.to_newest,
-            to: To::Row {
-                row: RowId::of(&jump.row),
-                at: Spot::Line(LANDS),
-                glides: true,
-            },
+    let to = match jump {
+        Some(jump) if view.to_newest == 0 || !view.following => To::Row {
+            row: RowId::of(&jump.row),
+            at: Spot::Line(LANDS),
+            glides: true,
         },
-        _ => Go {
-            number: jump.map_or(0, |jump| jump.number) << 32 | view.to_newest,
-            to: To::End,
-        },
+        _ => To::End,
     };
+    // Both count what was asked for, so either asks anew.
+    let go = Go::once((jump.map(|jump| jump.number), view.to_newest), to);
     let list = list_of(
         ("chat", id),
         items,

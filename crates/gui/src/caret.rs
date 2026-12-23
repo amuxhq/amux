@@ -14,7 +14,7 @@ use crate::text::Shaped;
 
 /// A place between two letters.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Spot {
+pub struct Caret {
     /// In bytes.
     pub at: usize,
     /// It belongs to the letter before it: at the end of a line that wraps,
@@ -23,7 +23,7 @@ pub struct Spot {
     pub back: bool,
 }
 
-impl Spot {
+impl Caret {
     pub fn new(at: usize) -> Self {
         Self { at, back: false }
     }
@@ -54,8 +54,8 @@ impl Shaped {
     }
 
     /// Which line a place is on.
-    pub fn line_of(&self, spot: Spot) -> usize {
-        let at = spot.cursor(self).geometry(&self.layout, 0.0);
+    pub fn line_of(&self, caret: Caret) -> usize {
+        let at = caret.cursor(self).geometry(&self.layout, 0.0);
         self.line_near(((at.y0 + at.y1) / 2.0) as f32)
     }
 
@@ -67,8 +67,8 @@ impl Shaped {
     }
 
     /// The caret's place, with no width.
-    pub fn caret(&self, spot: Spot) -> Rect {
-        let at = spot.cursor(self).geometry(&self.layout, 0.0);
+    pub fn caret(&self, caret: Caret) -> Rect {
+        let at = caret.cursor(self).geometry(&self.layout, 0.0);
         let line = self.line_near(((at.y0 + at.y1) / 2.0) as f32);
         rect(
             at.x0 as f32,
@@ -80,7 +80,7 @@ impl Shaped {
 
     /// The place nearest a point: on the line it is level with, however far
     /// to the side.
-    pub fn nearest(&self, at: Point) -> Spot {
+    pub fn nearest(&self, at: Point) -> Caret {
         let mut line = 0;
         while line + 1 < self.layout.len()
             && let Some(next) = self.layout.get(line + 1)
@@ -92,24 +92,24 @@ impl Shaped {
     }
 
     /// The place on a line nearest to so far across.
-    pub fn on_line(&self, line: usize, x: f32) -> Spot {
+    pub fn on_line(&self, line: usize, x: f32) -> Caret {
         let Some(on) = self.layout.get(line).filter(|_| !self.is_blank()) else {
-            return Spot::default();
+            return Caret::default();
         };
         let (top, bottom) = (on.metrics().block_min_coord, on.metrics().block_max_coord);
-        Spot::of(Cursor::from_point(&self.layout, x, (top + bottom) / 2.0))
+        Caret::of(Cursor::from_point(&self.layout, x, (top + bottom) / 2.0))
     }
 
     /// The first place on a line, and the last before it wraps or breaks.
-    pub fn line_ends(&self, line: usize) -> [Spot; 2] {
+    pub fn line_ends(&self, line: usize) -> [Caret; 2] {
         let Some(on) = self.layout.get(line).filter(|_| !self.is_blank()) else {
-            return [Spot::default(); 2];
+            return [Caret::default(); 2];
         };
         let words = on.text_range();
         let wraps = line + 1 < self.layout.len();
         [
-            Spot::new(words.start),
-            Spot {
+            Caret::new(words.start),
+            Caret {
                 at: words.end,
                 back: wraps,
             },
@@ -117,17 +117,17 @@ impl Shaped {
     }
 
     /// One letter to the left, as they stand on screen; none at the edge.
-    pub fn left(&self, from: Spot) -> Option<Spot> {
+    pub fn left(&self, from: Caret) -> Option<Caret> {
         self.step(from, |cursor| cursor.previous_visual(&self.layout))
     }
 
-    pub fn right(&self, from: Spot) -> Option<Spot> {
+    pub fn right(&self, from: Caret) -> Option<Caret> {
         self.step(from, |cursor| cursor.next_visual(&self.layout))
     }
 
     /// The same place seen from its two sides is one step where a line
     /// wraps, and none anywhere else.
-    fn step(&self, from: Spot, step: impl Fn(Cursor) -> Cursor) -> Option<Spot> {
+    fn step(&self, from: Caret, step: impl Fn(Cursor) -> Cursor) -> Option<Caret> {
         if self.is_blank() {
             return None;
         }
@@ -138,7 +138,7 @@ impl Shaped {
                 return None;
             }
             if next.index() != from.at {
-                return Some(Spot::of(next));
+                return Some(Caret::of(next));
             }
             was = next;
         }
@@ -153,8 +153,8 @@ impl Shaped {
         if self.is_blank() {
             return Vec::new();
         }
-        let [from, to] = [words.start, words.end].map(Spot::new);
-        let to = Spot { back: true, ..to };
+        let [from, to] = [words.start, words.end].map(Caret::new);
+        let to = Caret { back: true, ..to };
         let selected = Selection::new(from.cursor(self), to.cursor(self));
         let boxes = selected.geometry(&self.layout).into_iter();
         boxes
@@ -210,7 +210,7 @@ mod tests {
     }
 
     /// Every stop of the caret from one edge to the other.
-    fn walk(on: &Shaped, from: Spot, step: fn(&Shaped, Spot) -> Option<Spot>) -> Vec<usize> {
+    fn walk(on: &Shaped, from: Caret, step: fn(&Shaped, Caret) -> Option<Caret>) -> Vec<usize> {
         let mut stops = vec![from.at];
         let mut at = from;
         while let Some(next) = step(on, at) {
@@ -226,9 +226,9 @@ mod tests {
         let words = "ae\u{301}👩‍👩‍👧!";
         let on = plain(words, 500.0);
         let stops = [0, 1, 4, words.len() - 1, words.len()];
-        assert_eq!(walk(&on, Spot::new(0), Shaped::right), stops);
+        assert_eq!(walk(&on, Caret::new(0), Shaped::right), stops);
         let back: Vec<_> = stops.into_iter().rev().collect();
-        assert_eq!(walk(&on, Spot::new(words.len()), Shaped::left), back);
+        assert_eq!(walk(&on, Caret::new(words.len()), Shaped::left), back);
     }
 
     #[test]
@@ -245,21 +245,21 @@ mod tests {
         // Far to the side of a line is still on it.
         assert_eq!(on.nearest(point(900.0, 2.0)).at, 5);
         assert!(on.nearest(point(900.0, 2.0)).back);
-        assert_eq!(on.nearest(point(-9.0, 22.0)), Spot::new(5));
+        assert_eq!(on.nearest(point(-9.0, 22.0)), Caret::new(5));
         assert_eq!(on.nearest(point(900.0, 900.0)).at, 14);
     }
 
     #[test]
     fn a_caret_is_as_tall_on_an_empty_line_as_on_one_with_words() {
-        let words = plain("words", 100.0).caret(Spot::new(2));
+        let words = plain("words", 100.0).caret(Caret::new(2));
         let empty = plain("", 100.0);
-        assert_eq!(empty.caret(Spot::default()).height, words.height);
-        assert_eq!(empty.caret(Spot::default()).x, 0.0);
-        assert_eq!(empty.nearest(point(80.0, 5.0)), Spot::default());
+        assert_eq!(empty.caret(Caret::default()).height, words.height);
+        assert_eq!(empty.caret(Caret::default()).x, 0.0);
+        assert_eq!(empty.nearest(point(80.0, 5.0)), Caret::default());
         assert!(empty.washes(0..0).is_empty());
         // And under room added between lines, no taller.
         let (spaced, _) = set(vec![span("a\nb", SET, Shade::default())], 100.0, 6.0);
-        let second = spaced.caret(Spot::new(2));
+        let second = spaced.caret(Caret::new(2));
         assert_eq!(
             (second.y, second.height),
             (words.height + 6.0, words.height)
@@ -271,12 +271,15 @@ mod tests {
         let words = "שלום abc";
         let on = plain(words, 200.0);
         assert!(on.is_rtl());
-        assert!(on.caret(Spot::new(0)).x > 190.0);
+        assert!(on.caret(Caret::new(0)).x > 190.0);
         // From the right edge leftwards: through the Hebrew, then the Latin
         // from its end to its start.
-        let stops = walk(&on, Spot::new(0), Shaped::left);
+        let stops = walk(&on, Caret::new(0), Shaped::left);
         assert_eq!(&stops[..5], [0, 2, 4, 6, 8]);
-        assert_eq!(on.caret(Spot::new(2)).height, on.caret(Spot::new(9)).height);
+        assert_eq!(
+            on.caret(Caret::new(2)).height,
+            on.caret(Caret::new(9)).height
+        );
         // Selected across the two, it is two boxes that do not touch what is
         // left out.
         let washes = on.washes(4..10);
@@ -295,12 +298,12 @@ mod tests {
             panic!("one hole, not {:?}", lines.holes)
         };
         assert_eq!((hole.width, hole.height), (60.0, 16.0));
-        let (before, after) = (on.caret(Spot::new(4)), on.caret(Spot::new(7)));
+        let (before, after) = (on.caret(Caret::new(4)), on.caret(Caret::new(7)));
         assert!((before.x - hole.x).abs() < 0.1 && (after.x - hole.right()).abs() < 0.1);
-        assert_eq!(on.right(Spot::new(4)).map(|it| it.at), Some(7));
+        assert_eq!(on.right(Caret::new(4)).map(|it| it.at), Some(7));
         assert_eq!(
             before.height,
-            plain("see", 500.0).caret(Spot::new(1)).height
+            plain("see", 500.0).caret(Caret::new(1)).height
         );
         assert_eq!(on.nearest(point(hole.right() - 5.0, 5.0)).at, 7);
     }

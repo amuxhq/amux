@@ -74,7 +74,10 @@ fn every_story_can_be_shown_and_pressed() {
             halves: false,
         };
         let frozen = desk.pages.report.as_ref().map(|_| app_icon());
-        for of in [least(desk, which), USUAL] {
+        let least = least(desk, which);
+        // The shortcuts are listed over any of them, and no story has that.
+        let shown = [(least, false), (USUAL, false), (least, true), (USUAL, true)];
+        for (of, shortcuts) in shown {
             let faults = faults(of, |around| {
                 let from_app = FromApp {
                     around,
@@ -88,6 +91,7 @@ fn every_story_can_be_shown_and_pressed() {
                         mac: true,
                     },
                     frozen: frozen.as_ref(),
+                    shortcuts,
                 };
                 screen(desk, which, &from_app)
             });

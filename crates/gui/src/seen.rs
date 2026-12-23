@@ -4,10 +4,28 @@
 use std::collections::HashMap;
 use std::fmt::{Debug, Display, Formatter, Write};
 use std::panic::Location;
+use std::time::Duration;
 
 use crate::el::{Id, Is, Offer};
 use crate::geom::{Point, Rect};
 use crate::ui::{Geometry, Place, Ui};
+
+/// What one stretch of an app's work took on its thread, from when there was
+/// something to do until there was nothing left.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Took {
+    /// The thread's own time, whatever else the device is busy with.
+    pub cpu: Duration,
+    pub wall: Duration,
+}
+
+/// What the whole process has used.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Used {
+    pub cpu: Duration,
+    /// Bytes of memory that are its own, as the system's monitor counts them.
+    pub memory: u64,
+}
 
 /// One thing on screen.
 #[derive(Clone, Debug)]

@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
 use std::sync::mpsc::{Sender, channel};
 use std::time::Instant;
 
-use gui::window::Time;
+use gui::window::{Life, Time};
 use windows::Win32::Foundation::{
     ERROR_ALREADY_EXISTS, GetLastError, HANDLE, HWND, LPARAM, LRESULT, WPARAM,
 };
@@ -31,22 +31,6 @@ use crate::typing::TextServices;
 use crate::window::{Inner, Window};
 use crate::{look, page};
 
-/// What an app is to the system.
-pub trait App {
-    /// As people know it. One app of a name runs for each person at a time;
-    /// starting it again brings back the one that runs.
-    fn name(&self) -> &str;
-    fn started(&self);
-    /// It was started again while it ran.
-    fn reopened(&self);
-    /// A window was closed: hidden, and kept until it is shown again.
-    fn closed(&self, window: &Window);
-    /// The last thing it is told.
-    fn quitting(&self);
-    /// [`wake`] was called, once or many times.
-    fn woken(&self);
-}
-
 const WAKE: u32 = WM_APP;
 const REFRESH: u32 = WM_APP + 1;
 const REOPEN: u32 = WM_APP + 2;
@@ -68,7 +52,7 @@ thread_local! {
 
 /// What the app's thread keeps.
 pub struct Here {
-    app: Rc<dyn App>,
+    app: Rc<dyn Life>,
     pub stage: Rc<Stage>,
     pub text: TextServices,
     windows: RefCell<Vec<Rc<Inner>>>,
@@ -88,7 +72,7 @@ fn post(message: u32) {
     }
 }
 
-/// Has [`App::woken`] called on the app's own thread. From any thread.
+/// Has [`Life::woken`] called on the app's own thread. From any thread.
 pub fn wake() {
     if HUB.load(Ordering::Acquire) != 0 && !WAKING.swap(true, Ordering::AcqRel) {
         post(WAKE);
@@ -112,12 +96,12 @@ pub fn quit() {
     unsafe { PostQuitMessage(0) };
 }
 
-fn hub_class(app: &dyn App) -> HSTRING {
+fn hub_class(app: &dyn Life) -> HSTRING {
     HSTRING::from(format!("{} hub", app.name()))
 }
 
 /// Runs an app until it quits, and the process with it.
-pub fn run(app: Rc<dyn App>) -> ! {
+pub fn run(app: Rc<dyn Life>) -> ! {
     // SAFETY: looks for another of this app, and tells it.
     unsafe {
         let one = CreateMutexW(None, false, &HSTRING::from(format!("{} runs", app.name())));
@@ -167,7 +151,7 @@ pub(crate) fn end() -> ! {
 }
 
 /// Makes the process one that has windows, and starts the app.
-pub(crate) fn prepare(app: Rc<dyn App>) {
+pub(crate) fn prepare(app: Rc<dyn Life>) {
     // WebView2 adds these to what the app itself says, and the last one wins,
     // so whoever sets them could send a page's requests past its proxy.
     // SAFETY: no other thread of ours runs yet.
@@ -305,7 +289,7 @@ pub fn hub_window() -> HWND {
 
 pub fn told_closed(window: &Window) {
     let app = here_do(|here| here.app.clone());
-    app.closed(window);
+    app.closed(window.name());
     settle();
 }
 

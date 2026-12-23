@@ -19,15 +19,15 @@ use std::time::Duration;
 use accesskit::Role;
 
 use crate::brush::Brush;
+use crate::caret::Caret;
 use crate::color::Shade;
 use crate::edit::{Edit, Given, Text, Writing, cleaned, paragraph_around, word_around};
 use crate::el::{Came, El, Filling, Id, Item, Kept, Stands, Told, slot_with};
 use crate::geom::{Point, Rect, Size, point, rect, size};
-use crate::keys::{Does, Go, does};
+use crate::keys::{Does, Way, does};
 use crate::layout::Shop;
-use crate::page::Page;
+use crate::paragraphs::Paragraphs;
 use crate::pick::By;
-use crate::spot::Spot;
 use crate::text::{HOLE, Span, Type, span};
 use crate::told::{Asked, Lines};
 use crate::window::{
@@ -44,10 +44,6 @@ pub struct Look {
     pub ink: Shade,
     pub placeholder: Shade,
     pub caret: Shade,
-    /// Behind what is selected.
-    pub wash: Shade,
-    /// The same while the keyboard is elsewhere.
-    pub idle_wash: Shade,
 }
 
 /// Some of a field's words, in bytes, set another way.
@@ -180,7 +176,7 @@ impl<A: Clone + 'static> Field<A> {
 /// What the field and whoever types into it both reach.
 struct Shared {
     writing: RefCell<Writing>,
-    page: RefCell<Page>,
+    paragraphs: RefCell<Paragraphs>,
     placed: Cell<Placed>,
     one_line: bool,
     secret: bool,
@@ -209,32 +205,32 @@ impl Shared {
         }
     }
 
-    fn meant(&self, spot: Spot) -> Spot {
+    fn meant(&self, caret: Caret) -> Caret {
         let writing = self.writing.borrow();
         let words = writing.words();
         let at = match self.secret {
             true => {
                 let mut signs = words.char_indices().map(|(at, _)| at);
-                signs.nth(spot.at / DOT.len()).unwrap_or(words.len())
+                signs.nth(caret.at / DOT.len()).unwrap_or(words.len())
             }
             // The words may be others than those laid out.
             false => {
-                let at = spot.at.min(words.len());
+                let at = caret.at.min(words.len());
                 (0..=at)
                     .rfind(|at| words.is_char_boundary(*at))
                     .unwrap_or(0)
             }
         };
-        Spot { at, ..spot }
+        Caret { at, ..caret }
     }
 
-    fn caret_at(&self, spot: Spot) -> Rect {
-        let at = self.shown(spot.at);
-        self.page.borrow().caret(Spot { at, ..spot })
+    fn caret_at(&self, caret: Caret) -> Rect {
+        let at = self.shown(caret.at);
+        self.paragraphs.borrow().caret(Caret { at, ..caret })
     }
 
-    fn nearest_in(&self, at: Point) -> Spot {
-        let near = self.page.borrow().nearest(at);
+    fn nearest_in(&self, at: Point) -> Caret {
+        let near = self.paragraphs.borrow().nearest(at);
         self.meant(near)
     }
 
@@ -274,10 +270,10 @@ impl Typing for Shared {
             (writing.bytes(range.start), writing.bytes(range.end))
         };
         let shown = self.shown(start)..self.shown(end.max(start));
-        let page = self.page.borrow();
-        let long = page.len();
-        let first = page.caret(Spot::new(shown.start.min(long)));
-        let washes = page.washes(shown.start.min(long)..shown.end.min(long), 0.0);
+        let paragraphs = self.paragraphs.borrow();
+        let long = paragraphs.len();
+        let first = paragraphs.caret(Caret::new(shown.start.min(long)));
+        let washes = paragraphs.washes(shown.start.min(long)..shown.end.min(long), 0.0);
         let on_line = |it: &&Rect| (it.y - first.y).abs() < 1.0;
         let at = washes.iter().filter(on_line).fold(first, |at, it| {
             let x = at.x.min(it.x);
@@ -289,8 +285,8 @@ impl Typing for Shared {
 
     fn nearest(&self, at: Point) -> usize {
         let at = at * (1.0 / self.placed.get().scale.max(0.1));
-        let spot = self.nearest_in(self.inside(at));
-        self.writing.borrow().units(spot.at)
+        let caret = self.nearest_in(self.inside(at));
+        self.writing.borrow().units(caret.at)
     }
 
     fn replace(&self, range: Option<Range<usize>>, with: &str) {
@@ -321,7 +317,7 @@ enum Drag {
     /// Selecting, a letter at a time or as much as was pressed on.
     Select(By, Range<usize>),
     /// Moving what is selected, once the pointer has gone some way.
-    Carry(Point, Option<Spot>),
+    Carry(Point, Option<Caret>),
 }
 
 const BLINK: Duration = Duration::from_millis(530);
@@ -337,7 +333,7 @@ pub struct FieldKept<A> {
     said: Said<A>,
     /// Its words stand for these spans.
     spans_of: Option<(u64, Look)>,
-    placeholder: Page,
+    placeholder: Paragraphs,
     /// The size of each chip, in the order they were described.
     chips: Vec<Size>,
     line: f32,
@@ -347,7 +343,7 @@ pub struct FieldKept<A> {
     /// Which words that is over, as they are counted.
     drags_over: u64,
     /// Where files or carried words would land.
-    lands: Option<Spot>,
+    lands: Option<Caret>,
     pointer: Point,
     stands: Stands,
     /// The caret is brought into sight at the next layout.
@@ -394,7 +390,7 @@ impl<A: Clone + 'static> Filling<A> for Field<A> {
         FieldKept {
             shared: Rc::new(Shared {
                 writing: RefCell::new(Writing::new(self.given.clone())),
-                page: RefCell::default(),
+                paragraphs: RefCell::default(),
                 placed: Cell::default(),
                 one_line: self.lines.1 == 1,
                 secret: self.secret,
@@ -402,7 +398,7 @@ impl<A: Clone + 'static> Filling<A> for Field<A> {
             }),
             said: self.said(),
             spans_of: None,
-            placeholder: Page::default(),
+            placeholder: Paragraphs::default(),
             chips: Vec::new(),
             line: 0.0,
             goal: None,
@@ -435,28 +431,28 @@ impl<A: Clone + 'static> FieldKept<A> {
         }
     }
 
-    fn lines_for_ears(&self, id: Id, page: &Page, words: &str) -> Lines {
+    fn lines_for_ears(&self, id: Id, paragraphs: &Paragraphs, words: &str) -> Lines {
         let writing = self.shared.writing.borrow();
         let name = |at: usize| {
             let chip = writing.text().chip_at(at);
             let found = self.said.chips.iter().find(|it| Some(it.0) == chip);
             found.map_or(String::new(), |it| it.1.clone())
         };
-        Lines::new(id, page, words, name)
+        Lines::new(id, paragraphs, words, name)
     }
 
     /// A screen reader moves the caret, or writes.
     fn asked(&mut self, request: &accesskit::ActionRequest) {
         let words = self.words_shown();
         let asked = {
-            let page = self.shared.page.borrow();
-            let lines = self.lines_for_ears(Id(request.target_node.0), &page, &words);
+            let paragraphs = self.shared.paragraphs.borrow();
+            let lines = self.lines_for_ears(Id(request.target_node.0), &paragraphs, &words);
             Asked::of(request, &lines)
         };
         let shared = &self.shared;
         match asked {
             Some(Asked::Select(from, to)) => {
-                let [from, to] = [from, to].map(|at| shared.meant(Spot::new(at)).at);
+                let [from, to] = [from, to].map(|at| shared.meant(Caret::new(at)).at);
                 shared.writing.borrow_mut().select(from, to);
             }
             Some(Asked::Replace(with)) => shared.replace(None, &with),
@@ -535,21 +531,21 @@ impl<A: Clone + 'static> FieldKept<A> {
         let look = self.said.look;
         self.line = shop.fonts.line_height(look.set);
         let words = self.shared.writing.borrow().words_moved;
-        let mut page = self.shared.page.borrow_mut();
+        let mut paragraphs = self.shared.paragraphs.borrow_mut();
         let one_line = self.shared.one_line;
         if self.spans_of != Some((words, look)) {
-            drop(page);
+            drop(paragraphs);
             let spans = self.spans();
-            page = self.shared.page.borrow_mut();
-            page.level(&mut shop.fonts, spans, width, look.leading);
+            paragraphs = self.shared.paragraphs.borrow_mut();
+            paragraphs.level(&mut shop.fonts, spans, width, look.leading);
             self.spans_of = Some((words, look));
         }
         let fits = match one_line {
             // Room for the caret after the last letter.
-            true => width.max(page.natural() + 2.0),
+            true => width.max(paragraphs.natural() + 2.0),
             false => width,
         };
-        page.at_width(&mut shop.fonts, fits);
+        paragraphs.at_width(&mut shop.fonts, fits);
         let hint = span(self.said.placeholder.clone(), look.set, look.placeholder);
         let hint = vec![vec![hint]];
         self.placeholder.level(
@@ -565,32 +561,33 @@ impl<A: Clone + 'static> FieldKept<A> {
     }
 
     fn overflows(&self) -> bool {
-        let page = self.shared.page.borrow().size();
+        let paragraphs = self.shared.paragraphs.borrow().size();
         let at = self.shared.placed.get().at;
-        page.height > at.height + 0.5 || (self.shared.one_line && page.width > at.width + 0.5)
+        paragraphs.height > at.height + 0.5
+            || (self.shared.one_line && paragraphs.width > at.width + 0.5)
     }
 
     /// Keeps the words within what is scrolled over them.
     fn held_in(&self, gone: Point, at: Size) -> Point {
-        let page = self.shared.page.borrow().size();
+        let paragraphs = self.shared.paragraphs.borrow().size();
         let across = match self.shared.one_line {
-            true => (page.width + 2.0 - at.width).max(0.0),
+            true => (paragraphs.width + 2.0 - at.width).max(0.0),
             false => 0.0,
         };
-        let down = (page.height - at.height).max(0.0);
+        let down = (paragraphs.height - at.height).max(0.0);
         point(gone.x.clamp(0.0, across), gone.y.clamp(0.0, down))
     }
 
     /// Where a way leads from the caret, and the column it keeps.
-    fn lead(&self, way: Go, extends: bool) -> (Spot, Option<f32>) {
+    fn lead(&self, way: Way, extends: bool) -> (Caret, Option<f32>) {
         let shared = &self.shared;
         let writing = shared.writing.borrow();
         let caret = writing.caret();
         let selected = writing.selected();
         let words = writing.words();
-        let rtl = shared.page.borrow().is_rtl(shared.shown(caret.at));
-        let on = |at: usize| (Spot::new(at), None);
-        let shown = Spot {
+        let rtl = shared.paragraphs.borrow().is_rtl(shared.shown(caret.at));
+        let on = |at: usize| (Caret::new(at), None);
+        let shown = Caret {
             at: shared.shown(caret.at),
             ..caret
         };
@@ -603,15 +600,15 @@ impl<A: Clone + 'static> FieldKept<A> {
             usize::MAX
         };
         let vertical = |by: isize| {
-            let page = shared.page.borrow();
+            let paragraphs = shared.paragraphs.borrow();
             let from = match (extends || selected.is_empty(), by < 0) {
                 (true, _) => shown,
-                (false, true) => Spot::new(shared.shown(selected.start)),
-                (false, false) => Spot::new(shared.shown(selected.end)),
+                (false, true) => Caret::new(shared.shown(selected.start)),
+                (false, false) => Caret::new(shared.shown(selected.end)),
             };
-            let x = self.goal.unwrap_or_else(|| page.caret(from).x);
-            let next = page.lines_on(from, by, x);
-            drop(page);
+            let x = self.goal.unwrap_or_else(|| paragraphs.caret(from).x);
+            let next = paragraphs.lines_on(from, by, x);
+            drop(paragraphs);
             match next {
                 Some(next) => (shared.meant(next), Some(x)),
                 // Past the first line or the last is to its end.
@@ -624,34 +621,34 @@ impl<A: Clone + 'static> FieldKept<A> {
             ((tall / (self.line + self.said.look.leading)) as isize - 1).max(1)
         };
         match way {
-            Go::Left | Go::Right => {
-                let left = way == Go::Left;
+            Way::Left | Way::Right => {
+                let left = way == Way::Left;
                 match side(left) {
                     usize::MAX => {
-                        let page = shared.page.borrow();
+                        let paragraphs = shared.paragraphs.borrow();
                         let next = match left {
-                            true => page.left(shown),
-                            false => page.right(shown),
+                            true => paragraphs.left(shown),
+                            false => paragraphs.right(shown),
                         };
-                        drop(page);
+                        drop(paragraphs);
                         (shared.meant(next), None)
                     }
                     at => on(at),
                 }
             }
-            Go::Back => match side(!rtl) {
+            Way::Back => match side(!rtl) {
                 usize::MAX => on(writing.before(caret.at)),
                 at => on(at),
             },
-            Go::On => match side(rtl) {
+            Way::On => match side(rtl) {
                 usize::MAX => on(writing.after(caret.at)),
                 at => on(at),
             },
-            Go::WordLeft | Go::WordRight | Go::WordBack | Go::WordOn => {
+            Way::WordLeft | Way::WordRight | Way::WordBack | Way::WordOn => {
                 let on_way = match way {
-                    Go::WordBack => false,
-                    Go::WordOn => true,
-                    _ => (way == Go::WordRight) != rtl,
+                    Way::WordBack => false,
+                    Way::WordOn => true,
+                    _ => (way == Way::WordRight) != rtl,
                 };
                 on(match (on_way, self.stands.command) {
                     // A secret is one word: where its words end is said to
@@ -669,18 +666,18 @@ impl<A: Clone + 'static> FieldKept<A> {
                     (false, false) => writing.previous_start(caret.at),
                 })
             }
-            Go::Up => vertical(-1),
-            Go::Down => vertical(1),
-            Go::PageUp => vertical(-screen()),
-            Go::PageDown => vertical(screen()),
-            Go::LineStart | Go::LineEnd => {
-                let ends = shared.page.borrow().line_ends(shown);
-                let end = ends[usize::from(way == Go::LineEnd)];
+            Way::Up => vertical(-1),
+            Way::Down => vertical(1),
+            Way::PageUp => vertical(-screen()),
+            Way::PageDown => vertical(screen()),
+            Way::LineStart | Way::LineEnd => {
+                let ends = shared.paragraphs.borrow().line_ends(shown);
+                let end = ends[usize::from(way == Way::LineEnd)];
                 (shared.meant(end), None)
             }
-            Go::ParagraphStart => on(writing.paragraph(caret.at).start),
-            Go::ParagraphEnd => on(writing.paragraph(caret.at).end),
-            Go::ParagraphUp => {
+            Way::ParagraphStart => on(writing.paragraph(caret.at).start),
+            Way::ParagraphEnd => on(writing.paragraph(caret.at).end),
+            Way::ParagraphUp => {
                 let start = writing.paragraph(caret.at).start;
                 let above = start.saturating_sub(1);
                 on(match start == caret.at {
@@ -688,7 +685,7 @@ impl<A: Clone + 'static> FieldKept<A> {
                     false => start,
                 })
             }
-            Go::ParagraphDown => {
+            Way::ParagraphDown => {
                 let end = writing.paragraph(caret.at).end;
                 let below = (end + 1).min(words.len());
                 on(match end == caret.at {
@@ -696,8 +693,8 @@ impl<A: Clone + 'static> FieldKept<A> {
                     false => end,
                 })
             }
-            Go::Start => on(0),
-            Go::End => on(words.len()),
+            Way::Start => on(0),
+            Way::End => on(words.len()),
         }
     }
 
@@ -733,7 +730,7 @@ impl<A: Clone + 'static> FieldKept<A> {
                 let mut writing = shared.writing.borrow_mut();
                 let at = writing.selected().start;
                 writing.typed(None, "\n".into());
-                writing.go(Spot::new(at), false);
+                writing.go(Caret::new(at), false);
                 None
             }
             Does::CutToEnd => {
@@ -803,7 +800,7 @@ impl<A: Clone + 'static> FieldKept<A> {
         let selected = shared.writing.borrow().selected();
         let on_selected = !selected.is_empty()
             && shared
-                .page
+                .paragraphs
                 .borrow()
                 .washes(
                     shared.shown(selected.start)..shared.shown(selected.end),
@@ -970,7 +967,7 @@ impl<A: Clone + 'static> Kept<A> for FieldKept<A> {
     fn widths(&mut self, shop: &mut Shop) -> (f32, f32) {
         if self.said.hugs {
             self.level(shop, 0.0);
-            let words = self.shared.page.borrow().natural();
+            let words = self.shared.paragraphs.borrow().natural();
             let words = match self.shared.writing.borrow().words().is_empty() {
                 true => words.max(self.placeholder.natural()),
                 false => words,
@@ -992,7 +989,7 @@ impl<A: Clone + 'static> Kept<A> for FieldKept<A> {
     fn height(&mut self, shop: &mut Shop, width: f32) -> f32 {
         self.level(shop, width);
         let (least, most) = self.said.lines;
-        let words = self.shared.page.borrow().size().height;
+        let words = self.shared.paragraphs.borrow().size().height;
         let words = match self.shared.writing.borrow().words().is_empty() {
             true => words.max(self.placeholder.size().height),
             false => words,
@@ -1005,8 +1002,8 @@ impl<A: Clone + 'static> Kept<A> for FieldKept<A> {
     fn places(&mut self, _: &mut Shop, _: Size) -> Vec<Rect> {
         let gone = self.shared.placed.get().gone;
         let writing = self.shared.writing.borrow();
-        let page = self.shared.page.borrow();
-        let holes: Vec<Rect> = page.holes().collect();
+        let paragraphs = self.shared.paragraphs.borrow();
+        let holes: Vec<Rect> = paragraphs.holes().collect();
         let chips = self.said.chips.iter().map(|(id, _)| {
             let mark = writing.text().chips.iter().position(|it| it == id);
             let hole = mark.and_then(|mark| holes.get(mark)).copied();
@@ -1070,7 +1067,7 @@ impl<A: Clone + 'static> Kept<A> for FieldKept<A> {
         let look = self.said.look;
         let shared = &self.shared;
         let writing = shared.writing.borrow();
-        let page = shared.page.borrow();
+        let paragraphs = shared.paragraphs.borrow();
         let placed = shared.placed.get();
         let from = at.at() - placed.gone;
         let outer = brush.within(rect(at.x - 1.0, at.y, at.width + 2.0, at.height));
@@ -1085,10 +1082,8 @@ impl<A: Clone + 'static> Kept<A> for FieldKept<A> {
         let composing = writing.composing();
         let sliver = look.set.size * 0.3;
         if composing.is_none() {
-            let focused = self.stands.focused && self.stands.active;
-            let wash = if focused { look.wash } else { look.idle_wash };
-            for it in page.washes(shown(selected.clone()), sliver) {
-                brush.fill(it.moved(from), [0.0; 4], wash);
+            for it in paragraphs.washes(shown(selected.clone()), sliver) {
+                brush.fill(it.moved(from), [0.0; 4], self.stands.wash);
             }
         }
         if writing.words().is_empty() {
@@ -1096,10 +1091,10 @@ impl<A: Clone + 'static> Kept<A> for FieldKept<A> {
             self.placeholder.paint(brush, at.at(), shows, None);
         }
         let shows = placed.gone.y..placed.gone.y + at.height;
-        page.paint(brush, from, shows, None);
+        paragraphs.paint(brush, from, shows, None);
         if let Some(composing) = composing {
             let mut line = |range: Range<usize>, tall: f32| {
-                for it in page.washes(shown(range), 0.0) {
+                for it in paragraphs.washes(shown(range), 0.0) {
                     let it = it.moved(from);
                     let it = rect(it.x, it.bottom() - tall, it.width - 1.0, tall);
                     brush.fill(it, [0.0; 4], look.ink);
@@ -1108,12 +1103,12 @@ impl<A: Clone + 'static> Kept<A> for FieldKept<A> {
             line(composing, 1.0);
             line(selected.clone(), 2.0);
         }
-        let mut stand = |spot: Spot, ink: Shade| {
-            let at_word = Spot {
-                at: shown(spot.at..spot.at).start,
-                ..spot
+        let mut stand = |caret: Caret, ink: Shade| {
+            let at_word = Caret {
+                at: shown(caret.at..caret.at).start,
+                ..caret
             };
-            let caret = page.caret(at_word).moved(from);
+            let caret = paragraphs.caret(at_word).moved(from);
             let x = caret.x.min(at.right() - 1.0).max(at.x - 1.0);
             brush.fill(rect(x, caret.y, 2.0, caret.height), [1.0; 4], ink);
         };
@@ -1243,10 +1238,10 @@ impl<A: Clone + 'static> Kept<A> for FieldKept<A> {
             Some(Does::NewLine | Does::OpenLine) => !one_line,
             // What is around it scrolls where there is nothing to scroll in
             // it.
-            Some(Does::Go(Go::PageUp | Go::PageDown)) => self.overflows(),
-            Some(Does::Go(way @ (Go::Start | Go::End))) => {
+            Some(Does::Go(Way::PageUp | Way::PageDown)) => self.overflows(),
+            Some(Does::Go(way @ (Way::Start | Way::End))) => {
                 let writing = self.shared.writing.borrow();
-                let end = if way == Go::Start {
+                let end = if way == Way::Start {
                     0
                 } else {
                     writing.words().len()
@@ -1301,17 +1296,23 @@ impl<A: Clone + 'static> Kept<A> for FieldKept<A> {
             let writing = shared.writing.borrow();
             (writing.anchor(), writing.caret())
         };
-        let ends = [Spot::new(anchor), caret];
-        let ends = ends.map(|spot| Spot {
-            at: shared.shown(spot.at),
-            ..spot
+        let ends = [Caret::new(anchor), caret];
+        let ends = ends.map(|caret| Caret {
+            at: shared.shown(caret.at),
+            ..caret
         });
         let placed = shared.placed.get();
         let from = placed.at.at() - placed.gone;
         let words = self.words_shown();
-        let page = shared.page.borrow();
-        self.lines_for_ears(id, &page, &words)
-            .tell(field, &page, &words, ends, from, placed.scale)
+        let paragraphs = shared.paragraphs.borrow();
+        self.lines_for_ears(id, &paragraphs, &words).tell(
+            field,
+            &paragraphs,
+            &words,
+            ends,
+            from,
+            placed.scale,
+        )
     }
 
     fn said(&self) -> String {

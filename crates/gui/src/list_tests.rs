@@ -131,7 +131,8 @@ struct Seen {
     below: f32,
     seen: Vec<u32>,
     wants_before: bool,
-    went: u64,
+    /// It has gone where it was first told to.
+    went: bool,
 }
 
 /// What a test asks of its list.
@@ -153,7 +154,7 @@ impl App for Made {
     type Action = Do;
     type Effect = ();
 
-    fn step(&mut self, action: Do, _: Time) -> Vec<()> {
+    fn step(&mut self, action: Do) -> Vec<()> {
         match action {
             Do::Fold(id) => self.change(id, |line| {
                 let (open, _) = line.folded.as_mut().expect("it folds");
@@ -166,7 +167,7 @@ impl App for Made {
         Vec::new()
     }
 
-    fn screen(&self, _: &Around, _: Time) -> El<Do> {
+    fn screen(&self, _: &Around) -> El<Do> {
         let rows = list("rows", self.lines.clone(), row_id, view)
             .go(self.go)
             .notices(|line| line.notice);
@@ -329,10 +330,7 @@ impl Screen {
 
     fn go(&mut self, to: To) {
         self.went += 1;
-        let go = Go {
-            number: self.went,
-            to,
-        };
+        let go = Go::once(self.went, to);
         self.change(move |made| made.go = Some(go));
     }
 
@@ -406,7 +404,7 @@ fn told(reading: Reading<'_, Rc<Line>>) -> Vec<Do> {
         below: reading.below,
         seen: reading.seen.iter().map(|line| line.id).collect(),
         wants_before: reading.wants_before,
-        went: reading.went,
+        went: reading.went_for(1_u64),
     })]
 }
 
@@ -477,18 +475,16 @@ fn the_newest_is_gone_to_once_for_each_number_and_not_on_the_first_look() {
     assert_eq!(screen.row(50), 280);
     assert!(screen.told().at_end);
 
-    // A list made while the number stands somewhere has not been told to go.
+    // A list made while there is a cause already has not been told to go.
     fn at_ten(list: List<Do, Rc<Line>>) -> List<Do, Rc<Line>> {
         let row = To::Row {
             row: RowId::of(10),
             at: Spot::Line(0.0),
             glides: false,
         };
-        let go = Go {
-            number: 7,
-            to: To::End,
-        };
-        chat(list).starts(move |_| row).go(Some(go))
+        chat(list)
+            .starts(move |_| row)
+            .go(Some(Go::once(7, To::End)))
     }
     let screen = shown(many(0..50, 20.0), at_ten);
     assert_eq!(screen.row(10), 0);
@@ -955,7 +951,7 @@ fn a_glide_ends_where_it_was_going_whatever_the_rows_on_the_way_measure() {
     screen.pass(400);
     assert_eq!(screen.row(285), 58);
     assert_eq!(screen.turns.wants().frame, None, "and it rests");
-    assert_eq!(screen.told().went, 1);
+    assert!(screen.told().went);
     // Far off it is cut to.
     screen.go(to(20, Spot::Line(0.0), true));
     assert_eq!(screen.row(20), 0);
@@ -1778,7 +1774,7 @@ fn scripts(seeds: Range<u64>, scale: f32) {
                 8 => screen.change(move |made| {
                     let line = made.lines.iter().find(|line| line.id == any);
                     if line.is_some_and(|line| line.folded.is_some()) {
-                        made.step(Do::Fold(any), Time::ZERO);
+                        made.step(Do::Fold(any));
                     }
                 }),
                 9 => {
@@ -1837,4 +1833,45 @@ fn scripts(seeds: Range<u64>, scale: f32) {
         }
         assert!(held > 5 || seed % 3 != 0, "seed {seed} held {held}");
     }
+}
+
+// What a list moves under the pointer.
+
+#[test]
+fn a_second_press_is_not_for_the_row_that_came_under_the_pointer() {
+    let folds = |id| Line {
+        blocks: Vec::new(),
+        folded: Some((false, 10.0)),
+        ..line(id, 0.0)
+    };
+    let mut screen = shown((0..5).map(folds).collect(), plain);
+    let open = |screen: &Screen| {
+        let is = |line: &&Rc<Line>| line.folded.is_some_and(|(open, _)| open);
+        screen.made(|made| {
+            made.lines
+                .iter()
+                .filter(is)
+                .map(|line| line.id)
+                .collect::<Vec<_>>()
+        })
+    };
+    let goes = |screen: &Screen, id| {
+        screen.change(move |made| made.lines().retain(|line| line.id != id));
+        screen.turns.frame(screen.now);
+    };
+    let press = |screen: &Screen| {
+        screen.pointer(5.0, 50.0, Input::Down);
+        screen.pointer(5.0, 50.0, Input::Up);
+    };
+    press(&screen);
+    assert_eq!(open(&screen), [0]);
+    goes(&screen, 0);
+    press(&screen);
+    assert_eq!(open(&screen), [], "it was meant for the row before");
+    screen.pass(600);
+    press(&screen);
+    assert_eq!(open(&screen), [1], "they have seen what is there now");
+    goes(&screen, 1);
+    screen.press("fold 3");
+    assert_eq!(open(&screen), [3], "another is pressed at once");
 }

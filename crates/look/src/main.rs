@@ -14,6 +14,7 @@ use std::process::ExitCode;
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 
+use app_core::kit::KeysTarget;
 use app_desk::{DeskCore, Window as Which};
 use app_test::TestApp;
 use app_world::World;
@@ -86,6 +87,8 @@ struct Desk<'a> {
     /// There with a newer app in place of this one.
     newer: bool,
     opens: OpensIn,
+    /// The shortcuts are listed over it.
+    shortcuts: bool,
 }
 
 impl Desk<'_> {
@@ -108,7 +111,14 @@ impl App for Desk<'_> {
     type Action = Do;
     type Effect = String;
 
-    fn step(&mut self, action: Do, now: Time) -> Vec<String> {
+    fn step(&mut self, action: Do) -> Vec<String> {
+        if let Do::KeysAt(at) = action {
+            let news = desk_ui::keys_news(self.app.screen(), at);
+            self.app.host(news);
+            self.w.settle();
+            self.draw_all();
+            return Vec::new();
+        }
         println!("does {action:?}");
         let action = match action {
             Do::Core(action) => action,
@@ -116,11 +126,14 @@ impl App for Desk<'_> {
                 self.widths = widths;
                 return Vec::new();
             }
+            Do::Shortcuts => {
+                self.shortcuts = !self.shortcuts;
+                return Vec::new();
+            }
             Do::OpenIn(editor, then) => {
                 self.opens.picked = Some(editor);
-                return self.step(*then, now);
+                return self.step(*then);
             }
-            Do::KeysAt(..) => return Vec::new(),
             // The rest is the app's to do with its system, and there is none.
             other => return vec![format!("{other:?}")],
         };
@@ -131,7 +144,7 @@ impl App for Desk<'_> {
         effects.iter().map(|effect| format!("{effect:?}")).collect()
     }
 
-    fn screen(&self, around: &Around, _: Time) -> El<Do> {
+    fn screen(&self, around: &Around) -> El<Do> {
         if let Some(state) = &self.launch {
             // Trying again has nobody to reach here.
             let nothing = Do::Widths(self.widths);
@@ -157,6 +170,7 @@ impl App for Desk<'_> {
             pages: &Pages::new(),
             opens: &self.opens,
             frozen: screen.pages.report.as_ref().map(|_| &self.frozen),
+            shortcuts: self.shortcuts,
         };
         desk_ui::screen(screen, self.which(), &app)
     }
@@ -166,9 +180,9 @@ impl App for Desk<'_> {
         Some(now + more)
     }
 
-    fn stands_in(&mut self, around: &Around, now: Time) -> Vec<String> {
+    fn stands_in(&mut self, around: &Around) -> Vec<String> {
         match desk_ui::news(self.app.screen(), self.which(), around, self.widths) {
-            Some(news) => self.step(news, now),
+            Some(news) => self.step(news),
             None => Vec::new(),
         }
     }
@@ -178,6 +192,10 @@ impl App for Desk<'_> {
             return Vec::new();
         }
         desk_ui::menus(self.app.screen(), self.which(), "amux", &self.opens)
+    }
+
+    fn keys_go(&self, somewhere: bool) -> Option<Do> {
+        Some(Do::KeysAt(somewhere.then_some(KeysTarget::Other)))
     }
 
     fn carry_out(&mut self, effect: String, _: &dyn Window) {
@@ -293,10 +311,12 @@ fn look(args: &Args, w: &mut World, app: &mut TestApp<DeskCore>) -> Result<(), S
             editors: Rc::new([Editor {
                 id: "zed".into(),
                 name: "Zed".into(),
+                files: false,
             }]),
             picked: None,
             mac: !args.windows,
         },
+        shortcuts: false,
     };
     desk.draw_all();
     let mut shown = Shown::new(Turns::new(desk, desk_ui::theme::theme()), around);

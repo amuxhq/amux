@@ -3,7 +3,6 @@
 use std::collections::HashMap;
 use std::path::Path;
 
-use app_core::kit::{HostNews, KeysTarget};
 use desk_ui::Do;
 use gui::cpu::{Canvas, Cpu};
 use gui::el::Id;
@@ -22,9 +21,6 @@ pub struct Shown<'a> {
     turns: Turns<Desk<'a>>,
     around: Around,
     now: Time,
-    /// What had the keyboard when the core was last told, and the asking
-    /// that gave it.
-    keys: Option<(Option<KeysTarget>, Option<u64>)>,
     filming: Option<Filming>,
 }
 
@@ -44,7 +40,6 @@ impl<'a> Shown<'a> {
             turns,
             around,
             now: Time::ZERO,
-            keys: None,
             filming: None,
         }
     }
@@ -66,24 +61,6 @@ impl<'a> Shown<'a> {
             Vec::new()
         };
         self.turns.raise(advance, self.now);
-    }
-
-    /// Tells the core where the keyboard went, as the app does.
-    fn tell_keys(&mut self) {
-        let keys = match self.turns.look(|_, ui| ui.keyboard_at()) {
-            Some(Some(Do::KeysAt(at, asked))) => (Some(at), asked),
-            Some(_) => (Some(KeysTarget::Other), None),
-            None => (None, None),
-        };
-        if self.keys.replace(keys.clone()) != Some(keys.clone()) {
-            let (at, asked) = keys;
-            let tell = move |desk: &mut Desk<'_>| {
-                desk.app.host(HostNews::Keys { at, asked });
-                desk.w.settle();
-                Vec::new()
-            };
-            self.turns.raise(tell, self.now);
-        }
     }
 
     /// Does a script's steps, letting the screen come to rest after each, and
@@ -180,7 +157,6 @@ impl Player for Shown<'_> {
 
     fn input(&mut self, input: Input) {
         self.turns.input(input, self.now);
-        self.tell_keys();
         self.done();
     }
 

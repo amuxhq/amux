@@ -7,6 +7,7 @@ description = "What the desktop app's web pages send every request through, kept
 publish = false
 
 [dependencies]
+gui = { workspace = true }
 if-addrs = { workspace = true }
 
 [target.'cfg(windows)'.dependencies]

@@ -49,6 +49,11 @@ the pictures read. A screen takes only the parts it draws. Every time of day is
 written by `words::Now::clock`, in 12 or 24 hours as the system is set; the app
 draws again when that setting changes.
 
+**The menu bar** (`desk-ui/src/menus.rs`) holds every shortcut, on Windows too,
+where the bar itself is never drawn. Keyboard Shortcuts lists what is in it, so
+a new item with a key is in that list by itself. It is in the Help menu, the
+profile's menu and Settings.
+
 **A report of a problem** is begun from the Help menu, or from the profile's
 where there is no menu bar. The app photographs the window it was asked in and
 keeps the picture until the report is gone. What the person hides is painted
@@ -164,7 +169,8 @@ just desk unseen --fast "press tide-tables; film send; type Hello; key enter; wa
 ```
 
 `bars always` and `motion less` stand in for the system's settings, `wear dark`
-for its look, and `net JSON` has the net do something meanwhile, such as lose a
+for its look, `moment 2027-01-04T15:04[Europe/Paris]` has the screens take it to be
+then, so that a time or an age reads the same in every run, and `net JSON` has the net do something meanwhile, such as lose a
 device.
 
 `crates/desk-app/world.json` is the net it runs on: a

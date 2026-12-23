@@ -119,6 +119,9 @@ pub enum SidebarAct {
     Step(Arrow),
     /// Down from the search into what it found.
     IntoList,
+    /// Return in the search: the first agent found opens, and the whole list
+    /// is back around it.
+    OpenFound,
     /// Escape in the search: it is cleared, and the list has the keys.
     LeaveSearch,
     /// Find: the list with its search ready to type in.

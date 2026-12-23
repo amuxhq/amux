@@ -764,7 +764,9 @@ mod sent_review {
         assert_eq!(
             text(&summary(), &comments()),
             format!(
-                "4 comments from a review of your changes.\n\
+                "I read your changes and wrote these 4 comments myself. Act on each one, also \
+                 where I have changed my mind since I asked, and answer the ones that ask \
+                 something.\n\
                  \n\
                  ## src/store.rs, lines 13–14, in impl Store › fn open\n\
                  \n\

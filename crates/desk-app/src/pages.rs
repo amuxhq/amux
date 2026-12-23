@@ -162,6 +162,7 @@ impl WebPages {
                         now.back = stands.back;
                         now.forward = stands.forward;
                         now.loading = stands.loading.then_some(stands.progress);
+                        now.title.clone_from(&stands.title);
                         moved.set(true);
                     }
                     // It tells of every step of a load.

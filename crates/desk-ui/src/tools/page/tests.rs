@@ -4,7 +4,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use app_core::kit::{Field, Words};
-use app_core::previews::{PageGo, PageTo};
+use app_core::previews::{PageGo, PageTo, ServedPage};
 use app_core::{Act, Offer as Offered};
 use app_desk::DeskIntent;
 use gui::turns::{App, Turns};
@@ -61,6 +61,7 @@ fn orders() -> PageView {
         failure: None,
         notice: None,
         reloaded: false,
+        served: Vec::new(),
         here: false,
         reload: ready(PreviewsAct::Reload { page: ID }),
         copy_address: ready(PreviewsAct::CopyAddress { page: ID }),
@@ -89,7 +90,7 @@ impl App for Beside {
         pane(&Look {
             chat: &chat(),
             page: &self.page,
-            now: Some(self.now),
+            now: Some(&self.now),
             device: Some("build-box"),
             keys: None,
             width: 500.0,
@@ -192,6 +193,7 @@ fn the_bar_goes_back_on_and_again_or_says_why_not() {
         number: NUMBER,
         back: true,
         forward: true,
+        title: String::new(),
         loading: None,
     };
     let shown = show(orders(), now, true);
@@ -236,8 +238,17 @@ fn a_load_moves_nothing_and_shows_from_its_start() {
 
 #[test]
 fn a_page_with_nowhere_to_go_yet_says_what_to_type() {
+    let open = PreviewsAct::Go {
+        page: ID,
+        typed: "localhost:8123".to_owned(),
+    };
+    let served = ServedPage {
+        address: "localhost:8123".to_owned(),
+        open: ready(open.clone()),
+    };
     let blank = PageView {
         go: None,
+        served: vec![served],
         address: String::new(),
         typed: Field::default().given(),
         visit: Offered::Hidden,
@@ -252,7 +263,10 @@ fn a_page_with_nowhere_to_go_yet_says_what_to_type() {
         "Type a port like 5173, or an address.",
         "Here, localhost means build-box.",
         say::NOTHING_TO_RELOAD,
+        "Open localhost:8123",
     ]);
+    shown.press("Open localhost:8123");
+    assert_eq!(shown.heard(), [act(open)]);
 }
 
 #[test]

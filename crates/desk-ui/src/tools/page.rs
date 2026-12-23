@@ -29,7 +29,7 @@ use crate::{Do, icons, middle};
 pub type Pages = HashMap<(ChatId, u64), PageNow>;
 
 /// How a page stands, as only what draws it knows.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct PageNow {
     /// The window's number for it.
     pub number: u64,
@@ -37,6 +37,8 @@ pub struct PageNow {
     pub forward: bool,
     /// How much of a load under way is done, to 1.
     pub loading: Option<f32>,
+    /// What the page calls itself, if anything.
+    pub title: String,
 }
 
 /// The least that is seen of a load.
@@ -47,7 +49,7 @@ struct Look<'a> {
     chat: &'a ChatId,
     page: &'a PageView,
     /// None until there is something to draw.
-    now: Option<PageNow>,
+    now: Option<&'a PageNow>,
     /// Whose pages the chat's are.
     device: Option<&'a str>,
     keys: Option<&'a KeysWanted>,
@@ -70,7 +72,7 @@ pub(super) fn page(of: &Of<'_>, id: u64) -> El<Do> {
             pane(&Look {
                 chat: of.id,
                 page,
-                now: of.pages.get(&(of.id.clone(), id)).copied(),
+                now: of.pages.get(&(of.id.clone(), id)),
                 device: previews.device.as_deref(),
                 keys: of.desk.pages.keys.as_ref(),
                 width: of.width,
@@ -95,7 +97,7 @@ fn pane(look: &Look<'_>) -> El<Do> {
         }
         None if page.go.is_none() && matches!(page.kind, PageKind::Preview { .. }) => {
             let (title, detail) = say::blank(look.device());
-            instead(icons::GLOBE, title, detail, nothing())
+            instead(icons::GLOBE, title, detail, served(page))
         }
         None => maybe(look.now, |now| {
             let at = KeysTarget::Page(look.chat.clone(), page.id);
@@ -232,6 +234,32 @@ fn notice(look: &Look<'_>) -> El<Do> {
         line_across(),
     ])
     .fill(CAUTION.alpha(26, 26))
+}
+
+/// What a program in a terminal of the chat says it serves.
+fn served(page: &PageView) -> El<Do> {
+    if page.served.is_empty() {
+        return nothing();
+    }
+    let rows = page.served.iter().map(|it| {
+        let name = format!("Open {}", it.address);
+        let said = words(span(it.address.clone(), BODY, TEXT)).cut_middle();
+        row([mark(icons::GLOBE, 14.0, SECONDARY).stiff(), said])
+            .gap(8.0)
+            .height(BUTTON)
+            .pad_xy(12.0, 0.0)
+            .most_width(300.0)
+            .fill(CARD)
+            .border(1.0, EDGE)
+            .round(CONTROL)
+            .hover(HOVER)
+            .held(PRESSED)
+            .id(&it.address)
+            .name(name)
+            .side(Align::Middle)
+            .press(offer(&it.open))
+    });
+    column(rows).gap(6.0).pads([8.0, 0.0, 0.0, 0.0])
 }
 
 fn icon(why: &PageProblem) -> Drawing {

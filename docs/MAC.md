@@ -400,7 +400,9 @@ panel, repository tiles, rows, tabs, chips, cards).
   one with its round, an outdated one folded. Long lines wrap rather than
   being cut, hanging under their own indent; an added or removed line takes
   its tint across the numbers, and the words an edited line changed are
-  marked more strongly. A click picks a line and opens a comment on it;
+  marked more strongly. The line under the pointer has a plus that comments on
+  it, or on all that is picked where it is part of that, and a file's head a
+  button that comments on the file. A click picks a line;
   Shift-click or a drag takes in more, within one file, the list running
   under a pointer held at its top or bottom edge; the arrow keys move and
   Shift with them takes in more, and Return opens a comment on what is

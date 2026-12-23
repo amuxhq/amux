@@ -502,8 +502,9 @@ fn send_through(data: &WKWebsiteDataStore, port: u16, names: Option<&[String]>) 
     }
 }
 
-const WATCHED: [&str; 5] = [
+const WATCHED: [&str; 6] = [
     "URL",
+    "title",
     "estimatedProgress",
     "loading",
     "canGoBack",
@@ -714,6 +715,7 @@ impl Watcher {
                 progress: web.estimatedProgress() as f32,
                 back: web.canGoBack() || self.out_of_failure(web),
                 forward: web.canGoForward(),
+                title: web.title().map_or(String::new(), |it| it.to_string()),
             }
         };
         if self.ivars().standing.replace(now.clone()) != now {

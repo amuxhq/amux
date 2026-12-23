@@ -57,6 +57,8 @@ struct Inside<A: App> {
     /// The native text fields on screen, each holding what was last given
     /// to it or typed.
     fields: BTreeMap<FieldId, Given>,
+    /// Whoever drives the app has real fields, and none are kept here.
+    fields_elsewhere: bool,
     /// What the core asked for and nobody has carried yet.
     asked: Rc<Vec<Output>>,
     effects: Vec<Effect>,
@@ -134,6 +136,7 @@ where
                 now,
                 copy: None,
                 fields: BTreeMap::new(),
+                fields_elsewhere: false,
                 asked: Rc::default(),
                 effects: Vec::new(),
                 recorded: Vec::new(),
@@ -334,6 +337,13 @@ where
         self
     }
 
+    /// The fields on screen are real ones, which send the core what is typed
+    /// themselves.
+    pub fn fields_elsewhere(&mut self) -> &mut Self {
+        self.inside().fields_elsewhere = true;
+        self
+    }
+
     /// The next take is compared with a screen built from nothing, however
     /// many went by unchecked and whether or not it changes anything.
     pub fn check_next_take(&mut self) -> &mut Self {
@@ -504,6 +514,9 @@ where
     /// As native fields do: one that comes on screen takes the words, and
     /// one whose count moved replaces its own.
     fn fields_follow(&mut self) {
+        if self.fields_elsewhere {
+            return;
+        }
         let screen = self.copy.as_ref().expect("a started app has a screen");
         let on_screen: BTreeMap<_, _> = screen.fields().into_iter().collect();
         self.fields.retain(|id, _| on_screen.contains_key(id));

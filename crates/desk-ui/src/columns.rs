@@ -62,6 +62,8 @@ pub struct Columns {
     pub stacked: bool,
     /// Nothing while no tools are open.
     pub tools: f32,
+    /// The chat has room beside the tools, wanted there or not.
+    pub beside: bool,
     /// The tools stand over the chat.
     pub wide: bool,
     /// What the middle is left with.
@@ -79,28 +81,34 @@ impl Columns {
         Self { stacked, ..columns }
     }
 
-    /// `tools` is whether open ones stand over the chat.
+    /// `tools` is whether open ones are to stand over the chat. They do
+    /// anyway in a window narrower than the least for both, as one is on a
+    /// small screen where everything is large.
     fn share(window: f32, list: bool, tools: Option<bool>, widths: Widths) -> Self {
         let room = window - RAIL_WIDTH - GAP;
-        let wide = tools == Some(true);
+        let beside = room >= CHAT_LEAST + TOOLS_LEAST + 1.0;
+        let wide = tools.is_some_and(|wide| wide || !beside);
         let middle = if wide { 0.0 } else { CHAT_LEAST };
         let least = tools.map_or(0.0, |_| TOOLS_LEAST + 1.0);
         let left = room - middle - least;
-        let fits = left > SIDEBAR_LEAST;
+        // With room for only one of the chat and the tools there is none in
+        // the title row for a list beside it either.
+        let fits = left > SIDEBAR_LEAST && (tools.is_none() || beside);
         let sidebar = match list && fits {
             true => (widths.sidebar + 1.0).min(left),
             false => 0.0,
         };
         let tools = match tools {
             None => 0.0,
-            Some(true) => room - sidebar,
-            Some(false) => (widths.tools + 1.0).min(room - sidebar - middle).max(least),
+            Some(_) if wide => room - sidebar,
+            Some(_) => (widths.tools + 1.0).min(room - sidebar - middle).max(least),
         };
         Self {
             sidebar,
             fits,
             stacked: false,
             tools,
+            beside,
             wide,
             middle: (room - sidebar - tools).max(0.0),
         }
@@ -139,6 +147,10 @@ mod tests {
         let smallest = share(52.0 + 380.0 + 341.0 + 6.0, Some(false));
         assert_eq!((smallest.middle, smallest.tools), (CHAT_LEAST, 341.0));
         assert_eq!(share(52.0 + 380.0 + 6.0, None).middle, CHAT_LEAST);
+        // Narrower still there is room for one of the two.
+        let less = share(640.0, Some(false));
+        assert_eq!((less.beside, less.wide, less.sidebar), (false, true, 0.0));
+        assert_eq!(less.tools, 640.0 - 58.0);
         let wide = share(1100.0, Some(true));
         assert_eq!((wide.middle, wide.sidebar), (0.0, 257.0));
     }

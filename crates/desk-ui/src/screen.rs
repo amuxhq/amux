@@ -111,7 +111,7 @@ fn workspace(desk: &DeskScreen, app: &FromApp) -> El<Do> {
         (_, true) => nothing(),
         (Rail::Usage, _) => usage_middle(desk, now),
         (Rail::Devices, _) => {
-            let room = window - RAIL_WIDTH - GAP - columns.sidebar;
+            let room = size(window - RAIL_WIDTH - GAP - columns.sidebar, tall);
             match crate::tools::of_device(desk, drawn, room, around.command) {
                 Some(files) => files.grow(),
                 None => device_middle(desk, around.command, now),

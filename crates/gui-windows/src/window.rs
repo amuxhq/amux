@@ -93,6 +93,8 @@ pub struct Inner {
     /// Tab with Shift was the last key: the page the keyboard goes to is
     /// entered from its end.
     back: Cell<Option<bool>>,
+    /// The first half of a letter whose other half is to come.
+    half: Cell<Option<u16>>,
 
     /// The pointer is over the window, and leaving it will be told.
     inside: Cell<bool>,
@@ -172,6 +174,7 @@ impl Window {
             keyboard: Cell::default(),
             modifiers: Cell::default(),
             back: Cell::default(),
+            half: Cell::default(),
             inside: Cell::default(),
             inside_frame: Cell::default(),
             held: Cell::default(),
@@ -1046,8 +1049,7 @@ impl Inner {
             return true;
         }
         let typed = keys::typed(self.hwnd, message, w, l);
-        if field && !typed.is_empty() {
-            self.typed(&typed);
+        if field && self.typed(&typed) {
             return true;
         }
         match (VIRTUAL_KEY(code), held.alt) {
@@ -1086,10 +1088,19 @@ impl Inner {
         self.back.set(None);
     }
 
-    fn typed(&self, typed: &str) {
-        if let Some(field) = self.content.typing() {
-            field.replace(None, typed);
+    /// Whether these units typed anything.
+    fn typed(&self, units: &[u16]) -> bool {
+        if units.is_empty() {
+            return false;
         }
+        let (typed, half) = keys::words(self.half.take(), units);
+        self.half.set(half);
+        if let Some(field) = self.content.typing()
+            && !typed.is_empty()
+        {
+            field.replace(None, &typed);
+        }
+        !typed.is_empty()
     }
 
     pub fn system_changed(&self) {
@@ -1341,11 +1352,8 @@ impl Inner {
             }
             WM_CHAR => {
                 // From another program, with no key pressed.
-                let unit = char::from_u32(w.0 as u32).filter(|it| !it.is_control());
-                if let Some(unit) = unit
-                    && matches!(self.keyboard.get(), Keyboard::Field(_))
-                {
-                    self.typed(unit.encode_utf8(&mut [0; 4]));
+                if matches!(self.keyboard.get(), Keyboard::Field(_)) {
+                    self.typed(&[w.0 as u16]);
                 }
             }
 

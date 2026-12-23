@@ -3,7 +3,6 @@
 //! recorded, one claim per line.
 
 use std::fs::File;
-use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
 use std::sync::Mutex;
@@ -2009,7 +2008,7 @@ fn new_agent_worktree(journey: &mut TerminalJourney) -> Proved {
 }
 
 fn private(path: &Path) -> bool {
-    std::fs::metadata(path).is_ok_and(|metadata| metadata.permissions().mode() & 0o077 == 0)
+    os::testing::is_private(path).unwrap_or(false)
 }
 
 fn report_a_problem(journey: &mut TerminalJourney) -> Proved {
@@ -2251,7 +2250,7 @@ fn first_run(journey: &mut TerminalJourney) -> Proved {
         ),
     )
     .map_err(|error| error.to_string())?;
-    std::fs::set_permissions(&browser, std::fs::Permissions::from_mode(0o755))
+    os::fs::make_executable(&browser)
         .map_err(|error| error.to_string())?;
     let browser = browser.display().to_string();
     let args = ["--cloud-url", cloud.as_str()];

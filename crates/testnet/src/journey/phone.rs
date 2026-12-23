@@ -382,8 +382,8 @@ fn free_port() -> Result<u16, String> {
         .map_err(|error| error.to_string())
 }
 
-/// What a SIGTERM must undo when it ends a run from outside: the app on its
-/// simulator and the served net. The bound a recipe puts on a run sends it.
+/// What must be undone when a run is stopped from outside, by the bound its
+/// recipe puts on it or by Ctrl+C: the app on its simulator and the served net.
 static UNDO: OnceLock<std::sync::Mutex<Option<(Target, SocketAddr)>>> = OnceLock::new();
 
 fn undo_on_terminate() {
@@ -397,13 +397,9 @@ fn undo_on_terminate() {
             else {
                 return;
             };
-            runtime.block_on(async {
-                if let Ok(mut terminate) =
-                    tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
-                {
-                    terminate.recv().await;
-                }
-            });
+            if runtime.block_on(os::signal::terminated()).is_err() {
+                return;
+            }
             if let Some((target, control)) = undo.lock().ok().and_then(|held| held.clone()) {
                 let _ = target.terminate();
                 let _ = door(control, &Control::Shutdown, Duration::from_secs(10));

@@ -406,10 +406,13 @@ final class ChipLabelView: MacView {
         update(icon: icon, text: text, detail: detail, tint: tint, menu: menu)
     }
 
+    /// `warning` is the part of `detail` that is said in the colour of a
+    /// caution.
     func update(
         icon: Glyph?,
         text: String?,
         detail: String? = nil,
+        warning: String? = nil,
         tint: NSColor = Palette.nsTextSecondary,
         menu: Bool = true
     ) {
@@ -429,6 +432,12 @@ final class ChipLabelView: MacView {
         }
         if let detail, !detail.isEmpty {
             detailLabel.stringValue = detail
+            if let warning, let part = detail.range(of: warning, options: .backwards) {
+                let said = NSMutableAttributedString(attributedString: detailLabel.attributedStringValue)
+                said.addAttribute(
+                    .foregroundColor, value: Palette.nsCaution, range: NSRange(part, in: detail))
+                detailLabel.attributedStringValue = said
+            }
             detailLabel.isHidden = false
         } else {
             detailLabel.isHidden = true

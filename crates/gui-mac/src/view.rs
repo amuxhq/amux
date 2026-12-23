@@ -771,6 +771,11 @@ impl View {
         }
     }
 
+    #[cfg(feature = "unseen")]
+    pub(crate) fn unseen_due(&self) -> Option<Time> {
+        self.ivars().due.get()
+    }
+
     fn refreshed(&self, now: Time) {
         if self.ivars().stale.get() || self.wanted().frame.is_some_and(|it| it <= now) {
             self.draw(now);
@@ -853,8 +858,11 @@ impl View {
         // No display tells a window it does not show, which goes by the clock.
         if ivars.unseen {
             let next = app::now() + wait.max(REFRESH);
-            let due = ivars.due.get().filter(|due| *due < next);
-            return ivars.due.set(Some(due.unwrap_or(next)));
+            let due = ivars.due.get().map_or(next, |due| due.min(next));
+            ivars.due.set(Some(due));
+            #[cfg(feature = "unseen")]
+            crate::unseen::wake_by(due);
+            return;
         }
         let wait = wait.as_secs_f64();
         // Within a frame or so the display's own next refresh is the one.

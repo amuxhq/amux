@@ -118,6 +118,13 @@ pub(crate) fn refresh_unseen() {
     }
 }
 
+/// When a window nobody sees is next to be drawn.
+#[cfg(feature = "unseen")]
+pub(crate) fn unseen_due() -> Option<Time> {
+    let windows = RUNNING.with(|running| running.windows.borrow().clone());
+    windows.iter().filter_map(|it| it.view.unseen_due()).min()
+}
+
 pub(crate) fn opened(window: &Window) {
     RUNNING.with(|running| running.windows.borrow_mut().push(window.clone()));
 }

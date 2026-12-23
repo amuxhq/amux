@@ -142,20 +142,8 @@ impl View {
         core.made += 1;
         core.work()
     }
-}
 
-fn now_ms() -> i64 {
-    let since = SystemTime::now().duration_since(UNIX_EPOCH);
-    since.map_or(0, |since| since.as_millis() as i64)
-}
-
-impl App for View {
-    type Action = Do;
-    type Effect = Job;
-
-    fn step(&mut self, action: Do, now: Time) -> Vec<Job> {
-        // The other window and all that follows the core look at it again.
-        system::wake();
+    fn does(&mut self, action: Do) -> Vec<Job> {
         match action {
             Do::Core(intent) => {
                 if matches!(intent, DeskIntent::OpenPage(Page::Settings)) {
@@ -178,7 +166,7 @@ impl App for View {
             }
             Do::OpenIn(editor, then) => {
                 self.outside.open_in(editor);
-                App::step(self, *then, now)
+                self.does(*then)
             }
             Do::Widths(widths) => {
                 self.widths = widths;
@@ -186,6 +174,22 @@ impl App for View {
             }
             other => vec![Job::Do(other)],
         }
+    }
+}
+
+fn now_ms() -> i64 {
+    let since = SystemTime::now().duration_since(UNIX_EPOCH);
+    since.map_or(0, |since| since.as_millis() as i64)
+}
+
+impl App for View {
+    type Action = Do;
+    type Effect = Job;
+
+    fn step(&mut self, action: Do, _: Time) -> Vec<Job> {
+        // The other window and all that follows the core look at it again.
+        system::wake();
+        self.does(action)
     }
 
     fn screen(&self, around: &Around, _: Time) -> El<Do> {

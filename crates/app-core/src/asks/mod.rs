@@ -27,7 +27,7 @@ pub use view::{
     QuestionsView, ReplyView, SwitchView,
 };
 
-use crate::kit::{Field, Memo, Ms, Shared, Words};
+use crate::kit::{Edit, Field, Memo, Ms, Shared};
 use crate::{AskCard, AskDraft, AskEvent};
 
 /// How an app puts the questions of one ask.
@@ -66,8 +66,7 @@ pub enum AsksAct {
     Typed {
         ask: String,
         field: AskField,
-        words: Words,
-        rev: u64,
+        edit: Edit,
     },
     OpenLink {
         ask: String,

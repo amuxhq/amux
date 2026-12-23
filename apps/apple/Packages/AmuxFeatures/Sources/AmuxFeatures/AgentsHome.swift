@@ -59,7 +59,7 @@ public final class AgentsHomeController: AmuxViewController {
     // MARK: - State
 
     private var dismissed: Set<String> = []
-    private var searchRev: UInt64?
+    private var searchHeld: Given?
     private var syncingSearch = false
     private var currentScopes: [FleetScope] = []
     private var lastScopeTitles: [String] = []
@@ -721,12 +721,11 @@ public final class AgentsHomeController: AmuxViewController {
             }
 
             if let list {
-                let rev = list.search.rev
-                if rev != searchRev {
-                    searchRev = rev
+                let composing = searchController.searchBar.searchTextField.markedTextRange != nil
+                if !composing, list.search.rev != searchHeld?.rev {
+                    searchHeld = list.search
                     let coreText = list.search.words.text
-                    let composing = searchController.searchBar.searchTextField.markedTextRange != nil
-                    if !composing, (searchController.searchBar.text ?? "") != coreText {
+                    if (searchController.searchBar.text ?? "") != coreText {
                         syncingSearch = true
                         searchController.searchBar.text = coreText
                         syncingSearch = false
@@ -1714,14 +1713,9 @@ extension AgentsHomeController: UICollectionViewDelegate {
 
 extension AgentsHomeController: UISearchResultsUpdating, UISearchBarDelegate, UISearchControllerDelegate {
     private func forwardSearchText() {
-        guard !syncingSearch, let list = latestList, let searchRev else { return }
+        guard !syncingSearch, let list = latestList else { return }
         let now = searchController.searchBar.text ?? ""
-        guard now != list.search.words.text else { return }
-        phone.act(fieldTyped(
-            field: .agentSearch(list.profile),
-            words: AmuxAppCore.Words(text: now, files: []),
-            rev: searchRev
-        ))
+        if let act = searchHeld?.typed(now, in: .agentSearch(list.profile)) { phone.act(act) }
     }
 
     public func updateSearchResults(for searchController: UISearchController) {
@@ -1834,7 +1828,7 @@ private final class AgentQuestionSheetController: AmuxViewController, UITextFiel
     // Rename persistent controls (kept alive across live validation updates so
     // keyboard focus, caret, and IME composition stay intact)
     private var activeKind: QuestionKind?
-    private var renameRev: UInt64?
+    private var renameHeld: Given?
     private var renameTitleLabel: AmuxLabel?
     private var renameField: UITextField?
     private var renameProblemLabel: AmuxLabel?
@@ -1923,7 +1917,7 @@ private final class AgentQuestionSheetController: AmuxViewController, UITextFiel
             if activeKind != nextKind {
                 activeKind = nextKind
                 didFocusRename = false
-                renameRev = nil
+                renameHeld = nil
                 buildRenameCard(
                     fleetCard: fleetCard,
                     name: name,
@@ -1954,7 +1948,7 @@ private final class AgentQuestionSheetController: AmuxViewController, UITextFiel
         renameProblemLabel = nil
         renameCancelButton = nil
         renameConfirmButton = nil
-        renameRev = nil
+        renameHeld = nil
         didFocusRename = false
 
         clearContentStack()
@@ -2170,11 +2164,9 @@ private final class AgentQuestionSheetController: AmuxViewController, UITextFiel
         let current = cardName(fleetCard)
         renameTitleLabel?.text = String(localized: "Rename \(current)")
 
-        if name.rev != renameRev {
-            renameRev = name.rev
-            if renameField?.markedTextRange == nil {
-                renameField?.text = name.words.text
-            }
+        if name.rev != renameHeld?.rev, renameField?.markedTextRange == nil {
+            renameHeld = name
+            renameField?.text = name.words.text
         }
         let textNow = renameField?.text ?? ""
         renameField?.accessibilityValue = textNow
@@ -2210,18 +2202,11 @@ private final class AgentQuestionSheetController: AmuxViewController, UITextFiel
     }
 
     private func renameTextChanged() {
-        guard case .rename(let card, let name, _, _, _) = question,
-              let rev = renameRev
-        else { return }
+        guard case .rename(let card, _, _, _, _) = question else { return }
         let now = renameField?.text ?? ""
         renameField?.accessibilityValue = now
-        guard now != name.words.text else { return }
         let chat = ChatId(profile: profile, agent: card.agent)
-        phone.act(fieldTyped(
-            field: .agentName(chat),
-            words: AmuxAppCore.Words(text: now, files: []),
-            rev: rev
-        ))
+        if let act = renameHeld?.typed(now, in: .agentName(chat)) { phone.act(act) }
     }
 
     func textFieldShouldReturn(_ textField: UITextField) -> Bool {

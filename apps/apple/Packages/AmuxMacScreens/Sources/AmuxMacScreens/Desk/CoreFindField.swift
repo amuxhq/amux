@@ -10,8 +10,7 @@ import AppKit
 final class CoreFindFieldView: MacView, FieldFocusDelegate {
     private let fieldId: FieldId
     private let desk: DeskDoing
-    private var rev: UInt64?
-    private var lastGivenText = ""
+    private var held: Given?
 
     var onMove: @MainActor (Int) -> Void = { _ in }
     var onEnter: @MainActor (NSEvent.ModifierFlags) -> Void = { _ in }
@@ -128,9 +127,8 @@ final class CoreFindFieldView: MacView, FieldFocusDelegate {
             hintText = hint
             hintLabel.stringValue = hint
         }
-        lastGivenText = given.words.text
-        if given.rev != rev {
-            rev = given.rev
+        if given.rev != held?.rev {
+            held = given
             if textField.stringValue != given.words.text {
                 textField.stringValue = given.words.text
             }
@@ -144,12 +142,10 @@ final class CoreFindFieldView: MacView, FieldFocusDelegate {
         hintLabel.isHidden = !empty || hintText.isEmpty
     }
 
-    private func clearText() {
+    func clearText() {
         textField.stringValue = ""
         updateAccessories()
-        guard let rev, lastGivenText != "" else { return }
-        lastGivenText = ""
-        desk.act(fieldTyped(field: fieldId, words: AmuxAppCore.Words(text: "", files: []), rev: rev))
+        if let act = held?.typed("", in: fieldId) { desk.act(act) }
     }
 
     func fieldTookFocus() {
@@ -162,11 +158,7 @@ final class CoreFindFieldView: MacView, FieldFocusDelegate {
 
     func controlTextDidChange(_ obj: Notification) {
         updateAccessories()
-        guard let rev else { return }
-        let now = textField.stringValue
-        guard now != lastGivenText else { return }
-        lastGivenText = now
-        desk.act(fieldTyped(field: fieldId, words: AmuxAppCore.Words(text: now, files: []), rev: rev))
+        if let act = held?.typed(textField.stringValue, in: fieldId) { desk.act(act) }
     }
 
     func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {

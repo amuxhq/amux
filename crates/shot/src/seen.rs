@@ -321,8 +321,9 @@ impl Seen {
                 Out::Do(intent) => {
                     self.app.press_stale(intent);
                 }
-                Out::Typed { id, words, .. } => {
-                    self.app.edit_field(&id, words);
+                Out::Typed { id, edit } => {
+                    let holds = self.face.written(&id).expect("the field is on screen");
+                    self.app.edited(&id, edit, holds);
                 }
                 Out::Host(news) => {
                     self.app.host(news);

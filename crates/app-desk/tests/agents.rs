@@ -782,6 +782,7 @@ fn deleting_the_agent_they_are_with_closes_its_chat() {
     home.open(&agent);
     let message = FieldId::Message(home.here.chat(&agent));
     home.app.write_over(&message, "half a thought");
+    let held = home.app.given(&message);
     home.act(FleetAct::Settle(agent.clone()));
     home.act(FleetAct::Delete(agent.clone()));
     home.yes();
@@ -789,7 +790,7 @@ fn deleting_the_agent_they_are_with_closes_its_chat() {
     let kept = home.here.store(|store| store.draft(&agent.agent).unwrap());
     assert!(kept.is_none(), "{kept:?}");
     // A key already on its way as the chat closed.
-    let late = message.typed(Words::plain("half a thought."), 0);
+    let late = message.typed(held.edit(&Words::plain("half a thought.")));
     home.app.press_stale(late);
     home.w.settle();
     assert_eq!(home.names(), ["other"]);

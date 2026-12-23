@@ -4,12 +4,11 @@ import AmuxValues
 import AppKit
 
 /// A one-line AppKit text field whose words the core keeps (`Given`), syncing
-/// edits back with `rev` and optionally participating in `KeysTarget` focus.
+/// edits back and optionally participating in `KeysTarget` focus.
 public final class GivenFieldView: NSTextField, NSTextFieldDelegate {
     private let fieldId: FieldId
     private let desk: DeskDoing
-    private var rev: UInt64?
-    private var lastGivenText = ""
+    private var held: Given?
     public var onSubmit: (@MainActor () -> Void)?
 
     init(field: FieldId, given: Given, prompt: String, size: TextSize = .body, desk: DeskDoing) {
@@ -32,20 +31,15 @@ public final class GivenFieldView: NSTextField, NSTextFieldDelegate {
     }
 
     public func update(given: Given) {
-        lastGivenText = given.words.text
-        guard given.rev != rev else { return }
-        rev = given.rev
+        guard given.rev != held?.rev else { return }
+        held = given
         if stringValue != given.words.text {
             stringValue = given.words.text
         }
     }
 
     public func controlTextDidChange(_ obj: Notification) {
-        guard let rev else { return }
-        let now = stringValue
-        guard now != lastGivenText else { return }
-        lastGivenText = now
-        desk.act(fieldTyped(field: fieldId, words: AmuxAppCore.Words(text: now, files: []), rev: rev))
+        if let act = held?.typed(stringValue, in: fieldId) { desk.act(act) }
     }
 
     public func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {

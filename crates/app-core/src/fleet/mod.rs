@@ -29,7 +29,7 @@ pub use view::{
     NoAgents, NotDone, NoticesView, TroubleView,
 };
 
-use crate::kit::{Asked, Field, Memo, Outcome, Words};
+use crate::kit::{Asked, Edit, Field, Memo, Outcome};
 use crate::{FleetOnly, SectionKind};
 
 /// What a person does to an agent from a list or from its chat, and to the
@@ -56,10 +56,7 @@ pub enum FleetAct {
     /// Asks for its new name.
     Rename(AgentKey),
     /// The new name as it is typed.
-    Name {
-        words: Words,
-        rev: u64,
-    },
+    Name(Edit),
     /// Takes the name that was typed.
     RenameNow(AgentKey),
     /// Asks before deleting it.
@@ -74,10 +71,7 @@ pub enum FleetAct {
     Cancel,
     PutAwayTrouble,
     /// What the list is searched for, as it is typed.
-    Search {
-        words: Words,
-        rev: u64,
-    },
+    Search(Edit),
     Narrow(Option<FleetOnly>),
     /// Back to the whole list.
     ShowAll,

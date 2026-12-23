@@ -10,18 +10,50 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
+import sh.amux.appcore.Edit
 import sh.amux.appcore.GivenView
 import sh.amux.appcore.Words
+import sh.amux.appcore.editBetween
 
 /** What stands for a file among a field's words, one for each file in order. */
 const val FILE_PLACE: Char = '￼'
 
 /**
+ * The words a field last took from the core, as it goes on to edit them, so
+ * that it can say where in them each edit was made.
+ */
+class HeldWords(private var held: GivenView? = null) {
+    val rev: ULong? get() = held?.rev
+
+    fun take(given: GivenView) {
+        held = given
+    }
+
+    /** The edit the field's words becoming [now] is, if they are others. */
+    fun typed(now: Words): Edit? {
+        val was = held?.takeIf { it.words != now } ?: return null
+        held = was.copy(words = now)
+        return editBetween(was, now)
+    }
+
+    /** The same for a field of plain text. */
+    fun typed(now: String): Edit? = typed(Words(text = now, files = emptyList()))
+}
+
+/** What a field drawn from [given] itself, which says only its text after each edit, holds of it. */
+@Composable
+fun rememberHeldWords(given: GivenView): HeldWords {
+    val held = remember { HeldWords() }
+    if (held.rev != given.rev) held.take(given)
+    return held
+}
+
+/**
  * Holds what a text field shows and the core's words for it level.
  *
  * The field owns what is being written: its caret, its selection, whatever
- * the keyboard is composing. Each edit is handed to the core whole, with the
- * number of the words it was made to. The core hands words back only under a
+ * the keyboard is composing. Each edit is handed to the core as it is made,
+ * with the number of the words it was made to. The core hands words back only under a
  * new number, and only then do they replace what the field holds.
  *
  * Edits go to the core as they are typed, even while the keyboard composes,
@@ -32,7 +64,7 @@ const val FILE_PLACE: Char = '￼'
 @Stable
 class CoreField internal constructor(
     private val given: () -> GivenView?,
-    private val typed: (Words, ULong) -> Unit,
+    private val typed: (Edit) -> Unit,
 ) {
     var value: TextFieldValue by mutableStateOf(TextFieldValue())
         private set
@@ -40,32 +72,23 @@ class CoreField internal constructor(
     /** The files the marks in [value] stand for, in order. */
     private var files: List<UInt> = emptyList()
 
-    /** The number of the words the field was last given. */
-    private var rev: ULong? = null
-
-    /** The words last handed over or given, so an edit that changes none of them sends nothing. */
-    private var said: String? = null
+    private val held = HeldWords()
 
     /** The field changed: the person typed, deleted, moved the caret or the keyboard finished a word. */
     fun edited(now: TextFieldValue) {
         files = filesAfter(value.text, now.text, files)
         value = now
-        val rev = rev ?: return
-        if (now.text != said) {
-            said = now.text
-            typed(Words(text = now.text, files = files), rev)
-        }
+        held.typed(Words(text = now.text, files = files))?.let(typed)
         level()
     }
 
     /** Takes the core's words if they are others than the field was given. */
     fun level() {
         val given = given() ?: return
-        if (value.composition != null || given.rev == rev) return
-        rev = given.rev
+        if (value.composition != null || given.rev == held.rev) return
+        held.take(given)
         val text = given.words.text
         files = given.words.files
-        said = text
         if (text == value.text) return
         value = TextFieldValue(text = text, selection = TextRange(caretIn(text)))
     }
@@ -98,10 +121,10 @@ class CoreField internal constructor(
  * are taken at once, in the same turn, as are those that move on their own.
  */
 @Composable
-fun rememberCoreField(given: () -> GivenView?, typed: (Words, ULong) -> Unit): CoreField {
+fun rememberCoreField(given: () -> GivenView?, typed: (Edit) -> Unit): CoreField {
     val read by rememberUpdatedState(given)
     val send by rememberUpdatedState(typed)
-    val field = remember { CoreField(given = { read() }, typed = { words, rev -> send(words, rev) }).also { it.level() } }
+    val field = remember { CoreField(given = { read() }, typed = { send(it) }).also { it.level() } }
     LaunchedEffect(given()?.rev) { field.level() }
     return field
 }

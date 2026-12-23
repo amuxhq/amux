@@ -80,7 +80,7 @@ public final class NewAgentController: AmuxViewController,
     private var lastPlaceKey: PlaceKey?
     private var lastAgentKey: AgentKey?
     private var lastFooterKey: FooterKey?
-    private var nameRev: UInt64?
+    private var nameHeld: Given?
     private weak var pushedFolderPicker: CoreFolderPickerController?
     private weak var presentedFolderNav: UINavigationController?
 
@@ -321,8 +321,8 @@ public final class NewAgentController: AmuxViewController,
 
         // Sync message CoreField
         let profile = page.profile
-        messageTextView.sync(given: page.field, chips: page.chips) { [weak self] words, rev in
-            self?.phone.act(.newAgent(profile, .write(.typed(words: words, rev: rev))))
+        messageTextView.sync(given: page.field, chips: page.chips) { [weak self] edit in
+            self?.phone.act(.newAgent(profile, .write(.typed(edit))))
         }
         messageTextView.accessibilityValue = page.field.words.text
         messageSurface.setAmuxReport("new-agent.field", value: page.field.words.text)
@@ -337,8 +337,8 @@ public final class NewAgentController: AmuxViewController,
         }
 
         // Sync name field
-        if page.name.rev != nameRev {
-            nameRev = page.name.rev
+        if page.name.rev != nameHeld?.rev {
+            nameHeld = page.name
             nameField.text = page.name.words.text
         }
         nameField.accessibilityValue = nameField.text ?? ""
@@ -949,15 +949,10 @@ public final class NewAgentController: AmuxViewController,
     // MARK: - Name field & keyboard handling
 
     private func handleNameChanged() {
-        guard let page = currentPage, let rev = nameRev else { return }
+        guard let page = currentPage else { return }
         let now = nameField.text ?? ""
         nameField.accessibilityValue = now
-        guard now != page.name.words.text else { return }
-        phone.act(fieldTyped(
-            field: .newAgentName(page.profile),
-            words: AmuxAppCore.Words(text: now, files: []),
-            rev: rev
-        ))
+        if let act = nameHeld?.typed(now, in: .newAgentName(page.profile)) { phone.act(act) }
     }
 
     public func textFieldDidBeginEditing(_ textField: UITextField) {
@@ -1012,7 +1007,7 @@ private final class CoreMessageTextView: UITextView, UITextViewDelegate {
     private var coreField: CoreField?
     private var currentGiven: Given?
     private var currentChips: [Chip] = []
-    private var currentTyped: (@MainActor (AmuxAppCore.Words, UInt64) -> Void)?
+    private var currentTyped: (@MainActor (Edit) -> Void)?
     private var plain: [NSAttributedString.Key: Any] = [:]
     private var fontMetric: UIFont = .preferredFont(forTextStyle: .body)
     private var inkColor: UIColor = .label
@@ -1071,7 +1066,7 @@ private final class CoreMessageTextView: UITextView, UITextViewDelegate {
     func sync(
         given: Given,
         chips: [Chip],
-        typed: @escaping @MainActor (AmuxAppCore.Words, UInt64) -> Void
+        typed: @escaping @MainActor (Edit) -> Void
     ) {
         currentGiven = given
         currentChips = chips
@@ -1092,7 +1087,7 @@ private final class CoreMessageTextView: UITextView, UITextViewDelegate {
                     )
                 },
                 given: { [unowned self] in currentGiven },
-                typed: { [unowned self] words, rev in currentTyped?(words, rev) }
+                typed: { [unowned self] edit in currentTyped?(edit) }
             )
         } else {
             coreField?.level()
@@ -1230,7 +1225,7 @@ public final class CoreFolderPickerController: AmuxViewController {
 
     private var lastFolders: FoldersView?
     private var currentProfile: ByteKey?
-    private var searchRev: UInt64?
+    private var searchHeld: Given?
     private var searchText = ""
     private var searchFocused = false
 
@@ -1345,8 +1340,8 @@ public final class CoreFolderPickerController: AmuxViewController {
             return
         }
         currentProfile = page.profile
-        if folders.words.rev != searchRev {
-            searchRev = folders.words.rev
+        if folders.words.rev != searchHeld?.rev {
+            searchHeld = folders.words
             searchText = folders.words.words.text
             searchBar.setSearching(searchFocused || isTyped, text: searchText)
         }
@@ -1364,13 +1359,8 @@ public final class CoreFolderPickerController: AmuxViewController {
     }
 
     private func sendSearchTyped(_ text: String) {
-        guard let profile = currentProfile, let rev = searchRev else { return }
-        guard text != lastFolders?.words.words.text else { return }
-        phone.act(fieldTyped(
-            field: .newAgentFolder(profile),
-            words: AmuxAppCore.Words(text: text, files: []),
-            rev: rev
-        ))
+        guard let profile = currentProfile else { return }
+        if let act = searchHeld?.typed(text, in: .newAgentFolder(profile)) { phone.act(act) }
     }
 
     private func render(_ folders: FoldersView, reloadCells: Bool = false) {

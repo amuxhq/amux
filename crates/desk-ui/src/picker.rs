@@ -10,7 +10,7 @@ use app_desk::{
 };
 use gui::brush::Drawing;
 use gui::el::{
-    self, Align, El, Offer, Opens, column, layers, mark, maybe, nothing, row, space, words,
+    self, Align, El, Offer, Opens, column, layers, mark, maybe, nothing, rich, row, space, words,
 };
 use gui::list::{Go, RowId, Spot, To, list};
 use gui::text::span;
@@ -87,15 +87,25 @@ pub fn runs_on(
     if model.is_empty() && rest.is_empty() && turn == Offer::Hidden {
         return nothing();
     }
-    let warns = controls.permission.as_ref().is_some_and(|it| it.never_asks);
-    let ink = if warns { CAUTION } else { TEXT };
-    let one = |said: String, ink| {
-        maybe(Some(said).filter(|it| !it.is_empty()), |said| {
-            words(span(said, BODY, ink)).lines(1)
-        })
+    let now = facts(rest.iter().map(|(said, _)| said.clone()));
+    let now = facts([model.clone(), now].into_iter().filter(|it| !it.is_empty()));
+    let model = maybe(Some(model).filter(|it| !it.is_empty()), |model| {
+        words(span(model, BODY, TEXT)).lines(1)
+    });
+    let rest = rest
+        .into_iter()
+        .enumerate()
+        .flat_map(|(at, (said, warns))| {
+            let apart = (at > 0).then(|| span(" · ", BODY, SECONDARY));
+            let ink = if warns { CAUTION } else { SECONDARY };
+            apart.into_iter().chain([span(said, BODY, ink)])
+        });
+    let rest: Vec<_> = rest.collect();
+    let rest = match rest.is_empty() {
+        true => nothing(),
+        false => rich(rest).lines(1),
     };
-    let now = facts([model.clone(), rest.clone()]);
-    let said = row([one(model, ink), one(rest, SECONDARY)]).gap(5.0);
+    let said = row([model, rest]).gap(5.0);
     let icon = provider_mark(provider, 13.0, SECONDARY).unwrap_or_else(nothing);
     let panel = picker.and_then(|view| Some((close(view)?, panel(view, ""))));
     chip(icon, said, said::WHAT, &now, turn, panel)
@@ -234,7 +244,8 @@ fn rows(key: &'static str, rows: Vec<Row>, moved: u32) -> El<Do> {
         .filter(|_| moved > 0)
         .map(|row| Go::once(moved, to(row)));
     let list = list(("picker", key), Rc::new(rows), Row::id, drawn);
-    list.about(28.0).go(go).el().pad_xy(6.0, 0.0).grow_down()
+    let list = list.about(28.0).fades(24.0, CARD).go(go);
+    list.el().pad_xy(6.0, 0.0).grow_down()
 }
 
 fn drawn(row: &Row) -> El<Do> {

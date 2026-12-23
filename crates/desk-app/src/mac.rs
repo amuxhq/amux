@@ -54,6 +54,9 @@ pub fn wear(dark: bool) {
 /// Closing its window leaves the app running, as the Mac's do.
 pub const STAYS: bool = true;
 
+/// The settings are under the system's own title bar, as every app's are.
+pub const SETTINGS_ROW: Option<f32> = None;
+
 /// Said by the system as the screen locks and unlocks.
 static LOCKED: AtomicBool = AtomicBool::new(false);
 

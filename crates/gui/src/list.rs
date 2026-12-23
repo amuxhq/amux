@@ -1001,6 +1001,19 @@ impl<A> Roll<A> {
     pub fn takes_keys(&self) -> bool {
         self.list.takes_keys()
     }
+
+    /// How much there is above the view, and below it.
+    pub(crate) fn beyond(&self) -> [i64; 2] {
+        let above = self.tall.above(self.rows.start) + i64::from(self.view.pad[0] - self.top);
+        let below = self.tall.above(self.tall.len()) - self.tall.above(self.rows.end);
+        let below = below + i64::from(self.bottom + self.view.pad[1] - self.view.height);
+        [above, below]
+    }
+
+    /// There is more of it than shows.
+    pub fn has_more(&self) -> bool {
+        self.beyond().iter().any(|it| *it > 0)
+    }
 }
 
 impl<A: 'static> Roll<A> {
@@ -1324,14 +1337,6 @@ impl<A: 'static> Roll<A> {
     #[cfg(test)]
     pub fn heights_read(&self) -> usize {
         self.tall.read.get()
-    }
-
-    /// How much there is above the view, and below it.
-    pub(crate) fn beyond(&self) -> [i64; 2] {
-        let above = self.tall.above(self.rows.start) + i64::from(self.view.pad[0] - self.top);
-        let below = self.tall.above(self.tall.len()) - self.tall.above(self.rows.end);
-        let below = below + i64::from(self.bottom + self.view.pad[1] - self.view.height);
-        [above, below]
     }
 
     /// The room under the last row is not something to go down to.

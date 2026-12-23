@@ -260,6 +260,61 @@ fn a_press_removes_its_own_button_and_what_is_raised_meanwhile_waits() {
     assert_eq!(place(&turns, "count 10").y, 0.0, "and then done");
 }
 
+/// Is told of odd and even numbers, and shows only the last even one.
+struct Evens {
+    shows: u32,
+    told: u32,
+    made: Rc<RefCell<u32>>,
+}
+
+impl App for Evens {
+    type Action = ();
+    type Effect = ();
+
+    fn step(&mut self, (): ()) -> Vec<()> {
+        Vec::new()
+    }
+
+    fn stays(&mut self) -> bool {
+        self.told % 2 == 1
+    }
+
+    fn screen(&self, _: &Around) -> El<()> {
+        *self.made.borrow_mut() += 1;
+        column([say(&format!("{}", self.shows))])
+    }
+
+    fn carry_out(&mut self, (): (), _: &dyn Window) {}
+}
+
+#[test]
+fn a_screen_that_stays_is_not_made_again() {
+    let made = Rc::new(RefCell::new(0));
+    let evens = Evens {
+        shows: 0,
+        told: 0,
+        made: made.clone(),
+    };
+    let turns = Turns::new(evens, theme());
+    turns.around(AROUND, Time::ZERO);
+    let tell = |number: u32| {
+        let step = move |evens: &mut Evens| {
+            evens.told = number;
+            if number.is_multiple_of(2) {
+                evens.shows = number;
+            }
+            Vec::new()
+        };
+        turns.raise(step, Time::ZERO);
+        let shown = |name: &str| turns.look(|_, ui| ui.in_words().contains(name));
+        (*made.borrow(), shown("\"4\""))
+    };
+    let (before, _) = tell(2);
+    assert_eq!(tell(3), (before, false));
+    assert_eq!(tell(4), (before + 1, true));
+    assert_eq!(tell(5), (before + 1, true));
+}
+
 #[test]
 fn a_press_counts_only_where_it_began_and_off_says_why() {
     fn view(_: &Made) -> El<Do> {
@@ -1277,6 +1332,33 @@ fn what_comes_opens_its_room_and_what_goes_closes_it_and_is_not_pressed() {
     assert_eq!(last(2100), 30.0);
     let left = turns.look(|_, ui| ui.all_seen().iter().any(|it| it.name == "Banner"));
     assert!(!left);
+}
+
+#[test]
+fn what_took_what_was_left_closes_its_least_room_as_it_goes() {
+    fn view(made: &Made) -> El<Do> {
+        let kept = match made.wide {
+            true => nothing(),
+            false => column([])
+                .grow()
+                .least(40.0, 0.0)
+                .comes_and_goes(after(100)),
+        };
+        let wide = if made.wide { 100.0 } else { 60.0 };
+        let beside = say("beside").width(wide).slides(after(100), made.wide);
+        column([row([kept, beside]).width(100.0)]).cross(Align::Start)
+    }
+    let turns = shown(view);
+    let beside = |at: u64| {
+        turns.frame(after(at));
+        place(&turns, "beside").x
+    };
+    assert_eq!(beside(0), 40.0);
+    turns.raise(|made| made.step(Do::Wide), after(1000));
+    assert_eq!(beside(1000), 40.0);
+    let halfway = beside(1050);
+    assert!(halfway > 0.0 && halfway < 40.0, "{halfway}");
+    assert_eq!(beside(1100), 0.0);
 }
 
 #[test]

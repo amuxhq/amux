@@ -195,23 +195,51 @@ pub fn permission_detail(choice: &PermissionChoice) -> &str {
 
 /// What an agent runs on, beside its composer: the model, and after it the
 /// effort, the permission in force, which decides what it does unasked, and a
-/// mode that is not the usual one.
+/// mode that is not the usual one. Of each after the model, whether it is a
+/// warning: that the agent asks before nothing.
 pub fn runs_on(
     controls: &ControlsSummary,
     permission: Option<&PermissionChoice>,
-) -> (String, String) {
-    let effort = controls.effort.as_deref().map(effort);
+) -> (String, Vec<(String, bool)>) {
+    let effort = controls.effort.as_deref().map(|it| (effort(it), false));
     let permission = permission.or(controls.permission.as_ref());
-    let permission = permission.map(|it| self::permission(it).to_owned());
-    let mode = controls.mode.as_ref().map(|it| it.display_name.clone());
-    let rest: Vec<_> = [effort, permission, mode].into_iter().flatten().collect();
-    let model = controls.model.clone().unwrap_or_default();
-    (model, rest.join(" · "))
+    let permission = permission.map(|it| (self::permission(it).to_owned(), it.never_asks));
+    let mode = controls.mode.as_ref();
+    let mode = mode.map(|it| (it.display_name.clone(), false));
+    let rest = [effort, permission, mode].into_iter().flatten().collect();
+    (controls.model.clone().unwrap_or_default(), rest)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn of_what_an_agent_runs_on_only_a_permission_that_never_asks_warns() {
+        let permission = |never_asks| PermissionChoice {
+            value: "it".to_owned(),
+            display_name: "It".to_owned(),
+            custom: false,
+            current: true,
+            unlisted: false,
+            normal: false,
+            never_asks,
+            settable: true,
+            does: String::new(),
+        };
+        let controls = ControlsSummary {
+            model: Some("Haiku".to_owned()),
+            effort: Some("high".to_owned()),
+            ..Default::default()
+        };
+        let warned = |never_asks| {
+            let (_, rest) = runs_on(&controls, Some(&permission(never_asks)));
+            let warned = rest.into_iter().filter(|(_, warns)| *warns);
+            warned.map(|(said, _)| said).collect::<Vec<_>>()
+        };
+        assert_eq!(warned(true), ["It"]);
+        assert!(warned(false).is_empty());
+    }
 
     #[test]
     fn a_command_the_agent_does_not_run_is_told_with_those_it_does() {

@@ -117,7 +117,10 @@ fn mark(mark: &Mark) -> El<Do> {
         .grow()
         .name(name)
         .pointed(act(FeedAct::LookAt(mark.order)))
-        .press(Offer::Ready(act(FeedAct::Message(mark.order))));
+        .press(Offer::Ready(act(FeedAct::Message(mark.order))))
+        // One for every message ever sent is no way for Tab: Previous and
+        // Next Message go to them.
+        .for_pointer();
     match &mark.card {
         Some((card, sent)) => what.glances(
             Opens::After(Align::Middle),

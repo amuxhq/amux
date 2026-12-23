@@ -165,6 +165,7 @@ struct Of<'a> {
     id: &'a ChatId,
     chat: &'a ChatPane,
     width: f32,
+    tall: f32,
     /// Shortcuts are held with ⌘ here, not Ctrl.
     mac: bool,
     dark: bool,
@@ -194,6 +195,7 @@ pub fn panel(desk: &DeskScreen, app: &FromApp, width: f32) -> El<Do> {
         id: &tools.chat,
         chat,
         width,
+        tall: app.around.height as f32 / app.around.scale - TITLE_ROW - GAP,
         mac: app.around.command,
         dark: app.around.dark,
     });

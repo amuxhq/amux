@@ -141,7 +141,8 @@ impl Patches {
             .el()
             .height(TALLEST),
         };
-        shown.fill(INSET).round(CONTROL).clip().selects()
+        let shown = shown.read_by_key().fill(INSET).round(CONTROL);
+        shown.clip().selects()
     }
 }
 

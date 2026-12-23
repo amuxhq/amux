@@ -268,7 +268,12 @@ impl Desk {
             let shown = self.start.reach.shown(window, panes[at]);
             match wanted[at] {
                 true if asked[at] || !shown => self.show(at, true),
-                false if shown => self.show(at, false),
+                false if shown => {
+                    self.show(at, false);
+                    if at == 0 && !system::STAYS {
+                        self.start.reach.quit();
+                    }
+                }
                 _ => {}
             }
         }
@@ -295,8 +300,8 @@ impl Life for Desk {
         };
         let settings = Opening {
             name: "settings",
-            size: size(540.0, 720.0),
-            title_row: None,
+            size: size(540.0, 720.0 + system::SETTINGS_ROW.unwrap_or(0.0)),
+            title_row: system::SETTINGS_ROW,
         };
         let windows = [
             reach.window(main, &self.main),
@@ -453,9 +458,14 @@ impl Running {
     }
 
     /// The settings show the same core, and are behind once anything else
-    /// stepped it.
+    /// stepped it. While they are closed nobody sees that they are.
     fn level_settings(&self) {
-        let made = self.core.borrow().made;
+        let core = self.core.borrow();
+        let (made, open) = (core.made, core.screen.frame.windows.settings);
+        drop(core);
+        if !open {
+            return;
+        }
         if self.settings_show.replace(made) != made {
             self.settings.0.raise(|_| Vec::new(), system::now());
         }

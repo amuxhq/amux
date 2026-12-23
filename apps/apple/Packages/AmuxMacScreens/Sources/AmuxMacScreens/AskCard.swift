@@ -595,7 +595,7 @@ public final class AskCardView: MacView {
 
             let optContainer = MacVStackView(spacing: 6, alignment: .width, arrangedSubviews: [button])
             if preview, !option.preview.isEmpty {
-                optContainer.addArrangedSubview(AskMonoBoxView(text: option.preview))
+                optContainer.addArrangedSubview(AskMonoBoxView(text: option.preview, wraps: false))
             }
             optionsStack.addArrangedSubview(optContainer)
         }
@@ -882,8 +882,9 @@ public final class AskCardView: MacView {
         return button
     }
 
-    /// A key's room is there before the key works, which is a moment after the
-    /// ask came: no button moves away from under the pointer.
+    /// A key's sign is there, faint, before the key works, which is a moment
+    /// after the ask came, or once no message is being written: no button
+    /// moves away from under the pointer.
     private func makeHintedPill(
         _ title: String,
         key: String?,
@@ -1005,6 +1006,7 @@ private final class AskHintedPillButton: MacView {
     private let titleLabel: MacLabel
     private let hintLabel: MacLabel?
     private let prominent: Bool
+    private let keyWorks: Bool
 
     var isEnabled: Bool {
         get { button.isEnabled }
@@ -1021,15 +1023,13 @@ private final class AskHintedPillButton: MacView {
         action: @escaping @MainActor () -> Void
     ) {
         self.prominent = prominent
+        self.keyWorks = keyWorks
         self.titleLabel = MacLabel(
             title, size: .body, weight: prominent ? .medium : .regular,
             color: prominent ? Palette.nsOnPrimary : Palette.nsText, lines: 1)
         let hint: MacLabel?
         if let keyHint {
-            let label = MacLabel(
-                keyHint, size: .caption,
-                color: (prominent ? Palette.nsOnPrimary : Palette.nsText).withAlphaComponent(keyWorks ? 0.6 : 0), lines: 1)
-            hint = label
+            hint = MacLabel(keyHint, size: .caption, lines: 1)
         } else {
             hint = nil
         }
@@ -1071,14 +1071,15 @@ private final class AskHintedPillButton: MacView {
     }
 
     private func applyStyle() {
+        let hint = keyWorks ? 0.6 : 0.25
         if prominent {
             titleLabel.textColor = Palette.nsOnPrimary
-            hintLabel?.textColor = Palette.nsOnPrimary.withAlphaComponent(0.6)
+            hintLabel?.textColor = Palette.nsOnPrimary.withAlphaComponent(hint)
             button.normalFill = Palette.nsPrimary
             button.hoverFill = Palette.nsPrimary.withAlphaComponent(0.85)
         } else {
             titleLabel.textColor = Palette.nsText
-            hintLabel?.textColor = Palette.nsText.withAlphaComponent(0.6)
+            hintLabel?.textColor = Palette.nsText.withAlphaComponent(hint)
             button.normalFill = Palette.nsText.withAlphaComponent(0.065)
             button.hoverFill = Palette.nsText.withAlphaComponent(0.10)
         }
@@ -1185,8 +1186,10 @@ private final class AskPopUpView: NSPopUpButton {
     }
 }
 
-/// A command or arguments in mono, horizontally scrollable with a trailing
-/// fade when content extends past the right edge.
+/// A command or arguments in mono, which go on under themselves so that no
+/// part of what is to be allowed is out of sight to the side. An option's
+/// preview keeps its lines, which may be a drawing: it scrolls sideways, with
+/// a trailing fade while there is more.
 @MainActor
 private final class AskMonoBoxView: MacView {
     private let scrollView = NSScrollView()
@@ -1194,12 +1197,15 @@ private final class AskMonoBoxView: MacView {
     private let fadeLayer = CAGradientLayer()
     private let fadeOverlay = NSView()
     private var boundsObserver: NSObjectProtocol?
+    private let wraps: Bool
+    private var heightConstraint: NSLayoutConstraint?
 
     /// The tallest it is before it scrolls: all of what is to be allowed can
     /// be read. It ends in the middle of a line, a sign that there is more.
     private static let tallest: CGFloat = 236
 
-    init(text: String, folder: String? = nil) {
+    init(text: String, folder: String? = nil, wraps: Bool = true) {
+        self.wraps = wraps
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
         layer?.cornerRadius = Radius.well
@@ -1219,11 +1225,11 @@ private final class AskMonoBoxView: MacView {
         textView.isSelectable = true
         textView.drawsBackground = false
         textView.isRichText = true
-        textView.isHorizontallyResizable = true
+        textView.isHorizontallyResizable = !wraps
         textView.isVerticallyResizable = false
         textView.textContainerInset = NSSize(width: 12, height: 10)
         textView.textContainer?.lineFragmentPadding = 0
-        textView.textContainer?.widthTracksTextView = false
+        textView.textContainer?.widthTracksTextView = wraps
         textView.textContainer?.containerSize = NSSize(
             width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
         textView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
@@ -1259,7 +1265,9 @@ private final class AskMonoBoxView: MacView {
 
         scrollView.documentView = textView
         addPinnedSubview(scrollView)
-        constrainSize(height: min(height, Self.tallest))
+        let heightConstraint = heightAnchor.constraint(equalToConstant: min(height, Self.tallest))
+        heightConstraint.isActive = true
+        self.heightConstraint = heightConstraint
 
         fadeOverlay.translatesAutoresizingMaskIntoConstraints = false
         fadeOverlay.wantsLayer = true
@@ -1293,7 +1301,24 @@ private final class AskMonoBoxView: MacView {
     override func layout() {
         super.layout()
         fadeLayer.frame = fadeOverlay.bounds
+        wrap()
         updateFade()
+    }
+
+    /// Lays the lines out in the width there is, and is as tall as they make
+    /// it.
+    private func wrap() {
+        let width = scrollView.contentSize.width
+        guard wraps, width > 24, let container = textView.textContainer, let layout = textView.layoutManager
+        else { return }
+        textView.setFrameSize(NSSize(width: width, height: textView.frame.height))
+        layout.ensureLayout(for: container)
+        let height = ceil(layout.usedRect(for: container).height + 20)
+        textView.setFrameSize(NSSize(width: width, height: height))
+        let shown = min(height, Self.tallest)
+        if let heightConstraint, abs(heightConstraint.constant - shown) > 0.5 {
+            heightConstraint.constant = shown
+        }
     }
 
     override func applyAppearance() {
@@ -1308,7 +1333,7 @@ private final class AskMonoBoxView: MacView {
 
     private func updateFade() {
         let clip = scrollView.contentView.bounds
-        let docWidth = textView.frame.width
+        let docWidth = wraps ? 0 : textView.frame.width
         fadeOverlay.isHidden = (clip.origin.x + clip.width >= docWidth - 1)
     }
 }

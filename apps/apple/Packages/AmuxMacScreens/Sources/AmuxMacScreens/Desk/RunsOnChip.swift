@@ -85,12 +85,13 @@ final class RunsOnChipView: MacView, NSPopoverDelegate {
         isHidden = false
         let glyph = ProviderMark.glyph(provider)
         let detail = ([chip.detail] + chip.unusual).filter { !$0.isEmpty }.joined(separator: " · ")
-        let warns = runsOn.controls.permission?.neverAsks == true
+        let warning = runsOn.controls.permission.flatMap { $0.neverAsks ? ChatWords.permission($0) : nil }
         chipLabel.update(
             icon: glyph,
             text: chip.model.isEmpty ? nil : chip.model,
             detail: detail.isEmpty ? nil : detail,
-            tint: warns ? Palette.nsCaution : Palette.nsText,
+            warning: warning,
+            tint: Palette.nsText,
             menu: settings.shown
         )
         if settings.shown {

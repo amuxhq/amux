@@ -26,5 +26,5 @@ pub mod unseen;
 mod view;
 mod window;
 
-pub use app::{App, now, run, wake};
+pub use app::{App, now, quit, run, wake};
 pub use window::{Opening, Window};

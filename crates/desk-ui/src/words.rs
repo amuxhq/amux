@@ -1,5 +1,6 @@
 //! What the desktop app says about the core's values.
 
+use app_core::devices::AskView;
 use app_core::kit::Offer as Offered;
 use app_core::{
     AwayReason, CallPhase, ComposerWait, Decision, DecisionView, ExploreVerb, Gone, Why,
@@ -58,6 +59,16 @@ pub fn why_not(why: &Why) -> &'static str {
         Why::NowhereToGo => "There is nowhere to go",
         Why::NoPreview => "No device shows its pages",
     }
+}
+
+/// What the system says of a device asking to pair while nobody looks at the
+/// app: a heading and a line.
+pub fn asks_to_pair(ask: &AskView) -> (String, String) {
+    let mut line = format!("Check that {} shows {}.", ask.name, ask.number);
+    if let Some(profile) = &ask.other_profile {
+        line.push_str(&format!(" It asks your {profile} profile."));
+    }
+    (format!("{} wants to pair", ask.name), line)
 }
 
 /// "4s", "1m 42s", "2h": whole seconds, rounded up, so a step that ran at

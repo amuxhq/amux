@@ -1,0 +1,75 @@
+//! The window before amux answers: the app's icon over a line saying what is
+//! under way, or why amux cannot be reached and a way to try again.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use gui::el::{Align, El, Offer, column, layers, picture, row, words};
+use gui::paint::Pixels;
+use gui::text::span;
+
+use crate::theme::*;
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Launch {
+    Installing,
+    Attaching,
+    Failed(String),
+}
+
+pub fn launch<A: Clone + 'static>(state: &Launch, icon: Arc<Pixels>, again: A) -> El<A> {
+    let says = match state {
+        Launch::Installing => doing("Setting up amux…"),
+        Launch::Attaching => doing("Connecting…"),
+        Launch::Failed(why) => failed(why, again),
+    };
+    let middle = column([picture(icon).size(64.0, 64.0), says])
+        .gap(14.0)
+        .cross(Align::Middle)
+        .most_width(440.0)
+        .side(Align::Middle)
+        .level(Align::Middle);
+    column([
+        row([]).height(TITLE_ROW).moves_window(),
+        // A little above the middle, where the eye expects it.
+        layers([middle])
+            .grow_down()
+            .pads([0.0, GUTTER, 48.0, GUTTER]),
+    ])
+    .fill(CONTENT)
+}
+
+fn doing<A>(what: &str) -> El<A> {
+    let dot = column([])
+        .size(6.0, 6.0)
+        .round(3.0)
+        .fill(SECONDARY)
+        .breathes(Duration::from_millis(1600));
+    row([dot, words(span(what.to_owned(), BODY, SECONDARY))])
+        .gap(8.0)
+        .cross(Align::Middle)
+}
+
+fn failed<A: Clone + 'static>(why: &str, again: A) -> El<A> {
+    let button = row([words(span(
+        "Try Again",
+        BODY.weight(MEDIUM),
+        ON_PRIMARY,
+    ))])
+    .pad_xy(14.0, 7.0)
+    .round(CONTROL)
+    .fill(PRIMARY)
+    .press(Offer::Ready(again))
+    .name("Try Again");
+    column([
+        words(span(
+            "amux isn’t running",
+            HEADING.weight(SEMIBOLD),
+            TEXT,
+        )),
+        words(span(why.to_owned(), BODY, SECONDARY)).lines(12),
+        button.side(Align::Middle),
+    ])
+    .gap(12.0)
+    .cross(Align::Middle)
+}

@@ -362,6 +362,7 @@ pub(crate) fn surface_named(word: &str) -> Surface {
     match word {
         "terminal" => Surface::Terminal,
         "mac" => Surface::Mac,
+        "windows" => Surface::Windows,
         "ios" => Surface::Ios,
         "android" => Surface::Android,
         "browser" => Surface::Browser,

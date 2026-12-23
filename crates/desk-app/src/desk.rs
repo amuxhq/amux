@@ -1,0 +1,472 @@
+//! The app as it runs: reaching amux, then the core with its windows.
+//!
+//! What the app does is the core's to say. This hands the core what the
+//! person did and what came back, has the windows show its screen, and tells
+//! it what only this device knows.
+
+use std::cell::{Cell, OnceCell, RefCell};
+use std::path::PathBuf;
+use std::rc::Rc;
+use std::sync::Arc;
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::time::Duration;
+
+use app_core::ByteKey;
+use app_core::kit::{HostNews, Input, Seed, Zone};
+use app_desk::{DeskConfig, DeskCore, DeskIntent, DeskNotice, Window as Which, WindowAct};
+use app_driver::{Driver, Owned, Wake};
+use client::{Installation, SystemClock};
+use desk_ui::Launch;
+use gui::el::{El, Offer};
+use gui::geom::size;
+use gui::paint::{Data, Pixels};
+use gui::turns::{App, Turns};
+use gui::window::{Content, Time};
+
+use crate::attach::attach;
+use crate::outside::{Job, Leaving, Outside, Unseen, read_png};
+use crate::pane::Pane;
+use crate::system::{self, Opening, Window};
+use crate::view::{Core, View};
+use crate::NAME;
+
+/// The most of a frame that goes on what came back, at 120 a second. The
+/// person's own presses and the drawing have the rest.
+const PART: Duration = Duration::from_millis(3);
+
+/// The person is said to be going on this often, not at every key.
+const TOUCHED: Duration = Duration::from_secs(1);
+
+pub struct Start {
+    /// The installation's config, where it is not the usual one.
+    pub config: Option<PathBuf>,
+    pub kept: PathBuf,
+    /// Opened only to tell of a device asking to pair: with no window.
+    pub for_ask: bool,
+    pub unseen: Option<Rc<Unseen>>,
+}
+
+pub struct Desk {
+    start: Start,
+    runtime: tokio::runtime::Runtime,
+    pub main: Rc<Pane>,
+    pub settings: Rc<Pane>,
+    windows: OnceCell<[Window; 2]>,
+    launch: Rc<Turns<Starting>>,
+    /// The person asks to try again.
+    again: Rc<Cell<bool>>,
+    attached: (Sender<Attached>, Receiver<Attached>),
+    pub running: OnceCell<Running>,
+}
+
+type Attached = Result<Installation, String>;
+
+impl Desk {
+    pub fn new(start: Start) -> Self {
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .thread_name("amux-desk")
+            .enable_all()
+            .build()
+            .expect("threads can be started");
+        let again = Rc::new(Cell::new(false));
+        let icon = icon();
+        let starting = || {
+            let starting = Starting {
+                state: Launch::Attaching,
+                icon: icon.clone(),
+                again: again.clone(),
+            };
+            Rc::new(Turns::new(starting, desk_ui::theme::theme()))
+        };
+        let launch = starting();
+        let (main, settings) = (Pane::new(launch.clone()), Pane::new(starting()));
+        Self {
+            start,
+            runtime,
+            main: Rc::new(main),
+            settings: Rc::new(settings),
+            windows: OnceCell::new(),
+            launch,
+            again,
+            attached: channel(),
+            running: OnceCell::new(),
+        }
+    }
+
+    /// The main window, then the settings'.
+    pub fn windows(&self) -> &[Window; 2] {
+        self.windows.get().expect("they are made as the app starts")
+    }
+
+    fn attach(&self) {
+        let state = match self.start.config {
+            Some(_) => Launch::Attaching,
+            None => Launch::Installing,
+        };
+        self.launch_says(state);
+        let (config, done) = (self.start.config.clone(), self.attached.0.clone());
+        self.runtime.spawn(async move {
+            let _ = done.send(attach(config.as_deref()).await);
+            system::wake();
+        });
+    }
+
+    fn launch_says(&self, state: Launch) {
+        let says = |it: &mut Starting| {
+            it.state = state;
+            Vec::new()
+        };
+        self.launch.raise(says, system::now());
+    }
+
+    /// Amux is reached: the core starts, and its screens are in the windows.
+    fn run(&self, installation: Installation) {
+        let driver = Driver::new(
+            installation,
+            self.runtime.handle().clone(),
+            Arc::new(SystemClock),
+            Wake::calling(system::wake),
+        );
+        let config = DeskConfig {
+            opened_for_ask: self.start.for_ask,
+            ..DeskConfig::default()
+        };
+        let owned = Owned::<DeskCore>::start(seed(), config, driver);
+        let outside = Rc::new(Outside::new(
+            owned.poster(),
+            self.runtime.handle().clone(),
+            self.start.kept.clone(),
+            self.start.unseen.clone(),
+        ));
+        let core = Rc::new(RefCell::new(Core::new(owned)));
+        let view = |which, pane: &Rc<Pane>, window: &Window| {
+            let view = View::new(core.clone(), outside.clone(), which);
+            let turns = Rc::new(Turns::new(view, desk_ui::theme::theme()));
+            let window: Rc<dyn gui::window::Window> = match &self.start.unseen {
+                #[cfg(feature = "unseen")]
+                Some(unseen) => Rc::new(crate::unseen::Quiet {
+                    unseen: unseen.clone(),
+                    pane: pane.clone(),
+                }),
+                _ => Rc::new(window.clone()),
+            };
+            turns.in_window(&window);
+            pane.put(turns.clone(), system::now());
+            (turns, window)
+        };
+        let [main, settings] = self.windows();
+        let running = Running {
+            main: view(Which::Main, &self.main, main),
+            settings: view(Which::Settings, &self.settings, settings),
+            settings_show: Cell::new(1),
+            core,
+            outside,
+            told: RefCell::default(),
+            notices: self.start.unseen.is_none().then(system::Notices::new),
+        };
+        running.tell(|core| core.host(HostNews::Version(system::version())));
+        if self.running.set(running).is_err() {
+            unreachable!("amux is reached once");
+        }
+    }
+
+    /// Everything there is to do after anything happened.
+    fn round(&self) {
+        if self.again.take() {
+            self.attach();
+        }
+        while let Ok(came) = self.attached.1.try_recv() {
+            match came {
+                Ok(installation) => self.run(installation),
+                // Opened with no window, it has nothing to say so in.
+                Err(_) if self.start.for_ask => system::quit(),
+                Err(why) => self.launch_says(Launch::Failed(why)),
+            }
+        }
+        let Some(running) = self.running.get() else {
+            return;
+        };
+        running.tell_facts(self);
+        if running.work() {
+            system::wake();
+        }
+        running.level_settings();
+        self.follow_windows(running);
+        running.follow_notices();
+        match running.outside.leaving.take() {
+            Some(Leaving::Quit) => self.leave("quit", system::quit),
+            Some(Leaving::Restart { quietly }) => self.leave("start it again", || {
+                running.outside.files.finish();
+                system::restart(quietly);
+            }),
+            None => {}
+        }
+    }
+
+    fn leave(&self, what: &str, leave: impl FnOnce()) {
+        match &self.start.unseen {
+            Some(unseen) => unseen.says(format_args!("{what}")),
+            None => leave(),
+        }
+    }
+
+    /// Shows and hides the windows as the core says they are.
+    fn follow_windows(&self, running: &Running) {
+        if self.start.unseen.is_some() {
+            return;
+        }
+        let wanted = {
+            let screen = &running.core.borrow().screen;
+            let windows = &screen.frame.windows;
+            [windows.main, windows.settings]
+        };
+        for (window, wanted) in self.windows().iter().zip(wanted) {
+            match (wanted, window.shown()) {
+                (true, false) => window.show(),
+                (false, true) => window.hide(),
+                _ => {}
+            }
+        }
+    }
+}
+
+impl system::App for Desk {
+    fn name(&self) -> &str {
+        NAME
+    }
+
+    fn started(&self) {
+        let open = |how: Opening, pane: &Rc<Pane>| -> Window {
+            let content: Rc<dyn Content> = pane.clone();
+            match self.start.unseen {
+                #[cfg(feature = "unseen")]
+                Some(_) => Window::unseen(how, content),
+                _ => Window::open(how, content),
+            }
+        };
+        let main = Opening {
+            name: "main",
+            size: size(1280.0, 820.0),
+            title_row: Some(desk_ui::theme::TITLE_ROW),
+        };
+        let settings = Opening {
+            name: "settings",
+            size: size(480.0, 640.0),
+            title_row: None,
+        };
+        let windows = [open(main, &self.main), open(settings, &self.settings)];
+        if !self.start.for_ask && self.start.unseen.is_none() {
+            windows[0].show();
+        }
+        if self.windows.set(windows).is_err() {
+            unreachable!("an app starts once");
+        }
+        self.attach();
+    }
+
+    fn reopened(&self) {
+        match self.running.get() {
+            Some(running) => {
+                running.tell(|core| core.send(DeskIntent::Window(WindowAct::Show)));
+                // The core may have thought it open, though it was covered or
+                // in the Dock.
+                self.windows()[0].show();
+            }
+            None => self.windows()[0].show(),
+        }
+    }
+
+    fn closed(&self, window: &Window) {
+        let main = window.name() == self.windows()[0].name();
+        if main && !system::STAYS {
+            system::quit();
+        } else if let Some(running) = self.running.get() {
+            let closed = match main {
+                true => WindowAct::Close,
+                false => WindowAct::CloseSettings,
+            };
+            running.tell(move |core| core.send(DeskIntent::Window(closed)));
+        }
+    }
+
+    fn quitting(&self) {
+        if let Some(running) = self.running.get() {
+            running.tell(|core| core.send(DeskIntent::Window(WindowAct::Quitting)));
+            running.follow_notices();
+            running.outside.files.finish();
+        }
+    }
+
+    fn woken(&self) {
+        self.round();
+    }
+}
+
+pub type Shown = (Rc<Turns<View>>, Rc<dyn gui::window::Window>);
+
+pub struct Running {
+    pub main: Shown,
+    pub settings: Shown,
+    /// The screen the settings last showed.
+    settings_show: Cell<u64>,
+    core: Rc<RefCell<Core>>,
+    outside: Rc<Outside>,
+    told: RefCell<Told>,
+    /// None where nobody is to be notified.
+    notices: Option<system::Notices>,
+}
+
+/// What the core was last told of this device.
+#[derive(Default)]
+struct Told {
+    active: Option<bool>,
+    front: Option<Which>,
+    locked: bool,
+    zone: Option<Zone>,
+    touched: Option<Time>,
+    /// The notices put up, by their asks' tokens.
+    notices: Vec<DeskNotice>,
+}
+
+impl Running {
+    /// A step of the core that no press made. What the core wants done for it
+    /// is done with the main window.
+    pub fn tell(&self, step: impl FnOnce(&mut Owned<DeskCore>) + 'static) {
+        let now = system::now();
+        self.main.0.raise(move |view| view.step(step), now);
+    }
+
+    /// Works through a part of what came back, and says whether more waits.
+    fn work(&self) -> bool {
+        let more = Rc::new(Cell::new(false));
+        let says = more.clone();
+        self.tell(move |core| says.set(core.work(PART)));
+        more.get()
+    }
+
+    /// The settings show the same core, and are behind once anything else
+    /// stepped it.
+    fn level_settings(&self) {
+        let made = self.core.borrow().made;
+        if self.settings_show.replace(made) != made {
+            self.settings.0.raise(|_| Vec::new(), system::now());
+        }
+    }
+
+    fn tell_facts(&self, desk: &Desk) {
+        let now = system::now();
+        let mut told = self.told.borrow_mut();
+        let front = match (desk.main.active(), desk.settings.active()) {
+            (_, true) => Some(Which::Settings),
+            (true, _) => Some(Which::Main),
+            _ => None,
+        };
+        if told.active.replace(front.is_some()) != Some(front.is_some()) {
+            let active = front.is_some();
+            self.tell(move |core| core.host(HostNews::Active(active)));
+            // The clock may have been moved while the app was away.
+            let zone = Zone(jiff::tz::TimeZone::system());
+            if told.zone.replace(zone.clone()).as_ref() != Some(&zone) {
+                self.tell(|core| core.host(HostNews::Zone(zone)));
+            }
+        }
+        if let Some(which) = front
+            && told.front.replace(which) != Some(which)
+        {
+            self.tell(move |core| core.send(DeskIntent::Window(WindowAct::Front(which))));
+        }
+        let locked = system::locked();
+        if std::mem::replace(&mut told.locked, locked) != locked {
+            self.tell(move |core| core.host(HostNews::Locked(locked)));
+        }
+        let touched = desk.main.touched.take() | desk.settings.touched.take();
+        if touched && told.touched.is_none_or(|last| now >= last + TOUCHED) {
+            told.touched = Some(now);
+            self.tell(|core| core.host(HostNews::Touched));
+        }
+    }
+
+    /// The system's notices of devices asking to pair: exactly those the core
+    /// lists. A notice takes no answer of its own, since pairing takes looking
+    /// at the number on the other device: clicking it opens the ask.
+    fn follow_notices(&self) {
+        let Some(notices) = &self.notices else {
+            return;
+        };
+        let wanted = self.core.borrow().screen.frame.notices.clone();
+        let mut told = self.told.borrow_mut();
+        let id = |notice: &DeskNotice| hex(&notice.ask.token);
+        let is_in = |all: &[DeskNotice], one: &DeskNotice| {
+            all.iter().any(|it| it.ask.token == one.ask.token)
+        };
+        for over in told.notices.iter().filter(|one| !is_in(&wanted, one)) {
+            notices.take_back(&id(over));
+        }
+        for new in wanted.iter().filter(|one| !is_in(&told.notices, one)) {
+            let (heading, line) = desk_ui::words::asks_to_pair(&new.ask);
+            notices.post(&id(new), &heading, &line);
+        }
+        told.notices = wanted;
+        while let Some(clicked) = notices.clicked() {
+            let notice = told.notices.iter().find(|one| id(one) == clicked);
+            if let Some(open) = notice.and_then(|it| it.open.ready().cloned()) {
+                self.tell(|core| core.send(open));
+                system::wake();
+            }
+        }
+    }
+}
+
+fn hex(key: &ByteKey) -> String {
+    key.0.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+fn seed() -> Seed {
+    let mut seed = Seed::default();
+    aws_lc_rs::rand::fill(&mut seed).expect("this device gives random numbers");
+    seed
+}
+
+fn icon() -> Arc<Pixels> {
+    let png = include_bytes!("../icon/128@2x.png");
+    let (mut pixels, width, height) = read_png(png).expect("the app's own icon is a picture");
+    for pixel in pixels.as_chunks_mut::<4>().0 {
+        let alpha = u16::from(pixel[3]);
+        for part in &mut pixel[..3] {
+            *part = (u16::from(*part) * alpha / 255) as u8;
+        }
+    }
+    Pixels::new(width, height, Data::Colour(pixels))
+}
+
+/// The window before amux answers.
+struct Starting {
+    state: Launch,
+    icon: Arc<Pixels>,
+    again: Rc<Cell<bool>>,
+}
+
+#[derive(Clone, PartialEq)]
+struct Again;
+
+impl App for Starting {
+    type Action = Again;
+    type Effect = ();
+
+    fn step(&mut self, Again: Again, _: Time) -> Vec<()> {
+        self.again.set(true);
+        system::wake();
+        Vec::new()
+    }
+
+    fn screen(&self, _: Time) -> El<Again> {
+        desk_ui::launch(&self.state, self.icon.clone(), Again)
+    }
+
+    fn title(&self) -> String {
+        NAME.to_owned()
+    }
+
+    fn carry_out(&mut self, (): (), _: &dyn gui::window::Window) {}
+}

@@ -6,6 +6,8 @@ pub mod composer;
 mod does;
 #[rustfmt::skip]
 pub mod icons;
+mod launch;
+mod menus;
 mod screen;
 pub mod step;
 pub mod theme;
@@ -17,7 +19,9 @@ use app_core::kit::ChatId;
 use app_desk::DeskScreen;
 use gui::el::{Align, El, layers};
 pub use does::{Do, Folders, Message};
-pub use screen::{screen, stands_for};
+pub use launch::{Launch, launch};
+pub use menus::menus;
+pub use screen::{least, screen, settings, stands_for};
 
 /// The chat in the middle of the window.
 fn open_chat(desk: &DeskScreen) -> Option<(&ChatId, &ChatPane)> {

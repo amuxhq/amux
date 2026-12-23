@@ -10290,6 +10290,7 @@ third_party_rust_library(
         "NSSavePanel",
         "NSScreen",
         "NSScroller",
+        "NSSharingService",
         "NSText",
         "NSTextField",
         "NSTextFinder",
@@ -10662,11 +10663,13 @@ third_party_rust_library(
         "NSArray",
         "NSAttributedString",
         "NSBundle",
+        "NSCalendar",
         "NSCharacterSet",
         "NSCoder",
         "NSData",
         "NSDate",
         "NSDictionary",
+        "NSDistributedNotificationCenter",
         "NSEnumerator",
         "NSError",
         "NSException",
@@ -10681,6 +10684,7 @@ third_party_rust_library(
         "NSNull",
         "NSObjCRuntime",
         "NSObject",
+        "NSOperation",
         "NSOrthography",
         "NSProcessInfo",
         "NSRange",
@@ -10790,6 +10794,60 @@ third_party_rust_library(
 )
 
 alias(
+    name = "objc2-metric-kit",
+    actual = ":objc2-metric-kit-0.3",
+    visibility = ["PUBLIC"],
+)
+
+third_party_http_archive(
+    name = "objc2-metric-kit-0.3.2.crate",
+    sha256 = "6525965079cca1d0a7193f8159d34c043c853c7e9712fe9b30b396209c633be8",
+    size_bytes = 20036,
+    strip_prefix = "objc2-metric-kit-0.3.2",
+    urls = ["https://static.crates.io/crates/objc2-metric-kit/0.3.2/download"],
+    visibility = [],
+)
+
+third_party_rust_library(
+    name = "objc2-metric-kit-0.3",
+    srcs = [":objc2-metric-kit-0.3.2.crate"],
+    crate = "objc2_metric_kit",
+    crate_root = "objc2-metric-kit-0.3.2.crate/src/lib.rs",
+    edition = "2021",
+    env = {
+        "CARGO_BIN_NAME": "objc2_metric_kit",
+        "CARGO_CRATE_NAME": "objc2_metric_kit",
+        "CARGO_MANIFEST_DIR": "objc2-metric-kit-0.3.2.crate",
+        "CARGO_PKG_AUTHORS": "",
+        "CARGO_PKG_DESCRIPTION": "Bindings to the MetricKit framework",
+        "CARGO_PKG_HOMEPAGE": "",
+        "CARGO_PKG_NAME": "objc2-metric-kit",
+        "CARGO_PKG_README": "README.md",
+        "CARGO_PKG_REPOSITORY": "https://github.com/madsmtm/objc2",
+        "CARGO_PKG_RUST_VERSION": "1.71",
+        "CARGO_PKG_VERSION": "0.3.2",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "3",
+        "CARGO_PKG_VERSION_PATCH": "2",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = [
+        "MXCrashDiagnostic",
+        "MXDiagnostic",
+        "MXDiagnosticPayload",
+        "MXMetricManager",
+        "MXMetricPayload",
+        "alloc",
+        "std",
+    ],
+    visibility = [],
+    deps = [
+        ":objc2-0.6",
+        ":objc2-foundation-0.3",
+    ],
+)
+
+alias(
     name = "objc2-quartz-core",
     actual = ":objc2-quartz-core-0.3",
     visibility = ["PUBLIC"],
@@ -10851,6 +10909,67 @@ third_party_rust_library(
         ":objc2-core-graphics-0.3",
         ":objc2-foundation-0.3",
         ":objc2-metal-0.3",
+    ],
+)
+
+alias(
+    name = "objc2-user-notifications",
+    actual = ":objc2-user-notifications-0.3",
+    visibility = ["PUBLIC"],
+)
+
+third_party_http_archive(
+    name = "objc2-user-notifications-0.3.2.crate",
+    sha256 = "9df9128cbbfef73cda168416ccf7f837b62737d748333bfe9ab71c245d76613e",
+    size_bytes = 12257,
+    strip_prefix = "objc2-user-notifications-0.3.2",
+    urls = ["https://static.crates.io/crates/objc2-user-notifications/0.3.2/download"],
+    visibility = [],
+)
+
+third_party_rust_library(
+    name = "objc2-user-notifications-0.3",
+    srcs = [":objc2-user-notifications-0.3.2.crate"],
+    crate = "objc2_user_notifications",
+    crate_root = "objc2-user-notifications-0.3.2.crate/src/lib.rs",
+    edition = "2021",
+    env = {
+        "CARGO_BIN_NAME": "objc2_user_notifications",
+        "CARGO_CRATE_NAME": "objc2_user_notifications",
+        "CARGO_MANIFEST_DIR": "objc2-user-notifications-0.3.2.crate",
+        "CARGO_PKG_AUTHORS": "",
+        "CARGO_PKG_DESCRIPTION": "Bindings to the UserNotifications framework",
+        "CARGO_PKG_HOMEPAGE": "",
+        "CARGO_PKG_NAME": "objc2-user-notifications",
+        "CARGO_PKG_README": "README.md",
+        "CARGO_PKG_REPOSITORY": "https://github.com/madsmtm/objc2",
+        "CARGO_PKG_RUST_VERSION": "1.71",
+        "CARGO_PKG_VERSION": "0.3.2",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "3",
+        "CARGO_PKG_VERSION_PATCH": "2",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = [
+        "UNNotification",
+        "UNNotificationContent",
+        "UNNotificationRequest",
+        "UNNotificationResponse",
+        "UNNotificationSettings",
+        "UNNotificationSound",
+        "UNNotificationTrigger",
+        "UNUserNotificationCenter",
+        "alloc",
+        "bitflags",
+        "block2",
+        "std",
+    ],
+    visibility = [],
+    deps = [
+        ":bitflags-2",
+        ":block2-0.6",
+        ":objc2-0.6",
+        ":objc2-foundation-0.3",
     ],
 )
 

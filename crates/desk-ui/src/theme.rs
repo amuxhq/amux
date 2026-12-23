@@ -105,6 +105,9 @@ pub const PANEL: f32 = 16.0;
 pub const TITLE_ROW: f32 = 48.0;
 pub const RAIL_WIDTH: f32 = 52.0;
 pub const SIDEBAR_WIDTH: f32 = 256.0;
+/// The narrowest a chat and the tools beside it go.
+pub const CHAT_LEAST: f32 = 380.0;
+pub const TOOLS_LEAST: f32 = 340.0;
 /// Between the windows inside the frame, and around them.
 pub const GAP: f32 = 6.0;
 pub const BUTTON: f32 = 28.0;

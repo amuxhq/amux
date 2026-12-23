@@ -1322,6 +1322,33 @@ fn what_comes_opens_its_room_and_what_goes_closes_it_and_is_not_pressed() {
 }
 
 #[test]
+fn what_took_what_was_left_closes_its_least_room_as_it_goes() {
+    fn view(made: &Made) -> El<Do> {
+        let kept = match made.wide {
+            true => nothing(),
+            false => column([])
+                .grow()
+                .least(40.0, 0.0)
+                .comes_and_goes(after(100)),
+        };
+        let wide = if made.wide { 100.0 } else { 60.0 };
+        let beside = say("beside").width(wide).slides(after(100), made.wide);
+        column([row([kept, beside]).width(100.0)]).cross(Align::Start)
+    }
+    let turns = shown(view);
+    let beside = |at: u64| {
+        turns.frame(after(at));
+        place(&turns, "beside").x
+    };
+    assert_eq!(beside(0), 40.0);
+    turns.raise(|made| made.step(Do::Wide), after(1000));
+    assert_eq!(beside(1000), 40.0);
+    let halfway = beside(1050);
+    assert!(halfway > 0.0 && halfway < 40.0, "{halfway}");
+    assert_eq!(beside(1100), 0.0);
+}
+
+#[test]
 fn a_height_that_follows_what_is_in_it_eases_there_but_not_for_a_new_width() {
     fn view(made: &Made) -> El<Do> {
         let grown = column([]).height(if made.wide { 60.0 } else { 20.0 });

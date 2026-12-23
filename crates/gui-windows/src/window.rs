@@ -81,6 +81,8 @@ pub struct Inner {
     buttons: Cell<Buttons>,
     drawn_buttons: Cell<Option<(Buttons, bool)>>,
     title: RefCell<String>,
+    /// The least size it was last held to.
+    least: Cell<Size>,
     keyboard: Cell<Keyboard>,
     modifiers: Cell<Modifiers>,
     /// Tab with Shift was the last key: the page the keyboard goes to is
@@ -168,6 +170,7 @@ impl Window {
             buttons: Cell::default(),
             drawn_buttons: Cell::default(),
             title: RefCell::new(content.wants().title),
+            least: Cell::default(),
             keyboard: Cell::default(),
             modifiers: Cell::default(),
             back: Cell::default(),
@@ -326,13 +329,7 @@ impl Inner {
                 }
                 return;
             }
-            let monitor = MonitorFromWindow(self.hwnd, MONITOR_DEFAULTTOPRIMARY);
-            let mut about = MONITORINFO {
-                cbSize: size_of::<MONITORINFO>() as u32,
-                ..Default::default()
-            };
-            let _ = GetMonitorInfoW(monitor, &mut about);
-            let room = about.rcWork;
+            let room = self.room();
             let [wide, tall] = self.around_inside(size);
             let wide = wide.min(room.right - room.left);
             let tall = tall.min(room.bottom - room.top);
@@ -347,8 +344,60 @@ impl Inner {
         }
     }
 
+    /// What its screen has for windows.
+    fn room(&self) -> RECT {
+        let mut about = MONITORINFO {
+            cbSize: size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
+        // SAFETY: asks which screen has our own window, and about it.
+        unsafe {
+            let monitor = MonitorFromWindow(self.hwnd, MONITOR_DEFAULTTOPRIMARY);
+            let _ = GetMonitorInfoW(monitor, &mut about);
+        }
+        about.rcWork
+    }
+
+    /// The least size of the window. A screen may have no room for what the
+    /// content asks for, and a window larger than its screen has its buttons
+    /// where nobody can press them.
+    fn least(&self) -> [i32; 2] {
+        let (least, room) = (self.content.wants().least, self.room());
+        let scale = self.scale();
+        let wide = least.width.min((room.right - room.left) as f32);
+        let tall = least.height.min((room.bottom - room.top) as f32);
+        self.around_inside(gui::geom::size(wide / scale, tall / scale))
+    }
+
+    /// What opens in the content may need more room than the window has. The
+    /// system asks for the least size only as the person sizes it.
+    fn keep_least(&self) {
+        // SAFETY: our own window.
+        let small = unsafe { IsIconic(self.hwnd) }.as_bool();
+        if small || self.maximized() || !self.sizable() {
+            return;
+        }
+        let ([wide, tall], room) = (self.least(), self.room());
+        let mut now = RECT::default();
+        // SAFETY: our own window.
+        unsafe {
+            let _ = GetWindowRect(self.hwnd, &mut now);
+            let (has_wide, has_tall) = (now.right - now.left, now.bottom - now.top);
+            if has_wide >= wide && has_tall >= tall {
+                return;
+            }
+            let (wide, tall) = (has_wide.max(wide), has_tall.max(tall));
+            // It grows to the right and down, but not past the screen's edge.
+            let x = now.left.min(room.right - wide).max(room.left);
+            let y = now.top.min(room.bottom - tall).max(room.top);
+            let how = SWP_NOZORDER | SWP_NOACTIVATE;
+            let _ = SetWindowPos(self.hwnd, None, x, y, wide, tall, how);
+        }
+    }
+
     /// How large the window is around content of this size. It has the
-    /// system's edges at the sides and below, and nothing above.
+    /// system's edges at the sides and below, and above only the system's
+    /// title bar, if it has one.
     fn around_inside(&self, size: Size) -> [i32; 2] {
         let scale = self.scale();
         let mut at = RECT {
@@ -358,7 +407,8 @@ impl Inner {
         };
         // SAFETY: works on a rectangle of ours.
         let _ = unsafe { AdjustWindowRectExForDpi(&mut at, STYLE, false, STYLE_EX, self.dpi()) };
-        [at.right - at.left, at.bottom]
+        let above = self.title_row.map_or(at.top, |_| 0);
+        [at.right - at.left, at.bottom - above]
     }
 
     fn compact(&self, size: Option<Size>) {
@@ -525,6 +575,9 @@ impl Inner {
             // SAFETY: our own window; the text is copied.
             let _ = unsafe { SetWindowTextW(self.hwnd, &HSTRING::from(&wants.title)) };
             *self.title.borrow_mut() = wants.title;
+        }
+        if self.least.replace(wants.least) != wants.least {
+            self.keep_least();
         }
         self.point_with(wants.cursor);
         let was = self.keyboard.replace(wants.keyboard);
@@ -1248,19 +1301,11 @@ impl Inner {
                 let _ = unsafe { ValidateRect(Some(self.hwnd), None) };
             }
             WM_GETMINMAXINFO => {
-                let least = self.content.wants().least;
-                let mut at = RECT {
-                    right: least.width.ceil() as i32,
-                    bottom: least.height.ceil() as i32,
-                    ..Default::default()
-                };
+                let [x, y] = self.least();
                 // SAFETY: what comes with this message.
                 unsafe {
-                    let _ = AdjustWindowRectExForDpi(&mut at, STYLE, false, STYLE_EX, self.dpi());
                     let about = &mut *(l.0 as *mut MINMAXINFO);
-                    let bar = if framed { at.top + self.grip() } else { 0 };
-                    about.ptMinTrackSize.x = at.right - at.left;
-                    about.ptMinTrackSize.y = at.bottom - at.top + bar;
+                    about.ptMinTrackSize = POINT { x, y };
                     if self.unseen {
                         // The system would keep it no larger than a display.
                         about.ptMaxTrackSize = POINT { x: 16000, y: 16000 };

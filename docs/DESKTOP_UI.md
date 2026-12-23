@@ -209,7 +209,7 @@ Start from what is wrong with it.
 | What could break | Where it is tested |
 |---|---|
 | What amux does: rules, what is offered, what happens next | The core: `app-core`, or `app-desk/tests` for what only the desktop app has, against whole devices in memory. If it would be true in the terminal or on a phone, it goes in `app-core`. |
-| Any screen: that it panics, that two things share an id, that a control has no name | Nothing to write: `desk-ui/src/stories.rs` lays out every story at the window's smallest size and a usual one. Add the story. |
+| Any screen: that it panics, that two things share an id, that a control has no name, that something in the title row is under Windows’ buttons | Nothing to write: `desk-ui/src/stories.rs` lays out every story at the window's smallest size and a usual one. Add the story. |
 | How a state is worded, and what a screen makes of a value: which rows, what a press returns, what a screen reader is told | `desk-ui`, beside the function |
 | Wrapping, editing, focus, lists holding still | `gui`, on made-up screens with no amux in them |
 | Input methods, screen readers, web pages, drawing | `gui-mac` and `gui-windows`, on the real system |

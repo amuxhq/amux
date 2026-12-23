@@ -8,7 +8,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 
-use app_desk::Window;
+use app_desk::{DeskScreen, Window};
 use gui::el::{El, Offer};
 use gui::geom::{Size, size};
 use gui::ui::Ui;
@@ -18,7 +18,7 @@ use jiff::tz::TimeZone;
 
 use crate::drawn::Drawn;
 use crate::launch::app_icon;
-use crate::theme::theme;
+use crate::theme::{TITLE_ROW, theme};
 use crate::words::Now;
 use crate::{Do, FromApp, Launch, OpensIn, Pages, Widths, launch, least, screen};
 
@@ -26,24 +26,48 @@ const USUAL: Size = size(1280.0, 820.0);
 
 /// What is wrong with a screen, each with the lines of source it is from.
 fn faults(of: Size, describe: impl Fn(&Around) -> El<Do>) -> Vec<String> {
+    laid_out(of, [80.0, 0.0], true, describe, Ui::faults)
+}
+
+/// What of a screen is under the window's own buttons where they are at the
+/// right.
+fn covered(of: Size, describe: impl Fn(&Around) -> El<Do>) -> Vec<String> {
+    const BUTTONS: f32 = 138.0;
+    laid_out(of, [0.0, BUTTONS], false, describe, |ui| {
+        let seen = ui.all_seen().into_iter();
+        let covered = seen.filter(|it| it.at.y < TITLE_ROW && it.at.right() > of.width - BUTTONS);
+        let covered = covered.filter(|it| it.offer.is_some());
+        covered
+            .map(|it| format!("{:?} is under the window's buttons", it.name))
+            .collect()
+    })
+}
+
+fn laid_out(
+    of: Size,
+    buttons: [f32; 2],
+    command: bool,
+    describe: impl Fn(&Around) -> El<Do>,
+    look: impl Fn(&mut Ui<Do>) -> Vec<String>,
+) -> Vec<String> {
     let around = Around {
         width: of.width as u32,
         height: of.height as u32,
         scale: 1.0,
-        buttons: [80.0, 0.0],
+        buttons,
         dark: false,
         more_contrast: false,
         reduced_motion: true,
         scroll_bars: ScrollBars::Overlay,
         bounce: Bounce::default(),
         active: true,
-        command: true,
+        command,
     };
     let laid_out = AssertUnwindSafe(|| {
         let mut ui = Ui::new(theme());
         ui.around(around);
         ui.show(describe(&around), Time::ZERO);
-        ui.faults()
+        look(&mut ui)
     });
     let faults = catch_unwind(laid_out).unwrap_or_else(|why| vec![said(&*why)]);
     let at = |fault| format!("{}x{}: {fault}", of.width, of.height);
@@ -75,29 +99,46 @@ fn every_story_can_be_shown_and_pressed() {
         };
         let frozen = desk.pages.report.as_ref().map(|_| app_icon());
         let least = least(desk, which);
+        let pages = Pages::new();
+        let opens = |mac| OpensIn {
+            editors: Rc::new([]),
+            picked: None,
+            mac,
+        };
+        let draw = |desk: &DeskScreen, around: &Around, shortcuts| {
+            let from_app = FromApp {
+                around,
+                widths: Widths::default(),
+                now: &now,
+                drawn: &drawn,
+                pages: &pages,
+                opens: &opens(around.command),
+                frozen: frozen.as_ref(),
+                nearby: crate::Nearby::LetIn,
+                shortcuts,
+            };
+            screen(desk, which, &from_app)
+        };
         // The shortcuts are listed over any of them, and no story has that.
         let shown = [(least, false), (USUAL, false), (least, true), (USUAL, true)];
         for (of, shortcuts) in shown {
-            let faults = faults(of, |around| {
-                let from_app = FromApp {
-                    around,
-                    widths: Widths::default(),
-                    now: &now,
-                    drawn: &drawn,
-                    pages: &Pages::new(),
-                    opens: &OpensIn {
-                        editors: Rc::new([]),
-                        picked: None,
-                        mac: true,
-                    },
-                    frozen: frozen.as_ref(),
-                    nearby: crate::Nearby::LetIn,
-                    shortcuts,
-                };
-                screen(desk, which, &from_app)
-            });
+            let faults = faults(of, |around| draw(desk, around, shortcuts));
             let faults = faults.iter().map(|fault| format!("{story} at {fault}"));
             to.lock().unwrap().extend(faults);
+        }
+        if desk.frame.tools.as_ref().is_none_or(|tools| !tools.open) {
+            return;
+        }
+        // The title row is at its fullest with the tools' tabs in it. A small
+        // screen has less room than the least.
+        let mut named = desk.clone();
+        for chat in named.chats.values_mut() {
+            chat.parts.agent.name = "Tell why the orders page shows last week".to_owned();
+        }
+        for of in [least, size(640.0, 420.0)] {
+            let covered = covered(of, |around| draw(&named, around, false));
+            let covered = covered.iter().map(|fault| format!("{story} at {fault}"));
+            to.lock().unwrap().extend(covered);
         }
     });
     let mut found = found.lock().unwrap();

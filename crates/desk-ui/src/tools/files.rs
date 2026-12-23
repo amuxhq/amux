@@ -7,7 +7,7 @@ use app_core::{Act, FileCrumb, FilesProblem};
 use app_desk::{DeskIntent, DeskScreen, Shows, ToolsAct};
 use gui::color::Shade;
 use gui::el::{Align, El, Offer, by_hand_wide, column, mark, maybe, nothing, row, space, words};
-use gui::geom::rect;
+use gui::geom::{Size, rect};
 use gui::layout::Placing;
 use gui::text::span;
 
@@ -26,6 +26,9 @@ use crate::{Do, icons, middle};
 const ROOMY: f32 = 760.0;
 const LIST: f32 = 262.0;
 
+/// The bar over a file, and what is between it and what opens from it.
+const BAR: f32 = 44.0;
+
 /// One look through files, and where it stands.
 pub(super) struct Look<'a> {
     pub desk: &'a DeskScreen,
@@ -40,6 +43,8 @@ pub(super) struct Look<'a> {
     pub find: Offer<Do>,
     pub mac: bool,
     width: f32,
+    /// From under the title row to the window's end.
+    tall: f32,
     /// The file has a tab of its own, with no folders.
     alone: bool,
     /// Whether the folders stand beside a file, and were brought up over it.
@@ -73,6 +78,7 @@ pub(super) fn beside_chat(tool: &Of<'_>, shows: &Shows) -> El<Do> {
         find: offer(&tool.desk.frame.menu.find),
         mac: tool.mac,
         width: tool.width,
+        tall: tool.tall,
         alone: alone.is_some(),
         list: [tool.tools.list_beside, tool.tools.list_over],
         lists: Box::new(|roomy, on| {
@@ -87,7 +93,7 @@ pub(super) fn beside_chat(tool: &Of<'_>, shows: &Shows) -> El<Do> {
 
 /// A device's own files, over the rest of the Devices part; nothing while
 /// they are not looked through.
-pub fn of_device(desk: &DeskScreen, drawn: &Drawn, width: f32, mac: bool) -> Option<El<Do>> {
+pub fn of_device(desk: &DeskScreen, drawn: &Drawn, room: Size, mac: bool) -> Option<El<Do>> {
     let device = desk.frame.device.as_ref()?;
     let pane = desk.files.get(&device.of);
     Some(files(&Look {
@@ -99,7 +105,8 @@ pub fn of_device(desk: &DeskScreen, drawn: &Drawn, width: f32, mac: bool) -> Opt
         device: &device.device,
         find: offer(&device.find),
         mac,
-        width,
+        width: room.width,
+        tall: room.height,
         alone: false,
         list: [device.list_beside, device.list_over],
         lists: Box::new(|roomy, on| {
@@ -234,7 +241,12 @@ fn list(look: &Look<'_>) -> El<Do> {
         "Show the folders"
     };
     let over = match on && !roomy {
-        true => folders(look).height(tall(look).min(560.0)).name("Folders"),
+        true => {
+            // It stands under the bar its button is in. With no room there it
+            // would be moved up, over the title row and the window's buttons.
+            let most = (look.tall - BAR).min(560.0);
+            folders(look).height(tall(look).min(most)).name("Folders")
+        }
         false => nothing(),
     };
     let does = (look.lists)(roomy, !on);

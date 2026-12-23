@@ -54,11 +54,32 @@ pub fn settings(desk: &DeskScreen, app: &FromApp) -> El<Do> {
             shown.keys(keys).takes_keys(Some("settings"))
         }
     };
-    let whole = column([shown]).fill(CONTENT);
+    let whole = match mac {
+        true => column([shown]).fill(CONTENT),
+        false => framed(shown),
+    };
     match asked(desk, mac).or_else(|| shortcuts(desk, app)) {
         Some((away, sheet)) => whole.opens(Opens::Middle, away, sheet),
         None => whole,
     }
+}
+
+/// In the main window's frame, where the system's own title bar would be of
+/// another look and colour beside it.
+fn framed(shown: El<Do>) -> El<Do> {
+    let name = words(span("Settings", ROW.weight(MEDIUM), TEXT)).lines(1);
+    let card = shown
+        .fill(CONTENT)
+        .border(1.0, EDGE)
+        .round(CARD_CORNER)
+        .clip();
+    column([
+        row([name])
+            .pad_xy(26.0 + GAP, 0.0)
+            .height(TITLE_ROW)
+            .moves_window(),
+        column([card]).grow_down().pads([0.0, GAP, GAP, GAP]),
+    ])
 }
 
 fn not_running() -> El<Do> {

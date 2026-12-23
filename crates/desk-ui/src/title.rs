@@ -49,15 +49,25 @@ pub fn title_row(
         button(icons::ARROW_RIGHT, "Forward", "⌘]", &menu.forward),
     ];
     let taken = left + 3.0 * BUTTON + 2.0 * GAP + 8.0;
+    let starts = taken.max(RAIL_WIDTH + columns.sidebar) + 9.0;
     let about = row(about)
         .gap(GAP)
         .pads([0.0, 0.0, 0.0, left])
-        .width(taken.max(RAIL_WIDTH + columns.sidebar) + 9.0)
+        .width(starts)
         .slides(SLIDE, columns.sidebar > 0.0)
         .stiff();
+    // What the name has: up to the tools, or to the least of their tabs where
+    // they are over the chat.
+    let ends = match (columns.tools > 0.0, columns.wide) {
+        (false, _) => right + EDGE_PAD + BUTTON,
+        (true, true) => right + EDGE_PAD + BUTTON + TABS_LEAST,
+        (true, false) => columns.tools + GAP,
+    };
+    let restarts = desk.pages.update.as_ref().map_or(0.0, |_| RESTART);
+    let room = around.width as f32 / around.scale - starts - ends - restarts - 2.0 * GAP;
     let page = |name: &str| words(span(name.to_owned(), ROW.weight(MEDIUM), TEXT)).lines(1);
     let front = match (desk.frame.rail, open_chat(desk)) {
-        (Rail::Agents, Some((id, chat))) => name(id, &chat.agent, columns.wide, opens),
+        (Rail::Agents, Some((id, chat))) => name(id, &chat.agent, columns.wide, room, opens),
         (Rail::Agents, None) => page("New Agent"),
         (Rail::Devices, _) => page("Devices"),
         (Rail::Usage, _) => page("Usage"),
@@ -72,7 +82,9 @@ pub fn title_row(
                 false => (icons::MAXIMIZE_2, "Expand tools"),
             };
             let line = column([]).size(1.0, 16.0).fill(LINE).stiff();
-            let wide = button(icon, name, "⇧⌥⌘I", &menu.wide);
+            let wide = maybe(columns.beside.then_some(&menu.wide), |wide| {
+                button(icon, name, "⇧⌥⌘I", wide)
+            });
             (crate::tools::strip(desk, app.pages).grow(), wide, line)
         }
         false => (nothing(), nothing(), nothing()),
@@ -123,13 +135,28 @@ pub fn title_row(
 /// Between the last button and what is at the row's end.
 const EDGE_PAD: f32 = 4.0;
 
+/// The least of the tools' part of the row: a tab, the button for a new one,
+/// and the one that gives them the chat's room.
+const TABS_LEAST: f32 = 180.0;
+
+/// About what the button that restarts the app takes.
+const RESTART: f32 = 135.0;
+
+/// The widest the device's name is beside the agent's.
+const DEVICE_MOST: f32 = 100.0;
+
 /// `covered` while the chat is behind its tools, where only the name can say
-/// that the agent needs the person.
-fn name(chat: &ChatId, agent: &AgentView, covered: bool, opens: &OpensIn) -> El<Do> {
+/// that the agent needs the person. In too little room the place gives way
+/// first, then the device goes, then the place, and then the name is cut: past
+/// the end of the row are the window's own buttons.
+fn name(chat: &ChatId, agent: &AgentView, covered: bool, room: f32, opens: &OpensIn) -> El<Do> {
     let quiet = |said: &str, ink| words(span(said.to_owned(), ROW, ink)).lines(1);
     let slash = || quiet("/", QUATERNARY).stiff();
     let card = agent.card.as_ref();
-    let device = card.filter(|card| !card.host.is_empty());
+    let device = card.filter(|card| !card.host.is_empty() && room >= 260.0);
+    let placed = card.filter(|_| room >= 160.0);
+    let slashes = placed.map_or(0.0, |_| 50.0) + agent.parent.as_ref().map_or(0.0, |_| 35.0);
+    let most = room - slashes - device.map_or(0.0, |_| DEVICE_MOST);
     let waits = card.filter(|_| covered).and_then(status);
     let waits = waits.filter(|status| status.needs_you);
     let place = |card: &FleetCard| {
@@ -158,7 +185,7 @@ fn name(chat: &ChatId, agent: &AgentView, covered: bool, opens: &OpensIn) -> El<
     });
     let name = called(&agent.name);
     row([
-        maybe(card, place),
+        maybe(placed, place),
         maybe(parent, |parent| parent),
         row([
             words(span(name.to_owned(), ROW.weight(MEDIUM), TEXT)).lines(1),
@@ -168,6 +195,7 @@ fn name(chat: &ChatId, agent: &AgentView, covered: bool, opens: &OpensIn) -> El<
         .gap(4.0)
         .height(BUTTON)
         .pad_xy(6.0, 0.0)
+        .most_width(most.max(BUTTON))
         .stiff()
         .lights()
         .round(CONTROL)
@@ -187,6 +215,7 @@ fn name(chat: &ChatId, agent: &AgentView, covered: bool, opens: &OpensIn) -> El<
             let tag = row([tag.lines(1)]).height(18.0).pad_xy(6.0, 0.0);
             row([tag.fill(WELL).round(TAG)])
                 .pads([0.0, 0.0, 0.0, 10.0])
+                .most_width(DEVICE_MOST)
                 .stiff()
         }),
     ])

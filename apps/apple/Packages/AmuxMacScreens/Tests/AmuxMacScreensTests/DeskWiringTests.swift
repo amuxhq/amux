@@ -201,6 +201,35 @@ final class DeskWiringTests: XCTestCase {
         }
     }
 
+    func testAChangeThatDidNotTakeIsInSightInAWindowShorterThanThePage() throws {
+        let mirror = DeskScreens.window("settings.machine")
+        var page = try XCTUnwrap(mirror.shared.pages.settings)
+        let putAway = page.settings?.telemetry.flip ?? .hidden
+        page.problem = SettingProblem(setting: .switch(.telemetry), why: .notRunning, putAway: putAway)
+        let host = HostWindow(size: CGSize(width: 540, height: 500))
+        var screen: SettingsScreenView?
+        let show = { screen?.update(page: page, accounts: nil, account: nil, export: nil) }
+        host.mount {
+            let made = SettingsScreenView(page: page, accounts: nil, account: nil, export: nil, desk: $0)
+            screen = made
+            return made
+        }
+        let root = try XCTUnwrap(host.window.contentView)
+        let form = try XCTUnwrap(host.views().compactMap { $0 as? NSScrollView }.first)
+        let said = "The setting wasn’t changed: amux isn’t running."
+        let line = try XCTUnwrap(host.views().first { ($0 as? NSTextField)?.stringValue == said })
+        let shown = line.convert(line.bounds, to: nil)
+        XCTAssertGreaterThan(try XCTUnwrap(form.documentView).frame.height, root.bounds.height)
+        XCTAssertTrue(root.convert(root.bounds, to: nil).contains(shown), "\(shown)")
+        XCTAssertFalse(form.convert(form.bounds, to: nil).intersects(shown), "\(shown)")
+
+        page.problem = nil
+        show()
+        host.flush()
+        XCTAssertTrue(line.isHiddenOrHasHiddenAncestor)
+        XCTAssertEqual(form.frame.height, root.bounds.height)
+    }
+
     // MARK: - 5. Asks
 
     func testAskPermissionAndQuestionControlsSendCoreIntents() throws {

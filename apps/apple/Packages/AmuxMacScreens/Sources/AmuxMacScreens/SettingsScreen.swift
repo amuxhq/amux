@@ -54,11 +54,15 @@ public final class SettingsScreenView: MacView {
     // Troubleshooting
     private let troubleshootingGroup = MacTitledView("Troubleshooting")
 
-    // Page-level problem line
+    // Page-level problem line, under the form rather than in it: the page is
+    // taller than its window, and a change that did not take has to be seen
+    // wherever in it the person made it.
     private let problemRow = MacHStackView(spacing: 8, alignment: .firstBaseline)
     private let problemLabel = MacLabel("", size: .body, color: Palette.nsFailure, lines: 0, selectable: true)
     private let problemDismissButton: MacButton
     private var currentProblemPutAway: Offer = .hidden
+    private lazy var formReachesFoot = scrollView.bottomAnchor.constraint(equalTo: bottomAnchor)
+    private lazy var formEndsAtProblem = scrollView.bottomAnchor.constraint(equalTo: problemRow.topAnchor)
 
     // Cached snapshots to avoid tearing down rows on unrelated updates (e.g. typing device name)
     private var lastRepos: ([RepositoryLine], [String])?
@@ -173,7 +177,9 @@ public final class SettingsScreenView: MacView {
         formStack.edgeInsets = NSEdgeInsets(top: 24, left: 24, bottom: 24, right: 24)
         documentView.addPinnedSubview(formStack)
         scrollView.documentView = documentView
-        addPinnedSubview(scrollView)
+        addSubview(scrollView)
+        scrollView.pinHorizontal(to: self)
+        scrollView.topAnchor.constraint(equalTo: topAnchor).isActive = true
 
         let clip = scrollView.contentView
         NSLayoutConstraint.activate([
@@ -215,10 +221,15 @@ public final class SettingsScreenView: MacView {
         }
         problemRow.addArrangedSubview(problemLabel)
         problemRow.addArrangedSubview(problemDismissButton)
+        problemRow.edgeInsets = NSEdgeInsets(top: 12, left: 24, bottom: 12, right: 24)
+        addSubview(problemRow)
+        problemRow.pinHorizontal(to: self)
+        problemRow.bottomAnchor.constraint(equalTo: bottomAnchor).isActive = true
+        showProblemRow(false)
 
         for section in [
             staleLabel, thisMacGroup, reposGroup, improveGroup,
-            accountsGroup, experimentsGroup, troubleshootingGroup, problemRow,
+            accountsGroup, experimentsGroup, troubleshootingGroup,
         ] {
             formStack.addArrangedSubview(section)
             section.widthAnchor.constraint(equalTo: formStack.widthAnchor, constant: -48).isActive = true
@@ -252,6 +263,12 @@ public final class SettingsScreenView: MacView {
         formStack.setCustomSpacing(formStack.spacing + (group.hasFooter ? 0 : 8), after: group)
     }
 
+    private func showProblemRow(_ shown: Bool) {
+        problemRow.isHidden = !shown
+        NSLayoutConstraint.deactivate([shown ? formReachesFoot : formEndsAtProblem])
+        NSLayoutConstraint.activate([shown ? formEndsAtProblem : formReachesFoot])
+    }
+
     public func update(
         page: SettingsPage?,
         accounts: AccountsView?,
@@ -263,6 +280,7 @@ public final class SettingsScreenView: MacView {
 
         guard let page, let settings = page.settings else {
             scrollView.isHidden = true
+            showProblemRow(false)
             let unread = page?.unread == true
             unreadEmptyView.isHidden = !unread
             connectingView.isHidden = unread
@@ -404,13 +422,13 @@ public final class SettingsScreenView: MacView {
 
         // 7. Page problem
         if let problem = page.problem {
-            problemRow.isHidden = false
+            showProblemRow(true)
             problemLabel.stringValue = "\(NoticeWords.setting(problem.setting)): \(NoticeWords.notTaken(problem.why))"
             currentProblemPutAway = problem.putAway
             problemDismissButton.isHidden = !problem.putAway.shown
             problemDismissButton.isEnabled = problem.putAway.ready != nil
         } else {
-            problemRow.isHidden = true
+            showProblemRow(false)
         }
 
         reconcileAlerts()

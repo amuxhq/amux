@@ -438,7 +438,9 @@ panel, repository tiles, rows, tabs, chips, cards).
   once the page rests (`FollowedFile`): opening each file passed would move the
   list about and cost the scroll its frames. It stays on one the person picked
   until they scroll, since a short file near the end cannot reach the top.
-- **The menu bar** carries what the window does: New Agent (⌘N); Show or
+- **The menu bar** carries what the window does: New Agent (⌘N); Close (⌘W),
+  which closes the tool tab in sight as its own button does, and the window
+  once there is none; Show or
   Hide Sidebar (⌃⌘S) and Tools (⌥⌘I), Expand Tools or Show Chat (⇧⌥⌘I),
   Agents (⌘1) and Devices (⌘2) in View;
   Larger Code, Smaller Code and Actual Size (⌘+, ⌘−, ⌘0; of the page, with one

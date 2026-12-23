@@ -63,7 +63,6 @@ impl Place {
             windows: Windows {
                 main: self.main,
                 settings: self.settings,
-                close: ready(DeskIntent::Window(WindowAct::Close)),
                 close_settings: ready(DeskIntent::Window(WindowAct::CloseSettings)),
             },
             rail: self.rail,
@@ -204,9 +203,8 @@ impl Place {
         let chat = self.chat_shown().filter(|_| on);
         let tools = chat.and_then(|chat| Some((chat, self.tools.get(chat)?)));
         let shown = self.tools_shown();
-        let terminal = shown
-            .and_then(|(_, tools)| tools.front())
-            .map(|tab| &tab.shows);
+        let tab = shown.and_then(|(chat, tools)| Some((chat, tools.front()?)));
+        let terminal = tab.map(|(_, tab)| &tab.shows);
         let terminal_shown = matches!(terminal, Some(Shows::Terminal(_)));
         let searched = matches!(
             terminal,
@@ -253,6 +251,11 @@ impl Place {
                 _ => unless(off.clone(), DeskIntent::Sidebar(SidebarAct::Find)),
             },
             go_to_file: tool(unless_not(own_files, Why::NoFolder), ToolsAct::GoToFile),
+            close: ready(match tab.filter(|_| on) {
+                Some((chat, tab)) => DeskIntent::Tools(chat.clone(), ToolsAct::Close(tab.id)),
+                None => DeskIntent::Window(WindowAct::Close),
+            }),
+            closes_tab: on && tab.is_some(),
             sidebar_shown: self.a_list_shown(),
             sidebar: unless(off.clone(), DeskIntent::Sidebar(SidebarAct::Toggle)),
             tools_shown: shown.is_some(),

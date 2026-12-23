@@ -190,6 +190,8 @@ final class MacApp {
         }
     }
 
+    static func isMain(_ window: NSWindow?) -> Bool { window.flatMap(which) == .main }
+
     static let mainWindow = "main"
     static let settingsWindow = "settings"
 

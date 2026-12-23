@@ -78,7 +78,7 @@ final class MenuBar: NSObject, NSMenuItemValidation {
         let menu = NSMenu(title: "File")
         menu.addItem(offer("New Agent", key: "n") { $0.newAgent })
         menu.addItem(.separator())
-        menu.addItem(withTitle: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        menu.addItem(closeItem())
         return menu
     }
 
@@ -286,6 +286,20 @@ final class MenuBar: NSObject, NSMenuItemValidation {
             }, initial: title(MenuView.none))
     }
 
+    /// The tool tab in sight closes first, and then the main window; any other
+    /// window is only closed.
+    private func closeItem() -> NSMenuItem {
+        let closesTab = { (menu: MenuView) in menu.closesTab && MacApp.isMain(NSApp.keyWindow) }
+        return item(
+            key: "w", [.command],
+            Asks(title: { closesTab($0) ? "Close Tab" : "Close" }) { [weak self] app in
+                guard let menu = self?.menu, closesTab(menu) else {
+                    return (true, NSApp.keyWindow != nil, { NSApp.keyWindow?.performClose(nil) })
+                }
+                return (true, menu.close.ready != nil, { app.doing.press(menu.close) })
+            }, initial: "Close")
+    }
+
     /// An item for the open chat's own offers: always shown, greyed while
     /// there is no chat or nothing to go to.
     private func chat(_ title: String, key: String, _ pick: @escaping (RulerView) -> Offer) -> NSMenuItem {
@@ -334,7 +348,7 @@ final class MenuBar: NSObject, NSMenuItemValidation {
 extension MenuView {
     /// Before amux is reached: nothing to offer.
     static let none = MenuView(
-        newAgent: .hidden, find: .hidden, goToFile: .hidden, nextChange: .hidden, previousChange: .hidden,
+        newAgent: .hidden, find: .hidden, goToFile: .hidden, close: .hidden, closesTab: false, nextChange: .hidden, previousChange: .hidden,
         nextFile: .hidden, previousFile: .hidden,
         sidebarShown: false, sidebar: .hidden, toolsShown: false, tools: .hidden, toolsWide: false, wide: .hidden,
         terminalShown: false, terminal: .hidden, newTerminal: .hidden,

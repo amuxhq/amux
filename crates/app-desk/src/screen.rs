@@ -111,8 +111,6 @@ pub struct NotMadeNotice {
 pub struct Windows {
     pub main: bool,
     pub settings: bool,
-    /// Closes the main window; agents go on, and so does the app.
-    pub close: DeskOffer,
     pub close_settings: DeskOffer,
 }
 
@@ -121,7 +119,6 @@ impl Default for Windows {
         Self {
             main: false,
             settings: false,
-            close: Offer::Hidden,
             close_settings: Offer::Hidden,
         }
     }
@@ -218,6 +215,11 @@ pub struct MenuView {
     pub find: DeskOffer,
     /// A search for a file of the open agent's, over the chat.
     pub go_to_file: DeskOffer,
+    /// Closes the tool tab in front, as its own button does, and with none on
+    /// screen the main window; agents go on, and so does the app.
+    pub close: DeskOffer,
+    /// It is a tab that would close.
+    pub closes_tab: bool,
     /// To the next or previous change of the review in front.
     pub next_change: DeskOffer,
     pub previous_change: DeskOffer,
@@ -259,6 +261,8 @@ impl Default for MenuView {
             new_agent: off(),
             find: off(),
             go_to_file: off(),
+            close: off(),
+            closes_tab: false,
             next_change: off(),
             previous_change: off(),
             next_file: off(),

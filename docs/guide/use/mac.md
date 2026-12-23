@@ -99,7 +99,8 @@ name or the folder's path.
 ⌥⌘I shows and hides the tools beside the chat. Pick **Review**, **Files**,
 **Terminal** or **Browser**; each opens in a tab, and every chat keeps its own.
 Switch tabs or chats and come back, and a tab is as you left it, a comment
-you were writing included. It stays until you close it or settle the agent.
+you were writing included. It stays until you close it (⌘W) or settle the agent.
+With no tab showing, ⌘W closes the window, and your agents carry on.
 
 To give them the whole window, click the expand button beside the tools button
 (⇧⌥⌘I), and again to bring the chat back. If the agent needs you while the

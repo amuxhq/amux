@@ -47,6 +47,12 @@ fn png() -> u32 {
     unsafe { RegisterClipboardFormatW(w!("PNG")) }
 }
 
+/// What a field copied, for itself alone.
+fn own() -> u32 {
+    // SAFETY: as above.
+    unsafe { RegisterClipboardFormatW(w!("amux words")) }
+}
+
 fn bytes(from: HGLOBAL) -> Option<Vec<u8>> {
     // SAFETY: the memory is as large as it says, and held while it is read.
     unsafe {
@@ -97,6 +103,7 @@ pub fn read(window: HWND) -> Clip {
     if text.as_ref().is_some_and(|text| !text.is_empty()) {
         return Clip {
             text,
+            own: got(own()),
             ..Clip::default()
         };
     }
@@ -140,6 +147,9 @@ pub fn write(window: HWND, clip: &Clip) {
             CF_UNICODETEXT,
             &units.flat_map(u16::to_ne_bytes).collect::<Vec<_>>(),
         );
+    }
+    if let Some(words) = &clip.own {
+        put(CLIPBOARD_FORMAT(own() as u16), words);
     }
     if !clip.files.is_empty() {
         put(CF_HDROP, &dropped(&clip.files));

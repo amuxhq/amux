@@ -360,6 +360,8 @@ pub struct FieldKept<A> {
 
 /// The description as it was last given.
 struct Said<A> {
+    /// Tells the field's own words on the clipboard from another's.
+    field: u64,
     typed: Rc<dyn Fn(Edit) -> A>,
     look: Look,
     placeholder: String,
@@ -374,6 +376,7 @@ struct Said<A> {
 impl<A: Clone + 'static> Field<A> {
     fn said(&self) -> Said<A> {
         Said {
+            field: self.key.0,
             typed: self.typed.clone(),
             look: self.look,
             placeholder: self.placeholder.clone(),
@@ -910,6 +913,10 @@ impl<A: Clone + 'static> FieldKept<A> {
     fn take(&mut self, clip: &Clip, came: &mut Came<A>) {
         let shared = self.shared.clone();
         shared.writing.borrow_mut().finish();
+        if let Some(own) = clip.own.as_ref().and_then(|own| self.own(own)) {
+            shared.writing.borrow_mut().put(own);
+            return;
+        }
         let over = {
             let writing = shared.writing.borrow();
             let selected = writing.selected();
@@ -940,10 +947,23 @@ impl<A: Clone + 'static> FieldKept<A> {
             let named = chips.clone().find(|it| it.0 == chip);
             named.map_or(String::new(), |it| it.1.clone())
         };
+        let own = (!text.chips.is_empty()).then(|| text.to_clip(self.said.field));
         Some(Ask::Copy(Clip {
             text: Some(text.said(name)),
+            own,
             ..Clip::default()
         }))
+    }
+
+    /// What this field copied or cut, to put in again: a chip that is still
+    /// in it is not put there twice.
+    fn own(&self, clip: &[u8]) -> Option<Text> {
+        let text = Text::of_clip(clip, self.said.field)?;
+        let writing = self.shared.writing.borrow();
+        let over = writing.selected_text().chips;
+        let here = writing.text().chips.iter().copied();
+        let here: Vec<u64> = here.filter(|chip| !over.contains(chip)).collect();
+        Some(text.without(&here))
     }
 
     fn menu(&self) -> Vec<Item<A>> {

@@ -107,6 +107,13 @@ pub(crate) struct Finger<A> {
     from: Point,
     at: Point,
     track: Track,
+    /// How long after the finger was there the last frame showed it there: a
+    /// frame is for when it will be seen, and a touch is told late. What it
+    /// lets go goes on as much behind, or the first frame of a coast would
+    /// make up for all of that at once.
+    trails: Duration,
+    /// A frame has shown it where it last was.
+    shown: bool,
     /// How fast what it caught went as it came down, along the way that goes.
     caught: f32,
     /// When it has rested long enough on words to take one.
@@ -119,6 +126,12 @@ impl<A> Finger<A> {
         match self.does {
             Does::Picks(grip) => Some(self.at - grip),
             _ => None,
+        }
+    }
+
+    pub fn is_shown(&mut self, now: Time) {
+        if !std::mem::replace(&mut self.shown, true) {
+            self.trails = self.track.still(now);
         }
     }
 
@@ -289,6 +302,8 @@ impl<A: Clone + 'static> Ui<A> {
                 from: at,
                 at,
                 track,
+                trails: Duration::ZERO,
+                shown: false,
                 caught,
                 rests: None,
                 does,
@@ -300,6 +315,8 @@ impl<A: Clone + 'static> Ui<A> {
                 from: at,
                 at,
                 track,
+                trails: Duration::ZERO,
+                shown: false,
                 caught: 0.0,
                 rests: None,
                 does: Does::Picks(grip),
@@ -334,6 +351,8 @@ impl<A: Clone + 'static> Ui<A> {
             from: at,
             at,
             track,
+            trails: Duration::ZERO,
+            shown: false,
             caught: 0.0,
             rests: waits.then_some(when + ways.rests),
             does: Does::Waits(on),
@@ -449,6 +468,7 @@ impl<A: Clone + 'static> Ui<A> {
         }
         finger.at = at;
         finger.track.push(when, at);
+        finger.shown = false;
         if let Does::Waits(on) = &finger.does {
             let gone = at - finger.from;
             if gone.x.hypot(gone.y) >= self.ways().strays {
@@ -539,7 +559,13 @@ impl<A: Clone + 'static> Ui<A> {
                 let speed = finger.track.speed(when, ways);
                 let speed = if down { speed.y } else { speed.x };
                 let speed = speed + carries(ways, finger.caught, speed);
-                self.lets_go(what, finger.at, down, speed, when, came);
+                // One that rested was caught up with.
+                let trails = if speed == 0.0 {
+                    Duration::ZERO
+                } else {
+                    finger.trails
+                };
+                self.lets_go(what, finger.at, down, speed, when + trails, came);
             }
             Does::Pulls(..) => {}
             Does::Picks(_) => self.pick_done(),

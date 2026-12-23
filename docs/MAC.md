@@ -152,7 +152,8 @@ panel, repository tiles, rows, tabs, chips, cards).
   job still running; every other recedes a step. The third is what it is
   doing, asking, or why it stopped, and at rest what it last said, with the
   provider's glyph at the end. No card says how long: its tooltip does.
-  A chat in front of the person, in the window in use, counts as looked at.
+  A chat in front of the person, in the window in use, counts as looked at;
+  one in a minimised window does not.
   Hovering a card shows pin and settle buttons; its right-click menu is the
   agent's menu. Delete asks in a sheet rather than a system dialog, because
   its words change once the agent's host has looked at the worktree: it

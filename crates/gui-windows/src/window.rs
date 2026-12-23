@@ -485,8 +485,15 @@ impl Inner {
     /// Tells the content how the window stands, if that is news.
     fn stands(&self) {
         let [width, height] = self.size();
-        // Minimized, it has no size, and what it showed stands.
+        // Minimized, it has no size, and what it showed stands. Nobody is
+        // looking at it, whatever the system says is in front.
         if width == 0 || height == 0 {
+            if let Some(around) = self.around.get() {
+                self.tell_around(Around {
+                    active: false,
+                    ..around
+                });
+            }
             return;
         }
         let (look, scale) = (self.look.get(), self.scale());
@@ -507,6 +514,10 @@ impl Inner {
             active: self.unseen || (self.front.get() && !self.locked.get()),
             command: false,
         };
+        self.tell_around(around);
+    }
+
+    fn tell_around(&self, around: Around) {
         if self.around.replace(Some(around)) != Some(around) {
             self.content.around(around, app::now());
             self.stale.set(true);

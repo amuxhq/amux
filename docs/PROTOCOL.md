@@ -1338,9 +1338,9 @@ looking at a chat on one device quiets its row on every other.
   since stays unseen, so a call that arrives late never hides news. Only a
   person's client may call it.
 - **Seen** means the agent's chat was in front of the person: in the window in
-  use on a computer, with the app in front on a phone. Scrolling to the end is
-  not asked for, and neither is proof that somebody was there: walking away
-  from a chat left in front counts.
+  use on a computer, which one minimised is not, or with the app in front on a
+  phone. Scrolling to the end is not asked for, and neither is proof that
+  somebody was there: walking away from a chat left in front counts.
 
 A client treats the chat in front as seen at once, without waiting for the
 answer. When the agent's host is out of reach the client holds the call until

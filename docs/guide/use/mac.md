@@ -35,7 +35,8 @@ known whether the agent started; if it did, the chat carries on by itself.
 An agent stands out in the list when it has something for you: it needs you (a
 blue mark), or it finished and you haven't looked yet (a tick, or just a bright
 name if it left something running, such as a dev server). Open its chat, on any
-of your devices, and its row goes quiet everywhere. An agent you began a message
+of your devices, and its row goes quiet everywhere. A chat left open in a
+minimised window doesn't count as looked at. An agent you began a message
 to and didn't send it shows a small scribble with a cursor after it, until you
 send or clear the message.
 

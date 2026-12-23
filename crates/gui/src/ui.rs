@@ -160,6 +160,8 @@ pub struct Ui<A> {
     pub(crate) lists: HashMap<Id, Rolled<A>>,
     pub(crate) sideways: HashMap<Id, Rc<RefCell<Sideways>>>,
     motions: HashMap<(Id, usize), Motion>,
+    /// Something may be elsewhere than when it was last eased.
+    easing: bool,
     /// Something was lit up in what was drawn last, so there is more to draw.
     flashing: bool,
     /// What last made a thing that slides move.
@@ -345,6 +347,7 @@ impl<A: Clone + 'static> Ui<A> {
             lists: HashMap::new(),
             sideways: HashMap::new(),
             motions: HashMap::new(),
+            easing: true,
             flashing: false,
             causes: HashMap::new(),
             fits: HashMap::new(),
@@ -593,13 +596,16 @@ impl<A: Clone + 'static> Ui<A> {
         if self.lists_are_due() {
             (self.stale, self.dirty) = (true, true);
         }
-        self.ease();
+        if self.stale || self.easing {
+            self.ease();
+        }
         self.pull();
         if !self.stale {
             self.settle();
             return self.geometry.clone();
         }
-        self.stale = false;
+        // A row described for it has yet to be eased.
+        (self.stale, self.easing) = (false, true);
         let mut geometry = self.place_all();
         if self.fit(&geometry) {
             geometry = self.place_all();
@@ -1127,6 +1133,7 @@ impl<A: Clone + 'static> Ui<A> {
             self.stale = true;
         }
         self.dirty |= moved[0] || moved[1];
+        self.easing = self.moving();
     }
 
     fn ease_in(&mut self, node: &Rc<Node<A>>, within: Option<Id>, moved: &mut [bool; 2]) {

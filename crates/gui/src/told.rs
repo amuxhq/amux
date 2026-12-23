@@ -78,6 +78,9 @@ impl Lines {
         from: Point,
         scale: f32,
     ) -> Vec<(NodeId, Told)> {
+        // The lines say it too, but a field of many has no value from them.
+        let signs = self.0.iter().flat_map(|line| &line.signs);
+        field.set_value(signs.map(|sign| &*sign.1).collect::<String>());
         field.set_text_selection(TextSelection {
             anchor: self.position(anchor),
             focus: self.position(caret),

@@ -434,7 +434,9 @@ CRATES = {
         ],
         "when": {},
         "optional": {},
-        "dev": []
+        "dev": [
+            "//third-party/rust:image"
+        ]
     },
     "chat-bench": {
         "version": "0.1.0",
@@ -535,6 +537,7 @@ CRATES = {
     "daemon-core": {
         "version": "0.1.0",
         "deps": [
+            "//crates/attachments:attachments",
             "//crates/core-ring:core-ring",
             "//crates/journal:journal",
             "//crates/store:store",

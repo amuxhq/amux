@@ -80,12 +80,8 @@ impl Attached {
     fn read(&mut self, file: FileBytes) {
         if let Some(Of::Image(blob) | Of::File(blob)) = self.attachment.of.take() {
             let native = attachments::native_image(&file.bytes);
-            let blob = BlobRef {
-                hash: file.hash.clone(),
-                size: file.bytes.len() as u64,
-                mime: native.map_or(blob.mime, str::to_owned),
-                name: blob.name,
-            };
+            let mime = native.map_or(blob.mime, str::to_owned);
+            let blob = attachments::blob_ref(file.hash.clone(), blob.name, mime, &file.bytes);
             self.attachment = blob_attachment(blob, native.is_some());
         }
         self.state = State::Here(file);
@@ -175,10 +171,10 @@ impl Message {
                             source: picked.source,
                         });
                         let blob = BlobRef {
-                            hash: Vec::new(),
                             name: picked.name,
                             mime: picked.mime,
                             size: picked.size,
+                            ..Default::default()
                         };
                         let state = State::Reading {
                             source: picked.source,

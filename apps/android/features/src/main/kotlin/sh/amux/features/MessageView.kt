@@ -30,6 +30,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -103,8 +104,23 @@ internal sealed interface WordsItem {
     data class Picture(val blob: BlobRef) : WordsItem
 }
 
-/** Whether a picture of [blob]'s size is drawn at all, rather than named in a chip. */
-internal fun drawsPicture(blob: BlobRef): Boolean = blob.size <= RowGridMetrics.THUMBNAIL_SIZE_LIMIT.toULong()
+/**
+ * Whether the picture or video [blob] holds is drawn at all, rather than
+ * named in a chip: one too large to fetch unasked is not, nor a picture whose
+ * size could not be read.
+ */
+internal fun drawsPicture(blob: BlobRef): Boolean =
+    blob.size <= RowGridMetrics.THUMBNAIL_SIZE_LIMIT.toULong() &&
+        (blob.isVideo || (blob.width > 0u && blob.height > 0u))
+
+/**
+ * How many times as wide as it is tall [blob] is drawn: a picture says so
+ * before its bytes are here, a video once one of its [frame]s is.
+ */
+private fun aspect(blob: BlobRef, frame: ImageBitmap?): Float? = when {
+    blob.width > 0u && blob.height > 0u -> blob.width.toFloat() / blob.height.toFloat()
+    else -> frame?.let { it.width.toFloat() / it.height.coerceAtLeast(1) }
+}
 
 /**
  * A message's parts as it was written: its attachments stay where they were
@@ -342,8 +358,8 @@ private fun MessageWords(
     val thumbPx = rememberPx(metrics.glyph)
     val picturePx = rememberPx(InlinePictureWidths.endInclusive)
 
-    // Each picture's shape is known once it is decoded; until then it keeps
-    // a square's room.
+    // A video's shape is known once a frame of it is decoded; until then it
+    // keeps a square's room.
     val pictures = items.filterIsInstance<WordsItem.Picture>().associate { item ->
         item.blob.hash to rememberDecodedImage(key = item.blob.hash, maxPx = picturePx, revision = imageBytes) {
             imageBytes(item.blob)
@@ -392,9 +408,8 @@ private fun MessageWords(
                     is WordsItem.Picture -> {
                         val id = "picture$index"
                         val blob = item.blob
-                        val bitmap = pictures[blob.hash]?.bitmapOrNull
-                        val width = bitmap?.let {
-                            (InlinePictureHeight * (it.width.toFloat() / it.height.coerceAtLeast(1)))
+                        val width = aspect(blob, pictures[blob.hash]?.bitmapOrNull)?.let {
+                            (InlinePictureHeight * it)
                                 .coerceIn(InlinePictureWidths.start, InlinePictureWidths.endInclusive)
                         } ?: InlinePictureHeight
                         inline[id] = InlineTextContent(
@@ -576,12 +591,11 @@ internal fun PictureTile(
         revision = imageBytes,
         crop = !alone,
     ) { imageBytes(blob) }
-    val bitmap = image.bitmapOrNull
+    val aspect = aspect(blob, image.bitmapOrNull)
     val (width, height) = when {
         !alone -> maxWidth to maxHeight
-        bitmap == null -> (maxHeight * 0.8f) to (maxHeight * 0.6f)
+        aspect == null -> (maxHeight * 0.8f) to (maxHeight * 0.6f)
         else -> {
-            val aspect = bitmap.width.toFloat() / bitmap.height.coerceAtLeast(1)
             val byHeight = maxHeight * aspect
             if (byHeight <= maxWidth) byHeight.coerceAtLeast(48.dp) to maxHeight else maxWidth to (maxWidth / aspect).coerceAtLeast(48.dp)
         }

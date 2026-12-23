@@ -612,6 +612,7 @@ CRATES = {
             "//crates/app-core:app-core",
             "//crates/app-desk:app-desk",
             "//crates/gui:gui",
+            "//crates/ui-format:ui-format",
             "//crates/ui-state:ui-state",
             "//crates/wire:wire"
         ],

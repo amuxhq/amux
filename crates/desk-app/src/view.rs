@@ -10,7 +10,7 @@ use desk_ui::Do;
 use gui::el::{El, Item};
 use gui::geom::{Size, size};
 use gui::turns::App;
-use gui::window::{Time, Window};
+use gui::window::{Around, Time, Window};
 
 use crate::outside::{Job, Outside};
 use crate::{NAME, system};
@@ -92,9 +92,9 @@ impl App for View {
         }
     }
 
-    fn screen(&self, _: Time) -> El<Do> {
+    fn screen(&self, around: &Around, _: Time) -> El<Do> {
         match self.which {
-            Which::Main => desk_ui::screen(&self.desk(), now_ms()),
+            Which::Main => desk_ui::screen(&self.desk(), around, now_ms()),
             Which::Settings => desk_ui::settings(&self.desk()),
         }
     }

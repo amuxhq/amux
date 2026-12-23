@@ -78,7 +78,7 @@ impl<A: Clone + 'static> Ui<A> {
             return Ok(link);
         }
         let controls = geometry.live_places();
-        let controls = controls.filter(|it| it.node.is_control());
+        let controls = controls.filter(|it| it.node.is_control() || it.takes_keys());
         let controls: Vec<_> = controls.collect();
         let same = |place: &&&Place<A>| place.node.name() == name;
         let starts = |place: &&&Place<A>| place.node.name().starts_with(name);

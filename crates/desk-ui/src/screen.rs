@@ -106,7 +106,7 @@ fn chat(desk: &DeskScreen, now_ms: i64) -> El<Do> {
                 .most_width(READING_WIDTH + 2.0 * GUTTER)
                 .side(Align::Middle),
         ),
-        column([composer(id, chat)])
+        column([composer(id, chat, desk.pages.keys.as_ref())])
             .pads([0.0, GUTTER, 18.0, GUTTER])
             .grow()
             .most_width(READING_WIDTH + 2.0 * GUTTER)

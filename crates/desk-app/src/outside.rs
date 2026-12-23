@@ -127,6 +127,7 @@ impl Outside {
                     core.post(Input::Intent(attach));
                 });
             }
+            Do::KeysAt(..) => {}
             Do::PickFolders(to) => {
                 let core = self.core.clone();
                 self.pick(Pick::Folders, move |paths| {

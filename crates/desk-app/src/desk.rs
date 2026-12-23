@@ -12,16 +12,16 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::Duration;
 
 use app_core::ByteKey;
-use app_core::kit::{HostNews, Input, Seed, Zone};
+use app_core::kit::{HostNews, KeysTarget, Seed, Zone};
 use app_desk::{DeskConfig, DeskCore, DeskIntent, DeskNotice, Window as Which, WindowAct};
 use app_driver::{Driver, Owned, Wake};
 use client::{Installation, SystemClock};
-use desk_ui::Launch;
+use desk_ui::{Do, Launch};
 use gui::el::El;
 use gui::geom::size;
 use gui::paint::{Data, Pixels};
 use gui::turns::{App, Turns};
-use gui::window::{Content, Time};
+use gui::window::{Around, Content, Time};
 
 use crate::attach::attach;
 use crate::outside::{Leaving, Outside, Unseen, read_png};
@@ -192,6 +192,7 @@ impl Desk {
             system::wake();
         }
         running.level_settings();
+        running.tell_keys(self);
         self.follow_windows(running);
         running.follow_notices();
         match running.outside.leaving.take() {
@@ -325,6 +326,7 @@ struct Told {
     locked: bool,
     zone: Option<Zone>,
     touched: Option<Time>,
+    keys: Option<KeysTarget>,
     /// The notices put up, by their asks' tokens.
     notices: Vec<DeskNotice>,
 }
@@ -384,6 +386,23 @@ impl Running {
         if touched && told.touched.is_none_or(|last| now >= last + TOUCHED) {
             told.touched = Some(now);
             self.tell(|core| core.host(HostNews::Touched));
+        }
+    }
+
+    /// Where the keyboard is in the window in front.
+    fn tell_keys(&self, desk: &Desk) {
+        let shown = match desk.settings.active() {
+            true => &self.settings,
+            false => &self.main,
+        };
+        let (at, asked) = match shown.0.look(|_, ui| ui.keyboard_at()) {
+            Some(Some(Do::KeysAt(at, asked))) => (Some(at), asked),
+            Some(_) => (Some(KeysTarget::Other), None),
+            None => (None, None),
+        };
+        let was = std::mem::replace(&mut self.told.borrow_mut().keys, at.clone());
+        if was != at || asked.is_some() {
+            self.tell(move |core| core.host(HostNews::Keys { at, asked }));
         }
     }
 
@@ -467,7 +486,7 @@ impl App for Starting {
         Vec::new()
     }
 
-    fn screen(&self, _: Time) -> El<Again> {
+    fn screen(&self, _: &Around, _: Time) -> El<Again> {
         desk_ui::launch(&self.state, self.icon.clone(), Again)
     }
 

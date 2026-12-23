@@ -1,7 +1,7 @@
 //! What stands in a window's view: a surface for each layer painted, and a
 //! web page's view between two of them.
 
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::rc::Rc;
 
 use gui::geom::{Rect, Round};
@@ -224,17 +224,11 @@ impl Surface {
     }
 }
 
-#[derive(Default)]
-pub struct Placed {
-    page: Cell<u64>,
-}
-
 define_class!(
     /// Shows the part of a page's view that nothing cuts off.
     #[unsafe(super(NSView))]
     #[thread_kind = MainThreadOnly]
     #[name = "AmuxPageClip"]
-    #[ivars = Placed]
     pub struct Clip;
 
     impl Clip {
@@ -249,19 +243,14 @@ define_class!(
 
 impl Clip {
     fn new(mtm: MainThreadMarker) -> Retained<Self> {
-        let made = Self::alloc(mtm).set_ivars(Placed::default());
+        let made = Self::alloc(mtm).set_ivars(());
         let made: Retained<Self> = unsafe { msg_send![super(made), initWithFrame: NSRect::ZERO] };
         made.setWantsLayer(true);
         made.setClipsToBounds(true);
         made
     }
 
-    pub fn page(&self) -> u64 {
-        self.ivars().page.get()
-    }
-
     fn place(&self, place: &PagePlace, scale: f64) {
-        self.ivars().page.set(place.page);
         let Round { rect, radii } = place.clip;
         self.setFrame(points(rect, scale));
         if let Some(layer) = self.layer() {
@@ -285,7 +274,19 @@ impl Clip {
             return;
         };
         if unsafe { web.superview() }.is_none_or(|it| !std::ptr::eq::<NSView>(&*it, &**self)) {
+            // Where WebKit hands the keyboard to when Tab goes past the
+            // page's last control, or back past its first.
+            for old in self.subviews() {
+                old.removeFromSuperview();
+            }
+            let [before, after] = [true, false].map(|back| Edge::new(place.page, back, self.mtm()));
+            self.addSubview(&before);
             self.addSubview(&web);
+            self.addSubview(&after);
+            unsafe {
+                before.setNextKeyView(Some(&web));
+                web.setNextKeyView(Some(&after));
+            }
         }
         let at = points(place.at, scale);
         let start = self.frame().origin;
@@ -296,6 +297,36 @@ impl Clip {
         if web.frame() != at {
             web.setFrame(at);
         }
+    }
+}
+
+define_class!(
+    /// The stop before or after a page on the way round its window by Tab.
+    #[unsafe(super(NSView))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "AmuxPageEdge"]
+    #[ivars = (u64, bool)]
+    pub struct Edge;
+
+    impl Edge {
+        #[unsafe(method(acceptsFirstResponder))]
+        fn accepts_first_responder(&self) -> bool {
+            true
+        }
+    }
+
+    unsafe impl NSObjectProtocol for Edge {}
+);
+
+impl Edge {
+    fn new(page: u64, back: bool, mtm: MainThreadMarker) -> Retained<Self> {
+        let made = Self::alloc(mtm).set_ivars((page, back));
+        unsafe { msg_send![super(made), initWithFrame: NSRect::ZERO] }
+    }
+
+    /// Which page was left, and whether backwards.
+    pub fn left(&self) -> (u64, bool) {
+        *self.ivars()
     }
 }
 

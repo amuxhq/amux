@@ -63,10 +63,7 @@ impl Window {
     /// Opens a window nobody sees.
     pub fn unseen(how: Opening, content: Rc<dyn Content>) -> Self {
         let mtm = MainThreadMarker::new().expect("windows are opened on the first thread");
-        let made = OffDisplay::alloc(mtm);
-        // It adds nothing to the class it is one of.
-        let made = unsafe { std::mem::transmute::<_, objc2::rc::Allocated<Panel>>(made) };
-        let window = Self::with(made, how, content, true);
+        let window = Self::with(OffDisplay::alloc(mtm), how, content, true);
         window
             .system()
             .setFrameOrigin(NSPoint::new(-20000.0, -20000.0));
@@ -150,7 +147,7 @@ impl Photograph {
     /// The colour at a place: red, green, blue and alpha in sRGB.
     pub fn at(&self, x: usize, y: usize) -> Option<[u8; 4]> {
         let row = self.pixels.chunks_exact(self.width * 4).nth(y)?;
-        row.chunks_exact(4).nth(x)?.try_into().ok()
+        row.as_chunks().0.get(x).copied()
     }
 
     pub fn png(&self) -> Vec<u8> {

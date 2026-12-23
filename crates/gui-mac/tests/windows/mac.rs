@@ -529,7 +529,7 @@ fn page() {
     until("the page asks for its file", || asked().is_some());
     let (request, path) = asked().expect("asked");
     assert_eq!(path, "/a.html");
-    let words = "<body style='background:#00c000;margin:0'><a id=a href='https://elsewhere.example/'>go</a>\
+    let words = "<body style='background:#00c000;margin:0'><input>\
         <script>document.addEventListener('mousedown', () => location.hash = 'pressed')</script>";
     page::answer(
         request,
@@ -568,6 +568,20 @@ fn page() {
         !told.iter().any(|it| matches!(it, Input::Down(_))),
         "{told:?}"
     );
+    // Tab goes to its one field, and then past it.
+    let tab = key(&window, "\t", 48, NSEventModifierFlags::empty());
+    let web = window
+        .ns_window()
+        .firstResponder()
+        .expect("the page has it");
+    web.keyDown(&tab);
+    unseen::turn(Duration::from_millis(100));
+    web.keyDown(&tab);
+    let left = Input::LeftPage {
+        page: 1,
+        back: false,
+    };
+    until("it is left", || sample.told.borrow().contains(&left));
     // A press on the content takes the keyboard back.
     click(&window, FIELD.centre());
     unseen::turn(ONCE);
@@ -670,9 +684,7 @@ fn proxied() {
     gui_mac::wake();
     for address in ["http://web.localhost:3000/", "http://app.test/"] {
         page::go(2, Go::To(address.into()));
-        until(address, || {
-            said.borrow().iter().any(|it| *it == Said::Loaded)
-        });
+        until(address, || said.borrow().contains(&Said::Loaded));
         said.borrow_mut().clear();
         let name = heard.try_iter().next().expect("the proxy was asked");
         assert!(address.contains(&name), "{name}");

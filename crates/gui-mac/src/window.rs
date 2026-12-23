@@ -7,7 +7,7 @@ use gui::geom::Size;
 use gui::window::{Ask, Content};
 use objc2::rc::{Allocated, Retained};
 use objc2::runtime::ProtocolObject;
-use objc2::{MainThreadMarker, MainThreadOnly, define_class, msg_send};
+use objc2::{ClassType, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send};
 use objc2_app_kit::{
     NSApplication, NSBackingStoreType, NSResponder, NSTitlebarSeparatorStyle, NSWindow,
     NSWindowButton, NSWindowCollectionBehavior, NSWindowStyleMask, NSWindowTabbingMode,
@@ -58,8 +58,8 @@ impl Window {
     }
 
     /// `unseen` draws it as the window in front though nobody sees it.
-    pub(crate) fn with(
-        made: Allocated<Panel>,
+    pub(crate) fn with<T: ClassType + Message + AsRef<NSWindow>>(
+        made: Allocated<T>,
         how: Opening,
         content: Rc<dyn Content>,
         unseen: bool,
@@ -73,7 +73,7 @@ impl Window {
             style |= NSWindowStyleMask::FullSizeContentView;
         }
         let size = NSSize::new(how.size.width.into(), how.size.height.into());
-        let window: Retained<Panel> = unsafe {
+        let window: Retained<T> = unsafe {
             msg_send![
                 made,
                 initWithContentRect: NSRect::new(NSPoint::ZERO, size),
@@ -82,7 +82,7 @@ impl Window {
                 defer: false,
             ]
         };
-        let window: Retained<NSWindow> = Retained::into_super(window);
+        let window: Retained<NSWindow> = (*window).as_ref().retain();
         unsafe { window.setReleasedWhenClosed(false) };
         window.setTabbingMode(NSWindowTabbingMode::Disallowed);
         window.setCollectionBehavior(NSWindowCollectionBehavior::FullScreenPrimary);

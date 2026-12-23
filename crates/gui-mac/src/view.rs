@@ -21,7 +21,7 @@ use objc2_quartz_core::CADisplayLink;
 
 use crate::access::Access;
 use crate::metal::Gpu;
-use crate::surfaces::{Stack, points};
+use crate::surfaces::{Edge, Stack, points};
 use crate::{app, clipboard, keys, menus, page, window};
 
 /// How far one line of a wheel goes, in points, as WebKit counts it. The
@@ -826,12 +826,13 @@ impl View {
 
     /// The window's keyboard went to one of its views.
     pub(crate) fn keyboard_moved(&self) {
-        let holder = self
-            .window()
-            .and_then(|it| it.firstResponder())
-            .and_then(|it| it.downcast::<NSView>().ok())
-            .and_then(|it| self.ivars().stack.page_of(&it));
-        if let Some(page) = holder
+        let holder = self.window().and_then(|it| it.firstResponder());
+        let holder = holder.and_then(|it| it.downcast::<NSView>().ok());
+        if let Some(edge) = holder.as_ref().and_then(|it| it.downcast_ref::<Edge>()) {
+            let (page, back) = edge.left();
+            return self.tell(Input::LeftPage { page, back });
+        }
+        if let Some(page) = holder.and_then(|it| self.ivars().stack.page_of(&it))
             && self.ivars().content.wants().keyboard != Keyboard::Page(page)
         {
             self.tell(Input::PageHasKeys(page));
